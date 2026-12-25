@@ -4,15 +4,18 @@
 #include "scratch.h"
 
 #include <cmath>
+#include <functional>
 #include <limits>
 
 #include "utilities/Globals.h"
+#include "utilities/functionref.h"
 #include "utilities/utilities.h"
 #include "utilities/uuid.hpp"
 
-#include <cmath>
 #include <memory>
 #include <optional>
+#include <string>
+#include <thread>
 #include <type_traits>
 
 // the helpers of utilities/utilities.cpp and utilities.h as they behave now: the numbers and texts they give, their
@@ -40,6 +43,11 @@ struct file_case_log {
 	file_case_log &operator=(file_case_log const &) = delete;
 	~file_case_log() { Global.FileCaseLog = before; }
 };
+
+// whether the file system finds a name in any case (that of Windows, and of macOS as it comes): Written is in the folder
+bool findsAnyCase(test::scratch_folder const &Folder, std::string const &Written) {
+	return std::filesystem::exists(Folder.path(ToLower(Written)));
+}
 
 // the polish letters in windows-1250, as in test_win1250.cpp
 std::string const kWin1250{"\xA5\xC6\xCA\xA3\xD1\xD3\x8C\x8F\xAF\xB9\xE6\xEA\xB3\xF1\xF3\x9C\x9F\xBF"};
@@ -93,6 +101,43 @@ TEST_CASE("utilities: a time is taken apart the same way in every thread") {
 	// the local time is the one the system puts back together into the same moment
 	auto local{local_tm(time)};
 	CHECK(std::mktime(&local) == time);
+}
+
+namespace {
+
+std::tm reading(int const Year, int const Month, int const Day, int const Hour, int const Minute)
+{
+	std::tm tm{};
+	tm.tm_year = Year - 1900;
+	tm.tm_mon = Month - 1;
+	tm.tm_mday = Day;
+	tm.tm_hour = Hour;
+	tm.tm_min = Minute;
+	return tm;
+}
+
+} // namespace
+
+TEST_CASE("utilities: the offset of the local clock counts the date, also around midnight") {
+	// Warsaw in winter, an hour ahead: in the afternoon both clocks show the same day
+	CHECK(clock_offset(reading(2026, 12, 10, 15, 30), reading(2026, 12, 10, 14, 30)) == 3600);
+	// half past midnight in Warsaw is still the day before in UTC: the hour stays ahead, not 23 behind
+	CHECK(clock_offset(reading(2026, 12, 11, 0, 30), reading(2026, 12, 10, 23, 30)) == 3600);
+	// over the end of a month and of a year
+	CHECK(clock_offset(reading(2026, 3, 1, 1, 0), reading(2026, 2, 28, 23, 0)) == 7200);
+	CHECK(clock_offset(reading(2027, 1, 1, 0, 15), reading(2026, 12, 31, 23, 15)) == 3600);
+	// west of Greenwich in the evening, UTC is a day ahead
+	CHECK(clock_offset(reading(2026, 12, 10, 19, 0), reading(2026, 12, 11, 1, 0)) == -6 * 3600);
+	// half an hour zones
+	CHECK(clock_offset(reading(2026, 12, 11, 4, 0), reading(2026, 12, 10, 22, 30)) == 5 * 3600 + 1800);
+	CHECK(clock_offset(reading(2026, 12, 10, 12, 0), reading(2026, 12, 10, 12, 0)) == 0);
+	// the local reading taken as UTC gives back the local date and hour, as the simulation's clock is started from it
+	std::time_t const now{1796945400}; // 2026-12-10 23:30 UTC, 00:30 of the 11th an hour east
+	auto const shifted{utc_tm(now + clock_offset(reading(2026, 12, 11, 0, 30), utc_tm(now)))};
+	CHECK(shifted.tm_mday == 11);
+	CHECK(shifted.tm_hour == 0);
+	CHECK(shifted.tm_min == 30);
+	CHECK(shifted.tm_wday == 5); // a Friday
 }
 
 // flags ---------------------------------------------------------------------------------------------------------------
@@ -319,8 +364,8 @@ TEST_CASE("utilities: the uuid of a scene node takes none of the random numbers 
 	CHECK(Global.random_engine == before);
 	CHECK(first != second);
 	// the version and the variant of a version 4 uuid
-	CHECK((first.bytes[6] >> 4) == 4);
-	CHECK((first.bytes[8] >> 6) == 2);
+	CHECK((std::to_integer<unsigned>(first.bytes[6]) >> 4) == 4);
+	CHECK((std::to_integer<unsigned>(first.bytes[8]) >> 6) == 2);
 	CHECK(first.to_string().size() == 36);
 }
 
@@ -417,6 +462,25 @@ TEST_CASE("utilities: the minutes of a timetable are written with their tenths a
 	CHECK(to_minutes_str(5.0f, false, 5) == "   5 ");
 	// only the last digits fit
 	CHECK(to_minutes_str(123.0f, false, 3) == "23 ");
+}
+
+TEST_CASE("utilities: minutes with a fraction of .99 or more are carried to the next whole minute") {
+	// these read past the table of raised digits
+	CHECK(to_minutes_str(0.99f, true, 3) == "01 ");
+	CHECK(to_minutes_str(0.995f, true, 3) == "01 ");
+	CHECK(to_minutes_str(0.9999f, false, 3) == " 1 ");
+	CHECK(to_minutes_str(3.995f, false, 3) == " 4 ");
+	CHECK(to_minutes_str(59.999f, true, 3) == "60 ");
+	// below that it's the tenths, cut, not rounded
+	CHECK(to_minutes_str(3.98f, false, 3) == " 3\xE2\x81\xB9");
+}
+
+TEST_CASE("utilities: negative minutes, from a timetable whose times go back, are written as none") {
+	// these read before the table of raised digits
+	CHECK(to_minutes_str(-1.5f, true, 3) == "00 ");
+	CHECK(to_minutes_str(-0.5f, false, 3) == " 0 ");
+	CHECK(to_minutes_str(-120.0f, false, 4) == "  0 ");
+	CHECK(to_minutes_str(std::numeric_limits<float>::quiet_NaN(), true, 3) == "00 ");
 }
 
 TEST_CASE("utilities: minutes can't be written a single character wide") {
@@ -531,10 +595,19 @@ TEST_CASE("utilities: the value of a key is the text after its equals sign, up t
 	CHECK(extract_value("Key", "MyKey=val key=other").empty());
 }
 
-TEST_CASE("utilities: a key without a value takes the next key for it, and is an exception at the end of the text") {
+TEST_CASE("utilities: a key without a value takes the next key for it, and has no value at the end of the text") {
 	CHECK(extract_value("Key", "Key= Other=5") == "Other=5");
-	CHECK_THROWS_AS(extract_value("Key", "a=1 Key="), std::out_of_range);
-	CHECK_THROWS_AS(extract_value("Key", "a=1 Key=  "), std::out_of_range);
+	// a .fiz line ending in "Key=" used to throw std::out_of_range out of the loader
+	CHECK(extract_value("Key", "a=1 Key=").empty());
+	CHECK(extract_value("Key", "a=1 Key=  ").empty());
+	CHECK(extract_value("Key", "Key=").empty());
+	// so the default is taken, as for a key which isn't there
+	int number{-1};
+	CHECK_FALSE(extract_value(number, "Key", "a=1 Key=", "7"));
+	CHECK(number == 7);
+	bool flag{false};
+	CHECK_FALSE(extract_value(flag, "Key", "a=1 Key= ", "yes"));
+	CHECK(flag);
 }
 
 TEST_CASE("utilities: the value of a key is read into a variable, or the default given when the key isn't there") {
@@ -606,8 +679,16 @@ TEST_CASE("utilities: the extension of a file name is cut off at its last dot") 
 	CHECK(erased("textures/../x") == std::pair<bool, std::string>{false, "textures/../x"});
 	// nor is a dot the name starts with
 	CHECK(erased(".hidden") == std::pair<bool, std::string>{false, ".hidden"});
-	// a dot in the name of a folder is taken for one
-	CHECK(erased("dir.d/file") == std::pair<bool, std::string>{true, "dir"});
+	// nor one in the name of a folder, when the file has none
+	CHECK(erased("dir.d/file") == std::pair<bool, std::string>{false, "dir.d/file"});
+	CHECK(erased("dynamic/pkp/ep07.v2/skin") == std::pair<bool, std::string>{false, "dynamic/pkp/ep07.v2/skin"});
+	CHECK(erased("dir.d\\file") == std::pair<bool, std::string>{false, "dir.d\\file"});
+	CHECK(erased("dir.d/file.mat") == std::pair<bool, std::string>{true, "dir.d/file"});
+	CHECK(erased("dir.d\\file.mat") == std::pair<bool, std::string>{true, "dir.d\\file"});
+	CHECK(erased("a/../b") == std::pair<bool, std::string>{false, "a/../b"});
+	CHECK(erased("a/..") == std::pair<bool, std::string>{false, "a/.."});
+	CHECK(erased("textures/.hidden") == std::pair<bool, std::string>{false, "textures/.hidden"});
+	CHECK(erased("textures/file") == std::pair<bool, std::string>{false, "textures/file"});
 }
 
 TEST_CASE("utilities: the slashes of a file name are turned and the leading ones removed") {
@@ -650,15 +731,15 @@ TEST_CASE("utilities: a file is told to be there, and looked for among names and
 	CHECK(FileExists(base));
 
 	// the first name which has a file with one of the extensions, the extensions tried in their order
-	auto const found{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
-	CHECK(found.first == base + "tex");
-	CHECK(found.second == ".png");
-	auto const other{FileExists(std::vector<std::string>{base + "other", base + "tex"}, std::vector<std::string>{".png", ".dds"})};
-	CHECK(other.first == base + "other");
-	CHECK(other.second == ".dds");
-	auto const none{FileExists(std::vector<std::string>{base + "missing"}, std::vector<std::string>{".dds", ".png"})};
-	CHECK(none.first.empty());
-	CHECK(none.second.empty());
+	auto const [foundfile, foundextension]{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
+	CHECK(foundfile == base + "tex");
+	CHECK(foundextension == ".png");
+	auto const [otherFile, otherExtension]{FileExists(std::vector<std::string>{base + "other", base + "tex"}, std::vector<std::string>{".png", ".dds"})};
+	CHECK(otherFile == base + "other");
+	CHECK(otherExtension == ".dds");
+	auto const [noFile, noExtension]{FileExists(std::vector<std::string>{base + "missing"}, std::vector<std::string>{".dds", ".png"})};
+	CHECK(noFile.empty());
+	CHECK(noExtension.empty());
 }
 
 TEST_CASE("utilities: a file is found by its name in another case") {
@@ -695,11 +776,11 @@ TEST_CASE("utilities: a file is found in folders named in another case, the way 
 	CHECK(FileOnDisk(folder.path("scenery/nowhere/rozklady/os91121.txt")) == folder.path("scenery/nowhere/rozklady/os91121.txt"));
 
 	// among names and extensions: found in any case, given back as named, the name being the key of the banks
-	auto const texture{FileExists(std::vector<std::string>{folder.path("textures/tabl/l101-2m")}, std::vector<std::string>{".dds", ".bmp"})};
-	REQUIRE_FALSE(texture.first.empty());
-	CHECK(texture.first == folder.path("textures/tabl/l101-2m"));
-	CHECK(texture.second == ".bmp");
-	CHECK(std::filesystem::exists(FileOnDisk(texture.first + texture.second)));
+	auto const [textureFile, textureExtension]{FileExists(std::vector<std::string>{folder.path("textures/tabl/l101-2m")}, std::vector<std::string>{".dds", ".bmp"})};
+	REQUIRE_FALSE(textureFile.empty());
+	CHECK(textureFile == folder.path("textures/tabl/l101-2m"));
+	CHECK(textureExtension == ".bmp");
+	CHECK(std::filesystem::exists(FileOnDisk(textureFile + textureExtension)));
 
 	// a file written after the folder was gone through is found as well
 	CHECK(FileCased(folder.path("textures/tabl/l7-2m.bmp")).empty());
@@ -730,12 +811,8 @@ TEST_CASE("utilities: a terrain file is found in another case, by its text or by
 TEST_CASE("utilities: a file is written over in another case, or made in its folders as they're named on the disk") {
 	test::scratch_folder const folder{"utilities_cased_write"};
 	folder.write("Scenery/Braniewo/Base.scm", "x");
-	// on Windows the names are given back as asked, the file system finding them in any case; elsewhere as they're on the disk
-#ifdef _WIN32
-	bool const cased{false};
-#else
-	bool const cased{true};
-#endif
+	// where the file system finds the names in any case (Windows, macOS) they're given back as asked; elsewhere as they're on the disk
+	bool const cased{false == findsAnyCase(folder, "Scenery/Braniewo/Base.scm")};
 
 	// a file there in another case: written under its name on the disk, not joined by a second one next to it
 	auto const existing{FileOnDiskToWrite(folder.path("scenery/braniewo/base.scm"))};
@@ -776,13 +853,14 @@ TEST_CASE("utilities: a file found only in another case is logged once with logs
 	CHECK_FALSE(FileOnDiskToWrite(folder.path("scenery/braniewo/teren/nowa.scm")).empty());
 
 	auto const lines{log.lines()};
-#ifdef _WIN32
-	// the file system finds the names in any case, the name asked for is the one given back: nothing to log
-	CHECK(lines.empty());
-#else
+	if (findsAnyCase(folder, "Scenery/Braniewo/Base.scm"))
+	{
+		// the file system finds the names in any case, the name asked for is the one given back: nothing to log
+		CHECK(lines.empty());
+		return;
+	}
 	REQUIRE(lines.size() == 1);
 	CHECK(lines.front().find(folder.path("Scenery/Braniewo/Base.scm")) != std::string::npos);
-#endif
 }
 
 TEST_CASE("utilities: the files found only in another case are counted, and without logs.filecase only the count is logged") {
@@ -791,7 +869,7 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 	folder.write("Textures/Kozki/Tor.dds", "x");
 	file_case_log const opted{false};
 	test::log_capture const log;
-	[[maybe_unused]] auto const before{FilesInAnotherCase()};
+	auto const before{FilesInAnotherCase()};
 
 	// two files in another case, one asked for twice, one asked for in its own case, one which isn't there in any case
 	CHECK_FALSE(FileCased(folder.path("scenery/kozki/base.scm")).empty());
@@ -804,11 +882,13 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 
 	LogFilesInAnotherCase();
 	auto const lines{log.lines()};
-#ifdef _WIN32
-	// nothing found in another case, nothing to count nor to log
-	CHECK(FilesInAnotherCase() == 0);
-	CHECK(lines.empty());
-#else
+	if (findsAnyCase(folder, "Scenery/Kozki/Base.scm"))
+	{
+		// nothing found in another case: nothing more counted, and only the count of the run so far logged, if there's one
+		CHECK(FilesInAnotherCase() == before);
+		CHECK(lines.size() == (before == 0 ? 0U : 1U));
+		return;
+	}
 	auto const count{FilesInAnotherCase()};
 	CHECK(count == before + 2);
 	// the one line, with the count of the whole run so far and the way to have them listed
@@ -816,8 +896,49 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 	CHECK(lines.front().find(": " + std::to_string(count) + " (") != std::string::npos);
 	CHECK(lines.front().find("logs.filecase yes") != std::string::npos);
 	CHECK(lines.front().find("Kozki") == std::string::npos);
-#endif
 }
+
+TEST_CASE("utilities: a thread with the report of the files in another case off counts none, and leaves them to the others") {
+	test::scratch_folder const folder{"utilities_cased_off"};
+	folder.write("Models/Kozki/Slup.t3d", "x");
+	file_case_log const opted{false};
+	auto const before{FilesInAnotherCase()};
+
+	// the thread reading a scenery ahead of its load (model/TextModelsAhead.cpp), whose log is thrown away
+	std::jthread{[&folder]() {
+		ReportFilesInAnotherCase(false);
+		CHECK_FALSE(FileCased(folder.path("models/kozki/slup.t3d")).empty());
+		ReportFilesInAnotherCase(true);
+	}}.join();
+	CHECK(FilesInAnotherCase() == before);
+
+	// the load asking for the same file afterwards reports it, as if nobody had asked before
+	CHECK_FALSE(FileCased(folder.path("models/kozki/slup.t3d")).empty());
+	if (findsAnyCase(folder, "Models/Kozki/Slup.t3d"))
+	{
+		// the file system finds the names in any case: nothing is counted on either thread
+		CHECK(FilesInAnotherCase() == before);
+		return;
+	}
+	CHECK(FilesInAnotherCase() == before + 1);
+}
+
+#ifdef __APPLE__
+TEST_CASE("utilities: on macOS a name in 1250 finds the file named in utf-8, and a new one is named in utf-8") {
+	// the folder above it named in utf-8 (\u0141), as the game folder of a player can be: it stays as it is
+	test::scratch_folder const folder{"utilities_cased_1250_\xC5\x81"};
+	// "Łódź" as the data has it, in 1250, and as the file system of macOS names it, in utf-8
+	std::string const win1250{"\xA3\xF3" "d\x9F"};
+	std::string const utf8{"\xC5\x81\xC3\xB3" "d\xC5\xBA"};
+	folder.write("Scenery/" + utf8 + ".scm", "x");
+
+	CHECK(FileCased(folder.path("Scenery/" + win1250 + ".scm")) == folder.path("Scenery/" + utf8 + ".scm"));
+	CHECK(FileOnDiskToWrite(folder.path("Scenery/" + win1250 + "_nowa.scm")) == folder.path("Scenery/" + utf8 + "_nowa.scm"));
+	CHECK(FileExists(folder.path("Scenery/" + win1250 + ".scm")));
+	// a name in utf-8 is the same name
+	CHECK(FileCased(folder.path("Scenery/" + utf8 + ".scm")) == folder.path("Scenery/" + utf8 + ".scm"));
+}
+#endif
 
 TEST_CASE("utilities: the time a file was changed is given, zero for a file which isn't there") {
 	test::scratch_folder const folder{"utilities_modified"};
@@ -891,9 +1012,8 @@ TEST_CASE("utilities: the folders of the XDG base directory spec, as Linux finds
 
 TEST_CASE("utilities: the settings stay in ~/.config/MaSzyna while XDG_CONFIG_HOME has no MaSzyna folder") {
 	using path = std::filesystem::path;
-	// in the working folder, as the other tests do: a fixed name in the shared temp folder could be taken over by another user
-	auto const home{std::filesystem::current_path() / "eu07_unit_xdg_config_home"};
-	std::filesystem::remove_all(home);
+	test::scratch_folder const scratch{"xdg_config_home"};
+	auto const &home{scratch.root()};
 	auto const homename{home.string()};
 	// an absolute posix path which doesn't exist, on every system the tests run on
 	char const *const xdg{"/eu07_test_xdg_config_nowhere"};
@@ -922,7 +1042,6 @@ TEST_CASE("utilities: the settings stay in ~/.config/MaSzyna while XDG_CONFIG_HO
 		CHECK(xdg_config_folder(configname.c_str(), homename.c_str()) == config / "MaSzyna");
 	}
 #endif
-	std::filesystem::remove_all(home);
 }
 
 // numbers -------------------------------------------------------------------------------------------------------------
@@ -938,7 +1057,8 @@ TEST_CASE("utilities: the sign of a number, and a number rounded to a whole one"
 	CHECK(Round(2.4) == 2);
 	CHECK(Round(2.5) == 3);
 	CHECK(Round(0.0) == 0);
-	// the negative ones are rounded up: half is added, then the fraction cut
+	// the negative ones are rounded up: half is added, then the fraction cut. no caller gives it one (the speed is
+	// the modulus Vel, the releaser 0 or 1, the ED blending ratio clamped to 0..1), so it's kept as it is
 	CHECK(Round(-0.6) == 0);
 	CHECK(Round(-1.5) == -1);
 	CHECK(Round(-1.6) == -1);
@@ -1053,4 +1173,38 @@ TEST_CASE("utilities: points in a line make no triangle, and a set of points has
 	CHECK(high.x == 1.0);
 	CHECK(high.y == 5.0);
 	CHECK(high.z == 9.0);
+}
+
+TEST_CASE("utilities: a function reference calls the object it was made from, not a copy of it") {
+	int calls{0};
+	auto const add{[&calls](int const Value) {
+		++calls;
+		return calls + Value;
+	}};
+	function_ref<int(int)> const reference{add};
+	CHECK(reference(10) == 11);
+	// a copy of the reference leads to the same object
+	auto const copy{reference};
+	CHECK(copy(10) == 12);
+	CHECK(calls == 2);
+
+	std::function<int(int)> kept{add};
+	function_ref<int(int)> const through{kept};
+	kept = [](int const Value) { return -Value; };
+	CHECK(through(10) == -10);
+}
+
+TEST_CASE("utilities: a function reference passes references, moved values and exceptions on") {
+	auto const grow{[](std::string &Text, std::unique_ptr<int> Value) { Text += std::to_string(*Value); }};
+	function_ref<void(std::string &, std::unique_ptr<int>)> const reference{grow};
+	std::string text{"n"};
+	reference(text, std::make_unique<int>(7));
+	CHECK(text == "n7");
+
+	std::function<void()> const empty;
+	CHECK_THROWS_AS(function_ref<void()>{empty}(), std::bad_function_call);
+
+	// a lambda which changes its own state would change the one of the caller: it can't be referred to
+	auto const counter{[count = 0]() mutable { return ++count; }};
+	CHECK_FALSE(std::is_constructible_v<function_ref<int()>, decltype(counter) &>);
 }

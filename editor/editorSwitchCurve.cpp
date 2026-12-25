@@ -40,7 +40,7 @@ struct bent_limit
 	double branch;
 	double main;
 };
-constexpr bent_limit kBent[]{{300.0, 4.000e-3, 1505.522}, {500.0, 4.000e-3, 501.730}, {760.0, 3.333e-3, 497.250}, {1200.0, 2.169e-3, 750.001}, {2500.0, 1.063e-3, 1510.0}};
+constexpr std::array<bent_limit, 5> kBent{{{300.0, 4.000e-3, 1505.522}, {500.0, 4.000e-3, 501.730}, {760.0, 3.333e-3, 497.250}, {1200.0, 2.169e-3, 750.001}, {2500.0, 1.063e-3, 1510.0}}};
 
 double heading_at(std::vector<track_point> const &Track, double const Station)
 {
@@ -48,7 +48,7 @@ double heading_at(std::vector<track_point> const &Track, double const Station)
 		return Track.front().heading;
 	if (Station >= Track.back().station)
 		return Track.back().heading;
-	auto const next{std::lower_bound(Track.begin(), Track.end(), Station, [](track_point const &Point, double const Value) { return Point.station < Value; })};
+	auto const next{std::ranges::lower_bound(Track, Station, {}, &track_point::station)};
 	auto const previous{std::prev(next)};
 	auto const span{std::max(1e-9, next->station - previous->station)};
 	return previous->heading + (next->heading - previous->heading) * (Station - previous->station) / span;
@@ -60,7 +60,7 @@ double cant_at(std::vector<track_point> const &Track, double const Station)
 		return Track.front().cant;
 	if (Station >= Track.back().station)
 		return Track.back().cant;
-	auto const next{std::lower_bound(Track.begin(), Track.end(), Station, [](track_point const &Point, double const Value) { return Point.station < Value; })};
+	auto const next{std::ranges::lower_bound(Track, Station, {}, &track_point::station)};
 	auto const previous{std::prev(next)};
 	auto const span{std::max(1e-9, next->station - previous->station)};
 	return previous->cant + (next->cant - previous->cant) * (Station - previous->station) / span;
@@ -92,6 +92,76 @@ void check_cant(std::vector<track_point> const &Line, double const From, double 
 		Notes.emplace_back(format(STR_C("Cant %.0f mm: over the 60 mm recommended for a bent switch, up to 100 mm (table 9.6)"), cant));
 	else if (false == Curved && cant > 1.0)
 		Notes.emplace_back(format(STR_C("Cant %.0f mm in a straight switch: none recommended, up to 100 mm (table 9.6)"), cant));
+}
+
+// the curvature of a track of a switch, 1/m, positive turning the way the line does
+struct CurvatureSpan
+{
+	double first{0.0};
+	double last{0.0};
+	double low{std::numeric_limits<double>::max()};
+	double high{std::numeric_limits<double>::lowest()};
+	double sharpest{0.0};
+};
+
+// of the part bent: up to the frog of a switch bent up to it
+CurvatureSpan curvatureSpan(std::vector<track_point> const &Track, double const Sign, double const Straight)
+{
+	CurvatureSpan result;
+	auto const finish{Track.back().station - (Straight > 0.5 ? Straight : 0.0)};
+	auto const length{finish - Track.front().station};
+	auto const margin{std::min(1.0, length * 0.25)};
+	result.first = Sign * curvature_at(Track, Track.front().station + margin);
+	result.last = Sign * curvature_at(Track, finish - margin);
+	for (int k = 0; Track.front().station + margin + k * 0.5 <= finish - margin + 1e-9; ++k)
+	{
+		auto const s{Track.front().station + margin + k * 0.5};
+		auto const curvature{Sign * curvature_at(Track, s)};
+		result.low = std::min(result.low, curvature);
+		result.high = std::max(result.high, curvature);
+		result.sharpest = std::max(result.sharpest, std::abs(curvature));
+	}
+	return result;
+}
+
+// a main track bent: against the limits of the basic switch in table 11.9 and the ratios which may be bent
+void checkBent(switch_report &Report, CurvatureSpan const &Main, CurvatureSpan const &Branch, double const Radius, double const Ratio, double const Straight)
+{
+	if (auto const limit{std::ranges::find_if(kBent, [Radius](bent_limit const &Limit) { return std::abs(Limit.radius - Radius) < 2.0; })}; limit == std::end(kBent))
+		Report.notes.emplace_back(format(STR_C("The basic switch of R %.0f m isn't in table 11.9, its limiting curvature isn't checked"), Radius));
+	else
+	{
+		if (Branch.sharpest > limit->branch + 1e-9)
+			Report.warnings.emplace_back(format(STR_C("The curvature of the diverging track %.3f 1/km is over the limiting %.3f 1/km for the switch of R %.0f m (table 11.9)"), Branch.sharpest * 1000.0, limit->branch * 1000.0, Radius));
+		if (Main.sharpest > kStraight && 1.0 / Main.sharpest < limit->main - 1e-6)
+			Report.warnings.emplace_back(format(STR_C("The main track bent to R %.0f m, below the least %.0f m for the switch of R %.0f m (table 11.9)"), 1.0 / Main.sharpest, limit->main, Radius));
+	}
+	// 1:9 itself is bent, as the Rz 300-1:9 of table 11.9; the ratio may come from the angle of the tracks, a bit off the catalogue,
+	// 1:9.403 told from 1:9.51 by half of what keeps them apart
+	if (Ratio > 0.0 && (Ratio < 8.95 || std::abs(Ratio - 9.403) < 0.05))
+		Report.warnings.emplace_back(format(STR_C("A switch of 1:%.3f isn't bent in the running and the main tracks: none of 1:9.403 nor steeper than 1:9 (11.4 pkt 4)"), Ratio));
+	// the basic switches of table 11.9 have the curve of the diverging track running through the frog; one with a straight frog is
+	// bent up to the frog, the frog and both tracks over it straight, the curvature jumping there
+	if (Straight > 0.5)
+		Report.warnings.emplace_back(format(STR_C("Bent up to the frog, as the DB bends the switches with a straight frog: both tracks keep straight over its last %.1f m, the curvature jumps there; table 11.9 lists no such bent switch"), Straight));
+}
+
+// mm of the cant deficiency the curvature may change by at once at the speed, table 9.15
+double allowedDeficiency(double const Speed)
+{
+	if (Speed <= 60.0)
+		return 130.0;
+	if (Speed <= 100.0)
+		return 100.0;
+	return Speed <= 160.0 ? 80.0 : 60.0;
+}
+
+// the least length of an element of a track connection at the speed, table 9.16
+double leastElement(double const Speed)
+{
+	if (Speed <= 60.0)
+		return 6.0;
+	return Speed <= 100.0 ? 0.15 * Speed : 0.25 * Speed;
 }
 
 } // namespace
@@ -141,34 +211,8 @@ switch_report check(std::vector<track_point> const &Main, std::vector<track_poin
 	// the curvatures counted positive the way the line turns, as the switch goes along it
 	auto const direction{To >= From ? 1.0 : -1.0};
 	auto const sign{(Line.back().heading - Line.front().heading < 0.0 ? -1.0 : 1.0) * direction};
-	struct span
-	{
-		double first{0.0};
-		double last{0.0};
-		double low{std::numeric_limits<double>::max()};
-		double high{std::numeric_limits<double>::lowest()};
-		double sharpest{0.0};
-	};
-	// of the part bent: up to the frog of a switch bent up to it
-	auto const along = [&](std::vector<track_point> const &Track) {
-		span result;
-		auto const finish{Track.back().station - (Straight > 0.5 ? Straight : 0.0)};
-		auto const length{finish - Track.front().station};
-		auto const margin{std::min(1.0, length * 0.25)};
-		result.first = sign * curvature_at(Track, Track.front().station + margin);
-		result.last = sign * curvature_at(Track, finish - margin);
-		for (int k = 0; Track.front().station + margin + k * 0.5 <= finish - margin + 1e-9; ++k)
-		{
-			auto const s{Track.front().station + margin + k * 0.5};
-			auto const curvature{sign * curvature_at(Track, s)};
-			result.low = std::min(result.low, curvature);
-			result.high = std::max(result.high, curvature);
-			result.sharpest = std::max(result.sharpest, std::abs(curvature));
-		}
-		return result;
-	};
-	auto const main{along(Main)};
-	auto const branch{along(Branch)};
+	auto const main{curvatureSpan(Main, sign, Straight)};
+	auto const branch{curvatureSpan(Branch, sign, Straight)};
 	report.main_start = main.first;
 	report.main_end = main.last;
 	report.branch_start = branch.first;
@@ -182,26 +226,7 @@ switch_report check(std::vector<track_point> const &Main, std::vector<track_poin
 	if (main.low < -kStraight && main.high > kStraight)
 		report.warnings.emplace_back(STR_C("The curvature of the main track turns from one side to the other within the switch, which isn't allowed (9.7 pkt 12)"));
 	if (report.curved)
-	{
-		auto const limit{std::find_if(std::begin(kBent), std::end(kBent), [&](bent_limit const &Limit) { return std::abs(Limit.radius - Radius) < 2.0; })};
-		if (limit == std::end(kBent))
-			report.notes.emplace_back(format(STR_C("The basic switch of R %.0f m isn't in table 11.9, its limiting curvature isn't checked"), Radius));
-		else
-		{
-			if (branch.sharpest > limit->branch + 1e-9)
-				report.warnings.emplace_back(format(STR_C("The curvature of the diverging track %.3f 1/km is over the limiting %.3f 1/km for the switch of R %.0f m (table 11.9)"), branch.sharpest * 1000.0, limit->branch * 1000.0, Radius));
-			if (main.sharpest > kStraight && 1.0 / main.sharpest < limit->main - 1e-6)
-				report.warnings.emplace_back(format(STR_C("The main track bent to R %.0f m, below the least %.0f m for the switch of R %.0f m (table 11.9)"), 1.0 / main.sharpest, limit->main, Radius));
-		}
-		// 1:9 itself is bent, as the Rz 300-1:9 of table 11.9; the ratio may come from the angle of the tracks, a bit off the catalogue,
-		// 1:9.403 told from 1:9.51 by half of what keeps them apart
-		if (Ratio > 0.0 && (Ratio < 8.95 || std::abs(Ratio - 9.403) < 0.05))
-			report.warnings.emplace_back(format(STR_C("A switch of 1:%.3f isn't bent in the running and the main tracks: none of 1:9.403 nor steeper than 1:9 (11.4 pkt 4)"), Ratio));
-		// the basic switches of table 11.9 have the curve of the diverging track running through the frog; one with a straight frog is
-		// bent up to the frog, the frog and both tracks over it straight, the curvature jumping there
-		if (Straight > 0.5)
-			report.warnings.emplace_back(format(STR_C("Bent up to the frog, as the DB bends the switches with a straight frog: both tracks keep straight over its last %.1f m, the curvature jumps there; table 11.9 lists no such bent switch"), Straight));
-	}
+		checkBent(report, main, branch, Radius, Ratio, Straight);
 
 	check_cant(Line, From, To, report.curved, report.cant_start, report.cant_end, report.notes, report.warnings);
 	return report;
@@ -210,7 +235,7 @@ switch_report check(std::vector<track_point> const &Main, std::vector<track_poin
 slip_report check_slip(std::vector<std::vector<track_point>> const &Tracks, std::vector<std::vector<track_point>> const &Curves, std::vector<track_point> const &Line, double const From, double const To)
 {
 	slip_report report;
-	if (Tracks.size() < 2 || Line.size() < 2 || std::any_of(Tracks.begin(), Tracks.end(), [](std::vector<track_point> const &Track) { return Track.size() < 2; }))
+	if (Tracks.size() < 2 || Line.size() < 2 || std::ranges::any_of(Tracks, [](std::vector<track_point> const &Track) { return Track.size() < 2; }))
 		return report;
 	// the curvatures counted positive the way the line turns, as the first track goes along it
 	auto const sign{(Line.back().heading - Line.front().heading < 0.0 ? -1.0 : 1.0) * (To >= From ? 1.0 : -1.0)};
@@ -268,8 +293,8 @@ exit_report check_exit(double const Curvature, double const Straight, std::vecto
 {
 	exit_report report;
 	// table 9.15 and table 9.16, track connections
-	report.allowed = Speed <= 60.0 ? 130.0 : Speed <= 100.0 ? 100.0 : Speed <= 160.0 ? 80.0 : 60.0;
-	report.element = Speed <= 60.0 ? 6.0 : Speed <= 100.0 ? 0.15 * Speed : 0.25 * Speed;
+	report.allowed = allowedDeficiency(Speed);
+	report.element = leastElement(Speed);
 	// mm of the cant deficiency the change of the curvature makes at once: 11.8 V^2 / R at the standard gauge
 	auto const sudden = [&](double const Before, double const After) { return Gauge * Speed * Speed / (9.81 * 3.6 * 3.6) * std::abs(After - Before); };
 	// 1/m, a change of the curvature as large at once is a sudden one
@@ -284,14 +309,14 @@ exit_report check_exit(double const Curvature, double const Straight, std::vecto
 	auto curvature{Curvature};
 	if (Straight > 0.0 && std::abs(Curvature) > kSudden)
 	{
-		changes.push_back({-Straight, Curvature, 0.0});
+		changes.emplace_back(-Straight, Curvature, 0.0);
 		curvature = 0.0;
 	}
 	double along{0.0};
 	for (auto const &[length, start, end] : Line)
 	{
 		if (std::abs(start - curvature) > kSudden)
-			changes.push_back({along, curvature, start});
+			changes.emplace_back(along, curvature, start);
 		curvature = end;
 		along += length;
 	}

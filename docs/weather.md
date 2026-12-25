@@ -56,6 +56,7 @@ reference (see `elevation`).
 | `elevation m` | world height (y) of the ground the heights of the weather are counted from. By default the ground under the camera where the simulation starts; give it for hilly sceneries, so the clouds and the valley fog stay at the same height whichever place the simulation starts at |
 | `seed n` | another arrangement of the clouds |
 | `snowcover depth [drift [loose]]` | snow lying from the start: its depth over open flat ground in metres, how far the wind has worked it into drifts (0..1, by default 0.5, the drifts turned to the wind at the ground of the section) and how much of it the wind can still carry (0..1, by default 0.5). Applied once: a later change of the weather keeps the snow as it lies then |
+| `ice thickness [snow]` | ice on the water from the start: its thickness on still water in metres (flowing water gets what the same frost makes on it; 0: open water) and the snow lying on it in metres, none by default. Without the entry the ice is the one the climate of the place makes up to the day. Applied once: a later change of the weather keeps the ice as it is then, and the first report of the live weather replaces it with the ice of the days before at the place |
 
 What each genus looks like:
 
@@ -146,7 +147,8 @@ spread of the temperature and the dew point gives, the middle and the high ones,
 Open-Meteo.com (CC BY 4.0)"): the free API of Open-Meteo is for non-commercial use, its data under CC BY 4.0, which asks for the
 source to be named where they're shown, and it takes fewer than 10 000 calls a day, 5 000 an hour and 600 a minute from one user.
 One simulator fetches at most one report a minute (`weather.live.interval` 60..300 s of real time, the retry after a minute), so it
-stays far within them.
+stays far within them. The first fetch of a scenery also asks for the lowest and the highest temperatures of the 92 days before,
+which the ice on the water comes from; the later ones ask for the weather of now only.
 
 ## Snow lying
 
@@ -163,12 +165,13 @@ The snow falls, lies, drifts and melts with the weather (`environment/snowcover.
 - the ice on the wires grows too: the glaze of freezing rain, the rime of a freezing fog or of saturated air in the wind and a sleeve of wet snow, with
   its thickness and density. Nothing reads it yet; it is there for the look of the catenary and the contact of the pantographs.
 
-The OpenGL 4.6 renderer draws the snow with `gfx.snow drifts` (or `surfaces`, see below). It is off by default (`gfx.snow no`):
-the existing sceneries look as they did until the player turns it on. `gfx.snow` is for the OpenGL 4.6 renderer only: the Vulkan
-renderer draws no lying snow, and with it the key changes nothing, nor is the surface for the snow worked out. The snow in the
-physics (`physics.snow`, off by default too: the snow lying on the tracks holds the trains back) is the same with either renderer.
+Both renderers, OpenGL 4.6 and Vulkan, draw the snow with `gfx.snow drifts` (or `surfaces`, see below), the same way and from the
+same shaders (`snow.glsl`, `snow_drift.comp`, `snow_settle.comp`, `snow_surface.*` of `shaders/ogl46/` and `shaders/vk14/`;
+what is worked out when is `gfx::SnowDrifts` of `rendering/common/snowdrifts.h`). It is off by default (`gfx.snow no`): the
+existing sceneries look as they did until the player turns it on. The snow in the physics (`physics.snow`, off by default too: the
+snow lying on the tracks holds the trains back) is the same with either renderer.
 
-What the OpenGL 4.6 renderer draws:
+What the renderers draw:
 
 - on every surface lit in the open, by how much it faces the sky and how deep the snow is: thin snow lies in patches on flat ground
   only, deeper snow on steeper slopes too. Nothing lies under a roof, a bridge or in a tunnel, inside the cabs and the interiors,
@@ -192,9 +195,9 @@ The drifts are worked out on the gpu again only when something they're made of c
 the tracks), the snow (its depth, the drifting, its wind) or the place of the camera (4 texels on). Then a quarter of the maps a
 frame, all of them in 4 frames, and at once the first time and after a jump of the camera. The surface of the drifts is drawn by
 blocks of 16 x 16 texels, the ones out of the view left out. The debug panel shows the gpu time of the last quarter worked out and
-of the last surface drawn.
+of the last surface drawn (the Vulkan renderer: the passes `snow drifts` and `snow` of its gpu times).
 
-With `gfx.wetsurfaces yes` (off by default) the OpenGL 4.6 renderer shows the water and the ice the weather leaves on the
+With `gfx.wetsurfaces yes` (off by default) both renderers show the water and the ice the weather leaves on the
 surfaces in the open, as the physics has them on the rails: darker and glossier where wet, glassy where iced; none under a roof, a
 bridge, in a tunnel or under the snow.
 
@@ -272,6 +275,31 @@ machine: it changes nothing in the simulation.
 A test run (`--test`) turns the same settings off, so the `eu07.ini` of whoever runs a scenario test doesn't decide its result:
 the live weather would put the date and the clock of the system in place of the scenario's, a random preset would change the run,
 the weather in the physics the braking and the adhesion the test checks.
+
+## Fog over the water
+
+Apart from the fog of the weather, the simulation keeps the fog which rises over the rivers, the ponds and the lakes
+(`environment/waterfog.h`), from the air of the weather and the temperature of the water (`environment/waterice.h`: the water
+follows the air of the days before, a pond over about two days, a river over about five). Nothing draws it yet and nothing in
+the vehicles or the drivers reads it; the **Weather** window shows it.
+
+- The steam fog comes over water warmer than the air, where the air saturated at the water, mixed with the colder air over it,
+  holds more vapour than it can: over any warmer water in saturated air, and in drier air only over water warm enough (about
+  4.5 degrees warmer than air of 2 degrees at a humidity of 95%, 6 at 90%, 8.5 at 80%, 10 at 70%). It is the fog of the autumn
+  dawns over a river still warm, and of a frost coming over open water. A strong wind leaves less of it, the ice none.
+- The fog of the valleys comes in a clear night with little wind (up to about 2.5 m/s, none of it left at 5 m/s), as the air cools
+  past the dew point it had, and goes with the wind, under the clouds, in the rain and as the day warms the air up. It needs the
+  moisture of the air described (a dew point, a humidity, a report with one, the climate, the live weather): without it the air
+  is never taken past its dew point, and only a mist comes.
+
+The numbers of the two fogs (how thick, how deep, how fast they come and go) are starting values.
+
+With `gfx.water.fog yes` in `eu07.ini` (`no` by default) the simulation also keeps a map of the water around the camera
+(`environment/watermap.h`, `rendering/common/watersurroundings.h`), which will tell the renderers where that fog lies: a square
+of 2560 m in cells of 8 m, each with the distance to the nearest water (up to 400 m) and the level of that water. The water is
+what the scenery draws with the `water` and `water_specgloss` shaders, where it lies nearly flat, and the bodies of water of the
+heightmap terrain; water which is a part of a model isn't found. The map is made anew as the camera goes 320 m from its middle,
+and when the water around changed. The **Weather** window shows the water found at the camera. Nothing is drawn of it yet.
 
 ## Changing the weather while the simulation runs
 

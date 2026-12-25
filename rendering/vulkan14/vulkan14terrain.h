@@ -31,7 +31,7 @@ class terrain_materials : public gfx::terrain_materials
 	// image Source sampled with Sampler
 	using copy_draw = std::function<void(command_stream *Commands, VkImageView Target, VkFormat Format, VkExtent2D Extent, VkImageView Source, VkSampler Sampler)>;
 
-	terrain_materials(material_manager &Materials, texture_bank &Textures) : gfx::terrain_materials(Materials, Textures) {}
+	using gfx::terrain_materials::terrain_materials;
 	~terrain_materials() override;
 	terrain_materials(terrain_materials const &) = delete;
 	terrain_materials &operator=(terrain_materials const &) = delete;
@@ -56,7 +56,7 @@ class terrain_materials : public gfx::terrain_materials
 	void gpu_storage(texture_array const &Array, int const Layers, bool const Fresh) override;
 	void gpu_blank(slot const &Slot) override;
 	void gpu_weights(texture_handle const Texture, int const Side, std::uint8_t const *Texels) override;
-	void gpu_table(texture_handle const Texture, float const *Table) override;
+	void gpu_table(texture_handle const Texture, float const *Table, int const Width, int const Height) override;
 	void gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples) override;
 	void gpu_begin_copies() override;
 	void gpu_copy(texture_array const &Array, int const Layer, texture_source *Source, std::array<float, 4> const &Default) override;

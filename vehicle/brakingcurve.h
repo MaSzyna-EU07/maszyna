@@ -57,6 +57,11 @@ bool brake_acting(double Trainbrakeposition, double Localbrakeposition);
 // zero, as in shunting) it is the constant deceleration over the distance left
 double demand(approach const &Approach, brake_table const *Pneumatictable);
 
+// distance [m] a shunting train runs at Velocity [km/h] before an independent brake worked by time, whose cylinder fills
+// seconds after the handle is moved, gets hold of it: the final approach to a stop begins that much sooner. Braking: the
+// brake is on already; the distance is then no shorter than at 10 km/h, or the brake would be let off as it slows the train
+double fill_run(double Velocity, bool Braking);
+
 // whether a train in the final approach to a stop, down a gradient, stops where it is rather than creeps on to the
 // point it aims at: down to walking pace (Velocity [km/h]) within the last metres short of that point, or past it
 // (Room [m], negative past it), on a descent (Gravity [m/s2], positive downhill). there the demand of the curve is

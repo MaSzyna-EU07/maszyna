@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 
 #include <format>
+#include <memory>
+#include <utility>
 
 namespace crew {
 
@@ -95,7 +97,7 @@ void remove_driver(TDynamicObject &Vehicle) {
 		handover::release_ai_controls(occupied, controlling);
 		occupied.SetCabOccupied(0);
 	}
-	Vehicle.Mechanik = nullptr;
+	std::unique_ptr<TController> const owned{std::exchange(Vehicle.Mechanik, nullptr)}; // deletes the driver at the end
 	auto released{0};
 	for (auto *other : simulation::Vehicles.sequence()) {
 		if (other->ctOwner == leaving) {
@@ -104,7 +106,6 @@ void remove_driver(TDynamicObject &Vehicle) {
 		}
 	}
 	WriteLog(std::format("Crew: [{}] the driver was in charge of {}{}", Vehicle.name(), released, released == 1 ? " vehicle" : " vehicles"));
-	delete leaving;
 }
 
 } // namespace

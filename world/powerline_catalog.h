@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 // An entry with check="..." holds a value the source doesn't give (estimated, or measured off a drawing): the editor
 // marks it. Code independent of the rest of the simulator (the standard library only).
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -173,6 +174,26 @@ enum class FluxKind
 	lamp // what its lamp gives; the luminaire gives less by its light output ratio
 };
 
+// which way a model of a luminaire which isn't a module lies in its own axes: the axis from its spigot to its far end
+enum class FitAxis
+{
+	plus_x,
+	minus_x,
+	plus_y,
+	minus_y
+};
+
+// how a model of the game which isn't made as a module of a luminaire is hung on the end of an arm (fit_axis= and the
+// keys after it): turned round its upright till its axis runs along the arm, its spigot on the end of the arm. Its lit
+// part shows with the light on, its unlit one with the light off (none: the model is the same either way)
+struct LampFit
+{
+	FitAxis axis{FitAxis::plus_x};
+	std::array<double, 3> spigot{}; // m, in the axes of the model (its z up)
+	std::string lit; // the name of the part, as the model writes it
+	std::string unlit;
+};
+
 struct Luminaire
 {
 	EntryInfo info;
@@ -195,6 +216,15 @@ struct Luminaire
 	// the share of the flux of its lamp the luminaire gives out (light output ratio), for a flux given as the lamp's; none:
 	// the sheet doesn't give it, and the flux is taken as it is
 	std::optional<double> lor;
+	// the model of the scenery the luminaire is drawn with, in models/ without its extension, where the game has it: a
+	// module hung on the end of the arm by its root (p1), turned by (p2) and lighting as light_on(p3) / light_off(p3), as
+	// the street lamps of models/elektryczne/latarnie_cnodax are. Empty: the body is drawn as a box of its size
+	std::string model;
+	std::string skin; // the texture handed to the module as (p4), when it takes one
+	// the model isn't a module but a model of its own, hung on the arm as this says (a set's luminaire added in the editor)
+	std::optional<LampFit> fit;
+	// the colour of its light (0..255), where its lamp isn't of the colour of its colour temperature (mercury: greenish)
+	std::optional<std::array<int, 3>> colour;
 };
 
 enum class PoleFamily
@@ -248,11 +278,13 @@ struct Clearance
 	double height{0.0}; // m
 };
 
-// what went wrong in a line of the catalogue, or what may be: its line and what of it
+// what went wrong in a line of the catalogue, or what may be: its line and what of it, and the catalogue beside the
+// models it's in (ParseBeside()), empty for the game's own
 struct Remark
 {
 	std::size_t line{0};
 	std::string text;
+	std::string file;
 };
 
 class Catalog
@@ -263,6 +295,10 @@ class Catalog
 	// reads the lines of a catalogue given as a text. A catalogue is read once: the pointers Find* gives stay valid for as
 	// long as it does; another file, or the same one read again, goes into a catalogue of its own (an error otherwise)
 	void Parse(std::string_view Text);
+	// reads a catalogue beside the models of a set (models/<set>/powerline_catalog.txt), after the game's own: its sources
+	// and luminaires, entries of other kinds skipped with a warning. Its remarks name File. Read before anything is looked
+	// up in the catalogue: what Find* gave before may move
+	void ParseBeside(std::string_view Text, std::string_view File);
 
 	std::vector<Source> const &Sources() const
 	{
@@ -343,6 +379,8 @@ class Catalog
   private:
 	struct Line;
 
+	// the lines of a text, then the sources they name
+	void parseLines(std::string_view Text);
 	void parseLine(std::string_view Text, std::size_t Number);
 	void addSource(Line &Entry);
 	void addSpun(Line &Entry);
@@ -377,6 +415,15 @@ class Catalog
 	std::vector<Remark> warningList;
 	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read
 	bool read{false}; // Parse() has been: the catalogue is read once
+	bool beside{false}; // a catalogue beside the models is read: sources and luminaires only
 };
+
+// fit_axis= of the axis: +x, -x, +y, -y
+std::string_view FitAxisText(FitAxis Axis);
+// the line of a catalogue the source is read from (a quote in its texts made an apostrophe)
+std::string SourceLine(Source const &Entry);
+// the line of a catalogue the luminaire is read from: its sizes and its spigot in whole millimetres, the keys it has
+// nothing for left out
+std::string LuminaireLine(Luminaire const &Entry);
 
 } // namespace powerline

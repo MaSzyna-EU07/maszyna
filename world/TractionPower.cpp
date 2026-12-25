@@ -17,7 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TractionPower.h"
 
 #include "utilities/parser.h"
+#include "world/TractionReading.h"
 #include "utilities/Logs.h"
+#include <format>
 
 //---------------------------------------------------------------------------
 
@@ -33,33 +35,25 @@ void TTractionPowerSource::Init(double const u, double const i)
 
 bool TTractionPowerSource::Load(cParser *parser) {
 
-    parser->getTokens( 10, false );
-    *parser
-        >> m_area.center.x
-        >> m_area.center.y
-        >> m_area.center.z
-        >> NominalVoltage
-        >> VoltageFrequency
-        >> InternalRes
-        >> MaxOutputCurrent
-        >> FastFuseTimeOut
-        >> FastFuseRepetition
-        >> SlowFuseTimeOut;
+    // the words of the statement, read as the check of the records of the world source reads them (world/TractionReading.h)
+    traction_reading::PowerSource source;
+    static_cast<void>( traction_reading::ReadPowerSource( *parser, source ) );
+    m_area.center = source.location;
+    NominalVoltage = source.voltage;
+    VoltageFrequency = source.frequency;
+    InternalRes = source.resistance;
+    MaxOutputCurrent = source.current;
+    FastFuseTimeOut = source.fastFuseTime;
+    FastFuseRepetition = source.fastFuseRepetition;
+    SlowFuseTimeOut = source.slowFuseTime;
 
-    std::string token { parser->getToken<std::string>() };
-    if( token == "recuperation" ) {
+    if( source.mode == "recuperation" ) {
         Recuperation = true;
     }
-    else if( token == "section" ) {
+    else if( source.mode == "section" ) {
         // odłącznik sekcyjny
         // nie jest źródłem zasilania, a jedynie informuje o prądzie odłączenia sekcji z obwodu
         bSection = true;
-    }
-    // skip rest of the section
-    while( false == token.empty()
-        && token != "end" ) {
-
-        token = parser->getToken<std::string>();
     }
 
     if( InternalRes < 0.1 ) {
@@ -84,10 +78,10 @@ bool TTractionPowerSource::Update(double dt)
         if (FuseCounter > FastFuseRepetition) {
 
             SlowFuse = true;
-            ErrorLog( "Power overload: \"" + m_name + "\" disabled for " + std::to_string( SlowFuseTimeOut ) + "s" );
+            ErrorLog( std::format( "Power overload: \"{}\" disabled for {:f}s", m_name, SlowFuseTimeOut ) );
         }
         else {
-            ErrorLog( "Power overload: \"" + m_name + "\" disabled for " + std::to_string( FastFuseTimeOut ) + "s" );
+            ErrorLog( std::format( "Power overload: \"{}\" disabled for {:f}s", m_name, FastFuseTimeOut ) );
         }
 
         FuseTimer = 0;
@@ -214,7 +208,7 @@ TTractionPowerSource::export_as_text_( std::ostream &Output ) const {
 
 // legacy method, calculates changes in simulation state over specified time
 void
-powergridsource_table::update( double const Deltatime ) {
+powergridsource_table::update( double const Deltatime ) const {
 
     for( auto *powersource : m_items ) {
         powersource->Update( Deltatime );

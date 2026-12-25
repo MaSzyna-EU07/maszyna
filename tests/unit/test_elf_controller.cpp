@@ -23,6 +23,24 @@ namespace {
 // loader fixes up
 enum class data { plain, emergency, emergency_old_layout };
 
+// the data of the given kind written into the definition of a car: the delay of the holding brake, the emergency brake position of the
+// controller and, with the key only, the direction changing position of the cars with a cab
+void configure_car(auto &Definition, data const Units, char const *Car, std::optional<double> const &HoldingBrakeDelay) {
+	if (HoldingBrakeDelay.has_value()) {
+		Definition.set("Cntrl", "SBDReleaseDelay", *HoldingBrakeDelay);
+	}
+	if (Units != data::plain) {
+		Definition.set("Cntrl", "EIMCtrlMainEmergency", "Yes");
+	}
+	if (Units == data::emergency) {
+		Definition.set("Cntrl", "MCPN", 5);
+		if (std::string{Car} != "elf_v1/21we-b") {
+			// the cars with a cab have it, at neutral: 3 before, one up with the key
+			Definition.set("Cntrl", "DirChangeMaxPos", 4);
+		}
+	}
+}
+
 // three-car Elfs coupled into one train, of the given data each, ready to run, standing with their brakes
 // released and the driver in the front cab of the head car of the first one, which also drives (the
 // controller's eimic is worked out there)
@@ -33,19 +51,7 @@ struct elf {
 		for (auto const units : Units) {
 			for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
 				auto cardefinition{definition::fiz(car)};
-				if (HoldingBrakeDelay.has_value()) {
-					cardefinition.set("Cntrl", "SBDReleaseDelay", *HoldingBrakeDelay);
-				}
-				if (units != data::plain) {
-					cardefinition.set("Cntrl", "EIMCtrlMainEmergency", "Yes");
-				}
-				if (units == data::emergency) {
-					cardefinition.set("Cntrl", "MCPN", 5);
-					if (std::string{car} != "elf_v1/21we-b") {
-						// the cars with a cab have it, at neutral: 3 before, one up with the key
-						cardefinition.set("Cntrl", "DirChangeMaxPos", 4);
-					}
-				}
+				configure_car(cardefinition, units, car, HoldingBrakeDelay);
 				unit.add(cardefinition, unit.size() == 0 ? 1 : 0);
 			}
 		}
@@ -171,7 +177,7 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency leaves DirChangeMaxPos of the fi
 
 TEST_CASE("elf controller: the reverser works at the neutral shifted by EIMCtrlMainEmergency") {
 	// the key added to the old files, DirChangeMaxPos=3 in them
-	elf unit{{data::emergency_old_layout}};
+	elf unit({data::emergency_old_layout});
 	REQUIRE(unit.ready);
 	auto &physics{unit.cab()};
 	REQUIRE(physics.MainCtrlPos() == physics.MainCtrlNoPowerPos());
@@ -395,7 +401,7 @@ TEST_CASE("elf holding brake: SBDReleaseDelay holds it for that long of a demand
 
 TEST_CASE("elf holding brake: the controller held at power") {
 	SUBCASE("without SBDReleaseDelay the brake lets go at the first step of the power position, at 1%") {
-		elf unit{{data::plain}};
+		elf unit({data::plain});
 		REQUIRE(unit.ready);
 		auto const release{release_time(unit, 5.0, [&unit](double) { unit.set_controller(4); })};
 		CHECK(release == doctest::Approx(0.0));
@@ -484,7 +490,7 @@ TEST_CASE("elf holding brake: the train doesn't move before the brake lets go, a
 	// the driver and the AI both put the controller to power and keep it there: TController::CheckTimeControllers()
 	// drops it to holding the power once there's a demand, but IncSpeedEIM() puts it back to power in the same update
 	// of the AI, so the physics sees it held
-	elf now{{data::plain}};
+	elf now({data::plain});
 	elf delayed{{data::plain}, elf_delay};
 	REQUIRE(now.ready);
 	REQUIRE(delayed.ready);
@@ -518,7 +524,7 @@ TEST_CASE("elf holding brake: the flick to power doesn't move the train before t
 TEST_CASE("elf holding brake: the force of the motors at 1% against the holding brake") {
 	// the numbers for the report: the holding force of the train (SBD times its mass), and what the motors of the cab
 	// car make at the 1% of the first step of the controller with no brake holding them back
-	elf unit{{data::plain}};
+	elf unit({data::plain});
 	REQUIRE(unit.ready);
 	auto const &cab{unit.cab()};
 	auto mass{0.0};

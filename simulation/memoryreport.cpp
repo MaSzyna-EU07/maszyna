@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/scenerychunks.h"
 #include "simulation/logicregions.h"
+#include "rendering/common/memoryreport.h"
 #include "model/MdlMngr.h"
 #include "model/AnimModel.h"
 #include "audio/audiorenderer.h"
@@ -242,7 +243,12 @@ log_memory_report( std::string_view const When ) {
     auto const program { program_memory_report() };
     // with world.binary: the regions of the logic, which it is to be loaded by. only here, as the panel's report every 2 s would walk
     // all the tracks and events each time
+    // the shapes in the compact layout, those from the cache of the shapes among them
+    std::string compact;
+    for( auto const &line : gfx::CompactShapeLines() ) {
+        compact += line + "\n";
+    }
     WriteLog( std::format(
-        "memory {}:\n{}{}{}{}{}{}", When, process_memory_line( process ), heap.text, renderer.text, program.text,
+        "memory {}:\n{}{}{}{}{}{}{}", When, process_memory_line( process ), heap.text, renderer.text, program.text, compact,
         simulation::logic_regions_report(), accounted_memory_line( process, renderer.accounted + program.accounted ) ) );
 }

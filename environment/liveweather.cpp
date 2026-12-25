@@ -39,7 +39,7 @@ bool live_weather::active()
 	return (Global.WeatherMode == global_settings::weather_mode::live) && georeference::scenery_origin().has_value() && available();
 }
 
-void live_weather::request(glm::dvec2 const &Place)
+void live_weather::request(glm::dvec2 const &Place, bool const Days)
 {
 	if (busy() || (false == available()))
 		return;
@@ -47,13 +47,13 @@ void live_weather::request(glm::dvec2 const &Place)
 	join();
 	m_stop = std::make_shared<std::atomic<bool>>(false);
 	auto const stop{m_stop};
-	std::packaged_task<report()> fetch([Place, stop]() {
+	std::packaged_task<report()> fetch([Place, Days, stop]() {
 		editor_http::client client;
 		std::vector<std::uint8_t> body;
 		std::string error;
 		report result;
 		result.place = Place;
-		if (false == client.get(url(Place), body, error, [stop]() { return stop->load(); }))
+		if (false == client.get(url(Place, Days), body, error, [stop]() { return stop->load(); }))
 		{
 			result.error = error.empty() ? "the fetch failed" : error;
 			return result;
@@ -61,7 +61,7 @@ void live_weather::request(glm::dvec2 const &Place)
 		return read(std::string(body.begin(), body.end()), Place);
 	});
 	m_fetch = fetch.get_future();
-	m_thread = std::thread(std::move(fetch));
+	m_thread = std::jthread(std::move(fetch));
 }
 
 void live_weather::join()

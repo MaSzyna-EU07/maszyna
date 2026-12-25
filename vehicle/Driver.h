@@ -9,12 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <string>
 #include <string_view>
 #include "utilities/Classes.h"
 #include "utilities/utilities.h"
 #include "physics/vehicletypes.h"
+#include "physics/components/fieldshuntbutton.h"
 #include "vehicle/driverorders.h"
 #include "audio/sound.h"
 #include "vehicle/DynObj.h"
@@ -25,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
+#include "vehicle/ainotching.h"
 
 auto const EU07_AI_ACCELERATION = 0.05;
 auto const EU07_AI_NOACCELERATION = -0.05;
@@ -37,13 +40,8 @@ auto const EU07_AI_SANDEDSTARTVELOCITY = 15.0; // [km/h] a start that slipped ke
 
 
 // the signals the map asks the driver to show (SetSignal)
-enum TSignals
-{
-	Signal_START = 30,
-	Signal_Pc6 = 30,
-	Signal_A1 = 31,
-	Signal_MAX = 31
-};
+inline constexpr int Signal_Pc6{30};
+inline constexpr int Signal_A1{31};
 
 // what the driver keeps in mind about the movement of the train: each a condition of its own, set and cleared on its own
 struct DrivingFlags
@@ -78,7 +76,7 @@ struct DrivingFlags
     std::vector<std::string_view> ActiveNames() const;
 };
 
-enum TStopReason
+enum class TStopReason
 { // powód zatrzymania, dodawany do SetVelocity 0 - w zasadzie do usunięcia
     stopNone, // nie ma powodu - powinien jechać
     stopSleep, // nie został odpalony, to nie pojedzie
@@ -160,6 +158,9 @@ class TSpeedPos
 	bool bMoved{ false }; // czy przesunięty (dotyczy punktu zatrzymania w peronie)
 	double fMoved{ 0.0 }; // ile przesunięty (dotyczy punktu zatrzymania w peronie) 
     bool bSeenAhead{ false }; // the head of the train had it ahead once: only such a point can be passed by the train
+    // physics.derailment new: the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its
+    // own (TController::curveSpeedLimit()), negative for none
+    double curveLimit{ -1.0 };
     glm::dvec3 vPos; // współrzędne XYZ do liczenia odległości
     struct
     {
@@ -175,7 +176,6 @@ class TSpeedPos
         flags = {};
         crossRoute = 0; }
 
-  public:
     TSpeedPos(TTrack *track, double dist, SpeedPointFlags flag);
     TSpeedPos(basic_event *event, double dist, double length, DriverOrders order);
     TSpeedPos() = default;
@@ -189,9 +189,11 @@ class TSpeedPos
     // Standing: the train stands, so an event found behind its head wasn't passed by it
     bool Set(basic_event *e, double d, double length, DriverOrders order = DriverOrder::waitForOrders, bool Standing = false);
     void Set(TTrack *t, double d, SpeedPointFlags f);
+    // the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its own, negative for none
+    void LimitCurve( double Limit );
     std::string TableText() const;
     std::string GetName() const;
-    bool IsProperSemaphor(DriverOrders order = DriverOrder::waitForOrders);
+    bool IsProperSemaphor(DriverOrders order = DriverOrder::waitForOrders) const;
 };
 
 //----------------------------------------------------------------------------
@@ -269,7 +271,6 @@ public:
     using hintpredicate = std::function<bool(float)>; // returns true if action hint can be removed
 
 // methods
-public:
     void Update( double dt ); // uruchamiac przynajmniej raz na sekundę
     void MoveTo( TDynamicObject *to );
     void TakeControl( bool const Aidriver, bool const Forcevehiclecheck = false );
@@ -328,12 +329,15 @@ public:
     door_closure_t ConsistDoorClosure() const { return DoorClosure; }
     bool ConsistConverterOverloaded() const { return IsAnyConverterOverloadRelayOpen; }
     bool ConsistCompressorEnabled() const { return IsAnyCompressorEnabled; }
+    bool ConsistCompressorExplicitlyEnabled() const { return IsAnyCompressorExplicitlyEnabled; } // the automatic ones not counted
     double ConsistLength() const { return fLength; }
     int RadioChannel() const { return iRadioChannel; }
     void SetRadioChannel( int const Channel ) { iRadioChannel = Channel; }
     int Helper() const { return HelperState; }
     // what the driver goes by on the route, for the screens of the cab and the events
     double DesiredVelocity() const { return VelDesired; }
+    // the resultant acceleration the driver wants, gravity included, as it compares it with AbsAccS [m/s2]
+    double DesiredAcceleration() const { return AccDesired + fAccDesiredGravity; }
     double RoadVelocity() const { return VelRoad; }
     double LastLimitVelocity() const { return VelLimitLast; }
     double LastSignalVelocity() const { return VelSignalLast; }
@@ -376,18 +380,17 @@ private:
     void SpeedCntrl( double DesiredSpeed );
     void SetTimeControllers(); /*setting state of time controllers depending of desired action*/
     void CheckTimeControllers(); /*checking state of time controllers to reset them to stable position*/
-    double ESMVelocity( bool Main );
+    double ESMVelocity( bool Main ) const;
     void PrepareDirection();
     bool PrepareHeating();
     // uaktualnia informacje o prędkości
-    void SetVelocity( double NewVel, double NewVelNext, TStopReason r = stopNone );
-    int CheckDirection();
+    void SetVelocity( double NewVel, double NewVelNext, TStopReason r = TStopReason::stopNone );
+    int CheckDirection() const;
     void WaitingSet( double Seconds );
     void DirectionForward( bool forward );
     void ZeroDirection();
     int OrderDirectionChange( int newdir, physics::Vehicle *Vehicle );
     void Lights( int head, int rear );
-    std::string StopReasonText() const;
     double BrakeAccFactor() const;
     // modifies brake distance for low target speeds, to ease braking rate in such situations
     float
@@ -469,6 +472,7 @@ private:
     void adjust_desired_speed_for_limits();
     void set_velocity_for_uncoupling();
     bool increase_train_brake();
+    bool brakesAsLightEngine() const;
     void hold_train_coming_to_stand_uphill();
     void adjust_desired_speed_for_final_approach( double const Vel );
     void adjust_desired_speed_for_braking_curve( double const Vel );
@@ -476,6 +480,8 @@ private:
     void adjust_desired_speed_for_current_speed();
     void adjust_desired_speed_for_braking_test();
     void control_tractive_and_braking_force();
+    // physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle for the steps till its next decision
+    void handRoadDemand();
     void control_releaser();
     void control_main_pipe();
     void update_brake_charging();
@@ -485,9 +491,14 @@ private:
     void control_field_shunting();
     void control_relays();
     void control_motor_connectors();
+    void control_motor_current();
+    void control_overspeed_relay();
+    ai_notching::step overspeed_relay_advice() const;
     void control_tractive_force();
     void increase_tractive_force();
     bool is_too_fast_uphill() const;
+    bool drives_train() const;
+    void control_brake_pipe();
     void control_braking_force();
     // how far short of a stop the AI aims: in train running the middle of the 8-15 m window before a signal,
     // otherwise (a W4 stop point, shunting, coupling) half the minimum proximity distance, as before
@@ -495,11 +506,12 @@ private:
         return ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain) ) && !IsAtPassengerStop ?
             fMinProximityDist + 3.5 :
             0.5 * fMinProximityDist; }
+    // distance to a stop within which the train brakes to a stand, Vel is the present speed in the direction of travel
+    double final_approach_range( double const Vel ) const;
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );
-    void UpdateBrakingHelper();
-    void hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter = 0.f );
+    void hint( driver_hint const Value, hintpredicate const &Predicate, float const Predicateparameter = 0.f );
     void update_hints();
     void remove_hint( driver_hint const Value );
     void remove_train_brake_hints();
@@ -510,6 +522,8 @@ private:
 public:
     // the AI drives, or a human does
     bool AIControllFlag() const { return aiControlled; }
+    // physics.roadsimple: the driver of a road vehicle drives it, its engine running, and handed it what it asks for
+    bool DrivesRoadVehicle() const { return roadDemandHanded && iEngineActive && aiControlled && drivingFlags.primary; }
     // what the overhead line of the track under a vehicle of the consist asks for (TDynamicObject::OverheadTrack()), by the
     // bit of that vehicle: below zero the usual running, above it running without current with the pantographs down, zero
     // running without current with them up
@@ -539,7 +553,6 @@ private:
     int DizelPercentage = 0; // oczekiwane procenty jazdy/hamowania szynobusem
     int DizelPercentage_Speed = 0; // oczekiwane procenty jazdy/hamowania szynobusem w związku z osiąganiem VelDesired
 	double fMedAmax = 0.8; //maximum decceleration when using ep/med brake
-private:
     bool Psyche = false;
     int HelperState = 0; //stan pomocnika maszynisty
     TDynamicObject *pVehicle = nullptr; // pojazd w którym siedzi sterujący
@@ -557,6 +570,8 @@ private:
     BrakingShortfall brakingShortfall;
     uphill_start::Progress uphillStart; // a start uphill, the train brake holding the train until the power does
     SandedStart sandedStart;
+    ai_notching::ammeter motorAmmeter; // the current of the motor groups against the setting of their overcurrent relays
+    double overspeedStepBackTime{ -1.0 }; // when a position was last taken back for the overspeed relay of the excitation
     bool IsConsistReleased = true; // the brakes of the consist are off, the hold of an uphill start not counted
     bool IsConsistCharged = true; // standing, the brake pipe and the auxiliary reservoirs are charged to start (or stopped charging)
     brake_charge::state BrakeCharge; // standing, how the charge of the brakes rose
@@ -598,7 +613,7 @@ private:
     double fOverhead2 = -1.0; // informacja o sposobie jazdy (-1=normalnie, 0=bez prądu, >0=z opuszczonym i ograniczeniem prędkości)
     double fVoltage = 0.0; // uśrednione napięcie sieci: przy spadku poniżej wartości minimalnej opóźnić rozruch o losowy czas
     double fMaxProximityDist = 50.0; // stawanie między 30 a 60 m przed przeszkodą // akceptowalna odległość stanięcia przed przeszkodą
-    TStopReason eStopReason = stopSleep; // powód zatrzymania przy ustawieniu zerowej prędkości // na początku śpi
+    TStopReason eStopReason = TStopReason::stopSleep; // powód zatrzymania przy ustawieniu zerowej prędkości // na początku śpi
     double fVelPlus = 0.0; // dopuszczalne przekroczenie prędkości na ograniczeniu bez hamowania
     double fVelMinus = 0.0; // margines obniżenia prędkości, powodujący załączenie napędu
     double fWarningDuration = 0.0; // ile czasu jeszcze trąbić
@@ -620,8 +635,8 @@ private:
     // dla fBrake_aX:
     // indeks [0] - wartości odpowiednie dla aktualnej prędkości
     // a potem jest 20 wartości dla różnych prędkości zmieniających się co 5 % Vmax pojazdu obsadzonego
-    double fBrake_a0[ BrakeAccTableSize + 1 ] = { 0.0 }; // opóźnienia hamowania przy ustawieniu zaworu maszynisty w pozycji 1.0
-    double fBrake_a1[ BrakeAccTableSize + 1 ] = { 0.0 }; // przyrost opóźnienia hamowania po przestawieniu zaworu maszynisty o 0,25 pozycji
+    std::array<double, BrakeAccTableSize + 1> fBrake_a0{}; // opóźnienia hamowania przy ustawieniu zaworu maszynisty w pozycji 1.0
+    std::array<double, BrakeAccTableSize + 1> fBrake_a1{}; // przyrost opóźnienia hamowania po przestawieniu zaworu maszynisty o 0,25 pozycji
     double BrakingInitialLevel{ 1.0 };
     double BrakingLevelIncrease{ 0.25 };
     double ReactionTime = 0.0; // czas reakcji Ra: czego i na co? świadomości AI
@@ -649,8 +664,8 @@ private:
 // orders
 // methods
 public:
-    void PutCommand( std::string NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = stopComm );
-    bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = stopComm );
+    void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = TStopReason::stopComm );
+    bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = TStopReason::stopComm );
     // a new timetable read from its text, as the command Timetable gives one from a file: Speed and Shift are the two
     // values of the command, Location the place which gives it. returns: the conversion error, 0 when read
     int PutTimetableText( std::string_view Text, double Speed, double Shift, glm::dvec3 const *Location );
@@ -670,7 +685,7 @@ private:
     void OrderCheck();
     void OrdersInit( double fVel );
     void OrdersClear();
-    void OrdersDump( std::string const Neworder, bool const Verbose = true );
+    void OrdersDump( std::string const &Neworder, bool const Verbose = true ) const;
     std::string Order2Str( DriverOrders Order ) const;
     // the parts of PutCommand() and OrdersInit()
     void startTimetable( std::string &newCommand );
@@ -696,23 +711,23 @@ private:
 // members
     std::string m_assignment;
     glm::dvec3 vCommandLocation; // polozenie wskaznika, sygnalizatora lub innego obiektu do ktorego odnosi sie komenda // NOTE: not used
-    DriverOrders OrderList[ maxorders ]; // lista rozkazów
-    int OrderPos = 0,
-        OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
+    std::array<DriverOrders, maxorders> OrderList; // lista rozkazów
+    int OrderPos = 0;
+    int OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
 
 // scantable
 // methods
 public:
-    int CrossRoute( TTrack *tr );
+    int CrossRoute( TTrack const *tr );
     inline void MoveDistanceAdd( double distance ) {
         dMoveLen += distance * iDirection;
     } //jak jedzie do tyłu to trzeba uwzględniać, że distance jest ujemna
 private:
     // Ra: metody obsługujące skanowanie toru
-    std::vector<basic_event *> CheckTrackEvent( TTrack *Track, double const fDirection ) const;
-    bool TableAddNew();
+    std::vector<basic_event *> CheckTrackEvent( TTrack const *Track, double const fDirection ) const;
+    void TableAddNew();
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
-    void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
+    void TableTraceRoute( double fDistance, TDynamicObject *scannedVehicle );
     void TableCheck( double fDistance );
     // the parts of TableTraceRoute() and TableCheck()
     struct RouteTraceState;
@@ -720,11 +735,17 @@ private:
     void dropStaleTableIndex( std::size_t &index, std::string_view const name, double const scanDistance ) const;
     bool traceRouteContinue( RouteTraceState &state );
     void traceRouteStopSignal( RouteTraceState &state, TSpeedPos const &newSpeedPoint );
-    void traceRouteForwardSignal( TSpeedPos &newSpeedPoint );
+    void traceRouteForwardSignal( TSpeedPos const &newSpeedPoint );
     void traceRouteEvent( RouteTraceState &state, basic_event *event );
     void traceRouteEvents( RouteTraceState &state );
     void traceRouteCrossing( RouteTraceState &state );
     void traceRouteNewTrack( RouteTraceState &state );
+    // physics.derailment new: the speed limit [km/h] the AI keeps to on the curve of a rail track without a limit of its
+    // own, the lowest the vehicles of the consist take there (derailment::curve_limit()); negative for none: a human
+    // driver, another model of the derailment, a track with a limit, a straight one, a switch or a road
+    double curveSpeedLimit( TTrack const &Track ) const;
+    // sets the limits of curveSpeedLimit() on the track points of the speed table anew, for the consist and driver it has now
+    void limitCurves();
     void traceRouteNextTrack( RouteTraceState &state );
     void traceRouteEnd( RouteTraceState const &state );
     void tableRescanFrom( int const index, double const scanDistance );
@@ -810,18 +831,14 @@ private:
     }
     std::size_t TableSize() const { return sSpeedTable.size(); }
     void TableClear();
-    int TableDirection() { return iTableDirection; }
+    int TableDirection() const { return iTableDirection; }
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
-    bool IsOccupiedByAnotherConsist( TTrack *Track, double const Distance = 0 );
+    bool IsOccupiedByAnotherConsist( TTrack const *Track, double const Distance = 0 ) const;
     bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
-    basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
+    basic_event *CheckTrackEventBackward( double fDirection, TTrack const *Track, TDynamicObject const *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
-    void SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos );
     TCommandType BackwardScan( double const Range );
     std::string TableText( std::size_t const Index ) const;
-/*
-    void RouteSwitch(int d);
-*/
 // members
     int iLast{ 0 }; // ostatnia wypełniona pozycja w tabeli <iFirst (modulo iSpeedTableSize)
     int iTableDirection{ 0 }; // kierunek zapełnienia tabelki względem pojazdu z AI
@@ -850,10 +867,12 @@ private:
     bool isPointLimitDone( point_limit const &limit, glm::dvec3 const &travel ) const;
     TDynamicObject const *m_pointlimitsvehicle { nullptr }; // the vehicle whose movement moves the points
     glm::dvec3 m_pointlimitsposition { 0.0 }; // where it was at the last update
-    TDynamicObject const *m_pointlimitsends[ 2 ] { nullptr, nullptr }; // the end vehicles of the consist at the last update
+    std::array<TDynamicObject const *, 2> m_pointlimitsends { nullptr, nullptr }; // the end vehicles of the consist at the last update
     double m_pointlimitslength { 0.0 }; // and its length
     basic_event *eSignNext = nullptr; // sygnał zmieniający prędkość, do pokazania na [F2]
     neighbour_data Obstacle; // nearest vehicle detected ahead on current route
+    // a road vehicle: how far its front is short of the nearest level crossing ahead a train keeps closed (crossing_yield)
+    std::optional<double> closedCrossing;
 
 // timetable
 // methods
@@ -861,7 +880,6 @@ public:
     const std::string &TrainName() const;
     Mtable::TTrainParameters const & TrainTimetable() const;
 private:
-    std::string Relation() const;
     std::string NextStop() const;
     // tests whether the train is delayed and sets accordingly a driving flag
     void UpdateDelayFlag();
@@ -906,6 +924,7 @@ private:
     int iVehicles = 0; // ilość pojazdów w składzie
     int ControlledEnginesCount{ 0 }; // number of powered vehicles under driver's control
     bool iEngineActive{ false }; // ABu: Czy silnik byl juz zalaczony
+    bool roadDemandHanded{ false }; // physics.roadsimple: handRoadDemand() made at least once with the engine running
     bool IsPassengerTrain{ false };
     bool IsCargoTrain{ false };
     bool IsHeavyCargoTrain{ false };
@@ -922,6 +941,7 @@ private:
     bool IsAnyLineBreakerOpen{ false }; // state of line breaker in all powered vehicles under control
     bool IsAnyConverterOverloadRelayOpen{ false }; // state of converter overload relays in all vehicles under control
     bool IsAnyMotorOverloadRelayOpen{ false }; // state of motor overload relays in all vehicles under control
+    physics::FieldShuntButton::Attempt shuntButton; // what the AI keeps of the button of the shunting between its steps (shuntByButton())
     bool IsAnyGroundRelayOpen{ false };
     bool IsAnyCompressorPresent { false };
     bool IsAnyCompressorEnabled{ false };
@@ -934,7 +954,7 @@ private:
 // logs
 // methods
     // the line of the log, to PhysicsLogs (utilities/physicslog.h)
-    void PhysicsLog();
+    void PhysicsLog() const;
     // its log begun anew, its file emptied and given the header
     void begin_physicslog();
 // members: PhysicsLogBegun, LastUpdatedTime and ElapsedTime are kept with the other timers, above
@@ -944,6 +964,9 @@ public:
     // world.regions: whether the speed table, or a track or a signal the driver keeps from its scan, is a track Track picks or an
     // event Event picks, so that the region of the logic holding it stays
     bool holds( std::function<bool( TTrack const * )> const &Track, std::function<bool( basic_event const * )> const &Event ) const;
+    // world.regions: lets go of all holds() looks at, as if the driver never scanned the route. for the driver of a vehicle gone from
+    // the simulation, which doesn't drive again, when the region of the tracks it knew is let go of
+    void forget_route();
     TDynamicObject const *Vehicle() const {
         return pVehicle; }
     // the physics log (physicslog/<vehicle>.dat): the name of its file without the extension, its first line and
@@ -961,11 +984,6 @@ public:
         return pVehicles[ Side ]; }
 private:
     std::string OwnerName() const;
-
-// leftovers
-/*
-    int iRouteWanted = 3; // oczekiwany kierunek jazdy (0-stop,1-lewo,2-prawo,3-prosto) np. odpala migacz lub czeka na stan zwrotnicy
-*/
 
 };
 

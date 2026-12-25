@@ -112,6 +112,10 @@ class pass_list
 	std::string describe_checkpoint(std::uint64_t Marker) const;
 	// averaged times of the parts, ms
 	std::vector<std::pair<std::string, double>> m_times;
+	// the number of the collected frame each of m_times was last measured in: a pass which doesn't run every frame (the noise of
+	// the clouds, the environment map) keeps its last time, which info() says is old
+	std::vector<std::uint64_t> m_timesseen;
+	std::uint64_t m_collected{0};
 	std::vector<std::pair<std::string, double>> m_asynctimes; // of the compute queue
 	double m_framems{0.0};
 };

@@ -4,12 +4,20 @@ on:
   push:
     branches:
       - "**"
+      # the temporary branches of the merge queue: the merge_group run below builds them
+      - "!gh-readonly-queue/**"
 
   pull_request:
     types:
       - opened
       - reopened
       - synchronize
+
+  # The merge queue of staging: each queued group is built before it lands, and the `Build binaries` job below is the
+  # check its ruleset requires. Only staging has a queue; a group for master would need the variants of master below.
+  merge_group:
+    types: [checks_requested]
+    branches: [staging]
 
   workflow_dispatch:
 
@@ -19,6 +27,7 @@ permissions:
 env:
   CONFIG_WIN: RelWithDebInfo
   CONFIG_LINUX: Release
+  CONFIG_MACOS: Release
 
 
 jobs:
@@ -34,10 +43,12 @@ jobs:
   # merge, with both variants. A pull request from a fork has no push run here and builds as before. A push that changes only
   # documentation or the data of the scenario tests (which the binaries don't contain) builds nothing either: the
   # download of the branch stays at its last build, of the same binaries. Pushes to staging and master and manual runs
-  # always build. The checks are job-level conditions, not `paths-ignore` or `branches-ignore` on the trigger: a skipped
-  # job counts as passed, a workflow that doesn't start would leave a required check pending for ever (none is
-  # required today; a skipped matrix job shows under its unexpanded name, `${{ matrix.variant.name }}`). Anything
-  # this job can't decide builds.
+  # always build. A merge group of the queue is compared with staging, as a new branch is, so the comparison covers the
+  # pull requests queued ahead of it too (`merge_group.base_sha` can be the group ahead). The checks are job-level
+  # conditions, not `paths-ignore` or `branches-ignore` on the trigger: a skipped job counts as passed, a workflow that
+  # doesn't start would leave a required check pending for ever (a skipped matrix job shows under its unexpanded name,
+  # `${{ matrix.variant.name }}`, so the required check is the `Build binaries` job at the end). Anything this job can't
+  # decide builds.
   #
   # The variant without AVX2 (CPUs older than Haswell, 2013) is the same sources with one compiler switch: it is built
   # for master only (pushes to master, pull requests into master, so every staging into master) and by a manual run.
@@ -53,6 +64,7 @@ jobs:
       build: ${{ steps.decide.outputs.build }}
       variants: ${{ steps.decide.outputs.variants }}
       noavx2: ${{ steps.decide.outputs.noavx2 }}
+      macos: ${{ steps.decide.outputs.macos }}
     steps:
       - name: Decide from the event and the changed files
         id: decide
@@ -78,6 +90,15 @@ jobs:
             echo "variants=[$avx2]" >> "$GITHUB_OUTPUT"
             echo "noavx2=false" >> "$GITHUB_OUTPUT"
           fi
+          # macOS runners are few per organisation: the macos job builds staging, master, pull requests into master and
+          # from forks (whose pushes don't run here), and manual runs
+          if [ "$EVENT_NAME" = workflow_dispatch ] \
+            || { [ "$EVENT_NAME" = push ] && { [ "$REF" = refs/heads/staging ] || [ "$REF" = refs/heads/master ]; }; } \
+            || { [ "$EVENT_NAME" = pull_request ] && { [ "$BASE_REF" = master ] || [ "$PR_HEAD_REPO" != "$REPO" ]; }; }; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          fi
           build() { echo "$1"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; }
           case "$EVENT_NAME" in
             pull_request)
@@ -89,11 +110,13 @@ jobs:
               fi
               files="$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')" \
                 || build "The files of the pull request are not available, building." ;;
-            push)
+            push|merge_group)
               case "$REF" in
                 refs/heads/staging|refs/heads/master) build "A push to staging or master, building." ;;
+                *) ;; # another branch: told by the files it changes, below
               esac
-              # a new branch (before = zeros) against staging, then master; a later push against the commit before it
+              # a new branch (before = zeros) or a merge group against staging, then master; a later push against the commit
+              # before it
               if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
                 bases="$BEFORE"
               else
@@ -135,6 +158,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: windows-2022
+    # actions: read for the compiler cache of staging, which a push of another branch takes from staging's artifacts
+    permissions:
+      contents: read
+      actions: read
+    # the key of a compiler cache saved here, one output per variant, for the job ccache-cleanup
+    outputs:
+      ccache-key-avx2: ${{ steps.ccache-saved.outputs.avx2 }}
+      ccache-key-noavx2: ${{ steps.ccache-saved.outputs.noavx2 }}
     concurrency:
       group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
@@ -165,7 +196,7 @@ jobs:
         shell: pwsh
         run: |
           $pythonExe = "${{ steps.python.outputs.python-path }}"
-          & $pythonExe -m pip install --no-cache-dir Pillow
+          & $pythonExe -m pip install --no-cache-dir --require-hashes --only-binary :all: -r .github/pillow-requirements.txt
           & $pythonExe -c "from PIL import Image; print('Pillow:', Image.__version__)"
 
       - name: Show environment
@@ -212,8 +243,49 @@ jobs:
           copy /y lua51.dll "%RUNNER_TEMP%\lua51\" || exit /b 1
           echo %RUNNER_TEMP%\lua51>> "%GITHUB_PATH%"
 
+      # The compiler cache: ccache, which caches cl.exe compilations, those with the precompiled header (/Yc, /Yu)
+      # included, since 4.13. It needs the debug information in the object files (/Z7: MSVC_EMBEDDED_DEBUG_INFO, the
+      # linker still writes the PDB) and a generator which runs the compiler through it: Ninja (Multi-Config, so the
+      # files land in build/bin/<config> as with Visual Studio), in the environment of vcvars64.bat. Pinned, checked by
+      # the SHA-256 of the release.
+      - name: Install ccache
+        shell: pwsh
+        env:
+          CCACHE_VERSION: "4.14.4"
+          CCACHE_SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "ccache.zip"
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$env:CCACHE_VERSION/ccache-$env:CCACHE_VERSION-windows-x86_64.zip" -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:CCACHE_SHA256) { throw "ccache.zip: SHA-256 $hash, expected $env:CCACHE_SHA256" }
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "ccache-bin")
+          $dir = (Get-ChildItem (Join-Path $env:RUNNER_TEMP "ccache-bin") -Recurse -Filter ccache.exe | Select-Object -First 1).DirectoryName
+          Add-Content $env:GITHUB_PATH $dir
+          & (Join-Path $dir "ccache.exe") --version | Select-Object -First 1
+
+      # the MSVC toolset version is in the key: a new one in the runner image starts a cache of its own
+      - name: Compiler cache key
+        id: ccache-key
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $tools = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -TotalCount 1).Trim()
+          if ($tools -notmatch '^[0-9.]+$') { throw "unexpected MSVC toolset version: $tools" }
+          "key=ccache-windows-${{ matrix.variant.suffix }}-msvc$tools" >> $env:GITHUB_OUTPUT
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache-restore
+        with:
+          key: ${{ steps.ccache-key.outputs.key }}
+          path: ${{ runner.temp }}/ccache
+          github-token: ${{ github.token }}
+
       - name: Configure
         shell: pwsh
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          # the channel the build goes out on, which its crash reports carry (version_info.h, crash.json)
+          EU07_BUILD_CHANNEL: ${{ github.ref == 'refs/heads/master' && 'release' || github.ref == 'refs/heads/staging' && 'staging' || startsWith(github.ref, 'refs/tags/') && 'rc' || github.event_name == 'pull_request' && 'pr' || 'branch' }}
         run: |
           $pythonExe = "${{ steps.python.outputs.python-path }}"
           $pythonRoot = Split-Path $pythonExe
@@ -221,18 +293,72 @@ jobs:
           Write-Host "Python root: $pythonRoot"
           Write-Host "Extra CMake flags: ${{ matrix.variant.cmake_flags }}"
 
-          cmake -S . -B build `
-            -G "Visual Studio 17 2022" `
-            -A x64 `
+          # the CMake of the runner, not the one of Visual Studio which vcvars64.bat puts on PATH
+          $cmake = (Get-Command cmake).Source
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "env:$($Matches[1])" -Value $Matches[2] }
+          }
+          Write-Host "Ninja: $((Get-Command ninja).Source)"
+
+          & $cmake -S . -B build `
+            -G "Ninja Multi-Config" `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
+            -DMSVC_EMBEDDED_DEBUG_INFO=ON `
+            -DENABLE_MCC=OFF `
             "-DPython3_ROOT_DIR=$pythonRoot" `
             ${{ matrix.variant.cmake_flags }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # the objects of one build with their debug information (/Z7) and the precompiled headers have to fit
       - name: Build
         shell: pwsh
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_MAXSIZE: 5G
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
         run: |
-          cmake --build build `
+          $cmake = (Get-Command cmake).Source
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "env:$($Matches[1])" -Value $Matches[2] }
+          }
+          ccache --zero-stats
+          & $cmake --build build `
             --config $env:CONFIG_WIN `
             --parallel
+          $code = $LASTEXITCODE
+          ccache --show-stats
+          exit $code
+
+      - name: Save the compiler cache
+        id: ccache-save
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
+        with:
+          key: ${{ steps.ccache-key.outputs.key }}
+          path: ${{ runner.temp }}/ccache
+
+      # for the job ccache-cleanup, which deletes the older caches of this branch and variant
+      - name: Pass on the saved compiler cache key
+        id: ccache-saved
+        if: ${{ !cancelled() && steps.ccache-save.outputs.saved-key != '' }}
+        shell: pwsh
+        env:
+          KEY: ${{ steps.ccache-save.outputs.saved-key }}
+        run: |
+          "${{ matrix.variant.suffix }}=$env:KEY" >> $env:GITHUB_OUTPUT
+
+      # eu07-package ships beside the game (tools/package): a program of the window, whose output goes into the pipe
+      - name: Check eu07-package
+        shell: pwsh
+        run: |
+          & "build/bin/$env:CONFIG_WIN/eu07-package.exe" --help | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Copy shaders and translations
         shell: pwsh
@@ -449,6 +575,175 @@ jobs:
           # the files no pin names any more aren't kept for the next run
           Get-ChildItem -Path $downloads -File | Where-Object { $pinned -notcontains $_.Name } | Remove-Item -Force
 
+      # a crash made on purpose by the executable just built, in a folder of its own with no game data: the crash
+      # report has to come out whole, its dump to be walked with the symbols of this very build (job symbols)
+      # the simulator imports libpng16.dll and libserialport-0.dll, which come with the game's own folder: ref/ has their
+      # import libraries only. for the self-tests libpng16.dll is taken from vcpkg (bootstrapped by setup.bat), and
+      # libserialport-0.dll is a stand-in built here: the self-tests never open a serial port. both go on the PATH, as
+      # lua51.dll does; like it, they don't go into the uploaded build
+      - name: Add libpng16.dll and libserialport-0.dll for the self-tests
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:RUNNER_TEMP 'selftest-dlls'
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          & ref/vcpkg/vcpkg.exe install libpng:x64-windows --classic
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libpng' }
+          Copy-Item ref/vcpkg/installed/x64-windows/bin/libpng16.dll, ref/vcpkg/installed/x64-windows/bin/zlib1.dll $folder
+          # libserialport-0.dll: every function the import library of ref/ names, each failing (SP_ERR_FAIL). never to be
+          # called into: all are int f(void), so one that returns a pointer (sp_last_error_message, sp_get_port_name)
+          # would give a bad one. a test that opens a serial port needs the real library
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $names = & $dumpbin /nologo /exports ref/libserialport/lib/x64/libserialport-0.lib | ForEach-Object { if ($_ -match '^\s+(sp_\w+)\s*$') { $Matches[1] } }
+          if (-not $names) { throw 'the import library of libserialport names no sp_ function' }
+          Write-Host "libserialport-0.dll stand-in: $(@($names).Count) functions"
+          $stub = Join-Path $env:RUNNER_TEMP 'serialport-stub'
+          New-Item -ItemType Directory -Force -Path $stub | Out-Null
+          Set-Content (Join-Path $stub 'stub.def') (@('LIBRARY libserialport-0', 'EXPORTS') + $names)
+          Set-Content (Join-Path $stub 'stub.c') ($names | ForEach-Object { "int $_(void) { return -2; }" })
+          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cd /d `"$stub`" && cl /nologo /LD stub.c /link /DEF:stub.def /OUT:libserialport-0.dll"
+          if ($LASTEXITCODE -ne 0) { throw 'the libserialport-0.dll stand-in was not built' }
+          Copy-Item (Join-Path $stub 'libserialport-0.dll') $folder
+          Get-ChildItem $folder | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+          $folder | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Crash report self-test
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
+          if (-not $exe) { throw "the simulator's executable isn't in $bin" }
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          # the starter's variable: no message box waits for a click
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          # a DLL the loader can't find ends the process with its status instead of a box nobody closes: the error mode is
+          # inherited by a process started by CreateProcess, not by ShellExecute, which Start-Process uses
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          function Start-Simulator([string] $Exe, [string] $Work, [string[]] $Arguments) {
+            $info = [System.Diagnostics.ProcessStartInfo]::new($Exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $Work
+            foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+            [System.Diagnostics.Process]::Start($info)
+          }
+          # the DLLs the simulator loads at its start, and whether each is found beside it, on the PATH or in the system
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if ($dumpbin) {
+            $dependents = & $dumpbin /nologo /dependents $exe.FullName | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+            foreach ($dll in $dependents) {
+              $found = (Test-Path (Join-Path $bin $dll)) -or (Test-Path (Join-Path "$env:SystemRoot\System32" $dll)) -or ($null -ne (Get-Command $dll -ErrorAction SilentlyContinue))
+              Write-Host ("{0,-40} {1}" -f $dll, $(if ($found) { 'found' } else { 'MISSING' }))
+            }
+          }
+          $process = Start-Simulator $exe.FullName $work @('-crashtest', 'av', 'startup')
+          if (-not $process.WaitForExit(180000)) {
+            # what the run got to before it hung: the folder, its log, the processes beside it
+            Get-ChildItem $work -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+            Get-ChildItem $work -Recurse -Filter 'log*.txt' | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
+            # a message box up says what it waits for in its title (the loader's, the processor check's, the simulator's)
+            Get-Process | Where-Object { $_.ProcessName -match 'eu07|WerFault|csrss' } | Format-Table Id, ProcessName, StartTime, MainWindowTitle, @{ n = 'Threads'; e = { $_.Threads.Count } } -AutoSize | Out-String -Width 300 | Write-Host
+            $process.Kill()
+            throw 'the crash test hung'
+          }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          $report = Get-ChildItem (Join-Path $work 'crashdumps') -Directory -Filter 'crash_*' | Select-Object -First 1
+          if (-not $report) { throw 'no crash report was written' }
+          foreach ($name in 'crash.dmp', 'crash.upload.dmp', 'crash.json', 'info.txt') {
+            if (-not (Test-Path (Join-Path $report.FullName $name))) { throw "the report has no $name" }
+          }
+          $json = Get-Content (Join-Path $report.FullName 'crash.json') -Raw | ConvertFrom-Json
+          if ($json.schema -ne 'eu07.crash/1') { throw "crash.json: schema $($json.schema)" }
+          if ($json.build.git_sha -ne '${{ github.sha }}' -and $json.build.git_sha -ne '${{ github.event.pull_request.head.sha }}') { Write-Host "crash.json names commit $($json.build.git_sha)" }
+          Write-Host "crash $($json.short_id), phase $($json.session.phase), exception $($json.exception.code) at $($json.exception.module)+$($json.exception.offset)"
+          # kept as the artifact whatever the checks below say, to look into when they fail
+          Copy-Item -Recurse $report.FullName (Join-Path $env:RUNNER_TEMP 'crashtest-report')
+          # the dump people send names no folder of this run: not the build's (the executable's folder, the PDB path of
+          # its debug record), the working one or the user's profile. the full dump does name the executable's folder,
+          # which shows the check finds what it looks for. (the DLLs built here for the self-tests may carry their own
+          # PDB paths; the game's folder brings its own copies)
+          $dumpPaths = Join-Path $env:GITHUB_WORKSPACE 'tools/crash/dump_paths.py'
+          Push-Location $report.FullName
+          python $dumpPaths crash.upload.dmp --forbid (Join-Path $env:GITHUB_WORKSPACE 'build') --forbid $work --forbid $env:USERPROFILE
+          $upload = $LASTEXITCODE
+          python $dumpPaths crash.dmp --forbid "$bin" 2>&1 | Out-Null
+          $full = $LASTEXITCODE
+          Pop-Location
+          if ($upload -ne 0) { throw 'crash.upload.dmp names a folder of the run' }
+          if ($full -ne 1) { throw "dump_paths.py doesn't find the executable's folder in crash.dmp" }
+          Write-Host "crash.dmp names the executable's folder, as the full dump should; crash.upload.dmp names no folder of the run"
+          # the step ends with the last exit code, which the check of crash.dmp leaves at 1 on purpose
+          $global:LASTEXITCODE = 0
+
+      # an error reported, as a lost device is, then the crash it leads to: two reports of one run, each its own
+      - name: Crash report self-test of a crash after a reported error
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest-fatal'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          $info = [System.Diagnostics.ProcessStartInfo]::new($exe.FullName)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = $work
+          foreach ($argument in '-crashtest', 'fatal', 'startup') { $info.ArgumentList.Add($argument) }
+          $process = [System.Diagnostics.Process]::Start($info)
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          $reports = @(Get-ChildItem (Join-Path $work 'crashdumps') -Recurse -Filter 'crash.json' | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json })
+          foreach ($report in $reports) { Write-Host "$($report.kind) $($report.short_id) $($report.crash_id)" }
+          if ($reports.Count -ne 2) { throw "two reports expected, the error's and the crash's: $($reports.Count) written" }
+          if (@($reports | ForEach-Object { $_.kind } | Sort-Object -Unique).Count -ne 2) { throw 'an error report and a crash report expected' }
+          if ($reports[0].crash_id -eq $reports[1].crash_id) { throw "the crash got the id of the error's report" }
+
+      # a fail fast ends the process past its own handler: only eu07_wer.dll, through Windows Error Reporting, can write
+      # its report. the runners may have WER turned down, so this one only tells what happened
+      - name: Crash report self-test of a fail fast
+        if: ${{ matrix.variant.tests }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest-fastfail'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          $info = [System.Diagnostics.ProcessStartInfo]::new($exe.FullName)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = $work
+          foreach ($argument in '-crashtest', 'fastfail', 'startup') { $info.ArgumentList.Add($argument) }
+          $process = [System.Diagnostics.Process]::Start($info)
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          # WER writes the report from a process of its own, a moment after
+          Start-Sleep -Seconds 20
+          $json = Get-ChildItem (Join-Path $work 'crashdumps') -Recurse -Filter 'crash.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $json) { throw 'no report of the fail fast (WER may be off on the runner)' }
+          $report = Get-Content $json.FullName -Raw | ConvertFrom-Json
+          Write-Host "report $($report.short_id) written by $($report.dump.written_by), exception $($report.exception.code)"
+
+      - name: Upload the crash report of the self-test
+        if: ${{ !cancelled() && matrix.variant.tests }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crashtest-report-${{ matrix.variant.suffix }}
+          path: ${{ runner.temp }}/crashtest-report
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload Windows build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -473,13 +768,149 @@ jobs:
   # Linux / GCC
   # ============================================================
 
+  # the symbol store of the build: its executables and PDBs filed by their ids, with the Breakpad symbols, so that a dump
+  # of any build people got can be walked to our functions (tools/crash/symstore.py). the crash report of the self-test
+  # is walked with it, which is the proof. kept as an artifact, and sent to the symbol server when one is set up
+  symbols:
+    name: Symbol store
+    needs: [changes, windows]
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      DUMP_SYMS_VERSION: "2.3.9"
+      STACKWALK_VERSION: "0.27.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # the tests of gpupolicy.py compare its tables of the cards with the simulator's
+          sparse-checkout: |
+            tools/crash
+            utilities/crashdump_format.cpp
+          sparse-checkout-cone-mode: false
+
+      - name: Restore the crash tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/crash-tools
+          key: crash-tools-dump_syms-${{ env.DUMP_SYMS_VERSION }}-stackwalk-${{ env.STACKWALK_VERSION }}
+
+      - name: Build the crash tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked --root ~/crash-tools dump_syms@${DUMP_SYMS_VERSION} minidump-stackwalk@${STACKWALK_VERSION}
+
+      - name: Unit tests of the crash tools
+        run: python3 -m unittest discover -s tools/crash/tests -v
+
+      - name: Tests of the report server (Python and the Cloudflare Worker)
+        run: |
+          python3 -m unittest discover -s tools/crash/server -p "test_*.py" -v
+          node --version
+          node --test tools/crash/worker/test/*.test.js
+
+      - name: Download the Windows build (AVX2)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-avx2-${{ env.CONFIG_WIN }}
+          path: build/avx2/bin
+
+      - name: Download the Windows symbols (AVX2)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-symbols-avx2-${{ env.CONFIG_WIN }}
+          path: build/avx2/pdb
+
+      - name: Download the Windows build (no AVX2)
+        if: contains(needs.changes.outputs.variants, 'noavx2')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-noavx2-${{ env.CONFIG_WIN }}
+          path: build/noavx2/bin
+
+      - name: Download the Windows symbols (no AVX2)
+        if: contains(needs.changes.outputs.variants, 'noavx2')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-symbols-noavx2-${{ env.CONFIG_WIN }}
+          path: build/noavx2/pdb
+
+      - name: Download the crash report of the self-test
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: crashtest-report-avx2
+          path: crashtest-report
+
+      - name: Lay out the symbol store
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          CHANNEL: ${{ github.ref == 'refs/heads/master' && 'release' || github.ref == 'refs/heads/staging' && 'staging' || startsWith(github.ref, 'refs/tags/') && 'rc' || github.event_name == 'pull_request' && 'pr' || 'branch' }}
+        run: |
+          for variant in avx2 noavx2; do
+            [ -d "build/$variant/bin" ] || continue
+            python3 tools/crash/symstore.py --images "build/$variant/bin" --pdbs "build/$variant/pdb" --out store \
+              --sha "$SHA" --branch "$BRANCH" --run "$GITHUB_RUN_ID" --channel "$CHANNEL" --variant "$variant" \
+              --require eu07-
+          done
+          du -sh store
+
+      - name: Walk the dump of the self-test with the symbol store
+        shell: bash
+        run: |
+          python3 tools/crash/analyze.py crashtest-report --symbols store/symbols \
+            --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Walk the dump people send (crash.upload.dmp, paths and stack memory filtered) down to the crash test
+        shell: bash
+        run: |
+          python3 tools/crash/analyze.py crashtest-report --dump upload --symbols store/symbols --no-microsoft \
+            --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Aggregate the self-test's report (the aggregation runs on a real walked dump)
+        shell: bash
+        run: |
+          python3 tools/crash/aggregate.py crashtest-report --symbols store/symbols --no-microsoft \
+            --cache .crash-cache --title "Crash self-test, aggregated" --json aggregate.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -c "import json,sys; g=json.load(open(sys.argv[1]))['groups']; sys.exit(0 if len(g)==1 and 'TriggerCrashTest' in g[0]['signature'] else 'expected one group with TriggerCrashTest')" aggregate.json
+
+      - name: Upload the symbol store
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: symbol-store-${{ github.event.pull_request.head.sha || github.sha }}
+          path: store
+          if-no-files-found: error
+          # the builds people get (staging, master, the tags of releases) keep their symbols for 90 days; a pull request
+          # or another branch for 14, as long as the PDBs it is made of
+          retention-days: ${{ (github.event_name != 'pull_request' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))) && 90 || 14 }}
+
+      # to the symbol server (eu07.ingest/1) when the repository has one set up; without it the artifact above is the store
+      - name: Send the symbols to the symbol server
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+        env:
+          EU07_SYMBOL_SERVER: ${{ vars.EU07_SYMBOL_SERVER }}
+          EU07_SYMBOL_TOKEN: ${{ secrets.EU07_SYMBOL_TOKEN }}
+        run: |
+          if [ -z "$EU07_SYMBOL_SERVER" ] || [ -z "$EU07_SYMBOL_TOKEN" ]; then
+            echo "no symbol server set up (vars.EU07_SYMBOL_SERVER, secrets.EU07_SYMBOL_TOKEN): the store stays an artifact"
+            exit 0
+          fi
+          python3 tools/crash/upload_symbols.py store
+
   linux:
     name: Linux x64 / GCC / ${{ matrix.variant.name }}
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
+    # actions: read for the compiler cache of staging, which a push of another branch takes from staging's artifacts
+    permissions:
+      contents: read
+      actions: read
     # the key of a compiler cache saved here, one output per variant (a matrix job's outputs are shared by its legs):
-    # the job linux-ccache-cleanup deletes the older ones, so this job needs no write access
+    # the job ccache-cleanup deletes the older ones, so this job needs no write access
     outputs:
       ccache-key-avx2: ${{ steps.ccache-saved.outputs.avx2 }}
       ccache-key-noavx2: ${{ steps.ccache-saved.outputs.noavx2 }}
@@ -583,29 +1014,28 @@ jobs:
           cmake --version
           python --version
 
-      # The compiler cache (ccache), one per variant. Only the runs on staging and master save it (the step after the
-      # build) and delete their older ones; a pull request takes the newest one of its variant, and so recompiles just
-      # what it changed. A pull request can read the caches of its base branch and of the default branch, not those of
-      # other pull requests. A push of another branch can read only master's, so it hits only as far as the branch
-      # still matches master.
+      # The compiler cache (ccache), one per variant: see .github/actions/ccache-restore and ccache-save.
       # The compiler version is in the key, so a new GCC of the runner image starts a cache of its own, with no
       # fallback to the cache of the old one, which ccache couldn't use (the compiler is part of its hash).
       - name: Compiler cache key
         id: ccache-key
-        run: echo "gcc=$(g++ -dumpfullversion)" >> "$GITHUB_OUTPUT"
+        run: echo "key=ccache-linux-${{ matrix.variant.suffix }}-gcc$(g++ -dumpfullversion)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the compiler cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/ccache-restore
         with:
+          key: ${{ steps.ccache-key.outputs.key }}
           path: ${{ runner.temp }}/ccache
-          key: ccache-linux-${{ matrix.variant.suffix }}-gcc${{ steps.ccache-key.outputs.gcc }}-${{ github.sha }}
-          restore-keys: |
-            ccache-linux-${{ matrix.variant.suffix }}-gcc${{ steps.ccache-key.outputs.gcc }}-
+          github-token: ${{ github.token }}
 
+      # The size has to hold the objects of one whole build, debug information included (-g: the crash handler's
+      # stack is read with addr2line on the shipped file), and the precompiled headers. With 500M the cache was full
+      # half-way through a build and evicted what it had just stored (620 cleanups, 13.7% hits on staging on 2026-12-21:
+      # no more than the files of the libraries built without the precompiled header).
       - name: Configure
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          CCACHE_MAXSIZE: 500M
+          CCACHE_MAXSIZE: 3G
           # the game and eu07_core use a precompiled header (stdafx.h): ccache caches such compilations only with
           # this sloppiness, else it compiles every file in full
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -618,7 +1048,6 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE="${CONFIG_LINUX}" \
             -DWITH_ZMQ=OFF \
-            -DWITH_OPENVR=OFF \
             -DUSE_LTO=OFF \
             ${{ matrix.variant.cmake_flags }} \
             -DPython3_EXECUTABLE="${{ steps.python.outputs.python-path }}" \
@@ -628,7 +1057,7 @@ jobs:
       - name: Build
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          CCACHE_MAXSIZE: 500M
+          CCACHE_MAXSIZE: 3G
           CCACHE_BASEDIR: ${{ github.workspace }}
           # the game and eu07_core use a precompiled header (stdafx.h): ccache caches such compilations only with
           # this sloppiness, else it compiles every file in full
@@ -641,25 +1070,25 @@ jobs:
 
       - name: Save the compiler cache
         id: ccache-save
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master') }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
         with:
+          key: ${{ steps.ccache-key.outputs.key }}
           path: ${{ runner.temp }}/ccache
-          key: ccache-linux-${{ matrix.variant.suffix }}-gcc${{ steps.ccache-key.outputs.gcc }}-${{ github.sha }}
 
-      # for the job linux-ccache-cleanup, which deletes the older caches of this branch and variant
+      # for the job ccache-cleanup, which deletes the older caches of this branch and variant
       - name: Pass on the saved compiler cache key
         id: ccache-saved
-        if: ${{ !cancelled() && steps.ccache-save.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.ccache-save.outputs.saved-key != '' }}
         env:
-          KEY: ccache-linux-${{ matrix.variant.suffix }}-gcc${{ steps.ccache-key.outputs.gcc }}-${{ github.sha }}
+          KEY: ${{ steps.ccache-save.outputs.saved-key }}
         run: echo "${{ matrix.variant.suffix }}=$KEY" >> "$GITHUB_OUTPUT"
 
       # the build copies the shared libraries next to the game (CMake_modules/bundle_runtime_libs.cmake) and the
       # game looks for them there first ($ORIGIN): each one it loads from outside build/bin has to be one of the system
       - name: Check the bundled libraries
         run: |
-          GAME="$(find build/bin -maxdepth 1 -type f -name 'eu07*' -perm -u+x | head -n 1)"
+          GAME="$(find build/bin -maxdepth 1 -type f -name 'eu07*' ! -name 'eu07-package' -perm -u+x | head -n 1)"
           test -n "$GAME"
           echo "Game: $GAME"
           readelf -d "$GAME" | grep -E 'R(UN)?PATH'
@@ -679,6 +1108,16 @@ jobs:
             fi
           done < build/bin/bundled_libs.txt
 
+      # eu07-package ships beside the game (tools/package) and runs from its folder as the game does
+      - name: Check eu07-package
+        run: |
+          ldd build/bin/eu07-package
+          if ldd build/bin/eu07-package | grep -q 'not found'; then
+            echo "::error::eu07-package needs a library that is neither bundled nor in the system"
+            exit 1
+          fi
+          build/bin/eu07-package --help
+
       - name: Prepare Linux Python environment
         run: |
           PYTHON_ROOT="$(python -c 'import sys; print(sys.base_prefix)')"
@@ -696,7 +1135,7 @@ jobs:
             "$PYTHON_HOME/lib/python${PYTHON_VERSION}/"
 
           "$PYTHON_HOME/bin/python" -m pip install --upgrade pip
-          "$PYTHON_HOME/bin/python" -m pip install --no-cache-dir Pillow
+          "$PYTHON_HOME/bin/python" -m pip install --no-cache-dir --require-hashes --only-binary :all: -r .github/pillow-requirements.txt
 
           "$PYTHON_HOME/bin/python" -c "from PIL import Image; print('Pillow:', Image.__version__)"
           
@@ -719,14 +1158,127 @@ jobs:
           retention-days: 14
 
 
-  # a cache can't be written over, so every save of the linux job is a new key of up to 0.5 GB. the older ones of the
-  # branch and variant (of any GCC) go right after it, or they'd fill the 10 GB of the repository and push out the
-  # small caches (audio-dlls-*, apt-*). only the caches created before the one saved go: when two runs of a branch end
-  # together, the one which saved later keeps its cache. a failed delete only leaves the old cache to the eviction
-  linux-ccache-cleanup:
-    name: Linux / delete the older compiler caches
-    needs: linux
-    if: ${{ !cancelled() && (needs.linux.outputs.ccache-key-avx2 != '' || needs.linux.outputs.ccache-key-noavx2 != '') }}
+  # macOS on Apple silicon draws with the Vulkan renderer through MoltenVK (no OpenGL 4.6 there), so it builds without the
+  # OpenGL one (WITH_OPENGL_MODERN is off on APPLE). The libraries are Homebrew's; the package (CMake_modules/package_macos.cmake)
+  # puts them into MaSzyna.app, so it runs on the macOS of the runner and newer. One variant: arm64 has no AVX2.
+  # macOS 26 at least: older libc++ (Xcode 16) has no std::from_chars for float.
+  macos:
+    name: macOS arm64 / Clang
+    needs: changes
+    if: needs.changes.outputs.build == 'true' && needs.changes.outputs.macos == 'true'
+    runs-on: macos-26
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    # the key of a compiler cache saved here, for the job ccache-cleanup
+    outputs:
+      ccache-key: ${{ steps.ccache-save.outputs.saved-key }}
+    concurrency:
+      group: ${{ github.workflow }}-macos-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      # openal-soft rather than the OpenAL of the system, which has none of the SOFT extensions the game uses; rapidjson
+      # for discord-rpc; vulkan-loader and molten-vk are loaded at run time and go into MaSzyna.app
+      - name: Install macOS dependencies
+        run: brew install ninja ccache libpng libsndfile openal-soft molten-vk vulkan-loader python@3.14 luajit libserialport rapidjson
+
+      # the compiler cache (ccache): see .github/actions/ccache-restore. The key has the build of Apple Clang, not only the
+      # 21.0.0 of -dumpversion: another Xcode may change nothing but the build, and ccache tells the compilers apart by the
+      # file of c++, which is the same xcrun shim for each Xcode. Clang refuses a precompiled header made by another build
+      - name: Compiler cache key
+        id: ccache-key
+        run: |
+          VERSION="$(clang --version | sed -n '1s/.*(clang-\([0-9.]*\)).*/\1/p')"
+          test -n "$VERSION"
+          echo "key=ccache-macos-arm64-clang$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache-restore
+        with:
+          key: ${{ steps.ccache-key.outputs.key }}
+          path: ${{ runner.temp }}/ccache
+          github-token: ${{ github.token }}
+
+      # Clang writes the time into a precompiled header and checks it when the header is used, unless -fno-pch-timestamp:
+      # a header restored by ccache would be newer than the time it carries
+      - name: Configure
+        run: |
+          PYTHON="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14"
+          cmake \
+            -S . \
+            -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE="${CONFIG_MACOS}" \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix openal-soft);$(brew --prefix)" \
+            -DWITH_ZMQ=OFF \
+            -DWITH_OPENXR=OFF \
+            -DWITH_CRASHPAD=OFF \
+            -DUSE_LTO=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_FLAGS="-Xclang -fno-pch-timestamp" \
+            -DPython3_EXECUTABLE="$PYTHON/bin/python3.14" \
+            -DPython3_INCLUDE_DIR="$PYTHON/include/python3.14" \
+            -DPython3_LIBRARY="$PYTHON/lib/libpython3.14.dylib"
+
+      - name: Test the GOG install script
+        run: python3 -m unittest discover -s tools/macos
+
+      # the unit tests run at the end of the build
+      - name: Build
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_MAXSIZE: 3G
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+        run: |
+          ccache --zero-stats
+          status=0
+          cmake --build build --parallel "$(sysctl -n hw.ncpu)" || status=$?
+          ccache --show-stats
+          exit $status
+
+      - name: Save the compiler cache
+        id: ccache-save
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
+        with:
+          key: ${{ steps.ccache-key.outputs.key }}
+          path: ${{ runner.temp }}/ccache
+
+      - name: Make MaSzyna.app
+        run: cmake --build build --target macos_package
+
+      # ditto keeps what MaSzyna.app needs (the links, the executable bits, the signatures), which the artifact itself doesn't
+      - name: Pack
+        run: ditto -c -k --norsrc build/package-macos maszyna-macos-arm64.zip
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: maszyna-macos-arm64-${{ env.CONFIG_MACOS }}
+          path: maszyna-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+
+  # a cache can't be written over, so every save of a build job is a new key of up to a few GB. the older ones of the
+  # branch and variant (of any compiler version) go right after it, or they'd fill the 10 GB of the repository and push
+  # out the small caches (audio-dlls-*, apt-*). only the caches created before the one saved go: when two runs of a
+  # branch end together, the one which saved later keeps its cache. a failed delete only leaves the old cache to the
+  # eviction
+  ccache-cleanup:
+    name: Delete the older compiler caches
+    needs: [linux, windows, macos]
+    if: ${{ !cancelled() && (needs.linux.outputs.ccache-key-avx2 != '' || needs.linux.outputs.ccache-key-noavx2 != '' || needs.windows.outputs.ccache-key-avx2 != '' || needs.windows.outputs.ccache-key-noavx2 != '' || needs.macos.outputs.ccache-key != '') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -735,7 +1287,10 @@ jobs:
       - name: Delete the older compiler caches
         env:
           GH_TOKEN: ${{ github.token }}
-          SAVED: ${{ needs.linux.outputs.ccache-key-avx2 }} ${{ needs.linux.outputs.ccache-key-noavx2 }}
+          SAVED: >-
+            ${{ needs.linux.outputs.ccache-key-avx2 }} ${{ needs.linux.outputs.ccache-key-noavx2 }}
+            ${{ needs.windows.outputs.ccache-key-avx2 }} ${{ needs.windows.outputs.ccache-key-noavx2 }}
+            ${{ needs.macos.outputs.ccache-key }}
         run: |
           # the ids of the caches created before the one saved (env.KEEP); none when it isn't listed. the times are
           # compared as numbers, as their fractions of a second can have any number of digits
@@ -745,8 +1300,8 @@ jobs:
             | if $saved == null then empty else ($saved | t) as $at | .[] | select((.createdAt | t) < $at) | .id end'
           for KEEP in $SAVED; do
             export KEEP
-            # the key without its GCC version and commit: ccache-linux-<variant>-
-            prefix="${KEEP%%-gcc*}-"
+            # the key without its compiler version and commit: ccache-<system>-<variant>-
+            prefix="$(printf '%s' "$KEEP" | cut -d- -f1-3)-"
             gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$prefix" --limit 100 \
               --json id,key,createdAt --jq "$older" |
             while read -r id; do
@@ -756,16 +1311,48 @@ jobs:
 
 
   # ============================================================
+  # The required check
+  # ============================================================
+
+  # The one check the ruleset of staging requires, on pull requests and in the merge queue. It always runs, so it is
+  # reported under this name whatever the jobs above did: skipped builds (nothing to build) pass, a failed or cancelled
+  # build, its unit tests or the walk of the crash self-test fail it. A job that merely `needs` the builds would be
+  # skipped when one fails, and a skipped check counts as passed. macOS is left out, as in the publish job. The pull
+  # request run of a branch of this repository builds nothing (its push run builds the commit), so it reports under
+  # another name, and only the push run gives the required check.
+  result:
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'master' && 'Build binaries (built by the push run)' || 'Build binaries' }}
+    needs: [changes, windows, symbols, linux]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail when a build failed or was cancelled
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          exit 1
+
+
+  # ============================================================
   # Public download: release assets need no GitHub account
   # ============================================================
 
   publish:
     name: Publish public download
-    needs: [changes, windows, linux]
-    if: github.event_name != 'pull_request'
+    needs: [changes, windows, linux, macos]
+    # a failed or skipped macos job leaves out only the macOS download. Only branches publish: a manual run on a tag
+    # has no release of its own.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && startsWith(github.ref, 'refs/heads/') && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # the provenance attestation of the downloads
+      id-token: write
+      attestations: write
     concurrency:
       group: publish-${{ github.ref }}
       cancel-in-progress: false
@@ -798,6 +1385,13 @@ jobs:
           name: maszyna-linux-x64-noavx2-${{ env.CONFIG_LINUX }}
           path: dist/maszyna-linux-x64-noavx2
 
+      - name: Download macOS build
+        if: needs.macos.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-macos-arm64-${{ env.CONFIG_MACOS }}
+          path: dist
+
       - name: Pack
         run: |
           cd dist
@@ -818,22 +1412,90 @@ jobs:
             (cd maszyna-windows-x64-noavx2 && zip -qr9 ../maszyna-windows-x64-noavx2.zip .)
             tar -czf maszyna-linux-x64-noavx2.tar.gz -C maszyna-linux-x64-noavx2 .
           fi
+          # the checksums of the downloads, published along with them
+          sha256sum -- maszyna-*.zip maszyna-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
           ls -la
+
+      # The release of a branch is the tag build-<branch>, each / of the name made a -. Only names the tag spells
+      # unchanged get one: any other character would be dropped, and the name would then reach the tag of another
+      # branch (master+ the tag build-master). The tags build-master and build-staging, the official downloads, are
+      # master's and staging's alone, and a release of another branch with the same tag (feat/x and feat-x) is left
+      # alone.
+      - name: Choose the release tag of the branch
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*$'; then
+            echo "::error::The branch name has characters a release tag can't spell, the build is not published."
+            exit 1
+          fi
+          slug="${BRANCH//\//-}"
+          # in any letter case, so no build-Master stands beside build-master
+          case "${slug,,}" in
+            master|staging)
+              if [ "$BRANCH" != "${slug,,}" ]; then
+                echo "::error::Only the branch ${slug,,} publishes the release build-${slug,,}."
+                exit 1
+              fi
+              ;;
+            *) ;;
+          esac
+          # only "release not found" means there is none: after any other failure whose release it is isn't known
+          if existing="$(gh release view "build-$slug" --json name --jq .name 2>/tmp/release-error)"; then
+            if [ "$existing" != "Build: $BRANCH" ]; then
+              # the release of a branch that is gone gives its tag up
+              other="${existing#Build: }"
+              if [ "$other" = "$existing" ] || ! gone="$(git ls-remote --heads \
+                  "${{ github.server_url }}/$GH_REPO" "refs/heads/$other")" || [ -n "$gone" ]; then
+                echo "::error::The release build-$slug is the build of another branch ($existing), not replaced."
+                exit 1
+              fi
+              echo "The branch of the release ($existing) is gone, the release is replaced."
+            fi
+          elif ! grep -qi 'release not found' /tmp/release-error; then
+            cat /tmp/release-error
+            echo "::error::The release build-$slug couldn't be looked up, the build is not published."
+            exit 1
+          fi
+          echo "tag=build-$slug" >> "$GITHUB_OUTPUT"
+
+      # `gh attestation verify <download> --repo MaSzyna-EU07/maszyna --source-ref refs/heads/<branch>` then checks that
+      # the file was built here, from that branch. The downloads are published without it too, when the signing service
+      # is down say; the notes of the release tell of it only when it was made
+      - name: Attest the provenance of the downloads
+        id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
 
       - name: Publish rolling release of the branch
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          ATTESTED: ${{ steps.attest.outcome }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          slug="$(printf '%s' "$BRANCH" | tr '/ ' '--' | tr -cd '[:alnum:]._-')"
-          tag="build-$slug"
+          tag="$TAG"
+          checks="SHA-256 checksums: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/SHA256SUMS."
+          if [ "$ATTESTED" = success ]; then
+            checks+=" That a file was built here from this branch: \`gh attestation verify <file> --repo $GH_REPO --source-ref refs/heads/$BRANCH\`"
+          fi
           base="${{ github.server_url }}/${{ github.repository }}/releases/download/$tag"
 
-          assets=(dist/maszyna-windows-x64.zip dist/maszyna-linux-x64.tar.gz)
+          assets=(dist/maszyna-windows-x64.zip dist/maszyna-linux-x64.tar.gz dist/SHA256SUMS)
           links=("- Windows: $base/maszyna-windows-x64.zip" "- Linux: $base/maszyna-linux-x64.tar.gz")
+          if [ -f dist/maszyna-macos-arm64.zip ]; then
+            assets+=(dist/maszyna-macos-arm64.zip)
+            links+=("- macOS (Apple silicon): $base/maszyna-macos-arm64.zip")
+          fi
           if [ -f dist/maszyna-windows-x64-noavx2.zip ]; then
             assets+=(dist/maszyna-windows-x64-noavx2.zip dist/maszyna-linux-x64-noavx2.tar.gz)
             links+=("- Windows, CPUs without AVX2 (older than Haswell, 2013): $base/maszyna-windows-x64-noavx2.zip"
@@ -847,7 +1509,11 @@ jobs:
             "Download without a GitHub account:" \
             "${links[@]}" \
             "" \
-            "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL")"
+            "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL" \
+            "" \
+            "$checks" \
+            "" \
+            "On macOS the game is installed from the GOG installer: ${{ github.server_url }}/${{ github.repository }}/blob/$SHA/docs/macos.md")"
 
           gh release delete "$tag" --yes --cleanup-tag || true
           gh release create "$tag" \
@@ -863,3 +1529,6 @@ jobs:
           echo "- Windows, no AVX2: $base/maszyna-windows-x64-noavx2.zip" >> "$GITHUB_STEP_SUMMARY"
           echo "- Linux: $base/maszyna-linux-x64.tar.gz" >> "$GITHUB_STEP_SUMMARY"
           echo "- Linux, no AVX2: $base/maszyna-linux-x64-noavx2.tar.gz" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f dist/maszyna-macos-arm64.zip ]; then
+            echo "- macOS (Apple silicon): $base/maszyna-macos-arm64.zip" >> "$GITHUB_STEP_SUMMARY"
+          fi

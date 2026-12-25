@@ -27,9 +27,7 @@ TTranscripts::AddLine( std::string_view txt, float show, float hide, bool it ) {
     transcript.bItalic = it;
     aLines.emplace_back( transcript );
     // set the next refresh time while at it
-    // TODO, TBD: sort the transcript lines? in theory, they should be coming arranged in the right order anyway
-    // short of cases with multiple sounds overleaping
-    fRefreshTime = aLines.front().fHide;
+    UpdateRefreshTime();
 }
 
 // dodanie tekstów, długość dźwięku, czy istotne
@@ -54,8 +52,6 @@ TTranscripts::Add( std::string const &txt, bool /*backgorund*/ ) {
     // try to handle malformed(?) cases with no show/hide times
     std::string transcript; parser >> transcript;
     while( false == transcript.empty() ) {
-
-        //        WriteLog( "Transcript text with no display/hide times: \"" + transcript + "\"" );
         AddLine( data_text_to_utf8( transcript ), 0.0, static_cast<float>(0.12 * static_cast<double>(transcript.size())), false );
         transcript = ""; parser >> transcript;
     }
@@ -72,22 +68,26 @@ TTranscripts::Update() {
 
     if( Global.fTimeAngleDeg < fRefreshTime ) { return; } // nie czas jeszcze na zmiany
 
-    // remove expired lines
-    while( false == aLines.empty() ) {
+    for( auto &line : aLines ) {
         // HACK: detect day change
-        if( aLines.front().fHide - Global.fTimeAngleDeg > 180 ) {
-            aLines.front().fShow -= 360;
-            aLines.front().fHide -= 360;
+        if( line.fHide - Global.fTimeAngleDeg > 180 ) {
+            line.fShow -= 360;
+            line.fHide -= 360;
         }
-        if( Global.fTimeAngleDeg <= aLines.front().fHide ) {
-            // no expired lines yet
-            break;
-        }
-        aLines.pop_front(); // this line expired, discard it and start anew with the next one
     }
-    // update next refresh time
-    if( false == aLines.empty() ) { fRefreshTime = aLines.front().fHide; }
-    else { fRefreshTime = 360.0f; }
+    // remove expired lines, wherever they are: with sounds overlapping a later line can end before an earlier one
+    std::erase_if( aLines, []( TTranscript const &line ) { return line.fHide < Global.fTimeAngleDeg; } );
+    UpdateRefreshTime();
+}
+
+// the next refresh comes with the end of the line which ends first
+void
+TTranscripts::UpdateRefreshTime() {
+
+    fRefreshTime = 360.0f;
+    for( auto const &line : aLines ) {
+        fRefreshTime = std::min( fRefreshTime, line.fHide );
+    }
 }
 
 } // namespace ui

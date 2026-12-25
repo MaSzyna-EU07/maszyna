@@ -17,38 +17,14 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
-#include "utilities/translation.h"
-#include "utilities/Logs.h"
 #include "utilities/physicslog.h"
-#include "vehicle/Train.h"
-#include "vehicle/brakereleaser.h"
 #include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
 #include "vehicle/brakesetting.h"
-#include "vehicle/brakingcurve.h"
-#include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
-#include "vehicle/signalpassing.h"
 #include "vehicle/timetableservice.h"
-#include "world/mtable.h"
-#include "world/stationnames.h"
-#include "vehicle/DynObj.h"
-#include "world/Event.h"
-#include "world/MemCell.h"
-#include "world/RoadOrder.h"
-#include "simulation/simulation.h"
-#include "simulation/blackboxrecorder.h"
-#include "simulation/simulationtime.h"
-#include "simulation/simulationtest.h"
-#include "world/Track.h"
-#include "world/station.h"
-#include "input/keyboardinput.h"
-#include <algorithm>
-#include <format>
-#include <ranges>
 #include "vehicle/ai/internal.h"
 
 
@@ -149,7 +125,7 @@ void TController::begin_physicslog()
     PhysicsLogBegun = true;
 }
 
-void TController::PhysicsLog()
+void TController::PhysicsLog() const
 { // zapis logu - na razie tylko wypisanie parametrów
 #if LOGPRESS == 0
     PhysicsLogs.append( VehicleName, physicslog_line() );

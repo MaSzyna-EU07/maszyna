@@ -78,7 +78,7 @@ basic_editor::translate( scene::basic_node *Node, float const Offset ) {
 }
 
 void
-basic_editor::translate_node( scene::basic_node *Node, glm::dvec3 const &Location ) {
+basic_editor::translate_node( scene::basic_node *Node, glm::dvec3 const &Location ) const {
 
     if( typeid( *Node ) == typeid( TAnimModel ) ) {
         translate_instance( static_cast<TAnimModel *>( Node ), Location );
@@ -89,7 +89,7 @@ basic_editor::translate_node( scene::basic_node *Node, glm::dvec3 const &Locatio
 }
 
 void
-basic_editor::translate_node( scene::basic_node *Node, float const Offset ) {
+basic_editor::translate_node( scene::basic_node *Node, float const Offset ) const {
 
     if( typeid( *Node ) == typeid( TAnimModel ) ) {
         translate_instance( static_cast<TAnimModel *>( Node ), Offset );
@@ -100,7 +100,31 @@ basic_editor::translate_node( scene::basic_node *Node, float const Offset ) {
 }
 
 void
-basic_editor::translate_instance( TAnimModel *Instance, glm::dvec3 const &Location ) const {
+basic_editor::place( scene::basic_node *Node, glm::dvec3 const &Location ) {
+
+    if( typeid( *Node ) == typeid( TAnimModel ) ) {
+        translate_instance( static_cast<TAnimModel *>( Node ), Location );
+    }
+    else if( typeid( *Node ) == typeid( TMemCell ) ) {
+        translate_memorycell( static_cast<TMemCell *>( Node ), Location );
+    }
+    else {
+        Node->location( Location );
+    }
+}
+
+void
+basic_editor::scale( TAnimModel *Instance, glm::vec3 const &Scale ) {
+
+    if( Instance->Scale() == Scale ) { return; }
+
+    simulation::Region->erase( Instance );
+    Instance->Scale( Scale );
+    simulation::Region->insert( Instance );
+}
+
+void
+basic_editor::translate_instance( TAnimModel *Instance, glm::dvec3 const &Location ) {
 
     simulation::Region->erase( Instance );
     Instance->location( Location );
@@ -116,7 +140,7 @@ basic_editor::translate_instance( TAnimModel *Instance, float const Offset ) con
 }
 
 void
-basic_editor::translate_memorycell( TMemCell *Memorycell, glm::dvec3 const &Location ) const {
+basic_editor::translate_memorycell( TMemCell *Memorycell, glm::dvec3 const &Location ) {
 
     simulation::Region->erase( Memorycell );
     Memorycell->location( Location );
@@ -173,7 +197,7 @@ basic_editor::rotate( scene::basic_node *Node, glm::vec3 const &Angle, float con
 }
 
 void
-basic_editor::rotate_node( scene::basic_node *Node, glm::vec3 const &Angle ) {
+basic_editor::rotate_node( scene::basic_node *Node, glm::vec3 const &Angle ) const {
 
     if( typeid( *Node ) == typeid( TAnimModel ) ) {
         rotate_instance( static_cast<TAnimModel *>( Node ), Angle );

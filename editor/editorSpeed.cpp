@@ -37,7 +37,7 @@ struct sample
 
 double value_at(std::vector<sample> const &Samples, double const Chainage, double sample::*Field)
 {
-	auto const next{std::lower_bound(Samples.begin(), Samples.end(), Chainage, [](sample const &Sample, double const Value) { return Sample.chainage < Value; })};
+	auto const next{std::ranges::lower_bound(Samples, Chainage, {}, &sample::chainage)};
 	if (next == Samples.begin())
 		return (*next).*Field;
 	if (next == Samples.end())
@@ -60,7 +60,7 @@ double jerk_limit(double const Curvature, double const Cant, double const Gauge,
 		if (rate(speed) > Jerk)
 		{
 			double high{speed};
-			for (int i = 0; i < 12; ++i)
+			for (int step = 0; step < 12; ++step)
 			{
 				auto const middle{(low + high) * 0.5};
 				(rate(middle) > Jerk ? high : low) = middle;
@@ -100,11 +100,152 @@ std::vector<editor_track::route_span> continuations(TTrack &Track, int const Pat
 		geometry::bezier const curve{candidate};
 		// direction of travel through the other path at the point
 		auto const along{atstart ? curve.first(0.0) : -curve.first(1.0)};
-		auto const travel{Arriving ? -along : along};
-		if (glm::dot(geometry::plan_of(travel), geometry::plan_of(Direction)) <= 0.0)
+		if (auto const travel{Arriving ? -along : along}; glm::dot(geometry::plan_of(travel), geometry::plan_of(Direction)) <= 0.0)
 			continue;
-		result.push_back({other, path, Arriving ? false == atstart : atstart});
+		result.emplace_back(other, path, Arriving ? false == atstart : atstart);
 	}
+	return result;
+}
+
+// the path checked, with what holds along the whole of it
+struct CheckedPath
+{
+	options const &asked;
+	double gauge; // m
+	bool branch; // the diverging track of a switch
+	double kept; // m, the radius the record of the switch gives it, 0 none
+	geometry::bezier const &curve;
+};
+
+// a route through the path, sampled
+struct CheckedRoute
+{
+	editor_track::route const &route;
+	editor_track::route_span const &own;
+	std::vector<sample> const &samples;
+};
+
+// a point of the path, with the stretch of the reference length around it
+struct CheckedPoint
+{
+	sample const &here;
+	double curvature; // 1/m
+	double cant; // m
+	double start; // m, the chainages of the ends of the stretch
+	double end;
+	double cantchange; // m per m along the stretch
+};
+
+// the safe speed at a point and what it comes from; lowers the hard limit of the verdict too
+struct PointLimit
+{
+	verdict &result;
+	double safe;
+	cause why{cause::none};
+
+	void lower(double const Speed, cause const Cause);
+};
+
+void PointLimit::lower(double const Speed, cause const Cause)
+{
+	if (Speed < safe)
+	{
+		safe = Speed;
+		why = Cause;
+	}
+	if (Cause != cause::branch && Speed < result.hard)
+	{
+		result.hard = Speed;
+		result.hard_why = Cause;
+	}
+}
+
+// the limits of the cant and the curvature changing along the stretch from Start to End; returns the change of the cant, m per m
+double limitChanges(PointLimit &Limit, CheckedPath const &Path, CheckedRoute const &Route, double const Start, double const End)
+{
+	auto const run{End - Start};
+	auto const cantchange{(value_at(Route.samples, End, &sample::cant) - value_at(Route.samples, Start, &sample::cant)) / run};
+	auto const curvaturechange{(value_at(Route.samples, End, &sample::curvature) - value_at(Route.samples, Start, &sample::curvature)) / run};
+	if (std::abs(cantchange) > 1e-7)
+	{
+		Limit.lower(3.6 * Path.asked.norms.cant_rate / 1000.0 / std::abs(cantchange), cause::cant_rate);
+		Limit.lower(1.0 / (Path.asked.norms.ramp_factor * std::abs(cantchange)), cause::cant_ramp);
+	}
+	// switches have no transitions by design, their limits cover it
+	if (auto const regular{std::ranges::all_of(Route.route.spans, [Start, End](editor_track::route_span const &Span) { return Span.to < Start || Span.from > End || Span.track->eType == tt_Normal; })};
+	    regular && (std::abs(curvaturechange) > 1e-9 || std::abs(cantchange) > 1e-9))
+		Limit.lower(jerk_limit(curvaturechange, cantchange, Path.gauge, Path.asked.norms.jerk, Path.asked.top), cause::jerk);
+	return cantchange;
+}
+
+// the point is the tightest found so far
+void keepTightest(PointLimit const &Limit, CheckedPath const &Path, CheckedRoute const &Route, CheckedPoint const &Point)
+{
+	auto const from{Route.own.from};
+	auto const to{Route.own.to};
+	auto const &here{Point.here};
+	auto &result{Limit.result};
+	auto const share{to > from ? (here.chainage - from) / (to - from) : 0.0};
+	result.safe = Limit.safe;
+	result.why = Limit.why;
+	result.position = Path.curve.point(std::clamp(Path.curve.parameter(share * Path.curve.plan_length()), 0.0, 1.0));
+	result.radius = Point.curvature > 1e-7 ? 1.0 / Point.curvature : 0.0;
+	result.cant = Point.cant * 1000.0;
+	// signed as the curvature here, a reverse curve getting the other sign
+	auto const sign{here.curvature < 0.0 ? -1.0 : 1.0};
+	auto const radius_at = [&Route, sign](double const Chainage) {
+		auto const value{value_at(Route.samples, Chainage, &sample::curvature) * sign};
+		return std::abs(value) > 1e-7 ? 1.0 / value : 0.0;
+	};
+	result.radius_from = radius_at(Point.start);
+	result.radius_to = radius_at(Point.end);
+	result.cant_from = value_at(Route.samples, Point.start, &sample::cant) * sign * 1000.0;
+	result.cant_to = value_at(Route.samples, Point.end, &sample::cant) * sign * 1000.0;
+	result.cant_slope = std::abs(Point.cantchange) * 1000.0;
+}
+
+void checkPoint(verdict &Result, CheckedPath const &Path, CheckedRoute const &Route, sample const &Here)
+{
+	auto const curvature{Path.kept > 0.0 ? std::min(std::abs(Here.curvature), 1.0 / Path.kept) : std::abs(Here.curvature)};
+	auto const cant{std::abs(Here.cant)};
+	PointLimit limit{Result, Path.asked.top};
+	if (curvature > 1e-7)
+	{
+		auto const allowed{(Path.branch ? Path.asked.branch_unbalanced : Path.asked.norms.unbalanced) + kGravity * cant / Path.gauge};
+		limit.lower(3.6 * std::sqrt(std::max(0.0, allowed) / curvature), Path.branch ? cause::branch : cause::radius);
+	}
+	auto const half{Path.asked.reference_length * 0.5};
+	auto const start{std::max(0.0, Here.chainage - half)};
+	auto const end{std::min(Route.route.length, Here.chainage + half)};
+	auto const cantchange{end - start > Path.asked.step * 0.5 ? limitChanges(limit, Path, Route, start, end) : 0.0};
+	if (limit.safe < Result.safe)
+		keepTightest(limit, Path, Route, {Here, curvature, cant, start, end, cantchange});
+}
+
+void checkRoute(verdict &Result, CheckedPath const &Path, editor_track::route &Route, std::size_t const Own)
+{
+	auto const sampled{editor_track::sample_route(Route, Path.asked.step)};
+	std::vector<sample> samples;
+	samples.reserve(sampled.size());
+	for (auto const &entry : sampled)
+	{
+		auto const sign{entry.curvature < 0.0 ? -1.0 : 1.0};
+		samples.emplace_back(entry.chainage, entry.curvature, entry.cant * sign);
+	}
+	CheckedRoute const route{Route, Route.spans[Own], samples};
+	for (std::size_t i = 0; i < sampled.size(); ++i)
+		if (sampled[i].span == Own)
+			checkPoint(Result, Path, route, samples[i]);
+}
+
+// the paths a route may go on by; a route ending there is one more way, when there are none
+std::vector<editor_track::route_span const *> ways(std::vector<editor_track::route_span> const &Spans)
+{
+	if (Spans.empty())
+		return {nullptr};
+	std::vector<editor_track::route_span const *> result;
+	for (auto const &span : Spans)
+		result.push_back(&span);
 	return result;
 }
 
@@ -114,11 +255,12 @@ char const *describe(cause const Cause)
 {
 	switch (Cause)
 	{
-	case cause::radius: return "radius";
-	case cause::cant_rate: return "cant change rate";
-	case cause::cant_ramp: return "cant ramp";
-	case cause::jerk: return "no transition";
-	case cause::branch: return "switch branch";
+		using enum cause;
+	case radius: return "radius";
+	case cant_rate: return "cant change rate";
+	case cant_ramp: return "cant ramp";
+	case jerk: return "no transition";
+	case branch: return "switch branch";
 	default: return "-";
 	}
 }
@@ -147,7 +289,9 @@ std::string explain(verdict const &Verdict, options const &Options)
 	// the numbers are given at the speed set, or at the safe one when none is set
 	auto const speed{Verdict.set > 0.0 ? Verdict.set : Verdict.safe};
 	auto const radius_text = [](double const Radius) {
-		return Radius == 0.0 ? std::string{STR_C("a straight")} : format("R %.0f m%s", std::abs(Radius), Radius < 0.0 ? STR_C(" the other way") : "");
+		if (Radius == 0.0)
+			return std::string{STR_C("a straight")};
+		return format("R %.0f m%s", std::abs(Radius), Radius < 0.0 ? STR_C(" the other way") : "");
 	};
 	auto const unbalanced = [&](double const Radius, double const Cant) { return (Radius != 0.0 ? speed * speed / (12.96 * Radius) : 0.0) - kGravity * Cant / 1000.0 / gauge; };
 	std::string text;
@@ -234,27 +378,18 @@ verdict check(TTrack &Track, int const Path, options const &Options)
 	if (Path < 0 || Path >= static_cast<int>(Track.m_paths.size()))
 		return result;
 
-	auto const gauge{Options.norms.gauge / 1000.0};
 	bool const branch{Track.eType == tt_Switch && Path == 1};
 	double kept{0.0};
 	if (branch)
 		if (auto const known{switch_store::of(Track)})
 			kept = switch_store::branch_radius(*known);
-	auto const &own{Track.m_paths[Path]};
-	geometry::bezier const curve{own};
+	geometry::bezier const curve{Track.m_paths[Path]};
 	auto const before{continuations(Track, Path, false, curve.first(0.0), true)};
 	auto const after{continuations(Track, Path, true, curve.first(1.0), false)};
-	std::vector<editor_track::route_span const *> previous{nullptr}, next{nullptr};
-	if (false == before.empty())
-		previous.clear();
-	for (auto const &span : before)
-		previous.push_back(&span);
-	if (false == after.empty())
-		next.clear();
-	for (auto const &span : after)
-		next.push_back(&span);
+	auto const previous{ways(before)};
+	auto const next{ways(after)};
 
-	auto const half{Options.reference_length * 0.5};
+	CheckedPath const checked{Options, Options.norms.gauge / 1000.0, branch, kept, curve};
 	for (auto const *first : previous)
 	{
 		for (auto const *last : next)
@@ -262,85 +397,11 @@ verdict check(TTrack &Track, int const Path, options const &Options)
 			editor_track::route route;
 			if (first != nullptr)
 				route.spans.push_back(*first);
-			route.spans.push_back({&Track, Path, true});
+			route.spans.emplace_back(&Track, Path, true);
 			if (last != nullptr)
 				route.spans.push_back(*last);
 			auto const own_span{first != nullptr ? std::size_t{1} : std::size_t{0}};
-			auto const sampled{editor_track::sample_route(route, Options.step)};
-			std::vector<sample> samples;
-			samples.reserve(sampled.size());
-			for (auto const &entry : sampled)
-			{
-				auto const sign{entry.curvature < 0.0 ? -1.0 : 1.0};
-				samples.push_back({entry.chainage, entry.curvature, entry.cant * sign});
-			}
-			auto const from{route.spans[own_span].from};
-			auto const to{route.spans[own_span].to};
-			for (std::size_t i = 0; i < sampled.size(); ++i)
-			{
-				if (sampled[i].span != own_span)
-					continue;
-				auto const &here{samples[i]};
-				auto const curvature{kept > 0.0 ? std::min(std::abs(here.curvature), 1.0 / kept) : std::abs(here.curvature)};
-				auto const cant{std::abs(here.cant)};
-				double safe{Options.top};
-				cause why{cause::none};
-				auto const limit = [&](double const Speed, cause const Cause) {
-					if (Speed < safe)
-					{
-						safe = Speed;
-						why = Cause;
-					}
-					if (Cause != cause::branch && Speed < result.hard)
-					{
-						result.hard = Speed;
-						result.hard_why = Cause;
-					}
-				};
-				if (curvature > 1e-7)
-				{
-					auto const allowed{(branch ? Options.branch_unbalanced : Options.norms.unbalanced) + kGravity * cant / gauge};
-					limit(3.6 * std::sqrt(std::max(0.0, allowed) / curvature), branch ? cause::branch : cause::radius);
-				}
-				auto const start{std::max(0.0, here.chainage - half)};
-				auto const end{std::min(route.length, here.chainage + half)};
-				auto const run{end - start};
-				double cantchange{0.0};
-				if (run > Options.step * 0.5)
-				{
-					cantchange = (value_at(samples, end, &sample::cant) - value_at(samples, start, &sample::cant)) / run;
-					auto const curvaturechange{(value_at(samples, end, &sample::curvature) - value_at(samples, start, &sample::curvature)) / run};
-					if (std::abs(cantchange) > 1e-7)
-					{
-						limit(3.6 * Options.norms.cant_rate / 1000.0 / std::abs(cantchange), cause::cant_rate);
-						limit(1.0 / (Options.norms.ramp_factor * std::abs(cantchange)), cause::cant_ramp);
-					}
-					// switches have no transitions by design, their limits cover it
-					auto const regular{std::all_of(route.spans.begin(), route.spans.end(), [&](editor_track::route_span const &Span) { return Span.to < start || Span.from > end || Span.track->eType == tt_Normal; })};
-					if (regular && (std::abs(curvaturechange) > 1e-9 || std::abs(cantchange) > 1e-9))
-						limit(jerk_limit(curvaturechange, cantchange, gauge, Options.norms.jerk, Options.top), cause::jerk);
-				}
-				if (safe < result.safe)
-				{
-					auto const share{to > from ? (here.chainage - from) / (to - from) : 0.0};
-					result.safe = safe;
-					result.why = why;
-					result.position = curve.point(std::clamp(curve.parameter(share * curve.plan_length()), 0.0, 1.0));
-					result.radius = curvature > 1e-7 ? 1.0 / curvature : 0.0;
-					result.cant = cant * 1000.0;
-					// signed as the curvature here, a reverse curve getting the other sign
-					auto const sign{here.curvature < 0.0 ? -1.0 : 1.0};
-					auto const radius_at = [&](double const Chainage) {
-						auto const value{value_at(samples, Chainage, &sample::curvature) * sign};
-						return std::abs(value) > 1e-7 ? 1.0 / value : 0.0;
-					};
-					result.radius_from = radius_at(start);
-					result.radius_to = radius_at(end);
-					result.cant_from = value_at(samples, start, &sample::cant) * sign * 1000.0;
-					result.cant_to = value_at(samples, end, &sample::cant) * sign * 1000.0;
-					result.cant_slope = std::abs(cantchange) * 1000.0;
-				}
-			}
+			checkRoute(result, checked, route, own_span);
 		}
 	}
 	return result;

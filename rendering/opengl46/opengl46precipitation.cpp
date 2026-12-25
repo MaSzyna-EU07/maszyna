@@ -39,9 +39,20 @@ void addIndices( std::vector<std::uint16_t> &Indices, std::uint16_t &Index, int 
     }
 }
 
+// the u of a point of a row: the first and the last row are shifted by half a step to deal with the limitation of mapping onto triangles
+float rowU( float const Longitude, int const I, int const Latitudes, float const Halfstep ) {
+
+    if( I == 0 ) {
+        return Longitude + Halfstep;
+    }
+    if( I == Latitudes ) {
+        return Longitude - Halfstep;
+    }
+    return Longitude;
+}
+
 } // namespace
 
-// TODO: release allocated resources
 opengl46_precipitation::~opengl46_precipitation() = default;
 
 void
@@ -57,7 +68,7 @@ opengl46_precipitation::create( int const Tesselation ) {
 	// create geometry chunk
     auto const latitudes { 3 }; // just a cylinder with end cones
     auto const longitudes { Tesselation };
-    auto const longitudehalfstep { 0.5f * static_cast<float>( 2.0 * M_PI * 1.f / longitudes ) }; // for crude uv correction
+    auto const longitudehalfstep { 0.5f * static_cast<float>( 2.0 * std::numbers::pi * 1.f / longitudes ) }; // for crude uv correction
 
     std::uint16_t index = 0;
 
@@ -66,28 +77,22 @@ opengl46_precipitation::create( int const Tesselation ) {
 
         for( int i = 0; i <= latitudes; ++i ) {
 
-            auto const latitude{ static_cast<float>( M_PI * ( -0.5f + (float)( i ) / latitudes ) ) };
+            auto const latitude{ static_cast<float>( std::numbers::pi * ( -0.5f + (float)( i ) / latitudes ) ) };
             auto const z{ std::sin( latitude ) };
             auto const zr{ std::cos( latitude ) };
 
             for( int j = 0; j <= longitudes; ++j ) {
                 // NOTE: for the first and last row half of the points we create end up unused but, eh
-                auto const longitude{ static_cast<float>( 2.0 * M_PI * (float)( j ) / longitudes ) };
+                auto const longitude{ static_cast<float>( 2.0 * std::numbers::pi * (float)( j ) / longitudes ) };
                 auto const x{ std::cos( longitude ) };
                 auto const y{ std::sin( longitude ) };
                 // NOTE: cartesian to opengl swap would be: -x, -z, -y
                 m_vertices.emplace_back( glm::vec3( -x * zr, -z * heightfactor, -y * zr ) * radius );
                 // uvs
                 // NOTE: first and last row receives modified u values to deal with limitation of mapping onto triangles
-                auto u = longitude;
-                if( i == 0 ) {
-                    u = longitude + longitudehalfstep;
-                }
-                else if( i == latitudes ) {
-                    u = longitude - longitudehalfstep;
-                }
+                auto const u = rowU( longitude, i, latitudes, longitudehalfstep );
                 m_uvs.emplace_back(
-                    u / ( 2.0 * M_PI ) * radius,
+                    u / ( 2.0 * std::numbers::pi ) * radius,
                     1.f - (float)( i ) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor );
 
                 addIndices( m_indices, index, i, j, latitudes, longitudes );
@@ -116,20 +121,20 @@ opengl46_precipitation::update() {
         }
         // build the buffers
 		m_vertexbuffer.emplace();
-		m_vertexbuffer->allocate(gl::buffer::ARRAY_BUFFER, m_vertices.size() * sizeof( glm::vec3 ), GL_STATIC_DRAW);
-		m_vertexbuffer->upload(gl::buffer::ARRAY_BUFFER, m_vertices.data(), 0, m_vertices.size() * sizeof( glm::vec3 ));
+		m_vertexbuffer->allocate(gl::buffer::targets::ARRAY_BUFFER, m_vertices.size() * sizeof( glm::vec3 ), GL_STATIC_DRAW);
+		m_vertexbuffer->upload(gl::buffer::targets::ARRAY_BUFFER, m_vertices.data(), 0, m_vertices.size() * sizeof( glm::vec3 ));
 
 		m_vao->setup_attrib(*m_vertexbuffer, 0, 3, GL_FLOAT, sizeof(glm::vec3), 0);
 
 		m_uvbuffer.emplace();
-		m_uvbuffer->allocate(gl::buffer::ARRAY_BUFFER, m_uvs.size() * sizeof( glm::vec2 ), GL_STATIC_DRAW);
-		m_uvbuffer->upload(gl::buffer::ARRAY_BUFFER, m_uvs.data(), 0, m_uvs.size() * sizeof( glm::vec2 ));
+		m_uvbuffer->allocate(gl::buffer::targets::ARRAY_BUFFER, m_uvs.size() * sizeof( glm::vec2 ), GL_STATIC_DRAW);
+		m_uvbuffer->upload(gl::buffer::targets::ARRAY_BUFFER, m_uvs.data(), 0, m_uvs.size() * sizeof( glm::vec2 ));
 
 		m_vao->setup_attrib(*m_uvbuffer, 1, 2, GL_FLOAT, sizeof(glm::vec2), 0);
 
 		m_indexbuffer.emplace();
-		m_indexbuffer->allocate(gl::buffer::ELEMENT_ARRAY_BUFFER, m_indices.size() * sizeof( unsigned short ), GL_STATIC_DRAW);
-		m_indexbuffer->upload(gl::buffer::ELEMENT_ARRAY_BUFFER, m_indices.data(), 0, m_indices.size() * sizeof( unsigned short ));
+		m_indexbuffer->allocate(gl::buffer::targets::ELEMENT_ARRAY_BUFFER, m_indices.size() * sizeof( unsigned short ), GL_STATIC_DRAW);
+		m_indexbuffer->upload(gl::buffer::targets::ELEMENT_ARRAY_BUFFER, m_indices.data(), 0, m_indices.size() * sizeof( unsigned short ));
 		m_vao->setup_ebo(*m_indexbuffer);
 
 		gl::vao::unbind();

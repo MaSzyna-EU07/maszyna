@@ -85,12 +85,13 @@ struct Span
 
 ImU32 conditionColour(EtcsTrackConditionKind const Kind)
 {
+	using enum physics::EtcsTrackConditionKind;
 	switch (Kind)
 	{
-	case EtcsTrackConditionKind::mainSwitchOff: return IM_COL32(255, 80, 80, 255);
-	case EtcsTrackConditionKind::lowerPantograph: return IM_COL32(255, 150, 60, 255);
-	case EtcsTrackConditionKind::soundHorn: return IM_COL32(255, 230, 60, 255);
-	case EtcsTrackConditionKind::tractionSystem: return IM_COL32(80, 170, 255, 255);
+	case mainSwitchOff: return IM_COL32(255, 80, 80, 255);
+	case lowerPantograph: return IM_COL32(255, 150, 60, 255);
+	case soundHorn: return IM_COL32(255, 230, 60, 255);
+	case tractionSystem: return IM_COL32(80, 170, 255, 255);
 	default: return IM_COL32(60, 220, 230, 255);
 	}
 }
@@ -169,6 +170,7 @@ double brakingDistance(double const Speed)
 
 double constexpr kOverlapFast{100.0}; // [m] the overlap of a route entered faster than 60 km/h, Ie-4 § 13
 double constexpr kInfillLeast{600.0}; // [m] an infill group tells of its signal from so far before it at least, Ie-4 § 59
+double constexpr kGroupLeast{10.0}; // [m] a group at its signal stands so far before it at least: the antenna is some 5 m behind the head
 
 void problemsOfContent(EtcsBaliseContent const &Content, std::string const &Variant, double const Route, std::vector<AtpProblem> &Problems)
 {
@@ -320,12 +322,11 @@ void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &
 	if (Definition.kind == kEtcsMarkerKind)
 		return;
 	auto const variants{EtcsBaliseVariants(Definition)};
-	auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })};
-	if (byCell && Definition.memcell.empty())
+	if (auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })}; byCell && Definition.memcell.empty())
 		Problems.emplace_back(false, STR("It has variants but no memory cell: it sends only what it always sends"));
 	// a track condition of a kind the trains don't know is dropped as the group is read
 	for (auto const &[key, value] : Definition.data)
-		if ((key == "condition" || key.starts_with("condition@")) && false == EtcsTrackConditionNamed(value.substr(0, value.find(':'))).has_value())
+		if ((key == "condition" || key.starts_with("condition@")) && false == EtcsTrackConditionNamed(std::string_view(value).substr(0, value.find(':'))).has_value())
 			Problems.emplace_back(true, format(STR_C("The track condition %s is of a kind the trains don't know: they don't get it"), value.c_str()));
 	auto const always{ReadEtcsBalise(Definition)};
 	auto sends{sendsAnything(always)};
@@ -347,8 +348,7 @@ void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &
 		Problems.emplace_back(false, STR("It sends nothing: no authority, no level transition, no announcements"));
 	else if (Definition.facing == TrackPointFacing::both)
 		Problems.emplace_back(false, STR("It's read both ways: a train running against it takes what it sends for its own way ahead. Make it face the trains it is for"));
-	auto const level1{always.levelOrder.has_value() && always.levelOrder->level == physics::EtcsLevel::level1};
-	if (always.authority && Definition.signal.empty() && false == level1)
+	if (auto const level1{always.levelOrder.has_value() && always.levelOrder->Orders(physics::EtcsLevel::level1)}; always.authority && Definition.signal.empty() && false == level1)
 		Problems.emplace_back(false, STR("It gives the authority of the route ahead but belongs to no signal: bind it to the signal it stands at"));
 	plkProblems(Point, Definition, always, Problems);
 }
@@ -380,6 +380,8 @@ void AtpTool::plkProblems(TrackPoint const &Point, TrackPointDefinition const &D
 			Problems.emplace_back(false, format(STR_C("An infill group %.0f m before its signal: it tells of it from 600 m at least, Ie-4 § 59"), *distance));
 		return;
 	}
+	if (*distance < kGroupLeast)
+		Problems.emplace_back(false, format(STR_C("The group %.0f m before its signal: a train reads it with its head past the signal, and at stop it trips there. 10 m at least"), *distance));
 	// the group at the signal: one before it tells the train the signal cleared, or it learns only here, braking to it
 	auto const infill = [this, &Definition, &Point](TrackPoint const *Other) {
 		if (Other == nullptr || Other == &Point || Other->m_editorremoved || Other->Definition().signal != Definition.signal)
@@ -440,7 +442,8 @@ void AtpTool::renderPreview()
 	// the variant of the cell edited as if the cell selected it; those of the route as the switches are set now
 	auto const cellVariant{EtcsRouteVariantTrack(etcsVariant).empty() ? std::string_view{etcsVariant} : std::string_view{}};
 	auto const message{etcstrackside::BaliseMessage(draft, request, cellVariant)};
-	if (message.authority.has_value())
+	// at a signal at stop the end of the authority is the signal itself, shown by the post of the stop
+	if (message.authority.has_value() && false == message.stopIfInStaffResponsible)
 		previewEnd = message.authority->endOfAuthority;
 	if (message.stopIfInStaffResponsible)
 		previewStop = etcstrackside::GroupSignalAtStop(request.place);
@@ -519,12 +522,12 @@ void AtpTool::renderCheckAll()
 		ImGui::PushID(point);
 		auto const error{std::ranges::any_of(problems, &AtpProblem::error)};
 		ImGui::PushStyleColor(ImGuiCol_Text, error ? kErrorText : kWarningText);
-		auto const open{ImGui::TreeNode(format("%s (%d)", point->name().c_str(), static_cast<int>(problems.size())).c_str())};
+		auto const expanded{ImGui::TreeNode(format("%s (%d)", point->name().c_str(), static_cast<int>(problems.size())).c_str())};
 		ImGui::PopStyleColor();
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
 			SelectPoint(point);
 		item_tooltip("RMB: select the point and show it");
-		if (open)
+		if (expanded)
 		{
 			for (auto const &problem : problems)
 				problemRow(problem);

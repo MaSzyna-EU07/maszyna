@@ -63,7 +63,7 @@ struct template_item
 	bool described{false};
 	std::string track;
 	glm::dvec2 tilt{0.0}; // rot.x and rot.z of a described template, degrees
-	std::map<std::string, std::string> values;
+	std::map<std::string, std::string, std::less<>> values;
 };
 struct standing_template
 {
@@ -148,9 +148,9 @@ struct nmt_place
 	bool shapes{true}; // not a bridge nor a tunnel
 };
 
-inline std::map<std::string, std::string> selftest_values(std::istringstream &Words)
+inline std::map<std::string, std::string, std::less<>> selftest_values(std::istringstream &Words)
 {
-	std::map<std::string, std::string> values;
+	std::map<std::string, std::string, std::less<>> values;
 	std::string pair;
 	while (Words >> pair)
 	{
@@ -291,10 +291,10 @@ class editor_tool
 {
   public:
 	virtual ~editor_tool() = default;
-	virtual void update() {}
-	virtual void draw_overlay() const {}
-	virtual void render_options() {}
-	virtual void render_windows() {}
-	virtual void forget(scene::basic_node const *Node) {}
+	virtual void update() { /* nothing by default: a tool overrides it */ }
+	virtual void draw_overlay() const { /* nothing by default: a tool overrides it */ }
+	virtual void render_options() { /* nothing by default: a tool overrides it */ }
+	virtual void render_windows() { /* nothing by default: a tool overrides it */ }
+	virtual void forget(scene::basic_node const *Node) { /* nothing by default: a tool overrides it */ }
 	virtual editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) { return editor_selftest_result::unhandled; }
 };

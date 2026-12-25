@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <glm/glm.hpp>
@@ -61,6 +62,8 @@ class editor_road
 		std::vector<std::pair<roadpoint_node *, roadpoint_node::state>> points; // crossings and traffic points with what they were like before
 		std::vector<roadpoint_node *> points_created;
 		std::vector<roadpoint_node *> points_removed;
+		// only the looks of the pieces were changed, their lanes weren't: it's taken back the same way, with the lanes left alone
+		bool look_only{false};
 
 		bool empty() const
 		{
@@ -90,6 +93,12 @@ class editor_road
 	static std::vector<road_node *> create(std::vector<road_node::state> const &States);
 	// replaces definitions of the pieces and makes their lanes and geometry anew
 	static void apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
+	// true if what's standing along specified piece can be changed: unlike can_edit() it doesn't mind vehicles on the road,
+	// as their lanes stay. optionally explains why it can't
+	static bool can_restyle(road_node const &Road, std::string *Reason = nullptr);
+	// replaces definitions of the pieces which differ from the present ones in nothing the lanes are made of (the barriers),
+	// and makes their geometry anew. the lanes, what they're joined with and what holds on to them are left alone
+	static void apply_look(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
 	// replaces definitions of the junctions, and makes their geometry and the ways through them anew
 	static void apply(std::vector<std::pair<junction_node *, junction_node::state>> const &Changes);
 	// takes the pieces out of the scenery. they're kept around, so they can be brought back
@@ -138,7 +147,7 @@ class editor_road
 	// a junction gets its arm made for the lanes the piece has now, a neighbouring piece with the same lanes is made as wide
 	// as the piece where they meet, and one with other lanes is led to the lanes of the piece: its end, or the whole of it if it's short,
 	// becomes a piece which gains or loses lanes along the way. what gets done is added to Record, what couldn't be done to Notes
-	static void settle(road_node &Road, record &Record, std::string &Notes);
+	static void settle(road_node const &Road, record &Record, std::string &Notes);
 	// width shared by all lanes of the road at specified value of the curve parameter of its axis. returns: false if the lanes differ in width
 	static bool lane_width(road_node::state const &State, double const T, float &Width);
 	// lays out a junction for a road leaving the side of specified piece at specified value of the curve parameter of its axis.
@@ -162,8 +171,9 @@ class editor_road
 	// Type: what the road is made of, which sets how tight it can bend and how short it can be; Halfwidth: of the road on each side
 	// of its axis, which no bend is tighter than (with some room).
 	// returns: the axes in order, or nothing if there's no reasonable road to make, with the reason in Error
+	// Exact: a road off the start a little to the side of straight ahead stays a gentle arc (otherwise under 2% of the span it's made straight)
 	static std::vector<segment_data> plan(glm::dvec3 const &Start, glm::dvec2 const *Direction, glm::dvec3 const &Target, glm::dvec2 const *Enddirection, bool const Straight,
-	                                      road_surface_type const Type, double const Halfwidth, std::string &Error);
+	                                      road_surface_type const Type, double const Halfwidth, std::string &Error, bool const Exact = false);
 	// cuts the pieces so none is longer than specified
 	static std::vector<segment_data> refine(std::vector<segment_data> const &Pieces, double const Length);
 	// gives a string of pieces a smooth profile running through provided heights.
@@ -178,7 +188,7 @@ class editor_road
 	// lays out the pieces of a roundabout: a one-way road going around specified point, to the left of the traffic.
 	// Radius: of the axis of that road; Layout: what the road is like. the lanes it has along its axis are the ones the roundabout gets.
 	// Island: what the middle is covered with, "none" to leave the ground showing
-	static std::vector<road_node::state> roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string const &Island);
+	static std::vector<road_node::state> roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string_view Island);
 	// the tool of the road window (0 select, 1 build, 2 place) Esc leaves. while a road is being drawn, or led out of the side of
 	// a road or a junction, or the selected points are dragged up or down, the tool in use stays and Esc gives that up; with
 	// nothing going on Esc goes back to the selection

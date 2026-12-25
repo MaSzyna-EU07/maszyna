@@ -11,19 +11,29 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parsertape.h"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace parser_tape {
 
 namespace {
 
-constexpr std::uint8_t tape_version{2};
+constexpr std::uint8_t tape_version{3};
 // the fields of a token's state which differ from the state before it
-constexpr std::uint8_t changed_file{1};
-constexpr std::uint8_t changed_line{2};
-constexpr std::uint8_t changed_line_main{4};
-constexpr std::uint8_t changed_begin{8};
-constexpr std::uint8_t changed_end{16};
-constexpr std::uint8_t layer_file_bit{32};
+constexpr std::byte changed_file{1};
+constexpr std::byte changed_line{2};
+constexpr std::byte changed_line_main{4};
+constexpr std::byte changed_begin{8};
+constexpr std::byte changed_end{16};
+constexpr std::byte layer_file_bit{32};
+// what an include entry says of its file
+constexpr std::byte include_placed{1};
+constexpr std::byte include_templated{2};
+constexpr std::byte include_parameters{4};
+constexpr std::byte include_empty{8};
+
+bool has_flag(std::byte const Flags, std::byte const Flag) {
+	return (Flags & Flag) != std::byte{0};
+}
 
 void put_varint(std::string &Output, std::uint64_t Value) {
 	while (Value >= 0x80) {
@@ -49,19 +59,21 @@ public:
 	decoder(std::string_view const Bytes, std::size_t &Position) : m_bytes{Bytes}, m_position{Position} {}
 
 	bool ok() const { return m_ok; }
-	std::uint8_t byte() {
+	void fail() { m_ok = false; }
+	std::byte raw_byte() {
 		if (m_position >= m_bytes.size()) {
 			m_ok = false;
-			return 0;
+			return std::byte{0};
 		}
-		return static_cast<std::uint8_t>(m_bytes[m_position++]);
+		return static_cast<std::byte>(m_bytes[m_position++]);
 	}
+	std::uint8_t byte() { return std::to_integer<std::uint8_t>(raw_byte()); }
 	std::uint64_t varint() {
 		std::uint64_t value{0};
 		for (int shift = 0; shift < 64 && m_ok; shift += 7) {
-			auto const next{byte()};
-			value |= static_cast<std::uint64_t>(next & 0x7F) << shift;
-			if ((next & 0x80) == 0)
+			auto const next{raw_byte()};
+			value |= std::to_integer<std::uint64_t>(next & std::byte{0x7F}) << shift;
+			if (!has_flag(next, std::byte{0x80}))
 				return value;
 		}
 		m_ok = false;
@@ -108,7 +120,7 @@ state get_full_state(decoder &Input) {
 
 // the state of a token, as its differences from the state before
 void put_state(std::string &Output, state const &State, state const &Previous, std::size_t const Length) {
-	std::uint8_t flags{0};
+	std::byte flags{0};
 	if (State.file != Previous.file)
 		flags |= changed_file;
 	if (State.line != Previous.line)
@@ -122,38 +134,61 @@ void put_state(std::string &Output, state const &State, state const &Previous, s
 	if (State.layer_file)
 		flags |= layer_file_bit;
 	Output.push_back(static_cast<char>(flags));
-	if ((flags & changed_file) != 0)
+	if (has_flag(flags, changed_file))
 		put_varint(Output, State.file);
-	if ((flags & changed_line) != 0)
+	if (has_flag(flags, changed_line))
 		put_signed(Output, static_cast<std::int64_t>(State.line) - static_cast<std::int64_t>(Previous.line));
-	if ((flags & changed_line_main) != 0)
+	if (has_flag(flags, changed_line_main))
 		put_signed(Output, static_cast<std::int64_t>(State.line_main) - static_cast<std::int64_t>(Previous.line_main));
-	if ((flags & changed_begin) != 0)
+	if (has_flag(flags, changed_begin))
 		put_signed(Output, static_cast<std::int64_t>(State.begin - Previous.end));
-	if ((flags & changed_end) != 0)
+	if (has_flag(flags, changed_end))
 		put_signed(Output, static_cast<std::int64_t>(State.end - State.begin));
 }
 
 state get_state(decoder &Input, state const &Previous, std::size_t const Length, std::size_t const Files) {
-	auto const flags{Input.byte()};
+	auto const flags{Input.raw_byte()};
 	state result{Previous};
 	result.begin = Previous.end;
-	result.layer_file = (flags & layer_file_bit) != 0;
-	if ((flags & changed_file) != 0) {
+	result.layer_file = has_flag(flags, layer_file_bit);
+	if (has_flag(flags, changed_file)) {
 		// an index beyond the table of files is a broken tape, which the reader tells by the index
 		auto const file{Input.varint()};
 		result.file = file < Files ? static_cast<std::uint32_t>(file) : static_cast<std::uint32_t>(Files);
 	}
-	if ((flags & changed_line) != 0)
+	if (has_flag(flags, changed_line))
 		result.line = static_cast<std::size_t>(static_cast<std::int64_t>(Previous.line) + Input.signed_value());
-	if ((flags & changed_line_main) != 0)
+	if (has_flag(flags, changed_line_main))
 		result.line_main = static_cast<int>(Previous.line_main + Input.signed_value());
-	if ((flags & changed_begin) != 0)
+	if (has_flag(flags, changed_begin))
 		result.begin = Previous.end + static_cast<std::streamoff>(Input.signed_value());
 	result.end = result.begin + static_cast<std::streamoff>(Length);
-	if ((flags & changed_end) != 0)
+	if (has_flag(flags, changed_end))
 		result.end = result.begin + static_cast<std::streamoff>(Input.signed_value());
 	return result;
+}
+
+include_entry get_include(decoder &Input, std::size_t const Files) {
+	include_entry result;
+	auto const parent{Input.varint()};
+	auto const file{Input.varint()};
+	result.begin = Input.signed_value();
+	result.end = Input.signed_value();
+	auto const flags{Input.raw_byte()};
+	// an index beyond the table of files leaves the entry broken, as one of a token
+	if (parent >= Files || file >= Files)
+		Input.fail();
+	result.parent = static_cast<std::uint32_t>(parent);
+	result.file = static_cast<std::uint32_t>(file);
+	result.placed = has_flag(flags, include_placed);
+	result.templated = has_flag(flags, include_templated);
+	result.parameters = has_flag(flags, include_parameters);
+	result.empty = has_flag(flags, include_empty);
+	return result;
+}
+
+bool is_include_kind(std::uint8_t const Kind) {
+	return Kind == static_cast<std::uint8_t>(entry_kind::include) || Kind == static_cast<std::uint8_t>(entry_kind::include_end);
 }
 
 } // namespace
@@ -164,6 +199,8 @@ void writer::begin(std::string_view const File, state const &Start) {
 	m_fileindices.clear();
 	m_entries = 0;
 	m_includes.clear();
+	m_spill = nullptr;
+	m_spilled = 0;
 	m_bytes.push_back(static_cast<char>(tape_version));
 	// the state first, then the name of its file as the first file entry, index 0
 	put_full_state(m_bytes, Start);
@@ -183,31 +220,78 @@ std::uint32_t writer::file_index(std::string_view const Name) {
 }
 
 void writer::token(std::string_view const Token, std::string_view const File, state State) {
-	State.file = file_index(File);
+	// the tokens come mostly from the file of the token before: its name is compared, not looked up
+	State.file = (m_previous.file < m_files.size() && m_files[m_previous.file] == File) ? m_previous.file : file_index(File);
 	m_bytes.push_back(static_cast<char>(entry_kind::token));
 	put_string(m_bytes, Token);
 	put_state(m_bytes, State, m_previous, Token.size());
 	m_previous = State;
 	++m_entries;
+	spill_full();
 }
 
 void writer::side_effect(entry_kind const Kind) {
 	m_bytes.push_back(static_cast<char>(Kind));
 	++m_entries;
+	spill_full();
 }
 
 void writer::text(std::string_view const Text) {
 	m_bytes.push_back(static_cast<char>(entry_kind::text));
 	put_string(m_bytes, Text);
 	++m_entries;
+	spill_full();
+}
+
+void writer::spill(std::ostream &Output) {
+	m_spill = &Output;
+	spill_full();
+}
+
+void writer::spill_full() {
+	if (m_spill == nullptr || m_bytes.size() < spill_size)
+		return;
+	m_spill->write(m_bytes.data(), static_cast<std::streamsize>(m_bytes.size()));
+	m_spilled += m_bytes.size();
+	// the buffer stays, for the next part
+	m_bytes.clear();
+}
+
+void writer::include(std::string_view const Parent, std::string_view const File, include_entry Entry) {
+	// the names first: a file entry of a name met for the first time goes ahead of the include
+	Entry.parent = file_index(Parent);
+	Entry.file = file_index(File);
+	m_bytes.push_back(static_cast<char>(entry_kind::include));
+	put_varint(m_bytes, Entry.parent);
+	put_varint(m_bytes, Entry.file);
+	put_signed(m_bytes, Entry.begin);
+	put_signed(m_bytes, Entry.end);
+	std::byte flags{0};
+	if (Entry.placed)
+		flags |= include_placed;
+	if (Entry.templated)
+		flags |= include_templated;
+	if (Entry.parameters)
+		flags |= include_parameters;
+	if (Entry.empty)
+		flags |= include_empty;
+	m_bytes.push_back(static_cast<char>(flags));
+	++m_entries;
 }
 
 std::string writer::finish() {
 	m_bytes.push_back(static_cast<char>(entry_kind::end));
-	return std::move(m_bytes);
+	if (m_spill == nullptr)
+		return std::move(m_bytes);
+	m_spill->write(m_bytes.data(), static_cast<std::streamsize>(m_bytes.size()));
+	m_spilled += m_bytes.size();
+	m_spill = nullptr;
+	// the bytes are out, their memory goes too
+	std::string{}.swap(m_bytes);
+	return {};
 }
 
-reader::reader(std::string_view const Bytes) : m_bytes{Bytes} {
+reader::reader(std::string_view const Bytes, bool const Includes, bool const Files) : m_bytes{Bytes}, m_includes{Includes}, m_fileentries{Files} {
 	decoder input{m_bytes, m_position};
 	if (input.byte() != tape_version) {
 		m_broken = true;
@@ -231,45 +315,77 @@ std::string const &reader::file_name(std::uint32_t const Index) const {
 void reader::decode() {
 	m_next = entry_kind::end;
 	m_nexttext = {};
+	m_nextoffset = m_position;
 	if (m_position >= m_end) {
 		// the end of the part seek() set
 		return;
 	}
 	while (!m_broken && m_position < m_bytes.size()) {
-		decoder input{m_bytes, m_position};
-		auto const kind{input.byte()};
+		m_nextoffset = m_position;
+		auto const kind{decoder{m_bytes, m_position}.byte()};
 		if (kind == static_cast<std::uint8_t>(entry_kind::file)) {
-			auto const name{input.text()};
-			if (m_fulltable == nullptr)
-				m_files.emplace_back(name);
-			if (!input.ok())
-				m_broken = true;
+			if (decode_file_entry())
+				return;
+			continue;
+		}
+		if (kind > static_cast<std::uint8_t>(entry_kind::include_end)) {
+			m_broken = true;
+			return;
+		}
+		if (kind == static_cast<std::uint8_t>(entry_kind::include))
+			decode_include();
+		if (false == m_includes && is_include_kind(kind)) {
+			// passed over, as the file entries are
 			if (m_position >= m_end)
 				return;
 			continue;
 		}
-		if (kind > static_cast<std::uint8_t>(entry_kind::end)) {
-			m_broken = true;
-			return;
-		}
-		m_next = static_cast<entry_kind>(kind);
-		if (m_next == entry_kind::end) {
-			// the end mark has to be the last byte
-			m_broken = m_position != m_bytes.size();
-			return;
-		}
-		if (m_next == entry_kind::token || m_next == entry_kind::text)
-			m_nexttext = input.text();
-		if (m_next == entry_kind::token)
-			m_nextstate = get_state(input, m_current, m_nexttext.size(), files().size());
-		if (!input.ok() || (m_next == entry_kind::token && m_nextstate.file >= files().size())) {
-			m_broken = true;
-			m_next = entry_kind::end;
-		}
+		decode_entry(kind);
 		return;
 	}
 	if (!m_broken)
 		m_broken = true; // the bytes ran out before the end mark
+}
+
+bool reader::decode_file_entry() {
+	decoder input{m_bytes, m_position};
+	auto const name{input.text()};
+	if (m_fulltable == nullptr)
+		m_files.emplace_back(name);
+	if (input.ok() && m_fileentries) {
+		m_next = entry_kind::file;
+		m_nexttext = name;
+		return true;
+	}
+	if (!input.ok())
+		m_broken = true;
+	return m_position >= m_end;
+}
+
+void reader::decode_include() {
+	decoder input{m_bytes, m_position};
+	m_nextinclude = get_include(input, files().size());
+	if (!input.ok())
+		m_broken = true;
+}
+
+void reader::decode_entry(std::uint8_t const Kind) {
+	using enum entry_kind;
+	decoder input{m_bytes, m_position};
+	m_next = static_cast<entry_kind>(Kind);
+	if (m_next == end) {
+		// the end mark has to be the last byte
+		m_broken = m_position != m_bytes.size();
+		return;
+	}
+	if (m_next == token || m_next == text)
+		m_nexttext = input.text();
+	if (m_next == token)
+		m_nextstate = get_state(input, m_current, m_nexttext.size(), files().size());
+	if (!input.ok() || (m_next == token && m_nextstate.file >= files().size()) || m_broken) {
+		m_broken = true;
+		m_next = end;
+	}
 }
 
 void reader::seek(std::size_t const Offset, std::size_t const End, state const &State, std::vector<std::string> const &Files) {

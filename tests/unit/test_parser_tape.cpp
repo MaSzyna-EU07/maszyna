@@ -7,7 +7,11 @@
 
 #include <algorithm>
 #include <format>
+#include <ostream>
+#include <sstream>
+#include <streambuf>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the tape of a scenery parser (utilities/parsertape.h): what the outermost parser gave its reader, replayed to the same reader with
@@ -232,6 +236,173 @@ TEST_CASE("a span passed over with SkipUntil() leaves only its end mark on the t
 	CHECK(replayed == plain);
 }
 
+namespace {
+
+// a reader that passes over the shapes straight in the text where the parser gives it (cParser::remainingTextToSkip()), as a test run
+// without the assets does, and token by token otherwise; it counts the shapes passed over straight
+std::vector<std::string> readPassingOver(cParser &Input, int &straight) {
+	std::vector<std::string> transcript;
+	while (true) {
+		auto const keyword{Input.getToken<std::string>()};
+		if (keyword.empty())
+			break;
+		Input.getTokens(4);
+		std::string name;
+		std::string type;
+		double rangeMax{0.0};
+		double rangeMin{0.0};
+		Input >> rangeMax >> rangeMin >> name >> type;
+		auto const end{type == "triangles" ? std::string{"endtri"} : std::string{"endmodel"}};
+		auto const text{type == "triangles" ? Input.remainingTextToSkip(nullptr) : std::string_view{}};
+		if (auto const found{text.find(end)}; found != std::string_view::npos) {
+			auto const count{found + end.size()};
+			Input.skipTextUnrecorded(count, static_cast<std::size_t>(std::ranges::count(text.substr(0, count), '\n')), end);
+			++straight;
+		}
+		else {
+			auto token{Input.getToken<std::string>()};
+			while (!token.empty() && token != end)
+				token = Input.getToken<std::string>();
+		}
+		transcript.push_back(std::format("{} {} {} | {} {} {} {} {} {}", keyword, name, type, Input.Name(), Input.Line(), Input.LineMain(), Input.TokenBegin(), Input.TokenEnd(), Input.InLayerFile()));
+	}
+	return transcript;
+}
+
+// the tokens of the tape
+std::vector<std::string> tapeTokens(std::string const &bytes) {
+	std::vector<std::string> tokens;
+	for (parser_tape::reader reader{bytes}; reader.next_kind() != parser_tape::entry_kind::end; reader.pop())
+		if (reader.next_kind() == parser_tape::entry_kind::token)
+			tokens.emplace_back(reader.next_text());
+	return tokens;
+}
+
+} // namespace
+
+TEST_CASE("the text passed over straight while a tape is recorded with skipUnrecorded leaves only its end mark on the tape, and replays to the same state") {
+	test::scratch_folder const folder{"parser_tape_skip_text"};
+	folder.write("main.scn",
+		"node 1 0 First triangles Mat 1 2 3\n4 5 6 7 8 9 endtri\n"
+		"node 2 0 After model 0 0 0 none 1 endmodel\n"
+		"node 1 0 Second triangles Mat\n\n1 2 3 endtri node 3 0 Last model 0 0 0 none 2 endmodel\n");
+	std::vector<std::string> plain;
+	int straight{0};
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		plain = readPassingOver(input, straight);
+	}
+	CHECK(straight == 2);
+	// a tape recorded without skipUnrecorded gets every token: the text isn't given
+	parser_tape::writer whole;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(whole);
+		straight = 0;
+		static_cast<void>(readPassingOver(input, straight));
+		CHECK(straight == 0);
+	}
+	CHECK(tapeTokens(whole.finish()).size() == 48);
+	parser_tape::writer tape;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(tape);
+		input.skipUnrecorded = true;
+		straight = 0;
+		CHECK(readPassingOver(input, straight) == plain);
+		CHECK(straight == 2);
+	}
+	auto const bytes{tape.finish()};
+	CHECK(tapeTokens(bytes) == std::vector<std::string>{"node", "1", "0", "first", "triangles", "endtri", "node", "2", "0", "after", "model", "0", "0", "0", "none", "1", "endmodel", "node", "1", "0", "second", "triangles", "endtri", "node", "3", "0", "last", "model", "0", "0", "0", "none", "2", "endmodel"});
+	// the replay gives no text: the reader passes over the shapes token by token, which is their end mark alone
+	std::vector<std::string> replayed;
+	{
+		parser_tape::reader reader{bytes};
+		cParser input{reader};
+		straight = 0;
+		replayed = readPassingOver(input, straight);
+		CHECK(straight == 0);
+	}
+	CHECK(replayed == plain);
+}
+
+namespace {
+
+// a reader that reads the shapes while the tape is recorded and passes over them on its replay, as the loader does with world.terrain
+// (cParser::ReadUnrecorded); it writes down the state of the parser after each node, and the tokens of the shapes into Shapes
+std::vector<std::string> readTerrain(cParser &Input, std::vector<std::string> &Shapes) {
+	std::vector<std::string> transcript;
+	while (true) {
+		auto const keyword{Input.getToken<std::string>()};
+		if (keyword.empty())
+			break;
+		Input.getTokens(4);
+		std::string name;
+		std::string type;
+		double rangeMax{0.0};
+		double rangeMin{0.0};
+		Input >> rangeMax >> rangeMin >> name >> type;
+		if (type != "triangles")
+			Input.SkipUntil("endmodel");
+		else if (Input.replaying())
+			Input.SkipUntil("endtri");
+		else
+			Input.ReadUnrecorded("endtri", [&Input, &Shapes] {
+				for (auto token{Input.getToken<std::string>()}; !token.empty() && token != "endtri"; token = Input.getToken<std::string>())
+					Shapes.push_back(token);
+			});
+		transcript.push_back(std::format("{} {} {} | {} {} {} {} {} {}", keyword, name, type, Input.Name(), Input.Line(), Input.LineMain(), Input.TokenBegin(), Input.TokenEnd(), Input.InLayerFile()));
+	}
+	return transcript;
+}
+
+} // namespace
+
+TEST_CASE("a span read with ReadUnrecorded() leaves only its end mark on the tape, and its replay passed over it gets to the same state") {
+	test::scratch_folder const folder{"parser_tape_unrecorded"};
+	folder.write("main.scn",
+		"node 1 0 First triangles Mat 1 2 3\n4 5 6 7 8 9 EndTri\n"
+		"node 1 0 Second triangles include tpl/part.inc end 4 5 6 endtri\n"
+		"node 2 0 After model 0 0 0 none 1 endmodel\n");
+	folder.write("tpl/part.inc", "1 2 3\n");
+	std::vector<std::string> plainshapes;
+	std::vector<std::string> plain;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		plain = readTerrain(input, plainshapes);
+	}
+	CHECK(plainshapes == std::vector<std::string>{"mat", "1", "2", "3", "4", "5", "6", "7", "8", "9", "1", "2", "3", "4", "5", "6"});
+	parser_tape::writer tape;
+	std::vector<std::string> recordedshapes;
+	std::vector<std::string> recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(tape);
+		recorded = readTerrain(input, recordedshapes);
+	}
+	// the reader got the shapes whole while the tape was recorded
+	CHECK(recorded == plain);
+	CHECK(recordedshapes == plainshapes);
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	CHECK(std::ranges::find(files, folder.path() + "tpl/part.inc") != files.end());
+	std::vector<std::string> tokens;
+	for (parser_tape::reader reader{bytes}; reader.next_kind() != parser_tape::entry_kind::end; reader.pop()) {
+		if (reader.next_kind() == parser_tape::entry_kind::token)
+			tokens.emplace_back(reader.next_text());
+	}
+	CHECK(tokens == std::vector<std::string>{"node", "1", "0", "first", "triangles", "endtri", "node", "1", "0", "second", "triangles", "endtri", "node", "2", "0", "after", "model", "endmodel"});
+	std::vector<std::string> replayedshapes;
+	std::vector<std::string> replayed;
+	{
+		parser_tape::reader reader{bytes};
+		cParser input{reader};
+		replayed = readTerrain(input, replayedshapes);
+	}
+	CHECK(replayed == plain);
+	CHECK(replayedshapes.empty());
+}
+
 TEST_CASE("the statements of a tape replayed one by one through seek() give what the tape gives played through") {
 	test::scratch_folder const folder{"parser_tape_seek"};
 	folder.write("main.scn",
@@ -298,4 +469,114 @@ TEST_CASE("a cut or foreign tape doesn't read") {
 	auto wrong{whole};
 	wrong[0] = 9; // another version
 	CHECK_FALSE(parser_tape::check(wrong, files, entries));
+}
+
+namespace {
+
+// a stream buffer which takes the bytes up to its limit, then fails, as a full disk does
+class failing_buffer : public std::streambuf {
+public:
+	explicit failing_buffer(std::size_t const Limit) : limit{Limit} {}
+	// the bytes sent to it until it failed
+	std::size_t sent() const { return sentbytes; }
+
+protected:
+	std::streamsize xsputn(char const *, std::streamsize const Count) override {
+		sentbytes += static_cast<std::size_t>(Count);
+		return sentbytes <= limit ? Count : 0;
+	}
+	int_type overflow(int_type) override { return traits_type::eof(); }
+
+private:
+	std::size_t limit;
+	std::size_t sentbytes{0};
+};
+
+} // namespace
+
+TEST_CASE("a reader tells where its next entry begins, past the entries of the files ahead of it") {
+	parser_tape::writer writer;
+	writer.begin("a.scn", {});
+	parser_tape::state state;
+	state.line = 1;
+	writer.token("node", "a.scn", state);
+	auto const sideeffect{writer.position()};
+	writer.side_effect(parser_tape::entry_kind::group_create);
+	// the first token of another file: the entry naming the file comes ahead of it
+	auto const fileentry{writer.position()};
+	writer.token("model", "b.inc", state);
+	auto const bytes{writer.finish()};
+	parser_tape::reader reader{bytes};
+	REQUIRE(reader.next_kind() == parser_tape::entry_kind::token);
+	reader.pop();
+	CHECK(reader.next_kind() == parser_tape::entry_kind::group_create);
+	CHECK(reader.next_offset() == sideeffect);
+	reader.pop();
+	CHECK(reader.next_kind() == parser_tape::entry_kind::token);
+	CHECK(reader.next_offset() > fileentry);
+	CHECK(reader.next_offset() < reader.consumed());
+	reader.pop();
+	CHECK(reader.next_kind() == parser_tape::entry_kind::end);
+}
+
+TEST_CASE("a writer whose stream fails mid-tape goes on to its end, and the stream shows the failure") {
+	// a full disk while the tape of a scenery is recorded: the writer goes on to the end of the tape, and the loader sees the stream
+	// failed and writes no cache
+	failing_buffer buffer{3 * parser_tape::writer::spill_size};
+	std::ostream output{&buffer};
+	parser_tape::writer writer;
+	writer.begin("a.scn", {});
+	writer.spill(output);
+	for (int index = 0; index < 300'000; ++index) {
+		parser_tape::state state;
+		state.line = static_cast<std::size_t>(index / 4);
+		writer.token(std::format("{:.3f}", index * 7.25), "a.scn", state);
+	}
+	CHECK(writer.finish().empty());
+	// the failure came mid-tape, and the failed stream took nothing after it
+	CHECK(buffer.sent() > 3 * parser_tape::writer::spill_size);
+	CHECK(buffer.sent() < writer.position());
+	CHECK(output.fail());
+}
+
+TEST_CASE("a writer given a stream holds no more than a part of the tape, and the stream gets the bytes the tape would have") {
+	// the tape of a scenery whose geometry comes from its text runs into gigabytes: recorded into memory it was held whole, and
+	// grown by copying
+	parser_tape::writer kept;
+	parser_tape::writer spilled;
+	std::ostringstream output;
+	kept.begin("a.scn", {});
+	spilled.begin("a.scn", {});
+	spilled.spill(output);
+	std::size_t mostheld{0};
+	for (int index = 0; index < 300'000; ++index) {
+		parser_tape::state state;
+		state.line = static_cast<std::size_t>(index / 4);
+		state.begin = index * 9;
+		state.end = state.begin + 8;
+		auto const token{std::format("{:.3f}", index * 7.25)};
+		auto const file{index % 1000 < 500 ? "a.scn" : "b.inc"};
+		kept.token(token, file, state);
+		spilled.token(token, file, state);
+		if (index % 5000 == 0) {
+			kept.mark_include();
+			spilled.mark_include();
+			kept.side_effect(parser_tape::entry_kind::group_create);
+			spilled.side_effect(parser_tape::entry_kind::group_create);
+			kept.text("node 1 0 x");
+			spilled.text("node 1 0 x");
+		}
+		REQUIRE(spilled.position() == kept.position());
+		mostheld = std::max(mostheld, spilled.position() - static_cast<std::size_t>(output.tellp()));
+	}
+	CHECK(mostheld <= parser_tape::writer::spill_size + 64);
+	CHECK(spilled.includes() == kept.includes());
+	CHECK(spilled.files() == kept.files());
+	CHECK(spilled.last_state() == kept.last_state());
+	CHECK(spilled.entries() == kept.entries());
+	auto const bytes{kept.finish()};
+	REQUIRE(bytes.size() > 4 * parser_tape::writer::spill_size);
+	CHECK(spilled.finish().empty());
+	CHECK(spilled.position() == bytes.size());
+	CHECK(output.str() == bytes);
 }

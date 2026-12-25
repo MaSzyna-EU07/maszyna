@@ -43,8 +43,9 @@ class session_models
 	// told of a variant whose model can't be made, once
 	using reporter = std::function<void(variant const &Variant, std::string const &Error)>;
 
-	// the time of the year and the share of the leaves of the session, till reset()
-	void begin(season Time, float Share);
+	// the time of the year and the share of the leaves of the session, till reset(); detail: the trees near by in more detail
+	// (treegenx.detail), made in a folder of their own
+	void begin(season Time, float Share, bool detail = false);
 	bool begun() const
 	{
 		return m_begun;
@@ -56,6 +57,11 @@ class session_models
 	float share() const
 	{
 		return m_share;
+	}
+	// what the models of the session are made as (write_variant())
+	MadeAs Made() const
+	{
+		return MadeAs{m_time, m_share, detailed};
 	}
 
 	// Name: as the model manager has it, in lower case and without the extension. returns: for a variant of the pool the name of its
@@ -85,6 +91,7 @@ class session_models
 	bool m_begun{false};
 	season m_time{season::summer};
 	float m_share{1.f};
+	bool detailed{false};
 	std::size_t m_made{0};
 	// transparent hasher, so the strings can be looked up with any string type without a temporary std::string
 	struct StringHash {

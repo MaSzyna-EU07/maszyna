@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -54,7 +54,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -93,7 +92,7 @@ void TAnimPant::WBL85()
 { // ustawienie wymiarów dla pantografu WBL88
     // mnozniki animacji ramion dla pantografu WBL88
 	rd1rf = 1.f;
-	rd2rf = 1.2;
+	rd2rf = 1.2f;
 	rg1rf = 0.875;
 	rg2rf = 1.0;
 	slizgrf = 1.f;
@@ -110,7 +109,7 @@ void TAnimPant::EC160_200()
 { // ustawienie wymiarów dla pantografow EC160 lub EC200
 	// mnozniki animacji ramion dla pantografow EC160 lub EC200
 	rd1rf = 1.f;
-	rd2rf = 0.85;
+	rd2rf = 0.85f;
 	rg1rf = 1.f;
 	rg2rf = 1.f; // 0.833
 	slizgrf = 1.f;
@@ -127,7 +126,7 @@ void TAnimPant::DSAx()
 { // ustawienie wymiarów dla pantografow z rodziny DSA
 	// mnozniki animacji ramion dla pantografow z rodziny DSA
 	rd1rf = 1.f;
-	rd2rf = 1.025;
+	rd2rf = 1.025f;
 	rg1rf = 0.875;
 	rg2rf = 1.f;
 	slizgrf = 1.f;
@@ -141,7 +140,7 @@ void TAnimPant::DSAx()
 	common_pantograph_settings();
 };
 //---------------------------------------------------------------------------
-int TAnim::TypeSet(int i, physics::Vehicle currentPhysics, int fl)
+int TAnim::TypeSet(int i, physics::Vehicle const &currentPhysics)
 { // ustawienie typu animacji i zależnej od niego ilości animowanych submodeli
     fMaxDist = -1.0; // normalnie nie pokazywać
     switch (i)
@@ -158,8 +157,7 @@ int TAnim::TypeSet(int i, physics::Vehicle currentPhysics, int fl)
         break; // 1-drzwi
     case 2:
         iFlags = 0x020;
-        fParam = fl ? new float[fl] : nullptr;
-        iFlags += fl << 8;
+        fParamPants = nullptr;
         break; // 2-wahacz, dźwignia itp.
     case 3:
         iFlags = 0x030;
@@ -207,20 +205,11 @@ int TAnim::TypeSet(int i, physics::Vehicle currentPhysics, int fl)
 
 TAnim::~TAnim()
 { // usuwanie animacji
-    switch (iFlags & 0xF0)
-    { // usuwanie struktur, zależnie ile zostało stworzonych
-    case 0x20: // 2-wahacz, dźwignia itp.
-        delete fParam;
-        break;
-    case 0x50: // 5-pantograf
+    if ((iFlags & 0xF0) == 0x50) // 5-pantograf
         delete fParamPants;
-        break;
-    default:
-        break;
-    }
 };
 
-int TDynamicObject::GetPneumatic(bool front, bool red)
+int TDynamicObject::GetPneumatic(bool front, bool red) const
 {
     // 1=prosty, 2=skośny
     int x;
@@ -283,6 +272,8 @@ int shownPneumatic(int const ten, int const tamten, TCoupling const &coupler)
             else
                 x = 4;
             break;
+        default:
+            break;
         }
     else
     {
@@ -290,11 +281,12 @@ int shownPneumatic(int const ten, int const tamten, TCoupling const &coupler)
             x = 4;
         if (ten == 1)
             x = 1;
-        if (ten == 3)
+        if (ten == 3) {
             if (tamten == 1)
                 x = 4;
             else
                 x = 1;
+        }
     }
     return x;
 }
@@ -315,24 +307,24 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
     if (front)
     {
         if (red)
-            cp1 = x;
+            cp1 = static_cast<char>(x);
         else
-            sp1 = x;
+            sp1 = static_cast<char>(x);
     } // który pokazywać z przodu
     else
     {
         if (red)
-            cp2 = x;
+            cp2 = static_cast<char>(x);
         else
-            sp2 = x;
+            sp2 = static_cast<char>(x);
     } // który pokazywać z tyłu
 }
 
 void TDynamicObject::UpdateAxle(TAnim *pAnim)
 { // animacja osi
     size_t wheel_id = pAnim->dWheelAngle;
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), dWheelAngle[wheel_id]);
-    pAnim->smAnimated->future_transform = glm::rotate((float)glm::radians(m_future_wheels_angle[wheel_id]), glm::vec3(1.0f, 0.0f, 0.0f));
+    pAnim->smAnimated->SetRotate(float3(1, 0, 0), static_cast<float>(dWheelAngle[wheel_id]));
+    pAnim->smAnimated->future_transform = glm::rotate((float)glm::radians(m_future_wheels_angle[static_cast<glm::length_t>(wheel_id)]), glm::vec3(1.0f, 0.0f, 0.0f));
 };
 
 // angle of a slotted lever for given angle of the wheel, which drives the coupling rod with the pin
@@ -357,7 +349,7 @@ void TDynamicObject::update_slottedlevers() {
                 1 ) }; // driving wheels and coupling rods by default
         auto const angle { slottedlever_angle( lever, dWheelAngle[ wheelid ] ) };
         auto const futureangle { slottedlever_angle( lever, dWheelAngle[ wheelid ] + m_future_wheels_angle[ wheelid ] ) };
-        lever.submodel->SetRotate( float3( 1, 0, 0 ), angle );
+        lever.submodel->SetRotate( float3( 1, 0, 0 ), static_cast<float>( angle ) );
         lever.submodel->future_transform = glm::rotate( (float)glm::radians( std::remainder( futureangle - angle, 360.0 ) ), glm::vec3( 1.0f, 0.0f, 0.0f ) );
     }
 }
@@ -372,6 +364,16 @@ float door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
         door_wings::on_right_side( Animation->iNumber ) ?
             VehicleSide::right :
             VehicleSide::left ].position;
+}
+
+// the same for a folding wing, with the rocking of the wings while they hold on closing
+float fold_door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
+
+    auto const &door { Physics.Doors.instances[
+        door_wings::on_right_side( Animation->iNumber ) ?
+            VehicleSide::right :
+            VehicleSide::left ] };
+    return door.position + door.fold.rock;
 }
 
 // the wing in the main model, and its namesake in the low poly interior; either can be missing
@@ -399,7 +401,7 @@ void fold_wing( TSubModel *Wing, door_wings::fold_angles const &Angles ) {
 } // namespace
 
 // animacja drzwi - przesuw
-void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorTranslate(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -412,7 +414,7 @@ void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorRotate(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -425,18 +427,18 @@ void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorFold(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const angles { door_wings::fold( door_position( *physics, pAnim ) ) };
+    auto const angles { door_wings::fold( fold_door_position( *physics, pAnim ) ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         fold_wing( wing, angles );
     }
 };
 
 // animacja drzwi - odskokprzesuw
-void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorPlug(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -449,7 +451,7 @@ void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) {
 }
 
 // a wing animated in its own way (animdoor: of the .mmd): as far along its own range as the door of its side is
-void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) {
+void TDynamicObject::UpdateDoorWing( TAnim const *pAnim, door_wings::wing_spec const &Spec ) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -466,7 +468,7 @@ void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &
                 break;
             }
             case door_wings::fold_type: {
-                fold_wing( wing, door_wings::fold( position ) );
+                fold_wing( wing, door_wings::fold( door_wings::wing_position( fold_door_position( *physics, pAnim ), physics->Doors.range, Spec.range ) ) );
                 break;
             }
             case door_wings::plug_type: {
@@ -488,16 +490,16 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
     }
     switch( physics->Doors.type ) { // od razu zapinamy potrzebny typ animacji
         case 1:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorTranslate, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorTranslate, this );
             break;
         case 2:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorRotate, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorRotate, this );
             break;
         case 3:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorFold, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorFold, this );
             break; // obrót 3 kolejnych submodeli
         case 4:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorPlug, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorPlug, this );
             break;
         default:
             break;
@@ -506,11 +508,19 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
 
 void TDynamicObject::UpdatePant(TAnim *pAnim)
 { // animacja pantografu - 4 obracane ramiona, ślizg piąty
+	if (auto &pantograph{*pAnim->fParamPants}; pantograph.clip.has_value() && (mdModel != nullptr))
+	{
+		// shown by the clip of the model, at the height of the strip the arms give
+		auto &clip{*pantograph.clip};
+		auto const share{clip.Share(pantograph.PantWys, pantograph.PantTraction, pantograph.RestHeight())};
+		mdModel->SetClipPose(clip.Clip(), share * mdModel->clips()[clip.Clip()].duration);
+		return;
+	}
 	float a;
 	float b;
 	float c;
-	a = glm::degrees(pAnim->fParamPants->fAngleL - pAnim->fParamPants->fAngleL0);
-	b = glm::degrees(pAnim->fParamPants->fAngleU - pAnim->fParamPants->fAngleU0);
+	a = static_cast<float>(glm::degrees(pAnim->fParamPants->fAngleL - pAnim->fParamPants->fAngleL0));
+	b = static_cast<float>(glm::degrees(pAnim->fParamPants->fAngleU - pAnim->fParamPants->fAngleU0));
 	c = a + b;
 	if (pAnim->smElement[0])
 		pAnim->smElement[0]->SetRotate(float3(-1, 0, 0), a); // dolne ramie 1
@@ -557,42 +567,42 @@ void TDynamicObject::UpdatePlatformRotate( TAnim *pAnim ) {
 }
 
 // mirror animation, rotate
-void TDynamicObject::UpdateMirror( TAnim *pAnim ) {
+void TDynamicObject::UpdateMirror( TAnim *pAnim ) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
     // only animate the mirror if it's located on the same end of the vehicle as the active cab
-    auto const isactive { (
-        physics->CabOccupied() > 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::front ? 1.0 : 0.0 ) :
-        physics->CabOccupied() < 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::rear  ? 1.0 : 0.0 ) :
-        0.0 ) };
+    auto const cabdirection { physics->CabOccupied() };
+    auto const activeend { cabdirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
+    auto const isactive { ( cabdirection != 0 && EndOf( pAnim->iNumber >> 4 ) == activeend ) ? 1.0 : 0.0 };
 
     if( pAnim->iNumber & 1 )
         pAnim->smAnimated->SetRotate(
             float3( 0, 1, 0 ),
-            std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveR * isactive ) );
+            static_cast<float>( std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveR * isactive ) ) );
     else
         pAnim->smAnimated->SetRotate(
             float3( 0, 1, 0 ),
-            std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveL * isactive ) );
+            static_cast<float>( std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveL * isactive ) ) );
 }
 
 // wipers
-void TDynamicObject::UpdateWiper(TAnim* pAnim)
+void TDynamicObject::UpdateWiper(TAnim const *pAnim) const
 {
 	if (!pAnim || !pAnim->smElement)
 		return;
 
 	int i = pAnim->iNumber; 
-    // odwaramy animacje dla parzystych indexow
-	const double rotateAngle = (i + 1) % 2 == 0 ? -physics->WiperAngle : physics->WiperAngle;
+    // odwaramy animacje dla parzystych indexow (unless the .fiz gives the angle of the wiper)
+	const double rotateAngle = physics->wipers.Angle(i);
+	auto const position{physics->wipers.Position(i)};
 
 	if (pAnim->smElement[0]) // ramie 1
-		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, dWiperPos[i]));
+		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), static_cast<float>(smoothInterpolate(0.0, rotateAngle, position)));
 	if (pAnim->smElement[1]) // ramie 2
-		pAnim->smElement[1]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, dWiperPos[i]));
+		pAnim->smElement[1]->SetRotate(float3(0, 1, 0), static_cast<float>(smoothInterpolate(0.0, rotateAngle, position)));
 	if (pAnim->smElement[2]) // pioro
-		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, -rotateAngle, dWiperPos[i]));
+		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), static_cast<float>(smoothInterpolate(0.0, -rotateAngle, position)));
 }
 
 // sets light levels for registered interior sections
@@ -648,11 +658,11 @@ TDynamicObject::set_cab_lights( int const Cab, float const Level ) {
 void TDynamicObject::on_season_update()
 {
     if (sm_winter_variant != nullptr) // pokazujemy wariant zimowy
-        sm_winter_variant->SetVisibilityLevel(Global.Season == "winter:" ? 1 : 0, true, false);
+        sm_winter_variant->SetVisibilityLevel(Global.SeasonShown() == "winter:" ? 1 : 0, true, false);
     if (sm_spring_variant != nullptr) // pokazujemy wariant wiosenny
-        sm_spring_variant->SetVisibilityLevel(Global.Season == "spring:" ? 1 : 0, true, false);
+        sm_spring_variant->SetVisibilityLevel(Global.SeasonShown() == "spring:" ? 1 : 0, true, false);
     if (sm_summer_variant != nullptr) // pokazujemy wariant letni
-        sm_summer_variant->SetVisibilityLevel(Global.Season == "summer:" ? 1 : 0, true, false);
+        sm_summer_variant->SetVisibilityLevel(Global.SeasonShown() == "summer:" ? 1 : 0, true, false);
     if (sm_autumn_variant != nullptr) // pokazujemy wariant jesienny
-        sm_autumn_variant->SetVisibilityLevel(Global.Season == "autumn:" ? 1 : 0, true, false);
+        sm_autumn_variant->SetVisibilityLevel(Global.SeasonShown() == "autumn:" ? 1 : 0, true, false);
 }

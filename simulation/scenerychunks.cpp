@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/worldgeometry.h"
+#include "world/worldimport.h"
 
 #include <cmath>
 #include <format>
@@ -53,11 +54,12 @@ chunk_state &state() {
     return chunks;
 }
 
+// on a curved body only for a scenery put onto it (world.planet): the tiles are those of the plane of the scenery, and an instance made of
+// a record goes where the placement puts it
 bool chunking() {
     return Global.world_chunks
         && false == Global.editor_session
-        && false == world_geometry::current_body().curved()
-        && world_geometry::current_scenery_placement() == nullptr;
+        && ( false == world_geometry::current_body().curved() || world_geometry::session_scenery_placement() != nullptr );
 }
 
 // how far the renderer draws an instance, as a part of its range: the zoom and the distance factor (rendering/common/scenewalk.cpp)
@@ -86,7 +88,14 @@ void make_tile( chunk_state &Chunks, std::size_t const Tile ) {
             continue;
         }
         if( twin == nullptr ) { twin = instance; }
-        instance->location( record.location );
+        if( auto const *placement { world_geometry::session_scenery_placement() }; placement != nullptr ) {
+            // as the load places an instance of the scenery (place_instance() of the serializer)
+            instance->location( placement->place( record.location ) );
+            instance->basis( placement->frame( record.location ) );
+        }
+        else {
+            instance->location( record.location );
+        }
         Region->insert( instance );
         made.push_back( instance );
     }
@@ -132,7 +141,9 @@ bool platform_model( TModel3d const &Model ) {
 
 void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
 
-    auto const plan { Chunks.store.update( Global.pCamera.Pos, range_scale(), drop_margin, Budget ) };
+    // the tiles are of the plane of the scenery, where the camera is located on a scenery put onto a body
+    auto const *placement { world_geometry::session_scenery_placement() };
+    auto const plan { Chunks.store.update( placement != nullptr ? placement->locate( Global.pCamera.Pos ) : Global.pCamera.Pos, range_scale(), drop_margin, Budget ) };
     for( auto const tile : plan.drop ) {
         drop_tile( Chunks, tile );
     }
@@ -141,16 +152,26 @@ void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
     }
 }
 
+// an instance with no name and a model with no smoke, which isn't a platform: what a tile may keep, if a record holds all of it
+bool unnamed_plain_model( TAnimModel const &Instance ) {
+
+    if( false == Instance.name().empty() ) { return false; }
+    return Instance.Model() != nullptr && Instance.Model()->smoke_sources().empty() && false == platform_model( *Instance.Model() );
+}
+
 } // namespace
+
+bool surroundings_instance( TAnimModel const &Instance ) {
+
+    return unnamed_plain_model( Instance ) && Instance.surroundings().has_value();
+}
 
 namespace {
 
 // how the instance looks in a tile, if it's of the kind the tiles take
 auto candidate_appearance( TAnimModel const &Instance ) -> decltype( Instance.surroundings() ) {
 
-    if( false == chunking() ) { return {}; }
-    if( false == Instance.name().empty() ) { return {}; }
-    if( Instance.Model() == nullptr || false == Instance.Model()->smoke_sources().empty() || platform_model( *Instance.Model() ) ) { return {}; }
+    if( false == chunking() || false == unnamed_plain_model( Instance ) ) { return {}; }
     return Instance.surroundings();
 }
 
@@ -161,7 +182,7 @@ bool chunk_candidate( TAnimModel const &Instance ) {
     return candidate_appearance( Instance ).has_value();
 }
 
-bool chunk_instance( TAnimModel const &Instance ) {
+bool chunk_instance( TAnimModel const &Instance, glm::dvec3 const &Local ) {
 
     auto const appearance { candidate_appearance( Instance ) };
     if( false == appearance.has_value() ) { return false; }
@@ -172,7 +193,7 @@ bool chunk_instance( TAnimModel const &Instance ) {
     scene::chunk_instance record;
     record.model = chunks.store.name( appearance->model );
     record.skin = chunks.store.name( appearance->skin );
-    record.location = Instance.location();
+    record.location = Local;
     record.angles = Instance.Angles();
     record.scale = Instance.Scale();
     record.range_max = appearance->range_max;

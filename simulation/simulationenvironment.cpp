@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsounds.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+#include "world/windgust.h"
 #include "world/worldgeometry.h"
 
 namespace simulation {
@@ -73,7 +74,7 @@ world_environment::on_daylight_change() {
 
 // calculates current season of the year based on set simulation date
 void
-world_environment::compute_season( int const Yearday ) {
+world_environment::compute_season( int const Yearday ) const {
 
     using dayseasonpair = std::pair<int, std::string>;
 
@@ -102,15 +103,26 @@ world_environment::compute_season( int const Yearday ) {
 void
 world_environment::compute_weather() const {
 
-    Global.Weather = Global.Overcast <= 0.10 ? "clear:" :
-	                 Global.Overcast <= 0.50 ? "scattered:" :
-	                 Global.Overcast <= 0.90 ? "broken:" :
-	                 Global.Overcast <= 1.00 ? "overcast:" :
-
-	                 // what falls: by the air temperature, by its wet-bulb temperature where the weather describes the moisture of
-	                 // the air, or as a described weather says whatever the temperature
-	                 psychrometry::is_snow( m_weather.falling() ) ? "snow:" :
-	                                                                "rain:";
+    if( Global.Overcast <= 0.10 ) {
+        Global.Weather = "clear:";
+    }
+    else if( Global.Overcast <= 0.50 ) {
+        Global.Weather = "scattered:";
+    }
+    else if( Global.Overcast <= 0.90 ) {
+        Global.Weather = "broken:";
+    }
+    else if( Global.Overcast <= 1.00 ) {
+        Global.Weather = "overcast:";
+    }
+    // what falls: by the air temperature, by its wet-bulb temperature where the weather describes the moisture of
+    // the air, or as a described weather says whatever the temperature
+    else if( psychrometry::is_snow( m_weather.falling() ) ) {
+        Global.Weather = "snow:";
+    }
+    else {
+        Global.Weather = "rain:";
+    }
 
     Global.fTurbidity = turbidity_of( Global.Overcast );
 }
@@ -273,8 +285,11 @@ world_environment::update() {
         auto const factor { weather_physics::adhesion_factor( Global.physics_weather, m_weather.rails().state(), 0.0, -1.0 ) };
         Global.FrictionWeatherFactor = ( factor > 0.98 ? 1.f : std::clamp( static_cast<float>( factor ), 0.5f, 1.f ) );
     }
+    else if( Global.Weather == "rain:" ) {
+        Global.FrictionWeatherFactor = 0.85f;
+    }
     else {
-        Global.FrictionWeatherFactor = Global.Weather == "rain:" ? 0.85f : Global.Weather == "snow:" ? 0.75f : 1.0f;
+        Global.FrictionWeatherFactor = Global.Weather == "snow:" ? 0.75f : 1.0f;
     }
 
     Global.Period = m_sun.getAngle() > -12.0f ? "day:" : "night:";
@@ -292,7 +307,15 @@ world_environment::update() {
         m_rainsound.stop();
     }
 
-	update_wind();
+	StepWind( static_cast<float>( Timer::GetDeltaTime() ) );
+}
+
+void
+world_environment::StepWind( float const seconds ) {
+
+	update_wind( seconds );
+	// the gusts the trees and the grass sway in go with the wind, standing while the simulation does
+	gustScroll = wind::Carried( gustScroll, m_wind.vector, seconds );
 }
 
 void
@@ -325,9 +348,7 @@ world_environment::wind_state( std::array<float, 8> const &State ) {
 }
 
 void
-world_environment::update_wind() {
-
-    auto const timedelta{ static_cast<float>( Timer::GetDeltaTime() ) };
+world_environment::update_wind( float const timedelta ) {
 
     if( m_weather.conditions().wind_described ) {
         // the wind the weather describes, with its gusts and lulls

@@ -12,19 +12,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
-#include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
-#include "utilities/Timer.h"
-#include "utilities/parser.h"
-#include "simulation/simulation.h"
-#include "vehicle/fieldshunting.h"
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <format>
-#include <functional>
-#include <limits>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -108,7 +100,7 @@ bool physics::Vehicle::Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *
 	{
 		// set sound event flag
 		int soundflag{sound::none};
-		std::vector<std::pair<Coupling, sound>> const soundmappings = {{Coupling::coupler, sound::attachcoupler},   {Coupling::brakeHose, sound::attachbrakehose},
+		std::vector<std::pair<Coupling, int>> const soundmappings = {{Coupling::coupler, sound::attachcoupler},   {Coupling::brakeHose, sound::attachbrakehose},
 		                                                               {Coupling::mainHose, sound::attachmainhose}, {Coupling::control, sound::attachcontrol},
 		                                                               {Coupling::gangway, sound::attachgangway},   {Coupling::heating, sound::attachheating}};
 		for (auto const &[mappingcoupling, mappingsound] : soundmappings)
@@ -141,17 +133,22 @@ int physics::Vehicle::DettachStatus(int ConnectNo)
 
 bool physics::Vehicle::Dettach(int ConnectNo)
 { // rozlaczanie
-	using Coupling::coupler, Coupling::brakeHose, Coupling::mainHose, Coupling::control, Coupling::gangway, Coupling::heating;
+	using Coupling::coupler;
+	using Coupling::brakeHose;
+	using Coupling::mainHose;
+	using Coupling::control;
+	using Coupling::gangway;
+	using Coupling::heating;
 
 	auto &thiscoupler{Couplers[ConnectNo]};
 	auto &othervehicle{thiscoupler.Connected};
-	auto &othercoupler{othervehicle->Couplers[thiscoupler.ConnectedNr]};
 
 	if (othervehicle == nullptr)
 	{
 		return true;
 	} // nie ma nic, to odczepiono
 
+	auto &othercoupler{othervehicle->Couplers[thiscoupler.ConnectedNr]};
 	auto couplingchange{thiscoupler.CouplingFlag}; // presume we'll uncouple all active flags
 	auto const couplingstate{DettachStatus(ConnectNo)}; // stan sprzęgu
 	if (couplingstate < 0)
@@ -170,7 +167,7 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 	if (false == couplingchange.Empty())
 	{
 		int soundflag{sound::detach}; // HACK: use detach flag to indicate removal of listed coupling
-		std::vector<std::pair<Coupling, sound>> const soundmappings = {{coupler, sound::attachcoupler},   {brakeHose, sound::attachbrakehose},
+		std::vector<std::pair<Coupling, int>> const soundmappings = {{coupler, sound::attachcoupler},   {brakeHose, sound::attachbrakehose},
 		                                                               {mainHose, sound::attachmainhose}, {control, sound::attachcontrol},
 		                                                               {gangway, sound::attachgangway},   {heating, sound::attachheating}};
 		for (auto const &[mappingcoupling, mappingsound] : soundmappings)
@@ -221,7 +218,8 @@ enum class traction_kind
 
 traction_kind traction_of(TEngineType const Engine)
 {
-	using traction_kind::electric, traction_kind::diesel;
+	using traction_kind::electric;
+	using traction_kind::diesel;
 	using enum TEngineType;
 	switch (Engine)
 	{
@@ -256,7 +254,8 @@ bool physics::Vehicle::ControlCouplingAllowed(VehicleEnd const End, physics::Veh
 
 CouplingSet physics::Vehicle::CompatibleCoupling(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const
 {
-	using Coupling::control, Coupling::permanent;
+	using Coupling::control;
+	using Coupling::permanent;
 	if (false == CouplingType.HasAny(control) || CouplingType.HasAny(permanent) || ControlCouplingAllowed(End, Other, OtherEnd))
 	{
 		return CouplingType;

@@ -27,6 +27,9 @@ http://mozilla.org/MPL/2.0/.
 namespace vk14
 {
 
+// the kinds of the calls a stream keeps (vulkan14commands.cpp)
+enum class call_type : std::uint32_t;
+
 class command_stream
 {
   public:
@@ -103,10 +106,14 @@ class command_stream
 	// the frame goes to the queue in two submits from here on, the calls after this one in the second, which waits for the work of the
 	// compute queue (M6). outside of a rendering and of a query; the first one made counts
 	void split();
-	// the first chunk of the second submit (chunks() when nothing was split), valid after finish()
-	std::size_t split_chunk() const
+	// a second split after the first: the calls after this one go in a third submit (the frame interpolation of metalfx, which runs
+	// between the second and the third). outside of a rendering and of a query; the first one made counts
+	void splitAgain();
+	// the first chunk of the second submit (Which 0) or of the third (Which 1); chunks() when there's no such split, valid after
+	// finish()
+	std::size_t split_chunk(std::size_t const Which = 0) const
 	{
-		return m_splitchunk;
+		return m_splitchunk[Which];
 	}
 
 	// the stream is made anew
@@ -158,8 +165,8 @@ class command_stream
 	void leave_state(std::size_t Piece, merged_state &State) const;
 	// the state a part begins with: what the parts before it left
 	static void inheritState(piece &part, merged_state const &state);
-	// the place of the split (m_split) among the chunks in their order (m_order), when it's in a part of the stream itself
-	void findSplitChunk();
+	// the place of a split (m_split) among the chunks in their order (m_order), when it's in a part of the stream itself
+	void findSplitChunk(std::size_t Which);
 	// the calls of execute() which take more than a line or two
 	void executeBeginRendering(std::size_t Call, VkCommandBuffer Buffer, VkRenderingFlags Flags) const;
 	void executeBarrier(std::size_t Call, VkCommandBuffer Buffer) const;
@@ -205,7 +212,7 @@ class command_stream
 	};
 
 	// room for a call of Type with Size bytes of its own data after its header, aligned; the offset of the call
-	std::size_t add(std::uint32_t Type, std::size_t Size);
+	std::size_t add(call_type Type, std::size_t Size);
 	template <typename Type_> Type_ &payload(std::size_t Call)
 	{
 		return *reinterpret_cast<Type_ *>(m_data.data() + Call + header_size);
@@ -252,9 +259,13 @@ class command_stream
 	std::size_t m_piecefirst{0};
 	std::vector<std::pair<std::size_t, std::size_t>> m_order;
 	bool m_compute{false};
-	// the chunk of the stream itself the split begins, and the first chunk of the second submit
-	std::size_t m_split{no_call};
-	std::size_t m_splitchunk{0};
+	// the chunks of the stream itself the splits begin, and the first chunks of the second and the third submit
+	std::array<std::size_t, 2> m_split{no_call, no_call};
+	std::array<std::size_t, 2> m_splitchunk{0, 0};
 };
+
+// the output of an upscaler (in the general layout) cleared to black in the commands the upscaler records itself, for a failed frame:
+// the post-processing, the exposure too, reads it rather than what was in its memory
+void ClearUpscalerOutput(VkCommandBuffer Buffer, VkImage Output);
 
 } // namespace vk14

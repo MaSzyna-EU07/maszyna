@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -137,10 +136,11 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 {
 	if (Command == VehicleCommand::mainController)
 	{
-		// sent as MainCtrlPosForCoupled(), passed on unchanged
-		if (auto const position{MainCtrlPosFromCoupled(static_cast<int>(floor(CValue1)))}; MainCtrlPosNo >= position)
+		// sent as MainCtrlPosForCoupled(), passed on unchanged. an event of a scenery can give any number: the position is an
+		// index of the tables of the controller, so one below zero isn't taken, as one above the last isn't
+		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= MainCtrlPosNo - EIMCtrlEmergencyPositions())
 		{
-			mainCtrlPos = position;
+			mainCtrlPos = MainCtrlPosFromCoupled(static_cast<int>(requested));
 			if (delayCtrlFlag)
 			{
 				if (lineContactors.TimeSinceSwitch() >= initialCtrlDelay && mainCtrlPos == 1)
@@ -153,9 +153,9 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 	}
 	else if (Command == VehicleCommand::secondaryController)
 	{
-		if (scndCtrlPosNo >= floor(CValue1))
+		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= scndCtrlPosNo)
 		{
-			scndCtrlPos = static_cast<int>(floor(CValue1));
+			scndCtrlPos = static_cast<int>(requested);
 			if (lineContactors.TimeSinceSwitch() > CtrlDelay)
 				lineContactors.RestartSwitchTimer();
 		}
@@ -342,9 +342,6 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 			SecuritySystem.set_cabsignal();
 		OK = true; // true, gdy można usunąć komendę
 	}
-	/*naladunek/rozladunek*/
-	// TODO: have these commands leverage load exchange system instead
-	// TODO: CValue1 defines amount to load/unload
 	else
 	{
 		return false;
@@ -484,39 +481,40 @@ bool physics::Vehicle::RunPumpsCommand(VehicleCommand const Command, double CVal
 // RunCommand() for the motor blowers and the compartment lights; returns whether the command is one of them
 bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
+	using enum VehicleEnd;
 	if (Command == VehicleCommand::motorBlowersFrontSwitch)
 	{
-		if (MotorBlowers[VehicleEnd::front].start_type != start_t::manual && MotorBlowers[VehicleEnd::front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[VehicleEnd::front].is_enabled = CValue1 == 1;
+			MotorBlowers[front].is_enabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersFrontSwitchOff)
 	{
-		if (MotorBlowers[VehicleEnd::front].start_type != start_t::manual && MotorBlowers[VehicleEnd::front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[VehicleEnd::front].is_disabled = CValue1 == 1;
+			MotorBlowers[front].is_disabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitch)
 	{
-		if (MotorBlowers[VehicleEnd::rear].start_type != start_t::manual && MotorBlowers[VehicleEnd::rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[VehicleEnd::rear].is_enabled = CValue1 == 1;
+			MotorBlowers[rear].is_enabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitchOff)
 	{
-		if (MotorBlowers[VehicleEnd::rear].start_type != start_t::manual && MotorBlowers[VehicleEnd::rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[VehicleEnd::rear].is_disabled = CValue1 == 1;
+			MotorBlowers[rear].is_disabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -547,54 +545,65 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	return true;
 }
 
+namespace {
+
+// the end of the vehicle a pantograph valve command is meant for, with the order of the ends of the consist taken into account
+VehicleEnd pantographValveEnd(physics::Vehicle const &Vehicle, double const CValue1, double const CValue2)
+{
+	auto const inputend{(static_cast<int>(CValue1) & 0x80) != 0 ? 1 : 0};
+	auto const inputcab{(static_cast<int>(CValue1) & 0x40) != 0 ? 1 : 0};
+	auto const noswap{Vehicle.TrainType() == train_type::emu || Vehicle.TrainType() == train_type::et41};
+	auto swap{false == noswap && Vehicle.Couplers[CValue2 == -1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)};
+	if (auto const reversed{inputcab != (Vehicle.CabActive != -1 ? 1 : 0)}; reversed)
+	{
+		swap = !swap;
+	} // TODO: check whether this part has RL equivalent
+	return static_cast<VehicleEnd>(swap ? 1 - inputend : inputend);
+}
+
+} // namespace
+
 // RunCommand() for the line breaker, the relays and the pantographs; returns whether the command is one of them
 bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
-	if (Command == VehicleCommand::mainSwitch)
+	using enum VehicleCommand;
+	if (Command == mainSwitch)
 	{
 		MainSwitch_(CValue1 > 0.0);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::relayReset)
+	else if (Command == relayReset)
 	{
 		RelayReset(static_cast<int>(CValue1), range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::pantographValve) // Winger 160204
+	else if (Command == pantographValve) // Winger 160204
 	{ // Ra: uwzględnić trzeba jeszcze zgodność sprzęgów
-		auto const inputend{(static_cast<int>(CValue1) & 0x80) != 0 ? 1 : 0};
-		auto const inputcab{(static_cast<int>(CValue1) & 0x40) != 0 ? 1 : 0};
 		auto const inputoperation{static_cast<int>(CValue1) & ~(0x80 | 0x40)};
-		auto const noswap{trainType == train_type::emu || trainType == train_type::et41};
-		auto swap{false == noswap && Couplers[CValue2 == -1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)};
-		if (auto const reversed{inputcab != (CabActive != -1 ? 1 : 0)}; reversed)
-		{
-			swap = !swap;
-		} // TODO: check whether this part has RL equivalent
-		OperatePantographValve(static_cast<VehicleEnd>(swap ? 1 - inputend : inputend), static_cast<operation_t>(inputoperation), range_t::local);
+		OperatePantographValve(pantographValveEnd(*this, CValue1, CValue2), static_cast<operation_t>(inputoperation), range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::pantographsValve)
+	else if (Command == pantographsValve)
 	{
 		OperatePantographsValve(static_cast<operation_t>(static_cast<int>(CValue1)), range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::pantographsAllDown)
+	else if (Command == pantographsAllDown)
 	{
 		DropAllPantographs(CValue1 == 1, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::tractionMode)
+	else if (Command == tractionMode)
 	{
 		TractionModeSwitch(CValue1 > 0.5 ? traction_mode::genset : traction_mode::catenary, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::gensetSwitch)
+	else if (Command == gensetSwitch)
 	{
 		GensetSwitch(CValue1 > 0.5, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::gensetFuel)
+	else if (Command == gensetFuel)
 	{
 		// for this vehicle only, as a scenery refuels it
 		OK = GensetFuel(CValue1);
@@ -609,32 +618,33 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 // RunCommand() for the doors and the departure signal; returns whether the command is one of them
 bool physics::Vehicle::RunDoorsCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
-	if (Command == VehicleCommand::doorPermit)
+	using enum VehicleCommand;
+	if (Command == doorPermit)
 	{
 		DoorPermitCommand(CValue1, CValue2);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::doorOpen || Command == VehicleCommand::doorClose) /*NBMX*/
+	else if (Command == doorOpen || Command == doorClose) /*NBMX*/
 	{ // Ra: uwzględnić trzeba jeszcze zgodność sprzęgów
-		DoorRemoteCommand(Command == VehicleCommand::doorOpen, CValue1, CValue2);
+		DoorRemoteCommand(Command == doorOpen, CValue1, CValue2);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::doorLock)
+	else if (Command == doorLock)
 	{
 		Doors.lock_enabled = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::doorStep)
+	else if (Command == doorStep)
 	{
 		Doors.step_enabled = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::doorMode)
+	else if (Command == doorMode)
 	{
 		Doors.remote_only = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::departureSignal)
+	else if (Command == departureSignal)
 	{
 		departureSignalOn = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
@@ -664,6 +674,7 @@ void physics::Vehicle::DoorPermitCommand(double const CValue1, double const CVal
 // the doors opened or closed from afar on the sides the command names, unless they're only worked locally
 void physics::Vehicle::DoorRemoteCommand(bool const Open, double const CValue1, double const CValue2)
 {
+	using enum VehicleSide;
 	using enum control_t;
 	if (auto const doorcontrol{Open ? Doors.open_control : Doors.close_control};
 	    (doorcontrol != conductor && doorcontrol != driver && doorcontrol != mixed) || (false == lowVoltage.Is24vAvailable() && false == lowVoltage.Is110vAvailable()))
@@ -673,13 +684,13 @@ void physics::Vehicle::DoorRemoteCommand(bool const Open, double const CValue1, 
 	auto const leftside{CValue2 > 0 ? 1 : 2};
 	if (auto const rightside{3 - leftside}; static_cast<int>(CValue1) & rightside)
 	{
-		Doors.instances[VehicleSide::right].remote_open = Open;
-		Doors.instances[VehicleSide::right].remote_close = false == Open;
+		Doors.instances[right].remote_open = Open;
+		Doors.instances[right].remote_close = false == Open;
 	}
 	if (static_cast<int>(CValue1) & leftside)
 	{
-		Doors.instances[VehicleSide::left].remote_open = Open;
-		Doors.instances[VehicleSide::left].remote_close = false == Open;
+		Doors.instances[left].remote_open = Open;
+		Doors.instances[left].remote_close = false == Open;
 	}
 }
 
@@ -701,9 +712,27 @@ bool setOrClear(DamageSet &damage, int const number)
 	return false;
 }
 
+// the damage command: CValue2 tells whether the damage is set (1) or taken away (-1), CValue1 which one
+void RunDamageCommand(physics::Vehicle &Vehicle, double const CValue1, double const CValue2, bool &OK)
+{
+	if (CValue2 == 1)
+		OK = setOrClear(Vehicle.DamageFlag, static_cast<int>(floor(CValue1)));
+	if (CValue2 == -1)
+	{
+		auto const derailed{Vehicle.DamageFlag.HasAll(VehicleDamage::derailed)};
+		OK = setOrClear(Vehicle.DamageFlag, static_cast<int>(-floor(CValue1)));
+		// taking the derailment off puts the vehicle back on the rails, with what the criteria of derailment held
+		if (derailed && false == Vehicle.DamageFlag.HasAll(VehicleDamage::derailed))
+			Vehicle.rerail();
+	}
+}
+
 } // namespace
 
 // RunCommand() for the load and the damage; returns whether the command is one of them
+// naladunek/rozladunek
+// TODO: have these commands leverage load exchange system instead
+// TODO: CValue1 defines amount to load/unload
 bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view const Argument, bool &OK)
 {
 	if (Command == VehicleCommand::load)
@@ -745,16 +774,7 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 	}
 	else if (Command == VehicleCommand::setDamage)
 	{
-		if (CValue2 == 1)
-			OK = setOrClear(DamageFlag, static_cast<int>(floor(CValue1)));
-		if (CValue2 == -1)
-		{
-			auto const derailed{DamageFlag.HasAll(VehicleDamage::derailed)};
-			OK = setOrClear(DamageFlag, static_cast<int>(-floor(CValue1)));
-			// taking the derailment off puts the vehicle back on the rails, with what the criteria of derailment held
-			if (derailed && false == DamageFlag.HasAll(VehicleDamage::derailed))
-				rerail();
-		}
+		RunDamageCommand(*this, CValue1, CValue2, OK);
 	}
 	else
 	{

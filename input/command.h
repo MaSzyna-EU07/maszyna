@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include <queue>
 #include <unordered_set>
 
+#include "utilities/transparenthash.h"
+
 enum class user_command
 {
 
@@ -405,6 +407,38 @@ enum class user_command
     quitsimulation,
 	wiperswitchincrease,
 	wiperswitchdecrease,
+	wiper1switchincrease,
+	wiper2switchincrease,
+	wiper3switchincrease,
+	wiper4switchincrease,
+	wiper1switchdecrease,
+	wiper2switchdecrease,
+	wiper3switchdecrease,
+	wiper4switchdecrease,
+	wiper1cutofftoggle,
+	wiper2cutofftoggle,
+	wiper3cutofftoggle,
+	wiper4cutofftoggle,
+	wiper1handle,
+	wiper2handle,
+	wiper3handle,
+	wiper4handle,
+	wiper1handleset,
+	wiper2handleset,
+	wiper3handleset,
+	wiper4handleset,
+	wiper1reducerincrease,
+	wiper2reducerincrease,
+	wiper3reducerincrease,
+	wiper4reducerincrease,
+	wiper1reducerdecrease,
+	wiper2reducerdecrease,
+	wiper3reducerdecrease,
+	wiper4reducerdecrease,
+	wiper1reducerset,
+	wiper2reducerset,
+	wiper3reducerset,
+	wiper4reducerset,
 	lightsset,
 	fmradiotoggle,
 	fmradiovolumeincrease,
@@ -466,6 +500,13 @@ enum class user_command
 	// the DMI of the ETCS hands the ETCS a value entered or a request of the driver: etcsdmi;<request>;<value>, the request as
 	// physics::EtcsRequest numbers it. sent by the screen of the vehicle
 	etcsdmi,
+	emergencymotorstoggle, // running on part of the motors (PoweredAxlesEmergency), at the end as the commands above
+	emergencyexcitationtoggle, // the emergency excitation of the generator (DEExcitation), at the end as the commands above
+	coolingautomatictoggle, // the automatic control of the radiators (CoolingModel=HeatBalance)
+	watershutterstoggle, // the shutters of the water radiator by hand
+	oilshutterstoggle, // the shutters of the oil radiator by hand
+	radiatorfantoggle, // the fan of the radiators by hand
+	tempomatdisable, // the cruise control off, never on: its own off button (tempomatoff_sw:)
 	none = -1
 };
 
@@ -473,8 +514,8 @@ enum class command_target {
 
     userinterface,
 /*
-    // NOTE: there's no need for consist- and unit-specific commands at this point, but it's a possibility.
-    // since command targets are mutually exclusive these don't reduce ranges for individual vehicles etc
+    NOTE: there's no need for consist- and unit-specific commands at this point, but it's a possibility.
+    since command targets are mutually exclusive these don't reduce ranges for individual vehicles etc
     consist = 0x4000,
     unit    = 0x8000,
 */
@@ -578,9 +619,9 @@ using commanddescription_sequence = std::vector<command_description>;
 
 extern command_queue Commands;
 // TODO: add name to command map, and wrap these two into helper object
-extern commanddescription_sequence Commands_descriptions;
+extern commanddescription_sequence const Commands_descriptions;
 
-extern std::unordered_map<std::string, user_command> const commandMap;
+extern std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap;
 }
 
 // command_relay: composite class component, passes specified command to appropriate command stack

@@ -466,6 +466,8 @@ bool TController::snapshot_load_table(simulation::snapshot::record const &Entry)
 	    (false == nextstop.has_value() && Entry.has("semnextstop")))
 		return false;
 	sSpeedTable = std::move(table);
+	// the limits the AI keeps to on the curves without one aren't written, it works them out again
+	limitCurves();
 	iLast = last;
 	Entry.get("tabledirection", iTableDirection, -1, 1);
 	Entry.get("tablelastvel", fLastVel);
@@ -511,18 +513,18 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	// as text comes back from its text, which the entry holds
 	if (auto const *text{Entry.find("tttext")}; text != nullptr)
 	{
-		TrainParams = TTrainParameters("");
+		TrainParams = Mtable::TTrainParameters("");
 		if (TrainParams.LoadTTtext(*text, 0) != 0)
 			ErrorLog(std::format("snapshot: the timetable text of {} can't be read", OwnerName()));
 	}
 	else if (auto const train{Entry.text("train", TrainParams.TrainName)}; train != TrainParams.TrainName)
 	{
-		TrainParams = TTrainParameters(train);
+		TrainParams = Mtable::TTrainParameters(train);
 		if (train != "none" && false == TrainParams.LoadTTfile(Global.asCurrentSceneryPath, 0, Entry.value("ttvmax", 0.0)))
 			ErrorLog(std::format("snapshot: timetable \"{}\" of {} can't be loaded", train, OwnerName()));
 	}
 	// the stations are entries of the table of the timetable, 1..StationCount, and the one after the last
-	auto const laststation{std::clamp(TrainParams.StationCount + 1, 0, MaxTTableSize)};
+	auto const laststation{std::clamp(TrainParams.StationCount + 1, 0, Mtable::MaxTTableSize)};
 	Entry.get("station", TrainParams.StationIndex, 0, laststation);
 	Entry.get("stationstart", TrainParams.StationStart, 0, laststation);
 	Entry.get("nextstation", TrainParams.NextStationName);
@@ -558,7 +560,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	Entry.get("orderpos", OrderPos, 0, maxorders - 1);
 
 	Entry.get("action", eAction, TAction::actUnknown, TAction::actTrial);
-	Entry.get("stopreason", eStopReason, stopNone, stopError);
+	Entry.get("stopreason", eStopReason, TStopReason::stopNone, TStopReason::stopError);
 	members::numbers(*this, converted, load);
 	members::flags(*this, converted, load);
 	members::speeds(*this, converted, load);
@@ -568,9 +570,9 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	members::put(*this, converted);
 	Entry.get("exchangetime", ExchangeTime);
 	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea0"))}; numbers.size() == std::size(fBrake_a0))
-		std::ranges::copy(numbers, fBrake_a0);
+		std::ranges::copy(numbers, fBrake_a0.begin());
 	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea1"))}; numbers.size() == std::size(fBrake_a1))
-		std::ranges::copy(numbers, fBrake_a1);
+		std::ranges::copy(numbers, fBrake_a1.begin());
 	Entry.get("brakesystem", BrakeSystem, TBrakeSystem::Individual, TBrakeSystem::ElectroPneumatic);
 	Entry.get("doorclosure", DoorClosure, door_closure_t::none, door_closure_t::open);
 	Entry.get("lastannouncement", m_lastannouncement, announcement_t::idle, announcement_t::end);

@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
 #include "world/Track.h"
-#include "world/Traction.h"
+#include "world/worldgeometry.h"
 #include "environment/psychrometry.h"
 #include "environment/snowcover.h"
 #include "utilities/utilities.h"
@@ -145,9 +145,10 @@ TWeatherParam TDynamicObject::weather_around( TTrackParam const &Track ) const {
     // the snow around the running gear: falling, blown along the ground, thrown up from the track
     auto const lying { std::clamp( Track.snow / 0.05, 0.0, 1.0 ) };
     weather.snow = std::max( { ( snowing ? intensity : 0.0 ), static_cast<double>( environment.snow().blowing() ), lying } );
-    // the wind of the simulation, the one the rain on the windscreens and the particles drift with
+    // the wind of the simulation, the one the rain on the windscreens and the particles drift with; it is in the local axes of the body,
+    // so the front is taken in them too
     auto const wind { simulation::Environment.wind() };
-    auto const front3 { VectorFront() };
+    auto const front3 { world_geometry::to_local( GetPosition(), VectorFront() ) };
     glm::dvec2 front { front3.x, front3.z };
     if( auto const length { glm::length( front ) }; length > 1e-3 ) {
         front /= length;
@@ -190,8 +191,8 @@ bool TDynamicObject::wire_ice_break( TAnimPant &Pantograph, int const Index, int
     Pantograph.contact_break = weather_physics::break_length( settings, ice, Random() );
     Pantograph.contact_broken = true;
     ++contact_breaks;
-    // a break under a current strikes an arc
-    Pantograph.arc = ( settings.arcs ? static_cast<float>( weather_physics::arc_strength( Current ) ) : 0.f );
+    // a break under a current strikes an arc; with catenary.arcing it is struck by pantograph_arcing()
+    Pantograph.arc = ( settings.arcs && ( false == Global.CatenaryArcing ) ? static_cast<float>( weather_physics::arc_strength( Current ) ) : 0.f );
     if( Pantograph.arc > 0.f ) {
         Pantograph.arc_position = pantograph_head( Pantograph );
         if( Index < static_cast<int>( m_pantographsounds.size() ) ) {

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "vehicle.h"
 #include "utilities/Globals.h"
 #include "vehicle/odometer.h"
@@ -41,11 +42,10 @@ odometer::reading run(double const Km, double const Metres) {
 	return reading;
 }
 
-// a directory of its own for a test, removed afterwards. it's made in the working directory of the tests (the build
-// directory), not in the shared temporary one
+// a directory of its own for a test, removed afterwards
 struct scratch_directory {
 	std::filesystem::path path;
-	explicit scratch_directory(std::string const &Name) : path{std::filesystem::current_path() / ("eu07_unit_" + Name)} {
+	explicit scratch_directory(std::string const &Name) : path{test::scratch_path(Name)} {
 		std::filesystem::remove_all(path);
 		std::filesystem::create_directories(path);
 	}
@@ -189,6 +189,44 @@ TEST_CASE("odometer: a guessed state is the same for the same vehicle, in range"
 		CHECK(state < 500000.0);
 	}
 	CHECK(odometer::guessed_state("ET22-100") != odometer::guessed_state("ET22-101"));
+}
+
+TEST_CASE("odometer: both cabs of a unit nothing is known about start from the same state") {
+	scratch_directory directory{"odometer_unit"};
+	odometer::store const store;
+	auto const start = [&](char const *Vehicle) { return odometer::starting_state(store, Vehicle, directory.path, directory.path).km; };
+	CHECK(start("EN76-022a") == start("EN76-022d"));
+	CHECK(start("EN57-001ra") == start("EN57-001rb"));
+	CHECK(start("EN57-2062RA'21") == start("EN57-2062RB'21"));
+	CHECK(start("EN57-082'11RA") == start("EN57-082'11RB"));
+	// other units have states of their own
+	CHECK(start("EN76-022a") != start("EN76-023a"));
+
+	for (auto const &[vehicle, unit] : {std::pair{"EN76-022a", "EN76-022"}, std::pair{"EN57-1051RA", "EN57-1051"}, std::pair{"EN57-2062RA'21", "EN57-2062'21"},
+	                                    std::pair{"EN57-082'11S", "EN57-082'11"}, std::pair{"36WEa-008c", "36WEa-008"}, std::pair{"SM42-001", "SM42-001"},
+	                                    std::pair{"EN57-2062'21", "EN57-2062'21"}, std::pair{"loco", "loco"}, std::pair{"wagon_a", "wagon_a"}, std::pair{"a", "a"},
+	                                    std::pair{"", ""}, std::pair{"'21", "'21"}, std::pair{"ra'21", "ra'21"}, std::pair{"12", "12"}, std::pair{"EN57-1abc", "EN57-1abc"}}) {
+		CAPTURE(vehicle);
+		CHECK(odometer::unit_name(vehicle) == unit);
+	}
+}
+
+TEST_CASE("odometer: a saved state counted from the state made up of the whole name of the car keeps its distance run") {
+	// the made up states of the names, as every build before gave them
+	scratch_directory directory{"odometer_unit_saved"};
+	for (auto const &[vehicle, madeup] : {std::pair{"EN76-022a", 375849.0}, std::pair{"EN76-022d", 300482.0}, std::pair{"EN57-001ra", 232917.0}, std::pair{"EN57-001rb", 308284.0}}) {
+		CAPTURE(vehicle);
+		// saved by such a build, and by this one: 12.5 km run either way
+		for (auto const from : {madeup, odometer::guessed_state(vehicle)}) {
+			std::stringstream file{std::format("~{} {}\n", from + 12.5, vehicle)};
+			odometer::store store;
+			REQUIRE(store.read(file) == 1);
+			auto const state{odometer::starting_state(store, vehicle, directory.path, directory.path)};
+			CHECK(state.source == odometer::origin::guessed);
+			CHECK(state.km == doctest::Approx(from + 12.5));
+			CHECK(state.guess == doctest::Approx(from));
+		}
+	}
 }
 
 TEST_CASE("odometer: the cab's counter offset replaces only a guessed state, the distance run kept") {
@@ -521,7 +559,8 @@ TEST_CASE("odometer: a test run neither reads nor saves the player's store") {
 		test_mode(test_mode const &) = delete;
 		test_mode &operator=(test_mode const &) = delete;
 		~test_mode() { Global.test.enabled = was; }
-	} const testmode;
+	};
+	test_mode const testmode;
 	// stops before the player's file is touched, if the gate is gone
 	REQUIRE_FALSE(odometer::persistent());
 
@@ -736,8 +775,11 @@ std::optional<old_state> old_line(std::string_view const Line, std::string &Name
 	double km{0.0};
 	try {
 		km = std::stod(number, &used);
-	} catch (std::logic_error const &) {
-		// std::stod's std::invalid_argument and std::out_of_range
+	} catch (std::invalid_argument const &) {
+		// the invalid argument and the out of range errors which std::stod throws
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
+		// the invalid argument and the out of range errors which std::stod throws
 		return std::nullopt;
 	}
 	Name = Line.substr(separator + 1);
@@ -1136,6 +1178,10 @@ TEST_CASE("odometer: the states dropped are logged once, by the save that writes
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK(log.count(dropped) == 0);
+	// the error names the file of the states, not the file aside: its name holds the number of the process, and the error
+	// would differ from run to run
+	CHECK(log.count("Failed to save the odometer states to \"" + path.string() + "\": ") == 2);
+	CHECK(log.count(temporary.filename().string()) == 0);
 	CHECK(read_text(read_file(path)).find("long ago").has_value());
 
 	std::filesystem::remove_all(temporary);

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 // the script screen host (scripting/scriptscreens.cpp) with the real runtimes: a script reads its input, draws an
 // image that goes to the screen's texture, bottom row first, and sends a command; a script stuck in a loop is stopped,
@@ -10,12 +11,16 @@
 #include "scripting/scriptscreenprogram.h"
 #include "input/command.h"
 #include "interfaces/ITexture.h"
-#include "utilities/Globals.h"
 #include "utilities/dictionary.h"
+#ifdef WITH_LUA
+#include "stb/stb_image.h"
+#include "stb/stb_image_write.h"
+#endif
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -41,7 +46,7 @@ std::vector<std::pair<command_data, std::uint32_t>> &sent_commands() {
 
 namespace simulation {
 command_queue Commands; // NOSONAR the engine's extern global, input/command.h
-std::unordered_map<std::string, user_command> const commandMap{{"cmdtest", user_command::aidriverenable}}; // NOSONAR the engine's extern global, input/command.h
+std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap{{"cmdtest", user_command::aidriverenable}}; // NOSONAR the engine's extern global, input/command.h
 } // namespace simulation
 
 void command_queue::push(command_data const &Command, uint32_t const Recipient) { // NOSONAR signature from input/command.h
@@ -88,7 +93,7 @@ struct recording_texture : ITexture {
 class script_folder {
   public:
 	explicit script_folder(std::string const &Name)
-	    : m_root{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / std::format("eu07_script_screen_test_{}", Name)}, m_folder{m_root / "scripts"} {
+	    : m_root{test::scratch_path("script_screen_" + Name)}, m_folder{m_root / "scripts"} {
 		std::filesystem::remove_all(m_root);
 		std::filesystem::create_directories(m_folder);
 	}
@@ -100,7 +105,7 @@ class script_folder {
 	script_folder &operator=(script_folder const &) = delete;
 
 	// writes the file, returns its path as the game names scripts
-	std::string write(std::string const &Name, std::span<std::uint8_t const> const Bytes) const {
+	std::string write(std::filesystem::path const &Name, std::span<std::uint8_t const> const Bytes) const {
 		auto const path{m_folder / Name};
 		std::filesystem::create_directories(path.parent_path());
 		std::ofstream file{path, std::ios::binary};
@@ -117,7 +122,7 @@ class script_folder {
 };
 
 // runs frames until the condition holds, or gives up after a few seconds
-bool run_until(script_screen_queue &Queue, std::function<bool()> const &Condition) {
+template <typename Condition_> bool run_until(script_screen_queue &Queue, Condition_ const &Condition) {
 	auto const deadline{std::chrono::steady_clock::now() + std::chrono::seconds(20)};
 	while (std::chrono::steady_clock::now() < deadline) {
 		Queue.update();
@@ -403,6 +408,34 @@ TEST_CASE("wasm screens: the screens outlive the queue without harm") {
 	screen.reset();
 }
 
+TEST_CASE("wasm screens: refreshes queued while the worker takes the earlier ones all run") {
+	// the main thread queues refreshes while the worker takes them off the queue: both have to hold the lock of the
+	// queue throughout (MSZ-A997Q-C5M8D, the worker took an empty refresh off a queue changed under it)
+	sent_commands().clear();
+	script_folder const folder{"wasm_busy"};
+	auto const module_path{folder.write("paint.wasm", paint_module)};
+	script_screen_queue queue;
+	REQUIRE(queue.init());
+
+	std::array<recording_texture, 32> textures;
+	std::vector<std::shared_ptr<script_screen>> screens;
+	for (std::size_t idx = 0; idx < textures.size(); ++idx) {
+		screens.push_back(queue.acquire(request(script_language::wasm, module_path, std::format("busy{}", idx), &textures[idx])));
+		REQUIRE(screens.back() != nullptr);
+	}
+	for (int round = 0; round < 20000; ++round) {
+		for (auto const &screen : screens) {
+			queue.submit(screen, speed(1.0), 1);
+		}
+		if (round % 100 == 0) {
+			queue.update();
+		}
+	}
+	CHECK(run_until(queue, [&textures] { return std::ranges::all_of(textures, [](recording_texture const &Texture) { return Texture.uploads > 0; }); }));
+	queue.exit();
+	sent_commands().clear();
+}
+
 TEST_CASE("wasm screens: the commands and the log lines of one call are capped") {
 	sent_commands().clear();
 	log_capture const log;
@@ -437,7 +470,7 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 	do {
 		auto const low{static_cast<std::uint8_t>(size & 0x7f)};
 		size >>= 7;
-		bytes.push_back(size != 0 ? static_cast<std::uint8_t>(low | 0x80) : low);
+		bytes.push_back(size != 0 ? std::to_integer<std::uint8_t>(std::byte{low} | std::byte{0x80}) : low);
 	} while (size != 0);
 	bytes.push_back(0x01);
 	bytes.push_back('x');
@@ -460,9 +493,6 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 #endif
 
 #ifdef WITH_LUA
-
-#include "stb/stb_image.h"
-#include "stb/stb_image_write.h"
 
 namespace {
 

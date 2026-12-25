@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <fstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,11 +58,25 @@ class ConsistBrakeBlending
 	static void ComputeDemand(Step &State, Vehicle &Lead, double dt);
 	void OpenLog(Step const &State, Vehicle const &Lead);
 	void ComputeElectrodynamicDemand(Step &State, Vehicle &Lead, double dt) const;
-	static void DistributeForces(Step &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
-	void Record(Step const &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
+	void DistributeForces(Step &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
+	// the EP force over what a vehicle takes moved on to the vehicles still under it, until none is over
+	void SpreadOverLimits(Step &State, std::span<Vehicle *const> Consist);
+	// the independent brake of a vehicle set for its share of the EP force
+	static void SetIndependentPosition(Vehicle &Unit, Step const &State, float Force, double dt);
+	void Record(Step const &State, Vehicle const &Lead, std::span<Vehicle *const> Consist, double dt);
 
 	double lastEdDemand{0.0}; // the demand of the ED brake of the step before [N]
 	std::array<double, 8> figures{};
+	// what DistributeForces() works on, an entry for each vehicle of the consist; kept between the steps so that the
+	// blending doesn't allocate on every one
+	struct Distribution
+	{
+		std::vector<bool> saturated; // the vehicle takes no more of the EP force
+		std::vector<float> ed; // the share of the ED brake
+		std::vector<float> ep; // the EP force
+		std::vector<float> maxEp; // the most pneumatic force
+	};
+	Distribution distribution;
 	// the log of the braking (MEDLOGS/), opened while the consist brakes moving
 	std::ofstream log;
 	double logTime{0.0};

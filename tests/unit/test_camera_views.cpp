@@ -384,3 +384,94 @@ TEST_CASE("camera views: the railfan's spot ahead keeps to the line in a curve, 
 	away.tail = {0.0, 0.0, 2100.0};
 	CHECK(cameraviews::trackside_expired(nearby, away));
 }
+
+// on a curved body (world.planet) the views go about the vertical of the body at the vehicle. At the zero of a scenery put
+// onto the planet that's +x of the world: the views there are the views of the plane turned with it, not about y, which
+// lay the orbit on its side, 90 degrees off
+namespace {
+
+// the plane turned so that its y goes to +x: x to -y, z stays
+glm::dvec3 turned(glm::dvec3 const &Plane) {
+	return {Plane.y, -Plane.x, Plane.z};
+}
+
+void check_turned(glm::dvec3 const &Onbody, glm::dvec3 const &Onplane) {
+	auto const expected{turned(Onplane)};
+	CAPTURE(Onbody.x);
+	CAPTURE(Onbody.y);
+	CAPTURE(Onbody.z);
+	CHECK(Onbody.x == doctest::Approx(expected.x).epsilon(1e-9));
+	CHECK(Onbody.y == doctest::Approx(expected.y).epsilon(1e-9));
+	CHECK(Onbody.z == doctest::Approx(expected.z).epsilon(1e-9));
+}
+
+void check_turned(cameraviews::placement const &Onbody, cameraviews::placement const &Onplane) {
+	check_turned(Onbody.eye, Onplane.eye);
+	check_turned(Onbody.target, Onplane.target);
+	check_turned(Onbody.up, Onplane.up);
+}
+
+cameraviews::vehicle_pose turned(cameraviews::vehicle_pose Pose) {
+	Pose.position = turned(Pose.position);
+	Pose.front = turned(Pose.front);
+	Pose.up = turned(Pose.up);
+	return Pose;
+}
+
+} // namespace
+
+TEST_CASE("camera views: on a body the views go about its vertical at the vehicle") {
+	glm::dvec3 const front{std::sin(0.3), 0.02, -std::cos(0.3)};
+	auto const plane{coach({100.0, 50.0, 200.0}, front)};
+	auto const body{turned(plane)};
+	REQUIRE(body.up.x == 1.0);
+
+	auto const orbit{cameraviews::orbit_moved(cameraviews::orbit_start(plane), {}, {0.2, 0.7}, 0.0, plane)};
+	check_turned(cameraviews::orbit_placement(orbit, body), cameraviews::orbit_placement(orbit, plane));
+	// the orbit keeps its distance above the rails along the vertical of the body
+	auto const place{cameraviews::orbit_placement(orbit, body)};
+	CHECK(glm::dot(place.eye - body.position, body.up) > cameraviews::rail_clearance);
+
+	auto const topdown{cameraviews::topdown_clamped({}, plane, 100.0)};
+	check_turned(cameraviews::topdown_placement(topdown, body, -1), cameraviews::topdown_placement(topdown, plane, -1));
+
+	cameraviews::coupler coupler;
+	coupler.position = {10.0, 2.0, -30.0};
+	coupler.outward = front;
+	glm::dvec3 const other{12.0, 2.0, -45.0};
+	auto turnedcoupler{coupler};
+	turnedcoupler.position = turned(coupler.position);
+	turnedcoupler.outward = turned(coupler.outward);
+	turnedcoupler.up = turned(coupler.up);
+	auto const turnedother{turned(other)};
+	check_turned(cameraviews::coupler_placement({}, turnedcoupler, &turnedother), cameraviews::coupler_placement({}, coupler, &other));
+
+	CHECK(cameraviews::driving_facing(body.front, -body.front, 1, body.up) == -1);
+	auto const [planepoint, planeheading]{cameraviews::along_arc(plane.position, plane.front, 0.002, 300.0)};
+	auto const [bodypoint, bodyheading]{cameraviews::along_arc(body.position, body.front, 0.002, 300.0, body.up)};
+	check_turned(bodypoint, planepoint);
+	check_turned(bodyheading, planeheading);
+	glm::dvec3 const behind{-std::sin(0.2), 0.0, -std::cos(0.2)};
+	CHECK(cameraviews::line_curvature(body.position, body.front, turned(glm::dvec3{120.0, 50.0, 230.0}), turned(behind), body.up) ==
+	      doctest::Approx(cameraviews::line_curvature(plane.position, plane.front, {120.0, 50.0, 230.0}, behind)));
+}
+
+// the drive-by view of Shift+F4 and the view beside the cab stand still where they're put (driver_mode::DistantView): on
+// the plane exactly where they always were, on a body moved along its vertical at the vehicle instead of y
+TEST_CASE("camera views: the drive-by view and the view beside the cab stand along the vertical of the body") {
+	glm::dvec3 const position{100.0, 50.0, 200.0};
+	glm::dvec3 const front{std::sin(0.3), 0.02, -std::cos(0.3)};
+	glm::dvec3 const left{-std::cos(0.3), 0.01, -std::sin(0.3)};
+	glm::dvec3 const camera{130.0, 70.0, 180.0};
+	auto const ahead{front * -1.0};
+	auto const width{3.1};
+
+	CHECK(cameraviews::driveby_eye(position, ahead, left) == position + ahead * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z));
+	CHECK(cameraviews::beside_eye(camera, position, left, width) ==
+	      glm::dvec3(camera.x, position.y, camera.z) + left * width + glm::dvec3(1.25 * left.x, 1.6, 1.25 * left.z));
+
+	auto const up{turned(cameraviews::plane_up)};
+	check_turned(cameraviews::driveby_eye(turned(position), turned(ahead), turned(left), up), cameraviews::driveby_eye(position, ahead, left));
+	check_turned(cameraviews::beside_eye(turned(camera), turned(position), turned(left), width, up),
+	             cameraviews::beside_eye(camera, position, left, width));
+}

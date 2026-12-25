@@ -13,6 +13,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 */
 
 #include "stdafx.h"
+#include <numbers>
 #include "physics/brakes.h"
 #include <typeinfo>
 #include "physics/vehicle.h"
@@ -21,18 +22,25 @@ Copyright (C) 2007-2014 Maciej Cierniak
 //---FUNKCJE OGOLNE---
 
 static double const DPL = 0.25;
-double const TFV4aM::pos_table[11] = {-2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0};
-double const TMHZ_EN57::pos_table[11] = {-1, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0};
-double const TMHZ_K5P::pos_table[11] = {-1, 3, -1, 0, 1, 1, 2, 3, 0, 0, 0};
-double const TMHZ_6P::pos_table[11] = {-1, 4, -1, 0, 2, 2, 3, 4, 0, 0, 0};
-double const TM394::pos_table[11] = {-1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0};
-double const TH14K1::BPT_K[6][2] = {{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}};
-double const TH14K1::pos_table[11] = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
-double const TSt113::BPT_K[6][2] = {{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}};
-double const TSt113::BEP_K[7] = {0, -1, 1, 0, 0, 0, 0};
-double const TSt113::pos_table[11] = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
-double const TFVel6::pos_table[11] = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
-double const TFVE408::pos_table[11] = {0, 10, 0, 0, 10, 7, 8, 9, 0, 1, 5};
+
+double BrakeLoadCoefficient(double const Mass, double const TareMass, double const LoadMass, double const TareBP, double const MaxBP)
+{
+	if ((Mass >= LoadMass) || (LoadMass <= TareMass) || (MaxBP == 0.0))
+		return 1.0;
+	return 1 + ((TareBP + (MaxBP - TareBP) * (Mass - TareMass) / (LoadMass - TareMass)) / MaxBP - 1);
+}
+std::array<double, 11> const TFV4aM::pos_table = {-2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0};
+std::array<double, 11> const TMHZ_EN57::pos_table = {-1, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0};
+std::array<double, 11> const TMHZ_K5P::pos_table = {-1, 3, -1, 0, 1, 1, 2, 3, 0, 0, 0};
+std::array<double, 11> const TMHZ_6P::pos_table = {-1, 4, -1, 0, 2, 2, 3, 4, 0, 0, 0};
+std::array<double, 11> const TM394::pos_table = {-1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0};
+std::array<std::array<double, 2>, 6> const TH14K1::BPT_K = {{{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}}};
+std::array<double, 11> const TH14K1::pos_table = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
+std::array<std::array<double, 2>, 6> const TSt113::BPT_K = {{{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}}};
+std::array<double, 7> const TSt113::BEP_K = {0, -1, 1, 0, 0, 0, 0};
+std::array<double, 11> const TSt113::pos_table = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
+std::array<double, 11> const TFVel6::pos_table = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
+std::array<double, 11> const TFVE408::pos_table = {0, 10, 0, 0, 10, 7, 8, 9, 0, 1, 5};
 
 /// <summary>
 /// Pressure-ratio helper used by reservoir filling/emptying integrators.
@@ -316,7 +324,7 @@ double TBrakeCyl::P()
 /// <param name="i_ba">Number of braked axles.</param>
 /// <param name="i_nbpa">Number of blocks per axle.</param>
 TBrake::TBrake(double i_mbp, double i_bcr, double i_bcd, double i_brc, int i_bcn, int i_BD, int i_mat, int i_ba, int i_nbpa) :
-	BCN(i_bcn), BCM(1), BCA(i_bcn * i_bcr * i_bcr * M_PI), BrakeDelays(i_BD), MaxBP(i_mbp), BA(i_ba), NBpA(i_nbpa), SizeBR(i_brc * 0.0128)
+	BCN(i_bcn), BCM(1), BCA(i_bcn * i_bcr * i_bcr * std::numbers::pi), BrakeDelays(i_BD), MaxBP(i_mbp), BA(i_ba), NBpA(i_nbpa), SizeBR(i_brc * 0.0128)
 {
 	// inherited:: Create;
 	BrakeDelayFlag = bdelay_P;
@@ -368,19 +376,20 @@ TBrake::TBrake(double i_mbp, double i_bcr, double i_bcd, double i_brc, int i_bcn
 	default: // domyslnie
 		FM = std::make_shared<TP10>();
 	}
+	using enum weather_physics::brake_material;
 	switch (i_mat)
 	{
 	case bp_FR513:
 	case bp_FR510:
 	case bp_Cosid:
-		Material = weather_physics::brake_material::composite;
+		Material = composite;
 		break;
 	case bp_D1:
 	case bp_D2:
-		Material = weather_physics::brake_material::disc;
+		Material = disc;
 		break;
 	default:
-		Material = weather_physics::brake_material::cast_iron;
+		Material = cast_iron;
 	}
 }
 
@@ -408,7 +417,7 @@ void TBrake::Init(double const PP, double const HPP, double const LPP, double co
 /// <param name="N">Normal force on the block.</param>
 /// <returns>Friction coefficient.</returns>
 // pobranie wspolczynnika tarcia materialu
-double TBrake::GetFC(double const Vel, double const N)
+double TBrake::GetFC(double const Vel, double const N) const
 {
 	return FM->GetFC(N, Vel) * WeatherFactor;
 }
@@ -536,6 +545,12 @@ std::vector<double> TLSt::latches() const
 	auto state{TESt4R::latches()};
 	state.emplace_back(LBP);
 	state.emplace_back(EDFlag);
+	if (rapidOffSpeed < rapidOnSpeed)
+	{
+		// the rapid step held between RapidOffSpeed and RapidOnSpeed; only with them, so that the latches of the valves
+		// without them stay as they were
+		state.emplace_back(rapidStage ? 1.0 : 0.0);
+	}
 	return state;
 }
 
@@ -547,6 +562,10 @@ void TLSt::latches(std::vector<double> const &State)
 	TESt4R::latches(State);
 	LBP = State[first + 0];
 	EDFlag = State[first + 1];
+	if (rapidOffSpeed < rapidOnSpeed && State.size() > first + 2)
+	{
+		rapidStage = State[first + 2] != 0.0;
+	}
 }
 
 std::vector<double> TEStED::latches() const
@@ -834,6 +853,28 @@ void TWest::Init(double const PP, double const HPP, double const LPP, double con
 	BrakeRes->CreatePress(PP / 2 + HPP / 2);
 }
 
+namespace
+{
+
+/// The b_on / b_hld state machine of the Westinghouse distributor: the auxiliary reservoir pressure (BVP) against the valve pre-chamber (VVP).
+int westStatusAfterPressures(int Status, double const VVP, double const BVP)
+{
+	if ((Status & b_hld) == b_hld)
+	{
+		if (VVP + 0.03 < BVP)
+			Status |= b_on;
+		else if (VVP > BVP + 0.1)
+			Status &= ~(b_on | b_hld);
+		else if (VVP > BVP)
+			Status &= ~b_on;
+	}
+	else if (VVP + 0.25 < BVP)
+		Status |= b_on | b_hld;
+	return Status;
+}
+
+} // namespace
+
 /// <summary>
 /// One-step Westinghouse distributor advance. Drives the b_on/b_hld state
 /// machine from the auxiliary-reservoir vs. valve-pre-chamber differential,
@@ -860,17 +901,7 @@ double TWest::GetPF(double const PP, double const dt, double const Vel)
 	CVP = BrakeCyl->P();
 	BCP = BrakeCyl->P();
 
-	if ((BrakeStatus & b_hld) == b_hld)
-	{
-		if (VVP + 0.03 < BVP)
-			BrakeStatus |= b_on;
-		else if (VVP > BVP + 0.1)
-			BrakeStatus &= ~(b_on | b_hld);
-		else if (VVP > BVP)
-			BrakeStatus &= ~b_on;
-	}
-	else if (VVP + 0.25 < BVP)
-		BrakeStatus |= b_on | b_hld;
+	BrakeStatus = westStatusAfterPressures(BrakeStatus, VVP, BVP);
 
 	if ((BrakeStatus & b_hld) == b_off && !DCV)
 		dv = PF(0, CVP, 0.0068 * SizeBC) * dt;
@@ -984,7 +1015,7 @@ void TWest::SetEPS(double const nEPS)
 /// <param name="mass">Current vehicle mass.</param>
 void TWest::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>
@@ -1460,7 +1491,7 @@ void TEStEP2::UpdateStatusEP2(double const BCP, double const VVP, double const C
 /// <param name="mass">Current vehicle mass.</param>
 void TEStEP2::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>
@@ -1805,7 +1836,7 @@ double TESt3AL2::GetPF(double const PP, double const dt, double const Vel)
 /// <param name="mass">Current vehicle mass.</param>
 void TESt3AL2::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters (TareM, LoadM, TareBP).</summary>
@@ -1983,7 +2014,14 @@ void TLSt::CylinderFlowLSt(double const BCP, double const BVP, double const CVP,
 {
 	double dV;
 	double temp;
-	RapidTemp = RapidTemp + (RM * int(Vel > 55 && (BrakeDelayFlag & bdelay_R) == bdelay_R) - RapidTemp) * dt / 2;
+	auto rapid{Vel > rapidOnSpeed && (BrakeDelayFlag & bdelay_R) == bdelay_R};
+	if (rapidOffSpeed < rapidOnSpeed)
+	{
+		// RapidOnSpeed, RapidOffSpeed: once in, the rapid step stays until the speed falls under the lower one
+		rapidStage = (BrakeDelayFlag & bdelay_R) == bdelay_R && (Vel > rapidOnSpeed || (rapidStage && Vel > rapidOffSpeed));
+		rapid = rapidStage;
+	}
+	RapidTemp = RapidTemp + (RM * int(rapid) - RapidTemp) * dt / 2;
 	temp = 1 - RapidTemp;
 	if (EDFlag > 0.2)
 		temp = 10000;
@@ -2249,8 +2287,6 @@ void TEStED::CylinderFlow(double const BCP, double const BVP, double const dt, d
 	double temp;
 	RapidTemp = RapidTemp + (RM * int(Vel > RV && (BrakeDelayFlag & bdelay_R) == bdelay_R) - RapidTemp) * dt / 2;
 	temp = std::max(1 - RapidTemp, 0.001);
-	//  if EDFlag then temp:=1000;
-	//  temp:=temp/(1-);
 
 	// powtarzacz — podwojny zawor zwrotny
 	temp = std::max(LoadC * BCP / temp * std::clamp(1 - EDFlag, 0., 1.), LBP);
@@ -2321,9 +2357,9 @@ void TEStED::Init(double const PP, double const HPP, double const LPP, double co
 	Nozzles[6] = 0.9;
 
 	{
-		for (int i = 0; i < 11; ++i)
+		for (auto &nozzle : Nozzles)
 		{
-			Nozzles[i] = Nozzles[i] * Nozzles[i] * 3.14159 / 4000;
+			nozzle = nozzle * nozzle * std::numbers::pi / 4000;
 		}
 	}
 }
@@ -2341,7 +2377,7 @@ double TEStED::GetEDBCP()
 /// <param name="mass">Current vehicle mass.</param>
 void TEStED::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters.</summary>
@@ -2939,8 +2975,7 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 	double dv;
 	double temp;
 	// rapid
-	auto const &frictionmaterial{*FM};
-	if (auto const &frictionmaterialtype{typeid(frictionmaterial)}; !(frictionmaterialtype == typeid(TDisk1) || frictionmaterialtype == typeid(TDisk2))) // jesli zeliwo to schodz
+	if (false == DiscFriction) // jesli zeliwo to schodz
 		RapidStatus = (BrakeDelayFlag & bdelay_R) == bdelay_R && (RV < 0 || (Vel > RV && RapidStatus) || Vel > RV + 20);
 	else // jesli tarczowki, to zostan
 		RapidStatus = (BrakeDelayFlag & bdelay_R) == bdelay_R;
@@ -2954,7 +2989,6 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 		temp = 1;
 	temp = temp / LoadC;
 	// luzowanie CH
-	//  temp:=std::max(BCP,LBP);
 	IMP = std::max(IMP / temp, std::max(LBP, ASBP * int((BrakeStatus & b_asb) == b_asb)));
 	if (ASBP < 0.1 && (BrakeStatus & b_asb) == b_asb)
 		IMP = 0;
@@ -3001,6 +3035,11 @@ void TKE::Init(double const PP, double const HPP, double const LPP, double const
 	BVM = 1.0 / (HPP - LPP) * MaxBP;
 
 	BrakeDelayFlag = BDF;
+
+	// the friction material doesn't change after the brake is made, so its kind is checked once here rather than on every step
+	auto const &frictionmaterial{*FM};
+	auto const &frictionmaterialtype{typeid(frictionmaterial)};
+	DiscFriction = (frictionmaterialtype == typeid(TDisk1) || frictionmaterialtype == typeid(TDisk2));
 }
 
 /// <summary>Returns the control reservoir (ZS) pressure.</summary>
@@ -3030,7 +3069,7 @@ double TKE::GetHPFlow(double const HP, double const dt)
 /// <param name="mass">Current vehicle mass.</param>
 void TKE::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters.</summary>
@@ -4412,6 +4451,145 @@ void TSt113::Init(double Press)
 {
 	Time = true;
 	TimeEP = true;
+}
+
+//---D2-- Knorr
+
+namespace
+{
+// the pressures of the positions are those of the D2 documentation of the ST43. It gives no flow sections,
+// time reservoir or overcharge, so these are the ones of the Knorr H14K1 and the FV4a/M
+constexpr double d2RunningPressure = 5.0;
+constexpr double d2FirstStepPressure = 4.6;
+constexpr double d2StepPressure = 0.15;
+constexpr int d2FirstStepPosition = 2;
+constexpr int d2NeutralPosition = 1;
+constexpr int d2RunningPosition = 0;
+constexpr int d2FillingPosition = -1;
+constexpr double d2FlowDelay = 100.0;
+constexpr double d2FillingSpeed = 10.0; // the filling stroke and the high pressure valve, from the main reservoir
+constexpr double d2RelaySpeed = 4.0;
+constexpr double d2EmergencySpeed = 15.0;
+constexpr double d2TimeFilling = 1.0; // [bar/s]
+constexpr double d2TimeLimit = 5.0;
+constexpr double d2TimeDischarge = 0.045; // [bar/s], the calibrated orifice of the time reservoir
+constexpr double d2OverchargePerTime = 0.08; // the overcharge of the pipe per bar in the time reservoir
+} // namespace
+
+double KnorrD2::RegulatorTarget(int const position, double const HP) const
+{
+	double target = 0.0; // emergency
+	if (position < d2FirstStepPosition)
+	{
+		target = d2RunningPressure + regulatorAdjustment + timePressure * d2OverchargePerTime;
+	}
+	else if (position < i_bcpno)
+	{
+		target = d2FirstStepPressure - d2StepPressure * (position - d2FirstStepPosition) + regulatorAdjustment;
+	}
+	return std::min(target, HP);
+}
+
+/// <summary>
+/// Computes brake-pipe flow for the Knorr D2 handle: the regulator drives the equalising reservoir to the
+/// pressure of the position, the relay valve drives the pipe to it, the filling stroke and the overcharging
+/// lever (in running) feed the pipe straight from the main reservoir and charge the time reservoir, neutral cuts the relay
+/// valve off, emergency vents the pipe.
+/// </summary>
+/// <param name="i_bcp">Continuous handle position.</param>
+/// <param name="PP">Brake pipe pressure [bar].</param>
+/// <param name="HP">High-pressure source [bar].</param>
+/// <param name="dt">Time step [s].</param>
+/// <returns>Brake pipe volume change for this step.</returns>
+double KnorrD2::GetPF(double const i_bcp, double const PP, double const HP, double const dt, double)
+{
+	std::ranges::fill(Sounds, 0.0);
+	auto const position{std::clamp(static_cast<int>(std::lround(i_bcp)), d2FillingPosition, i_bcpno)};
+	// the lever of valve F refills the pipe to release overcharged brakes: as on the MHZ handles, only in
+	// the filling stroke and running, so it neither releases a service step nor spoils the leak test of neutral
+	auto const overchargeLever{position <= d2RunningPosition && (UniversalFlag & TUniversalBrake::ub_Overload) != 0};
+	auto const highPressure{position == d2FillingPosition || overchargeLever};
+
+	if (highPressure)
+	{
+		timePressure = std::min(timePressure + d2TimeFilling * dt, d2TimeLimit);
+	}
+	if (timePressure > 0.0)
+	{
+		timePressure = std::max(timePressure - d2TimeDischarge * dt, 0.0);
+		Sounds[s_fv4a_t] = d2TimeDischarge;
+	}
+
+	if (position != d2NeutralPosition)
+	{
+		auto const target{RegulatorTarget(position, HP)};
+		auto const rate{target > equalisingPressure ? 300.0 : 13.0};
+		equalisingPressure += rate * std::min(std::abs(target - equalisingPressure), 0.05) * PR(equalisingPressure, target) * dt;
+	}
+
+	if (position == i_bcpno)
+	{
+		auto const flow{PF(0.0, PP, d2EmergencySpeed / d2FlowDelay)};
+		Sounds[s_fv4a_e] = flow;
+		return flow * dt;
+	}
+
+	double flow = 0.0;
+	if (highPressure)
+	{
+		flow = PF(HP, PP, d2FillingSpeed / d2FlowDelay);
+	}
+	else if (position != d2NeutralPosition)
+	{
+		auto const speed{d2RelaySpeed / d2FlowDelay};
+		flow = equalisingPressure > PP ? -PFVa(HP, PP, speed, equalisingPressure, 0.4) : PFVd(PP, 0.0, speed, equalisingPressure, 0.4);
+	}
+
+	if (flow > 0.0)
+	{
+		Sounds[s_fv4a_b] = flow;
+	}
+	else
+	{
+		Sounds[s_fv4a_u] = -flow;
+	}
+	return flow * dt;
+}
+
+void KnorrD2::Init(double Press)
+{
+	equalisingPressure = Press;
+	Time = true;
+}
+
+std::vector<double *> KnorrD2::pressures()
+{
+	return {&equalisingPressure, &timePressure, &regulatorAdjustment};
+}
+
+void KnorrD2::SetReductor(double nAdj)
+{
+	regulatorAdjustment = nAdj;
+}
+
+double KnorrD2::GetSound(int i)
+{
+	return i > 4 ? 0.0 : Sounds[i];
+}
+
+double KnorrD2::GetPos(int i)
+{
+	return positions[static_cast<std::size_t>(i)];
+}
+
+double KnorrD2::GetCP()
+{
+	return equalisingPressure;
+}
+
+double KnorrD2::GetRP()
+{
+	return d2RunningPressure + regulatorAdjustment + timePressure * d2OverchargePerTime;
 }
 
 //--- test ---

@@ -1,0 +1,14 @@
+{
+  "description": "A word where a model of the scenery has the state of a light (lights half): the scenery loads, the word is logged and the light keeps its state, rather than std::stof ending the simulator.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bad_number.scn",
+  "vars": { "extra": "node 1000 0 autotest_bad_light model -300 0 400 0 sem/tm_1_p_n_ks_ds_03.t3d none lights half endmodel", "type": "4e" },
+  "ini": ["gfxrenderer null"],
+  "expect": "timeout",
+  "duration": 5,
+  "timeout": 600,
+  "checks": [
+    { "type": "log_contains", "pattern": "Bad data: the state of a light \"half\" in file" }
+  ]
+}

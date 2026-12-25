@@ -5,15 +5,15 @@ void gl::pbo::request_read(int x, int y, int lx, int ly, int pixsize, GLenum for
 {
     int s = lx * ly * pixsize;
     if (s != size)
-        allocate(PIXEL_PACK_BUFFER, s, GL_STREAM_DRAW);
+        allocate(targets::PIXEL_PACK_BUFFER, s, GL_STREAM_DRAW);
     size = s;
 
     data_ready = false;
     sync.reset();
 
-    bind(PIXEL_PACK_BUFFER);
+    bind(targets::PIXEL_PACK_BUFFER);
     glReadPixels(x, y, lx, ly, format, type, nullptr);
-    unbind(PIXEL_PACK_BUFFER);
+    unbind(targets::PIXEL_PACK_BUFFER);
 
     sync.emplace();
 }
@@ -29,8 +29,8 @@ bool gl::pbo::read_data(int lx, int ly, void *data, int pixsize)
     if (s != size)
         return false;
 
-    download(PIXEL_PACK_BUFFER, data, 0, s);
-    unbind(PIXEL_PACK_BUFFER);
+    download(targets::PIXEL_PACK_BUFFER, data, 0, s);
+    unbind(targets::PIXEL_PACK_BUFFER);
     data_ready = false;
 
     return true;
@@ -49,17 +49,4 @@ bool gl::pbo::is_busy()
     }
 
     return true;
-}
-
-void* gl::pbo::map(GLuint mode, targets target)
-{
-	bind(target);
-	return glMapBuffer(buffer::glenum_target(target), mode);
-}
-
-void gl::pbo::unmap(targets target)
-{
-	bind(target);
-	glUnmapBuffer(buffer::glenum_target(target));
-	sync.emplace();
 }

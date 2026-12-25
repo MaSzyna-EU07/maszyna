@@ -1,0 +1,15 @@
+{
+  "description": "A word where a text model has the self-illumination of a submodel (SelfIllum: dim, a copy of kolejowe/biuro_placowe01.t3d put down in the fields of td.scn): the model loads, the word is logged and the submodel keeps its default, rather than std::stod ending the simulator.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bad_number.scn",
+  "file_variants": [ { "name": "m", "from": "models/kolejowe/biuro_placowe01.t3d", "replace": [["SelfIllum: false", "SelfIllum: dim"]] } ],
+  "vars": { "extra": "node 1000 0 autotest_bad_model model -300 0 400 0 {{file_m}} none endmodel", "type": "4e" },
+  "ini": ["gfxrenderer null"],
+  "expect": "timeout",
+  "duration": 5,
+  "timeout": 600,
+  "checks": [
+    { "type": "log_contains", "pattern": "Bad data: SelfIllum \"dim\" in file" }
+  ]
+}

@@ -119,8 +119,9 @@ struct Cloud {
 	bool thinned{false}; // wide enough to be left out for every other one of the slices beside it (odd serial)
 };
 
-// the wind at the ground, m/s along the world x and z
-using GroundWind = glm::vec2;
+// the wind at the ground, m/s in the axes of the world: level, (x, 0, z) on the plane; on a curved body the level wind turned into
+// the world at the camera
+using GroundWind = glm::vec3;
 
 // the snow hanging in the air over the tracks: the slices the vehicles stirred, each over a place of a grid of the ground
 class Haze {

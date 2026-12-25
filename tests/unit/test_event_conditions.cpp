@@ -61,7 +61,7 @@ conditions write_and_read(conditions const &Conditions) {
 
 void check_same(conditions const &Read, conditions const &Expected) {
 	CHECK(Read.flags == Expected.flags);
-	CHECK(Read.probability == Expected.probability);
+	CHECK(Read.chance == Expected.chance);
 	CHECK(Read.memcompare_pass == Expected.memcompare_pass);
 	CHECK(Read.memcompare_text == Expected.memcompare_text);
 	CHECK(Read.memcompare_text_operator == Expected.memcompare_text_operator);

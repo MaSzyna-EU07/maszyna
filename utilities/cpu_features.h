@@ -3,6 +3,8 @@
 // the processor features the simulator is built to use (ENABLE_AVX2), checked before any code built with them runs.
 // header only and free of the C runtime: the simulator checks them from its entry point, before the runtime starts
 
+#include <array>
+
 #if defined(_M_X64) || defined(__x86_64__)
 #define EU07_CPU_FEATURES_X64 1
 #ifdef _MSC_VER
@@ -15,16 +17,14 @@
 namespace cpu_features
 {
 
-enum feature : unsigned int
-{
-	avx2 = 1 << 0,
-	fma3 = 1 << 1,
-	bmi1 = 1 << 2,
-	bmi2 = 1 << 3,
-	lzcnt = 1 << 4,
-	// the processor has AVX, but the system does not save its registers, so it is turned off (old systems, some virtual machines)
-	os_avx = 1 << 5,
-};
+// the features, combined as bits
+constexpr unsigned int avx2{1u << 0};
+constexpr unsigned int fma3{1u << 1};
+constexpr unsigned int bmi1{1u << 2};
+constexpr unsigned int bmi2{1u << 3};
+constexpr unsigned int lzcnt{1u << 4};
+// the processor has AVX, but the system does not save its registers, so it is turned off (old systems, some virtual machines)
+constexpr unsigned int os_avx{1u << 5};
 
 // the exit code of the simulator stopped by the check of the processor, after it told the user (eu07_starter stays silent then)
 constexpr unsigned int exit_unsupported{0xE0450010};
@@ -39,10 +39,10 @@ constexpr unsigned int required_for_avx2{avx2 | os_avx};
 
 #ifdef EU07_CPU_FEATURES_X64
 
-inline void cpuid(int const Leaf, int const Subleaf, int Registers[4])
+inline void cpuid(int const Leaf, int const Subleaf, std::array<int, 4> &Registers)
 {
 #ifdef _MSC_VER
-	__cpuidex(Registers, Leaf, Subleaf);
+	__cpuidex(Registers.data(), Leaf, Subleaf);
 #else
 	unsigned int a;
 	unsigned int b;
@@ -72,7 +72,7 @@ inline unsigned long long xcr0()
 // the features of the processor, a mask of the feature values
 inline unsigned int present()
 {
-	int registers[4];
+	std::array<int, 4> registers;
 	cpuid(0, 0, registers);
 	int const maxleaf{registers[0]};
 	cpuid(0x80000000, 0, registers);
@@ -121,7 +121,7 @@ inline unsigned int present()
 // the name of the processor, up to 48 characters
 inline void brand(char Output[49])
 {
-	int registers[4];
+	std::array<int, 4> registers;
 	cpuid(0x80000000, 0, registers);
 	if (static_cast<unsigned int>(registers[0]) < 0x80000004)
 	{
@@ -133,7 +133,7 @@ inline void brand(char Output[49])
 		cpuid(0x80000002 + leaf, 0, registers);
 		for (int index = 0; index < 16; ++index)
 		{
-			Output[leaf * 16 + index] = reinterpret_cast<char const *>(registers)[index];
+			Output[leaf * 16 + index] = reinterpret_cast<char const *>(registers.data())[index];
 		}
 	}
 	Output[48] = '\0';

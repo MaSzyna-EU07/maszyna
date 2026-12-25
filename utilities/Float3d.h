@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cmath>
 //---------------------------------------------------------------------------
 
@@ -23,16 +24,13 @@ class float3
     float Length() const;
     float LengthSquared() const;
 
-	operator glm::vec3() const
+	explicit operator glm::vec3() const
 	{
 		return glm::vec3(x, y, z);
 	}
+	friend bool operator==(const float3 &v1, const float3 &v2) = default;
 };
 
-inline bool operator==(const float3 &v1, const float3 &v2)
-{
-    return v1.x == v2.x && v1.y == v2.y && v1.z == v2.z;
-};
 inline float3 &operator+=(float3 &v1, const float3 &v2)
 {
     v1.x += v2.x;
@@ -109,7 +107,7 @@ class float4
     };
     float inline Length() const
     {
-        return static_cast<float>(sqrt(x * x + y * y + z * z + w * w));
+        return sqrt(x * x + y * y + z * z + w * w);
     };
 };
 inline float4 operator*(const float4 &q1, const float4 &q2)
@@ -159,7 +157,6 @@ inline float4 &operator*=(float4 &v1, float const d)
     return v1;
 };
 inline float4 Slerp(const float4 &q0, const float4 &q1, float t)
-// void Slerp(QUATERNION *Out, const QUATERNION &q0, const QUATERNION &q1, float t)
 { // interpolacja sweryczna
     float cosOmega = Dot(q0, q1);
     float4 new_q1(q1);
@@ -183,8 +180,8 @@ inline float4 Slerp(const float4 &q0, const float4 &q1, float t)
         auto const sinOmega = std::sqrt(1.0f - cosOmega * cosOmega); // sinus z jedynki tryg.
         auto const omega = std::atan2(sinOmega, cosOmega); // wyznaczenie kąta
         auto const oneOverSinOmega = 1.0f / sinOmega; // odwrotność sinusa, bo sinus w mianowniku
-        k0 = static_cast<float>(sin((1.0f - t) * omega) * oneOverSinOmega);
-        k1 = static_cast<float>(sin(t * omega) * oneOverSinOmega);
+        k0 = sin((1.0f - t) * omega) * oneOverSinOmega;
+        k1 = sin(t * omega) * oneOverSinOmega;
     }
     return float4(q0.x * k0 + new_q1.x * k1, q0.y * k0 + new_q1.y * k1, q0.z * k0 + new_q1.z * k1,
                   q0.w * k0 + new_q1.w * k1);
@@ -202,16 +199,16 @@ struct float8
 class float4x4
 { // macierz transformacji pojedynczej precyzji
 public:
-    float e[16];
+    std::array<float, 16> e;
 
 	void deserialize_float32(std::istream&);
 	void deserialize_float64(std::istream&);
 	void serialize_float32(std::ostream&) const;
     float4x4() = default;
-    explicit float4x4(const float f[16])
+    explicit float4x4(glm::mat4 const &m)
     {
         for (int i = 0; i < 16; ++i)
-            e[i] = f[i];
+            e[i] = m[i / 4][i % 4];
     };
     float * operator()(int i)
     {
@@ -219,7 +216,7 @@ public:
     }
     const float * readArray(void) const
     {
-        return e;
+        return e.data();
     }
     void Identity()
     {
@@ -256,7 +253,7 @@ public:
     void Quaternion(float4 const *q);
     inline float3 *TranslationGet()
     {
-        return (float3 *)(e + 12);
+        return (float3 *)(e.data() + 12);
     }
 };
 

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 // the physical model of the couplings (physics/couplerphysics.h, couplerphysics in eu07.ini): progressive buffers and
 // draw gear with friction hysteresis, pressed in series, the play of the coupling, its yield and its breaking
@@ -21,7 +22,7 @@ namespace {
 // the given setting of a global flag for the test, restored after it
 class flag_setting {
 public:
-	flag_setting(bool &Flag, bool Enabled) : m_flag{Flag}, m_previous{Flag} { m_flag = Enabled; }
+	flag_setting(bool &Flag, bool Enabled) : m_flag{Flag}, m_previous{std::exchange(Flag, Enabled)} {}
 	~flag_setting() { m_flag = m_previous; }
 	flag_setting(flag_setting const &) = delete;
 	flag_setting &operator=(flag_setting const &) = delete;
@@ -606,8 +607,8 @@ TEST_CASE("coupler physics: a hit on a braked train runs through it as a wave, w
 	// a wagon rolling at 15 km/h into the rear of the standing train, its brakes applied
 	train.add(definition::load("wagon"), 0, Coupling::none, 15.0, 0.3);
 
-	std::vector<double> peak(wagons, 0.0);
-	std::vector<double> started(wagons, -1.0);
+	std::vector peak(wagons, 0.0);
+	std::vector started(wagons, -1.0);
 	for (int step = 0; step < 300; ++step) {
 		train.step();
 		for (std::size_t i = 0; i < wagons; ++i) {

@@ -18,7 +18,7 @@ nlohmann::ordered_json skoda_rlist() {
 	nlohmann::ordered_json rows{nlohmann::ordered_json::array({0, 0, 0, 0, 0}), nlohmann::ordered_json::array({1, 999999, 1, 6, 0})};
 	auto const series{std::vector<double>{15.87, 12.32, 10.03, 8.54, 6.98, 5.84, 5.35, 4.87, 3.88, 2.92, 2.68, 2.43, 2.19, 1.95, 1.70, 1.46, 1.22, 0.97, 0.49, 0.24, 0.00}};
 	auto const seriesparallel{std::vector<double>{4.50, 3.63, 3.11, 2.42, 2.08, 1.73, 1.38, 1.04, 0.69, 0.35, 0.17, 0.00}};
-	auto const parallel{std::vector<double>{2.78, 2.29, 1.80, 1.41, 1.02, 0.73, 0.44, 0.24, 0.00}};
+	auto const parallelResistances{std::vector<double>{2.78, 2.29, 1.80, 1.41, 1.02, 0.73, 0.44, 0.24, 0.00}};
 	auto position{2};
 	for (auto const resistance : series) {
 		rows.push_back(nlohmann::ordered_json::array({position++, resistance, 1, 6, 0}));
@@ -26,7 +26,7 @@ nlohmann::ordered_json skoda_rlist() {
 	for (auto const resistance : seriesparallel) {
 		rows.push_back(nlohmann::ordered_json::array({position++, resistance, 2, 3, 0}));
 	}
-	for (auto const resistance : parallel) {
+	for (auto const resistance : parallelResistances) {
 		rows.push_back(nlohmann::ordered_json::array({position++, resistance, 3, 2, 0}));
 	}
 	return rows;

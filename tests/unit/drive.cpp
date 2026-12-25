@@ -154,6 +154,13 @@ void switch_auxiliaries_on(physics::Vehicle &Cab) {
 	}
 }
 
+// a direction set, as the driver does with up to three tries: the relays reset only with one
+void set_direction_forward(physics::Vehicle &Cab) {
+	for (int i = 0; i < 3 && Cab.DirActive <= 0; ++i) {
+		Cab.DirectionForward();
+	}
+}
+
 } // namespace
 
 bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
@@ -176,9 +183,7 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 		}
 		if (controlling.lineBreaker.config.pantographsRequireIt && false == controlling.lineBreaker.IsClosed()) {
 			// the pantographs rise only through the closed line breaker, which closes without their voltage
-			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
-				cab.DirectionForward();
-			}
+			set_direction_forward(cab);
 			close_line_breaker(Driven);
 		}
 		if (collector) {
@@ -186,9 +191,7 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 		}
 		if (false == collector || std::max(controlling.GetTrainsetHighVoltage(), controlling.pantographCircuit.SupplyVoltage()) > controlling.EnginePowerSource.CollectorParameters.MinV) {
 			// a direction first, as in TController::PrepareDirection(): the relays reset only with one set
-			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
-				cab.DirectionForward();
-			}
+			set_direction_forward(cab);
 			if (false == controlling.lineBreaker.IsClosed()) {
 				close_line_breaker(Driven);
 			}

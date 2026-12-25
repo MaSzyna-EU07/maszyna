@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
+#include <span>
 
 #include <glm/glm.hpp>
 
@@ -108,6 +109,15 @@ void set_current_body(body const &Body);
 // turns by 0.157 mrad per kilometre, so not one vertical per segment (docs/world-format-eu07.md, section 6)
 double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position);
 
+// the tightest radius of a path in the plan [m], from the circles through each three consecutive points of it, seen along the vertical:
+// on the plane the (x, z) of the points, as always; on a curved body their offsets from the middle point in the local axes there, so
+// that the vertical of the body doesn't go into the plan. 0 for a straight path; a radius over 15 km is taken for a straight line
+double tightest_plan_radius(body const &Body, std::span<glm::dvec3 const> Points);
+
+// a vector turned by a right angle about the vertical at the point, its upward share kept: Way 1 turns it as (-z, y, x) on the plane,
+// -1 as (z, y, -x), as always; on a curved body about the vertical there, which the y of the world isn't
+glm::dvec3 quarter_turn(body const &Body, glm::dvec3 const &Point, glm::dvec3 const &Vector, int Way);
+
 // a view of the world in the local axes of the body at a point, its origin (x west, y up, z north, docs/world-format-eu07.md,
 // "Curvature in the data"): the meshes of the tracks and of the wires are made in it as they always were on the plane, and turned
 // back into the world as they go to the renderer. a point is seen at Origin + Frame * (point - Origin), so a point minus the origin
@@ -135,7 +145,7 @@ private:
 // before the view of their thread, so on the plane they cost a plain load and no call
 class view_gate {
 public:
-	static bool open() { return s_open.load(std::memory_order_relaxed); }
+	static bool open() { return s_open.load(); }
 
 private:
 	friend void set_current_body(body const &Body);
@@ -160,6 +170,9 @@ bool curved_here();
 // body the tangent plane at an anchor, the zero of the scenery placed on it, in the local axes there. a point seen in a view is taken
 // back into the world first, so the meshes and the physics read the same field
 void set_plan_anchor(glm::dvec3 const &Anchor);
+// the plan at the anchor in the axes given, the rows of the frame the axes of the plan in the world: those of a scenery put onto the
+// body at its zero, so that the plan is the plane of the scenery there whatever its north
+void set_plan_anchor(glm::dvec3 const &Anchor, glm::dmat3 const &Frame);
 void clear_plan_anchor();
 glm::dvec3 plan_point(glm::dvec3 const &Point);
 // a vector of the world in the axes of the plan; as it is on the plane
@@ -168,22 +181,36 @@ glm::dvec3 plan_vector(glm::dvec3 const &Vector);
 glm::dvec3 plan_world_point(glm::dvec3 const &Plan);
 // a vector of the plan back in the axes of the world (the inverse of plan_vector); as it is on the plane
 glm::dvec3 plan_world_vector(glm::dvec3 const &Plan);
+// the dot product of the level shares of two vectors of the world, in the plan: of their x and z on the plane, as always
+double plan_dot(glm::dvec3 const &A, glm::dvec3 const &B);
 // the point Plan.y above the surface of the body under the point of the plan (x, z): a place picked on a map drawn in the plan; on the
 // plane the point itself
 glm::dvec3 plan_on_body(glm::dvec3 const &Plan);
 // how high the point is above the surface of the body, along the vertical there; y on the plane
 double height_above_body(glm::dvec3 const &Point);
+// the axes of the plan at a point of the world, as scenery_placement::frame() gives the axes of a scenery read onto the body: the
+// columns are the world directions of x (west), y (the vertical there) and z (the north of the plan, made level there). for a model
+// made at a point of the world after the load, whose angles turn about them. exactly the identity on the plane
+glm::dmat3 PlanAxes(glm::dvec3 const &Point);
 
 // a point of the current body raised by a height along its vertical at the point: its y alone on the plane, as always, and in a view
 void raise(glm::dvec3 &Point, double Height);
 // the vector that raises a point of the current body by a height: (0, Height, 0) on the plane and in a view
 glm::dvec3 lift(glm::dvec3 const &Point, double Height);
+// the level share of a vector of the world at a point of the current body, its share along the vertical there taken out: on the plane
+// and in a view its x and z with y zero, as always
+glm::dvec3 level_vector(glm::dvec3 const &Point, glm::dvec3 const &Vector);
 
 // the local frame of the body at a point, as the axes of .scn have it: the rows are the west, the vertical and the north at the
 // point, in the body's system, so the frame times a vector of the body gives it in the local axes (x to the west, y up, z to the
 // north). the renderer turns the world with it at the camera, so that its up is +y there (docs/world-format-eu07.md, step 4).
 // exactly the identity on the plane. at a pole, where the north isn't defined, the west is taken along -y of the body
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point);
+// a vector of the world in the local axes of the current body at the point (x to the west, y up, z to the north), and a vector of
+// those axes back in the world: the vector itself on the plane, not even multiplied, so what the plane gets stays bit for bit. for
+// what is given in the axes of .scn (the wind of the simulation) and meets the vectors of the world
+glm::dvec3 to_local(glm::dvec3 const &Point, glm::dvec3 const &Vector);
+glm::dvec3 from_local(glm::dvec3 const &Point, glm::dvec3 const &Local);
 
 // geodetic coordinates on an ellipsoid: latitude and longitude in radians, the height above the ellipsoid in metres. for import and
 // for the sky only

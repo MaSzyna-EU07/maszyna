@@ -29,7 +29,7 @@ light_array::insert( TDynamicObject const *Owner ) {
 void
 light_array::remove( TDynamicObject const *Owner ) {
 
-    std::erase_if( data, [=]( light_record const &light ){ return light.owner == Owner; } );
+    std::erase_if( data, [Owner]( light_record const &light ){ return light.owner == Owner; } );
 }
 
 namespace {
@@ -58,12 +58,7 @@ void lightPowered( light_array::light_record &light ) {
     // first we cross-check the list of enabled lights with the lights installed in the vehicle...
     auto const lights { light.owner->LightsSwitchedOn( static_cast<VehicleEnd>( light.index ) ) & light.owner->LightList( static_cast<VehicleEnd>( light.index ) ) };
     // ...then check their individual state
-    light.count = 0
-        + ( ( lights & light::headlight_left  ) ? 1 : 0 )
-        + ( ( lights & light::headlight_right ) ? 1 : 0 )
-        + ( ( lights & light::headlight_upper ) ? 1 : 0 )
-        + ( ( lights & light::highbeamlight_left ) ? 1: 0)
-        + ( ( lights & light::highbeamlight_right ) ? 1 : 0);
+    light.count = light_array::LampCount( lights );
 
     // set intensity
     if( light.count > 0 ) {
@@ -77,10 +72,7 @@ void lightPowered( light_array::light_record &light ) {
 			light.intensity = 0.0f;
 
         // TBD, TODO: intensity can be affected further by other factors
-        light.state = {
-            ( ( lights & light::headlight_left | light::highbeamlight_left ) ? 1.f : 0.f ),
-            ( ( lights & light::headlight_upper ) ? 1.f : 0.f ), 
-            ( ( lights & light::headlight_right | light::highbeamlight_right) ? 1.f : 0.f ) };
+        light.state = light_array::LampsLit( lights );
 
         light.color = light.owner->HeadlightsColor();
 

@@ -19,7 +19,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include <array>
+#include <format>
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 
 #include <glm/gtx/rotate_vector.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -29,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <string_view>
 
 namespace
 {
@@ -43,7 +47,10 @@ double const overhang_depth{0.05};
 
 struct cubic
 {
-	glm::dvec3 p0, p1, p2, p3;
+	glm::dvec3 p0;
+	glm::dvec3 p1;
+	glm::dvec3 p2;
+	glm::dvec3 p3;
 
 	explicit cubic(segment_data const &Piece)
 	{
@@ -101,11 +108,80 @@ bool same_points(segment_data const &A, segment_data const &B)
 	return true;
 }
 
+// a piece of a curve of the world as the view of this thread sees it (its control points are vectors); as it is without a view
+segment_data viewed(segment_data Piece)
+{
+	Piece.transform([](glm::dvec3 const &Point) { return world_geometry::view_point(Point); }, [](glm::dvec3 const &Vector) { return world_geometry::view_vector(Vector); });
+	return Piece;
+}
+
+// the vertices made in the view of this thread back in the world; as they are without a view
+void toWorld(std::vector<world_vertex> &Vertices)
+{
+	if (world_geometry::current_view() == nullptr)
+		return;
+	for (auto &vertex : Vertices)
+	{
+		vertex.position = world_geometry::world_point(vertex.position);
+		vertex.normal = glm::vec3{world_geometry::world_vector(glm::dvec3{vertex.normal})};
+	}
+}
+
 glm::dvec3 plan_heading(segment_data const &Piece, double const T)
 {
 	auto const direction{cubic{Piece}.first(T)};
 	glm::dvec3 const plan{direction.x, 0.0, direction.z};
 	return glm::length(plan) > 1e-9 ? glm::normalize(plan) : glm::dvec3{0.0, 0.0, 1.0};
+}
+
+// the direction of the vector in the plan
+glm::dvec3 plan_direction(glm::dvec3 const &Vector)
+{
+	glm::dvec3 const flat{Vector.x, 0.0, Vector.z};
+	return glm::length(flat) > 1e-9 ? glm::normalize(flat) : glm::dvec3{0.0, 0.0, 1.0};
+}
+
+// whether the path is one of those, whichever way it goes
+bool among(segment_data const &Path, std::vector<segment_data> const &Pieces)
+{
+	return std::ranges::any_of(Pieces, [&Path](segment_data const &Piece) { return same_points(Piece, Path) || same_points(turned_piece(Piece), Path); });
+}
+
+double straightness(segment_data const &Path)
+{
+	return glm::dot(plan_heading(Path, 0.0), plan_heading(Path, 1.0));
+}
+
+// takes the path into Next when it goes on from the end of Last and is straighter than the one there; not one of the pieces known
+void take_straighter(segment_data const &Candidate, segment_data const &Last, std::vector<segment_data> const &Own, std::vector<segment_data> const &Found, std::optional<segment_data> &Next)
+{
+	if (glm::distance(Candidate.points[segment_data::point::start], Last.points[segment_data::point::end]) > 0.01 || glm::dot(plan_heading(Last, 1.0), plan_heading(Candidate, 0.0)) < 0.9)
+		return;
+	if (among(Candidate, Own) || among(Candidate, Found))
+		return;
+	if (Next.has_value() && straightness(Candidate) <= straightness(*Next))
+		return;
+	Next = Candidate;
+}
+
+// the straightest of the paths going on from the end of the last of the pieces
+std::optional<segment_data> path_beyond(segment_data const &Last, std::vector<segment_data> const &Own, std::vector<segment_data> const &Found)
+{
+	std::optional<segment_data> next;
+	auto const &at{Last.points[segment_data::point::end]};
+	if (simulation::Region == nullptr || false == simulation::Region->point_inside(at))
+		return next;
+	for (auto const *track : simulation::Region->section(at).cell(at).m_directories.paths)
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
+			continue;
+		for (auto const &path : track->m_paths)
+		{
+			take_straighter(path, Last, Own, Found, next);
+			take_straighter(turned_piece(path), Last, Own, Found, next);
+		}
+	}
+	return next;
 }
 
 // paths going on from the end of the last of the pieces, each turned to lead away from it, up to the lead reach
@@ -115,30 +191,7 @@ std::vector<segment_data> paths_beyond(segment_data Last, std::vector<segment_da
 	double length{0.0};
 	while (length < lead_reach && result.size() < 16)
 	{
-		auto const at{Last.points[segment_data::point::end]};
-		if (simulation::Region == nullptr || false == simulation::Region->point_inside(at))
-			break;
-		auto const &paths{simulation::Region->section(at).cell(at).m_directories.paths};
-		std::optional<segment_data> next;
-		for (auto *track : paths)
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
-				continue;
-			for (auto const &path : track->m_paths)
-				for (auto const forward : {true, false})
-				{
-					auto const candidate{forward ? path : turned_piece(path)};
-					if (glm::distance(candidate.points[segment_data::point::start], at) > 0.01 || glm::dot(plan_heading(Last, 1.0), plan_heading(candidate, 0.0)) < 0.9)
-						continue;
-					auto const known = [&](segment_data const &Piece) { return same_points(Piece, candidate) || same_points(turned_piece(Piece), candidate); };
-					if (std::any_of(Own.begin(), Own.end(), known) || std::any_of(result.begin(), result.end(), known))
-						continue;
-					auto const straight{glm::dot(plan_heading(candidate, 0.0), plan_heading(candidate, 1.0))};
-					if (next.has_value() && straight <= glm::dot(plan_heading(*next, 0.0), plan_heading(*next, 1.0)))
-						continue;
-					next = candidate;
-				}
-		}
+		auto const next{path_beyond(Last, Own, result)};
 		if (false == next.has_value())
 			break;
 		cubic const curve{*next};
@@ -150,6 +203,64 @@ std::vector<segment_data> paths_beyond(segment_data Last, std::vector<segment_da
 	return result;
 }
 
+// the path of the tracks which goes on from the end of Previous and ends the nearest to Target
+class nearest_path
+{
+  public:
+	nearest_path(segment_data const &Previous, glm::dvec3 const &Target) : m_previous{Previous}, m_target{Target} {}
+
+	void consider(segment_data const &Candidate)
+	{
+		if (glm::distance(Candidate.points[segment_data::point::start], m_previous.points[segment_data::point::end]) > 0.01 || same_points(Candidate, m_previous) || same_points(turned_piece(Candidate), m_previous))
+			return;
+		if (glm::dot(plan_heading(m_previous, 1.0), plan_heading(Candidate, 0.0)) < 0.5)
+			return;
+		if (auto const distance{glm::distance(Candidate.points[segment_data::point::end], m_target)}; distance < m_distance)
+		{
+			m_distance = distance;
+			m_best = Candidate;
+		}
+	}
+	std::optional<segment_data> const &best() const
+	{
+		return m_best;
+	}
+
+  private:
+	segment_data m_previous;
+	glm::dvec3 m_target;
+	std::optional<segment_data> m_best;
+	double m_distance{std::numeric_limits<double>::max()};
+};
+
+// paths of the tracks one after another from the end of the piece to the target; none when they don't get there
+std::vector<segment_data> paths_between(segment_data const &Piece, glm::dvec3 const &Target)
+{
+	std::vector<segment_data> result;
+	auto previous{Piece};
+	for (int step = 0; step < 20; ++step)
+	{
+		nearest_path next{previous, Target};
+		for (auto const *track : simulation::Paths.sequence())
+		{
+			if (track == nullptr || track->m_editorremoved)
+				continue;
+			for (auto const &path : track->m_paths)
+			{
+				next.consider(path);
+				next.consider(turned_piece(path));
+			}
+		}
+		if (false == next.best().has_value())
+			return {};
+		previous = *next.best();
+		result.push_back(previous);
+		if (glm::distance(previous.points[segment_data::point::end], Target) < 0.01)
+			return result;
+	}
+	return {};
+}
+
 // triangles of the model which share the look, in the space of the model
 struct model_part
 {
@@ -159,61 +270,64 @@ struct model_part
 	std::vector<world_vertex> vertices;
 };
 
+// the triangles of the submodel in the space of the model
+std::vector<world_vertex> triangles_of(TSubModel const &Submodel, glm::dmat4 const &Transform)
+{
+	auto const normals{glm::transpose(glm::inverse(glm::dmat3(Transform)))};
+	auto const &vertices{GfxRenderer->Vertices(Submodel.m_geometry.handle)};
+	auto const &indices{GfxRenderer->Indices(Submodel.m_geometry.handle)};
+	auto const indexed{false == indices.empty()};
+	auto const count{indexed ? indices.size() : vertices.size()};
+	std::vector<world_vertex> result;
+	for (std::size_t i = 0; i < count - count % 3; ++i)
+	{
+		auto vertex{vertices[indexed ? indices[i] : i].to_world()};
+		vertex.position = glm::dvec3(Transform * glm::dvec4(vertex.position, 1.0));
+		auto const normal{normals * glm::dvec3(vertex.normal)};
+		vertex.normal = glm::length(normal) > 1e-9 ? glm::vec3(glm::normalize(normal)) : vertex.normal;
+		result.push_back(vertex);
+	}
+	return result;
+}
+
+model_part part_of(TSubModel const &Submodel, glm::dmat4 const &Transform, material_data const &Skins)
+{
+	auto material{Submodel.m_material};
+	if (material < 0)
+	{
+		material = Skins.replacable_skins[std::clamp(-material, 1, 4)];
+	}
+	model_part part;
+	part.material = material;
+	part.lighting.ambient = Submodel.f4Ambient;
+	part.lighting.diffuse = Submodel.f4Diffuse;
+	part.lighting.specular = Submodel.f4Specular;
+	part.translucent = material != null_handle && GfxRenderer->Material(material)->get_or_guess_opacity() == 0.0f;
+	part.vertices = triangles_of(Submodel, Transform);
+	return part;
+}
+
+// the nearest level of detail only, the others would be drawn over it
+bool has_triangles(TSubModel const &Submodel)
+{
+	return Submodel.eType == GL_TRIANGLES && Submodel.fSquareMinDist <= 0.f && (Submodel.m_geometry.handle.bank != 0 || Submodel.m_geometry.handle.chunk != 0);
+}
+
 // without the parts lit at night (the glow, the pool of light on the ground), which the instances show only with the lights on
 void gather_parts(TSubModel *Submodel, glm::dmat4 const &Transform, material_data const &Skins, std::array<TSubModel *, 8> const &Lit, std::vector<model_part> &Parts)
 {
 	for (auto *submodel = Submodel; submodel != nullptr; submodel = submodel->Next)
 	{
-		if (std::find(Lit.begin(), Lit.end(), submodel) != Lit.end())
+		if (std::ranges::find(Lit, submodel) != Lit.end())
 			continue;
 		auto transform{Transform};
 		if ((submodel->iFlags & 0xC000) != 0 && submodel->GetMatrix() != nullptr)
 		{
 			transform = Transform * glm::dmat4(glm::make_mat4(submodel->GetMatrix()->readArray()));
 		}
-		// the nearest level of detail only, the others would be drawn over it
-		if (submodel->eType == GL_TRIANGLES && submodel->fSquareMinDist <= 0.f && (submodel->m_geometry.handle.bank != 0 || submodel->m_geometry.handle.chunk != 0))
+		if (has_triangles(*submodel))
 		{
-			auto material{submodel->m_material};
-			if (material < 0)
-			{
-				material = Skins.replacable_skins[std::clamp(-material, 1, 4)];
-			}
-			model_part part;
-			part.material = material;
-			part.lighting.ambient = submodel->f4Ambient;
-			part.lighting.diffuse = submodel->f4Diffuse;
-			part.lighting.specular = submodel->f4Specular;
-			part.translucent = material != null_handle && GfxRenderer->Material(material)->get_or_guess_opacity() == 0.0f;
-			auto const normals{glm::transpose(glm::inverse(glm::dmat3(transform)))};
-			auto const &vertices{GfxRenderer->Vertices(submodel->m_geometry.handle)};
-			auto const &indices{GfxRenderer->Indices(submodel->m_geometry.handle)};
-			auto const take = [&](gfx::basic_vertex const &Vertex) {
-				auto vertex{Vertex.to_world()};
-				vertex.position = glm::dvec3(transform * glm::dvec4(vertex.position, 1.0));
-				auto const normal{normals * glm::dvec3(vertex.normal)};
-				vertex.normal = glm::length(normal) > 1e-9 ? glm::vec3(glm::normalize(normal)) : vertex.normal;
-				part.vertices.push_back(vertex);
-			};
-			if (false == indices.empty())
-			{
-				for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-				{
-					take(vertices[indices[i]]);
-					take(vertices[indices[i + 1]]);
-					take(vertices[indices[i + 2]]);
-				}
-			}
-			else
-			{
-				for (std::size_t i = 0; i + 2 < vertices.size(); i += 3)
-				{
-					take(vertices[i]);
-					take(vertices[i + 1]);
-					take(vertices[i + 2]);
-				}
-			}
-			if (false == part.vertices.empty())
+			if (auto part{part_of(*submodel, transform, Skins)}; false == part.vertices.empty())
 			{
 				Parts.push_back(std::move(part));
 			}
@@ -303,10 +417,10 @@ struct layout
 	bool edge_far{false};
 };
 
-bool lay_out(sweep_node const &Sweep, layout &Layout)
+// the models with anything to show, in the space of what's laid
+void gather_models(sweep_node const &Sweep, std::vector<laid_model> &Models)
 {
-	auto const &definition{Sweep.definition()};
-	auto const scaling{glm::scale(glm::dmat4(1.0), definition.scale)};
+	auto const scaling{glm::scale(glm::dmat4(1.0), Sweep.definition().scale)};
 	for (auto const &entry : Sweep.items())
 	{
 		laid_model model;
@@ -314,63 +428,450 @@ bool lay_out(sweep_node const &Sweep, layout &Layout)
 		gather_parts(entry.model->Root, transform, entry.skins, entry.model->instance_parts().lights_on, model.parts);
 		model.origin = glm::dvec3(transform[3]);
 		if (false == model.parts.empty())
-			Layout.models.push_back(std::move(model));
+			Models.push_back(std::move(model));
 	}
-	if (Layout.models.empty())
-		return false;
+}
+
+void measure(sweep_node const &Sweep, laid_model &Model)
+{
+	for (auto const &part : Model.parts)
+		for (auto const &vertex : part.vertices)
+		{
+			auto const local{Sweep.axes(vertex.position)};
+			Model.low = glm::min(Model.low, local);
+			Model.high = glm::max(Model.high, local);
+		}
+}
+
+// the bounds of what's laid: of the models which bend, the long ones; of all of them when none does
+void bound(bool const Bend, layout &Layout)
+{
 	auto &low{Layout.low};
 	auto &high{Layout.high};
-	for (auto &model : Layout.models)
+	for (auto const &model : Layout.models)
 	{
-		for (auto const &part : model.parts)
-			for (auto const &vertex : part.vertices)
-			{
-				auto const local{Sweep.axes(vertex.position)};
-				model.low = glm::min(model.low, local);
-				model.high = glm::max(model.high, local);
-			}
 		low = glm::min(low, model.low);
 		high = glm::max(high, model.high);
 	}
 	for (auto &model : Layout.models)
-		model.bent = definition.bend && (Layout.models.size() == 1 || model.high.x - model.low.x >= 0.5 * (high.x - low.x));
-	if (std::any_of(Layout.models.begin(), Layout.models.end(), [](laid_model const &Model) { return Model.bent; }))
-	{
-		low = glm::dvec3{std::numeric_limits<double>::max()};
-		high = glm::dvec3{-std::numeric_limits<double>::max()};
-		for (auto const &model : Layout.models)
-			if (model.bent)
-			{
-				low = glm::min(low, model.low);
-				high = glm::max(high, model.high);
-			}
-	}
-	auto const nearside{definition.lateral >= 0.0 ? low.y : high.y};
-	auto const farside{definition.lateral >= 0.0 ? high.y : low.y};
-	double edgetop{-std::numeric_limits<double>::max()};
-	double nearbottom{std::numeric_limits<double>::max()}, farbottom{std::numeric_limits<double>::max()};
+		model.bent = Bend && (Layout.models.size() == 1 || model.high.x - model.low.x >= 0.5 * (high.x - low.x));
+	if (std::ranges::none_of(Layout.models, &laid_model::bent))
+		return;
+	low = glm::dvec3{std::numeric_limits<double>::max()};
+	high = glm::dvec3{-std::numeric_limits<double>::max()};
 	for (auto const &model : Layout.models)
-		if (model.bent || false == definition.bend)
-			for (auto const &part : model.parts)
-				for (auto const &vertex : part.vertices)
-				{
-					auto const local{Sweep.axes(vertex.position)};
-					if (std::abs(local.y - nearside) <= edge_band)
-						edgetop = std::max(edgetop, local.z);
-					if (std::abs(local.y - nearside) <= overhang_band)
-						nearbottom = std::min(nearbottom, local.z);
-					if (std::abs(local.y - farside) <= overhang_band)
-						farbottom = std::min(farbottom, local.z);
-				}
-	if (edgetop == -std::numeric_limits<double>::max())
-		edgetop = high.z;
-	Layout.edge_far = farbottom > nearbottom + overhang_depth;
+		if (model.bent)
+		{
+			low = glm::min(low, model.low);
+			high = glm::max(high, model.high);
+		}
+}
+
+// the top of the edge at the side of the curve, and how low both sides reach
+struct side_edges
+{
+	double nearside{0.0};
+	double farside{0.0};
+	double top{-std::numeric_limits<double>::max()};
+	double nearbottom{std::numeric_limits<double>::max()};
+	double farbottom{std::numeric_limits<double>::max()};
+
+	void take(glm::dvec3 const &Local)
+	{
+		if (std::abs(Local.y - nearside) <= edge_band)
+			top = std::max(top, Local.z);
+		if (std::abs(Local.y - nearside) <= overhang_band)
+			nearbottom = std::min(nearbottom, Local.z);
+		if (std::abs(Local.y - farside) <= overhang_band)
+			farbottom = std::min(farbottom, Local.z);
+	}
+};
+
+side_edges edges_of(sweep_node const &Sweep, layout const &Layout)
+{
+	auto const &definition{Sweep.definition()};
+	side_edges edges;
+	edges.nearside = definition.lateral >= 0.0 ? Layout.low.y : Layout.high.y;
+	edges.farside = definition.lateral >= 0.0 ? Layout.high.y : Layout.low.y;
+	for (auto const &model : Layout.models)
+	{
+		if (false == model.bent && definition.bend)
+			continue;
+		for (auto const &part : model.parts)
+			for (auto const &vertex : part.vertices)
+				edges.take(Sweep.axes(vertex.position));
+	}
+	if (edges.top == -std::numeric_limits<double>::max())
+		edges.top = Layout.high.z;
+	return edges;
+}
+
+bool lay_out(sweep_node const &Sweep, layout &Layout)
+{
+	auto const &definition{Sweep.definition()};
+	gather_models(Sweep, Layout.models);
+	if (Layout.models.empty())
+		return false;
+	for (auto &model : Layout.models)
+		measure(Sweep, model);
+	bound(definition.bend, Layout);
+	auto const &low{Layout.low};
+	auto const &high{Layout.high};
+	auto const edges{edges_of(Sweep, Layout)};
+	Layout.edge_far = edges.farbottom > edges.nearbottom + overhang_depth;
 	auto const point{Sweep.axes(definition.scale * definition.point)};
-	double const sides[]{0.0, -nearside, -farside, -0.5 * (low.y + high.y), -point.y};
-	double const heights[]{0.0, -low.z, -high.z, -edgetop, -point.z};
+	std::array<double, 5> const sides {0.0, -edges.nearside, -edges.farside, -0.5 * (low.y + high.y), -point.y};
+	std::array<double, 5> const heights {0.0, -low.z, -high.z, -edges.top, -point.z};
 	Layout.shift = glm::dvec3{0.0, sides[std::clamp(definition.side_anchor, 0, 4)], heights[std::clamp(definition.height_anchor, 0, 4)]};
 	return true;
 }
+
+// the models which bend with the curve cut into slices
+void slice_bent(sweep_node const &Sweep, std::vector<laid_model> &Models, double const Low)
+{
+	auto const along = [&Sweep](glm::dvec3 const &Position) { return Sweep.axes(Position).x; };
+	for (auto &model : Models)
+		if (model.bent)
+			for (auto &part : model.parts)
+				part.vertices = slices(part.vertices, along, Low, slice_width);
+}
+
+// how the copies go along the curve, in the distances of the line they stand on
+struct copy_run
+{
+	double first{0.0}; // where the first one starts
+	double spacing{0.0};
+	double scale{1.0}; // of the length of a copy
+	std::size_t count{0};
+};
+
+// copies end to end fill the stretch exactly, each one squeezed or stretched a bit; repeated ones go at even steps
+copy_run run_of_copies(sweep_node const &Sweep, std::vector<laid_model> const &Models, double const Own, double const First, double const Stretch)
+{
+	auto const &definition{Sweep.definition()};
+	auto const copy_length{definition.step > 0.01 ? definition.step : Own};
+	auto const copies{definition.bend ? std::max(1, static_cast<int>(std::round(Stretch / copy_length))) : static_cast<int>(std::floor(Stretch / copy_length + 1e-6)) + 1};
+	auto const spacing{definition.bend ? Stretch / copies : copy_length};
+	auto const scale{definition.bend ? spacing / Own : 1.0};
+	std::size_t percopy{0};
+	for (auto const &model : Models)
+		for (auto const &part : model.parts)
+			percopy += part.vertices.size();
+	auto const limit{std::max<std::size_t>(1, vertex_limit / std::max<std::size_t>(1, percopy))};
+	if (static_cast<std::size_t>(copies) > limit)
+		ErrorLog(std::format(R"(Bad sweep: "{}" would make {} copies of "{}", only {} are made)", Sweep.name(), copies, definition.model, limit));
+	return {First, spacing, scale, std::min<std::size_t>(copies, limit)};
+}
+
+// what the copies are made of put together by its look
+struct shape_batch
+{
+	material_handle material;
+	lighting_data lighting;
+	bool translucent;
+	std::vector<world_vertex> vertices;
+};
+
+std::vector<world_vertex> &batch_of(std::vector<shape_batch> &Batches, model_part const &Part)
+{
+	for (auto &entry : Batches)
+		if (entry.material == Part.material && entry.lighting == Part.lighting && entry.translucent == Part.translucent)
+			return entry.vertices;
+	Batches.push_back({Part.material, Part.lighting, Part.translucent, {}});
+	return Batches.back().vertices;
+}
+
+sweep_node::frame upright(sweep_node::frame At)
+{
+	glm::dvec3 forward{At.forward.x, 0.0, At.forward.z};
+	forward = glm::length(forward) > 1e-9 ? glm::normalize(forward) : glm::dvec3{0.0, 0.0, 1.0};
+	At.forward = forward;
+	At.left = glm::dvec3{-forward.z, 0.0, forward.x};
+	At.up = glm::dvec3{0.0, 1.0, 0.0};
+	return At;
+}
+
+// where a model of a copy goes
+struct copy_place
+{
+	bool bent{false};
+	double base{0.0}; // where the copy starts
+	double low{0.0}; // of the model, along it
+	double scale{1.0};
+	glm::dvec3 shift{0.0};
+	double anchor{0.0}; // the origin of a model which doesn't bend, along it
+	sweep_node::frame stand; // of a model which doesn't bend
+};
+
+// heights are given from the head of the rail on the side of the copies. the cant turns the track about its inner rail when the
+// simulation raises it for the cant, about the axis otherwise; a copy which leans with the cant goes up with the axis
+world_vertex placed_vertex(sweep_node const &Sweep, copy_place const &Place, world_vertex const &Vertex)
+{
+	auto const &definition{Sweep.definition()};
+	glm::dvec3 const offset{0.0, definition.height, 0.0};
+	auto const local{Sweep.axes(Vertex.position) + Place.shift};
+	auto const direction{Sweep.axes(glm::dvec3(Vertex.normal))};
+	world_vertex placed{Vertex};
+	if (Place.bent)
+	{
+		auto const at{Sweep.frame_at(Sweep.station_at(Place.base + (local.x - Place.low) * Place.scale))};
+		placed.position = at.position + at.left * (local.y + definition.lateral + Sweep.setback(at)) + at.up * local.z + offset + glm::dvec3{0.0, Sweep.rise(at), 0.0};
+		placed.normal = glm::vec3(glm::normalize(at.forward * direction.x + at.left * direction.y + at.up * direction.z));
+		return placed;
+	}
+	auto const &stand{Place.stand};
+	auto const along{definition.bend ? local.x - Place.anchor : local.x};
+	placed.position = stand.position + stand.forward * along + stand.left * (local.y + definition.lateral + Sweep.setback(stand)) + stand.up * local.z + offset + glm::dvec3{0.0, Sweep.rise(stand), 0.0};
+	placed.normal = glm::vec3(glm::normalize(stand.forward * direction.x + stand.left * direction.y + stand.up * direction.z));
+	return placed;
+}
+
+void place_copy(sweep_node const &Sweep, laid_model const &Model, copy_place const &Place, std::vector<shape_batch> &Batches)
+{
+	for (auto const &part : Model.parts)
+	{
+		auto &vertices{batch_of(Batches, part)};
+		auto const first{vertices.size()};
+		for (auto const &vertex : part.vertices)
+			vertices.push_back(placed_vertex(Sweep, Place, vertex));
+		if (Sweep.definition().mirror)
+		{
+			// a mirror image turns the triangles inside out
+			for (auto i = first; i + 2 < vertices.size(); i += 3)
+				std::swap(vertices[i + 1], vertices[i + 2]);
+		}
+	}
+}
+
+// the properties given by their names alone, in the order they're written, with the value they give
+struct flag_property
+{
+	std::string_view name;
+	bool sweep_node::state::*member;
+	bool value;
+};
+constexpr std::array<flag_property, 6> flag_properties{{
+    {"flip", &sweep_node::state::flip, true},
+    {"mirror", &sweep_node::state::mirror, true},
+    {"tilt", &sweep_node::state::tilt, true},
+    {"noface", &sweep_node::state::face, false},
+    {"widen", &sweep_node::state::widen, true},
+    {"platform", &sweep_node::state::platform, true},
+}};
+
+// the names of the anchors, in the order of their numbers
+constexpr std::array<std::string_view, 5> side_anchors{"origin", "near", "far", "centre", "point"};
+constexpr std::array<std::string_view, 5> height_anchors{"origin", "bottom", "top", "edge", "point"};
+
+// the number of the anchor, the origin for a name there isn't
+int anchor_number(std::array<std::string_view, 5> const &Names, std::string_view const Name)
+{
+	auto const found{std::ranges::find(Names, Name)};
+	return found != Names.end() ? static_cast<int>(found - Names.begin()) : 0;
+}
+
+// returns: whether the property is one of those given by their names alone
+bool import_flag(std::string_view const Property, sweep_node::state &State)
+{
+	auto const found{std::ranges::find(flag_properties, Property, &flag_property::name)};
+	if (found == flag_properties.end())
+		return false;
+	State.*(found->member) = found->value;
+	return true;
+}
+
+void import_parameters(cParser &Input, std::vector<std::string> &Parameters)
+{
+	int count{0};
+	Input.getTokens();
+	Input >> count;
+	Parameters.clear();
+	for (int i = 0; i < count; ++i)
+		Parameters.push_back(Input.getToken<std::string>(false));
+}
+
+// returns: whether the property is one of those of the model: how it's laid, turned and sized
+bool import_model_property(cParser &Input, std::string_view const Property, sweep_node::state &State)
+{
+	if (Property == "mode")
+	{
+		State.bend = Input.getToken<std::string>() != "repeat";
+	}
+	else if (Property == "axis")
+	{
+		State.along_x = Input.getToken<std::string>() == "x";
+	}
+	else if (Property == "parameters")
+	{
+		import_parameters(Input, State.parameters);
+	}
+	else if (Property == "anchor")
+	{
+		State.side_anchor = anchor_number(side_anchors, Input.getToken<std::string>());
+		State.height_anchor = anchor_number(height_anchors, Input.getToken<std::string>());
+	}
+	else if (Property == "point")
+	{
+		Input.getTokens(3);
+		Input >> State.point.x >> State.point.y >> State.point.z;
+	}
+	else if (Property == "scale")
+	{
+		Input.getTokens(3);
+		Input >> State.scale.x >> State.scale.y >> State.scale.z;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+// returns: whether the property is one of those of the place of the copies: the curve and where along and by it they go
+bool import_place_property(cParser &Input, std::string_view const Property, glm::dvec3 const &Offset, sweep_node::state &State)
+{
+	if (Property == "step")
+	{
+		Input.getTokens();
+		Input >> State.step;
+	}
+	else if (Property == "range")
+	{
+		Input.getTokens(2);
+		Input >> State.from >> State.to;
+	}
+	else if (Property == "offset")
+	{
+		Input.getTokens(2);
+		Input >> State.lateral >> State.height;
+	}
+	else if (Property == "piece")
+	{
+		segment_data piece;
+		piece.deserialize(Input, Offset);
+		State.pieces.push_back(piece);
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+void export_place(std::ostream &Output, sweep_node::state const &State)
+{
+	if (State.step > 0.0)
+	{
+		Output << "step " << State.step << ' ';
+	}
+	if (State.from != 0.0 || State.to >= 0.0)
+	{
+		Output << "range " << State.from << ' ' << State.to << ' ';
+	}
+	if (State.lateral != 0.0 || State.height != 0.0)
+	{
+		Output << "offset " << State.lateral << ' ' << State.height << ' ';
+	}
+}
+
+void export_anchors(std::ostream &Output, sweep_node::state const &State)
+{
+	if (State.side_anchor != 0 || State.height_anchor != 0)
+	{
+		Output << "anchor " << side_anchors[std::clamp(State.side_anchor, 0, 4)] << ' ' << height_anchors[std::clamp(State.height_anchor, 0, 4)] << ' ';
+	}
+	if (State.side_anchor == 4 || State.height_anchor == 4)
+	{
+		Output << "point " << State.point.x << ' ' << State.point.y << ' ' << State.point.z << ' ';
+	}
+}
+
+// the statements of a template which place its models, with the origins and the turns they are in
+class template_reader
+{
+  public:
+	explicit template_reader(cParser &Input) : m_input{Input} {}
+
+	void read(std::vector<sweep_node::item> &Items)
+	{
+		auto token{m_input.getToken<std::string>()};
+		while (false == token.empty())
+		{
+			if (token == "origin")
+			{
+				glm::dvec3 offset;
+				m_input.getTokens(3);
+				m_input >> offset.x >> offset.y >> offset.z;
+				m_offsets.push_back(m_offsets.back() + offset);
+			}
+			else if (token == "endorigin")
+			{
+				if (m_offsets.size() > 1)
+					m_offsets.pop_back();
+			}
+			else if (token == "rotate")
+			{
+				m_input.getTokens(3);
+				m_input >> m_rotation.x >> m_rotation.y >> m_rotation.z;
+			}
+			else if (token == "node")
+			{
+				read_node(Items);
+			}
+			token = m_input.getToken<std::string>();
+		}
+	}
+
+  private:
+	void read_node(std::vector<sweep_node::item> &Items)
+	{
+		double rangemax;
+		double rangemin;
+		std::string nodename;
+		std::string type;
+		m_input.getTokens(4);
+		m_input >> rangemax >> rangemin >> nodename >> type;
+		if (type == "model")
+		{
+			if (auto const entry{read_model()}; entry.model != nullptr && rangemin >= 0.0)
+				Items.push_back(entry);
+			return;
+		}
+		// whatever else the template defines isn't laid along the curve
+		auto rest{m_input.getToken<std::string>()};
+		while (false == rest.empty() && rest != "end" + type && rest != "end" && rest != "endtri" && rest != "endline")
+			rest = m_input.getToken<std::string>();
+	}
+
+	sweep_node::item read_model()
+	{
+		glm::dvec3 location;
+		double yaw;
+		m_input.getTokens(4);
+		m_input >> location.x >> location.y >> location.z >> yaw;
+		auto const model{m_input.getToken<std::string>()};
+		auto const skin{m_input.getToken<std::string>()};
+		auto rest{m_input.getToken<std::string>()};
+		while (false == rest.empty() && rest != "endmodel")
+			rest = m_input.getToken<std::string>();
+		sweep_node::item entry;
+		entry.model = TModelsManager::GetModel(model, false, false);
+		if (skin != "none" && false == skin.empty() && skin.front() != '*')
+			entry.skins.assign(skin);
+		// placed the way the scenery places a model in an origin turned by a rotate statement
+		auto const place{glm::rotateY(location, glm::radians(m_rotation.y)) + m_offsets.back()};
+		glm::dmat4 transform{glm::translate(glm::dmat4(1.0), place)};
+		transform = glm::rotate(transform, glm::radians(m_rotation.y + yaw), glm::dvec3{0.0, 1.0, 0.0});
+		transform = glm::rotate(transform, glm::radians(m_rotation.x), glm::dvec3{1.0, 0.0, 0.0});
+		transform = glm::rotate(transform, glm::radians(m_rotation.z), glm::dvec3{0.0, 0.0, 1.0});
+		entry.transform = transform;
+		return entry;
+	}
+
+	cParser &m_input;
+	std::vector<glm::dvec3> m_offsets{glm::dvec3{0.0}};
+	glm::dvec3 m_rotation{0.0};
+};
 
 } // namespace
 
@@ -411,86 +912,7 @@ void sweep_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	auto token{Input.getToken<std::string>()};
 	while (false == token.empty() && token != "endsweep")
 	{
-		if (token == "mode")
-		{
-			m_state.bend = Input.getToken<std::string>() != "repeat";
-		}
-		else if (token == "step")
-		{
-			Input.getTokens();
-			Input >> m_state.step;
-		}
-		else if (token == "range")
-		{
-			Input.getTokens(2);
-			Input >> m_state.from >> m_state.to;
-		}
-		else if (token == "offset")
-		{
-			Input.getTokens(2);
-			Input >> m_state.lateral >> m_state.height;
-		}
-		else if (token == "axis")
-		{
-			m_state.along_x = Input.getToken<std::string>() == "x";
-		}
-		else if (token == "flip")
-		{
-			m_state.flip = true;
-		}
-		else if (token == "mirror")
-		{
-			m_state.mirror = true;
-		}
-		else if (token == "tilt")
-		{
-			m_state.tilt = true;
-		}
-		else if (token == "widen")
-		{
-			m_state.widen = true;
-		}
-		else if (token == "platform")
-		{
-			m_state.platform = true;
-		}
-		else if (token == "noface")
-		{
-			m_state.face = false;
-		}
-		else if (token == "parameters")
-		{
-			int count{0};
-			Input.getTokens();
-			Input >> count;
-			m_state.parameters.clear();
-			for (int i = 0; i < count; ++i)
-				m_state.parameters.push_back(Input.getToken<std::string>(false));
-		}
-		else if (token == "anchor")
-		{
-			auto const side{Input.getToken<std::string>()};
-			auto const height{Input.getToken<std::string>()};
-			m_state.side_anchor = side == "near" ? 1 : side == "far" ? 2 : side == "centre" ? 3 : side == "point" ? 4 : 0;
-			m_state.height_anchor = height == "bottom" ? 1 : height == "top" ? 2 : height == "edge" ? 3 : height == "point" ? 4 : 0;
-		}
-		else if (token == "point")
-		{
-			Input.getTokens(3);
-			Input >> m_state.point.x >> m_state.point.y >> m_state.point.z;
-		}
-		else if (token == "scale")
-		{
-			Input.getTokens(3);
-			Input >> m_state.scale.x >> m_state.scale.y >> m_state.scale.z;
-		}
-		else if (token == "piece")
-		{
-			segment_data piece;
-			piece.deserialize(Input, Offset);
-			m_state.pieces.push_back(piece);
-		}
-		else
+		if (false == import_flag(token, m_state) && false == import_model_property(Input, token, m_state) && false == import_place_property(Input, token, Offset, m_state))
 		{
 			ErrorLog("Bad sweep: unknown property \"" + token + "\" of \"" + m_name + "\" in file \"" + Input.Name() + "\"");
 		}
@@ -514,7 +936,10 @@ void sweep_node::define(state const &State)
 	}
 }
 
-void sweep_node::sample_piece(segment_data const &Piece, std::vector<sample> &Samples, double &Station)
+namespace
+{
+
+void sample_piece(segment_data const &Piece, std::vector<sweep_node::sample> &Samples, double &Station)
 {
 	cubic const curve{Piece};
 	auto const count{std::clamp(static_cast<int>(plan_distance(curve.p0, curve.p3) / sample_spacing), 4, 4000)};
@@ -532,12 +957,23 @@ void sweep_node::sample_piece(segment_data const &Piece, std::vector<sample> &Sa
 	}
 }
 
+// length of the piece in the plan, as the samples measure it
+double piece_length(segment_data const &Piece)
+{
+	std::vector<sweep_node::sample> samples;
+	double station{0.0};
+	sample_piece(Piece, samples, station);
+	return station;
+}
+
 // the structure gauge widens ahead of the curves and of the cant, the same way the gauge check of the editor has it
-void sweep_node::gauge_along(std::vector<sample> &Samples)
+void gauge_along(std::vector<sweep_node::sample> &Samples)
 {
 	if (Samples.size() < 3)
 		return;
-	std::vector<double> chainage, curvature, cant;
+	std::vector<double> chainage;
+	std::vector<double> curvature;
+	std::vector<double> cant;
 	for (std::size_t i = 0; i < Samples.size(); ++i)
 	{
 		auto const &before{Samples[i == 0 ? 0 : i - 1]};
@@ -558,197 +994,168 @@ void sweep_node::gauge_along(std::vector<sample> &Samples)
 	}
 }
 
-void sweep_node::beside_switches(std::vector<sample> &Samples)
+std::optional<sweep_node::switch_place> place_switch(glm::dvec3 const &Point, std::vector<sweep_node::sample> const &Samples)
 {
-	if (Samples.size() < 3)
-		return;
+	std::size_t at{0};
+	auto best{std::numeric_limits<double>::max()};
+	for (std::size_t i = 0; i < Samples.size(); ++i)
+		if (auto const distance{plan_distance(Samples[i].position, Point)}; distance < best)
+		{
+			best = distance;
+			at = i;
+		}
+	if (best > sample_spacing)
+		return std::nullopt;
+	auto const &closest_sample{Samples[at]};
+	auto const along{plan_direction(closest_sample.tangent)};
+	glm::dvec3 const toward{Point.x - closest_sample.position.x, 0.0, Point.z - closest_sample.position.z};
+	if (std::abs(glm::dot(toward, glm::dvec3{-along.z, 0.0, along.x})) > 0.05)
+		return std::nullopt;
+	return sweep_node::switch_place{Point, closest_sample.station + glm::dot(toward, along), along};
+}
+
+// the curve up to the switch and on along its path, or with the path leading against the curve, the path and the curve after it.
+// Beyond: the paths going on from the end of the path
+std::vector<sweep_node::sample> through_switch(sweep_node::switch_place const &Switch, segment_data const &Path, bool const Ahead, std::vector<segment_data> const &Beyond, std::vector<sweep_node::sample> const &Samples)
+{
+	std::vector<sweep_node::sample> chain;
+	auto const s0{Switch.station};
+	double station{0.0};
+	if (Ahead)
+	{
+		for (auto const &sample : Samples)
+			if (sample.station >= s0 - outer_reach && sample.station <= s0 + 1e-3)
+			{
+				station = sample.station;
+				chain.push_back(sample);
+			}
+		sample_piece(Path, chain, station);
+		for (auto const &piece : Beyond)
+			sample_piece(piece, chain, station);
+		return chain;
+	}
+	for (auto piece = Beyond.rbegin(); piece != Beyond.rend(); ++piece)
+		sample_piece(turned_piece(*piece), chain, station);
+	sample_piece(turned_piece(Path), chain, station);
+	auto const shift{station - s0};
+	for (auto const &sample : Samples)
+		if (sample.station > s0 + 1e-3 && sample.station <= s0 + outer_reach)
+		{
+			chain.push_back(sample);
+			chain.back().station += shift;
+		}
+	return chain;
+}
+
+// the point of the chain straight across from the sample, nullptr for none
+sweep_node::sample const *across(sweep_node::sample const &Here, glm::dvec3 const &Forward, std::vector<sweep_node::sample> const &Chain)
+{
+	sweep_node::sample const *nearest{nullptr};
+	auto closest{std::numeric_limits<double>::max()};
+	for (auto const &point : Chain)
+	{
+		auto const gap{std::abs(glm::dot(glm::dvec3{point.position.x - Here.position.x, 0.0, point.position.z - Here.position.z}, Forward))};
+		if (gap < closest)
+		{
+			closest = gap;
+			nearest = &point;
+		}
+	}
+	return closest > 1.5 * sample_spacing ? nullptr : nearest;
+}
+
+} // namespace
+
+void sweep_node::clear_chain(std::vector<sample> const &Chain, switch_place const &Switch, std::vector<sample> &Samples) const
+{
 	auto const side{m_state.lateral >= 0.0 ? 1 : 0};
 	auto const sign{m_state.lateral >= 0.0 ? 1.0 : -1.0};
 	auto const edgeheight{std::max(0.0, m_state.height - gauge::rail_height)};
-	auto const total = [&](sample const &Sample) { return Sample.widening[side] + std::max(0.0, Sample.cant[side]) * edgeheight / 1.5; };
-	auto const plan = [](glm::dvec3 const &Vector) {
-		glm::dvec3 const flat{Vector.x, 0.0, Vector.z};
-		return glm::length(flat) > 1e-9 ? glm::normalize(flat) : glm::dvec3{0.0, 0.0, 1.0};
-	};
-	glm::dvec3 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	auto const total = [side, edgeheight](sample const &Sample) { return Sample.widening[side] + std::max(0.0, Sample.cant[side]) * edgeheight / 1.5; };
+	for (auto &here : Samples)
+	{
+		if (plan_distance(here.position, Switch.point) > outer_reach + 2.0 * lead_reach + 100.0)
+			continue;
+		auto const forward{plan_direction(here.tangent)};
+		auto const *nearest{across(here, forward, Chain)};
+		if (nearest == nullptr)
+			continue;
+		auto const offset{sign * glm::dot(glm::dvec3{nearest->position.x - here.position.x, 0.0, nearest->position.z - here.position.z}, glm::dvec3{-forward.z, 0.0, forward.x})};
+		if (offset > 0.05)
+			continue;
+		auto const needed{offset + total(*nearest)};
+		if (needed > total(here))
+			here.widening[side] = needed - std::max(0.0, here.cant[side]) * edgeheight / 1.5;
+	}
+}
+
+void sweep_node::beside_switches(std::vector<sample> &Samples) const
+{
+	if (Samples.size() < 3)
+		return;
+	glm::dvec3 low{std::numeric_limits<double>::max()};
+	glm::dvec3 high{-std::numeric_limits<double>::max()};
 	for (auto const &sample : Samples)
 	{
 		low = glm::min(low, sample.position);
 		high = glm::max(high, sample.position);
 	}
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->m_paths.size() < 2)
 			continue;
-		auto const points{track->m_paths.front().points[segment_data::point::start]};
+		auto const points{world_geometry::view_point(track->m_paths.front().points[segment_data::point::start])};
 		if (points.x < low.x - 1.0 || points.x > high.x + 1.0 || points.z < low.z - 1.0 || points.z > high.z + 1.0)
 			continue;
-		std::size_t at{0};
-		auto best{std::numeric_limits<double>::max()};
-		for (std::size_t i = 0; i < Samples.size(); ++i)
-			if (auto const distance{plan_distance(Samples[i].position, points)}; distance < best)
-			{
-				best = distance;
-				at = i;
-			}
-		if (best > sample_spacing)
+		auto const place{place_switch(points, Samples)};
+		if (false == place.has_value())
 			continue;
-		auto const &closest_sample{Samples[at]};
-		auto const along{plan(closest_sample.tangent)};
-		glm::dvec3 const toward{points.x - closest_sample.position.x, 0.0, points.z - closest_sample.position.z};
-		if (std::abs(glm::dot(toward, glm::dvec3{-along.z, 0.0, along.x})) > 0.05)
-			continue;
-		auto const s0{closest_sample.station + glm::dot(toward, along)};
-		for (auto const &path : track->m_paths)
+		for (auto const &worldpath : track->m_paths)
 		{
-			auto const heading{glm::dot(plan_heading(path, 0.0), along)};
+			auto const path{viewed(worldpath)};
+			auto const heading{glm::dot(plan_heading(path, 0.0), place->along)};
 			if (std::abs(heading) < 0.9)
 				continue;
-			auto const beyond{paths_beyond(path, {path})};
-			std::vector<sample> chain;
-			double station{0.0};
-			if (heading > 0.0)
-			{
-				for (auto const &sample : Samples)
-					if (sample.station >= s0 - outer_reach && sample.station <= s0 + 1e-3)
-					{
-						station = sample.station;
-						chain.push_back(sample);
-					}
-				sample_piece(path, chain, station);
-				for (auto const &piece : beyond)
-					sample_piece(piece, chain, station);
-			}
-			else
-			{
-				for (auto piece = beyond.rbegin(); piece != beyond.rend(); ++piece)
-					sample_piece(turned_piece(*piece), chain, station);
-				sample_piece(turned_piece(path), chain, station);
-				auto const shift{station - s0};
-				for (auto const &sample : Samples)
-					if (sample.station > s0 + 1e-3 && sample.station <= s0 + outer_reach)
-					{
-						chain.push_back(sample);
-						chain.back().station += shift;
-					}
-			}
+			auto beyond{paths_beyond(worldpath, {worldpath})};
+			std::ranges::transform(beyond, beyond.begin(), viewed);
+			auto chain{through_switch(*place, path, heading > 0.0, beyond, Samples)};
 			gauge_along(chain);
-			for (auto &here : Samples)
-			{
-				if (plan_distance(here.position, points) > outer_reach + 2.0 * lead_reach + 100.0)
-					continue;
-				auto const forward{plan(here.tangent)};
-				sample const *nearest{nullptr};
-				auto closest{std::numeric_limits<double>::max()};
-				for (auto const &point : chain)
-				{
-					auto const gap{std::abs(glm::dot(glm::dvec3{point.position.x - here.position.x, 0.0, point.position.z - here.position.z}, forward))};
-					if (gap < closest)
-					{
-						closest = gap;
-						nearest = &point;
-					}
-				}
-				if (nearest == nullptr || closest > 1.5 * sample_spacing)
-					continue;
-				auto const offset{sign * glm::dot(glm::dvec3{nearest->position.x - here.position.x, 0.0, nearest->position.z - here.position.z}, glm::dvec3{-forward.z, 0.0, forward.x})};
-				if (offset > 0.05)
-					continue;
-				auto const needed{offset + total(*nearest)};
-				if (needed > total(here))
-					here.widening[side] = needed - std::max(0.0, here.cant[side]) * edgeheight / 1.5;
-			}
+			clear_chain(chain, *place, Samples);
 		}
 	}
 }
 
 bool sweep_node::bridge()
 {
-	auto const turned = [](segment_data const &Path) {
-		segment_data result{Path};
-		result.points[segment_data::point::start] = Path.points[segment_data::point::end];
-		result.points[segment_data::point::end] = Path.points[segment_data::point::start];
-		result.points[segment_data::point::control1] = Path.points[segment_data::point::control2];
-		result.points[segment_data::point::control2] = Path.points[segment_data::point::control1];
-		result.rolls = {-Path.rolls[1], -Path.rolls[0]};
-		return result;
-	};
-	auto const same = [](segment_data const &A, segment_data const &B) {
-		for (int i = 0; i < 4; ++i)
-			if (glm::distance(A.points[i], B.points[i]) > 1e-3)
-				return false;
-		return true;
-	};
-	auto const length = [](segment_data const &Piece) {
-		std::vector<sample> samples;
-		double station{0.0};
-		sample_piece(Piece, samples, station);
-		return station;
-	};
-	auto const heading = [](segment_data const &Piece, double const T) {
-		auto const direction{cubic{Piece}.first(T)};
-		glm::dvec3 const plan{direction.x, 0.0, direction.z};
-		return glm::length(plan) > 1e-9 ? glm::normalize(plan) : glm::dvec3{0.0, 0.0, 1.0};
-	};
 	auto state{m_state};
 	auto changed{false};
 	double station{0.0};
-	for (std::size_t i = 0; i + 1 < state.pieces.size(); ++i)
+	std::size_t next{1};
+	while (next < state.pieces.size())
 	{
-		station += length(state.pieces[i]);
-		auto const target{state.pieces[i + 1].points[segment_data::point::start]};
-		auto at{state.pieces[i].points[segment_data::point::end]};
-		if (glm::distance(at, target) < 0.01)
-			continue;
-		auto const chord{plan_distance(at, target)};
+		auto const &piece{state.pieces[next - 1]};
+		station += piece_length(piece);
+		auto const at{piece.points[segment_data::point::end]};
+		auto const target{state.pieces[next].points[segment_data::point::start]};
 		std::vector<segment_data> fill;
-		auto previous{state.pieces[i]};
-		auto reached{false};
-		for (int step = 0; step < 20 && false == reached; ++step)
+		if (false == (glm::distance(at, target) < 0.01))
+			fill = paths_between(piece, target);
+		if (false == fill.empty())
 		{
-			std::optional<segment_data> best;
-			auto bestdistance{std::numeric_limits<double>::max()};
-			for (auto *track : simulation::Paths.sequence())
-			{
-				if (track == nullptr || track->m_editorremoved)
-					continue;
-				for (auto const &path : track->m_paths)
-					for (auto const forward : {true, false})
-					{
-						auto const candidate{forward ? path : turned(path)};
-						if (glm::distance(candidate.points[segment_data::point::start], at) > 0.01 || same(candidate, previous) || same(turned(candidate), previous))
-							continue;
-						if (glm::dot(heading(previous, 1.0), heading(candidate, 0.0)) < 0.5)
-							continue;
-						auto const distance{glm::distance(candidate.points[segment_data::point::end], target)};
-						if (distance < bestdistance)
-						{
-							bestdistance = distance;
-							best = candidate;
-						}
-					}
-			}
-			if (false == best.has_value())
-				break;
-			fill.push_back(*best);
-			previous = *best;
-			at = best->points[segment_data::point::end];
-			reached = glm::distance(at, target) < 0.01;
+			double added{0.0};
+			for (auto const &path : fill)
+				added += piece_length(path);
+			auto const shift{added - plan_distance(at, target)};
+			if (state.from >= station)
+				state.from += shift;
+			if (state.to >= station)
+				state.to += shift;
+			state.pieces.insert(state.pieces.begin() + next, fill.begin(), fill.end());
+			station += added;
+			next += fill.size();
+			changed = true;
 		}
-		if (false == reached)
-			continue;
-		double added{0.0};
-		for (auto const &piece : fill)
-			added += length(piece);
-		auto const shift{added - chord};
-		if (state.from >= station)
-			state.from += shift;
-		if (state.to >= station)
-			state.to += shift;
-		state.pieces.insert(state.pieces.begin() + i + 1, fill.begin(), fill.end());
-		station += added;
-		i += fill.size();
-		changed = true;
+		++next;
 	}
 	if (changed)
 	{
@@ -768,11 +1175,18 @@ void sweep_node::rebuild_samples()
 {
 	m_boundsvalid = false;
 	m_samples.clear();
-	std::vector<segment_data> before, after;
+	// on a curved body (world.planet) the curve is sampled in the local axes at its first point, where it lies as on the plane: the
+	// pieces and the tracks by it are read in that view, and only the place of the sweep goes back into the world
+	m_vieworigin = m_state.pieces.empty() ? glm::dvec3{0.0} : m_state.pieces.front().points[segment_data::point::start];
+	world_geometry::view_scope const view{m_vieworigin};
+	std::vector<segment_data> before;
+	std::vector<segment_data> after;
 	if ((m_state.widen || m_state.platform) && false == m_state.pieces.empty())
 	{
 		before = paths_beyond(turned_piece(m_state.pieces.front()), m_state.pieces);
 		after = paths_beyond(m_state.pieces.back(), m_state.pieces);
+		std::ranges::transform(before, before.begin(), viewed);
+		std::ranges::transform(after, after.begin(), viewed);
 	}
 	double station{0.0};
 	for (auto piece = before.rbegin(); piece != before.rend(); ++piece)
@@ -780,7 +1194,7 @@ void sweep_node::rebuild_samples()
 	auto const head{station};
 	auto const first{m_samples.empty() ? std::size_t{0} : m_samples.size() - 1};
 	for (auto const &piece : m_state.pieces)
-		sample_piece(piece, m_samples, station);
+		sample_piece(viewed(piece), m_samples, station);
 	auto const last{m_samples.size()};
 	for (auto const &piece : after)
 		sample_piece(piece, m_samples, station);
@@ -807,7 +1221,7 @@ void sweep_node::rebuild_samples()
 	}
 	if (false == m_samples.empty())
 	{
-		location(frame_at(0.5 * length()).position);
+		location(world_geometry::world_point(frame_at(0.5 * length()).position));
 	}
 	m_area.radius = -1.f;
 }
@@ -835,7 +1249,7 @@ double sweep_node::distance_at(double const Station) const
 		return m_distances.front() + Station - m_samples.front().station;
 	if (Station >= m_samples.back().station)
 		return m_distances.back() + Station - m_samples.back().station;
-	auto const after{static_cast<std::size_t>(std::upper_bound(m_samples.begin(), m_samples.end(), Station, [](double const Value, sample const &Sample) { return Value < Sample.station; }) - m_samples.begin())};
+	auto const after{static_cast<std::size_t>(std::ranges::upper_bound(m_samples, Station, std::less<>{}, &sample::station) - m_samples.begin())};
 	auto const before{after - 1};
 	auto const span{m_samples[after].station - m_samples[before].station};
 	auto const f{span > 1e-9 ? (Station - m_samples[before].station) / span : 0.0};
@@ -850,7 +1264,7 @@ double sweep_node::station_at(double const Distance) const
 		return m_samples.front().station + Distance - m_distances.front();
 	if (Distance >= m_distances.back())
 		return m_samples.back().station + Distance - m_distances.back();
-	auto const after{static_cast<std::size_t>(std::upper_bound(m_distances.begin(), m_distances.end(), Distance) - m_distances.begin())};
+	auto const after{static_cast<std::size_t>(std::ranges::upper_bound(m_distances, Distance) - m_distances.begin())};
 	auto const before{after - 1};
 	auto const span{m_distances[after] - m_distances[before]};
 	auto const f{span > 1e-12 ? (Distance - m_distances[before]) / span : 0.0};
@@ -925,7 +1339,9 @@ bool sweep_node::bounds(glm::dvec3 &Low, glm::dvec3 &High, glm::dvec3 &Shift) co
 
 bool sweep_node::edge_far() const
 {
-	glm::dvec3 low, high, shift;
+	glm::dvec3 low;
+	glm::dvec3 high;
+	glm::dvec3 shift;
 	return bounds(low, high, shift) && m_edgefar;
 }
 
@@ -936,7 +1352,7 @@ sweep_node::frame sweep_node::frame_at(double const Station) const
 	{
 		return result;
 	}
-	auto const found{std::upper_bound(m_samples.begin(), m_samples.end(), Station, [](double const Value, sample const &Sample) { return Value < Sample.station; })};
+	auto const found{std::ranges::upper_bound(m_samples, Station, std::less<>{}, &sample::station)};
 	auto const after{found == m_samples.end() ? std::prev(found) : found};
 	auto const before{after == m_samples.begin() ? after : std::prev(after)};
 	auto const span{after->station - before->station};
@@ -980,10 +1396,9 @@ std::vector<sweep_node::item> sweep_node::items() const
 {
 	std::vector<item> result;
 	auto const &definition{m_state};
-	auto const ends = [](std::string const &Name, std::string const &Extension) { return Name.size() >= Extension.size() && Name.compare(Name.size() - Extension.size(), Extension.size(), Extension) == 0; };
 	auto name{definition.model};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	if (false == ends(name, ".inc"))
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	if (false == name.ends_with(".inc"))
 	{
 		item single;
 		single.model = TModelsManager::GetModel(definition.model, false, false);
@@ -994,69 +1409,7 @@ std::vector<sweep_node::item> sweep_node::items() const
 		return result;
 	}
 	cParser parser(definition.model, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction, definition.parameters);
-	std::vector<glm::dvec3> offsets{glm::dvec3{0.0}};
-	glm::dvec3 rotation{0.0};
-	auto token{parser.getToken<std::string>()};
-	while (false == token.empty())
-	{
-		if (token == "origin")
-		{
-			glm::dvec3 offset;
-			parser.getTokens(3);
-			parser >> offset.x >> offset.y >> offset.z;
-			offsets.push_back(offsets.back() + offset);
-		}
-		else if (token == "endorigin")
-		{
-			if (offsets.size() > 1)
-				offsets.pop_back();
-		}
-		else if (token == "rotate")
-		{
-			parser.getTokens(3);
-			parser >> rotation.x >> rotation.y >> rotation.z;
-		}
-		else if (token == "node")
-		{
-			double rangemax, rangemin;
-			std::string nodename, type;
-			parser.getTokens(4);
-			parser >> rangemax >> rangemin >> nodename >> type;
-			if (type == "model")
-			{
-				glm::dvec3 location;
-				double yaw;
-				parser.getTokens(4);
-				parser >> location.x >> location.y >> location.z >> yaw;
-				auto const model{parser.getToken<std::string>()};
-				auto const skin{parser.getToken<std::string>()};
-				auto rest{parser.getToken<std::string>()};
-				while (false == rest.empty() && rest != "endmodel")
-					rest = parser.getToken<std::string>();
-				item entry;
-				entry.model = TModelsManager::GetModel(model, false, false);
-				if (skin != "none" && false == skin.empty() && skin.front() != '*')
-					entry.skins.assign(skin);
-				// placed the way the scenery places a model in an origin turned by a rotate statement
-				auto const place{glm::rotateY(location, glm::radians(rotation.y)) + offsets.back()};
-				glm::dmat4 transform{glm::translate(glm::dmat4(1.0), place)};
-				transform = glm::rotate(transform, glm::radians(rotation.y + yaw), glm::dvec3{0.0, 1.0, 0.0});
-				transform = glm::rotate(transform, glm::radians(rotation.x), glm::dvec3{1.0, 0.0, 0.0});
-				transform = glm::rotate(transform, glm::radians(rotation.z), glm::dvec3{0.0, 0.0, 1.0});
-				entry.transform = transform;
-				if (entry.model != nullptr && rangemin >= 0.0)
-					result.push_back(entry);
-			}
-			else
-			{
-				// whatever else the template defines isn't laid along the curve
-				auto rest{parser.getToken<std::string>()};
-				while (false == rest.empty() && rest != "end" + type && rest != "end" && rest != "endtri" && rest != "endline")
-					rest = parser.getToken<std::string>();
-			}
-		}
-		token = parser.getToken<std::string>();
-	}
+	template_reader{parser}.read(result);
 	return result;
 }
 
@@ -1091,7 +1444,8 @@ double sweep_node::model_length() const
 {
 	auto const pieces{items()};
 	auto const scaling{glm::scale(glm::dmat4(1.0), m_state.scale)};
-	double low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	double low{std::numeric_limits<double>::max()};
+	double high{-std::numeric_limits<double>::max()};
 	for (auto const &entry : pieces)
 	{
 		std::vector<model_part> parts;
@@ -1113,110 +1467,38 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 	auto const &definition{m_state};
 	if (m_samples.size() < 2)
 		return shapes;
+	// in the view the samples were taken in (rebuild_samples()), where the vertical is +y; the copies go back into the world at the end
+	world_geometry::view_scope const view{m_vieworigin};
 	layout laid;
 	if (false == lay_out(*this, laid))
 		return shapes;
 	auto &pieces{laid.models};
-	auto const low{laid.low};
-	auto const high{laid.high};
-	auto const anchor_shift{laid.shift};
-	auto const own{high.x - low.x};
+	auto const &low{laid.low};
+	auto const own{laid.high.x - low.x};
 	auto const first{distance_at(start())};
 	auto const stretch{distance_at(end()) - first};
 	if (own < 1e-3 || stretch < 1e-3)
 		return shapes;
 	if (definition.bend)
+		slice_bent(*this, pieces, low.x);
+	auto const run{run_of_copies(*this, pieces, own, first, stretch)};
+	std::vector<shape_batch> batches;
+	for (std::size_t copy = 0; copy < run.count; ++copy)
 	{
-		auto const along = [&](glm::dvec3 const &Position) { return axes(Position).x; };
-		for (auto &model : pieces)
-			if (model.bent)
-				for (auto &part : model.parts)
-					part.vertices = slices(part.vertices, along, low.x, slice_width);
-	}
-	auto const copy_length{definition.step > 0.01 ? definition.step : own};
-	// copies end to end fill the stretch exactly, each one squeezed or stretched a bit; repeated ones go at even steps
-	auto const copies{definition.bend ? std::max(1, static_cast<int>(std::round(stretch / copy_length))) : static_cast<int>(std::floor(stretch / copy_length + 1e-6)) + 1};
-	auto const spacing{definition.bend ? stretch / copies : copy_length};
-	auto const scale{definition.bend ? spacing / own : 1.0};
-	std::size_t percopy{0};
-	for (auto const &model : pieces)
-		for (auto const &part : model.parts)
-			percopy += part.vertices.size();
-	auto const limit{std::max<std::size_t>(1, vertex_limit / std::max<std::size_t>(1, percopy))};
-	if (static_cast<std::size_t>(copies) > limit)
-		ErrorLog("Bad sweep: \"" + m_name + "\" would make " + std::to_string(copies) + " copies of \"" + definition.model + "\", only " + std::to_string(limit) + " are made");
-	auto const count{std::min<std::size_t>(copies, limit)};
-	struct batch
-	{
-		material_handle material;
-		lighting_data lighting;
-		bool translucent;
-		std::vector<world_vertex> vertices;
-	};
-	std::vector<batch> batches;
-	auto const target = [&](model_part const &Part) -> std::vector<world_vertex> & {
-		for (auto &entry : batches)
-			if (entry.material == Part.material && entry.lighting == Part.lighting && entry.translucent == Part.translucent)
-				return entry.vertices;
-		batches.push_back({Part.material, Part.lighting, Part.translucent, {}});
-		return batches.back().vertices;
-	};
-	// heights are given from the head of the rail on the side of the copies. the cant turns the track about its inner rail when the
-	// simulation raises it for the cant, about the axis otherwise; a copy which leans with the cant goes up with the axis
-	auto const cone = [&](frame const &At) { return rise(At); };
-	auto const upright = [](frame At) {
-		glm::dvec3 forward{At.forward.x, 0.0, At.forward.z};
-		forward = glm::length(forward) > 1e-9 ? glm::normalize(forward) : glm::dvec3{0.0, 0.0, 1.0};
-		At.forward = forward;
-		At.left = glm::dvec3{-forward.z, 0.0, forward.x};
-		At.up = glm::dvec3{0.0, 1.0, 0.0};
-		return At;
-	};
-	glm::dvec3 const offset{0.0, definition.height, 0.0};
-	for (std::size_t copy = 0; copy < count; ++copy)
-	{
-		auto const base{first + spacing * static_cast<double>(copy)};
+		auto const base{run.first + run.spacing * static_cast<double>(copy)};
 		for (auto const &model : pieces)
 		{
 			// a model which doesn't bend stands upright at its point: the place of its origin along the curve
-			auto const anchor{axes(model.origin) + anchor_shift};
-			auto const stand{upright(frame_at(station_at(definition.bend ? base + (anchor.x - low.x) * scale : base)))};
-			for (auto const &part : model.parts)
-			{
-				auto &vertices{target(part)};
-				auto const first{vertices.size()};
-				for (auto const &vertex : part.vertices)
-				{
-					auto const local{axes(vertex.position) + anchor_shift};
-					auto const direction{axes(glm::dvec3(vertex.normal))};
-					world_vertex placed{vertex};
-					if (model.bent)
-					{
-						auto const at{frame_at(station_at(base + (local.x - low.x) * scale))};
-						placed.position = at.position + at.left * (local.y + definition.lateral + setback(at)) + at.up * local.z + offset + glm::dvec3{0.0, cone(at), 0.0};
-						placed.normal = glm::vec3(glm::normalize(at.forward * direction.x + at.left * direction.y + at.up * direction.z));
-					}
-					else
-					{
-						auto const along{definition.bend ? local.x - anchor.x : local.x};
-						placed.position = stand.position + stand.forward * along + stand.left * (local.y + definition.lateral + setback(stand)) + stand.up * local.z + offset + glm::dvec3{0.0, cone(stand), 0.0};
-						placed.normal = glm::vec3(glm::normalize(stand.forward * direction.x + stand.left * direction.y + stand.up * direction.z));
-					}
-					vertices.push_back(placed);
-				}
-				if (definition.mirror)
-				{
-					// a mirror image turns the triangles inside out
-					for (auto i = first; i + 2 < vertices.size(); i += 3)
-						std::swap(vertices[i + 1], vertices[i + 2]);
-				}
-			}
+			auto const anchor{axes(model.origin) + laid.shift};
+			auto const stand{upright(frame_at(station_at(definition.bend ? base + (anchor.x - low.x) * run.scale : base)))};
+			place_copy(*this, model, {model.bent, base, low.x, run.scale, laid.shift, anchor.x, stand}, batches);
 		}
 	}
 	for (auto &entry : batches)
 	{
 		if (entry.vertices.empty())
 			continue;
+		toWorld(entry.vertices);
 		scene::shape_node shape;
 		shape.make_terrain(entry.material, std::move(entry.vertices), glm::dvec3{0.0});
 		shape.lighting(entry.lighting);
@@ -1260,45 +1542,15 @@ void sweep_node::export_as_text_(std::ostream &Output) const
 	auto const &sweep{m_state};
 	Output << "sweep " << sweep.model << ' ' << (sweep.skin.empty() ? std::string{"none"} : sweep.skin) << ' ';
 	Output << "mode " << (sweep.bend ? "bend" : "repeat") << ' ';
-	if (sweep.step > 0.0)
-	{
-		Output << "step " << sweep.step << ' ';
-	}
-	if (sweep.from != 0.0 || sweep.to >= 0.0)
-	{
-		Output << "range " << sweep.from << ' ' << sweep.to << ' ';
-	}
-	if (sweep.lateral != 0.0 || sweep.height != 0.0)
-	{
-		Output << "offset " << sweep.lateral << ' ' << sweep.height << ' ';
-	}
+	export_place(Output, sweep);
 	if (sweep.along_x)
 	{
 		Output << "axis x ";
 	}
-	if (sweep.flip)
+	for (auto const &property : flag_properties)
 	{
-		Output << "flip ";
-	}
-	if (sweep.mirror)
-	{
-		Output << "mirror ";
-	}
-	if (sweep.tilt)
-	{
-		Output << "tilt ";
-	}
-	if (false == sweep.face)
-	{
-		Output << "noface ";
-	}
-	if (sweep.widen)
-	{
-		Output << "widen ";
-	}
-	if (sweep.platform)
-	{
-		Output << "platform ";
+		if (sweep.*(property.member) == property.value)
+			Output << property.name << ' ';
 	}
 	if (false == sweep.parameters.empty())
 	{
@@ -1306,16 +1558,7 @@ void sweep_node::export_as_text_(std::ostream &Output) const
 		for (auto const &parameter : sweep.parameters)
 			Output << (parameter.empty() ? std::string{"none"} : parameter) << ' ';
 	}
-	if (sweep.side_anchor != 0 || sweep.height_anchor != 0)
-	{
-		char const *sides[] = {"origin", "near", "far", "centre", "point"};
-		char const *heights[] = {"origin", "bottom", "top", "edge", "point"};
-		Output << "anchor " << sides[std::clamp(sweep.side_anchor, 0, 4)] << ' ' << heights[std::clamp(sweep.height_anchor, 0, 4)] << ' ';
-	}
-	if (sweep.side_anchor == 4 || sweep.height_anchor == 4)
-	{
-		Output << "point " << sweep.point.x << ' ' << sweep.point.y << ' ' << sweep.point.z << ' ';
-	}
+	export_anchors(Output, sweep);
 	if (sweep.scale != glm::dvec3{1.0})
 	{
 		Output << "scale " << sweep.scale.x << ' ' << sweep.scale.y << ' ' << sweep.scale.z << ' ';
@@ -1334,7 +1577,7 @@ void sweep_node::export_as_text_(std::ostream &Output) const
 	Output << "\nendsweep\n";
 }
 
-void sweep_table::create_geometry(scene::scratch_data &Scratchpad)
+void sweep_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{
@@ -1361,7 +1604,7 @@ void sweep_table::create_geometry(scene::scratch_data &Scratchpad)
 			sweep->show();
 			continue;
 		}
-		for (auto &shape : sweep->create_shapes())
+		for (auto const &shape : sweep->create_shapes())
 		{
 			simulation::Region->insert(shape, Scratchpad, false);
 		}

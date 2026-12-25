@@ -13,10 +13,15 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <filesystem>
+#include <istream>
+#include <memory>
 #include <optional>
 #include <string>
 
 #include <glm/glm.hpp>
+
+#include "world/worldimport.h"
 
 namespace georeference
 {
@@ -28,6 +33,18 @@ std::optional<glm::dvec2> scenery_origin();
 
 // the origin out of the //$g line of a text, PUWG 1992 metres (north, east); kilometres as Rainsted writes them are taken too
 std::optional<glm::dvec2> parse_line(std::string const &Line);
+
+// the georeference of a //$g line for the place of a scenery on the fictional planet (world.planet): PUWG 1992 as parse_line() reads
+// it, in metres, and EU07-424 in kilometres; none for a line without the mark or of a system the game doesn't know
+world_geometry::SceneryGeoreference ParseGeoreference(std::string const &Line);
+// the georeference of the //$g line of the main scenery file alone, not of the files it includes, which may hold lines of their own
+// for their own zero: the first such line of its first 200 lines, as the editor reads them. none for a PUWG 1992 point outside
+// Poland, as for scenery_origin()
+world_geometry::SceneryGeoreference MainFileGeoreference(std::string const &Scenariofile);
+
+// a file of the scenery folder (Name, relative to it) to read whatever the case of its name, or the text of its stored file where it
+// isn't there: a scenario stored only (world_source::StoreScenario()), or a file read from its stored file. empty if neither is there
+std::unique_ptr<std::istream> SceneryStream(std::filesystem::path const &Name);
 
 // degrees (latitude, longitude) of a World point of a scenery of the Origin (north, east)
 glm::dvec2 to_degrees(glm::dvec2 const &Origin, glm::dvec3 const &World);
