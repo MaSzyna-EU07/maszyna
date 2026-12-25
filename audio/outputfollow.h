@@ -24,11 +24,9 @@ public:
     using clock = std::chrono::steady_clock;
 
     // what the system reported since the last update, combined as bits
-    enum event : unsigned {
-        default_changed = 1u << 0, // another output became the default one
-        device_removed = 1u << 1, // an output is gone, possibly the one in use
-        device_added = 1u << 2 // an output appeared, possibly the one set in eu07.ini
-    };
+    static constexpr unsigned default_changed { 1u << 0 }; // another output became the default one
+    static constexpr unsigned device_removed { 1u << 1 }; // an output is gone, possibly the one in use
+    static constexpr unsigned device_added { 1u << 2 }; // an output appeared, possibly the one set in eu07.ini
 
     enum class action {
         none,

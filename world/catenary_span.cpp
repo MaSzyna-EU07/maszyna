@@ -351,16 +351,24 @@ vertices( TTraction const &Traction, std::vector<catenary::solid_vertex> const &
 }
 
 // materiał brył przęseł (Jan 2026-11-28: "po ludzku z materiałem uczciwym"); pobrany raz, przy pierwszej bryle
-int SolidMaterial { null_handle };
-bool SolidMaterialFetched { false };
+struct solid_material {
+    int handle { null_handle };
+    bool fetched { false };
+};
+solid_material &
+SolidMaterial() {
+    static solid_material material;
+    return material;
+}
 
 void
 fetch_solid_material() {
-    if( SolidMaterialFetched ) { return; }
-    SolidMaterialFetched = true;
+    auto &material { SolidMaterial() };
+    if( material.fetched ) { return; }
+    material.fetched = true;
     // własny materiał tylko gdy jest w danych gry: brak pliku dałby teksturę błędu
-    if( std::error_code error; std::filesystem::exists( "textures/siec_trakcyjna/przewody.mat", error ) ) { SolidMaterial = GfxRenderer->Fetch_Material( "siec_trakcyjna/przewody" ); }
-    if( SolidMaterial == null_handle ) { SolidMaterial = GfxRenderer->Fetch_Material( "colored" ); }
+    if( std::error_code error; std::filesystem::exists( "textures/siec_trakcyjna/przewody.mat", error ) ) { material.handle = GfxRenderer->Fetch_Material( "siec_trakcyjna/przewody" ); }
+    if( material.handle == null_handle ) { material.handle = GfxRenderer->Fetch_Material( "colored" ); }
 }
 
 // opróżnia fragment geometrii, zwalniając jego pamięć
@@ -374,7 +382,11 @@ release( gfx::geometry_handle const &Geometry ) {
 
 // banki brył przęseł usuniętych albo wczytanych od nowa, do ponownego użycia. Menedżer banków nie usuwa banków, a edytor
 // przy przeciąganiu suwaka robił przęsło od nowa co klatkę - każde z własnym, nowym bankiem (2026-11-06)
-std::vector<solid_bank> SolidBanks;
+std::vector<solid_bank> &
+SolidBanks() {
+    static std::vector<solid_bank> banks;
+    return banks;
+}
 
 // bryła w fragmencie banku przęsła: fragment zrobiony wcześniej dostaje ją w miejsce dawnej zawartości (opróżnionej przy zwalnianiu),
 // nowy powstaje tylko za pierwszym razem. Zwraca uchwyt do rysowania; pusty, gdy nie ma czego rysować
@@ -412,21 +424,28 @@ give_back_solid( catenary_span &Span, bool const Keep ) {
     Span.solid = {};
     Span.solidloaded = false;
     if( Keep || Span.solidbank.handle == null_handle ) { return; }
-    SolidBanks.push_back( Span.solidbank );
+    SolidBanks().push_back( Span.solidbank );
     Span.solidbank = {};
 }
 
 // wygląd metalu: [ metal: miedź, aluminium, krzemobrąz (tylko liny nośne) ][ przewód, osprzęt ][ stan: nowa, przejściowa, czarna, zaśniedziała ]
 // osprzęt sieci miedzianej jest z brązu albo mosiądzu. Czarna (Jan 2026-11-01): matowa, prawie bez połysku - wartości na oko
-catenary_metal Metals[ 3 ][ 2 ][ 4 ] {
-    { { { { 0.89f, 0.59f, 0.50f }, 0.9f, 0.65f, 0.60f }, { { 0.50f, 0.30f, 0.16f }, 0.8f, 0.18f, 0.15f }, { { 0.11f, 0.09f, 0.08f }, 0.5f, 0.08f, 0.05f }, { { 0.30f, 0.52f, 0.46f }, 0.3f, 0.10f, 0.10f } },
-      { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } },
-    { { { { 0.80f, 0.81f, 0.83f }, 0.9f, 0.45f, 0.30f }, { { 0.55f, 0.55f, 0.56f }, 0.8f, 0.25f, 0.15f }, { { 0.16f, 0.16f, 0.16f }, 0.6f, 0.08f, 0.05f }, { { 0.30f, 0.30f, 0.31f }, 0.6f, 0.15f, 0.10f } },
-      { { { 0.70f, 0.71f, 0.73f }, 0.9f, 0.35f, 0.30f }, { { 0.48f, 0.48f, 0.49f }, 0.8f, 0.20f, 0.15f }, { { 0.18f, 0.18f, 0.18f }, 0.6f, 0.08f, 0.05f }, { { 0.32f, 0.32f, 0.33f }, 0.6f, 0.15f, 0.10f } } },
-    // krzemobrąz (Jan 2026-12-06): nowy prawie jak mosiądz, ściemniały żółto-pomarańczowy; osprzęt jak miedziany
-    { { { { 0.88f, 0.72f, 0.38f }, 0.9f, 0.65f, 0.60f }, { { 0.62f, 0.41f, 0.15f }, 0.8f, 0.18f, 0.15f }, { { 0.13f, 0.10f, 0.06f }, 0.5f, 0.08f, 0.05f }, { { 0.40f, 0.44f, 0.30f }, 0.3f, 0.10f, 0.10f } },
-      { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } } };
-bool MetalsLoaded { false };
+struct metal_table {
+    catenary_metal look[ 3 ][ 2 ][ 4 ] {
+        { { { { 0.89f, 0.59f, 0.50f }, 0.9f, 0.65f, 0.60f }, { { 0.50f, 0.30f, 0.16f }, 0.8f, 0.18f, 0.15f }, { { 0.11f, 0.09f, 0.08f }, 0.5f, 0.08f, 0.05f }, { { 0.30f, 0.52f, 0.46f }, 0.3f, 0.10f, 0.10f } },
+          { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } },
+        { { { { 0.80f, 0.81f, 0.83f }, 0.9f, 0.45f, 0.30f }, { { 0.55f, 0.55f, 0.56f }, 0.8f, 0.25f, 0.15f }, { { 0.16f, 0.16f, 0.16f }, 0.6f, 0.08f, 0.05f }, { { 0.30f, 0.30f, 0.31f }, 0.6f, 0.15f, 0.10f } },
+          { { { 0.70f, 0.71f, 0.73f }, 0.9f, 0.35f, 0.30f }, { { 0.48f, 0.48f, 0.49f }, 0.8f, 0.20f, 0.15f }, { { 0.18f, 0.18f, 0.18f }, 0.6f, 0.08f, 0.05f }, { { 0.32f, 0.32f, 0.33f }, 0.6f, 0.15f, 0.10f } } },
+        // krzemobrąz (Jan 2026-12-06): nowy prawie jak mosiądz, ściemniały żółto-pomarańczowy; osprzęt jak miedziany
+        { { { { 0.88f, 0.72f, 0.38f }, 0.9f, 0.65f, 0.60f }, { { 0.62f, 0.41f, 0.15f }, 0.8f, 0.18f, 0.15f }, { { 0.13f, 0.10f, 0.06f }, 0.5f, 0.08f, 0.05f }, { { 0.40f, 0.44f, 0.30f }, 0.3f, 0.10f, 0.10f } },
+          { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } } };
+    bool loaded { false };
+};
+metal_table &
+Metals() {
+    static metal_table table;
+    return table;
+}
 
 // numer słowa z tabeli; -1, gdy go w niej nie ma
 int
@@ -459,14 +478,14 @@ read_metal( std::string const &Line, int const Linenumber ) {
     for( auto *number : { &value.color[ 0 ], &value.color[ 1 ], &value.color[ 2 ], &value.metalness, &value.gloss, &value.reflection } ) {
         *number = std::clamp( *number, 0.f, 1.f );
     }
-    Metals[ metalindex ][ partindex ][ stateindex ] = value;
+    Metals().look[ metalindex ][ partindex ][ stateindex ] = value;
 }
 
 // czyta data/traction_materials.txt, o ile jest. wiersz: <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> r g b metaliczność połysk odbicie
 void
 load_metals() {
 
-    MetalsLoaded = true;
+    Metals().loaded = true;
     std::ifstream file { "data/traction_materials.txt" };
     if( !file ) { return; }
     std::string line;
@@ -496,16 +515,16 @@ metal_state( TTraction const &Traction ) {
 catenary_metal const &
 catenary_bronze_metal( TTraction const &Traction ) {
 
-    if( false == MetalsLoaded ) { load_metals(); }
-    return Metals[ 2 ][ 0 ][ metal_state( Traction ) ];
+    if( false == Metals().loaded ) { load_metals(); }
+    return Metals().look[ 2 ][ 0 ][ metal_state( Traction ) ];
 }
 
 // wygląd przewodów albo osprzętu przęsła o podanym materiale i stanie z wpisu scenerii
 catenary_metal const &
 catenary_span_metal( TTraction const &Traction, bool const Fitting ) {
 
-    if( false == MetalsLoaded ) { load_metals(); }
-    return Metals[ Traction.Material == 2 ? 1 : 0 ][ Fitting ? 1 : 0 ][ metal_state( Traction ) ];
+    if( false == Metals().loaded ) { load_metals(); }
+    return Metals().look[ Traction.Material == 2 ? 1 : 0 ][ Fitting ? 1 : 0 ][ metal_state( Traction ) ];
 }
 
 namespace {
@@ -553,7 +572,7 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     }
     Traction.m_catenaryspan.reset();
     if( Symbol.empty() ) {
-        if( bank.handle != null_handle ) { SolidBanks.push_back( bank ); }
+        if( bank.handle != null_handle ) { SolidBanks().push_back( bank ); }
         return;
     }
 
@@ -601,9 +620,9 @@ catenary_metal const &
 catenary_alu_metal( std::size_t const Bucket ) {
     static catenary_metal const alu { { 0.62f, 0.63f, 0.64f }, 0.7f, 0.25f, 0.15f };
     if( Bucket == 0 || Bucket >= kAluStates ) { return alu; }
-    if( false == MetalsLoaded ) { load_metals(); }
+    if( false == Metals().loaded ) { load_metals(); }
     // stan lin sekcji 0..3 (nowe, przejściowe, czarne, zaśniedziałe) -> stan drutów w tabeli (nowa, przejściowa, czarna, zaśniedziała)
-    return Metals[ 1 ][ 0 ][ Bucket - 1 ];
+    return Metals().look[ 1 ][ 0 ][ Bucket - 1 ];
 }
 
 // farba tablic numerowych (BN-69/9317-75: tło jaskrawożółte, cyfry czarne); połysk wg stanu słupa (użytkownik 2026-12-17: nowa
@@ -618,7 +637,7 @@ catenary_paint_look( std::size_t const Bucket ) {
 
 int
 catenary_solid_material() {
-    return SolidMaterial;
+    return SolidMaterial().handle;
 }
 
 // symbol typu sieci przypisany przęsłu; pusty gdy brak
@@ -852,22 +871,19 @@ struct clamp_taking {
     y_chain y_chain_from( glm::dvec3 const &End ) const {
         y_chain chain;
         chain.target = End;
-        while( chain.elements.size() < 64 ) {
-            auto const next { next_y( chain.elements, chain.target ) };
-            if( next == geometry.elements.size() ) { break; }
+        auto next { next_y( chain.elements, chain.target ) };
+        while( next != geometry.elements.size() ) {
             auto const &element { geometry.elements[ next ] };
             auto const tofirst { same_point( element.from, chain.target ) };
             if( chain.elements.empty() ) { chain.towardclamp = false == tofirst; }
             auto const other { tofirst ? element.to : element.from };
             glm::dvec3 const point { other.x, other.y, other.z };
             auto const reach { std::hypot( point.x - End.x, point.z - End.z ) };
-            if( reach > 4.0 ) { break; }
+            if( reach > 4.0 ) { return chain; }
             chain.elements.push_back( next );
             chain.target = point;
-            if( ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5 ) {
-                chain.found = true;
-                break;
-            }
+            chain.found = ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5;
+            next = chain.found || chain.elements.size() >= 64 ? geometry.elements.size() : next_y( chain.elements, chain.target );
         }
         return chain;
     }
@@ -1167,12 +1183,14 @@ private:
     std::vector<std::size_t> connected( std::size_t const Start, std::vector<bool> &Used ) const {
         std::vector part { Start };
         Used[ Start ] = true;
-        for( std::size_t k = 0; k < part.size(); ++k ) {
+        std::size_t k { 0 };
+        while( k < part.size() ) { // grows as it goes
             for( std::size_t j = 0; j < others.size(); ++j ) {
                 if( Used[ j ] || false == joined( others[ part[ k ] ], others[ j ] ) ) { continue; }
                 Used[ j ] = true;
                 part.push_back( j );
             }
+            ++k;
         }
         return part;
     }
@@ -1249,9 +1267,9 @@ private:
 void
 take_solid_bank( catenary_span &Span ) {
     if( Span.solidbank.handle != null_handle ) { return; }
-    if( false == SolidBanks.empty() ) {
-        Span.solidbank = SolidBanks.back();
-        SolidBanks.pop_back();
+    if( false == SolidBanks().empty() ) {
+        Span.solidbank = SolidBanks().back();
+        SolidBanks().pop_back();
     }
     else {
         Span.solidbank.handle = GfxRenderer->Create_Bank();

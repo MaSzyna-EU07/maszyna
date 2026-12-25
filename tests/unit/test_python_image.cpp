@@ -107,3 +107,17 @@ TEST_CASE("python image: an image without transparency gets a full fourth byte")
 	    1, 2, 3, 255, 4, 5, 6, 255,
 	});
 }
+
+TEST_CASE("python image: a screen which drew nothing yet has no image to upload")
+{
+	CHECK_FALSE(python_image::IsImage(0, 0, 0));
+	CHECK_FALSE(python_image::IsImage(0, 3, 24));
+	CHECK_FALSE(python_image::IsImage(2, 0, 24));
+	CHECK_FALSE(python_image::IsImage(-2, -3, 24));
+}
+
+TEST_CASE("python image: an image is uploaded only with the memory of all its pixels")
+{
+	CHECK(python_image::IsImage(2, 3, 24));
+	CHECK_FALSE(python_image::IsImage(2, 3, 23));
+}

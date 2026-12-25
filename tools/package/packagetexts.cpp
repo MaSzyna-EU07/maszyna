@@ -39,15 +39,14 @@ struct Pattern {
 
 std::vector<std::string> partsOf(std::string_view text) {
 	std::vector<std::string> parts(1);
-	for (std::size_t at = 0; at < text.size(); ++at) {
-		if (text[at] != '{') {
-			parts.back() += text[at];
-			continue;
-		}
-		at = text.find('}', at);
-		if (at == std::string_view::npos)
+	while (false == text.empty()) {
+		auto const open{std::min(text.find('{'), text.size())};
+		parts.back() += text.substr(0, open);
+		auto const close{text.find('}', open)};
+		if (close == std::string_view::npos)
 			break;
 		parts.emplace_back();
+		text.remove_prefix(close + 1);
 	}
 	return parts;
 }
@@ -86,8 +85,7 @@ struct Texts {
 	std::string const &Lookup(std::string const &english) {
 		auto const key{std::string{context} + english};
 		thread_local std::string kept;
-		auto const &found{catalogue.lookup_s(key)};
-		if (&found != &key)
+		if (auto const &found{catalogue.lookup_s(key)}; &found != &key)
 			return found;
 		kept = english;
 		return kept;

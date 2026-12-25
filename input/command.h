@@ -507,6 +507,17 @@ enum class user_command
 	oilshutterstoggle, // the shutters of the oil radiator by hand
 	radiatorfantoggle, // the fan of the radiators by hand
 	tempomatdisable, // the cruise control off, never on: its own off button (tempomatoff_sw:)
+	// the events keyctrl00..keyctrl09 of the scenery, by a key. local to the player as the flashlight, see input/eventkeys.h
+	eventkey0,
+	eventkey1,
+	eventkey2,
+	eventkey3,
+	eventkey4,
+	eventkey5,
+	eventkey6,
+	eventkey7,
+	eventkey8,
+	eventkey9,
 	none = -1
 };
 
@@ -514,8 +525,8 @@ enum class command_target {
 
     userinterface,
 /*
-    // NOTE: there's no need for consist- and unit-specific commands at this point, but it's a possibility.
-    // since command targets are mutually exclusive these don't reduce ranges for individual vehicles etc
+    NOTE: there's no need for consist- and unit-specific commands at this point, but it's a possibility.
+    since command targets are mutually exclusive these don't reduce ranges for individual vehicles etc
     consist = 0x4000,
     unit    = 0x8000,
 */
@@ -621,6 +632,7 @@ extern command_queue Commands;
 // TODO: add name to command map, and wrap these two into helper object
 extern commanddescription_sequence const Commands_descriptions;
 
+// the commands by their names, for the screens of the cab and the diagnostic channel
 extern std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap;
 }
 

@@ -182,6 +182,22 @@ TEST_CASE("translation: plural forms") {
 	Global.asLang = language;
 }
 
+TEST_CASE("translation: a text with no plural forms falls back on the entries of its two texts") {
+	translation_reader_under_test reader;
+	std::istringstream stream{"msgid \"the engine plus the next vehicle\"\n"
+	                          "msgstr \"lokomotiva a vuz\"\n"
+	                          "\n"
+	                          "msgid \"plural\"\n"
+	                          "msgstr \"lokomotiva a %d vozu\"\n"
+	                          "\n"};
+	while (reader.parse_translation(stream)) { /* every entry */ }
+	CHECK(pluralForms(reader, "the engine plus the next vehicle") ==
+	      "0:lokomotiva a %d vozu 1:lokomotiva a vuz 2:lokomotiva a %d vozu 4:lokomotiva a %d vozu 5:lokomotiva a %d vozu 12:lokomotiva a %d vozu 22:lokomotiva a %d vozu ");
+	// neither of the texts translated: as they are in the code
+	CHECK(std::string{reader.lookup_n("unknown", "unknowns", 1)} == "unknown");
+	CHECK(std::string{reader.lookup_n("unknown", "unknowns", 5)} == "unknowns");
+}
+
 TEST_CASE("translation: the end of the entries and of the file") {
 	{
 		translation_reader_under_test reader;

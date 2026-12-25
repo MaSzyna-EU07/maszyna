@@ -49,10 +49,10 @@ master at 100
   sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
   = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 1
 master at 101
-  mastercontrollerset 28.27 0 action 1 to 0
+  mastercontrollerset 28 0 action 1 to 0
   secondcontrollerset 3 0 action 1 to 0
   trainbrakeset 0.683594 0 action 1 to 0
   independentbrakeset 0.367188 0 action 1 to 0
   dynamicbrakecontrollerset 0.5 0 action 1 to 0
   sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 1.01
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 1

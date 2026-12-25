@@ -51,6 +51,14 @@ class SceneryOutput : public SignalOutput
 		}
 		return true;
 	}
+	bool Knows(std::string const &Event) const override { return Events.FindEvent(Event) != nullptr || Events.is_deferred(Event); }
+	void Launch(std::string const &Event) override
+	{
+		if (auto *event{Events.FindEvent(Event)}; event != nullptr)
+			Events.AddToQuery(event, nullptr);
+		else
+			Events.launch_deferred(Event, nullptr);
+	}
 };
 
 SceneryOutput sceneryOutput; // NOSONAR(cpp:S5421) it holds nothing; the table below writes through it
@@ -75,7 +83,7 @@ bool SignalTable::Add(world_source_signal::PlacedSignal Placed)
 		if (auto const green{signalling::ReadAlias("s2", *system, Placed.definition.head)}; green.has_value())
 			network->Ask(name, green->request, Timer::GetTime());
 	}
-	m_signals.try_emplace(name, Entry{std::move(Placed), system, network.get()});
+	m_signals.try_emplace(name, std::move(Placed), system, network.get());
 	return true;
 }
 
@@ -113,7 +121,7 @@ bool SignalTable::AskByAlias(std::string_view const Name, std::string_view const
 	if (signal == nullptr)
 		return false;
 	auto const taken{signal->network->AskByAlias(Name, Event, Timer::GetTime())};
-	showChanged();
+	showChanged(Event.starts_with("w24") || Event.starts_with("sp") ? Telling::no : Telling::yes);
 	return taken;
 }
 
@@ -123,18 +131,44 @@ void SignalTable::Update()
 		return;
 	for (auto const &network : m_networks | std::views::values)
 		network->Update(Timer::GetTime());
-	showChanged();
+	showChanged(Telling::yes);
 }
 
-void SignalTable::showChanged()
+void SignalTable::showChanged(Telling const Discs)
 {
 	for (auto const &network : m_networks | std::views::values)
 	{
 		for (auto const &name : network->TakeChanged())
 		{
-			if (auto const found{m_signals.find(name)}; found != m_signals.end())
-				show(name, found->second);
+			auto const found{m_signals.find(name)};
+			if (found == m_signals.end())
+				continue;
+			show(name, found->second);
+			if (Discs == Telling::yes)
+				tell(name, found->second);
 		}
+	}
+}
+
+std::string SignalTable::announcingEvent(std::string const &Told, int const Number) const
+{
+	for (auto const *const kind : {"os", "sp"})
+	{
+		if (auto event{std::format("{}_{}{}", Told, kind, Number)}; m_output.Knows(event))
+			return event;
+	}
+	return {};
+}
+
+void SignalTable::tell(std::string_view const Name, Entry const &Signal)
+{
+	if (Signal.placed.tells.empty())
+		return;
+	auto const number{signalling::AnnouncingEvent(*Signal.network->IndicationOf(Name), Signal.placed.definition.head.kind)};
+	for (auto const &told : Signal.placed.tells)
+	{
+		if (auto const event{announcingEvent(told, number)}; false == event.empty())
+			m_output.Launch(event);
 	}
 }
 
@@ -167,6 +201,21 @@ std::vector<std::pair<std::string, std::string>> SignalTable::Missing() const
 			missing.emplace_back(name, model);
 	}
 	return missing;
+}
+
+std::vector<std::pair<std::string, std::string>> SignalTable::Untold() const
+{
+	std::vector<std::pair<std::string, std::string>> untold;
+	for (auto const &[name, signal] : m_signals)
+	{
+		for (auto const &told : signal.placed.tells)
+		{
+			// a parameter left out where a template is placed reads as none
+			if (told != "none" && announcingEvent(told, 1).empty())
+				untold.emplace_back(name, told);
+		}
+	}
+	return untold;
 }
 
 std::vector<std::string> SignalTable::UnusedAspects(std::string_view const Name) const
@@ -237,7 +286,7 @@ bool SignalTable::Restore(std::string_view const Name, signalling::SignalRequest
 	if (signal == nullptr)
 		return false;
 	signal->network->Restore(Name, Request, SubstituteUntil);
-	showChanged();
+	showChanged(Telling::no);
 	return true;
 }
 
@@ -251,7 +300,7 @@ SignalEvent::SignalEvent(std::string Signal, std::string Alias) : m_signal{std::
 void SignalEvent::run_()
 {
 	if (false == Signals.AskByAlias(m_signal, m_alias))
-		ErrorLog(std::format("Bad event: \"{}\", the signal \"{}\" can't show that aspect now", m_name, m_signal));
+		ErrorLog(std::format(R"(Bad event: "{}", the signal "{}" can't show that aspect now)", m_name, m_signal));
 }
 
 } // namespace simulation

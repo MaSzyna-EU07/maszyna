@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -121,15 +122,15 @@ void editor_mode::selftest_sweep_make(std::istringstream &words)
 	tool.length_mode = sweep_length_of(length);
 	if (tool.length_mode == 1)
 		tool.length = std::stod(length);
-	if (values.count("edge"))
+	if (values.contains("edge"))
 		EditorSettings.platform_edge(std::stod(values["edge"]));
 	tool.measured.clear();
 	tool.open = true;
 	sweep_curve();
 	sweep_measure();
-	if (values.count("widen"))
+	if (values.contains("widen"))
 		settings.widen = get("widen", "0") == "1";
-	if (values.count("platform"))
+	if (values.contains("platform"))
 		settings.platform = get("platform", "0") == "1";
 	if (get("create", "1") == "1")
 	{
@@ -205,12 +206,18 @@ void editor_mode::selftest_bend_new(selftest_value_map &values, int const along,
 	}
 	tool.tracks_for = nullptr;
 	bend_find_tracks(glm::dvec3(source.transform[3]), source.model != nullptr ? static_cast<void const *>(source.model) : reinterpret_cast<void const *>(static_cast<std::uintptr_t>(source.instance)));
-	tool.track = values.count("track") ? std::stoi(values["track"]) : 0;
-	if (values.count("pick"))
+	tool.track = values.contains("track") ? std::stoi(values["track"]) : 0;
+	if (values.contains("pick"))
 		bend_pick(bend_point_of(values["pick"]));
 	if (tool.tracks.empty())
 	{
 		WriteLog("SELFTEST bend: no track nearby");
+		return;
+	}
+	if (tool.track < 0 || std::cmp_greater_equal(tool.track, tool.tracks.size()))
+	{
+		WriteLog(format("SELFTEST bend: no track %d, there are %zu nearby", tool.track, tool.tracks.size()));
+		tool.track = 0;
 		return;
 	}
 	sweep_node::state state;
@@ -238,18 +245,19 @@ void editor_mode::selftest_bend_set(sweep_node const &sweep, selftest_value_map 
 		tool.point = point;
 		bend_reanchor(state, side, height, point);
 	}
-	if (values.count("lateral"))
-		state.lateral = std::stod(values["lateral"]);
-	if (values.count("up"))
-		state.height = std::stod(values["up"]);
-	if (values.count("widen"))
-		state.widen = values["widen"] == "1";
-	if (values.count("pick"))
+	// first: it takes the shape anew, the values given go on top of that
+	if (values.contains("pick"))
 	{
 		bend_pick(bend_point_of(values["pick"]));
 		state = sweep.definition();
 	}
-	if (values.count("length"))
+	if (values.contains("lateral"))
+		state.lateral = std::stod(values["lateral"]);
+	if (values.contains("up"))
+		state.height = std::stod(values["up"]);
+	if (values.contains("widen"))
+		state.widen = values["widen"] == "1";
+	if (values.contains("length"))
 	{
 		bend_stretch(sweep, bend_fixed(sweep, state.point), std::stod(values["length"]), state.point, state);
 	}

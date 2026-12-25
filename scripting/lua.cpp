@@ -12,7 +12,11 @@
 #include "world/Track.h"
 
 #include <algorithm>
+#include <cmath>
+#include <string_view>
 #include <unordered_set>
+
+#include <string_view>
 
 lua::lua()
 {
@@ -46,7 +50,11 @@ lua::lua()
 		{"train_getname", scriptapi_train_getname},
 		{"dynobj_getname", scriptapi_dynobj_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
+		{"dynobj_settimetable", scriptapi_dynobj_settimetable},
 		{"dynobj_getnextisolated", scriptapi_dynobj_getnextisolated},
+		{"dynobj_getlength", scriptapi_dynobj_getlength},
+		{"dynobj_getenginetype", scriptapi_dynobj_getenginetype},
+		{"dynobj_getcoupler", scriptapi_dynobj_getcoupler},
 		{"spawn_trainset", scriptapi_spawn_trainset},
 		{"memcell_find", scriptapi_memcell_find},
 		{"memcell_read", scriptapi_memcell_read},
@@ -405,6 +413,48 @@ int lua::scriptapi_spawn_trainset(lua_State *L)
 namespace
 {
 
+// gives the driver of the vehicle the timetable of the text. returns why not, empty when they took it
+std::string giveTimetable(TDynamicObject const *vehicle, std::string_view const text, double const speed, double const shift)
+{
+	if (!vehicle)
+		return "no vehicle";
+	if (!vehicle->Mechanik)
+		return "the vehicle has no driver";
+	if (false == std::isfinite(speed))
+		return "bad speed";
+	// the times of a timetable are those of a day
+	if (constexpr auto minutesOfDay{24 * 60}; false == std::isfinite(shift) || std::abs(shift) > minutesOfDay)
+		return "bad shift";
+	return vehicle->Mechanik->PutTimetableText(text, speed, static_cast<int>(std::floor(shift + 0.5)));
+}
+
+} // namespace
+
+// a new timetable for the driver of the vehicle, read from its text, as the command Timetable sent with dynobj_putvalues
+// gives one from a file next to the scenery: dynobj_settimetable(vehicle, text[, speed[, shift]]), speed and shift being
+// the two values of the command. the driver keeps their direction. returns true, or nil and why not: the driver then keeps
+// the timetable they had
+int lua::scriptapi_dynobj_settimetable(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	std::size_t length{0};
+	auto const *text{luaL_checklstring(L, 2, &length)};
+	auto const speed{luaL_optnumber(L, 3, 0.0)};
+	auto const shift{luaL_optnumber(L, 4, 0.0)};
+	auto const reason{giveTimetable(dyn, std::string_view{text, length}, speed, shift)};
+	if (reason.empty())
+	{
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	lua_pushnil(L);
+	lua_pushlstring(L, reason.data(), reason.size());
+	return 2;
+}
+
+namespace
+{
+
 // how many pieces of track the search of dynobj_getnextisolated goes over at most: enough for a long single-track line, and it stops
 // soon in a large station without isolated circuits
 constexpr int maxIsolatedSearch{1000};
@@ -451,6 +501,48 @@ int lua::scriptapi_dynobj_getnextisolated(lua_State *L)
 		return 0;
 	lua_pushlstring(L, isolated->asName.data(), isolated->asName.size());
 	return 1;
+}
+
+// the length of the vehicle in metres, as the simulator counts it: over the buffers, with the adapters of its couplers
+int lua::scriptapi_dynobj_getlength(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	lua_pushnumber(L, dyn->GetLength() + dyn->CouplerAdapterLength(VehicleEnd::front) + dyn->CouplerAdapterLength(VehicleEnd::rear));
+	return 1;
+}
+
+// the kind of drive of the vehicle, as its .fiz names it
+int lua::scriptapi_dynobj_getenginetype(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	auto const name{EngineTypeName(dyn->physics->EngineType)};
+	lua_pushlstring(L, name.data(), name.size());
+	return 1;
+}
+
+// what is coupled to the end of the vehicle (0 front, 1 rear): dynobj_getcoupler(vehicle, end) gives the vehicle coupled to it, the
+// end of that vehicle facing this one, and what the coupling joins (the bits of the couplings of the scenery). nil when nothing is
+// coupled to that end, also after the coupling broke: the broken coupler still points at the vehicle torn off, with nothing joined
+int lua::scriptapi_dynobj_getcoupler(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	auto const end{luaL_checkinteger(L, 2)};
+	luaL_argcheck(L, end == 0 || end == 1, 2, "0 (front) or 1 (rear) expected");
+	if (!dyn)
+		return 0;
+	auto const vehicleEnd{EndOf(static_cast<int>(end))};
+	auto const &coupler{dyn->physics->Couplers[vehicleEnd]};
+	auto *other{dyn->physics->Neighbours[vehicleEnd].vehicle};
+	if (coupler.Connected == nullptr || coupler.CouplingFlag.Empty() || other == nullptr || other->physics != coupler.Connected)
+		return 0;
+	lua_sandbox::push_handle(L, lua_sandbox::handle_kind::vehicle, other);
+	lua_pushinteger(L, coupler.ConnectedNr);
+	lua_pushinteger(L, coupler.CouplingFlag.Bits());
+	return 3;
 }
 
 int lua::scriptapi_memcell_find(lua_State *L)

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/audio.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/filesopenedahead.h"
 #include "model/ResourceManager.h"
 #include "utilities/utilities.h"
 
@@ -46,6 +47,7 @@ decoded_sound decode_sound( std::string const &File ) {
 
 	if (sf == nullptr)
 		throw sound_decode_error("sound: sf_open failed");
+	files_opened_ahead::Opened(File);
 
 	sf_command(sf, SFC_SET_NORM_FLOAT, nullptr, SF_TRUE);
 

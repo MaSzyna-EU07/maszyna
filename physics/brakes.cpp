@@ -1953,7 +1953,7 @@ void TLSt::UpdateStatusLSt(double const BCP, double const VVP, double const CVP)
 {
 	// sprawdzanie stanu
 	// NOTE: partial copypaste from checkstate() of base class
-	// TODO: clean inheritance for checkstate() and checkreleaser() and reuse these instead of manual copypaste
+	// GE#697: clean inheritance for checkstate() and checkreleaser() and reuse these instead of manual copypaste
 	if ((BrakeStatus & b_hld) == b_hld && BCP > 0.25)
 	{
 		if (VVP + 0.003 + BCP / BVM < CVP)

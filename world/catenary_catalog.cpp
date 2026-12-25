@@ -65,12 +65,12 @@ std::optional<double> real_of( std::string const &Word ) {
 }
 
 // karty: "1110-1119" (zakres) albo "0111"
-bool cards_of( std::string const &Word, std::vector<int> &Cards ) {
+bool cards_of( std::string_view const Word, std::vector<int> &Cards ) {
     auto const dash { Word.find( '-' ) };
-    auto const from { integer_of( Word.substr( 0, dash ) ) };
+    auto const from { integer_of( std::string { Word.substr( 0, dash ) } ) };
     if( false == from.has_value() ) { return false; }
-    if( dash == std::string::npos ) { Cards.push_back( *from ); return true; }
-    auto const to { integer_of( Word.substr( dash + 1 ) ) };
+    if( dash == std::string_view::npos ) { Cards.push_back( *from ); return true; }
+    auto const to { integer_of( std::string { Word.substr( dash + 1 ) } ) };
     if( false == to.has_value() || *to < *from || *to - *from > 100 ) { return false; }
     for( int card = *from; card <= *to; ++card ) { Cards.push_back( card ); }
     return true;
@@ -134,7 +134,7 @@ private:
     }
     void read_execution() {
         if( lastgroup == nullptr || words.size() < 2 ) { report( "\"exec\" needs a number and a group before it" ); return; }
-        if( auto const execution { integer_of( words[ 1 ] ) } ) { lastgroup->executions.emplace_back( *execution, title ); }
+        if( auto const execution { integer_of( words[ 1 ] ) }; execution.has_value() ) { lastgroup->executions.emplace_back( *execution, title ); }
         else { report( "bad execution number" ); }
     }
     // arms <liczba przewodów jezdnych> <zestaw ramion> [<zestaw> ...]
@@ -165,7 +165,7 @@ private:
     void read_group_option( std::string const &Key, std::string const &Value, catalog_group &group ) {
         if( Key == "execution" ) { group.execution_user = ( Value != "reach" ); }
         else if( Key == "stagger" ) {
-            if( auto const stagger { real_of( Value ) } ) { group.stagger = *stagger; }
+            if( auto const stagger { real_of( Value ) }; stagger.has_value() ) { group.stagger = *stagger; }
             else { report( "group \"" + group.id + "\": stagger \"" + Value + "\" isn't a number" ); }
         }
         else { report( "group \"" + group.id + "\": unknown keyword \"" + Key + "\"" ); }
@@ -195,7 +195,7 @@ private:
         if( key == "image" && k < words.size() ) { family.image = words[ k++ ]; return true; }
         if( key == "stagger" && k < words.size() ) {
             auto const &value { words[ k++ ] };
-            if( auto const stagger { real_of( value ) } ) { family.stagger = *stagger; return true; }
+            if( auto const stagger { real_of( value ) }; stagger.has_value() ) { family.stagger = *stagger; return true; }
             report( "family \"" + family.id + "\": stagger \"" + value + "\" isn't a number" );
             return false;
         }

@@ -1021,8 +1021,11 @@ TEST_CASE("a record deleted takes its statement whole, and leaves whole the comm
 			// the same but for the blank lines
 			auto const packed{[](std::string whole) {
 				std::erase(whole, '\r');
-				for (auto at{whole.find("\n\n")}; at != std::string::npos; at = whole.find("\n\n"))
+				auto at{whole.find("\n\n")};
+				while (at != std::string::npos) {
 					whole.erase(at, 1);
+					at = whole.find("\n\n");
+				}
 				if (whole.starts_with('\n'))
 					whole.erase(0, 1);
 				return whole;

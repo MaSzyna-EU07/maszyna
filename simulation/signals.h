@@ -40,6 +40,9 @@ class SignalOutput
 	virtual void WriteCell(std::string const &Cell, signalling::SignalCell const &Values) = 0;
 	// the lights of the model as the event lights gives them: -1 leaves one as it is. false where there is no such model
 	virtual bool Light(std::string const &Model, std::span<int const> Values) = 0;
+	// whether the scenery has the event, in a region of the logic not loaded yet too
+	virtual bool Knows(std::string const &Event) const = 0;
+	virtual void Launch(std::string const &Event) = 0;
 };
 
 class SignalTable
@@ -67,6 +70,8 @@ class SignalTable
 	void LightMissing();
 	// the models the signals name which weren't there, each after its signal
 	std::vector<std::pair<std::string, std::string>> Missing() const;
+	// the signals the statements tell which have no event of a warning disc or a repeater, each after the signal which tells it
+	std::vector<std::pair<std::string, std::string>> Untold() const;
 	// the aspects the statement of the signal gives something for which its head never shows, as with a name written wrong
 	std::vector<std::string> UnusedAspects(std::string_view Name) const;
 
@@ -89,7 +94,18 @@ class SignalTable
 	};
 
 	Entry const *find(std::string_view Name) const;
-	void showChanged();
+	// the change of the lamps out of a snapshot, that of the indicator of the track alone, and that of a repeater by its sp1 to sp4, which
+	// the templates make for its own lamps, isn't told to the discs
+	enum class Telling
+	{
+		no,
+		yes
+	};
+	void showChanged(Telling Discs);
+	void tell(std::string_view Name, Entry const &Signal);
+	// the event by which the told signal announces what another one shows: os1 to os4 of a warning disc, sp1 to sp4 of a repeater.
+	// empty where the scenery has none
+	std::string announcingEvent(std::string const &Told, int Number) const;
 	void show(std::string_view Name, Entry &Signal);
 	void light(std::string_view Name, Entry &Signal, std::span<world_source_signal::SignalModel const> Models);
 
@@ -107,13 +123,13 @@ class SignalEvent : public basic_event
   public:
 	SignalEvent(std::string Signal, std::string Alias);
 
-	void init() override {}
+	void init() override {} // the signal is looked up when the event runs
 
   private:
 	std::string type() const override { return "signal"; }
-	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override {}
+	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override {} // made by the signals, not read from a file
 	void run_() override;
-	void export_as_text_(std::ostream &Output) const override {}
+	void export_as_text_(std::ostream &Output) const override {} // written with its signal
 
 	std::string m_signal;
 	std::string m_alias;

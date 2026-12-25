@@ -50,4 +50,12 @@ float vehicle_spawn_count(physics::Vehicle const &Physics, bool const Ontracks, 
 	return std::min<float>(static_cast<float>(steady + (Rate.rate * Timedelta * Rate.fidelity * engine_load(Physics))), Rate.limit);
 }
 
+int particle_limit(float const Rate, float const Opacitychange, float const Limit) {
+	if (Rate <= 0.f) {
+		return 0;
+	}
+	// compared as they are, before the count is made a whole number: it's infinite with no change of the opacity
+	return static_cast<int>(std::min(Limit, Rate / std::abs(Opacitychange)));
+}
+
 } // namespace smoke

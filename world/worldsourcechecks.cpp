@@ -213,8 +213,7 @@ bool readVehicleWords(cParser &parser, bool const inTrainset) {
 		static_cast<void>(parser.getToken<std::string>());
 	else
 		static_cast<void>(parser.getToken<float>(false));
-	auto const loadcount{parser.getToken<int>(false)};
-	if (loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
+	if (auto const loadcount{parser.getToken<int>(false)}; loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
 		return true;
 	if (parser.getToken<std::string>() == "enddynamic")
 		return true;
@@ -243,12 +242,13 @@ bool readTrainset(cParser &parser) {
 	double offset{0.};
 	float velocity{0.f};
 	parser >> name >> track >> offset >> velocity;
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "endtrainset")
 			return atEnd(parser);
-		auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"};
-		if (false == read)
+		if (auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"}; false == read)
 			return false;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -421,6 +421,27 @@ bool readTerrain(cParser &parser) {
 	return skipUntil(parser, "endterrain") && ended(parser);
 }
 
+bool readArea(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endarea") && ended(parser);
+}
+
+// a condition of the old builds: the loader reads each of its words as an unknown one, up to endcond
+bool readCondition(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endcond") && ended(parser);
+}
+
+// as state_serializer::deserialize_heightmapterrain() reads it: the words in their case up to the end word as written
+bool readHeightmap(cParser &parser) {
+	readKeyword(parser);
+	for (auto token{parser.getToken<std::string>(false)}; false == token.empty(); token = parser.getToken<std::string>(false)) {
+		if (token == "endheightmap_terrain")
+			return ended(parser);
+	}
+	return false;
+}
+
 // origin, rotate and scale with their three numbers as state_serializer::deserialize_origin(), _rotate() and _scale() read them, and
 // the words of the ends and the groups alone
 bool readPlacement(cParser &parser) {
@@ -440,15 +461,6 @@ bool readPlacement(cParser &parser) {
 	return ended(parser);
 }
 
-// a signal, by the function the loader reads it with (world/worldsourcesignal.h)
-bool readSignal(cParser &parser) {
-	QuietLog const quiet;
-	if (false == readNodeHeader(parser, "signal"))
-		return false;
-	world_source_signal::PlacedSignal signal;
-	return world_source_signal::ReadSignal(parser, "signal", signal).empty() && parser.getToken<std::string>().empty();
-}
-
 // an entry of the catenary as state_serializer::deserialize_node() reads its header and catenary_scene_node() its words, to its end word
 // end<type> (in a file of the catenary, catenary_scene_load(), the same words are read as words). what the words make is the matter of
 // the reader of the catenary, catenary::parse_suspensions(), which the type compares (world/worldsourcecatenary.cpp)
@@ -459,8 +471,8 @@ bool readCatenary(cParser &parser) {
 	scene::node_data nodedata;
 	parser.getTokens(4);
 	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
-	constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
-	if (std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
+	if (constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
+	    std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
 		return false;
 	auto const closing{std::format("end{}", nodedata.type)};
 	for (auto token{parser.getToken<std::string>(false)}; false == token.empty(); token = parser.getToken<std::string>(false)) {
@@ -486,6 +498,15 @@ bool readCatenaryFile(cParser &parser) {
 			return parser.getToken<std::string>().empty();
 	}
 	return false;
+}
+
+// a signal, by the function the loader reads it with (world/worldsourcesignal.h)
+bool readSignal(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "signal"))
+		return false;
+	world_source_signal::PlacedSignal signal;
+	return world_source_signal::ReadSignal(parser, "signal", signal).empty() && parser.getToken<std::string>().empty();
 }
 
 } // namespace
@@ -519,6 +540,9 @@ void Register() {
 	world_source_record::SetChecker(world_source_scenery::launcher_tag, &readLauncher);
 	world_source_record::SetChecker(world_source_scenery::isolated_tag, &readIsolated);
 	world_source_record::SetChecker(world_source_scenery::terrain_tag, &readTerrain);
+	world_source_record::SetChecker(world_source_scenery::area_tag, &readArea);
+	world_source_record::SetChecker(world_source_scenery::heightmap_tag, &readHeightmap);
+	world_source_record::SetChecker(world_source_scenery::condition_tag, &readCondition);
 	world_source_record::SetChecker(world_source_scenery::placement_tag, &readPlacement);
 	world_source_record::SetChecker(world_source_catenary::catenary_tag, &readCatenary);
 	world_source_record::SetChecker(world_source_catenary::catenary_skin_tag, &readCatenarySkin);

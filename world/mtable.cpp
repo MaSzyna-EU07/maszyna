@@ -43,7 +43,7 @@ std::string TTrainParameters::NextStop() const
 sound_source
 TTrainParameters::next_stop_sound() const {
     if( StationIndex > StationCount ) {
-        return { sound_placement::engine };
+        return sound_source { sound_placement::engine };
     }
     for( auto stationidx { StationIndex }; stationidx < StationCount + 1; ++stationidx ) {
         auto &station{ TimeTable[ stationidx ] };
@@ -54,7 +54,7 @@ TTrainParameters::next_stop_sound() const {
         return station.name_sound;
     }
     // shouldn't normally get here, unless the timetable is malformed
-    return { sound_placement::engine };
+    return sound_source { sound_placement::engine };
 }
 
 sound_source
@@ -100,7 +100,7 @@ sound_source TTrainParameters::current_stop_sound() const {
     if( StationIndex <= StationCount )
         return TimeTable[ StationIndex ].name_sound;
     else
-        return { sound_placement::engine };
+        return sound_source { sound_placement::engine };
 }
 
 timetable::service_flags const &TTrainParameters::stop_flags() const {
@@ -126,10 +126,9 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
     if (StationIndex <= StationCount // Ra: "<=", bo ostatni przystanek jest traktowany wyjątkowo
         && NewName == NextStationName) // jeśli dojechane do następnego
     { // Ra: wywołanie może być powtarzane, jak stoi na W4
-        if (TimeTable[StationIndex + 1].km - TimeTable[StationIndex].km < 0) // to jest bez sensu
-            Direction = -1;
-        else
-            Direction = 1; // prowizorka bo moze byc zmiana kilometrazu
+        // at the last station there is no next one to tell the direction by: it stays as it was
+        if (auto const next{timetable::next_station_entry(StationIndex, StationCount)}; next.has_value())
+            Direction = TimeTable[*next].km - TimeTable[StationIndex].km < 0 ? -1 : 1; // prowizorka bo moze byc zmiana kilometrazu
         // ustalenie, czy opóźniony (porównanie z czasem odjazdu)
         LastStationLatency =
             CompareTime(hh, mm, TimeTable[StationIndex].Dh, TimeTable[StationIndex].Dm);
@@ -255,6 +254,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     Relation2 = "";
     RelationLabel1 = "";
     RelationLabel2 = "";
+    sourceText.clear();
     for (auto &tableline : TimeTable)
     {
         tableline = TMTableLine();
@@ -393,8 +393,26 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     {
         conversionerror = loadTimetable( *this, scnpath, vmax );
     }
+    sourceText.clear();
+    return finishLoading( conversionerror, iPlus );
+}
+
+int TTrainParameters::LoadTTtext(std::string_view const text, int const shift)
+{
+    timetable_data data;
+    data.TrainName = TrainName;
+    auto const conversionError{read_timetable_text(text, data)};
+    takeTimetable(*this, data);
+    sourceText = text;
+    sourceShift = shift;
+    finishLoading(conversionError, shift);
+    return conversionError;
+}
+
+bool TTrainParameters::finishLoading(int const conversionError, int const shift)
+{
     // jeśli nazwa pierwszego zgodna z relacją (bez względu na wielkość liter)
-    if (conversionerror == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
+    if (conversionError == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
     { // to mamy zatrzymanie na pierwszym, a nie przelot
         TimeTable[1].Ah = TimeTable[1].Dh;
         TimeTable[1].Am = TimeTable[1].Dm;
@@ -402,7 +420,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     //
     load_sounds();
     // potentially offset table times
-    if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + iPlus }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
+    if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + shift }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
     {
         if( card ) {
             card = timetable::MovedInTime( *card, timeoffset );
@@ -425,7 +443,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
             }
         }
     }
-    return conversionerror == 0;
+    return conversionError == 0;
 }
 
 void

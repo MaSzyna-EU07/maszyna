@@ -14,6 +14,12 @@ http://mozilla.org/MPL/2.0/.
 
 namespace ai_wire {
 
+pantograph_place place_on_vehicle(glm::dvec3 const &Position, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left,
+                                  glm::dvec3 const &Mount) {
+	// not a matrix times the vector: that adds in another order, and the last bits of the point would change
+	return {Position + Left * Mount.z + Up * Mount.y + Front * Mount.x, Front, Up, Left};
+}
+
 contact span_contact(glm::dvec3 const &Point1, glm::dvec3 const &Parametric, glm::dvec3 const &Point,
                      glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth) {
 	// Winger 170204: the parameter of the span's point in the plane of the pantograph's movement (the plane normal to

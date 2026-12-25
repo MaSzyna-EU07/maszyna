@@ -560,7 +560,7 @@ void TTrain::set_train_brake_speed(TDynamicObject *Vehicle, int const Speed)
 {
 
 	// visual feedback
-	// TODO: add setting indicator to vehicle class, for external lever/indicator
+	// GE#679: add setting indicator to vehicle class, for external lever/indicator
 	if (true == Vehicle->physics->BrakeDelaySwitch(Speed) && Vehicle == DynamicObject)
 	{
 		if (ggBrakeProfileCtrl.SubModel != nullptr)
@@ -585,7 +585,7 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 	{
 		using enum VehicleEnd;
 		// crude implementation of the button affecting entire unit for multi-unit engines
-		// TODO: rework it into part of standard command propagation system
+		// GE#680: rework it into part of standard command propagation system
 		if (controlled->Couplers[front].Connected != nullptr && true == controlled->Couplers[front].CouplingFlag.HasAll(Coupling::permanent))
 		{
 			controlled->Couplers[front].Connected->lineContactors.ForceOpen(State);
@@ -597,7 +597,7 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 	}
 }
 
-// locates nearest vehicle belonging to the consist
+// locates nearest vehicle belonging to the consist, or to no train at all
 TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos) const
 {
 	if (!freefly)
@@ -607,7 +607,6 @@ TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos
 	auto *vehicle{DynamicObject->ABuScanNearestObject(pos, DynamicObject->GetTrack(), 1, 1500, couplerindex)};
 	if (vehicle == nullptr)
 		vehicle = DynamicObject->ABuScanNearestObject(pos, DynamicObject->GetTrack(), -1, 1500, couplerindex);
-	// TBD, TODO: perform owner test for the located vehicle
 	return vehicle;
 }
 
@@ -831,7 +830,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 {
 	// > Ra: to nie może być tak robione, to zbytnia proteza jest
 	// indeed, too much hacks...
-	// TODO: cleanup
+	// GE#686: cleanup
 	TTrain *target_train = simulation::Trains.find(target->name());
 	if (target_train)
 	{

@@ -9,6 +9,21 @@
 #include <sstream>
 #include <system_error>
 
+namespace
+{
+
+// the skin of the vehicle by the name of its file, none for one the vehicle doesn't have
+std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::string const &Name)
+{
+	for (const std::shared_ptr<ui::skin_set> &vehicle_skin : Vehicle.matching_skinsets) {
+		if (vehicle_skin->skin == Name)
+			return vehicle_skin;
+	}
+	return nullptr;
+}
+
+} // namespace
+
 scenery_scanner::scenery_scanner(ui::vehicles_bank &bank)
     : bank(bank)
 {
@@ -45,7 +60,7 @@ void scenery_scanner::scan()
 	build_categories();
 }
 
-void scenery_scanner::scan_scn(std::filesystem::path path)
+void scenery_scanner::scan_scn(std::filesystem::path const &path)
 {
 	scenarios.emplace_back();
 	scenery_desc &desc = scenarios.back();
@@ -124,17 +139,8 @@ void scenery_scanner::addTrainset(scenario_index::Trainset const &read)
 		auto it = bank.vehicles.find(vehicle_path);
 		if (it != bank.vehicles.end()) {
 			dyn.vehicle = it->second;
-			bool found = false;
-
-			for (const std::shared_ptr<ui::skin_set> &vehicle_skin : it->second->matching_skinsets) {
-				if (vehicle_skin->skin != skinfile)
-					continue;
-
-				dyn.skin = vehicle_skin;
-				found = true;
-				break;
-			}
-			if (!found && skinfile != "none")
+			dyn.skin = skinNamed(*it->second, skinfile);
+			if (!dyn.skin && skinfile != "none")
 				ErrorLog("skin not found: " + skinfile + ", vehicle type: " + vehicle_path.string() + ", file: " + read.file, logtype::file);
 		}
 		else {

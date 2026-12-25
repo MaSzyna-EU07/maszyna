@@ -529,6 +529,27 @@ struct physics::Vehicle::snapshot_members
 		return {std::numeric_limits<int>::min(), std::numeric_limits<int>::max()};
 	}
 
+	// the switch of the threshold of the motor overload relay (high for a heavy start), the threshold in force, which waits for
+	// the series connection of the motors to go up, and the current the automatic start notches up below. kept as which of the
+	// two of the vehicle it is, and only for a vehicle which has two
+	static void capture_overload_relay(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.imaxHi > V.imaxLo)
+			Entry.set("overloadrelayhigh", (V.motorOverloadRelayHighThreshold ? 1 : 0) | (V.IsMotorOverloadRelayHighThresholdOn() ? 2 : 0));
+		if (V.IminHi > V.IminLo)
+			Entry.set("startcurrenthigh", V.imin == V.IminHi);
+	}
+	static void apply_overload_relay(Vehicle &V, snap::record const &Entry)
+	{
+		if (int relay{0}; V.imaxHi > V.imaxLo && Entry.get("overloadrelayhigh", relay))
+		{
+			V.motorOverloadRelayHighThreshold = (relay & 1) != 0;
+			V.Imax = (relay & 2) != 0 ? V.imaxHi : V.imaxLo;
+		}
+		if (bool high{false}; V.IminHi > V.IminLo && Entry.get("startcurrenthigh", high))
+			V.imin = high ? V.IminHi : V.IminLo;
+	}
+
 	// the electric circuits of the vehicle, and what it gives and takes through its power couplings: each step starts
 	// from what the one before left there
 	// the parts of a diesel-electric's physics of the SM31 (DieselTorqueModel, DEGenUI, the relays of RelayType 3, the motor
@@ -543,8 +564,13 @@ struct physics::Vehicle::snapshot_members
 		if (V.dieselGenerator.HasTables())
 		{
 			auto const generator{V.dieselGenerator.Save()};
-			Entry.set("generator", snap::numbers_text(std::vector<double>{generator.excitation, generator.field, generator.loadRegulator, generator.filteredPower,
-			                                                               static_cast<double>(generator.position), generator.current, generator.emergency ? 1.0 : 0.0}));
+			std::vector numbers{generator.excitation, generator.field, generator.loadRegulator, generator.filteredPower,
+			                    static_cast<double>(generator.position), generator.current, generator.emergency ? 1.0 : 0.0};
+			// whether the table of the last step was one of DEGenUIShunt, only for a generator which has them: the others'
+			// snapshots stay as they were
+			if (V.dieselGenerator.HasShuntTables())
+				numbers.emplace_back(generator.shunted ? 1.0 : 0.0);
+			Entry.set("generator", snap::numbers_text(numbers));
 		}
 		if (V.shuntRelay.config.currentBlock > 0.0)
 		{
@@ -654,11 +680,11 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.dieselGovernor.Restore({values[0] != 0.0, values[1], values[2], values[3], values[4]});
 		}
-		if (auto const values{snap::text_numbers(Entry.text("generator"))}; values.size() == 7 && V.dieselGenerator.HasTables())
+		if (auto const values{snap::text_numbers(Entry.text("generator"))}; (values.size() == 7 || values.size() == 8) && V.dieselGenerator.HasTables())
 		{
-			// -1, no position yet
+			// -1, no position yet; the eighth number, the table of DEGenUIShunt, only of a generator with them
 			if (auto const position{snap::whole_number(values[4], -1, static_cast<int>(DieselGenerator::positions) - 1)}; position.has_value())
-				V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], *position, values[5], values[6] != 0.0});
+				V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], *position, values[5], values[6] != 0.0, values.size() == 8 && values[7] != 0.0});
 			else
 				Entry.refuse("generator", "its position isn't one of the controller");
 		}
@@ -1359,6 +1385,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::levels(*this, parts, save);
 	members::switches(*this, parts, save);
 	members::relays(*this, parts, save);
+	members::capture_overload_relay(Entry, *this);
 	members::capture_devices(Entry, *this, parts);
 	members::capture_doors(Entry, *this);
 	members::capture_heat(Entry, *this);
@@ -1388,6 +1415,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::levels(*this, parts, load);
 	members::switches(*this, parts, load);
 	members::relays(*this, parts, load);
+	members::apply_overload_relay(*this, Entry);
 	members::apply_devices(*this, parts, Entry);
 	members::apply_doors(*this, Entry);
 	members::apply_heat(*this, Entry);

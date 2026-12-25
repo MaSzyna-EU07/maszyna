@@ -1539,7 +1539,7 @@ bool physics::Vehicle::switch_physics(bool const State, wake_cause const Cause) 
 	if (true == State)
 	{
 		LastSwitchingTime = 0;
-		Timer::subsystem.switching.note(static_cast<Timer::switching_counter::source>(Timer::switching_counter::wake + static_cast<std::size_t>(Cause)), this, &TypeName, &Name);
+		Timer::subsystem.switching.note(static_cast<Timer::switching_counter::source>(static_cast<std::size_t>(Timer::switching_counter::wake) + static_cast<std::size_t>(Cause)), this, &TypeName, &Name);
 	}
 	else
 	{

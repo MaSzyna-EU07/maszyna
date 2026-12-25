@@ -77,7 +77,7 @@ class Record {
   public:
 	// what is added from here on is summed on its own, so that a failure tells where the difference is
 	void part(std::string_view const name) {
-		parts.push_back({std::string{name}, numbers.size()});
+		parts.emplace_back(std::string{name}, numbers.size());
 	}
 	void add(double const value) {
 		numbers.push_back(value);
@@ -233,14 +233,14 @@ class Record {
 		add("start_extension", line.start_extension);
 		add("end_extension", line.end_extension);
 	}
-	void add(segment_data const &path) {
-		for (auto const &point : path.points) {
+	void add(segment_data const &segment) {
+		for (auto const &point : segment.points) {
 			add("point", point);
 		}
-		for (auto const roll : path.rolls) {
+		for (auto const roll : segment.rolls) {
 			add("roll", static_cast<double>(roll));
 		}
-		add("radius", static_cast<double>(path.radius));
+		add("radius", static_cast<double>(segment.radius));
 	}
 	void add(alignment::trace_fit const &fit) {
 		add("valid", fit.valid);
@@ -584,23 +584,27 @@ Trace goingOn(Random &random, bool const straight) {
 	auto const radius{random.scaled(120.0, 1500.0)};
 	auto curvature{1.0 / radius};
 	std::vector<std::array<double, 3>> segments;
+	auto const add{[&segments](double const From, double const To, double const Length) {
+		std::array const segment{From, To, Length};
+		segments.push_back(segment);
+	}};
 	if (random.chance(0.6)) {
 		auto const next{1.0 / random.scaled(120.0, 1500.0)};
-		segments.push_back({curvature, next, random.between(10.0, 60.0)});
+		add(curvature, next, random.between(10.0, 60.0));
 		curvature = next;
 	}
-	segments.push_back({curvature, curvature, random.between(0.05, 1.0) / curvature});
+	add(curvature, curvature, random.between(0.05, 1.0) / curvature);
 	if (random.chance(0.35)) {
 		auto const next{1.0 / random.scaled(120.0, 1500.0)};
-		segments.push_back({curvature, next, random.between(10.0, 40.0)});
-		segments.push_back({next, next, random.between(0.05, 0.5) / next});
+		add(curvature, next, random.between(10.0, 40.0));
+		add(next, next, random.between(0.05, 0.5) / next);
 		curvature = next;
 	}
 	if (random.chance(0.7)) {
-		segments.push_back({curvature, 0.0, random.between(5.0, 60.0)});
+		add(curvature, 0.0, random.between(5.0, 60.0));
 	}
 	if (straight) {
-		segments.push_back({0.0, 0.0, random.between(5.0, 100.0)});
+		add(0.0, 0.0, random.between(5.0, 100.0));
 	}
 	double length{0.0};
 	for (auto const &segment : segments) {
@@ -696,10 +700,8 @@ void addComputed(Record &record, Random &random) {
 	auto design{anyDesign(random)};
 	if (random.chance(0.4)) {
 		design = layableDesign(random, 0, 3);
-		std::vector<double> bends;
-		for (std::size_t i = 0; i < design.vertices.size(); ++i) {
-			bends.push_back(random.sign());
-		}
+		std::vector<double> bends(design.vertices.size());
+		std::ranges::generate(bends, [&random] { return random.sign(); });
 		randomEnds(random, design, bends);
 	}
 	auto const line{alignment::compute(design)};
@@ -739,6 +741,42 @@ void addTransitions(Record &record, Random &random) {
 	record.add(out);
 }
 
+// a fit which finds nothing, a curve or isn't done yet by turns: the one of the points themselves takes long. asked: how many times
+// it was so far, after until of them it finds nothing
+std::optional<alignment::trace_stretch> fitByTurns(Record &record, int &asked, int const until, alignment::design const &base, std::vector<dvec2> const &points) {
+	record.add(base.start);
+	record.add(base.end);
+	record.add(base.start_reserve);
+	record.add(base.end_reserve);
+	record.add(points);
+	++asked;
+	if (asked > until) {
+		return std::nullopt;
+	}
+	alignment::trace_stretch stretch;
+	if (asked % 2 == 0) {
+		stretch.valid = true;
+		stretch.worst = 0.1;
+		stretch.vertices.resize(1);
+		stretch.vertices.front().radius = 700.0;
+		stretch.vertices.front().transition_in = 40.0;
+		stretch.vertices.front().transition_out = 40.0;
+	}
+	return stretch;
+}
+
+// which of the vertices of the design are corners, the others given a curve
+std::vector<char> randomCorners(Random &random, alignment::design &design) {
+	std::vector<char> corners;
+	for (auto &vertex : design.vertices) {
+		corners.push_back(random.chance(0.85) ? 1 : 0);
+		if (corners.back() == 0) {
+			randomCurve(random, vertex);
+		}
+	}
+	return corners;
+}
+
 // the bends of a random line eased; Rows: slight bends one after another, as clicked along a curve
 void addEased(Record &record, Random &random, bool const rows) {
 	std::vector<double> legs;
@@ -759,42 +797,16 @@ void addEased(Record &record, Random &random, bool const rows) {
 		design.norms = randomNorms(random);
 	}
 	randomEnds(random, design, bends);
-	std::vector<char> corners;
-	for (auto &vertex : design.vertices) {
-		corners.push_back(random.chance(0.85) ? 1 : 0);
-		if (corners.back() == 0) {
-			randomCurve(random, vertex);
-		}
-	}
+	auto corners{randomCorners(random, design)};
 	alignment::corner_radii radii;
 	if (random.chance(0.5)) {
 		radii.low = random.scaled(5.0, 3000.0);
 		radii.high = radii.low * (random.chance(0.1) ? 0.5 : random.between(1.0, 5.0));
 	}
-	// a fit which finds nothing, a curve or isn't done yet by turns: the one of the points themselves takes long
 	int asked{0};
 	auto const until{random.below(4)};
-	alignment::stretch_fit const fit{[&record, &asked, until](alignment::design const &base, std::vector<dvec2> const &points) -> std::optional<alignment::trace_stretch> {
-		record.add(base.start);
-		record.add(base.end);
-		record.add(base.start_reserve);
-		record.add(base.end_reserve);
-		record.add(points);
-		++asked;
-		if (asked > until) {
-			return std::nullopt;
-		}
-		alignment::trace_stretch stretch;
-		if (asked % 2 == 0) {
-			stretch.valid = true;
-			stretch.worst = 0.1;
-			stretch.vertices.resize(1);
-			stretch.vertices.front().radius = 700.0;
-			stretch.vertices.front().transition_in = 40.0;
-			stretch.vertices.front().transition_out = 40.0;
-		}
-		return stretch;
-	}};
+	alignment::stretch_fit const fit{
+	    [&record, &asked, until](alignment::design const &base, std::vector<dvec2> const &points) { return fitByTurns(record, asked, until, base, points); }};
 	record.add(alignment::ease_corners(design, corners, radii, fit));
 	record.part("eased");
 	record.add(design.vertices);

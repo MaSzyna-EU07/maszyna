@@ -494,6 +494,30 @@ void editor_nmt::index_sheets()
 	WriteLog("Editor: NMT sheets in " + m_folder + " - " + m_localstatus, logtype::generic);
 }
 
+namespace
+{
+
+// the numbers of the text into the heights in turn, up to the end of the text or to what is no number; those of no data are left
+void readHeights(char const *Cursor, char const *const End, double const Nodata, std::vector<float> &Heights)
+{
+	for (auto &value : Heights)
+	{
+		while (Cursor < End && (*Cursor == ' ' || *Cursor == '\t' || *Cursor == '\r' || *Cursor == '\n'))
+			++Cursor;
+		if (Cursor >= End)
+			return;
+		double number;
+		auto const parsed{std::from_chars(Cursor, End, number)};
+		if (parsed.ec != std::errc{})
+			return;
+		Cursor = parsed.ptr;
+		if (std::abs(number - Nodata) > 1e-3)
+			value = static_cast<float>(number);
+	}
+}
+
+} // namespace
+
 std::shared_ptr<std::vector<float> const> editor_nmt::sheet_heights(sheet const &Sheet)
 {
 	std::scoped_lock lock{m_sheetmutex};
@@ -514,22 +538,7 @@ std::shared_ptr<std::vector<float> const> editor_nmt::sheet_heights(sheet const 
 	if (false == read_asc_header(text, header, at))
 		return nullptr;
 	auto heights{std::make_shared<std::vector<float>>(static_cast<std::size_t>(Sheet.columns) * Sheet.rows, no_data - 1.f)};
-	auto const *cursor{text.data() + at};
-	auto const *const end{text.data() + text.size()};
-	for (auto &value : *heights)
-	{
-		while (cursor < end && (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n'))
-			++cursor;
-		if (cursor >= end)
-			break;
-		double number;
-		auto const parsed{std::from_chars(cursor, end, number)};
-		if (parsed.ec != std::errc{})
-			break;
-		cursor = parsed.ptr;
-		if (std::abs(number - Sheet.nodata) > 1e-3)
-			value = static_cast<float>(number);
-	}
+	readHeights(text.data() + at, text.data() + text.size(), Sheet.nodata, *heights);
 	m_sheetheights.emplace_front(Sheet.file, heights);
 	while (m_sheetheights.size() > kept_sheets)
 		m_sheetheights.pop_back();
@@ -722,12 +731,12 @@ bool editor_nmt::request(glm::dvec2 const &Min, glm::dvec2 const &Max)
 			for (auto n = lowNorth; n <= highNorth; ++n)
 			{
 				key const square{e, n};
-				if (auto const found{m_squares.find(square)}; found != m_squares.end())
-				{
-					if (false == found->second->failed || found->second->outside || now - found->second->failed_at < retry_after)
-						continue;
+				auto const found{m_squares.find(square)};
+				bool const known{found != m_squares.end()};
+				if (known && (false == found->second->failed || found->second->outside || now - found->second->failed_at < retry_after))
+					continue;
+				if (known)
 					m_squares.erase(found);
-				}
 				all = false;
 				if (false == m_queued.contains(square))
 					wanted.push_back(square);

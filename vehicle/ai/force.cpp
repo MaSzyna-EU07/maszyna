@@ -474,23 +474,19 @@ TController::uphill_brake_committed( double const Velocity ) const {
      && ( Velocity / 3.6 / -fAccGravity < vehicle_ai::brake_response_horizon( occupied, BrakeSystem, -1.0, fBrake_a0[ 0 ] ) ) );
 }
 
-namespace {
+bool
+TController::keepsBrake() const {
 
-// whether the driver of a train Withoutengine keeps its brake on rather than letting it off (engineless_braking::KeepsBrake())
-bool keepsBrake(
-    bool const Withoutengine, physics::Vehicle const &Occupied, physics::Vehicle const &Controlled,
-    bool const Electropneumatic, double const Nextvelocity, double const Distance ) {
-
-    return Withoutengine
+    return is_train()
+        && ( false == iEngineActive )
         && engineless_braking::KeepsBrake( {
-            .main_reservoir = std::max( Occupied.air.MainReservoirPressure(), Controlled.air.MainReservoirPressure() ),
-            .electro_pneumatic = Electropneumatic,
-            .slow_brake = Occupied.brakes.delaySetting <= bdelay_G,
-            .stop_ahead = Nextvelocity == 0.0,
-            .distance = Distance } );
+            .main_reservoir = std::max( occupied->air.MainReservoirPressure(), mvControlling->air.MainReservoirPressure() ),
+            .worked_by_air = occupied->brakes.config.kind != TBrakeSystem::Individual,
+            .electro_pneumatic = BrakeSystem == TBrakeSystem::ElectroPneumatic,
+            .slow_brake = occupied->brakes.delaySetting <= bdelay_G,
+            .stop_ahead = VelNext == 0.0,
+            .distance = ActualProximityDist } );
 }
-
-} // namespace
 
 // the braking force of a multiple unit braking with its electro-pneumatic brake
 void TController::controlBrakingForceMultipleUnit( double const velocity, double const accDesiredResultant ) {
@@ -512,8 +508,7 @@ void TController::controlBrakingForceMultipleUnit( double const velocity, double
     }
     else if( OrderCurrentGet() != DriverOrder::disconnect ) { // przy odłączaniu nie zwalniamy tu hamulca
         if( ( AbsAccS < accDesiredResultant - 0.05 )
-         && ( false == keepsBrake( is_train() && ( false == iEngineActive ), *occupied, *mvControlling,
-                BrakeSystem == TBrakeSystem::ElectroPneumatic, VelNext, ActualProximityDist ) ) ) {
+         && ( false == keepsBrake() ) ) {
             // jeśli opóźnienie większe od wymaganego (z histerezą) luzowanie, gdy za dużo
             // TBD: check if the condition isn't redundant with the DecBrake() code
             if( BrakeCtrlPosition >= 0 && VelDesired > 0.0 ) {
@@ -558,8 +553,7 @@ void TController::controlBrakingForceIncrease( double const accDesiredResultant,
 
 // the train brake released, when the train slows down more than asked for
 void TController::controlBrakingForceDecrease( double const accDesiredResultant ) {
-    if( keepsBrake( is_train() && ( false == iEngineActive ), *occupied, *mvControlling,
-                BrakeSystem == TBrakeSystem::ElectroPneumatic, VelNext, ActualProximityDist ) ) { return; }
+    if( keepsBrake() ) { return; }
     if ( (accDesiredResultant < fAccGravity - 0.05
           || AccDesired >= EU07_AI_NOACCELERATION) // no braking asked for, yet the train is slowing down more than that
         && accDesiredResultant - fBrake_a1[0] * 0.51 - AbsAccS > 0.05 && OrderCurrentGet() != DriverOrder::disconnect && VelDesired > 0.0
@@ -644,8 +638,7 @@ void TController::control_braking_force() {
     if( AccDesired > 0.0 && OrderCurrentGet() != DriverOrder::disconnect // przy odłączaniu nie zwalniamy tu hamulca
 	    && false == drivingFlags.press
 	    && false == slippingbackuphill
-	    && false == keepsBrake( is_train() && ( false == iEngineActive ), *occupied, *mvControlling,
-                BrakeSystem == TBrakeSystem::ElectroPneumatic, VelNext, ActualProximityDist ) ) {
+	    && false == keepsBrake() ) {
 		cue_action(driver_hint::brakingforcesetzero);
 	}
 
@@ -739,8 +732,7 @@ void TController::control_releaser() {
     // the locomotive brake kept with the brake of the train
     auto const actuate {
         wanted.actuate
-     && ( false == keepsBrake( is_train() && ( false == iEngineActive ), *occupied, *mvControlling,
-                BrakeSystem == TBrakeSystem::ElectroPneumatic, VelNext, ActualProximityDist ) ) };
+     && ( false == keepsBrake() ) };
     auto isbrakehandleinrightposition { true };
 
     // some vehicles require brake handle to be moved to specific position to fill up the brake pipe
