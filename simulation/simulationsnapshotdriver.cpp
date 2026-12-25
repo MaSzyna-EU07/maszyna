@@ -322,6 +322,8 @@ struct TController::snapshot_members {
 		Visit("doorneedsopening", D.DoesAnyDoorNeedOpening);
 		// a start that slipped: sanding under power until the train is under way (#494)
 		Visit("sandedstart", D.sandedStart.active);
+		// drives a bank engine in the train of another driver (eu07/maszyna#49)
+		Visit("banks", D.banks);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void texts(Driver_ &D, Converted_ &, Visit_ const &Visit)

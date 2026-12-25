@@ -48,7 +48,7 @@ void network::connection::disconnect() {
 	state = DEAD;
 }
 
-void network::connection::set_handler(std::function<void (const message &)> handler) {
+void network::connection::set_handler(std::function<void (const message &)> const &handler) {
 	message_handler = handler;
 }
 

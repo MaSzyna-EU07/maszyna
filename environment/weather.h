@@ -300,6 +300,7 @@ class world_weather
 	void settle_water_fog();
 	// the live weather: a fetch started when it's due, a report taken in when it comes (weather.mode live)
 	void update_live(glm::dvec3 const &Camera, bool Running);
+	void take_live_report(live_weather::report const &Report);
 	// where the live weather is fetched for: the vehicle driven, else the camera, on a scenery laid on the map; nullopt off it
 	static std::optional<glm::dvec2> live_place(glm::dvec3 const &Camera);
 	// the weather at the ground the snow cover and the rails go by

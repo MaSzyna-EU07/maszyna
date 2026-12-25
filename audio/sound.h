@@ -264,13 +264,32 @@ private:
         play_basic();
     void
         play_combined();
+    // plays the chunk of the combined sound, the first one with the opening bookend before it if there's one
+    void
+        play_chunk( std::uint32_t const Index );
     // calculates requested sound point, used to select specific sample from the sample table
     float
         compute_combined_point() const;
+    // the updates of a basic sound: of an emitter which plays, and of one which wasn't yet started
     void
         update_basic( audio::openal_source &Source );
     void
+        update_basic_playing( audio::openal_source &Source );
+    void
+        start_basic( audio::openal_source &Source );
+    // the updates of a combined sound: of an emitter which plays, and of one which wasn't yet started
+    void
         update_combined( audio::openal_source &Source );
+    void
+        update_combined_playing( audio::openal_source &Source );
+    void
+        start_combined( audio::openal_source &Source );
+    // returns: true for a looped or exclusive sound chunk which doesn't cover the current value of the controlling variable
+    bool
+        is_chunk_out_of_range( sound_handle const Sound ) const;
+    // passes the sound properties to the emitter and starts its playback, or gives back the count of the sound if it can't
+    void
+        start_playback( audio::openal_source &Source, sound_handle const Sound );
     void
         update_crossfade( sound_handle const Chunk );
     void

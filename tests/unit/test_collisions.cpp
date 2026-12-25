@@ -62,50 +62,51 @@ struct pair_outcome {
 	double peak{0.0}; // force
 };
 
+// a step of the hit of hit_pair, what came of it so far in the result. returns whether the masses are still at it
+bool hitPairStep(cl::end_state &first, cl::end_state &second, pair_outcome &result, double const mass1, double const mass2, double const springs, double const dt) {
+	result.velocity1 -= springs * dt / mass1;
+	result.velocity2 += springs * dt / mass2;
+	auto const closing{result.velocity1 - result.velocity2};
+	if (closing <= 0.0) {
+		return false;
+	}
+	cl::hit_input input;
+	input.velocity = closing;
+	input.mass1 = mass1;
+	input.mass2 = mass2;
+	input.restitution = 0.2;
+	input.stiffness = 1.4e8;
+	input.springs = springs;
+	input.dt = dt;
+	auto const hit{cl::hit(first, second, input)};
+	if (false == hit.crushing) {
+		// elastic: bounced apart with the restitution
+		auto const reduced{mass1 * mass2 / (mass1 + mass2)};
+		auto const impulse{reduced * closing * (1.0 + input.restitution)};
+		result.velocity1 -= impulse / mass1;
+		result.velocity2 += impulse / mass2;
+		return false;
+	}
+	result.velocity1 -= hit.impulse / mass1;
+	result.velocity2 += hit.impulse / mass2;
+	first.crush += hit.crush1;
+	second.crush += hit.crush2;
+	result.peak = std::max(result.peak, hit.force);
+	return hit.velocity > 0.0;
+}
+
 // the first mass runs at the velocity into the second one standing, their buffers pressed all the way already; the
 // springs carry the given force while pressed, stepped by Dt as the vehicles are: the springs over the step first, the
 // hit after them
 pair_outcome hit_pair(cl::end_state First, cl::end_state Second, double const Mass1, double const Mass2, double const Velocity, double const Springs, double const Dt) {
 	pair_outcome result;
-	auto velocity1{Velocity};
-	auto velocity2{0.0};
-	for (int step = 0; step < 1000000; ++step) {
-		velocity1 -= Springs * Dt / Mass1;
-		velocity2 += Springs * Dt / Mass2;
-		auto const closing{velocity1 - velocity2};
-		if (closing <= 0.0) {
-			break;
-		}
-		cl::hit_input input;
-		input.velocity = closing;
-		input.mass1 = Mass1;
-		input.mass2 = Mass2;
-		input.restitution = 0.2;
-		input.stiffness = 1.4e8;
-		input.springs = Springs;
-		input.dt = Dt;
-		auto const hit{cl::hit(First, Second, input)};
-		if (false == hit.crushing) {
-			// elastic: bounced apart with the restitution
-			auto const reduced{Mass1 * Mass2 / (Mass1 + Mass2)};
-			auto const impulse{reduced * closing * (1.0 + input.restitution)};
-			velocity1 -= impulse / Mass1;
-			velocity2 += impulse / Mass2;
-			break;
-		}
-		velocity1 -= hit.impulse / Mass1;
-		velocity2 += hit.impulse / Mass2;
-		First.crush += hit.crush1;
-		Second.crush += hit.crush2;
-		result.peak = std::max(result.peak, hit.force);
-		if (hit.velocity <= 0.0) {
-			break;
-		}
+	result.velocity1 = Velocity;
+	auto hitting{true};
+	for (int step = 0; hitting && step < 1000000; ++step) {
+		hitting = hitPairStep(First, Second, result, Mass1, Mass2, Springs, Dt);
 	}
 	result.crush1 = First.crush;
 	result.crush2 = Second.crush;
-	result.velocity1 = velocity1;
-	result.velocity2 = velocity2;
 	return result;
 }
 
@@ -1074,57 +1075,66 @@ TEST_CASE("collisions: a freight train running into a standing one, the cases of
 	}
 }
 
+namespace {
+
+struct UnitCrash {
+	double crush{0.0};
+	double inner{0.0}; // at the far ends
+	int derailed{0};
+	bool higher{false}; // the one hit derailed
+};
+
+// a coach of data/wagon.json (42.2 t), its ends crash zones with anticlimbers
+definition crashUnitCoach(bool const anticlimbers, double const height) {
+	return definition::load("wagon").set("BuffCoupl", "CrashZone", "Yes").set("BuffCoupl", "AntiClimber", anticlimbers ? "Yes" : "No").set("BuffCoupl", "BufferHeight", height);
+}
+
+// a unit of two such coaches, unbraked, runs at the speed into another one, its buffers higher by the offset
+UnitCrash unitCrash(bool const anticlimbers, double const speed, double const offset) {
+	consist train;
+	train.add(crashUnitCoach(anticlimbers, 1.040));
+	train.add(crashUnitCoach(anticlimbers, 1.040));
+	train.add(crashUnitCoach(anticlimbers, 1.040 + offset), 0, Coupling::none, speed, 1.0);
+	train.add(crashUnitCoach(anticlimbers, 1.040 + offset), 0, consist::full_coupling, speed);
+	train.run(6.0);
+	UnitCrash result{train[1]->Couplers[VehicleEnd::rear].crush + train[2]->Couplers[VehicleEnd::front].crush, std::max(crush_of(train[0].physics()), crush_of(train[3].physics())), 0,
+	                 derailed(train[2].physics())};
+	for (std::size_t i = 0; i < train.size(); ++i) {
+		if (derailed(train[i].physics())) {
+			++result.derailed;
+		}
+	}
+	return result;
+}
+
+} // namespace
+
 TEST_CASE("collisions: identical units built to EN 15227 at 36 km/h") {
 	model_setting const physical{global_settings::collision_model::physical};
 	flag_setting const crashdamage{Global.crash_damage, true};
-	// two coaches of data/wagon.json (42.2 t) a unit, their ends crash zones with anticlimbers, unbraked
-	auto const unit = [](bool const Anticlimbers, double const Height) {
-		return definition::load("wagon").set("BuffCoupl", "CrashZone", "Yes").set("BuffCoupl", "AntiClimber", Anticlimbers ? "Yes" : "No").set("BuffCoupl", "BufferHeight", Height);
-	};
-	auto const crash = [&](bool const Anticlimbers, double const Speed, double const Offset) {
-		consist train;
-		train.add(unit(Anticlimbers, 1.040));
-		train.add(unit(Anticlimbers, 1.040));
-		train.add(unit(Anticlimbers, 1.040 + Offset), 0, Coupling::none, Speed, 1.0);
-		train.add(unit(Anticlimbers, 1.040 + Offset), 0, consist::full_coupling, Speed);
-		train.run(6.0);
-		struct {
-			double crush;
-			double inner;
-			int derailed;
-			bool higher;
-		} result{train[1]->Couplers[VehicleEnd::rear].crush + train[2]->Couplers[VehicleEnd::front].crush, std::max(crush_of(train[0].physics()), crush_of(train[3].physics())), 0,
-		         derailed(train[2].physics())};
-		for (std::size_t i = 0; i < train.size(); ++i) {
-			if (derailed(train[i].physics())) {
-				++result.derailed;
-			}
-		}
-		return result;
-	};
 	SUBCASE("scenario 1: the crush stays in the zones, nothing climbs") {
-		auto const result{crash(true, 36.0, 0.04)};
+		auto const result{unitCrash(true, 36.0, 0.04)};
 		MESSAGE("36 km/h, 40 mm offset: crush ", result.crush, " m, the far ends ", result.inner, " m");
 		CHECK(result.crush > 0.2);
 		CHECK(result.crush < 2.0 * 0.8);
 		CHECK(result.derailed == 0);
 	}
 	SUBCASE("level, without the anticlimbers, they crush in line until the zones are used up") {
-		auto const result{crash(false, 36.0, 0.0)};
+		auto const result{unitCrash(false, 36.0, 0.0)};
 		MESSAGE("36 km/h level, no anticlimbers: crush ", result.crush, " m");
 		CHECK(result.derailed == 0);
-		auto const faster{crash(false, 55.0, 0.0)};
+		auto const faster{unitCrash(false, 55.0, 0.0)};
 		MESSAGE("55 km/h level, no anticlimbers: crush ", faster.crush, " m");
 		CHECK(faster.derailed >= 2);
 	}
 	SUBCASE("slower, without the anticlimbers, the higher one climbs") {
-		auto const result{crash(false, 32.0, 0.04)};
+		auto const result{unitCrash(false, 32.0, 0.04)};
 		MESSAGE("32 km/h, 40 mm offset: crush ", result.crush, " m");
 		CHECK(result.crush > cl::override_crush);
 		CHECK(result.crush < 2.0 * 0.8);
 		CHECK(result.higher);
 		CHECK(result.derailed == 1);
-		auto const held{crash(true, 32.0, 0.04)};
+		auto const held{unitCrash(true, 32.0, 0.04)};
 		CHECK(held.derailed == 0);
 	}
 }
@@ -1181,54 +1191,66 @@ TEST_CASE("collisions: the budget of a contact, by what the hit brings to the bu
 
 namespace {
 
+// the first mass runs into the second one, their ends and what came of it so far
+struct TwoMasses {
+	static constexpr double capacity{120.0e3};
+	static constexpr double springs{1.2e6};
+	double mass1{0.0};
+	double mass2{0.0};
+	cl::end_state first{locomotive_curve, 0.0};
+	cl::end_state second{wagon_curve, 0.0};
+	double velocity1{0.0};
+	double velocity2{0.0};
+	double work{0.0};
+
+	double reduced() const { return mass1 * mass2 / (mass1 + mass2); }
+};
+
+// a step of the hit of the masses, its crush checked against the budget. returns whether they are still at it
+bool crushStep(TwoMasses &masses, double const dt) {
+	auto const start{masses.velocity1 - masses.velocity2};
+	masses.velocity1 -= TwoMasses::springs * dt / masses.mass1;
+	masses.velocity2 += TwoMasses::springs * dt / masses.mass2;
+	auto const closing{masses.velocity1 - masses.velocity2};
+	if (closing <= 0.0) {
+		return false;
+	}
+	cl::hit_input input;
+	input.velocity = closing;
+	input.start_velocity = start;
+	input.mass1 = masses.mass1;
+	input.mass2 = masses.mass2;
+	input.stiffness = 1.4e8;
+	input.springs = TwoMasses::springs;
+	input.dt = dt;
+	input.budget = 0.5 * masses.reduced() * start * start - TwoMasses::capacity;
+	auto const hit{cl::hit(masses.first, masses.second, input)};
+	if (false == hit.crushing) {
+		return false;
+	}
+	CHECK(hit.work <= input.budget * (1.0 + 1e-9) + 1e-6);
+	masses.work += hit.work;
+	masses.first.crush += hit.crush1;
+	masses.second.crush += hit.crush2;
+	masses.velocity1 -= hit.impulse / masses.mass1;
+	masses.velocity2 += hit.impulse / masses.mass2;
+	return hit.velocity > 0.0;
+}
+
 // the hit of the first mass into the second at the speed [km/h], stepped by dt: every step of it and the whole of it
 // crush no more than the hit has past the buffers
 void checkCrushOfTwoMasses(double const mass1, double const mass2, double const speed, double const dt) {
-	constexpr double capacity{120.0e3};
-	constexpr double springs{1.2e6};
-	auto const reduced{mass1 * mass2 / (mass1 + mass2)};
-	cl::end_state first{locomotive_curve, 0.0};
-	cl::end_state second{wagon_curve, 0.0};
-	auto velocity1{speed * kmh};
-	auto velocity2{0.0};
-	auto work{0.0};
-	for (int step = 0; step < 100000; ++step) {
-		auto const start{velocity1 - velocity2};
-		velocity1 -= springs * dt / mass1;
-		velocity2 += springs * dt / mass2;
-		auto const closing{velocity1 - velocity2};
-		if (closing <= 0.0) {
-			break;
-		}
-		cl::hit_input input;
-		input.velocity = closing;
-		input.start_velocity = start;
-		input.mass1 = mass1;
-		input.mass2 = mass2;
-		input.stiffness = 1.4e8;
-		input.springs = springs;
-		input.dt = dt;
-		input.budget = 0.5 * reduced * start * start - capacity;
-		auto const hit{cl::hit(first, second, input)};
-		if (false == hit.crushing) {
-			break;
-		}
-		CHECK(hit.work <= input.budget * (1.0 + 1e-9) + 1e-6);
-		work += hit.work;
-		first.crush += hit.crush1;
-		second.crush += hit.crush2;
-		velocity1 -= hit.impulse / mass1;
-		velocity2 += hit.impulse / mass2;
-		if (hit.velocity <= 0.0) {
-			break;
-		}
+	TwoMasses masses{.mass1 = mass1, .mass2 = mass2, .velocity1 = speed * kmh};
+	auto hitting{true};
+	for (int step = 0; hitting && step < 100000; ++step) {
+		hitting = crushStep(masses, dt);
 	}
-	auto const available{std::max(0.0, 0.5 * reduced * (speed * kmh) * (speed * kmh) - capacity)};
-	auto const crushed{locomotive_curve.energy(0.0, first.crush) + wagon_curve.energy(0.0, second.crush)};
-	CHECK(work <= available + 1.0);
+	auto const available{std::max(0.0, 0.5 * masses.reduced() * (speed * kmh) * (speed * kmh) - TwoMasses::capacity)};
+	auto const crushed{locomotive_curve.energy(0.0, masses.first.crush) + wagon_curve.energy(0.0, masses.second.crush)};
+	CHECK(masses.work <= available + 1.0);
 	CHECK(crushed <= available * 1.001 + 1.0);
 	if (available <= 0.0) {
-		CHECK(first.crush + second.crush == 0.0);
+		CHECK(masses.first.crush + masses.second.crush == 0.0);
 	}
 }
 

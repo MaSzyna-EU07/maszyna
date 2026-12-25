@@ -151,8 +151,14 @@ sp_return sp_blocking_read(sp_port *, void *buf, std::size_t const count, unsign
 	return static_cast<sp_return>(read);
 }
 
-sp_return sp_blocking_write(sp_port *, void const *buf, std::size_t const count, unsigned int) // NOSONAR(cpp:S5008) the signature is libserialport's
+sp_return sp_blocking_write(sp_port *, void const *buf, std::size_t const count, unsigned int const timeout_ms) // NOSONAR(cpp:S5008) the signature is libserialport's
 {
+	if (test::serial().deaf)
+	{
+		// with no time given the real one waits for the device, however long that takes
+		test::note(timeout_ms == 0 ? "waits for ever" : "nothing taken");
+		return static_cast<sp_return>(0);
+	}
 	std::string text{"sent"};
 	for (auto const byte : std::span{static_cast<std::uint8_t const *>(buf), count})
 	{
