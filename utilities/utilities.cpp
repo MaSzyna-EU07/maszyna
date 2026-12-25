@@ -18,6 +18,12 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include <charconv>
 #include <ranges>
 #include <format>
+#include <algorithm>
+#include <iterator>
+#include <mutex>
+#include <optional>
+#include <string_view>
+#include <unordered_set>
 //#ifndef WIN32
 //#include <unistd.h>
 //#endif
@@ -729,6 +735,106 @@ std::pair<std::string, std::string> FileExists(std::vector<std::string> const &N
 	}
 	// nothing found
 	return {{}, {}};
+}
+
+namespace
+{
+// how deep Path leads below the folder it starts in, Depth deep itself: nothing for a path which steps up above the folder of the
+// simulator on the way
+std::optional<int> path_depth(std::string_view const Path, int Depth)
+{
+	std::size_t start{0};
+	while (start <= Path.size())
+	{
+		auto const end{std::min(Path.find_first_of("/\\", start), Path.size())};
+		if (auto const part{Path.substr(start, end - start)}; part.find_first_not_of(". ") != std::string_view::npos)
+		{
+			++Depth;
+		}
+		// "..", and the names Windows may take for it: the dots and the spaces at the end of a name are dropped there. a name of
+		// one dot (".", ". ") or none is the folder itself
+		else if (std::ranges::count(part, '.') >= 2 && --Depth < 0)
+		{
+			return std::nullopt;
+		}
+		start = end + 1;
+	}
+	return Depth;
+}
+
+// true for a name which isn't the one of a file, but says something of the texture: its traits ("kolo:st"), or that it's made
+// ("make:script?parameters"). a colon with a separator after it is the one of a drive or an address
+bool names_no_file(std::string_view const Name)
+{
+	auto const colon{Name.find(':')};
+	return colon != std::string_view::npos && data_path_safe(Name.substr(0, colon)) &&
+	       (colon + 1 == Name.size() || (Name[colon + 1] != '/' && Name[colon + 1] != '\\'));
+}
+} // namespace
+
+bool data_path_safe(std::string_view const Folder, std::string_view const Name)
+{
+	if (Name.empty() || Name.find(':') != std::string_view::npos || Name.find('\0') != std::string_view::npos)
+	{
+		return false;
+	}
+	if (Folder.empty())
+	{
+		// from the folder of the simulator: a leading separator is the root of the drive, or a share of the network
+		return Name.front() != '/' && Name.front() != '\\' && path_depth(Name, 0).has_value();
+	}
+	// as deep as the folder goes, steps up included. the caller may have made it of a name of the data: in one which leads
+	// outside itself nothing is looked for
+	auto const depth{path_depth(Folder, 0)};
+	return depth.has_value() && path_depth(Name, *depth).has_value();
+}
+
+bool data_path_safe(std::string_view const Path)
+{
+	return data_path_safe({}, Path);
+}
+
+bool DataPathAllowed(std::string_view const Folder, std::string_view const Name)
+{
+	if (data_path_safe(Folder, Name))
+	{
+		return true;
+	}
+	static std::mutex reportedmutex;
+	static std::unordered_set<std::string> reported;
+	auto const path{std::string{Folder} + std::string{Name}};
+	bool first{false};
+	{
+		std::scoped_lock const lock{reportedmutex};
+		first = reported.emplace(path).second;
+	}
+	if (first)
+	{
+		ErrorLog("Bad file: \"" + path + "\" leads outside of the folder of the simulator, it isn't looked for", logtype::file);
+	}
+	return false;
+}
+
+bool DataPathAllowed(std::string_view const Path)
+{
+	return DataPathAllowed({}, Path);
+}
+
+std::pair<std::string, std::string> DataFileExists(std::vector<std::string> const &Names, std::vector<std::string> const &Extensions)
+{
+	// a name with a leading separator after the folder it's looked for in is still found there: only when no path is left, it's logged
+	std::vector<std::string> allowed;
+	allowed.reserve(Names.size());
+	std::ranges::copy_if(Names, std::back_inserter(allowed), [](std::string const &Name) { return data_path_safe(Name); });
+	if (allowed.empty())
+	{
+		if (false == Names.empty() && false == names_no_file(Names.front()))
+		{
+			DataPathAllowed(Names.front());
+		}
+		return {{}, {}};
+	}
+	return FileExists(allowed, Extensions);
 }
 
 // returns time of last modification for specified file

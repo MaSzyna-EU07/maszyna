@@ -2106,8 +2106,9 @@ texture_manager::find_on_disk( std::string const &Texturename ) {
         Texturename,
         paths::textures + Texturename };
 
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for
     auto lookup =
-        FileExists(
+        DataFileExists(
             filenames,
             { Global.szDefaultExt } );
 
@@ -2117,7 +2118,7 @@ texture_manager::find_on_disk( std::string const &Texturename ) {
 
     // if the first attempt fails, try entire extension list
     // NOTE: slightly wasteful as it means preferred extension is tested twice, but, eh
-    return FileExists(filenames, {".dds", ".tga", ".png", ".bmp", ".jpg", ".tex"});
+    return DataFileExists(filenames, {".dds", ".tga", ".png", ".bmp", ".jpg", ".tex"});
 }
 
 //---------------------------------------------------------------------------

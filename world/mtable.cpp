@@ -629,7 +629,7 @@ TTrainParameters::load_sounds() {
                 station.StationName ) };
 
         auto const [filepath, fileextension]{
-            FileExists(
+            DataFileExists(
                 { Global.asCurrentSceneryPath + stationname, std::string{ paths::sounds } + "sip/" + stationname },
                 { ".ogg", ".flac", ".wav" } ) };
         if( filepath.empty() ) {

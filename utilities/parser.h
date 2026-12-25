@@ -153,6 +153,7 @@ class cParser //: public std::stringstream
             items.clear();
             head = 0; }
     };
+	bool includeAllowed(std::string_view includefile) const;
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	scene::include_site include_site() const;
 	bool handleIncludeIfPresent(std::string &token, bool ToLower, const char *Break);
