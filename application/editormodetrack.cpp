@@ -1173,7 +1173,7 @@ void editor_mode::sync_track_name(TTrack const &Track, std::string const &curren
 	auto &edit{m_track_name};
 	edit.track = &Track;
 	edit.synced = current;
-	*std::format_to_n(edit.text, sizeof(edit.text) - 1, "{}", current.c_str()).out = '\0';
+	*std::format_to_n(edit.text.data(), edit.text.size() - 1, "{}", current.c_str()).out = '\0';
 	edit.uses = editor_track::uses_of_name(Track);
 }
 
@@ -1181,7 +1181,7 @@ void editor_mode::sync_track_name(TTrack const &Track, std::string const &curren
 void editor_mode::apply_track_name(TTrack &Track, std::string const &current)
 {
 	auto &edit{m_track_name};
-	std::string name{edit.text};
+	std::string name{edit.text.data()};
 	if (std::string reason; false == editor_track::name_valid(Track, name, reason))
 		return;
 	auto const before{editor_track::capture(Track)};
@@ -1199,7 +1199,7 @@ void editor_mode::render_rename_button(TTrack &Track, std::string const &current
 	if (ImGui::SmallButton(warned ? STR_C("Rename anyway") : STR_C("Rename")))
 		apply_track_name(Track, current);
 	std::vector<std::string> notes;
-	if (typed != edit.text)
+	if (typed != edit.text.data())
 		notes.push_back(format(STR_C("Saved as %s: the scenery keeps the names in lower case"), typed.c_str()));
 	if (edit.uses.cells > 0 || edit.uses.includes > 0)
 		notes.push_back(format(STR_C("The new name goes to %d memory cell(s) and %d include(s), the drives of a switch among them"), edit.uses.cells, edit.uses.includes));
@@ -1248,7 +1248,7 @@ void editor_mode::render_track_name(TTrack &Track)
 		sync_track_name(Track, current);
 		edit.status.clear();
 	}
-	else if (edit.synced != current && edit.synced == edit.text)
+	else if (edit.synced != current && edit.synced == edit.text.data())
 		sync_track_name(Track, current);
 
 	if (std::string why; false == scene::Layers.editable(&Track, &why))
@@ -1261,13 +1261,13 @@ void editor_mode::render_track_name(TTrack &Track)
 	if (begin_fields("##tracknamefields", 0.3f))
 	{
 		field_row("Name##trackname");
-		if (ImGui::InputTextWithHint("##trackname", STR_C("(no name)"), edit.text, sizeof(edit.text), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank))
+		if (ImGui::InputTextWithHint("##trackname", STR_C("(no name)"), edit.text.data(), edit.text.size(), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank))
 			apply_track_name(Track, current);
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Enter renames the path, Esc while typing takes the text back.\nThe events, memory cells and the map of the game find the path by its name"));
 		ImGui::EndTable();
 	}
-	std::string typed{edit.text};
+	std::string typed{edit.text.data()};
 	if (typed == edit.synced)
 	{
 		if (false == edit.status.empty())
@@ -1288,7 +1288,7 @@ void editor_mode::render_track_name(TTrack &Track)
 	item_tooltip("Drops the name typed and puts the present name of the path back in the field");
 	if (keep)
 	{
-		*std::format_to_n(edit.text, sizeof(edit.text) - 1, "{}", edit.synced.c_str()).out = '\0';
+		*std::format_to_n(edit.text.data(), edit.text.size() - 1, "{}", edit.synced.c_str()).out = '\0';
 		return;
 	}
 	if (false == valid)

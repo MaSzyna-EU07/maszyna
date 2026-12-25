@@ -3118,7 +3118,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		TTrack const *track{nullptr};
 		std::string synced;
-		char text[128]{};
+		std::array<char, 128> text{};
 		editor_track::name_uses uses;
 		std::string status;
 	};
