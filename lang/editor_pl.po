@@ -27177,6 +27177,14 @@ msgstr "Wróć do okna"
 msgid "Close the simulator"
 msgstr "Zamknij symulator"
 
+# the orders of the driver
+
+msgid "the engine plus the next vehicle"
+msgid_plural "the engine plus %d next vehicles"
+msgstr[0] "pojazd prowadzący plus kolejny"
+msgstr[1] "pojazd prowadzący plus %d kolejne"
+msgstr[2] "pojazd prowadzący plus %d kolejnych"
+
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
 # eu07-package: the window and its messages
