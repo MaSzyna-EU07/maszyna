@@ -153,6 +153,13 @@ class TTrain {
 
 	using screenentry_sequence = std::vector<screen_entry>;
 
+	// a screen of the cab with an image of its own, python or drawn by a script, for showing it elsewhere
+	struct shared_screen {
+		std::string name;
+		std::shared_ptr<python_rt> python;
+		std::shared_ptr<script_screen> script;
+	};
+
     // a screen of the cab drawn by a script (luascreen:, wasmscreen: in the .mmd)
     struct script_screen_entry {
         script_screens::screen_config config;
@@ -1160,6 +1167,8 @@ private:
 	bool point_inside(glm::dvec3 const Point) const;
 	glm::dvec3 clamp_inside(glm::dvec3 const &Point) const;
     const screenentry_sequence & get_screens();
+	// the screens of the occupied cab which draw something, in the order of the .mmd: the python ones first
+	std::vector<shared_screen> shared_screens() const;
 
 	uint16_t id();
 	bool pending_delete = false;

@@ -522,6 +522,7 @@ struct global_settings {
     float fMouseYScale{ 0.2f };
     int iFeedbackMode{ 1 }; // tryb pracy informacji zwrotnej
     int iFeedbackPort{ 0 }; // dodatkowy adres dla informacji zwrotnych
+    int remoteTimetablePort{ 7424 }; // port of the timetable served to phones and tablets ("Phone / tablet" window); taken ones are skipped upwards
     bool InputGamepad{ true }; // whether gamepad support is enabled
     bool InputMouse{ true }; // whether control pick mode can be activated
     bool ConsistViews{ true }; // whether [Shift]+[F4] goes on to the orbit, shunting, coupling and trackside views of the train (eu07/maszyna#551)

@@ -38,6 +38,7 @@ driver_ui::driver_ui()
 	add_external_panel(&m_logpanel);
 	add_external_panel(&m_perfgraphpanel);
 	add_external_panel(&m_cameraviewpanel);
+	add_external_panel(&m_phonepanel);
 	m_logpanel.is_open = false;
 
 	m_aidpanel.title = STR("Driving Aid");
@@ -88,6 +89,7 @@ void driver_ui::render_menu_contents()
 		if (ImGui::MenuItem(m_timepanel.name().c_str()))
 			m_timepanel.open();
 		ImGui::MenuItem(m_weatherphysicspanel.name().c_str(), nullptr, &m_weatherphysicspanel.is_open);
+		ImGui::MenuItem(STR_C("Phone / tablet"), nullptr, &m_phonepanel.is_open);
 
 		ImGui::EndMenu();
 	}

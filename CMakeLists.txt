@@ -534,6 +534,13 @@ set(SOURCES
 "application/scriptedinput.cpp"
 "application/diagnosticchannel.cpp"
 "application/diagnosticserver.cpp"
+"application/lanaddresses.cpp"
+"application/phonepanel.cpp"
+"application/screensnapshot.cpp"
+"application/phonepage.cpp"
+"application/phoneserver.cpp"
+"application/timetablesnapshot.cpp"
+"third_party/qrcodegen/qrcodegen.cpp"
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"
@@ -1427,6 +1434,7 @@ set(EU07_THIRD_PARTY_SOURCES
 	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
 	"${CMAKE_SOURCE_DIR}/stb/stb_image.c"
+	"${CMAKE_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_demo.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_opengl3.cpp" "${CMAKE_SOURCE_DIR}/imgui/ImGuizmo.cpp")
@@ -1443,6 +1451,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 		target_precompile_headers(eu07_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
 		set_source_files_properties("/glad/src/glad.c" "ref/zstd/zstd.c" "stb/stb_image.c"
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
+			"third_party/qrcodegen/qrcodegen.cpp"
 			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
 			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"
 			PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
@@ -1591,7 +1600,7 @@ find_package(ASIO REQUIRED)
 target_link_libraries(eu07_settings INTERFACE asio::asio)
 
 if (WIN32)
-	target_link_libraries(eu07_settings INTERFACE ws2_32)
+	target_link_libraries(eu07_settings INTERFACE ws2_32 iphlpapi)
 endif()
 
 # http client of the editor, for the orthophoto, the terrain model and the topo map of geoportal.gov.pl: WinHTTP on Windows,

@@ -1782,6 +1782,12 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
         return true;
     }
 
+    if (token == "remotetimetable.port")
+    {
+        ParseOne(Parser, remoteTimetablePort, 1, false);
+        return true;
+    }
+
     if (token == "multiplayer")
     {
         ParseOne(Parser, iMultiplayer, 1, false);
@@ -3346,6 +3352,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "feedbackmode", iFeedbackMode );
     export_as_text( Output, "feedbackport", iFeedbackPort );
     export_as_text( Output, "multiplayer", iMultiplayer );
+    export_as_text( Output, "remotetimetable.port", remoteTimetablePort );
 	export_as_text( Output, "isolatedtrainnumber", bIsolatedTrainName);
     if( motiontelemetry_conf.enable ) {
         Output

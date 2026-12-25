@@ -168,6 +168,24 @@ void TTrain::load_script_screen(cParser &Parser, script_language const Language)
 	m_scriptscreens.emplace_back(std::move(entry));
 }
 
+std::vector<TTrain::shared_screen> TTrain::shared_screens() const
+{
+	// "screen_1 (mfd)": the submodel it is on and the script which draws it
+	auto const nameOf = [](std::string const &target, std::string const &script)
+	{
+		auto const stem{std::filesystem::path{script}.stem().string()};
+		return target == "none" ? stem : std::format("{} ({})", target, stem);
+	};
+	std::vector<shared_screen> result;
+	for (auto const &screen : m_screens)
+		if (screen.target != "none")
+			result.emplace_back(nameOf(screen.target, screen.script), screen.rt, nullptr);
+	for (auto const &entry : m_scriptscreens)
+		if (entry.config.target != "none")
+			result.emplace_back(nameOf(entry.config.target, entry.config.script), nullptr, entry.screen);
+	return result;
+}
+
 const TTrain::screenentry_sequence &TTrain::get_screens()
 {
 	update_screens(Timer::GetDeltaTime());

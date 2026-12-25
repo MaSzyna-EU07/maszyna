@@ -1,0 +1,85 @@
+# the window "Phone / tablet" and the page of the timetable on a phone
+
+msgid "Phone / tablet"
+msgstr "Telefon / tablet"
+
+msgid "Screens"
+msgstr "Ekrany"
+
+msgid "This vehicle has no screens."
+msgstr "Ten pojazd nie ma ekranów."
+
+msgid "The server couldn't start:"
+msgstr "Nie udało się uruchomić serwera:"
+
+msgid "Try again"
+msgstr "Spróbuj ponownie"
+
+msgid "No local network address found. Connect this computer to a network."
+msgstr "Nie znaleziono adresu w sieci lokalnej. Podłącz komputer do sieci."
+
+msgid "Network"
+msgstr "Sieć"
+
+msgid "Copy"
+msgstr "Kopiuj"
+
+msgid "Running, connected devices:"
+msgstr "Działa, podłączone urządzenia:"
+
+msgid "port:"
+msgstr "port:"
+
+msgid "Nothing has connected yet. Check that the phone is in the same network (not the guest one, no client isolation on the router) with its VPN off."
+msgstr "Nic się jeszcze nie połączyło. Sprawdź, czy telefon jest w tej samej sieci (nie dla gości, bez izolacji klientów w routerze) i ma wyłączony VPN."
+
+msgid "Windows Firewall has to let the simulator in on private networks."
+msgstr "Zapora Windows musi wpuszczać symulator w sieciach prywatnych."
+
+msgid "A firewall may block the port. To open it:"
+msgstr "Zapora może blokować port. Aby go otworzyć:"
+
+msgid "Station"
+msgstr "Stacja"
+
+msgid "Arrival"
+msgstr "Przyjazd"
+
+msgid "Departure"
+msgstr "Odjazd"
+
+msgid "Ride"
+msgstr "Czas jazdy"
+
+msgid "Live view"
+msgstr "Na żywo"
+
+msgid "Paper view"
+msgstr "Papierowy"
+
+msgid "Night mode"
+msgstr "Tryb nocny"
+
+msgid "Follow"
+msgstr "Śledź"
+
+msgid "Full screen"
+msgstr "Pełny ekran"
+
+msgid "Next station"
+msgstr "Następna stacja"
+
+msgid "At the station"
+msgstr "Na stacji"
+
+msgid "on time, still"
+msgstr "w porządku, zostało"
+
+msgid "late by"
+msgstr "spóźnienie"
+
+msgid "min"
+msgstr "min"
+
+msgid "Connection lost"
+msgstr "Utracono połączenie"

@@ -78,6 +78,15 @@ inline std::optional<script_language> script_language_of(std::string_view const 
 // one screen: a running script with its own state, and the image it drew last
 class script_screen;
 
+namespace script_screens
+{
+
+// the image the screen drew last, RGBA from the top row down, with its post-processing done. false, leaving the rest as it
+// was, when the screen has drawn nothing since Serial
+bool copy_image(script_screen &Screen, std::uint64_t &Serial, std::vector<std::uint8_t> &Pixels, int &Width, int &Height);
+
+} // namespace script_screens
+
 class script_screen_queue
 {
   public:

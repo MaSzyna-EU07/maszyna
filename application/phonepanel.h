@@ -1,0 +1,62 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include "application/lanaddresses.h"
+#include "application/uilayer.h"
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhoneServer;
+
+// the window "Phone / tablet": the timetable served to the local network, with the address as a QR code. the server starts
+// when the window is first open and goes on until the window's owner does, the window closed or not
+class PhonePanel : public ui_panel
+{
+  public:
+	PhonePanel();
+	~PhonePanel() override;
+	PhonePanel(PhonePanel const &) = delete;
+	PhonePanel &operator=(PhonePanel const &) = delete;
+
+	void update() override;
+	void render() override;
+
+  private:
+	void start();
+	void publish();
+	void publishScreens();
+	void refreshAddresses();
+	void renderContents();
+	void renderScreenChoice();
+	void renderAddress();
+	void renderStatus() const;
+
+	std::unique_ptr<PhoneServer> server;
+	std::string failure; // why the server couldn't start
+	std::vector<lan::Address> addresses;
+	std::size_t chosen{0}; // of the addresses
+	std::chrono::steady_clock::time_point started{};
+	std::chrono::steady_clock::time_point published{};
+	std::chrono::steady_clock::time_point listed{};
+	std::chrono::steady_clock::time_point drawn{};
+	// what the window points the phone at
+	bool showScreen{false};
+	int chosenScreen{0};
+	std::vector<std::string> screenNames;
+	// the screens watched at the last look, and the image of each sent last
+	std::uint64_t watched{0};
+	std::array<std::uint64_t, 64> sent{};
+};
