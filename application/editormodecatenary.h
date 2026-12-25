@@ -905,6 +905,8 @@ struct catenary_editor
 	// the selected gantry anew: another beam, masts, turned around its middle (degrees), or square to the nearest track
 	void catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square, std::string const &Mast = {});
 	void render_catenary_semi_retype();
+	void render_semi_mast_combo(catenary::gantry const &gantry, catenary::cantilever_catalog const &catalog);
+	void render_semi_beam_list(catenary::gantry const &gantry, catenary::gantry_mast const &mast, catenary::cantilever_catalog const &catalog);
 	void render_catenary_mast_face(int Mast, bool Semi);
 	void render_catenary_beam_reversal();
 	// the pieces of catenary_gantry_reshape
@@ -975,6 +977,7 @@ struct catenary_editor
 	bool render_catalog_card(catenary::catalog_family const &family);
 	bool catenary_catalog_execution_adjust(catenary::catalog_group const &group, int const contacts);
 	bool render_catalog_execution(catenary::catalog_group const &group);
+	bool catalog_network_follows(catenary::catalog_group const &group);
 	void render_catenary_chain_ui();
 	// the pieces of render_catenary_chain_ui
 	bool render_chain_head(catenary::chain const &chain);
@@ -1076,6 +1079,7 @@ struct catenary_editor
 	void render_cantilever_chain_section();
 	void render_cantilever_chain_copy(int const chain, std::size_t const position);
 	void render_cantilever_chain_remarks(int const chain) const;
+	void render_cantilever_into_chain(std::size_t const selected, std::size_t const chain);
 	bool render_cantilever_sharers(catenary::cantilever_catalog const *catalog, catenary::suspension const *data);
 	void render_cantilever_sharer_list(std::vector<std::size_t> const &sharers, std::size_t const selected, catenary::suspension const *data);
 	bool render_cantilever_spread_button(std::size_t const selected, catenary::suspension const *&data);
