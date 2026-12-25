@@ -38,11 +38,11 @@ double constexpr shortestSpan{0.1};
 
 std::string const endKeyword{"endpowerline"};
 
-// how far apart two points are on the level
 // SpanSamples() (metres)
 double constexpr plainSpan{100.0};
 double constexpr longestDrawn{1000.0};
 
+// how far apart two points are on the level
 double levelLength(glm::dvec3 const &Start, glm::dvec3 const &End)
 {
 	return glm::length(glm::dvec2{End.x - Start.x, End.z - Start.z});

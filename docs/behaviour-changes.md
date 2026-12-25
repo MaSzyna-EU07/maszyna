@@ -1054,8 +1054,8 @@ existing data.
   A bare conductor is now checked for 5.10 m over the ground instead of 5.00 m, and may cross the catenary: only the insulated
   low voltage bundles are refused there; the others get a warning, as the distance between the wires isn't checked. A tower
   of type M ends a tension section. A conductor is drawn through the strings of such a tower, without jumpers. Every span over
-  100 m, of the lines already in the sceneries too, is drawn with more points and from farther: its range was counted from its
-  middle, so a long one went out of sight beside its pole. The conductors of the high voltage lines aren't listed on the
+  100 m, of the lines already in the sceneries too, is drawn with more points and from farther: the distance to it is
+  counted from its middle, so the simplified tube of a long one was drawn already beside its pole. The conductors of the high voltage lines aren't listed on the
   pages nN and SN. Whether a lattice tower bears the conductors isn't checked, as the sources don't give what it bears.
   Notices: who builds sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it
   and leave the tower out. Needs: `data/powerline_catalog.txt` of this version.

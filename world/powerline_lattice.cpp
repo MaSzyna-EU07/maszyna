@@ -156,10 +156,21 @@ Level mastLevel(LatticePole const &Pole, double const Height, double const Top)
 	return {Height, 0.5 * std::lerp(Pole.waist, Pole.top, (Height - Pole.hang) / (Top - Pole.hang))};
 }
 
+// the height of the body of a mast, that of the top of its highest arm
+double mastTop(LatticePole const &Pole)
+{
+	return Pole.hang + std::ranges::max(Pole.phases, {}, &LatticePoint::up).up + Pole.armDepth;
+}
+
+// the phase of a mast hangs from an arm; otherwise it's at the body itself, whose section at its height is At
+bool onArm(LatticePoint const &Phase, Level const &At)
+{
+	return std::abs(Phase.across) > At.half + leastArm;
+}
+
 void buildMast(Bars const &With, LatticePole const &Pole)
 {
-	auto const highest{std::ranges::max(Pole.phases, {}, &LatticePoint::up).up};
-	auto const top{Pole.hang + highest + Pole.armDepth};
+	auto const top{mastTop(Pole)};
 	// the body in stretches, from arm to arm
 	std::vector<double> heights{0.0, top};
 	for (auto const &phase : Pole.phases)
@@ -173,7 +184,7 @@ void buildMast(Bars const &With, LatticePole const &Pole)
 	for (auto const &phase : Pole.phases)
 	{
 		auto const height{Pole.hang + phase.up};
-		if (auto const low{mastLevel(Pole, height, top)}; std::abs(phase.across) > low.half + leastArm)
+		if (auto const low{mastLevel(Pole, height, top)}; onArm(phase, low))
 			buildArm(With, low, mastLevel(Pole, height + Pole.armDepth, top), {0.0, height, phase.across});
 	}
 	// the earth wires: on a peak over the body, or on two horns
@@ -377,8 +388,13 @@ void BuildLattice(t3d::Model &Model, LatticePole const &Pole, std::string_view c
 	for (auto const &phase : Pole.phases)
 	{
 		// a phase tied off at the body itself has its strings out of the faces of the body
-		auto const inside{mast && std::abs(phase.across) <= 0.5 * Pole.waist + leastArm};
-		buildStrings(strings, Pole, phase, inside ? 0.5 * Pole.waist : 0.0);
+		auto out{0.0};
+		if (mast)
+		{
+			if (auto const body{mastLevel(Pole, Pole.hang + phase.up, mastTop(Pole))}; false == onArm(phase, body))
+				out = body.half;
+		}
+		buildStrings(strings, Pole, phase, out);
 	}
 }
 

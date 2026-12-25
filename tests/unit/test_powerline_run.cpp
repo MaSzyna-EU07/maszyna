@@ -128,6 +128,11 @@ TEST_CASE("power line run: a suspension tower is told of at the ends and the tur
 	CHECK_FALSE(powerline::WantsTensionTower(catalogue, suspension, 2.0));
 	CHECK_FALSE(powerline::WantsTensionTower(catalogue, tension, std::nullopt));
 	CHECK_FALSE(powerline::WantsTensionTower(catalogue, tension, 60.0));
+	// straight on over towers whose first phases are to different sides of the axis: by the poles no turn, however short the spans
+	CHECK(powerline::LeastTurn({{0.0, 0.0, 0.0}}, {50.0, 0.0, 0.0}, {100.0, 0.0, 0.0}) == doctest::Approx(0.0));
+	// a line going on from the tower to another one: the straightest way counts, none is an end
+	CHECK(powerline::LeastTurn({{100.0, 0.0, 0.0}, {0.0, 0.0, 0.0}}, {50.0, 0.0, 0.0}, {100.0, 0.0, 0.0}) == doctest::Approx(0.0));
+	CHECK_FALSE(powerline::LeastTurn({}, {50.0, 0.0, 0.0}, {100.0, 0.0, 0.0}).has_value());
 	// no tension tower of 220 kV to put there
 	CHECK_FALSE(powerline::WantsTensionTower(catalogue, *catalogue.FindLattice("H52-P-26,5"), std::nullopt));
 }

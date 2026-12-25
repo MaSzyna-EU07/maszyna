@@ -326,15 +326,41 @@ power_editor::pole_choice power_editor::first_choice(page const Page)
 	return choice;
 }
 
-void power_editor::take_tower_wires()
+bool power_editor::take_wires_of(powerline::LatticePole const &Tower)
 {
-	auto const &catalogue{PowerlineCatalogue()};
-	if (catalogue.LatticePoles().empty())
-		return;
-	auto const &tower{catalogue.LatticePoles()[std::clamp(m_choice.code, 0, static_cast<int>(catalogue.LatticePoles().size()) - 1)]};
-	auto const wires{codes_of(catalogue.Conductors())};
-	m_choice.conductor = index_of(wires, tower.phaseWire);
-	m_choice.earth_wire = index_of(wires, tower.earthWire);
+	auto const by_hand{std::pair{m_choice.conductor_by_hand, m_choice.earth_by_hand}};
+	auto const before{std::pair{m_choice.conductor, m_choice.earth_wire}};
+	if (m_choice.wires_voltage != Tower.voltage)
+	{
+		// those chosen for a line of another voltage aren't for this one
+		m_choice.wires_voltage = Tower.voltage;
+		m_choice.conductor_by_hand = false;
+		m_choice.earth_by_hand = false;
+	}
+	auto const wires{codes_of(PowerlineCatalogue().Conductors())};
+	if (false == m_choice.conductor_by_hand)
+		m_choice.conductor = index_of(wires, Tower.phaseWire);
+	if (false == m_choice.earth_by_hand)
+		m_choice.earth_wire = index_of(wires, Tower.earthWire);
+	return (by_hand.first && before.first != m_choice.conductor) || (by_hand.second && before.second != m_choice.earth_wire);
+}
+
+bool power_editor::take_tower(int const Index)
+{
+	auto const &towers{PowerlineCatalogue().LatticePoles()};
+	if (towers.empty())
+		return false;
+	m_choice.code = std::clamp(Index, 0, static_cast<int>(towers.size()) - 1);
+	return take_wires_of(towers[static_cast<std::size_t>(m_choice.code)]);
+}
+
+std::string power_editor::wires_text(bool const Replaced) const
+{
+	auto const *const wire{chosen_conductor()};
+	auto const *const earth{chosen_conductor(true)};
+	if (wire == nullptr || earth == nullptr)
+		return {};
+	return format(Replaced ? STR_C("Those of this tower instead of the ones chosen: %s, earth wires: %s") : STR_C("Conductors: %s, earth wires: %s"), wire->info.code.c_str(), earth->info.code.c_str());
 }
 
 double power_editor::planned_height() const
@@ -705,14 +731,35 @@ void add_warning(std::string &Warnings, std::string const &Warning)
 	Warnings += Warning;
 }
 
-// the tower only holds the conductors up where the Wires of the next span start the line or turn it
-bool wants_tension_tower(powerline::PoleSpec const &Spec, std::vector<span_wire> const &Wires)
+// where the lines hung on the Pole, those of the Run left out, come to it from: the feet of their poles next to it
+std::vector<glm::dvec3> ways_from(powerpole_node const &Pole, std::vector<powerline_node *> const &Run)
 {
-	auto const *const tower{tower_of(Spec)};
-	if (tower == nullptr || Wires.empty())
-		return false;
-	auto const &wire{Wires.front()};
-	return powerline::WantsTensionTower(PowerlineCatalogue(), *tower, wire.goes_on ? std::optional{powerline::TurnOf(wire.back, wire.from, wire.to)} : std::nullopt);
+	std::vector<glm::dvec3> ways;
+	auto const add = [&ways](powerline::LinePoint const &Point) {
+		auto const *const pole{simulation::PowerPoles.find(Point.pole)};
+		ways.push_back(pole != nullptr ? pole->Definition().position : Point.position);
+	};
+	for (auto const *line : hungOn(Pole))
+	{
+		if (std::ranges::find(Run, line) != Run.end())
+			continue;
+		auto const &points{line->Definition().points};
+		for (std::size_t index = 1; index < points.size(); ++index)
+		{
+			if (points[index].pole == Pole.name())
+				add(points[index - 1]);
+			if (points[index - 1].pole == Pole.name())
+				add(points[index]);
+		}
+	}
+	return ways;
+}
+
+// the Pole is a tower only holding the conductors up, where the line starts, ends or turns on its way to Next from the Backs
+bool wants_tension_tower(powerpole_node const &Pole, std::vector<glm::dvec3> const &Backs, glm::dvec3 const &Next)
+{
+	auto const *const tower{tower_of(Pole.Definition().spec)};
+	return tower != nullptr && powerline::WantsTensionTower(PowerlineCatalogue(), *tower, powerline::LeastTurn(Backs, Pole.Definition().position, Next));
 }
 
 // the lines of the Run gone on to the next pole over their Ends; Tied: tied off at the pole they end at now
@@ -831,44 +878,26 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 		add_warning(verdict.warning, format(STR_C("As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"), bent->force / 1000.0, bent->bears / 1000.0));
 	if (over_catenary)
 		add_warning(verdict.warning, STR("The line goes over the catenary: the distance between their wires isn't checked"));
-	if (wants_tension_tower(before.Definition().spec, wires))
+	// the run comes to the pole before from the one before that; where it starts, another line may go on from there
+	auto const backs{m_run_poles.size() > 1 ? std::vector{m_run_poles[m_run_poles.size() - 2]->Definition().position} : ways_from(before, m_run)};
+	if (wants_tension_tower(before, backs, Target.foot))
 		add_warning(verdict.warning, STR("The tower before only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"));
 	return verdict;
 }
 
-void power_editor::take_page_of(powerpole_node const &Pole)
+bool power_editor::take_page_of(powerpole_node const &Pole)
 {
-	auto const &spec{Pole.Definition().spec};
-	auto const tower{spec.family == powerline::PoleFamily::lattice};
-	if (tower != (m_page == page::high))
-		choose_page(page_of(spec));
-	if (false == tower)
-		return;
-	take_tower(spec.code);
-}
-
-void power_editor::take_tower(std::string_view const Code)
-{
-	auto const codes{codes_of(PowerlineCatalogue().LatticePoles())};
-	auto const found{std::ranges::find(codes, Code)};
-	if (found == codes.end() || static_cast<int>(std::distance(codes.begin(), found)) == m_choice.code)
-		return;
-	m_choice.code = static_cast<int>(std::distance(codes.begin(), found));
-	take_tower_wires();
+	auto const *const tower{tower_of(Pole.Definition().spec)};
+	if ((tower != nullptr) != (m_page == page::high))
+		choose_page(page_of(Pole.Definition().spec));
+	return tower != nullptr && take_wires_of(*tower);
 }
 
 void power_editor::run_to(powerpole_node &Pole)
 {
 	if (false == m_run_poles.empty() && m_run_poles.back() == &Pole)
 		return;
-	auto replaced{false};
-	if (m_run_poles.empty())
-	{
-		auto const chosen{std::pair{m_choice.conductor, m_choice.earth_wire}};
-		auto const same_page{m_page == page::high};
-		take_page_of(Pole);
-		replaced = same_page && m_page == page::high && chosen != std::pair{m_choice.conductor, m_choice.earth_wire};
-	}
+	auto const replaced{m_run_poles.empty() && take_page_of(Pole)};
 	if (chosen_conductor() == nullptr)
 	{
 		status(STR("The catalogue has no conductors"), true);
@@ -894,7 +923,7 @@ void power_editor::run_to(powerpole_node &Pole)
 	{
 		std::string text{STR("The conductor starts at this pole: click the next one")};
 		if (tower_of(Pole.Definition().spec) != nullptr)
-			text += ". " + format(replaced ? STR_C("Those of this tower instead of the ones chosen: %s, earth wires: %s") : STR_C("Conductors: %s, earth wires: %s"), chosen_conductor()->info.code.c_str(), chosen_conductor(true)->info.code.c_str());
+			text += ". " + wires_text(replaced);
 		status(text);
 		return;
 	}
@@ -1219,10 +1248,10 @@ bool power_editor::on_key(int const Key, int const Action, int const Mods)
 	if ((Key == GLFW_KEY_ESCAPE || Key == GLFW_KEY_ENTER) && false == m_run_poles.empty())
 	{
 		std::string text{STR("The line ends; the next pole starts a new one. Esc once more: the select tool")};
-		auto const *const tower{m_run_poles.size() > 1 ? tower_of(m_run_poles.back()->Definition().spec) : nullptr};
-		auto const warned{tower != nullptr && powerline::WantsTensionTower(PowerlineCatalogue(), *tower, std::nullopt)};
+		auto const count{m_run_poles.size()};
+		auto const warned{count > 1 && wants_tension_tower(*m_run_poles[count - 1], ways_from(*m_run_poles[count - 1], m_run), m_run_poles[count - 2]->Definition().position)};
 		if (warned)
-			text += ". " + std::string{STR("The last tower only holds the conductors up: a line ends at a tension tower (type M)")};
+			text += ". " + std::string{STR("The last tower only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)")};
 		end_run();
 		status(text, warned);
 		return true;
@@ -1277,7 +1306,7 @@ void power_editor::choose_page(page const Page)
 	{
 		m_choice = first_choice(Page);
 		if (Page == page::high)
-			take_tower_wires();
+			take_tower(m_choice.code);
 	}
 	draw_lean();
 }
@@ -1329,10 +1358,11 @@ void power_editor::select(powerpole_node *Pole, powerline_node *Line)
 		if (auto const found{std::ranges::find(codes, spec.code)}; found != codes.end())
 		{
 			m_choice.family = static_cast<int>(spec.family);
-			if (m_page == page::high)
-				take_tower(spec.code);
-			else
-				m_choice.code = static_cast<int>(std::distance(codes.begin(), found));
+			auto const index{static_cast<int>(std::distance(codes.begin(), found))};
+			if (m_page != page::high)
+				m_choice.code = index;
+			else if (take_tower(index))
+				status(wires_text(true));
 		}
 	}
 }
@@ -1774,8 +1804,8 @@ void power_editor::render_tower_options()
 	if (begin_fields("##powertower", 0.40f))
 	{
 		field_row("Tower##powertowercode");
-		if (code_combo("##powertowercode", codes_of(catalogue.LatticePoles()), m_choice.code))
-			take_tower_wires();
+		if (code_combo("##powertowercode", codes_of(catalogue.LatticePoles()), m_choice.code) && take_tower(m_choice.code))
+			status(wires_text(true));
 		item_tooltip("The tower of the catalogue: its series, its type and the height of its lowest arm in m. B2 is a 110 kV line of one circuit, C3 of two, H52 is 220 kV, Y52 and E33 are 400 kV. P, PS, PL and Pm hold the conductors up, M ties them off: at a turn and at the end of a line");
 		if (false == catalogue.LatticePoles().empty())
 		{
@@ -1858,7 +1888,8 @@ void power_editor::render_wire_options()
 		auto listed{high_voltage_wires(catalogue)};
 		if (m_page != page::high)
 			listed.flip();
-		code_combo("##powerconductor", codes_of(catalogue.Conductors()), m_choice.conductor, listed, weak);
+		if (code_combo("##powerconductor", codes_of(catalogue.Conductors()), m_choice.conductor, listed, weak))
+			m_choice.conductor_by_hand = true;
 		if (m_page == page::high)
 			item_tooltip("The conductor of the phases: AFL, the bare steel-aluminium one. Whether the tower bears it isn't checked, the sources of the catalogue don't give what the towers bear");
 		else
@@ -1871,7 +1902,8 @@ void power_editor::render_wire_options()
 		if (m_page == page::high)
 		{
 			field_row("Earth wire##powerearthwire");
-			code_combo("##powerearthwire", codes_of(catalogue.Conductors()), m_choice.earth_wire, listed);
+			if (code_combo("##powerearthwire", codes_of(catalogue.Conductors()), m_choice.earth_wire, listed))
+				m_choice.earth_by_hand = true;
 			item_tooltip("The conductor over the phases, on the top of the towers, which takes the lightning");
 		}
 		ImGui::EndTable();
@@ -2239,9 +2271,12 @@ void power_editor::selftest_choose(std::istringstream &Words)
 		m_choice.code = static_cast<int>(std::distance(codes.begin(), found));
 	auto const wires{codes_of(PowerlineCatalogue().Conductors())};
 	if (m_page == page::high)
-		take_tower_wires();
+		take_tower(m_choice.code);
 	if (auto const found{std::ranges::find(wires, conductor)}; found != wires.end())
+	{
 		m_choice.conductor = static_cast<int>(std::distance(wires.begin(), found));
+		m_choice.conductor_by_hand = true;
+	}
 	if (m_page == page::low)
 		m_choice.fitting = static_cast<int>(powerline::Fitting::clamp);
 	m_choice.lamp = false;

@@ -25334,8 +25334,8 @@ msgstr "WN: wybór"
 msgid "The line goes over the catenary: the distance between their wires isn't checked"
 msgstr "Linia przechodzi nad siecią trakcyjną: odległość między ich przewodami nie jest sprawdzana"
 
-msgid "The last tower only holds the conductors up: a line ends at a tension tower (type M)"
-msgstr "Ostatni słup tylko podtrzymuje przewody: linia kończy się na słupie mocnym (typ M)"
+msgid "The last tower only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"
+msgstr "Ostatni słup tylko podtrzymuje przewody: na końcu linii i na załomie stoi słup mocny (typ M)"
 
 msgid "Those of this tower instead of the ones chosen: %s, earth wires: %s"
 msgstr "Zamiast wybranych przewody tego słupa: %s, odgromowe: %s"

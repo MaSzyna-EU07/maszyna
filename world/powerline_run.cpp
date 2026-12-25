@@ -129,6 +129,17 @@ double TurnOf(glm::dvec3 const &Back, glm::dvec3 const &At, glm::dvec3 const &Ne
 	return glm::degrees(std::abs(std::atan2(in.x * out.y - in.y * out.x, glm::dot(in, out))));
 }
 
+std::optional<double> LeastTurn(std::vector<glm::dvec3> const &Backs, glm::dvec3 const &At, glm::dvec3 const &Next)
+{
+	std::optional<double> least;
+	for (auto const &back : Backs)
+	{
+		auto const turn{TurnOf(back, At, Next)};
+		least = std::min(least.value_or(turn), turn);
+	}
+	return least;
+}
+
 bool WantsTensionTower(Catalog const &Catalogue, LatticePole const &Tower, std::optional<double> const Turn)
 {
 	if (Tower.tension || (Turn.has_value() && *Turn < straightTurn))

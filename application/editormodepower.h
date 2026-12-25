@@ -86,6 +86,10 @@ struct power_editor
 		float most_lean{1.0f}; // degrees, the most it's off
 		int conductor{0}; // of the conductors of the catalogue; of a tower, that of its phases
 		int earth_wire{0}; // of the conductors of the catalogue: the earth wires of a tower
+		// on WN: the conductor or the earth wire is the one chosen in the list, kept when another tower of the voltage is taken
+		bool conductor_by_hand{false};
+		bool earth_by_hand{false};
+		int wires_voltage{0}; // kV, of the tower they were taken for, 0: none yet
 	};
 
 	page m_page{page::low};
@@ -198,8 +202,13 @@ struct power_editor
 	powerline::Conductor const *chosen_conductor(bool Earth) const;
 	// what a page starts with
 	static pole_choice first_choice(page Page);
-	// the conductors the tower chosen is made for, by its entry in the catalogue
-	void take_tower_wires();
+	// the conductors the Tower is made for, by its entry in the catalogue; those chosen by hand stay within a voltage. true when
+	// ones chosen by hand were replaced
+	bool take_wires_of(powerline::LatticePole const &Tower);
+	// the options take the tower of the Index in the catalogue with its conductors, as take_wires_of()
+	bool take_tower(int Index);
+	// the conductors chosen, for the status; Replaced: they came instead of the ones chosen by hand
+	std::string wires_text(bool Replaced) const;
 	// how high the next pole is drawn over the view (m)
 	double planned_height() const;
 	// whether the pole of the options can be made, checked again when the options change
@@ -247,10 +256,9 @@ struct power_editor
 	std::optional<double> free_heading(powerpole_node const &Pole, powerline::LampSpec Lamp) const;
 	// the run goes on to the pole: the conductors are hung on it from the pole before
 	void run_to(powerpole_node &Pole);
-	// a run starting at a tower takes the conductors of a tower, one starting at another pole doesn't: the page of the pole
-	void take_page_of(powerpole_node const &Pole);
-	// the options take the tower of the Code, and the conductors it's made for; the one chosen already keeps those chosen for it
-	void take_tower(std::string_view Code);
+	// a run starting at the Pole is of the page of the pole and, from a tower, of its conductors; the pole put down next stays the
+	// one chosen. As take_wires_of()
+	bool take_page_of(powerpole_node const &Pole);
 	// why the line can't be given the conductor chosen on the page shown, empty when it can
 	std::string other_page_problem(powerline::LineDefinition const &Line) const;
 	// the pole of the run put down by the tool turned along the line, between the poles before and after it

@@ -59,6 +59,9 @@ double GroundClearance(Catalog const &Catalogue, Conductor const &Wire, LatticeP
 // degrees, how much a line turns at a point of it, in plan: 0 straight on
 double TurnOf(glm::dvec3 const &Back, glm::dvec3 const &At, glm::dvec3 const &Next);
 
+// degrees, the least turn a line makes At a pole on its way to Next from one of the Backs; none when it comes from nowhere
+std::optional<double> LeastTurn(std::vector<glm::dvec3> const &Backs, glm::dvec3 const &At, glm::dvec3 const &Next);
+
 // whether the tower only holds the conductors up where they should be tied off, and the catalogue has tension towers of its
 // voltage; Turn: that of the line at the tower, none where the line starts or ends there
 bool WantsTensionTower(Catalog const &Catalogue, LatticePole const &Tower, std::optional<double> Turn);

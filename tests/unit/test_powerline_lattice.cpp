@@ -307,6 +307,30 @@ TEST_CASE("power line tower: a line tied off at a tension tower starts a new sec
 	CHECK(powerline::LastSection(tied) == std::vector{200.0, 250.0});
 }
 
+TEST_CASE("power line tower: the strings of the phase at the body of a tension tower start at its faces")
+{
+	auto const catalogue{realCatalogue()};
+	auto const &pole{tower(catalogue, "B2-M3-10")};
+	auto const built{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::lattice, .code = pole.info.code})};
+	REQUIRE(built.error.empty());
+	auto const height{pole.hang + pole.phases.front().up};
+	auto const nearestTo = [&built, height](std::string_view const Mesh, double const Within) {
+		auto nearest{100.0};
+		auto const mesh{std::ranges::find(built.model.Meshes(), Mesh, &t3d::MeshPart::name)};
+		REQUIRE(mesh != built.model.Meshes().end());
+		for (auto const &point : mesh->points)
+		{
+			if (std::abs(point.y - height) < Within && std::abs(point.z) < Within)
+				nearest = std::min(nearest, std::abs(point.x));
+		}
+		return nearest;
+	};
+	// the body there, between its waist and its top: narrower than at the waist
+	auto const half{0.5 * std::lerp(pole.waist, pole.top, pole.phases.front().up / (pole.phases.front().up + pole.armDepth))};
+	CHECK(half < 0.5 * pole.waist);
+	CHECK(nearestTo("insulators", 0.2) == doctest::Approx(half));
+}
+
 TEST_CASE("power line tower: the texture of the entry is that of the bars")
 {
 	auto const catalogue{realCatalogue()};
