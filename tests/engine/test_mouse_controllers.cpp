@@ -62,7 +62,7 @@ class MouseInCab
 
   private:
 	drivermouse_input m_input;
-	test::Renderer m_renderer{std::vector<std::string>{}};
+	[[no_unique_address]] test::Renderer m_renderer{std::vector<std::string>{}};
 	test::Cab m_cab;
 	glm::ivec2 m_window{Global.window_size};
 	bool m_picking{Global.ControlPicking};

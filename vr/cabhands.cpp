@@ -84,13 +84,14 @@ bool pushes(std::size_t const Part, hand_shape const Shape)
 {
     constexpr std::size_t knuckles{5}; // after the tips
     constexpr std::size_t palm{13};
+    using enum hand_shape;
     switch (Shape)
     {
-    case hand_shape::pointing:
+    case pointing:
         return Part == 0;
-    case hand_shape::fist:
+    case fist:
         return (Part >= knuckles) && (Part < palm);
-    case hand_shape::open:
+    case open:
         return (Part < knuckles) || (Part == palm);
     default:
         return true;

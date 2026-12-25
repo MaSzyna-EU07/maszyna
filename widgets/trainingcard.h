@@ -23,6 +23,12 @@ class trainingcard_panel : public ui_panel
 	void save_thread_func();
 	void clear();
 	void renderSavePopup();
+	// the texts typed in: the place, the people, the section of the line, the remarks
+	void renderFields();
+	// starts the training and its recording
+	void beginTraining();
+	// ends the training, its report saved in another thread
+	void endTraining();
 
 	virtual int StartRecording( void ) {
 		return 1;
