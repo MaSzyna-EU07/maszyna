@@ -11,6 +11,8 @@
 #include "physics/vehicle.h"
 #include "vehicle/cabdefinitions.h"
 #include "world/Track.h"
+#include "model/AnimModel.h"
+#include "rendering/renderer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +61,7 @@ lua::lua()
 		{"dynobj_getenginetype", scriptapi_dynobj_getenginetype},
 		{"dynobj_getcoupler", scriptapi_dynobj_getcoupler},
 		{"spawn_trainset", scriptapi_spawn_trainset},
+		{"model_settexture_n", scriptapi_model_settexture_n},
 		{"memcell_find", scriptapi_memcell_find},
 		{"memcell_read", scriptapi_memcell_read},
 		{"memcell_read_n", scriptapi_memcell_read_n},
@@ -584,6 +587,24 @@ int lua::scriptapi_dynobj_getcoupler(lua_State *L)
 	lua_pushinteger(L, coupler.ConnectedNr);
 	lua_pushinteger(L, coupler.CouplingFlag.Bits());
 	return 3;
+}
+
+// what a texture event does: model_settexture_n(name, index, texture) puts the texture (a material, as the scenery names it) in place of
+// the replaceable skin of that index (1 to 4) of the model of that name. by name only: the editor can delete a model a script would hold
+int lua::scriptapi_model_settexture_n(lua_State *L)
+{
+	std::string const name = luaL_checkstring(L, 1);
+	auto const index{luaL_checkinteger(L, 2)};
+	luaL_argcheck(L, index >= 1 && index <= 4, 2, "1 to 4 expected");
+	std::string const texture = luaL_checkstring(L, 3);
+	auto *model = simulation::Instances.find(name);
+	if (!model)
+	{
+		ErrorLog("lua: missing model: " + name);
+		return 0;
+	}
+	model->SkinSet(static_cast<int>(index), GfxRenderer->Fetch_Material(texture));
+	return 0;
 }
 
 int lua::scriptapi_memcell_find(lua_State *L)
