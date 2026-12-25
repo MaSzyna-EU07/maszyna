@@ -233,6 +233,9 @@ TemplateInfo FindTemplate(fs::path const &sceneryFolder, std::string const &file
 		info.problem = std::format("no definition can be made of the template: {}", failure);
 		return info;
 	}
+	// as the compile makes it
+	if (auto const category{budget_category::CategoryOf(file)}; category != budget_category::Category::none)
+		definition.category = category;
 	info.name = world_source_prefab::Name(definition);
 	info.from = "file";
 	info.parameters = parametersOf(definition);

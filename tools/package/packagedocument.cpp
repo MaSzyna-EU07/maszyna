@@ -239,7 +239,7 @@ bool samePackageFile(std::string_view const left, std::string_view const right) 
 	auto const &a{one.header};
 	auto const &b{other.header};
 	return one.version == other.version && one.runs == other.runs && one.regions == other.regions && a.binary == b.binary && a.files == b.files && a.stamps == b.stamps
-	       && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin && a.scale == b.scale && a.layers == b.layers
+	       && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin && a.scale == b.scale && a.layers == b.layers && a.categories == b.categories
 	       && world_source::LfLineEnds(a.stands_for) == world_source::LfLineEnds(b.stands_for);
 }
 
@@ -248,7 +248,7 @@ bool samePackage(world_source::package const &a, world_source::package const &b)
 	// the texts of the runs, whose pieces are read beside them for one of the two only
 	auto const sameRun{[](world_source::run const &one, world_source::run const &other) { return one.region == other.region && one.surroundings == other.surroundings && one.layer == other.layer && one.text == other.text; }};
 	return a.binary == b.binary && std::ranges::equal(a.runs, b.runs, sameRun) && a.files == b.files && a.stamps == b.stamps && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin
-	       && a.scale == b.scale && a.layers == b.layers && a.stands_for == b.stands_for;
+	       && a.scale == b.scale && a.layers == b.layers && a.categories == b.categories && a.stands_for == b.stands_for;
 }
 
 // the bytes of the file, none if it isn't there

@@ -31740,6 +31740,10 @@ msgid "launched only with the cell holding these, after the word condition; none
 msgstr "wywoływany tylko, gdy komórka ma te wartości (po słowie condition); bez warunku: zawsze"
 
 msgctxt "eu07-package"
+msgid "keep"
+msgstr "zawsze widoczny"
+
+msgctxt "eu07-package"
 msgid "light colours"
 msgstr "kolory świateł"
 
@@ -31962,6 +31966,10 @@ msgstr "dla blendrails, blendballast i blend: koniec toru, 1, 2 albo 3 (czyli ko
 msgctxt "eu07-package"
 msgid "a part of the colour, usually 0 to 255"
 msgstr "składowa koloru, zwykle od 0 do 255"
+
+msgctxt "eu07-package"
+msgid "never left out where the settings of the picture draw fewer things of its kind"
+msgstr "nigdy nie znika, gdy ustawienia grafiki zmniejszają liczbę obiektów tego rodzaju"
 
 msgctxt "eu07-package"
 msgid "notransition: the lights of the model switch at once, not fading from one state to the other"
