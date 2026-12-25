@@ -46,8 +46,8 @@ node -1 0 autotest_road_d track road 0 8 0.15 -1 20 0 flat novis
 0
 endtrack
 
-// a signal at stop beside autotest_road_b, 38 m past the crossroads, read by an event of the road before them
-node -1 0 autotest_signal memcell -2750.0 60.0 0.0 SetVelocity 0 0 none endmemcell
+// a signal at stop past the crossroads or at the corner before them, read by an event of the road before them
+node -1 0 autotest_signal memcell {{signal}} SetVelocity 0 0 none endmemcell
 event autotest_signal_info getvalues 0 autotest_signal endevent
 
 trainset none autotest_road_a 20.0 40.0

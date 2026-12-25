@@ -4,7 +4,8 @@
   "time": "10:34",
   "fragment": "td_road_signal_beyond_crossroads.scn",
   "vars": {
-    "car": "road\\golf none golf"
+    "car": "road\\golf none golf",
+    "signal": "-2750.0 60.0 0.0"
   },
   "test_config": [
     "test.fail_if_stop_overran no"
