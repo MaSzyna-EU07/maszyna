@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -41,10 +42,16 @@ public:
 		return true;
 	}
 
+	bool Knows(std::string const &Event) const override { return events.contains(Event); }
+	void Launch(std::string const &Event) override { launched.push_back(Event); }
+
 	std::map<std::string, SignalCell, std::less<>> cells;
 	std::map<std::string, Lamps, std::less<>> lights;
 	// a model whose region isn't loaded
 	std::string away;
+	// the events the scenery has besides those of the signals, and those launched
+	std::set<std::string, std::less<>> events;
+	std::vector<std::string> launched;
 };
 
 bool holds(std::vector<std::string_view> const &Names, std::string_view const Name) {
@@ -175,6 +182,59 @@ TEST_CASE("a region which comes lights the models its signals missed, and nothin
 	written.lights["head"] = {7};
 	signals.LightMissing();
 	CHECK(written.lights.at("head") == Lamps{7});
+}
+
+TEST_CASE("a signal launches the event of the disc it tells for what it shows, as the templates do") {
+	Written written;
+	written.events = {"disc_os1", "disc_os2", "disc_os3", "disc_os4", "rep_sp1", "rep_sp2", "rep_sp3", "rep_sp4"};
+	SignalTable signals{written};
+	REQUIRE(signals.Add(placed("a", "0 0 0 0 kind main lamps zpcpb stripes z traits shunting lefttrack tells disc tells rep tells none tells lost")));
+	using Events = std::vector<std::string>;
+	auto const told{[&](std::string_view const Event) {
+		written.launched.clear();
+		CHECK(signals.AskByAlias("a", Event));
+		return written.launched;
+	}};
+	// the scenery places its discs itself
+	signals.ShowAll();
+	CHECK(written.launched.empty());
+	CHECK(told("s2") == Events{"disc_os2", "rep_sp2"});
+	CHECK(told("s5") == Events{"disc_os2", "rep_sp2"});
+	CHECK(told("s7") == Events{"disc_os3", "rep_sp3"});
+	CHECK(told("s10") == Events{"disc_os4", "rep_sp4"});
+	CHECK(told("w24").empty());
+	CHECK(told("sz1") == Events{"disc_os1", "rep_sp1"});
+	CHECK(told("ms2") == Events{"disc_os1", "rep_sp1"});
+	CHECK(told("s1") == Events{"disc_os1", "rep_sp1"});
+	CHECK(told("uszk") == Events{"disc_os1", "rep_sp1"});
+	// a repeater passes on what it is told by os1 to os4, and keeps what it is told by sp1 to sp4
+	REQUIRE(signals.Add(placed("last", "0 0 0 0 kind repeater lamps pzb tells rep")));
+	written.launched.clear();
+	CHECK(signals.AskByAlias("last", "sp2"));
+	CHECK(written.launched.empty());
+	CHECK(signals.AskByAlias("last", "os3"));
+	CHECK(written.launched == Events{"rep_sp3"});
+	// a name which leads nowhere is told of, a parameter left out isn't
+	auto const untold{signals.Untold()};
+	REQUIRE(untold.size() == 1);
+	CHECK(untold.front().first == "a");
+	CHECK(untold.front().second == "lost");
+	// what a snapshot puts back the discs have in it themselves
+	written.launched.clear();
+	CHECK(signals.Restore("a", signals.Find("a")->asked, std::nullopt));
+	CHECK(written.launched.empty());
+}
+
+TEST_CASE("a warning disc passes on to its repeater what it announces") {
+	Written written;
+	written.events = {"rep_sp1", "rep_sp2", "rep_sp3", "rep_sp4"};
+	SignalTable signals{written};
+	REQUIRE(signals.Add(placed("d", "0 0 0 0 kind distant lamps zp tells rep")));
+	for (auto const &[event, launched] : std::map<std::string, std::string>{{"os1", "rep_sp1"}, {"os2", "rep_sp2"}, {"os3", "rep_sp3"}, {"os4", "rep_sp4"}, {"uszk", "rep_sp1"}}) {
+		written.launched.clear();
+		CHECK(signals.AskByAlias("d", event));
+		CHECK(written.launched == std::vector<std::string>{launched});
+	}
 }
 
 TEST_CASE("the aspects a statement describes which its signal never shows are told") {

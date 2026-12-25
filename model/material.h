@@ -162,7 +162,8 @@ public:
     material_handle
         create_blend( material_handle const Material, std::array<material_handle, 3> const &Others );
     // whether the material can be blended so: a diffuse texture lit as mat_default, or with a normal map (and a specgloss map)
-    // lit as normalmap, sunlessnormalmap or shadowlessnormalmap (and their _specgloss), or parallax; not tinted. the blending materials take the
+    // lit as normalmap, sunlessnormalmap or shadowlessnormalmap (and their _specgloss), or parallax, or pbr_parallax without an
+    // emissive texture; not tinted. the blending materials take the
     // textures of another season or weather with the materials they blend
     bool
         blendable( material_handle const Material );
@@ -199,12 +200,18 @@ private:
     void
         update_variants( bool const Weather );
     // how the material is lit, of the materials a track blends: 0 as mat_default, 1 normalmap, 2 sunlessnormalmap,
-    // 3 shadowlessnormalmap, 4 more for their _specgloss, 9 parallax; -1 where it can't be blended
+    // 3 shadowlessnormalmap, 4 more for their _specgloss, 9 parallax, 16 pbr_parallax; -1 where it can't be blended
     int
         blend_lighting( material_handle const Material );
     // the blending material made of the current textures of the materials. returns: false when they can't be blended
     bool
         build_blend( blend_key const &Key, opengl_material &Blend );
+    // the shader, the textures and the parameters of the blending material of a pbr_parallax one
+    void
+        fill_pbr_blend( opengl_material &Blend, material_handle const Material, std::array<material_handle, 3> const &Others );
+    // the texture of the material by its name in the shader, null where it can't be blended or has none
+    texture_handle
+        blend_texture( material_handle const Material, char const *Name );
     // the blending materials made again in their places, after the materials changed their textures
     void
         rebuild_blends();
