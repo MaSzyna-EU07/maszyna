@@ -148,7 +148,7 @@ existing data.
   `LocBrakeHandle=Knorr` in the .fiz (ET21, SM03, EU04, EP01, SM40 and the like) the cylinder fills seconds after the handle
   is moved. At 10 km/h or less the AI braked only some 11 m before a signal at stop and could run past it; it now starts
   sooner by the distance run while it fills: 4 s for the ET21 (11 m at 10 km/h), longer the lower the pressure the cylinder
-  gets, 5.4 s for the EU04 and EP01. Only where the driver brakes with the independent brake (#PRNR): a train with wagons,
+  gets, 5.4 s for the EU04 and EP01. Only where the driver brakes with the independent brake (#1222): a train with wagons,
   or two EU04 coupled by control, is braked with the train brake as before. Notices: these locomotives stop before the
   signal in shunting.
   Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
