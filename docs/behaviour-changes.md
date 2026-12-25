@@ -457,9 +457,11 @@ existing data.
   header row.
 - **The place of a `putvalues` event turns and scales with its include** (eu07/maszyna#599), as the nodes do. Before,
   only the origin moved it, so in a turned include a place other than `0 0 0` ended up elsewhere, and the AI saw the
-  signal or the sign there. Of the game's own includes it's `tra/izosekc17.inc`, whose We8 and We9 signs stand 80 m from
-  its origin. Notices: authors of turned or scaled includes with such events. An include which made up for it by giving
-  the turned place needs the place as it is before the turn.
+  signal or the sign there. Notices: authors of turned or scaled includes with such events. An include which made up for
+  it by giving the turned place needs the place as it is before the turn. Nine includes of the game (`pkp/w28.inc` and
+  those of level crossings, `pkp/przejazd53n2t.inc` among them) give the place of the include once more after its
+  `origin`, instead of `0 0 0`: their events were far from where they belong before, and are far from it now, in another
+  place. They have to be mended in the data.
 - **New putvalues commands** for sceneries: `Crew:<vehicle> <cab> <flags>` puts an AI driver in a vehicle or takes
   it off (#422); `SignalAreaEnd` (#305, above); the parameter `H` after the coupling of a vehicle prepares it for
   hauling dead in a train, the "pullee mode" (#419).
