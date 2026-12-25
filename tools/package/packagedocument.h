@@ -274,6 +274,10 @@ private:
 	void openRailProfile(std::string const &bytes);
 	void openStoredScenario(std::string const &bytes);
 	void addRunNodes(std::size_t region);
+	// the runs of the package by the files of its regions
+	void groupRegions(std::filesystem::path const &folder);
+	// why a save would change more than the edit, as the writer of this build writes the package file otherwise; empty when it doesn't
+	std::string writtenOtherwise(std::filesystem::path const &folder, std::string const &bytes);
 	std::string const &originalRun(std::size_t index) const;
 	std::string runReadOnly(std::size_t index) const;
 	std::string checkRunEdits() const;
@@ -286,6 +290,9 @@ private:
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
 	std::string saveFile();
 	std::string savePackage();
+	// the files a save of the package replaces or takes away, with their bytes: all of them for a whole one, the regions given and those of
+	// an older version otherwise
+	std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> replacedFiles(bool whole, std::set<std::pair<bool, std::uint64_t>> const &regions) const;
 	std::string saveStored();
 	std::string saveIndex();
 	std::string saveRailProfile();
@@ -318,6 +325,8 @@ private:
 	// a statement put into the run at the place, as a record in a package which keeps them
 	std::string addText(std::size_t run, std::size_t place, std::string_view bytes);
 	std::string readPieces();
+	// the pieces of a stored run, its texts taken apart where the game would read them
+	void takePieces(world_source::StoredRunPieces &run, std::vector<world_source_record::Piece> &pieces);
 	std::string saveChanges();
 	// a text as the pieces a save of the newest version makes of it: its statements as records, the directives of the prefabs noted as
 	// their instances. Notes: where what was made of it is told, if anywhere

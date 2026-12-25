@@ -295,6 +295,25 @@ bool isNumber(Field const &field) {
 	return field.kind == FieldKind::real || field.kind == FieldKind::integer;
 }
 
+// a word chosen among those of the field
+bool drawChoice(Field const &field, Scalar &value) {
+	if (false == std::holds_alternative<std::int64_t>(value))
+		value = std::int64_t{0};
+	auto &choice{std::get<std::int64_t>(value)};
+	if (auto const current{choice >= 0 && static_cast<std::size_t>(choice) < field.choices.size() ? choiceText(field.choices[static_cast<std::size_t>(choice)]) : std::string{"?"}};
+	    false == ImGui::BeginCombo("##choice", current.c_str()))
+		return false;
+	auto changed{false};
+	for (std::size_t index = 0; index < field.choices.size(); ++index) {
+		if (ImGui::Selectable(choiceText(field.choices[index]).c_str(), static_cast<std::size_t>(choice) == index)) {
+			choice = static_cast<std::int64_t>(index);
+			changed = true;
+		}
+	}
+	ImGui::EndCombo();
+	return changed;
+}
+
 bool drawPlain(FormLayout const &layout, Field const &field, Scalar &value) {
 	// a number needs no more than its digits, its unit is beside it; a word has the width of the column
 	auto width{layout.ValueWidth()};
@@ -324,23 +343,8 @@ bool drawPlain(FormLayout const &layout, Field const &field, Scalar &value) {
 		value = std::int64_t{on ? 1 : 0};
 		return true;
 	}
-	case FieldKind::choice: {
-		if (false == std::holds_alternative<std::int64_t>(value))
-			value = std::int64_t{0};
-		auto &choice{std::get<std::int64_t>(value)};
-		if (auto const current{choice >= 0 && static_cast<std::size_t>(choice) < field.choices.size() ? choiceText(field.choices[static_cast<std::size_t>(choice)]) : std::string{"?"}};
-		    false == ImGui::BeginCombo("##choice", current.c_str()))
-			return false;
-		auto changed{false};
-		for (std::size_t index = 0; index < field.choices.size(); ++index) {
-			if (ImGui::Selectable(choiceText(field.choices[index]).c_str(), static_cast<std::size_t>(choice) == index)) {
-				choice = static_cast<std::int64_t>(index);
-				changed = true;
-			}
-		}
-		ImGui::EndCombo();
-		return changed;
-	}
+	case FieldKind::choice:
+		return drawChoice(field, value);
 	default: {
 		if (false == std::holds_alternative<std::int64_t>(value))
 			value = std::int64_t{0};
@@ -1445,6 +1449,15 @@ std::optional<ViewStatus> RecordView::drawButtons(Document &document) {
 	return status;
 }
 
+void RecordView::drawTypes(world_source_record::Type const &type) {
+	for (auto const *each : world_source_record::Types()) {
+		if (ImGui::Selectable(Text(std::string{each->name}).c_str(), each == &type)) {
+			m_edited = NewRecord(*each, 0);
+			edited();
+		}
+	}
+}
+
 void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form) {
 	auto const layout{layoutOf(m_edited, FormUse::record)};
 	if (m_adding && m_chooseType) {
@@ -1452,12 +1465,7 @@ void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_so
 		toValue(layout);
 		ImGui::SetNextItemWidth(std::min(layout.ValueWidth(), Scaled(380.f)));
 		if (ImGui::BeginCombo("##newtype", Text(std::string{type.name}).c_str())) {
-			for (auto const *each : world_source_record::Types()) {
-				if (ImGui::Selectable(Text(std::string{each->name}).c_str(), each == &type)) {
-					m_edited = NewRecord(*each, 0);
-					edited();
-				}
-			}
+			drawTypes(type);
 			ImGui::EndCombo();
 		}
 	}
