@@ -999,7 +999,7 @@ A case with a `snapshot` section checks the simulation snapshots (above) on its 
 physicslog:
 
 ```json
-"snapshot": { "at": 90, "until": 240, "tolerances": { "position": 1.0, "speed": 1.0 } }
+"snapshot": { "at": 90, "until": 240 }
 ```
 
 The runner starts the simulator twice: from the start to `until` seconds, taking snapshots at `at` and at
@@ -1010,8 +1010,8 @@ four files stay in `out/<case>/` (`first`, `reference`, `resaved`, `continued`),
 - `snapshot_round_trip`: the snapshot saved right after loading holds, key for key, the text of the one
   loaded (`round_trip_differences` allows a number of keys to differ),
 - `snapshot_continues`: at `until` the run loaded from the snapshot has every vehicle within
-  `tolerances.position` metres and `tolerances.speed` km/h of the run which went on (defaults 1 and 1;
-  `pipe` and `cylinder` in bar, default 0.1), on the same tracks, coupled the same way, with the same
+  `tolerances.position` metres and `tolerances.speed` km/h of the run which went on (defaults 0.01 and 0.01;
+  `pipe` and `cylinder` in bar, default 0.001; a case with wider ones says why in its description), on the same tracks, coupled the same way, with the same
   memory cells, switches and counts of the isolated sections and the drivers at the same order and timetable
   position. The line of the check gives the measured differences either way.
 
