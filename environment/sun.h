@@ -43,7 +43,7 @@ public:
 
 // members:
 
-protected:
+private:
 // types:
 
 // methods:
