@@ -1334,6 +1334,91 @@ void nodebank_panel::render_entries(std::vector<bank_group> const &Groups, std::
 		render_group_entries(Groups[m_category].entries, Previews);
 }
 
+void nodebank_panel::render_panes(bool const Previews)
+{
+	// the list takes the rest of the window, but keeps a usable height when the sections above are expanded (the window scrolls then)
+	auto const listheight{std::max(ImGui::GetContentRegionAvail().y, ImGui::GetTextLineHeightWithSpacing() * 10.0f)};
+	if (Previews)
+		update_previews();
+	// two panes: the groups of the node bank on the left, like folders, and the entries of the chosen one on the right.
+	// a search goes through all of them
+	std::string const ungrouped{STR_C("(ungrouped)")};
+	auto const searchfilter{std::string(m_nodesearch.data())};
+	auto const categories{listed_groups(ungrouped, searchfilter)};
+	auto const templates{Global.editor_session};
+	if (m_category >= static_cast<int>(categories.size()) || (m_category == scenery_templates && false == templates) || m_category < scenery_templates)
+	{
+		m_category = 0;
+	}
+	// the panes of the height of the table, inside the padding of its cells
+	auto const paneheight{listheight - 2.0f * ImGui::GetStyle().CellPadding.y - 1.0f};
+	if (ImGui::BeginTable("##nodebankpanes", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(-1, listheight)))
+	{
+		ImGui::TableSetupColumn("##groups", ImGuiTableColumnFlags_WidthFixed, 170.0f * Global.ui_scale);
+		ImGui::TableSetupColumn("##entries", ImGuiTableColumnFlags_WidthStretch);
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+		if (ImGui::BeginChild("##groups", ImVec2(0, paneheight)))
+			render_groups(categories, searchfilter);
+		ImGui::EndChild();
+		ImGui::TableSetColumnIndex(1);
+		if (ImGui::BeginChild("##entries", ImVec2(0, paneheight)))
+			render_entries(categories, searchfilter, Previews);
+		ImGui::EndChild();
+		ImGui::EndTable();
+	}
+}
+
+void nodebank_panel::render_stand_in(int const Flags, bool const Island) const
+{
+	// the same window, so it keeps its place in the dock
+	if (ImGui::Begin((m_standintitle + "###" + name()).c_str(), nullptr, Flags))
+	{
+		if (Island)
+			editor_ui::island_shadow();
+		m_standin();
+	}
+	ImGui::End();
+}
+
+void nodebank_panel::render_bank()
+{
+	if (m_largepreviews)
+	{
+		m_largepreviews->update();
+	}
+	if (ImGui::Button(m_setsopen ? STR_C("Close model sets") : STR_C("Model sets...")))
+	{
+		m_setsopen = !m_setsopen;
+	}
+	item_tooltip("Opens or closes the window of the model sets: lists of templates the Insert, Brush and Area fill tools pick from at random");
+	// cards with the previews of the models, or the list
+	ImGui::SameLine();
+	auto previews{EditorSettings.nodebank_previews()};
+	if (ImGui::Checkbox(STR_C("Previews"), &previews))
+	{
+		EditorSettings.nodebank_previews(previews);
+		EditorSettings.save();
+	}
+	item_tooltip("Shows the templates as cards with pictures of the models; off: as a list of names");
+	auto const moresettings{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("Reloading the node bank and the size of the cards");
+	if (moresettings)
+	{
+		render_settings(previews);
+		ImGui::TreePop();
+	}
+
+	// the edit modes are chosen in the toolbar and set up in the tool options window, the gizmo and the node
+	// properties are in the inspector: what's left here is the node bank itself
+	ImGui::Separator();
+	ImGui::PushItemWidth(-1);
+	ImGui::InputTextWithHint(STR_C("Search"), STR_C("Search node bank"), m_nodesearch.data(), m_nodesearch.size());
+	item_tooltip("Shows the templates of all the groups whose names contain this text; clicking a group on the left ends the search");
+	render_panes(previews);
+	ImGui::PopItemWidth();
+}
+
 void nodebank_panel::render()
 {
 	auto const island{editor_ui::islands()};
@@ -1347,14 +1432,7 @@ void nodebank_panel::render()
 	auto const flags{place_window(island)};
 	if (m_standin)
 	{
-		// the same window, so it keeps its place in the dock
-		if (ImGui::Begin((m_standintitle + "###" + name()).c_str(), nullptr, flags))
-		{
-			if (island)
-				editor_ui::island_shadow();
-			m_standin();
-		}
-		ImGui::End();
+		render_stand_in(flags, island);
 		return;
 	}
 	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + name()}; true == ImGui::Begin(panelname.c_str(), nullptr, flags))
@@ -1363,70 +1441,7 @@ void nodebank_panel::render()
 		{
 			editor_ui::island_shadow();
 		}
-		if (m_largepreviews)
-		{
-			m_largepreviews->update();
-		}
-		if (ImGui::Button(m_setsopen ? STR_C("Close model sets") : STR_C("Model sets...")))
-		{
-			m_setsopen = !m_setsopen;
-		}
-		item_tooltip("Opens or closes the window of the model sets: lists of templates the Insert, Brush and Area fill tools pick from at random");
-		// cards with the previews of the models, or the list
-		ImGui::SameLine();
-		auto previews{EditorSettings.nodebank_previews()};
-		if (ImGui::Checkbox(STR_C("Previews"), &previews))
-		{
-			EditorSettings.nodebank_previews(previews);
-			EditorSettings.save();
-		}
-		item_tooltip("Shows the templates as cards with pictures of the models; off: as a list of names");
-		auto const moresettings{ImGui::TreeNode(STR_C("More settings"))};
-		item_tooltip("Reloading the node bank and the size of the cards");
-		if (moresettings)
-		{
-			render_settings(previews);
-			ImGui::TreePop();
-		}
-
-		// the edit modes are chosen in the toolbar and set up in the tool options window, the gizmo and the node
-		// properties are in the inspector: what's left here is the node bank itself
-		ImGui::Separator();
-		ImGui::PushItemWidth(-1);
-		ImGui::InputTextWithHint(STR_C("Search"), STR_C("Search node bank"), m_nodesearch.data(), m_nodesearch.size());
-		item_tooltip("Shows the templates of all the groups whose names contain this text; clicking a group on the left ends the search");
-		// the list takes the rest of the window, but keeps a usable height when the sections above are expanded (the window scrolls then)
-		auto const listheight{std::max(ImGui::GetContentRegionAvail().y, ImGui::GetTextLineHeightWithSpacing() * 10.0f)};
-		if (previews)
-			update_previews();
-		// two panes: the groups of the node bank on the left, like folders, and the entries of the chosen one on the right.
-		// a search goes through all of them
-		std::string const ungrouped{STR_C("(ungrouped)")};
-		auto const searchfilter{std::string(m_nodesearch.data())};
-		auto const categories{listed_groups(ungrouped, searchfilter)};
-		auto const templates{Global.editor_session};
-		if (m_category >= static_cast<int>(categories.size()) || (m_category == scenery_templates && false == templates) || m_category < scenery_templates)
-		{
-			m_category = 0;
-		}
-		// the panes of the height of the table, inside the padding of its cells
-		auto const paneheight{listheight - 2.0f * ImGui::GetStyle().CellPadding.y - 1.0f};
-		if (ImGui::BeginTable("##nodebankpanes", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(-1, listheight)))
-		{
-			ImGui::TableSetupColumn("##groups", ImGuiTableColumnFlags_WidthFixed, 170.0f * Global.ui_scale);
-			ImGui::TableSetupColumn("##entries", ImGuiTableColumnFlags_WidthStretch);
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(0);
-			if (ImGui::BeginChild("##groups", ImVec2(0, paneheight)))
-				render_groups(categories, searchfilter);
-			ImGui::EndChild();
-			ImGui::TableSetColumnIndex(1);
-			if (ImGui::BeginChild("##entries", ImVec2(0, paneheight)))
-				render_entries(categories, searchfilter, previews);
-			ImGui::EndChild();
-			ImGui::EndTable();
-		}
-		ImGui::PopItemWidth();
+		render_bank();
 	}
 
 	ImGui::End();

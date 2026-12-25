@@ -1554,6 +1554,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
+	// whether undo and redo can be used at the moment
+	bool historyFree() const;
 	// undo and redo at the end of the toolbar, two square buttons of the side given
 	void renderToolbarHistory(ImVec2 const &Corner, float const Side, float const Gap, float const Rounding);
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
@@ -3079,6 +3081,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the parts of its window: the list of the templates and the points clicked, the template chosen; the ones which edit a template tell
 	// whether they changed it, Pointing: the value of it under the mouse
 	void renderTemplateList();
+	void renderClickingButton(); // turns the clicking of a switch off the view on and off
 	void renderTemplateClicking();
 	void renderTemplateEditor();
 	bool copyCatalogueTemplate(switch_design::design const &Entry);

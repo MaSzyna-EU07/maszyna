@@ -347,6 +347,7 @@ class editor_ui : public ui_layer
 	void render_tool_options();
 	// the heading of the tool options and the options themselves; Active: the field of work whose options they are, none for those of the mode
 	char const *toolOptionsName(nodebank_panel::edit_mode const Mode, workspace const Active) const;
+	void renderGizmoOptions() const;
 	void renderActiveTools(nodebank_panel::edit_mode const Mode, workspace const Active);
 	void render_inspector();
 	// what the inspector tells of the selection

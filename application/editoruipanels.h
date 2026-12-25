@@ -212,12 +212,16 @@ class nodebank_panel : public ui_panel
 	// methods:
 	// gives the window its place and size, returns its flags; Island: drawn as an island of the editor
 	int place_window(bool const Island) const;
+	// the content of the window: the bank with its settings and the search, or what stands in for it
+	void render_bank();
+	void render_stand_in(int const Flags, bool const Island) const;
 	// what's under More settings: reloading and the size of the cards
 	void render_settings(bool const Previews);
 	void update_previews();
 	// the groups in the order of the file; Ungrouped: the name of the one without a header, which has to outlive them
 	std::vector<bank_group> listed_groups(std::string const &Ungrouped, std::string const &Filter) const;
 	// the two panes: the groups, and the templates of the chosen one or those found, under the names of their groups
+	void render_panes(bool const Previews);
 	void render_groups(std::vector<bank_group> const &Groups, std::string const &Filter);
 	void render_entries(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews);
 	void render_found(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews);

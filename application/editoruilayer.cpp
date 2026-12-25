@@ -1437,6 +1437,14 @@ void editor_ui::renderActiveTools(nodebank_panel::edit_mode const Mode, workspac
 		m_tracktools();
 }
 
+void editor_ui::renderGizmoOptions() const
+{
+	auto const gizmoopen{ImGui::CollapsingHeader(STR_C("Gizmo"))};
+	item_tooltip("The top view and the gizmo: whether it moves, turns or scales the selection, its axes and the snap");
+	if (gizmoopen && m_gizmooptions)
+		m_gizmooptions();
+}
+
 void editor_ui::render_tool_options()
 {
 	if (islands())
@@ -1471,12 +1479,8 @@ void editor_ui::render_tool_options()
 			ImGui::SeparatorText(name);
 		renderActiveTools(current, active);
 		// the models have a gizmo of their own, over the part picked
-		auto const gizmoshown{active != workspace::models};
-		auto const gizmoopen{gizmoshown && ImGui::CollapsingHeader(STR_C("Gizmo"))};
-		if (gizmoshown)
-			item_tooltip("The top view and the gizmo: whether it moves, turns or scales the selection, its axes and the snap");
-		if (gizmoopen && m_gizmooptions)
-			m_gizmooptions();
+		if (active != workspace::models)
+			renderGizmoOptions();
 		// the island is as high as its content, in the next frame
 		if (island)
 			m_toolheight = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y;

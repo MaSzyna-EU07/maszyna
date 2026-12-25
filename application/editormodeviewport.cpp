@@ -686,16 +686,22 @@ void editor_mode::render_toolbar_tools()
 	renderToolbarHistory(ImVec2(history_left, top), row.buttonheight, row.gap, row.rounding);
 }
 
+bool editor_mode::historyFree() const
+{
+	// not in the middle of a drag, it would go on from the state which was undone
+	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active};
+	return false == dragging && false == m_history_busy;
+}
+
 void editor_mode::renderToolbarHistory(ImVec2 const &Corner, float const Side, float const Gap, float const Rounding)
 {
-	// undo and redo, as Ctrl+Z and Ctrl+Y: not in the middle of a drag, it would go on from the state which was undone
-	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active};
+	// undo and redo, as Ctrl+Z and Ctrl+Y
 	auto *list{ImGui::GetWindowDrawList()};
 	for (int index = 0; index < 2; ++index)
 	{
 		auto const redo{index == 1};
 		auto const steps{redo ? g_redo.size() : m_history.size()};
-		auto const enabled{steps > 0 && false == dragging && false == m_history_busy};
+		auto const enabled{steps > 0 && historyFree()};
 		ImVec2 const position{Corner.x + static_cast<float>(index) * (Side + Gap), Corner.y};
 		ImVec2 const end{position.x + Side, position.y + Side};
 		ImGui::SetCursorScreenPos(position);
@@ -850,10 +856,9 @@ void editor_mode::render_capsule_tools()
 
 void editor_mode::render_history_button(bool const Redo, float const Side)
 {
-	// as Ctrl+Z and Ctrl+Y: not in the middle of a drag, it would go on from the state which was undone
-	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active};
+	// as Ctrl+Z and Ctrl+Y
 	auto const steps{Redo ? g_redo.size() : m_history.size()};
-	auto const enabled{steps > 0 && false == dragging && false == m_history_busy};
+	auto const enabled{steps > 0 && historyFree()};
 	auto const position{ImGui::GetCursorScreenPos()};
 	auto const clicked{ImGui::InvisibleButton(Redo ? "##capsuleredo" : "##capsuleundo", ImVec2(Side, Side))};
 	auto const hovered{ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)};

@@ -942,6 +942,12 @@ void editor_mode::renderTemplateList()
 	// the right side tells of the saving under a template chosen, the last thing on it
 	if (false == chosen && false == designer.status.empty())
 		ImGui::TextWrapped("%s", designer.status.c_str());
+	renderClickingButton();
+}
+
+void editor_mode::renderClickingButton()
+{
+	auto &designer{m_switch_designer};
 	if (ImGui::Button(designer.picking ? STR_C("Stop clicking") : STR_C("Click off the view...")))
 	{
 		designer.picking = false == designer.picking;
