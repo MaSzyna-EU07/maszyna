@@ -12684,6 +12684,7 @@ catenary_scene_clear() {
     Resolved = 0;
     Initialized = false;
     keptPlacement.reset();
+    loadTiming() = load_timing {}; // a net loaded by the tests or the editor leaves it running
 }
 
 // ---- edytor scenerii -------------------------------------------------------------------------------------------------
