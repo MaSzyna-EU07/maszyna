@@ -648,6 +648,8 @@ struct vulkan14_renderer::context
 			VkCommandPool pool{VK_NULL_HANDLE};
 			std::vector<VkCommandBuffer> buffers;
 			std::size_t used{0};
+			// the next command buffer not used in the frame yet, made when there's none; VK_NULL_HANDLE when it can't be
+			VkCommandBuffer next(VkDevice Device);
 		};
 		std::vector<worker_commands> workers;
 		// the command buffers of the chunks of the frame, in their order
@@ -827,10 +829,15 @@ struct vulkan14_renderer::context
 	// of a frame when there's the render thread to wait); Id: the id of the present of the main window (0: none); false: the device is lost
 	// (a lost surface is made anew by its swapchain)
 	bool present(std::vector<vk14::swapchain *> const &Windows, std::uint64_t Id);
+	// the Count frames generated for the main window presented (Ids: the presents have ids); false: the device is lost
+	bool presentGenerated(vk14::swapchain *Main, std::uint32_t Count, bool Ids);
 	// the render thread (gfx.vulkan.renderthread, M4): the frames are recorded, submitted and presented by it while the main
 	// thread goes on with the simulation of the next one. the main thread waits for it to be done before it begins a frame and
 	// before anything else touches the queue, the swapchains or the device as a whole
 	void start_render_thread();
+	// what the thread does, and one job of it: render_pending submitted and presented, Failure says where it failed
+	void renderLoop();
+	void renderPendingJob(bool &Done, char const *&Failure);
 	void stop_render_thread();
 	bool render_threaded() const
 	{

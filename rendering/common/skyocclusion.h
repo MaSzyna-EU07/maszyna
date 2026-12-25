@@ -327,6 +327,8 @@ class sky_occlusion
 	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs) const;
 	// the heights the snow is kept below by the tracks and the roads of a job, into m_cap
 	void stamp_tracks(raster_job const &Job);
+	// one point of them: Point as in raster_job::tracks, Ref the place on the track whose snow lies there, null for none
+	void stamp_track(int const Slot, glm::vec4 const &Point, track_ref const *Ref);
 	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again
 	std::uint64_t signature(scene::basic_region *Region, glm::ivec2 const &Tile);
 	// the signature with the shapes over the tile, and with what a cell holds, mixed in
