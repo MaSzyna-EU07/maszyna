@@ -269,12 +269,12 @@ public:
     }
     friend bool operator==(const float4x4& v1, const float4x4& v2)
     {
-    	for (size_t i = 0; i < 16; i++)
-    	{
-    		if (v1.e[i] != v2.e[i])
-    			return false;
-    	}
-    	return true;
+	for (size_t i = 0; i < 16; i++)
+	{
+		if (v1.e[i] != v2.e[i])
+			return false;
+	}
+	return true;
     }
     friend float4x4 operator*(const float4x4 &m1, const float4x4 &m2)
     { // iloczyn macierzy
