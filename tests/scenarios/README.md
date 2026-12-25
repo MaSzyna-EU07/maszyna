@@ -384,7 +384,9 @@ The file is in the syntax of the scenery files: entries of the form
 `snapshot <version> scenery <file> ...`, which also holds how many tracks, cells, events and vehicles the
 scenery had and a hash of their names; loaded over a scenery which gives other numbers, the log says which
 ones differ and the snapshot isn't loaded: most tracks have no name and are named by their place in the
-scenery (`#12`), and one added early in a file moves the places of all after it. With
+scenery (`#12`), and one added early in a file moves the places of all after it. The number of the models isn't
+compared. Where each thing named by its place stands is in the entries `trackplace`, `modelplace`, `wireplace`,
+`sourceplace` and `launcherplace`; when the scenery has other models than it had, those without a name are found by it. With
 `--load-snapshot-force` it is applied as far as its names lead anywhere. Each vehicle is checked against the
 place in the world its entry gives (`x`, `y`, `z`): one put more than 1 m from it, or on a track which
 isn't there, stays where the scenery put it, isn't coupled to the vehicles put where the snapshot has them,

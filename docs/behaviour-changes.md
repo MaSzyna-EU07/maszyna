@@ -586,6 +586,12 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
+- **A snapshot of the simulation keeps where the things without a name stand** which it names by their places in the
+  scenery ("#12"): tracks, models, wires, power sources and launchers. A model added to a scenery or taken out of it
+  doesn't refuse a snapshot, but moved those places, and the lights, the moved parts or the hiding of one model could go
+  to another. Such a model is now found where it stood; if none or more than one is there, its entry is left out and the
+  log tells so. The rest isn't used yet: a scenery with other tracks still refuses the snapshot. Snapshots taken before
+  load as they did. Notices: players who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the scenario and the trainsets it was started with.** Without `-s`,
   `--load-snapshot` loads that scenario, with the trainsets chosen in the launcher of the game. When the file of the
   scenario isn't what it was, which is so for each copy `$<scenario>.scn` after another start from Starter.exe or
