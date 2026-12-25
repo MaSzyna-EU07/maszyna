@@ -321,15 +321,13 @@ template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4
 		{
 			auto const &vertices{GfxRenderer->Vertices(submodel->m_geometry.handle)};
 			auto const &indices{GfxRenderer->Indices(submodel->m_geometry.handle)};
-			auto const corner{[&matrix, &vertices](std::size_t const Index) { return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertices[Index].position), 1.0)); }};
+			auto const corner{[&matrix, &vertices, &indices](std::size_t const Index) {
+				auto const &vertex{vertices[indices.empty() ? Index : indices[Index]]};
+				return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertex.position), 1.0));
+			}};
 			auto const count{indices.empty() ? vertices.size() : indices.size()};
 			for (std::size_t i = 0; i + 2 < count; i += 3)
-			{
-				if (indices.empty())
-					Visit(corner(i), corner(i + 1), corner(i + 2));
-				else
-					Visit(corner(indices[i]), corner(indices[i + 1]), corner(indices[i + 2]));
-			}
+				Visit(corner(i), corner(i + 1), corner(i + 2));
 		}
 		visit_triangles(submodel->ChildGet(), matrix, Visit);
 	}
