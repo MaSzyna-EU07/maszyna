@@ -25,12 +25,12 @@ vec3 apply_lights_clouds(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor)
 	if(lights_count == 0U) 
 		return fragcolor * texturecolor;
 
-	vec3 light_dir = normalize(-lights[0].dir);
+	vec3 light_dir = normalize(-sun_light.dir);
 	vec3 view_dir = normalize(vec3(0.0) - f_pos.xyz);
 	vec3 halfway_dir = normalize(light_dir + view_dir);
 	float diffuse_v = max(dot(fragnormal, light_dir), 0.0);
-	float diffuseamount = (diffuse_v * param[1].x) * lights[0].intensity;
-	fragcolor += lights[0].color * diffuseamount;
+	float diffuseamount = (diffuse_v * param[1].x) * sun_light.intensity;
+	fragcolor += sun_light.color * diffuseamount;
 	fragcolor *= texturecolor;
 
 	return fragcolor;

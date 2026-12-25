@@ -162,7 +162,7 @@ float calc_shadow()
 {
 	float shadow = calc_shadow_map();
 	if ((contact_shadow_params.x > 0.0) && (shadow < 1.0))
-		shadow = max(shadow, contact_shadow(normalize(-lights[0].dir), contact_shadow_params.x, contact_shadow_params.z));
+		shadow = max(shadow, contact_shadow(normalize(-sun_light.dir), contact_shadow_params.x, contact_shadow_params.z));
 	return shadow;
 }
 
@@ -196,7 +196,7 @@ float calc_shadow_map()
 		// to the sun, which then show shadow acne stripes. lightview maps view space metres
 		// to [0,1] shadow map coordinates, so its x/y row lengths give texels per metre.
 		vec3 shadownormal = normalize(f_normal);
-		float shadowNdotL = clamp(dot(shadownormal, normalize(-lights[0].dir)), 0.0, 1.0);
+		float shadowNdotL = clamp(dot(shadownormal, normalize(-sun_light.dir)), 0.0, 1.0);
 		mat4 shadowview = lightview[cascade];
 		float texelspermetre = min(length(vec3(shadowview[0][0], shadowview[1][0], shadowview[2][0])),
 		                            length(vec3(shadowview[0][1], shadowview[1][1], shadowview[2][1]))) * float(textureSize(shadowmap, 0).x);
@@ -779,8 +779,8 @@ vec3 reflection_ground()
     light *= AMBIENT_SCALE;
     if (lights_count > 0U)
     {
-        vec3 sun = -normalize(mat3(inv_view) * lights[0].dir);
-        light += lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * max(dot(sun, local_up()), 0.0));
+        vec3 sun = -normalize(mat3(inv_view) * sun_light.dir);
+        light += sun_light.color * (SUN_DIFFUSE_SCALE * sun_light.intensity * max(dot(sun, local_up()), 0.0));
     }
     return light * env_params.x;
 }
@@ -1284,7 +1284,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         return unlit;
     }
 
-    vec3 light_dir = normalize(-lights[0].dir);
+    vec3 light_dir = normalize(-sun_light.dir);
     float NdotL = max(dot(fragnormal, light_dir), 0.0);
     // Sharpen sun N.L falloff so the lit-to-shaded terminator on cab
     // panels, vehicle bodies and terrain reads as a clear edge rather
@@ -1298,7 +1298,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     float cloudsun = cloud_shadow(mat3(world_frame) * (mat3(inv_view) * f_pos.xyz));
     // Sun HDR scale -> SUN_DIFFUSE_SCALE, the same for the diffuse and the specular light
     cloudsun *= skyoccl.y;
-    vec3 sunlight = lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * cloudsun);
+    vec3 sunlight = sun_light.color * (SUN_DIFFUSE_SCALE * sun_light.intensity * cloudsun);
 
     float shadow = 0.0;
     if (shadowtone < 1.0)
@@ -1312,7 +1312,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         // the sun adds no light of its own in the cab; where it falls the ambient light is raised as much as the shadow used to lower
         // it (the share Shadowtone, at most 4 times), so the shadows of the walls of the cab and of the clouds leave the ambient light
         // as it is instead of darkening the cab
-        float diffuseamount = sun_NdotL * lights[0].intensity;
+        float diffuseamount = sun_NdotL * sun_light.intensity;
         float sunlit = (shadowtone < 1.0 ? 1.0 - max(shadow, 1.0 - cloudsun) : 0.0);
         fragcolor *= 1.0 + clamp(diffuseamount * sunlit, 0.0, 1.0) * (1.0 - shadowtone) / max(shadowtone, 0.25);
     }

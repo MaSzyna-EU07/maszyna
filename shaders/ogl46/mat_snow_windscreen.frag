@@ -164,9 +164,9 @@ void main()
         float shadowSun = 0.0;
         if (shadow_tone < 1.0)
             shadowSun = (1.0 - shadow_tone) * clamp(calc_shadow(), 0.0, 1.0);
-        float towards = max(dot(I, normalize(-lights[0].dir)), 0.0);
+        float towards = max(dot(I, normalize(-sun_light.dir)), 0.0);
         float glow    = pow(towards, 3.0) * (1.0 - shadowSun);
-        fragcolor += lights[0].color * lights[0].intensity * glow * snow_translucency * (snowTr / max(snowA, 1e-3)) * albedo * snowA;
+        fragcolor += sun_light.color * sun_light.intensity * glow * snow_translucency * (snowTr / max(snowA, 1e-3)) * albedo * snowA;
     }
     vec3 lit = apply_fog(fragcolor);
     vec4 color = vec4(lit, finalA);   // straight, as rain_windscreen of the 4.6 renderers writes the glass

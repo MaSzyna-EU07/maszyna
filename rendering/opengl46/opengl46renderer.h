@@ -827,7 +827,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		std::uint32_t draw;
 		bool depth; // drawn in the depth pass
 	};
-	using light_header = std::array<std::uint8_t, offsetof( gl::light_data, lights ) + sizeof( gl::light_element )>;
+	using light_header = std::array<std::uint8_t, gl::LIGHT_HEADER_SIZE>;
 	bool m_scenerecording { false }; // inside the walk of Render_Scene_Depth(): draw(), Bind_Material(), upload_light_header() record
 	bool m_scenerecorded { false }; // the colour pass under way draws the record
 	bool m_scenereplayed { false }; // the last depth pass of the scene was drawn from a record
@@ -986,6 +986,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the frame instead of glBufferSubData of the one block
 	std::unique_ptr<gl::stream_ubo> model_ubo;
 	std::unique_ptr<gl::ssbo> light_ssbo;
+	// the header of light_data and the sun, which change between the draws of a pass. streamed like the model block: written over
+	// with glBufferSubData in the middle of a pass, the drivers of AMD let a part of the pixels read the header of another draw
+	std::unique_ptr<gl::stream_ubo> light_header_ubo;
 	// per-instance modelview matrices of GPU-instanced draws, one buffer for each of the last frames, used in turn so
 	// a frame doesn't write to the buffer the gpu may still read for an earlier one. element 0 of each is identity
 	// and never overwritten: draws which aren't instanced (gl_BaseInstance == gl_InstanceID == 0) compute

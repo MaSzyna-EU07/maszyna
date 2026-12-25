@@ -9,7 +9,7 @@ vec3 canopy_albedo(vec3 albedo)
 {
 	if ((f_canopy.w <= 0.0) || (lights_count == 0U))
 		return albedo;
-	vec3 sun = -normalize(mat3(inv_view) * lights[0].dir);
+	vec3 sun = -normalize(mat3(inv_view) * sun_light.dir);
 	float through = f_canopy.z / max(sun.y, 0.15);
 	return albedo * mix(1.0, exp(-0.35 * f_canopy.w * through), 0.7);
 }
@@ -20,10 +20,10 @@ vec3 canopy_light(vec3 fragnormal, vec3 albedo)
 {
 	if (((f_canopy.x <= 0.0) && (f_canopy.y <= 0.0)) || (lights_count == 0U))
 		return vec3(0.0);
-	vec3 L = normalize(-lights[0].dir);
+	vec3 L = normalize(-sun_light.dir);
 	vec3 V = normalize(-f_pos.xyz);
 	float sunlit = (1.0 - clamp(calc_shadow(), 0.0, 1.0)) * cloud_shadow(mat3(inv_view) * f_pos.xyz);
-	vec3 sunlight = lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * sunlit);
+	vec3 sunlight = sun_light.color * (SUN_DIFFUSE_SCALE * sun_light.intensity * sunlit);
 	float top = 1.0 - f_canopy.z;
 	float against = pow(max(dot(-V, L), 0.0), 4.0);
 	vec3 through = albedo * vec3(1.05, 1.15, 0.7) * (f_canopy.x * against * (0.3 + 0.7 * top));
