@@ -40,7 +40,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 
 
 
-// TODO: This shouldn't be in Globals?
+// GE#671: This shouldn't be in Globals?
 bool DebugModeFlag = false;
 bool FreeFlyModeFlag = false;
 bool EditorModeFlag = false;
@@ -1575,7 +1575,7 @@ bool contains(std::string_view const String, char Character)
 }
 
 // helper, restores content of a 3d vector from provided input stream
-// TODO: review and clean up the helper routines, there's likely some redundant ones
+// GE#671: review and clean up the helper routines, there's likely some redundant ones
 
 glm::dvec3 LoadPoint(cParser &Input)
 {

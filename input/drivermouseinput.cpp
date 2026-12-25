@@ -215,9 +215,6 @@ drivermouse_input::init() {
     DWORD systemkeyboardspeed;
     ::SystemParametersInfo( SPI_GETKEYBOARDSPEED, 0, &systemkeyboardspeed, 0 );
     m_updaterate = std::lerp( 0.5, 0.04, systemkeyboardspeed / 31.0 );
-    DWORD systemkeyboarddelay;
-    ::SystemParametersInfo( SPI_GETKEYBOARDDELAY, 0, &systemkeyboarddelay, 0 );
-    m_updatedelay = std::lerp( 0.25, 1.0, systemkeyboarddelay / 3.0 );
 #endif
 
     recall_bindings();
@@ -414,7 +411,7 @@ drivermouse_input::button( int const Button, int const Action ) {
                 m_pickwaiting = false;
                 if (Button == GLFW_MOUSE_BUTTON_LEFT && m_slider.command() != user_command::none) {
                     if( auto const universal { m_slider.universal() };
-                        universal && m_slider.is_click() ) {
+                        universal.has_value() && m_slider.is_click() ) {
                         // a universal control clicked rather than dragged goes to its end, as a click on any universal does
                         toggle_universal( *universal );
                     }
@@ -475,11 +472,11 @@ drivermouse_input::button( int const Button, int const Action ) {
                     // and a click without dragging toggles it as before (MaSzyna-EU07/maszyna#62)
                     if( Button == GLFW_MOUSE_BUTTON_LEFT ) {
                         auto const universal { universal_index( mousecommand ) };
-                        auto const drag {
-                            universal ?
-                                simulation::Train->universal_drag_direction( *universal ) :
-                                universal_drag::direction::none };
-                        if( drag != universal_drag::direction::none ) {
+                        if( auto const drag {
+                                universal ?
+                                    simulation::Train->universal_drag_direction( *universal ) :
+                                    universal_drag::direction::none };
+                            drag != universal_drag::direction::none ) {
                             mousecommand = none;
                             if( false == pickwaiting ) {
                                 // the button was let go before the control was found under the cursor: a click
@@ -545,7 +542,11 @@ drivermouse_input::button( int const Button, int const Action ) {
 					    case secondcontrollerset:
 					    case trainbrakeset:
 					    case independentbrakeset: {
-						    m_slider.bind( mousecommand );
+						    // the button let go before the control was found under the cursor: nothing to drag, else the control would follow
+						    // the mouse with no button held until the next click
+						    if( pickwaiting ) {
+							    m_slider.bind( mousecommand );
+						    }
 							mousecommand = none;
 							return;
 					    }

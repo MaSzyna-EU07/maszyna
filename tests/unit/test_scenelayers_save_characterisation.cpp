@@ -78,11 +78,13 @@ void writeFile(fs::path const &path, std::string const &text)
 std::string replaced(std::string_view text, std::string_view const what, std::string_view const with)
 {
 	std::string result;
-	for (auto at{text.find(what)}; at != std::string_view::npos; at = text.find(what))
+	auto at{text.find(what)};
+	while (at != std::string_view::npos)
 	{
 		result += text.substr(0, at);
 		result += with;
 		text.remove_prefix(at + what.size());
+		at = text.find(what);
 	}
 	result += text;
 	return result;
@@ -784,10 +786,12 @@ class Scenery
 		auto const report{Layers.check_sources()};
 		std::string_view rest{report};
 		std::vector<std::string_view> bad;
-		for (auto at{rest.rfind(" [")}; at != std::string_view::npos; at = rest.rfind(" ["))
+		auto at{rest.rfind(" [")};
+		while (at != std::string_view::npos)
 		{
 			bad.push_back(rest.substr(at));
 			rest = rest.substr(0, at);
+			at = rest.rfind(" [");
 		}
 		CHECK(bad.size() < 5);
 		std::ranges::sort(bad);
