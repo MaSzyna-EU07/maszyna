@@ -1,0 +1,14 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// like td_red_signal_moving.scn, but a signal at stop stands ahead of the exit signal, in the middle of tor1k: the event of
+// an include turned by 180 degrees, 25 m along the z axis of the include behind its origin. turned with it (eu07/maszyna#599)
+// it's at z = 1325, some 160 m ahead of the train; not turned, as it was, at z = 1275, 50 m nearer, where the train can't stop
+// ahead of it any more: the driver brakes some 9 s after the start and stops within 120 m.
+origin 5.04488 0.2 1300.0
+rotate 0 180 0
+event autotest_turned_signal PutValues 0 none 0 0 -25 SetVelocity 0 0 endevent
+rotate 0 0 0
+endorigin
+
+trainset td/rozklad tdo_n1734 0.0 {{velocity}}
+{{consist}}
+endtrainset

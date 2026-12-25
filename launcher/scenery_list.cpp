@@ -30,6 +30,45 @@ std::string numbered(std::string const &Name)
 	return std::format("{}_{}", Name, static_cast<int>(LocalRandom(0.0, 10000000.0)));
 }
 
+// the list of the skins of the vehicle to choose from
+void drawSkinCombo(dynamic_desc &Dynamic)
+{
+	if (ImGui::BeginCombo(STR_C("Skin"), Dynamic.skin->skin.c_str(), ImGuiComboFlags_HeightLargest))
+	{
+		for (auto const &skin : Dynamic.vehicle->matching_skinsets) {
+			bool is_selected = skin == Dynamic.skin;
+			if (ImGui::Selectable(skin->skin.c_str(), is_selected))
+				Dynamic.skin = skin;
+			if (is_selected)
+				ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
+}
+
+// the list of who sits in the vehicle to choose from
+void drawOccupancyCombo(dynamic_desc &Dynamic)
+{
+	static std::vector<std::string> occupancy_names = {
+	    STRN("headdriver"),
+	    STRN("reardriver"),
+	    STRN("passenger"),
+	    STRN("nobody")
+	};
+
+	if (ImGui::BeginCombo(STR_C("Occupancy"), Translations.lookup_c(Dynamic.drivertype.c_str())))
+	{
+		for (auto const &str : occupancy_names) {
+			bool is_selected = str == Dynamic.drivertype;
+			if (ImGui::Selectable(Translations.lookup_c(str.c_str()), is_selected))
+				Dynamic.drivertype = str;
+			if (is_selected)
+				ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
+}
+
 } // namespace
 
 ui::scenerylist_panel::scenerylist_panel(scenery_scanner &scanner)
@@ -69,18 +108,18 @@ void ui::scenerylist_panel::draw_scenery_list()
 	for (auto const &[category, sceneries] : scanner.categories)
 	{
 		collapse_open = ImGui::CollapsingHeader(category.c_str());
-		if (collapse_open) {
-			for (auto desc : sceneries)
-			{
-				std::string name = desc->path.stem().string();
+		if (!collapse_open)
+			continue;
+		for (auto desc : sceneries)
+		{
+			std::string name = desc->path.stem().string();
 
-				ImGui::Indent(10.0f);
-				if (ImGui::Selectable(name.c_str(), desc == selected_scenery)) {
-					selected_scenery = desc;
-					selected_trainset = nullptr;
-				}
-				ImGui::Unindent(10.0f);
+			ImGui::Indent(10.0f);
+			if (ImGui::Selectable(name.c_str(), desc == selected_scenery)) {
+				selected_scenery = desc;
+				selected_trainset = nullptr;
 			}
+			ImGui::Unindent(10.0f);
 		}
 	}
 }
@@ -423,13 +462,6 @@ ui::dynamic_edit_popup::dynamic_edit_popup(ui_panel &panel, dynamic_desc &dynami
 
 void ui::dynamic_edit_popup::render_content()
 {
-	static std::vector<std::string> occupancy_names = {
-	    STRN("headdriver"),
-	    STRN("reardriver"),
-	    STRN("passenger"),
-	    STRN("nobody")
-	};
-
 	if (ImGui::InputText(STR_C("Name"), name_buf.data(), name_buf.size()))
 		dynamic.name = name_buf.data();
 
@@ -439,30 +471,10 @@ void ui::dynamic_edit_popup::render_content()
 
 		ImGui::Text(STR_C("Type: %s"), name.c_str());
 
-		if (ImGui::BeginCombo(STR_C("Skin"), dynamic.skin->skin.c_str(), ImGuiComboFlags_HeightLargest))
-		{
-			for (auto const &skin : dynamic.vehicle->matching_skinsets) {
-				bool is_selected = skin == dynamic.skin;
-				if (ImGui::Selectable(skin->skin.c_str(), is_selected))
-					dynamic.skin = skin;
-				if (is_selected)
-					ImGui::SetItemDefaultFocus();
-			}
-			ImGui::EndCombo();
-		}
+		drawSkinCombo(dynamic);
 	}
 
-	if (ImGui::BeginCombo(STR_C("Occupancy"), Translations.lookup_c(dynamic.drivertype.c_str())))
-	{
-		for (auto const &str : occupancy_names) {
-			bool is_selected = str == dynamic.drivertype;
-			if (ImGui::Selectable(Translations.lookup_c(str.c_str()), is_selected))
-				dynamic.drivertype = str;
-			if (is_selected)
-				ImGui::SetItemDefaultFocus();
-		}
-		ImGui::EndCombo();
-	}
+	drawOccupancyCombo(dynamic);
 
 	if (ImGui::InputText(STR_C("Load type"), load_buf.data(), load_buf.size())) {
 		dynamic.loadtype = load_buf.data();

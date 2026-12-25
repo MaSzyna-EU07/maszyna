@@ -100,6 +100,13 @@ existing data.
   on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
   the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
   time, as before. Needs: nothing.
+- **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
+  default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
+  cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the
+  start of the program where the scenario is given with `-s`. A cold start pays the first opening of each file (several
+  milliseconds) on those threads rather than in the load. Notices: a faster cold load from the second load of a scenario
+  on, a new line in the log with the counts, and the lists in the cache folder. `file.openahead no` neither notes nor
+  opens anything, as before. Needs: nothing.
 - **Classic trees placed as models as trees of TreeGenX, `treegenx.classicmodels`** (off by default). `treegenx.classic` turns
   only the trees of `tree.inc`, `treesmall.inc` and `treebig.inc`; with this key the nodes of `tree.t3d` and `tree_small.t3d`
   with the texture of a tree are drawn as TreeGenX trees too, as tall as they were. Grass and other plants on these models
@@ -518,6 +525,13 @@ existing data.
 - **Timetable service flags** (#398): the header row `[ Flagi AI | ... ]` and station entries such as
   `kierownik=nie` change how the AI serves the train; a timetable without them drives as before. Old builds skip the
   header row.
+- **The place of a `putvalues` event turns and scales with its include** (eu07/maszyna#599), as the nodes do. Before,
+  only the origin moved it, so in a turned include a place other than `0 0 0` ended up elsewhere, and the AI saw the
+  signal or the sign there. Notices: authors of turned or scaled includes with such events. An include which made up for
+  it by giving the turned place needs the place as it is before the turn. Nine includes of the game (`pkp/w28.inc` and
+  those of level crossings, `pkp/przejazd53n2t.inc` among them) give the place of the include once more after its
+  `origin`, instead of `0 0 0`. Their events stay where they were, far from where they belong, and the error log names
+  the files, with the number of the events of each.
 - **New putvalues commands** for sceneries: `Crew:<vehicle> <cab> <flags>` puts an AI driver in a vehicle or takes
   it off (#422); `SignalAreaEnd` (#305, above); the parameter `H` after the coupling of a vehicle prepares it for
   hauling dead in a train, the "pullee mode" (#419).
