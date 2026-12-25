@@ -44,13 +44,9 @@ std::unique_ptr<gfx_renderer> gfx_renderer_factory::create(const std::string &ba
 
 gfx_renderer_factory *gfx_renderer_factory::get_instance()
 {
-    if (!instance)
-        instance = new gfx_renderer_factory();
-
-    return instance;
+    static gfx_renderer_factory factory;
+    return &factory;
 }
-
-gfx_renderer_factory *gfx_renderer_factory::instance;
 
 void gfx_renderer::Unload_Material( material_handle const Material )
 {

@@ -71,5 +71,4 @@ public:
 
 private:
     std::unordered_map<std::string, create_method, string_hash, std::equal_to<>> backends;
-    static vr_interface_factory *instance;
 };

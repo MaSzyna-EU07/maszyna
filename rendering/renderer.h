@@ -343,7 +343,6 @@ public:
 
 private:
     gfx::string_map<gfx_backend_desc> backends;
-    static gfx_renderer_factory *instance;
 };
 
 class imgui_renderer
