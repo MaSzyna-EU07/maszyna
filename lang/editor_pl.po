@@ -28166,6 +28166,10 @@ msgid "the stored file isn't as the writer of this build writes it, so a save wo
 msgstr "ta wersja programu zapisuje ten plik inaczej, więc zapis zmieniłby więcej niż to, co poprawiasz"
 
 msgctxt "eu07-package"
+msgid "the stored file is a template whose definition can't be made without those of the templates it includes, which no record read names ({}), so a save couldn't write it as the compile did"
+msgstr "ten plik to szablon, którego definicji nie da się zbudować bez definicji szablonów, które dołącza, a nie wskazuje ich żaden wczytany rekord ({}), więc zapis nie zapisałby go tak jak kompilacja"
+
+msgctxt "eu07-package"
 msgid "a file of the binary form of a kind this tool doesn't show"
 msgstr "to plik binarny, którego ten program nie pokazuje"
 

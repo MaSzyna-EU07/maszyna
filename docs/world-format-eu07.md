@@ -2353,12 +2353,12 @@ no file of pctga holds (`weather`, `editorterrain`) aren't types yet; `assignmen
 **The editor's saves in the newest version.** A save of the scenery editor writes each file it writes in the newest version of its
 kind (`world_source_binary::NewestVersion()`: a package, a region, a stored scenario, a stored file and a definition of a prefab 8,
 the index 5), whatever `eu07.ini` says and whatever the file was: a package of version 5 or 6, or of the text form (3 and 4), is
-written whole (`world_source::package::newest`), every region file of it of version 7 and the files of the text form gone; a stored
-scenario and a stored file are of version 7 though they hold no record (`StoredRecords::newest`: a file with no statement is one
-text, its bytes as they are). The log says so for each, `World source: the package "<folder>" saved in version 7, it was 5` (the
-same for `stored scenario` and `stored file`). The builds which don't read version 7 refuse what such a save wrote. A package
+written whole (`world_source::package::newest`), every region file of it of version 8 and the files of the text form gone; a stored
+scenario and a stored file are of version 8 though they hold no record (`StoredRecords::newest`: a file with no statement is one
+text, its bytes as they are). The log says so for each, `World source: the package "<folder>" saved in version 8, it was 5` (the
+same for `stored scenario` and `stored file`). The builds which don't read version 8 refuse what such a save wrote. A package
 written whole goes back whole where the save fails or is taken back: the editor keeps the bytes of every file of it beforehand and
-removes those the save made. A save into a package of version 7 writes only the files of the regions it changed, as before. Whether
+removes those the save made. A save into a package of version 8 writes only the files of the regions it changed, as before. Whether
 a region file is older is read from its header alone.
 
 **The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes

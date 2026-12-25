@@ -286,6 +286,9 @@ private:
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
 	std::string saveFile();
 	std::string savePackage();
+	// of a stored file: the version its writes make it again in (PiecedWrites), and why one isn't written as it was opened
+	int storedWrites() const;
+	std::string storedNotWritten() const;
 	std::string saveStored();
 	std::string saveIndex();
 	std::string saveRailProfile();
@@ -365,6 +368,9 @@ private:
 	// of a stored file: whether it holds records (version 7: the files of the catenary, the terrain files), which a save makes again of
 	// the edited text
 	world_source::StoredRecords m_storedRecords{world_source::StoredRecords::none};
+	// of a stored file: the version it was written in. one of version 8 is written again with the instance records of the templates
+	// its records named (world_source_prefab::Noted()), as the compile wrote it
+	std::uint32_t m_storedVersion{0};
 	std::optional<std::string> m_fileEdit;
 	// of a stored file and of the index: the bytes of the file as it was opened, which a save checks the disk against
 	std::string m_fileBytes;
