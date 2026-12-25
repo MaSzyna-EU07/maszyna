@@ -13577,12 +13577,13 @@ apply_rename( std::string &Name, catenary_renames const &Renames ) {
 void
 move_suspensions( linked_entries const &Entries, linked_renames const &Renames, std::string const &File ) {
     auto const *target { file_named( File ) };
+    auto const skin { target != nullptr ? target->skin : std::string {} }; // tekstura domyślna pliku
     for( auto const s : Entries.suspensions ) {
         auto &suspension { Suspensions[ s ] };
         apply_rename( suspension.data.name, Renames.suspensions );
         apply_rename( suspension.data.pull_from, Renames.suspensions );
         suspension.file = File;
-        suspension.skin = ( suspension.data.skin.empty() ? target->skin : suspension.data.skin );
+        suspension.skin = ( suspension.data.skin.empty() ? skin : suspension.data.skin );
     }
     forget_suspension_names();
 }
