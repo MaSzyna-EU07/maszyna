@@ -59,10 +59,7 @@ struct Trait {
 	bool signalling::Head::*member;
 	bool value;
 };
-constexpr std::array traits{Trait{"entry", &signalling::Head::entry, true},
-                            Trait{"exit", &signalling::Head::exit, true},
-                            Trait{"exittoblock", &signalling::Head::exitToAutomaticBlock, true},
-                            Trait{"lastautomatic", &signalling::Head::lastAutomatic, true},
+constexpr std::array traits{Trait{"lastautomatic", &signalling::Head::lastAutomatic, true},
                             Trait{"fouraspects", &signalling::Head::fourAspectBlock, true},
                             Trait{"shunting", &signalling::Head::shunting, true},
                             Trait{"freightmaypass", &signalling::Head::freightMayPassAtStop, true},
@@ -103,6 +100,7 @@ enum place : std::size_t {
 	headingAt,
 	kindAt,
 	systemAt,
+	placeAt,
 	lampsAt,
 	stripesAt,
 	armsAt,
@@ -111,6 +109,7 @@ enum place : std::size_t {
 	speedPlateAt,
 	distanceAt,
 	refersToAt,
+	tellsAt,
 	modelsAt,
 	overridesAt,
 	fieldCount
@@ -127,6 +126,7 @@ constexpr std::array signal_fields{
     Measured(MakeField("heading", FieldKind::real, "the way the signal faces"), "degrees"),
     Choosing("kind", kind_words, "what the signal is"),
     Optional(MakeField("system", FieldKind::text, "the signalling system; none for pl.ie1")),
+    Optional(MakeField("place", FieldKind::text, "where a main signal stands: entry (a route signal too), exit, or none where it isn't told")),
     Optional(MakeField("lamps", FieldKind::text, "the lamps from the top, by the letters of the system")),
     Optional(MakeField("stripes", FieldKind::text, "the light stripes under the lamps, by the letters of the system")),
     Optional(MakeField("arms", FieldKind::integer, "the arms of a semaphore, or of a disc one less than its positions: 0 to 2")),
@@ -135,6 +135,7 @@ constexpr std::array signal_fields{
     Optional(Measured(MakeField("speed plate", FieldKind::integer, "the speed of the indicator which is a plate"), "km/h")),
     Optional(Measured(MakeField("distance", FieldKind::real, "from a warning disc to what it warns of; none for 500"), "m")),
     Optional(Naming("refers to", "signal", "the signal the template of this one names: the next one, or the one a disc tells of")),
+    Listed(Naming("tells", "signal", "the warning discs and the repeaters the signal tells what it shows")),
     Listed(Grouping("models", model_fields, "the model instances the signal lights")),
     Listed(Grouping("overrides", override_fields, "what the signal writes and lights in its own way for an aspect"))};
 static_assert(signal_fields.size() == fieldCount);
@@ -253,14 +254,29 @@ bool readOverride(Properties &words, Value &list) {
 	return true;
 }
 
+// a signal told what this one shows: tells <signal>
+bool readTold(Properties &words, Value &list) {
+	Value told;
+	if (false == words.Text(told))
+		return false;
+	list.items.push_back(std::move(told.items.front()));
+	return true;
+}
+
+// the properties a signal may have more than one of
+constexpr bool repeated(place const field) {
+	return field == tellsAt || field == modelsAt || field == overridesAt;
+}
+
 // the keyword of the property of each field, by its place
 struct Property {
 	std::string_view word;
 	place field;
 };
-constexpr std::array properties{Property{"kind", kindAt},           Property{"system", systemAt},         Property{"lamps", lampsAt},       Property{"stripes", stripesAt},
+constexpr std::array properties{Property{"kind", kindAt},           Property{"system", systemAt},         Property{"place", placeAt},       Property{"lamps", lampsAt},       Property{"stripes", stripesAt},
                                 Property{"arms", armsAt},           Property{"traits", traitListAt},      Property{"speeds", speedsAt},     Property{"speedplate", speedPlateAt},
-                                Property{"distance", distanceAt},   Property{"refersto", refersToAt},     Property{"model", modelsAt},       Property{"aspect", overridesAt}};
+                                Property{"distance", distanceAt},   Property{"refersto", refersToAt},     Property{"tells", tellsAt},       Property{"model", modelsAt},
+                                Property{"aspect", overridesAt}};
 
 bool readProperty(Properties &words, place const field, Value &into) {
 	switch (field) {
@@ -275,6 +291,8 @@ bool readProperty(Properties &words, place const field, Value &into) {
 		return words.Whole(into);
 	case distanceAt:
 		return words.Real(into);
+	case tellsAt:
+		return readTold(words, into);
 	case modelsAt:
 		return readModel(words, into);
 	case overridesAt:
@@ -290,7 +308,7 @@ std::string readSignal(std::vector<std::string> const &words, Record &record, st
 		return "not a signal with its place and heading";
 	record.form = 0;
 	record.values.assign(fieldCount, AbsentValue());
-	for (auto const list : {traitListAt, speedsAt, modelsAt, overridesAt})
+	for (auto const list : {traitListAt, speedsAt, tellsAt, modelsAt, overridesAt})
 		record.values[list] = emptyList();
 	record.values[nameAt] = TextValue(words[3]);
 	constexpr std::array numbers{std::pair{1, maxRangeAt}, std::pair{2, minRangeAt}, std::pair{5, xAt}, std::pair{6, yAt}, std::pair{7, zAt}, std::pair{8, headingAt}};
@@ -305,7 +323,7 @@ std::string readSignal(std::vector<std::string> const &words, Record &record, st
 		auto const property{std::ranges::find(properties, std::string_view{word}, &Property::word)};
 		if (property == properties.end())
 			return std::format("an unknown property \"{}\"", word);
-		if (given[property->field] && property->field != modelsAt && property->field != overridesAt)
+		if (given[property->field] && false == repeated(property->field))
 			return std::format("the property {} twice", word);
 		given[property->field] = true;
 		rest.Skip();
@@ -345,6 +363,13 @@ void pushOverride(std::vector<std::string> &words, Group const &group) {
 	}
 }
 
+void pushTold(std::vector<std::string> &words, Value const &value) {
+	for (auto const &item : value.items) {
+		words.emplace_back("tells");
+		words.push_back(world_source_record::Word(item));
+	}
+}
+
 std::vector<std::string> signalWords(Record const &record) {
 	auto const &values{record.values};
 	std::vector<std::string> words{"node"};
@@ -361,7 +386,9 @@ std::vector<std::string> signalWords(Record const &record) {
 			else
 				pushOverride(words, group);
 		}
-		if (false == value.present || value.items.empty())
+		if (property.field == tellsAt)
+			pushTold(words, value);
+		if (false == value.present || value.items.empty() || property.field == tellsAt)
 			continue;
 		words.emplace_back(property.word);
 		if (property.field == kindAt)
@@ -410,6 +437,9 @@ std::vector<int> wholesOf(Value const &value) {
 signalling::Head headOf(std::vector<Value> const &values) {
 	signalling::Head head;
 	head.kind = static_cast<signalling::SignalKind>(wholeOf(values[kindAt]));
+	auto const place{values[placeAt].present ? Lowered(textOf(values[placeAt])) : std::string{}};
+	head.entry = place == "entry";
+	head.exit = place == "exit";
 	if (values[lampsAt].present)
 		head.lamps = Lowered(textOf(values[lampsAt]));
 	if (values[stripesAt].present)
@@ -452,6 +482,8 @@ PlacedSignal signalOf(Record const &record) {
 		definition.distance = realOf(values[distanceAt]);
 	if (values[refersToAt].present)
 		definition.refersTo = Lowered(textOf(values[refersToAt]));
+	for (auto const &told : values[tellsAt].items)
+		signal.tells.push_back(Lowered(std::get<std::string>(told)));
 	for (auto const &group : values[modelsAt].groups)
 		signal.models.push_back({static_cast<SignalPart>(wholeOf(group[0])), Lowered(textOf(group[1]))});
 	definition.overrides = overridesOf(values[overridesAt]);
@@ -462,7 +494,13 @@ PlacedSignal signalOf(Record const &record) {
 } // namespace
 
 world_source_record::Type const &SignalType() {
-	static world_source_record::Type const type{signal_tag, 1, "signal", "node", "signal", signal_forms, &readSignal, &signalWords, nullptr, &signalConsistent};
+	// the layout 2 has place and tells, and place in place of the traits entry, exit and exittoblock, so the numbers of the others moved.
+	// no release has the layout 1
+	static auto const type{[] {
+		world_source_record::Type made{signal_tag, 2, "signal", "node", "signal", signal_forms, &readSignal, &signalWords, nullptr, &signalConsistent};
+		made.oldest = 2;
+		return made;
+	}()};
 	return type;
 }
 
@@ -487,6 +525,12 @@ std::string ReadSignal(cParser &parser, std::string_view const name, PlacedSigna
 	auto read{signalOf(record)};
 	if (signalling::Find(read.system) == nullptr)
 		return std::format("an unknown signalling system \"{}\"", read.system);
+	if (auto const &place{read.record.values[placeAt]}; place.present) {
+		// a parameter left out where a template is placed reads as none. in the definition of a prefab a number stands for the parameter
+		if (auto const word{Lowered(textOf(place))};
+		    word != "none" && word != "entry" && word != "exit" && false == world_source_record::SlotOfWord(word).has_value())
+			return std::format("an unknown place \"{}\", neither entry nor exit", textOf(place));
+	}
 	signal = std::move(read);
 	return {};
 }

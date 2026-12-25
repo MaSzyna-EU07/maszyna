@@ -31,16 +31,14 @@ namespace
 // how often the list takes in what changed in memory: the chunks loaded, edited and drawn
 double constexpr list_refresh{0.5};
 
-enum terrain_chunk_column
-{
-	column_chunk,
-	column_file,
-	column_spacing,
-	column_triangles,
-	column_drawn,
-	column_state,
-	column_count
-};
+// the columns of the list
+int constexpr column_chunk{0};
+int constexpr column_file{1};
+int constexpr column_spacing{2};
+int constexpr column_triangles{3};
+int constexpr column_drawn{4};
+int constexpr column_state{5};
+int constexpr column_count{6};
 
 // what each column of the list holds, for the tooltips of their headers
 std::array<char const *, column_count> const column_tooltips{

@@ -415,7 +415,7 @@ ChildProcessRun RunChildProcess(std::string_view const Program, std::span<std::s
 	flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #endif
 	posix_spawnattr_setflags(&attributes, flags);
-	std::vector<std::string> strings{std::string{Program}};
+	std::vector strings{std::string{Program}};
 	strings.insert(strings.end(), Arguments.begin(), Arguments.end());
 	auto argv{pointersTo(strings)};
 	auto variables{environmentOf(Environment)};

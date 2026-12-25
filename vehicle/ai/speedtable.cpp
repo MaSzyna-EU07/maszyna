@@ -1067,9 +1067,11 @@ bool TController::tableUpdatePassedEvent( TSpeedPos &point, int const pointIndex
             return true;
         }
         case TCommandType::cm_SecuritySystemMagnet: {
-            // NOTE: magnet induction calculation presumes the driver is located in the front vehicle
-            // TBD, TODO: take into account actual position of controlled/occupied vehicle in the consist, whichever comes first
-            auto const magnetlocation { pVehicles[ VehicleEnd::front ]->physics->SecuritySystem.MagnetLocation };
+            // the magnet of the occupied vehicle, behind the head of the train by the vehicles it pushes (eu07/maszyna#592)
+            auto magnetlocation { occupied->SecuritySystem.MagnetLocation };
+            for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr && vehicle != pVehicle; vehicle = vehicle->Next() ) {
+                magnetlocation += vehicle->physics->Dim.L;
+            }
             auto const magnetrange { 1.0 };
             auto const ismagnetpassed { point.fDist < -( magnetlocation + magnetrange ) };
             if( point.fDist < -magnetlocation && (occupied->Vel > EU07_AI_NOMOVEMENT || false == ismagnetpassed) ) {
