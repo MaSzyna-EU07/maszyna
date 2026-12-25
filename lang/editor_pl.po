@@ -27189,6 +27189,14 @@ msgstr "Wróć do okna"
 msgid "Close the simulator"
 msgstr "Zamknij symulator"
 
+# a broken coupler in the driving aid and in the debug panel
+
+msgid "Repair coupler"
+msgstr "Napraw sprzęg"
+
+msgid "Coupler broken (repair it in the driving aid, F1)"
+msgstr "Sprzęg zerwany (napraw go w oknie Pomocnik, F1)"
+
 # the orders of the driver
 
 msgid "the engine plus the next vehicle"

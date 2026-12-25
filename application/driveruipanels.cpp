@@ -112,6 +112,13 @@ char state_mark( std::initializer_list<std::pair<bool, char>> const States ) {
     return '.';
 }
 
+// the driver the autopilot can be switched on for: nobody without a driver in the vehicle, or with the realistic controls outside the debug mode
+TController const *autopilot_driver() {
+    if( Global.RealisticControlMode && false == DebugModeFlag ) { return nullptr; }
+    auto const *vehicle { simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr };
+    return vehicle != nullptr ? vehicle->Mechanik : nullptr;
+}
+
 // the assignment of the driver, folded under its header
 void render_assignment( TController const &Owner ) {
     auto const assignmentheader { STR("Assignment") };
@@ -295,12 +302,32 @@ drivingaid_panel::update() {
 }
 
 void
+drivingaid_panel::render() {
+    // opened with nobody driving, the window is only as wide as its check box, and would cut the button of the repair off
+    if( is_open && m_brokenvehicle != nullptr ) {
+        ImGui::SetNextWindowSizeConstraints( { repair_width(), 0.f }, { FLT_MAX, FLT_MAX } );
+    }
+    ui_panel::render();
+}
+
+// the width of the window the button of the repair fits in: under the autopilot's check box, or next to the one which expands the panel
+float
+drivingaid_panel::repair_width() const {
+    auto const &style { ImGui::GetStyle() };
+    auto width { 2.f * ( style.WindowPadding.x + style.FramePadding.x ) + ImGui::CalcTextSize( STR_C( "Repair coupler" ) ).x };
+    if( autopilot_driver() == nullptr ) {
+        width += ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
+    }
+    return std::ceil( width );
+}
+
+void
 drivingaid_panel::render_contents() {
     ImGui::Checkbox(STR_C("expand"), &is_expanded);
 
     ImGui::SameLine();
 
-    if (auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr; driver && (false == Global.RealisticControlMode || DebugModeFlag)) {
+    if (auto const *driver = autopilot_driver(); driver != nullptr) {
         bool autopilot = driver->AIControllFlag();
         if (ImGui::Checkbox(STR_C("autopilot"), &autopilot)) {
             command_relay commandrelay;
@@ -1785,7 +1812,7 @@ debug_panel::update_section_coupler( std::vector<text_line> &Output ) {
         std::format( "Stretch: {:.1f} mm, stop: {}, overloaded for {:.1f} s", state.elongation * 1000.0, coupler_stop_name( state.stop ), coupler.stretch_duration ),
         Global.UITextColor );
     if( coupler.broken ) {
-        Output.emplace_back( "Coupler broken (repair it in the driving aid, F1)", glm::vec4( 1.f, 0.25f, 0.25f, 1.f ) );
+        Output.emplace_back( STR( "Coupler broken (repair it in the driving aid, F1)" ), glm::vec4( 1.f, 0.25f, 0.25f, 1.f ) );
     }
 }
 

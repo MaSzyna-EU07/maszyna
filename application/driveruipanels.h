@@ -26,9 +26,12 @@ public:
     {}
 
     void update() override;
+    void render() override;
     void render_contents() override;
 
 private:
+// methods
+    float repair_width() const;
 // members
     std::array<char, 256> m_buffer;
     // the broken coupler next to the camera, which the panel offers to repair: the vehicle and its end
