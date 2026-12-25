@@ -50,6 +50,11 @@ bool TController::has_bank_order() const {
 void TController::begin_banking() {
 
     primary( false );
+    if( false == aiControlled ) {
+        // the player in the bank engine works it himself, only the train isn't his
+        banks = false;
+        return;
+    }
     ZeroLocalBrake();
     occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos( bh_NP ) ); // the brake valve cut out
     BrakeLevelSet( occupied->brakes.HandlePosition() );
@@ -126,9 +131,8 @@ void TController::bank_power( TController const &Leader ) {
     view.velocity = occupied->Vel;
     view.limit = min_speed( Leader.VelDesired, fVelMax );
     VelDesired = view.limit; // the steps of the controller go by it
-    // the force on the wheels tells it of an ai and a human leader alike
-    constexpr double pulls{ 5000.0 }; // [N]
-    view.leader_pulls = std::abs( Leader.mvControlling->Ft() ) > pulls && Leader.mvControlling->MainCtrlPowerPos() > 0;
+    // the force on the wheels tells it of an ai and a human leader alike, whatever the kind of the power controller
+    view.leader_pulls = banking::leader_pulls( Leader.mvControlling->Ft(), Leader.mvControlling->V() );
     view.cylinder = occupied->brakes.cylinderPressure;
     view.pipe_drop = std::max( 0.0, occupied->brakes.driverValve->GetRP() - occupied->brakePipe.Pressure() );
     auto const end{ train_end( *occupied ) };

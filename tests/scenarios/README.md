@@ -855,6 +855,10 @@ is under 3 bar (`brake_releaser::decide`): both charge the pipe, leave (20 km/h 
 Przystanek after 1392 m. `test.standstill 900` keeps the standing from ending the test, and the cases end at 820 s,
 after the stop and before the next leg.
 
+`et22_coal_td_bank_engine` (eu07/maszyna#49): a second ET22 couples to a coal train on a gradient of 10 per mille and helps
+to push it from one signal to the next, where it comes off. `snapshot_td_bank_engine` takes a simulation snapshot while it
+pushes: its driver has to go on banking in the simulation loaded from it.
+
 `eu07_coaches_td_bank_standing_wagons` (fragment `td_bank_standing_wagons.scn`, eu07/maszyna#589): an EU07 couples to three
 coaches and pushes them on under `Bank` to two wagons standing on the line. It stops 44 m in front of them, after 886 m; with the
 distances left of the coupling it ran into them, after 928 m.

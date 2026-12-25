@@ -11,8 +11,16 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/banking.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace banking {
+
+bool leader_pulls(double const Force, double const Velocity) {
+
+	constexpr double pulls{5000.0}; // [N] less is no pull to follow
+	constexpr double starting{1.5}; // [m/s]
+	return std::abs(Force) > pulls && (std::abs(Velocity) < starting || Force * Velocity > 0.0);
+}
 
 action decide(view const &View) {
 

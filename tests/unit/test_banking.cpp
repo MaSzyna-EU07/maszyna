@@ -39,6 +39,16 @@ TEST_CASE("banking: the bank engine pushes while the leader pulls, and starts wi
 	CHECK(banking::decide(view) == action::power_off);
 }
 
+TEST_CASE("banking: the leader pulls by the force on its wheels, not by its electrodynamic brake") {
+	CHECK(banking::leader_pulls(100e3, 10.0));
+	CHECK(banking::leader_pulls(-100e3, -10.0)); // the other way
+	CHECK_FALSE(banking::leader_pulls(-100e3, 10.0)); // the brake
+	CHECK_FALSE(banking::leader_pulls(100e3, -10.0));
+	CHECK_FALSE(banking::leader_pulls(1e3, 10.0)); // coasting
+	CHECK(banking::leader_pulls(100e3, 0.0)); // at the start
+	CHECK(banking::leader_pulls(100e3, -0.3)); // and rolling back in it
+}
+
 TEST_CASE("banking: the power goes off with the brake of the train") {
 	auto view{pushing()};
 	view.pipe_drop = 0.5; // the pipe falls before the cylinders fill

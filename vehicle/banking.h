@@ -32,6 +32,11 @@ enum class action {
 	push // a step of the controller up
 };
 
+// whether the leading engine pulls, by the force on its wheels: Force [N] and Velocity [m/s] along the axis of the vehicle.
+// a force against the motion is that of its electrodynamic brake, but for a train barely moving, which may roll back a little
+// as it starts
+bool leader_pulls(double Force, double Velocity);
+
 // what to do with the power controller now
 action decide(view const &View);
 
