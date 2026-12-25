@@ -935,15 +935,17 @@ void editor_mode::nmt_track_captured(TTrack const &Track)
 {
 	auto &state{m_nmt_state};
 	// the name of the first change waiting: that's where the formation still lies
-	if (false == state.restoring && Track.name().empty() && false == Track.m_paths.empty() && m_streamer.active())
-		state.formations_kept.try_emplace(&Track, formation_name(Track));
+	if (state.restoring || false == Track.name().empty() || Track.m_paths.empty() || false == m_streamer.active())
+		return;
+	if (auto const found{state.formations_kept.find(&Track)}; found == state.formations_kept.end() || found->second.uuid != Track.uuid)
+		state.formations_kept.insert_or_assign(&Track, nmt_state::formation_kept{formation_name(Track), Track.uuid});
 }
 
 std::string editor_mode::nmt_formation_kept(TTrack const &Track) const
 {
 	auto const &kept{m_nmt_state.formations_kept};
 	auto const found{kept.find(&Track)};
-	return found != kept.end() ? found->second : formation_name(Track);
+	return found != kept.end() && found->second.uuid == Track.uuid ? found->second.name : formation_name(Track);
 }
 
 bool editor_mode::nmt_has_formation(TTrack const &Track) const
@@ -956,14 +958,19 @@ void editor_mode::nmt_carry_formations(std::vector<TTrack *> const *Only)
 {
 	auto &kept{m_nmt_state.formations_kept};
 	std::map<std::string, std::string, std::less<>> moved;
-	std::erase_if(kept, [&](auto const &Entry) {
-		auto const &[track, name]{Entry};
+	std::unordered_set<TTrack const *> waiting;
+	// by the tracks of the scenery: the ones kept may be deleted since, with a region let go of while driving (world.regions)
+	for (auto const *track : simulation::Paths.sequence())
+	{
+		auto const found{track != nullptr ? kept.find(track) : kept.end()};
+		if (found == kept.end() || found->second.uuid != track->uuid)
+			continue;
 		if (Only != nullptr && std::ranges::find(*Only, track) == Only->end())
-			return false;
-		if (auto now{formation_name(*track)}; false == track->m_editorremoved && now != name)
-			moved.try_emplace(name, std::move(now));
-		return true;
-	});
+			waiting.insert(track);
+		else if (auto now{formation_name(*track)}; false == track->m_editorremoved && now != found->second.name)
+			moved.try_emplace(found->second.name, std::move(now));
+	}
+	std::erase_if(kept, [&waiting](auto const &Entry) { return false == waiting.contains(Entry.first); });
 	auto const carried{formation_names::carry(m_streamer.modifiers(), moved)};
 	m_streamer.remove_modifiers(carried.gone);
 	m_streamer.rename_modifiers(carried.renamed);
