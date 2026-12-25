@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
 
+#include <utility>
+
 glm::vec2 circle_to_square( glm::vec2 const &Point, int const Roundness = 0 ) {
 
     // Determine the theta angle
