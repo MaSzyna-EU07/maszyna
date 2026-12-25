@@ -466,8 +466,8 @@ void editor_mode::render_straight_tools(editor_track::straight const &line)
 		List.AddCircleFilled(at(Low, High, 0.5f, 0.8f), 2.5f, IM_COL32(230, 90, 70, 255));
 	});
 	ImGui::SameLine(0.0f, gap);
-	bool const member{in_straight_set(line)};
-	if (sketch_tile("##group", member ? STR_C("Leave the group") : STR_C("Move with others"), member, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+	if (bool const member{in_straight_set(line)};
+	    sketch_tile("##group", member ? STR_C("Leave the group") : STR_C("Move with others"), member, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
 		List.AddLine(at(Low, High, 0.0f, 0.2f), at(Low, High, 1.0f, 0.2f), Line, 2.0f);
 		List.AddLine(at(Low, High, 0.0f, 0.8f), at(Low, High, 1.0f, 0.8f), Line, 2.0f);
 		for (auto const x : {0.3f, 0.7f})

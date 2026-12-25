@@ -263,7 +263,7 @@ int writeScenarioIndex(std::string_view const sceneryFolder, std::string_view co
 	std::ofstream output{std::string{target}, std::ios_base::binary | std::ios_base::trunc};
 	auto const written{output.is_open() && output.write(text.data(), static_cast<std::streamsize>(text.size())).good()};
 	if (false == written)
-		std::fprintf(stderr, "%s\n", std::format("the index \"{}\" can't be written to \"{}\"", file, target).c_str());
+		std::fprintf(stderr, "%s\n", std::format(R"(the index "{}" can't be written to "{}")", file, target).c_str());
 	fflush(stderr);
 	return written ? 0 : 1;
 }

@@ -2489,8 +2489,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// reads the drives from the include bank once it changes; Wait: for the templates being looked for. true if it read them
 	bool scan_switch_drives(bool Wait = true);
 	std::string switch_name_for_new() const;
-	bool place_switch_drive(TTrack &Switch);
-	bool flip_switch_drive(TTrack &Switch);
+	bool place_switch_drive(TTrack const &Switch);
+	bool flip_switch_drive(TTrack const &Switch);
 	void advance_switch_name();
 	void join_last_steps();
 	bool render_switch_drive_choice();

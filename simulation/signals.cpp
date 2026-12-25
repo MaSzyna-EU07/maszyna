@@ -83,7 +83,7 @@ bool SignalTable::Add(world_source_signal::PlacedSignal Placed)
 		if (auto const green{signalling::ReadAlias("s2", *system, Placed.definition.head)}; green.has_value())
 			network->Ask(name, green->request, Timer::GetTime());
 	}
-	m_signals.try_emplace(name, Entry{std::move(Placed), system, network.get()});
+	m_signals.try_emplace(name, std::move(Placed), system, network.get());
 	return true;
 }
 
@@ -300,7 +300,7 @@ SignalEvent::SignalEvent(std::string Signal, std::string Alias) : m_signal{std::
 void SignalEvent::run_()
 {
 	if (false == Signals.AskByAlias(m_signal, m_alias))
-		ErrorLog(std::format("Bad event: \"{}\", the signal \"{}\" can't show that aspect now", m_name, m_signal));
+		ErrorLog(std::format(R"(Bad event: "{}", the signal "{}" can't show that aspect now)", m_name, m_signal));
 }
 
 } // namespace simulation

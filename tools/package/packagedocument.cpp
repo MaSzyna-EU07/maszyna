@@ -398,9 +398,11 @@ fs::path FreePath(fs::path const &base, std::string_view const suffix) {
 	std::error_code error;
 	auto path{base};
 	path += suffix;
-	for (auto number = 2; fs::exists(path, error); ++number) {
+	auto number{2};
+	while (fs::exists(path, error)) {
 		path = base;
 		path += std::format("-{}{}", number, suffix);
+		++number;
 	}
 	return path;
 }
@@ -945,8 +947,7 @@ Document::Contents Document::Count() const {
 
 std::string Document::StoredRegion(std::size_t const region, world_source::StoredRegion &result) const {
 	std::string bytes;
-	auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}};
-	if (false == readBytes(file, bytes))
+	if (auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}}; false == readBytes(file, bytes))
 		return std::format("\"{}\" can't be read", PathText(file));
 	return world_source::ReadStoredRegion(bytes, result);
 }

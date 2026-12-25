@@ -170,7 +170,8 @@ TEST_CASE("what a load writes itself is seen in the same load: the trees, the po
 		~converting() { Global.iConvertModels = before; }
 		converting(converting const &) = delete;
 		converting &operator=(converting const &) = delete;
-	} const convertmodels;
+	};
+	converting const convertmodels;
 	// the folders the writes go to listed before them
 	CHECK(FileExists("dynamic/pkp/ep07/EP07.mmd"));
 	CHECK(FileExists("models/linia/slup.t3d"));
@@ -254,7 +255,8 @@ TEST_CASE("with file.loadcache no a load in play looks for every file on the dis
 		}
 		settings(settings const &) = delete;
 		settings &operator=(settings const &) = delete;
-	} const kept;
+	};
+	settings const kept;
 	Global.test.enabled = false;
 	Global.editor_session = false;
 	Global.file_loadcache = true;

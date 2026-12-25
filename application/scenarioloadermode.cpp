@@ -228,7 +228,7 @@ bool scenarioloader_mode::update() {
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).
 	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry. the interface
 	// of this mode is always the loader's, made in the constructor
-	m_userinterface->set_progress(std::string{});
+	m_userinterface->set_progress(std::string_view{});
 	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
 	m_closing = 1;
 
