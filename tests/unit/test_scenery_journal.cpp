@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "letgo.h"
 #include "scratch.h"
 #include "editor/sceneryJournal.hpp"
 #include "utilities/utilities.h"
@@ -442,33 +443,37 @@ TEST_CASE("scenery journal: the files a save writes by itself are found by their
 #ifdef _WIN32
 TEST_CASE("scenery journal: the list of the files waiting for a version, held a moment by another program, still gets the names of a save")
 {
-	ScratchFolder folder;
-	save(folder.path, {{"a.scm", "a"}});
-	auto const list{scenery_journal::HistoryFolder(folder.path / "test.scn") / "waiting.txt"};
-	// read by another program as a virus scanner does, which lets others read and write it but not replace it
-	auto const held{CreateFileW(list.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
-	REQUIRE(held != INVALID_HANDLE_VALUE);
-	std::jthread const release{[held] {
-		std::this_thread::sleep_for(std::chrono::milliseconds{200});
-		CloseHandle(held);
-	}};
-	save(folder.path, {{"b.scm", "b"}});
-	CHECK(scenery_journal::Waiting(folder.path / "test.scn") == std::vector<std::string>{"a.scm", "b.scm"});
+	test::until_let_go_in_time([] {
+		ScratchFolder folder;
+		save(folder.path, {{"a.scm", "a"}});
+		auto const list{scenery_journal::HistoryFolder(folder.path / "test.scn") / "waiting.txt"};
+		// read by another program as a virus scanner does, which lets others read and write it but not replace it
+		auto const held{CreateFileW(list.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+		REQUIRE(held != INVALID_HANDLE_VALUE);
+		test::let_go_later release{[held] { CloseHandle(held); }};
+		save(folder.path, {{"b.scm", "b"}});
+		if (false == release.in_time())
+			return false;
+		CHECK(scenery_journal::Waiting(folder.path / "test.scn") == std::vector<std::string>{"a.scm", "b.scm"});
+		return true;
+	});
 }
 
 TEST_CASE("scenery journal: the list of the files waiting for a version, held a moment so that it can't be read, keeps the names it has")
 {
-	ScratchFolder folder;
-	save(folder.path, {{"a.scm", "a"}});
-	auto const list{scenery_journal::HistoryFolder(folder.path / "test.scn") / "waiting.txt"};
-	auto const held{CreateFileW(list.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
-	REQUIRE(held != INVALID_HANDLE_VALUE);
-	std::jthread const release{[held] {
-		std::this_thread::sleep_for(std::chrono::milliseconds{200});
-		CloseHandle(held);
-	}};
-	save(folder.path, {{"b.scm", "b"}});
-	CHECK(scenery_journal::Waiting(folder.path / "test.scn") == std::vector<std::string>{"a.scm", "b.scm"});
+	test::until_let_go_in_time([] {
+		ScratchFolder folder;
+		save(folder.path, {{"a.scm", "a"}});
+		auto const list{scenery_journal::HistoryFolder(folder.path / "test.scn") / "waiting.txt"};
+		auto const held{CreateFileW(list.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+		REQUIRE(held != INVALID_HANDLE_VALUE);
+		test::let_go_later release{[held] { CloseHandle(held); }};
+		save(folder.path, {{"b.scm", "b"}});
+		if (false == release.in_time())
+			return false;
+		CHECK(scenery_journal::Waiting(folder.path / "test.scn") == std::vector<std::string>{"a.scm", "b.scm"});
+		return true;
+	});
 }
 #endif
 
