@@ -381,7 +381,7 @@ void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_tra
 			continue;
 		}
 		Removed.erase(gone);
-		std::erase_if(States, [&](auto const &Entry) { return Entry.first == *made; });
+		std::erase_if(States, [made](auto const &Entry) { return Entry.first == *made; });
 		made = Created.erase(made);
 	}
 	if (States.empty() && Created.empty() && Removed.empty())
@@ -3772,5 +3772,5 @@ void editor_mode::draw_build_overlay() const
 		draw_detour_overlay(projection, drawlist);
 	if ((m_point_drag.moved || (m_track_gizmo_using && m_track_point.valid())) && editor_track::is_end(m_track_point.kind) && m_track_drag_points.empty())
 		if (auto const *track{selected_track()}; track != nullptr)
-			draw_free_ends(track, track->iCategoryFlag & 15, std::vector<TTrack const *>(m_track_drag.begin(), m_track_drag.end()));
+			draw_free_ends(track, track->iCategoryFlag & 15, m_track_drag);
 }
