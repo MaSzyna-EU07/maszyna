@@ -62,4 +62,17 @@ decision decide(conditions const &State) {
 	return result;
 }
 
+bool holds_overcharged(overcharge_conditions const &State) {
+	if (State.pipe_pressure - State.valve_pressure <= -0.1) {
+		return false; // the pipe is still being filled
+	}
+	auto const excess{State.control_pressure - State.pipe_pressure};
+	if (State.cylinder_pressure >= 0.4 && excess > 0.12) { // UIC: a fixed 0.04
+		return true;
+	}
+	// the electrodynamic brake goes off only at 0.25 bar (InductionMotorDynamicBrakeFlag()), which the distributor holds with
+	// a little over 0.1 bar of excess
+	return State.electrodynamic_brake && State.electrodynamic_pressure > 0.25 && excess > 0.1;
+}
+
 } // namespace brake_releaser

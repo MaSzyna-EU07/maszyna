@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "physics/brakes.h"
 #include "vehicle/brakereleaser.h"
 
 // when the AI works the brake releaser of its locomotive (TController::control_releaser). in stage 3 of uncoupling
@@ -128,4 +129,82 @@ TEST_CASE("brake releaser: a train charging its brakes standing gets an empty pi
 	auto const charging{brake_releaser::decide(state)};
 	CHECK_FALSE(charging.actuate);
 	CHECK_FALSE(charging.fill_pipe);
+}
+
+// the Vectron of tomaszewo_eie1411: its pipe filled up at a start fed the control reservoir to 5.2 bar, and a light
+// application a few minutes later let the pipe go back to 5.0 bar at once. the distributor held 0.44 bar of the brake, the
+// electrodynamic brake took it over with the cylinders empty, and the motors braked against the full power asked for
+TEST_CASE("brake releaser: an overcharged vehicle held by its electrodynamic brake alone is let go") {
+	brake_releaser::overcharge_conditions state{
+	    .cylinder_pressure = 0.004, .electrodynamic_pressure = 0.4366, .pipe_pressure = 4.997, .valve_pressure = 5.0, .control_pressure = 5.18, .electrodynamic_brake = true};
+	CHECK(brake_releaser::holds_overcharged(state));
+
+	// standing: the cylinders take a brake under 0.4 bar back, and the electrodynamic one still holds the power off
+	state.cylinder_pressure = 0.3;
+	state.electrodynamic_pressure = 0.3;
+	state.control_pressure = 5.126;
+	CHECK(brake_releaser::holds_overcharged(state));
+
+	SUBCASE("not with the electrodynamic brake off") {
+		state.electrodynamic_brake = false;
+		CHECK_FALSE(brake_releaser::holds_overcharged(state));
+	}
+	SUBCASE("not while the pipe is still being filled") {
+		state.pipe_pressure = 4.8;
+		CHECK_FALSE(brake_releaser::holds_overcharged(state));
+	}
+	SUBCASE("not with the control reservoir charged as the pipe is: that brake is just going off") {
+		state.control_pressure = 5.0;
+		CHECK_FALSE(brake_releaser::holds_overcharged(state));
+	}
+}
+
+TEST_CASE("brake releaser: an overcharged vehicle held by its brake cylinders is let go as before") {
+	brake_releaser::overcharge_conditions state{.cylinder_pressure = 0.4, .pipe_pressure = 5.0, .valve_pressure = 5.0, .control_pressure = 5.13};
+	CHECK(brake_releaser::holds_overcharged(state));
+	state.cylinder_pressure = 0.39;
+	CHECK_FALSE(brake_releaser::holds_overcharged(state));
+	state.cylinder_pressure = 1.0;
+	state.control_pressure = 5.11;
+	CHECK_FALSE(brake_releaser::holds_overcharged(state));
+}
+
+// the distributor itself, as the driver finds it: held on for good after the overcharge, let go by the releaser
+TEST_CASE("brake releaser: the EStED distributor overcharged keeps the electrodynamic brake on until the releaser is used") {
+	constexpr double step{0.01};
+	TEStED valve{3.7, 0.127, 0.04, 125.0, 8, bdelay_P, bp_D2, 4, 4};
+	valve.Init(5.0, 5.0, 3.5, 0.0, bdelay_P);
+	valve.PLC(90000.0); // no weighing valve: the whole of the brake
+	valve.SetED(1.0); // the electrodynamic brake does it all: the cylinders stay empty
+	auto const run = [&valve](double const Pipe, double const Seconds) {
+		for (auto time{0.0}; time < Seconds; time += step) {
+			valve.GetPF(Pipe, step, 40.0);
+			valve.GetHPFlow(9.0, step);
+		}
+	};
+	auto const held = [&valve]() {
+		return brake_releaser::holds_overcharged(
+		    {.cylinder_pressure = valve.GetBCP(), .electrodynamic_pressure = valve.GetEDBCP(), .pipe_pressure = 5.0, .valve_pressure = 5.0, .control_pressure = valve.GetCRP(), .electrodynamic_brake = true});
+	};
+	run(5.2, 600.0);
+	REQUIRE(valve.GetCRP() > 5.15);
+	run(4.7, 4.0);
+	run(5.0, 300.0);
+	CHECK(valve.GetBCP() < 0.1);
+	CHECK(valve.GetEDBCP() > 0.25);
+	CHECK(held());
+
+	// the driver looks at it a few times a second
+	auto ticks{0};
+	while (held() && ticks < 50) {
+		valve.Releaser(1);
+		run(5.0, 0.5);
+		valve.Releaser(0);
+		run(5.0, 0.5);
+		++ticks;
+	}
+	CHECK(ticks < 5);
+	run(5.0, 10.0);
+	CHECK(valve.GetEDBCP() < 0.1);
+	CHECK(valve.GetCRP() > 4.5); // and it can brake again
 }
