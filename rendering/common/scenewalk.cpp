@@ -1444,6 +1444,237 @@ scene::bounding_area scene_walk::Bucket_Area( scene::basic_cell::instance_bucket
 	return scene::bounding_area{ Bucket.cache->recordcenter, static_cast<float>( 1.001 * Bucket.cache->recordlocationradius + 0.5 ) };
 }
 
+namespace
+{
+
+// how many slots of distance the instances of a lod band are ordered in by Render_Instanced()
+int constexpr distanceslots { 16 };
+
+} // namespace
+
+// what the steps of Render_Instanced() share
+struct scene_walk::instanced_batch
+{
+	TModel3d *model;
+	glm::mat4 view_matrix; // the camera view (scene root)
+	bool lit; // a model with numbered lights (gfx.instancedlights): each instance animates its lights, and their state goes with its matrix
+	bool fades; // the model crossfades its levels
+	bool fadesin; // and its instances in a fade are drawn again by the levels they fade to
+	std::size_t bandcount;
+	float castersize; // the instances too small to cast a sun shadow (Shadow_Caster_Radius())
+	TAnimModel *instance { nullptr }; // the first instance drawn; its RaPrepare() and material serve the whole bucket
+	material_data const *material { nullptr };
+	float farthest_distancesquared { 0.f };
+};
+
+// the bounds of the ranges of the submodels gathered in m_instance_lodbounds. returns: whether any piece of the model can get into the
+// map of the shadows, true in the other passes
+bool scene_walk::collectInstanceLodBounds( TModel3d const *Model, material_handle const *Skins )
+{
+	bool castsshadow { m_renderpass.draw_mode != rendermode::shadows };
+	m_instance_lodbounds.clear();
+	m_instance_lodpending.clear();
+	m_instance_lodpending.push_back( Model->Root );
+	while( false == m_instance_lodpending.empty() ) {
+		auto const *submodel = m_instance_lodpending.back();
+		m_instance_lodpending.pop_back();
+		if( submodel == nullptr ) { continue; }
+		if( submodel->fSquareMinDist > 0.f ) { m_instance_lodbounds.emplace_back( submodel->fSquareMinDist ); }
+		if( submodel->fSquareMaxDist < std::numeric_limits<float>::max() ) { m_instance_lodbounds.emplace_back( submodel->fSquareMaxDist ); }
+		if( ( false == castsshadow ) && ( submodel->eType < TP_ROTATOR ) ) {
+			auto const material { drawnMaterial( submodel->m_material, Skins ) };
+			castsshadow = ( walk_material_data( material ).shadow_rank <= Global.gfx_shadow_rank_cutoff );
+		}
+		m_instance_lodpending.push_back( submodel->Child );
+		m_instance_lodpending.push_back( submodel->Next );
+	}
+	return castsshadow;
+}
+
+// the squared distance an instance is drawn at in the pass, by its record, or none when it's culled: out of sight, out of its range, or
+// too small
+std::optional<double> scene_walk::visibleInstanceDistance( scene::basic_cell::instance_record const &record, glm::dvec3 const &location, float const castersize ) const
+{
+	if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ location, record.radius } ) ) { return std::nullopt; }
+
+	double distancesquared;
+	switch( m_renderpass.draw_mode ) {
+	case rendermode::shadows:
+		distancesquared = glm::length2( ( location - m_renderpass.viewport_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
+		break;
+	case rendermode::reflections:
+		distancesquared = glm::length2( location - m_renderpass.pass_camera.position() );
+		if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) { return std::nullopt; }
+		distancesquared += sq( EU07_REFLECTIONFIDELITYOFFSET );
+		break;
+	default:
+		distancesquared = glm::length2( ( location - m_renderpass.pass_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
+		break;
+	}
+	if( ( distancesquared < record.rangesquaredmin )
+	 || ( distancesquared >= record.rangesquaredmax ) ) { return std::nullopt; }
+
+	if( auto const drawdistancethreshold { m_renderpass.draw_range + 250 }; distancesquared > sq( drawdistancethreshold ) ) { return std::nullopt; }
+
+	if( auto const radiussquared { record.radius * record.radius }; ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+	 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { return std::nullopt; }
+	if( ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( record.radius < castersize ) ) { return std::nullopt; }
+	return distancesquared;
+}
+
+// the first instance drawn prepares the model for all of them
+void scene_walk::prepareInstancedBatch( instanced_batch &Batch, TAnimModel *instance )
+{
+	Batch.instance = instance;
+	if( Batch.lit ) {
+		instance->RaPrepareInstanced();
+		light_parts_of( *Batch.model );
+	}
+	else {
+		instance->RaPrepare();
+	}
+	Batch.material = instance->Material();
+}
+
+// the camera-space root transform of an instance, with the bits of its lights
+glm::mat4 scene_walk::instancedModelview( instanced_batch const &Batch, scene::basic_cell::instance_record const &record, glm::dvec3 const &location, std::uint32_t const lightbits ) const
+{
+	// Build the camera-relative root modelview for this instance:
+	//   mv = view * translate(instance_pos - camera_pos) * rotate(instance_angles) * scale(m_scale)
+	// The rotation and scale part comes from the record, the translation goes into its last
+	// column. The scale is folded in so the GPU-instanced path produces visually identical output
+	// to the regular per-instance path; the shader applies it via effective_modelview = instance_mv * model_local.
+	// the w of the columns of the record carry the light word of a lit instance (Refresh_Light_Records()) and the rails of the
+	// dust, not a part of the transform: they're zeroed here as instance_cull.comp does, or view * root would be sheared by
+	// them, and go into the bottom row of the modelview below
+	glm::vec3 const offset { location - m_renderpass.pass_camera.position() };
+	glm::mat4 const root {
+		glm::vec4{ glm::vec3{ record.rotationscale[ 0 ] }, 0.f },
+		glm::vec4{ glm::vec3{ record.rotationscale[ 1 ] }, 0.f },
+		glm::vec4{ glm::vec3{ record.rotationscale[ 2 ] }, 0.f },
+		glm::vec4( offset, 1.f ) };
+	auto modelview { Batch.view_matrix * root };
+	if( Batch.lit ) {
+		// the light state in the element [0][3], which is 0 in an affine matrix (effective_modelview() of the shaders)
+		modelview[ 0 ][ 3 ] = std::bit_cast<float>( lightbits );
+	}
+	if( record.rotationscale[ 1 ].w > 0.5f ) {
+		// the rails of the dust in the bottom row of the matrix (effective_modelview() in common.glsl takes it out): 1, and their
+		// height relative to the camera, world space
+		modelview[ 1 ][ 3 ] = 1.f;
+		modelview[ 2 ][ 3 ] = offset.y + record.rotationscale[ 2 ].w;
+	}
+	return modelview;
+}
+
+// adds an instance of a bucket to the ones drawn (m_instance_survivors), unless it's culled
+void scene_walk::addInstanceSurvivor( instanced_batch &Batch, queued_instance const &queued )
+{
+	auto const &record { queued.bucket->cache->records[ queued.index ] };
+	// instances which lost their instanceable status after being bucketed (animation or skin
+	// assigned by an event) are drawn by the per-node path
+	if( ( record.flags & scene::basic_cell::instance_instanceable ) == 0 ) { return; }
+	if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { return; }
+	glm::dvec3 const location { queued.bucket->cache->recordorigin + glm::dvec3{ record.position } };
+	auto const drawndistance { visibleInstanceDistance( record, location, Batch.castersize ) };
+	if( false == drawndistance.has_value() ) { return; }
+
+	auto *instance { queued.bucket->instances[ queued.index ] };
+	if( Batch.instance == nullptr ) {
+		prepareInstancedBatch( Batch, instance );
+	}
+	std::uint32_t lightbits { 0 };
+	if( Batch.lit ) {
+		instance->RaAnimate( m_framestamp );
+		lightbits = instance->instance_light_bits();
+	}
+
+	auto const distance { static_cast<float>( *drawndistance ) };
+	Batch.farthest_distancesquared = std::max( Batch.farthest_distancesquared, distance );
+	auto modelview { instancedModelview( Batch, record, location, lightbits ) };
+	auto const band { static_cast<std::uint32_t>( std::ranges::upper_bound( m_instance_lodbounds, distance ) - m_instance_lodbounds.begin() ) };
+	// how far the tree is through the crossfade before the bound of its band, where a tree has no rails (lod_fade.glsl)
+	auto const fade { ( Batch.fadesin && ( band < m_instance_lodbounds.size() ) ) ? trees::lod_fade( distance, m_instance_lodbounds[ band ] ) : 0.f };
+	if( fade > 0.f ) {
+		modelview[ 2 ][ 3 ] = fade;
+	}
+	m_instance_survivors.emplace_back(modelview, distance, band);
+	if( fade > 0.f ) {
+		m_instance_survivors.emplace_back(modelview, distance, static_cast<std::uint32_t>( Batch.bandcount + band ));
+	}
+}
+
+// orders the instances drawn by their lod bands and distances: their transforms in m_instance_modelviews, the starts of the slots in
+// m_instance_bandstarts, the distance each band is drawn at in m_instance_banddistances
+void scene_walk::sortInstanceSurvivors( instanced_batch const &Batch, std::size_t const walkcount )
+{
+	// group the modelviews by lod band into a contiguous array, for the upload. every distance in
+	// a band selects the same lod; the nearest one represents the band.
+	// within a band the instances are additionally ordered roughly near-to-far, in distance slots. dense
+	// alpha tested foliage then gets the most out of the early depth test, as the nearest instances fill
+	// the depth buffer first and hide the fragments of those behind them before they get shaded.
+	// both levels are done with a single counting sort, linear in the instance count
+	auto const keycount { walkcount * distanceslots };
+	auto const slotscale { distanceslots / std::sqrt( std::max( Batch.farthest_distancesquared, 1.f ) ) };
+	m_instance_bandstarts.assign( keycount + 1, 0 );
+	m_instance_banddistances.assign( walkcount, std::numeric_limits<float>::max() );
+	for( auto &survivor : m_instance_survivors ) {
+		m_instance_banddistances[ survivor.band ] = std::min( m_instance_banddistances[ survivor.band ], survivor.distancesquared );
+		auto const slot { std::min( distanceslots - 1, static_cast<int>( std::sqrt( survivor.distancesquared ) * slotscale ) ) };
+		survivor.band = static_cast<std::uint32_t>( survivor.band * distanceslots + slot ); // from now on it's the sort key
+		++m_instance_bandstarts[ survivor.band + 1 ];
+	}
+	for( std::size_t key = 1; key <= keycount; ++key ) {
+		m_instance_bandstarts[ key ] += m_instance_bandstarts[ key - 1 ];
+	}
+	if( Batch.fadesin ) {
+		// the instances fading in are drawn by the levels starting at the bound
+		std::ranges::copy( m_instance_lodbounds, m_instance_banddistances.begin() + static_cast<std::ptrdiff_t>( Batch.bandcount ) );
+	}
+	m_instance_bandcursors.assign( m_instance_bandstarts.begin(), m_instance_bandstarts.end() - 1 );
+	m_instance_modelviews.resize( m_instance_survivors.size() );
+	for( auto const &survivor : m_instance_survivors ) {
+		m_instance_modelviews[ m_instance_bandcursors[ survivor.band ]++ ] = survivor.modelview;
+	}
+}
+
+// draws the instances of a lod band, whose transforms start at baseinstance in the instance buffer
+void scene_walk::drawInstanceBand( instanced_batch const &Batch, std::size_t const band, std::uint32_t const baseinstance, int const alpha )
+{
+	auto *Model { Batch.model };
+	auto const *batch_material { Batch.material };
+	std::size_t const band_start = m_instance_bandstarts[ band * distanceslots ];
+	std::size_t const band_end = m_instance_bandstarts[ ( band + 1 ) * distanceslots ];
+	if( band_start == band_end ) { return; }
+
+	// 2a. Push identity onto the matrix stack so submodel transforms
+	// accumulate from identity, not from camera/instance space.
+	::glPushMatrix();
+	::glLoadIdentity();
+
+	// 2b. Configure the existing TModel3d/TSubModel render path. Setting
+	// m_current_instance_count routes walk_draw(handle) calls to draw_instanced.
+	m_current_instance_count = band_end - band_start;
+	m_current_instance_base = baseinstance + static_cast<std::uint32_t>( band_start );
+
+	Model->Root->fSquareDist = m_instance_banddistances[ band ]; // shared global, used by submodel LOD
+	TSubModel::ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
+	Model->Root->pRoot = Model;
+
+	// the crossfade sets the swaying of the draws, which the walk of the next band starts again from
+	sway_scope const bandswaying { model_ubs.swaying, Model };
+	m_lodfade = Band_Lod_Fade( band, m_instance_lodbounds, Batch.fades );
+	Render( Model->Root );
+	m_lodfade = {};
+
+	m_current_instance_count = 0;
+	m_current_instance_base = 0;
+
+	::glPopMatrix();
+
+	++m_renderpass.draw_stats.instanced_drawcalls;
+}
+
 // True GPU-instanced render path for a group of TAnimModel instances sharing the same
 // TModel3d. The submodel tree is walked ONCE per lod band; at every submodel that draws
 // geometry we issue a single glDrawElementsInstancedBaseVertexBaseInstance(N) covering all
@@ -1473,24 +1704,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	// to be skipped in Render(TSubModel*)
 	auto const *frontinstance { Instances.front().bucket->instances[ Instances.front().index ] };
 	auto const *skins { frontinstance != nullptr && frontinstance->Material() != nullptr ? frontinstance->Material()->replacable_skins : nullptr };
-	bool castsshadow { m_renderpass.draw_mode != rendermode::shadows };
-	m_instance_lodbounds.clear();
-	m_instance_lodpending.clear();
-	m_instance_lodpending.push_back( Model->Root );
-	while( false == m_instance_lodpending.empty() ) {
-		auto const *submodel = m_instance_lodpending.back();
-		m_instance_lodpending.pop_back();
-		if( submodel == nullptr ) { continue; }
-		if( submodel->fSquareMinDist > 0.f ) { m_instance_lodbounds.emplace_back( submodel->fSquareMinDist ); }
-		if( submodel->fSquareMaxDist < std::numeric_limits<float>::max() ) { m_instance_lodbounds.emplace_back( submodel->fSquareMaxDist ); }
-		if( ( false == castsshadow ) && ( submodel->eType < TP_ROTATOR ) ) {
-			auto const material { drawnMaterial( submodel->m_material, skins ) };
-			castsshadow = ( walk_material_data( material ).shadow_rank <= Global.gfx_shadow_rank_cutoff );
-		}
-		m_instance_lodpending.push_back( submodel->Child );
-		m_instance_lodpending.push_back( submodel->Next );
-	}
-	if( false == castsshadow ) { return; }
+	if( false == collectInstanceLodBounds( Model, skins ) ) { return; }
 	std::ranges::sort( m_instance_lodbounds );
 	m_instance_lodbounds.erase(std::ranges::unique(m_instance_lodbounds).begin(), m_instance_lodbounds.end());
 	auto const bandcount { m_instance_lodbounds.size() + 1 };
@@ -1515,102 +1729,17 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	// per-instance transform has been pushed yet.
 	glm::mat4 const view_matrix = OpenGLMatrices.data( GL_MODELVIEW );
 
-	TAnimModel *batch_instance { nullptr }; // the first instance drawn; its RaPrepare() and material serve the whole bucket
-	material_data const *batch_material { nullptr };
-	float farthest_distancesquared { 0.f };
-	// a model with numbered lights (gfx.instancedlights): each instance animates its lights, and their state goes with its matrix
-	auto const lit { ( frontinstance != nullptr ) && frontinstance->has_lights() };
-	// the instances too small to cast a sun shadow (Shadow_Caster_Radius())
-	auto const castersize { Shadow_Caster_Radius() };
+	instanced_batch batch {
+		.model = Model,
+		.view_matrix = view_matrix,
+		.lit = ( frontinstance != nullptr ) && frontinstance->has_lights(),
+		.fades = fades,
+		.fadesin = fadesin,
+		.bandcount = bandcount,
+		.castersize = Shadow_Caster_Radius() };
 
 	for( auto const &queued : Instances ) {
-		auto const &record { queued.bucket->cache->records[ queued.index ] };
-		// instances which lost their instanceable status after being bucketed (animation or skin
-		// assigned by an event) are drawn by the per-node path
-		if( ( record.flags & scene::basic_cell::instance_instanceable ) == 0 ) { continue; }
-		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
-		glm::dvec3 const location { queued.bucket->cache->recordorigin + glm::dvec3{ record.position } };
-		if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ location, record.radius } ) ) { continue; }
-
-		double distancesquared;
-		switch( m_renderpass.draw_mode ) {
-		case rendermode::shadows:
-			distancesquared = glm::length2( ( location - m_renderpass.viewport_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
-			break;
-		case rendermode::reflections:
-			distancesquared = glm::length2( location - m_renderpass.pass_camera.position() );
-			if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) { continue; }
-			distancesquared += sq( EU07_REFLECTIONFIDELITYOFFSET );
-			break;
-		default:
-			distancesquared = glm::length2( ( location - m_renderpass.pass_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
-			break;
-		}
-		if( ( distancesquared < record.rangesquaredmin )
-		 || ( distancesquared >= record.rangesquaredmax ) ) { continue; }
-
-		if( auto const drawdistancethreshold { m_renderpass.draw_range + 250 }; distancesquared > sq( drawdistancethreshold ) ) { continue; }
-
-		if( auto const radiussquared { record.radius * record.radius }; ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
-		 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { continue; }
-		if( ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( record.radius < castersize ) ) { continue; }
-
-		auto *instance { queued.bucket->instances[ queued.index ] };
-		if( batch_instance == nullptr ) {
-			batch_instance = instance;
-			if( lit ) {
-				batch_instance->RaPrepareInstanced();
-				light_parts_of( *Model );
-			}
-			else {
-				batch_instance->RaPrepare();
-			}
-			batch_material = batch_instance->Material();
-		}
-		std::uint32_t lightbits { 0 };
-		if( lit ) {
-			instance->RaAnimate( m_framestamp );
-			lightbits = instance->instance_light_bits();
-		}
-
-		// Build the camera-relative root modelview for this instance:
-		//   mv = view * translate(instance_pos - camera_pos) * rotate(instance_angles) * scale(m_scale)
-		// The rotation and scale part comes from the record, the translation goes into its last
-		// column. The scale is folded in so the GPU-instanced path produces visually identical output
-		// to the regular per-instance path; the shader applies it via effective_modelview = instance_mv * model_local.
-		// the w of the columns of the record carry the light word of a lit instance (Refresh_Light_Records()) and the rails of the
-		// dust, not a part of the transform: they're zeroed here as instance_cull.comp does, or view * root would be sheared by
-		// them, and go into the bottom row of the modelview below
-		glm::vec3 const offset { location - m_renderpass.pass_camera.position() };
-		glm::mat4 const root {
-			glm::vec4{ glm::vec3{ record.rotationscale[ 0 ] }, 0.f },
-			glm::vec4{ glm::vec3{ record.rotationscale[ 1 ] }, 0.f },
-			glm::vec4{ glm::vec3{ record.rotationscale[ 2 ] }, 0.f },
-			glm::vec4( offset, 1.f ) };
-
-		auto const distance { static_cast<float>( distancesquared ) };
-		farthest_distancesquared = std::max( farthest_distancesquared, distance );
-		auto modelview { view_matrix * root };
-		if( lit ) {
-			// the light state in the element [0][3], which is 0 in an affine matrix (effective_modelview() of the shaders)
-			modelview[ 0 ][ 3 ] = std::bit_cast<float>( lightbits );
-		}
-		if( record.rotationscale[ 1 ].w > 0.5f ) {
-			// the rails of the dust in the bottom row of the matrix (effective_modelview() in common.glsl takes it out): 1, and their
-			// height relative to the camera, world space
-			modelview[ 1 ][ 3 ] = 1.f;
-			modelview[ 2 ][ 3 ] = offset.y + record.rotationscale[ 2 ].w;
-		}
-		auto const band { static_cast<std::uint32_t>( std::ranges::upper_bound( m_instance_lodbounds, distance ) - m_instance_lodbounds.begin() ) };
-		// how far the tree is through the crossfade before the bound of its band, where a tree has no rails (lod_fade.glsl)
-		auto const fade { ( fadesin && ( band < m_instance_lodbounds.size() ) ) ? trees::lod_fade( distance, m_instance_lodbounds[ band ] ) : 0.f };
-		if( fade > 0.f ) {
-			modelview[ 2 ][ 3 ] = fade;
-		}
-		m_instance_survivors.emplace_back(modelview, distance, band);
-		if( fade > 0.f ) {
-			m_instance_survivors.emplace_back(modelview, distance, static_cast<std::uint32_t>( bandcount + band ));
-		}
+		addInstanceSurvivor( batch, queued );
 	}
 
 	if( m_instance_survivors.empty() ) {
@@ -1618,35 +1747,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		return;
 	}
 
-	// group the modelviews by lod band into a contiguous array, for the upload. every distance in
-	// a band selects the same lod; the nearest one represents the band.
-	// within a band the instances are additionally ordered roughly near-to-far, in distance slots. dense
-	// alpha tested foliage then gets the most out of the early depth test, as the nearest instances fill
-	// the depth buffer first and hide the fragments of those behind them before they get shaded.
-	// both levels are done with a single counting sort, linear in the instance count
-	auto const distanceslots { 16 };
-	auto const keycount { walkcount * distanceslots };
-	auto const slotscale { distanceslots / std::sqrt( std::max( farthest_distancesquared, 1.f ) ) };
-	m_instance_bandstarts.assign( keycount + 1, 0 );
-	m_instance_banddistances.assign( walkcount, std::numeric_limits<float>::max() );
-	for( auto &survivor : m_instance_survivors ) {
-		m_instance_banddistances[ survivor.band ] = std::min( m_instance_banddistances[ survivor.band ], survivor.distancesquared );
-		auto const slot { std::min( distanceslots - 1, static_cast<int>( std::sqrt( survivor.distancesquared ) * slotscale ) ) };
-		survivor.band = static_cast<std::uint32_t>( survivor.band * distanceslots + slot ); // from now on it's the sort key
-		++m_instance_bandstarts[ survivor.band + 1 ];
-	}
-	for( std::size_t key = 1; key <= keycount; ++key ) {
-		m_instance_bandstarts[ key ] += m_instance_bandstarts[ key - 1 ];
-	}
-	if( fadesin ) {
-		// the instances fading in are drawn by the levels starting at the bound
-		std::ranges::copy( m_instance_lodbounds, m_instance_banddistances.begin() + static_cast<std::ptrdiff_t>( bandcount ) );
-	}
-	m_instance_bandcursors.assign( m_instance_bandstarts.begin(), m_instance_bandstarts.end() - 1 );
-	m_instance_modelviews.resize( m_instance_survivors.size() );
-	for( auto const &survivor : m_instance_survivors ) {
-		m_instance_modelviews[ m_instance_bandcursors[ survivor.band ]++ ] = survivor.modelview;
-	}
+	sortInstanceSurvivors( batch, walkcount );
 	if( Bandcounts != nullptr ) {
 		for( std::size_t band = 0; band < walkcount; ++band ) {
 			( *Bandcounts )[ band ] = static_cast<std::uint32_t>( m_instance_bandstarts[ ( band + 1 ) * distanceslots ] - m_instance_bandstarts[ band * distanceslots ] );
@@ -1655,49 +1756,112 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	// all bands go to the instance buffer at once, each band is drawn from its own base instance
 	auto const baseinstance { walk_instances( m_instance_modelviews.data(), m_instance_modelviews.size() ) };
 
-	auto alpha = ( batch_material != nullptr ? batch_material->textures_alpha : 0x30300030 );
+	auto alpha = ( batch.material != nullptr ? batch.material->textures_alpha : 0x30300030 );
 	alpha ^= 0x0F0F000F;
 
 	// 2. Walk the submodel tree once per lod band. The submodel-local matrix
 	// stack starts at identity; the per-instance camera transform comes from
 	// instance_modelview[gl_BaseInstance + gl_InstanceID] in the shader.
 	for( std::size_t band = 0; band < walkcount; ++band ) {
-
-		std::size_t const band_start = m_instance_bandstarts[ band * distanceslots ];
-		std::size_t const band_end = m_instance_bandstarts[ ( band + 1 ) * distanceslots ];
-		if( band_start == band_end ) { continue; }
-
-		// 2a. Push identity onto the matrix stack so submodel transforms
-		// accumulate from identity, not from camera/instance space.
-		::glPushMatrix();
-		::glLoadIdentity();
-
-		// 2b. Configure the existing TModel3d/TSubModel render path. Setting
-		// m_current_instance_count routes walk_draw(handle) calls to draw_instanced.
-		m_current_instance_count = band_end - band_start;
-		m_current_instance_base = baseinstance + static_cast<std::uint32_t>( band_start );
-
-		Model->Root->fSquareDist = m_instance_banddistances[ band ]; // shared global, used by submodel LOD
-		TSubModel::ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
-		Model->Root->pRoot = Model;
-
-		// the crossfade sets the swaying of the draws, which the walk of the next band starts again from
-		sway_scope const bandswaying { model_ubs.swaying, Model };
-		m_lodfade = Band_Lod_Fade( band, m_instance_lodbounds, fades );
-		Render( Model->Root );
-		m_lodfade = {};
-
-		m_current_instance_count = 0;
-		m_current_instance_base = 0;
-
-		::glPopMatrix();
-
-		++m_renderpass.draw_stats.instanced_drawcalls;
+		drawInstanceBand( batch, band, baseinstance, alpha );
 	}
 	end_light_parts();
 
 	m_renderpass.draw_stats.instances += static_cast<int>( m_instance_survivors.size() );
 	m_renderpass.draw_stats.models += static_cast<int>( m_instance_survivors.size() );
+}
+
+namespace
+{
+
+// the distinct bounds of the ranges of the submodels of a model, sorted
+std::vector<float> sortedLodBounds( TModel3d const &Model )
+{
+	std::vector<float> lodbounds;
+	std::vector<TSubModel const *> pending;
+	if( Model.Root != nullptr ) {
+		pending.push_back( Model.Root );
+	}
+	while( false == pending.empty() ) {
+		auto const *submodel = pending.back();
+		pending.pop_back();
+		lodbounds.emplace_back( submodel->fSquareMinDist );
+		lodbounds.emplace_back( submodel->fSquareMaxDist );
+		if( submodel->Child != nullptr ) { pending.push_back( submodel->Child ); }
+		if( submodel->Next  != nullptr ) { pending.push_back( submodel->Next ); }
+	}
+	std::ranges::sort( lodbounds );
+	lodbounds.erase(std::ranges::unique(lodbounds).begin(), lodbounds.end());
+	return lodbounds;
+}
+
+} // namespace
+
+// the sleepers of a track the pass sees: their squared distances from the camera with their camera-space transforms
+std::vector<std::pair<float, glm::mat4>> scene_walk::visibleSleepers( TTrack const &Track, glm::dvec3 const &camerapos ) const
+{
+	// build camera-space modelview matrices.
+	// each sleeper's stored matrix is in track-local space (relative to Track.m_origin).
+	// Render_Sleepers is called from inside the per-cell origin push -- the cell's center
+	// already equals Track.m_origin (see basic_cell::insert), so the current GL_MODELVIEW
+	// is already view * translate(m_origin - camera). We just need to compose with each
+	// per-sleeper local transform to get the final modelview.
+	glm::mat4 const origin_mv = OpenGLMatrices.data( GL_MODELVIEW );
+
+	// per-sleeper frustum cull + LOD selection. The whole-track SleeperDistance
+	// gate above keeps or drops the track as a unit; everything from here on
+	// operates on individual sleepers.
+	//
+	// Each m_sleeper_local_transforms entry is
+	//   translate(world_pos - m_origin) * rotate(...) * translate(local_offset)
+	// so its translation column is the sleeper position relative to m_origin;
+	// adding m_origin back yields the sleeper's world-space position. The model's
+	// bounding radius (floored to a small minimum, in case it was never measured)
+	// serves both as the frustum test sphere and -- via the distance to that
+	// world position -- as the per-sleeper LOD distance.
+	auto const sleeperradius = std::max( Track.m_sleeper_model->bounding_radius(), 2.0f );
+
+	// Phase 1 -- frustum cull. For every sleeper that survives, store its
+	// camera-space modelview paired with the squared distance from the camera
+	// to ITS OWN world position (not the track / segment origin). That
+	// per-sleeper distance is what drives LOD selection below. A sleeper whose
+	// origin sits just off screen while its geometry still reaches into view is
+	// kept rather than wrongly culled.
+	std::vector<std::pair<float, glm::mat4>> survivors;
+	survivors.reserve( Track.m_sleeper_local_transforms.size() );
+	for( auto const &local : Track.m_sleeper_local_transforms ) {
+		glm::dvec3 const sleeperworldpos {
+			Track.m_origin + glm::dvec3( local[ 3 ].x, local[ 3 ].y, local[ 3 ].z ) };
+		if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ sleeperworldpos, sleeperradius } ) ) {
+			continue;
+		}
+		auto const sleeperdistancesquared = static_cast<float>( glm::length2( sleeperworldpos - camerapos ) );
+		survivors.emplace_back( sleeperdistancesquared, origin_mv * local );
+	}
+	return survivors;
+}
+
+// draws Model for Count instances whose transforms start at Base in the instance buffer, at the level of detail of the squared distance
+void scene_walk::drawInstancedModel( TModel3d *Model, material_handle const *Skins, int const Alpha, float const Squaredistance, std::size_t const Count, std::uint32_t const Base )
+{
+	::glPushMatrix();
+	::glLoadIdentity();
+
+	m_current_instance_count = Count;
+	m_current_instance_base = Base;
+
+	Model->Root->fSquareDist = Squaredistance;
+	TSubModel::ReplacableSet( Skins, Alpha );
+	Model->Root->pRoot = Model;
+
+	Render( Model->Root );
+
+	m_current_instance_count = 0;
+	m_current_instance_base = 0;
+
+	::glPopMatrix();
+
+	++m_renderpass.draw_stats.instanced_drawcalls;
 }
 
 void scene_walk::Render_Sleepers( TTrack *Track )
@@ -1725,44 +1889,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	auto const distsq    = glm::length2( trackpos - camerapos );
 	if( auto const cutoffsq  = static_cast<double>( Global.SleeperDistance ) * static_cast<double>( Global.SleeperDistance ); distsq > cutoffsq ) { return; }
 
-	// build camera-space modelview matrices.
-	// each sleeper's stored matrix is in track-local space (relative to Track->m_origin).
-	// Render_Sleepers is called from inside the per-cell origin push -- the cell's center
-	// already equals Track->m_origin (see basic_cell::insert), so the current GL_MODELVIEW
-	// is already view * translate(m_origin - camera). We just need to compose with each
-	// per-sleeper local transform to get the final modelview.
-	glm::mat4 const origin_mv = OpenGLMatrices.data( GL_MODELVIEW );
-
-	// per-sleeper frustum cull + LOD selection. The whole-track SleeperDistance
-	// gate above keeps or drops the track as a unit; everything from here on
-	// operates on individual sleepers.
-	//
-	// Each m_sleeper_local_transforms entry is
-	//   translate(world_pos - m_origin) * rotate(...) * translate(local_offset)
-	// so its translation column is the sleeper position relative to m_origin;
-	// adding m_origin back yields the sleeper's world-space position. The model's
-	// bounding radius (floored to a small minimum, in case it was never measured)
-	// serves both as the frustum test sphere and -- via the distance to that
-	// world position -- as the per-sleeper LOD distance.
-	auto const sleeperradius = std::max( Track->m_sleeper_model->bounding_radius(), 2.0f );
-
-	// Phase 1 -- frustum cull. For every sleeper that survives, store its
-	// camera-space modelview paired with the squared distance from the camera
-	// to ITS OWN world position (not the track / segment origin). That
-	// per-sleeper distance is what drives LOD selection below. A sleeper whose
-	// origin sits just off screen while its geometry still reaches into view is
-	// kept rather than wrongly culled.
-	std::vector<std::pair<float, glm::mat4>> survivors;
-	survivors.reserve( Track->m_sleeper_local_transforms.size() );
-	for( auto const &local : Track->m_sleeper_local_transforms ) {
-		glm::dvec3 const sleeperworldpos {
-			Track->m_origin + glm::dvec3( local[ 3 ].x, local[ 3 ].y, local[ 3 ].z ) };
-		if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ sleeperworldpos, sleeperradius } ) ) {
-			continue;
-		}
-		auto const sleeperdistancesquared = static_cast<float>( glm::length2( sleeperworldpos - camerapos ) );
-		survivors.emplace_back( sleeperdistancesquared, origin_mv * local );
-	}
+	auto survivors { visibleSleepers( *Track, camerapos ) };
 
 	// every sleeper of this track was frustum-culled -- nothing left to draw
 	if( survivors.empty() ) { return; }
@@ -1790,23 +1917,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	// into bands within which the selected LOD is constant. A model with no LOD
 	// yields a single band, and the draw loop below then behaves exactly like a
 	// single plain batched draw.
-	std::vector<float> lodbounds;
-	{
-		std::vector<TSubModel const *> pending;
-		if( Track->m_sleeper_model->Root != nullptr ) {
-			pending.push_back( Track->m_sleeper_model->Root );
-		}
-		while( false == pending.empty() ) {
-			auto const *submodel = pending.back();
-			pending.pop_back();
-			lodbounds.emplace_back( submodel->fSquareMinDist );
-			lodbounds.emplace_back( submodel->fSquareMaxDist );
-			if( submodel->Child != nullptr ) { pending.push_back( submodel->Child ); }
-			if( submodel->Next  != nullptr ) { pending.push_back( submodel->Next ); }
-		}
-	}
-	std::ranges::sort( lodbounds );
-	lodbounds.erase(std::ranges::unique(lodbounds).begin(), lodbounds.end());
+	auto const lodbounds { sortedLodBounds( *Track->m_sleeper_model ) };
 
 	// optional replacable skin: build a transient material_data so we can drive ReplacableSet
 	// the same way Render_Instanced does. when no skin is set we fall back to the model defaults.
@@ -1841,26 +1952,9 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 		// sleeper is used as the representative fSquareDist.
 		float const band_distancesquared = survivors[ band_start ].first;
 
-		::glPushMatrix();
-		::glLoadIdentity();
-
-		m_current_instance_count = band_end - band_start;
-		m_current_instance_base = baseinstance + static_cast<std::uint32_t>( band_start );
-
-		Model->Root->fSquareDist = band_distancesquared;
 		auto alpha = ( has_skin ? sleeper_material.textures_alpha : 0x30300030 );
 		alpha ^= 0x0F0F000F;
-		TSubModel::ReplacableSet( ( has_skin ? sleeper_material.replacable_skins : nullptr ), alpha );
-		Model->Root->pRoot = Model;
-
-		Render( Model->Root );
-
-		m_current_instance_count = 0;
-		m_current_instance_base = 0;
-
-		::glPopMatrix();
-
-		++m_renderpass.draw_stats.instanced_drawcalls;
+		drawInstancedModel( Model, ( has_skin ? sleeper_material.replacable_skins : nullptr ), alpha, band_distancesquared, band_end - band_start, baseinstance + static_cast<std::uint32_t>( band_start ) );
 
 		band_start = band_end;
 	}
@@ -1870,6 +1964,164 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 
 	// the comparison with the gpu culling of the opengl renderer
 	walk_sleepers_drawn( *Track, lodbounds, survivors );
+}
+
+namespace
+{
+
+// the level of detail of the whole model a run of beams is seen at, from its distance
+float timberBand( track_sleepers::beam_model const &Model, double const Distance )
+{
+	auto const squaredistance { static_cast<float>( Distance * Distance ) };
+	auto band { Model.bands.empty() ? 0.f : Model.bands.front() };
+	for( auto const start : Model.bands ) {
+		if( squaredistance >= start ) {
+			band = start;
+		}
+	}
+	return band;
+}
+
+// lays the beams of a track out of date, or its fastenings (Fastened: it's near enough for them): the nearest at once, the others while
+// the frame has the time, the cells nearest coming first; till then a track draws what it had. Laying: the time spent in the frame, in ms
+void layTimbers( TTrack &Track, double const Trackdistance, bool const Fastened, double &Laying )
+{
+	if( ( Track.m_sleepers3d.dirty || ( Fastened && false == Track.m_sleepers3d.fastened ) )
+	 && ( Trackdistance < track_sleepers::lay_near + Track.radius() || Laying < track_sleepers::lay_budget ) ) {
+		// laid by one walk at a time (walk_sync)
+		gfx::walk_sync::change change;
+		auto const start = std::chrono::steady_clock::now();
+		if( Track.m_sleepers3d.dirty ) {
+			track_sleepers::lay( Track, Fastened );
+		}
+		else if( Fastened && false == Track.m_sleepers3d.fastened ) {
+			track_sleepers::fasten( Track );
+		}
+		Laying += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count();
+	}
+}
+
+} // namespace
+
+// what the steps of Render_Timbers() share
+struct scene_walk::timber_gather
+{
+	glm::dvec3 camera;
+	double range;
+	double fasteningrange; // the fastenings laid out to a little past where they're drawn
+	bool shadows;
+	bool gpu { false }; // the runs are turned by the modelview of the cell on the gpu
+	std::uint32_t origin { 0 }; // the modelview of the cell among m_timberorigins
+	glm::mat4 originmodelview { 1.f };
+};
+
+// the bucket of the beams of a model, its part and its level of detail, added when there's none
+scene_walk::timber_bucket &scene_walk::timberBucket( track_sleepers::beam_model const *Model, int const Part, float const Band )
+{
+	for( auto &bucket : m_timberbuckets ) {
+		if( bucket.model == Model && bucket.part == Part && bucket.band == Band ) {
+			return bucket;
+		}
+	}
+	m_timberbuckets.push_back( { Model, Part, Band, {}, {}, 0, 0 } );
+	return m_timberbuckets.back();
+}
+
+// a run of instances of a track for the bucket; the reference to it goes with the next bucket added
+void scene_walk::addTimberRun( timber_gather const &Gather, timber_bucket &Bucket, std::vector<glm::mat4> const &Transforms, std::uint32_t const From, std::uint32_t const Source, std::uint32_t const Count )
+{
+	if( Gather.gpu ) {
+		Bucket.runs.push_back( { Source, Count, 0, Gather.origin } );
+	}
+	else {
+		for( auto index = From; index < From + Count; ++index ) {
+			Bucket.instances.emplace_back( Gather.originmodelview * Transforms[ index ] );
+		}
+	}
+	Bucket.count += Count;
+}
+
+// once a frame, the beams of the tracks far away let go and the time spent laying the beams counted anew
+void scene_walk::startTimberFrame( timber_gather const &Gather )
+{
+	if( m_renderpass.draw_mode == rendermode::color && m_timbersweepframe != m_framestamp ) {
+		// once a frame the beams of the tracks well past where they're laid and worked out ahead are let go. with the passes walked
+		// by several threads, after they're done (Release_Deferred())
+		m_timbersweepframe = m_framestamp;
+		if( gfx::walk_sync::parallel() ) {
+			m_deferredrelease = std::make_pair( Gather.camera, Gather.range + 600.0 );
+		}
+		else {
+			track_sleepers::release_far( Gather.camera, Gather.range + 600.0 );
+		}
+	}
+	if( m_timberlayframe != m_framestamp ) {
+		m_timberlayframe = m_framestamp;
+		m_timberlaying = 0.0;
+	}
+}
+
+// whether a track in range has beams to draw, which are laid first where they're out of date
+bool scene_walk::prepareTimbers( timber_gather const &Gather, TTrack *track )
+{
+	if( false == track->m_visible || false == track->m_sleepers3d.active ) { return false; }
+	auto const trackdistance = glm::length( track->location() - Gather.camera );
+	if( trackdistance > Gather.range + track->radius() ) {
+		// worked out ahead, in the background, before it comes in range
+		if( false == Gather.shadows && track->m_sleepers3d.dirty && trackdistance < Gather.range + track->radius() + 300.0 ) {
+			if( gfx::walk_sync::parallel() ) {
+				m_deferredprefetch.push_back( track );
+			}
+			else {
+				track_sleepers::prefetch( *track );
+			}
+		}
+		return false;
+	}
+	layTimbers( *track, trackdistance, trackdistance < Gather.fasteningrange + track->radius(), m_timberlaying );
+	return track->m_sleepers3d.timbers != nullptr && false == track->m_sleepers3d.chunks.empty();
+}
+
+// the runs of a track in range and in sight put in the buckets
+void scene_walk::gatherTimbers( timber_gather const &Gather, TTrack const *track )
+{
+	auto const &laid = track->m_sleepers3d;
+	// where the instances of the parts, of the whole timbers and of the plain sleepers of the track start on the gpu
+	std::array<std::uint32_t, track_sleepers::part_count> partfirst;
+	auto next { Gather.gpu ? walk_timbers_first( *track ) : 0 };
+	for( int part = 0; part < track_sleepers::part_count; ++part ) {
+		partfirst[ part ] = next;
+		next += static_cast<std::uint32_t>( laid.instances[ part ].size() );
+	}
+	auto const wholefirst { next };
+	auto const plainfirst { wholefirst + static_cast<std::uint32_t>( laid.whole.size() ) };
+	for( auto const &chunk : laid.chunks ) {
+		auto const centre = track->m_origin + glm::dvec3( chunk.centre );
+		auto const distance = glm::length( centre - Gather.camera );
+		if( distance > Gather.range + chunk.radius ) { continue; }
+		if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ centre, chunk.radius } ) ) { continue; }
+		if( laid.timbers->stretchable ) {
+			gatherTimberParts( Gather, laid, chunk, partfirst, distance );
+		}
+		// the beams made of a whole model at the level of detail of the distance of the run
+		if( chunk.wholelast > chunk.wholefirst ) {
+			addTimberRun( Gather, timberBucket( laid.timbers, -1, timberBand( *laid.timbers, distance ) ), laid.whole, chunk.wholefirst, wholefirst + chunk.wholefirst, chunk.wholelast - chunk.wholefirst );
+		}
+		if( laid.plains != nullptr && chunk.plainlast > chunk.plainfirst ) {
+			addTimberRun( Gather, timberBucket( laid.plains, -1, timberBand( *laid.plains, distance ) ), laid.plain, chunk.plainfirst, plainfirst + chunk.plainfirst, chunk.plainlast - chunk.plainfirst );
+		}
+	}
+}
+
+// the runs of the parts the beams of a chunk are put together from; Partfirst: where the instances of the parts start on the gpu
+void scene_walk::gatherTimberParts( timber_gather const &Gather, track_sleepers::laid const &laid, track_sleepers::chunk const &chunk, std::array<std::uint32_t, track_sleepers::part_count> const &partfirst, double const distance )
+{
+	for( int part = 0; part < track_sleepers::part_count; ++part ) {
+		if( chunk.last[ part ] <= chunk.first[ part ] ) { continue; }
+		// the fastenings only near, they're small
+		if( part >= track_sleepers::timber_parts && distance > std::min( Gather.range, track_sleepers::fastening_range ) + chunk.radius ) { continue; }
+		addTimberRun( Gather, timberBucket( laid.timbers, part, 0.f ), laid.instances[ part ], chunk.first[ part ], partfirst[ part ] + chunk.first[ part ], chunk.last[ part ] - chunk.first[ part ] );
+	}
 }
 
 // Gathers the sleepers and switch timbers of a run of tracks of a cell. Each beam is made of instances of the parts of a model or
@@ -1884,134 +2136,104 @@ void scene_walk::Render_Timbers( scene::basic_cell::path_sequence::const_iterato
 	auto const shadows = ( m_renderpass.draw_mode == rendermode::shadows );
 	// the distance is taken from the camera of the view, the shadow pass culling against its own frustum
 	auto const camera = ( shadows ? m_renderpass.viewport_camera.position() : m_renderpass.pass_camera.position() );
-	auto const range = static_cast<double>( shadows ? std::min( Global.SleeperDistance, 50.f ) : Global.SleeperDistance );
-	if( m_renderpass.draw_mode == rendermode::color && m_timbersweepframe != m_framestamp ) {
-		// once a frame the beams of the tracks well past where they're laid and worked out ahead are let go. with the passes walked
-		// by several threads, after they're done (Release_Deferred())
-		m_timbersweepframe = m_framestamp;
-		if( gfx::walk_sync::parallel() ) {
-			m_deferredrelease = std::make_pair( camera, range + 600.0 );
-		}
-		else {
-			track_sleepers::release_far( camera, range + 600.0 );
-		}
-	}
-	if( m_timberlayframe != m_framestamp ) {
-		m_timberlayframe = m_framestamp;
-		m_timberlaying = 0.0;
-	}
-	// the fastenings laid out to a little past where they're drawn
-	auto const fasteningrange = std::min( static_cast<double>( Global.SleeperDistance ), track_sleepers::fastening_range ) + track_sleepers::fastening_lead;
-	auto const bucket_for = [&]( track_sleepers::beam_model const *Model, int const Part, float const Band ) -> timber_bucket & {
-		for( auto &bucket : m_timberbuckets ) {
-			if( bucket.model == Model && bucket.part == Part && bucket.band == Band ) {
-				return bucket;
-			}
-		}
-		m_timberbuckets.push_back( { Model, Part, Band, {}, {}, 0, 0 } );
-		return m_timberbuckets.back(); };
-	// the level of detail of the whole model a run of beams is seen at, from its distance
-	auto const band_of = []( track_sleepers::beam_model const &Model, double const Distance ) {
-		auto const squaredistance { static_cast<float>( Distance * Distance ) };
-		auto band { Model.bands.empty() ? 0.f : Model.bands.front() };
-		for( auto const start : Model.bands ) {
-			if( squaredistance >= start ) {
-				band = start;
-			}
-		}
-		return band; };
+	timber_gather gather {
+		.camera = camera,
+		.range = static_cast<double>( shadows ? std::min( Global.SleeperDistance, 50.f ) : Global.SleeperDistance ),
+		.fasteningrange = std::min( static_cast<double>( Global.SleeperDistance ), track_sleepers::fastening_range ) + track_sleepers::fastening_lead,
+		.shadows = shadows };
+	startTimberFrame( gather );
 	m_timbertracks.clear();
 	for( auto first { First }; first != Last; ++first ) {
-		auto *track = *first;
-		if( false == track->m_visible || false == track->m_sleepers3d.active ) { continue; }
-		auto const trackdistance = glm::length( track->location() - camera );
-		if( trackdistance > range + track->radius() ) {
-			// worked out ahead, in the background, before it comes in range
-			if( false == shadows && track->m_sleepers3d.dirty && trackdistance < range + track->radius() + 300.0 ) {
-				if( gfx::walk_sync::parallel() ) {
-					m_deferredprefetch.push_back( track );
-				}
-				else {
-					track_sleepers::prefetch( *track );
-				}
-			}
-			continue;
+		if( auto *track = *first; prepareTimbers( gather, track ) ) {
+			m_timbertracks.push_back( track );
 		}
-		// the nearest at once, the others while the frame has the time, the cells nearest coming first; till then a track draws
-		// what it had
-		if( auto const fastened = ( trackdistance < fasteningrange + track->radius() );
-			( track->m_sleepers3d.dirty || ( fastened && false == track->m_sleepers3d.fastened ) )
-		 && ( trackdistance < track_sleepers::lay_near + track->radius() || m_timberlaying < track_sleepers::lay_budget ) ) {
-			// laid by one walk at a time (walk_sync)
-			gfx::walk_sync::change change;
-			auto const start = std::chrono::steady_clock::now();
-			if( track->m_sleepers3d.dirty ) {
-				track_sleepers::lay( *track, fastened );
-			}
-			else if( fastened && false == track->m_sleepers3d.fastened ) {
-				track_sleepers::fasten( *track );
-			}
-			m_timberlaying += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count();
-		}
-		if( track->m_sleepers3d.timbers == nullptr || track->m_sleepers3d.chunks.empty() ) { continue; }
-		m_timbertracks.push_back( track );
 	}
 	if( m_timbertracks.empty() ) { return; }
-	auto const gpu = walk_timbers_gpu();
+	gather.gpu = walk_timbers_gpu();
 	// the instances of the tracks on the gpu; those of the cells before expanded first when the buffer is to be started over
-	if( gpu && false == walk_timbers_place( m_timbertracks, false ) ) {
+	if( gather.gpu && false == walk_timbers_place( m_timbertracks, false ) ) {
 		Flush_Timbers();
 		walk_timbers_place( m_timbertracks, true );
 	}
 	// the runs of them in range and in sight, turned by the modelview of the cell: on the gpu, or here
-	glm::mat4 const originmodelview = OpenGLMatrices.data( GL_MODELVIEW );
-	auto const origin { static_cast<std::uint32_t>( m_timberorigins.size() ) };
-	if( gpu ) {
-		m_timberorigins.push_back( originmodelview );
+	gather.originmodelview = OpenGLMatrices.data( GL_MODELVIEW );
+	gather.origin = static_cast<std::uint32_t>( m_timberorigins.size() );
+	if( gather.gpu ) {
+		m_timberorigins.push_back( gather.originmodelview );
 	}
-	// a run of instances of a track for the bucket; the reference to it goes with the next bucket added
-	auto const add_run = [&]( timber_bucket &Bucket, std::vector<glm::mat4> const &Transforms, std::uint32_t const From, std::uint32_t const Source, std::uint32_t const Count ) {
-		if( gpu ) {
-			Bucket.runs.push_back( { Source, Count, 0, origin } );
-		}
-		else {
-			for( auto index = From; index < From + Count; ++index ) {
-				Bucket.instances.emplace_back( originmodelview * Transforms[ index ] );
-			}
-		}
-		Bucket.count += Count; };
 	for( auto const *track : m_timbertracks ) {
-		auto const &laid = track->m_sleepers3d;
-		// where the instances of the parts, of the whole timbers and of the plain sleepers of the track start on the gpu
-		std::array<std::uint32_t, track_sleepers::part_count> partfirst;
-		auto next { gpu ? walk_timbers_first( *track ) : 0 };
-		for( int part = 0; part < track_sleepers::part_count; ++part ) {
-			partfirst[ part ] = next;
-			next += static_cast<std::uint32_t>( laid.instances[ part ].size() );
-		}
-		auto const wholefirst { next };
-		auto const plainfirst { wholefirst + static_cast<std::uint32_t>( laid.whole.size() ) };
-		for( auto const &chunk : laid.chunks ) {
-			auto const centre = track->m_origin + glm::dvec3( chunk.centre );
-			auto const distance = glm::length( centre - camera );
-			if( distance > range + chunk.radius ) { continue; }
-			if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ centre, chunk.radius } ) ) { continue; }
-			if( laid.timbers->stretchable ) {
-				for( int part = 0; part < track_sleepers::part_count; ++part ) {
-					if( chunk.last[ part ] <= chunk.first[ part ] ) { continue; }
-					// the fastenings only near, they're small
-					if( part >= track_sleepers::timber_parts && distance > std::min( range, track_sleepers::fastening_range ) + chunk.radius ) { continue; }
-					add_run( bucket_for( laid.timbers, part, 0.f ), laid.instances[ part ], chunk.first[ part ], partfirst[ part ] + chunk.first[ part ], chunk.last[ part ] - chunk.first[ part ] );
-				}
-			}
-			// the beams made of a whole model at the level of detail of the distance of the run
-			if( chunk.wholelast > chunk.wholefirst ) {
-				add_run( bucket_for( laid.timbers, -1, band_of( *laid.timbers, distance ) ), laid.whole, chunk.wholefirst, wholefirst + chunk.wholefirst, chunk.wholelast - chunk.wholefirst );
-			}
-			if( laid.plains != nullptr && chunk.plainlast > chunk.plainfirst ) {
-				add_run( bucket_for( laid.plains, -1, band_of( *laid.plains, distance ) ), laid.plain, chunk.plainfirst, plainfirst + chunk.plainfirst, chunk.plainlast - chunk.plainfirst );
+		gatherTimbers( gather, track );
+	}
+}
+
+// the transforms of the beams gathered placed in the instance buffer of the frame, Total of them
+void scene_walk::placeTimbers( std::size_t const total )
+{
+	// in the instance buffer of the frame bucket after bucket, as in Render_Sleepers(), which the recorded walk of the depth
+	// pass keeps for its replay as well
+	if( walk_timbers_gpu() ) {
+		auto target { walk_instances_reserve( total ) };
+		m_timberranges.clear();
+		for( auto &bucket : m_timberbuckets ) {
+			bucket.first = target;
+			for( auto const &run : bucket.runs ) {
+				m_timberranges.push_back( { run.source, run.count, target, run.origin } );
+				target += run.count;
 			}
 		}
+		walk_timbers_expand( m_timberorigins, m_timberranges );
+	}
+	else {
+		for( auto &bucket : m_timberbuckets ) {
+			if( bucket.count == 0 ) { continue; }
+			bucket.first = walk_instances( bucket.instances.data(), bucket.instances.size() );
+		}
+	}
+}
+
+namespace
+{
+
+// of the parts of the model only Part is visible, its siblings are skipped as the model is walked
+void showOnlyPart( track_sleepers::beam_model const &beammodel, int const Part )
+{
+	for( int part = 0; part < track_sleepers::part_count; ++part ) {
+		if( beammodel.parts[ part ] != nullptr ) {
+			beammodel.parts[ part ]->iVisible = ( part == Part ? 1 : 0 );
+		}
+	}
+}
+
+// all the parts of the model visible again
+void showAllParts( track_sleepers::beam_model const &beammodel )
+{
+	for( int part = 0; part < track_sleepers::part_count; ++part ) {
+		if( beammodel.parts[ part ] != nullptr ) {
+			beammodel.parts[ part ]->iVisible = 1;
+		}
+	}
+}
+
+} // namespace
+
+// draws the beams of a bucket in one instanced batch
+void scene_walk::drawTimberBucket( timber_bucket const &bucket )
+{
+	auto const &beammodel = *bucket.model;
+	auto *model = beammodel.model;
+	// the parts of the model shown and hidden for the bucket, held till it's drawn (walk_sync)
+	gfx::walk_sync::model_hold hold { model };
+	if( bucket.part >= 0 ) {
+		showOnlyPart( beammodel, bucket.part );
+	}
+	material_data skins {};
+	if( beammodel.skin != null_handle ) {
+		skins.replacable_skins[ 1 ] = beammodel.skin;
+	}
+	// inside the range of the level of detail the beams are at
+	drawInstancedModel( model, ( beammodel.skin != null_handle ? skins.replacable_skins : nullptr ), 0x30300030 ^ 0x0F0F000F, ( bucket.part >= 0 ? 0.f : bucket.band + 1.f ), bucket.count, bucket.first );
+	if( bucket.part >= 0 ) {
+		showAllParts( beammodel );
 	}
 }
 
@@ -2024,65 +2246,10 @@ void scene_walk::Flush_Timbers()
 		total += bucket.count;
 	}
 	if( total > 0 ) {
-		// in the instance buffer of the frame bucket after bucket, as in Render_Sleepers(), which the recorded walk of the depth
-		// pass keeps for its replay as well
-		if( walk_timbers_gpu() ) {
-			auto target { walk_instances_reserve( total ) };
-			m_timberranges.clear();
-			for( auto &bucket : m_timberbuckets ) {
-				bucket.first = target;
-				for( auto const &run : bucket.runs ) {
-					m_timberranges.push_back( { run.source, run.count, target, run.origin } );
-					target += run.count;
-				}
-			}
-			walk_timbers_expand( m_timberorigins, m_timberranges );
-		}
-		else {
-			for( auto &bucket : m_timberbuckets ) {
-				if( bucket.count == 0 ) { continue; }
-				bucket.first = walk_instances( bucket.instances.data(), bucket.instances.size() );
-			}
-		}
-		auto const alpha = ( 0x30300030 ^ 0x0F0F000F );
+		placeTimbers( total );
 		for( auto const &bucket : m_timberbuckets ) {
 			if( bucket.count == 0 ) { continue; }
-			auto const &beammodel = *bucket.model;
-			auto *model = beammodel.model;
-			// the parts of the model shown and hidden for the bucket, held till it's drawn (walk_sync)
-			gfx::walk_sync::model_hold hold { model };
-			if( bucket.part >= 0 ) {
-				// only the part of the model is visible, its siblings are skipped as the model is walked
-				for( int part = 0; part < track_sleepers::part_count; ++part ) {
-					if( beammodel.parts[ part ] != nullptr ) {
-						beammodel.parts[ part ]->iVisible = ( part == bucket.part ? 1 : 0 );
-					}
-				}
-			}
-			material_data skins {};
-			if( beammodel.skin != null_handle ) {
-				skins.replacable_skins[ 1 ] = beammodel.skin;
-			}
-			::glPushMatrix();
-			::glLoadIdentity();
-			m_current_instance_count = bucket.count;
-			m_current_instance_base = bucket.first;
-			// inside the range of the level of detail the beams are at
-			model->Root->fSquareDist = ( bucket.part >= 0 ? 0.f : bucket.band + 1.f );
-			TSubModel::ReplacableSet( ( beammodel.skin != null_handle ? skins.replacable_skins : nullptr ), alpha );
-			model->Root->pRoot = model;
-			Render( model->Root );
-			m_current_instance_count = 0;
-			m_current_instance_base = 0;
-			::glPopMatrix();
-			++m_renderpass.draw_stats.instanced_drawcalls;
-			if( bucket.part >= 0 ) {
-				for( int part = 0; part < track_sleepers::part_count; ++part ) {
-					if( beammodel.parts[ part ] != nullptr ) {
-						beammodel.parts[ part ]->iVisible = 1;
-					}
-				}
-			}
+			drawTimberBucket( bucket );
 		}
 		m_renderpass.draw_stats.instances += static_cast<int>( total );
 	}
@@ -2796,6 +2963,268 @@ void scene_walk::Render(TTrack *Track)
 	}
 }
 
+// geometry of neighbouring tracks which share the material is gathered (m_pathbatch) and drawn together.
+// only neighbours are combined, the tracks are still drawn in their order in the cell. Batchmaterial: of the geometry gathered
+void scene_walk::flushPathBatch( material_handle &Batchmaterial )
+{
+	if (false == m_pathbatch.empty())
+	{
+		walk_draw(std::begin(m_pathbatch), std::end(m_pathbatch));
+		m_pathbatch.clear();
+	}
+	Batchmaterial = null_handle;
+}
+
+// returns: true if the material starts a new batch, false if it continues the current one
+bool scene_walk::beginPathBatch( material_handle &Batchmaterial, material_handle const Material )
+{
+	if (Material == Batchmaterial)
+	{
+		return false;
+	}
+	flushPathBatch(Batchmaterial);
+	walk_material(Material);
+	Batchmaterial = Material;
+	return true;
+}
+
+// a track of the first pass of the tracks, material 1
+void scene_walk::renderPathFirst( TTrack *track, material_handle &Batchmaterial )
+{
+	if (track->m_material1 == 0)
+	{
+		return;
+	}
+	if (false == track->m_visible)
+	{
+		return;
+	}
+
+	++m_renderpass.draw_stats.paths;
+	++m_renderpass.draw_stats.drawcalls;
+
+	switch (m_renderpass.draw_mode)
+	{
+	case rendermode::color:
+	case rendermode::reflections:
+	{
+		if (track_environment(track) != e_flat)
+		{
+			// track with light level of its own is drawn on its own
+			flushPathBatch(Batchmaterial);
+			walk_environment(track_environment(track));
+			walk_material(track->m_blendmaterial1 != null_handle ? track->m_blendmaterial1 : track->m_material1);
+			walk_draw(std::begin(track->Geometry1), std::end(track->Geometry1));
+			// restore default lighting
+			walk_environment();
+			break;
+		}
+		if (false == beginPathBatch(Batchmaterial, track->m_blendmaterial1 != null_handle ? track->m_blendmaterial1 : track->m_material1))
+		{
+			// the track is drawn with the call of its predecessor
+			--m_renderpass.draw_stats.drawcalls;
+		}
+		m_pathbatch.insert(std::end(m_pathbatch), std::begin(track->Geometry1), std::end(track->Geometry1));
+		break;
+	}
+	case rendermode::shadows:
+    {
+		if ((std::abs(track->fTexHeight1) < 0.35f) || (track->iCategoryFlag != 2))
+		{
+			// shadows are only calculated for high enough roads, typically meaning track platforms
+			--m_renderpass.draw_stats.paths;
+			--m_renderpass.draw_stats.drawcalls;
+			return;
+		}
+        if( walk_material_data( track->m_material1 ).shadow_rank > Global.gfx_shadow_rank_cutoff ) {
+            // skip if the shadow caster rank is too low for currently set threshold
+            --m_renderpass.draw_stats.paths;
+            --m_renderpass.draw_stats.drawcalls;
+            return;
+        }
+		walk_shadow_material(track->m_material1);
+		walk_draw(std::begin(track->Geometry1), std::end(track->Geometry1));
+		break;
+	}
+	case rendermode::pickscenery: // pick scenery mode uses piece-by-piece approach
+	case rendermode::pickcontrols:
+	default:
+	{
+		break;
+	}
+	}
+}
+
+// a track of the second pass, material 2
+void scene_walk::renderPathSecond( TTrack *track, material_handle &Batchmaterial )
+{
+	if (track->m_material2 == 0)
+	{
+		return;
+	}
+	if (false == track->m_visible)
+	{
+		return;
+	}
+	if (track->eType == tt_Normal && editor_ballast_hidden(track, m_renderpass.draw_mode == rendermode::color))
+	{
+		return;
+	}
+
+	switch (m_renderpass.draw_mode)
+	{
+	case rendermode::color:
+	case rendermode::reflections:
+	{
+		if (track_environment(track) != e_flat)
+		{
+			flushPathBatch(Batchmaterial);
+			walk_environment(track_environment(track));
+			walk_material(track->m_blendmaterial2 != null_handle ? track->m_blendmaterial2 : track->m_material2);
+			walk_draw(std::begin(track->Geometry2), std::end(track->Geometry2));
+			// restore default lighting
+			walk_environment();
+			break;
+		}
+		beginPathBatch(Batchmaterial, track->m_blendmaterial2 != null_handle ? track->m_blendmaterial2 : track->m_material2);
+		m_pathbatch.insert(std::end(m_pathbatch), std::begin(track->Geometry2), std::end(track->Geometry2));
+		break;
+	}
+	case rendermode::shadows:
+    {
+		if ((std::abs(track->fTexHeight1) < 0.35f) || ((track->iCategoryFlag == 1) && (track->eType != tt_Normal)))
+		{
+			// shadows are only calculated for high enough trackbeds
+			return;
+		}
+        if( walk_material_data( track->m_material2 ).shadow_rank > Global.gfx_shadow_rank_cutoff ) {
+            // skip if the shadow caster rank is too low for currently set threshold
+            return;
+        }
+		walk_shadow_material(track->m_material2);
+		walk_draw(std::begin(track->Geometry2), std::end(track->Geometry2));
+		break;
+	}
+	case rendermode::pickscenery: // pick scenery mode uses piece-by-piece approach
+	case rendermode::pickcontrols:
+	default:
+	{
+		break;
+	}
+	}
+}
+
+// a track of the third pass, material 3
+void scene_walk::renderPathThird( TTrack const *track, material_handle &Batchmaterial )
+{
+	if (track->eType != tt_Switch)
+	{
+		return;
+	}
+	if (track->SwitchExtension->m_material3 == 0)
+	{
+		return;
+	}
+	if (false == track->m_visible)
+	{
+		return;
+	}
+	if (editor_ballast_hidden(track, m_renderpass.draw_mode == rendermode::color))
+	{
+		return;
+	}
+
+	switch (m_renderpass.draw_mode)
+	{
+	case rendermode::color:
+	case rendermode::reflections:
+	{
+		if (track_environment(track) != e_flat)
+		{
+			flushPathBatch(Batchmaterial);
+			walk_environment(track_environment(track));
+			walk_material(track->m_blendmaterial3 != null_handle ? track->m_blendmaterial3 : track->SwitchExtension->m_material3);
+			walk_draw(track->SwitchExtension->Geometry3);
+			// restore default lighting
+			walk_environment();
+			break;
+		}
+		beginPathBatch(Batchmaterial, track->m_blendmaterial3 != null_handle ? track->m_blendmaterial3 : track->SwitchExtension->m_material3);
+		m_pathbatch.emplace_back(track->SwitchExtension->Geometry3);
+		break;
+	}
+	case rendermode::shadows:
+    {
+		if ((std::abs(track->fTexHeight1) < 0.35f) || ((track->iCategoryFlag == 1) && (track->eType != tt_Normal)))
+		{
+			// shadows are only calculated for high enough trackbeds
+			return;
+		}
+        if( walk_material_data( track->m_material2 ).shadow_rank > Global.gfx_shadow_rank_cutoff ) {
+            // skip if the shadow caster rank is too low for currently set threshold
+            return;
+        }
+		walk_shadow_material(track->SwitchExtension->m_material3);
+		walk_draw(track->SwitchExtension->Geometry3);
+		break;
+	}
+	case rendermode::pickscenery: // pick scenery mode uses piece-by-piece approach
+	case rendermode::pickcontrols:
+	default:
+	{
+		break;
+	}
+	}
+}
+
+// the cut faces of the rails of a track, in matte variants of the rail materials
+void scene_walk::renderPathCuts( TTrack *track, material_handle &Batchmaterial )
+{
+	if (false == track->m_visible)
+	{
+		return;
+	}
+	std::vector<std::pair<material_handle, TTrack::geometryhandle_sequence *>> parts{{track->m_materialcut1, &track->GeometryCut1}, {track->m_materialcut2, &track->GeometryCut2}};
+	for (auto &tread : track->GeometryTreads)
+	{
+		parts.emplace_back(tread.material, &tread.geometry);
+		parts.emplace_back(tread.matte, &tread.cuts);
+	}
+	for (auto const &[material, cuts] : parts)
+	{
+		if ((material == null_handle) || cuts->empty())
+		{
+			continue;
+		}
+		if (track_environment(track) != e_flat)
+		{
+			flushPathBatch(Batchmaterial);
+			walk_environment(track_environment(track));
+			walk_material(material);
+			walk_draw(std::begin(*cuts), std::end(*cuts));
+			walk_environment();
+			continue;
+		}
+		beginPathBatch(Batchmaterial, material);
+		m_pathbatch.insert(std::end(m_pathbatch), std::begin(*cuts), std::end(*cuts));
+	}
+}
+
+// the sleeper models of the tracks (sleepermodel optional directive)
+void scene_walk::renderPathSleepers( scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last )
+{
+	for( auto first { First }; first != Last; ++first ) {
+		auto *track = *first;
+		if( false == track->m_visible )       { continue; }
+		if( false == track->m_sleeper_enabled ) { continue; }
+		// a track with the sleepers and timbers of eu07.ini lays its sleeper model there
+		if( track->m_sleepers3d.active )      { continue; }
+		// the backend may draw them itself (the gpu culling of the opengl renderer)
+		if( walk_queue_sleepers( track ) ) { continue; }
+		Render_Sleepers( track );
+	}
+}
+
 // experimental, does track rendering in two passes, to take advantage of reduced texture switching
 void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last)
 {
@@ -2807,268 +3236,38 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 		walk_cull_face(false);
 	}
 
-	// geometry of neighbouring tracks which share the material is gathered and drawn together.
-	// only neighbours are combined, the tracks are still drawn in their order in the cell
+	// the material of the neighbouring tracks gathered to be drawn together (m_pathbatch)
 	material_handle batchmaterial{null_handle};
-	auto const flush_batch = [&]()
-	{
-		if (false == m_pathbatch.empty())
-		{
-			walk_draw(std::begin(m_pathbatch), std::end(m_pathbatch));
-			m_pathbatch.clear();
-		}
-		batchmaterial = null_handle;
-	};
-	// returns: true if the material starts a new batch, false if it continues the current one
-	auto const begin_batch = [&](material_handle const Material)
-	{
-		if (Material == batchmaterial)
-		{
-			return false;
-		}
-		flush_batch();
-		walk_material(Material);
-		batchmaterial = Material;
-		return true;
-	};
 
 	// TODO: render auto generated trackbeds together with regular trackbeds in pass 1, and all rails in pass 2
 	// first pass, material 1
 	for (auto first{First}; first != Last; ++first)
 	{
-
-		auto const track{*first};
-
-		if (track->m_material1 == 0)
-		{
-			continue;
-		}
-		if (false == track->m_visible)
-		{
-			continue;
-		}
-
-		++m_renderpass.draw_stats.paths;
-		++m_renderpass.draw_stats.drawcalls;
-
-		switch (m_renderpass.draw_mode)
-		{
-		case rendermode::color:
-		case rendermode::reflections:
-		{
-			if (track_environment(track) != e_flat)
-			{
-				// track with light level of its own is drawn on its own
-				flush_batch();
-				walk_environment(track_environment(track));
-				walk_material(track->m_blendmaterial1 != null_handle ? track->m_blendmaterial1 : track->m_material1);
-				walk_draw(std::begin(track->Geometry1), std::end(track->Geometry1));
-				// restore default lighting
-				walk_environment();
-				break;
-			}
-			if (false == begin_batch(track->m_blendmaterial1 != null_handle ? track->m_blendmaterial1 : track->m_material1))
-			{
-				// the track is drawn with the call of its predecessor
-				--m_renderpass.draw_stats.drawcalls;
-			}
-			m_pathbatch.insert(std::end(m_pathbatch), std::begin(track->Geometry1), std::end(track->Geometry1));
-			break;
-		}
-		case rendermode::shadows:
-        {
-			if ((std::abs(track->fTexHeight1) < 0.35f) || (track->iCategoryFlag != 2))
-			{
-				// shadows are only calculated for high enough roads, typically meaning track platforms
-				--m_renderpass.draw_stats.paths;
-				--m_renderpass.draw_stats.drawcalls;
-				continue;
-			}
-            if( walk_material_data( track->m_material1 ).shadow_rank > Global.gfx_shadow_rank_cutoff ) {
-                // skip if the shadow caster rank is too low for currently set threshold
-                --m_renderpass.draw_stats.paths;
-                --m_renderpass.draw_stats.drawcalls;
-                continue;
-            }
-			walk_shadow_material(track->m_material1);
-			walk_draw(std::begin(track->Geometry1), std::end(track->Geometry1));
-			break;
-		}
-		case rendermode::pickscenery: // pick scenery mode uses piece-by-piece approach
-		case rendermode::pickcontrols:
-		default:
-		{
-			break;
-		}
-		}
+		renderPathFirst(*first, batchmaterial);
 	}
-	flush_batch();
+	flushPathBatch(batchmaterial);
 	// second pass, material 2
 	for (auto first{First}; first != Last; ++first)
 	{
-		auto const track{*first};
-
-		if (track->m_material2 == 0)
-		{
-			continue;
-		}
-		if (false == track->m_visible)
-		{
-			continue;
-		}
-		if (track->eType == tt_Normal && editor_ballast_hidden(track, m_renderpass.draw_mode == rendermode::color))
-		{
-			continue;
-		}
-
-		switch (m_renderpass.draw_mode)
-		{
-		case rendermode::color:
-		case rendermode::reflections:
-		{
-			if (track_environment(track) != e_flat)
-			{
-				flush_batch();
-				walk_environment(track_environment(track));
-				walk_material(track->m_blendmaterial2 != null_handle ? track->m_blendmaterial2 : track->m_material2);
-				walk_draw(std::begin(track->Geometry2), std::end(track->Geometry2));
-				// restore default lighting
-				walk_environment();
-				break;
-			}
-			begin_batch(track->m_blendmaterial2 != null_handle ? track->m_blendmaterial2 : track->m_material2);
-			m_pathbatch.insert(std::end(m_pathbatch), std::begin(track->Geometry2), std::end(track->Geometry2));
-			break;
-		}
-		case rendermode::shadows:
-        {
-			if ((std::abs(track->fTexHeight1) < 0.35f) || ((track->iCategoryFlag == 1) && (track->eType != tt_Normal)))
-			{
-				// shadows are only calculated for high enough trackbeds
-				continue;
-			}
-            if( walk_material_data( track->m_material2 ).shadow_rank > Global.gfx_shadow_rank_cutoff ) {
-                // skip if the shadow caster rank is too low for currently set threshold
-                continue;
-            }
-			walk_shadow_material(track->m_material2);
-			walk_draw(std::begin(track->Geometry2), std::end(track->Geometry2));
-			break;
-		}
-		case rendermode::pickscenery: // pick scenery mode uses piece-by-piece approach
-		case rendermode::pickcontrols:
-		default:
-		{
-			break;
-		}
-		}
+		renderPathSecond(*first, batchmaterial);
 	}
-	flush_batch();
+	flushPathBatch(batchmaterial);
 
 	// third pass, material 3
 	for (auto first{First}; first != Last; ++first)
 	{
-
-		auto const track{*first};
-
-		if (track->eType != tt_Switch)
-		{
-			continue;
-		}
-		if (track->SwitchExtension->m_material3 == 0)
-		{
-			continue;
-		}
-		if (false == track->m_visible)
-		{
-			continue;
-		}
-		if (editor_ballast_hidden(track, m_renderpass.draw_mode == rendermode::color))
-		{
-			continue;
-		}
-
-		switch (m_renderpass.draw_mode)
-		{
-		case rendermode::color:
-		case rendermode::reflections:
-		{
-			if (track_environment(track) != e_flat)
-			{
-				flush_batch();
-				walk_environment(track_environment(track));
-				walk_material(track->m_blendmaterial3 != null_handle ? track->m_blendmaterial3 : track->SwitchExtension->m_material3);
-				walk_draw(track->SwitchExtension->Geometry3);
-				// restore default lighting
-				walk_environment();
-				break;
-			}
-			begin_batch(track->m_blendmaterial3 != null_handle ? track->m_blendmaterial3 : track->SwitchExtension->m_material3);
-			m_pathbatch.emplace_back(track->SwitchExtension->Geometry3);
-			break;
-		}
-		case rendermode::shadows:
-        {
-			if ((std::abs(track->fTexHeight1) < 0.35f) || ((track->iCategoryFlag == 1) && (track->eType != tt_Normal)))
-			{
-				// shadows are only calculated for high enough trackbeds
-				continue;
-			}
-            if( walk_material_data( track->m_material2 ).shadow_rank > Global.gfx_shadow_rank_cutoff ) {
-                // skip if the shadow caster rank is too low for currently set threshold
-                continue;
-            }
-			walk_shadow_material(track->SwitchExtension->m_material3);
-			walk_draw(track->SwitchExtension->Geometry3);
-			break;
-		}
-		case rendermode::pickscenery: // pick scenery mode uses piece-by-piece approach
-		case rendermode::pickcontrols:
-		default:
-		{
-			break;
-		}
-		}
+		renderPathThird(*first, batchmaterial);
 	}
-	flush_batch();
+	flushPathBatch(batchmaterial);
 
 	// cut faces of rails, in matte variants of the rail materials
 	if ((m_renderpass.draw_mode == rendermode::color) || (m_renderpass.draw_mode == rendermode::reflections))
 	{
 		for (auto first{First}; first != Last; ++first)
 		{
-			auto const track{*first};
-
-			if (false == track->m_visible)
-			{
-				continue;
-			}
-			std::vector<std::pair<material_handle, TTrack::geometryhandle_sequence *>> parts{{track->m_materialcut1, &track->GeometryCut1}, {track->m_materialcut2, &track->GeometryCut2}};
-			for (auto &tread : track->GeometryTreads)
-			{
-				parts.emplace_back(tread.material, &tread.geometry);
-				parts.emplace_back(tread.matte, &tread.cuts);
-			}
-			for (auto const &[material, cuts] : parts)
-			{
-				if ((material == null_handle) || cuts->empty())
-				{
-					continue;
-				}
-				if (track_environment(track) != e_flat)
-				{
-					flush_batch();
-					walk_environment(track_environment(track));
-					walk_material(material);
-					walk_draw(std::begin(*cuts), std::end(*cuts));
-					walk_environment();
-					continue;
-				}
-				begin_batch(material);
-				m_pathbatch.insert(std::end(m_pathbatch), std::begin(*cuts), std::end(*cuts));
-			}
+			renderPathCuts(*first, batchmaterial);
 		}
-		flush_batch();
+		flushPathBatch(batchmaterial);
 	}
 
 	// fourth pass: per-track sleeper models (sleepermodel optional directive).
@@ -3078,16 +3277,7 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 	case rendermode::color:
 	case rendermode::reflections: {
 		if( editor_sleepers_hidden() ) { break; }
-		for( auto first { First }; first != Last; ++first ) {
-			auto *track = *first;
-			if( false == track->m_visible )       { continue; }
-			if( false == track->m_sleeper_enabled ) { continue; }
-			// a track with the sleepers and timbers of eu07.ini lays its sleeper model there
-			if( track->m_sleepers3d.active )      { continue; }
-			// the backend may draw them itself (the gpu culling of the opengl renderer)
-			if( walk_queue_sleepers( track ) ) { continue; }
-			Render_Sleepers( track );
-		}
+		renderPathSleepers( First, Last );
 		if( m_renderpass.draw_mode == rendermode::color ) {
 			Render_Timbers( First, Last );
 		}
