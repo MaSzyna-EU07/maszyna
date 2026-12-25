@@ -1050,10 +1050,14 @@ void physics::Vehicle::dieselCircuitEffortInputs(DieselElectricMainCircuit::Inpu
 	inputs.heightAboveSea = 0.0;
 	inputs.compressorWorking = air.compressor.IsRunning();
 	inputs.engineLoadOff = loadShed;
-	// the button on the head of that handle, with it
-	inputs.edPriorityButton = std::ranges::any_of(std::array<int, 3>{0, 1, 2}, [this, &desk](int const button) {
-		return desk.brakes.universalButtonPressed[button] && (desk.brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDPriority) != 0 && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
+	inputs.edPriorityButton = std::ranges::any_of(std::array<int, 3>{0, 1, 2}, [this](int const button) {
+		return brakes.universalButtonPressed[button] && (brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDPriority) != 0 && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
 	});
+	// the button is on the head of that handle: a unit driven from another one takes what it has set there
+	if (auto const *const deskCircuit{desk.DieselCircuit()}; &desk != this && deskCircuit != nullptr && deskCircuit->TakesEffort())
+	{
+		inputs.deskPrecedenceOff = deskCircuit->IsDynamicBrakePrecedenceOff();
+	}
 	inputs.engineWaterTemperature = diesel.heat.Twy;
 	if (cooling != nullptr)
 	{
@@ -1572,7 +1576,8 @@ bool physics::Vehicle::dizel_Update(double dt)
 		diesel.firingCountdown = diesel.smokeDelay;
 		if (false == (dieselGovernor.config.enabled && dieselGovernor.config.crankingRpm > 0.0))
 		{
-			// without a starter of its own the engine starts at a third of its idling revolutions
+			// without a starter of its own the engine starts at a third of its idling revolutions (those of the first
+			// row of DElist; the BR 285, whose circuit sets the revolutions itself, has a starter: CrankingRpm)
 			enrot = std::max(enrot,
 			                 0.35 * ( // TODO: dac zaleznie od temperatury i baterii
 			                            EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0));

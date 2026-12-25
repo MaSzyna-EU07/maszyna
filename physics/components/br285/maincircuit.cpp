@@ -588,6 +588,7 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .chargeAirTemperature = in.chargeAirTemperature,
 	    .engineLoadOff = in.engineLoadOff,
 	    .edPriorityButton = in.edPriorityButton,
+	    .deskPrecedenceOff = in.deskPrecedenceOff,
 	    .forceLimit = motorHeat.ForceLimit(),
 	    .bogieShare = inverterHeat.Share(),
 	});

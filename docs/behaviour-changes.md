@@ -417,7 +417,10 @@ existing data.
   and more go back to const. A control goes back 0.5 s after no command of its own holds it (a key, the mouse, a
   lever set by a command), so pressing a key twice within it passes over a position which springs back; never while
   the AI drives. A notch of the mouse wheel is a press which no release follows: it moves such a control and lets it
-  go at once, so the control goes back 0.5 s after the notch. The press of a notch carries 1 as its second parameter
+  go at once, so the control goes back 0.5 s after the notch; two notches within 0.5 s pass over a position which
+  springs back as two presses of a key do (the BR 285 from Tconst over T+ to Tmax, which stays). A lever set by a
+  command which is never let go (a desk over the UART or ZMQ, an axis of a gamepad, a Python or Lua screen) holds its
+  control as before, and the wheel doesn't let go what such a command or a key holds. The press of a notch carries 1 as its second parameter
   for the commands of the master controller, of the train brake and of the independent brake, none of which reads it;
   for every other command it stays 0. Nothing else changes with the wheel: the master controllers of the ET40, of the
   EP05 and of the vehicles with a camshaft, which step back by themselves once a key is let go, still don't after the
@@ -1167,9 +1170,10 @@ existing data.
   works; the spring brake by the existing cut-off of the drive. Rolling against the reverser has no interlock: the
   papers give none, and the motors give back only what the braking resistors take (assumed). In multiple traction a
   unit coupled for control goes by the brake handle of the unit with the master desk, not by its own, which stays at
-  the lap with no driver and would hold its traction for good; the handle set off running holds every unit, and the
-  button on its head turns the precedence of the dynamic brake off and on in every unit (assumed: the papers don't say
-  how the button goes over the control line). Shared code: the circuit
+  the lap with no driver and would hold its traction for good; the handle set off running holds every unit, and a
+  unit driven from another one has the precedence of the dynamic brake as the button on the head of that handle has
+  set it in the unit with the master desk, not by a button of its own (assumed: the papers don't say how the button
+  goes over the control line). Shared code: the circuit
   of a diesel-electric is given the pressure of the main reservoir, the temperature of the water of the engine and
   whether the handle of the train brake is at running or at the filling stroke
   (`DieselElectricMainCircuit::Inputs`, read only by the BR 285's), and may ask for the emergency application

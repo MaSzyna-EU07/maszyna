@@ -83,6 +83,29 @@ constexpr Hold HoldOf(int const action, double const param2)
 	return action == GLFW_PRESS && param2 == pressWithoutRelease ? Hold::notch : Hold::held;
 }
 
+// the hold of a control after a command of its own: whether a command holds it, and whether it was let go just now, its
+// time to spring back counting from here
+struct HoldAfter
+{
+	bool held;
+	bool letGoNow;
+};
+
+constexpr HoldAfter AfterCommand(Hold const hold, bool const wasHeld)
+{
+	switch (hold)
+	{
+	case Hold::held:
+		return {true, false};
+	case Hold::letGo:
+		return {false, false};
+	case Hold::notch:
+		// a notch while a key holds the control leaves it to the key
+		return {wasHeld, false == wasHeld};
+	}
+	return {wasHeld, false};
+}
+
 // param2 of the press of a notch of the mouse wheel bound to the command
 constexpr double NotchParam2(user_command const command)
 {

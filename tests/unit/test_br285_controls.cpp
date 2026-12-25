@@ -9,10 +9,10 @@
 
 #include "doctest.h"
 #include "br285.h"
-#include "input/heldcontrols.h"
 #include "consist.h"
 #include "dieselelectric.h"
 #include "drive.h"
+#include "input/heldcontrols.h"
 #include "physics/brakes.h"
 #include "physics/components/br285/maincircuit.h"
 #include "physics/components/br285/slipcontroller.h"
@@ -331,10 +331,22 @@ TEST_CASE("springs: a notch of the mouse wheel moves a control and lets it go at
 		CHECK(input::HoldOf(GLFW_PRESS, input::pressWithoutRelease) == input::Hold::notch);
 		CHECK(input::HoldOf(GLFW_RELEASE, input::pressWithoutRelease) == input::Hold::letGo);
 	}
+	SUBCASE("a notch lets a control go now unless a key holds it, a key held or let go doesn't") {
+		for (auto const wasHeld : {false, true}) {
+			CAPTURE(wasHeld);
+			CHECK(input::AfterCommand(input::Hold::held, wasHeld).held);
+			CHECK_FALSE(input::AfterCommand(input::Hold::held, wasHeld).letGoNow);
+			CHECK_FALSE(input::AfterCommand(input::Hold::letGo, wasHeld).held);
+			CHECK_FALSE(input::AfterCommand(input::Hold::letGo, wasHeld).letGoNow);
+			CHECK(input::AfterCommand(input::Hold::notch, wasHeld).held == wasHeld);
+			CHECK(input::AfterCommand(input::Hold::notch, wasHeld).letGoNow == (false == wasHeld));
+		}
+	}
 	SUBCASE("the time of the control counts from the notch, however long it was left before") {
 		physics::springs::Release release;
 		release.Update(false, 10.0);
 		REQUIRE(release.Due());
+		REQUIRE(input::AfterCommand(input::HoldOf(GLFW_PRESS, input::pressWithoutRelease), false).letGoNow);
 		release.LetGo();
 		CHECK_FALSE(release.Due());
 		release.Update(false, 0.3);
@@ -1015,7 +1027,7 @@ TEST_CASE("br285: the second unit in multiple traction goes by the brake handle 
 	}
 	SUBCASE("the button on the head of that handle turns the precedence of the dynamic brake off in both, and on again") {
 		REQUIRE(driven.cab.brakes.config.universalButtonActions[0] == TUniversalBrake::ub_EDPriority);
-		auto const press{[&] {
+		auto const press{[&driven, &run] {
 			driven.cab.UniversalBrakeButton(0, 1);
 			run(60.0, test::heldStep);
 			driven.cab.UniversalBrakeButton(0, 0);
@@ -1033,6 +1045,33 @@ TEST_CASE("br285: the second unit in multiple traction goes by the brake handle 
 			CHECK(std::abs(train[unit]->Ft()) < 500.0);
 			CHECK(train[unit]->brakes.cylinderPressure > 2.0);
 		}
+		press();
+		CHECK_FALSE(circuit_of(train[0]).Controller().IsEDPriorityOff());
+		CHECK_FALSE(circuit_of(train[1]).Controller().IsEDPriorityOff());
+	}
+	SUBCASE("the second unit has the precedence the driven one has set, whatever its own drive does") {
+		auto const press{[&driven, &run] {
+			driven.cab.UniversalBrakeButton(0, 1);
+			run(20.0, test::heldStep);
+			driven.cab.UniversalBrakeButton(0, 0);
+			run(20.0, test::heldStep);
+		}};
+		// the second unit's line breaker open: no effort reaches its control, which by the button itself would turn the
+		// precedence off while the driven unit, under power, keeps it
+		full_effort(driven);
+		run(20.0, 5.0);
+		train[1]->MainSwitch(false);
+		run(20.0, 1.0);
+		REQUIRE_FALSE(train[1]->lineBreaker.IsClosed());
+		press();
+		CHECK_FALSE(circuit_of(train[0]).Controller().IsEDPriorityOff());
+		CHECK_FALSE(circuit_of(train[1]).Controller().IsEDPriorityOff());
+		// the controller at 0: off in both, and on again in both
+		no_effort(driven.controlling);
+		run(20.0, 2.0);
+		press();
+		CHECK(circuit_of(train[0]).Controller().IsEDPriorityOff());
+		CHECK(circuit_of(train[1]).Controller().IsEDPriorityOff());
 		press();
 		CHECK_FALSE(circuit_of(train[0]).Controller().IsEDPriorityOff());
 		CHECK_FALSE(circuit_of(train[1]).Controller().IsEDPriorityOff());

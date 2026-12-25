@@ -657,21 +657,11 @@ void TTrain::returnMasterController(double const Deltatime)
 void TTrain::noteHeldControls(command_data const &Command)
 {
 	auto const note{[&Command](bool &isHeld, physics::springs::Release &release) {
-		switch (input::HoldOf(Command.action, Command.param2))
+		auto const after{input::AfterCommand(input::HoldOf(Command.action, Command.param2), isHeld)};
+		isHeld = after.held;
+		if (after.letGoNow)
 		{
-			using enum input::Hold;
-		case held:
-			isHeld = true;
-			break;
-		case letGo:
-			isHeld = false;
-			break;
-		case notch:
-			if (false == isHeld)
-			{
-				release.LetGo();
-			}
-			break;
+			release.LetGo();
 		}
 	}};
 	switch (input::HeldControlOf(Command.command))

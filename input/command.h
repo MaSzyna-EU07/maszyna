@@ -553,7 +553,7 @@ struct command_data {
     user_command command;
     int action; // press, repeat or release
     double param1;
-    double param2;
+    double param2; // of the press of a command of a control which may spring back, 1 says no release follows (input/heldcontrols.h)
     double time_delta;
 
 	bool freefly;

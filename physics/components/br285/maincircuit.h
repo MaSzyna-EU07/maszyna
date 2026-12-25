@@ -120,6 +120,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	double BlendedBrakeForce() const override;
 	bool BrakesForOverspeed() const override { return overspeedBraking; }
 	bool IsTractionHeldByBrakeHandle() const override { return controller.IsHandleLocked(); }
+	bool IsDynamicBrakePrecedenceOff() const override { return controller.IsEDPriorityOff(); }
 	// the water of the engine over LoadSheddingWaterTemperature idles it (A)
 	bool GuardsEngine() const override { return true; }
 	// the control of the slip asks for sand

@@ -167,6 +167,9 @@ class DieselElectricMainCircuit
 		bool engineLoadOff{false};
 		// the button on the head of the handle of the train brake held: a universal brake button with ub_EDPriority
 		bool edPriorityButton{false};
+		// of a unit driven from another one, whose circuit says it (IsDynamicBrakePrecedenceOff()): the precedence of the
+		// dynamic brake as it is set there, which the unit takes instead of going by the button itself
+		std::optional<bool> deskPrecedenceOff;
 	};
 	virtual void Update(Inputs const &in) = 0;
 
@@ -257,6 +260,9 @@ class DieselElectricMainCircuit
 	// of a circuit which takes the effort: an interlock of its own holds the tractive force off from the handle of the
 	// train brake set off running until the handle is back at running with the controller at 0
 	virtual bool IsTractionHeldByBrakeHandle() const { return false; }
+	// of a circuit which takes the effort: the precedence of its dynamic brake over the train brake is turned off, by the
+	// button on the head of the brake handle
+	virtual bool IsDynamicBrakePrecedenceOff() const { return false; }
 	// of a circuit which takes the effort: after its last step its control of the slip asks for sand, which the vehicle
 	// then gives as its automatic sanding
 	virtual bool SandRequested() const { return false; }

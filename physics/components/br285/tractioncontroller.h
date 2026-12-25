@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
 #include <vector>
 
 namespace physics::br285
@@ -185,6 +186,8 @@ class TractionController
 		// the button on the head of the handle of the train brake held (UBB with ub_EDPriority): a press turns the
 		// precedence of the dynamic brake over the train brake off, the controller at 0, and on again
 		bool edPriorityButton{false};
+		// of a unit driven from another one: the precedence as it is set there, taken instead of the button
+		std::optional<bool> deskPrecedenceOff;
 		// the share of its envelope the tractive force may be asked for by the temperature of the motors, and the share
 		// of the bogies whose converters drive and brake: the envelopes of the force and of the dynamic brake the motors
 		// can give go with it, and the friction brake gives what they leave of the train brake

@@ -267,8 +267,13 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	auto const asked{emergency ? config.emergencyBrakeForce : trainBrakeDemand};
 	tractionLocked = lockTraction(in);
 	// A (the operating manual of the E186 D-A-PL, table 3-11 and 4.3): the button on the head of the brake handle
-	// turns the precedence of the dynamic brake off, the controller at 0, and a press again turns it on
-	if (in.edPriorityButton && false == edPriorityButton)
+	// turns the precedence of the dynamic brake off, the controller at 0, and a press again turns it on. a unit driven
+	// from another one has what is set there (Z), so the units never differ
+	if (in.deskPrecedenceOff.has_value())
+	{
+		edPriorityOff = *in.deskPrecedenceOff;
+	}
+	else if (in.edPriorityButton && false == edPriorityButton)
 	{
 		edPriorityOff = false == edPriorityOff && in.effort == 0.0;
 	}
