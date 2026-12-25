@@ -1,0 +1,26 @@
+{
+  "description": "eu07/maszyna#592: an EU07 on td.scn pushes three coaches over an SHP magnet: the cab signal comes on as the locomotive gets to it, 75 m after the head of the train.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_shp_magnet.scn",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic"
+    ]
+  },
+  "track_events": {
+    "tdo_n194": "event2 autotest_shp"
+  },
+  "duration": 70,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "security_light",
+      "min_distance": 270,
+      "max_distance": 295
+    }
+  ]
+}
