@@ -965,8 +965,7 @@ void nodebank_panel::preview_popup(std::pair<std::string, std::shared_ptr<std::s
 	ImGui::BeginTooltip();
 	ImGui::TextUnformatted(label);
 	std::string model;
-	std::string skin;
-	if (editor_previews::entry_model(*Entry.second, model, skin))
+	if (std::string skin; editor_previews::entry_model(*Entry.second, model, skin))
 	{
 		ImGui::TextDisabled("%s%s%s", model.c_str(), (skin.empty() || skin == "none") ? "" : "  ", (skin.empty() || skin == "none") ? "" : skin.c_str());
 	}

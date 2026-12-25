@@ -864,7 +864,7 @@ void editor_mode::infra_forget(scene::basic_node const *Node)
 	Live.forget(Node);
 	auto const held = [Node](infra::binding const &Binding) { return Binding.type != infra::kind::include && Binding.node == Node; };
 	std::erase_if(m_bindings, held);
-	std::erase_if(m_infra_buffer, [&](infra::object_state const &State) { return held(State.saved); });
+	std::erase_if(m_infra_buffer, [&held](infra::object_state const &State) { return held(State.saved); });
 	for (auto &candidate : m_infra.candidates)
 		if (held(candidate.binding))
 			candidate.binding.node = nullptr;
@@ -1791,7 +1791,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 		infra_carry(binding, std::move(*moved), standing, facing);
 	}
 	if (false == dropped.empty())
-		std::erase_if(m_bindings, [&](infra::binding const &Binding) { return Binding.adopted && contains(dropped, Binding.include); });
+		std::erase_if(m_bindings, [&dropped](infra::binding const &Binding) { return Binding.adopted && contains(dropped, Binding.include); });
 }
 
 void editor_mode::track_retired(TTrack &Track)

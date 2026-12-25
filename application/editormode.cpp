@@ -3698,7 +3698,7 @@ namespace
     std::size_t drop_terrain_shapes(std::set<std::uint16_t> const &Files, std::set<material_handle> const &Materials)
     {
         std::size_t dropped = 0;
-        auto const dropping = [&](scene::shape_node const &Shape) {
+        auto const dropping = [&Files, &Materials, &dropped](scene::shape_node const &Shape) {
             auto const &data = Shape.data();
             bool const drop = Files.contains(data.terrainfile) && Materials.contains(data.material);
             dropped += drop ? 1 : 0;
