@@ -88,8 +88,7 @@ void physics::Vehicle::PantPressureSwitchTrip()
 	else
 	{
 		// specialized variant for EMU -- pwr system disables converter and heating,
-		// and prevents their activation until pressure switch is set again
-		// TODO: separate 'heating allowed' from actual heating flag, so we can disable it here without messing up heating toggle
+		// and prevents their activation until pressure switch is set again; for the heating the lock does both, see HeatingCheck()
 		ConverterSwitch(false, range_t::unit);
 	}
 }
@@ -564,7 +563,8 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 
 	// quick check first to avoid unnecessary calls...
-	if (false == trainHeating.IsAllowed())
+	// (the pressure switch of the pantographs of a multiple unit locks the heating with the converter, the switch of the heating stays as it was)
+	if (false == trainHeating.IsAllowed() || pantographAir.IsPressureLockActive())
 	{
 		trainHeating.SetOn(false);
 		return;

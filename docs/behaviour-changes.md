@@ -186,6 +186,10 @@ existing data.
   at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
   the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
   a depot by its timetable. Needs: nothing.
+- **The pressure switch of the pantographs of a multiple unit switches the heating off too** (eu07/maszyna#620), not only the
+  converter. It comes back on its own once the pantographs have 4.6 bar again, its switch isn't moved. It's the heating of the
+  car with the pantographs; cars fed through the train line keep theirs. Notices: players of electric multiple units low on
+  air. Needs: nothing.
 - **One coach without the heating line no longer leaves the whole train cold** (eu07/maszyna#590). With one engine the
   AI switched the heating on only if the line went through to the last vehicle. Now it's enough that it gets to a vehicle
   with heaters. Notices: passenger trains with a vehicle at the end, or a part of the train, coupled without the heating.
