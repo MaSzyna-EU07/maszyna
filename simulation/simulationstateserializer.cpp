@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/TextModelsAhead.h"
+#include "model/MdlMngr.h"
 #include "model/TreeGenXModels.h"
 #include "world/trees/treeclassic.h"
 #include "rendering/lightarray.h"
@@ -3600,6 +3601,34 @@ readTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_
 
 } // namespace
 
+namespace {
+
+// the tree of TreeGenX a classic tree placed as a model is drawn as (treegenx.classicmodels). none in a scenery opened for editing,
+// whose files are written from its instances, and for an instance with a name, which the events may ask for
+std::optional<trees::placement>
+classicModelTree( scene::node_data const &Nodedata, std::string_view const Model, std::string_view const Skin, float const HeightScale, glm::dvec3 const &Local ) {
+
+    if( false == Global.treegenxClassicModels || Nodedata.layer != null_handle || false == Nodedata.name.empty() || Nodedata.range_min < 0.0 ) {
+        return std::nullopt;
+    }
+    return trees::ClassicModelTree( Model, Skin, HeightScale, Local.x, Local.z, trees::pool_settings {} );
+}
+
+// gives the instance the model of the tree in place of its own, at the turn it has. Twin: an instance of that model, if there's one.
+// returns: false with the instance left as it was where the model isn't there and can't be made
+bool
+loadTree( TAnimModel &Instance, trees::placement const &Tree, TAnimModel const *Twin ) {
+
+    auto const model { Tree.model.model() };
+    if( Twin == nullptr && TModelsManager::GetModel( model, false, false, 0, true ) == nullptr ) { return false; }
+    Instance.Load( model, "none", Twin, nullptr, nullptr, true );
+    Instance.Scale( Tree.scale );
+    Instance.Angles( Instance.Angles() + glm::vec3 { 0.f, Tree.yaw, 0.f } );
+    return true;
+}
+
+} // namespace
+
 void
 state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -3894,6 +3923,11 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             auto *instance { deserialize_model( Input, Scratchpad, nodedata, &local ) };
             // model import can potentially fail
             if( instance == nullptr ) { return; }
+            if( instance->Model() != nullptr ) {
+                if( auto const tree { classicModelTree( nodedata, instance->Model()->NameGet(), instance->exportedSkin(), instance->Scale().y, local ) }; tree.has_value() ) {
+                    static_cast<void>( loadTree( *instance, *tree, nullptr ) );
+                }
+            }
 
             insert_model( instance, local, Input, inputline, { sourcebegin, Input.TokenEnd() } );
         }
@@ -4124,6 +4158,7 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
     for( auto const &block : run.blocks ) {
         // instances of the same model with the same skin are set up after the first one of them
         std::vector<TAnimModel const *> twins( block.appearances.size(), nullptr );
+        std::map<std::string, TAnimModel const *, std::less<>> treetwins; // by the variant, of the classic trees drawn as TreeGenX
         for( auto const &entry : block.entries ) {
 
             Nodedata.range_max = entry.range_max;
@@ -4152,13 +4187,20 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 instance->Scale( Scratchpad.location.scale.top() );
             }
             auto const &appearance { block.appearances[ entry.appearance ] };
-            auto &twin { twins[ entry.appearance ] };
-            instance->Load(
-                appearance.model, appearance.texture, twin,
-                ( entry.has_angles ? &entry.angles : nullptr ),
-                ( entry.has_scale ? &entry.scale : nullptr ),
-                false == entry.notransition );
             auto const local { origin_transform( entry.location, Scratchpad ) };
+            auto const tree { classicModelTree(
+                Nodedata, appearance.model, appearance.texture,
+                instance->Scale().y * ( entry.has_scale && entry.scale.y > 0.f ? entry.scale.y : 1.f ), local ) };
+            auto &twin { tree.has_value() ? treetwins[ tree->model.name() ] : twins[ entry.appearance ] };
+            if( entry.has_angles && tree.has_value() ) { instance->Angles( entry.angles ); }
+            auto const grown { tree.has_value() && loadTree( *instance, *tree, twin ) };
+            if( false == grown ) {
+                instance->Load(
+                    appearance.model, appearance.texture, ( tree.has_value() ? nullptr : twin ),
+                    ( entry.has_angles ? &entry.angles : nullptr ),
+                    ( entry.has_scale ? &entry.scale : nullptr ),
+                    false == entry.notransition );
+            }
             place_instance( *instance, local );
 
             auto const kept { insert_model(
@@ -4166,7 +4208,8 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 ( first ? Line : Line + entry.line ),
                 { ( first ? Sourcebegin : textbegin + static_cast<std::streamoff>( entry.begin ) ), textbegin + static_cast<std::streamoff>( entry.end ) } ) };
             // an instance put into a tile of the surroundings is gone, the next ones locate their model and skin themselves
-            if( kept && twin == nullptr ) { twin = instance; }
+            // nor does a classic tree whose tree of TreeGenX couldn't be made stand for that tree
+            if( kept && twin == nullptr && grown == tree.has_value() ) { twin = instance; }
             ++loaded;
         }
     }
