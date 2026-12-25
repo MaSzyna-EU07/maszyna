@@ -391,6 +391,10 @@ existing data.
   turns the stops off. Any other free end keeps the derailment off the end of the track, and so does every end with
   `physics.collisions old`; `monitor` keeps it too and logs what the stop would have done. Notices: none until a
   scenery marks its ends or `auto` is set. Needs: the attribute in the sceneries (SVN), or `auto`.
+- **A snapshot of the simulation keeps the setting of the motor overload relay**: the switch of the high or the low threshold,
+  the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
+  low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
+  taken before load as they did. Notices: players who load snapshots. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
