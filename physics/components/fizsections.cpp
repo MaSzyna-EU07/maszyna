@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "physics/components/fizvalues.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -33,6 +32,19 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include "physics/components/internal.h"
 
+namespace
+{
+// a size or a position the file of the vehicle gives, kept within the table it indexes: told in the log when it's cut
+int size_within(int const Value, int const Least, int const Most, std::string_view const What, std::string_view const Vehicle)
+{
+	auto const taken{std::clamp(Value, Least, Most)};
+	if (taken != Value)
+	{
+		ErrorLog(std::format("Bad data: {} {} of {} is outside of its table, {} used instead", What, Value, Vehicle, taken));
+	}
+	return taken;
+}
+} // namespace
 
 int s2NPW(std::string const &s)
 { // wylicza ilosc osi napednych z opisu ukladu osi
@@ -858,6 +870,8 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	}
 
 	extract_value(MainCtrlPosNo, "MCPN", line, "");
+	// the positions of the controller index RList, and the one after the current is read as well
+	MainCtrlPosNo = size_within(MainCtrlPosNo, 0, ResArraySize - 1, "MCPN", TypeName);
 	extract_value(scndCtrlPosNo, "SCPN", line, "");
 	extract_value(ScndInMain, "SCIM", line, "");
 	extract_value(mainCtrlMaxDirChangePos, "DirChangeMaxPos", line, "");
@@ -1380,6 +1394,30 @@ void physics::Vehicle::LoadFIZ_EngineDiesel(std::string const &Input)
 	}
 }
 
+// DEMotor: the traction motor of the generator's balance of DEGenUI: by its magnetisation curve (dieselgenerator.h), with
+// the keys of TractionMotor:, and the shares of the current its field keeps at the stages of shunting, FieldShare1 on
+void physics::Vehicle::LoadFIZ_DEMotor(std::string const &line)
+{
+	auto &config{dieselGenerator.config};
+	fiz::ReadSeriesMotor(config.motor.config, line);
+	config.fieldShares.assign(1, 1.0);
+	for (int stage = 1; stage <= 4; ++stage)
+	{
+		auto share{0.0};
+		auto const key{std::format("FieldShare{}", stage)};
+		auto const given{extract_value(share, key, line, "")};
+		if (share <= 0.0 || share > 1.0)
+		{
+			if (given)
+			{
+				WriteLog(std::format("DEMotor: {}={} isn't a share of the current over 0 and up to 1, the field has no stage from it on", key, share));
+			}
+			break;
+		}
+		config.fieldShares.emplace_back(share);
+	}
+}
+
 // Polach: the parameters of the law of Polach for AdhesionModel=Polach, and the geometry the load transfer goes by
 void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 {
@@ -1454,6 +1492,9 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	extract_value(shuntRelay.config.currentRelease, "ShuntCurrentRelease", Input, "");
 	extract_value(shuntRelay.config.delay, "ShuntDelay", Input, "");
 	extract_value(shuntRelay.config.speedHysteresis, "ShuntSpeedHysteresis", Input, "");
+	// the driver's button of the shunting (physics/components/fieldshuntbutton.h); without them, the driver's shunting as before
+	extract_value(fieldShuntButton.config.firstPosition, "ShuntButtonFirst", Input, "");
+	extract_value(fieldShuntButton.config.lastPosition, "ShuntButtonLast", Input, "");
 	// the generator of DEGenUI: (physics/components/dieselgenerator.h); without them, the motors' winding resistance,
 	// the excitation at once and no load regulator
 	extract_value(dieselGenerator.config.motorCircuitRes, "MotorCircuitRes", Input, "");
@@ -1464,6 +1505,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
 	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
 	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
+	extract_value(excitationProtection.config.securityIdle, "SecurityEngineIdle", Input, "");
 	// running on part of the motors (physics/components/motordisconnector.h); without it, none
 	extract_value(motorDisconnector.config.poweredAxles, "PoweredAxlesEmergency", Input, "");
 	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM.
@@ -1708,6 +1750,7 @@ void physics::Vehicle::LoadFIZ_RList(std::string const &Input)
 {
 
 	extract_value(RlistSize, "Size", Input, "");
+	RlistSize = size_within(RlistSize, 0, ResArraySize, "RList Size", TypeName);
 
 	if (auto const venttype{ToLower(extract_value("RVent", Input))}; venttype == "automatic")
 	{
@@ -1851,6 +1894,10 @@ void physics::Vehicle::LoadFIZ_LightsList(std::string const &Input)
 	extract_value(LightsPosNo, "Size", Input, "");
 	extract_value(LightsWrap, "Wrap", Input, "");
 	extract_value(LightsDefPos, "Default", Input, "");
+	// the positions index the table of the lights, from 1: no file reaches past it
+	auto const capacity{static_cast<int>(std::size(Lights[VehicleEnd::front]))};
+	LightsPosNo = size_within(LightsPosNo, 0, capacity, "LightsList Size", TypeName);
+	LightsDefPos = size_within(LightsDefPos, 1, capacity, "LightsList Default", TypeName);
 }
 
 void physics::Vehicle::LoadFIZ_CompressorList(std::string const &Input)
@@ -1859,6 +1906,11 @@ void physics::Vehicle::LoadFIZ_CompressorList(std::string const &Input)
 	extract_value(air.compressor.config.listPositions, "Size", Input, "");
 	extract_value(air.compressor.config.listWraps, "Wrap", Input, "");
 	extract_value(air.compressor.config.listDefaultPosition, "Default", Input, "");
+	// the positions index the table of the factors, whose column 0 is of the compressors without the programmer
+	auto &config{air.compressor.config};
+	auto const last{static_cast<int>(std::size(config.list[0])) - 1};
+	config.listPositions = size_within(config.listPositions, 0, last, "CompressorList Size", TypeName);
+	config.listDefaultPosition = size_within(config.listDefaultPosition, 0, last, "CompressorList Default", TypeName);
 }
 
 void physics::Vehicle::LoadFIZ_PowerParamsDecode(TPowerParameters &Powerparameters, std::string const &Prefix, std::string const &Line)

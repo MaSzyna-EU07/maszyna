@@ -14,10 +14,12 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <exception>
 #include <format>
+#include <fstream>
 #include <memory>
 #include <thread>
 
 #include "utilities/workerpool.h"
+#include "world/worldsourcelimits.h"
 // for ZSTD_c_useRowMatchFinder, set rather than left to what the processor has (below)
 #define ZSTD_STATIC_LINKING_ONLY
 #include "zstd.h"
@@ -100,6 +102,20 @@ bool IsKind(std::string_view const bytes, std::uint32_t const type) {
 	return bytes.size() >= 8 && true == IsBinary(bytes) && get(bytes, 4, 4) == type;
 }
 
+std::optional<std::uint32_t> HeaderVersion(std::string_view const bytes, std::uint32_t const type) {
+	if (bytes.size() < 12 || false == IsKind(bytes, type))
+		return std::nullopt;
+	return static_cast<std::uint32_t>(get(bytes, 8, 4));
+}
+
+std::optional<std::uint32_t> FileHeaderVersion(std::filesystem::path const &file, std::uint32_t const type) {
+	std::ifstream input{file, std::ios_base::binary};
+	std::string header(header_size, '\0');
+	if (false == input.read(header.data(), static_cast<std::streamsize>(header.size())).good())
+		return std::nullopt;
+	return HeaderVersion(header, type);
+}
+
 std::string Pack(std::uint32_t const type, std::vector<std::string_view> const &parts, std::uint32_t const fileVersion) {
 	std::vector<std::size_t> starts;
 	std::size_t total{0};
@@ -160,6 +176,9 @@ std::string Unpack(std::string_view const bytes, std::uint32_t const type, std::
 	// no more than the frames can hold: a broken size isn't a reason to allocate it
 	if (auto const bound{ZSTD_decompressBound(packed.data(), packed.size())}; bound == ZSTD_CONTENTSIZE_ERROR || size > bound || size > fields.max_size())
 		return "its packed fields are broken";
+	using namespace world_source_limits;
+	if (size > most_file || (size > free_size && size / most_ratio > packed.size()))
+		return std::format("its fields are {} bytes unpacked, more than the game takes of a file of {} bytes", size, bytes.size());
 	fields.resize(static_cast<std::size_t>(size));
 	if (size == 0)
 		return packed.empty() ? std::string{} : std::string{"its packed fields are broken"};

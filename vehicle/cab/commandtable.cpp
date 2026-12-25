@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -71,6 +70,7 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::dynamicbrakecontrollerset, &TTrain::OnCommand_DynamicBrakeControllerSet},
     {user_command::notchingrelaytoggle, &TTrain::OnCommand_notchingrelaytoggle},
     {user_command::tempomattoggle, &TTrain::OnCommand_tempomattoggle},
+    {user_command::tempomatdisable, &TTrain::OnCommand_tempomatdisable},
     {user_command::mucurrentindicatorothersourceactivate, &TTrain::OnCommand_mucurrentindicatorothersourceactivate},
     {user_command::independentbrakeincrease, &TTrain::OnCommand_independentbrakeincrease},
     {user_command::independentbrakeincreasefast, &TTrain::OnCommand_independentbrakeincreasefast},

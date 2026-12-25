@@ -117,20 +117,34 @@ function Get-LogLines([string] $Folder, [string] $Pattern) {
     @(Select-String -Path $log -Pattern $Pattern -SimpleMatch | ForEach-Object { $_.Line })
 }
 
+# the folders of the packages by the lines of the build, and whether the build wrote any of their files
+function Get-PackageFolders([string[]] $Lines) {
+    foreach ($line in $Lines) {
+        if ($line -match '"([^"]+)"') {
+            $folder = $Matches[1]
+            $changes = if ($line -match 'its files: (\d+) written, \d+ as they were, (\d+) removed') { [int]$Matches[1] + [int]$Matches[2] } else { 0 }
+            [pscustomobject]@{ Folder = $folder; Changed = $changes -gt 0 }
+        }
+    }
+}
+
+# the empty string when the physics logs of the run from the files and of the one from the packages are the same, else
+# what differs
+function Compare-PhysicsLogs([hashtable] $Left, [hashtable] $Right) {
+    if ($Left.Count -ne $Right.Count) { return "$($Left.Count) physics logs from the files, $($Right.Count) from the packages" }
+    foreach ($vehicle in $Left.Keys) {
+        if ($Left[$vehicle] -ne $Right[$vehicle]) { return "the physics log $vehicle differs" }
+    }
+    return ''
+}
+
 # the gate of one scenario: the empty string when it passes, the reason otherwise
 function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $Folders, [ref] $Compared) {
     # the packages in their binary form, which goes into the SVN (world.binary.standalone)
     $built = Invoke-Run (Join-Path $Logs 'build') @('world.binary.standalone yes') "--build-caches $Name"
     $written = @(Get-LogLines (Join-Path $Logs 'build') 'World source written: ') + @(Get-LogLines (Join-Path $Logs 'build') 'taken over from the package written before')
     $Packages.Value = $written.Count
-    # the folders of the packages, and whether the build wrote any of their files
-    $Folders.Value = @(foreach ($line in $written) {
-            if ($line -match '"([^"]+)"') {
-                $folder = $Matches[1]
-                $changes = if ($line -match 'its files: (\d+) written, \d+ as they were, (\d+) removed') { [int]$Matches[1] + [int]$Matches[2] } else { 0 }
-                [pscustomobject]@{ Folder = $folder; Changed = $changes -gt 0 }
-            }
-        })
+    $Folders.Value = @(Get-PackageFolders $written)
     if ($built -ne 0) { return "the build of the packages ended with $built" }
     if ($written.Count -eq 0) { return 'no package was written' }
     $test = "--test -s $Name --test-timeout $TestSeconds"
@@ -150,11 +164,7 @@ function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $F
     $left = Get-PhysicsLogs (Join-Path $Logs 'files')
     $right = Get-PhysicsLogs (Join-Path $Logs 'packages')
     $Compared.Value = $left.Count
-    if ($left.Count -ne $right.Count) { return "$($left.Count) physics logs from the files, $($right.Count) from the packages" }
-    foreach ($vehicle in $left.Keys) {
-        if ($left[$vehicle] -ne $right[$vehicle]) { return "the physics log $vehicle differs" }
-    }
-    return ''
+    return Compare-PhysicsLogs $left $right
 }
 
 "migration of $data, $(Get-Date -Format s), $($Scenario.Count) scenarios" | Out-File -Encoding utf8 $summary

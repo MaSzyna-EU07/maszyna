@@ -27,9 +27,7 @@ TTranscripts::AddLine( std::string_view txt, float show, float hide, bool it ) {
     transcript.bItalic = it;
     aLines.emplace_back( transcript );
     // set the next refresh time while at it
-    // TODO, TBD: sort the transcript lines? in theory, they should be coming arranged in the right order anyway
-    // short of cases with multiple sounds overleaping
-    fRefreshTime = aLines.front().fHide;
+    UpdateRefreshTime();
 }
 
 // dodanie tekstów, długość dźwięku, czy istotne
@@ -70,22 +68,35 @@ TTranscripts::Update() {
 
     if( Global.fTimeAngleDeg < fRefreshTime ) { return; } // nie czas jeszcze na zmiany
 
-    // remove expired lines
-    while( false == aLines.empty() ) {
+    TakeToCurrentDay();
+    // remove expired lines, wherever they are: with sounds overlapping a later line can end before an earlier one
+    std::erase_if( aLines, []( TTranscript const &line ) { return line.fHide < Global.fTimeAngleDeg; } );
+    UpdateRefreshTime();
+}
+
+// the times of the lines added before midnight count from the start of the day which came since
+void
+TTranscripts::TakeToCurrentDay() {
+
+    for( auto &line : aLines ) {
         // HACK: detect day change
-        if( aLines.front().fHide - Global.fTimeAngleDeg > 180 ) {
-            aLines.front().fShow -= 360;
-            aLines.front().fHide -= 360;
+        if( line.fHide - Global.fTimeAngleDeg > 180 ) {
+            line.fShow -= 360;
+            line.fHide -= 360;
         }
-        if( Global.fTimeAngleDeg <= aLines.front().fHide ) {
-            // no expired lines yet
-            break;
-        }
-        aLines.pop_front(); // this line expired, discard it and start anew with the next one
     }
-    // update next refresh time
-    if( false == aLines.empty() ) { fRefreshTime = aLines.front().fHide; }
-    else { fRefreshTime = 360.0f; }
+}
+
+// the next refresh comes with the end of the line which ends first
+void
+TTranscripts::UpdateRefreshTime() {
+
+    // a line added after midnight, ahead of the refresh, is compared with those of the day before
+    TakeToCurrentDay();
+    fRefreshTime = 360.0f;
+    for( auto const &line : aLines ) {
+        fRefreshTime = std::min( fRefreshTime, line.fHide );
+    }
 }
 
 } // namespace ui

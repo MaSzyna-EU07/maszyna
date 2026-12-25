@@ -113,6 +113,10 @@ template <typename Type_>
 class basic_table {
 
 public:
+    basic_table() = default;
+    // the table owns its items: a copy of it would delete them again
+    basic_table( basic_table const & ) = delete;
+    basic_table &operator=( basic_table const & ) = delete;
 // destructor
     ~basic_table() {
         for( auto *item : m_items ) {

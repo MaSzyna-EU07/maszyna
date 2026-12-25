@@ -91,14 +91,13 @@ void TDynamicObject::pickEventAxle()
 {
     // Ra: wartość prędkości 2km/h ma ograniczyć aktywację eventów w przypadku
     // drgań
-    if (Axle0.GetTrack() == Axle1.GetTrack()) // przed przesunięciem
+    if (Axle0.GetTrack() == Axle1.GetTrack() // przed przesunięciem
+     && physics->Vel > 2) //|[km/h]| nie ma sensu zmiana osi, jesli pojazd drga na postoju
     { // powiązanie pojazdu z osią można zmienić tylko wtedy, gdy skrajne osie są
         // na tym samym torze
-        if (physics->Vel >
-            2) //|[km/h]| nie ma sensu zmiana osi, jesli pojazd drga na postoju
-            iAxleFirst = physics->V() >= 0.0 ?
-                             1 :
-                             0; //[m/s] ?1:0 - aktywna druga oś w kierunku jazdy
+        iAxleFirst = physics->V() >= 0.0 ?
+                         1 :
+                         0; //[m/s] ?1:0 - aktywna druga oś w kierunku jazdy
         // aktualnie eventy aktywuje druga oś, żeby AI nie wyłączało sobie semafora
         // za szybko
     }
@@ -114,15 +113,10 @@ void TDynamicObject::move_axles(double fDistance)
         bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
         bEnabled &= Axle1.Move(fDistance /*-fAdjustment*/, iAxleFirst != 0); // oś z tyłu pojazdu
     }
-    else if (fDistance < 0.0)
+    else // gf: bez wywolania Move na postoju nie ma event0
     { // gdy ruch w stronę sprzęgu 1, doliczyć korektę do osi 0
         bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
         bEnabled &= Axle0.Move(fDistance /*-fAdjustment*/, iAxleFirst == 0); // oś z przodu pojazdu
-    }
-    else // gf: bez wywolania Move na postoju nie ma event0
-    {
-        bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
-        bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
     }
     moveAtpAntennas(fDistance);
 }
@@ -578,7 +572,7 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
     auto const &leading { forwards ? Axle0 : Axle1 };
     auto const &trailing { forwards ? Axle1 : Axle0 };
     auto *const leadingentry { forwards ? frontentry : rearentry };
-    auto *const trailingentry { forwards ? rearentry : frontentry };
+    auto const *const trailingentry { forwards ? rearentry : frontentry };
     if( leadingentry != nullptr
      && leadingentry->run_through() ) {
         split_at( *leadingentry );
@@ -588,22 +582,24 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
         if( switch_fork::forked( trailing.GetPath(), ahead ) ) {
             m_forkbogies = { trailingentry, false };
             WriteLog(
-                "Switch \"" + switch_name( trailingentry ) + ( trailingentry->run_through() ? "\", run through before, under " : "\" thrown under " ) + physics->Name
-                + ": running forked, its " + ( forwards ? "rear" : "front" ) + " bogie took way " + std::to_string( trailing.GetPath() )
-                + ", the " + ( forwards ? "front" : "rear" ) + " one way " + std::to_string( *ahead ) );
+                std::format(
+                    "Switch \"{}\"{} under {}: running forked, its {} bogie took way {}, the {} one way {}",
+                    switch_name( trailingentry ), trailingentry->run_through() ? ", run through before," : " thrown", physics->Name,
+                    forwards ? "rear" : "front", trailing.GetPath(), forwards ? "front" : "rear", *ahead ) );
         }
     }
     if( leadingentry != nullptr ) {
-        auto const end { forwards ? VehicleEnd::front : VehicleEnd::rear };
+        using enum VehicleEnd;
+        auto const end { forwards ? front : rear };
         if( auto const *other { coupled_axle( end ) }; other != nullptr ) {
             auto const ahead { path_ahead( *other, leadingentry ) };
             if( switch_fork::forked( leading.GetPath(), ahead ) ) {
                 m_forkends[ end ] = { leadingentry, false };
                 WriteLog(
-                    "Switch \"" + switch_name( leadingentry ) + ( leadingentry->run_through() ? "\", run through before, under " : "\" thrown under " ) + physics->Name
-                    + ": running forked, it took way " + std::to_string( leading.GetPath() )
-                    + ", " + physics->Neighbours[ end ].vehicle->physics->Name + " coupled at its " + ( end == VehicleEnd::front ? "front" : "rear" )
-                    + " way " + std::to_string( *ahead ) );
+                    std::format(
+                        "Switch \"{}\"{} under {}: running forked, it took way {}, {} coupled at its {} way {}",
+                        switch_name( leadingentry ), leadingentry->run_through() ? ", run through before," : " thrown", physics->Name,
+                        leading.GetPath(), physics->Neighbours[ end ].vehicle->physics->Name, end == front ? "front" : "rear", *ahead ) );
             }
         }
     }
@@ -656,8 +652,8 @@ void TDynamicObject::update_forks() {
             continue;
         }
         auto const *otheraxle { coupled_axle( end ) };
-        auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
-        if( otheraxle == nullptr
+        if( auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
+            otheraxle == nullptr
          || vehicle_dynamic::same_way( ownaxle, *otheraxle ) ) {
             watch = {};
             continue;

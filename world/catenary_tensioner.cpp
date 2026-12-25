@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <fstream>
 #include <sstream>
@@ -738,8 +739,7 @@ tensioner_lever catalog_lever( catalog_reader const &Reader, std::vector<std::st
     for( std::size_t k = 2; k < Words.size(); ) {
         if( Words[ k ] != "hole" || k + 3 >= Words.size() ) { Reader.report( "lever " + lever.name + ": unknown keyword \"" + Words[ k ] + "\"" ); break; }
         double along;
-        double aside;
-        if( number_of( Words[ k + 2 ], along ) && number_of( Words[ k + 3 ], aside ) ) { lever.holes[ Words[ k + 1 ] ] = { along, aside }; }
+        if( double aside; number_of( Words[ k + 2 ], along ) && number_of( Words[ k + 3 ], aside ) ) { lever.holes[ Words[ k + 1 ] ] = { along, aside }; }
         else { Reader.report( "lever " + lever.name + ": bad hole \"" + Words[ k + 1 ] + "\"" ); }
         k += 4;
     }
@@ -873,6 +873,82 @@ int tensioner_catalog::code_for( std::string const &Symbol, int const Code ) con
     return ( found != m_networks.end() ? found->second : Code );
 }
 
+void tensioner_catalog::add_halves() {
+    std::vector<tensioner_device> wholes;
+    std::ranges::copy_if( m_devices, std::back_inserter( wholes ), []( tensioner_device const &Device ) {
+        return false == Device.fixed && false == Device.split && Device.only.empty() && Device.name.find( '-' ) == std::string::npos; } );
+    for( auto const &whole : wholes ) {
+        add_half( whole, true );
+        add_half( whole, false );
+    }
+}
+
+namespace {
+
+// stos na część naciągu Share: z góry ubywa ciężarów (wszystkie po 27 kg), na dole zostają te same
+void cut_stack( std::vector<std::pair<std::string, int>> &Stack, double const Share ) {
+    int total { 0 };
+    for( auto const &[ name, count ] : Stack ) { total += count; }
+    auto surplus { total - static_cast<int>( std::lround( Share * total ) ) };
+    while( surplus > 0 && false == Stack.empty() ) {
+        auto const taken { std::min( surplus, Stack.back().second ) };
+        Stack.back().second -= taken;
+        surplus -= taken;
+        if( Stack.back().second == 0 ) { Stack.pop_back(); }
+    }
+}
+
+} // namespace
+
+void tensioner_catalog::add_half( tensioner_device const &Whole, bool const Messenger ) {
+    auto half { Whole };
+    half.name += ( Messenger ? "-m" : "-c" );
+    half.title.clear();
+    half.only = ( Messenger ? "messenger" : "contact" );
+    if( device( half.name ) != nullptr ) { return; }    // jest w danych
+    half.types.clear();
+    auto const *lever { this->lever( Whole.lever ) };
+    for( auto type : Whole.types ) {
+        if( lever == nullptr || false == type.second_axis_hole.empty() ) { continue; }
+        auto const arm = [ lever, axis = lever->holes.find( type.axis_hole ) ]( std::string const &Hole ) {
+            auto const found { lever->holes.find( Hole ) };
+            return found == lever->holes.end() || axis == lever->holes.end() ? 0.0 : std::abs( found->second.first - axis->second.first );
+        };
+        auto const messenger { arm( type.messenger_hole ) };
+        auto const contact { arm( type.contact_hole ) };
+        if( messenger + contact < 1e-9 ) { continue; }
+        // dźwignia: naciąg na otworze odwrotnie do jego ramienia
+        cut_stack( type.stack, ( Messenger ? contact : messenger ) / ( messenger + contact ) );
+        half.types.push_back( type );
+    }
+    // sieci tylko z rozdzielonymi stosami: stosy połówek z ciężarami tej samej średnicy (pierścień), z ich prętem; dwie liny przez
+    // dźwignię albo wyrównywacz - osobne urządzenie ("-m-32", "-m-35"), dobiera się samo jak w 0482
+    std::vector<tensioner_device> variants;
+    for( auto const &split : m_devices ) {
+        if( split.only != half.only || split.fixed || split.frame.empty() || split.ring != Whole.ring ) { continue; }
+        auto variant { half };
+        auto const twin { false == split.messenger_equalizer.name.empty() };
+        if( twin ) {
+            variant.name += split.name.substr( split.name.rfind( '-' ) );
+            variant.types.clear();
+            variant.messenger = split.messenger;
+            variant.messenger_equalizer = split.messenger_equalizer;
+            variant.messenger_equalizer_z = split.messenger_equalizer_z;
+            variant.messenger_spread = split.messenger_spread;
+            variant.messenger_each = split.messenger_each;
+        }
+        auto &into { twin ? variant : half };
+        for( auto type : split.types ) {
+            if( std::ranges::any_of( into.types, [ &type ]( tensioner_type const &Known ) { return Known.code == type.code; } ) ) { continue; }
+            if( type.rod.empty() ) { type.rod = split.rod; }
+            into.types.push_back( type );
+        }
+        if( twin ) { variants.push_back( variant ); }
+    }
+    m_devices.push_back( half );
+    m_devices.insert( m_devices.end(), variants.begin(), variants.end() );
+}
+
 tensioner_device const *tensioner_catalog::device( std::string_view Name ) const {
     for( auto const &entry : m_devices ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
@@ -961,6 +1037,8 @@ public:
         double messengerheight { contactheight + 1.70 };
         if( m_input.rope_height > 0.0 ) { messengerheight = m_input.rope_height; }
         else if( m_input.aimed ) { messengerheight = m_input.messenger_target[ 2 ] + ( m_input.height > 0.0 ? m_input.height - m_input.contact_target[ 2 ] : 0.0 ); }
+        contactheight += m_input.shift;
+        messengerheight += m_input.shift;
         m_result.rope_height = messengerheight;
         m_result.height = contactheight;
         if( m_input.beam ) { place_beam_clamp(); }
@@ -1235,7 +1313,7 @@ private:
         // pręt innej długości niż w tablicy: spód ciężarów niżej o różnicę (uwaga 3 na karcie 0011-1), góra pręta na tej samej linie
         m_s -= m_rodlength - m_table->rod;
         // urządzenie wyżej albo niżej na konstrukcji niż w tablicy: lina ta sama, ciężary przesunięte o tyle samo
-        m_height = m_input.height > 0.0 ? m_input.height : m_table->height;
+        m_height = ( m_input.height > 0.0 ? m_input.height : m_table->height ) + m_input.shift;
         m_s += m_height - m_table->height;
     }
     // stos ciężarów od dołu, brakujące z góry
@@ -1536,6 +1614,8 @@ private:
             }
         }
     }
+    // ramiona 4600 w dół od osi rolek, obrócone - w górę
+    double safety_side() const { return m_input.safety_up ? 1.0 : -1.0; }
     void place_safety() {
         if( m_series && false == m_device.series_arm_fixed.empty() ) { place_series_safety(); }
         if( false == m_series && false == m_device.safety_fixed.empty() ) { place_parallel_safety(); }
@@ -1549,8 +1629,8 @@ private:
                 vec const aside { 0.0, side * m_device.safety_offset, 0.0 };
                 auto const a { m_fixedsmall + aside };
                 auto const b { m_movingaxle + aside };
-                vec const lowa { a.x + offset, a.y, m_height - drop };
-                vec const lowb { b.x - offset, b.y, m_height - drop };
+                vec const lowa { a.x + offset, a.y, m_height + safety_side() * drop };
+                vec const lowb { b.x - offset, b.y, m_height + safety_side() * drop };
                 auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
                 m_result.parts.push_back( placed_along( role + ".fixed", m_device.series_arm_fixed, a, lowa - a ) );
                 m_result.parts.push_back( placed_along( role + ".moving", m_device.series_arm_moving, b, lowb - b ) );
@@ -1566,7 +1646,7 @@ private:
             auto const drop { std::sqrt( m_device.safety_arm * m_device.safety_arm - half * half ) };
             for( auto const side : { -1.0, 1.0 } ) {
                 vec const offset { 0.0, side * m_device.safety_offset, 0.0 };
-                vec const bolt { m_fixedaxle.x + half, offset.y, m_height - drop };
+                vec const bolt { m_fixedaxle.x + half, offset.y, m_height + safety_side() * drop };
                 auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
                 m_result.parts.push_back( placed_along( role + ".fixed", m_device.safety_fixed, m_fixedaxle + offset, bolt - ( m_fixedaxle + offset ) ) );
                 m_result.parts.push_back( placed_along( role + ".moving", m_device.safety_moving, m_movingaxle + offset, bolt - ( m_movingaxle + offset ) ) );

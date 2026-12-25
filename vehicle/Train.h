@@ -382,6 +382,7 @@ class TTrain {
     static void OnCommand_secondcontrollerset( TTrain *Train, command_data const &Command );
     static void OnCommand_notchingrelaytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_tempomattoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_tempomatdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_mucurrentindicatorothersourceactivate( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincrease( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincreasefast( TTrain *Train, command_data const &Command );
@@ -1123,7 +1124,7 @@ private:
     // ld substitute
     bool m_couplingdisconnect { false };
 	bool m_couplingdisconnectback { false };
-    float m_radiovolume { Global.DefaultRadioVolume };
+    float m_radiovolume { 0.f }; // the constructor takes it from the settings (DefaultRadioVolume)
     // broadcast radio receiver
     bool m_fmradiopresent { false }; // the cab is equipped with the receiver
     audio::fmradio_type m_fmradiotype { audio::fmradio_type::cheap };
@@ -1144,7 +1145,7 @@ private:
 	std::array<std::array<float, 10>, 9> fDieselParams; // parametry dla silnikow asynchronicznych
     // plays provided sound from position of the radio
 	bool radio_message_played;
-    void radio_message( sound_source *Message, int const Channel );
+    void radio_message( sound_source const *Message, int const Channel );
     int RadioChannel() const;
     void SetRadioChannel( int const Channel );
     inline TDynamicObject *Dynamic() { return DynamicObject; };

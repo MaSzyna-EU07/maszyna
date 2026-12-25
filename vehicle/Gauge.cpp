@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Gauge.h"
+#include "utilities/utilities.h"
 #include "vehicle/gaugepositions.h"
 #include "vehicle/gaugeduplicates.h"
 #include "vehicle/gaugewrap.h"
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
+#include <format>
 
 namespace {
 
@@ -611,7 +613,7 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
             // Ra 2014-07: licznik cyfrowy
             auto *sm = Submodel->ChildGet();
 /*  			std::string n = FormatFloat( "0000000000", floor( fValue ) );  na razie tak trochę bez sensu
-*/	    		std::string n( "000000000" + std::to_string( static_cast<int>( std::floor( ScaledValue( m_value ) ) ) ) );
+*/	    		std::string n( std::format( "000000000{}", static_cast<int>( std::floor( ScaledValue( m_value ) ) ) ) );
             if( n.length() > 10 ) { n.erase( 0, n.length() - 10 ); } // also dumb but should work for now
             while( sm != nullptr ) { // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
                 if( sm->pName.size()

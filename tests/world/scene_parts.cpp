@@ -36,7 +36,7 @@ void TTrack::ConnectPrevPrev(TTrack *, int) { /* no track is loaded into the sce
 void TTrack::ConnectPrevNext(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::ConnectNextPrev(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::ConnectNextNext(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
-TTrack *TTrack::Next(TTrack *) { return nullptr; } // NOSONAR(cpp:S5817) signature from world/Track.h
+TTrack *TTrack::Next(TTrack const *) { return nullptr; } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::RaAnimListAdd(TTrack *) const { /* nothing moves */ }
 TTrack *TTrack::RaAnimate() { return nullptr; } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::RadioStop() const { /* no vehicle hears it */ }

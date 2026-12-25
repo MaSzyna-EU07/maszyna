@@ -52,7 +52,7 @@ std::vector<std::string> const TTrain::fPress_labels = {
 
     "ch1:  ", "ch2:  ", "ch3:  ", "ch4:  ", "ch5:  ", "ch6:  ", "ch7:  ", "ch8:  ", "ch9:  ", "ch0:  "};
 
-TTrain::TTrain()
+TTrain::TTrain() : m_radiovolume{ Global.DefaultRadioVolume }
 {
 
 	// McZapkie-240302 - przyda sie do tachometru
@@ -587,7 +587,7 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 	}
 }
 
-// locates nearest vehicle belonging to the consist
+// locates nearest vehicle belonging to the consist, or to no train at all
 TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos) const
 {
 	if (!freefly)
@@ -597,7 +597,6 @@ TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos
 	auto *vehicle{DynamicObject->ABuScanNearestObject(pos, DynamicObject->GetTrack(), 1, 1500, couplerindex)};
 	if (vehicle == nullptr)
 		vehicle = DynamicObject->ABuScanNearestObject(pos, DynamicObject->GetTrack(), -1, 1500, couplerindex);
-	// TBD, TODO: perform owner test for the located vehicle
 	return vehicle;
 }
 
@@ -927,7 +926,7 @@ glm::dvec3 TTrain::clamp_inside(glm::dvec3 const &Point) const
 	        safe_clamp(Point.z, (double)Cabine[iCabn].CabPos1.z, (double)Cabine[iCabn].CabPos2.z)};
 }
 
-void TTrain::radio_message(sound_source *Message, int const Channel)
+void TTrain::radio_message(sound_source const *Message, int const Channel)
 {
 
 	if (auto const soundrange{Message->range()}; soundrange > 0 && glm::length2(Message->location() - glm::dvec3{DynamicObject->GetPosition()}) > sq(soundrange))

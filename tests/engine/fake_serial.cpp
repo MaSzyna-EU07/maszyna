@@ -135,7 +135,7 @@ sp_return sp_blocking_read(sp_port *, void *buf, std::size_t const count, unsign
 	{
 		return SP_ERR_FAIL;
 	}
-	if (readsleft)
+	if (readsleft.has_value())
 	{
 		auto const left{*readsleft};
 		--*readsleft;

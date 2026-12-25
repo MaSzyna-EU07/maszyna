@@ -488,6 +488,15 @@ double step_time( std::vector<std::uint8_t> const &Coarse, std::size_t const Ind
     return ( ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ) ) ? Totaltime : Deltatime;
 }
 
+// what keeps the steps of vehicle_table::update() in one thread, for the debug panel; empty when nothing does
+std::string single_thread_reason( bool const Network, std::size_t const Threads ) {
+
+    if( false == Global.performance_multithreading ) { return "performance.multithreading off"; }
+    if( Network ) { return "network session"; }
+    if( Threads <= 1 ) { return "too little work"; }
+    return {};
+}
+
 // the loops over all the vehicles of the table on the threads of worker_pool go by parts of VEHICLES_PER_PART vehicles, with a thread
 // for each VEHICLES_PER_THREAD vehicles, up to all the cores: with fewer, waking the threads takes longer than the work
 std::size_t constexpr VEHICLES_PER_PART { 16 };
@@ -1074,17 +1083,11 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         network ?
             1 :
             worker_pool::worth( work, STEPS_PER_THREAD ) ) };
-    // what keeps them in one thread, for the debug panel
     counts.capacity = static_cast<unsigned int>( worker_pool::capacity() );
-    counts.singlethread = (
-        false == Global.performance_multithreading ? std::string{ "performance.multithreading off" } :
-        network ? std::string{ "network session" } :
-        threads <= 1 ? std::string{ "too little work" } :
-        std::string{} );
+    counts.singlethread = single_thread_reason( network, threads );
     counts.threads = 1;
     // with the engines of their own the groups are made with one thread too: the draws are the same whether it is one or more
-    auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };
-    if( parallel ) {
+    if( auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) }; parallel ) {
         counts.threads = static_cast<unsigned int>( std::min( threads, worker_pool::capacity() ) );
     }
     else {
@@ -1360,8 +1363,8 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             }
             // the bounding circles first
             auto const apart { world_geometry::plan_vector( other->GetPosition() - vehicle->GetPosition() ) };
-            auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
-            if( glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
+            if( auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
+                glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
                 continue;
             }
             auto const otherprint { footprint_of( *other ) };
@@ -1620,7 +1623,7 @@ vehicle_table::log_foul_vehicles() const {
 }
 
 void
-vehicle_table::tracks_changed() {
+vehicle_table::tracks_changed() const {
 
     if( m_flankzones != nullptr ) {
         m_flankzones->invalidate();
@@ -2263,7 +2266,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
 
 // legacy method, checks for presence and height of traction wire for specified vehicle
 void
-vehicle_table::update_traction( TDynamicObject *Vehicle ) {
+vehicle_table::update_traction( TDynamicObject *Vehicle ) const {
 	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
 	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
 	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)

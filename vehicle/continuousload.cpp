@@ -148,7 +148,7 @@ Line::Line(std::vector<Wagon> const &row, std::vector<glm::dvec3> const &along) 
 
 void Line::append(glm::dvec3 const &position, glm::dvec3 const &up) {
 	auto const distance{points.empty() ? 0.0 : points.back().distance + glm::length(position - points.back().position)};
-	points.emplace_back(LinePoint{position, up, distance});
+	points.emplace_back(position, up, distance);
 }
 
 // the samples between a support and the next one
@@ -204,7 +204,7 @@ std::vector<Bundle> bundlesOf(std::vector<Wagon> const &row, Settings const &set
 			++last;
 			span += row[last].length;
 		}
-		bundles.emplace_back(Bundle{first, last, std::min(wanted, std::max(span - 2.0 * settings.margin, 0.0))});
+		bundles.emplace_back(first, last, std::min(wanted, std::max(span - 2.0 * settings.margin, 0.0)));
 		first = last + 1;
 	}
 	return bundles;

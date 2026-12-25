@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scenery_scanner.h"
+#include "utilities/utilities.h"
 #include "utilities/Logs.h"
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
@@ -44,7 +45,7 @@ void scenery_scanner::scan()
 	build_categories();
 }
 
-void scenery_scanner::scan_scn(std::filesystem::path path)
+void scenery_scanner::scan_scn(std::filesystem::path const &path)
 {
 	scenarios.emplace_back();
 	scenery_desc &desc = scenarios.back();

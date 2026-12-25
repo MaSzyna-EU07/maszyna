@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "launcher/vehicle_picker.h"
+#include "utilities/utilities.h"
 
 ui::vehiclepicker_panel::vehiclepicker_panel()
     : ui_panel(STR("Select vehicle"), false)
@@ -14,14 +15,13 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
 
 	if (ImGui::BeginChild("box1")) {
-		for (auto const &e : type_names) {
+		for (auto const &[type, name] : type_names) {
 			deferred_image *image = nullptr;
-			auto it = bank.category_icons.find(e.first);
-			if (it != bank.category_icons.end())
+			if (auto it = bank.category_icons.find(type); it != bank.category_icons.end())
 				image = &it->second;
 
-			if (selectable_image(Translations.lookup_s(e.second).c_str(), e.first == selected_type, image))
-				selected_type = e.first;
+			if (selectable_image(Translations.lookup_s(name).c_str(), type == selected_type, image))
+				selected_type = type;
 		}
 	}
 	ImGui::EndChild();
@@ -40,14 +40,12 @@ void ui::vehiclepicker_panel::render_contents()
 	if (display_by_groups) {
 		std::vector<const std::string*> model_list;
 
-		for (auto const &kv : bank.group_map) {
-			const std::string &group = kv.first;
-
+		for (auto const &[group, vehicles] : bank.group_map) {
 			bool model_added = false;
 			bool can_break = false;
 			bool map_sel_eq = selected_group && group == *selected_group;
 
-			for (auto const &vehicle : kv.second) {
+			for (auto const &vehicle : vehicles) {
 				if (vehicle->type != selected_type)
 					continue;
 
@@ -83,8 +81,7 @@ void ui::vehiclepicker_panel::render_contents()
 					auto group = model_list[i];
 
 					deferred_image *image = nullptr;
-					auto it = bank.group_icons.find(*group);
-					if (it != bank.group_icons.end())
+					if (auto it = bank.group_icons.find(*group); it != bank.group_icons.end())
 						image = &it->second;
 
 					if (selectable_image(group->c_str(), group == selected_group, image))
@@ -95,14 +92,12 @@ void ui::vehiclepicker_panel::render_contents()
 	else {
 		std::vector<std::shared_ptr<const vehicle_desc>> model_list;
 
-		for (auto const &v : bank.vehicles) {
-			auto desc = v.second;
-
-			if (selected_type == desc->type && desc->matching_skinsets.size() > 0)
+		for (auto const &[path, desc] : bank.vehicles) {
+			if (selected_type == desc->type && !desc->matching_skinsets.empty())
 				model_list.push_back(desc);
 
 			if (selected_vehicle == desc && selected_type == desc->type) {
-				for (auto &skin : desc->matching_skinsets)
+				for (auto const &skin : desc->matching_skinsets)
 					skinset_list.push_back(skin.get());
 			}
 		}
@@ -134,10 +129,8 @@ void ui::vehiclepicker_panel::render_contents()
 
 	ImGui::SetNextItemWidth(-1);
 	ImGui::InputText("##search", search_query.data(), search_query.size());
-	auto query_info = parse_search_query(search_query.data());
-	if (!query_info.empty())
-		skinset_list.erase(std::ranges::remove_if(skinset_list, [this, &query_info](skin_set const *Skin) { return skin_filter(Skin, query_info); }).begin(),
-		                   skinset_list.end());
+	if (auto query_info = parse_search_query(search_query.data()); !query_info.empty())
+		std::erase_if(skinset_list, [this, &query_info](skin_set const *Skin) { return skin_filter(Skin, query_info); });
 
 	if (ImGui::BeginChild("box3")) {
 		ImGuiListClipper clipper;
@@ -150,8 +143,7 @@ void ui::vehiclepicker_panel::render_contents()
 				if (skin->meta && !skin->meta->name.empty() && skin->meta->name != "?")
 					label = skin->meta->name;
 
-				auto mini = skin->mini ? &skin->mini : &placeholder_mini;
-				if (selectable_image(label.c_str(), skin == selected_skinset, mini, skin))
+				if (auto mini = skin->mini ? &skin->mini : &placeholder_mini; selectable_image(label.c_str(), skin == selected_skinset, mini, skin))
 					selected_skinset = skin;
 
 				if (skin->meta && ImGui::IsItemHovered()) {
@@ -237,7 +229,7 @@ bool ui::vehiclepicker_panel::term_found(const skin_set *skin, const search_info
 	return found;
 }
 
-bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<search_info> const &info_list)
+bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<search_info> const &info_list) const
 {
 	bool any = false;
 	bool alternative_present = false;

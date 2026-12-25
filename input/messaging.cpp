@@ -47,7 +47,7 @@ namespace {
 
 // puts Text into the Room bytes at Destination with its terminating zero, cut to fit if it is longer; the length put
 std::size_t
-put_string( char *Destination, std::size_t const Room, std::string const &Text ) {
+put_string( char *Destination, std::size_t const Room, std::string_view const Text ) {
 
     auto const length { std::min( Text.size(), Room - 1 ) };
     std::memcpy( Destination, Text.data(), length );
@@ -158,7 +158,7 @@ OnCommandGet(std::span<char const> const Message)
                         *order,
                         pRozkaz->fPar[0], pRozkaz->fPar[1],
                         nullptr,
-                        stopExt ); // floaty są z przodu
+                        TStopReason::stopExt ); // floaty są z przodu
                     WriteLog("AI command: " + *order);
                 }
             }
@@ -169,7 +169,7 @@ OnCommandGet(std::span<char const> const Message)
             if( false == name.has_value() ) { break; }
 			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
 
-            auto *track = simulation::Paths.find( *name );
+            auto const *track = simulation::Paths.find( *name );
             if( track != nullptr
              && track->IsEmpty() ) {
                 WyslijWolny( track->name() );
@@ -272,65 +272,65 @@ OnCommandGet(std::span<char const> const Message)
 }
 
 void
-WyslijEvent([[maybe_unused]] const std::string &e, [[maybe_unused]] const std::string &d)
+WyslijEvent([[maybe_unused]] std::string_view const e, [[maybe_unused]] std::string_view const d)
 { // Ra: jeszcze do wyczyszczenia
 #ifdef _WIN32
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = 2; // 2 - event
     // the name of the event, then the one of the activator, each with its length before it and a zero after it
-    auto const i { put_string( r.cString + 1, sizeof( r.cString ) - 3, e ) }; // room left for the second length and zero
+    auto const i { put_string( r.cString.data() + 1, r.cString.size() - 3, e ) }; // room left for the second length and zero
     r.cString[0] = char(i);
-    auto const j { put_string( r.cString + 3 + i, sizeof( r.cString ) - 3 - i, d ) };
+    auto const j { put_string( r.cString.data() + 3 + i, r.cString.size() - 3 - i, d ) };
     r.cString[i + 2] = char(j); // licznik po zerze kończącym
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(12 + i + j); // 8+dwa liczniki i dwa zera kończące
     cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + e + " sent" );
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, e ) );
 #endif
 }
 
 void
-WyslijUszkodzenia([[maybe_unused]] const std::string &t, [[maybe_unused]] char fl)
+WyslijUszkodzenia([[maybe_unused]] std::string_view const t, [[maybe_unused]] char fl)
 { // wysłanie informacji w postaci pojedynczego tekstu
 #ifdef _WIN32
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
 	r.iComm = 13; // numer komunikatu
 	r.cString[0] = char(fl);
-	auto const i { put_string( r.cString + 2, sizeof( r.cString ) - 2, t ) }; // z zerem kończącym
+	auto const i { put_string( r.cString.data() + 2, r.cString.size() - 2, t ) }; // z zerem kończącym
 	r.cString[1] = char(i);
 	COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
 	cData.cbData = (DWORD)(11 + i); // 8+licznik i zero kończące
 	cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + t + " sent");
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, t ) );
 #endif
 }
 
 void
-WyslijString([[maybe_unused]] const std::string &t, [[maybe_unused]] int n)
+WyslijString([[maybe_unused]] std::string_view const t, [[maybe_unused]] int n)
 { // wysłanie informacji w postaci pojedynczego tekstu
 #ifdef _WIN32
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = n; // numer komunikatu
-    auto const i { put_string( r.cString + 1, sizeof( r.cString ) - 1, t ) }; // z zerem kończącym
+    auto const i { put_string( r.cString.data() + 1, r.cString.size() - 1, t ) }; // z zerem kończącym
     r.cString[0] = char(i);
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(10 + i); // 8+licznik i zero kończące
     cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + t + " sent");
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, t ) );
 #endif
 }
 
 void
-WyslijWolny(const std::string &t)
+WyslijWolny(std::string_view const t)
 { // Ra: jeszcze do wyczyszczenia
     WyslijString(t, 4); // tor wolny
 }
@@ -397,7 +397,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
     i <<= 2; // ilość bajtów
     // na końcu nazwa, żeby jakoś zidentyfikować
-    auto const j { put_string( r.cString + i + 1, sizeof( r.cString ) - static_cast<std::size_t>( i ) - 1, Vehicle->asName ) }; // zakończony zerem
+    auto const j { put_string( r.cString.data() + i + 1, r.cString.size() - static_cast<std::size_t>( i ) - 1, Vehicle->asName ) }; // zakończony zerem
     r.cString[i] = char(j);
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
@@ -424,28 +424,28 @@ WyslijObsadzone()
     for( auto *vehicle : vehiclelist ) {
         if( vehicle->Mechanik ) {
             // the names in fields of 16 bytes, between the floats of the record
-            put_field( r.cString + 64 * i, 16, vehicle->asName );
+            put_field( r.cString.data() + 64 * i, 16, vehicle->asName );
             r.fPar[ 16 * i + 4 ] = vehicle->GetPosition().x;
             r.fPar[ 16 * i + 5 ] = vehicle->GetPosition().y;
             r.fPar[ 16 * i + 6 ] = vehicle->GetPosition().z;
             r.iPar[ 16 * i + 7 ] = static_cast<int>( vehicle->Mechanik->action() );
             // a vehicle gone from the simulation is off the tracks once the region of its last track is let go of (world.regions)
             auto *track { vehicle->GetTrack() };
-            put_field( r.cString + 64 * i + 32, 16, ( track != nullptr ? track->RemoteIsolatedName() : std::string {} ) );
-            put_field( r.cString + 64 * i + 48, 16, vehicle->Mechanik->TrainName() );
+            put_field( r.cString.data() + 64 * i + 32, 16, ( track != nullptr ? track->RemoteIsolatedName() : std::string {} ) );
+            put_field( r.cString.data() + 64 * i + 48, 16, vehicle->Mechanik->TrainName() );
             i++;
             if( i > 30 ) break;
         }
     }
 	while (i <= 30)
 	{
-		strcpy(r.cString + 64 * i, "none");
+		strcpy(r.cString.data() + 64 * i, "none");
 		r.fPar[16 * i + 4] = 1;
 		r.fPar[16 * i + 5] = 2;
 		r.fPar[16 * i + 6] = 3;
 		r.iPar[16 * i + 7] = 0;
-		strcpy(r.cString + 64 * i + 32, "none");
-		strcpy(r.cString + 64 * i + 48, "none");
+		strcpy(r.cString.data() + 64 * i + 32, "none");
+		strcpy(r.cString.data() + 64 * i + 48, "none");
 		i++;
 	}
 

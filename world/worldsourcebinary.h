@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,9 +45,9 @@ inline constexpr std::uint32_t prefab_version{6};
 inline constexpr std::uint32_t record_version{7};
 inline constexpr std::uint32_t version{record_version};
 // the newest version this build writes a file of the kind (its four letters) in, where it holds what that version brought: a package,
-// a region and a stored scenario (records) 7, a definition of a prefab 6, the others, which no version changed, 5
+// a region, a stored scenario and a stored file (records) 7, a definition of a prefab 6, the others, which no version changed, 5
 constexpr std::uint32_t NewestVersion(std::uint32_t const type) {
-	if (type == package_type || type == region_type || type == scenario_type)
+	if (type == package_type || type == region_type || type == scenario_type || type == file_type)
 		return record_version;
 	return type == world_cache::four_cc('E', 'S', 'P', 'F') ? prefab_version : first_version;
 }
@@ -55,6 +57,10 @@ inline constexpr std::size_t header_size{24};
 bool IsBinary(std::string_view bytes);
 // whether the bytes start as a file of the binary form of the kind does (its header, without the fields)
 bool IsKind(std::string_view bytes, std::uint32_t type);
+// the version its header gives a file of the binary form of the kind, from its first bytes (header_size of them do) or from its file;
+// none for a file of another kind or form, or none there
+std::optional<std::uint32_t> HeaderVersion(std::string_view bytes, std::uint32_t type);
+std::optional<std::uint32_t> FileHeaderVersion(std::filesystem::path const &file, std::uint32_t type);
 // the bytes of a file of the kind and the version holding the fields, which are the parts one after another (the text of a large
 // region isn't copied into one string first); empty if zstd failed
 std::string Pack(std::uint32_t type, std::vector<std::string_view> const &parts, std::uint32_t fileVersion = first_version);
@@ -89,6 +95,8 @@ public:
 	double F64();
 	std::string_view Text();
 	bool Failed() const { return m_failed; }
+	// how many of the bytes are read
+	std::size_t Position() const { return m_position; }
 	// every field read, nothing left after them
 	bool Done() const { return false == m_failed && m_position == m_bytes.size(); }
 

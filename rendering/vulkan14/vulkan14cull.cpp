@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 
 #include "rendering/frustum.h"
-#include "utilities/Globals.h"
 
 #include <cstddef>
 
@@ -195,7 +194,7 @@ void instance_cull::send_records(std::uint32_t const First, scene::basic_cell::i
 		return;
 	}
 	auto &shared{*m_shared};
-	auto const *data{reinterpret_cast<std::uint8_t const *>(Records)};
+	auto const *data{reinterpret_cast<std::byte const *>(Records)};
 	shared.pending.insert(shared.pending.end(), data, data + Count * RECORD_SIZE);
 	shared.parts.emplace_back(First * RECORD_SIZE, Count * RECORD_SIZE);
 }

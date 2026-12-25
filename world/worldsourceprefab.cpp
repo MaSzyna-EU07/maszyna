@@ -37,7 +37,9 @@ std::string_view node_end(std::string_view const type) {
 	    {"dynamic", "enddynamic"}, {"track", "endtrack"}, {"road", "endroad"}, {"junction", "endjunction"}, {"crossing", "endcrossing"}, {"spawn", "endspawn"},
 	    {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"}, {"tractionpowersource", "end"}, {"model", "endmodel"},
 	    {"triangles", "endtri"}, {"triangle_strip", "endtri"}, {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
-	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"}};
+	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
+	    {"suspension", "endsuspension"}, {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"earthing", "endearthing"},
+	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}};
 	auto const found{ends.find(type)};
 	return found == ends.end() ? std::string_view{} : found->second;
 }
@@ -149,8 +151,7 @@ directive_read read_directive(Tokens &tokens, std::string_view const text, std::
 	bool spaces{true};
 	for (std::size_t word = 1; word < words.size(); ++word) {
 		auto const separator{text.substr(words[word - 1].second, words[word].first - words[word - 1].second)};
-		auto const written{text.substr(words[word].first, words[word].second - words[word].first)};
-		if (separator.empty() || false == separating(separator) || (word + 1 < words.size() && written != values[word - 1])) {
+		if (auto const written{text.substr(words[word].first, words[word].second - words[word].first)}; separator.empty() || false == separating(separator) || (word + 1 < words.size() && written != values[word - 1])) {
 			// a comment or a quote in the directive: its words aren't what the parser reads
 			result.refusal = "a directive of another form";
 			return result;
@@ -198,7 +199,7 @@ struct scan_state {
 };
 
 // a transformation statement of the keyword read
-bool read_transformation(Tokens &tokens, std::string const &keyword, scan_state &state) {
+bool read_transformation(Tokens &tokens, std::string_view const keyword, scan_state &state) {
 	auto read{false};
 	auto const numbers{read_three<float>(tokens, read)};
 	if (keyword == "rotate")
@@ -312,6 +313,41 @@ std::size_t &nesting() {
 }
 constexpr std::size_t nesting_limit{16};
 
+
+// the fields of the declared parameters of a definition: their count, then each its number, name, type and value without one
+std::string declarationFields(std::vector<Declaration> const &declared) {
+	world_source_binary::FieldWriter fields;
+	fields.U32(static_cast<std::uint32_t>(declared.size()));
+	for (auto const &declaration : declared) {
+		fields.U32(declaration.number);
+		fields.Text(declaration.name);
+		fields.U8(static_cast<std::uint8_t>(declaration.type));
+		fields.U8(declaration.fallback.has_value() ? 1 : 0);
+		fields.Text(declaration.fallback.value_or(std::string{}));
+	}
+	return fields.Bytes();
+}
+
+bool readDeclarations(world_source_binary::FieldReader &fields, std::vector<Declaration> &declared) {
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		Declaration declaration;
+		declaration.number = fields.U32();
+		if (declaration.number == 0 || declaration.number > parameter_limit)
+			return false;
+		declaration.name = fields.Text();
+		auto const type{fields.U8()};
+		if (type > last_parameter_type)
+			return false;
+		declaration.type = static_cast<ParameterType>(type);
+		auto const fallback{fields.U8() != 0};
+		auto const value{fields.Text()};
+		if (fallback)
+			declaration.fallback = std::string{value};
+		declared.push_back(std::move(declaration));
+	}
+	return false == fields.Failed();
+}
+
 } // namespace
 
 std::string_view NodeEnd(std::string_view const type) {
@@ -334,6 +370,8 @@ std::uint64_t Name(Definition const &definition) {
 			bytes[index] = static_cast<char>((nested.definition >> (8 * index)) & 0xff);
 		name = world_logic_cache::fnv1a(std::string_view{bytes.data(), bytes.size()}, name);
 	}
+	if (false == definition.declared.empty())
+		name = world_logic_cache::fnv1a(declarationFields(definition.declared), name);
 	return name;
 }
 
@@ -369,7 +407,7 @@ bool Read(world_source_binary::FieldReader &fields, Instance &instance) {
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
 		instance.parameters.emplace_back(fields.Text());
 	instance.marks = fields.Text();
-	auto const flags{fields.U8()};
+	std::uint32_t const flags{fields.U8()};
 	instance.traction = (flags & 2) != 0;
 	if ((flags & 1) != 0) {
 		// one between the words: include, the file, each parameter, end
@@ -397,13 +435,13 @@ DefinitionMaker Maker() {
 }
 
 std::optional<std::uint64_t> Made(std::string const &file) {
+	// a template the records read name keeps that definition: the editor saves the regions it changed with the definitions of those it
+	// didn't, whether the template is there or not, also with no maker (world.binary.standalone off)
+	if (auto const noted{Noted(file)}; noted.has_value())
+		return noted;
 	auto const make{Maker()};
 	if (make == nullptr)
 		return std::nullopt;
-	// a template the records read name keeps that definition: the editor saves the regions it changed with the definitions of those it
-	// didn't, whether the template is there or not
-	if (auto const noted{Noted(file)}; noted.has_value())
-		return noted;
 	{
 		std::scoped_lock const lock{made_lock()};
 		if (auto const found{made_files().find(file)}; found != made_files().end())
@@ -419,12 +457,13 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 	if (nesting() >= nesting_limit)
 		return "templates nested too deep";
 	++nesting();
-	struct leave {
-		leave() = default;
-		leave(leave const &) = delete;
-		leave &operator=(leave const &) = delete;
-		~leave() { --nesting(); }
-	} const left;
+	struct Leave {
+		Leave() = default;
+		Leave(Leave const &) = delete;
+		Leave &operator=(Leave const &) = delete;
+		~Leave() { --nesting(); }
+	};
+	Leave const left;
 	Definition made;
 	for (auto place{bytes.find("(p")}; place != std::string::npos; place = bytes.find("(p", place + 2)) {
 		auto const close{bytes.find(')', place)};
@@ -433,7 +472,8 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		// as the parser reads the number of a parameter (cParser::substituteParameters())
 		auto const number{static_cast<std::uint32_t>(std::atoi(bytes.substr(place + 2, close - place - 2).c_str()))};
 		made.places.push_back({place, number});
-		made.parameters = std::max(made.parameters, number);
+		if (number <= parameter_limit)
+			made.parameters = std::max(made.parameters, number);
 	}
 	// every template it includes, wherever the directive is: the parser opens one at any token, inside a statement too
 	Tokens all{bytes};
@@ -449,7 +489,7 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		auto const definition{nested != nullptr ? nested(included) : std::nullopt};
 		if (false == definition.has_value())
 			return std::format("the template \"{}\" it includes has no definition", included);
-		made.nested.push_back({included, *definition});
+		made.nested.emplace_back(included, *definition);
 	}
 	// its statements, as far as the scan knows them
 	Tokens tokens{bytes};
@@ -458,7 +498,7 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		auto const keyword{tokens.Lower()};
 		if (keyword == "include") {
 			auto const directive{read_directive(tokens, bytes, tokens.Begin())};
-			made.statements.push_back({StatementKind::include, keyword, directive.instance.has_value() ? directive.instance->file : std::string{}});
+			made.statements.emplace_back(StatementKind::include, keyword, directive.instance.has_value() ? directive.instance->file : std::string{});
 			continue;
 		}
 		if (false == skip_statement(tokens, keyword, state, &made.statements))
@@ -495,16 +535,22 @@ std::string Pack(Definition const &definition) {
 	}
 	fields.U8(definition.leavesRotation ? 1 : 0);
 	fields.U64(definition.bytes.size());
-	return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes}, world_source_binary::prefab_version);
+	if (definition.declared.empty())
+		return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes}, world_source_binary::prefab_version);
+	// the declared parameters after the bytes, in a file of version 7
+	auto const declared{declarationFields(definition.declared)};
+	return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes, declared}, world_source_binary::record_version);
 }
 
 std::string Unpack(std::string_view const packed, std::uint64_t const definition, Definition &result) {
 	std::string unpacked;
-	if (auto const failure{world_source_binary::Unpack(packed, definition_type, unpacked)}; false == failure.empty())
+	std::uint32_t version{0};
+	if (auto const failure{world_source_binary::Unpack(packed, definition_type, unpacked, &version)}; false == failure.empty())
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
 	Definition read;
-	read.parameters = fields.U32();
+	// one stored before the limit may have a broken number as its highest
+	read.parameters = std::min(fields.U32(), parameter_limit);
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 		auto const offset{fields.U64()};
 		read.places.push_back({offset, fields.U32()});
@@ -514,14 +560,16 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		if (kind > static_cast<std::uint8_t>(StatementKind::include))
 			return "its fields are broken";
 		std::string keyword{fields.Text()};
-		read.statements.push_back({static_cast<StatementKind>(kind), std::move(keyword), std::string{fields.Text()}});
+		read.statements.emplace_back(static_cast<StatementKind>(kind), std::move(keyword), std::string{fields.Text()});
 	}
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 		std::string file{fields.Text()};
-		read.nested.push_back({std::move(file), fields.U64()});
+		read.nested.emplace_back(std::move(file), fields.U64());
 	}
 	read.leavesRotation = fields.U8() != 0;
 	read.bytes = fields.Text();
+	if (version >= world_source_binary::record_version && false == readDeclarations(fields, read.declared))
+		return "its fields are broken";
 	if (false == fields.Done())
 		return "its fields are broken";
 	if (Name(read) != definition)
@@ -542,8 +590,7 @@ std::vector<Piece> Pieces(std::string_view const text) {
 	// where the text not yet in a piece begins
 	std::size_t from{0};
 	while (tokens.Next()) {
-		auto const keyword{tokens.Lower()};
-		if (keyword != "include") {
+		if (auto const keyword{tokens.Lower()}; keyword != "include") {
 			if (false == skip_statement(tokens, keyword, state, nullptr))
 				break;
 			continue;
@@ -568,13 +615,13 @@ std::vector<Piece> Pieces(std::string_view const text) {
 			continue;
 		}
 		if (marked > from)
-			pieces.push_back({std::string{text.substr(from, marked - from)}, std::nullopt});
+			pieces.emplace_back(std::string{text.substr(from, marked - from)}, std::nullopt);
 		count_instance(instance);
 		pieces.push_back({{}, std::move(instance)});
 		from = directive.end;
 	}
 	if (from < text.size() || pieces.empty())
-		pieces.push_back({std::string{text.substr(from)}, std::nullopt});
+		pieces.emplace_back(std::string{text.substr(from)}, std::nullopt);
 	return pieces;
 }
 
@@ -598,7 +645,7 @@ std::optional<std::uint64_t> Noted(std::string const &file) {
 	return found->second.front();
 }
 
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes) {
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *const definitionRead) {
 	if (false == name.starts_with(sceneryFolder))
 		return false;
 	std::uint64_t definition{0};
@@ -625,7 +672,15 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 	for (auto const &[nestedfile, nesteddefinition] : read.nested)
 		Note(nestedfile, nesteddefinition);
 	bytes = std::move(read.bytes);
+	if (definitionRead != nullptr) {
+		read.bytes = bytes;
+		*definitionRead = std::move(read);
+	}
 	return true;
+}
+
+std::string NotedName(std::string_view const file) {
+	return noted_name(file);
 }
 
 } // namespace world_source_prefab

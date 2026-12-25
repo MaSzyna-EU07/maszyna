@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrybank.h"
 #include "rendering/light.h"
 #include "rendering/lightarray.h"
+#include "utilities/Globals.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/glassinsects.h"
 #include "rendering/common/scenewalk.h"
@@ -63,6 +64,7 @@ class image;
 class compute_kernel;
 struct draw_constants;
 enum class blend_mode;
+enum class pass_set_kind;
 class instance_cull;
 struct image_use;
 struct ray_draw;
@@ -84,7 +86,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 
 	// lifecycle
 	bool Init(GLFWwindow *Window) override;
-	bool AddViewport(global_settings::extraviewport_config const &conf) override;
+	bool AddViewport(extraviewport_config const &conf) override;
 	bool AddTextureWindow(GLFWwindow *Window, ITexture const *Texture, glm::vec2 const &Offset, glm::vec2 const &Scale) override;
 	void RemoveTextureWindow(GLFWwindow const *Window) override;
 	void Shutdown() override;
@@ -208,7 +210,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		bool main{false};
 		bool shadow{false}; // its view is taken into the sun shadows
 		std::size_t window{0}; // the swapchain it goes to (vulkan14_renderer::context::windows)
-		enum vp_type
+		enum class vp_type
 		{
 			normal,
 			custom,
@@ -216,15 +218,15 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 			vr_left,
 			vr_right
 		};
-		vp_type proj_type{normal};
+		vp_type proj_type{vp_type::normal};
 		viewport_proj_config projection{};
 		bool eye() const
 		{
-			return (proj_type == vr_left) || (proj_type == vr_right);
+			return (proj_type == vp_type::vr_left) || (proj_type == vp_type::vr_right);
 		}
 		vr_interface::eye_e vrEye() const
 		{
-			return proj_type == vr_right ? vr_interface::eye_right : vr_interface::eye_left;
+			return proj_type == vp_type::vr_right ? vr_interface::eye_right : vr_interface::eye_left;
 		}
 		// the window of a viewport which has none (the right eye)
 		static constexpr std::size_t noWindow{static_cast<std::size_t>(-1)};
@@ -358,9 +360,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void record_indirect_draws(vk14::instance_cull &Cull, bool const Cascade);
 	// the recorded draws with the commands of the set: their colour with the programs of their materials, their depth with the
 	// programs of the depth prepass, the shadows with the programs of the shadows
-	indirect_counts draw_indirect_colour(vk14::instance_cull &Cull, command_set const Set);
-	indirect_counts draw_indirect_depth(vk14::instance_cull &Cull, command_set const Set);
-	indirect_counts draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set);
+	indirect_counts draw_indirect_colour(vk14::instance_cull const &Cull, command_set const Set);
+	indirect_counts draw_indirect_depth(vk14::instance_cull const &Cull, command_set const Set);
+	indirect_counts draw_indirect_shadow(vk14::instance_cull const &Cull, command_set const Set);
 	// Count recorded draws from First with the program (a multi draw with more than one) and the state of the draws
 	bool draw_indirect(vk14::instance_cull const &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend);
 	// the variant of a program for the multi draws, nullptr when there's none
@@ -712,7 +714,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the draws: the pipeline of the program for the state of the walk, made when it's first needed
 	void draw_chunk(gfx::geometry_handle const &Geometry, bool const Newblock);
 	// a pass of the scene recorded with the walk: its targets, its size, its pass set (vk14::scene_state::pass_sets)
-	void start_draws(vk14::target_formats const &Targets, int const Width, int const Height, int const Set, bool const Shadows);
+	void start_draws(vk14::target_formats const &Targets, int const Width, int const Height, vk14::pass_set_kind const Set, bool const Shadows);
 	void end_draws();
 	// the rendering of the colour of a viewport, begun with the images cleared or again where it was
 	void begin_colour_rendering(std::size_t const Viewport, bool const Clear);

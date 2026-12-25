@@ -58,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 #include "world/RailProfileFile.h"
 #include "world/worldsourcechecks.h"
@@ -81,6 +82,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "vehicle/crew.h"
+#include "vehicle/trainsetcrew.h"
 #include "rendering/common/watersurroundings.h"
 
 #include <algorithm>
@@ -615,7 +617,8 @@ bind_repeated_names( deserializer_state &Loading ) {
         refer( vehicle->GetTrack() );
     }
     for( auto const *traction : simulation::Traction.sequence() ) {
-        referred.insert( traction->asParallel );
+        // the catenary deletes and makes anew some of its spans while loading, which leaves empty places in the table
+        if( traction != nullptr ) { referred.insert( traction->asParallel ); }
     }
     for( auto const &pair : Loading.repeatednames ) {
         if( referred.contains( pair.name ) ) {
@@ -1011,7 +1014,15 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
     }
     // what the file is read from, for the log
     std::string source { "the definition of its prefab" };
-    if( false == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes ) ) {
+    if( world_source_prefab::Definition definition; true == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes, &definition ) ) {
+        // its instances are made of the definition as records (world/worldsourceprefabrecords.h)
+        if( true == Global.world_prefab_records ) {
+            if( auto const records { world_source_prefab_records::NoteRead( std::string_view { Name }.substr( Global.asCurrentSceneryPath.size() ), definition ) }; records.has_value() ) {
+                WriteLog( std::format( "World source: the instances of \"{}\" are made of the {} records of its definition (world.prefab.records)", Name, *records ) );
+            }
+        }
+    }
+    else {
         auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) };
         if( stored.empty() || false == world_source::ReadStoredFile( FileOnDisk( stored ), Bytes ) ) {
             return false;
@@ -1358,12 +1369,14 @@ writeRailProfiles() {
 }
 
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
-// scenario file. a file that isn't there keeps the stored file it has
+// scenario file; each with its statements as records, where the writes make them (the files of the maps, the templates, the catenary
+// and the terrain files alike). a file that isn't there keeps the stored file it has
 void
 writeStoredFiles( std::vector<std::string> const &files ) {
 
     world_source::write_counts counts;
     std::size_t absent { 0 };
+    auto const records { world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none };
     for( auto const &file : files ) {
         auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
         if( true == stored.empty() ) { continue; }
@@ -1372,7 +1385,8 @@ writeStoredFiles( std::vector<std::string> const &files ) {
             ++absent;
             continue;
         }
-        if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), file.substr( Global.asCurrentSceneryPath.size() ), bytes, counts ) }; false == failure.empty() ) {
+        auto const name { file.substr( Global.asCurrentSceneryPath.size() ) };
+        if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), name, bytes, counts, records ) }; false == failure.empty() ) {
             ErrorLog( std::format( "Bad world source: {}", failure ) );
         }
     }
@@ -1401,7 +1415,7 @@ writeStoredScenario( deserializer_state const &Loading, std::vector<world_source
     }
     auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
     world_source::write_counts counts;
-    if( auto const failure { world_source::StoreScenario( FileOnDiskToWrite( stored ), scenario, bytes, runs, counts ) }; false == failure.empty() ) {
+    if( auto const failure { world_source::StoreScenario( FileOnDiskToWrite( stored ), scenario, bytes, runs, counts, world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none ) }; false == failure.empty() ) {
         ErrorLog( std::format( "Bad world source: {}", failure ) );
         return;
     }
@@ -1786,15 +1800,22 @@ deserializer_state::~deserializer_state() {
 
 namespace {
 
-// treegenx.classic: the classic trees are read as trees of TreeGenX, the include files opened as they were
+// what an include reads in place of its file: with treegenx.classic the classic trees as trees of TreeGenX, the include files opened as
+// they were; with world.prefab.records an instance of a template read from the definition of its prefab, of the definition as records
+// (world/worldsourceprefabrecords.h)
 void
-read_classic_trees( cParser &Parser ) {
+read_rewritten_includes( cParser &Parser ) {
 
-    if( false == Global.treegenx_classic ) {
-        return;
-    }
-    Parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) {
-        return trees::classic_tree_text( File, Parameters, trees::pool_settings{} ); } );
+    Parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) -> std::optional<std::string> {
+        if( true == Global.treegenx_classic ) {
+            if( auto text { trees::classic_tree_text( File, Parameters, trees::pool_settings{} ) }; text.has_value() ) {
+                return text;
+            }
+        }
+        if( false == Global.world_prefab_records ) {
+            return std::nullopt;
+        }
+        return world_source_prefab_records::InstanceText( File, Parameters ); } );
 }
 
 // the files a tape was split into (world_logic_cache::split_tape) go once the cache is written, or failed to be
@@ -1880,6 +1901,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // on, the editor's map store's too, for the parser to read their templates from their definitions
     world_source_prefab::MakeDefinitions( true == Global.world_binary_standalone ? &make_prefab_definition : nullptr );
     world_source_prefab::Forget();
+    world_source_prefab_records::ForgetRead();
     // and the statements of the types of records as records (version 7), checked by the game's own reading of them
     world_source_checks::Register();
     world_source_record::MakeRecords( Global.world_binary_standalone );
@@ -1912,7 +1934,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     }
 
 	state->scratchpad.name = Scenariofile;
-    read_classic_trees( state->input );
+    read_rewritten_includes( state->input );
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
     if( terrainblocks && onplanet ) {
         // the shapes for the cache stay in the axes of the scenery, as on the plane, so the cache holds the same blocks either way
@@ -1975,8 +1997,9 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	if( false == state->input.ok() )
 		throw invalid_scenery_exception();
 
-	// a test run keeps what it reads of the disk until the loading ends (load_cache)
-	load_cache::enable(Global.test.enabled);
+	// the load keeps what it reads of the disk until it ends (load_cache): the .fiz and .mmd of a vehicle read once for all of its
+	// kind. not in the editor, which writes the files of the scenery while it's open, nor with file.loadcache no
+	load_cache::enable(load_cache::ForLoad());
 
 	// prepare deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
@@ -2602,6 +2625,7 @@ create_added_geometry( std::size_t const Firstpath, std::size_t const Firsttract
     }
     auto const &traction { simulation::Traction.sequence() };
     for( auto index { Firsttraction }; index < traction.size(); ++index ) {
+        if( traction[ index ] == nullptr ) { continue; }
         if( auto &section { simulation::Region->section( traction[ index ]->location() ) }; section.GeometryMadeAt( traction[ index ]->location() ) ) {
             traction[ index ]->create_geometry( section.m_geometrybank );
         }
@@ -3083,6 +3107,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
 			ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
 		}
+		for( auto const &[ signal, told ] : simulation::Signals.Untold() ) {
+			ErrorLog( std::format( R"(Bad scenario: signal "{}" tells "{}" what it shows, which is no warning disc nor repeater)", signal, told ) );
+		}
 	}
 	load_cache::enable(false);
 
@@ -3547,7 +3574,7 @@ importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::nod
     // world.terrain.prefabs: a shape of a template instance is noted for its prefab as it's placed
     Scratchpad.binary.templateShape = Scratchpad.binary.prefabs && ( Input.RootTemplate().number != 0 );
     simulation::Region->insert(
-        std::move( shape ),
+        shape,
         Scratchpad,
         true );
     Scratchpad.binary.templateShape = false;
@@ -3670,7 +3697,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         road->create_lanes();
         scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
     }
-    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" || nodedata.type == "earthing" || nodedata.type == "disconnector" ) {
+    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" || nodedata.type == "earthing" || nodedata.type == "disconnector" || nodedata.type == "substation" ) {
         // the names are referred to by the other entries as they're written, the parser gives them in lower case
         auto name { nodedata.name };
         if( false == header.empty() ) {
@@ -4482,6 +4509,10 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
 
     replace_slashes( File );
     erase_extension( File );
+    // the name comes from the data: a terrain file leading out of the folder of the simulator isn't read
+    if( false == DataPathAllowed( Global.asCurrentSceneryPath, File ) ) {
+        return;
+    }
     // the parser gives the name in lowercase, the files may be named in another case; the binary file is made next to the text
     File = FileStemOnDisk( Global.asCurrentSceneryPath, File, { ".txtf", ".btf" } );
     if( std::ranges::find( binary.terrain_textfiles, File ) != binary.terrain_textfiles.end() ) {
@@ -4691,6 +4722,48 @@ add_track_regions( std::vector<std::uint64_t> &Regions, TDynamicObject const &Ve
     }
 }
 
+// the vehicle whose driver drives the trainset, nullptr for a trainset without a driver
+TDynamicObject *
+leading_vehicle( scene::scratch_data const &Scratchpad ) {
+
+    auto const &trainset { Scratchpad.trainset };
+    std::vector<TDynamicObject *> crewed;
+    std::vector<trainset_crew::Driver> drivers;
+    for( auto *vehicle : trainset.vehicles ) {
+        if( vehicle->Mechanik == nullptr
+         || false == vehicle->Mechanik->primary() ) {
+            continue;
+        }
+        crewed.push_back( vehicle );
+        // the cab in the frame of the vehicle, and the vehicle in that of the trainset
+        auto const facesalong { vehicle->physics->CabOccupied() * vehicle->DirectionGet() > 0 };
+        drivers.push_back( { .facesFront = facesalong != trainset.reversed } );
+    }
+    return crewed.empty() ? nullptr : crewed[ trainset_crew::Leading( drivers, trainset.velocity, trainset.reversed ) ];
+}
+
+// leaves the train to its driver: the others in it do nothing until they're given it. the driver of a train under way has seen to
+// it already (TController::CheckVehicles()), the one of a train standing couldn't yet, without a direction, and the others would
+// prepare the train as well meanwhile
+void
+stand_down_others( std::vector<TDynamicObject *> const &Vehicles, TDynamicObject const &Leading ) {
+
+    for( auto const *vehicle : Vehicles ) {
+        auto *other { vehicle->Mechanik };
+        if( other == nullptr
+         || other == Leading.Mechanik
+         || false == other->primary()
+         || vehicle->ctOwner != Leading.Mechanik ) { // in another train, not coupled to the driver's
+            continue;
+        }
+        other->primary( false );
+        auto &occupied { *vehicle->physics };
+        occupied.DecLocalBrakeLevel( LocalBrakePosNo );
+        occupied.BrakeLevelSet( occupied.brakes.driverValve->GetPos( bh_NP ) );
+        WriteLog( "Trainset: the driver of [" + vehicle->name() + "] leaves the train to the one of [" + Leading.name() + "]" );
+    }
+}
+
 } // namespace
 
 // the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp, and
@@ -4716,17 +4789,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     own_load_draws const draws { Scratchpad.trainset.vehicles.front()->name(), 6 };
     std::size_t vehicleindex { 0 };
     for( auto *vehicle : Scratchpad.trainset.vehicles ) {
-        // go through list of vehicles in the trainset, coupling them together and checking for potential driver
-        if( vehicle->Mechanik != nullptr
-         && vehicle->Mechanik->primary() ) {
-            // primary driver will receive the timetable for this trainset
-            Scratchpad.trainset.driver = vehicle;
-            // they'll also receive assignment data if there's any
-            auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) };
-            if( lookup != Scratchpad.trainset.assignment.end() ) {
-                vehicle->Mechanik->assignment() = lookup->second;
-            }
-        }
+        // go through list of vehicles in the trainset, coupling them together
         if( vehicleindex > 0 ) {
             // from second vehicle on couple it with the previous one
             if( Scratchpad.trainset.reversed ) {
@@ -4743,11 +4806,19 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
         ++vehicleindex;
     }
 
+    // the driver of the train will receive the timetable for this trainset
+    Scratchpad.trainset.driver = leading_vehicle( Scratchpad );
     if( Scratchpad.trainset.driver != nullptr ) {
+        auto *controller = Scratchpad.trainset.driver->Mechanik;
+        // they'll also receive assignment data if there's any
+        auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) };
+        if( lookup != Scratchpad.trainset.assignment.end() ) {
+            controller->assignment() = lookup->second;
+        }
         // if present, send timetable to the driver
         // wysłanie komendy "Timetable" ustawia odpowiedni tryb jazdy
-        auto *controller = Scratchpad.trainset.driver->Mechanik;
             controller->DirectionInitial();
+            stand_down_others( Scratchpad.trainset.vehicles, *Scratchpad.trainset.driver );
             controller->PutCommand(
                 "Timetable:" + Scratchpad.trainset.name,
                 Scratchpad.trainset.velocity,
@@ -5303,7 +5374,7 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 	// traction
 	scmfile << "// traction\n";
 	for( auto const *traction : Traction.sequence() ) {
-		if( traction->dirty() == Dirty && traction->group() == null_handle ) {
+		if( traction != nullptr && traction->dirty() == Dirty && traction->group() == null_handle ) {
 			traction->export_as_text( scmfile );
 		}
 	}
@@ -5424,8 +5495,8 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	    { "sky", "endsky" }, { "weather", "endweather" }, { "test", "endtest" }, { "time", "endtime" }, { "terrain", "endterrain" }, { "heightmap_terrain", "endheightmap_terrain" }, { "editorterrain", "endeditorterrain" } };
 
 	cParser parser(Directive, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction);
-	// a classic tree edited stays the tree of TreeGenX it was loaded as
-	read_classic_trees(parser);
+	// a classic tree edited stays the tree of TreeGenX it was loaded as, a template read from its definition is made of it as records
+	read_rewritten_includes(parser);
 	// the template is processed with the placement its directive is going to be loaded with
 	scene::scratch_data scratch;
 	scratch.location.offset.emplace(Context.offset);

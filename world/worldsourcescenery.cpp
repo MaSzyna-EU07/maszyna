@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -67,8 +68,7 @@ template <typename Number_> bool streamRead(std::string_view const word, Number_
 		return true;
 	}
 	auto const lower{Lowered(word)};
-	auto const letters{(word.front() >= 'a' && word.front() <= 'z') || (word.front() >= 'A' && word.front() <= 'Z')};
-	if (error != std::errc::invalid_argument || false == wordsAsZero || lower.starts_with("inf") || lower.starts_with("nan") || (word != "-" && false == letters))
+	if (auto const letters{(word.front() >= 'a' && word.front() <= 'z') || (word.front() >= 'A' && word.front() <= 'Z')}; error != std::errc::invalid_argument || false == wordsAsZero || lower.starts_with("inf") || lower.starts_with("nan") || (word != "-" && false == letters))
 		return false;
 	value = Number_{};
 	return true;
@@ -166,7 +166,7 @@ std::string vertexNumbers(Cursor &cursor, Value &into, std::size_t const count) 
 		if (auto failure{cursor.Number(value)}; false == failure.empty())
 			return failure;
 		if (auto *made{std::get_if<world_source_record::TextTemplate>(&value)}; made != nullptr)
-			into.numberSlots.push_back({into.numbers.size(), std::move(*made)});
+			into.numberSlots.emplace_back(into.numbers.size(), std::move(*made));
 		into.numbers.push_back(std::holds_alternative<double>(value) ? std::get<double>(value) : 0.);
 	}
 	return {};
@@ -523,8 +523,7 @@ std::string readSound(std::vector<std::string> const &words, Record &record, std
 	Cursor cursor{words, 5};
 	if (auto failure{numbers(cursor, record.values, 3)}; false == failure.empty())
 		return failure;
-	auto const file{Lowered(words[8])};
-	if (file == "[" || file == "{" || file == "endsound")
+	if (auto const file{Lowered(words[8])}; file == "[" || file == "{" || file == "endsound")
 		return "a random set of sound files, a block of a sound or no file";
 	record.values.push_back(TextValue(words[8]));
 	// what is between the file and endsound the game passes over (skip_until()); a word which may stand for a parameter stays
@@ -670,6 +669,17 @@ constexpr std::array isolated_fields{MakeField("name", FieldKind::text, "the nam
 constexpr std::array isolated_forms{Form{"isolated", isolated_fields}};
 constexpr std::array terrain_fields{Listed(MakeField("files", FieldKind::text, "the terrain files (.txtf, .btf, .sbt), in the folder of the sceneries"))};
 constexpr std::array terrain_forms{Form{"terrain", terrain_fields}};
+// an area (state_serializer::deserialize_area()): the circuit which the circuits after it belong to; the heightmap terrain
+// (deserialize_heightmapterrain()): its name, the first word, or none for the name of the scenery file
+constexpr std::array area_fields{Naming("parent", "isolated circuit", "the circuit the others belong to"),
+                                 Listed(Naming("children", "isolated circuit", "the circuits which belong to it"))};
+constexpr std::array area_forms{Form{"area", area_fields}};
+constexpr std::array heightmap_fields{Listed(MakeField("words", FieldKind::text, "the name of the terrain in terrain/ of the simulator, the first word; none for the name of the scenery file"))};
+constexpr std::array heightmap_forms{Form{"heightmap_terrain", heightmap_fields}};
+// a condition of the old builds (cond !renamedevents endcond, linia61/ruch2011.ctr): this one has no cond, so the loader reads each of
+// its words as an unknown one ("unexpected token"); the record keeps them so that it reads as before
+constexpr std::array condition_fields{Listed(MakeField("words", FieldKind::text, "the condition, which the old builds read; this one passes over it"))};
+constexpr std::array condition_forms{Form{"cond", condition_fields}};
 
 // the words between the keyword and the end word, the first one a field of its own where named
 std::string readList(std::vector<std::string> const &words, Record &record, std::string_view const keyword, std::string_view const end, bool const named) {
@@ -688,7 +698,7 @@ std::string readList(std::vector<std::string> const &words, Record &record, std:
 }
 
 std::vector<std::string> listWords(Record const &record, std::string_view const keyword, std::string_view const end) {
-	std::vector<std::string> words{std::string{keyword}};
+	std::vector words{std::string{keyword}};
 	for (auto const &value : record.values) {
 		for (auto const &item : value.items)
 			words.push_back(world_source_record::Word(item));
@@ -708,6 +718,27 @@ std::string readTerrain(std::vector<std::string> const &words, Record &record, s
 }
 std::vector<std::string> terrainWords(Record const &record) {
 	return listWords(record, "terrain", "endterrain");
+}
+std::string readArea(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
+	return readList(words, record, "area", "endarea", true);
+}
+std::vector<std::string> areaWords(Record const &record) {
+	return listWords(record, "area", "endarea");
+}
+std::string readHeightmap(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
+	return readList(words, record, "heightmap_terrain", "endheightmap_terrain", false);
+}
+std::vector<std::string> heightmapWords(Record const &record) {
+	return listWords(record, "heightmap_terrain", "endheightmap_terrain");
+}
+std::string readCondition(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
+	// the loader reads each word alone: one which begins a statement would be read as that statement
+	if (words.size() > 2 && std::ranges::any_of(words | std::views::drop(1) | std::views::take(words.size() - 2), world_source_record::LoaderReads))
+		return "a word the loader begins a statement with";
+	return readList(words, record, "cond", "endcond", false);
+}
+std::vector<std::string> conditionWords(Record const &record) {
+	return listWords(record, "cond", "endcond");
 }
 
 // the placement of what follows (state_serializer::deserialize_origin(), _rotate(), _scale(), their ends and the groups)
@@ -731,7 +762,7 @@ std::string readPlacement(std::vector<std::string> const &words, Record &record,
 }
 
 std::vector<std::string> placementWords(Record const &record) {
-	std::vector<std::string> words{std::string{placement_forms[record.form].name}};
+	std::vector words{std::string{placement_forms[record.form].name}};
 	for (auto const &value : record.values)
 		words.push_back(wordOf(value));
 	return words;
@@ -785,8 +816,7 @@ std::string soundCanonical(Record const &, std::size_t const place, std::string_
 // game takes for end whatever it is
 std::string launcherCanonical(Record const &record, std::size_t const place, std::string_view const word) {
 	auto const &values{record.values};
-	auto const closing{12 + (values[10].present ? 1 : 0) + (values[11].present ? 5 : 0)};
-	if (place == closing && std::get<std::int64_t>(values[12].items.front()) == 0)
+	if (auto const closing{12 + (values[10].present ? 1 : 0) + (values[11].present ? 5 : 0)}; place == closing && std::get<std::int64_t>(values[12].items.front()) == 0)
 		return "end";
 	return place == 8 || place == 10 ? readAs<double>(word) : placeCanonical(place, word);
 }
@@ -839,6 +869,21 @@ world_source_record::Type const &IsolatedType() {
 
 world_source_record::Type const &TerrainType() {
 	static world_source_record::Type const type{terrain_tag, 1, "terrain", "terrain", {}, terrain_forms, &readTerrain, &terrainWords, nullptr};
+	return type;
+}
+
+world_source_record::Type const &AreaType() {
+	static world_source_record::Type const type{area_tag, 1, "area", "area", {}, area_forms, &readArea, &areaWords, nullptr};
+	return type;
+}
+
+world_source_record::Type const &HeightmapTerrainType() {
+	static world_source_record::Type const type{heightmap_tag, 1, "heightmap terrain", "heightmap_terrain", {}, heightmap_forms, &readHeightmap, &heightmapWords, nullptr};
+	return type;
+}
+
+world_source_record::Type const &ConditionType() {
+	static world_source_record::Type const type{condition_tag, 1, "condition of the old builds", "cond", {}, condition_forms, &readCondition, &conditionWords, nullptr};
 	return type;
 }
 

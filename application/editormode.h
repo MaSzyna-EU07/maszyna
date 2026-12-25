@@ -433,6 +433,29 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_contextopen{false};
 	glm::dvec3 m_contextpoint{0.0};
 	void render_context_menu();
+	// the card of the one selected element, opened by a click of the right mouse button while View > Context card on right click is
+	// on (application/editormodecontext.cpp)
+	struct ContextCard
+	{
+		std::chrono::steady_clock::time_point pressed;
+		glm::vec3 angle{0.f}; // of the camera as the button went down
+		glm::dvec3 position{0.0}; // of the camera then
+		glm::vec2 mouse{0.f};
+		bool armed{false};
+		bool pending{false}; // the button was clicked: the card opens with the next frame, if there is one element to open it for
+		bool shown{false}; // drawn in the last frame
+		scene::basic_node *node{nullptr}; // what the card is of: the node selected as it opened,
+		scene::instance_handle instance{0}; // or the include of a scenery template
+		glm::vec2 low{0.f}; // the corners of the card on the screen
+		glm::vec2 high{0.f};
+	};
+	ContextCard contextCard;
+	void contextCardPress();
+	void contextCardRelease();
+	bool contextCardDrawing() const; // a tool is in the middle of drawing, the click isn't for the card
+	void openContextCard();
+	void renderContextCard();
+	void renderContextCardCommands();
 
 	// focus camera smoothly on specified node
 	void start_focus(scene::basic_node *node, double duration = 0.6);
@@ -3270,7 +3293,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_context_press();
 	void track_context_release();
 	void render_track_context();
-	void split_track_at(TTrack &Track, glm::dvec3 const &Point);
+	void split_track_at(TTrack &Track, glm::dvec3 const &Point, bool const gradeBreak);
 	void focus_track(TTrack &Track, int const Path, glm::dvec3 const &Point) override;
 	// the camera flies over Duration seconds to the place Distance back from the target along Look, looking along it
 	void fly_to(glm::dvec3 const &Target, glm::dvec3 const &Look, double const Distance, double const Duration = 0.6) override;
@@ -4367,6 +4390,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_catenary_ui();
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back
+	bool catenary_redo(); // false: nothing of its own to do again
+	bool catenary_can_redo() const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
 	bool catenary_command(editor_commands::command const Id); // false: it can't be run now
 	std::string catenary_mode_name() const;
@@ -4378,6 +4403,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_pick_part(scene::basic_node const *Node);
 	// the page of the catenary field of work: 0 poles, 1 gantries, 2 wires
 	int catenary_page();
+	int catenary_gantry_page(); // the gantries (1) or the semi-gantries (4), whichever was open last
 	void catenary_choose_page(int const Page);
 
 	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks

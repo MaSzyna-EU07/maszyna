@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <optional>
 
 #include <vector>
@@ -30,7 +31,7 @@ const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
 
 // typy stanu świateł
-enum TLightState
+enum class TLightState
 {
 	ls_Off = 0, // zgaszone
 	ls_On = 1, // zapalone
@@ -43,11 +44,11 @@ enum TLightState
 class TAnimVocaloidFrame
 { // ramka animacji typu Vocaloid Motion Data z programu MikuMikuDance
   public:
-    char cBone[15]; // nazwa kości, może być po japońsku
+    std::array<char, 15> cBone; // nazwa kości, może być po japońsku
     int iFrame; // numer ramki
     float3 f3Vector; // przemieszczenie
     float4 qAngle; // kwaternion obrotu
-    char cBezier[64]; // krzywe Béziera do interpolacji dla x,y,z i obrotu
+    std::array<char, 64> cBezier; // krzywe Béziera do interpolacji dla x,y,z i obrotu
 };
 
 class basic_event;
@@ -74,7 +75,6 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
   private:
 	std::shared_ptr<float4x4> mAnim; // macierz do animacji kwaternionowych
     // dla kinematyki odwróconej używane są kwaterniony
-    float fLength; // długość kości dla IK
     int iAnim{0}; // animacja: +1-obrót Eulera, +2-przesuw, +4-obrót kwaternionem, +8-IK
     //+0x80000000: animacja z eventem, wykonywana poza wyświetlaniem
     //+0x100: pierwszy stopień IK - obrócić w stronę pierwszego potomnego (dziecka)
@@ -240,7 +240,6 @@ public:
 	// lista animacji z eventem, które muszą być przeliczane również bez wyświetlania
 	static std::list<std::weak_ptr<TAnimContainer>> acAnimList;
 
-public:
 // methods
     void RaPrepare(); // ustawienie animacji egzemplarza na wzorcu
     void prepareLight( int const Light ) const;
@@ -320,7 +319,6 @@ public:
     std::array<float, iMaxNumLights> m_lightopacities; // {1} in constructor
     float fOnTime { 1.f / 2 };// { 60.f / 45.f / 2 };
     float fOffTime { 1.f / 2 };// { 60.f / 45.f / 2 }; // były stałymi, teraz mogą być zmienne dla każdego egzemplarza
-//    float fTransitionTime { fOnTime * 0.9f }; // time
     bool m_transition { true }; // smooth transition between light states
     bool m_lightsanimated { false }; // the lights were brought to their state at least once
     bool m_lightsupclose { false }; // LightsUpClose()

@@ -12,14 +12,17 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -38,10 +41,14 @@ http://mozilla.org/MPL/2.0/.
 // utilities/parser.h, under the package headers, takes glm from stdafx.h, which this file doesn't include for its glad
 #include <glm/glm.hpp>
 
+#include "application/uidescription.h"
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_glfw.h"
 #include "tools/package/packagecommands.h"
 #include "tools/package/packagegui.h"
+#include "tools/package/packagelook.h"
+#include "tools/package/packagesettings.h"
+#include "tools/package/packagetexts.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -99,28 +106,63 @@ fs::path programPath(char const *name) {
 
 #endif
 
-// the font with the letters of the latin scripts of central europe: the game's, beside the program, else one of the system
-void loadFont(ImGuiIO &io, fs::path const &program, float const scale) {
-	static constexpr std::array<ImWchar, 13> ranges{0x0020, 0x017F, 0x02C7, 0x02DD, 0x2010, 0x203A, 0x20AC, 0x20AC, 0x2122, 0x2122, 0xFFFD, 0xFFFD, 0};
-	std::vector candidates{program.parent_path() / "fonts" / "dejavusansmono.ttf"};
-#ifdef _WIN32
-	if (auto const *const windows{std::getenv("WINDIR")}; windows != nullptr) {
-		candidates.push_back(fs::path{windows} / "Fonts" / "consola.ttf");
-		candidates.push_back(fs::path{windows} / "Fonts" / "cour.ttf");
-	}
-#else
-	candidates.emplace_back("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");
-	candidates.emplace_back("/usr/share/fonts/TTF/DejaVuSansMono.ttf");
-	candidates.emplace_back("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf");
-#endif
+std::optional<std::string> environment(char const *name) {
+	auto const *const value{std::getenv(name)};
+	return value != nullptr && *value != '\0' ? std::optional<std::string>{value} : std::nullopt;
+}
+
+// the first of the files there as a font of the atlas, nullptr if none is; with the letters of the latin scripts of central europe
+// and the sign of the ohm
+ImFont *addFont(ImFontAtlas &atlas, std::vector<fs::path> const &candidates, float const size) {
+	static constexpr std::array<ImWchar, 15> ranges{0x0020, 0x017F, 0x02C7, 0x02DD, 0x03A9, 0x03A9, 0x2010, 0x203A, 0x20AC, 0x20AC, 0x2122, 0x2122, 0xFFFD, 0xFFFD, 0};
 	for (auto const &candidate : candidates) {
 		std::error_code error;
-		if (fs::is_regular_file(candidate, error) && io.Fonts->AddFontFromFileTTF(utf8(candidate).c_str(), 15.f * scale, nullptr, ranges.data()) != nullptr)
-			return;
+		if (false == fs::is_regular_file(candidate, error))
+			continue;
+		if (auto *const font{atlas.AddFontFromFileTTF(utf8(candidate).c_str(), size, nullptr, ranges.data())}; font != nullptr)
+			return font;
 	}
-	ImFontConfig config;
-	config.SizePixels = 13.f * scale;
-	io.Fonts->AddFontDefault(&config);
+	return nullptr;
+}
+
+// where a font of the interface may be: the game's, beside the program, else one of the system
+std::vector<fs::path> fontFiles(fs::path const &program, char const *const game, [[maybe_unused]] std::vector<char const *> const &windows, [[maybe_unused]] char const *const dejavu) {
+	std::vector candidates{program.parent_path() / "fonts" / game};
+#ifdef _WIN32
+	if (auto const *const folder{std::getenv("WINDIR")}; folder != nullptr) {
+		for (auto const *const name : windows)
+			candidates.push_back(fs::path{folder} / "Fonts" / name);
+	}
+#else
+	for (auto const *const folder : {"/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/dejavu-sans-fonts", "/usr/share/fonts/dejavu-sans-mono-fonts"})
+		candidates.push_back(fs::path{folder} / dejavu);
+#endif
+	return candidates;
+}
+
+// the fonts of the look: of the interface (the first of the atlas), the bold one of its headings, the one of the statements
+void loadFonts(ImFontAtlas &atlas, fs::path const &program, package_tool::Look &look) {
+	auto const size{std::round(14.f * look.scale)};
+	if (addFont(atlas, fontFiles(program, "dejavusans.ttf", {"segoeui.ttf"}, "DejaVuSans.ttf"), size) == nullptr) {
+		ImFontConfig config;
+		config.SizePixels = 13.f * look.scale;
+		atlas.AddFontDefault(&config);
+	}
+	look.bold = addFont(atlas, fontFiles(program, "dejavusans-bold.ttf", {"segoeuib.ttf"}, "DejaVuSans-Bold.ttf"), std::round(size * 1.2f));
+	look.mono = addFont(atlas, fontFiles(program, "dejavusansmono.ttf", {"consola.ttf", "cour.ttf"}, "DejaVuSansMono.ttf"), size);
+}
+
+// the palette and the language the window starts with: as a test asks (EU07_PACKAGE_COLOURS=dark or light, EU07_PACKAGE_LANGUAGE=pl or
+// en, not kept), else as chosen, which may follow the editor and the game
+void chooseLook(package_tool::Look &look, fs::path const &program) {
+	look.editorPalette = package_tool::EditorPalette();
+	look.gamePolish = package_tool::GamePolish(program.parent_path());
+	if (auto const file{package_tool::SettingsFile()}; false == file.empty())
+		look.settings = package_tool::ReadSettings(file);
+	if (auto const asked{environment("EU07_PACKAGE_COLOURS")}; asked.has_value())
+		look.settings.palette = *asked == "light" ? package_tool::Palette::light : package_tool::Palette::dark;
+	if (auto const asked{environment("EU07_PACKAGE_LANGUAGE")}; asked.has_value())
+		look.settings.language = *asked == "pl" ? package_tool::Language::polish : package_tool::Language::english;
 }
 
 GLuint uploadFont(ImGuiIO &io) {
@@ -192,19 +234,14 @@ bool closing(GLFWwindow *const handle, package_tool::Window &window) {
 	return window.CloseConfirmed();
 }
 
-// the back buffer of the frame drawn, as a PNG: for the screenshots of a test (EU07_PACKAGE_SCREENSHOT)
+// the back buffer of the frame drawn, as a PNG without its alpha, which the shadows leave less than whole: for the screenshots of a test (EU07_PACKAGE_SCREENSHOT)
 bool writeScreenshot(fs::path const &file, int const width, int const height) {
-	std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+	std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3);
 	glReadBuffer(GL_BACK);
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
-	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+	glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 	stbi_flip_vertically_on_write(1);
-	return stbi_write_png(file.string().c_str(), width, height, 4, pixels.data(), width * 4) != 0;
-}
-
-std::optional<std::string> environment(char const *name) {
-	auto const *const value{std::getenv(name)};
-	return value != nullptr && *value != '\0' ? std::optional<std::string>{value} : std::nullopt;
+	return stbi_write_png(file.string().c_str(), width, height, 3, pixels.data(), width * 3) != 0;
 }
 
 // the files dropped on the window, into the list the window points to, which the loop of the frames opens
@@ -231,7 +268,7 @@ void prepareEventsScreenshot(package_tool::Window &window) {
 }
 
 // what a test asks of the view of the records before its screenshot: the view (and the type it shows: a name of a type, or all), its
-// filter, the record to select, its statement shown
+// filter, the record to select, its statement shown, its form scrolled down by some pixels
 void prepareRecordsScreenshot(package_tool::Window &window) {
 	auto const type{environment("EU07_PACKAGE_RECORDS")};
 	if (false == type.has_value())
@@ -243,9 +280,41 @@ void prepareRecordsScreenshot(package_tool::Window &window) {
 		view.SetFilter(*filter);
 	if (auto const record{environment("EU07_PACKAGE_RECORD")}; record.has_value())
 		view.Select(window.CurrentDocument(), *record);
+	// one without a name, by its place among those of the type
+	if (auto const place{environment("EU07_PACKAGE_RECORD_PLACE")}; place.has_value())
+		view.SelectPlace(window.CurrentDocument(), static_cast<std::size_t>(std::atoi(place->c_str())));
 	if (environment("EU07_PACKAGE_RECORD_NEW").has_value())
 		view.BeginNew();
 	view.ShowStatement(environment("EU07_PACKAGE_RECORD_STATEMENT").has_value());
+	if (auto const pixels{environment("EU07_PACKAGE_RECORD_SCROLL")}; pixels.has_value())
+		view.ScrollForm(static_cast<float>(std::atoi(pixels->c_str())));
+}
+
+// what a test asks of the definitions of the view of the prefabs: the template whose definition is shown, the names of its
+// parameters (number=name, apart by |), the record of it to select, the uses of the template looked for
+void prepareDefinitionScreenshot(package_tool::Window &window) {
+	auto const file{environment("EU07_PACKAGE_PREFAB_DEFINITION")};
+	if (false == file.has_value())
+		return;
+	auto &view{window.Prefabs()};
+	view.ShowDefinitions(true);
+	view.SelectTemplate(window.CurrentDocument(), *file);
+	auto *const body{view.EditedBody()};
+	auto const names{environment("EU07_PACKAGE_PREFAB_NAMES").value_or(std::string{})};
+	std::size_t from{0};
+	while (body != nullptr && from < names.size()) {
+		auto const end{std::min(names.find('|', from), names.size())};
+		auto const item{std::string_view{names}.substr(from, end - from)};
+		auto const number{static_cast<std::uint32_t>(std::atoi(std::string{item.substr(0, item.find('='))}.c_str()))};
+		auto const declared{std::ranges::find(body->parameters, number, &world_source_prefab::Declaration::number)};
+		if (auto const equals{item.find('=')}; equals != std::string_view::npos && declared != body->parameters.end())
+			declared->name = item.substr(equals + 1);
+		from = end + 1;
+	}
+	if (auto const record{environment("EU07_PACKAGE_PREFAB_BODY")}; record.has_value())
+		view.SelectBodyRecord(static_cast<std::size_t>(std::atoi(record->c_str())));
+	if (environment("EU07_PACKAGE_PREFAB_USES").has_value())
+		view.FindUses(window.CurrentDocument());
 }
 
 // what a test asks of the view of the prefabs before its screenshot: the view, its filter, the instance to select (by its template),
@@ -270,23 +339,57 @@ void preparePrefabsScreenshot(package_tool::Window &window) {
 	}
 	if (auto const record{environment("EU07_PACKAGE_PREFAB_PREVIEW")}; record.has_value())
 		view.SelectPreview(static_cast<std::size_t>(std::atoi(record->c_str())));
+	prepareDefinitionScreenshot(window);
 }
 
-// what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node
+// what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node, a text
+// for it, the point of a profile to choose
 void prepareScreenshot(package_tool::Window &window) {
+	if (environment("EU07_PACKAGE_SAVE_NEWEST").has_value())
+		window.SaveNewest(environment("EU07_PACKAGE_SAVE_NEWEST") == "yes");
+	if (environment("EU07_PACKAGE_SELECT").has_value() || environment("EU07_PACKAGE_SEARCH").has_value() || environment("EU07_PACKAGE_EDIT").has_value())
+		window.ShowContents();
 	if (auto const select{environment("EU07_PACKAGE_SELECT")}; select.has_value())
 		window.Select(window.FindNode(*select));
 	if (auto const search{environment("EU07_PACKAGE_SEARCH")}; search.has_value())
 		window.Search(*search);
+	if (environment("EU07_PACKAGE_SEARCH_EVERYWHERE").has_value())
+		window.SearchEverywhere();
 	if (environment("EU07_PACKAGE_EDIT").has_value())
 		window.BeginEdit();
-	if (auto const text{environment("EU07_PACKAGE_EDIT_TEXT")}; text.has_value()) {
-		window.BeginEdit();
+	if (auto const text{environment("EU07_PACKAGE_EDIT_TEXT")}; text.has_value())
 		window.EditText(*text);
-	}
+	if (auto const point{environment("EU07_PACKAGE_PROFILE_POINT")}; point.has_value())
+		window.Profile().Select(static_cast<std::size_t>(std::atoi(point->c_str())));
+	if (auto const piece{environment("EU07_PACKAGE_PIECE")}; piece.has_value())
+		window.Structure().SelectPiece(static_cast<std::size_t>(std::atoi(piece->c_str())));
 	prepareEventsScreenshot(window);
 	prepareRecordsScreenshot(window);
 	preparePrefabsScreenshot(window);
+}
+
+// the pointer a test puts over the window before its screenshot, in place of the user's (EU07_PACKAGE_POINTER=x,y or x,y,click): it
+// clicks once, which opens a menu, or rests until the description of what is under it shows
+struct Pointer {
+	float x{0.f};
+	float y{0.f};
+	bool click{false};
+};
+std::optional<Pointer> askedPointer() {
+	auto const asked{environment("EU07_PACKAGE_POINTER")};
+	if (false == asked.has_value())
+		return std::nullopt;
+	std::istringstream stream{*asked};
+	Pointer pointer;
+	auto comma{','};
+	stream >> pointer.x >> comma >> pointer.y;
+	pointer.click = asked->ends_with(",click");
+	return pointer;
+}
+void feed(ImGuiIO &io, Pointer const &pointer, int const frame) {
+	io.AddMousePosEvent(pointer.x, pointer.y);
+	if (pointer.click && (frame == 3 || frame == 5))
+		io.AddMouseButtonEvent(0, frame == 3);
 }
 
 std::string title(package_tool::Window const &window) {
@@ -294,6 +397,60 @@ std::string title(package_tool::Window const &window) {
 		return "eu07-package";
 	auto const &document{window.CurrentDocument()};
 	return std::format("{}{} - eu07-package", document.Dirty() ? "* " : "", utf8(document.Path().filename()));
+}
+
+// the program ends on an exception: what it was, and where the text not saved is kept
+void tellTheEnd(std::exception const &error, std::optional<fs::path> const &kept) {
+	auto text{package_tool::Format("The program has to close: {}", error.what())};
+	if (kept.has_value())
+		text += "\n\n" + package_tool::Format("What you haven't saved is kept as text in the file {}", package_tool::PathText(*kept));
+	std::cerr << "eu07-package: " << text << std::endl;
+#ifdef _WIN32
+	if (false == environment("EU07_PACKAGE_SCREENSHOT").has_value())
+		MessageBoxW(nullptr, package_tool::PathOf(text).c_str(), L"eu07-package", MB_OK | MB_ICONERROR);
+#endif
+}
+
+// the frames of the window until it closes, or until its screenshot is written; the exit code
+int showFrames(GLFWwindow *const handle, package_tool::Window &window, package_tool::Look &look, std::optional<std::string> const &screenshot, std::optional<Pointer> const &pointer, std::vector<fs::path> &dropped) {
+	auto &io{ImGui::GetIO()};
+	auto frame{0};
+	std::string shownTitle;
+	while (false == closing(handle, window)) {
+		if (screenshot.has_value())
+			glfwPollEvents();
+		else
+			glfwWaitEventsTimeout(.5);
+		for (auto const &path : dropped)
+			window.RequestOpen(path);
+		dropped.clear();
+		ImGui_ImplGlfw_NewFrame();
+		if (pointer.has_value())
+			feed(io, *pointer, frame);
+		ImGui::NewFrame();
+		window.Draw();
+		if (window.ChosenSettings() != look.settings) {
+			look.settings = window.ChosenSettings();
+			if (auto const kept{package_tool::SettingsFile()}; false == kept.empty())
+				package_tool::WriteSettings(kept, look.settings);
+		}
+		ImGui::Render();
+		auto width{0};
+		auto height{0};
+		glfwGetFramebufferSize(handle, &width, &height);
+		render(*ImGui::GetDrawData(), width, height);
+		// a few frames first, which the layout of the tables and the scrolling settle in
+		if (screenshot.has_value() && frame >= 5 && (false == pointer.has_value() || (pointer->click ? frame == 10 : ImGui::GetTime() > ui::rest_description_seconds + 1.0))) {
+			return writeScreenshot(package_tool::PathOf(*screenshot), width, height) ? 0 : 1;
+		}
+		++frame;
+		glfwSwapBuffers(handle);
+		if (auto const now{title(window)}; now != shownTitle) {
+			shownTitle = now;
+			glfwSetWindowTitle(handle, shownTitle.c_str());
+		}
+	}
+	return 0;
 }
 
 int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
@@ -323,49 +480,30 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 	auto &io{ImGui::GetIO()};
 	io.IniFilename = nullptr;
 	io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
-	ImGui::StyleColorsDark();
-	ImGui::GetStyle().ScaleAllSizes(scale);
-	loadFont(io, program, scale);
+	package_tool::Look look{.scale = scale};
+	chooseLook(look, program);
+	loadFonts(*io.Fonts, program, look);
 	ImGui_ImplGlfw_InitForOpenGL(handle, true);
 	auto const font{uploadFont(io)};
 	package_tool::Window window;
+	window.SetLook(look);
 	if (file.has_value())
 		window.Open(*file);
+	auto const pointer{screenshot.has_value() ? askedPointer() : std::nullopt};
 	if (screenshot.has_value()) {
 		// the pointer of the user, wherever it is, doesn't hover over the window shot
-		io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+		if (false == pointer.has_value())
+			io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
 		prepareScreenshot(window);
 	}
-	auto frame{0};
-	std::string shownTitle;
 	auto result{0};
-	while (false == closing(handle, window)) {
-		if (screenshot.has_value())
-			glfwPollEvents();
-		else
-			glfwWaitEventsTimeout(.5);
-		for (auto const &path : dropped)
-			window.RequestOpen(path);
-		dropped.clear();
-		ImGui_ImplGlfw_NewFrame();
-		ImGui::NewFrame();
-		window.Draw();
-		ImGui::Render();
-		auto width{0};
-		auto height{0};
-		glfwGetFramebufferSize(handle, &width, &height);
-		render(*ImGui::GetDrawData(), width, height);
-		// a few frames first, which the layout of the tables and the scrolling settle in
-		if (screenshot.has_value() && frame == 5) {
-			result = writeScreenshot(package_tool::PathOf(*screenshot), width, height) ? 0 : 1;
-			break;
-		}
-		++frame;
-		glfwSwapBuffers(handle);
-		if (auto const now{title(window)}; now != shownTitle) {
-			shownTitle = now;
-			glfwSetWindowTitle(handle, shownTitle.c_str());
-		}
+	try {
+		result = showFrames(handle, window, look, screenshot, pointer, dropped);
+	}
+	catch (std::exception const &error) {
+		// the frame is left half drawn: nothing goes on from here, but what was typed is kept
+		tellTheEnd(error, window.Rescue(package_tool::SettingsFile().parent_path()));
+		return 1;
 	}
 	glDeleteTextures(1, &font);
 	ImGui_ImplGlfw_Shutdown();

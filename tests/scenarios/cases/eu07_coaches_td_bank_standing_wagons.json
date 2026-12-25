@@ -1,0 +1,41 @@
+{
+  "description": "eu07/maszyna#589: an EU07 on td.scn couples to three standing coaches and pushes them on as a banking locomotive (Loose_shunt -3 3, Connect then Bank) at 40 km/h, to two wagons standing on the line: stops in front of them. With the distances left of the coupling it ran into them.",
+  "base_scenery": "td.scn",
+  "fragment": "td_bank_standing_wagons.scn",
+  "vars": {
+    "locomotive": "pkp\\4e_v1 4e-004 4e",
+    "cut": [
+      "node -1 0 {{vehicle}}_c1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ],
+    "standing": [
+      "node -1 0 {{vehicle}}_s1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_s2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "track_events": {
+    "tdo_n176": "event2 autotest_way",
+    "tdo_n185": "event2 autotest_order"
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 420,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": ">3: Bank"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": ">3: Obey_train"
+    },
+    {
+      "type": "distance",
+      "min": 860,
+      "max": 900
+    }
+  ]
+}

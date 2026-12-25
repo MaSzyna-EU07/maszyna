@@ -46,12 +46,15 @@ private:
 
 	struct search_info
 	{
-		enum
+		enum class search_mode
 		{
 			TEXT,
 			YEAR_MIN,
 			YEAR_MAX
-		} mode = TEXT;
+		};
+		using enum search_mode;
+
+		search_mode mode = TEXT;
 		bool alternative = false;
 		bool negation = false;
 
@@ -60,7 +63,7 @@ private:
 	};
 
 	std::vector<search_info> parse_search_query(const std::string &str) const;
-	bool skin_filter(const skin_set *skin, std::vector<search_info> const &info_list);
+	bool skin_filter(const skin_set *skin, std::vector<search_info> const &info_list) const;
 	static bool term_found(const skin_set *skin, const search_info &term);
 };
 } // namespace ui

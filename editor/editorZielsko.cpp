@@ -51,7 +51,7 @@ std::uint32_t read32(std::uint8_t const *P)
 
 std::uint16_t read16(std::uint8_t const *P)
 {
-	return static_cast<std::uint16_t>(P[0] | (P[1] << 8));
+	return static_cast<std::uint16_t>(static_cast<std::uint32_t>(P[0]) | (static_cast<std::uint32_t>(P[1]) << 8));
 }
 
 // the most an entry of a package may hold packed and unpacked: a sheet of trees is a few megabytes, and what a server declares
@@ -392,11 +392,12 @@ std::size_t read_sheet(char const *Text, std::size_t const Size, std::unordered_
 	return added;
 }
 
-bool write_cache(std::string const &Path, county_cache const &Cache)
+bool write_cache(std::filesystem::path const &Path, county_cache const &Cache)
 {
 	std::error_code error;
-	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), error);
-	std::filesystem::path const temporary{Path + ".tmp"};
+	std::filesystem::create_directories(Path.parent_path(), error);
+	std::filesystem::path temporary{Path};
+	temporary += ".tmp";
 	{
 		std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
 		if (false == out.good())
@@ -435,7 +436,7 @@ bool write_cache(std::string const &Path, county_cache const &Cache)
 	return false == static_cast<bool>(error);
 }
 
-bool read_cache(std::string const &Path, county_cache &Cache)
+bool read_cache(std::filesystem::path const &Path, county_cache &Cache)
 {
 	Cache = {};
 	std::ifstream in{Path, std::ios::binary};
