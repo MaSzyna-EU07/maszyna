@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editoruilayer.h"
+#include "application/application.h"
 #include "application/editorcommandmenu.h"
 #include "application/editormodeshared.h"
 
@@ -1709,6 +1710,58 @@ void editor_ui::render_menu_contents()
 	}
 	if (m_menuoptions)
 		m_menuoptions();
+	render_window_buttons();
+}
+
+void editor_ui::render_window_buttons()
+{
+	auto const &style{ImGui::GetStyle()};
+	auto const side{ImGui::GetFrameHeight()};
+	ImVec2 const size{side * 1.5f, side};
+	auto const room{size.x * 3.0f + style.ItemSpacing.x * 2.0f};
+	// at the right end of the bar, the way the caption of a window has them
+	ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - room - style.WindowPadding.x));
+	auto *list{ImGui::GetWindowDrawList()};
+	auto const ink{ImGui::GetColorU32(ImGuiCol_Text)};
+	// 0: minimise, 1: the whole screen or back, 2: close
+	auto const button = [&](int const Which, char const *Id, char const *Tip) {
+		if (Which > 0)
+			ImGui::SameLine();
+		if (Which == 2)
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.15f, 0.15f, 1.0f));
+		auto const clicked{ImGui::Button(Id, size)};
+		if (Which == 2)
+			ImGui::PopStyleColor();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", Tip);
+		auto const min{ImGui::GetItemRectMin()};
+		auto const max{ImGui::GetItemRectMax()};
+		auto const mid{ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f)};
+		auto const r{side * 0.2f};
+		if (Which == 0)
+			list->AddLine(ImVec2(mid.x - r, mid.y + r * 0.6f), ImVec2(mid.x + r, mid.y + r * 0.6f), ink, 1.4f);
+		else if (Which == 1 && Application.window_fullscreen())
+		{
+			// back to the window: two squares one over the other
+			list->AddRect(ImVec2(mid.x - r, mid.y - r * 0.4f), ImVec2(mid.x + r * 0.4f, mid.y + r), ink, 0.0f, 0, 1.3f);
+			list->AddRect(ImVec2(mid.x - r * 0.4f, mid.y - r), ImVec2(mid.x + r, mid.y + r * 0.4f), ink, 0.0f, 0, 1.3f);
+		}
+		else if (Which == 1)
+			list->AddRect(ImVec2(mid.x - r, mid.y - r), ImVec2(mid.x + r, mid.y + r), ink, 0.0f, 0, 1.3f);
+		else
+		{
+			list->AddLine(ImVec2(mid.x - r, mid.y - r), ImVec2(mid.x + r, mid.y + r), ink, 1.4f);
+			list->AddLine(ImVec2(mid.x - r, mid.y + r), ImVec2(mid.x + r, mid.y - r), ink, 1.4f);
+		}
+		return clicked;
+	};
+	if (button(0, "##windowminimise", STR_C("Minimise the window")))
+		Application.minimize_window();
+	if (button(1, "##windowscreen", Application.window_fullscreen() ? STR_C("Back to the window") : STR_C("The whole screen")))
+		Application.toggle_window_fullscreen();
+	// the question about what isn't saved is the editor's own, asked by the mode; without changes the window closes at once
+	if (button(2, "##windowclose", STR_C("Close the simulator")))
+		Application.queue_quit(false);
 }
 
 // the windows of the editor, each an entry of the table; those of the docks only where the docks are
