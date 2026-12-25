@@ -77,3 +77,17 @@ TEST_CASE("captions: they go away one by one when they end in the order they cam
 	clock.at(12.0);
 	CHECK(shown(captions).empty());
 }
+
+TEST_CASE("captions: one from before midnight goes away at its own end when another comes after it, ahead of the refresh")
+{
+	Clock const clock{360.0 - 1.0 / 240.0};
+	ui::TTranscripts captions;
+	captions.AddLine("before", 0.f, 5.f, false);
+	clock.at(2.0);
+	captions.AddLine("after", 0.f, 10.f, false);
+	CHECK(shown(captions) == "before;after;");
+	clock.at(7.0);
+	CHECK(shown(captions) == "after;");
+	clock.at(14.0);
+	CHECK(shown(captions).empty());
+}
