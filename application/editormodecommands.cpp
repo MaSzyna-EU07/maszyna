@@ -235,9 +235,9 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case ride_start:
 		return m_ride.active();
 	case power_pole:
-		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::pole);
+		return m_power_open && power_tool_index() == static_cast<int>(power_editor::tool::pole);
 	case power_wire:
-		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::wire);
+		return m_power_open && power_tool_index() == static_cast<int>(power_editor::tool::wire);
 	default:
 		break;
 	}

@@ -1052,7 +1052,9 @@ existing data.
   lines (series B2, C3, H52, Y52, E33) with simplified strings of insulators, and hangs their phases, bundles and earth wires
   with the sag worked out as for the nN lines. SN puts down the concrete poles with a crossarm and the bare conductors.
   A bare conductor is now checked for 5.10 m over the ground instead of 5.00 m, and may cross the catenary: only the insulated
-  low voltage bundles are refused there. The conductors of the high voltage lines aren't listed on the pages nN and SN. Notices:
+  low voltage bundles are refused there; the others get a warning, as the distance between the wires isn't checked. A tower
+  of type M ends a tension section. A conductor is drawn through the strings of such a tower, without jumpers. Every span over
+  100 m, of the lines already in the sceneries too, is drawn with more points and from farther. The conductors of the high voltage lines aren't listed on the pages nN and SN. Notices:
   who builds sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it and leave
   the tower out. Needs: `data/powerline_catalog.txt` of this version.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own

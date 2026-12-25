@@ -6,6 +6,7 @@
 #include "utilities/parser.h"
 #include "world/powerline_catalog.h"
 #include "world/powerline_lattice.h"
+#include "world/powerline_line.h"
 #include "world/powerline_model.h"
 #include "world/powerline_poleentry.h"
 #include "world/powerline_span.h"
@@ -53,7 +54,10 @@ std::string mastLine(std::string_view const Key = {}, std::string_view const Val
 {
 	std::vector<std::pair<std::string, std::string>> const keys{{"voltage", "110"}, {"shape", "mast"}, {"duty", "suspension"}, {"hang", "14"}, {"phases", "-3:0/3:0/3:3.6"}, {"earth", "0:6"}, {"base", "3"},
 	                                                            {"waist", "1.2"},   {"top", "1"},      {"arm", "1"},           {"insulator", "1.7"}, {"phase_wire", "A"}, {"earth_wire", "B"}, {"src", "a"}};
-	std::string line{"source a url=u title=t\npole_lattice T"};
+	std::string line{"source a url=u title=t\n"
+	                 "conductor A kind=bare cores=1 area=276 diameter=21.7 mass=974 modulus=74000 expansion=0.0000182 stress=61.5 temperature=10 src=a\n"
+	                 "conductor B kind=bare cores=1 area=97 diameter=12.8 mass=456 modulus=107500 expansion=0.0000153 stress=134 temperature=10 src=a\n"
+	                 "pole_lattice T"};
 	for (auto const &[key, value] : keys)
 		line += std::format(" {}={}", key, key == Key ? Value : std::string_view{value});
 	return line + "\n";
@@ -104,7 +108,7 @@ TEST_CASE("power line tower: each one has a model as high as it is, of a bounded
 				top = std::max(top, point.y);
 		}
 		CHECK(top == doctest::Approx(powerline::LatticeHeight(pole)).epsilon(0.02));
-		MESSAGE(pole.info.code, ": ", points / 3, " triangles");
+		CAPTURE(points);
 		CHECK(points / 3 < 12000);
 		CHECK(catalogue.FindConductor(pole.phaseWire) != nullptr);
 		CHECK(catalogue.FindConductor(pole.earthWire) != nullptr);
@@ -112,24 +116,23 @@ TEST_CASE("power line tower: each one has a model as high as it is, of a bounded
 	}
 }
 
-TEST_CASE("power line tower: in the span it's designed for the conductors keep clear of the ground, the earth wires over the phases")
+TEST_CASE("power line tower: in the span it's designed for, or a short one of the lowest, the conductors keep clear of the ground, the earth wires over the phases")
 {
 	auto const catalogue{realCatalogue()};
 	for (auto const &pole : catalogue.LatticePoles())
 	{
-		if (pole.span <= 0.0)
-			continue;
 		INFO(pole.info.code);
-		auto const lowest{pole.hang - pole.insulator};
+		auto const span{pole.span > 0.0 ? pole.span : 150.0};
+		auto const lowest{pole.tension ? pole.hang : pole.hang - pole.insulator};
 		auto const &phase{*catalogue.FindConductor(pole.phaseWire)};
 		auto const &earth{*catalogue.FindConductor(pole.earthWire)};
 		for (auto const &state : powerline::WireStates(phase, 40.0))
 		{
-			auto const clear{powerline::ClearanceIn(phase, pole.span, state, pole.span, 0.0, -lowest, -lowest)};
+			auto const clear{powerline::ClearanceIn(phase, span, state, span, 0.0, -lowest, -lowest)};
 			REQUIRE(clear.has_value());
 			CHECK(*clear >= *catalogue.ClearanceHeight(std::format("ground_{}", pole.voltage)));
 		}
-		auto const sag = [&pole](powerline::Conductor const &Wire) { return powerline::MidSag(pole.span, 0.0, powerline::CatenaryParameter(Wire, powerline::StressAt(Wire, pole.span, 10.0))).value(); };
+		auto const sag = [span](powerline::Conductor const &Wire) { return powerline::MidSag(span, 0.0, powerline::CatenaryParameter(Wire, powerline::StressAt(Wire, span, 10.0))).value(); };
 		CHECK(sag(earth) < sag(phase));
 	}
 }
@@ -172,7 +175,7 @@ TEST_CASE("power line tower: towers of other conductors, or at the same place, h
 	CHECK_FALSE(powerline::MatchFixings(single, standing(tower(catalogue, "C3-P-17"), {200.0, 0.0, 0.0}, 0.0)).has_value());
 	CHECK_FALSE(powerline::MatchFixings(single, single).has_value());
 	CHECK_FALSE(powerline::MatchFixings({}, {}).has_value());
-	// as many fixings, but not of the same: 2 phases of 3 and 2 earth wires aren't 6 phases and 2 earth wires
+	// as many fixings, but not of the same: 3 phases of 2 and 2 earth wires aren't 6 phases and 2 earth wires
 	CHECK_FALSE(powerline::MatchFixings(standing(tower(catalogue, "C3-P-17"), glm::dvec3{0.0}, 0.0), standing(tower(catalogue, "Y52-P-29"), {200.0, 0.0, 0.0}, 0.0)).has_value());
 }
 
@@ -228,4 +231,62 @@ TEST_CASE("power line catalogue: a broken line of a tower is reported and left o
 	CHECK(errors(mastLine("base", "1")) == 1);
 	// a portal without its window
 	CHECK(errors(mastLine("shape", "portal")) >= 1);
+	// a key without its value: no list, no number
+	for (auto const *key : {"phases", "earth", "top", "arm", "phase_wire"})
+	{
+		INFO(key);
+		CHECK(errors(mastLine(key, "")) == 1);
+	}
+	// a portal hangs its phases in a row under its beam, which is longer than it's deep
+	std::string const window{"mast window=8/9/11/5/6/4"};
+	auto const portal = [&window](std::string_view const Phases) {
+		auto line{mastLine("phases", Phases)};
+		return line.replace(line.find("shape=mast"), 10, "shape=portal" + window.substr(4));
+	};
+	CHECK(errors(portal("-7:0/0:0/7:0")) == 0);
+	CHECK(errors(portal("-7:0/0:3/7:0")) == 1);
+	CHECK(errors(portal("-1:0/0:0/1:0")) == 1);
+}
+
+TEST_CASE("power line catalogue: a tower naming a conductor that isn't there is reported")
+{
+	powerline::Catalog catalogue;
+	catalogue.Parse(mastLine("phase_wire", "C"));
+	REQUIRE(catalogue.Errors().size() == 1);
+	CHECK(catalogue.Errors().front().text.find("conductor C") != std::string::npos);
+	powerline::Catalog negative;
+	auto line{mastLine()};
+	negative.Parse(line.insert(line.size() - 1, " span=-100"));
+	CHECK(negative.Errors().size() == 1);
+}
+
+TEST_CASE("power line tower: a line tied off at a tension tower starts a new section there, one held up goes on")
+{
+	auto const catalogue{realCatalogue()};
+	powerline::LineDefinition start;
+	start.wire = *catalogue.FindConductor("AFL-6_240");
+	start.points = {{glm::dvec3{0.0, 20.0, 0.0}, "a", true}, {glm::dvec3{400.0, 20.0, 0.0}, "b", true}};
+	auto held{start};
+	powerline::RunOn(held, {glm::dvec3{600.0, 25.0, 0.0}, "c", true}, false);
+	CHECK(powerline::LastSection(held) == std::vector{400.0, 200.0});
+	auto tied{start};
+	powerline::RunOn(tied, {glm::dvec3{600.0, 25.0, 0.0}, "c", true}, true);
+	CHECK(powerline::LastSection(tied) == std::vector{200.0});
+	// and the conductor hangs so: in the short span by itself lower than under the ruling span of the two
+	auto const stresses{powerline::SpanStresses(tied, 40.0)};
+	REQUIRE(stresses.size() == 2);
+	CHECK(stresses[0] == doctest::Approx(powerline::StressAt(start.wire, 400.0, 40.0)));
+	CHECK(stresses[1] == doctest::Approx(powerline::StressAt(start.wire, 200.0, 40.0)));
+	CHECK(stresses[1] < powerline::SpanStresses(held, 40.0)[1]);
+	// the section after the next pole, which only holds it up, still starts at the tension tower
+	powerline::RunOn(tied, {glm::dvec3{850.0, 25.0, 0.0}, "d", true}, false);
+	CHECK(powerline::LastSection(tied) == std::vector{200.0, 250.0});
+}
+
+TEST_CASE("power line tower: the texture of the entry is that of the bars")
+{
+	auto const catalogue{realCatalogue()};
+	auto const built{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::lattice, .code = "B2-P-14", .material = "elektryczne/stal"})};
+	REQUIRE(built.error.empty());
+	CHECK(std::ranges::find(built.model.Meshes(), "elektryczne/stal", &t3d::MeshPart::material) != built.model.Meshes().end());
 }

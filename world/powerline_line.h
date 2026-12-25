@@ -60,6 +60,12 @@ bool ReadLine(cParser &Input, glm::dvec3 const &Offset, LineDefinition &Line, st
 // the content of an entry: the keyword, the conductor, the colour, the points (less Offset) and endpowerline
 std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset);
 
+// the line goes on to Next, its new end. Tied: the conductor is tied off at the end it had, where a new tension section starts;
+// otherwise it only hangs there and its section goes on
+void RunOn(LineDefinition &Line, LinePoint Next, bool Tied);
+// the level lengths (m) of the spans of the last tension section of the line
+std::vector<double> LastSection(LineDefinition const &Line);
+
 struct TubeVertex
 {
 	glm::dvec3 position{0.0};
@@ -79,7 +85,7 @@ std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start,
 // whether the segments A-B and C-D cross in plan (x and z), their ends included; running alongside isn't crossing
 bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D);
 
-// a line of the low voltage (nN): of an insulated bundle (AsXSn); the bare conductors (AFL) are of the 15 kV lines
+// a line of the low voltage (nN): of an insulated bundle (AsXSn); the bare conductors (AFL) are of the lines of 15 kV and over
 bool IsLowVoltage(LineDefinition const &Line);
 
 // whether a span of the line crosses the segment From-To in plan

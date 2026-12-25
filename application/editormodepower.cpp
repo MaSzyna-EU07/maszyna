@@ -564,8 +564,8 @@ std::string sag_problem(span_wire const &Span, double const GroundFrom, double c
 		if (*least >= Clearance)
 			continue;
 		if (state.load > 1.0)
-			return format(STR_C("Under the ice at -5 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"), *least, Clearance);
-		return format(STR_C("At +40 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"), *least, Clearance);
+			return format(STR_C("Under the ice at -5 C the conductor hangs %.2f m over the ground, %.2f m is the least: a shorter span or a higher pole"), *least, Clearance);
+		return format(STR_C("At +40 C the conductor hangs %.2f m over the ground, %.2f m is the least: a shorter span or a higher pole"), *least, Clearance);
 	}
 	return {};
 }
@@ -698,6 +698,41 @@ double ground_clearance(powerline::Conductor const &Wire, powerline::LatticePole
 	return Wire.kind == powerline::ConductorKind::bare ? catalogue.ClearanceHeight("ground_15").value_or(low) : low;
 }
 
+// the conductors are tied off at the pole: their tension section ends there
+bool ties_off(powerline::PoleSpec const &Spec)
+{
+	auto const *const tower{tower_of(Spec)};
+	return tower != nullptr && tower->tension;
+}
+
+void add_warning(std::string &Warnings, std::string const &Warning)
+{
+	if (false == Warnings.empty())
+		Warnings += ". ";
+	Warnings += Warning;
+}
+
+// the turn of a line (degrees) from which a tower only holding its conductors up is told of: a convention of the tool, the
+// sources of the towers don't give the turns they're made for
+double constexpr kStraight{5.0};
+
+// a tower only holding the conductors up stands where the Wires of the next span start the line or turn it, and the catalogue
+// has tension towers of its voltage
+bool needs_tension_tower(powerline::PoleSpec const &Spec, std::vector<span_wire> const &Wires)
+{
+	auto const *const tower{tower_of(Spec)};
+	if (tower == nullptr || tower->tension || Wires.empty())
+		return false;
+	if (std::ranges::none_of(PowerlineCatalogue().LatticePoles(), [tower](powerline::LatticePole const &Other) { return Other.tension && Other.voltage == tower->voltage; }))
+		return false;
+	auto const &wire{Wires.front()};
+	if (false == wire.goes_on)
+		return true;
+	auto const in{plan_direction(wire.from - wire.back)};
+	auto const out{plan_direction(wire.to - wire.from)};
+	return glm::dot(in, out) < std::cos(glm::radians(kStraight));
+}
+
 } // namespace
 
 std::vector<power_editor::span_end> power_editor::span_ends(span_target const &From, span_target const &To)
@@ -727,6 +762,29 @@ glm::dvec3 power_editor::goes_on_to(std::vector<span_end> const &Ends, glm::dvec
 {
 	return std::ranges::min_element(Ends, {}, [&Point](span_end const &End) { return glm::distance(End.from, Point); })->to;
 }
+
+namespace
+{
+
+// the lines of the Run gone on to the next pole over their Ends; Tied: tied off at the pole they end at now
+std::vector<span_wire> run_wires(std::vector<powerline_node *> const &Run, std::vector<power_editor::span_end> const &Ends, bool const Tied)
+{
+	std::vector<span_wire> wires;
+	for (auto const *line : Run)
+	{
+		if (false == shown(line) || line->Definition().points.size() < 2)
+			continue;
+		auto on{line->Definition()};
+		auto const end{on.points.back().position};
+		auto const back{on.points[on.points.size() - 2].position};
+		auto const next{power_editor::goes_on_to(Ends, end)};
+		powerline::RunOn(on, {next, {}, true}, Tied);
+		wires.emplace_back(on.wire, end, next, back, true, powerline::LastSection(on));
+	}
+	return wires;
+}
+
+} // namespace
 
 power_editor::span_target power_editor::standing_pole(powerpole_node const &Pole)
 {
@@ -784,17 +842,8 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 		for (auto const &end : ends)
 			wires.emplace_back(*chosen_conductor(end.earth), end.from, end.to, glm::dvec3{0.0}, false, std::vector{verdict.length});
 	}
-	for (auto const *line : m_run)
-	{
-		if (false == shown(line) || line->Definition().points.size() < 2)
-			continue;
-		auto const &points{line->Definition().points};
-		span_wire span{line->Definition().wire, points.back().position, goes_on_to(ends, points.back().position), points[points.size() - 2].position, true, {}};
-		for (std::size_t index = 1; index < points.size(); ++index)
-			span.section.push_back(glm::length(plan(points[index].position - points[index - 1].position)));
-		span.section.push_back(verdict.length);
-		wires.push_back(std::move(span));
-	}
+	else
+		wires = run_wires(m_run, ends, ties_off(before.Definition().spec));
 	auto const *const tower{tower_of(Target.spec)};
 	std::vector<powerline::Pull> on_before;
 	std::vector<powerline::Pull> on_target;
@@ -824,7 +873,11 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 	}
 	// the new pole is the end of the line until the next span: only warned of
 	if (auto const bent{bending_of(on_target, Target.spec, Target.yaw)}; bent.has_value() && bent->force > bent->bears)
-		verdict.warning = format(STR_C("As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"), bent->force / 1000.0, bent->bears / 1000.0);
+		add_warning(verdict.warning, format(STR_C("As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"), bent->force / 1000.0, bent->bears / 1000.0));
+	if (std::ranges::any_of(wires, [](span_wire const &Span) { return crosses_catenary(Span.from, Span.to); }))
+		add_warning(verdict.warning, STR("The line goes over the catenary: the distance between their wires isn't checked"));
+	if (needs_tension_tower(before.Definition().spec, wires))
+		add_warning(verdict.warning, STR("The tower before only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"));
 	return verdict;
 }
 
@@ -832,13 +885,16 @@ void power_editor::take_page_of(powerpole_node const &Pole)
 {
 	auto const &spec{Pole.Definition().spec};
 	auto const tower{spec.family == powerline::PoleFamily::lattice};
-	if (tower == (m_page == page::high))
-		return;
-	choose_page(page_of(spec));
+	if (tower != (m_page == page::high))
+		choose_page(page_of(spec));
 	if (false == tower)
 		return;
-	m_choice.code = index_of(codes_of(PowerlineCatalogue().LatticePoles()), spec.code);
-	take_tower_wires();
+	// the tower chosen already keeps the conductors chosen for it
+	if (auto const code{index_of(codes_of(PowerlineCatalogue().LatticePoles()), spec.code)}; code != m_choice.code)
+	{
+		m_choice.code = code;
+		take_tower_wires();
+	}
 }
 
 void power_editor::run_to(powerpole_node &Pole)
@@ -895,21 +951,21 @@ void power_editor::run_to(powerpole_node &Pole)
 	}
 	else
 	{
+		auto const tied{ties_off(before.Definition().spec)};
 		for (auto *line : m_run)
 		{
 			if (false == shown(line))
 				continue;
 			auto definition{line->Definition()};
-			// the pole before is no longer the end of the line, its tension section goes on
-			definition.points.back().anchor = false;
-			definition.points.emplace_back(goes_on_to(ends, definition.points.back().position), Pole.name(), true);
+			// the pole before is no longer the end of the line: its tension section goes on, unless that pole ties it off
+			powerline::RunOn(definition, {goes_on_to(ends, definition.points.back().position), Pole.name(), true}, tied);
 			redefine_line(*line, definition);
 		}
 	}
 	auto const span{glm::length(plan(Pole.Definition().position - before.Definition().position))};
 	auto text{format(STR_C("Span of %.1f m hung; the next pole goes on, Enter or Esc ends the line"), span)};
 	if (false == verdict.warning.empty())
-		text += " " + verdict.warning;
+		text += ". " + verdict.warning;
 	status(text, false == verdict.warning.empty());
 }
 
@@ -1615,7 +1671,7 @@ void power_editor::draw_at_cursor(ImDrawList *Drawlist, screen_projection const 
 			verdict = check_span(standing_pole(*m_hover_pole));
 		else if (m_tool == tool::pole && m_problem.empty())
 			verdict = check_span(planned_pole(cursor));
-		draw_span(Drawlist, Projection, {pole_top(*m_run_poles.back()), cursor + glm::dvec3{0.0, planned_height(), 0.0}, verdict.length, verdict.problem}, Scale);
+		draw_span(Drawlist, Projection, {pole_top(*m_run_poles.back()), m_hover_pole != nullptr ? pole_top(*m_hover_pole) : cursor + glm::dvec3{0.0, planned_height(), 0.0}, verdict.length, verdict.problem}, Scale);
 	}
 	if (m_tool == tool::pole && m_hover_pole == nullptr)
 		Projection.line(Drawlist, cursor, cursor + glm::dvec3{0.0, planned_height(), 0.0}, m_problem.empty() ? overlay_color::grip : overlay_color::invalid, 2.0f * Scale);
@@ -1673,7 +1729,7 @@ void power_editor::render_page()
 void power_editor::render_pole_options()
 {
 	auto const &catalogue{PowerlineCatalogue()};
-	ImGui::SeparatorText(page_text(m_page, STR_C("nN: the next pole"), STR_C("SN: the next pole"), STR_C("WN: the next pole")));
+	ImGui::SeparatorText(m_page == page::medium ? STR_C("SN: the next pole") : STR_C("nN: the next pole"));
 	if (begin_fields("##powerpole", 0.40f))
 	{
 		field_row("Kind##powerfamily");
@@ -2198,15 +2254,15 @@ void power_editor::selftest_choose(std::istringstream &Words)
 	if (auto const found{std::ranges::find(codes, code)}; found != codes.end())
 		m_choice.code = static_cast<int>(std::distance(codes.begin(), found));
 	auto const wires{codes_of(PowerlineCatalogue().Conductors())};
+	if (m_page == page::high)
+		take_tower_wires();
 	if (auto const found{std::ranges::find(wires, conductor)}; found != wires.end())
 		m_choice.conductor = static_cast<int>(std::distance(wires.begin(), found));
 	if (m_page == page::low)
 		m_choice.fitting = static_cast<int>(powerline::Fitting::clamp);
-	if (m_page == page::high)
-		take_tower_wires();
 	m_choice.lamp = false;
 	check_choice();
-	WriteLog(format("SELFTEST powerchoose: %s %s", codes.empty() ? "-" : codes[static_cast<std::size_t>(m_choice.code)].c_str(), conductor.c_str()));
+	WriteLog(format("SELFTEST powerchoose: %s %s", codes.empty() ? "-" : codes[static_cast<std::size_t>(m_choice.code)].c_str(), chosen_conductor() != nullptr ? chosen_conductor()->info.code.c_str() : "-"));
 }
 
 bool power_editor::selftest_state(std::string_view const Command) const
@@ -2275,6 +2331,24 @@ bool power_editor::selftest_lamp(powerpole_node &Pole, std::string_view const Wh
 	return false;
 }
 
+namespace
+{
+
+// the line is an earth wire of the tower it starts at
+bool is_earth_wire(powerline::LineDefinition const &Line)
+{
+	auto const *const pole{Line.points.empty() ? nullptr : simulation::PowerPoles.find(Line.points.front().pole)};
+	auto const *const tower{pole != nullptr ? tower_of(pole->Definition().spec) : nullptr};
+	if (tower == nullptr)
+		return false;
+	auto const fixings{tower_fixings(*tower, pole->Fixings())};
+	auto const &start{Line.points.front().position};
+	auto const nearest{std::ranges::min_element(fixings, {}, [&start](powerline::LatticeFixing const &Fixing) { return glm::distance(Fixing.position, start); })};
+	return nearest != fixings.end() && nearest->earth;
+}
+
+} // namespace
+
 void power_editor::render_line_selection(powerline_node &Line)
 {
 	auto const &definition{Line.Definition()};
@@ -2292,7 +2366,7 @@ void power_editor::render_line_selection(powerline_node &Line)
 	ImGui::BeginDisabled(false == can);
 	if (ImGui::Button(STR_C("Give it the chosen conductor")))
 	{
-		if (auto const *wire{chosen_conductor()}; wire != nullptr)
+		if (auto const *wire{chosen_conductor(is_earth_wire(definition))}; wire != nullptr)
 		{
 			++m_group;
 			auto changed{definition};

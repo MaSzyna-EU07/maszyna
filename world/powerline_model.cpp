@@ -620,7 +620,7 @@ BuiltPole buildTower(Catalog const &Catalogue, PoleSpec const &Spec)
 		return pole;
 	}
 	pole.height = LatticeHeight(*tower);
-	BuildLattice(pole.model, *tower);
+	BuildLattice(pole.model, *tower, Spec.material);
 	for (auto const &fixing : LatticeFixings(*tower))
 	{
 		pole.attachments.push_back(fixing.position);

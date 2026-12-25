@@ -14,7 +14,9 @@ http://mozilla.org/MPL/2.0/.
 // tower is. The bars between are laid out here, as such towers have them, not read off a workshop drawing; the strings of
 // insulators are plain rods of the length of the string.
 // A suspension tower has its strings hanging, the conductors under them. A tension tower has them along the line, one
-// each way, and the conductors are tied off at its arms.
+// each way, and the conductors are tied off at its arms. A conductor is drawn on to the arm itself, through its strings: there are
+// no jumpers round the tower, so where the line turns the wire leaves the strings aside, and the top phase of the B2 towers
+// of type M goes through the body.
 // The axes are those of the pole (world/powerline_model.h): y up from the ground, the line along x, the arms along z.
 
 #include "model/t3dwriter.h"
@@ -23,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -44,8 +47,8 @@ std::vector<LatticeFixing> LatticeFixings(LatticePole const &Pole);
 // the height of the tower: of its highest earth wire
 double LatticeHeight(LatticePole const &Pole);
 
-// the bars, the strings and the feet of the tower
-void BuildLattice(t3d::Model &Model, LatticePole const &Pole);
+// the bars, the strings and the feet of the tower; Material: the texture of the bars, empty for their colour alone
+void BuildLattice(t3d::Model &Model, LatticePole const &Pole, std::string_view Material = {});
 
 // for each fixing of a tower, the index of the one its conductor goes on to at the next tower, both placed in the scenery:
 // phase to phase and earth wire to earth wire as they lie seen along the span, each taken once, whatever the heights of

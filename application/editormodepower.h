@@ -181,6 +181,16 @@ struct power_editor
 	// false when the command isn't one of them
 	bool selftest(std::string const &Command, std::istringstream &Words);
 
+	// a conductor of a span: from its fixing on one pole to the one it goes on to at the next
+	struct span_end
+	{
+		glm::dvec3 from{0.0};
+		glm::dvec3 to{0.0};
+		bool earth{false}; // an earth wire
+	};
+	// where the conductor hung at Point of the first pole goes on to
+	static glm::dvec3 goes_on_to(std::vector<span_end> const &Ends, glm::dvec3 const &Point);
+
   private:
 	mutable std::string m_status; // the last status told, for the self-test. NOSONAR: told and read on the UI thread only
 	// the parts of selftest(): the commands choosing things (false when the command isn't one of them), powerchoose,
@@ -214,18 +224,9 @@ struct power_editor
 	// the pole of the options as it would stand at Foot
 	span_target planned_pole(glm::dvec3 const &Foot) const;
 	static span_target standing_pole(powerpole_node const &Pole);
-	// a conductor of a span: from its fixing on one pole to the one it goes on to at the next
-	struct span_end
-	{
-		glm::dvec3 from{0.0};
-		glm::dvec3 to{0.0};
-		bool earth{false}; // an earth wire
-	};
 	// the conductors of the span between the poles, one a fixing of From: to the fixing nearest to it, between two towers to
 	// the one of the same phase or earth wire. None when the poles don't carry the same conductors
 	static std::vector<span_end> span_ends(span_target const &From, span_target const &To);
-	// where the conductor hung at Point of the first pole goes on to
-	static glm::dvec3 goes_on_to(std::vector<span_end> const &Ends, glm::dvec3 const &Point);
 	// the page the pole belongs to
 	page page_of(powerline::PoleSpec const &Spec) const;
 	// the turn of a pole put down at Foot: along the line from the end of the run, or as the options set it

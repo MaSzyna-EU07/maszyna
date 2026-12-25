@@ -25331,6 +25331,12 @@ msgstr "SN: następny słup"
 msgid "WN: select"
 msgstr "WN: zaznaczanie"
 
+msgid "The line goes over the catenary: the distance between their wires isn't checked"
+msgstr "Linia przechodzi nad siecią trakcyjną: odległość między ich przewodami nie jest sprawdzana"
+
+msgid "The tower before only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"
+msgstr "Poprzedni słup tylko podtrzymuje przewody: na końcu linii i na załomie stoi słup mocny (typ M)"
+
 msgid "WN: the next pole"
 msgstr "WN: następny słup"
 
@@ -25499,11 +25505,11 @@ msgstr "Linia dostaje przewód wybrany w opcjach narzędzia"
 msgid "The conductor can't hang in this span"
 msgstr "Przewód nie zawiśnie w tym przęśle"
 
-msgid "Under the ice at -5 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"
-msgstr "W sadzi przy -5 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.1f m: krótsze przęsło albo wyższy słup"
+msgid "Under the ice at -5 C the conductor hangs %.2f m over the ground, %.2f m is the least: a shorter span or a higher pole"
+msgstr "W sadzi przy -5 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.2f m: krótsze przęsło albo wyższy słup"
 
-msgid "At +40 C the conductor hangs %.2f m over the ground, %.1f m is the least: a shorter span or a higher pole"
-msgstr "Przy +40 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.1f m: krótsze przęsło albo wyższy słup"
+msgid "At +40 C the conductor hangs %.2f m over the ground, %.2f m is the least: a shorter span or a higher pole"
+msgstr "Przy +40 °C przewód wisi %.2f m nad ziemią, a najmniej ma być %.2f m: krótsze przęsło albo wyższy słup"
 
 msgid "The pole before would be bent with %.2f kN, it bears %.2f kN: a stronger pole there or a smaller turn of the line"
 msgstr "Poprzedni słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: tam mocniejszy słup albo mniejsze załamanie linii"

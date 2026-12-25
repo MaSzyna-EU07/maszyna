@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <utility>
 
 namespace powerline
 {
@@ -355,10 +356,10 @@ double LatticeHeight(LatticePole const &Pole)
 	return Pole.hang + std::ranges::max(Pole.earth, {}, &LatticePoint::up).up;
 }
 
-void BuildLattice(t3d::Model &Model, LatticePole const &Pole)
+void BuildLattice(t3d::Model &Model, LatticePole const &Pole, std::string_view const Material)
 {
 	auto const leg{std::clamp(legShare * Pole.base, thinnestLeg, thickestLeg)};
-	Bars const bars{t3d::Builder{Model.Mesh("pole", {}, {}, galvanised), 2.0}, leg, braceShare * leg};
+	Bars const bars{t3d::Builder{Model.Mesh("pole", {}, Material, galvanised), 2.0}, leg, braceShare * leg};
 	buildFeet(Model, 0.5 * Pole.base);
 	auto const mast{Pole.shape == LatticeShape::mast};
 	if (mast)

@@ -469,6 +469,7 @@ class Catalog
 	std::vector<Remark> errorList;
 	std::vector<Remark> warningList;
 	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read
+	std::vector<std::pair<std::size_t, std::string>> namedWires; // the conductors the towers name, checked as the sources are
 	bool read{false}; // Parse() has been: the catalogue is read once
 	bool beside{false}; // a catalogue beside the models is read: sources and luminaires only
 };

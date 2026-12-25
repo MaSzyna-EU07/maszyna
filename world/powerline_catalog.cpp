@@ -276,6 +276,14 @@ template <typename Read> void readWindow(Read &Entry, LatticePole &Into)
 	}
 }
 
+// the phases of a portal are on its beam, which reaches out to them and slants in by its depth at each end, the peaks of the
+// earth wires standing another depth in
+bool phasesFitBeam(LatticePole const &Pole)
+{
+	auto const level{std::ranges::all_of(Pole.phases, [](LatticePoint const &Phase) { return Phase.up == 0.0; })};
+	return level && std::ranges::any_of(Pole.phases, [&Pole](LatticePoint const &Phase) { return std::abs(Phase.across) > 2.0 * Pole.armDepth; });
+}
+
 // the axis a model of its own is hung by, as fit_axis= writes it
 std::optional<FitAxis> fitAxisOf(std::string_view const Text)
 {
@@ -727,6 +735,11 @@ void Catalog::addSteel(Line &Entry)
 
 void Catalog::addLattice(Line &Entry)
 {
+	if (auto const empty{std::ranges::find_if(Entry.values, [](auto const &Value) { return Value.second.empty(); })}; empty != Entry.values.end())
+	{
+		Entry.error(std::format("pole_lattice {}: \"{}\" is empty", Entry.code, empty->first));
+		return;
+	}
 	LatticePole pole;
 	pole.info = Entry.info();
 	pole.voltage = Entry.count("voltage", 1);
@@ -765,9 +778,14 @@ void Catalog::addLattice(Line &Entry)
 	{
 		return;
 	}
-	if (pole.bundle > 3)
+	if (pole.bundle > 3 || pole.span < 0.0)
 	{
-		Entry.error(std::format("pole_lattice {}: the bundle is 1 to 3 conductors", pole.info.code));
+		Entry.error(std::format("pole_lattice {}: the bundle is 1 to 3 conductors, the span isn't below 0", pole.info.code));
+		return;
+	}
+	if (pole.shape == LatticeShape::portal && false == phasesFitBeam(pole))
+	{
+		Entry.error(std::format("pole_lattice {}: the phases of a portal hang from its beam, all at its height, the outer ones past twice its depth", pole.info.code));
 		return;
 	}
 	if (pole.insulator >= pole.hang || pole.waist > pole.base)
@@ -786,6 +804,8 @@ void Catalog::addLattice(Line &Entry)
 		return;
 	}
 	namedSources.emplace_back(Entry.number, pole.info.source);
+	namedWires.emplace_back(Entry.number, pole.phaseWire);
+	namedWires.emplace_back(Entry.number, pole.earthWire);
 	latticeList.push_back(std::move(pole));
 }
 
@@ -1065,6 +1085,14 @@ void Catalog::checkSources()
 		}
 	}
 	namedSources.clear();
+	for (auto const &[line, wire] : namedWires)
+	{
+		if (FindConductor(wire) == nullptr)
+		{
+			errorList.emplace_back(line, std::format("the conductor {} isn't in the catalogue", wire));
+		}
+	}
+	namedWires.clear();
 }
 
 SpunPole const *Catalog::FindSpun(std::string_view Code) const

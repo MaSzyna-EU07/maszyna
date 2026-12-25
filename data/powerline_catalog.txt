@@ -342,7 +342,7 @@ crossarm SN-flat drop=0.25 length=1.90 section=80 positions=-0.80/0.35/0.80 insu
 
 # Lattice towers of the 110 kV lines, one entry a height. B2: one circuit, C3: two circuits. P, PS, PL, Pm: suspension
 # towers, the conductors hanging under the strings; M: tension towers, the conductors tied off at the arms. An angle or the
-# end of a line needs a tension tower
+# end of a line needs a tension tower. The types N and ML3 of the B2, which the source has too, are left out
 pole_lattice B2-P-14 voltage=110 shape=mast duty=suspension hang=14 phases=2.8:3.6/3.6:0/-2.8:0 earth=0:6.6 base=2.9 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
 pole_lattice B2-P-16,5 voltage=110 shape=mast duty=suspension hang=16.5 phases=2.8:3.6/3.6:0/-2.8:0 earth=0:6.6 base=3.2 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
 pole_lattice B2-P-19 voltage=110 shape=mast duty=suspension hang=19 phases=2.8:3.6/3.6:0/-2.8:0 earth=0:6.6 base=3.5 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"

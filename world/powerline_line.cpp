@@ -253,6 +253,30 @@ std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset)
 	return text;
 }
 
+void RunOn(LineDefinition &Line, LinePoint Next, bool const Tied)
+{
+	if (false == Line.points.empty())
+	{
+		Line.points.back().anchor = Tied;
+	}
+	Line.points.push_back(std::move(Next));
+}
+
+std::vector<double> LastSection(LineDefinition const &Line)
+{
+	auto const &points{Line.points};
+	std::vector<double> lengths;
+	for (std::size_t i = 1; i < points.size(); ++i)
+	{
+		if (points[i - 1].anchor)
+		{
+			lengths.clear();
+		}
+		lengths.push_back(levelLength(points[i - 1].position, points[i].position));
+	}
+	return lengths;
+}
+
 std::vector<double> SpanStresses(LineDefinition const &Line, double const Temperature)
 {
 	auto const &points{Line.points};
