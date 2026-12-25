@@ -206,26 +206,20 @@ void take_wire( TAnimPant &Pantograph, TTraction *Wire, ai_wire::contact const &
 
 // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
 void
-basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const {
+basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const {
     // Winger 170204 - szukanie trakcji nad pantografami
-	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
-	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
-	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
-	auto const position = Vehicle->GetPosition(); // współrzędne środka pojazdu
-
     auto pantograph = Vehicle->pants[ Pantographindex ].fParamPants;
-    auto const pantographposition = position + vLeft * pantograph->vPos.z + vUp * pantograph->vPos.y + vFront * pantograph->vPos.x;
 
     for( auto *traction : m_directories.traction ) {
 
         // the span against the pantograph, the geometry the AI uses to find the wire as well
         auto const contact = ai_wire::span_contact(
-            traction->pPoint1, traction->vParametric, pantographposition, vFront, vUp, vLeft, pantograph->fWidth );
+            traction->pPoint1, traction->vParametric, Place.base, Place.front, Place.up, Place.left, pantograph->fWidth );
         // jeśli tylko jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
         if( false == contact.within ) { continue; }
         // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert): the crossing moved with it,
         // against the pantograph; with no wind it is the crossing as found
-        auto const swayed = ai_wire::moved( contact, traction->sway_at( contact.parameter ), vUp, vLeft, pantograph->fWidth );
+        auto const swayed = ai_wire::moved( contact, traction->sway_at( contact.parameter ), Place.up, Place.left, pantograph->fWidth );
         // jeśli ponad pantografem (bo może łapać druty spod wiaduktu)
         if( false == ( swayed.vertical >= 0.0 ) ) { continue; }
 
@@ -235,7 +229,7 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex 
             // (bEnableTraction) aby dało się jeździć na koślawych sceneriach
             // i do tego jeszcze wejdzie pod ślizg
             if( swayed.horizontal <= 0.0 ) {
-                break_pantograph( *Vehicle, *pantograph, pantographposition );
+                break_pantograph( *Vehicle, *pantograph, Place.base );
             }
         }
         else if( swayed.vertical < pantograph->PantTraction ) {
@@ -1015,21 +1009,14 @@ basic_section::on_click( TAnimModel const *Instance ) {
 
 // legacy method, finds and assigns traction piece(s) to pantographs of provided vehicle
 void
-basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const {
-	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
-	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
-	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
-	auto const position = Vehicle->GetPosition(); // współrzędne środka pojazdu
-
-    auto pantograph = Vehicle->pants[ Pantographindex ].fParamPants;
-    auto const pantographposition = position + vLeft * pantograph->vPos.z + vUp * pantograph->vPos.y + vFront * pantograph->vPos.x;
+basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const {
 
     auto const radius { EU07_CELLSIZE * 0.5 }; // redius around point of interest
 
     for( auto const &cell : m_cells ) {
         // we reject early cells which aren't within our area of interest
-        if( glm::length2( cell.area().center - pantographposition ) < sq(cell.area().radius + radius) ) {
-            cell.update_traction( Vehicle, Pantographindex );
+        if( glm::length2( cell.area().center - Place.base ) < sq(cell.area().radius + radius) ) {
+            cell.update_traction( Vehicle, Pantographindex, Place );
         }
     }
 }
@@ -2401,19 +2388,15 @@ basic_region::update_sounds() {
 // legacy method, finds and assigns traction piece(s) to pantographs of provided vehicle
 void
 basic_region::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) {
-    // TODO: convert vectors to transformation matrix and pass them down the chain along with calculated position
-	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
-	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
-	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
-	auto const position = Vehicle->GetPosition(); // współrzędne środka pojazdu
 
     auto p = Vehicle->pants[ Pantographindex ].fParamPants;
-    auto const pant0 = position + vLeft * p->vPos.z + vUp * p->vPos.y + vFront * p->vPos.x;
+    // where the pantograph is, worked out once and handed down to the sections and their cells
+    auto const place = ai_wire::place_on_vehicle( Vehicle->GetPosition(), Vehicle->VectorFront(), Vehicle->VectorUp(), Vehicle->VectorLeft(), p->vPos );
     p->PantTraction = std::numeric_limits<double>::max(); // taka za duża wartość
 
-    auto const &sectionlist = sections( pant0, EU07_CELLSIZE * 0.5 );
+    auto const &sectionlist = sections( place.base, EU07_CELLSIZE * 0.5 );
     for( auto const *section : sectionlist ) {
-        section->update_traction( Vehicle, Pantographindex );
+        section->update_traction( Vehicle, Pantographindex, place );
     }
 }
 

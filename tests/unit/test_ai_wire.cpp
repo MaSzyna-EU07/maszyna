@@ -225,6 +225,39 @@ TEST_CASE("ai wire: a wire with no sway is met with the very numbers of the span
 	CHECK(within > 200);
 }
 
+TEST_CASE("ai wire: the place of a pantograph on a vehicle") {
+	// 6 m ahead of the middle of a vehicle heading along +x, 4 m up and 0.2 m to the left
+	auto const place{ai_wire::place_on_vehicle({100.0, 10.0, 200.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, -1.0}, {6.0, 4.0, 0.2})};
+	CHECK(place.base.x == doctest::Approx(106.0));
+	CHECK(place.base.y == doctest::Approx(14.0));
+	CHECK(place.base.z == doctest::Approx(199.8));
+	CHECK(place.front == glm::dvec3{1.0, 0.0, 0.0});
+	CHECK(place.up == glm::dvec3{0.0, 1.0, 0.0});
+	CHECK(place.left == glm::dvec3{0.0, 0.0, -1.0});
+}
+
+TEST_CASE("ai wire: the place of a pantograph has the very numbers the region, its sections and their cells had each on its own") {
+	std::uint32_t seed{67890};
+	auto const next{[&seed](double const Low, double const High) {
+		seed = seed * 1664525u + 1013904223u;
+		return Low + (High - Low) * (seed >> 8) / double(1u << 24);
+	}};
+	for (int sample = 0; sample < 2000; ++sample) {
+		auto const heading{next(0.0, 2.0 * std::numbers::pi)};
+		auto const cant{next(-0.1, 0.1)};
+		glm::dvec3 const vFront{std::sin(heading), next(-0.03, 0.03), std::cos(heading)};
+		glm::dvec3 const vUp{std::sin(cant) * std::cos(heading), std::cos(cant), -std::sin(cant) * std::sin(heading)};
+		auto const vLeft{glm::cross(vUp, vFront)};
+		glm::dvec3 const position{next(-20000.0, 20000.0), next(100.0, 300.0), next(-20000.0, 20000.0)};
+		glm::dvec3 const vPos{next(-9.0, 9.0), next(3.5, 4.5), next(-0.1, 0.1)};
+
+		glm::dvec3 const pant0{position + vLeft * vPos.z + vUp * vPos.y + vFront * vPos.x};
+		CAPTURE(sample);
+		// bit for bit
+		REQUIRE(ai_wire::place_on_vehicle(position, vFront, vUp, vLeft, vPos).base == pant0);
+	}
+}
+
 TEST_CASE("ai wire: a stop with the wire over the pantograph stays where it is") {
 	auto const everywhere{[](double) { return true; }};
 	CHECK(ai_wire::wire_shortfall(everywhere, 20.0, 130.0) == 0.0);
