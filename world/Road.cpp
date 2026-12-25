@@ -5103,48 +5103,6 @@ void paintCrosswalk(std::vector<world_vertex> &vertices, junction_node::arm_data
 	}
 }
 
-// where the directions of the road of specified arm meet at the junction
-glm::dvec3 armDivide(junction_node::state const &state, std::size_t const arm)
-{
-	auto const &arms{state.arms};
-	return arms[arm].position + flat(left_of(arms[arm].direction), arms[arm].position) * (0.5 * state.arm_width(arm) - static_cast<double>(arms[arm].incoming) * arms[arm].width);
-}
-
-// a junction of two roads is where a road changes its lanes. the double line keeping the directions apart is led through it
-void paintDivide(std::vector<world_vertex> &vertices, junction_node::state const &state, MarkingLift const &over)
-{
-	auto const &[lift, upwards]{over};
-	auto const &arms{state.arms};
-	auto const p0{armDivide(state, 0)};
-	auto const p3{armDivide(state, 1)};
-	auto const reach{0.39 * glm::distance(p0, p3)};
-	auto const p1{p0 - flat(arms[0].direction, p0) * reach};
-	auto const p2{p3 - flat(arms[1].direction, p3) * reach};
-	auto const pair{0.5 * (line_width + line_spacing)};
-	int const steps{12};
-	glm::dvec3 previous{p0};
-	glm::dvec3 previousleft{flat(left_of(-arms[0].direction), p0)};
-	for (int step = 1; step <= steps; ++step)
-	{
-		auto const t{static_cast<double>(step) / steps};
-		auto const u{1.0 - t};
-		auto const current{u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3};
-		auto const direction{3.0 * u * u * (p1 - p0) + 6.0 * u * t * (p2 - p1) + 3.0 * t * t * (p3 - p2)};
-		auto const heading{world_geometry::plan_xz_vector(direction)};
-		auto const left{glm::length(heading) > 1e-9 ? flat(left_of(glm::normalize(heading)), current) : previousleft};
-		for (auto const side : {-1.0, 1.0})
-		{
-			auto const leftstart{previous + previousleft * (side * pair + 0.5 * line_width) + lift};
-			auto const rightstart{previous + previousleft * (side * pair - 0.5 * line_width) + lift};
-			auto const leftend{current + left * (side * pair + 0.5 * line_width) + lift};
-			auto const rightend{current + left * (side * pair - 0.5 * line_width) + lift};
-			addPaintedQuad(vertices, upwards, leftstart, rightstart, leftend, rightend);
-		}
-		previous = current;
-		previousleft = left;
-	}
-}
-
 // the way from a point of the edge towards the centre
 glm::dvec3 inwardsAt(glm::dvec3 const &point, glm::dvec3 const &centre)
 {
@@ -5198,10 +5156,6 @@ void addJunctionMarkings(std::vector<scene::shape_node> &shapes, junction_node::
 			continue;
 		}
 		paintCrosswalk(vertices, arms[arm], state.arm_width(arm), over);
-	}
-	if (arms.size() == 2 && arms[0].incoming > 0 && arms[0].outgoing > 0 && arms[1].incoming > 0 && arms[1].outgoing > 0)
-	{
-		paintDivide(vertices, state, over);
 	}
 	for (auto const &corner : corners)
 	{
