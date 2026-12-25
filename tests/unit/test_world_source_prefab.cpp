@@ -12,6 +12,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -111,7 +112,7 @@ TEST_CASE("the include directives of templates in a run become instance records,
 
 TEST_CASE("an instance record reads back as it was written, and a broken one doesn't") {
 	world_source_prefab::Instance instance;
-	instance.definition = 0x0123456789ABCDEFull;
+	instance.definition = 0x0123456789ABCDEFULL;
 	instance.file = "tpl/Pole.inc";
 	instance.parameters = {"P1", "2.5"};
 	instance.marks = "//$c 1\n";
@@ -261,7 +262,7 @@ TEST_CASE("the definition of a template is made once for all the packages of a l
 	CHECK_FALSE(world_source_prefab::Made("tpl/pole.inc").has_value());
 }
 
-TEST_CASE("a region file of version 6 holds the same fields on any machine, and a reader of version 5 refuses its package") {
+TEST_CASE("a region file of version 8 holds the same fields on any machine, and a reader of version 5 refuses its package") {
 	test::scratch_folder const folder{"world_source_prefab_fields"};
 	templates() = {{"tpl/pole.inc", "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\n"}};
 	world_source::package package;
@@ -273,16 +274,19 @@ TEST_CASE("a region file of version 6 holds the same fields on any machine, and 
 	world_source_prefab::MakeDefinitions(&make_known);
 	auto const written{world_source::write(folder.path("package"), package)};
 	world_source_prefab::MakeDefinitions(nullptr);
-	static_cast<void>(world_source_prefab::TakeCensus());
+	auto const census{world_source_prefab::TakeCensus()};
 	REQUIRE(written.empty());
+	// 12.5 is a number, the name and the end word texts
+	CHECK(census.numbers == 1);
+	CHECK(census.texts == 2);
 	std::string packed;
 	REQUIRE(world_source::ReadBytes(folder.path("package/logic/package.eu07"), packed));
 	std::string fields;
 	std::uint32_t version{0};
 	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::region_type, fields, &version).empty());
-	CHECK(version == world_source_binary::prefab_version);
+	CHECK(version == world_source_binary::prefab_record_version);
 	// integers little-endian, floats by their bits, whatever the compiler and the system
-	CHECK(world_source_prefab::Hash(fields) == 0x780D'1850'79B4'4730ull);
+	CHECK(world_source_prefab::Hash(fields) == 0xF1C1'B4B5'A6B4'C5FEull);
 	std::string text;
 	REQUIRE(world_source::read(folder.path("package"), text).empty());
 	CHECK(text == package.runs.front().text);
@@ -291,6 +295,85 @@ TEST_CASE("a region file of version 6 holds the same fields on any machine, and 
 	auto newer{packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
 	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find(std::format("newer than this build reads ({})", world_source_binary::version)) != std::string::npos);
+}
+
+TEST_CASE("the values of the parameters of an instance are numbers only where their shortest form gives their spelling back") {
+	world_source_prefab::Instance instance;
+	instance.definition = 0x1234;
+	instance.file = "tpl/cell.inc";
+	instance.parameters = {"Cell_7", "7", "12.5", "-3", "260.50", "+5", "1e3", "007", "0.1", "x"};
+	static_cast<void>(world_source_prefab::TakeCensus());
+	for (auto const typed : {false, true}) {
+		world_source_binary::FieldWriter fields;
+		world_source_prefab::Write(fields, instance, typed);
+		world_source_prefab::Instance read;
+		world_source_binary::FieldReader reader{fields.Bytes()};
+		REQUIRE(world_source_prefab::Read(reader, read, typed));
+		CHECK(reader.Done());
+		CHECK(read == instance);
+	}
+	auto const census{world_source_prefab::TakeCensus()};
+	CHECK(census.numbers == 4);
+	CHECK(census.texts == 6);
+}
+
+TEST_CASE("a parameter used as a number and in a name keeps its spelling in a region file of version 8") {
+	test::scratch_folder const folder{"world_source_prefab_typed"};
+	templates() = {{"tpl/cell.inc", "node -1 0 c_(p1) memcell 0 0 0 (p1) (p1) 0 none endmemcell\n"}};
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	static_cast<void>(world_source_prefab::TakeCensus());
+	package.runs.emplace_back(0, "include tpl/cell.inc 260.50 end\ninclude tpl/cell.inc 7 end\ninclude tpl/cell.inc +5 end\n", false, "map/a.scm");
+	package.binary = true;
+	world_source_prefab::Forget();
+	world_source_prefab::MakeDefinitions(&make_known);
+	auto const written{world_source::write(folder.path("package"), package)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	auto const census{world_source_prefab::TakeCensus()};
+	REQUIRE(written.empty());
+	CHECK(census.numbers == 1);
+	CHECK(census.texts == 2);
+	std::string text;
+	REQUIRE(world_source::read(folder.path("package"), text).empty());
+	CHECK(text == package.runs.front().text);
+	// the parser gets the names and the values as written
+	CHECK(text.find("include tpl/cell.inc 260.50 end") != std::string::npos);
+	CHECK(text.find("include tpl/cell.inc +5 end") != std::string::npos);
+}
+
+TEST_CASE("the newest version is told by the kind of the file") {
+	CHECK(world_source_binary::NewestVersion(world_source_binary::package_type) == 8);
+	CHECK(world_source_binary::NewestVersion(world_source_binary::region_type) == 8);
+	CHECK(world_source_binary::NewestVersion(world_source_prefab::definition_type) == 8);
+	CHECK(world_source_binary::NewestVersion(world_source_binary::scenario_type) == 8);
+	CHECK(world_source_binary::NewestVersion(world_source_binary::file_type) == 7);
+	CHECK(world_source_binary::NewestVersion(world_source_binary::index_type) == 5);
+	CHECK(world_source_binary::NewestVersion(world_source_binary::version) == 5);
+}
+
+TEST_CASE("the templates of directives which stay text are counted as text uses, which dropRecordTemplates() keeps the files of") {
+	world_source_prefab::Forget();
+	static_cast<void>(world_source_prefab::TakeCensus());
+	// after a word the scan of the statements gives up on: the rest of the run stays text, its directives read the files
+	auto const pieces{world_source_prefab::Pieces("oddword 1 2\ninclude tpl/pole.inc Pole_1 end\n")};
+	CHECK(pieces.size() == 1);
+	auto const census{world_source_prefab::TakeCensus()};
+	CHECK(census.textUses.contains(world_source_prefab::TextUseName("tpl/pole.inc")));
+	CHECK_FALSE(census.unnamedTextUse);
+	// the text of a stored file or of a template whose definition is refused: each template named, and one named by a parameter as a
+	// use the census can't tell
+	world_source_prefab::Census counted;
+	world_source_prefab::CountTextUses("node -1 0 a memcell 0 0 0 t 1 2 none endmemcell\nINCLUDE TPL\\Base.inc end\n", counted);
+	CHECK(counted.textUses == std::set<std::string>{world_source_prefab::TextUseName("tpl/base.inc")});
+	CHECK_FALSE(counted.unnamedTextUse);
+	world_source_prefab::CountTextUses("include tpl/(p2).inc end\n", counted);
+	CHECK(counted.unnamedTextUse);
+	// no directive: nothing
+	world_source_prefab::Census none;
+	world_source_prefab::CountTextUses("node -1 0 a memcell 0 0 0 t 1 2 none endmemcell\n", none);
+	CHECK(none.textUses.empty());
+	CHECK_FALSE(none.unnamedTextUse);
 }
 
 TEST_CASE("an editor's save of a package of records with no maker keeps the instances of the templates the records read name") {

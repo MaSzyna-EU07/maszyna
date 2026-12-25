@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -163,6 +164,7 @@ first_steps 0
 terrain_offer 0
 terrain_buried_ask 0
 track_tools_all 1
+turn_step 7.5
 terrain_while_laying 0
 catenary_view all
 nmt_shallower 0.3
@@ -261,6 +263,7 @@ first_steps 0
 terrain_offer 0
 terrain_buried_ask 0
 track_tools_all 1
+turn_step 7.5
 catenary_view all
 nmt_shallower 0.3
 terrain_brush_2 14.5;3
@@ -289,6 +292,24 @@ catenary_file@my_line.scn wires|of|mine.scm
 	REQUIRE(again.load());
 	REQUIRE(again.save());
 	CHECK(folder.read("eu07_editor.ini") == written);
+}
+
+TEST_CASE("editor settings: the step of the turn is 5 degrees unless set, from 0 to 180")
+{
+	config_folder const folder;
+	editorSettings settings;
+	CHECK(settings.turn_step() == doctest::Approx(5.0));
+	auto const read = [&folder](char const *Text) {
+		folder.write("eu07_editor.ini", Text);
+		editorSettings fresh;
+		REQUIRE(fresh.load());
+		return fresh.turn_step();
+	};
+	CHECK(read("turn_step 22.5\n") == doctest::Approx(22.5));
+	CHECK(read("turn_step 0\n") == doctest::Approx(0.0));
+	CHECK(read("turn_step -15\n") == doctest::Approx(0.0));
+	CHECK(read("turn_step 400\n") == doctest::Approx(180.0));
+	CHECK(read("turn_step none\n") == doctest::Approx(5.0));
 }
 
 TEST_CASE("switch design: the catalogue is whole")
@@ -515,7 +536,7 @@ TEST_CASE("crossing: the parts of every kind of structure")
 			options.spans = 2;
 			options.parapet = 1 + kind % 3;
 			auto const made{crossing::build(site, options)};
-			names += std::to_string(kind) + ':';
+			names += std::format("{}:", kind);
 			std::size_t points{0};
 			glm::dvec3 sum{0.0};
 			for (auto const &part : made.mesh.parts())

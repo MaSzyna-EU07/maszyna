@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <numeric>
 #include <utility>
 
 #include "application/uidescription.h"
@@ -65,7 +66,7 @@ void splitBar(char const *id, Area const &bar, int const axis, float const room,
 }
 
 // the lengths of the first part and of the bar, of the length of the area
-std::pair<float, float> splitLengths(float const length, float &share, float const least, float &kept) {
+std::pair<float, float> splitLengths(float const length, float const share, float const least, float &kept) {
 	auto const bar{Scaled(10.f)};
 	auto const room{std::max(length - bar, 1.f)};
 	kept = std::min(least, room / 3.f);
@@ -245,7 +246,7 @@ std::string CutMiddle(std::string_view const text, float const width, std::funct
 	std::size_t least{0};
 	auto most{text.size()};
 	while (least + 1 < most) {
-		auto const middle{(least + most) / 2};
+		auto const middle{std::midpoint(least, most)};
 		if (measure(cut(middle)) <= width)
 			least = middle;
 		else
@@ -306,8 +307,7 @@ bool SelectableRow(int const id, Row const &row, bool const selected) {
 	ImGui::PushID(id);
 	// the background of the row drawn by hand: a selectable has square corners
 	auto const clicked{ImGui::InvisibleButton("##row", ImVec2{std::max(width, 1.f), RowHeight()})};
-	auto const hovered{ImGui::IsItemHovered()};
-	if (selected || hovered)
+	if (auto const hovered{ImGui::IsItemHovered()}; selected || hovered)
 		ImGui::GetWindowDrawList()->AddRectFilled(position, {position.x + width, position.y + RowHeight()}, ImGui::GetColorU32(selected ? ImGuiCol_Header : ImGuiCol_HeaderHovered),
 		                                          ImGui::GetStyle().FrameRounding);
 	drawRow(position, width, row);

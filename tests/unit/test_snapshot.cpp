@@ -26,7 +26,7 @@ namespace snapshot = simulation::snapshot;
 snapshot::document sample()
 {
 	snapshot::document document;
-	document.add("snapshot", "1").set("scenery", "td.scn").set("seed", 1234567890U).set("tracks", 812);
+	document.add("snapshot", std::to_string(snapshot::format_version)).set("scenery", "td.scn").set("seed", 1234567890U).set("tracks", 812);
 	document.add("time", "now").set("year", 2026).set("month", 11).set("day", 18).set("hour", 10).set("minute", 32).set("second", 15.125);
 	document.add("memcell", "sem_a").set("text", "SetVelocity").set("value1", 40.0).set("value2", -1.0);
 	document.add("memcell", "status").set("text", "").set("value1", 0.1).set("value2", 1e-300);
@@ -228,12 +228,11 @@ TEST_CASE("snapshot: the reader says what's wrong with a damaged file and keeps 
 	}
 	SUBCASE("newer version")
 	{
-		// not a damage: a reader takes what it knows of it
+		// it may hold a state this reader knows nothing of
 		auto const read{snapshot::parse("snapshot 99 endsnapshot")};
 		CHECK(read.version() == 99);
-		CHECK(read.problems.empty());
-		REQUIRE(read.warnings.size() == 1);
-		CHECK(read.warnings[0].find("99") != std::string::npos);
+		REQUIRE(read.problems.size() == 1);
+		CHECK(read.problems[0].find("version 99") != std::string::npos);
 	}
 	SUBCASE("missing file")
 	{
@@ -868,10 +867,21 @@ TEST_CASE("snapshot: a damaged file isn't put over the scenery unless that's for
 		CHECK_FALSE(snapshot::accepted(read, true));
 		CHECK_FALSE(snapshot::accepted(snapshot::load("no/such/file.snapshot"), true));
 	}
-	SUBCASE("a file of a newer version is used for what it holds that's known")
+	SUBCASE("a file of an older version is used")
 	{
-		auto const read{snapshot::parse("snapshot 2 endsnapshot memcell a text x endmemcell")};
+		auto const read{snapshot::parse("snapshot 1 endsnapshot memcell a text x endmemcell")};
+		CHECK(read.problems.empty());
+		REQUIRE(read.warnings.size() == 1);
+		CHECK(read.warnings[0].find("version 1") != std::string::npos);
 		CHECK(snapshot::accepted(read, false));
+		CHECK(snapshot::parse(text).warnings.empty());
+	}
+	SUBCASE("a file of a newer version is used only when it's forced, for what it holds that's known")
+	{
+		auto const read{snapshot::parse("snapshot " + std::to_string(snapshot::format_version + 1) + " endsnapshot memcell a text x endmemcell")};
+		CHECK_FALSE(snapshot::accepted(read, false));
+		CHECK(snapshot::accepted(read, true));
+		CHECK(read.find("memcell", "a") != nullptr);
 	}
 	SUBCASE("the switch which forces it, beside the file to load")
 	{

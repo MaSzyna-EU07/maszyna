@@ -271,10 +271,35 @@ and works with memcells, tracks and vehicles through the table `eu07.events` (`e
   functions give for a missing object, is taken as no object, as before. An event run without a vehicle gives its
   handler `nil` for the vehicle.
 
+`eu07.events.dynobj_settimetable(vehicle, text[, speed[, shift]])` gives the driver of a vehicle a timetable read from
+`text`, in the format of the timetable files, as the command `Timetable` sent with `dynobj_putvalues` gives one from a
+file next to the scenery; `speed` and `shift` are the two values of that command, the shift of the times in minutes, at most
+a day either way. Unlike with the command, an AI driver keeps the direction they drive in, or takes the one of the cab they sit
+in when they have none yet, so a standing train isn't turned round. It returns `true`, or `nil` and the reason: no vehicle, a
+vehicle without a driver, a speed or a shift out of range, or a text which can't be read or has no station; the driver then
+keeps the timetable they had. A snapshot keeps the text and the shift of such a timetable, so it comes back without a file.
+
 `eu07.events.dynobj_getnextisolated(vehicle, end)` gives the name of the first isolated circuit past the end `0` (front) or `1`
 (rear) of a vehicle which the track under the axle at that end isn't in, going along the tracks as the switches are set, e.g. to
 tell which way a vehicle standing within one circuit faces. It gives `nil` at the end of the tracks, on a loop, or past 1000
 pieces of track without another circuit.
+
+`eu07.events.dynobj_getcabs(vehicle)` tells the driver's cabs of a vehicle, as its `.mmd` defines them
+(`cab1definition:`, `cab2definition:`): whether it has one at its front end and at its rear end, and the end of the cab its
+driver sits in, `0` front or `1` rear, or `nil` for a vehicle without a driver and for a driver in the middle cab. These are the
+cabs modelled for the player, not the directions the vehicle can be driven in: a single-desk locomotive may define its one cab
+only, and the AI still drives it both ways.
+
+A script reads the consist of a vehicle with `eu07.events.dynobj_getcoupler(vehicle, end)`: for the end `0` (front) or `1`
+(rear) it gives the vehicle coupled to that end, the end of that vehicle facing it, and what the coupling joins, as the bits
+of the couplings of the scenery (`1` coupler, `2` brake pipe, `4` control, `8` high voltage, `16` gangway, `32` main
+reservoir pipe, `64` heating, `128` permanent, `256` 24 V, `512` 110 V, `1024` 3x400 V), or `nil` when nothing is coupled
+to it: vehicles which only touch aren't coupled, nor are those whose coupling broke. Going from coupler to coupler gives the
+vehicles of the consist in their order.
+`dynobj_getlength(vehicle)` gives the length of the vehicle in metres, over the buffers with the adapters of its
+couplers, and `dynobj_getenginetype(vehicle)` the kind of its drive by the word of the `.fiz` (`ElectricSeriesMotor`,
+`DieselEngine`... and `None` for a vehicle without one; `DieselElectric` also for the older word `DumbDE`). The kind of drive
+alone doesn't tell whether the vehicle needs the overhead line: one fed from a battery or a cable has an electric motor too.
 
 `eu07.events.isolated_getlength(name)` gives the length of the isolated circuit of that name in metres: the sum of the lengths of
 the pieces of track in it, e.g. to tell whether a train fits on a station track. It gives `nil` when no track is in that circuit.

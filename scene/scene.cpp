@@ -162,72 +162,79 @@ basic_cell::on_click( TAnimModel const *Instance ) const {
     }
 }
 
+namespace {
+
+// the wire was met too low, on the slide: the pantograph is broken
+void break_pantograph( TDynamicObject const &Vehicle, TAnimPant &Pantograph, glm::dvec3 const &Position ) {
+
+    // 0.635 dla AKP-1 AKP-4E
+    Vehicle.physics->DamageFlag.Set(VehicleDamage::pantograph);
+    Pantograph.PantWys = -1.0; // ujemna liczba oznacza połamanie
+    Pantograph.hvPowerWire = nullptr; // bo inaczej się zasila w nieskończoność z połamanego
+    if( Vehicle.physics->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
+        // liczba pantografów teraz będzie mniejsza
+        --Vehicle.physics->EnginePowerSource.CollectorParameters.CollectorsNo;
+    }
+    ErrorLog( "Bad traction: " + Vehicle.name() + " broke pantograph at " + to_string( Position ), logtype::traction );
+}
+
+// the wire is over the pantograph and lower than the one found for it before: taken, if it's on the slide or on its horn
+void take_wire( TAnimPant &Pantograph, TTraction *Wire, ai_wire::contact const &Contact ) {
+
+    if( Contact.horizontal <= 0.0 ) {
+        // 0.635 dla AKP-1 AKP-4E
+        // to się musi mieścić w przedziale zaleznym od szerokości pantografu
+        Pantograph.hvPowerWire = Wire; // jakiś znaleziony
+        Pantograph.PantTraction = Contact.vertical; // zapamiętanie nowej wysokości
+    }
+    else if( Contact.horizontal < Pantograph.fWidthExtra ) {
+        // czy zmieścił się w zakresie nabieżnika? problem jest, gdy nowy drut jest wyżej,
+        // wtedy pantograf odłącza się od starego, a na podniesienie do nowego potrzebuje czasu
+        // korekta wysokości o nabieżnik - drut nad nabieżnikiem jest geometrycznie jakby nieco wyżej
+        auto fVertical = Contact.vertical;
+        fVertical += 0.15 * Contact.horizontal / Pantograph.fWidthExtra;
+        if( fVertical < Pantograph.PantTraction ) {
+            // gdy po korekcie jest niżej, niż poprzednio znaleziony
+            // gdyby to wystarczyło, to możemy go uznać
+            Pantograph.hvPowerWire = Wire; // może być
+            Pantograph.PantTraction = fVertical; // na razie liniowo na nabieżniku, dokładność poprawi się później
+        }
+    }
+}
+
+} // namespace
+
 // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
 void
-basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const {
+basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const {
     // Winger 170204 - szukanie trakcji nad pantografami
-	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
-	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
-	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
-	auto const position = Vehicle->GetPosition(); // współrzędne środka pojazdu
-
     auto pantograph = Vehicle->pants[ Pantographindex ].fParamPants;
-    auto const pantographposition = position + vLeft * pantograph->vPos.z + vUp * pantograph->vPos.y + vFront * pantograph->vPos.x;
 
     for( auto *traction : m_directories.traction ) {
 
         // the span against the pantograph, the geometry the AI uses to find the wire as well
         auto const contact = ai_wire::span_contact(
-            traction->pPoint1, traction->vParametric, pantographposition, vFront, vUp, vLeft, pantograph->fWidth );
+            traction->pPoint1, traction->vParametric, Place.base, Place.front, Place.up, Place.left, pantograph->fWidth );
         // jeśli tylko jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
         if( false == contact.within ) { continue; }
         // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert): the crossing moved with it,
         // against the pantograph; with no wind it is the crossing as found
-        auto const swayed = ai_wire::moved( contact, traction->sway_at( contact.parameter ), vUp, vLeft, pantograph->fWidth );
-        auto fVertical = swayed.vertical;
-        if( fVertical >= 0.0 ) {
-            // jeśli ponad pantografem (bo może łapać druty spod wiaduktu)
-            auto const fHorizontal = swayed.horizontal;
+        auto const swayed = ai_wire::moved( contact, traction->sway_at( contact.parameter ), Place.up, Place.left, pantograph->fWidth );
+        // jeśli ponad pantografem (bo może łapać druty spod wiaduktu)
+        if( false == ( swayed.vertical >= 0.0 ) ) { continue; }
 
-            if (Global.bEnableTraction
-             && fVertical < pantograph->PantWys - 0.15 ) {
-                // jeśli drut jest niżej niż 15cm pod ślizgiem przełączamy w tryb połamania, o ile jedzie;
-                // (bEnableTraction) aby dało się jeździć na koślawych sceneriach
-                // i do tego jeszcze wejdzie pod ślizg
-                if( fHorizontal <= 0.0 ) {
-                    // 0.635 dla AKP-1 AKP-4E
-                    Vehicle->physics->DamageFlag.Set(VehicleDamage::pantograph);
-                    pantograph->PantWys = -1.0; // ujemna liczba oznacza połamanie
-                    pantograph->hvPowerWire = nullptr; // bo inaczej się zasila w nieskończoność z połamanego
-                    if( Vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
-                        // liczba pantografów teraz będzie mniejsza
-                        --Vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo;
-                    }
-                    ErrorLog( "Bad traction: " + Vehicle->name() + " broke pantograph at " + to_string( pantographposition ), logtype::traction );
-
-                }
+        if (Global.bEnableTraction
+         && swayed.vertical < pantograph->PantWys - 0.15 ) {
+            // jeśli drut jest niżej niż 15cm pod ślizgiem przełączamy w tryb połamania, o ile jedzie;
+            // (bEnableTraction) aby dało się jeździć na koślawych sceneriach
+            // i do tego jeszcze wejdzie pod ślizg
+            if( swayed.horizontal <= 0.0 ) {
+                break_pantograph( *Vehicle, *pantograph, Place.base );
             }
-            else if( fVertical < pantograph->PantTraction ) {
-                // ale niżej, niż poprzednio znaleziony
-                if( fHorizontal <= 0.0 ) {
-                    // 0.635 dla AKP-1 AKP-4E
-                    // to się musi mieścić w przedziale zaleznym od szerokości pantografu
-                    pantograph->hvPowerWire = traction; // jakiś znaleziony
-                    pantograph->PantTraction = fVertical; // zapamiętanie nowej wysokości
-                }
-                else if( fHorizontal < pantograph->fWidthExtra ) {
-                    // czy zmieścił się w zakresie nabieżnika? problem jest, gdy nowy drut jest wyżej,
-                    // wtedy pantograf odłącza się od starego, a na podniesienie do nowego potrzebuje czasu
-                    // korekta wysokości o nabieżnik - drut nad nabieżnikiem jest geometrycznie jakby nieco wyżej
-                    fVertical += 0.15 * fHorizontal / pantograph->fWidthExtra;
-                    if( fVertical < pantograph->PantTraction ) {
-                        // gdy po korekcie jest niżej, niż poprzednio znaleziony
-                        // gdyby to wystarczyło, to możemy go uznać
-                        pantograph->hvPowerWire = traction; // może być
-                        pantograph->PantTraction = fVertical; // na razie liniowo na nabieżniku, dokładność poprawi się później
-                    }
-                }
-            }
+        }
+        else if( swayed.vertical < pantograph->PantTraction ) {
+            // ale niżej, niż poprzednio znaleziony
+            take_wire( *pantograph, traction, swayed );
         }
     }
 }
@@ -1002,21 +1009,14 @@ basic_section::on_click( TAnimModel const *Instance ) {
 
 // legacy method, finds and assigns traction piece(s) to pantographs of provided vehicle
 void
-basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const {
-	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
-	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
-	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
-	auto const position = Vehicle->GetPosition(); // współrzędne środka pojazdu
-
-    auto pantograph = Vehicle->pants[ Pantographindex ].fParamPants;
-    auto const pantographposition = position + vLeft * pantograph->vPos.z + vUp * pantograph->vPos.y + vFront * pantograph->vPos.x;
+basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const {
 
     auto const radius { EU07_CELLSIZE * 0.5 }; // redius around point of interest
 
     for( auto const &cell : m_cells ) {
         // we reject early cells which aren't within our area of interest
-        if( glm::length2( cell.area().center - pantographposition ) < sq(cell.area().radius + radius) ) {
-            cell.update_traction( Vehicle, Pantographindex );
+        if( glm::length2( cell.area().center - Place.base ) < sq(cell.area().radius + radius) ) {
+            cell.update_traction( Vehicle, Pantographindex, Place );
         }
     }
 }
@@ -1936,21 +1936,43 @@ basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
     gfx::CompactShapeStats().cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
 }
 
+namespace {
+
+// whether each shape of the block goes to the section or to one of its cells
+bool shapesInSection( shape_blocks::SectionBlock const &Block, std::size_t const Cells ) {
+
+    return ( Block.nodes.size() == Block.shapes.size() )
+        && std::ranges::all_of( Block.nodes, [ Cells ]( shape_blocks::ShapeNode const &Node ) {
+            return ( Node.cell == shape_blocks::ShapeNode::sectionLevel ) || ( Node.cell < Cells ); } )
+        && std::ranges::all_of( Block.cells, [ Cells ]( shape_blocks::CellArea const &Cell ) { return Cell.cell < Cells; } );
+}
+
+// the file is damaged: the section is without its shapes this session, and the file goes with the region, so that the next
+// start reads the scenery and writes it anew
+void reportDamagedShapes( std::string const &File, bool const Read, std::string const &Reason ) {
+
+    if( static std::atomic<bool> told { false }; false == told.exchange( true ) ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the shapes of its section are missing", File, ( Read ? std::string { "places a shape outside its section" } : Reason ) ) );
+    }
+    damaged_region_files().insert( File );
+}
+
+// the shapes restored for the cell put ahead of the ones it holds
+void placeCellShapes( basic_cell &Cell, std::vector<shape_node> &&Opaque, std::vector<shape_node> &&Translucent ) {
+
+    if( Opaque.empty() && Translucent.empty() ) { return; }
+    Cell.m_active = true;
+    putAhead( Cell.m_shapesopaque, std::move( Opaque ) );
+    putAhead( Cell.m_shapestranslucent, std::move( Translucent ) );
+}
+
+} // namespace
+
 bool
 basic_section::PlaceShapes( ShapeBlockSource const &Source, shape_blocks::SectionBlock const &Block, bool const Read, std::string const &Reason, StreamedShapes *Streamed ) {
 
-    if( auto const placed {
-        ( Block.nodes.size() == Block.shapes.size() )
-     && std::ranges::all_of( Block.nodes, [ this ]( shape_blocks::ShapeNode const &Node ) {
-            return ( Node.cell == shape_blocks::ShapeNode::sectionLevel ) || ( Node.cell < m_cells.size() ); } )
-     && std::ranges::all_of( Block.cells, [ this ]( shape_blocks::CellArea const &Cell ) { return Cell.cell < m_cells.size(); } ) };
-        ( false == Read ) || ( false == placed ) ) {
-        // the file is damaged: the section is without its shapes this session, and the file goes with the region, so that the next
-        // start reads the scenery and writes it anew
-        if( static std::atomic<bool> told { false }; false == told.exchange( true ) ) {
-            ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the shapes of its section are missing", Source.reader->FileName(), ( Read ? std::string { "places a shape outside its section" } : Reason ) ) );
-        }
-        damaged_region_files().insert( Source.reader->FileName() );
+    if( auto const placed { shapesInSection( Block, m_cells.size() ) }; ( false == Read ) || ( false == placed ) ) {
+        reportDamagedShapes( Source.reader->FileName(), Read, Reason );
         return false;
     }
     if( Streamed != nullptr ) {
@@ -1995,11 +2017,7 @@ basic_section::PlaceShapes( ShapeBlockSource const &Source, shape_blocks::Sectio
     }
     putAhead( m_shapes, std::move( own ) );
     for( std::size_t index = 0; index < m_cells.size(); ++index ) {
-        auto &cell { m_cells[ index ] };
-        if( opaque[ index ].empty() && translucent[ index ].empty() ) { continue; }
-        cell.m_active = true;
-        putAhead( cell.m_shapesopaque, std::move( opaque[ index ] ) );
-        putAhead( cell.m_shapestranslucent, std::move( translucent[ index ] ) );
+        placeCellShapes( m_cells[ index ], std::move( opaque[ index ] ), std::move( translucent[ index ] ) );
     }
     return true;
 }
@@ -2370,19 +2388,15 @@ basic_region::update_sounds() {
 // legacy method, finds and assigns traction piece(s) to pantographs of provided vehicle
 void
 basic_region::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) {
-    // TODO: convert vectors to transformation matrix and pass them down the chain along with calculated position
-	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
-	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
-	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
-	auto const position = Vehicle->GetPosition(); // współrzędne środka pojazdu
 
     auto p = Vehicle->pants[ Pantographindex ].fParamPants;
-    auto const pant0 = position + vLeft * p->vPos.z + vUp * p->vPos.y + vFront * p->vPos.x;
+    // where the pantograph is, worked out once and handed down to the sections and their cells
+    auto const place = ai_wire::place_on_vehicle( Vehicle->GetPosition(), Vehicle->VectorFront(), Vehicle->VectorUp(), Vehicle->VectorLeft(), p->vPos );
     p->PantTraction = std::numeric_limits<double>::max(); // taka za duża wartość
 
-    auto const &sectionlist = sections( pant0, EU07_CELLSIZE * 0.5 );
+    auto const &sectionlist = sections( place.base, EU07_CELLSIZE * 0.5 );
     for( auto const *section : sectionlist ) {
-        section->update_traction( Vehicle, Pantographindex );
+        section->update_traction( Vehicle, Pantographindex, place );
     }
 }
 
@@ -2466,7 +2480,6 @@ basic_region::serialize( std::string const &Scenariofile ) const {
         sn_utils::ls_uint32( output, EU07_FILEHEADER );
         sn_utils::ls_uint32( output, EU07_FILEVERSION_REGION );
         // sections
-        // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
         auto const sectioncount { static_cast<std::uint32_t>( m_sections.size() ) };
         // section count, followed by section data
         sn_utils::ls_uint32( output, sectioncount );
@@ -3683,6 +3696,20 @@ basic_region::RouteAhead( TDynamicObject *Vehicle ) {
     return route_prefetch::Follow( track, position, heading, reach );
 }
 
+namespace {
+
+// the sections within the radius of the point put on the list, each section looked at once
+void take_sections_near( std::map<section_key, basic_section *> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
+
+    for( auto const &[ key, section ] : All ) {
+        if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
+            Sections.emplace_back( section );
+        }
+    }
+}
+
+} // namespace
+
 // finds sections inside specified sphere, put in the list given in place of what it held
 void
 basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) const {
@@ -3698,12 +3725,8 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
         auto const span { high - low + glm::i64vec3 { 1 } };
         auto const cubes { span.x * span.y * span.z };
         if( cubes > static_cast<std::int64_t>( m_sections.size() ) ) {
-            // more cubes than sections: each section is looked at once
-            for( auto const &[ key, section ] : m_sections ) {
-                if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
-                    Sections.emplace_back( section );
-                }
-            }
+            // more cubes than sections
+            take_sections_near( m_sections, Point, Radius, Sections );
             return;
         }
         std::vector<std::pair<section_key, basic_section *>> found;

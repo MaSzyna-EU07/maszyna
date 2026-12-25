@@ -24,12 +24,14 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "world/RailLayout.h"
 #include "world/TrackSleepers.h"
+#include "world/TrackBedJoint.h"
 #include "world/TrackBlend.h"
 #include "world/TrackBuckle.h"
 #include "world/TrackUneven.h"
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
+#include "world/roadturn.h"
 #include "world/switchfork.h"
 #include "world/switchspeed.h"
 
@@ -370,7 +372,6 @@ public:
     inline int GetSwitchState() const {
         return SwitchExtension ? SwitchExtension->CurrentIndex : -1; };
     // returns number of different routes possible to take from given point
-    // TODO: specify entry point, number of routes for switches can vary
     inline
     int
         RouteCount() const {
@@ -446,6 +447,8 @@ public:
     double VelocityGet() const;
     // the tightest radius of the curve of the track in the plan [m], as physics.trackcheck takes it; 0 for a straight one
     double TightestRadius() const;
+    // the way through crossroads by the segment of the number CrossSegment() gave, its sign the direction; none for a segment they don't have
+    road_turn::Way CrossingWay( int Route ) const;
     // the speed limit as the track keeps it, which VelocityGet() doesn't give for a damaged track, and setting it
     // past what VelocitySet() makes of it on a switch: for a simulation snapshot, which puts back what it read
     double velocity_limit() const {
@@ -581,7 +584,14 @@ private:
     void create_track_rail_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const *Shape = nullptr ) const;
     void create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array &Left ) const;
     void profile_rolls( float &Roll1, float &Roll2 ) const;
-    void create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next );
+    // Level: without the cant of the path
+    void create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next, bool const Level = false );
+    // the trackbed material of a switch without its own, taken from the plain tracks joined to it
+    void settle_switch_trackbed_material();
+    // the ballast where the track ends (0: p1, 1: p2, 2: p4 of a switch), without the cant
+    track_bed::Section ballast_section( int const End );
+    // how the ballast is led at the end into that of the track joined there, over no more than Limit
+    track_bed::Ramp ballast_ramp( int const End, double const Limit );
     // rail joints run on across joined tracks, however the line is cut into them, so the clatter keeps its rhythm
     struct rail_run {
         double origin { 0.0 }; // position along the run of Point1

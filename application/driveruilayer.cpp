@@ -18,6 +18,37 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "rendering/renderer.h"
 
+namespace
+{
+
+// 0: the panel closed, 1: open, 2: open and expanded
+int panel_state(bool const Open, bool const Expanded)
+{
+	if (false == Open)
+		return 0;
+	return Expanded ? 2 : 1;
+}
+
+// tells the player of a network game joined under way that the game goes through what happened before, faster than time goes
+void render_catching_up()
+{
+	auto const share{Application.catching_up()};
+	if (false == share.has_value())
+		return;
+
+	auto const *viewport{ImGui::GetMainViewport()};
+	ImGui::SetNextWindowPos(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + viewport->WorkSize.y * 0.1f), ImGuiCond_Always, ImVec2(0.5f, 0.f));
+	ImGui::SetNextWindowViewport(viewport->ID);
+	if (ImGui::Begin("network catching up", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::TextUnformatted(STR_C("Catching up with the server"));
+		ImGui::ProgressBar(*share, ImVec2(ImGui::GetFontSize() * 20.f, 0.f));
+	}
+	ImGui::End();
+}
+
+} // namespace
+
 driver_ui::driver_ui()
 {
 
@@ -145,7 +176,7 @@ bool driver_ui::on_key(int const Key, int const Action)
 	case GLFW_KEY_F1:
 	{
 		// basic consist info
-		auto state = m_aidpanel.is_open == false ? 0 : m_aidpanel.is_expanded == false ? 1 : 2;
+		auto state = panel_state(m_aidpanel.is_open, m_aidpanel.is_expanded);
 		state = clamp_circular(++state, 3);
 
 		m_aidpanel.is_open = state > 0;
@@ -157,7 +188,7 @@ bool driver_ui::on_key(int const Key, int const Action)
 	case GLFW_KEY_F2:
 	{
 		// timetable
-		auto state = m_timetablepanel.is_open == false ? 0 : m_timetablepanel.is_expanded == false ? 1 : 2;
+		auto state = panel_state(m_timetablepanel.is_open, m_timetablepanel.is_expanded);
 		state = clamp_circular(++state, 3);
 
 		m_timetablepanel.is_open = state > 0;
@@ -269,6 +300,8 @@ void driver_ui::render_()
 	{
 		ImGui::OpenPopup(popupheader);
 	}
+
+	render_catching_up();
 
 	if (Global.desync != 0.0f)
 	{

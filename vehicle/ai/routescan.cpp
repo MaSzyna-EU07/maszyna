@@ -122,7 +122,7 @@ bool TController::TableSwitchThrownUnder( TTrack const *Track ) const
 }
 
 // finds point of specified track nearest to specified event. returns: distance to that point from the specified end of the track
-// TODO: move this to file with all generic routines, too easy to forget it's here and it may come useful
+// GE#665: move this to file with all generic routines, too easy to forget it's here and it may come useful
 double
 ProjectEventOnTrack( basic_event const *Event, TTrack const *Track, double const Direction ) {
 
@@ -302,6 +302,8 @@ void TController::traceRouteStart( RouteTraceState &state, TDynamicObject *vehic
         // don't allow potential red light overrun keep us from reversing
         VelSignalLast = -1.0;
     }
+    // the signal the speed is from is of the other direction: the speed no longer waits for the next signal to end it
+    signalSpeedEnd = signal_scope::SpeedEnd::unknown;
     iTableDirection = iDirection; // ustalenie w jakim kierunku jest wypełniana tabelka względem pojazdu
     state.track = vehicle->GetTrack(); // odcinek, na którym stoi
     state.trackLength = vehicle->RaTranslationGet(); // pozycja na tym torze (odległość od Point1)
@@ -454,6 +456,8 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     if (int(state.lastDirection) * sSpeedTable[iLast].LegacyFlagsValue() < 0) {
         state.lastDirection = -state.lastDirection;
     }
+    // read with the track, before the route was picked, it's the length of the way the last vehicle took
+    state.trackLength = TableTrackLength( state.track );
 }
 
 double TController::curveSpeedLimit( TTrack const &Track ) const {

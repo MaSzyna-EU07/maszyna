@@ -117,6 +117,8 @@ public:
     // the table owns its items: a copy of it would delete them again
     basic_table( basic_table const & ) = delete;
     basic_table &operator=( basic_table const & ) = delete;
+    basic_table( basic_table && ) = delete;
+    basic_table &operator=( basic_table && ) = delete;
 // destructor
     ~basic_table() {
         for( auto *item : m_items ) {
@@ -204,7 +206,7 @@ public:
 			return;
 
 		m_items[lookup->second] = nullptr;
-		// TBD, TODO: remove from m_items?
+		// TBD, GE#708: remove from m_items?
 
 		m_itemmap.erase(lookup);
 	}

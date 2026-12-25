@@ -1813,6 +1813,40 @@ byte as before. `world/worldsourceprefab.h`.
   template not there. eu07-package writes an edited definition into the store (`source/prefabs/<name>.eu07`), and the instances
   pointed to it name its template `<file>~<name><extension>` (`tpl/cell~0123456789abcdef.inc`), a name which only the records of
   a package of version 6 or newer give a definition to; the other instances keep the definition they had.
+- **The definitions as records** (version 8 of `ESPF`). A definition whose every statement is a record (its other pieces only
+  comments and white space) keeps no text of its template: in place of the bytes the definition holds the hash of the text it was
+  made of, then its body, piece by piece:
+
+  | Field | Type |
+  | --- | --- |
+  | source | uint64, the hash of the text of the template (`Hash()`) |
+  | body: length | uint64, then the bytes below |
+  | count | uint32 |
+  | each: kind | uint8: 0 text, 1 a record |
+  | text | text (kind 0) |
+  | record | the layout of a record (kind 1), its slots holding the parameters, then the line ends of its statement: uint32 count, uint32 each |
+
+  then the declarations as in version 7. Its name stays the hash of its text (the source), so the instances which named the
+  definition of the text name this one too. The game and eu07-package make the instances of the records directly; the parser, with
+  `world.prefab.records no`, and the text views read the text made again of the records (`world_source_prefab_records::TextOf()`),
+  the same words as the template's. A compile makes the records once (`MakeBody()`) and writes version 8 only for a complete body;
+  a definition with a statement which stays text is of version 6 or 7 with its text, as before. Versions 6 and 7 are still read.
+  The compile logs the census of the templates: how many definitions became records, how many keep their text, and the statements
+  of the latter which stay text by their kinds and reasons.
+- **The stored files of the templates.** A template whose definition is of records alone isn't written into the stored files
+  (`ESFL`), and the index doesn't list it, so that `-prune-stored-files` removes the one written before: the parser reads its text
+  from the definition. Not where an include directive which stays text names it, where one names a template the census can't tell
+  (a random set, a file named by a parameter), where it is nested in a definition of a template which stays in the stored files, or
+  where a package taken over reads it; the log says how many templates left the stored files. One nested in definitions which all
+  leave goes as well: reading a definition notes those nested in it, so the parser reads their text from their definitions.
+- **The values of the parameters** (version 8 of the region files). An instance record of a region file of version 8 (a piece of
+  the kind 3) holds each value of a parameter by its kind: uint8 0 and a text, 1 and a float64, 2 and an int64. A value is a
+  number only where its shortest form (`world_source_record::Word()`) gives its spelling back (`12.5`, `7`, `-3`); one written
+  otherwise (`260.50`, `+5`, `1e3`, `007`) stays a text, so a parameter used in a name or a text of the template keeps its
+  spelling wherever it stands. A region file with instance records is of version 8, and so is its package; the pieces of the kind
+  1 (version 6) are still read. The census logs how many values became numbers and how many stay texts.
+- **The newest version by kind.** `world_source_binary::NewestVersion()` tells the newest version this build writes a kind of file
+  in: 8 for a package, a region and a definition, 7 for a scenario and a stored file, 5 for an index and a profile of the rails.
 
 Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
 text back byte for byte, with the marks, other white space, the traction, and the refusals (a random set, a comment in a directive,
@@ -2060,8 +2094,10 @@ editor's marks, and the check refuses one holding a word the parser reads, as ev
 own), so a starter and the built-in launcher read its lines and its
 description from the text made of the record as from the file. A vehicle added in an editor gets what is ahead of the one before
 it. Of the other types, a statement over several lines keeps its line ends (the places of the words after which a line ends, kept
-in the stored scenario beside the record), so the line of each statement after it is where it was; a comment on a line of the words
-of such a statement keeps it text, as there is no line end to move it to.
+in the stored scenario beside the record), so the line of each statement after it is where it was. A `/* */` comment on a line of the
+words of such a statement, without a line end in it, goes into the lead of the record ahead of the statement on its line (`/* x */ atmo
+...`), taking no line end with it; one over several lines, or a `//`, which takes the line end after it, keeps the statement text where
+that line end is inside its words.
 
 - **What text a stored scenario can still hold.** Every statement of the scenario file is of a type of records, but the text between
   the records stays a part of the kind 0 where it isn't the lead of the record after it: the comments and white space after the last
@@ -2075,6 +2111,13 @@ of such a statement keeps it text, as there is no line end to move it to.
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
   before. The editor's save always writes the records (`StoredRecords::newest`), so with the default settings a save of a stored
   scenario of version 5 raises it to 7, which the builds named above then refuse.
+- **The stored scenario of version 8** (23.12.2026) holds as well a part of the kind 3 for each include directive of a template in
+  the scenario file itself whose instance record gives it back byte for byte (`world_source_prefab::Pieces()`, as in a region): the
+  instance record with typed values, as a part of the kind 3 of a region file. A directive over several lines, or one the record
+  doesn't give back, stays text. The reader notes the definition it names (`world_source_prefab::Note()`), so the parser reads the
+  template of its directive from the definition, and those templates leave the stored files as the ones the packages include.
+  Without such a directive the file is of version 7 or 5 as before; where the definitions of the prefabs aren't made
+  (`world_binary_standalone` off), no directive becomes one.
 - **The text a package stands for** is the include directives of the scenario its runs replace. Where that text is nothing but
   include directives that are records and the comments and white space between them, and the records give it back byte for byte
   (`world_source_scenario::IncludeRecords()`), the package file of version 7 holds it empty in the fields of version 5 and the
@@ -2092,6 +2135,12 @@ of such a statement keeps it text, as there is no line end to move it to.
   files, the records, the words the parser reads in the pieces of text, the files whose lines differ, and the statements those words
   are in, the commonest first; its exit code is 0 only where no word is left. Run over the `scenery` folder of pctga, it is the
   measure of the target of E3: all of it binary records, no word left as text.
+- **The check of the files written.** `eu07-package scan <folder>` reads the files of the binary form (`.eu07`) of the folder and its
+  folders written by a compile (the `source` folder of a scenery: packages, regions, definitions, the stored scenario, the stored
+  files) and lists those whose fields hold the text of a statement: an end word of one (`endmodel`, `endevent` and the like) as a
+  word of its own, outside the comments; then the files by kind and version. Its exit code is 0 where no file does: the check before
+  the files go to the SVN. A word only finds text: a field holding such a word as its value (a file of the scenery which begins
+  inside a statement, its words held by a record) is listed as well.
 
 **The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
 and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
@@ -2206,7 +2255,8 @@ their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `wo
 `Grouping()`, ...) make the fields. A type which takes several keywords or types of nodes lists them apart by spaces
 (`triangles triangle_strip triangle_fan`). It goes into the list of `world_source_record::Types()`, and its
 checker, the loader's own reading of one statement, into `world_source_checks::Register()`. The scan of a run finds its statements
-by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one.
+by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one,
+and one older than the oldest it reads (`Type::oldest`).
 The tests of a type: a round trip of each form through `Make()`, `Statement()`, `Write()` and `Read()`, the refusals, and the gate
 of the physics logs on pctga.
 

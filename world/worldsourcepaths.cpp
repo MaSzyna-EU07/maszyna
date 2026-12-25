@@ -27,8 +27,7 @@ bool deviceName(std::string_view part) {
 	part = part.substr(0, part.find_last_not_of(' ') + 1);
 	std::string name{part};
 	std::ranges::transform(name, name.begin(), [](char const letter) { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter; });
-	static constexpr std::array<std::string_view, 6> devices{"con", "prn", "aux", "nul", "conin$", "conout$"};
-	if (std::ranges::find(devices, name) != devices.end())
+	if (constexpr std::array<std::string_view, 6> devices{"con", "prn", "aux", "nul", "conin$", "conout$"}; std::ranges::find(devices, name) != devices.end())
 		return true;
 	return name.size() == 4 && (name.starts_with("com") || name.starts_with("lpt")) && name.back() >= '0' && name.back() <= '9';
 }

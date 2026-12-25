@@ -49,15 +49,16 @@ TEST_CASE("the palette of eu07-package is kept, and follows the editor's unless 
 	LookScratch const scratch;
 	auto const file{scratch.path / "settings" / "eu07_package.ini"};
 	CHECK(package_tool::ReadSettings(file) == package_tool::Settings{});
+	using enum package_tool::Language;
 	for (auto const palette : {Palette::light, Palette::dark, Palette::asEditor}) {
-		for (auto const language : {package_tool::Language::polish, package_tool::Language::english, package_tool::Language::asGame}) {
+		for (auto const language : {polish, english, asGame}) {
 			package_tool::Settings const settings{palette, language};
 			REQUIRE(package_tool::WriteSettings(file, settings));
 			CHECK(package_tool::ReadSettings(file) == settings);
 		}
 	}
 	std::ofstream{file} << "other 1\ncolours purple\nlanguage pl\n";
-	CHECK(package_tool::ReadSettings(file) == package_tool::Settings{Palette::asEditor, package_tool::Language::polish});
+	CHECK(package_tool::ReadSettings(file) == package_tool::Settings{Palette::asEditor, polish});
 
 	// the flat palettes of the editor have no counterpart in the tool: dark, as without its settings
 	CHECK(DarkPanels(Palette::asEditor, std::nullopt));

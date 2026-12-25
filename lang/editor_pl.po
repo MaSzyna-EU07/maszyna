@@ -3378,6 +3378,9 @@ msgstr "Lokalne osie (R)"
 msgid "Snap (hold Ctrl)"
 msgstr "Krok (przytrzymaj Ctrl)"
 
+msgid "Turn step (hold Ctrl)"
+msgstr "Krok obrotu (przytrzymaj Ctrl)"
+
 msgid "No node selected"
 msgstr "Nic nie zaznaczono"
 
@@ -12238,6 +12241,9 @@ msgstr "styk: sąsiednie tory idą za nim; wolny koniec: wychodzi z niego nowy t
 msgid "gizmo snaps by %.2f m"
 msgstr "gizmo przeskakuje co %.2f m"
 
+msgid "gizmo turns by %.1f degrees"
+msgstr "gizmo obraca co %.1f stopnia"
+
 msgid "point %zu of 4: %s"
 msgstr "punkt %zu z 4: %s"
 
@@ -18607,6 +18613,12 @@ msgstr "Jasne i ciemne kolory układają edytor w wyspy nad widokiem: doki są r
 msgid "Preparing the graphics (takes longer at the first start of a new version)"
 msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dłużej)"
 
+msgid "The server refuses the connection. Check that both games are of the same version."
+msgstr "Serwer odrzuca połączenie. Sprawdź, czy obie gry mają tę samą wersję."
+
+msgid "Catching up with the server"
+msgstr "Doganianie serwera"
+
 msgid "Weather physics"
 msgstr "Fizyka pogody"
 
@@ -22940,6 +22952,9 @@ msgstr "Tworzy kopie zaznaczonego modelu; do kliknięcia Gotowe idą za zmianami
 msgid "While Ctrl is held the gizmo moves the selection in steps of this many metres; 0 moves it freely"
 msgstr "Z wciśniętym Ctrl gizmo przesuwa zaznaczenie skokami o tyle metrów; 0: płynnie"
 
+msgid "While Ctrl is held the gizmo turns the selection in steps of this many degrees; 0 turns it freely"
+msgstr "Z wciśniętym Ctrl gizmo obraca zaznaczenie skokami o tyle stopni; 0: płynnie"
+
 msgid "Each click inserts a model picked at random from the set chosen below, instead of the template selected in the node bank"
 msgstr "Każde kliknięcie wstawia model wylosowany z zestawu wybranego poniżej, zamiast szablonu zaznaczonego w banku obiektów"
 
@@ -27161,6 +27176,48 @@ msgstr "Problemy przy wczytywaniu (%zu)"
 
 msgid "The model %s couldn't be read"
 msgstr "Nie udało się wczytać modelu %s"
+
+# the Sound entry of the menu Windows
+
+msgid "Sound"
+msgstr "Dźwięk"
+
+msgid "System default"
+msgstr "Domyślne systemu"
+
+msgid "not connected"
+msgstr "niepodłączone"
+
+msgid "A change works from the next start"
+msgstr "Zmiana zadziała od następnego uruchomienia"
+
+msgid "Asks whether to quit the simulator: Y or Yes quits, N or No leaves the question."
+msgstr "Pyta, czy zamknąć symulator: Y albo Tak zamyka, N albo Nie zamyka pytanie."
+
+msgid "Minimise the window"
+msgstr "Zminimalizuj okno"
+
+msgid "The whole screen"
+msgstr "Cały ekran"
+
+msgid "Back to the window"
+msgstr "Wróć do okna"
+
+msgid "Close the simulator"
+msgstr "Zamknij symulator"
+
+# the hints of the driver
+
+msgid "Release the brakes of the vehicles to push"
+msgstr "Odluźnij pojazdy, które mają być popychane"
+
+# the orders of the driver
+
+msgid "the engine plus the next vehicle"
+msgid_plural "the engine plus %d next vehicles"
+msgstr[0] "pojazd prowadzący plus kolejny"
+msgstr[1] "pojazd prowadzący plus %d kolejne"
+msgstr[2] "pojazd prowadzący plus %d kolejnych"
 
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
@@ -31886,10 +31943,6 @@ msgid "exit"
 msgstr "wyjazdowy"
 
 msgctxt "eu07-package"
-msgid "exittoblock"
-msgstr "wyjazdowy na blokadę samoczynną"
-
-msgctxt "eu07-package"
 msgid "fouraspects"
 msgstr "blokada czterostawna"
 
@@ -31950,6 +32003,10 @@ msgid "part"
 msgstr "część"
 
 msgctxt "eu07-package"
+msgid "place"
+msgstr "miejsce"
+
+msgctxt "eu07-package"
 msgid "refers to"
 msgstr "odnosi się do"
 
@@ -31992,6 +32049,10 @@ msgstr "pasy świetlne"
 msgctxt "eu07-package"
 msgid "system"
 msgstr "system"
+
+msgctxt "eu07-package"
+msgid "tells"
+msgstr "przekazuje do"
 
 msgctxt "eu07-package"
 msgid "the arms of a semaphore, or of a disc one less than its positions: 0 to 2"
@@ -32054,6 +32115,10 @@ msgid "the speeds the speed indicator can show"
 msgstr "prędkości, które może pokazać wskaźnik"
 
 msgctxt "eu07-package"
+msgid "the warning discs and the repeaters the signal tells what it shows"
+msgstr "tarcze ostrzegawcze i powtarzacze, którym semafor przekazuje, co pokazuje"
+
+msgctxt "eu07-package"
 msgid "the way the signal faces"
 msgstr "kierunek, w który zwrócony jest sygnalizator"
 
@@ -32076,6 +32141,10 @@ msgstr "rodzaj sygnalizatora"
 msgctxt "eu07-package"
 msgid "what the signal writes and lights in its own way for an aspect"
 msgstr "co przy danym wskazaniu sygnalizator zapisuje i świeci inaczej niż zwykle"
+
+msgctxt "eu07-package"
+msgid "where a main signal stands: entry (a route signal too), exit, or none where it isn't told"
+msgstr "gdzie stoi semafor: entry (wjazdowy, także drogowskazowy), exit (wyjazdowy) albo none, gdy nie podano"
 
 msgctxt "eu07-package"
 msgid "where the signal stands"

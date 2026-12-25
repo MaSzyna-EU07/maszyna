@@ -142,10 +142,7 @@ world_source::statement_surroundings read_statement(cParser &Input, std::string 
 	}
 	auto line{std::format("{} [{}]", Keyword, std::string{Input.headerText(3)})};
 	std::vector<std::string> tokens;
-	while (true) {
-		auto const token{Input.getToken<std::string>()};
-		if (token.empty())
-			break;
+	for (auto token{Input.getToken<std::string>()}; false == token.empty(); token = Input.getToken<std::string>()) {
 		line += " " + token;
 		tokens.push_back(token);
 		if (token.starts_with("end"))
@@ -1166,10 +1163,10 @@ TEST_CASE("the editor's marks of the files of a map go with their files into the
 	auto const &map{result.packages.front()};
 	CHECK(map.catenaries == std::vector<std::string>{"net/a.ctn"});
 	// the runs of each file hold its marks, in their order, and no mark of another file
-	auto const marks{[](std::string const &Text) {
+	auto const marks{[](std::string_view const Text) {
 		std::vector<std::string> found;
-		for (auto at{Text.find("//$")}; at != std::string::npos; at = Text.find("//$", at + 1))
-			found.push_back(Text.substr(at, Text.find('\n', at) - at));
+		for (auto at{Text.find("//$")}; at != std::string_view::npos; at = Text.find("//$", at + 1))
+			found.emplace_back(Text.substr(at, Text.find('\n', at) - at));
 		return found;
 	}};
 	for (auto const *name : {"map/a.scm", "map/marks.scm", "map/b.scm"}) {
@@ -1583,9 +1580,9 @@ TEST_CASE("a file included at two places of a scenario gets a package for each, 
 namespace {
 
 // the files of the folder and its folders, by their paths in it, with their bytes
-std::map<std::string, std::string, std::less<>> files_of(std::string const &Folder) {
+std::map<std::string, std::string, std::less<>> files_of(std::filesystem::path const &Folder) {
 	std::map<std::string, std::string, std::less<>> result;
-	for (auto const &entry : std::filesystem::recursive_directory_iterator{std::filesystem::path{Folder}}) {
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{Folder}) {
 		if (entry.is_regular_file())
 			REQUIRE(read_file(entry.path().string(), result[std::filesystem::relative(entry.path(), Folder).generic_string()]));
 	}
@@ -1803,7 +1800,7 @@ TEST_CASE("a package of the binary form of a newer version, or broken, isn't rea
 	std::string text;
 	CHECK_FALSE(world_source::read(packagefolder, text).empty());
 
-	folder.write("source/map/a.eu07/package.eu07", bytes.substr(0, bytes.size() - 1));
+	folder.write("source/map/a.eu07/package.eu07", std::string_view{bytes}.substr(0, bytes.size() - 1));
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
 
 	// a region file of another region than its name says
@@ -1836,7 +1833,7 @@ bool read_stored(std::string const &Name, std::string &Bytes) {
 // the stored files read by the parsers while it lives
 class stored_files_read {
 public:
-	explicit stored_files_read(std::string const &Folder) {
+	explicit stored_files_read(std::string_view const Folder) {
 		stored_folder() = Folder;
 		cParser::ReadStoredFiles(&read_stored);
 	}
@@ -1925,7 +1922,7 @@ bool read_noted(std::string const &Name, std::string &Bytes) {
 // the packages written while it lives keep the directives of the templates as instance records, as with world.binary.standalone
 class prefabs_made {
 public:
-	explicit prefabs_made(std::string const &Folder) {
+	explicit prefabs_made(std::string_view const Folder) {
 		stored_folder() = Folder;
 		world_source_prefab::MakeDefinitions(&make_stored_definition);
 	}
@@ -2079,11 +2076,11 @@ TEST_CASE("a package of the binary form keeps the directives of templates as ins
 		auto const files{files_of(after)};
 		CHECK(files == files_of(folder.path(std::format("again/{}", index))));
 		CHECK(files.size() == old.size());
-		auto const records{std::ranges::count_if(files, [](auto const &File) { return version_of(File.second) == world_source_binary::prefab_version; })};
-		// the package file and the regions of the templates are of version 6 in the package of the map with the templates, the package
+		auto const records{std::ranges::count_if(files, [](auto const &File) { return version_of(File.second) == world_source_binary::prefab_record_version; })};
+		// the package file and the regions of the templates are of version 8 in the package of the map with the templates, the package
 		// of the other map holds none
 		auto const templated{package.file == folder.path() + "map/a.scm"};
-		CHECK(version_of(files.at("package.eu07")) == (templated ? world_source_binary::prefab_version : world_source_binary::first_version));
+		CHECK(version_of(files.at("package.eu07")) == (templated ? world_source_binary::prefab_record_version : world_source_binary::first_version));
 		CHECK((templated ? records >= 2 : records == 0));
 		// the same runs, the same text in place of the includes
 		world_source::package frombefore;
@@ -2757,8 +2754,9 @@ TEST_CASE("the editor opens packages of records with the templates gone, saves a
 		CHECK(written.size() == 1);
 	}
 	CHECK(files_of(folder.path("source/prefabs")) == definitions);
-	// the package saved is whole in the newest version, its regions of version 6 now of 7 with their instance records (read below)
-	CHECK(prefab_files(files_of(folder.path("source"))) < versions);
+	// the package saved is whole in the newest version, its regions with their instance records of version 8 as they were (read below);
+	// the definitions keep theirs
+	CHECK(prefab_files(files_of(folder.path("source"))) == versions);
 	auto expected{recorded.transcript};
 	auto const moved{std::ranges::find_if(expected, [](std::string_view const Line) { return Line.find("After") != std::string::npos; })};
 	REQUIRE(moved != expected.end());
@@ -2788,9 +2786,9 @@ TEST_CASE("the editor opens packages of records with the templates gone, saves a
 
 namespace {
 
-// the files of the binary form of version 7 (with records) among the files
+// the files of the binary form of version 7 or newer (with records) among the files
 std::size_t record_files(std::map<std::string, std::string, std::less<>> const &Files) {
-	return static_cast<std::size_t>(std::ranges::count_if(Files, [](auto const &File) { return File.first.ends_with(".eu07") && version_of(File.second) == world_source_binary::record_version; }));
+	return static_cast<std::size_t>(std::ranges::count_if(Files, [](auto const &File) { return File.first.ends_with(".eu07") && version_of(File.second) >= world_source_binary::record_version; }));
 }
 
 // the packages written while it lives keep the events and the memory cells as records, as with world.binary.standalone
@@ -3067,7 +3065,7 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		CHECK(changed_files(before, files_of(folder.path("source"))) == std::vector<std::string>{"files/main.scn.eu07.bak"});
 		CHECK(*maps.Text("main.scn") == text);
 	}
-	SUBCASE("with the default settings the save keeps it binary: its statements as records (version 7), its index of the binary form") {
+	SUBCASE("with the default settings the save keeps it binary: its statements as records (the newest version), its index of the binary form") {
 		world_source_checks::Register();
 		REQUIRE_FALSE(world_source_record::Making());
 		auto const edited{text + "trainset T1 Track_A 0 0\n//$o a train\nnode -1 0 V1 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
@@ -3075,9 +3073,9 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		REQUIRE(maps.Write({{"main.scn", edited}}, written).empty());
 		static_cast<void>(world_source_record::TakeCensus());
 		auto const files{files_of(folder.path("source"))};
-		CHECK(version_of(files.at("files/main.scn.eu07")) == world_source_binary::record_version);
+		CHECK(version_of(files.at("files/main.scn.eu07")) == world_source_binary::NewestVersion(world_source_binary::scenario_type));
 		// the newest version of a stored scenario, which the editors show
-		CHECK(world_source_binary::NewestVersion(world_source_binary::scenario_type) == world_source_binary::record_version);
+		CHECK(world_source_binary::NewestVersion(world_source_binary::scenario_type) == world_source_binary::prefab_record_version);
 		CHECK(world_source_binary::IsKind(files.at("main.scenario.eu07"), world_source_binary::index_type));
 		std::string fields;
 		REQUIRE(world_source_binary::Unpack(files.at("files/main.scn.eu07"), world_source_binary::scenario_type, fields).empty());
@@ -3088,7 +3086,7 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		// and saved again, it stays so
 		REQUIRE(maps.Write({{"main.scn", edited + "FirstInit\n"}}, written).empty());
 		static_cast<void>(world_source_record::TakeCensus());
-		CHECK(version_of(files_of(folder.path("source")).at("files/main.scn.eu07")) == world_source_binary::record_version);
+		CHECK(version_of(files_of(folder.path("source")).at("files/main.scn.eu07")) == world_source_binary::NewestVersion(world_source_binary::scenario_type));
 	}
 	SUBCASE("two saves in a row: the second goes on from the first, the copy is made once") {
 		auto const first{text + "trainset T1 Track_A 0 0\nnode -1 0 V1 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};

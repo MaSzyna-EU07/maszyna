@@ -1733,9 +1733,9 @@ void world_weather::update_water(double const Deltatime, snow_weather const &Wea
 			settle_water();
 		m_wateryearday = today;
 	}
-	m_water.time_scale = m_snow.time_scale;
+	m_water.set_time_scale(m_snow.time_scale());
 	m_water.update(Deltatime, Weather, rails_daylight());
-	m_waterfog.time_scale = m_snow.time_scale;
+	m_waterfog.set_time_scale(m_snow.time_scale());
 	m_waterfog.update(Deltatime, water_air(), m_water);
 }
 
@@ -1761,49 +1761,50 @@ std::optional<glm::dvec2> world_weather::live_place(glm::dvec3 const &Camera)
 	return georeference::to_degrees(*origin, vehicle != nullptr ? vehicle->GetPosition() : Camera);
 }
 
+void world_weather::take_live_report(live_weather::report const &Report)
+{
+	if (false == Report.error.empty())
+	{
+		m_livestatus = "the fetch failed: " + Report.error;
+		WriteLog(std::format("Weather: live weather of {:f}, {:f} not fetched: {}", Report.place.x, Report.place.y, Report.error));
+		// tried again in a minute
+		m_liveschedule.failed(live_weather::wall_clock());
+		return;
+	}
+	// the report read as any other; the place kept for the climate and the sun
+	auto conditions{m_target};
+	auto const place{conditions.location};
+	conditions = weather_conditions{};
+	conditions.location = place;
+	if (false == parse_metar(Report.metar, conditions))
+	{
+		m_livestatus = "the report wasn't understood: " + Report.metar;
+		return;
+	}
+	// the first report comes with the snow lying there and goes at once; the next ones change the weather over two minutes
+	// and leave the snow as the simulation keeps it
+	auto const first{false == m_liveapplied};
+	if (first)
+		conditions.snow_depth = Report.snow_depth;
+	apply(conditions, m_liveapplied ? 120.f : 0.f, m_liveapplied);
+	m_liveapplied = true;
+	// and with the ice the days before it left there, and the fog its air makes over the water
+	if (first)
+	{
+		settle_water(Report.past_days);
+		settle_water_fog();
+	}
+	auto const place_text{std::format("{:.4f}, {:.4f}", Report.place.x, Report.place.y)};
+	m_livestatus = std::string{"Open-Meteo at "} + place_text + ": " + Report.metar;
+	WriteLog("Weather: live weather of " + std::string{place_text} + " (Open-Meteo): " + Report.metar);
+}
+
 void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 {
 	if ((Global.WeatherMode != global_settings::weather_mode::live) || EditorModeFlag || (false == live_weather::available()))
 		return;
 	if (auto const report{m_live.take()})
-	{
-		if (false == report->error.empty())
-		{
-			m_livestatus = "the fetch failed: " + report->error;
-			WriteLog(std::format("Weather: live weather of {:f}, {:f} not fetched: {}", report->place.x, report->place.y, report->error));
-			// tried again in a minute
-			m_liveschedule.failed(live_weather::wall_clock());
-		}
-		else
-		{
-			// the report read as any other; the place kept for the climate and the sun
-			auto conditions{m_target};
-			auto const place{conditions.location};
-			conditions = weather_conditions{};
-			conditions.location = place;
-			if (parse_metar(report->metar, conditions))
-			{
-				// the first report comes with the snow lying there and goes at once; the next ones change the weather over two minutes
-				// and leave the snow as the simulation keeps it
-				auto const first{false == m_liveapplied};
-				if (first)
-					conditions.snow_depth = report->snow_depth;
-				apply(conditions, m_liveapplied ? 120.f : 0.f, m_liveapplied);
-				m_liveapplied = true;
-				// and with the ice the days before it left there, and the fog its air makes over the water
-				if (first)
-				{
-					settle_water(report->past_days);
-					settle_water_fog();
-				}
-				auto const place_text{std::format("{:.4f}, {:.4f}", report->place.x, report->place.y)};
-				m_livestatus = std::string{"Open-Meteo at "} + place_text + ": " + report->metar;
-				WriteLog("Weather: live weather of " + std::string{place_text} + " (Open-Meteo): " + report->metar);
-			}
-			else
-				m_livestatus = "the report wasn't understood: " + report->metar;
-		}
-	}
+		take_live_report(*report);
 	// no new fetch while the simulation stands in a pause; one that became due meanwhile goes out as it runs again
 	if (false == Running)
 		return;
@@ -1853,12 +1854,12 @@ void world_weather::update_snow(double const Deltatime)
 	auto const weather{surface_weather()};
 	// the kinds of the ice on the wires the settings let the weather lay (physics.weather.glaze, .rimehard, .rimesoft, .wetsnow)
 	auto const &settings{Global.physics_weather};
-	m_snow.wire_ice_kinds[static_cast<int>(glaze)] = settings.glaze;
-	m_snow.wire_ice_kinds[static_cast<int>(rime_hard)] = settings.rime_hard;
-	m_snow.wire_ice_kinds[static_cast<int>(rime_soft)] = settings.rime_soft;
-	m_snow.wire_ice_kinds[static_cast<int>(wet_snow)] = settings.wet_snow;
+	m_snow.set_wire_ice_kind(glaze, settings.glaze);
+	m_snow.set_wire_ice_kind(rime_hard, settings.rime_hard);
+	m_snow.set_wire_ice_kind(rime_soft, settings.rime_soft);
+	m_snow.set_wire_ice_kind(wet_snow, settings.wet_snow);
 	m_snow.update(Deltatime, weather);
-	m_rails.time_scale = m_snow.time_scale;
+	m_rails.set_time_scale(m_snow.time_scale());
 	m_rails.update(Deltatime, weather, rails_daylight(), rails_leaves());
 	update_water(Deltatime, weather);
 }

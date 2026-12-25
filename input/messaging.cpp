@@ -47,7 +47,7 @@ namespace {
 
 // puts Text into the Room bytes at Destination with its terminating zero, cut to fit if it is longer; the length put
 std::size_t
-put_string( char *Destination, std::size_t const Room, std::string const &Text ) {
+put_string( char *Destination, std::size_t const Room, std::string_view const Text ) {
 
     auto const length { std::min( Text.size(), Room - 1 ) };
     std::memcpy( Destination, Text.data(), length );
@@ -100,6 +100,152 @@ named_vehicle( std::string const &Name ) {
     return simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr;
 }
 
+// the commands of OnCommandGet() with more to do than an answer: Frame as it came, Content where their texts are read from
+
+// command 2: an event queued
+void
+queueEvent( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+
+    auto const name { received_text( Frame.iComm, Content, 0 ) };
+    if( false == name.has_value() ) { return; }
+    CommLog(std::format("{} {} {} rcvd", Now(), Frame.iComm, *name));
+
+    if( Global.iMultiplayer ) {
+        auto const *foundevent = simulation::Events.FindEvent( *name );
+        if (foundevent != nullptr && (typeid(*foundevent) == typeid(multi_event)
+             || typeid(*foundevent) == typeid(lights_event)
+             || typeid(*foundevent) == typeid(simulation::SignalEvent)
+             || foundevent->m_sibling != nullptr)) {
+            // tylko jawne albo niejawne Multiple
+				command_relay commandrelay;
+				commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &foundevent->name());
+        }
+    }
+}
+
+// command 3: an order for the driver of a vehicle
+void
+orderDriver( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+
+    auto const order { received_text( Frame.iComm, Content, 8 ) }; // pierwszy łańcuch (z przodu dwa floaty)
+    if( false == order.has_value() ) { return; }
+    // nazwa pojazdu jest druga
+    auto const name { received_text( Frame.iComm, Content, 10 + order->size() ) };
+    if( false == name.has_value() ) { return; }
+    CommLog(std::format("{} {} {} rcvd", Now(), Frame.iComm, *name));
+    auto *vehicle = simulation::Vehicles.find( *name );
+    if( vehicle != nullptr
+     && vehicle->Mechanik != nullptr ) {
+        vehicle->Mechanik->PutCommand(
+            *order,
+            Frame.fPar[0], Frame.fPar[1],
+            nullptr,
+            TStopReason::stopExt ); // floaty są z przodu
+        WriteLog("AI command: " + *order);
+    }
+}
+
+// command 4: whether a track is free
+void
+reportFreeTrack( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+
+    auto const name { received_text( Frame.iComm, Content, 0 ) };
+    if( false == name.has_value() ) { return; }
+	CommLog(std::format("{} {} {} rcvd", Now(), Frame.iComm, *name));
+
+    auto const *track = simulation::Paths.find( *name );
+    if( track != nullptr
+     && track->IsEmpty() ) {
+        WyslijWolny( track->name() );
+    }
+}
+
+// command 5: the time and the pause set
+void
+setParameters( DaneRozkaz const &Frame ) {
+
+	CommLog(std::format("{} {} params {} rcvd", Now(), Frame.iComm, Frame.iPar[0]));
+    if ((Frame.iPar[0] & 1) && Global.ClockLocked)
+    {
+        // the live weather keeps the clock of the system (weather.live.locktime), as for the setdatetime command
+        WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
+    }
+    else if ((Frame.iPar[0] & 1) && std::isfinite(Frame.fPar[1])) // ustawienie czasu
+    {
+        // fPar[1]: the time of the day as a fraction of it. whole days, if given, are no date the clock
+        // could take (they used to go to the day of the month, which became 0), so the date stays as it is,
+        // and the day of the year (Global.fMoveLight) with it
+        auto const t = Frame.fPar[1];
+        auto const second{static_cast<int>(std::floor((t - std::floor(t)) * 24.0 * 60.0 * 60.0))};
+        auto &time{simulation::Time.data()};
+        time.wHour = static_cast<uint16_t>(second / 3600);
+        time.wMinute = static_cast<uint16_t>(second / 60 % 60);
+        time.wSecond = static_cast<uint16_t>(second % 60);
+    }
+    if (Frame.iPar[0] & 2)
+    { // ustawienie flag zapauzowania
+        Global.iPause = static_cast<int>(Frame.fPar[2]); // zakładamy, że wysyłający wie, co robi
+    }
+}
+
+// command 6: the state of a vehicle, or the names of all of them for no name
+void
+reportVehicle( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+
+    // Ra 2014-12: to ma działać również dla pojazdów bez obsady
+    auto const name { received_text( Frame.iComm, Content, 0 ) };
+    if( false == name.has_value() ) { return; }
+    CommLog(std::format("{} {} {} rcvd", Now(), Frame.iComm, *name));
+    if( false == name->empty() ) {
+        // jeśli długość nazwy jest niezerowa szukamy pierwszego pojazdu o takiej nazwie i odsyłamy parametry ramką #7
+        auto const *vehicle = named_vehicle( *name );
+        if( vehicle != nullptr ) {
+            WyslijNamiary( vehicle ); // wysłanie informacji o pojeździe
+        }
+    }
+    else {
+        // dla pustego wysyłamy ramki 6 z nazwami pojazdów AI (jeśli potrzebne wszystkie, to rozpoznać np. "*")
+        simulation::Vehicles.DynamicList();
+    }
+}
+
+// command 10: whether an isolated section is occupied
+void
+reportIsolated( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+
+    auto const name { received_text( Frame.iComm, Content, 0 ) };
+    if( false == name.has_value() ) { return; }
+	CommLog(std::format("{} {} {} rcvd", Now(), Frame.iComm, *name));
+    simulation::Paths.IsolatedBusy( *name );
+}
+
+// command 13: the damage of the vehicles of a consist
+void
+damageConsist( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+
+    auto const name { received_text( Frame.iComm, Content, 1 ) };
+    if( false == name.has_value() ) { return; }
+    // the byte of the flags is taken for the length of the text logged, as it always was, but for no more than what came
+    auto const logged { std::string_view( Content.data(), Content.size() ).substr( 1, static_cast<unsigned char>( Frame.cString[0] ) ) };
+	CommLog(std::format("{} {} {} rcvd", Now(), Frame.iComm, logged));
+    if( false == name->empty() ) // jeśli długość nazwy jest niezerowa
+    { // szukamy pierwszego pojazdu o takiej nazwie i odsyłamy parametry ramką #13
+        auto *lookup = named_vehicle( *name );
+        if( lookup == nullptr ) { return; } // nothing found, nothing to do
+        auto *d { lookup };
+        while( d != nullptr ) {
+            d->Damage( Frame.cString[ 0 ] );
+            d = d->Next(); // pozostałe też
+        }
+        d = lookup->Prev();
+        while( d != nullptr ) {
+            d->Damage( Frame.cString[ 0 ] );
+            d = d->Prev(); // w drugą stronę też
+        }
+        WyslijUszkodzenia( lookup->asName, static_cast<char>(lookup->physics->equipmentFaults.Bits()) ); // zwrot informacji o pojeździe
+    }
+}
+
 } // namespace
 
 void
@@ -123,102 +269,24 @@ OnCommandGet(std::span<char const> const Message)
 			CommLog(std::format("{} {} scenery rcvd", Now(), pRozkaz->iComm));
             WyslijString(Global.SceneryFile, 1); // nazwa scenerii
             break;
-        case 2: {
-            // event
-            auto const name { received_text( pRozkaz->iComm, content, 0 ) };
-            if( false == name.has_value() ) { break; }
-            CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
-
-            if( Global.iMultiplayer ) {
-                auto const *foundevent = simulation::Events.FindEvent( *name );
-                if (foundevent != nullptr && (typeid(*foundevent) == typeid(multi_event)
-                     || typeid(*foundevent) == typeid(lights_event)
-                     || typeid(*foundevent) == typeid(simulation::SignalEvent)
-                     || foundevent->m_sibling != nullptr)) {
-                    // tylko jawne albo niejawne Multiple
-						command_relay commandrelay;
-						commandrelay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &foundevent->name());
-                }
-            }
+        case 2: // event
+            queueEvent( *pRozkaz, content );
             break;
-        }
         case 3: // rozkaz dla AI
             if (Global.iMultiplayer)
             {
-                auto const order { received_text( pRozkaz->iComm, content, 8 ) }; // pierwszy łańcuch (z przodu dwa floaty)
-                if( false == order.has_value() ) { break; }
-                // nazwa pojazdu jest druga
-                auto const name { received_text( pRozkaz->iComm, content, 10 + order->size() ) };
-                if( false == name.has_value() ) { break; }
-                CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
-                auto *vehicle = simulation::Vehicles.find( *name );
-                if( vehicle != nullptr
-                 && vehicle->Mechanik != nullptr ) {
-                    vehicle->Mechanik->PutCommand(
-                        *order,
-                        pRozkaz->fPar[0], pRozkaz->fPar[1],
-                        nullptr,
-                        TStopReason::stopExt ); // floaty są z przodu
-                    WriteLog("AI command: " + *order);
-                }
+                orderDriver( *pRozkaz, content );
             }
             break;
         case 4: // badanie zajętości toru
-        {
-            auto const name { received_text( pRozkaz->iComm, content, 0 ) };
-            if( false == name.has_value() ) { break; }
-			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
-
-            auto *track = simulation::Paths.find( *name );
-            if( track != nullptr
-             && track->IsEmpty() ) {
-                WyslijWolny( track->name() );
-            }
-        }
-        break;
+            reportFreeTrack( *pRozkaz, content );
+            break;
         case 5: // ustawienie parametrów
-        {
-			CommLog(std::format("{} {} params {} rcvd", Now(), pRozkaz->iComm, pRozkaz->iPar[0]));
-            if ((pRozkaz->iPar[0] & 1) && Global.ClockLocked)
-            {
-                // the live weather keeps the clock of the system (weather.live.locktime), as for the setdatetime command
-                WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
-            }
-            else if ((pRozkaz->iPar[0] & 1) && std::isfinite(pRozkaz->fPar[1])) // ustawienie czasu
-            {
-                // fPar[1]: the time of the day as a fraction of it. whole days, if given, are no date the clock
-                // could take (they used to go to the day of the month, which became 0), so the date stays as it is,
-                // and the day of the year (Global.fMoveLight) with it
-                auto const t = pRozkaz->fPar[1];
-                auto const second{static_cast<int>(std::floor((t - std::floor(t)) * 24.0 * 60.0 * 60.0))};
-                auto &time{simulation::Time.data()};
-                time.wHour = static_cast<uint16_t>(second / 3600);
-                time.wMinute = static_cast<uint16_t>(second / 60 % 60);
-                time.wSecond = static_cast<uint16_t>(second % 60);
-            }
-            if (pRozkaz->iPar[0] & 2)
-            { // ustawienie flag zapauzowania
-                Global.iPause = static_cast<int>(pRozkaz->fPar[2]); // zakładamy, że wysyłający wie, co robi
-            }
-        }
-        break;
+            setParameters( *pRozkaz );
+            break;
         case 6: // pobranie parametrów ruchu pojazdu
             if (Global.iMultiplayer) {
-                // Ra 2014-12: to ma działać również dla pojazdów bez obsady
-                auto const name { received_text( pRozkaz->iComm, content, 0 ) };
-                if( false == name.has_value() ) { break; }
-                CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
-                if( false == name->empty() ) {
-                    // jeśli długość nazwy jest niezerowa szukamy pierwszego pojazdu o takiej nazwie i odsyłamy parametry ramką #7
-                    auto const *vehicle = named_vehicle( *name );
-                    if( vehicle != nullptr ) {
-                        WyslijNamiary( vehicle ); // wysłanie informacji o pojeździe
-                    }
-                }
-                else {
-                    // dla pustego wysyłamy ramki 6 z nazwami pojazdów AI (jeśli potrzebne wszystkie, to rozpoznać np. "*")
-                    simulation::Vehicles.DynamicList();
-                }
+                reportVehicle( *pRozkaz, content );
             }
             break;
         case 8: // ponowne wysłanie informacji o zajętych odcinkach toru
@@ -229,108 +297,83 @@ OnCommandGet(std::span<char const> const Message)
 			CommLog(std::format("{} {} all busy isolated rcvd", Now(), pRozkaz->iComm));
             simulation::Paths.IsolatedBusyList();
             break;
-        case 10: { // badanie zajętości jednego odcinka izolowanego
-            auto const name { received_text( pRozkaz->iComm, content, 0 ) };
-            if( false == name.has_value() ) { break; }
-			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
-            simulation::Paths.IsolatedBusy( *name );
+        case 10: // badanie zajętości jednego odcinka izolowanego
+            reportIsolated( *pRozkaz, content );
             break;
-        }
         case 11: // ustawienie parametrów ruchu pojazdu
             break;
 		case 12: // skrocona ramka parametrow pojazdow AI (wszystkich!!)
 			CommLog(std::format("{} {} obsadzone rcvd", Now(), pRozkaz->iComm));
             WyslijObsadzone();
 			break;
-		case 13: { // ramka uszkodzenia i innych stanow pojazdu, np. wylaczenie CA, wlaczenie recznego itd.
-            auto const name { received_text( pRozkaz->iComm, content, 1 ) };
-            if( false == name.has_value() ) { break; }
-            // the byte of the flags is taken for the length of the text logged, as it always was, but for no more than what came
-            auto const logged { std::string_view( content.data(), content.size() ).substr( 1, static_cast<unsigned char>( pRozkaz->cString[0] ) ) };
-			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, logged));
-            if( false == name->empty() ) // jeśli długość nazwy jest niezerowa
-            { // szukamy pierwszego pojazdu o takiej nazwie i odsyłamy parametry ramką #13
-                auto *lookup = named_vehicle( *name );
-                if( lookup == nullptr ) { break; } // nothing found, nothing to do
-                auto *d { lookup };
-                while( d != nullptr ) {
-                    d->Damage( pRozkaz->cString[ 0 ] );
-                    d = d->Next(); // pozostałe też
-                }
-                d = lookup->Prev();
-                while( d != nullptr ) {
-                    d->Damage( pRozkaz->cString[ 0 ] );
-                    d = d->Prev(); // w drugą stronę też
-                }
-                WyslijUszkodzenia( lookup->asName, static_cast<char>(lookup->physics->equipmentFaults.Bits()) ); // zwrot informacji o pojeździe
-            }
+		case 13: // ramka uszkodzenia i innych stanow pojazdu, np. wylaczenie CA, wlaczenie recznego itd.
+            damageConsist( *pRozkaz, content );
 			break;
-        }
         default:
             break;
 		}
 }
 
 void
-WyslijEvent([[maybe_unused]] const std::string &e, [[maybe_unused]] const std::string &d)
+WyslijEvent([[maybe_unused]] std::string_view const e, [[maybe_unused]] std::string_view const d)
 { // Ra: jeszcze do wyczyszczenia
 #ifdef _WIN32
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = 2; // 2 - event
     // the name of the event, then the one of the activator, each with its length before it and a zero after it
-    auto const i { put_string( r.cString + 1, sizeof( r.cString ) - 3, e ) }; // room left for the second length and zero
+    auto const i { put_string( r.cString.data() + 1, r.cString.size() - 3, e ) }; // room left for the second length and zero
     r.cString[0] = char(i);
-    auto const j { put_string( r.cString + 3 + i, sizeof( r.cString ) - 3 - i, d ) };
+    auto const j { put_string( r.cString.data() + 3 + i, r.cString.size() - 3 - i, d ) };
     r.cString[i + 2] = char(j); // licznik po zerze kończącym
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(12 + i + j); // 8+dwa liczniki i dwa zera kończące
     cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + e + " sent" );
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, e ) );
 #endif
 }
 
 void
-WyslijUszkodzenia([[maybe_unused]] const std::string &t, [[maybe_unused]] char fl)
+WyslijUszkodzenia([[maybe_unused]] std::string_view const t, [[maybe_unused]] char fl)
 { // wysłanie informacji w postaci pojedynczego tekstu
 #ifdef _WIN32
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
 	r.iComm = 13; // numer komunikatu
 	r.cString[0] = char(fl);
-	auto const i { put_string( r.cString + 2, sizeof( r.cString ) - 2, t ) }; // z zerem kończącym
+	auto const i { put_string( r.cString.data() + 2, r.cString.size() - 2, t ) }; // z zerem kończącym
 	r.cString[1] = char(i);
 	COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
 	cData.cbData = (DWORD)(11 + i); // 8+licznik i zero kończące
 	cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + t + " sent");
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, t ) );
 #endif
 }
 
 void
-WyslijString([[maybe_unused]] const std::string &t, [[maybe_unused]] int n)
+WyslijString([[maybe_unused]] std::string_view const t, [[maybe_unused]] int n)
 { // wysłanie informacji w postaci pojedynczego tekstu
 #ifdef _WIN32
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = n; // numer komunikatu
-    auto const i { put_string( r.cString + 1, sizeof( r.cString ) - 1, t ) }; // z zerem kończącym
+    auto const i { put_string( r.cString.data() + 1, r.cString.size() - 1, t ) }; // z zerem kończącym
     r.cString[0] = char(i);
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(10 + i); // 8+licznik i zero kończące
     cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + t + " sent");
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, t ) );
 #endif
 }
 
 void
-WyslijWolny(const std::string &t)
+WyslijWolny(std::string_view const t)
 { // Ra: jeszcze do wyczyszczenia
     WyslijString(t, 4); // tor wolny
 }
@@ -397,7 +440,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
     i <<= 2; // ilość bajtów
     // na końcu nazwa, żeby jakoś zidentyfikować
-    auto const j { put_string( r.cString + i + 1, sizeof( r.cString ) - static_cast<std::size_t>( i ) - 1, Vehicle->asName ) }; // zakończony zerem
+    auto const j { put_string( r.cString.data() + i + 1, r.cString.size() - static_cast<std::size_t>( i ) - 1, Vehicle->asName ) }; // zakończony zerem
     r.cString[i] = char(j);
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
@@ -424,28 +467,28 @@ WyslijObsadzone()
     for( auto *vehicle : vehiclelist ) {
         if( vehicle->Mechanik ) {
             // the names in fields of 16 bytes, between the floats of the record
-            put_field( r.cString + 64 * i, 16, vehicle->asName );
+            put_field( r.cString.data() + 64 * i, 16, vehicle->asName );
             r.fPar[ 16 * i + 4 ] = vehicle->GetPosition().x;
             r.fPar[ 16 * i + 5 ] = vehicle->GetPosition().y;
             r.fPar[ 16 * i + 6 ] = vehicle->GetPosition().z;
             r.iPar[ 16 * i + 7 ] = static_cast<int>( vehicle->Mechanik->action() );
             // a vehicle gone from the simulation is off the tracks once the region of its last track is let go of (world.regions)
             auto *track { vehicle->GetTrack() };
-            put_field( r.cString + 64 * i + 32, 16, ( track != nullptr ? track->RemoteIsolatedName() : std::string {} ) );
-            put_field( r.cString + 64 * i + 48, 16, vehicle->Mechanik->TrainName() );
+            put_field( r.cString.data() + 64 * i + 32, 16, ( track != nullptr ? track->RemoteIsolatedName() : std::string {} ) );
+            put_field( r.cString.data() + 64 * i + 48, 16, vehicle->Mechanik->TrainName() );
             i++;
             if( i > 30 ) break;
         }
     }
 	while (i <= 30)
 	{
-		strcpy(r.cString + 64 * i, "none");
+		strcpy(r.cString.data() + 64 * i, "none");
 		r.fPar[16 * i + 4] = 1;
 		r.fPar[16 * i + 5] = 2;
 		r.fPar[16 * i + 6] = 3;
 		r.iPar[16 * i + 7] = 0;
-		strcpy(r.cString + 64 * i + 32, "none");
-		strcpy(r.cString + 64 * i + 48, "none");
+		strcpy(r.cString.data() + 64 * i + 32, "none");
+		strcpy(r.cString.data() + 64 * i + 48, "none");
 		i++;
 	}
 

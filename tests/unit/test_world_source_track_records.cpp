@@ -39,7 +39,7 @@ std::string const curve{"10.5 1.25 -3 2.5 0 0 33.3 0 0 -33.3 20 1.5 97 0 300"};
 } // namespace
 
 TEST_CASE("every kind of a track becomes a record, which gives back a statement the game reads as the one written") {
-	std::vector<std::string> const statements{
+	std::vector const statements{
 	    "node -1 0 Track_1 track normal 100 1.435 0.25 20 25 0 flat vis Rail_Screw.dds 4 TpB-New.dds 0.2 0.5 1.1 " + path + " endtrack",
 	    "node 1500 0 t2 track normal 100 1.435 0.25 20 25 0 mountains unvis " + curve + " velocity 80 endtrack",
 	    "node -1 0 sw1 track switch 0 1.435 0.25 15 2 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path + ' ' + curve +
@@ -146,7 +146,8 @@ TEST_CASE("a number the game reads through a stream is kept as the number it rea
 }
 
 TEST_CASE("a comment glued to the end word of a statement stays after its record, with its line end") {
-	// linia61/v2_tory.scm: "endtrack//tabor", the statement after it in another region, so the run of the track ends with the line
+	// as in linia61/v2_tory.scm, where a note on the rolling stock is glued to the end word. the statement after it is in another
+	// region, so the run of the track ends with the line
 	std::string const text{"node -1 0 none_null_17 track normal 0 1.435 0.15 -1 20 0 flat unvis " + path + " velocity 50 endtrack//tabor\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -224,8 +225,11 @@ TEST_CASE("a parameter of a prefab where a record holds a choice, a flag or a nu
 std::string sentinels(std::string text) {
 	for (std::uint32_t number = 1; number < 10; ++number) {
 		auto const name{std::format("(p{})", number)};
-		for (auto place{text.find(name)}; place != std::string::npos; place = text.find(name, place))
+		auto place{text.find(name)};
+		while (place != std::string::npos) {
 			text.replace(place, name.size(), world_source_record::SentinelWord(number));
+			place = text.find(name, place);
+		}
 	}
 	return text;
 }
@@ -256,18 +260,18 @@ TEST_CASE("a template's track, span and power source with sentinels become recor
 	using world_source_record::Parameter;
 	using world_source_record::TextTemplate;
 	// a sentinel alone in a number, a name, a text: the number or the word it is, which the definition makes a slot
-	auto const track{madeOfTemplate(TrackType(), ("node -1 0 t_(p1) track normal (p2) 1.435 0.25 20 25 0 flat vis (p3) 4 none 0.2 0.5 1.1 "
-	                                                 "-(p4) 0 0 0 0 0 0 0 0 0 0 100 0 0 0 velocity (p5) event1 ev_(p6) endtrack"))};
+	auto const track{madeOfTemplate(TrackType(), "node -1 0 t_(p1) track normal (p2) 1.435 0.25 20 25 0 flat vis (p3) 4 none 0.2 0.5 1.1 "
+	                                                 "-(p4) 0 0 0 0 0 0 0 0 0 0 100 0 0 0 velocity (p5) event1 ev_(p6) endtrack")};
 	CHECK(track.values[2].items.front() == world_source_record::Scalar{std::string{"t_-987600001"}});
 	CHECK(track.values[3].items.front() == world_source_record::Scalar{-987600002.0});
 	// a number put together of a parameter and words: its text of parameters, written as the template has it
 	auto const &start{track.values[11].groups.front()[0]};
 	CHECK(start.items.front() == world_source_record::Scalar{TextTemplate{{std::string{"-"}, Parameter{4}}}});
 	CHECK(world_source_record::Statement(track).find(" -(p4) 0 0 ") != std::string::npos);
-	auto const span{madeOfTemplate(TractionType(), ("node -1 0 Span_(p1) traction (p2) 3000 (p3) 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 -(p4) "
-	                                                "vis parallel Span_(p5) tension (p6) 1200 endtraction"))};
+	auto const span{madeOfTemplate(TractionType(), "node -1 0 Span_(p1) traction (p2) 3000 (p3) 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 -(p4) "
+	                                                "vis parallel Span_(p5) tension (p6) 1200 endtraction")};
 	CHECK(span.values[17].items.front() == world_source_record::Scalar{TextTemplate{{std::string{"-"}, Parameter{4}}}});
-	static_cast<void>(madeOfTemplate(PowerSourceType(), ("node -1 0 z_(p1) tractionpowersource 10 0 -5 (p2) 0 0.2 (p3) 1 3 60 recuperation end")));
+	static_cast<void>(madeOfTemplate(PowerSourceType(), "node -1 0 z_(p1) tractionpowersource 10 0 -5 (p2) 0 0.2 (p3) 1 3 60 recuperation end"));
 }
 
 TEST_CASE("a sentinel of a template where a record holds a choice or a flag, or among the words the game passes over, stays text") {
@@ -411,9 +415,9 @@ TEST_CASE("a record of a profile of the rails in a stored scenario is refused to
 	value.Bytes() = profileBytes;
 	value.U32(0);
 	last->second = value.Bytes();
-	for (auto const &[kind, value] : parts) {
+	for (auto const &[kind, bytes] : parts) {
 		again.U8(kind);
-		again.Text(value);
+		again.Text(bytes);
 	}
 	REQUIRE(reader.Done());
 	static_cast<void>(folder.write("source/files/main.scn.eu07", world_source_binary::Pack(world_source_binary::scenario_type, {again.Bytes()}, version)));

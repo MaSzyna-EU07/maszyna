@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Float3d.h"
 #include "model/Model3d.h"
 #include "model/materialdata.h"
+#include "model/partmotion.h"
 #include "model/partposes.h"
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
@@ -83,6 +84,8 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     // the shift and the turn of UpdateModel()
     void shiftStep();
     void turnStep();
+    // a part with an event at the end of its animation moves on while its model isn't drawn as well: puts it on the list of those
+    void moveUndrawn();
   public:
     // wyświetlania
 	TAnimContainer();
@@ -118,6 +121,10 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     int PoseKinds() const { return iAnim & 3; }
     // puts the rotation and the shift of the kinds given there at once, with no animation, as Finish() does
     void SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translation, int Kinds);
+    // the whole of the animation, one under way included, for the snapshots of the simulation: a part given the motion of another
+    // moves on from there as that one would have, to the event at its end
+    part_motion Motion() const;
+    void Motion(part_motion const &Motion);
 };
 
 // opakowanie modelu, określające stan egzemplarza
@@ -162,6 +169,9 @@ public:
 	void LightsUpClose(bool const Close) { m_lightsupclose = Close; }
 	bool LightsUpClose() const { return m_lightsupclose; }
     void SkinSet( int const Index, material_handle const Material );
+    // whether the replacable skin (1 to 4) was changed by SkinSet() since the instance got its model
+    bool SkinChanged( int const Index ) const {
+        return ( Index >= 1 ) && ( Index <= static_cast<int>( m_skinschanged.size() ) ) && m_skinschanged[ Index - 1 ]; }
 	std::optional<std::tuple<float, float, std::optional<glm::vec3> > > LightGet( int const n );
     int TerrainCount() const;
     TSubModel * TerrainSquare(int n);
@@ -257,7 +267,10 @@ public:
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
     std::pair<float, float> lightPeriod( TLightState const Mode, float const Fraction ) const;
-    void animateLight( int const Light, double const Timedelta, bool const Transition );
+    // Elapsed: the time since the timers were last brought up to date, longer than the one of the frame if the model wasn't drawn
+    void animateLight( int const Light, double const Timedelta, double const Elapsed, bool const Transition );
+    // the lights blinking since the scenery was loaded start each instance at another moment of their period
+    void spreadLights();
     // starts the animation clip of the model (EU07M) with the name at From seconds of it (its beginning by default), at Speed times its
     // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. From is counted only for
     // a positive Speed: 0 holds the clip at its start, a negative Speed runs it backwards. false when the model has no clip of the name
@@ -301,6 +314,7 @@ public:
     bool m_rotationscalevalid { false };
     bool m_texturesprefetched { false }; // the renderer had the data of its textures read ahead (gfx.textures.streaming)
     material_data m_materialdata;
+    std::array<bool, 4> m_skinschanged {}; // see SkinChanged()
     part_poses editorPoses; // see EditorPoses()
 
     std::string asText; // tekst dla wyświetlacza znakowego
@@ -315,7 +329,10 @@ public:
 	TSubModel *sm_autumn_variant {}; // submodel jesiennego wariantu
     std::array<float, iMaxNumLights> lsLights {}; // ls_Off
     std::array<glm::vec3, iMaxNumLights> m_lightcolors; // -1 in constructor
+    // where a light is in its period, s, as of the time m_lightclock
     std::array<float, iMaxNumLights> m_lighttimers {};
+    std::array<bool, iMaxNumLights> m_lightsswitched {}; // the light was switched to blinking after the definition was read
+    double m_lightclock { 0.0 }; // the time of lightClock() the timers were last brought to
     std::array<float, iMaxNumLights> m_lightopacities; // {1} in constructor
     float fOnTime { 1.f / 2 };// { 60.f / 45.f / 2 };
     float fOffTime { 1.f / 2 };// { 60.f / 45.f / 2 }; // były stałymi, teraz mogą być zmienne dla każdego egzemplarza

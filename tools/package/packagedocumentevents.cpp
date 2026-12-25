@@ -44,8 +44,7 @@ std::pair<std::size_t, std::size_t> lineOf(std::string_view const text, std::siz
 		++stop;
 	if (stop < text.size() && text[stop] == '\n')
 		++stop;
-	auto const ownLine{(start == 0 || text[start - 1] == '\n') && (stop == text.size() || text[stop - 1] == '\n')};
-	if (ownLine) {
+	if (auto const ownLine{(start == 0 || text[start - 1] == '\n') && (stop == text.size() || text[stop - 1] == '\n')}; ownLine) {
 		begin = start;
 		end = stop;
 	}
@@ -78,8 +77,7 @@ bool separating(char const letter) {
 // comment it doesn't take whole
 std::size_t deletionBegin(std::string_view const text, std::size_t const begin, std::size_t const end) {
 	auto const lineStart{text.substr(0, begin).rfind('\n')};
-	auto const from{lineStart == std::string_view::npos ? 0 : lineStart + 1};
-	if (text.substr(from, begin - from).find_first_not_of(" \t\r") == std::string_view::npos)
+	if (auto const from{lineStart == std::string_view::npos ? 0 : lineStart + 1}; text.substr(from, begin - from).find_first_not_of(" \t\r") == std::string_view::npos)
 		return begin;
 	auto kept{begin};
 	auto at{begin};
@@ -109,8 +107,11 @@ std::size_t deletionBegin(std::string_view const text, std::size_t const begin, 
 // transformation of the run as its other statements are (putvalues adds the origin to its place)
 std::size_t insertionPoint(std::string_view const text) {
 	auto end{text.size()};
-	while (auto const begin{closingLine(text, end)})
+	auto begin{closingLine(text, end)};
+	while (begin.has_value()) {
 		end = *begin;
+		begin = closingLine(text, end);
+	}
 	return end;
 }
 
@@ -225,8 +226,11 @@ std::string Document::replaceInRun(std::size_t const run, std::vector<RunChange>
 void Document::separate(std::vector<world_source_record::Piece> const &pieces, std::size_t const place, world_source_record::Record &record) {
 	// the last piece ahead with any text
 	std::string before;
-	for (auto at{place}; at > 0 && before.empty(); --at)
-		before = world_source_record::Text({pieces[at - 1]});
+	auto at{place};
+	while (at > 0 && before.empty()) {
+		--at;
+		before = world_source_record::Text({pieces[at]});
+	}
 	auto const joined{false == before.empty() && false == separating(before.back()) && (record.lead.empty() || false == apart(record.lead))};
 	if (joined || (EndsInLineComment(before) && false == record.lead.starts_with('\n') && false == record.lead.starts_with("\r\n")))
 		record.lead.insert(0, "\n");
@@ -250,8 +254,7 @@ std::size_t Document::insertRecord(std::size_t const run, world_source_record::R
 		}
 	}
 	// a line of its own: after the end of the line ahead, and with one after it
-	auto const before{world_source_record::Text({pieces.begin(), pieces.begin() + static_cast<std::ptrdiff_t>(place)})};
-	if (false == before.empty() && false == before.ends_with('\n') && false == record.lead.starts_with('\n'))
+	if (auto const before{world_source_record::Text({pieces.begin(), pieces.begin() + static_cast<std::ptrdiff_t>(place)})}; false == before.empty() && false == before.ends_with('\n') && false == record.lead.starts_with('\n'))
 		record.lead.insert(0, "\n");
 	auto const after{place < pieces.size() ? world_source_record::Text({pieces[place]}) : std::string{}};
 	world_source_record::Piece made;
@@ -353,8 +356,8 @@ std::string Document::DeleteEvent(std::size_t const event) {
 		return refusal;
 	if (HoldsRecords()) {
 		auto const &records{Records().Records()};
-		auto const record{std::ranges::find_if(records, [&entry](RecordEntry const &each) { return each.source == entry.source && each.begin <= entry.statement.begin && entry.statement.end <= each.end; })};
-		if (record != records.end())
+		if (auto const record{std::ranges::find_if(records, [&entry](RecordEntry const &each) { return each.source == entry.source && each.begin <= entry.statement.begin && entry.statement.end <= each.end; })};
+		    record != records.end())
 			return DeleteRecord(static_cast<std::size_t>(record - records.begin()));
 		return replaceInRun(entry.source, entry.statement.begin, entry.statement.end, {});
 	}
@@ -437,8 +440,8 @@ std::string Document::checkedRecord(std::size_t const run, world_source_record::
 	if (world_source::HoldsRunMark(bytes))
 		return "a line starting with //$x is the mark of the runs: read from the text form, it would start a run";
 	// as the game reads it: this record alone, with no other text (the end word or an include as the value of a field)
-	auto const read{piecesOf(bytes)};
-	if (std::ranges::count_if(read, [&record](world_source_record::Piece const &piece) { return piece.record.has_value() && piece.record->type == record.type; }) != 1
+	if (auto const read{piecesOf(bytes)};
+	    std::ranges::count_if(read, [&record](world_source_record::Piece const &piece) { return piece.record.has_value() && piece.record->type == record.type; }) != 1
 	    || std::ranges::any_of(read, [](world_source_record::Piece const &piece) { return piece.instance.has_value() || GameReads(piece.text); }))
 		return "a value of it would end the statement early, or start another one";
 	warnings = UnknownReferences(record);

@@ -36,9 +36,9 @@ float approach(float const Value, float const Target, double const Deltatime, do
 
 void rail_surface::reset()
 {
-	auto const scale{time_scale};
+	auto const scale{m_timescale};
 	*this = rail_surface{};
-	time_scale = scale;
+	m_timescale = scale;
 }
 
 float rail_surface::leaf_season(int const Yearday)
@@ -52,7 +52,7 @@ void rail_surface::update(double const Deltatime, snow_weather const &Weather, f
 {
 	if (Deltatime <= 0.0)
 		return;
-	auto const step{Deltatime * static_cast<double>(std::max(time_scale, 0.f))};
+	auto const step{Deltatime * static_cast<double>(std::max(m_timescale, 0.f))};
 	if (step <= 0.0)
 		return;
 	this->step(step, Weather, Daylight, Leaves);

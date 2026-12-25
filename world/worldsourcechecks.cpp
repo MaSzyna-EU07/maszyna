@@ -213,8 +213,7 @@ bool readVehicleWords(cParser &parser, bool const inTrainset) {
 		static_cast<void>(parser.getToken<std::string>());
 	else
 		static_cast<void>(parser.getToken<float>(false));
-	auto const loadcount{parser.getToken<int>(false)};
-	if (loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
+	if (auto const loadcount{parser.getToken<int>(false)}; loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
 		return true;
 	if (parser.getToken<std::string>() == "enddynamic")
 		return true;
@@ -243,12 +242,13 @@ bool readTrainset(cParser &parser) {
 	double offset{0.};
 	float velocity{0.f};
 	parser >> name >> track >> offset >> velocity;
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "endtrainset")
 			return atEnd(parser);
-		auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"};
-		if (false == read)
+		if (auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"}; false == read)
 			return false;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -471,8 +471,8 @@ bool readCatenary(cParser &parser) {
 	scene::node_data nodedata;
 	parser.getTokens(4);
 	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
-	constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
-	if (std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
+	if (constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
+	    std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
 		return false;
 	auto const closing{std::format("end{}", nodedata.type)};
 	for (auto token{parser.getToken<std::string>(false)}; false == token.empty(); token = parser.getToken<std::string>(false)) {
