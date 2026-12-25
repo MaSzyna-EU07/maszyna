@@ -85,8 +85,11 @@ std::vector<std::string> wordsOf(std::string const &text) {
 	cParser parser{text, cParser::buffer_TEXT};
 	parser.expandIncludes = false;
 	std::vector<std::string> words;
-	for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false))
+	auto word{parser.getToken<std::string>(false)};
+	while (false == word.empty()) {
 		words.push_back(std::move(word));
+		word = parser.getToken<std::string>(false);
+	}
 	return words;
 }
 
@@ -398,7 +401,7 @@ TEST_CASE("a statement without an end word ends after its last word, though an e
 TEST_CASE("the files of a package before its version changed stay whole beside it, whatever is saved later") {
 	NewestScratch const folder{"kept"};
 	auto const path{writeOld(folder.path, true)};
-	std::vector<fs::path> const files{path / "package.eu07", regionOf(path, 0), regionOf(path, firstRegion), regionOf(path, secondRegion)};
+	std::vector const files{path / "package.eu07", regionOf(path, 0), regionOf(path, firstRegion), regionOf(path, secondRegion)};
 	std::vector<std::string> before;
 	for (auto const &file : files)
 		before.push_back(bytesOf(file));

@@ -101,6 +101,15 @@ std::vector<TemplateParameter> parametersOf(world_source_prefab::Definition cons
 	return parameters;
 }
 
+// a definition of records (version 8) with the text of its records, and the places of its parameters in it, for the views of its text
+void withText(world_source_prefab::Definition &definition) {
+	if (false == definition.bytes.empty())
+		return;
+	definition.bytes = world_source_prefab_records::TextOf(definition);
+	if (world_source_prefab::Definition placed; world_source_prefab::MakeDefinition(definition.bytes, nullptr, placed).empty())
+		definition.places = std::move(placed.places);
+}
+
 bool holds(std::string_view const text, std::string_view const lowerPart) {
 	return world_source_record::Lowered(text).find(lowerPart) != std::string::npos;
 }
@@ -200,6 +209,7 @@ TemplateInfo FindTemplate(fs::path const &sceneryFolder, std::string const &file
 		else if (auto const failure{world_source_prefab::Unpack(packed, *noted, definition)}; false == failure.empty())
 			info.problem = std::format("the definition {:016x} can't be read: {}", *noted, failure);
 		else {
+			withText(definition);
 			info.name = *noted;
 			info.from = "store";
 			info.parameters = parametersOf(definition);
@@ -349,6 +359,9 @@ std::string StoreDefinition(fs::path const &sceneryFolder, world_source_prefab_r
 	if (recordTypes(read) != recordTypes(mended))
 		return "the game would read its statements otherwise than the records here (a value holding a word which ends the statement, or a comment)";
 	name = world_source_prefab::Name(definition);
+	// stored as records (version 8) where no statement of it is text, as the compile stores it
+	world_source_prefab_records::ToRecords(definition);
+	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
 	auto const store{fs::path{world_source_prefab::StoreName((sceneryFolder / "").generic_string(), name)}};
 	std::error_code error;
 	if (fs::exists(store, error))

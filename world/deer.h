@@ -148,18 +148,34 @@ class deer_herd
 	};
 	// puts a herd of wild boars on the path ahead of the train, as spawn() puts a deer; false where there's none
 	bool spawn_boars(TDynamicObject const &Vehicle);
+	// a boar of the herd put at its place there, not too near those taken; Position, Forward: the place of the herd on the path, for one
+	// whose own place is past the end of the track. false where its models can't be made
+	static bool put_boar(boar_herd const &Herd, boar &Animal, glm::dvec3 const &Position, glm::dvec3 const &Forward, std::vector<glm::dvec2> &Taken, double const Now);
+	// a deer or a herd of wild boars, half and half; false where there's none
+	bool spawn_any(TDynamicObject const &Vehicle);
+	// the herd takes fright, each boar a little later than another
+	static void alarm_herd(boar_herd &Herd, glm::dvec3 const &Front, double const Now);
 	// the herd with the front of the train at Front, going Speed, its horn sounding: true once the train is past all of them
 	bool tend(boar_herd &Herd, glm::dvec3 const &Front, double const Speed, bool const Horn, double const Now) const;
 	// a boar of the herd: true once the train is past it (it went)
 	bool tend(boar_herd &Herd, boar &Animal, glm::dvec3 const &Front, double const Speed, double const Now) const;
 	// the way off the track for the boar, to Side, from the bed of Track; false where it can't run there
 	bool plan_veer(TTrack const &Track, boar &Animal, double const Side, double const Gallop) const;
+	// steps of tend() of a boar: where it is along the track Way metres on from where it rooted and the lean with the track there, false
+	// past the end of the track; the lean taken over by the boar till Now; setting off, galloping (true: it went) and veering off
+	static bool along_track(boar_herd const &Herd, boar const &Animal, double const Way, glm::dvec3 &Position, glm::dvec3 &Forward, double &Slope);
+	static float lean(boar &Animal, double const Slope, double const Now);
+	static void set_off(boar_herd const &Herd, boar &Animal, double const Now);
+	bool gallop(boar_herd &Herd, boar &Animal, double const Distance, double const Speed, double const Now) const;
+	static void veer_off(boar &Animal, double const Now);
 	// the models of a rooting boar at Position (in the world); false where one can't be made
 	static bool makeBoar(boar &Animal, glm::dvec3 const &Position);
 	// the boar goes on with clip Clip of its animation Kind, at frame Frame at the time Time, through its model of it
 	static void showBoar(boar &Animal, boar_clip Kind, int Clip, double Frame, double Time);
 	// the boar taken away, all its models
 	static void removeBoar(boar &Animal);
+	// all of them taken away
+	void remove_all();
 	// the models and the textures of the animals read, before any is needed
 	void preload();
 

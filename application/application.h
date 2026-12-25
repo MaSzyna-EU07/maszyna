@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include "scripting/PyInt.h"
 #include "scripting/scriptscreens.h"
+#include "network/catchup.h"
 #include "network/manager.h"
 #include "application/diagnosticchannel.h"
 #include "utilities/headtrack.h"
@@ -110,6 +111,10 @@ public:
         hold_quit();
     bool
         is_client() const;
+	// whether the server of the network game keeps refusing this client
+	bool is_refused() const;
+	// of a client of a network game which goes through the frames the server ran before: how far it is, 0 to 1
+	std::optional<float> catching_up() const { return m_catchup.share(); }
 
 private:
 // types
@@ -153,6 +158,7 @@ private:
     gfx_backend_desc const *m_gfxbackend { nullptr }; // owned by gfx_renderer_factory
 
 	std::optional<network::manager> m_network;
+	network::catch_up_progress m_catchup;
 	DiagnosticChannel diagnostics;
     std::optional<headtrack> m_headtrack;
 };

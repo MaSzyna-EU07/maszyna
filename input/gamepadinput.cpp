@@ -184,6 +184,8 @@ gamepad_input::recall_bindings() {
         return false;
     }
 
+    m_deadzone = DefaultDeadzone;
+
     // build helper translation table
     auto const nametocommandmap { commandsByName() };
 
@@ -200,6 +202,18 @@ gamepad_input::recall_bindings() {
     return true;
 }
 
+void
+gamepad_input::recallDeadzone( cParser &Entry ) {
+
+    auto const deadzone { Entry.getToken<float>() };
+    if( deadzone >= 0.f && deadzone <= 0.9f ) {
+        m_deadzone = deadzone;
+    }
+    else {
+        WriteLog( "Gamepad dead zone has to be a number from 0 to 0.9" );
+    }
+}
+
 // takes the binding of an axis or of a button from its line, if the line holds one of a point the gamepad has
 void
 gamepad_input::recallBinding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator ) {
@@ -208,6 +222,10 @@ gamepad_input::recallBinding( cParser &Entry, std::unordered_map<std::string, us
 
     std::string bindingpoint {};
     Entry >> bindingpoint;
+    if( bindingpoint == "deadzone" ) {
+        recallDeadzone( Entry );
+        return;
+    }
     auto const [pointtype, pointindex]{ split_string_and_number( bindingpoint ) };
 
     // sanity checks, connected gamepad isn't guaranteed to have that many axes or buttons
@@ -223,13 +241,15 @@ gamepad_input::recallBinding( cParser &Entry, std::unordered_map<std::string, us
 
 void
 gamepad_input::bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const {
-    // one or more sets of: [modeIDX] input type, parameters
+    // one or more sets of: [modeIDX] [sensitivity X] input type, parameters
     // [optional] modeIDX associates the set with control mode IDX
+    // [optional] sensitivity X multiplies what the axis does in the sets after it, until the next modeIDX
     // input types:
     // -- range commandname IDX; axis value is passed as paramIDX of commandname
     // -- 3state commandname commandname; positive axis value issues first commandname, negative value issues second commandname
 
     int controlmode { -1 }; // unless stated otherwise the set will be associated with the default control mode
+    float sensitivity { 1.f };
 
     while( true == Entry.getTokens( 1, true, "\n\r\t " ) ) {
 
@@ -239,25 +259,37 @@ gamepad_input::bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<st
         if( auto const [ prefix, index ] { split_string_and_number( key ) }; prefix == "mode" ) {
             // indicate we'll be processing specified mode
             controlmode = index;
+            sensitivity = 1.f;
+            continue;
+        }
+        if( key == "sensitivity" ) {
+            if( auto const multiplier { Entry.getToken<float>() }; multiplier > 0.f && multiplier <= 100.f ) {
+                sensitivity = multiplier;
+            }
+            else {
+                WriteLog( "Gamepad binding for " + Point + " specified sensitivity which isn't a number above 0, up to 100" );
+            }
             continue;
         }
         // if we're still here handle the original key as binding type
         using enum gamepad_input::input_type;
         if( key == "3state" ) {
             // retrieve regular commands associated with the axis and mode
-            auto &[ type, command1, command2 ] { Axis.bindings[ controlmode ] };
-            type = threestate;
-            bind( { std::ref( command1 ), std::ref( command2 ) }, Entry, Translator, Point );
+            auto &binding { Axis.bindings[ controlmode ] };
+            binding.type = threestate;
+            binding.sensitivity = sensitivity;
+            bind( { std::ref( binding.command1 ), std::ref( binding.command2 ) }, Entry, Translator, Point );
         }
         else if( key == "value" || key == "value_invert" ) {
-            auto &[ type, command, parameter ] { Axis.bindings[ controlmode ] };
-            type = ( key == "value" ? value : value_invert );
-            bind( { std::ref( command ) }, Entry, Translator, Point );
+            auto &binding { Axis.bindings[ controlmode ] };
+            binding.type = ( key == "value" ? value : value_invert );
+            binding.sensitivity = sensitivity;
+            bind( { std::ref( binding.command1 ) }, Entry, Translator, Point );
             // handle remaining input type-specific parameter
             auto const paramidxname { Entry.getToken<std::string>() };
             // human-readable param index starts with 1, anything else than the second one is the first one
             auto const paramidx { paramidxname == "y" || paramidxname == "2" ? 1 : 0 };
-            parameter = static_cast<user_command>( paramidx );
+            binding.command2 = static_cast<user_command>( paramidx );
         }
         else {
             WriteLog( "Gamepad binding for " + Point + " specified unknown control type, \"" + key + "\"" );
@@ -327,7 +359,6 @@ gamepad_input::on_button( int const Button, int const Action ) {
             0,
             Action,
             // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-            // TODO: pass correct entity id once the missing systems are in place
             0 );
     }
 }
@@ -344,7 +375,7 @@ restsAtZero( user_command const Command ) {
 
 // the value of an axis passed with a command, scaled according to the type of the command
 double
-commandValue( float const State, float const Deadzone, bool const Invert, user_command const Command ) {
+commandValue( float const State, float const Deadzone, float const Sensitivity, bool const Invert, user_command const Command ) {
 
     double param { State };
     if( std::abs( param ) < Deadzone ) {
@@ -356,6 +387,7 @@ commandValue( float const State, float const Deadzone, bool const Invert, user_c
     if( param != 0.0 && Invert ) {
         param *= -1.0;
     }
+    param *= Sensitivity;
     switch( Command ) {
         using enum user_command;
         case viewturn: {
@@ -364,11 +396,11 @@ commandValue( float const State, float const Deadzone, bool const Invert, user_c
         case movehorizontal:
         case movehorizontalfast: {
             // these expect value in -1:1 range
-            return param;
+            return std::clamp( param, -1.0, 1.0 );
         }
         default: {
             // commands generally expect their parameter to be in 0:1 range
-            return param * 0.5 + 0.5;
+            return std::clamp( param, -1.0, 1.0 ) * 0.5 + 0.5;
         }
     }
 }
@@ -389,13 +421,12 @@ gamepad_input::process_axes() {
         auto const lookup { axis.bindings.find( m_mode ) };
         if( lookup == axis.bindings.end() ) { continue; }
 
-        auto const &[ inputtype, boundcommand1, boundcommand2 ] { lookup->second };
+        auto const &[ inputtype, boundcommand1, boundcommand2, sensitivity ] { lookup->second };
 
         switch( inputtype ) {
             using enum gamepad_input::input_type;
             case threestate: {
-                // TODO: separate multiplier for each mode, to allow different, customizable sensitivity for each control
-                auto const deltatime { Timer::GetDeltaTime() * 15.0 };
+                auto const deltatime { Timer::GetDeltaTime() * 15.0 * sensitivity };
                 if( axis.state >= 0.0f ) {
                     pushForward( axis, boundcommand1, boundcommand2, deltatime );
                 }
@@ -412,7 +443,7 @@ gamepad_input::process_axes() {
                 action = GLFW_PRESS;
                 // for this type boundcommand2 stores param index
                 auto &param { static_cast<int>( boundcommand2 ) == 0 ? param1 : param2 };
-                param = commandValue( axis.state, m_deadzone, inputtype == value_invert, boundcommand1 );
+                param = commandValue( axis.state, m_deadzone, sensitivity, inputtype == value_invert, boundcommand1 );
                 break;
             }
             default: {
@@ -433,7 +464,6 @@ gamepad_input::process_axes() {
                 param2,
                 std::get<2>( commandparams ),
                 // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-                // TODO: pass correct entity id once the missing systems are in place
                 0 );
             lastparams = std::tie( param1, param2 );
         }

@@ -541,6 +541,39 @@ TEST_CASE("utilities: the polish letters from 0xB2 on lose their marks in every 
 	CHECK(Bezogonkow("\xE8\xEC\x9A\xF9\xE1") == "cesua");
 }
 
+TEST_CASE("utilities: what each of the 256 bytes becomes without its marks") {
+	// win1250_to_ascii() makes the keys the stations are compared by, Bezogonkow() names of files and texts of the tracks:
+	// a byte which comes out otherwise is a station not found or a board without its picture
+	std::string const upper{"E?,?\"_++?%S<STZZ?`'\"\".--??s>stzz"
+	                        " ^^L$A|S^CS<--RZo\xB1,l'uP.,as>L\"lz"
+	                        "RAAAALCCCEEEEIIDDNNOOOOxRUUUUYTB"
+	                        "raaaalccceeeeiiddnnoooo-ruuuuyt?"};
+	REQUIRE(upper.size() == 0x80);
+	std::string const polish{"ACELNOSZZacelnoszz"};
+	for (auto value{0}; value < 0x100; ++value) {
+		CAPTURE(value);
+		std::string const byte(1, static_cast<char>(value));
+
+		// only the polish letters, everything else stays, the control characters too
+		auto ascii{byte};
+		win1250_to_ascii(ascii);
+		auto const letter{kWin1250.find(byte)};
+		CHECK(ascii == (letter == std::string::npos ? byte : polish.substr(letter, 1)));
+
+		// the whole upper half, and the control characters as spaces
+		auto expected{byte};
+		if (value >= 0x80) {
+			expected = upper.substr(static_cast<std::size_t>(value - 0x80), 1);
+		}
+		else if (value < 0x20) {
+			expected = " ";
+		}
+		CHECK(Bezogonkow(byte) == expected);
+		// an underscore of the text turns into a space when asked, one of the table (0x85) stays
+		CHECK(Bezogonkow(byte, true) == (byte == "_" ? " " : expected));
+	}
+}
+
 TEST_CASE("utilities: utf-8 is decoded into code points of one to four bytes") {
 	std::u32string decoded{U"old"};
 	REQUIRE(utf8_to_utf32("a\xC5\x82\xE2\x82\xAC\xF0\x9F\x98\x80", decoded));

@@ -2613,7 +2613,12 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		hints.emplace(hints.begin() + std::min<std::size_t>(1, hints.size()), "0-9", meaning);
 	if (All)
 	{
-		if (gizmo && m_gizmo_snap > 0.0f)
+		if (gizmo && m_gizmo_op == gizmo_operation::rotate)
+		{
+			if (EditorSettings.turn_step() > 0.0f)
+				hints.emplace_back("Ctrl", format(STR_C("gizmo turns by %.1f degrees"), EditorSettings.turn_step()));
+		}
+		else if (gizmo && m_gizmo_snap > 0.0f)
 			hints.emplace_back("Ctrl", format(STR_C("gizmo snaps by %.2f m"), m_gizmo_snap));
 		hints.emplace_back(editor_commands::key_text(editor_commands::command::tracks_split), "split the path under the cursor, a break of the grade at the height of the ground");
 		hints.emplace_back(editor_commands::key_text(editor_commands::command::top_view), "top view");

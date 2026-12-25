@@ -58,12 +58,7 @@ void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotate
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
-    if (evDone && iAnim >= 0)
-    { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
-        // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
-        TAnimModel::acAnimList.push_back(shared_from_this());
-        iAnim |= 0x80000000; // dodany do listy
-    }
+    moveUndrawn();
 }
 
 void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed)
@@ -75,6 +70,11 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
+    moveUndrawn();
+}
+
+void TAnimContainer::moveUndrawn()
+{
     if (evDone && iAnim >= 0)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
         // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
@@ -255,6 +255,25 @@ void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translat
 	}
 }
 
+part_motion TAnimContainer::Motion() const
+{
+	return {PoseKinds(), vRotateAngles, vDesiredAngles, fRotateSpeed, vTranslation, vTranslateTo, fTranslateSpeed};
+}
+
+void TAnimContainer::Motion(part_motion const &Motion)
+{
+	// the submodel gets them the next time the instance is drawn (PrepareModel())
+	iAnim = (iAnim & ~3) | (Motion.kinds & 3);
+	vRotateAngles = Motion.angles;
+	vDesiredAngles = Motion.angles_to;
+	fRotateSpeed = Motion.turn_speed;
+	vTranslation = Motion.shift;
+	vTranslateTo = Motion.shift_to;
+	fTranslateSpeed = Motion.shift_speed;
+	if (InMovement())
+		moveUndrawn();
+}
+
 bool TAnimContainer::InMovement() const
 { // czy trwa animacja - informacja dla obrotnicy
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;
@@ -300,9 +319,6 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
         }
     }
 
-// TODO: redo the random timer initialization
-//    fBlinkTimer = Random() * ( fOnTime + fOffTime );
-
     // the geometry of a scenery model may be streamed (modelstreaming)
     pModel = TModelsManager::GetModel( asName, false, true, 0, true );
     return pModel != nullptr;
@@ -342,6 +358,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     sm_summer_variant = nullptr;
     sm_autumn_variant = nullptr;
     iNumLights = 0;
+    m_skinschanged = {};
     if( true == Global.test.skip_assets() && false == ter ) {
         // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
         // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
@@ -405,7 +422,8 @@ bool TAnimModel::Load(cParser *parser, bool ter)
         void Light( int const Index, std::string const &Word ) const {
             if( Index < model.iNumLights ) {
                 // stan światła jest liczbą z ułamkiem
-                model.LightSet( Index, data_number::read_from<float>( Word, model.lsLights[ Index ], "the state of a light", parser, logtype::model ) );
+                // not LightSet(), which takes it for a light switched on just now
+                model.lsLights[ Index ] = data_number::read_from<float>( Word, model.lsLights[ Index ], "the state of a light", parser, logtype::model );
             }
         }
         void LightColour( int const Index, std::string const &Word ) const {
@@ -641,6 +659,27 @@ std::shared_ptr<TAnimContainer> TAnimModel::GetContainer(std::string const &Name
 	return AddContainer(Name);
 }
 
+namespace {
+
+// the time the lights blink by. in the editor the time of the simulation stands still: they go by the time of the frames drawn
+double lightClock() {
+
+    return Global.editor_open ? Timer::GetRenderTime() : Timer::GetTime();
+}
+
+// whether a light in the state goes on and off by itself
+bool blinks( float const State ) {
+
+    using enum TLightState;
+    float modeintegral;
+    float const modefractional = std::modf( std::abs( State ), &modeintegral );
+    auto const mode = static_cast<TLightState>( modeintegral );
+    if( mode == ls_Dark || mode == ls_Home ) { return false; } // light threshold modes don't use timers
+    return ( mode != ls_Off && mode != ls_On ) || modefractional >= 0.01f;
+}
+
+} // namespace
+
 // how long a light of the mode is on and off in each of its periods
 // interpretacja ułamka zależnie od typu
 // case ls_Off: ustalenie czasu migotania, t<1s (f>1Hz), np. 0.1 => t=0.1 (f=10Hz)
@@ -668,8 +707,8 @@ std::pair<float, float> TAnimModel::lightPeriod( TLightState const Mode, float c
     }
 }
 
-// moves the timer and the brightness of a light by the time of the frame
-void TAnimModel::animateLight( int const Light, double const Timedelta, bool const Transition ) {
+// moves the timer of a light by the time gone by, and its brightness by the time of the frame
+void TAnimModel::animateLight( int const Light, double const Timedelta, double const Elapsed, bool const Transition ) {
 
     using enum TLightState;
     float modeintegral;
@@ -680,9 +719,9 @@ void TAnimModel::animateLight( int const Light, double const Timedelta, bool con
     auto const [ ontime, offtime ] { lightPeriod( mode, modefractional ) };
     // Determine whether the light is currently on and update the timers
     bool on { mode == ls_On };
-    if( ( mode != ls_Off && mode != ls_On ) || modefractional >= 0.01f ) {
+    if( blinks( lsLights[ Light ] ) ) {
         float &timer { m_lighttimers[ Light ] };
-        timer = static_cast<float>( fmod( timer + Timedelta, ontime + offtime ) ); // 0..(ontime+offtime)
+        timer = static_cast<float>( fmod( timer + Elapsed, ontime + offtime ) ); // 0..(ontime+offtime)
         auto const time = static_cast<float>( fmod( timer + ( lsLights[ Light ] > 0.f ? 0.f : 0.5f ), ontime + offtime ) ); // time with correction for phase shift for negative light values
         on = time < ontime;
     }
@@ -700,6 +739,22 @@ void TAnimModel::animateLight( int const Light, double const Timedelta, bool con
     opacity = std::clamp( opacity, 0.f, 1.f );
 }
 
+void TAnimModel::spreadLights() {
+
+    // the same place gives the same moment in every run, and the lights of one instance keep theirs against each other
+    auto const &place { location() };
+    auto const spread { place.x * 0.6180339887 + place.z * 0.7548776662 };
+    auto const share { spread - std::floor( spread ) };
+    for( int idx = 0; idx < iNumLights; ++idx ) {
+        // the lights of a level crossing are switched on by events, all at once, and blink together
+        if( m_lightsswitched[ idx ] || false == blinks( lsLights[ idx ] ) ) { continue; }
+        float modeintegral;
+        float const modefractional = std::modf( std::abs( lsLights[ idx ] ), &modeintegral );
+        auto const [ ontime, offtime ] { lightPeriod( static_cast<TLightState>( modeintegral ), modefractional ) };
+        m_lighttimers[ idx ] = static_cast<float>( share * ( ontime + offtime ) );
+    }
+}
+
 // przeliczenie animacji - jednorazowo na klatkę
 void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     
@@ -711,9 +766,17 @@ void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     // drawn its lights take their current state at once, whether it came from the definition or from an event since:
     // a fade from 1 showed a light that is off as lit for a moment, the first time it came into view
     bool const transition { m_transition && m_lightsanimated };
+    if( false == m_lightsanimated ) {
+        spreadLights();
+    }
+    // the timers catch up with the frames the model wasn't drawn in: lights switched on together blink together, whichever of
+    // them the player had in sight
+    auto const now { lightClock() };
+    auto const elapsed { std::max( 0.0, now - m_lightclock ) };
+    m_lightclock = now;
 
     for( int idx = 0; idx < iNumLights; ++idx ) {
-        animateLight( idx, timedelta, transition );
+        animateLight( idx, timedelta, elapsed, transition );
     }
     m_lightsanimated = true;
 
@@ -783,15 +846,9 @@ void TAnimModel::prepareLight( int const Light ) const {
             auto const simulationhour { simulation::Time.data().wHour };
             state = darkEnough( lsLights[ Light ], ls_Home ) && ( simulationhour < 1 || simulationhour >= 5 );
         }
-        // crude as hell but for test will do :x
-        if( lit != nullptr ) {
-            lit->iVisible = state;
-            // TODO: set visibility for the entire submodel's children as well
-            lit->fVisible = m_lightopacities[ Light ];
-        }
-        if( dark != nullptr ) {
-            dark->iVisible = !state;
-        }
+        // whole, with the parts of the light: the submodels are shared, and another instance may have left them faded. the opacity
+        // isn't used, as these modes don't move it and it stays where the mode before left it, at none after a light switched off
+        showFaded( lit, dark, state ? 1.f : 0.f );
     }
     // potentially modify freespot colors
     if( lit != nullptr ) {
@@ -1065,6 +1122,11 @@ void TAnimModel::LightSet(int const n, float const v)
     if( ( n < 0 ) || ( n >= iMaxNumLights ) ) {
         return; // przekroczony zakres
     }
+    if( blinks( v ) && false == blinks( lsLights[ n ] ) ) {
+        // the period starts now, though the timer is moved on only when the model is drawn
+        m_lighttimers[ n ] = static_cast<float>( m_lightclock - lightClock() );
+        m_lightsswitched[ n ] = true;
+    }
     lsLights[ n ] = v;
 }
 
@@ -1096,7 +1158,9 @@ std::optional<std::tuple<float, float, std::optional<glm::vec3>> > TAnimModel::L
 
 void TAnimModel::SkinSet( int const Index, material_handle const Material ) {
 
-    m_materialdata.replacable_skins[ std::clamp( Index, 1, 4 ) ] = Material;
+    auto const skin { std::clamp( Index, 1, 4 ) };
+    m_materialdata.replacable_skins[ skin ] = Material;
+    m_skinschanged[ skin - 1 ] = true;
     // the instance stays in the bucket of its old skin set, where it would get the textures of the batch
     if( m_instanceable ) { ++s_instanceable_revoked; }
     m_instanceable = false;

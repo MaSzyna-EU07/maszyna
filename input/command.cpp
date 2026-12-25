@@ -9,12 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "input/command.h"
+#include "input/eventkeys.h"
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
+#include "world/Event.h"
 
 namespace simulation {
 
@@ -104,6 +106,16 @@ void command_queue::push_commands(const commands_map &commands) {
 void
 command_relay::post(user_command const Command, double const Param1, double const Param2,
                      int const Action, uint16_t Recipient, glm::vec3 Position, const std::string *Payload) const {
+
+    if( auto const eventkey { input::event_key( Command ) } ) {
+        input::press_event_key(
+            *eventkey, Action, Global.iPause != 0,
+            []( std::string const &Name ) -> std::string const * {
+                auto const *event { simulation::Events.FindEvent( Name ) };
+                return event != nullptr ? &event->name() : nullptr; },
+            [this]( auto const &...Arguments ) { post( Arguments... ); } );
+        return;
+    }
 
     auto const &command = simulation::Commands_descriptions[ static_cast<std::size_t>( Command ) ];
 

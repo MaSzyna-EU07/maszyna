@@ -1769,6 +1769,24 @@ bool eu07m_model_panel::open_cab()
 	return true;
 }
 
+namespace
+{
+
+// the rows of the list of the files which are seen; place is given the one clicked
+void modelFileRows(ImGuiListClipper const &clipper, std::vector<std::string> const &files, std::vector<std::size_t> const &found, std::function<void(std::string const &)> const &place)
+{
+	for (auto idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx)
+	{
+		auto const &file{files[found[static_cast<std::size_t>(idx)]]};
+		if (ImGui::Selectable(std::format("{}##file{}", file, idx).c_str()))
+		{
+			place(file);
+		}
+	}
+}
+
+} // namespace
+
 void eu07m_model_panel::render_insert()
 {
 	if (place_model == nullptr)
@@ -1803,14 +1821,7 @@ void eu07m_model_panel::render_insert()
 		clipper.Begin(static_cast<int>(m_found.size()));
 		while (clipper.Step())
 		{
-			for (auto idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx)
-			{
-				auto const &file{m_files[m_found[static_cast<std::size_t>(idx)]]};
-				if (ImGui::Selectable(std::format("{}##file{}", file, idx).c_str()))
-				{
-					place_model(file);
-				}
-			}
+			modelFileRows(clipper, m_files, m_found, place_model);
 		}
 	}
 	ImGui::EndChild();

@@ -8,8 +8,10 @@
 
 using light_engine_brake::Distributor;
 using light_engine_brake::IndependentBrake;
+using light_engine_brake::IndependentBrakeActs;
 using light_engine_brake::LightEngineSide;
 using light_engine_brake::Neighbour;
+using light_engine_brake::TakesIndependentBrake;
 using light_engine_brake::TrainBrakeActs;
 
 namespace {
@@ -69,6 +71,38 @@ TEST_CASE("light engine brake: an applied distributor counts as acting only with
 	// a control reservoir doesn't feed the cylinders: low, it's short of air, and the brake applied from it is weak
 	CHECK_FALSE(TrainBrakeActs(Distributor{4.0, true, true}, working));
 	CHECK_FALSE(TrainBrakeActs(Distributor{4.0, true, false}, working));
+}
+
+TEST_CASE("light engine brake: a vehicle with no independent brake takes the train brake") {
+	// eu07/maszyna#645: the AI moved the handle of a brake the vehicle doesn't have
+	CHECK_FALSE(IndependentBrakeActs(TLocalBrake::ManualBrake, TBrakeHandle::NoHandle));
+	CHECK_FALSE(IndependentBrakeActs(TLocalBrake::NoBrake, TBrakeHandle::NoHandle));
+	CHECK(IndependentBrakeActs(TLocalBrake::PneumaticBrake, TBrakeHandle::FD1));
+	CHECK(IndependentBrakeActs(TLocalBrake::PneumaticBrake, TBrakeHandle::Knorr));
+	CHECK(IndependentBrakeActs(TLocalBrake::HydraulicBrake, TBrakeHandle::NoHandle));
+	// a definition with the valve and without the LocalBrake key
+	CHECK(IndependentBrakeActs(TLocalBrake::NoBrake, TBrakeHandle::FD1));
+
+	CHECK_FALSE(TakesIndependentBrake(true, false, false, false));
+	CHECK(TakesIndependentBrake(true, false, false, true));
+	// the controller of induction motors brakes by itself
+	CHECK(TakesIndependentBrake(true, false, true, false));
+}
+
+TEST_CASE("light engine brake: a train and the pneumatic brake asked for take the train brake") {
+	for (auto const inductioncontroller : {false, true}) {
+		CAPTURE(inductioncontroller);
+		CHECK_FALSE(TakesIndependentBrake(false, false, inductioncontroller, true));
+		CHECK_FALSE(TakesIndependentBrake(true, true, inductioncontroller, true));
+	}
+}
+
+TEST_CASE("light engine brake: the locomotives of the game data have an independent brake which acts") {
+	for (auto const *name : {"eu04_v1/eu04-01", "4e_v1/4e"}) {
+		CAPTURE(name);
+		test::vehicle locomotive{test::definition::fiz(name)};
+		CHECK(IndependentBrakeActs(locomotive->brakes.config.localKind, locomotive->brakes.config.independentValveType));
+	}
 }
 
 TEST_CASE("light engine brake: the train brake acts all through an application with every distributor valve") {

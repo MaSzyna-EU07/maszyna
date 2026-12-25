@@ -1508,7 +1508,6 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 		    && false == converter.IsAllowed())
 	{
 		// NOTE: false means the relay is operational
-		// TODO: cleanup, flip the FuseFlag code to match other relays
 		// TODO: check whether the power is required, TBD, TODO: make it configurable?
 		reset |= converter.ResetOverloadRelay(lowvoltagepower);
 	}

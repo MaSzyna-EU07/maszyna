@@ -98,6 +98,94 @@ char const *combiner_of( comparison_pass const Pass ) {
     }
 }
 
+// draws whether an event of the given chance happens
+bool passes_chance( float const chance ) {
+
+    auto const randomroll { static_cast<float>( Random() ) };
+    WriteLog(
+        std::format( "Test: Random integer - [{:f}] / [{:f}] - {}",
+            randomroll, chance, randomroll > chance ? "Pass" : "Fail" ) );
+    return false == ( randomroll > chance );
+}
+
+// whether there's a vehicle on each of the tracks
+bool tracks_busy( std::vector<TTrack *> const &tracks ) {
+
+    auto trackbusyresult { true };
+    std::string trackbusylog { "Test: Track busy - " };
+    for( auto const *track : tracks ) {
+        if( true == track->IsEmpty() ) {
+            trackbusylog += "[" + track->name() + "]";
+            trackbusyresult = false;
+            break;
+        }
+        else {
+            auto const &vehicles { track->Dynamics };
+            if( trackbusylog.back() == ']' ) {
+                trackbusylog += ", ";
+            }
+            trackbusylog += "[" + vehicles.front()->asName + "] @ [" + track->name() + "]";
+        }
+    }
+
+    WriteLog(
+        trackbusylog
+        + " - "
+        + ( trackbusyresult ? "Pass" : "Fail" ) );
+    return trackbusyresult;
+}
+
+// whether there's no vehicle on any of the tracks
+bool tracks_free( std::vector<TTrack *> const &tracks ) {
+
+    auto trackfreeresult { true };
+    std::string trackfreelog{ "Test: Track free - " };
+    for( auto const *track : tracks ) {
+        if( false == track->IsEmpty() ) {
+            auto const &vehicles { track->Dynamics };
+            trackfreelog += "[" + vehicles.front()->asName + "] @ [" + track->name() + "] - ";
+            trackfreeresult = false;
+            break;
+        }
+    }
+
+    WriteLog(
+        trackfreelog
+        + ( trackfreeresult ? "Pass" : "Fail" ) );
+    return trackfreeresult;
+}
+
+// the entry of the log on a comparison of the cell with the conditions (basic_event::event_conditions) and its result
+template <typename Conditions>
+std::string comparison_log( Conditions const &conditions, TMemCell const &cell, bool const result ) {
+
+    auto const *combiner { combiner_of( conditions.memcompare_pass ) };
+
+    std::string comparisonlog = "Test: MemCompare - " + cell.name() + " - ";
+
+    comparisonlog +=
+        ( TestFlag( conditions.flags, basic_event::flags::text ) ?
+            "[" + cell.Text() + "] " + to_string( conditions.memcompare_text_operator ) + " [" + conditions.memcompare_text + "]" :
+            "[*]" )
+        + combiner;
+
+    comparisonlog +=
+        ( TestFlag( conditions.flags, basic_event::flags::value1 ) ?
+            "[" + to_string( cell.Value1(), 2 ) + "] " + to_string( conditions.memcompare_value1_operator ) + " [" + to_string( conditions.memcompare_value1, 2 ) + "]" :
+            "[*]" )
+        + combiner;
+
+    comparisonlog +=
+        ( TestFlag( conditions.flags, basic_event::flags::value2 ) ?
+            "[" + to_string( cell.Value2(), 2 ) + "] " + to_string( conditions.memcompare_value2_operator ) + " [" + to_string( conditions.memcompare_value2, 2 ) + "]" :
+            "[*]" )
+        + " - ";
+
+    comparisonlog += result ? "Pass" : "Fail";
+
+    return comparisonlog;
+}
+
 } // namespace
 
 bool
@@ -107,61 +195,17 @@ basic_event::event_conditions::test() const {
         return true; // bezwarunkowo
     }
     // if there's conditions, check them
-    if( flags & flags::probability ) {
-        auto const randomroll { static_cast<float>( Random() ) };
-        WriteLog(
-            std::format( "Test: Random integer - [{:f}] / [{:f}] - {}",
-                randomroll, chance, randomroll > chance ? "Pass" : "Fail" ) );
-        if( randomroll > chance ) {
-            return false;
-        }
+    if( flags & flags::probability
+     && false == passes_chance( chance ) ) {
+        return false;
     }
-    if( flags & flags::track_busy ) {
-        auto trackbusyresult { true };
-        std::string trackbusylog { "Test: Track busy - " };
-        for( auto const *track : tracks ) {
-            if( true == track->IsEmpty() ) {
-                trackbusylog += "[" + track->name() + "]";
-                trackbusyresult = false;
-                break;
-            }
-            else {
-                auto const &vehicles { track->Dynamics };
-                if( trackbusylog.back() == ']' ) {
-                    trackbusylog += ", ";
-                }
-                trackbusylog += "[" + vehicles.front()->asName + "] @ [" + track->name() + "]";
-            }
-        }
-
-        WriteLog(
-            trackbusylog
-            + " - "
-            + ( trackbusyresult ? "Pass" : "Fail" ) );
-
-        if( false == trackbusyresult ) {
-            return false;
-        }
+    if( flags & flags::track_busy
+     && false == tracks_busy( tracks ) ) {
+        return false;
     }
-    if( flags & flags::track_free ) {
-        auto trackfreeresult { true };
-        std::string trackfreelog{ "Test: Track free - " };
-        for( auto const *track : tracks ) {
-            if( false == track->IsEmpty() ) {
-                auto const &vehicles { track->Dynamics };
-                trackfreelog += "[" + vehicles.front()->asName + "] @ [" + track->name() + "] - ";
-                trackfreeresult = false;
-                break;
-            }
-        }
-
-        WriteLog(
-            trackfreelog
-            + ( trackfreeresult ? "Pass" : "Fail" ) );
-
-        if( false == trackfreeresult ) {
-            return false;
-        }
+    if( flags & flags::track_free
+     && false == tracks_free( tracks ) ) {
+        return false;
     }
     if( flags & ( flags::text | flags::value1 | flags::value2 ) ) {
         // porównanie wartości
@@ -177,31 +221,7 @@ basic_event::event_conditions::test() const {
                     memcompare_text_operator, memcompare_value1_operator, memcompare_value2_operator,
                     memcompare_pass );
 
-            auto const *combiner { combiner_of( memcompare_pass ) };
-
-            std::string comparisonlog = "Test: MemCompare - " + cell->name() + " - ";
-
-            comparisonlog +=
-                ( TestFlag( flags, flags::text ) ?
-                    "[" + cell->Text() + "] " + to_string( memcompare_text_operator ) + " [" + memcompare_text + "]" :
-                    "[*]" )
-                + combiner;
-
-            comparisonlog +=
-                ( TestFlag( flags, flags::value1 ) ?
-                    "[" + to_string( cell->Value1(), 2 ) + "] " + to_string( memcompare_value1_operator ) + " [" + to_string( memcompare_value1, 2 ) + "]" :
-                    "[*]" )
-                + combiner;
-
-            comparisonlog +=
-                ( TestFlag( flags, flags::value2 ) ?
-                    "[" + to_string( cell->Value2(), 2 ) + "] " + to_string( memcompare_value2_operator ) + " [" + to_string( memcompare_value2, 2 ) + "]" :
-                    "[*]" )
-                + " - ";
-
-            comparisonlog += comparisonresult ? "Pass" : "Fail";
-
-            WriteLog( comparisonlog );
+            WriteLog( comparison_log( *this, *cell, comparisonresult ) );
 
             if( false == comparisonresult ) {
                 return false;
@@ -904,7 +924,6 @@ copyvalues_event::run_() {
         + ( m_input.flags & flags::text ? m_input.data_text : "X" ) + "] ["
         + ( m_input.flags & flags::value1 ? to_string( m_input.data_value_1, 2 ) : "X" ) + "] ["
         + ( m_input.flags & flags::value2 ? to_string( m_input.data_value_2, 2 ) : "X" ) + "]" );
-    // TODO: dump status of target cells after the operation
     for( auto &target : m_targets ) {
         auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
@@ -977,6 +996,177 @@ whois_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     }
 }
 
+namespace {
+
+// the driver who knows of the consist of the vehicle: the one in charge in it, or the one the vehicle belongs to
+TController * reporting_driver( TDynamicObject const &vehicle ) {
+
+    return (
+        vehicle.Mechanik != nullptr && vehicle.Mechanik->primary() ?
+            vehicle.Mechanik :
+            vehicle.ctOwner );
+}
+
+// the parts of the cell the parameter of whois has written
+int cell_parts( unsigned int const parameter ) {
+
+    using enum basic_event::flags;
+    return static_cast<int>( parameter & ( text | value1 | value2 ) );
+}
+
+// +48
+void report_station_after_next( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
+
+    // the timetable entry one past the next stop, and whether the train stops there
+    auto const *owner { reporting_driver( vehicle ) };
+    auto const *entry { (
+        owner != nullptr ?
+            &owner->TrainTimetable().TimeTableEntryAhead( 1 ) :
+            nullptr ) };
+    auto const aheadname { ( entry != nullptr ? entry->StationName : "none" ) };
+    auto const aheadstop { ( entry != nullptr && entry->Ah >= 0 ? 1 : 0 ) };
+
+    cell.UpdateValues(
+        aheadname, // station after the next one
+        0, // unused
+        aheadstop, // stop there or passthrough
+        cell_parts( parameter ) );
+
+    WriteLog(
+        std::format( "Type: WhoIs ({}) - [station after next: {}], [X], [stop there: {}]",
+            parameter, aheadname, aheadstop != 0 ? "yes" : "no" ) );
+}
+
+// +40, next station name
+void report_next_station( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
+
+    auto const *owner { reporting_driver( vehicle ) };
+    auto const nextstop { (
+        owner != nullptr ?
+            owner->TrainTimetable().NextStop() :
+            "none" ) };
+    auto const isstop { (
+        owner != nullptr && owner->IsStop() ?
+            1 :
+            0 ) }; // 1, gdy ma tu zatrzymanie
+
+    cell.UpdateValues(
+        nextstop, // next station name
+        0, // unused
+        isstop, // stop at next station or passthrough
+        cell_parts( parameter ) );
+
+    WriteLog(
+        std::format( "Type: WhoIs ({}) - [next station: {}], [X], [stop at next station: {}]",
+            parameter, nextstop, isstop != 0 ? "yes" : "no" ) );
+}
+
+// +32, vehicle name
+void report_vehicle_name( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
+
+    cell.UpdateValues(
+        vehicle.asName, // vehicle name
+        0, // unused
+        0, // unused
+        cell_parts( parameter ) );
+
+    WriteLog(
+        std::format( "Type: WhoIs ({}) - [name: {}], [X], [X]",
+            parameter, vehicle.asName ) );
+}
+
+// +24, jeśli typ pojazdu
+void report_vehicle_type( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
+
+    // TODO: define and recognize individual request types
+    auto const *owner { reporting_driver( vehicle ) };
+    auto const consistbrakelevel { (
+        owner != nullptr ?
+            owner->BrakesReleaseLevel() :
+            -1.0 ) };
+    auto const collisiondistance { (
+        owner != nullptr ?
+            owner->TrackObstacle() :
+            -1.0 ) };
+
+    cell.UpdateValues(
+        vehicle.physics->TypeName, // typ pojazdu
+        consistbrakelevel,
+        collisiondistance,
+        cell_parts( parameter ) );
+
+    WriteLog(
+        std::format( "Type: WhoIs ({}) - [type: {}], [consist brake level: {}], [obstacle distance: {} m]",
+            parameter, vehicle.physics->TypeName, to_string( consistbrakelevel, 2 ), to_string( collisiondistance, 2 ) ) );
+}
+
+// +16, jeśli parametry ładunku
+void report_vehicle_load( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
+
+    cell.UpdateValues(
+        vehicle.physics->LoadType.name, // nazwa ładunku
+        vehicle.physics->LoadAmount(), // aktualna ilość
+        vehicle.physics->MaxLoad(), // maksymalna ilość
+        cell_parts( parameter ) );
+
+    WriteLog(
+        std::format( "Type: WhoIs ({}) - [load type: {}], [current load: {}], [max load: {}]",
+            parameter, vehicle.physics->LoadType.name, to_string( vehicle.physics->LoadAmount(), 2 ), to_string( vehicle.physics->MaxLoad(), 2 ) ) );
+}
+
+// +8, jeśli miejsce docelowe pojazdu
+void report_destination( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
+
+    cell.UpdateValues(
+        vehicle.asDestination, // adres docelowy
+        vehicle.DirectionGet(), // kierunek pojazdu względem czoła składu (1=zgodny,-1=przeciwny)
+        vehicle.physics->Power, // moc pojazdu silnikowego: 0 dla wagonu
+        cell_parts( parameter ) );
+
+    WriteLog(
+        std::format( "Type: WhoIs ({}) - [destination: {}], [direction: {}], [engine power: {}]",
+            parameter, vehicle.asDestination, vehicle.DirectionGet(), to_string( vehicle.physics->Power, 2 ) ) );
+}
+
+// +0
+void report_train( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter ) {
+
+    // same owner selection as in the other reports above: fall back to
+    // the consist's controlling vehicle if the activator itself isn't one (e.g. a wagon
+    // triggered the event ahead of its locomotive) - +0 used to require the activator's
+    // own Mechanik and silently produce nothing for a wagon-triggered whois
+    auto const *owner { reporting_driver( vehicle ) };
+    if( owner != nullptr ) {
+        cell.UpdateValues(
+            owner->TrainName(),
+            owner->StationCount() - owner->StationIndex(), // ile przystanków do końca
+            owner->IsStop() ?
+                1 :
+                0, // 1, gdy ma tu zatrzymanie
+            cell_parts( parameter ) );
+        WriteLog(
+            std::format( "Type: WhoIs ({}) - [train: {}], [stations left: {}], [stop at next station: {}]",
+                parameter, owner->TrainName(), owner->StationCount() - owner->StationIndex(), owner->IsStop() ? "yes" : "no" ) );
+    }
+}
+
+// writes what whois with the parameter asks of the vehicle into the cell
+void report_vehicle( TMemCell &cell, TDynamicObject const &vehicle, unsigned int const parameter, whois::question const question ) {
+
+    using enum whois::question;
+    switch( question ) {
+        case station_after_next: { report_station_after_next( cell, vehicle, parameter ); break; }
+        case next_station: { report_next_station( cell, vehicle, parameter ); break; }
+        case vehicle_name: { report_vehicle_name( cell, vehicle, parameter ); break; }
+        case vehicle_type: { report_vehicle_type( cell, vehicle, parameter ); break; }
+        case vehicle_load: { report_vehicle_load( cell, vehicle, parameter ); break; }
+        case destination: { report_destination( cell, vehicle, parameter ); break; }
+        default: { report_train( cell, vehicle, parameter ); break; }
+    }
+}
+
+} // namespace
+
 // run() subclass details
 void
 whois_event::run_() {
@@ -1002,147 +1192,7 @@ whois_event::run_() {
         // +16: load type, load amount, max load amount
         // +8: destination, direction, engine power
         // +0: train name, station count, stop on next station
-        if( question == whois::question::station_after_next ) {
-            // +48
-            // the timetable entry one past the next stop, and whether the train stops there
-            auto const *owner { (
-                m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
-                    m_activator->Mechanik :
-                    m_activator->ctOwner ) };
-            auto const *entry { (
-                owner != nullptr ?
-                    &owner->TrainTimetable().TimeTableEntryAhead( 1 ) :
-                    nullptr ) };
-            auto const aheadname { ( entry != nullptr ? entry->StationName : "none" ) };
-            auto const aheadstop { ( entry != nullptr && entry->Ah >= 0 ? 1 : 0 ) };
-
-            targetcell->UpdateValues(
-                aheadname, // station after the next one
-                0, // unused
-                aheadstop, // stop there or passthrough
-                m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
-
-            WriteLog(
-                std::format( "Type: WhoIs ({}) - [station after next: {}], [X], [stop there: {}]",
-                    m_input.flags, aheadname, aheadstop != 0 ? "yes" : "no" ) );
-        }
-        else if( question == whois::question::next_station || question == whois::question::vehicle_name ) {
-            // +32 or +40
-            // next station name
-            if( question == whois::question::next_station ) {
-                auto const *owner { (
-                    m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
-                        m_activator->Mechanik :
-                        m_activator->ctOwner ) };
-                auto const nextstop { (
-                    owner != nullptr ?
-                        owner->TrainTimetable().NextStop() :
-                        "none" ) };
-                auto const isstop { (
-                    owner != nullptr && owner->IsStop() ?
-                        1 :
-                        0 ) }; // 1, gdy ma tu zatrzymanie
-
-                targetcell->UpdateValues(
-                    nextstop, // next station name
-                    0, // unused
-                    isstop, // stop at next station or passthrough
-                    m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
-
-                WriteLog(
-                    std::format( "Type: WhoIs ({}) - [next station: {}], [X], [stop at next station: {}]",
-                        m_input.flags, nextstop, isstop != 0 ? "yes" : "no" ) );
-            }
-            // vehicle name
-            else {
-                targetcell->UpdateValues(
-                    m_activator->asName, // vehicle name
-                    0, // unused
-                    0, // unused
-                    m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
-
-                WriteLog(
-                    std::format( "Type: WhoIs ({}) - [name: {}], [X], [X]",
-                        m_input.flags, m_activator->asName ) );
-            }
-        }
-        else if( question == whois::question::vehicle_type || question == whois::question::vehicle_load ) {
-            // +16 or +24
-            // jeśli pytanie o ładunek
-            if( question == whois::question::vehicle_type ) {
-                // jeśli typ pojazdu
-                // TODO: define and recognize individual request types
-                auto const owner { (
-                    m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
-                        m_activator->Mechanik :
-                        m_activator->ctOwner ) };
-                auto const consistbrakelevel { (
-                    owner != nullptr ?
-                        owner->BrakesReleaseLevel() :
-                        -1.0 ) };
-                auto const collisiondistance { (
-                    owner != nullptr ?
-                        owner->TrackObstacle() :
-                        -1.0 ) };
-
-                targetcell->UpdateValues(
-                    m_activator->physics->TypeName, // typ pojazdu
-                    consistbrakelevel,
-                    collisiondistance,
-                    m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
-
-                WriteLog(
-                    std::format( "Type: WhoIs ({}) - [type: {}], [consist brake level: {}], [obstacle distance: {} m]",
-                        m_input.flags, m_activator->physics->TypeName, to_string( consistbrakelevel, 2 ), to_string( collisiondistance, 2 ) ) );
-            }
-            else {
-                // jeśli parametry ładunku
-                targetcell->UpdateValues(
-                    m_activator->physics->LoadType.name, // nazwa ładunku
-                    m_activator->physics->LoadAmount(), // aktualna ilość
-                    m_activator->physics->MaxLoad(), // maksymalna ilość
-                    m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
-
-                WriteLog(
-                    std::format( "Type: WhoIs ({}) - [load type: {}], [current load: {}], [max load: {}]",
-                        m_input.flags, m_activator->physics->LoadType.name, to_string( m_activator->physics->LoadAmount(), 2 ), to_string( m_activator->physics->MaxLoad(), 2 ) ) );
-            }
-        }
-        // +8
-        else if( question == whois::question::destination ) { // jeśli miejsce docelowe pojazdu
-            targetcell->UpdateValues(
-                m_activator->asDestination, // adres docelowy
-                m_activator->DirectionGet(), // kierunek pojazdu względem czoła składu (1=zgodny,-1=przeciwny)
-                m_activator->physics->Power, // moc pojazdu silnikowego: 0 dla wagonu
-                m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
-
-            WriteLog(
-                std::format( "Type: WhoIs ({}) - [destination: {}], [direction: {}], [engine power: {}]",
-                    m_input.flags, m_activator->asDestination, m_activator->DirectionGet(), to_string( m_activator->physics->Power, 2 ) ) );
-        }
-        // +0
-        else {
-            // same owner selection as the +8/+16/+24/+32/+40/+48 branches above: fall back to
-            // the consist's controlling vehicle if the activator itself isn't one (e.g. a wagon
-            // triggered the event ahead of its locomotive) - +0 used to require the activator's
-            // own Mechanik and silently produce nothing for a wagon-triggered whois
-            auto const *owner { (
-                m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
-                    m_activator->Mechanik :
-                    m_activator->ctOwner ) };
-            if( owner != nullptr ) {
-                targetcell->UpdateValues(
-                    owner->TrainName(),
-                    owner->StationCount() - owner->StationIndex(), // ile przystanków do końca
-                    owner->IsStop() ?
-                        1 :
-                        0, // 1, gdy ma tu zatrzymanie
-                    m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
-                WriteLog(
-                    std::format( "Type: WhoIs ({}) - [train: {}], [stations left: {}], [stop at next station: {}]",
-                        m_input.flags, owner->TrainName(), owner->StationCount() - owner->StationIndex(), owner->IsStop() ? "yes" : "no" ) );
-            }
-        }
+        report_vehicle( *targetcell, *m_activator, m_input.flags, question );
     }
 }
 
@@ -1797,6 +1847,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         Input >> m_animationsubmodel;
         // animation type, previously held in param 0
         m_animationtype = 8;
+        ErrorLog( std::format( R"(Bad event: "{}" (type: {}) uses the digital animation, which isn't supported: submodel "{}" won't move)", m_name, type(), m_animationsubmodel ) );
         Input.getTokens( 4 );
         // animation params, previously held in param 1, 2, 3, 4
         Input
@@ -1901,7 +1952,7 @@ animation_event::run_() {
 				    m_animationparams[ 3 ] );
 				break;
 		    }
-			// TODO: implement digital mode
+			// the digital mode (8) isn't supported, the log told so when the event was read
 		    default: {
 			    break;
 		    }
@@ -2429,6 +2480,7 @@ visible_event::run_() {
         if( targetnode == nullptr ) { continue; }
         // event effect code
         targetnode->visible( m_visible );
+        targetnode->m_shownbyevent = m_visible;
     }
 }
 
@@ -2553,7 +2605,8 @@ message_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 // run() subclass details
 void
 message_event::run_() {
-    // TODO: implement
+    // TODO: show it to the player
+    WriteLog( "Type: Message - [" + m_message + "], in the log only, as showing it on the screen isn't supported" );
 }
 
 // export_as_text() subclass details
@@ -3175,6 +3228,38 @@ event_manager::InitLaunchers() {
     InitLaunchers( { 0, 0 } );
 }
 
+namespace {
+
+// finds the memory cell the conditions of the launcher go by
+void bind_memory_cell( TEventLauncher &launcher ) {
+
+    if( launcher.iCheckMask == 0 ) { return; }
+
+    if( launcher.asMemCellName != "none" ) {
+        // jeśli jest powiązana komórka pamięci
+        launcher.MemCell = simulation::Memory.find( launcher.asMemCellName );
+        if( launcher.MemCell == nullptr ) {
+            ErrorLog( "Bad scenario: event launcher \"" + launcher.name() + "\" can't find memcell \"" + launcher.asMemCellName + "\"" );
+        }
+    }
+    else {
+        launcher.MemCell = nullptr;
+    }
+}
+
+// finds the event of the given name of the launcher, one of its two
+void bind_launcher_event( event_manager const &events, TEventLauncher const &launcher, std::string const &eventname, basic_event *&event ) {
+
+    if( eventname == "none" ) { return; }
+
+    event = simulation::Events.FindEvent( eventname );
+    if( event == nullptr && false == events.is_deferred( eventname ) ) {
+        ErrorLog( "Bad scenario: event launcher \"" + launcher.name() + "\" can't find event \"" + eventname + "\"" );
+    }
+}
+
+} // namespace
+
 void
 event_manager::InitLaunchers( std::pair<std::size_t, std::size_t> const First ) {
 
@@ -3188,33 +3273,10 @@ event_manager::InitLaunchers( std::pair<std::size_t, std::size_t> const First ) 
         for( auto index { first }; index < launchers.size(); ++index ) {
             auto *launcher { launchers[ index ] };
 
-            if( launcher->iCheckMask != 0 ) {
-                if( launcher->asMemCellName != "none" ) {
-                    // jeśli jest powiązana komórka pamięci
-                    launcher->MemCell = simulation::Memory.find( launcher->asMemCellName );
-                    if( launcher->MemCell == nullptr ) {
-                        ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find memcell \"" + launcher->asMemCellName + "\"" );
-                    }
-                }
-                else {
-                    launcher->MemCell = nullptr;
-                }
-            }
-
+            bind_memory_cell( *launcher );
             // an event in a region of the logic not loaded yet is bound when the region loads (release_deferred())
-            if( launcher->asEvent1Name != "none" ) {
-                launcher->Event1 = simulation::Events.FindEvent( launcher->asEvent1Name );
-                if( launcher->Event1 == nullptr && false == is_deferred( launcher->asEvent1Name ) ) {
-                    ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find event \"" + launcher->asEvent1Name + "\"" );
-                }
-            }
-
-            if( launcher->asEvent2Name != "none" ) {
-                launcher->Event2 = simulation::Events.FindEvent( launcher->asEvent2Name );
-                if( launcher->Event2 == nullptr && false == is_deferred( launcher->asEvent2Name ) ) {
-                    ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find event \"" + launcher->asEvent2Name + "\"" );
-                }
-            }
+            bind_launcher_event( *this, *launcher, launcher->asEvent1Name, launcher->Event1 );
+            bind_launcher_event( *this, *launcher, launcher->asEvent2Name, launcher->Event2 );
         }
     }
 }

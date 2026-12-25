@@ -25,6 +25,10 @@ struct PresetKeyboard : driverkeyboard_input
 		driverkeyboard_input::default_bindings();
 		loaded = recall_bindings(path);
 		yield_default(user_command::flashlighttoggle);
+		for (auto command{static_cast<int>(user_command::eventkey0)}; command <= static_cast<int>(user_command::eventkey9); ++command)
+		{
+			yield_default(static_cast<user_command>(command));
+		}
 		bind();
 	}
 
@@ -69,7 +73,6 @@ std::map<int, std::string> reservedKeys()
 	std::map<int, std::string> reserved;
 	for (int digit{GLFW_KEY_0}; digit <= GLFW_KEY_9; ++digit)
 	{
-		reserved.try_emplace(digit | shift, "the event keyctrl0N of the scenery");
 		reserved.try_emplace(digit | control, "a camera of the free fly mode");
 	}
 	for (int const bracket : {GLFW_KEY_LEFT_BRACKET, GLFW_KEY_RIGHT_BRACKET})
@@ -196,8 +199,10 @@ TEST_CASE("macbook keyboard preset: the keys of the driving commands give them")
 	CHECK(keyboard.pressed({}, GLFW_KEY_D) == reverserincrease);
 	CHECK(keyboard.pressed({}, GLFW_KEY_SPACE) == alerteracknowledge);
 	CHECK(keyboard.pressed({}, GLFW_KEY_A) == hornlowactivate);
-	// Shift+digit is left to the events of the scenery
-	CHECK(keyboard.pressed({shiftKey}, GLFW_KEY_1) == none);
+	// the preset leaves Shift+digit to the events of the scenery
+	CHECK(keyboard.pressed({shiftKey}, GLFW_KEY_0) == eventkey0);
+	CHECK(keyboard.pressed({shiftKey}, GLFW_KEY_1) == eventkey1);
+	CHECK(keyboard.pressed({shiftKey}, GLFW_KEY_9) == eventkey9);
 }
 
 TEST_CASE("keyboard bindings: saved and read back, they are the same, entries without a description too")

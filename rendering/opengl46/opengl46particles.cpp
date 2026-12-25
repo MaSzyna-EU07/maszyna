@@ -12,8 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <cstddef>
+#include <span>
 
 #include "rendering/particles.h"
+#include "rendering/common/particlecap.h"
 #include "rendering/openglcamera.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
@@ -36,7 +38,7 @@ opengl46_particles::update( opengl_camera const &Camera ) {
 
 	m_particlevertices.clear();
 	// build a list of visible smoke sources
-	// NOTE: arranged by distance to camera, if we ever need sorting and/or total amount cap-based culling
+	// NOTE: arranged by distance to camera: over the cap on the particles of a view the nearest ones are drawn
 	std::multimap<float, smoke_source const &> sources;
 
 	for( auto const &source : simulation::Particles.sequence() ) {
@@ -51,21 +53,19 @@ opengl46_particles::update( opengl_camera const &Camera ) {
 
 	// build billboard data for particles from visible sources
 	auto const camerarotation { glm::mat3( Camera.modelview() ) };
+	auto const shares { particle_cap::NearestFirst( sources, particle_cap::MOST_PARTICLES ) };
+	m_particlevertices.reserve( particle_cap::Total( shares ) * billboard_vertices.size() );
 	particle_vertex vertex;
-	for( auto const &[sourcekey, sourcedata] : sources ) {
+	for( auto const &[source, count] : shares ) {
 
+		auto const &sourcedata { *source };
 		auto const particlecolor {
 			glm::clamp(
 			    sourcedata.color()
 			    * ( glm::vec3 { Global.DayLight.ambient }
                 + 0.35f * glm::vec3{ Global.DayLight.diffuse } ) * simulation::Environment.light_intensity(),
 			    glm::vec3{ 0.f }, glm::vec3{ 1.f } ) };
-		auto const &particles { sourcedata.sequence() };
-		// GE#623: put sanity cap on the overall amount of particles that can be drawn
-		auto const sizestep { 256.0 * billboard_vertices.size() };
-		m_particlevertices.reserve(
-		    static_cast<std::size_t>( sizestep * std::ceil( static_cast<double>(m_particlevertices.size()) + ( static_cast<double>(particles.size() * billboard_vertices.size()) ) / sizestep ) ) );
-		for( auto const &particle : particles ) {
+		for( auto const &particle : std::span { sourcedata.sequence() }.first( count ) ) {
 			// GE#623: particle color support
 			vertex.color[ 0 ] = particlecolor.r;
 			vertex.color[ 1 ] = particlecolor.g;

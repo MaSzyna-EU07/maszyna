@@ -131,7 +131,7 @@ void flip_dxt45_block(struct dxt45_block *block)
  * @param	width	image width in pixels
  * @param	height	image height in pixels
  */
-void flip_dxt1_image(void *data, int width, int height)
+void flip_dxt1_image(char *data, int width, int height)
 {
 	struct dxt1_block temp1;
 	struct dxt1_block temp2;
@@ -160,7 +160,7 @@ void flip_dxt1_image(void *data, int width, int height)
  * @param	width	image width in pixels
  * @param	height	image height in pixels
  */
-void flip_dxt23_image(void *data, int width, int height)
+void flip_dxt23_image(char *data, int width, int height)
 {
 	struct dxt23_block temp1;
 	struct dxt23_block temp2;
@@ -189,7 +189,7 @@ void flip_dxt23_image(void *data, int width, int height)
  * @param	width	image width in pixels
  * @param	height	image height in pixels
  */
-void flip_dxt45_image(void *data, int width, int height)
+void flip_dxt45_image(char *data, int width, int height)
 {
 	struct dxt45_block temp1;
 	struct dxt45_block temp2;

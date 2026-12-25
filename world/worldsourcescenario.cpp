@@ -50,10 +50,10 @@ Value text(std::string_view const word) {
 	return world_source_record::TextValue(std::string{word});
 }
 Value real(std::string_view const word) {
-	return world_source_record::RealValue(world_source_record::ReadReal(word));
+	return world_source_record::NumberValue(word);
 }
 Value integer(std::string_view const word) {
-	return world_source_record::WholeValue(world_source_record::ReadInteger(word));
+	return world_source_record::NumberValue(word, true);
 }
 Value flag(bool const set) {
 	return world_source_record::WholeValue(set ? 1 : 0);
@@ -172,8 +172,8 @@ constexpr std::array time_forms{Form{"time", time_fields}};
 // the hour and the minute of a word h:mm, as the game reads it (by the digits around the colon); false for another word
 bool clockOf(std::string_view const word, std::int64_t &hour, std::int64_t &minute) {
 	auto const colon{word.find(':')};
-	auto const digits{[](std::string_view const part) { return false == part.empty() && part.size() < 9 && std::ranges::all_of(part, [](char const letter) { return letter >= '0' && letter <= '9'; }); }};
-	if (colon == std::string_view::npos || false == digits(word.substr(0, colon)) || false == digits(word.substr(colon + 1)))
+	if (auto const digits{[](std::string_view const part) { return false == part.empty() && part.size() < 9 && std::ranges::all_of(part, [](char const letter) { return letter >= '0' && letter <= '9'; }); }};
+	    colon == std::string_view::npos || false == digits(word.substr(0, colon)) || false == digits(word.substr(colon + 1)))
 		return false;
 	hour = world_source_record::ReadInteger(word.substr(0, colon));
 	minute = world_source_record::ReadInteger(word.substr(colon + 1));
@@ -210,8 +210,7 @@ std::vector<std::string> timeWords(Record const &record) {
 // the time as the game reads it, 8:05 the same as 08:05
 std::string timeCanonical(Record const &, std::size_t const place, std::string_view const word) {
 	std::int64_t hour{0};
-	std::int64_t minute{0};
-	if (place == 1 && clockOf(word, hour, minute))
+	if (std::int64_t minute{0}; place == 1 && clockOf(word, hour, minute))
 		return clockWord(hour, minute);
 	return std::string{word};
 }
@@ -327,10 +326,12 @@ constexpr std::array test_forms{Form{"test", old_fields}};
 // whether a part of the word between its ';' is the end word
 bool endsInParts(std::string_view const word, std::string_view const end) {
 	auto rest{word};
-	for (auto split{rest.find(';')}; split != std::string_view::npos; split = rest.find(';')) {
+	auto split{rest.find(';')};
+	while (split != std::string_view::npos) {
 		if (isWord(rest.substr(0, split), end))
 			return true;
 		rest.remove_prefix(split + 1);
+		split = rest.find(';');
 	}
 	return isWord(rest, end);
 }
@@ -350,7 +351,7 @@ template <std::string_view const &End> std::string readOld(std::vector<std::stri
 }
 
 template <std::string_view const &Keyword, std::string_view const &End> std::vector<std::string> oldWords(Record const &record) {
-	std::vector<std::string> words{std::string{Keyword}};
+	std::vector words{std::string{Keyword}};
 	pushAll(record.values[0], words);
 	words.emplace_back(End);
 	return words;
@@ -516,8 +517,7 @@ std::string readVehicle(std::vector<std::string> const &words, Record &record, s
 		auto const kind{vehicle_fields[record.values.size()].kind};
 		record.values.push_back(kind == FieldKind::real ? real(words[place]) : text(words[place]));
 	}
-	auto swallows{false};
-	if (readLoad(words, 12, record.values, dropped, swallows) + 1 != words.size())
+	if (auto swallows{false}; readLoad(words, 12, record.values, dropped, swallows) + 1 != words.size())
 		return swallows ? std::string{statement_in_load} : std::string{"it doesn't end where the game ends it"};
 	return {};
 }
@@ -589,11 +589,11 @@ std::string TrainsetReading::vehicle() {
 		auto const kind{member_fields[vehicle.size()].kind};
 		vehicle.push_back(kind == FieldKind::real ? real(all[at + place]) : text(all[at + place]));
 	}
-	auto const &coupling{all[at + 10]};
+	std::string_view const coupling{all[at + 10]};
 	auto const dot{coupling.find('.')};
 	vehicle.push_back(integer(coupling.substr(0, dot)));
 	// "3." the game reads as 3 with no parameters
-	vehicle.push_back(dot == std::string::npos || dot + 1 == coupling.size() ? world_source_record::AbsentValue() : text(coupling.substr(dot + 1)));
+	vehicle.push_back(dot == std::string_view::npos || dot + 1 == coupling.size() ? world_source_record::AbsentValue() : text(coupling.substr(dot + 1)));
 	auto swallows{false};
 	auto const end{readLoad(all, at + 11, vehicle, dropped, swallows)};
 	if (swallows)

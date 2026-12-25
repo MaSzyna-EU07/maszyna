@@ -91,9 +91,9 @@ void renderModelFailure(std::vector<std::string> const &Problems)
 	auto const high{editor_ui::view_max()};
 	ImGui::SetNextWindowPos(ImVec2((low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowBgAlpha(0.92f);
-	auto const flags{ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-	                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav};
-	if (ImGui::Begin("##modelfailure", nullptr, flags))
+	if (auto const flags{ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+	                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav};
+	    ImGui::Begin("##modelfailure", nullptr, flags))
 	{
 		std::filesystem::path const file{Global.model_view};
 		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 36.f);
@@ -236,14 +236,11 @@ bool editor_mode::render_model_view()
 		renderModelFailure(view.problems);
 		return false;
 	}
-	if (false == view.problems.empty())
+	if (false == view.problems.empty() && ImGui::TreeNode("##problems", "%s", format(STR_C("Problems while loading (%zu)"), view.problems.size()).c_str()))
 	{
-		if (ImGui::TreeNode("##problems", "%s", format(STR_C("Problems while loading (%zu)"), view.problems.size()).c_str()))
-		{
-			for (auto const &problem : view.problems)
-				ImGui::TextWrapped("%s", problem.c_str());
-			ImGui::TreePop();
-		}
+		for (auto const &problem : view.problems)
+			ImGui::TextWrapped("%s", problem.c_str());
+		ImGui::TreePop();
 	}
 	if (view.model == nullptr)
 		return true;

@@ -2002,7 +2002,7 @@ void editor_mode::road_apply()
 	// what's next to the changed pieces is fitted to them: junctions take the lanes they have now, the pieces of the road
 	// which stay as they were get wider or narrower towards them, or give up their ends for the lanes to change
 	std::string notes;
-	for (auto *road : pieces)
+	for (auto const *road : pieces)
 		editor_road::settle(*road, record, notes);
 	auto const fitted{record.roads.size() + record.roads_removed.size() + record.junctions.size() + record.junctions_created.size() - pieces.size()};
 	push_road_snapshot(std::move(record));

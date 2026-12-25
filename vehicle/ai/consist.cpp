@@ -140,7 +140,7 @@ void TController::AutoRewident()
         // else it's hauled dead and counts into the length and mass of the train (Cw-1 §6, §19.2). A controller that
         // isn't primary doesn't drive (TController::Update()): a passenger (the scenery's "p") or an AI crew made passive.
         // A human crew drives through the cab even when passive (CheckVehicles() demotes the player's crew too)
-        auto const crewdrives{d->Mechanik != nullptr && (d->Mechanik->primary() || false == d->Mechanik->AIControllFlag())};
+        auto const crewdrives{d->Mechanik != nullptr && (d->Mechanik->primary() || d->Mechanik->banks || false == d->Mechanik->AIControllFlag())};
         auto const working{brake_setting::works(d == pVehicle, crewdrives, d->is_connected(pVehicle, Coupling::control))};
         consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle, working));
     }
@@ -315,6 +315,7 @@ bool TController::CheckVehicles(DriverOrders user)
     fMass = 0.0; // całkowita masa do liczenia stycznej składowej grawitacji
     fVelMax = -1; // ustalenie prędkości dla składu
     bool main = true; // czy jest głównym sterującym
+    bool banks_other{ false }; // told to bank, in a train another driver leads
     drivingFlags.oerlikons = true; // zakładamy, że są same Oerlikony
     // Ra 2014-09: ustawić moveMultiControl, jeśli wszystkie są w ukrotnieniu (i skrajne mają kabinę?)
     while (p)
@@ -322,8 +323,18 @@ bool TController::CheckVehicles(DriverOrders user)
         if( p->Mechanik // jeśli ma obsadę
 		    && p->Mechanik != this && p->Mechanik->drivingFlags.primary ) { // ale chodzi o inny pojazd, niż aktualnie sprawdzający
 			// a tamten ma priorytet
-			// TODO: take into account drivers' operating modes, one or more of them might be on banking duty
-			if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.HandlePosition() >= -1)
+			if (has_bank_order() && false == p->Mechanik->has_bank_order())
+			{
+				// a bank engine leaves the train to its leader
+				main = false;
+				banks_other = true;
+			}
+			else if (p->Mechanik->has_bank_order() && false == has_bank_order())
+			{
+				// and one leading the train keeps it, whatever the state of its controls
+				p->Mechanik->begin_banking();
+			}
+			else if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.HandlePosition() >= -1)
 			{
 				// jeśli rządzi i ma kierunek
 				p->Mechanik->primary(false); // dezaktywuje tamtego
@@ -347,6 +358,9 @@ bool TController::CheckVehicles(DriverOrders user)
             drivingFlags.oerlikons = false;
         }
         p = p->Neighbour(dir); // pojazd podłączony od wskazanej strony
+    }
+    if( banks_other ) {
+        begin_banking();
     }
     if( main ) {
         drivingFlags.primary = true; // nie znaleziono innego, można się porządzić
@@ -809,6 +823,7 @@ TController::determine_consist_state() {
     IsAnyMotorOverloadRelayOpen = false;
     IsAnyGroundRelayOpen = false;
     IsAnyLineBreakerOpen = false;
+    IsAnyLineBreakerClosed = false;
     IsAnyCompressorPresent = false;
     IsAnyCompressorEnabled = false;
     IsAnyCompressorExplicitlyEnabled = false;
@@ -836,7 +851,8 @@ TController::determine_consist_state() {
             IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == automatic ) && vehicle->converter.LocalSwitchOn();
             IsAnyConverterExplicitlyEnabled |= vehicle->converter.IsAllowed() && vehicle->converter.LocalSwitchOn();
             if( vehicle->Power > 0.01 ) {
-                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed(); } } );
+                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed();
+                IsAnyLineBreakerClosed |= vehicle->lineBreaker.IsClosed(); } } );
 
     // siłę generują pojazdy na pochyleniu ale działa ona całość składu, więc a=F/m
     fAccGravity *= iDirection >= 0 ? 1 : -1;
