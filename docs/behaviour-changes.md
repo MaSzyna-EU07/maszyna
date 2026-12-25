@@ -318,6 +318,11 @@ existing data.
   stops the cab's `main_*` from touching the other vehicles. According to the data owners no cab in the SVN has
   `mainb_*`/`mainc_*` yet (not checked here); without them and without `JointEngineStart=No` nothing changes
   (default `Yes`). New commands `linebreakertoggleb/c`, `linebreakeropenb/c`, `linebreakercloseb/c`, no default keys.
+- **The keys which run the events `keyctrl00`-`keyctrl09` of a scenery can be changed** (eu07/maszyna#622). They are commands now,
+  `eventkey0`-`eventkey9`, on Shift with the digits as before; other keys are given in `eu07_input-keyboard.ini`, and a gamepad or
+  a desk can have them too. A key the player's file gives to another command stays with that command. Ctrl+Shift with a digit
+  no longer runs the event. In a network game the same is sent as before, so the version of the protocol stays. Notices:
+  players of sceneries with such events. Needs: nothing.
 - **The brake commands given beside the train, in the free camera, leave the other trains alone.** They went to the first
   vehicle within 10 m of the camera, so also to one of a train standing next to that of the player. The vehicles in charge of
   another driver are passed over now; the wagons nobody is in charge of, as those uncoupled, stay in reach. The coupling

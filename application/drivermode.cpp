@@ -486,19 +486,6 @@ void driver_mode::enter()
 		Error("Bad scenario: failed to locate player train, \"" + Global.local_start_vehicle + "\"");
 	}
 
-	{ // eventy aktywowane z klawiatury tylko dla jednego użytkownika
-		KeyEvents[0] = simulation::Events.FindEvent("keyctrl00");
-		KeyEvents[1] = simulation::Events.FindEvent("keyctrl01");
-		KeyEvents[2] = simulation::Events.FindEvent("keyctrl02");
-		KeyEvents[3] = simulation::Events.FindEvent("keyctrl03");
-		KeyEvents[4] = simulation::Events.FindEvent("keyctrl04");
-		KeyEvents[5] = simulation::Events.FindEvent("keyctrl05");
-		KeyEvents[6] = simulation::Events.FindEvent("keyctrl06");
-		KeyEvents[7] = simulation::Events.FindEvent("keyctrl07");
-		KeyEvents[8] = simulation::Events.FindEvent("keyctrl08");
-		KeyEvents[9] = simulation::Events.FindEvent("keyctrl09");
-	}
-
 	Timer::ResetTimers();
 
 	// the scenery is loaded and nothing runs yet: the state saved in a snapshot goes over it (--load-snapshot)
@@ -1194,16 +1181,8 @@ void driver_mode::OnKeyDown(int cKey)
 	{
 		// klawisze cyfrowe
 		int i = cKey - GLFW_KEY_0; // numer klawisza
-		if (Global.shiftState)
-		{
-			// z [Shift] uruchomienie eventu
-			if (Global.iPause == 0 // podczas pauzy klawisze nie działają
-			    && KeyEvents[i] != nullptr)
-			{
-				m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &KeyEvents[i]->name());
-			}
-		}
-		else if (Global.ctrlState && FreeFlyModeFlag)
+		// with [Shift] they run the events of the scenery, by default: the commands eventkey0..eventkey9 (input/eventkeys.h)
+		if (Global.ctrlState && false == Global.shiftState && FreeFlyModeFlag)
 		{
 			// zapamiętywanie kamery może działać podczas pauzy
 			// w trybie latania można przeskakiwać do ustawionych kamer
