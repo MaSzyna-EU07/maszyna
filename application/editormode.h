@@ -535,6 +535,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::optional<double> ahead; // how much the terrain made ahead lies over the model
 		std::set<TTrack *> changed; // tracks whose formations are to follow them
 		std::set<std::string, std::less<>> gone; // names of the tracks removed, whose formations go with them
+		// of the tracks with no name changed, whose formations go by where they lie, the place each lay at before
+		std::unordered_map<TTrack const *, std::string> formations_kept;
 		double changed_time{0.0};
 		bool restoring{false}; // the history is taken back or forward: the terrain comes back with it
 		std::size_t shaped{0};
@@ -712,6 +714,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// track laid onto the terrain of the model given its own, once the mouse lets go; in the step of the history of the change
 	void nmt_track_changed(std::vector<TTrack *> const &Tracks);
 	void nmt_track_gone(TTrack const &Track);
+	// a track about to be changed: where it lies, when it has no name, is what its formation is found by
+	void nmt_track_captured(TTrack const &Track);
+	// the name the formation of the track is under in the terrain, until it's laid anew
+	std::string nmt_formation_kept(TTrack const &Track) const;
+	bool nmt_has_formation(TTrack const &Track) const;
+	void nmt_carry_formations(std::vector<TTrack *> const *Only);
 	void nmt_follow_tracks();
 	// the height the ground will have where the terrain is made ahead of the track laid and isn't there yet
 	bool nmt_ahead(double const X, double const Z, double &Height) const;
@@ -878,7 +886,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> nmt_formations(std::vector<TTrack *> const *Only, std::vector<nmt_place> &over) const;
 	void nmt_drop_same(std::vector<TTrack *> const &Only, std::vector<heightmap::modifier> &laid);
 	std::vector<std::string> nmt_formations_gone() const;
-	std::vector<TTrack *> nmt_changed_shaped() const;
+	std::vector<TTrack *> nmt_changed_shaped(std::vector<std::string> const &Dropped) const;
 	static double nmt_usual_bed();
 	static void nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result);
 	void nmt_mark_over(std::vector<nmt_place> &result) const;

@@ -2569,6 +2569,17 @@ bool terrain_streamer::remove_modifier(std::string const &Name)
 	return true;
 }
 
+void terrain_streamer::rename_modifiers(std::map<std::string, std::string, std::less<>> const &Names)
+{
+	if (Names.empty())
+		return;
+	remember_manifest();
+	for (auto &item : m_manifest.modifiers)
+		if (auto const found{Names.find(item.name)}; found != Names.end())
+			item.name = found->second;
+	m_manifestchanged = true;
+}
+
 std::size_t terrain_streamer::remove_modifiers(std::vector<std::string> const &Names)
 {
 	std::unordered_set<std::string, string_hash, std::equal_to<>> const names(Names.begin(), Names.end());
