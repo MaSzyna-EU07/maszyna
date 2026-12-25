@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/TextModelsAhead.h"
+#include "utilities/filesopenedahead.h"
 #include "model/MdlMngr.h"
 #include "model/TreeGenXModels.h"
 #include "world/trees/treeclassic.h"
@@ -106,31 +107,6 @@ http://mozilla.org/MPL/2.0/.
 namespace simulation {
 
 namespace {
-
-// the origin, the scale and the turn of the scenery applied to a point of a node, as state_serializer::transform() applies them,
-// before the point goes into the world
-glm::dvec3 origin_transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad ) {
-
-    if( Scratchpad.location.rotation != glm::vec3( 0, 0, 0 ) ) {
-        auto const rotation = glm::radians( Scratchpad.location.rotation );
-        Location = glm::rotateY<double>( Location, rotation.y ); // Ra 2014-11: uwzględnienie rotacji
-    }
-    // Scale applies in local origin space — positions inside a `scale 2 2 2` block
-    // are pushed twice as far from the local origin along each axis, so a
-    // multi-node-model group (e.g. a building made of separate node models built
-    // around a shared origin) ends up looking uniformly scaled rather than just
-    // having one piece grow. Per-axis values stretch the assembly anisotropically.
-    if( false == Scratchpad.location.scale.empty() ) {
-        auto const &s = Scratchpad.location.scale.top();
-        Location.x *= static_cast<double>( s.x );
-        Location.y *= static_cast<double>( s.y );
-        Location.z *= static_cast<double>( s.z );
-    }
-    if( false == Scratchpad.location.offset.empty() ) {
-        Location += Scratchpad.location.offset.top();
-    }
-    return Location;
-}
 
 // the key of the place of the scenery on the planet, for the caches made of it there (world_logic_cache::load_settings::planetPlacement):
 // set with the body, empty on the plane
@@ -1910,6 +1886,13 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
         openMapStore( Scenariofile );
     }
+	// the files the last load of the scenario opened, opened ahead of this one; noted from here on, so that the list has the scenario file
+	// and what the threads of the text models read too
+	if( true == Global.file_open_ahead ) {
+		if( auto const list { files_opened_ahead::ListFile( Scenariofile ) }; false == list.empty() ) {
+			files_opened_ahead::Begin( list );
+		}
+	}
 	// the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
 	if( Global.modelsAsyncLoad ) {
 		text_models_ahead::Start( Scenariofile );
@@ -2001,7 +1984,6 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	// the load keeps what it reads of the disk until it ends (load_cache): the .fiz and .mmd of a vehicle read once for all of its
 	// kind. not in the editor, which writes the files of the scenery while it's open, nor with file.loadcache no
 	load_cache::enable(load_cache::ForLoad());
-
 	// prepare deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
 	using deserializefunction = void( state_serializer::*)(cParser &, scene::scratch_data &);
@@ -3113,9 +3095,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		}
 	}
 	load_cache::enable(false);
+	files_opened_ahead::End();
 
 	if( Scratchpad.skipped_road_vehicles > 0 ) {
 		WriteLog( std::format( "test: {} road vehicles left out (test.roadtraffic)", Scratchpad.skipped_road_vehicles ) );
+	}
+	for( auto const &[ file, count ] : Scratchpad.origins_given_again ) {
+		ErrorLog( std::format( R"(Bad scenario: file "{}" gives the place of its events once more within its origin, instead of 0 0 0: {} putvalues event(s) far from where they belong)", file, count ) );
 	}
 
 	return false;
@@ -4187,7 +4173,7 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 instance->Scale( Scratchpad.location.scale.top() );
             }
             auto const &appearance { block.appearances[ entry.appearance ] };
-            auto const local { origin_transform( entry.location, Scratchpad ) };
+            auto const local { scene::origin_transform( entry.location, Scratchpad ) };
             auto const tree { classicModelTree(
                 Nodedata, appearance.model, appearance.texture,
                 instance->Scale().y * ( entry.has_scale && entry.scale.y > 0.f ? entry.scale.y : 1.f ), local ) };
@@ -5043,7 +5029,7 @@ state_serializer::deserialize_model( cParser &Input, scene::scratch_data &Scratc
     }
 
     if( instance->Load( &Input, false ) ) {
-        auto const local { origin_transform( location, Scratchpad ) };
+        auto const local { scene::origin_transform( location, Scratchpad ) };
         place_instance( *instance, local );
         if( Local != nullptr ) {
             *Local = local;
@@ -5301,7 +5287,7 @@ glm::dvec3
 state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad ) {
 
     // with world.planet the point goes onto the body
-    return world_geometry::scenery_point( origin_transform( Location, Scratchpad ) );
+    return world_geometry::scenery_point( scene::origin_transform( Location, Scratchpad ) );
 }
 
 // stores class data in specified file, in legacy (text) format

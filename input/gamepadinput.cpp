@@ -283,6 +283,14 @@ gamepad_input::bindButton( input_button &Button, cParser &Entry, std::unordered_
 }
 
 void
+gamepad_input::clearAccumulators() {
+
+    for( auto &axis : m_inputaxes ) {
+        axis.accumulator = 0.0f;
+    }
+}
+
+void
 gamepad_input::on_button( int const Button, int const Action ) {
 
     auto const &button { m_inputbuttons[ Button ] };
@@ -291,9 +299,7 @@ gamepad_input::on_button( int const Button, int const Action ) {
 
         switch( Action ) {
             case GLFW_PRESS: {
-                for( auto &axis : m_inputaxes ) {
-                    axis.accumulator = 0.0f;
-                }
+                clearAccumulators();
                 [[fallthrough]];
             }
             case GLFW_REPEAT: {
@@ -303,9 +309,7 @@ gamepad_input::on_button( int const Button, int const Action ) {
             case GLFW_RELEASE: {
                 if( m_mode == Button ) {
                     m_mode = -1;
-                    for( auto &axis : m_inputaxes ) {
-                        axis.accumulator = 0.0f;
-                    }
+                    clearAccumulators();
                 }
                 break;
             }
