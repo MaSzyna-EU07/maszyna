@@ -137,12 +137,12 @@ smoke_source::initialize() {
 
     m_max_particles =
         // put a cap on number of particles in a single source. TBD, TODO: make it part of he source configuration?
-        std::min(
-            static_cast<int>( 500 * Global.SmokeFidelity ),
+        smoke::particle_limit(
             // NOTE: given nature of the smoke we're presuming opacity decreases over time and the particle is killed when it reaches 0
             // this gives us estimate of longest potential lifespan of single particle, and how many particles total can there be at any given time
             // TBD, TODO: explicit lifespan variable as part of the source configuration?
-            static_cast<int>( m_spawnrate / std::abs( m_opacitymodifier.value_change() ) ) );
+            // (a source with no opacity_change: has particles which stay, and the cap alone)
+            m_spawnrate, m_opacitymodifier.value_change(), 500.f * Global.SmokeFidelity );
 }
 
 void

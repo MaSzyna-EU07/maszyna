@@ -970,6 +970,11 @@ editor_mode::selftest_result editor_mode::selftest_switch_free(std::string_view 
 			WriteLog("SELFTEST drivetilt: no " + name);
 			return selftest_result::handled;
 		}
+		if (track->m_paths.empty())
+		{
+			WriteLog("SELFTEST drivetilt: no path in the track of " + name);
+			return selftest_result::handled;
+		}
 		auto const &path{track->m_paths[0]};
 		auto const transform{glm::dmat3(model->rotation_scale())};
 		auto const across{transform * glm::dvec3{1.0, 0.0, 0.0}};

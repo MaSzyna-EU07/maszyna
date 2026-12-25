@@ -52,6 +52,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include "application/editormodeselftest.h"
 #include "application/editormodepower.h"
 
@@ -1162,6 +1163,11 @@ editor_mode::selftest_result editor_mode::selftest_terrain_modifiers(std::string
 		int layer{0};
 		float degrees{0.f};
 		words >> layer >> degrees;
+		if (layer < 0 || std::cmp_greater_equal(layer, m_streamer.manifest().layers.size()))
+		{
+			WriteLog(format("SELFTEST terrainturn: no layer %d", layer));
+			return selftest_result::handled;
+		}
 		m_streamer.layer_rotation(static_cast<std::uint16_t>(layer), degrees);
 		WriteLog(format("SELFTEST terrainturn %d: %.1f deg", layer, m_streamer.manifest().layers.at(layer).rotation));
 		return selftest_result::handled;
