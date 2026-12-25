@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 // We2 and We3 with the pantographs down), seen by the AI ahead: a driver shuts off the current before the indicator, not at it
 namespace powerless_section {
 
+// in the order of what they ask for, the least first
 enum class Running {
 	usual,
 	coasting, // no current taken

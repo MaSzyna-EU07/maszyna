@@ -24,17 +24,19 @@ double constexpr leastSpeed { 20.0 };
 } // namespace
 
 Running AskedBy( float const Overhead ) {
+	using enum Running;
 
-	if( Overhead < 0.f ) { return Running::usual; }
-	return Overhead > 0.f ? Running::lowered : Running::coasting;
+	if( Overhead < 0.f ) { return usual; }
+	return Overhead > 0.f ? lowered : coasting;
 }
 
 Running Before( Running const Section, double const Distance, double const Speed ) {
+	using enum Running;
 
-	if( Section == Running::usual || Speed < leastSpeed ) { return Running::usual; }
+	if( Section == usual || Speed < leastSpeed ) { return usual; }
 	auto const timeleft { Distance / ( Speed / 3.6 ) };
-	if( Section == Running::lowered && timeleft < loweringTime ) { return Running::lowered; }
-	return timeleft < shutOffTime ? Running::coasting : Running::usual;
+	if( Section == lowered && timeleft < loweringTime ) { return lowered; }
+	return timeleft < shutOffTime ? coasting : usual;
 }
 
 } // namespace powerless_section

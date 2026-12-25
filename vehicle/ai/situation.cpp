@@ -677,6 +677,24 @@ TController::holdsPowerOff() const {
         && powerless_section::Before( powerless_section::Running::coasting, 0.0, occupied->Vel ) != powerless_section::Running::usual;
 }
 
+powerless_section::Running
+TController::powerlessUnderTrain() const {
+    // We8 and We2 hold from the head of the train on, wherever its pantographs are (Ie-1 par. 17 ust. 20). driven from a control car, the
+    // head can be long past the section when the pantographs get to it
+    auto passed { powerless_section::Running::usual };
+    auto asked { powerless_section::Running::usual };
+    for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+        if( auto const *track { vehicle->RaTrackGet() }; track != nullptr ) {
+            passed = std::max( passed, powerless_section::AskedBy( track->fOverhead ) );
+        }
+        // an engine hauled dead takes no power, and one banking the train has its own driver
+        if( vehicle->iOverheadMask != 0 && vehicle->is_connected( pVehicle, Coupling::control ) ) {
+            asked = passed;
+        }
+    }
+    return asked;
+}
+
 void
 TController::scanPowerlessSection() {
 
@@ -685,12 +703,8 @@ TController::scanPowerlessSection() {
      || pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) {
         return;
     }
-    // We8 and We2 hold from the head of the train on, wherever its pantographs are (Ie-1 par. 17 ust. 20). where they end depends on the
-    // pantographs, and each vehicle with one tells that by the track under it
-    if( auto const *headtrack { pVehicles[ VehicleEnd::front ]->RaTrackGet() }; headtrack != nullptr ) {
-        powerlessAhead = powerless_section::Before( powerless_section::AskedBy( headtrack->fOverhead ), 0.0, occupied->Vel );
-        if( powerlessAhead != powerless_section::Running::usual ) { return; }
-    }
+    powerlessAhead = powerless_section::Before( powerlessUnderTrain(), 0.0, occupied->Vel );
+    if( powerlessAhead != powerless_section::Running::usual ) { return; }
     // the table is sorted by distance, and the nearest section counts
     for( auto const &point : sSpeedTable ) {
         if( false == point.flags.HasAll( SpeedPointFlag::track ) || point.trTrack == nullptr || point.fDist <= 0.0 ) { continue; }
