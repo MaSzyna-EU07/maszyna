@@ -2734,10 +2734,11 @@ road_barrier::entry fresh_barrier(road_node::state const &Road, bool const Left)
 
 // the barriers standing along the selected piece. they're changed apart from its layout: a change is made to that piece alone,
 // and it leaves the lanes as they are, so vehicles on the road don't stand in its way
-void editor_mode::render_road_barriers()
+void editor_mode::render_road_barriers(bool const Bare)
 {
 	auto const &tool{m_roadtool};
-	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers")))
+	// Bare: inside the menu of the right click, which is the header already
+	if (tool.selected == nullptr || (false == Bare && false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers"))))
 		return;
 	auto const &road{tool.selected->definition()};
 	auto barriers{road.barriers};
@@ -3430,7 +3431,7 @@ void editor_mode::render_road_context()
 	if (barriers)
 	{
 		ImGui::Dummy(ImVec2(360.0f, 0.0f));
-		render_road_barriers();
+		render_road_barriers(true);
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
@@ -3447,6 +3448,7 @@ void editor_mode::render_road_context()
 	if (ImGui::MenuItem(STR_C("Build from here")))
 	{
 		road_choose_tool(1);
+		tool.ring = false; // a road starts here, not a roundabout
 		road_click_start(context.ground);
 	}
 	item_tooltip("Takes the build tool and starts a road at this spot, from the end of the road if it is the end that was clicked");

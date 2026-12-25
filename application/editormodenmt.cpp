@@ -2812,7 +2812,7 @@ void editor_mode::render_outside_area_hint()
 				m_orthophoto_window = true;
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The range is the download area in Map > Orthophoto settings...; drawn again it can take this place in"));
+			ImGui::SetTooltip("%s", STR_C("The range is the download area in View > Map and underlay > Orthophoto settings...; drawn again it can take this place in"));
 		ImGui::SameLine();
 		if (ImGui::SmallButton("x##outsidearea"))
 			m_outside_area_closed = true;

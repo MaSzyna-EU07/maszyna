@@ -5594,7 +5594,7 @@ void editor_mode::render_view_menu()
         command_menu_item(structure_gauge);
         command_menu_item(wireframe);
         command_menu_item(ascii_names);
-        ImGui::MenuItem(STR_C("Transform gizmo (ImGuizmo)"), nullptr, &m_gizmo_enabled);
+        ImGui::MenuItem(STR_C("Transform gizmo (ImGuizmo)"), nullptr, ui()->mode() == nodebank_panel::TRACK ? &m_track_gizmo_on : &m_gizmo_enabled);
         catenary_view_menu();
         ImGui::EndMenu();
     }

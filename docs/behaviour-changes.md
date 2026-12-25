@@ -998,11 +998,12 @@ existing data.
   settings window. This leaves the bar to the big blocks of functions which come next (each gets its place in the menu
   where it belongs, not a menu of its own). The tool options and the selection of the right column have a button to close them
   and come back from View > Interface > Windows; closed, the one left takes the column, and with both closed the view takes
-  it. Every new submenu tells how it works after the cursor has rested on it. The menu of a road (a short click of the right
+  it. The menu of a road (a short click of the right
   button on a piece of a road, with the road window open and the select tool) takes and pastes the layout of a piece and has
   its surface, lanes, sides and barriers as sections of the road window, and the menu of a track has its events, which can be
-  added, renamed and taken off; a name of an event is one word without spaces, ; , | or quotes, without // or /*, and not a number alone. Notices:
-  everyone who uses the editor (the entries moved). Needs: nothing.
+  added, renamed and taken off; a name of an event is one word without spaces, ; , | or quotes, without // or /*, and not a
+  number alone, and is written in lower case, as the loader reads it. Notices: everyone who uses the editor (the entries
+  moved). Needs: nothing.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two

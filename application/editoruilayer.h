@@ -34,10 +34,10 @@ class editor_ui : public ui_layer
 {
 
   public:
-	// the windows of the editor, each an entry of the table; the View menu has them
-	void render_windows_entries();
 	// constructors
 	editor_ui();
+	// the windows of the editor, each an entry of the table; the View menu has them
+	void render_windows_entries();
 	// methods
 	// updates state of UI elements
 	void update() override;

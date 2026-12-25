@@ -14256,13 +14256,13 @@ msgstr "Środek scenerii leży poza obszarem: pod nim nie będzie zdjęć"
 msgid "A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."
 msgstr "Duży obszar: pobieranie potrwa długo i zajmie dużo miejsca na dysku. Idzie w tle, w tym czasie można pracować w edytorze."
 
-msgid "It can be changed later in the editor: Map > Orthophoto settings... > Download area"
+msgid "It can be changed later in the editor: View > Map and underlay > Orthophoto settings... > Download area"
 msgstr "Zasięg można później zmienić w edytorze: Mapa > Ustawienia ortofotomapy... > Obszar pobierania"
 
 msgid "Draw the range again"
 msgstr "Narysuj zasięg od nowa"
 
-msgid "The range is the download area in Map > Orthophoto settings...; drawn again it can take this place in"
+msgid "The range is the download area in View > Map and underlay > Orthophoto settings...; drawn again it can take this place in"
 msgstr "Zasięg to obszar pobierania w Mapa > Ustawienia ortofotomapy...; narysowany od nowa może objąć to miejsce"
 
 msgid "None: the photos are downloaded around the camera, wherever it goes"
@@ -18427,7 +18427,7 @@ msgid "Orthophoto: the view is all shown already (%s)"
 msgstr "Ortofoto: cały widok jest już pokazany (%s)"
 
 # the descriptions shown after the cursor rests on an entry of the main menu for 3 s
-msgid "Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."
+msgid "Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In View > Interface > Windows it adds the ImGui Demo and the Headlight config."
 msgstr "Włącza albo wyłącza tryb debugowania symulatora. Okna i log pokazują więcej, działają polecenia debugowania, np. skok w czasie. W menu Okna dochodzą ImGui Demo i Headlight config."
 
 msgid "Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."
@@ -27165,8 +27165,8 @@ msgstr "Nie udało się wczytać modelu %s"
 msgid "An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"
 msgstr "Nazwa eventu to jedno słowo: bez spacji, ; , | i cudzysłowów, bez // i /*, i nie sama liczba"
 
-msgid "Close the window; it comes back from View > Interface"
-msgstr "Zamyka okno; wraca z menu Widok > Interfejs"
+msgid "Close the window; it comes back from View > Interface > Windows"
+msgstr "Zamyka okno; wraca z menu Widok > Interfejs > Okna"
 
 msgid "Interface"
 msgstr "Interfejs"
@@ -33826,3 +33826,6 @@ msgid "the condition, which the old builds read; this one passes over it"
 msgstr "warunek, który czytały stare wersje; ta go pomija"
 
 # eu07-package: end
+
+msgid "The name is too long to be changed here"
+msgstr "Nazwa jest za długa, by ją tu zmienić"

@@ -9,6 +9,7 @@ http:
 
 
 #include "stdafx.h"
+#include "editor/editorEventName.hpp"
 #include "application/editormode.h"
 #include "editor/editorSettings.hpp"
 #include "application/editoruilayer.h"
@@ -1744,19 +1745,6 @@ void editor_mode::path_events_changed(TTrack *track, editor_track::state const &
 	track->mark_dirty();
 }
 
-namespace
-{
-// a name the reader of the scenery takes as one word: no white space, no separator of words or of event lists, no quote and no
-// start of a comment; and not a number alone. The sceneries use many other signs, such as # > < [ ] = @ }
-bool valid_event_name(std::string_view const Name)
-{
-	auto const splits = [](char const Sign) { return std::isspace(static_cast<unsigned char>(Sign)) != 0 || std::string_view{";,|\""}.find(Sign) != std::string_view::npos; };
-	auto const digit = [](char const Sign) { return std::isdigit(static_cast<unsigned char>(Sign)) != 0; };
-	return false == Name.empty() && std::ranges::none_of(Name, splits) && Name.find("//") == std::string_view::npos && Name.find("/*") == std::string_view::npos &&
-	       false == std::ranges::all_of(Name, digit);
-}
-} // namespace
-
 // an event of the list of the path; true when it was taken off
 bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before)
 {
@@ -1801,15 +1789,17 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 		else if (entered)
 		{
 			m_track_event_edit_list = -1;
+			// the loader reads the names of events in lower case
+			auto const newName{ToLower(m_track_event_edit.data())};
 			if (eventName != m_track_event_edit.data())
 			{
-				if (false == valid_event_name(m_track_event_edit.data()))
+				if (false == valid_event_name(newName))
 					ui()->set_status(STR_C("An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"), true);
 				else if (false == editable_events)
 					ui()->set_status(STR_C("The events can't change while vehicles stand on the path"), true);
 				else
 				{
-					events[i].first = m_track_event_edit.data();
+					events[i].first = newName;
 					editor_track::bind_events(*track, m_track_events_missing);
 					path_events_changed(track, before);
 				}
@@ -1820,7 +1810,11 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 	}
 	if (ImGui::SmallButton("E"))
 	{
-		if (editable_events)
+		if (false == editable_events)
+			ui()->set_status(STR_C("The events can't change while vehicles stand on the path"), true);
+		else if (eventName.size() >= m_track_event_edit.size())
+			ui()->set_status(STR_C("The name is too long to be changed here"), true); // the field would cut it
+		else
 		{
 			m_track_event_edit_list = list;
 			m_track_event_edit_index = i;
@@ -1828,8 +1822,6 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 			m_track_event_edit_focus = true;
 			std::snprintf(m_track_event_edit.data(), m_track_event_edit.size(), "%s", eventName.c_str());
 		}
-		else
-			ui()->set_status(STR_C("The events can't change while vehicles stand on the path"), true);
 	}
 	item_tooltip("Changes the name of this event; not while vehicles stand on the path");
 	ImGui::SameLine();
@@ -1880,7 +1872,8 @@ void editor_mode::render_path_events(TTrack &Track, bool const Bare)
 	item_tooltip("The list the new event goes to: event0 a vehicle with a crew standing, event1 and event2 running towards the start or the end; eventall the same for any vehicle");
 	ImGui::PopItemWidth();
 	ImGui::SameLine();
-	ImGui::PushItemWidth(-60.0f);
+	// the menu of the right click is as wide as its content, a field filling it would widen it every frame
+	ImGui::PushItemWidth(Bare ? ImGui::GetFontSize() * 18.0f : -60.0f);
 	auto const entered{ImGui::InputText("##eventname", m_track_event.data(), m_track_event.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	item_tooltip("Name of the event to add to the chosen list; Enter adds it");
 	ImGui::PopItemWidth();
@@ -1899,7 +1892,7 @@ void editor_mode::render_path_events(TTrack &Track, bool const Bare)
 		}
 		else
 		{
-			editor_track::events(*track, m_track_event_list).emplace_back(m_track_event.data(), nullptr);
+			editor_track::events(*track, m_track_event_list).emplace_back(ToLower(m_track_event.data()), nullptr);
 			editor_track::bind_events(*track, m_track_events_missing);
 			path_events_changed(track, before);
 			m_track_event[0] = '\0';

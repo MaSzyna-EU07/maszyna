@@ -1449,7 +1449,7 @@ void editor_ui::island_heading(char const *Kind, char const *Name, bool *const O
 		*Open = false;
 	ImGui::PopID();
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Close the window; it comes back from View > Interface"));
+		ImGui::SetTooltip("%s", STR_C("Close the window; it comes back from View > Interface > Windows"));
 	ImGui::SetCursorPos(cursor);
 }
 
