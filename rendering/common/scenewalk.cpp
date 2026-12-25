@@ -2875,11 +2875,10 @@ void scene_walk::Render(TSubModel *Submodel)
 	{
 		glm::mat4 future_stack = model_ubs.future;
 
-		if (Submodel->iFlags & 0xC000)
+		if ((Submodel->iFlags & 0xC000) && placeSubmodel(Submodel))
 		{
 			// the placement may be different in the next frame: the walk isn't kept (Record_Indirect_Draws())
-			if (placeSubmodel(Submodel))
-				m_indirectchanging = true;
+			m_indirectchanging = true;
 		}
 
 		if (Submodel->eType < TP_ROTATOR)
