@@ -266,7 +266,7 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 	m_gathertime = (m_gathertime == 0.0 ? elapsed : m_gathertime * 0.95 + elapsed * 0.05);
 }
 
-void gfx::local_lights::gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp)
+void gfx::local_lights::gather_lights(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp)
 {
 	if (Global.gfx_lights_cab)
 	{

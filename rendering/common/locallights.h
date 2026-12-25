@@ -155,7 +155,7 @@ class local_lights
 	void gather_section(scene::basic_section &Section, glm::dvec3 const &Camera, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
 	void gather_instance(TAnimModel *Instance, glm::dvec3 const &Camera, float const Brightness, unsigned int const Framestamp);
 	// the lights of the frame, unordered: what gather() collects with the clustered lights on
-	void gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
+	void gather_lights(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
 	void gather_vehicles(glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Range, float const Darkness);
 	// the arcs at the pantographs (physics.weather.arcs) within the range
 	void gather_pantograph_arcs(glm::dvec3 const &Camera, float const Range);

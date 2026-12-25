@@ -1634,8 +1634,11 @@ order_replay( deserializer_state &Loading, world_logic_cache::statement_table co
     if( false == Loading.order.empty() ) {
         WriteLog( std::format( "Logic cache: {} statements replayed in the order of EU07_WORLD_REPLAY_ORDER={}", Loading.order.size(), std::getenv( "EU07_WORLD_REPLAY_ORDER" ) ) );
     }
-    else if( Loading.order = start_order( Table ); false == Loading.order.empty() ) {
-        order_by_regions( Loading, Table );
+    else {
+        Loading.order = start_order( Table );
+        if( false == Loading.order.empty() ) {
+            order_by_regions( Loading, Table );
+        }
     }
     if( true == Loading.order.empty() ) {
         // the statements in the order of the tape
@@ -2768,7 +2771,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     for( auto const index : std::span { indices }.subspan( firstconsist ) ) {
         replay_statement( *m_regions.state, index );
     }
-    auto const reborn { restore_released( Regions ) };
+    auto const [ rebornobjects, births ] { restore_released( Regions ) };
     // the models of the signals may have come with the regions. after the lights they were let go of with: a signal may show another
     // aspect by now
     simulation::Signals.LightMissing();
@@ -2779,7 +2782,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     // scenery get it back. ahead of settle(), which moves the tracks made anew from the end of the table of the paths
     simulation::Roadpoints.bind_added( firstpath );
     // what went by the places from the end of the tables on is done: the objects made anew go where they were
-    region_release::settle( reborn.first, reborn.second );
+    region_release::settle( rebornobjects, births );
     if( false == regionsLetGo() ) {
         // no region is let go of, and so none loads anew from the statements it made
         drop_statements( m_made );
@@ -3129,9 +3132,15 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	cParser &Input = state->input;
 	scene::scratch_data &Scratchpad = state->scratchpad;
     // the nodes inserted while the tape is recorded note the regions their repeated names bind, the ones made later don't
-    struct recording_scope {
-        deserializer_state *&target;
+    class recording_scope {
+    public:
+        explicit recording_scope( deserializer_state *&Target ) : target { Target } {}
+        recording_scope( recording_scope const & ) = delete;
+        recording_scope &operator=( recording_scope const & ) = delete;
         ~recording_scope() { target = nullptr; }
+
+    private:
+        deserializer_state *&target;
     };
     recording_scope const recordingscope { m_recording };
     m_recording = ( state->recording ? state.get() : nullptr );
@@ -5030,9 +5039,9 @@ leading_vehicle( scene::scratch_data const &Scratchpad ) {
 // it already (TController::CheckVehicles()), the one of a train standing couldn't yet, without a direction, and the others would
 // prepare the train as well meanwhile
 void
-stand_down_others( std::vector<TDynamicObject *> const &Vehicles, TDynamicObject const &Leading ) {
+stand_down_others( std::span<TDynamicObject *const> const Coupled, TDynamicObject const &Leading ) {
 
-    for( auto const *vehicle : Vehicles ) {
+    for( auto const *vehicle : Coupled ) {
         auto *other { vehicle->Mechanik };
         if( other == nullptr
          || other == Leading.Mechanik
@@ -5095,8 +5104,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     if( Scratchpad.trainset.driver != nullptr ) {
         auto *controller = Scratchpad.trainset.driver->Mechanik;
         // they'll also receive assignment data if there's any
-        auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) };
-        if( lookup != Scratchpad.trainset.assignment.end() ) {
+        if( auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) }; lookup != Scratchpad.trainset.assignment.end() ) {
             controller->assignment() = lookup->second;
         }
         // if present, send timetable to the driver
