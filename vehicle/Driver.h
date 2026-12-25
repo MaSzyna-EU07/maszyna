@@ -289,6 +289,8 @@ public:
         return occupied; }
     void DirectionInitial();
     void DirectionChange();
+    // whether the brakes of the vehicles to push keep the train standing
+    bool IsHeldByPushedConsist() const { return isPushedConsistBraked && order_current().HasAll( DriverOrder::looseShunt ); }
     inline
     int Direction() const {
         return iDirection; }
@@ -924,6 +926,7 @@ private:
     double fReady = 0.0; // poziom odhamowania wagonów
     bool Ready = false; // ABu: stan gotowosci do odjazdu - sprawdzenie odhamowania wagonow
     bool IsConsistBraked { false };
+    bool isPushedConsistBraked{ false }; // loose shunting, standing: the brakes of the vehicles ahead hold them, and with them the train
     double ConsistShade{ 1.0 }; // averaged amount of sunlight received by the consist
     ByEnd<TDynamicObject *> pVehicles; // skrajne pojazdy w składzie (niekoniecznie bezpośrednio sterowane)
     bool DoesAnyDoorNeedOpening{ false };

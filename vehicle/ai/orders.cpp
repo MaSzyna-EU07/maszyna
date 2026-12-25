@@ -899,7 +899,6 @@ bool TController::IsOccupiedByAnotherConsist( TTrack const *Track, double const 
 void
 TController::UpdateChangeDirection() {
     using enum DriverOrder;
-    // GE#624: rework into driver mode independent routine
     if( false == OrderCurrentGet().HasAll(changeDirection) ) { return; }
 
     if( true == aiControlled && occupied->Vel < EU07_AI_NOMOVEMENT ) {
@@ -907,6 +906,13 @@ TController::UpdateChangeDirection() {
 		// jeśli się zatrzymał, to zmieniamy kierunek jazdy, a nawet kabinę/człon
 		Activation(); // ustawienie zadanego wcześniej kierunku i ewentualne przemieszczenie AI
 		// Change_direction (tylko dla AI)
+    }
+    else if( iEngineActive
+     && occupied->Vel < EU07_AI_NOMOVEMENT
+     && iDirection != iDirectionOrder ) {
+        // the human driver changes the direction, or the cab, by themselves. with the engine off the hints of its start come first
+        cue_action( driver_hint::mastercontrollersetreverserunlock );
+        cue_action( driver_hint::directionother );
     }
     // shared part of the routine, implement if direction matches what was requested
     if( occupied->Vel < EU07_AI_NOMOVEMENT
@@ -931,11 +937,9 @@ void
 TController::UpdateLooseShunt() {
     using enum VehicleEnd;
     // when loose shunting try to detect situations where engaged brakes in a consist to be pushed prevent movement
-    // GE#624: run also for potential settings-based virtual assistant
-    auto const autobrakerelease { ( true == aiControlled ) };
-
-    if( autobrakerelease
-     && Obstacle.distance < 1.0
+    // the ai releases them, the human driver is told to
+    isPushedConsistBraked = false;
+    if( Obstacle.distance < 1.0
      && AccDesired > 0.1
      && occupied->Vel < 1.0 ) {
 
@@ -943,13 +947,21 @@ TController::UpdateLooseShunt() {
         auto const direction { ( vehicle->Prev() != nullptr ? front : rear ) };
         while( vehicle != nullptr ) {
             if( vehicle->physics->brakes.cylinderPressure > 0.2 ) {
-                vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
-                vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
+                if( aiControlled ) {
+                    vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
+                    vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
+                }
+                else {
+                    isPushedConsistBraked = true;
+                }
             }
             // NOTE: we trust the consist to be arranged in a valid chain
             // TBD, GE#665: traversal direction validation?
             vehicle = direction == front ? vehicle->Prev() : vehicle->Next();
         }
+    }
+    if( isPushedConsistBraked ) {
+        cue_action( driver_hint::pushedconsistrelease );
     }
 }
 

@@ -102,6 +102,11 @@ public:
 	std::size_t waiting() const { return driver->m_hints.size(); }
 	float parameterWaiting() const { return std::get<float>(driver->m_hints.front()); }
 	void update() { driver->update_hints(); }
+	void holdByPushedConsist(bool const isBraked, DriverOrder const order) {
+		driver->isPushedConsistBraked = isBraked;
+		driver->OrderPos = 0;
+		driver->OrderCurrentSet(order);
+	}
 
 	// the stand-ins for the operations of the driver, which are private to it
 	bool brakeStep(std::string const &call);
@@ -1071,6 +1076,27 @@ TEST_CASE("driver hints: a coupling adapter is waited for at the end it was aske
 	panel.cue(couplingadapterremove, 1.f);
 	REQUIRE(panel.waiting() == 1);
 	couplers[rear].adapter_type = NoCoupler;
+	panel.update();
+	CHECK(panel.waiting() == 0);
+}
+
+TEST_CASE("driver hints: the vehicles to push are to be released while they hold the train in loose shunting") {
+	using enum driver_hint;
+	settingsKept const settings;
+	bench panel{trainSetups().front()};
+	panel.base(false);
+	panel.holdByPushedConsist(true, DriverOrder::looseShunt);
+	panel.cue(pushedconsistrelease, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	panel.update();
+	CHECK(panel.waiting() == 1);
+	panel.holdByPushedConsist(false, DriverOrder::looseShunt); // released
+	panel.update();
+	CHECK(panel.waiting() == 0);
+	panel.holdByPushedConsist(true, DriverOrder::looseShunt);
+	panel.cue(pushedconsistrelease, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	panel.holdByPushedConsist(true, DriverOrder::shunt); // another order came first
 	panel.update();
 	CHECK(panel.waiting() == 0);
 }

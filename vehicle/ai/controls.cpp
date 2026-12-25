@@ -1116,7 +1116,8 @@ void TController::SpeedCntrl(double DesiredSpeed)
 
 void TController::SetTimeControllers()
 {
-    // TBD, TODO: rework this method to use hint system and regardless of driver type
+    // how the ai works the handles held for a time and the controllers of steps in time. nothing here is for the human driver, whose
+    // hints name the effect to reach
     if( false == aiControlled || 0 == occupied->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
@@ -1317,7 +1318,7 @@ void TController::SetTimeControllers()
 
 void TController::CheckTimeControllers()
 {
-    // TODO: rework this method to use hint system and regardless of driver type
+    // the counterpart of SetTimeControllers(), for the ai alone as well
     if( false == aiControlled || 0 == mvControlling->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
