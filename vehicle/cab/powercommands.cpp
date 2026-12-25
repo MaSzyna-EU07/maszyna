@@ -246,7 +246,7 @@ void TTrain::OnCommand_linebreakerclose(TTrain *Train, command_data const &Comma
 
 		// we don't need to start the diesel twice, but the other types (with impulse switch setup) still need to be launched
 		// NOTE: this behaviour should depend on MainOnButton presence and type_delayed
-		// TODO: change it when/if vehicle definition files get their proper switch types
+		// GE#691: change it when/if vehicle definition files get their proper switch types
 		if (Train->m_linebreakerstate == linebreaker::state::closing && Train->controlled->EngineType == TEngineType::ElectricSeriesMotor)
 		{
 			// try to finalize state change of the line breaker, set the state based on the outcome
@@ -406,7 +406,7 @@ void TTrain::update_remote_linebreakers(double const Deltatime)
 void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Command)
 {
 
-	// TODO: don't rely on presense of 3d model to determine presence of the switch
+	// GE#625: don't rely on presense of 3d model to determine presence of the switch
 	if (Train->ggStLinOffButton.SubModel == nullptr)
 	{
 		if (Command.action == GLFW_PRESS)
@@ -450,7 +450,7 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &Command)
 {
 
-	// TODO: don't rely on presense of 3d model to determine presence of the switch
+	// GE#625: don't rely on presense of 3d model to determine presence of the switch
 	if (Train->ggStLinOffButton.SubModel == nullptr)
 	{
 		if (Command.action == GLFW_PRESS)
