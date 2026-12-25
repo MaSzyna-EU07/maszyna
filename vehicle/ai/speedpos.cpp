@@ -208,12 +208,10 @@ updateTrackPoint( TSpeedPos &point ) {
     }
     else {
         // roads and others
-        if( point.crossRoute != 0 && point.crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
-            // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
-            // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
-            // the turn never lifts the limit of the crossroads themselves, a stop there among them
-            point.fVelNext = min_speed( point.fVelNext, road_turn::Speed( point.trTrack->CrossingWay( point.crossRoute ) ) );
-        }
+        // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
+        // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
+        // the route as the top 4 bits read without the sign: -1 counts as turning
+        point.fVelNext = road_turn::Limit( point.fVelNext, point.crossRoute, point.trTrack->CrossingWay( point.crossRoute ) );
     }
     return false;
 }

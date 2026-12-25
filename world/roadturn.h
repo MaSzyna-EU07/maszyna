@@ -11,6 +11,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <span>
+
+#include "utilities/utilities.h"
+
+class TSegment;
 
 // how fast the AI drives a road vehicle through crossroads it turns at (eu07/maszyna#637)
 namespace road_turn {
@@ -36,6 +42,15 @@ inline double Speed(Way const &Through) {
 		return fastest;
 	}
 	return std::clamp(3.6 * std::sqrt(comfort * Through.length / turn), slowest, fastest);
+}
+
+// the way by the segment of the number TTrack::CrossSegment() gave, its sign the direction; none for a segment the crossroads don't have
+Way Through(std::span<std::shared_ptr<TSegment> const> Segments, int Route);
+
+// the speed [km/h] at crossroads with the limit (negative: none) for a route through them. the turn never lifts the limit, a stop there
+// among them. 1 is straight on, 0 no route picked
+inline double Limit(double const Allowed, int const Route, Way const &Through) {
+	return Route != 0 && Route != 1 ? min_speed(Allowed, Speed(Through)) : Allowed;
 }
 
 } // namespace road_turn

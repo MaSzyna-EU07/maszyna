@@ -153,6 +153,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/EvLaunch.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Sweep.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
+	# and the speed of a car turning at crossroads made of them (test_road_turn.cpp)
+	"${CMAKE_SOURCE_DIR}/world/roadturn.cpp"
 	# the layers of a scenery opened in the editor and their save (test_scenelayers_save_characterisation.cpp), on the same stand-ins
 	"${CMAKE_SOURCE_DIR}/scene/scenelayers.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/scenelayerssave.cpp"

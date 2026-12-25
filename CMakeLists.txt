@@ -322,6 +322,7 @@ set(SOURCES
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"
 "model/ResourceManager.cpp"
+"world/roadturn.cpp"
 "world/Segment.cpp"
 "environment/sky.cpp"
 "environment/sun.cpp"

@@ -4551,23 +4551,7 @@ TTrack::TightestRadius() const {
 road_turn::Way
 TTrack::CrossingWay( int const Route ) const {
 
-    auto const index { static_cast<std::size_t>( std::abs( Route ) ) };
-    if( SwitchExtension == nullptr || index == 0 || index > SwitchExtension->Segments.size() ) {
-        return {};
-    }
-    auto const &segment { SwitchExtension->Segments[ index - 1 ] };
-    // the crossroads of three roads have segments never made
-    if( segment == nullptr || segment->GetLength() <= 0.0 ) {
-        return {};
-    }
-    // the directions from the points of the curve, as its control vectors can be zero
-    auto const first { segment->FastGetPoint( 0.02 ) - segment->FastGetPoint( 0.0 ) };
-    auto const last { segment->FastGetPoint( 1.0 ) - segment->FastGetPoint( 0.98 ) };
-    auto const lengths { glm::length( first ) * glm::length( last ) };
-    if( lengths <= 0.0 ) {
-        return {};
-    }
-    return { segment->GetLength(), std::acos( std::clamp( glm::dot( first, last ) / lengths, -1.0, 1.0 ) ) };
+    return SwitchExtension != nullptr ? road_turn::Through( SwitchExtension->Segments, Route ) : road_turn::Way {};
 }
 
 void
