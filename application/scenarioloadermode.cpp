@@ -123,23 +123,14 @@ bool scenarioloader_mode::update() {
 	}
 
 	if (m_closing > 0) {
-		if( false == m_prepared ) {
-			// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
-			// window answering meanwhile; then on to the simulation
-			auto const [done, total] { GfxRenderer->Prewarm_Shaders( 50.0 ) };
-			if( done < total ) {
-				m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( total ), 0.f );
-				return true;
-			}
-			loadingScreen().set_preparing( false );
-			if( false == geometry_ready() ) {
-				return true;
-			}
-			m_prepared = true;
+		// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
+		// window answering meanwhile; then on to the simulation
+		auto const [done, total] { GfxRenderer->Prewarm_Shaders( 50.0 ) };
+		if( done < total ) {
+			m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( total ), 0.f );
+			return true;
 		}
-		// shown until the simulation is ready to be drawn, once the train has left
-		m_userinterface->set_progress( 100.f, 0.f );
-		if( false == Global.test.enabled && false == loadingScreen().depart() ) {
+		if( false == geometry_ready() ) {
 			return true;
 		}
 		m_closing = 0;
@@ -260,7 +251,6 @@ bool scenarioloader_mode::update() {
 	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry
 	m_userinterface->set_progress(std::string_view{});
 	loadingScreen().set_stage(loadedPart, preparedPart);
-	loadingScreen().set_preparing(true);
 	loadingScreen().set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
 	m_closing = 1;
 
@@ -346,7 +336,6 @@ void scenarioloader_mode::enter() {
 
     Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
 	m_userinterface->set_progress(STR("Loading scenery"));
-	m_prepared = false;
 	loadingScreen().begin();
 	loadingScreen().set_stage(0.f, loadedPart);
 	// the notice of a load before is gone

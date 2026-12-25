@@ -37,7 +37,11 @@ LoadingThread::LoadingThread(std::unique_ptr<gfx::loading_canvas> newCanvas, Loa
 
 LoadingThread::~LoadingThread()
 {
-	Stop();
+	if (thread.joinable())
+	{
+		thread.request_stop();
+		thread.join();
+	}
 }
 
 std::unique_ptr<LoadingThread> LoadingThread::Start(LoadingScene scene, LoadingPicture background)
@@ -68,16 +72,6 @@ void LoadingThread::Show(LoadingStatus const &newStatus)
 {
 	std::scoped_lock const lock{mutex};
 	status = newStatus;
-}
-
-LoadingScene const &LoadingThread::Stop()
-{
-	if (thread.joinable())
-	{
-		thread.request_stop();
-		thread.join();
-	}
-	return scene;
 }
 
 void LoadingThread::run(std::stop_token const &stopped, std::promise<bool> &ready)
@@ -122,8 +116,9 @@ void LoadingThread::drawFrames(std::stop_token const &stopped, ImFont *const fon
 			frames += unready == 0 ? 1 : 0;
 		}
 		// counted without anything to draw as well: the window may be minimized
-		if (unready > 0 && --unready == 0)
+		if (unready == 1)
 			ready.set_value(true);
+		unready = std::max(0, unready - 1);
 		last = now;
 		std::this_thread::sleep_until(now + shortestFrame);
 	}
@@ -149,5 +144,4 @@ void LoadingThread::drawFrame(ImFont *const font, ImVec2 const size)
 	scene.Draw(list, size, font, shown);
 	ImGui::End();
 	ImGui::Render();
-	departed = scene.HasDeparted();
 }

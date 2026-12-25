@@ -181,7 +181,7 @@ Lent &lent()
 class Canvas final : public gfx::loading_canvas
 {
   public:
-	Canvas(GLFWwindow *const mainWindow, GLFWwindow *const hiddenWindow) : window{mainWindow}, hidden{hiddenWindow}, own{lent().own}, spare{lent().spare} {}
+	Canvas(GLFWwindow *const mainWindow, GLFWwindow *const hiddenWindow) : window{mainWindow}, hidden{hiddenWindow} {}
 	Canvas(Canvas const &) = delete;
 	Canvas &operator=(Canvas const &) = delete;
 	~Canvas() override
@@ -227,8 +227,8 @@ class Canvas final : public gfx::loading_canvas
   private:
 	GLFWwindow *window;
 	GLFWwindow *hidden;
-	Target own;
-	Target spare;
+	Target own{lent().own};
+	Target spare{lent().spare};
 	bool isBound{false};
 	bool isDrawing{false};
 };

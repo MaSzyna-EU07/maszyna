@@ -9,13 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/loadingscene.h"
 
-#include "application/loadingconsist.h"
 #include "stb/stb_image.h"
 #include "utilities/utilities.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
-#include <format>
 #include <fstream>
 #include <future>
 #include <iterator>
@@ -24,27 +23,11 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
-// the train, the signal and the ammeters against the rest of the loading screen
-constexpr float trackScale{1.35f};
-// how long the train takes to leave the screen, in seconds
-constexpr float departureTime{1.5f};
-// how fast the train may go, in widths of the screen a second: on the way, and past the substitute signal
-constexpr float fullSpeed{0.35f};
-constexpr float slowSpeed{0.02f};
-// how fast it gains and loses speed, in widths of the screen a second squared, and how long before its aim it starts to slow down
-constexpr float acceleration{0.3f};
-constexpr float brakingTime{0.7f};
-// where the level crossing is, and where the train waits for its barrier
-constexpr float crossingPlace{0.345f};
-constexpr float crossingStop{crossingPlace - 0.06f};
-// the same of the signal at the end of the track, which the train passes once all is loaded
-constexpr float signalPlace{1.f - 40.f / 1920.f};
-constexpr float signalStop{signalPlace - 0.015f};
-
-// the time since the last frame. a long frame counts as a short one, so that nothing is skipped over it
-float frameTime()
+// the frame of the wheel to show now, one turn a second: by the clock, so that it turns on from one thread to the other
+std::size_t wheelFrame(std::size_t const frames)
 {
-	return std::min(ImGui::GetIO().DeltaTime, 0.05f);
+	auto const now{std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()};
+	return static_cast<std::size_t>(now % 1000) * frames / 1000;
 }
 
 LoadingPicture decode(std::string const &name)
@@ -83,11 +66,11 @@ LoadingPicture ReadLoadingPicture(std::string const &name)
 void LoadingScene::MakeImages(ImageMaker const &maker)
 {
 	gradient = maker(gradientPicture(), false);
-	cars.clear();
-	for (auto const &[picture, drive] : contents.train)
+	wheel.clear();
+	for (auto const &picture : contents.wheel)
 	{
-		if (auto const image{maker({EnlargedMiniature(picture.rgba, picture.width), picture.width * 2, picture.height * 2}, true)}; image != 0)
-			cars.push_back({image, ImVec2{static_cast<float>(picture.width), static_cast<float>(picture.height)}, drive, TopOfPicture(picture.rgba, picture.width)});
+		if (auto const image{maker(picture, true)}; image != 0)
+			wheel.push_back(image);
 	}
 }
 
@@ -103,7 +86,7 @@ void LoadingScene::OpenWindow(ImVec2 const size)
 	ImGui::PopStyleVar();
 }
 
-void LoadingScene::Draw(ImDrawList &list, ImVec2 const size, ImFont *const font, LoadingStatus const &status)
+void LoadingScene::Draw(ImDrawList &list, ImVec2 const size, ImFont *const font, LoadingStatus const &status) const
 {
 	ImGui::PushFont(font);
 	ImGui::SetWindowFontScale(1);
@@ -113,23 +96,19 @@ void LoadingScene::Draw(ImDrawList &list, ImVec2 const size, ImFont *const font,
 	// Gradient at the lower half of the screen
 	list.AddImage(static_cast<ImTextureID>(gradient), ImVec2(0.f, std::floor(size.y / 2.f)), size, ImVec2(0, 0), ImVec2(1, 1));
 
-	motion.load.Update();
-	// the ammeters above the train, and what is being done beside them
-	auto const left{35.f * scale};
-	auto const middle{size.y - 104.f * scale - contents.iconHeight * scale * 0.5f};
-	auto const meterScale{scale * trackScale};
-	auto const meterStep{(LoadingAmmeter::size.x + 6.f) * meterScale};
-	auto const meterTop{middle - LoadingAmmeter::size.y * meterScale * 0.5f};
-	motion.processorMeter.Draw(list, ImVec2(left, meterTop), meterScale, motion.load.Processor(), "I1");
-	motion.diskMeter.Draw(list, ImVec2(left + meterStep, meterTop), meterScale, ReadingShare(motion.load.DiskHistory(), 0), "I2");
+	// the wheel, and what is being done beside it
+	auto const wheelSize{contents.wheel.empty() ? ImVec2{} : ImVec2{static_cast<float>(contents.wheel.front().width) * scale, static_cast<float>(contents.wheel.front().height) * scale}};
+	ImVec2 const corner{35.f * scale, size.y - 80.f * scale - wheelSize.y};
+	if (false == wheel.empty())
+		list.AddImage(static_cast<ImTextureID>(wheel[wheelFrame(wheel.size())]), corner, ImVec2(corner.x + wheelSize.x, corner.y + wheelSize.y));
 	ImGui::SetWindowFontScale(fontScale * 0.8f);
-	auto const text{std::format("{}{}{:.0f}%", status.text, status.text.empty() ? "" : "  ", std::floor(status.progress * 100.f))};
-	auto const textSize{ImGui::CalcTextSize(text.c_str())};
-	list.AddText(ImVec2(left + meterStep + LoadingAmmeter::size.x * meterScale + 20.f * scale, middle - textSize.y * 0.5f), IM_COL32_WHITE, text.c_str());
+	auto const textHeight{ImGui::CalcTextSize(status.text.c_str()).y};
+	list.AddText(ImVec2(corner.x + wheelSize.x + 10.f * scale, corner.y + (wheelSize.y - textHeight) * 0.5f), IM_COL32_WHITE, status.text.c_str());
 
 	drawTrivia(list, size, fontScale);
 	drawNotice(list, size, fontScale, status.notice);
-	drawTrack(list, size, status);
+	// Progress bar at the bottom of the screen
+	list.AddRectFilled(ImVec2(0.f, size.y - 2.f), ImVec2(size.x * status.progress, size.y), IM_COL32(40, 210, 60, 255));
 	ImGui::PopFont();
 }
 
@@ -141,7 +120,7 @@ void LoadingScene::drawTrivia(ImDrawList &list, ImVec2 const size, float const f
 	auto const &header{contents.triviaHeader};
 	if (false == contents.trivia.empty())
 	{
-		// the lines and their header centred in a block, above the train and the signals beside it
+		// the lines and their header centred in a block
 		ImGui::SetWindowFontScale(fontScale);
 		auto const headerSize{ImGui::CalcTextSize(header.c_str())};
 		auto width{headerSize.x};
@@ -149,7 +128,7 @@ void LoadingScene::drawTrivia(ImDrawList &list, ImVec2 const size, float const f
 		for (auto const &line : contents.trivia)
 			width = std::max(width, ImGui::CalcTextSize(line.c_str()).x);
 		auto const middle{size.x - 80.f * scale - width * 0.5f};
-		auto const top{size.y - 115.f * scale - headerSize.y - headerGap - static_cast<float>(contents.trivia.size()) * lineSpacing};
+		auto const top{size.y - 80.f * scale - headerSize.y - headerGap - static_cast<float>(contents.trivia.size()) * lineSpacing};
 
 		ImGui::SetWindowFontScale(fontScale);
 		list.AddText(ImVec2(middle - headerSize.x * 0.5f, top), IM_COL32_WHITE, header.c_str());
@@ -180,43 +159,4 @@ void LoadingScene::drawNotice(ImDrawList &list, ImVec2 const size, float const f
 	ImVec2 const place{(size.x - textSize.x) * 0.5f, top + padding};
 	list.AddRectFilled(ImVec2{place.x - padding, top}, ImVec2{place.x + textSize.x + padding, place.y + textSize.y + padding}, IM_COL32(0, 0, 0, 170), 8.f * scale);
 	list.AddText(place, IM_COL32_WHITE, notice.c_str());
-}
-
-// the progress comes in jumps, the train doesn't: it gains speed towards the place the progress gives it and brakes ahead of it
-void LoadingScene::moveTrain(LoadingStatus const &status)
-{
-	auto const time{frameTime()};
-	// it waits for the barrier of the crossing, unless all is loaded before it's down
-	auto const waits{false == status.departing && false == motion.crossing.IsClosed()};
-	auto const aim{std::min(status.progress, waits ? crossingStop : signalStop)};
-	auto const wanted{std::clamp((aim - motion.train) / brakingTime, 0.f, status.preparing ? slowSpeed : fullSpeed)};
-	motion.speed += std::clamp(wanted - motion.speed, -2.f * acceleration * time, acceleration * time);
-	motion.train = std::clamp(motion.train + motion.speed * time, motion.train, std::max(motion.train, aim));
-	if (status.departing)
-		motion.departure = std::min(1.f, motion.departure + time / departureTime);
-}
-
-// the bar along the bottom edge of the screen is a track the train runs along; the dark part is what's left
-void LoadingScene::drawTrack(ImDrawList &list, ImVec2 const size, LoadingStatus const &status)
-{
-	auto const scale{size.x / 1920.f};
-	auto const top{size.y - std::max(3.f, 5.f * scale)};
-	auto const trackSize{scale * trackScale};
-	moveTrain(status);
-	LoadingTrain train{size.x * motion.train, top, trackSize, motion.load.Processor(), cars};
-	// faster and faster out of the screen, its last coach too
-	train.front = std::lerp(train.front, size.x + train.Length() + 20.f * trackSize, motion.departure * motion.departure);
-	list.AddRectFilled(ImVec2{0.f, top}, size, IM_COL32(110, 114, 120, 160));
-	list.AddRectFilled(ImVec2{0.f, top}, ImVec2{std::min(size.x, train.front), size.y}, IM_COL32(58, 176, 84, 255));
-	DrawLoadingTrain(list, train);
-	motion.crossing.Draw(list, {size.x * crossingPlace, top}, train);
-	// the signals stand on the right of the track, on this side of the train
-	constexpr int boards{3};
-	for (int board{0}; board < boards; ++board)
-		DrawWarningBoard(list, {size.x * (0.45f + 0.05f * static_cast<float>(board)), top}, trackSize, boards - board);
-	// back to stop behind the front of the train
-	auto const passed{train.front > size.x * signalPlace};
-	auto const &aspect{status.preparing && false == passed ? SubstituteAspect() : AspectOf(passed ? 0.f : status.progress)};
-	DrawDistantSignal(list, {size.x * 0.62f, top}, trackSize, DistantAspectOf(aspect));
-	DrawLoadingSignal(list, {size.x * signalPlace, top}, trackSize, aspect);
 }

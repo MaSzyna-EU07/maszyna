@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/loadingscene.h"
 #include "rendering/common/loadingcanvas.h"
 
-#include <atomic>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -37,10 +36,6 @@ class LoadingThread
 
 	// what to show from now on
 	void Show(LoadingStatus const &newStatus);
-	// whether the train has left the screen
-	bool HasDeparted() const { return departed; }
-	// ends the drawing. returns: the scene as it was left
-	LoadingScene const &Stop();
 
   private:
 	void run(std::stop_token const &stopped, std::promise<bool> &ready);
@@ -50,7 +45,6 @@ class LoadingThread
 	std::unique_ptr<gfx::loading_canvas> canvas;
 	std::mutex mutex; // of the status
 	LoadingStatus status;
-	std::atomic<bool> departed{false};
 	// of the thread, until it ends
 	LoadingScene scene;
 	LoadingPicture background;

@@ -13,15 +13,12 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/translation.h"
 #include "application/uifonts.h"
-#include "application/loadingconsist.h"
 #include <algorithm>
 #include <cmath>
 #include <format>
 #include <nlohmann/json.hpp>
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
-#include "world/scenarioindex.h"
-#include "world/worldsource.h"
 #include <sstream>
 
 using json = nlohmann::json;
@@ -32,36 +29,19 @@ namespace
 // how long the loading screen takes to fade, in seconds
 constexpr float fadeTime{0.6f};
 // the first frames of the simulation take long, up to minutes together: the textures are made with them, compressed on the way where
-// they aren't in their files. the train leaves after so many quick ones in a row, or once it has waited long for them
-constexpr int quickFramesBeforeDeparture{8};
+// they aren't in their files. the loading screen goes after so many quick ones in a row, or once it has waited long for them
+constexpr int quickFramesBeforeFade{8};
 constexpr float quickFrame{0.15f};
-constexpr int slowFramesBeforeDeparture{200};
+constexpr int slowFramesBeforeFade{200};
 // the bit of Global.iPause for the loading
 constexpr int loadingPause{1 << 4};
-
-std::string readFile(std::string const &name)
-{
-	std::ifstream file(FileOnDisk(name), std::ios::binary);
-	return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
 
 ImVec2 screenSize()
 {
 	return {static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y)};
 }
 
-// the picture of the vehicle itself, of its kind, or the one of an unknown vehicle, as the launcher shows
-LoadingPicture miniaturePicture(std::string const &own, std::string const &kind)
-{
-	for (std::string const &name : {own, kind, std::string{"other"}})
-	{
-		if (auto const file{"textures/mini/" + name + ".bmp"}; false == name.empty() && FileExists(file))
-			return ReadLoadingPicture(file);
-	}
-	return {};
-}
-
-LoadingPicture backgroundPicture(std::string const &name)
+LoadingPicture uiPicture(std::string const &name)
 {
 	for (auto const *extension : {".png", ".jpg"})
 	{
@@ -71,13 +51,24 @@ LoadingPicture backgroundPicture(std::string const &name)
 	return {};
 }
 
+// one turn of the wheel
+std::vector<LoadingPicture> wheelPictures()
+{
+	constexpr int frames{60};
+	std::vector<LoadingPicture> result;
+	for (int frame{1}; frame <= frames; ++frame)
+	{
+		if (auto picture{uiPicture(std::format("textures/ui/loading_wheel/{}", frame))}; false == picture.rgba.empty())
+			result.push_back(std::move(picture));
+	}
+	return result;
+}
+
 } // namespace
 
 scenarioloader_ui::scenarioloader_ui()
 {
 	m_suppress_menu = true;
-	load_wheel_frames();
-
 	m_trivia = get_random_trivia();
 }
 
@@ -234,10 +225,10 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 	// divide trivia into multiple lines - UTF-8 safe implementation
 	// Different languages need different character limits due to character width differences
-	int max_line_length = 80;  // Default for Latin languages, clear of the text of the progress on the left
+	int max_line_length = 100;  // Default for Latin languages
 	if (ui_fonts::language_uses_cjk(Global.asLang))
 	{
-		max_line_length = 40;  // Reduced for Chinese
+		max_line_length = 60;  // Reduced for Chinese
 	}
 
 	trivia = wrap_text(triviaStr, static_cast<size_t>(max_line_length));
@@ -287,10 +278,8 @@ void scenarioloader_ui::begin()
 	m_fade = Global.test.enabled ? 0.f : 1.f;
 	if (Global.test.enabled)
 		return;
-	auto &icon{m_loading_wheel_frames[38]};
-	icon.get(); // loads the texture on first use, its size is known from then on
-	m_scene = LoadingScene{{STR("Did you know?"), m_trivia, sceneryName, player_train(), static_cast<float>(icon.size().y)}};
-	m_thread = LoadingThread::Start(m_scene, backgroundPicture(m_backgroundname));
+	m_scene = LoadingScene{{STR("Did you know?"), m_trivia, sceneryName, wheelPictures()}};
+	m_thread = LoadingThread::Start(m_scene, uiPicture(m_backgroundname));
 	if (auto *const renderer{GfxRenderer->GetImguiRenderer()}; renderer != nullptr)
 	{
 		for (auto const image : m_images)
@@ -317,20 +306,6 @@ void scenarioloader_ui::keep()
 		m_thread->Show(m_status);
 }
 
-bool scenarioloader_ui::depart()
-{
-	// with a thread of its own it leaves once the frames of the simulation come quickly (fade_out())
-	if (m_thread != nullptr)
-	{
-		// its first frame takes long as well
-		m_status.preparing = true;
-		m_thread->Show(m_status);
-		return true;
-	}
-	m_status.departing = true;
-	return m_scene.HasDeparted();
-}
-
 void scenarioloader_ui::hold_simulation() const
 {
 	if (m_fade > 0.f)
@@ -345,15 +320,11 @@ void scenarioloader_ui::fade_out()
 	{
 		++m_simulationframes;
 		m_quickframes = ImGui::GetIO().DeltaTime < quickFrame ? m_quickframes + 1 : 0;
-		m_status.departing = m_status.departing || m_quickframes >= quickFramesBeforeDeparture || m_simulationframes >= slowFramesBeforeDeparture;
-		m_status.preparing = m_status.preparing && false == m_status.departing;
-		if (m_status.departing)
-			m_status.progress = 1.f; // the editor starts before the last steps
+		m_status.progress = 1.f; // the editor starts before the last steps
 		m_thread->Show(m_status);
-		if (false == m_thread->HasDeparted())
+		if (m_quickframes < quickFramesBeforeFade && m_simulationframes < slowFramesBeforeFade)
 			return;
 		// the renderer has its window back, and shows the same picture first
-		m_scene.ContinueFrom(m_thread->Stop());
 		m_thread.reset();
 	}
 	auto *const list{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
@@ -369,32 +340,4 @@ void scenarioloader_ui::fade_out()
 	m_fade -= std::min(ImGui::GetIO().DeltaTime, 0.05f) / fadeTime;
 	if (m_fade <= 0.f)
 		Global.iPause &= ~loadingPause;
-}
-
-std::vector<LoadingScene::Vehicle> scenarioloader_ui::player_train()
-{
-	std::vector<LoadingScene::Vehicle> result;
-	std::string bytes;
-	if (false == world_source::ScenarioText(Global.asCurrentSceneryPath, Global.SceneryFile, [](std::string const &file) { return FileOnDisk(file); }, bytes))
-		return result;
-	auto const textures{[](std::string const &folder) {
-		auto path{"dynamic/" + folder + "/textures.txt"};
-		replace_slashes(path);
-		return readFile(path);
-	}};
-	for (auto const &[own, kind, drive] : MiniaturesOf(scenario_index::ReadText(bytes, Global.SceneryFile), Global.local_start_vehicle, textures))
-	{
-		auto picture{miniaturePicture(own, kind)};
-		if (picture.rgba.empty())
-			continue;
-		CutOutMiniature(picture.rgba, picture.width);
-		result.push_back({std::move(picture), drive});
-	}
-	return result;
-}
-
-void scenarioloader_ui::load_wheel_frames()
-{
-	for (int i = 0; i < 60; i++)
-		m_loading_wheel_frames[i] = deferred_image(std::format("ui/loading_wheel/{}", i + 1));
 }

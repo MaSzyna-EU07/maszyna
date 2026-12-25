@@ -21,7 +21,6 @@ class scenarioloader_mode : public application_mode {
 	bool m_shown{false};
 	// the scenery is loaded: the loading screen kept while the renderer prepares the programs (gfx_renderer::Prewarm_Shaders())
 	int m_closing{0};
-	bool m_prepared{false}; // all of it is ready, the train of the loading screen leaves
 	// the geometry of the streamed models around the start asked for, when, and how many loads it took (modelstreaming)
 	bool m_geometryasked{false};
 	std::chrono::steady_clock::time_point m_geometrystart;
