@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "world/RailJoints.h"
+#include "world/SwitchJoint.h"
 
 #include <array>
 #include <cmath>
@@ -63,6 +64,27 @@ TEST_CASE("rail joints: the wider the gap, the louder the clatter")
 	CHECK(rail_joints::clatter(1.0) == doctest::Approx(rail_joints::clatter(rail_joints::most_gap)));
 	CHECK(rail_joints::clatter(rail_joints::most_gap) < 2.0);
 	CHECK(rail_joints::clatter(-1.0) == doctest::Approx(0.5));
+}
+
+TEST_CASE("rail joints: an axle passes the joint at an end of a switch once, either way")
+{
+	// only told apart, never looked into
+	std::array<char, 2> places{};
+	auto const *one{reinterpret_cast<TTrack const *>(&places[0])};
+	auto const *other{reinterpret_cast<TTrack const *>(&places[1])};
+	SwitchJoint const ahead{one, 0, -0.4};
+	SwitchJoint const past{one, 0, 0.3};
+	CHECK(past.PassedSince(ahead));
+	CHECK(ahead.PassedSince(past));
+	CHECK_FALSE(past.PassedSince(past));
+	CHECK_FALSE(SwitchJoint{one, 0, 5.0}.PassedSince(past));
+	// another end or another switch come near, or none seen before
+	CHECK_FALSE(SwitchJoint{one, 1, -0.4}.PassedSince(past));
+	CHECK_FALSE(SwitchJoint{other, 0, -0.4}.PassedSince(past));
+	CHECK_FALSE(past.PassedSince(SwitchJoint{}));
+	CHECK_FALSE(SwitchJoint{}.PassedSince(SwitchJoint{}));
+	// inside of a double slip
+	CHECK_FALSE(SwitchJoint{one, 1, 0.3, true}.PassedSince(SwitchJoint{one, 1, -0.4, true}));
 }
 
 TEST_CASE("rail joints: a sound distance is a rail only when it is as long as one")
@@ -224,6 +246,9 @@ TEST_CASE("rail joints: no fishplates where the rail has no web to put them besi
 	for (auto const &point : block)
 		site.ring.emplace_back(glm::vec3{point, 0.f}, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{0.f});
 	gfx::vertex_array triangles;
+	CHECK_FALSE(rail_joints::plate_fits(block));
+	CHECK(rail_joints::plate_fits(rail_outline));
+	CHECK_FALSE(rail_joints::plate_fits({}));
 	CHECK_FALSE(rail_joints::add_fishplates(site, block, false, triangles));
 	CHECK(triangles.empty());
 }

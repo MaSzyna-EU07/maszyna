@@ -258,8 +258,6 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     }
     // sieć za zmianą temperatury: po kawałku, najbliższa kamery najpierw
     catenary_scene_frame( Global.pCamera.Pos );
-    // the rail joints near the camera, open as far as the rails are cold
-    TTrack::update_rail_joints( Global.pCamera.Pos );
     // odłączniki przełączone eventem albo kliknięciem: kołyska / nóż i wajcha dochodzą do nowego położenia
     catenary_disconnector_animate( totaltime );
     Timer::subsystem.sim_powergrid.stop();

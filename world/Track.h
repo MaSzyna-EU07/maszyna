@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "world/RailLayout.h"
 #include "world/RailJoints.h"
+#include "world/SwitchJoint.h"
 #include "world/TrackSleepers.h"
 #include "world/TrackBedJoint.h"
 #include "world/TrackBlend.h"
@@ -514,6 +515,10 @@ public:
     bool has_rail_joints() const;
     // the volume of the clatter over the joints by their gap of the moment, as a factor; 1 on a track without joints drawn
     double joint_clatter() const;
+    // whether the track is a switch with joints of its own (SwitchJoint)
+    bool has_switch_joints() const;
+    // the nearest of them along the Path of the switch, or at the ends of the switches the track is joined to, for the place at the distance along the track
+    SwitchJoint joint_of_switch( double const Distance, int const Path = 0 ) const;
     // whether the meshes of the joints near the camera, in texture 1, were kept for the track in the last update
     bool has_joint_geometry() const;
     // makes the meshes of the rail joints near the camera, by the temperature of the rails now: a part of them at a time, the
@@ -614,6 +619,9 @@ private:
     // whether the rails run on into the track joined
     bool same_rail_run( TTrack const &Other ) const;
     // cuts the strip of a rail at its joints and keeps where they are, for a rail whose strip starts at the distance From
+    // cuts the strip of a rigid rail of the path of a switch: one starting where the blade of the path ends there, From, and both rails of
+    // the path at every sound distance past it
+    void cut_switch_joints( gfx::vertex_array &Strip, std::size_t const Ring, double const Texturelength, double const From, int const Path, int const Side );
     void cut_rail_joints( gfx::vertex_array &Strip, std::size_t const Ring, double const Texturelength, double const From, int const Side );
     // a joint of a rail as it's drawn
     struct laid_joint {

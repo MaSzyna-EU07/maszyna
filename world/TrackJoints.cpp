@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <span>
@@ -146,6 +147,18 @@ void round_up( gfx::vertex_array &Triangles ) {
     }
 }
 
+// the switch joined with its start has a blade beginning by the joint, where a fishplate would lie: one laid from the very start of the
+// switch, with no stretch of plain rail before its tip
+bool blades_at_start( TTrack const *Switch, int const Joinedend ) {
+
+    if( Switch == nullptr || Switch->eType != tt_Switch || ( Joinedend & 1 ) != 0 ) {
+        return false;
+    }
+    return std::ranges::any_of( std::array { 0, 1 }, [ Switch ]( int const Path ) {
+        auto const &blade { Switch->blade( Path ) };
+        return false == blade.valid || blade.tip < rail_joints::half_plate; } );
+}
+
 } // namespace
 
 bool TTrack::has_rail_joints() const {
@@ -158,21 +171,86 @@ bool TTrack::has_rail_joints() const {
 
 double TTrack::joint_clatter() const {
 
-    return has_rail_joints() ? rail_joints::clatter( rail_joints::gap( fSoundDistance, track_buckle::rail_temperature_now() ) ) : 1.0;
+    return has_rail_joints() || has_switch_joints() ? rail_joints::clatter( rail_joints::gap( fSoundDistance, track_buckle::rail_temperature_now() ) ) : 1.0;
+}
+
+bool TTrack::has_switch_joints() const {
+
+    return Global.gfx_rail_joints && eType == tt_Switch && iCategoryFlag == 1 && SwitchExtension != nullptr && rail_joints::jointed( fSoundDistance );
+}
+
+SwitchJoint TTrack::joint_of_switch( double const Distance, int const Path ) const {
+
+    auto const nearer = []( SwitchJoint const &Left, SwitchJoint const &Right ) {
+        if( Left.track == nullptr || Right.track == nullptr ) {
+            return Left.track != nullptr ? Left : Right;
+        }
+        return std::abs( Left.at ) <= std::abs( Right.at ) ? Left : Right; };
+    if( eType == tt_Switch ) {
+        if( false == has_switch_joints() ) {
+            return {};
+        }
+        auto const path { Path == 1 ? 1 : 0 };
+        SwitchJoint const heel { this, 4 + path, Distance - track_rails::blade_length( *this, path ) };
+        return nearer( nearer( { this, 0, Distance }, heel ), { this, 1 + 2 * path, SwitchExtension->Segments[ path ]->GetLength() - Distance, DoubleSlip() } );
+    }
+    if( eType != tt_Normal ) {
+        return {};
+    }
+    auto const joined = []( TTrack const *Track, int const End, double const At ) {
+        return Track != nullptr && Track->has_switch_joints() ? SwitchJoint { Track, ( End & 1 ) != 0 ? End : 0, At, ( End & 1 ) != 0 && Track->DoubleSlip() } : SwitchJoint {}; };
+    return nearer( joined( trPrev, iPrevDirection, -Distance ), joined( trNext, iNextDirection, Distance - Length() ) );
+}
+
+void TTrack::cut_switch_joints( gfx::vertex_array &Strip, std::size_t const Ring, double const Texturelength, double const From, int const Path, int const Side ) {
+
+    // what fills the cut is drawn with texture 1
+    if( false == has_switch_joints() || m_material1 == null_handle || false == rail_joints::plate_fits( rail_outline( Ring ) ) ) {
+        return;
+    }
+    auto const heel { track_rails::blade_length( *this, Path ) };
+    std::vector<double> joints;
+    if( From > 0.0 ) {
+        joints.push_back( heel );
+    }
+    // the next ones, short of the joint at the end of the switch
+    auto const last { SwitchExtension->Segments[ Path ]->GetLength() - 2.0 * rail_joints::half_plate };
+    auto next { heel + fSoundDistance };
+    while( next < last ) {
+        joints.push_back( next );
+        next += fSoundDistance;
+    }
+    for( auto &site : rail_joints::cut( Strip, Ring, Texturelength, From, joints ) ) {
+        auto const place { m_origin + glm::dvec3 { world_geometry::offset_to_world( site.ring.front().position ) } };
+        m_joints.push_back( { std::move( site ), Side < 0, place, 0, 0.0 } );
+    }
 }
 
 void TTrack::cut_rail_joints( gfx::vertex_array &Strip, std::size_t const Ring, double const Texturelength, double const From, int const Side ) {
 
-    if( false == has_rail_joints() || joint_phase( 0.0 ) < 0.0 ) {
+    if( false == has_rail_joints() || joint_phase( 0.0 ) < 0.0 || false == rail_joints::plate_fits( rail_outline( Ring ) ) ) {
         return;
     }
     auto const length { Length() };
     auto joints { rail_joints::places( m_railrun.origin, m_railrun.way, length, fSoundDistance ) };
-    // none in the blade of a switch running on into the track, nor at an end with no rail past it
-    std::erase_if( joints, [ this, From, length ]( double const Distance ) {
+    auto const bladesbefore { blades_at_start( trPrev, iPrevDirection ) };
+    auto const bladesafter { blades_at_start( trNext, iNextDirection ) };
+    // one always lies at an end of a switch with a clatter, in place of any too near to it, but none inside of a double slip
+    for( auto const end : { 0.0, length } ) {
+        if( auto const joint { joint_of_switch( end ) }; joint.track != nullptr && joint.at == 0.0 ) {
+            std::erase_if( joints, [ end ]( double const Distance ) { return std::abs( Distance - end ) < 2.0 * rail_joints::half_plate; } );
+            if( false == joint.solid ) {
+                joints.push_back( end );
+            }
+        }
+    }
+    // none in the blade of a switch running on into the track, at an end with no rail past it, nor where its fishplates would lie over the
+    // tip of a blade
+    std::erase_if( joints, [ this, From, length, bladesbefore, bladesafter ]( double const Distance ) {
         return ( From > 0.0 && Distance < From + rail_joints::half_plate )
-            || ( trPrev == nullptr && Distance < rail_joints::half_plate )
-            || ( trNext == nullptr && Distance > length - rail_joints::half_plate ); } );
+            || ( ( trPrev == nullptr || bladesbefore ) && Distance < rail_joints::half_plate )
+            || ( ( trNext == nullptr || bladesafter ) && Distance > length - rail_joints::half_plate ); } );
+    std::ranges::sort( joints );
     for( auto &site : rail_joints::cut( Strip, Ring, Texturelength, From, joints ) ) {
         auto const place { m_origin + glm::dvec3 { world_geometry::offset_to_world( site.ring.front().position ) } };
         m_joints.push_back( { std::move( site ), Side < 0, place, 0, 0.0 } );
@@ -193,7 +271,6 @@ gfx::vertex_array TTrack::joint_mesh( laid_joint const &Joint, double const Gap 
             vertex.normal = { 0.f, -1.f, 0.f };
         }
     }
-    // none on a rail with no room for them
     if( auto const &plate { shared_fishplate().triangles }; plate.empty() ) {
         rail_joints::add_fishplates( Joint.site, rail_outline( ring ), Joint.mirrored, triangles );
     }

@@ -360,6 +360,16 @@ void add_strip( gfx::vertex_array const &Strip, std::size_t const Ring, gfx::ver
     }
 }
 
+bool plate_fits( std::vector<glm::vec2> const &Profile ) {
+
+    if( Profile.empty() ) {
+        return false;
+    }
+    auto const [ lowest, highest ] { std::ranges::minmax( Profile, {}, &glm::vec2::y ) };
+    auto const middle { 0.5f * ( lowest.y + highest.y ) };
+    return room_beside( Profile, -1.f, middle ).has_value() && room_beside( Profile, 1.f, middle ).has_value();
+}
+
 namespace {
 
 // the rooms on both sides of the web handed on with the frame of the joint. returns: false when there's none

@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/derailmotion.h"
 #include "vehicle/dynamic/trackmoves.h"
 #include "world/TrkFoll.h"
+#include "world/SwitchJoint.h"
 #include "vehicle/Button.h"
 #include "vehicle/AirCoupler.h"
 #include "interfaces/ITexture.h"
@@ -461,9 +462,14 @@ private:
         double offset; // axle offset from centre of the vehicle
         sound_source clatter; // clatter emitter
         bool atjoints { false }; // distance comes from TTrack::rail_phase
+        TTrack const *rails { nullptr }; // under the axle at the last look, for comparing alone
+        bool inswitch { false }; // those rails are of a switch
+        SwitchJoint switchjoint; // the joint at the end of a switch near it then
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
+    // whether it has just passed the joint at an end of a switch
+    bool axle_passed_switch_end( axle_sounds &Axle ) const;
 
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };
@@ -969,6 +975,7 @@ private:
     void distributeInductionBraking( double dt1 );
     void switchOffMainsWithoutBattery();
     void moveByPhysics( double moveLength, double dt1 );
+    double clatterVolume() const;
     void updateAxleClatter( double dDOMoveLen );
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );

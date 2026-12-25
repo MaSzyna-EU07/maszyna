@@ -657,67 +657,70 @@ void TDynamicObject::moveByPhysics( double const moveLength, double const dt1 )
     }
 }
 
+// how loud the clatter is by the quality of the track and its surroundings
+double TDynamicObject::clatterVolume() const
+{
+    // TODO: track quality and/or environment factors as separate subroutine
+    auto const volume =
+        std::lerp(
+            0.8, 1.2,
+            std::clamp(
+                MyTrack->iQualityFlag / 10.0,
+                0.0, 1.5 ) );
+    switch( MyTrack->eEnvironment ) {
+        case e_tunnel: {
+            return volume * 1.3;
+        }
+        case  e_bridge: {
+            return volume * 1.5;
+        }
+        default: {
+            return volume;
+        }
+    }
+}
+
 // the clatter of the wheels over the rail joints, and the jolts they give
 void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 {
     // McZapkie-260202
     // tupot mew, tfu, stukot kol:
-    if( MyTrack->fSoundDistance != -1 ) {
-
-        if( MyTrack->fSoundDistance != dRailLength ) {
-            if( dRailLength > 0.0 ) {
-                for( auto &axle : m_axlesounds ) {
-                    axle.distance = axle.offset;
-                    axle.atjoints = false;
-                }
-            }
-            dRailLength = MyTrack->fSoundDistance;
-        }
-        if( dRailLength > 0.0
-         && physics->Vel > 0 ) {
-            // TODO: track quality and/or environment factors as separate subroutine
-            auto volume =
-                std::lerp(
-                    0.8, 1.2,
-                    std::clamp(
-                        MyTrack->iQualityFlag / 10.0,
-                        0.0, 1.5 ) );
-            switch( MyTrack->eEnvironment ) {
-                case e_tunnel: {
-                    volume *= 1.3;
-                    break;
-                }
-                case  e_bridge: {
-                    volume *= 1.5;
-                    break;
-                }
-                default: {
-                    break;
-                }
-            }
-            if( dRailLength > 0.0 ) {
-                auto axleindex { 0 };
-                auto const directioninconsist { (
-                    ctOwner == nullptr || ctOwner->Vehicle()->DirectionGet() == DirectionGet() ?
-                        1 :
-                        -1 ) };
-                for( auto &axle : m_axlesounds ) {
-                    if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
-                     && physics->Vel > 0.1 ) {
-                        // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
-                        auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
-                        // louder over a wider gap between the rails under the axle
-                        auto const gapvolume { axle.atjoints ? ( axle.offset >= 0.0 ? Axle0 : Axle1 ).GetTrack()->joint_clatter() : 1.0 };
-                        axle.clatter
-                            .pitch( static_cast<float>( frequency ) )
-                            .gain( static_cast<float>( volume * gapvolume ) )
-                            .play();
-                        applyJointJolt( axleindex );
-                    }
-                    ++axleindex;
-                }
+    auto const counted { MyTrack->fSoundDistance != -1 };
+    if( counted && MyTrack->fSoundDistance != dRailLength ) {
+        if( dRailLength > 0.0 ) {
+            for( auto &axle : m_axlesounds ) {
+                axle.distance = axle.offset;
+                axle.atjoints = false;
             }
         }
+        dRailLength = MyTrack->fSoundDistance;
+    }
+    if( physics->Vel <= 0 ) {
+        return;
+    }
+    auto const volume { clatterVolume() };
+    auto axleindex { 0 };
+    auto const directioninconsist { (
+        ctOwner == nullptr || ctOwner->Vehicle()->DirectionGet() == DirectionGet() ?
+            1 :
+            -1 ) };
+    for( auto &axle : m_axlesounds ) {
+        // the joint at an end of a switch is there whatever the track beside it has for the sound
+        auto const atswitchend { axle_passed_switch_end( axle ) };
+        auto const atjoint { counted && dRailLength > 0.0 && axle_passed_joint( axle, dDOMoveLen, directioninconsist ) };
+        if( ( atswitchend || atjoint )
+         && physics->Vel > 0.1 ) {
+            // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
+            auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
+            // louder over a wider gap between the rails under the axle
+            auto const gapvolume { axle.atjoints ? ( axle.offset >= 0.0 ? Axle0 : Axle1 ).GetTrack()->joint_clatter() : 1.0 };
+            axle.clatter
+                .pitch( static_cast<float>( frequency ) )
+                .gain( static_cast<float>( volume * gapvolume ) )
+                .play();
+            applyJointJolt( axleindex );
+        }
+        ++axleindex;
     }
     // McZapkie-260202 end
 }

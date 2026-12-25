@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Track.h"
+#include "world/TrackRails.h"
 
 #include <span>
 
@@ -321,6 +322,14 @@ double TTrack::run_phase( double const Distance ) {
 
 double TTrack::joint_phase( double const Distance ) {
 
+    if( eType == tt_Switch ) {
+        if( false == has_switch_joints() ) {
+            return -1.0;
+        }
+        // none along the blades, from their end on
+        auto const past { Distance - track_rails::blade_length( *this, 0 ) };
+        return past > 0.0 ? track_uneven::rail_phase( past, fSoundDistance ) : 0.0;
+    }
     if( auto const phase { rail_phase( Distance ) }; phase >= 0.0 ) {
         return phase;
     }

@@ -531,7 +531,8 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     fTrackWidth = statement.width;
     fFriction = statement.friction;
     fSoundDistance = statement.soundDistance;
-	if (eType == tt_Switch)
+	// with the joints of the rails in place a switch clatters by its entry
+	if (eType == tt_Switch && false == Global.gfx_rail_joints)
 	{
 		fSoundDistance = 10.0f;
 	}
@@ -1717,6 +1718,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 else {
                     SwitchExtension->Segments[ Path ]->RenderLoft( vertices, m_origin, Profile, false, Texturelength, 1.0, track_rails::blade_steps( *this, Path ) );
                 }
+                cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, Texturelength, track_rails::blade_length( *this, Path ), Path, Side );
                 Geometry.emplace_back( track_rails::insert_chunk( vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP ) );
             };
             // rail along the whole path
@@ -1724,6 +1726,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 if( false == lay_rail( layout, drawing, Profile, { .path = Path, .side = Side, .texturelength = Texturelength, .from = 0.0 }, Geometry, Cuts ) ) {
                     gfx::vertex_array vertices;
                     SwitchExtension->Segments[ Path ]->RenderLoft( vertices, m_origin, Profile, false, Texturelength, 1.0, jointlength );
+                    cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, Texturelength, 0.0, Path, Side );
                     Geometry.emplace_back( track_rails::insert_chunk( vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP ) );
                 }
             };

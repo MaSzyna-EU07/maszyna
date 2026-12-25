@@ -67,6 +67,8 @@ std::vector<site> cut( gfx::vertex_array &Strip, std::size_t const Ring, double 
 gfx::vertex_array rail_end( site const &Site, double const Gap, bool const After );
 // adds the triangles of a strip
 void add_strip( gfx::vertex_array const &Strip, std::size_t const Ring, gfx::vertex_array &Triangles );
+// whether there's room for the fishplates on both sides of the web of the rail: a joint is never drawn without them
+bool plate_fits( std::vector<glm::vec2> const &Profile );
 // adds the fishplates with their bolts, sized to fit between the head and the foot of the rail. Profile is the rail as its profile
 // gives it, x outwards from the running edge and y up, its points in the order of the ring, or against it with Mirrored (the left
 // rail). returns: false when there's no room for them beside the web, as in a grooved rail

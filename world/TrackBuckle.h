@@ -408,9 +408,10 @@ inline cwr read_cwr( std::string_view const Text ) {
     return result;
 }
 
+// the entry itself says the track is welded, so it's written with the default values too
 inline std::string write_cwr( cwr const &Values ) {
 
-    if( Values.neutral == neutral_default && Values.grade == grade::average && false == Values.worked ) {
+    if( false == Values.declared ) {
         return {};
     }
     std::ostringstream text;
