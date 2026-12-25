@@ -1544,11 +1544,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_viewport_overlays();
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
+	void surroundingsTools(std::vector<editor_tool_button> &Buttons);
+	void trackTools(std::vector<editor_tool_button> &Buttons);
+	void catenaryTools(std::vector<editor_tool_button> &Buttons);
+	void roadTools(std::vector<editor_tool_button> &Buttons);
+	void terrainTools(std::vector<editor_tool_button> &Buttons);
 	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
 	// the pages and the tools of the power lines (Ctrl+Shift+F7)
 	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
+	// undo and redo at the end of the toolbar, two square buttons of the side given
+	void renderToolbarHistory(ImVec2 const &Corner, float const Side, float const Gap, float const Rounding);
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
 	static void render_toolbar_caption(char const *Text);
 	void render_viewport_gizmo();
