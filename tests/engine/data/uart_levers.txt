@@ -23,8 +23,6 @@ pins of the first bytes
   sandboxactivate 0 0 action 1 to 0
   trainbrakeset 0 0 action 1 to 0
   sandboxactivate 0 0 action 1 to 0
-  none 0 0 action 1 to 0
-  none 0 0 action 1 to 0
   mastercontrollerset 0 0 action 1 to 0
   secondcontrollerset 0 0 action 1 to 0
   trainbrakeset 0 0 action 1 to 0
@@ -48,9 +46,7 @@ let go
   mastercontrollerdecrease 0 0 action 1 to 0
   sandboxactivate 0 0 action 0 to 0
   trainbrakeset 0 0 action 1 to 0
-  none 0 0 action 1 to 0
   sandboxactivate 0 0 action 1 to 0
-  none 0 0 action 0 to 0
   mastercontrollerset 0 0 action 1 to 0
   secondcontrollerset 0 0 action 1 to 0
   trainbrakeset 0 0 action 1 to 0

@@ -145,7 +145,7 @@ bool TController::PrepareEngine()
 
         if( IsAnyConverterOverloadRelayOpen ) {
             // wywalił bezpiecznik nadmiarowy przetwornicy
-            cue_action( compressoroff ); // TODO: discern whether compressor needs converter to operate
+            cue_action( compressoroff ); // GE#644: discern whether compressor needs converter to operate
             cue_action( converteroff );
             cue_action( primaryconverteroverloadreset ); // reset nadmiarowego
         }
@@ -394,7 +394,7 @@ TController::PrepareHeating() {
             break;
         }
     }
-    // TBD, TODO: potentially pay attention to too high temperature as well?
+    // TBD, GE#627: potentially pay attention to too high temperature as well?
     IsHeatingTemperatureOK = false == IsHeatingTemperatureTooLow;
 
     return IsHeatingTemperatureOK;

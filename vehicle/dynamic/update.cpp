@@ -1321,9 +1321,10 @@ void TDynamicObject::RadioStop()
         // jeśli pojazd ma RadioStop i jest on aktywny
 		auto pos = static_cast<glm::dvec3>(vPosition);
         Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, TStopReason::stopRadio );
-        // add onscreen notification for human driver
-        // TODO: do it selectively for the 'local' driver once the multiplayer is in
-        if( false == Mechanik->AIControllFlag() ) {
+        // add onscreen notification for the driver of this game; those of the other games get it there
+        if( false == Mechanik->AIControllFlag()
+         && simulation::Train != nullptr
+         && simulation::Train->Dynamic() == this ) {
             ui::Transcripts.AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
         }
     }

@@ -586,7 +586,7 @@ TEST_CASE("a save which fails puts the files back as they were") {
 	Scratch scratch{"failed"};
 	auto const folder{writePackage(scratch.path, false)};
 	auto const before{filesOf(folder)};
-	auto const regionName{world_source::region_file_name(logicRegion, true)};
+	fs::path const regionName{world_source::region_file_name(logicRegion, true)};
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
@@ -820,14 +820,17 @@ TEST_CASE("the scan finds the files of the binary form holding the text of a sta
 	CHECK(scan.unreadable.empty());
 	CHECK(scan.kinds.size() == 2);
 
-	// a statement after a comment holding // (blanked in one pass with /* */), and one of an end word the scan of the statements knows
+	// a statement after a comment holding // (blanked in one pass with /* */), one of an end word the scan of the statements knows,
+	// and one with // inside a quoted word, which is no comment
 	store("maps/c.ctr", "/* see http://x */ event a multiple 0 none b EndEvent\n", world_source::StoredRecords::none);
 	store("maps/d.scm", "catenary 1 2 endcatenary\n", world_source::StoredRecords::none);
+	store("maps/e.scm", "node -1 0 x model 0 0 0 0 \"http://x\" none endmodel\n", world_source::StoredRecords::none);
 	scan = package_tool::FindStatementText(scratch.path);
-	REQUIRE(scan.found.size() == 2);
+	REQUIRE(scan.found.size() == 3);
 	CHECK(scan.found[0].word == "endevent");
 	CHECK(scan.found[1].word == "endcatenary");
-	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 2\n"));
+	CHECK(scan.found[2].word == "endmodel");
+	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 3\n"));
 	CHECK(run({"scan", path}) == 1);
 	CHECK(scan.includes.empty());
 	// an include directive left as text, which ends with end: listed apart, not failing the scan

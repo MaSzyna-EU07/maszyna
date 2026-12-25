@@ -84,8 +84,8 @@ std::string checkOut(fs::path const &out, bool const force) {
 	if (fs::is_empty(out, error) && !error)
 		return {};
 	if (false == force)
-		return std::format("the folder \"{}\" isn't empty, and the package written there would take the place of what is in it: give a new or an empty folder, "
-		                   "or --force, which copies it to \"{}.previous\" first",
+		return std::format(R"(the folder "{}" isn't empty, and the package written there would take the place of what is in it: give a new or an empty folder, )"
+		                   R"(or --force, which copies it to "{}.previous" first)",
 		                   PathText(out), PathText(out));
 	auto backup{out};
 	backup += ".previous";
@@ -93,7 +93,7 @@ std::string checkOut(fs::path const &out, bool const force) {
 		return std::format("\"{}\" is there already: move it away first", PathText(backup));
 	fs::copy(out, backup, fs::copy_options::recursive, error);
 	if (error)
-		return std::format("\"{}\" can't be copied to \"{}\": {}", PathText(out), PathText(backup), error.message());
+		return std::format(R"("{}" can't be copied to "{}": {})", PathText(out), PathText(backup), error.message());
 	if (fs::exists(backup / "package.eu07", error))
 		fs::rename(backup / "package.eu07", backup / "package.eu07.bak", error);
 	if (error)
@@ -225,10 +225,14 @@ int scanCommand(std::vector<std::string> const &arguments, std::ostream &out, st
 }
 
 // the text with its comments as spaces, in one pass as the parser reads them: // to the line end, /* to */, either passed over inside
-// the other
+// the other, and both passed over inside a quoted word ("http://x"), which the parser reads to its closing quote
 void blankComments(std::string &text) {
 	std::size_t at{0};
 	while (at + 1 < text.size()) {
+		if (text[at] == '"') {
+			at = std::min(text.find('"', at + 1), text.size() - 1) + 1;
+			continue;
+		}
 		if (text[at] != '/' || (text[at + 1] != '/' && text[at + 1] != '*')) {
 			++at;
 			continue;

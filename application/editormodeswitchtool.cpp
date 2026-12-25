@@ -23,15 +23,21 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <array>
 #include <string>
+#include <string_view>
 
 // the name of the template in the language of the editor: the words of the catalogue translated, the kind of a slip or
 // a crossing left out where its type says it
 std::string switch_name_translated(std::string Title)
 {
-	auto const replace = [&](std::string const &From, std::string const &To) {
-		for (auto at{Title.find(From)}; at != std::string::npos; at = Title.find(From, at + To.size()))
+	auto const replace = [&Title](std::string_view const From, std::string_view const To) {
+		auto at{Title.find(From)};
+		while (at != std::string::npos)
+		{
 			Title.replace(at, From.size(), To);
+			at = Title.find(From, at + To.size());
+		}
 	};
 	for (auto const *redundant : {" single slip", " double slip", " crossing"})
 		replace(redundant, "");
@@ -61,7 +67,10 @@ bool kind_tile(char const *Id, char const *Label, int const Picture, bool const 
 	auto const accent{family_colour(0)};
 	ImVec2 const bottom{top.x + Width, top.y + height};
 	auto const rounding{std::round(font * 0.35f)};
-	list->AddRectFilled(top, bottom, Chosen ? (accent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 46) : ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), rounding);
+	auto fill{ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg)};
+	if (Chosen)
+		fill = (accent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 46);
+	list->AddRectFilled(top, bottom, fill, rounding);
 	list->AddRect(top, bottom, Chosen ? accent : ImGui::GetColorU32(ImGuiCol_Border), rounding, 0, Chosen ? 2.0f : 1.0f);
 	auto const pad{std::round(font * 0.4f)};
 	auto const w{std::round(font * 2.2f)};
@@ -140,12 +149,13 @@ std::string editor_mode::switch_template_label(editor_track::switch_template con
 
 editor_mode::switch_kind editor_mode::current_switch_kind() const
 {
+	using enum switch_kind;
 	auto const &tool{m_switch};
 	if (tool.connection >= 0 && false == tool.recognised)
-		return switch_kind::connection;
+		return connection;
 	if (tool.armed >= 0 && tool.armed < static_cast<int>(tool.templates.size()) && tool.templates[tool.armed].double_slip)
-		return tool.templates[tool.armed].type == "Skrz" ? switch_kind::crossing : switch_kind::slip;
-	return switch_kind::single;
+		return tool.templates[tool.armed].type == "Skrz" ? crossing : slip;
+	return single;
 }
 
 bool editor_mode::switch_kind_offered(switch_kind const Kind) const
@@ -182,9 +192,9 @@ void editor_mode::render_switch_kinds(switch_kind const kind)
 		char const *label;
 		char const *tooltip;
 	};
-	choice const choices[] = {{switch_kind::single, "Switch", "A switch in a straight or a curve"},
-	                          {switch_kind::slip, "Slip switch", "Rkp or Rkpd dragged out on one straight with its crossing track, at a crossing of two straights at its skos, or bent into a curve of a side track"},
-	                          {switch_kind::crossing, "Crossing", "A crossing of two straights"}};
+	std::array const choices{choice{switch_kind::single, "Switch", "A switch in a straight or a curve"},
+	                         choice{switch_kind::slip, "Slip switch", "Rkp or Rkpd dragged out on one straight with its crossing track, at a crossing of two straights at its skos, or bent into a curve of a side track"},
+	                         choice{switch_kind::crossing, "Crossing", "A crossing of two straights"}};
 	auto const gap{std::round(ImGui::GetFontSize() * 0.4f)};
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f)};
 	int shown{0};
@@ -196,7 +206,7 @@ void editor_mode::render_switch_kinds(switch_kind const kind)
 			ImGui::SameLine(0.0f, gap);
 		else if (shown > 0)
 			ImGui::Dummy(ImVec2(0.0f, gap * 0.25f));
-		if (kind_tile(entry.label, STR_C(entry.label), static_cast<int>(&entry - choices), kind == entry.kind, width) && kind != entry.kind)
+		if (kind_tile(entry.label, STR_C(entry.label), static_cast<int>(&entry - choices.data()), kind == entry.kind, width) && kind != entry.kind)
 			choose_switch_kind(entry.kind);
 		item_tooltip(entry.tooltip);
 		++shown;
@@ -210,11 +220,12 @@ void editor_mode::render_switch_gestures(switch_kind const kind) const
 	std::vector<std::pair<char const *, char const *>> how;
 	switch (kind)
 	{
-	case switch_kind::slip:
+		using enum switch_kind;
+	case slip:
 		how = {{"Drag on a straight", "the slip with its crossing track, through the quarter of the cursor"}, {"Drag at a crossing", "of two straights at the skos of the slip: it goes there"}, {"Drag on a curve", "bent into it, in a side track only (11.4 pkt 4b)"}};
 		break;
-	case switch_kind::crossing: how = {{"Drag at a crossing", "of two straights: it goes there"}}; break;
-	case switch_kind::connection:
+	case crossing: how = {{"Drag at a crossing", "of two straights: it goes there"}}; break;
+	case connection:
 		how = {{"Drag", "from a straight onto the other track"}, {"Shift+wheel", "the kind"}, {"Ctrl+wheel", "R of the aligning curve"}};
 		if (tool.connection == static_cast<int>(connection::kind::double_crossover))
 			how.push_back({"Alt+wheel", "where they meet"});
@@ -372,7 +383,7 @@ void editor_mode::render_rail_profile_hint(TTrack const &Track)
 		if (other != nullptr && same(*other))
 			tracks.push_back(other);
 	ImGui::TextUnformatted(format(STR_C("Tracks with the rails %s and no profile: %d"), editor_track::material_name(material).c_str(), static_cast<int>(tracks.size())).c_str());
-	static std::pair<char const *, char const *> const profiles[] = {{"S60 (60E1)", "s60"}, {"S49 (49E1)", "s49"}, {"S42", "s42"}};
+	static std::array<std::pair<char const *, char const *>, 3> const profiles{{{"S60 (60E1)", "s60"}, {"S49 (49E1)", "s49"}, {"S42", "s42"}}};
 	for (auto const &[label, name] : profiles)
 	{
 		if (&label != &profiles[0].first)
