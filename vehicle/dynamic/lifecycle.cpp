@@ -151,6 +151,458 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 	ABuCheckMyTrack(); // zmiana toru na ten, co oś Axle0 (oś z przodu)
 }
 
+// the crew entry of the scenery as the one letter the rest of the code goes by
+static void shorten_crew_entry( std::string &DriverType ) {
+    // Ra: zmieniamy znaczenie obsady na jednoliterowe, żeby dosadzić kierownika
+    if (DriverType == "headdriver")
+        DriverType = "1"; // sterujący kabiną +1
+    else if (DriverType == "reardriver")
+        DriverType = "2"; // sterujący kabiną -1
+    else if (DriverType == "passenger")
+        DriverType = ""; // legacy type, no longer needed
+    else if (DriverType == "nobody")
+        DriverType = ""; // nikt nie siedzi
+}
+
+// the brakes of the vehicle as it starts
+void TDynamicObject::setStartingBrakes( bool const driveractive, int const Cab, bool const manned, double const fVel ) {
+    // ustawienie pozycji hamulca
+    physics->brakes.SetIndependentPosition(0.0);
+    if (driveractive)
+    {
+        if (Cab == 0)
+            physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
+        else
+            physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_RP)) ));
+
+        // engage independent brake if applicable, if the vehicle is to be on standby
+        // NOTE: with more than one driver in the consist this is likely to go awery, since all but one will be sent to sleep
+        // TBD, TODO: have the virtual helper release independent brakes during consist check?
+        if( manned
+         && physics->brakes.config.localKind != TLocalBrake::ManualBrake
+         && fVel < 1.0 ) {
+            physics->IncLocalBrakeLevel( LocalBrakePosNo );
+            if ( physics->EIMCtrlEmergency() ) {
+                physics->DecLocalBrakeLevel(1);
+            }
+        }
+    }
+    else
+        physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
+
+    // poprawienie hamulca po ewentualnym przestawieniu przez Pascal
+    physics->BrakeLevelSet(physics->brakes.HandlePosition());
+}
+
+// the worn brakes of the parameter X: a fifth of them off, the leverage of the mechanical load setting spoilt
+void TDynamicObject::wearBrakes() {
+    if (Random(100) < 20) // losowanie 20/100
+    {
+        physics->brakes.distributor->ForceEmptiness();
+        physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
+    }
+    if (physics->brakes.config.cylinders.leverRatio[2] * physics->brakes.config.cylinders.leverRatio[1] >
+        0.01) // jesli jest nastawiacz mechaniczny PL
+    {
+        auto rnd = static_cast<float>( Random(100) );
+        if (rnd < 20) // losowanie 20/100         usrednienie
+        {
+            physics->brakes.config.cylinders.leverRatio[1] =
+                (physics->brakes.config.cylinders.leverRatio[2] + physics->brakes.config.cylinders.leverRatio[1]) /
+                2;
+            physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1];
+        }
+        else if (rnd < 70) // losowanie 70/100-20/100    oslabienie
+        {
+            physics->brakes.config.cylinders.leverRatio[1] = physics->brakes.config.cylinders.leverRatio[1] * 0.50;
+            physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[2] * 0.75;
+        }
+        else if (rnd < 80) // losowanie 80/100-70/100    tylko prozny
+        {
+            physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1];
+        }
+        else // tylko ladowny
+        {
+            physics->brakes.config.cylinders.leverRatio[1] = physics->brakes.config.cylinders.leverRatio[2];
+        }
+    }
+}
+
+// the settings of the brakes in the additional parameters of the vehicle
+void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
+    // sprawdzanie kolejno nastaw
+    WriteLog("Wpis hamulca: " + ActPar);
+    if ( contains( ActPar, 'G') )
+    {
+        physics->BrakeDelaySwitch(bdelay_G);
+    }
+    if( contains( ActPar, 'P' ) )
+    {
+        physics->BrakeDelaySwitch(bdelay_P);
+    }
+    if( contains( ActPar, 'R' ) )
+    {
+        physics->BrakeDelaySwitch(bdelay_R);
+    }
+    if( contains( ActPar, 'M' ) )
+    {
+        physics->BrakeDelaySwitch(bdelay_R);
+        physics->BrakeDelaySwitch(bdelay_R + bdelay_M);
+    }
+    // wylaczanie hamulca
+    if ( contains( ActPar, "<>") ) // wylaczanie na probe hamowania naglego
+    {
+        physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
+    }
+    if ( contains( ActPar, '0' ) ) // wylaczanie na sztywno
+    {
+        physics->brakes.distributor->ForceEmptiness();
+        physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
+    }
+    if ( contains( ActPar, 'E' ) ) // oprozniony
+    {
+        physics->brakes.distributor->ForceEmptiness();
+        physics->brakePipe.reservoir->CreatePress(0);
+        physics->mainPipe.reservoir->CreatePress(0);
+    }
+    if ( contains( ActPar, 'Q' ) ) // oprozniony
+    {
+        physics->brakes.distributor->ForceEmptiness();
+        physics->brakePipe.reservoir->CreatePress(0.0);
+        physics->brakePipe.SetPressure(0.0);
+        physics->mainPipe.reservoir->CreatePress(0.0);
+        physics->mainPipe.SetPressure(0.0);
+        physics->pantographAir.Empty();
+        physics->air.Fill(0.0);
+    }
+
+    if ( contains( ActPar, '1' ) // wylaczanie 10%
+      && Random(10) < 1 ) // losowanie 1/10
+    {
+        physics->brakes.distributor->ForceEmptiness();
+        physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
+    }
+    if ( contains( ActPar, 'X') ) // agonalny wylaczanie 20%, usrednienie przekladni
+    {
+        wearBrakes();
+    }
+    // nastawianie ladunku
+    if ( contains( ActPar, 'T' ) ) // prozny
+    {
+        physics->DecBrakeMult();
+        physics->DecBrakeMult();
+    } // dwa razy w dol
+    if ( contains( ActPar, 'H' ) ) // ladowny I (dla P-Ł dalej prozny)
+    {
+        physics->IncBrakeMult();
+        physics->IncBrakeMult();
+        physics->DecBrakeMult();
+    } // dwa razy w gore i obniz
+    if ( contains( ActPar, 'F' ) ) // ladowny II
+    {
+        physics->IncBrakeMult();
+        physics->IncBrakeMult();
+    } // dwa razy w gore
+    if ( contains( ActPar, 'N' ) ) // parametr neutralny
+    {
+        // nothing to set
+    }
+}
+
+// the number after the key the parameter starts with; both are taken off it
+static int take_number( std::string &Parameter ) {
+    auto const indexstart { 1 };
+    auto const indexend { Parameter.find_first_not_of( "1234567890", indexstart ) };
+    auto const number { std::atoi( Parameter.substr( indexstart, indexend ).c_str() ) };
+    Parameter.erase( 0, indexend );
+    return number;
+}
+
+// the flat spots and the hunting of the wheels in the additional parameters of the vehicle
+void TDynamicObject::readWheelParameters( std::string ActPar ) {
+    // wheel
+    ActPar.erase( 0, 1 );
+
+    auto fixedflatsize { 0 };
+    auto randomflatsize { 0 };
+    auto flatchance { 100 };
+
+    while( false == ActPar.empty() ) {
+        // TODO: convert this whole copy and paste mess to something more elegant one day
+        switch( ActPar.front() ) {
+            case 'F': {
+                // fixed flat size
+                fixedflatsize = take_number( ActPar );
+                break;
+            }
+            case 'R': {
+                // random flat size
+                randomflatsize = take_number( ActPar );
+                break;
+            }
+            case 'P': {
+                // random flat probability
+                flatchance = take_number( ActPar );
+                break;
+            }
+            case 'H': {
+                // truck hunting
+                auto const huntingchance { take_number( ActPar ) };
+                physics->SetTruckHunting(Random(0, 100) < huntingchance);
+                break;
+            }
+            default: {
+                // unrecognized key
+                ActPar.erase( 0, 1 );
+                break;
+            }
+        }
+    }
+    if( Random( 0, 100 ) <= flatchance ) {
+        physics->SetWheelFlat( physics->WheelFlat() + ( fixedflatsize + Random( 0, randomflatsize ) ) );
+    }
+}
+
+// the temperature of the engine in the additional parameters of the vehicle
+void TDynamicObject::readTemperatureParameters( std::string ActPar ) {
+    // temperature
+    ActPar.erase( 0, 1 );
+
+    auto setambient { false };
+
+    while( false == ActPar.empty() ) {
+        if( ActPar.front() == 'A' ) {
+            // cold start, set all temperatures to ambient level
+            setambient = true;
+        }
+        // the key read, or an unrecognized one
+        ActPar.erase( 0, 1 );
+    }
+    if( true == setambient ) {
+        physics->dizel_HeatSet( Global.AirTemperature );
+    }
+}
+
+// the greatest load in the additional parameters of the vehicle
+void TDynamicObject::readLoadParameters( std::string ActPar ) {
+    // load
+    ActPar.erase( 0, 1 );
+    // immediately followed by max load override
+    // TBD: make it instead an optional sub-parameter?
+    {
+        auto const indexstart { 0 };
+        auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
+        physics->SetMaxLoad(static_cast<float>( std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) ));
+        ActPar.erase( 0, indexend );
+    }
+    while( false == ActPar.empty() ) {
+        // unrecognized key
+        ActPar.erase( 0, 1 );
+    }
+}
+
+// the additional parameters the scenery gives the vehicle, separated by dots
+void TDynamicObject::readParameters( std::string MoreParams ) {
+    // dodatkowe parametry yB
+    MoreParams += "."; // wykonuje o jedną iterację za mało, więc trzeba mu dodać
+    // kropkę na koniec
+    size_t kropka = MoreParams.find("."); // znajdź kropke
+    std::string ActPar; // na parametry
+    while (kropka != std::string::npos) // jesli sa kropki jeszcze
+    {
+        size_t dlugosc = MoreParams.length();
+        ActPar = ToUpper(MoreParams.substr(0, kropka)); // pierwszy parametr
+        MoreParams = MoreParams.substr(kropka + 1, dlugosc - kropka); // reszta do dalszej obrobki
+        kropka = MoreParams.find(".");
+
+        if (ActPar.starts_with('B')) // jesli hamulce
+        {
+            readBrakeParameters( ActPar );
+        } // koniec hamulce
+        else if( ActPar.size() >= 3
+              && ActPar.front() == 'W' ) {
+            readWheelParameters( ActPar );
+        } // wheel
+        else if( ActPar.size() >= 2
+              && ActPar.front() == 'T' ) {
+            readTemperatureParameters( ActPar );
+        } // temperature
+        else if( ActPar.size() >= 2
+              && ActPar.front() == 'L' ) {
+            readLoadParameters( ActPar );
+        } // load
+    } // koniec while kropka
+}
+
+// a road vehicle on its place across the road: on its lane when it goes, with the wheels on the shoulder when it stands
+void TDynamicObject::placeOnRoad( TTrack const *Track, bool const driveractive, double &fDist ) {
+    // ustawianie samochodow na poboczu albo na środku drogi
+    if( Track->fTrackWidth < 3.5 // jeśli droga wąska
+     || Track->m_road != nullptr ) // a lane of a road node is one-way, the vehicle keeps to its middle
+        physics->SetOffsetTrackH(0.0); // to stawiamy na środku, niezależnie od stanu
+    // ruchu
+    else if( driveractive ) {// od 3.5m do 8.0m jedzie po środku pasa, dla
+        // szerszych w odległości
+        // 1.5m
+        auto const lanefreespace = 0.5 * Track->fTrackWidth - physics->Dim.W;
+        auto const narrowoffset { lanefreespace > 0.1 ?
+            -0.25 * Track->fTrackWidth : // narrow fit, stay on the middle
+            -0.5 * physics->Dim.W  - 0.075 }; // too narrow, just keep some minimal clearance
+        physics->SetOffsetTrackH(lanefreespace > 1.5 ?
+            -0.5 * physics->Dim.W - 0.75 : // wide road, keep near centre with safe margin
+            narrowoffset);
+    }
+    else // jak stoi, to kołem na poboczu i pobieramy szerokość razem z
+        // poboczem, ale nie z
+        // chodnikiem
+        physics->SetOffsetTrackH(-0.5 * (Track->WidthTotal() - physics->Dim.W) + 0.05);
+    iHornWarning = 0; // nie będzie trąbienia po podaniu zezwolenia na jazdę
+    if (fDist < 0.0 //-0.5*physics->Dim.L) //jeśli jest przesunięcie do tyłu
+     && !Track->CurrentPrev()) // a nie ma tam odcinka i trzeba by coś
+        // wygenerować
+        fDist = -fDist; // to traktujemy, jakby przesunięcie było w drugą stronę
+}
+
+// the submodels of the couplings, the hoses and the lights, and which lights the vehicle has
+void TDynamicObject::findCouplingsAndLights() {
+    // McZapkie-100402: wyszukiwanie submodeli sprzegów
+    btCoupler1.Init( "coupler1", mdModel ); // false - ma być wyłączony
+    btCoupler2.Init( "coupler2", mdModel );
+    // brake hoses
+    btCPneumatic1.Init("cpneumatic1", mdModel);
+    btCPneumatic2.Init("cpneumatic2", mdModel);
+    btCPneumatic1r.Init("cpneumatic1r", mdModel);
+    btCPneumatic2r.Init("cpneumatic2r", mdModel);
+    // main hoses
+    btPneumatic1.Init("pneumatic1", mdModel);
+    btPneumatic2.Init("pneumatic2", mdModel);
+    btPneumatic1r.Init("pneumatic1r", mdModel);
+    btPneumatic2r.Init("pneumatic2r", mdModel);
+    // control cables
+    btCCtrl1.Init( "cctrl1", mdModel, false);
+    btCCtrl2.Init( "cctrl2", mdModel, false);
+    // gangways
+    btCPass1.Init( "cpass1", mdModel, false);
+    btCPass2.Init( "cpass2", mdModel, false);
+    // sygnaly
+    m_endsignal12.Init( "endsignal12", mdModel, false );
+    m_endsignal13.Init( "endsignal13", mdModel, false );
+    m_endsignal22.Init( "endsignal22", mdModel, false );
+    m_endsignal23.Init( "endsignal23", mdModel, false );
+    m_endsignals1.Init( "endsignals1", mdModel, false );
+    m_endsignals2.Init( "endsignals2", mdModel, false );
+    m_endtab1.Init( "endtab1", mdModel, false );
+    m_endtab2.Init( "endtab2", mdModel, false );
+    m_headlamp11.Init( "headlamp11", mdModel ); // górne
+    m_headlamp12.Init( "headlamp12", mdModel ); // prawe
+    m_headlamp13.Init( "headlamp13", mdModel ); // lewe
+    m_highbeam11.Init("highbeam11", mdModel);   // gorne dlugie
+    m_highbeam12.Init("highbeam12", mdModel);   // prawe dlugie
+    m_highbeam13.Init("highbeam13", mdModel);   // lewe dlugie
+    m_headlamp21.Init( "headlamp21", mdModel );
+    m_headlamp22.Init( "headlamp22", mdModel );
+    m_headlamp23.Init( "headlamp23", mdModel );
+    m_highbeam21.Init("highbeam21", mdModel);
+    m_highbeam22.Init("highbeam22", mdModel);
+    m_highbeam23.Init("highbeam23", mdModel);
+    m_headsignal12.Init( "headsignal12", mdModel );
+    m_headsignal13.Init( "headsignal13", mdModel );
+    m_headsignal22.Init( "headsignal22", mdModel );
+    m_headsignal23.Init( "headsignal23", mdModel );
+    // informacja, czy ma poszczególne światła
+    iInventory[ VehicleEnd::front ] |= m_endsignal12.Active() ? light::redmarker_right : 0;
+    iInventory[ VehicleEnd::front ] |= m_endsignal13.Active() ? light::redmarker_left : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_endsignal22.Active() ? light::redmarker_right : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_endsignal23.Active() ? light::redmarker_left : 0;
+    iInventory[ VehicleEnd::front ] |= m_endsignals1.Active() ? light::redmarker_left | light::redmarker_right : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_endsignals2.Active() ? light::redmarker_left | light::redmarker_right : 0;
+    iInventory[ VehicleEnd::front ] |= m_endtab1.Active() ? light::rearendsignals : 0; // tabliczki blaszane
+    iInventory[ VehicleEnd::rear ]  |= m_endtab2.Active() ? light::rearendsignals : 0;
+    iInventory[ VehicleEnd::front ] |= m_headlamp11.Active() ? light::headlight_upper : 0;
+    iInventory[ VehicleEnd::front ] |= m_headlamp12.Active() ? light::headlight_right : 0;
+    iInventory[ VehicleEnd::front ] |= m_headlamp13.Active() ? light::headlight_left : 0;
+
+    iInventory[VehicleEnd::front] |= m_highbeam11.Active() ? light::highbeamlight_upper : 0;
+    iInventory[VehicleEnd::front] |= m_highbeam12.Active() ? light::highbeamlight_right : 0;
+    iInventory[VehicleEnd::front] |= m_highbeam13.Active() ? light::highbeamlight_left : 0;
+
+    iInventory[ VehicleEnd::rear ]  |= m_headlamp21.Active() ? light::headlight_upper : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headlamp22.Active() ? light::headlight_right : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headlamp23.Active() ? light::headlight_left : 0;
+    iInventory[ VehicleEnd::front ] |= m_headsignal12.Active() ? light::auxiliary_right : 0;
+    iInventory[ VehicleEnd::front ] |= m_headsignal13.Active() ? light::auxiliary_left : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headsignal22.Active() ? light::auxiliary_right : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headsignal23.Active() ? light::auxiliary_left : 0;
+
+    iInventory[VehicleEnd::rear] |= m_highbeam21.Active() ? light::highbeamlight_upper : 0;
+    iInventory[VehicleEnd::rear] |= m_highbeam22.Active() ? light::highbeamlight_right : 0;
+    iInventory[VehicleEnd::rear] |= m_highbeam23.Active() ? light::highbeamlight_left : 0;
+
+    btExteriorOnly.Init("external_only", mdModel, false);
+
+    btMechanik1.Init( "mechanik1", mdLowPolyInt, false);
+    btMechanik2.Init( "mechanik2", mdLowPolyInt, false);
+}
+
+// the parts of the low poly interior: the cabs, the compartments and the inside of the doors
+void TDynamicObject::findInteriorSections() {
+    // check the low poly interior for potential compartments of interest, ie ones which can be individually lit
+    // TODO: definition of relevant compartments in the .mmd file
+    TSubModel *submodel { nullptr };
+    if( ( submodel = mdLowPolyInt->GetFromName( "cab0" ) ) != nullptr ) {
+        Sections.emplace_back( submodel, nullptr, 0, 0.0f );
+        LowPolyIntCabs[ 0 ] = submodel;
+    }
+    if( ( submodel = mdLowPolyInt->GetFromName( "cab1" ) ) != nullptr ) {
+        Sections.emplace_back( submodel, nullptr, 0, 0.0f );
+        LowPolyIntCabs[ 1 ] = submodel;
+    }
+    if( ( submodel = mdLowPolyInt->GetFromName( "cab2" ) ) != nullptr ) {
+        Sections.emplace_back( submodel, nullptr, 0, 0.0f );
+        LowPolyIntCabs[ 2 ] = submodel;
+    }
+    // passenger car compartments
+    std::vector<std::string> nameprefixes = { "corridor", "korytarz", "compartment", "przedzial" };
+    for( auto const &nameprefix : nameprefixes ) {
+        init_sections( mdLowPolyInt, nameprefix, physics->CompartmentLights.start_type == start_t::manual );
+    }
+    // the inside of the door wings, if the interior has them
+    init_interior_doors();
+}
+
+// the submodels of the buffers
+void TDynamicObject::findBuffers() {
+    // jeśli ma w czym szukać
+    for( int i = 0; i < 2; i++ ) {
+        auto asAnimName { std::format("buffer_left0{}", i + 1) };
+        smBuforLewy[ i ] = mdModel->GetFromName( asAnimName );
+        if( smBuforLewy[ i ] )
+            smBuforLewy[ i ]->WillBeAnimated(); // ustawienie flagi animacji
+        asAnimName = std::format("buffer_right0{}", i + 1);
+        smBuforPrawy[ i ] = mdModel->GetFromName( asAnimName );
+        if( smBuforPrawy[ i ] )
+            smBuforPrawy[ i ]->WillBeAnimated();
+    }
+}
+
+// the submodels of the bogies and of the variants of the model for the seasons
+void TDynamicObject::findBogiesAndVariants() {
+    smBogie[0] = mdModel->GetFromName("bogie1"); // Ra: bo nazwy są małymi
+    smBogie[1] = mdModel->GetFromName("bogie2");
+    if (!smBogie[0])
+        smBogie[0] = mdModel->GetFromName("boogie01"); // Ra: alternatywna nazwa
+    if (!smBogie[1])
+        smBogie[1] = mdModel->GetFromName("boogie02"); // Ra: alternatywna nazwa
+    if (smBogie[0])
+        smBogie[0]->WillBeAnimated();
+    if (smBogie[1])
+        smBogie[1]->WillBeAnimated();
+    sm_winter_variant = mdModel->GetFromName("winter_variant");
+    sm_spring_variant = mdModel->GetFromName("spring_variant");
+    sm_summer_variant = mdModel->GetFromName("summer_variant");
+    sm_autumn_variant = mdModel->GetFromName("autumn_variant");
+}
+
 double
 TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
                      std::string const &BaseDir, // z którego katalogu wczytany, np. "PKP/EU07"
@@ -176,7 +628,6 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     m_variantseed = hash_string( asName, Global.random_seed );
     // made once: hashing the names of all the vehicles in each frame took a fiftieth of the time of their update
     m_drawkey = own_draw_key( asName );
-    std::string asAnimName; // zmienna robocza do wyszukiwania osi i wózków
     // a vehicle prepared for being hauled dead (parameter H after its coupling, MaSzyna-EU07/maszyna#64) has nobody
     // driving it, whatever its crew entry says: its cab can't be activated, and a driver in it would either take
     // the train or be one more for the train's driver to put to sleep
@@ -185,15 +636,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
         WriteLog( "Vehicle " + asName + " is prepared for hauling (parameter H), the driver it was given is left out" );
         DriverType = "nobody";
     }
-    // Ra: zmieniamy znaczenie obsady na jednoliterowe, żeby dosadzić kierownika
-    if (DriverType == "headdriver")
-        DriverType = "1"; // sterujący kabiną +1
-    else if (DriverType == "reardriver")
-        DriverType = "2"; // sterujący kabiną -1
-    else if (DriverType == "passenger")
-        DriverType = ""; // legacy type, no longer needed
-    else if (DriverType == "nobody")
-        DriverType = ""; // nikt nie siedzi
+    shorten_crew_entry( DriverType );
 
     int Cab = 0; // numer kabiny z obsadą (nie można zająć obu)
     if (DriverType == "1") // od przodu składu
@@ -230,246 +673,9 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     }
     // controller position
     physics->SetMainCtrlPos(physics->MainCtrlNoPowerPos());
-    // ustawienie pozycji hamulca
-    physics->brakes.SetIndependentPosition(0.0);
-    if (driveractive)
-    {
-        if (Cab == 0)
-            physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
-        else
-            physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_RP)) ));
+    setStartingBrakes( driveractive, Cab, DriverType != "", fVel );
 
-        // engage independent brake if applicable, if the vehicle is to be on standby
-        // NOTE: with more than one driver in the consist this is likely to go awery, since all but one will be sent to sleep
-        // TBD, TODO: have the virtual helper release independent brakes during consist check?
-        if( DriverType != ""
-         && physics->brakes.config.localKind != TLocalBrake::ManualBrake
-         && fVel < 1.0 ) {
-            physics->IncLocalBrakeLevel( LocalBrakePosNo );
-			if ( physics->EIMCtrlEmergency() ) {
-				physics->DecLocalBrakeLevel(1);
-			}
-        }
-    }
-    else
-        physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
-
-    // poprawienie hamulca po ewentualnym przestawieniu przez Pascal
-    physics->BrakeLevelSet(physics->brakes.HandlePosition());
-
-    // dodatkowe parametry yB
-    MoreParams += "."; // wykonuje o jedną iterację za mało, więc trzeba mu dodać
-    // kropkę na koniec
-    size_t kropka = MoreParams.find("."); // znajdź kropke
-    std::string ActPar; // na parametry
-    while (kropka != std::string::npos) // jesli sa kropki jeszcze
-    {
-        size_t dlugosc = MoreParams.length();
-        ActPar = ToUpper(MoreParams.substr(0, kropka)); // pierwszy parametr
-        MoreParams = MoreParams.substr(kropka + 1, dlugosc - kropka); // reszta do dalszej obrobki
-        kropka = MoreParams.find(".");
-
-        if (ActPar.starts_with('B')) // jesli hamulce
-        { // sprawdzanie kolejno nastaw
-            WriteLog("Wpis hamulca: " + ActPar);
-            if ( contains( ActPar, 'G') )
-            {
-                physics->BrakeDelaySwitch(bdelay_G);
-            }
-			if( contains( ActPar, 'P' ) )
-            {
-                physics->BrakeDelaySwitch(bdelay_P);
-            }
-			if( contains( ActPar, 'R' ) )
-            {
-                physics->BrakeDelaySwitch(bdelay_R);
-            }
-			if( contains( ActPar, 'M' ) )
-            {
-                physics->BrakeDelaySwitch(bdelay_R);
-                physics->BrakeDelaySwitch(bdelay_R + bdelay_M);
-            }
-            // wylaczanie hamulca
-            if ( contains( ActPar, "<>") ) // wylaczanie na probe hamowania naglego
-            {
-                physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
-            }
-            if ( contains( ActPar, '0' ) ) // wylaczanie na sztywno
-            {
-                physics->brakes.distributor->ForceEmptiness();
-                physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
-            }
-            if ( contains( ActPar, 'E' ) ) // oprozniony
-            {
-                physics->brakes.distributor->ForceEmptiness();
-                physics->brakePipe.reservoir->CreatePress(0);
-                physics->mainPipe.reservoir->CreatePress(0);
-            }
-            if ( contains( ActPar, 'Q' ) ) // oprozniony
-            {
-                physics->brakes.distributor->ForceEmptiness();
-                physics->brakePipe.reservoir->CreatePress(0.0);
-                physics->brakePipe.SetPressure(0.0);
-                physics->mainPipe.reservoir->CreatePress(0.0);
-                physics->mainPipe.SetPressure(0.0);
-                physics->pantographAir.Empty();
-                physics->air.Fill(0.0);
-            }
-
-            if ( contains( ActPar, '1' ) // wylaczanie 10%
-              && Random(10) < 1 ) // losowanie 1/10
-            {
-                physics->brakes.distributor->ForceEmptiness();
-                physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
-            }
-            if ( contains( ActPar, 'X') ) // agonalny wylaczanie 20%, usrednienie przekladni
-            {
-                if (Random(100) < 20) // losowanie 20/100
-                {
-                    physics->brakes.distributor->ForceEmptiness();
-                    physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
-                }
-                if (physics->brakes.config.cylinders.leverRatio[2] * physics->brakes.config.cylinders.leverRatio[1] >
-                    0.01) // jesli jest nastawiacz mechaniczny PL
-                {
-                    auto rnd = static_cast<float>( Random(100) );
-                    if (rnd < 20) // losowanie 20/100         usrednienie
-                    {
-                        physics->brakes.config.cylinders.leverRatio[1] =
-                            (physics->brakes.config.cylinders.leverRatio[2] + physics->brakes.config.cylinders.leverRatio[1]) /
-                            2;
-                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1];
-                    }
-                    else if (rnd < 70) // losowanie 70/100-20/100    oslabienie
-                    {
-                        physics->brakes.config.cylinders.leverRatio[1] = physics->brakes.config.cylinders.leverRatio[1] * 0.50;
-                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[2] * 0.75;
-                    }
-                    else if (rnd < 80) // losowanie 80/100-70/100    tylko prozny
-                    {
-                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1];
-                    }
-                    else // tylko ladowny
-                    {
-                        physics->brakes.config.cylinders.leverRatio[1] = physics->brakes.config.cylinders.leverRatio[2];
-                    }
-                }
-            }
-            // nastawianie ladunku
-            if ( contains( ActPar, 'T' ) ) // prozny
-            {
-                physics->DecBrakeMult();
-                physics->DecBrakeMult();
-            } // dwa razy w dol
-            if ( contains( ActPar, 'H' ) ) // ladowny I (dla P-Ł dalej prozny)
-            {
-                physics->IncBrakeMult();
-                physics->IncBrakeMult();
-                physics->DecBrakeMult();
-            } // dwa razy w gore i obniz
-            if ( contains( ActPar, 'F' ) ) // ladowny II
-            {
-                physics->IncBrakeMult();
-                physics->IncBrakeMult();
-            } // dwa razy w gore
-            if ( contains( ActPar, 'N' ) ) // parametr neutralny
-            {
-                // nothing to set
-            }
-        } // koniec hamulce
-        else if( ActPar.size() >= 3
-              && ActPar.front() == 'W' ) {
-            // wheel
-            ActPar.erase( 0, 1 );
-
-            auto fixedflatsize { 0 };
-            auto randomflatsize { 0 };
-            auto flatchance { 100 };
-
-            while( false == ActPar.empty() ) {
-                // TODO: convert this whole copy and paste mess to something more elegant one day
-                switch( ActPar.front() ) {
-                    case 'F': {
-                        // fixed flat size
-                        auto const indexstart { 1 };
-                        auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                        fixedflatsize = std::atoi( ActPar.substr( indexstart, indexend ).c_str() );
-                        ActPar.erase( 0, indexend );
-                        break;
-                    }
-                    case 'R': {
-                        // random flat size
-                        auto const indexstart { 1 };
-                        auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                        randomflatsize = std::atoi( ActPar.substr( indexstart, indexend ).c_str() );
-                        ActPar.erase( 0, indexend );
-                        break;
-                    }
-                    case 'P': {
-                        // random flat probability
-                        auto const indexstart { 1 };
-                        auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                        flatchance = std::atoi( ActPar.substr( indexstart, indexend ).c_str() );
-                        ActPar.erase( 0, indexend );
-                        break;
-                    }
-                    case 'H': {
-                        // truck hunting
-                        auto const indexstart { 1 };
-                        auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                        auto const huntingchance { std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) };
-                        physics->SetTruckHunting(Random(0, 100) < huntingchance);
-                        ActPar.erase( 0, indexend );
-                        break;
-                    }
-                    default: {
-                        // unrecognized key
-                        ActPar.erase( 0, 1 );
-                        break;
-                    }
-                }
-            }
-            if( Random( 0, 100 ) <= flatchance ) {
-                physics->SetWheelFlat( physics->WheelFlat() + ( fixedflatsize + Random( 0, randomflatsize ) ) );
-            }
-        } // wheel
-        else if( ActPar.size() >= 2
-              && ActPar.front() == 'T' ) {
-            // temperature
-            ActPar.erase( 0, 1 );
-
-            auto setambient { false };
-
-            while( false == ActPar.empty() ) {
-                if( ActPar.front() == 'A' ) {
-                    // cold start, set all temperatures to ambient level
-                    setambient = true;
-                }
-                // the key read, or an unrecognized one
-                ActPar.erase( 0, 1 );
-            }
-            if( true == setambient ) {
-                physics->dizel_HeatSet( Global.AirTemperature );
-            }
-        } // temperature
-        else if( ActPar.size() >= 2
-              && ActPar.front() == 'L' ) {
-            // load
-            ActPar.erase( 0, 1 );
-            // immediately followed by max load override
-            // TBD: make it instead an optional sub-parameter?
-            {
-                auto const indexstart { 0 };
-                auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                physics->SetMaxLoad(static_cast<float>( std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) ));
-                ActPar.erase( 0, indexend );
-            }
-            while( false == ActPar.empty() ) {
-                // unrecognized key
-                ActPar.erase( 0, 1 );
-            }
-        } // load
-    } // koniec while kropka
+    readParameters( MoreParams );
 
     if( hauled ) {
         // once the vehicle has its starting state: the hand brake and the spring brake of a standing one let go, battery off
@@ -477,31 +683,8 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     }
 
     if (physics->CategoryFlag & 2) // jeśli samochód
-    { // ustawianie samochodow na poboczu albo na środku drogi
-        if( Track->fTrackWidth < 3.5 // jeśli droga wąska
-         || Track->m_road != nullptr ) // a lane of a road node is one-way, the vehicle keeps to its middle
-            physics->SetOffsetTrackH(0.0); // to stawiamy na środku, niezależnie od stanu
-        // ruchu
-        else if( driveractive ) {// od 3.5m do 8.0m jedzie po środku pasa, dla
-            // szerszych w odległości
-            // 1.5m
-            auto const lanefreespace = 0.5 * Track->fTrackWidth - physics->Dim.W;
-            auto const narrowoffset { lanefreespace > 0.1 ?
-                -0.25 * Track->fTrackWidth : // narrow fit, stay on the middle
-                -0.5 * physics->Dim.W  - 0.075 }; // too narrow, just keep some minimal clearance
-            physics->SetOffsetTrackH(lanefreespace > 1.5 ?
-                -0.5 * physics->Dim.W - 0.75 : // wide road, keep near centre with safe margin
-                narrowoffset);
-        }
-        else // jak stoi, to kołem na poboczu i pobieramy szerokość razem z
-            // poboczem, ale nie z
-            // chodnikiem
-            physics->SetOffsetTrackH(-0.5 * (Track->WidthTotal() - physics->Dim.W) + 0.05);
-        iHornWarning = 0; // nie będzie trąbienia po podaniu zezwolenia na jazdę
-        if (fDist < 0.0 //-0.5*physics->Dim.L) //jeśli jest przesunięcie do tyłu
-         && !Track->CurrentPrev()) // a nie ma tam odcinka i trzeba by coś
-            // wygenerować
-            fDist = -fDist; // to traktujemy, jakby przesunięcie było w drugą stronę
+    {
+        placeOnRoad( Track, driveractive, fDist );
     }
 
     create_controller( DriverType, !TrainName.empty() );
@@ -515,83 +698,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     // wczytywanie z pliku nazwatypu.mmd, w tym model
     erase_extension( asReplacableSkin );
     LoadMMediaFile(Type_Name, asReplacableSkin);
-    // McZapkie-100402: wyszukiwanie submodeli sprzegów
-    btCoupler1.Init( "coupler1", mdModel ); // false - ma być wyłączony
-    btCoupler2.Init( "coupler2", mdModel );
-    // brake hoses
-    btCPneumatic1.Init("cpneumatic1", mdModel);
-    btCPneumatic2.Init("cpneumatic2", mdModel);
-    btCPneumatic1r.Init("cpneumatic1r", mdModel);
-    btCPneumatic2r.Init("cpneumatic2r", mdModel);
-    // main hoses
-    btPneumatic1.Init("pneumatic1", mdModel);
-    btPneumatic2.Init("pneumatic2", mdModel);
-    btPneumatic1r.Init("pneumatic1r", mdModel);
-    btPneumatic2r.Init("pneumatic2r", mdModel);
-    // control cables
-    btCCtrl1.Init( "cctrl1", mdModel, false);
-    btCCtrl2.Init( "cctrl2", mdModel, false);
-    // gangways
-    btCPass1.Init( "cpass1", mdModel, false);
-    btCPass2.Init( "cpass2", mdModel, false);
-    // sygnaly
-    m_endsignal12.Init( "endsignal12", mdModel, false );
-    m_endsignal13.Init( "endsignal13", mdModel, false );
-    m_endsignal22.Init( "endsignal22", mdModel, false );
-    m_endsignal23.Init( "endsignal23", mdModel, false );
-    m_endsignals1.Init( "endsignals1", mdModel, false );
-    m_endsignals2.Init( "endsignals2", mdModel, false );
-    m_endtab1.Init( "endtab1", mdModel, false );
-    m_endtab2.Init( "endtab2", mdModel, false );
-    m_headlamp11.Init( "headlamp11", mdModel ); // górne
-    m_headlamp12.Init( "headlamp12", mdModel ); // prawe
-    m_headlamp13.Init( "headlamp13", mdModel ); // lewe
-	m_highbeam11.Init("highbeam11", mdModel);   // gorne dlugie
-	m_highbeam12.Init("highbeam12", mdModel);   // prawe dlugie
-	m_highbeam13.Init("highbeam13", mdModel);   // lewe dlugie
-    m_headlamp21.Init( "headlamp21", mdModel );
-    m_headlamp22.Init( "headlamp22", mdModel );
-    m_headlamp23.Init( "headlamp23", mdModel );
-	m_highbeam21.Init("highbeam21", mdModel);
-	m_highbeam22.Init("highbeam22", mdModel);
-	m_highbeam23.Init("highbeam23", mdModel);
-    m_headsignal12.Init( "headsignal12", mdModel );
-    m_headsignal13.Init( "headsignal13", mdModel );
-    m_headsignal22.Init( "headsignal22", mdModel );
-    m_headsignal23.Init( "headsignal23", mdModel );
-    // informacja, czy ma poszczególne światła
-    iInventory[ VehicleEnd::front ] |= m_endsignal12.Active() ? light::redmarker_right : 0;
-    iInventory[ VehicleEnd::front ] |= m_endsignal13.Active() ? light::redmarker_left : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_endsignal22.Active() ? light::redmarker_right : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_endsignal23.Active() ? light::redmarker_left : 0;
-    iInventory[ VehicleEnd::front ] |= m_endsignals1.Active() ? light::redmarker_left | light::redmarker_right : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_endsignals2.Active() ? light::redmarker_left | light::redmarker_right : 0;
-    iInventory[ VehicleEnd::front ] |= m_endtab1.Active() ? light::rearendsignals : 0; // tabliczki blaszane
-    iInventory[ VehicleEnd::rear ]  |= m_endtab2.Active() ? light::rearendsignals : 0;
-    iInventory[ VehicleEnd::front ] |= m_headlamp11.Active() ? light::headlight_upper : 0;
-    iInventory[ VehicleEnd::front ] |= m_headlamp12.Active() ? light::headlight_right : 0;
-    iInventory[ VehicleEnd::front ] |= m_headlamp13.Active() ? light::headlight_left : 0;
-
-    iInventory[VehicleEnd::front] |= m_highbeam11.Active() ? light::highbeamlight_upper : 0;
-    iInventory[VehicleEnd::front] |= m_highbeam12.Active() ? light::highbeamlight_right : 0;
-	iInventory[VehicleEnd::front] |= m_highbeam13.Active() ? light::highbeamlight_left : 0;
-
-    iInventory[ VehicleEnd::rear ]  |= m_headlamp21.Active() ? light::headlight_upper : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_headlamp22.Active() ? light::headlight_right : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_headlamp23.Active() ? light::headlight_left : 0;
-    iInventory[ VehicleEnd::front ] |= m_headsignal12.Active() ? light::auxiliary_right : 0;
-    iInventory[ VehicleEnd::front ] |= m_headsignal13.Active() ? light::auxiliary_left : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_headsignal22.Active() ? light::auxiliary_right : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_headsignal23.Active() ? light::auxiliary_left : 0;
-
-    iInventory[VehicleEnd::rear] |= m_highbeam21.Active() ? light::highbeamlight_upper : 0;
-    iInventory[VehicleEnd::rear] |= m_highbeam22.Active() ? light::highbeamlight_right : 0;
-	iInventory[VehicleEnd::rear] |= m_highbeam23.Active() ? light::highbeamlight_left : 0;
-
-    btExteriorOnly.Init("external_only", mdModel, false);
-
-    btMechanik1.Init( "mechanik1", mdLowPolyInt, false);
-	btMechanik2.Init( "mechanik2", mdLowPolyInt, false);
+    findCouplingsAndLights();
 
     if( physics->diesel.heat.water.config.shutters ) {
         btShutters1.Init( "shutters1", mdModel, false );
@@ -602,28 +709,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     TurnOff(); // resetowanie zmiennych submodeli
 
     if( mdLowPolyInt != nullptr ) {
-        // check the low poly interior for potential compartments of interest, ie ones which can be individually lit
-        // TODO: definition of relevant compartments in the .mmd file
-        TSubModel *submodel { nullptr };
-        if( ( submodel = mdLowPolyInt->GetFromName( "cab0" ) ) != nullptr ) {
-            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
-            LowPolyIntCabs[ 0 ] = submodel;
-        }
-        if( ( submodel = mdLowPolyInt->GetFromName( "cab1" ) ) != nullptr ) {
-            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
-            LowPolyIntCabs[ 1 ] = submodel;
-        }
-        if( ( submodel = mdLowPolyInt->GetFromName( "cab2" ) ) != nullptr ) {
-            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
-            LowPolyIntCabs[ 2 ] = submodel;
-        }
-        // passenger car compartments
-        std::vector<std::string> nameprefixes = { "corridor", "korytarz", "compartment", "przedzial" };
-        for( auto const &nameprefix : nameprefixes ) {
-            init_sections( mdLowPolyInt, nameprefix, physics->CompartmentLights.start_type == start_t::manual );
-        }
-        // the inside of the door wings, if the interior has them
-        init_interior_doors();
+        findInteriorSections();
     }
     // destination sign
     if( mdModel ) {
@@ -637,17 +723,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     update_load_visibility();
     // wyszukiwanie zderzakow
     if( mdModel ) {
-        // jeśli ma w czym szukać
-        for( int i = 0; i < 2; i++ ) {
-            asAnimName = std::format("buffer_left0{}", i + 1);
-            smBuforLewy[ i ] = mdModel->GetFromName( asAnimName );
-            if( smBuforLewy[ i ] )
-                smBuforLewy[ i ]->WillBeAnimated(); // ustawienie flagi animacji
-            asAnimName = std::format("buffer_right0{}", i + 1);
-            smBuforPrawy[ i ] = mdModel->GetFromName( asAnimName );
-            if( smBuforPrawy[ i ] )
-                smBuforPrawy[ i ]->WillBeAnimated();
-        }
+        findBuffers();
     }
     if( Track->fSoundDistance > 0.f ) {
         for( auto &axle : m_axlesounds ) {
@@ -711,20 +787,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     // ABuWozki 060504
     if (mdModel) // jeśli ma w czym szukać
     {
-        smBogie[0] = mdModel->GetFromName("bogie1"); // Ra: bo nazwy są małymi
-        smBogie[1] = mdModel->GetFromName("bogie2");
-        if (!smBogie[0])
-            smBogie[0] = mdModel->GetFromName("boogie01"); // Ra: alternatywna nazwa
-        if (!smBogie[1])
-            smBogie[1] = mdModel->GetFromName("boogie02"); // Ra: alternatywna nazwa
-        if (smBogie[0])
-            smBogie[0]->WillBeAnimated();
-        if (smBogie[1])
-            smBogie[1]->WillBeAnimated();
-        sm_winter_variant = mdModel->GetFromName("winter_variant");
-        sm_spring_variant = mdModel->GetFromName("spring_variant");
-        sm_summer_variant = mdModel->GetFromName("summer_variant");
-        sm_autumn_variant = mdModel->GetFromName("autumn_variant");
+        findBogiesAndVariants();
     }
     // ABu: zainicjowanie zmiennej, zeby nic sie nie ruszylo w pierwszej klatce,
     // potem juz liczona prawidlowa wartosc masy

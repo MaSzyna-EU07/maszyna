@@ -662,59 +662,58 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 {
     // McZapkie-260202
     // tupot mew, tfu, stukot kol:
-    if( MyTrack->fSoundDistance != -1 ) {
+    if( MyTrack->fSoundDistance == -1 ) {
+        return;
+    }
 
-        if( MyTrack->fSoundDistance != dRailLength ) {
-            if( dRailLength > 0.0 ) {
-                for( auto &axle : m_axlesounds ) {
-                    axle.distance = axle.offset;
-                    axle.atjoints = false;
-                }
+    if( MyTrack->fSoundDistance != dRailLength ) {
+        if( dRailLength > 0.0 ) {
+            for( auto &axle : m_axlesounds ) {
+                axle.distance = axle.offset;
+                axle.atjoints = false;
             }
-            dRailLength = MyTrack->fSoundDistance;
         }
-        if( dRailLength > 0.0
-         && physics->Vel > 0 ) {
-            // TODO: track quality and/or environment factors as separate subroutine
-            auto volume =
-                std::lerp(
-                    0.8, 1.2,
-                    std::clamp(
-                        MyTrack->iQualityFlag / 10.0,
-                        0.0, 1.5 ) );
-            switch( MyTrack->eEnvironment ) {
-                case e_tunnel: {
-                    volume *= 1.3;
-                    break;
-                }
-                case  e_bridge: {
-                    volume *= 1.5;
-                    break;
-                }
-                default: {
-                    break;
-                }
+        dRailLength = MyTrack->fSoundDistance;
+    }
+    if( dRailLength > 0.0
+     && physics->Vel > 0 ) {
+        // TODO: track quality and/or environment factors as separate subroutine
+        auto volume =
+            std::lerp(
+                0.8, 1.2,
+                std::clamp(
+                    MyTrack->iQualityFlag / 10.0,
+                    0.0, 1.5 ) );
+        switch( MyTrack->eEnvironment ) {
+            case e_tunnel: {
+                volume *= 1.3;
+                break;
             }
-            if( dRailLength > 0.0 ) {
-                auto axleindex { 0 };
-                auto const directioninconsist { (
-                    ctOwner == nullptr || ctOwner->Vehicle()->DirectionGet() == DirectionGet() ?
-                        1 :
-                        -1 ) };
-                for( auto &axle : m_axlesounds ) {
-                    if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
-                     && physics->Vel > 0.1 ) {
-                        // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
-                        auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
-                        axle.clatter
-                            .pitch( static_cast<float>( frequency ) )
-                            .gain( static_cast<float>( volume ) )
-                            .play();
-                        applyJointJolt( axleindex );
-                    }
-                    ++axleindex;
-                }
+            case  e_bridge: {
+                volume *= 1.5;
+                break;
             }
+            default: {
+                break;
+            }
+        }
+        auto axleindex { 0 };
+        auto const directioninconsist { (
+            ctOwner == nullptr || ctOwner->Vehicle()->DirectionGet() == DirectionGet() ?
+                1 :
+                -1 ) };
+        for( auto &axle : m_axlesounds ) {
+            if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
+             && physics->Vel > 0.1 ) {
+                // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
+                auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
+                axle.clatter
+                    .pitch( static_cast<float>( frequency ) )
+                    .gain( static_cast<float>( volume ) )
+                    .play();
+                applyJointJolt( axleindex );
+            }
+            ++axleindex;
         }
     }
     // McZapkie-260202 end
@@ -864,113 +863,57 @@ double wire_along( TDynamicObject const &Vehicle, TAnimPant const &Pantograph ) 
 void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double const PantDiff, bool const icebreak, double const fPantCurrent, double &fCurrent, double const dt1 )
 {
     auto const wireAlong { wire_along( *this, *p ) };
-    switch (i) // numer pantografu
-    { // trzeba usunąć to rozróżnienie
-    case 0:
-        if (Global.bLiveTraction == false
-         && p->hvPowerWire == nullptr ) {
-            // jeśli nie ma drutu, może pooszukiwać
-            physics->pantographCircuit.SetFrontVoltage(p->PantWys >= 1.2 ?
-                    0.95 * physics->EnginePowerSource.MaxVoltage :
-                    0.0);
+    if( i != 0 && i != 1 ) {
+        return; // pozostałe na razie nie obsługiwane
+    }
+    // numer pantografu; trzeba usunąć to rozróżnienie
+    auto const front { i == 0 };
+    auto &circuit { physics->pantographCircuit };
+    auto const setvoltage = [ &circuit, front ]( double const Voltage ) {
+        if( front ) { circuit.SetFrontVoltage( Voltage ); }
+        else { circuit.SetRearVoltage( Voltage ); } };
+    if( false == Global.bLiveTraction
+     && nullptr == p->hvPowerWire ) {
+        // jeśli nie ma drutu, może pooszukiwać
+        setvoltage(p->PantWys >= 1.2 ?
+                0.95 * physics->EnginePowerSource.MaxVoltage :
+                0.0);
+    }
+    else if( true == physics->pantographs[ front ? VehicleEnd::front : VehicleEnd::rear ].is_active
+          && PantDiff < 0.01 // tolerancja niedolegania
+          && false == icebreak // no contact while the break lasts
+          && nullptr != p->hvPowerWire ) {
+        auto const lastvoltage { front ? circuit.FrontVoltage() : circuit.RearVoltage() };
+        // HACK: with no voltage yet retrieve the wire voltage for calculations down the road without blowing up the supply
+        setvoltage(p->hvPowerWire->VoltageGet( circuit.SupplyVoltage(), lastvoltage == 0.0 ? 0.0 : fPantCurrent, wireAlong ));
+        auto const powered { ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) > 0.0 };
+        if( lastvoltage != 0.0 && powered ) {
+            fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
         }
-        else if( true == physics->pantographs[VehicleEnd::front].is_active
-              && PantDiff < 0.01 ) // tolerancja niedolegania
-        {
-            if( true == icebreak ) {
-                // no contact while the break lasts
-                physics->pantographCircuit.SetFrontVoltage(0.0);
-            }
-            else if (p->hvPowerWire) {
-                auto const lastvoltage { physics->pantographCircuit.FrontVoltage() };
-                if( lastvoltage == 0.0 ) {
-                    // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
-                }
-                else {
-                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent, wireAlong ));
-                    if( physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
-                    }
-                }
-                // the contact back after a break of the ice isn't the pantograph coming up to the wire
-                auto const broken { p->contact_broken };
-                if( physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                    p->contact_broken = false;
-                }
-                // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
-                if( lastvoltage == 0.0
-                 && false == broken
-                 && physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                    for( auto &pantograph : m_pantographsounds ) {
-                        if( pantograph.sPantUp.offset().z > 0 ) {
-                            // limit to pantographs located in the front half of the vehicle
-                            pantograph.sPantUp.play( sound_flags::exclusive );
-                        }
-                    }
-                }
-            }
-            else
-                physics->pantographCircuit.SetFrontVoltage(0.0);
+        // the contact back after a break of the ice isn't the pantograph coming up to the wire
+        auto const broken { p->contact_broken };
+        if( powered ) {
+            p->contact_broken = false;
         }
-        else
-            physics->pantographCircuit.SetFrontVoltage(0.0);
-        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.FrontVoltage() * fPantCurrent * dt1 / 3600000.0;
-        break;
-    case 1:
-        if( false == Global.bLiveTraction
-         && nullptr == p->hvPowerWire ) {
-            // jeśli nie ma drutu, może pooszukiwać
-            physics->pantographCircuit.SetRearVoltage(p->PantWys >= 1.2 ?
-                    0.95 * physics->EnginePowerSource.MaxVoltage :
-                    0.0);
+        // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
+        if( lastvoltage == 0.0 && false == broken && powered ) {
+            playPantographContactSounds( front );
         }
-        else if ( true == physics->pantographs[VehicleEnd::rear].is_active
-               && PantDiff < 0.01 )
-        {
-            if( true == icebreak ) {
-                // no contact while the break lasts
-                physics->pantographCircuit.SetRearVoltage(0.0);
-            }
-            else if (p->hvPowerWire) {
-                auto const lastvoltage { physics->pantographCircuit.RearVoltage() };
-                if( lastvoltage == 0.0 ) {
-                    // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
-                }
-                else {
-                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent, wireAlong ));
-                    if( physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
-                    }
-                }
-                // the contact back after a break of the ice isn't the pantograph coming up to the wire
-                auto const broken { p->contact_broken };
-                if( physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                    p->contact_broken = false;
-                }
-                // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
-                if( lastvoltage == 0.0
-                 && false == broken
-                 && physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                    for( auto &pantograph : m_pantographsounds ) {
-                        if( pantograph.sPantUp.offset().z < 0 ) {
-                            // limit to pantographs located in the rear half of the vehicle
-                            pantograph.sPantUp.play( sound_flags::exclusive );
-                        }
-                    }
-                }
-            }
-            else
-                physics->pantographCircuit.SetRearVoltage(0.0);
+    }
+    else {
+        setvoltage(0.0);
+    }
+    ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) * fPantCurrent * dt1 / 3600000.0;
+}
+
+// the sounds of the pantographs in the front or the rear half of the vehicle coming up to the wire
+void TDynamicObject::playPantographContactSounds( bool const Front )
+{
+    for( auto &pantograph : m_pantographsounds ) {
+        auto const place { pantograph.sPantUp.offset().z };
+        if( Front ? place > 0 : place < 0 ) {
+            pantograph.sPantUp.play( sound_flags::exclusive );
         }
-        else {
-            physics->pantographCircuit.SetRearVoltage(0.0);
-        }
-        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.RearVoltage() * fPantCurrent * dt1 / 3600000.0;
-        break;
-    default: // pozostałe na razie nie obsługiwane
-        break;
     }
 }
 

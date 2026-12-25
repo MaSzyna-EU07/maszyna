@@ -1697,6 +1697,27 @@ void road_node::create_lanes()
 	}
 }
 
+// the lane gets to know the path leading to its start, unless it has one there
+static void lead_to(TTrack &Lane, TTrack *Path, int const Direction)
+{
+	if (Lane.trPrev == nullptr)
+	{
+		Lane.trPrev = Path;
+		Lane.iPrevDirection = Direction;
+	}
+}
+
+// the lanes a fork leads to get to know it, two or three of them
+static void lead_to_fork(std::vector<TTrack *> const &Lanes, TTrack *Fork)
+{
+	std::array<int, 2> const ends2 {1, 2};
+	std::array<int, 3> const ends3 {1, 3, 2};
+	for (std::size_t idx = 0; idx < Lanes.size(); ++idx)
+	{
+		lead_to(*Lanes[idx], Fork, Lanes.size() == 3 ? ends3[idx] : ends2[idx]);
+	}
+}
+
 // makes the paths which lead the lanes the piece has at one end to the lanes it has at the other, where these differ
 void road_node::create_links()
 {
@@ -1739,15 +1760,13 @@ void road_node::create_links()
 				targets.emplace_back(index(extra));
 				++extra;
 			}
+			std::erase_if(targets, [&](std::size_t const Target) { return m_lanetracks[exit][Target] == nullptr; });
 			std::vector<TTrack *> tails;
 			std::vector<segment_data> ways;
 			for (auto const target : targets)
 			{
-				if (m_lanetracks[exit][target] != nullptr)
-				{
-					tails.emplace_back(m_lanetracks[exit][target]);
-					ways.emplace_back(m_state.lane_path(lane, target, range[0], range[1]));
-				}
+				tails.emplace_back(m_lanetracks[exit][target]);
+				ways.emplace_back(m_state.lane_path(lane, target, range[0], range[1]));
 			}
 			if (tails.empty())
 			{
@@ -1763,11 +1782,7 @@ void road_node::create_links()
 				head->ConnectNextPrev(link, 0);
 				link->trNext = tails[0];
 				link->iNextDirection = 0;
-				if (tails[0]->trPrev == nullptr)
-				{
-					tails[0]->trPrev = link;
-					tails[0]->iPrevDirection = 1;
-				}
+				lead_to(*tails[0], link, 1);
 				m_links.emplace_back(link);
 				continue;
 			}
@@ -1844,16 +1859,7 @@ void road_node::create_links()
 				// the drivers take each of the lanes as readily as any other
 				link->m_routeweights = {100.f, 100.f, tails.size() == 3 ? 100.f : 0.f};
 				// the lanes get to know the path leading to them, for whatever goes backwards and for those who look who's coming
-				std::array<int, 2> const ends2 {1, 2};
-				std::array<int, 3> const ends3 {1, 3, 2};
-				for (std::size_t idx = 0; idx < tails.size(); ++idx)
-				{
-					if (tails[idx]->trPrev == nullptr)
-					{
-						tails[idx]->trPrev = link;
-						tails[idx]->iPrevDirection = (tails.size() == 3 ? ends3[idx] : ends2[idx]);
-					}
-				}
+				lead_to_fork(tails, link);
 			}
 			m_links.emplace_back(link);
 		}
@@ -2311,18 +2317,19 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		{
 			auto const &material{covered ? road.median.material : road.kerbmaterial};
 			auto const tile{static_cast<double>(texture_ratio(material)) * texturelength};
-			for (int end = 0; end < 2; ++end)
-			{
+			auto const close_end = [&](int const end) {
 				auto const station{end == 0 ? 0.0 : length};
 				auto const reach{half(station)};
 				if (nose[end] > 0.0 || reach < 0.025)
 				{
-					continue;
+					return;
 				}
 				auto const centre{middle(station)};
 				std::vector<section_corner> const face{{centre + reach, 0.0, 0.f}, {centre + reach, height, 0.f}, {centre - reach, height, 0.f}, {centre - reach, 0.0, 0.f}};
 				cap(vertices(material, lighting_data{}), axis.at(station), face, end == 1, tile);
-			}
+			};
+			close_end(0);
+			close_end(1);
 		}
 	}
 
@@ -2441,6 +2448,17 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			                                      {Offset, line_lift, 1.f, Shift - 0.5 * line_width, Spread, 0.0, 0.0, Line}};
 			loft(lines, axis, line, From, To, finer(std::min(step, dash_step)), texturelength, road);
 		};
+		// a line nobody crosses, a pair of them where Double is set
+		auto const undashed = [&solid](bool const Double, profile_anchor const Line, double const Offset, double const Spread, double const From, double const To) {
+			if (false == Double)
+			{
+				solid(Line, Offset, 0.0, Spread, From, To);
+				return;
+			}
+			auto const pair{0.5 * (line_width + line_spacing)};
+			solid(Line, Offset, pair, Spread, From, To);
+			solid(Line, Offset, -pair, Spread, From, To);
+		};
 		// the dashes are fitted so the gaps at both ends of the road are a half of the regular one, which makes them match the next piece
 		auto const dashed = [&](profile_anchor const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
 			auto const count{std::max(1, static_cast<int>(std::lround(length / dash_period)))};
@@ -2552,16 +2570,8 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			}
 			default:
 			{
-				if (opposite)
-				{
-					// traffic going opposite ways is kept apart with a double line
-					solid(from, place, pair, spread, paintfrom, paintto);
-					solid(from, place, -pair, spread, paintfrom, paintto);
-				}
-				else
-				{
-					solid(from, place, 0.0, spread, paintfrom, paintto);
-				}
+				// traffic going opposite ways is kept apart with a double line
+				undashed(opposite, from, place, spread, paintfrom, paintto);
 				break;
 			}
 			}
@@ -2582,13 +2592,11 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			// the stripes are spread evenly over the piece, and none of them reaches past its ends
 			auto const count{std::max(1, static_cast<int>(std::lround(length / period)))};
 			auto const spacing{length / count};
-			for (int index = 0; index < count; ++index)
-			{
-				auto const centre{(index + 0.5) * spacing};
+			auto const stripe_at = [&](double const centre) {
 				auto const gap{gap_at(centre)};
 				if (gap < 1.0)
 				{
-					continue;
+					return;
 				}
 				// a stripe gets as far along the road as it gets across it, as long as that leaves room for the next one
 				auto const slant{std::clamp(gap, 0.0, std::max(0.0, spacing - stripe - 0.25))};
@@ -2600,6 +2608,10 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				// on an uneven road in pieces as short as those of the surface, as only their corners are lifted with it
 				RoadHatchStripe(lines, {world_vertex{leftstart, upwards, {0.f, 0.f}}, world_vertex{leftend, upwards, {0.f, 1.f}}},
 				            {world_vertex{rightstart, upwards, {1.f, 0.f}}, world_vertex{rightend, upwards, {1.f, 1.f}}}, roughstep);
+			};
+			for (int index = 0; index < count; ++index)
+			{
+				stripe_at((index + 0.5) * spacing);
 			}
 		}
 	}

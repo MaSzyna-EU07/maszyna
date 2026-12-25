@@ -975,6 +975,7 @@ private:
     void updateCurrentCollectors( double dt1 );
     void updatePantograph( int i, int activepantographs, double fPantCurrent, double &fCurrent, double dt1 );
     void updatePantographVoltage( int i, TAnimPant *p, double PantDiff, bool icebreak, double fPantCurrent, double &fCurrent, double dt1 );
+    void playPantographContactSounds( bool Front );
     void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
     void playPantographDropSounds();
     void updateWipers( double dt1 );
@@ -1167,6 +1168,19 @@ public:
     void LoadMMediaFile(std::string const &TypeName, std::string const &ReplacableSkin);
     // the parts of LoadMMediaFile (vehicle/dynamic/mmd.cpp): the sections of the .mmd file, their groups of keywords and the end of loading
 private:
+    // the steps of Init()
+    void setStartingBrakes( bool const driveractive, int const Cab, bool const manned, double const fVel );
+    void wearBrakes();
+    void readBrakeParameters( std::string const &ActPar );
+    void readWheelParameters( std::string ActPar );
+    void readTemperatureParameters( std::string ActPar );
+    void readLoadParameters( std::string ActPar );
+    void readParameters( std::string MoreParams );
+    void placeOnRoad( TTrack const *Track, bool const driveractive, double &fDist );
+    void findCouplingsAndLights();
+    void findInteriorSections();
+    void findBuffers();
+    void findBogiesAndVariants();
     void loadModelsSection( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName, std::string const &ReplacableSkin );
     void loadModelsKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     bool loadModelsGeneralKeyword( cParser &parser, std::string &token, std::string &asAnimName );
@@ -1177,6 +1191,24 @@ private:
     bool loadModelsLinkageKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     bool loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     void loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    // what the keywords of the models: and locations: sections read
+    void loadAnimationCounts( cParser &parser );
+    void loadLowPolyInterior( cParser &parser );
+    void loadAttachments( cParser &parser, std::string &token );
+    void loadLoadModels( cParser &parser, std::string &token );
+    void loadFirstLowerArms( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    void measurePantograph( TSubModel *sm, TAnimPant &Pantograph ) const;
+    void loadSecondLowerArms( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    void findPantographParts( int const Part, std::string_view const Prefix, std::string &asAnimName, std::string const &asFileName );
+    void bindPantographs();
+    void loadPantographFactors( cParser &parser );
+    void loadAnimatedDoors( cParser &parser, std::string &token, std::string &asAnimName );
+    void loadDoorWing( cParser &parser, std::string const &asFileName );
+    void loadAnimatedDoorSteps( cParser &parser, std::string &token, std::string &asAnimName );
+    void loadDoorLocations( cParser &parser, std::string &token );
+    void loadMirrorLocations( cParser &parser, std::string &token );
+    void loadMotorLocations( cParser &parser, std::string &token );
+    void loadBogieLocations( cParser &parser, std::string &token );
     void loadWiperPrefix( cParser &parser, std::string &token, std::string &asAnimName );
     void loadWiperNames( cParser &parser, std::string &token );
     void fitWipers();
@@ -1638,6 +1670,8 @@ private:
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
+    static void
+        pushOffTrack( TDynamicObject &vehicle, std::pair<glm::dvec3, double> const &change, bool const struck, glm::dvec3 const &shift, bool const shifted );
     // a contact of update_off_track_contacts() of a vehicle off the track with a road vehicle on its lane
     // (vehicle_dynamic::RoadWreckMeets()), the footprints in the plan: the hit by the rules of the road collisions, not by those
     // of a vehicle on the rails, the road vehicle a wreck as it would be on its lane; then the one off the track moved out

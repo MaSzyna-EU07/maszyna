@@ -940,6 +940,21 @@ vehicle_table::updateTrackEnds( std::vector<std::uint8_t> const &Coarse ) {
     }
 }
 
+// a rail vehicle standing still with the physics on: what keeps it on
+static void count_awake( Timer::subsystem_stopwatches::vehicle_counts::awake_reasons &Awake, physics::Vehicle const &Physics ) {
+    // the test of physics::Vehicle::ComputeTotalForce(), part by part
+    auto const moving = []( neighbour_data const &Neighbour ) {
+        return ( Neighbour.vehicle != nullptr )
+            && ( ( Neighbour.vehicle->physics->Vel > 0.0001 ) || Neighbour.vehicle->physics->accelerating() ); };
+    ++Awake.vehicles;
+    if( Physics.CabActive != 0 ) { ++Awake.cab; }
+    if( Physics.Vel > 0.0001 ) { ++Awake.speed; }
+    if( Physics.accelerating() ) { ++Awake.acceleration; }
+    if( Physics.LastSwitchingTime < 5 ) { ++Awake.switching; }
+    if( Physics.is_multiple_unit() ) { ++Awake.multipleunit; }
+    if( moving( Physics.Neighbours[ VehicleEnd::front ] ) || moving( Physics.Neighbours[ VehicleEnd::rear ] ) ) { ++Awake.neighbour; }
+}
+
 // legacy method, calculates changes in simulation state over specified time
 void
 vehicle_table::update( double Deltatime, int Iterationcount ) {
@@ -1008,20 +1023,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         if( physics->PhysicActivation() || vehicle->MechInside ) { ++counts.active; }
         if( physics->Vel < 0.01 ) {
             ++counts.standing[ kinds[ index ] ];
-            if( ( false == road ) && physics->PhysicActivation() ) {
-                // the test of physics::Vehicle::ComputeTotalForce(), part by part
-                auto const moving = []( neighbour_data const &Neighbour ) {
-                    return ( Neighbour.vehicle != nullptr )
-                        && ( ( Neighbour.vehicle->physics->Vel > 0.0001 ) || Neighbour.vehicle->physics->accelerating() ); };
-                auto &awake { counts.awake };
-                ++awake.vehicles;
-                if( physics->CabActive != 0 ) { ++awake.cab; }
-                if( physics->Vel > 0.0001 ) { ++awake.speed; }
-                if( physics->accelerating() ) { ++awake.acceleration; }
-                if( physics->LastSwitchingTime < 5 ) { ++awake.switching; }
-                if( physics->is_multiple_unit() ) { ++awake.multipleunit; }
-                if( moving( physics->Neighbours[ VehicleEnd::front ] ) || moving( physics->Neighbours[ VehicleEnd::rear ] ) ) { ++awake.neighbour; }
-            }
+            if( ( false == road ) && physics->PhysicActivation() ) { count_awake( counts.awake, *physics ); }
         }
     }
     auto const lap = [ & ]( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) {
@@ -1106,29 +1108,21 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
             set_thread_lazy_random_engine( &engines[ Index ] );
         } };
     auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
-    if( Iterationcount > 1 ) {
-        // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
-        for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
-            std::size_t index { 0 };
-            for( auto *vehicle : m_items ) {
-                if( leftAlone( coarse, index ) ) { ++index; continue; }
-                if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
-                    draws( index );
-                    vehicle->UpdateForce( Deltatime );
-                }
-                lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
+    auto const makestep = [ & ]( bool ( TDynamicObject::*const Step )( double ) ) {
+        std::size_t index { 0 };
+        for( auto *vehicle : m_items ) {
+            if( leftAlone( coarse, index ) ) { ++index; continue; }
+            if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
+                draws( index );
+                ( vehicle->*Step )( Deltatime );
             }
-            index = 0;
-            for( auto *vehicle : m_items ) {
-                if( leftAlone( coarse, index ) ) { ++index; continue; }
-                if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
-                    draws( index );
-                    vehicle->FastUpdate( Deltatime );
-                }
-                lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
-            }
-            update_brake_pipes( Deltatime, coarse );
-        }
+            lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
+        } };
+    // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
+    for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
+        makestep( &TDynamicObject::UpdateForce );
+        makestep( &TDynamicObject::FastUpdate );
+        update_brake_pipes( Deltatime, coarse );
     }
     {
         std::size_t index { 0 };
@@ -1325,6 +1319,20 @@ vehicle_table::report_derailments( std::vector<std::uint8_t> const &Coarse ) {
     parallel_checks::VisitFlagged( m_flagged, m_items.size(), tell );
 }
 
+// a vehicle off the track kicked by a contact and moved out of the other body, each only when there is something of it
+void
+vehicle_table::pushOffTrack( TDynamicObject &vehicle, std::pair<glm::dvec3, double> const &change, bool const struck, glm::dvec3 const &shift, bool const shifted ) {
+    auto &motion { vehicle.physics->OffTrack };
+    if( struck ) {
+        motion.kick( change.first, change.second );
+        vehicle.physics->SetV( motion.speed() );
+    }
+    if( shifted ) {
+        motion.nudge( shift );
+        vehicle.place_off_track();
+    }
+}
+
 void
 vehicle_table::update_off_track_contacts( double const Deltatime ) {
 
@@ -1385,29 +1393,13 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             auto const otherbody { contact_body_of( *other ) };
             auto const impulse { derail_motion::contact_impulse( *hit, body, otherbody ) };
             // the one off the track: kicked, and moved out of the other one (half of the way when both are off it)
-            auto const [ velocity, yawrate ] { derail_motion::impulse_change( body, -impulse, hit->point ) };
-            auto &motion { vehicle->physics->OffTrack };
             auto const share { otheroff ? 0.5 : 1.0 };
             auto const correction { derail_motion::contact_correction * std::max( 0.0, hit->depth - derail_motion::contact_slop ) };
-            if( glm::length( impulse ) > 0.0 ) {
-                motion.kick( velocity, yawrate );
-                vehicle->physics->SetV(motion.speed());
-            }
-            if( correction > 0.0 ) {
-                motion.nudge( -hit->normal * ( share * correction ) );
-                vehicle->place_off_track();
-            }
+            auto const struck { glm::length( impulse ) > 0.0 };
+            auto const shifted { correction > 0.0 };
+            pushOffTrack( *vehicle, derail_motion::impulse_change( body, -impulse, hit->point ), struck, -hit->normal * ( share * correction ), shifted );
             if( otheroff ) {
-                auto const [ othervelocity, otheryawrate ] { derail_motion::impulse_change( otherbody, impulse, hit->point ) };
-                auto &othermotion { other->physics->OffTrack };
-                if( glm::length( impulse ) > 0.0 ) {
-                    othermotion.kick( othervelocity, otheryawrate );
-                    other->physics->SetV(othermotion.speed());
-                }
-                if( correction > 0.0 ) {
-                    othermotion.nudge( hit->normal * ( share * correction ) );
-                    other->place_off_track();
-                }
+                pushOffTrack( *other, derail_motion::impulse_change( otherbody, impulse, hit->point ), struck, hit->normal * ( share * correction ), shifted );
                 continue;
             }
             // one on the rails: along them into its speed, across them on its wheels, as a coupling pulls them off
@@ -1946,24 +1938,22 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         // the hoses join only vehicles coupled with each other, which are in one group: the air they carry is exchanged
         // within the group after each step, as update_brake_pipes() does for all the vehicles in one thread
         std::vector<physics::Vehicle *> pipes;
-        if( Iterationcount > 1 ) {
-            // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
-            for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
-                for( auto const index : members ) {
-                    if( false == coarse( index ) ) { m_items[ index ]->UpdateForce( Deltatime ); }
-                }
-                for( auto const index : members ) {
-                    if( false == coarse( index ) ) { m_items[ index ]->FastUpdate( Deltatime ); }
-                }
-                pipes.clear();
-                for( auto const index : members ) {
-                    auto *physics { m_items[ index ]->physics };
-                    if( physics->brakePipe.CouplersPending() || physics->mainPipe.CouplersPending() ) {
-                        pipes.push_back( physics );
-                    }
-                }
-                physics::Vehicle::UpdatePipeCouplers( pipes, Deltatime );
+        // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
+        for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
+            for( auto const index : members ) {
+                if( false == coarse( index ) ) { m_items[ index ]->UpdateForce( Deltatime ); }
             }
+            for( auto const index : members ) {
+                if( false == coarse( index ) ) { m_items[ index ]->FastUpdate( Deltatime ); }
+            }
+            pipes.clear();
+            for( auto const index : members ) {
+                auto *physics { m_items[ index ]->physics };
+                if( physics->brakePipe.CouplersPending() || physics->mainPipe.CouplersPending() ) {
+                    pipes.push_back( physics );
+                }
+            }
+            physics::Vehicle::UpdatePipeCouplers( pipes, Deltatime );
         }
         for( auto const index : members ) {
             // the vehicles going by one step take it with the time of all of them
