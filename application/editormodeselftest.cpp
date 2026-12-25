@@ -180,7 +180,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   routefit                             every curve fitted to the points clicked, or to the old track where none are kept, as its button
 //   alignments                           logs the alignments kept in the scenery and the element under each path
 //   digitizeall                          every line not digitized yet kept in the scenery, as the button of the route design does it
-//   splitkind <kind>, nudgekind <kind> <dx> <dz>   the first path over an element of the kind split in two, or moved
+//   splitkind <kind>, nudgekind <kind> <dx> <dz>   the first path over an element of the kind split in two, or moved; selected: the one selected
 //   switchplace <template> <x> <z> <direction> <side>   the catalogue template whose label starts so put into the straight
 //                                        nearest the point, or into the curve (switchcurve); slipplace <template> <x> <z>
 //   switchpieces <R> <n> [name]          logs the diverging path made of pieces of each switch: length, the arc R of 1:n against the axis
@@ -220,7 +220,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   trackheights <file>                  the heights of the ends of all the paths and how each track stands to the terrain model
 //   profiledump <file>                   the route open in the profile tool to the file: its heights and the points of its grade line
 //   fittedstate [reload]                logs how many tracks have their grade line fitted, and which; reload: read again from the //$t lines
-//   trackterrain <pull|restore> <track>...   the terrain drawn to the tracks, or their formations taken out of it, as the panel of the tracks
+//   trackterrain <pull|restore|list> [track]...   the terrain drawn to the tracks (none: the one selected), or their formations taken out of
+//                                        it, as the panel of the tracks; list: the names of the formations and the other modifiers logged
 //   terrainhash                          a hash of the heights of the terrain chunks in memory, to compare the ground two builds made
 //   rebuildall                           the geometry of every path in the sections made already laid anew, the time it took logged,
 //                                        and the 3d sleepers of all the tracks laid anew, timed apart

@@ -17,6 +17,10 @@ driverkeyboard_input::init() {
     recall_bindings();
     // the flashlight came after the players wrote their bindings: it takes no key from a command of their file
     yield_default( user_command::flashlighttoggle );
+    // and so did the event keys
+    for( auto command { static_cast<int>( user_command::eventkey0 ) }; command <= static_cast<int>( user_command::eventkey9 ); ++command ) {
+        yield_default( static_cast<user_command>( command ) );
+    }
 	bind();
 
     return true;
@@ -339,7 +343,17 @@ driverkeyboard_input::default_bindings() {
 	    { vehicleboost, {GLFW_KEY_TAB | keymodifier::control, "Boost the train (Debug Mode only)"} },
 	    { debugtoggle, {GLFW_KEY_F12 | keymodifier::control | keymodifier::shift, "Toggle Debug Mode"} },
 	    { pausetoggle, {GLFW_KEY_ESCAPE, "Pause the game"} },
-	    { snapshotsave, {GLFW_KEY_F9 | keymodifier::control | keymodifier::shift, "Save a snapshot of the simulation"} }
+	    { snapshotsave, {GLFW_KEY_F9 | keymodifier::control | keymodifier::shift, "Save a snapshot of the simulation"} },
+	    { eventkey0, {GLFW_KEY_0 | keymodifier::shift, "Event 0 of the scenery (keyctrl00)"} },
+	    { eventkey1, {GLFW_KEY_1 | keymodifier::shift, "Event 1 of the scenery (keyctrl01)"} },
+	    { eventkey2, {GLFW_KEY_2 | keymodifier::shift, "Event 2 of the scenery (keyctrl02)"} },
+	    { eventkey3, {GLFW_KEY_3 | keymodifier::shift, "Event 3 of the scenery (keyctrl03)"} },
+	    { eventkey4, {GLFW_KEY_4 | keymodifier::shift, "Event 4 of the scenery (keyctrl04)"} },
+	    { eventkey5, {GLFW_KEY_5 | keymodifier::shift, "Event 5 of the scenery (keyctrl05)"} },
+	    { eventkey6, {GLFW_KEY_6 | keymodifier::shift, "Event 6 of the scenery (keyctrl06)"} },
+	    { eventkey7, {GLFW_KEY_7 | keymodifier::shift, "Event 7 of the scenery (keyctrl07)"} },
+	    { eventkey8, {GLFW_KEY_8 | keymodifier::shift, "Event 8 of the scenery (keyctrl08)"} },
+	    { eventkey9, {GLFW_KEY_9 | keymodifier::shift, "Event 9 of the scenery (keyctrl09)"} }
 	    // emergencymotorstoggle, no key: the switch of the cab
 	    // emergencyexcitationtoggle, coolingautomatictoggle, watershutterstoggle, oilshutterstoggle, radiatorfantoggle: no keys, the switches of the cab
 	    // tempomatdisable, no key: the off button of the cab

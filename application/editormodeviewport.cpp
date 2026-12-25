@@ -873,6 +873,77 @@ void editor_mode::render_viewport_gizmo()
 	ImGui::End();
 }
 
+namespace
+{
+
+// an end of an axis of the world as the camera sees it
+struct view_axis_end
+{
+	int axis{0};
+	bool positive{false};
+	glm::vec3 seen{0.0f};
+};
+
+// the ends of the axes, the farther ones first, the nearer ones over them
+std::array<view_axis_end, 6> view_axis_ends(glm::mat3 const &View)
+{
+	std::array<view_axis_end, 6> ends;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		glm::vec3 direction{0.0f};
+		direction[axis] = 1.0f;
+		auto const seen{View * direction};
+		ends[axis * 2] = {axis, true, seen};
+		ends[axis * 2 + 1] = {axis, false, -seen};
+	}
+	std::ranges::sort(ends, [](view_axis_end const &Left, view_axis_end const &Right) { return Left.seen.z < Right.seen.z; });
+	return ends;
+}
+
+// the place of the end of an axis on the screen
+ImVec2 view_axis_place(view_axis_end const &End, ImVec2 const &Center, float const Reach)
+{
+	return {Center.x + End.seen.x * Reach, Center.y - End.seen.y * Reach};
+}
+
+// the end of an axis under the mouse, the nearest one, as it's drawn over the others; null for none
+view_axis_end const *pointed_view_axis_end(std::array<view_axis_end, 6> const &Ends, ImVec2 const &Center, float const Reach, float const Scale)
+{
+	view_axis_end const *pointed{nullptr};
+	auto const mouse{ImGui::GetIO().MousePos};
+	for (auto const &entry : Ends)
+	{
+		auto const at{view_axis_place(entry, Center, Reach)};
+		auto const dot{(entry.positive ? 8.0f : 6.0f) * Scale};
+		if ((mouse.x - at.x) * (mouse.x - at.x) + (mouse.y - at.y) * (mouse.y - at.y) <= (dot + 2.0f * Scale) * (dot + 2.0f * Scale))
+			pointed = &entry;
+	}
+	return pointed;
+}
+
+// the end of an axis at its place, in the scale of the ui, ringed when it's the one pointed at
+void draw_view_axis_end(ImDrawList *List, view_axis_end const &End, ImVec2 const &Center, ImVec2 const &At, char const *Name, float const Scale, bool const Pointed)
+{
+	std::array const colors{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
+	auto const color{colors[End.axis]};
+	if (End.positive)
+	{
+		List->AddLine(Center, At, color, 2.0f * Scale);
+		List->AddCircleFilled(At, 8.0f * Scale, color, 24);
+		auto const text{ImGui::CalcTextSize(Name)};
+		List->AddText(ImVec2(At.x - text.x * 0.5f, At.y - text.y * 0.5f), IM_COL32(20, 20, 20, 255), Name);
+	}
+	else
+	{
+		List->AddCircleFilled(At, 6.0f * Scale, (color & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 24);
+		List->AddCircle(At, 6.0f * Scale, color, 24, 1.5f * Scale);
+	}
+	if (Pointed)
+		List->AddCircle(At, (End.positive ? 9.5f : 7.5f) * Scale, IM_COL32(255, 255, 255, 255), 24, 1.5f * Scale);
+}
+
+} // namespace
+
 void editor_mode::render_view_axes()
 {
 	// the axes of the world as the camera sees them, as in blender: a click on one looks along it
@@ -893,55 +964,12 @@ void editor_mode::render_view_axes()
 			list->AddCircleFilled(center, radius, IM_COL32(255, 255, 255, 28), 48);
 		// the view matrix is of the camera turned only, the axes go through it as they are
 		glm::mat3 const view{GfxRenderer->Camera_View_Matrix()};
-		struct end
-		{
-			int axis;
-			bool positive;
-			glm::vec3 seen;
-		};
-		std::array<end, 6> ends;
-		for (int axis = 0; axis < 3; ++axis)
-		{
-			glm::vec3 direction{0.0f};
-			direction[axis] = 1.0f;
-			auto const seen{view * direction};
-			ends[axis * 2] = {axis, true, seen};
-			ends[axis * 2 + 1] = {axis, false, -seen};
-		}
-		// the farther ones first, the nearer ones over them
-		std::ranges::sort(ends, [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
-		std::array const colors{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
+		auto const ends{view_axis_ends(view)};
 		std::array const names{"X", "Y", "Z"};
 		auto const reach{radius - 10.0f * s};
-		auto const mouse{ImGui::GetIO().MousePos};
-		end const *pointed{nullptr};
-		auto const place = [&](end const &End) { return ImVec2(center.x + End.seen.x * reach, center.y - End.seen.y * reach); };
+		auto const *pointed{hovered ? pointed_view_axis_end(ends, center, reach, s) : nullptr};
 		for (auto const &entry : ends)
-		{
-			auto const at{place(entry)};
-			auto const dot{(entry.positive ? 8.0f : 6.0f) * s};
-			if (hovered && (mouse.x - at.x) * (mouse.x - at.x) + (mouse.y - at.y) * (mouse.y - at.y) <= (dot + 2.0f * s) * (dot + 2.0f * s))
-				pointed = &entry; // the nearest one under the mouse, as it's drawn over the others
-		}
-		for (auto const &entry : ends)
-		{
-			auto const at{place(entry)};
-			auto const color{colors[entry.axis]};
-			if (entry.positive)
-			{
-				list->AddLine(center, at, color, 2.0f * s);
-				list->AddCircleFilled(at, 8.0f * s, color, 24);
-				auto const text{ImGui::CalcTextSize(names[entry.axis])};
-				list->AddText(ImVec2(at.x - text.x * 0.5f, at.y - text.y * 0.5f), IM_COL32(20, 20, 20, 255), names[entry.axis]);
-			}
-			else
-			{
-				list->AddCircleFilled(at, 6.0f * s, (color & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 24);
-				list->AddCircle(at, 6.0f * s, color, 24, 1.5f * s);
-			}
-			if (&entry == pointed)
-				list->AddCircle(at, (entry.positive ? 9.5f : 7.5f) * s, IM_COL32(255, 255, 255, 255), 24, 1.5f * s);
-		}
+			draw_view_axis_end(list, entry, center, view_axis_place(entry, center, reach), names[entry.axis], s, &entry == pointed);
 		if (pointed != nullptr)
 		{
 			ImGui::SetTooltip(STR_C("Look along %s%s; from over the scenery it's the top view"), pointed->positive ? "-" : "+", names[pointed->axis]);

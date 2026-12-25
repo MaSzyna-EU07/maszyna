@@ -2,9 +2,7 @@
 #include "widgets/trainingcard.h"
 #include "simulation/simulation.h"
 #include "utilities/utilities.h"
-#include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
-#include "vehicle/Train.h"
+#include "widgets/trainingdistance.h"
 
 #ifdef __linux__
 #include <unistd.h>
@@ -195,8 +193,7 @@ void trainingcard_panel::beginTraining()
 void trainingcard_panel::endTraining()
 {
 	state.store(2);
-	if (simulation::Trains.sequence().size() > 0)
-		distance = static_cast<float>(simulation::Trains.sequence()[0]->Dynamic()->physics->DistCounter());
+	distance = training_distance(simulation::Train);
 
 	if (save_thread.joinable())
 		save_thread.join();

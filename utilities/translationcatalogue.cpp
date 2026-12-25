@@ -62,8 +62,9 @@ const char* translation_catalogue::lookup_n(const char *singular, const char *pl
 		cached = plural_cache.emplace(singular, it != plural_mapping.end() ? &it->second : nullptr).first;
 	}
 
+	// a translation without the plural forms may still have either text as an entry of its own
 	if (cached->second == nullptr)
-		return n == 1 ? singular : plural;
+		return lookup_c(n == 1 ? singular : plural);
 
 	auto const &forms = *cached->second;
 	auto const form = std::min(plural_form(n, language), forms.size() - 1);

@@ -170,6 +170,9 @@ struct global_settings {
     // parser reads, and whether the files of the assets exist, by one listing of their folders. no: every file is read and looked
     // for on the disk each time, as before. test runs keep what they read either way
     bool file_loadcache{ true };
+    // file.openahead: threads open the files the last load of the scenario opened as the next load of it begins
+    // (utilities/filesopenedahead.h), so that the first opening of each, which costs several milliseconds, isn't paid on the loading thread
+    bool file_open_ahead{ true };
     // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
     // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
