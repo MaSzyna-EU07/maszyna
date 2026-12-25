@@ -741,6 +741,42 @@ void addTransitions(Record &record, Random &random) {
 	record.add(out);
 }
 
+// a fit which finds nothing, a curve or isn't done yet by turns: the one of the points themselves takes long. asked: how many times
+// it was so far, after until of them it finds nothing
+std::optional<alignment::trace_stretch> fitByTurns(Record &record, int &asked, int const until, alignment::design const &base, std::vector<dvec2> const &points) {
+	record.add(base.start);
+	record.add(base.end);
+	record.add(base.start_reserve);
+	record.add(base.end_reserve);
+	record.add(points);
+	++asked;
+	if (asked > until) {
+		return std::nullopt;
+	}
+	alignment::trace_stretch stretch;
+	if (asked % 2 == 0) {
+		stretch.valid = true;
+		stretch.worst = 0.1;
+		stretch.vertices.resize(1);
+		stretch.vertices.front().radius = 700.0;
+		stretch.vertices.front().transition_in = 40.0;
+		stretch.vertices.front().transition_out = 40.0;
+	}
+	return stretch;
+}
+
+// which of the vertices of the design are corners, the others given a curve
+std::vector<char> randomCorners(Random &random, alignment::design &design) {
+	std::vector<char> corners;
+	for (auto &vertex : design.vertices) {
+		corners.push_back(random.chance(0.85) ? 1 : 0);
+		if (corners.back() == 0) {
+			randomCurve(random, vertex);
+		}
+	}
+	return corners;
+}
+
 // the bends of a random line eased; Rows: slight bends one after another, as clicked along a curve
 void addEased(Record &record, Random &random, bool const rows) {
 	std::vector<double> legs;
@@ -761,42 +797,16 @@ void addEased(Record &record, Random &random, bool const rows) {
 		design.norms = randomNorms(random);
 	}
 	randomEnds(random, design, bends);
-	std::vector<char> corners;
-	for (auto &vertex : design.vertices) {
-		corners.push_back(random.chance(0.85) ? 1 : 0);
-		if (corners.back() == 0) {
-			randomCurve(random, vertex);
-		}
-	}
+	auto corners{randomCorners(random, design)};
 	alignment::corner_radii radii;
 	if (random.chance(0.5)) {
 		radii.low = random.scaled(5.0, 3000.0);
 		radii.high = radii.low * (random.chance(0.1) ? 0.5 : random.between(1.0, 5.0));
 	}
-	// a fit which finds nothing, a curve or isn't done yet by turns: the one of the points themselves takes long
 	int asked{0};
 	auto const until{random.below(4)};
-	alignment::stretch_fit const fit{[&record, &asked, until](alignment::design const &base, std::vector<dvec2> const &points) -> std::optional<alignment::trace_stretch> {
-		record.add(base.start);
-		record.add(base.end);
-		record.add(base.start_reserve);
-		record.add(base.end_reserve);
-		record.add(points);
-		++asked;
-		if (asked > until) {
-			return std::nullopt;
-		}
-		alignment::trace_stretch stretch;
-		if (asked % 2 == 0) {
-			stretch.valid = true;
-			stretch.worst = 0.1;
-			stretch.vertices.resize(1);
-			stretch.vertices.front().radius = 700.0;
-			stretch.vertices.front().transition_in = 40.0;
-			stretch.vertices.front().transition_out = 40.0;
-		}
-		return stretch;
-	}};
+	alignment::stretch_fit const fit{
+	    [&record, &asked, until](alignment::design const &base, std::vector<dvec2> const &points) { return fitByTurns(record, asked, until, base, points); }};
 	record.add(alignment::ease_corners(design, corners, radii, fit));
 	record.part("eased");
 	record.add(design.vertices);

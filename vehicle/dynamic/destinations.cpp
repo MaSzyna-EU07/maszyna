@@ -75,7 +75,7 @@ bool TDynamicObject::destination_data::deserialize_mapping( cParser &Input ) {
     }
     else if( key == "update:" ) {
         auto const value { Input.getToken<std::string>() };
-        // TODO: implement
+        // GE#638: implement
     }
     else if( key == "instance:" ) {
         instancing = Input.getToken<std::string>();
@@ -111,7 +111,7 @@ void TDynamicObject::update_destinations() {
 
     // jak są 4 tekstury wymienne, to nie zmieniać rozkładem
     if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; }
-    // TODO: dedicated setting to discern electronic signs, instead of fallback on light presence
+    // GE#638: dedicated setting to discern electronic signs, instead of fallback on light presence
     m_materialdata.replacable_skins[ 4 ] = DestinationSign.destination != null_handle && (false == DestinationSign.has_light // physical destination signs remain up until manually changed
 	                                                                                    || (lowvoltagepower // lcd signs are off without power
 	                                                                                        && ctOwner != nullptr)) ? // lcd signs are off for carriages without engine, potentially left on a siding
@@ -199,7 +199,7 @@ std::string TDynamicObject::destination_request( std::string const &Script, std:
         // basic instancing string
         // NOTE: underscore doesn't have any magic meaning for the time being, it's just less likely to conflict with regular dictionary keys
         + "&_id1=" + trainname() };
-    // TBD, TODO: replace instancing with support for variables in extra parameters string?
+    // TBD, GE#638: replace instancing with support for variables in extra parameters string?
     if( false == Instancing.empty() ) {
         signrequest += "&_id2=" + instance();
     }

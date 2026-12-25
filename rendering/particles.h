@@ -201,6 +201,20 @@ private:
     // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
     bool
         update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) const;
+    // the steps of update(): the particles held updated, the dead ones replaced with those to spawn or with the last ones
+    void
+        updateParticles( bounding_box &Boundingbox, double const Timedelta );
+    // the last particle moved to the Slot of a dead one, till one is alive after its update. returns: false if the Slot is the last and still dead
+    bool
+        moveLastParticle( particle_sequence::iterator const Slot, bounding_box &Boundingbox, double const Timedelta );
+    // pending particles spawned in remaining container slots
+    void
+        spawnParticles( bounding_box &Boundingbox, double const Timedelta );
+    // the most transparent and the oldest particles replaced with the pending ones, which are discarded when there's no room for them
+    void
+        replaceParticles( bounding_box &Boundingbox, double const Timedelta );
+    void
+        replaceParticle( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta );
 // members
     // config/inputs
     // TBD: union and indicator, or just plain owner variables?

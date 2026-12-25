@@ -80,7 +80,7 @@ exchangeVehicleLoad( TDynamicObject &Vehicle, StopKind const &Stop ) {
     if( parameters.LoadType.name != "passengers" ) { return 0.f; }
 
     // NOTE: for the time being we're doing simple, random load change calculation
-    // TODO: exchange driven by station parameters and time of the day
+    // GE#659: exchange driven by station parameters and time of the day
     auto unloadcount = static_cast<int>( [&parameters, laststop, firststop, maintenancestop, stationsizemodifier]() -> float {
         if( parameters.DamageFlag.HasAll(VehicleDamage::derailed) || laststop ) {
             return parameters.LoadAmount(); }

@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
 
+#include <utility>
+
 glm::vec2 circle_to_square( glm::vec2 const &Point, int const Roundness = 0 ) {
 
     // Determine the theta angle
@@ -86,40 +88,39 @@ gamepad_input::poll() {
 
     int count;
     std::size_t idx = 0;
+    // NOTE: the gamepad may have been pulled out, or another one plugged in in its place. the buttons and the axes which aren't
+    // there are taken as let go
     // poll button state
     auto const buttons = glfwGetJoystickButtons( m_deviceid, &count );
-    if( count ) { // safety check in case joystick gets pulled out
-        for( auto &button : m_inputbuttons ) {
+    for( auto &button : m_inputbuttons ) {
 
-            if( button.state != buttons[ idx ] ) {
-                // button pressed or released, both are important
+        unsigned char const state = ( std::cmp_less( idx, count ) ? buttons[ idx ] : GLFW_RELEASE );
+        if( button.state != state ) {
+            // button pressed or released, both are important
+            on_button(
+                static_cast<int>(idx),
+                state == 1 ? GLFW_PRESS : GLFW_RELEASE);
+        }
+        else {
+            // otherwise we only pass info about button being held down
+            if( button.state == GLFW_PRESS ) {
+
                 on_button(
                     static_cast<int>(idx),
-                    buttons[idx] == 1 ? GLFW_PRESS : GLFW_RELEASE);
+                    GLFW_REPEAT );
             }
-            else {
-                // otherwise we only pass info about button being held down
-                if( button.state == GLFW_PRESS ) {
-
-                    on_button(
-                        static_cast<int>(idx),
-                        GLFW_REPEAT );
-                }
-            }
-            button.state = buttons[ idx ];
-            ++idx;
         }
+        button.state = state;
+        ++idx;
     }
 
     // poll axes state
     idx = 0;
     auto const axes = glfwGetJoystickAxes( m_deviceid, &count );
-    if( count ) {
-        // safety check in case joystick gets pulled out
-        for( auto &axis : m_inputaxes ) {
-            axis.state = axes[ idx ];
-            ++idx;
-        }
+    for( auto &axis : m_inputaxes ) {
+        axis.missing = false == std::cmp_less( idx, count );
+        axis.state = ( axis.missing ? 0.0f : axes[ idx ] );
+        ++idx;
     }
     process_axes();
 }
@@ -282,6 +283,14 @@ gamepad_input::bindButton( input_button &Button, cParser &Entry, std::unordered_
 }
 
 void
+gamepad_input::clearAccumulators() {
+
+    for( auto &axis : m_inputaxes ) {
+        axis.accumulator = 0.0f;
+    }
+}
+
+void
 gamepad_input::on_button( int const Button, int const Action ) {
 
     auto const &button { m_inputbuttons[ Button ] };
@@ -290,9 +299,7 @@ gamepad_input::on_button( int const Button, int const Action ) {
 
         switch( Action ) {
             case GLFW_PRESS: {
-                for( auto &axis : m_inputaxes ) {
-                    axis.accumulator = 0.0f;
-                }
+                clearAccumulators();
                 [[fallthrough]];
             }
             case GLFW_REPEAT: {
@@ -302,9 +309,7 @@ gamepad_input::on_button( int const Button, int const Action ) {
             case GLFW_RELEASE: {
                 if( m_mode == Button ) {
                     m_mode = -1;
-                    for( auto &axis : m_inputaxes ) {
-                        axis.accumulator = 0.0f;
-                    }
+                    clearAccumulators();
                 }
                 break;
             }
@@ -328,6 +333,14 @@ gamepad_input::on_button( int const Button, int const Action ) {
 }
 
 namespace {
+
+// whether the value of an axis at rest is nothing for the command, and not the middle of its range
+bool
+restsAtZero( user_command const Command ) {
+
+    using enum user_command;
+    return Command == viewturn || Command == movehorizontal || Command == movehorizontalfast;
+}
 
 // the value of an axis passed with a command, scaled according to the type of the command
 double
@@ -393,6 +406,8 @@ gamepad_input::process_axes() {
             }
             case value:
             case value_invert: {
+                // a lever stays where it was left, as the middle of its range is no rest for it
+                if( axis.missing && false == restsAtZero( boundcommand1 ) ) { break; }
                 auto &[ param1, param2, action ] { commands[ boundcommand1 ] };
                 action = GLFW_PRESS;
                 // for this type boundcommand2 stores param index

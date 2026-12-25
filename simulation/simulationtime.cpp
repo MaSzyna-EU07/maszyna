@@ -80,7 +80,7 @@ scenario_time::init(std::time_t timestamp) {
 
     // calculate time zone bias
     // retrieve relevant time zone info from system registry (or fall back on supplied default)
-    // TODO: select timezone matching defined geographic location and/or country
+    // GE#660: select timezone matching defined geographic location and/or country
     struct registry_time_zone_info {
         long Bias;
         long StandardBias;
