@@ -68,10 +68,12 @@ class Canvas final : public gfx::loading_canvas
 		VkCommandBuffer buffer{VK_NULL_HANDLE};
 		VkFence done{VK_NULL_HANDLE};
 		std::uint64_t number{0};
+		bool isSubmitted{false}; // or the fence would never come
 	};
 
+	void waitForFrame(Frame const &frame) const;
 	void waitForFrames() const;
-	void drawWindow(ImDrawData *data);
+	void drawWindow(ImDrawData const *data);
 	void record(Frame const &frame, bool uploaded) const;
 	bool submit(Frame const &frame, std::uint32_t slot) const;
 
@@ -151,17 +153,20 @@ Canvas::~Canvas()
 void Canvas::waitForFrames() const
 {
 	for (auto const &frame : frames)
-	{
-		if (frame.done != VK_NULL_HANDLE)
-			VK14_VERIFY(vkWaitForFences(parts.device.handle(), 1, &frame.done, VK_TRUE, UINT64_MAX));
-	}
+		waitForFrame(frame);
+}
+
+void Canvas::waitForFrame(Frame const &frame) const
+{
+	if (frame.isSubmitted)
+		VK14_VERIFY(vkWaitForFences(parts.device.handle(), 1, &frame.done, VK_TRUE, UINT64_MAX));
 }
 
 glm::ivec2 Canvas::BeginFrame()
 {
 	auto const slot{static_cast<std::uint32_t>(number % frames.size())};
 	auto const &frame{frames[slot]};
-	VK14_VERIFY(vkWaitForFences(parts.device.handle(), 1, &frame.done, VK_TRUE, UINT64_MAX));
+	waitForFrame(frame);
 	deletions.collect(frame.number);
 	if (parts.window.AcquireLent(slot) != vk14::swapchain::acquire_result::ready)
 		return {0, 0};
@@ -182,11 +187,12 @@ void Canvas::EndFrame(ImDrawData *const Data)
 	ring.flush();
 	frame.number = number;
 	++number;
-	if (false == submit(frame, slot))
+	frame.isSubmitted = submit(frame, slot);
+	if (false == frame.isSubmitted)
 		parts.window.drop_images();
 }
 
-void Canvas::drawWindow(ImDrawData *const data)
+void Canvas::drawWindow(ImDrawData const *const data)
 {
 	auto &window{parts.window};
 	draws.clear();
