@@ -221,7 +221,7 @@ Content Resolve( std::string const &file, std::uint64_t const engine, std::uint6
     return { SharedName( file, index.key ), index.key };
 }
 
-std::string Write( std::string const &file, std::uint64_t const source, Writer const &writer, std::string &shared ) {
+std::string Write( std::string const &file, std::uint64_t const source, Writer const writer, std::string &shared ) {
 
     std::filesystem::path const path { file };
     auto const folder { path.parent_path() / sharedFolder };
@@ -254,7 +254,7 @@ std::string Write( std::string const &file, std::uint64_t const source, Writer c
     // the shared one once it's in place
     if( auto const failure { region_file::write_through_temporary( file, [ &header, source, &key ]( std::ostream &output ) {
             if( auto const reason { world_cache::write( output, indexContents( *header, source, *key ) ) }; false == reason.empty() ) {
-                throw std::runtime_error( reason );
+                throw world_cache::write_failure( reason );
             } } ) };
         false == failure.empty() ) {
         return fail( temporary, failure );

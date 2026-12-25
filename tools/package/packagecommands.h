@@ -56,6 +56,23 @@ TextCensus CountText(std::filesystem::path const &folder);
 // the census as eu07-package census writes it: a line of each kind, the statements left the most, then the words of all of them
 std::string CensusText(TextCensus const &census);
 
+// the files of the binary form (.eu07) under a folder whose fields hold the text of a statement: an end word of a statement (endmodel,
+// endevent and the like) as a word of its own, outside the comments. kinds: the files by their kind and version ("ESRG v8"); found:
+// each file holding such a word, with the first one. a word only finds text, a record whose field holds the word as a value (a name)
+// is found as well
+struct StatementText {
+	std::filesystem::path file;
+	std::string kind;
+	std::string word;
+};
+struct BinaryText {
+	std::map<std::string, std::size_t, std::less<>> kinds;
+	std::vector<StatementText> found;
+	std::vector<std::pair<std::filesystem::path, std::string>> unreadable;
+};
+BinaryText FindStatementText(std::filesystem::path const &folder);
+std::string BinaryTextReport(BinaryText const &scan);
+
 std::string HelpText();
 
 // runs the command of the arguments (those after the name of the program, UTF-8) and returns the exit code, or none when the

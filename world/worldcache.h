@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iosfwd>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -155,6 +156,12 @@ struct file_contents {
 
 // the zstd level of the blocks; fixed, so that the same contents give the same bytes
 inline constexpr int compression_level{6};
+
+// the reason write() gave for a file it failed to write, thrown by the writers which tell a failure by an exception
+struct write_failure : std::runtime_error
+{
+	using std::runtime_error::runtime_error;
+};
 
 // writes the file: the tiles sorted by tile and level of detail, each stored once. returns the empty string on success, the reason
 // of the failure otherwise (a tile repeated or not valid, a level of detail beyond the header's count, a chunk too large)

@@ -10,7 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/shader.h"
 #include "gl/vao.h"
 #include "rendering/common/snowdrifts.h"
+#include "utilities/functionref.h"
 
 class opengl46_sky_occlusion;
 
@@ -48,7 +48,7 @@ class opengl46_snow
 	bool drawn() const;
 	// draws the surface of the drifts seen through Projection; Modelview hands the modelview of the pass (View, the camera at the
 	// origin) to the model block. returns the triangles at most
-	std::size_t render(glm::mat4 const &View, glm::mat4 const &Projection, std::function<void(glm::mat4 const &)> const &Modelview);
+	std::size_t render(glm::mat4 const &View, glm::mat4 const &Projection, function_ref<void(glm::mat4 const &)> Modelview);
 	// line for the statistics of the debug panel, with the gpu times
 	std::string info();
 
