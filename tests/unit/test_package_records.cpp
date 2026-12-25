@@ -337,7 +337,7 @@ TEST_CASE("an edited definition of a template is stored under its own name, and 
 	package.stamps = {{100, 0x1d000000, 0x1111}};
 	package.binary = true;
 	auto const path{scenery / "source" / "map.0a0b0c0d.eu07"};
-	auto const maker{[](std::string_view const file) -> std::optional<std::uint64_t> {
+	auto const maker{[](std::string const &file) -> std::optional<std::uint64_t> {
 		world_source_prefab::Definition definition;
 		if (file != "tpl/cell.inc" || false == world_source_prefab::MakeDefinition("node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\nevent (p1)_log logvalues 0 (p1) endevent\n", nullptr, definition).empty())
 			return std::nullopt;
@@ -815,7 +815,7 @@ fs::path writeTemplatesPackage(fs::path const &scenery, std::vector<std::pair<st
 	package.files = {"scenery/sample/map.scm"};
 	package.stamps = {{100, 0x1d000000, 0x1111}};
 	package.binary = true;
-	auto const maker{[](std::string_view const file) -> std::optional<std::uint64_t> {
+	auto const maker{[](std::string const &file) -> std::optional<std::uint64_t> {
 		auto const found{std::ranges::find(known, file, &std::pair<std::string, std::string>::first)};
 		world_source_prefab::Definition definition;
 		if (found == known.end() || false == world_source_prefab::MakeDefinition(found->second, nullptr, definition).empty())
