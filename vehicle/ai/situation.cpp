@@ -727,6 +727,9 @@ TController::determine_proximity_ranges() {
         fVelMinus = 0.5; // margines prędkości powodujący załączenie napędu
         break;
     }
+    // banking the train ends where a run as a train does; the ranges of the order before it, e.g. of coupling, let it run
+    // past a signal at stop and into the vehicles ahead (eu07/maszyna#589)
+    case DriverOrder::bank:
     case DriverOrder::obeyTrain: {
         // na jaka odleglosc i z jaka predkoscia ma podjechac do przeszkody
         // jeśli pociąg
@@ -764,10 +767,6 @@ TController::determine_proximity_ranges() {
             // dopuszczalne przekroczenie prędkości na ograniczeniu bez hamowania
             fVelPlus = std::min( 10.0, occupied->Vel * 0.1 );
         }
-        break;
-    }
-    case DriverOrder::bank: {
-        // TODO: implement
         break;
     }
     default: {
