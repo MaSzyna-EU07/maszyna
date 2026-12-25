@@ -126,10 +126,9 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
     if (StationIndex <= StationCount // Ra: "<=", bo ostatni przystanek jest traktowany wyjątkowo
         && NewName == NextStationName) // jeśli dojechane do następnego
     { // Ra: wywołanie może być powtarzane, jak stoi na W4
-        if (TimeTable[StationIndex + 1].km - TimeTable[StationIndex].km < 0) // to jest bez sensu
-            Direction = -1;
-        else
-            Direction = 1; // prowizorka bo moze byc zmiana kilometrazu
+        // at the last station there is no next one to tell the direction by: it stays as it was
+        if (auto const next{timetable::next_station_entry(StationIndex, StationCount)}; next.has_value())
+            Direction = TimeTable[*next].km - TimeTable[StationIndex].km < 0 ? -1 : 1; // prowizorka bo moze byc zmiana kilometrazu
         // ustalenie, czy opóźniony (porównanie z czasem odjazdu)
         LastStationLatency =
             CompareTime(hh, mm, TimeTable[StationIndex].Dh, TimeTable[StationIndex].Dm);
