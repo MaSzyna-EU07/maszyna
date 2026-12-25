@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -134,7 +135,7 @@ struct Result {
 
 // the prefix of the names as the script made it: the name of the scenery file without "$" and the extension, letters and digits only,
 // at most 8, and "_"
-std::string PrefixOf(std::string const &Root);
+std::string PrefixOf(std::string_view Root);
 // the first card of the family of the tube swing cantilevers (traction_catalog.txt, group t_tube_swing) for the bend and the side; the
 // family is the ten cards from it
 int FamilyStart(bool Curve, bool Toward);
