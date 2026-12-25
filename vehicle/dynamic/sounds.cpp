@@ -1540,8 +1540,8 @@ TDynamicObject::powertrain_sounds::renderMotorBlowerSounds( physics::Vehicle con
         for( auto &blowersound : motorblowers ) {
             // match the motor blower and the sound source based on whether they're located in the front or the back of the vehicle
             auto const &blower { Vehicle.MotorBlowers[ blowersound.offset().z > 0 ? VehicleEnd::front : VehicleEnd::rear ] };
-            // TODO: for the sounds with provided bookends invoke stop() when the stop is triggered and revolutions start dropping, instead of after full stop
-            if( blower.revolutions > 1 ) {
+            // the samples of a combined sound follow the revolutions down by themselves
+            if( blower.is_heard( blowersound.has_end() && false == blowersound.is_combined() ) ) {
                 // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
                 auto const revolutionmodifier { blower.speed < 0.f && blowersound.has_bookends() ? 1.f : blower.revolutions };
                 blowersound

@@ -1141,6 +1141,13 @@ sound_source::has_bookends() const {
     return sound(sound_id::begin).buffer != null_handle && sound(sound_id::end).buffer != null_handle;
 }
 
+// returns true if the source has a sound of its own for the end
+bool
+sound_source::has_end() const {
+
+    return sound(sound_id::end).buffer != null_handle;
+}
+
 // returns location of the sound source in simulation region space
 glm::dvec3
 sound_source::location() const {
