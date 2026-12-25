@@ -5600,11 +5600,12 @@ void vulkan14_renderer::Update_Pick_Node()
 			node = m_picksceneryitems[nodeindex - 1];
 		}
 		m_picksceneryitem = node;
-		for (auto const &callback : m_node_pick_requests)
+		// taken out first: a request made by a callback goes to the next pick
+		auto const requests{std::exchange(m_node_pick_requests, {})};
+		for (auto const &callback : requests)
 		{
 			callback(m_picksceneryitem);
 		}
-		m_node_pick_requests.clear();
 		readback.data.reset();
 	}
 	if (false == m_node_pick_requests.empty())
