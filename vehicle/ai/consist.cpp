@@ -823,6 +823,7 @@ TController::determine_consist_state() {
     IsAnyMotorOverloadRelayOpen = false;
     IsAnyGroundRelayOpen = false;
     IsAnyLineBreakerOpen = false;
+    IsAnyLineBreakerClosed = false;
     IsAnyCompressorPresent = false;
     IsAnyCompressorEnabled = false;
     IsAnyCompressorExplicitlyEnabled = false;
@@ -850,7 +851,8 @@ TController::determine_consist_state() {
             IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == automatic ) && vehicle->converter.LocalSwitchOn();
             IsAnyConverterExplicitlyEnabled |= vehicle->converter.IsAllowed() && vehicle->converter.LocalSwitchOn();
             if( vehicle->Power > 0.01 ) {
-                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed(); } } );
+                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed();
+                IsAnyLineBreakerClosed |= vehicle->lineBreaker.IsClosed(); } } );
 
     // siłę generują pojazdy na pochyleniu ale działa ona całość składu, więc a=F/m
     fAccGravity *= iDirection >= 0 ? 1 : -1;

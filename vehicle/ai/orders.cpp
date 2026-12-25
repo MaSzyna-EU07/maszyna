@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
+#include "editor/editorFormat.hpp"
 #include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
@@ -44,7 +45,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldgeometry.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
-#include <array>
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
@@ -101,31 +101,10 @@ std::string TController::OrderCurrent() const
             }
             // try to provide some task details
             auto const count { iVehicleCount };
-            std::array<char, 64> orderbuffer {};
-
-            if( iVehicleCount > 1 ) {
-                std::snprintf(
-                    orderbuffer.data(), orderbuffer.size(),
-				    STR_C("the engine plus %d next vehicles"), // GE#658: implement plural forms
-                    count );
-            }
-            // a copy, the buffer gets overwritten below
-            std::string countstring;
-            if( count == 0 ) {
-                countstring = STR("the engine");
-            }
-            else if( count == 1 ) {
-                countstring = STR("the engine plus the next vehicle");
-            }
-            else {
-                countstring = orderbuffer.data();
-            }
-
-            std::snprintf(
-                orderbuffer.data(), orderbuffer.size(),
-			    STR_C("Uncouple %s"),
-                countstring.c_str() );
-            return orderbuffer.data();
+            auto const vehicles { count == 0 ?
+                STR("the engine") :
+                format( STR_P("the engine plus the next vehicle", "the engine plus %d next vehicles", count), count ) };
+            return format( STR_C("Uncouple %s"), vehicles.c_str() );
         }
 	    case shunt: { return STR("Shunt according to signals"); }
 	    case looseShunt: { return STR("Loose shunt according to signals"); }
