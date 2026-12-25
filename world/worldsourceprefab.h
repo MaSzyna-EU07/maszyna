@@ -88,6 +88,9 @@ struct Place {
 
 	friend bool operator==(Place const &, Place const &) = default;
 };
+// the highest number of a parameter a definition has: a (pN) of a higher one, or a broken one ((p-1), in a comment too), stays in the
+// text for the parser, and isn't counted among its parameters
+inline constexpr std::uint32_t parameter_limit{999};
 // a template the template includes, by the name its directive gives, and its definition
 struct Nested {
 	std::string file;
@@ -115,7 +118,7 @@ struct Definition {
 	// the text of the template; empty in a definition whose body is records (version 8), whose text is made of them
 	// (world_source_prefab_records::TextOf())
 	std::string bytes;
-	// the places of its parameters, and the highest number among them
+	// the places of its parameters, and the highest number among them, up to parameter_limit
 	std::vector<Place> places;
 	std::uint32_t parameters{0};
 	std::vector<Statement> statements;
@@ -155,8 +158,8 @@ using DefinitionMaker = std::optional<std::uint64_t> (*)(std::string const &file
 void MakeDefinitions(DefinitionMaker maker);
 DefinitionMaker Maker();
 // what the maker gives for the file, asked once for each name until the maker is set again: one definition of a template in all the
-// packages a load or a compile writes. a template the records read name (Noted()) keeps that definition, whether it is there or not:
-// a package the editor saves names one definition of it. none without a maker
+// packages a load or a compile writes. a template the records read name (Noted()) keeps that definition, whether it is there or not,
+// with or without a maker: a package the editor saves names one definition of it. none for another template without a maker
 std::optional<std::uint64_t> Made(std::string const &file);
 
 // the definition of the template of the bytes, its nested templates given by the maker (when there is one). returns the empty string on
@@ -188,6 +191,11 @@ struct Census {
 	bool unnamedTextUse{false};
 };
 Census TakeCensus();
+// the templates the include directives of a text which stays text name (TextUseName()), into the text uses of the census (Counted, or
+// that of the writes), whatever the statements around them: of the rest of a run the scan of the statements gives up on, of a template
+// whose definition is refused, of a stored file. dropRecordTemplates() keeps the files of these templates
+void CountTextUses(std::string_view text, Census &counted);
+void CountTextUses(std::string_view text);
 // the name of a template as a directive names it, compared whatever the slashes and the case
 std::string TextUseName(std::string_view file);
 
@@ -201,10 +209,13 @@ void Note(std::string const &file, std::uint64_t definition);
 void Forget();
 // the definition the records read name for the template (as a directive names it): the first one read. none if no record named it
 std::optional<std::uint64_t> Noted(std::string const &file);
+// whether the word (in lower case) is the end word of a statement the scan of the statements knows (endmodel, endevent, endcatenary,
+// ...), "end" left out
+bool IsEndWord(std::string_view word);
 // the name a template is noted by: its file as a directive names it, in lower case, with / between its folders
 std::string NotedName(std::string_view file);
 // the bytes of the template of the file (as the parser names it: in the folder of the sceneries) from its definition, when a record
-// read named it; the definitions of the templates it includes are noted then. the records read naming other definitions of the same
+// read named it (of a definition of records, the text of its records; false where they can't be read); the definitions of the templates it includes are noted then. the records read naming other definitions of the same
 // template are an error in the log, once for the template, and the first one read is used. Path: the file of a definition as it is on
 // the disk. Read: the definition read, where the caller wants it
 bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *read = nullptr);

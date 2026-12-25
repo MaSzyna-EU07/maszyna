@@ -29,7 +29,7 @@ public:
     ///Looks for submodels.
     void Init(std::string const &asName, TModel3d const *Model);
     ///Loads info about coupler.
-    void Load(cParser *Parser, TModel3d *Model);
+    void Load(cParser *Parser, TModel3d const *Model);
     int GetStatus() const;
     // the submodel shown when it's on (a lamp lit); none when it has none
     TSubModel const *PartOn() const { return ModelOn; }

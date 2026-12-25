@@ -47,6 +47,8 @@ class water_ice
 		float snow{0.f}; // lying on the ice, m (it lies from 1 cm of ice on)
 		float slush{0.f}; // frazil and the slush of the snow falling into water at zero, 0..1: what comes before the cover
 		float melt{0.f}; // water standing on the ice in a thaw or in the rain, 0..1
+
+		bool operator==(surface const &) const = default;
 	};
 
 	// the lowest and the highest temperature of a day, degrees C
@@ -75,6 +77,17 @@ class water_ice
 		return m_surfaces[static_cast<std::size_t>(Kind)];
 	}
 
+	// the water of all the kinds, for a simulation snapshot
+	using surfaces = std::array<surface, static_cast<std::size_t>(water_kind::count)>;
+	surfaces const &state() const
+	{
+		return m_surfaces;
+	}
+	void state(surfaces const &Surfaces)
+	{
+		m_surfaces = Surfaces;
+	}
+
 	// the days from the first of October up to the day of the year Yearday (1..366) as the normals of the months give them (Months:
 	// the mean lowest and highest temperature of a day of each month, January first), between the middles of the months. empty from
 	// June to September: no ice is left from the winter then, and none of the autumn has come yet
@@ -89,8 +102,16 @@ class water_ice
 	static void recent_days(std::vector<day> &Days, day const &Today, int const Count = 5);
 
 	// the ice goes this many times faster than the time of the simulation (to see it grow and thaw, from the window)
-	float time_scale{1.f};
+	float time_scale() const
+	{
+		return m_timescale;
+	}
+	void set_time_scale(float const Scale)
+	{
+		m_timescale = Scale;
+	}
 
   private:
-	std::array<surface, static_cast<std::size_t>(water_kind::count)> m_surfaces;
+	surfaces m_surfaces;
+	float m_timescale{1.f};
 };

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <set>
@@ -178,7 +179,7 @@ std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::s
 // logic/ of the sceneries rather than in the package: the key depends on the scenario and the build which made the package, the
 // package's bytes don't. WriteKey() writes it with the source hash of the package, which it holds for that package only
 std::string KeyFile(std::string const &sceneryFolder, std::string const &packageFolder);
-bool WriteKey(std::string const &File, package const &Package);
+bool WriteKey(std::filesystem::path const &File, package const &Package);
 // the headers of the packages written before of the maps whose first include opens the file, each in the folder of its name
 // (PackageFolder()), which split() can take over (earlier_package()), with their keys kept (KeyFile())
 std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings);
@@ -255,6 +256,11 @@ std::string UnpackStoredFile(std::string_view packed, std::string &name, std::st
 std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
 // the bytes of the file; false if it can't be read
 bool ReadBytes(std::string const &path, std::string &bytes);
+// the texts a file of the binary form holds as text rather than as records, for the check that none holds a statement as text
+// (eu07-package scan): the pieces of text of the runs of a region file and of a stored file (their whole texts before the records), the
+// text parts of a stored scenario. a file of another type (a package file, a definition of a prefab, an index) holds none here.
+// returns the empty string on success, the reason why the file can't be read otherwise
+std::string HeldTexts(std::string_view packed, std::vector<std::string> &texts);
 // after a save of an editor, which writes the newest version (package::newest, StoredRecords::newest): the line of the log where the
 // file (What: the package, the stored scenario, ...; Name: its name) was of an older version before (Was: 3 and 4 the text form of a
 // package), none where it was of the newest one or wasn't there
@@ -340,6 +346,28 @@ struct RegionFile {
 };
 // the runs of the bytes of a region file of either form. returns the empty string on success, the reason why it can't be read otherwise
 std::string ReadRegionFile(std::string bytes, RegionFile &result);
+// a piece of a run as a region file of version 7 holds it: a text, an instance record or a record, and its bytes among the fields of
+// the file, from the kind of the piece on
+struct StoredPiece {
+	world_source_record::Piece piece;
+	std::size_t begin{0};
+	std::size_t end{0};
+};
+struct StoredRunPieces {
+	std::size_t index{0};
+	std::string layer;
+	std::vector<StoredPiece> pieces;
+};
+// what a region file of the binary form holds, for the tool which shows it as it is: its version, its size on the disk, its fields
+// unpacked and the pieces of its runs, one of text each before version 6
+struct StoredRegion {
+	int version{0};
+	std::size_t packedSize{0};
+	std::string fields;
+	std::vector<StoredRunPieces> runs;
+};
+// returns the empty string on success, the reason why the bytes can't be read otherwise
+std::string ReadStoredRegion(std::string_view bytes, StoredRegion &result);
 // the runs as the region file of the text form holds them, each after its mark line
 std::string RegionFileText(std::vector<RegionRun> const &runs);
 

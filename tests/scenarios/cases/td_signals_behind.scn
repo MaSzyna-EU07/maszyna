@@ -1,0 +1,17 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// on the line from Stacja1 to Stacja2 (flat, curves of 600 m): a locomotive without a timetable, so its AI driver shunts,
+// runs at 20 km/h on koniec, its front 35 m past point 1 of the track, towards Stacja2.
+trainset none koniec 35.0 20.0
+node -1 0 {{vehicle}} dynamic {{locomotive}} 0 headdriver 0 0 enddynamic
+endtrainset
+
+// a shunting signal at stop ahead, read by event2 of tdo_n194 (the case's track_events)
+node -1 0 autotest_ahead memcell 90.0 0.2 1850.0 ShuntVelocity 0 0 none endmemcell
+event autotest_ahead_info getvalues 0 autotest_ahead endevent
+
+// two shunting signals for the way back, both read by event1 of tdo_n176: the first one met on it at proceed, the
+// other, 35 m further on, at stop. the case hangs them on the track in the order it wants
+node -1 0 autotest_near memcell 20.0 0.2 1690.0 ShuntVelocity 40 40 none endmemcell
+event autotest_near_info getvalues 0 autotest_near endevent
+node -1 0 autotest_far memcell 11.5 0.2 1656.0 ShuntVelocity 0 0 none endmemcell
+event autotest_far_info getvalues 0 autotest_far endevent

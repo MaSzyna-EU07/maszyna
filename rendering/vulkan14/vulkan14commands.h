@@ -19,13 +19,18 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/vulkan14/vulkan14common.h"
+#include "utilities/bytes.h"
 
 #include <array>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace vk14
 {
+
+// the kinds of the calls a stream keeps (vulkan14commands.cpp)
+enum class call_type : std::uint32_t;
 
 class command_stream
 {
@@ -64,7 +69,11 @@ class command_stream
 	void set_primitive_restart_enable(VkBool32 Enable);
 	void set_stencil_test_enable(VkBool32 Enable);
 	void fill_buffer(VkBuffer Buffer, VkDeviceSize Offset, VkDeviceSize Size, std::uint32_t Data);
-	void update_buffer(VkBuffer Buffer, VkDeviceSize Offset, VkDeviceSize Size, void const *Data);
+	void update_buffer(VkBuffer Buffer, VkDeviceSize Offset, std::span<std::byte const> Data);
+	template <typename Type_> void update_buffer(VkBuffer Buffer, VkDeviceSize const Offset, VkDeviceSize const Size, Type_ const *Data)
+	{
+		update_buffer(Buffer, Offset, bytes_of(Data, static_cast<std::size_t>(Size)));
+	}
 	void copy_buffer2(VkCopyBufferInfo2 const *Info);
 	void copy_image2(VkCopyImageInfo2 const *Info);
 	void copy_buffer_to_image2(VkCopyBufferToImageInfo2 const *Info);
@@ -209,7 +218,7 @@ class command_stream
 	};
 
 	// room for a call of Type with Size bytes of its own data after its header, aligned; the offset of the call
-	std::size_t add(std::uint32_t Type, std::size_t Size);
+	std::size_t add(call_type Type, std::size_t Size);
 	template <typename Type_> Type_ &payload(std::size_t Call)
 	{
 		return *reinterpret_cast<Type_ *>(m_data.data() + Call + header_size);
@@ -223,7 +232,11 @@ class command_stream
 		return reinterpret_cast<Type_ const *>(m_data.data() + Offset);
 	}
 	// copies Bytes of Data after the call made last (aligned), returns their offset in the data
-	std::size_t append(void const *Data, std::size_t Bytes);
+	template <typename Type_> std::size_t append(Type_ const *Data, std::size_t Bytes)
+	{
+		return append(bytes_of(Data, Bytes));
+	}
+	std::size_t append(std::span<std::byte const> Data);
 	// the call made last ends here
 	void close(std::size_t Call);
 	void remember(std::uint32_t Slot, std::size_t Call)

@@ -9,10 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46particles.h"
+#include "utilities/Globals.h"
 
 #include <cstddef>
+#include <span>
 
 #include "rendering/particles.h"
+#include "rendering/common/particlecap.h"
 #include "rendering/openglcamera.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
@@ -35,7 +38,7 @@ opengl46_particles::update( opengl_camera const &Camera ) {
 
 	m_particlevertices.clear();
 	// build a list of visible smoke sources
-	// NOTE: arranged by distance to camera, if we ever need sorting and/or total amount cap-based culling
+	// NOTE: arranged by distance to camera: over the cap on the particles of a view the nearest ones are drawn
 	std::multimap<float, smoke_source const &> sources;
 
 	for( auto const &source : simulation::Particles.sequence() ) {
@@ -50,22 +53,20 @@ opengl46_particles::update( opengl_camera const &Camera ) {
 
 	// build billboard data for particles from visible sources
 	auto const camerarotation { glm::mat3( Camera.modelview() ) };
+	auto const shares { particle_cap::NearestFirst( sources, particle_cap::MOST_PARTICLES ) };
+	m_particlevertices.reserve( particle_cap::Total( shares ) * billboard_vertices.size() );
 	particle_vertex vertex;
-	for( auto const &[sourcekey, sourcedata] : sources ) {
+	for( auto const &[source, count] : shares ) {
 
+		auto const &sourcedata { *source };
 		auto const particlecolor {
 			glm::clamp(
 			    sourcedata.color()
 			    * ( glm::vec3 { Global.DayLight.ambient }
                 + 0.35f * glm::vec3{ Global.DayLight.diffuse } ) * simulation::Environment.light_intensity(),
 			    glm::vec3{ 0.f }, glm::vec3{ 1.f } ) };
-		auto const &particles { sourcedata.sequence() };
-		// TODO: put sanity cap on the overall amount of particles that can be drawn
-		auto const sizestep { 256.0 * billboard_vertices.size() };
-		m_particlevertices.reserve(
-		    static_cast<std::size_t>( sizestep * std::ceil( static_cast<double>(m_particlevertices.size()) + ( static_cast<double>(particles.size() * billboard_vertices.size()) ) / sizestep ) ) );
-		for( auto const &particle : particles ) {
-			// TODO: particle color support
+		for( auto const &particle : std::span { sourcedata.sequence() }.first( count ) ) {
+			// GE#623: particle color support
 			vertex.color[ 0 ] = particlecolor.r;
 			vertex.color[ 1 ] = particlecolor.g;
 			vertex.color[ 2 ] = particlecolor.b;
@@ -90,13 +91,13 @@ opengl46_particles::update( opengl_camera const &Camera ) {
 		if (!m_buffer)
 			m_buffer.emplace();
 
-		m_buffer->allocate(gl::buffer::ARRAY_BUFFER,
+		m_buffer->allocate(gl::buffer::targets::ARRAY_BUFFER,
 		                   m_buffercapacity * sizeof(particle_vertex), GL_STREAM_DRAW);
 	}
 
 	if (m_buffer) {
 		// ...send the data...
-		m_buffer->upload(gl::buffer::ARRAY_BUFFER,
+		m_buffer->upload(gl::buffer::targets::ARRAY_BUFFER,
 		                 m_particlevertices.data(), 0, m_particlevertices.size() * sizeof(particle_vertex));
 	}
 }
@@ -115,7 +116,7 @@ opengl46_particles::render() {
 		m_vao->setup_attrib(*m_buffer, 1, 4, GL_FLOAT, sizeof(particle_vertex), static_cast<int>(offsetof(particle_vertex, color)));
 		m_vao->setup_attrib(*m_buffer, 2, 2, GL_FLOAT, sizeof(particle_vertex), static_cast<int>(offsetof(particle_vertex, texture)));
 
-		gl::buffer::unbind(gl::buffer::ARRAY_BUFFER);
+		gl::buffer::unbind(gl::buffer::targets::ARRAY_BUFFER);
 		gl::vao::unbind();
 	}
 
@@ -125,7 +126,7 @@ opengl46_particles::render() {
 		m_shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vert, frag});
 	}
 
-	m_buffer->bind(gl::buffer::ARRAY_BUFFER);
+	m_buffer->bind(gl::buffer::targets::ARRAY_BUFFER);
 	m_shader->bind();
 	m_vao->bind();
 
@@ -133,7 +134,7 @@ opengl46_particles::render() {
 
 	gl::program::unbind();
 	gl::vao::unbind();
-	gl::buffer::unbind(gl::buffer::ARRAY_BUFFER);
+	gl::buffer::unbind(gl::buffer::targets::ARRAY_BUFFER);
 
     return m_particlevertices.size() / 6;
 }

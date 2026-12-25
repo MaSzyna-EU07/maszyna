@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 
 #include "rendering/frustum.h"
-#include "utilities/Globals.h"
 
 #include <cstddef>
 
@@ -195,7 +194,7 @@ void instance_cull::send_records(std::uint32_t const First, scene::basic_cell::i
 		return;
 	}
 	auto &shared{*m_shared};
-	auto const *data{reinterpret_cast<std::uint8_t const *>(Records)};
+	auto const *data{reinterpret_cast<std::byte const *>(Records)};
 	shared.pending.insert(shared.pending.end(), data, data + Count * RECORD_SIZE);
 	shared.parts.emplace_back(First * RECORD_SIZE, Count * RECORD_SIZE);
 }
@@ -266,9 +265,9 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 		m_recordbuffer = shared.records;
 	}
 
-	m_countersize = (gl::INSTANCE_COUNTER_HEADER + 3 * m_entries) * sizeof(std::uint32_t);
+	m_countersize = (gl::INSTANCE_COUNTER_HEADER + 3 * entries()) * sizeof(std::uint32_t);
 	if ((false == reserve(m_counters, std::max(m_countersize, READBACK_SIZE), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "instance counters")) ||
-	    (false == reserve(m_output, static_cast<VkDeviceSize>(std::max<std::uint32_t>(m_outputs, 1)) * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instance output")))
+	    (false == reserve(m_output, static_cast<VkDeviceSize>(std::max<std::uint32_t>(outputs(), 1)) * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instance output")))
 	{
 		return;
 	}
@@ -285,50 +284,49 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 	block.view = View;
 	frustum_planes(block.planes);
 	frustum_sides(block.sides);
-	block.distance_params = glm::vec4{m_setup.distancescale, m_setup.distanceoffset, m_setup.distancerange, m_setup.drawrange};
-	block.size_params = glm::vec4{m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), m_setup.castersize, 0.f};
+	block.distance_params = glm::vec4{setup().distancescale, setup().distanceoffset, setup().distancerange, setup().drawrange};
+	block.size_params = glm::vec4{setup().zoom, (setup().lightpoints ? 1.f : 0.f), setup().castersize, 0.f};
 	// the occlusion test only when the instances are drawn from the result, the cpu doesn't make it
-	m_occlusion = (m_setup.drawing && (Occlusion != nullptr) && (Occlusion->pyramid != VK_NULL_HANDLE));
-	if (m_occlusion)
+	auto const tested{setup().drawing && (Occlusion != nullptr) && (Occlusion->pyramid != VK_NULL_HANDLE)};
+	set_phases(tested, tested && Twophase);
+	if (tested)
 	{
 		block.hiz_projection = Occlusion->projection;
 		block.hiz_params = glm::ivec4{1, Occlusion->levels, Occlusion->size.x, Occlusion->size.y};
 		block.hiz_screen = glm::vec4{Occlusion->screen, 0.f, 0.f};
 	}
-	m_twophase = (m_occlusion && Twophase);
-	block.phases = glm::uvec4{m_twophase ? 1u : 0u, 0u, 0u, 0u};
-	if ((false == place(m_jobs, m_joblist.data(), m_joblist.size() * sizeof(gl::instance_cull_job), environment.storage_alignment)) ||
-	    (false == place(m_groups, m_grouplist.data(), m_grouplist.size() * sizeof(gl::instance_cull_group), environment.storage_alignment)) ||
-	    (false == place(m_lods, m_lodlist.data(), m_lodlist.size() * sizeof(float), environment.storage_alignment)) || (false == place(m_block, &block, sizeof(block), environment.uniform_alignment)))
+	block.phases = glm::uvec4{two_phase() ? 1u : 0u, 0u, 0u, 0u};
+	if ((false == place(m_jobs, instance_cull::jobs().data(), instance_cull::jobs().size() * sizeof(gl::instance_cull_job), environment.storage_alignment)) ||
+	    (false == place(m_groups, instance_cull::groups().data(), instance_cull::groups().size() * sizeof(gl::instance_cull_group), environment.storage_alignment)) ||
+	    (false == place(m_lods, lod_bounds().data(), lod_bounds().size() * sizeof(float), environment.storage_alignment)) || (false == place(m_block, &block, sizeof(block), environment.uniform_alignment)))
 	{
 		log_error("the ring of the frame is full, the instances aren't culled");
-		m_occlusion = false;
-		m_twophase = false;
+		set_phases(false, false);
 		return;
 	}
 
 	// counts and cursors start at zero
 	before_writes(Commands);
-	std::array<std::uint32_t, gl::INSTANCE_COUNTER_HEADER> const header{m_setup.frame, 0, m_entries, 0, 0, 0, 0, 0};
+	std::array<std::uint32_t, gl::INSTANCE_COUNTER_HEADER> const header{setup().frame, 0, entries(), 0, 0, 0, 0, 0};
 	Commands->update_buffer(m_counters->handle(), 0, sizeof(header), header.data());
 	Commands->fill_buffer(m_counters->handle(), sizeof(header), m_countersize - sizeof(header), 0);
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
 	               VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
 	// one invocation per record; past the count limit of one dimension the groups go into rows
-	auto const groups{(m_candidates + gl::INSTANCE_CULL_GROUP_SIZE - 1) / gl::INSTANCE_CULL_GROUP_SIZE};
+	auto const groups{(candidates() + gl::INSTANCE_CULL_GROUP_SIZE - 1) / gl::INSTANCE_CULL_GROUP_SIZE};
 	auto const groups_x{std::min<std::uint32_t>(groups, 65535)};
 	auto const groups_y{(groups + groups_x - 1) / groups_x};
 	auto const descriptors{cull_descriptors(Occlusion)};
-	auto const jobs{static_cast<std::uint32_t>(m_joblist.size())};
-	shared.cull.dispatch(Commands, descriptors, glm::uvec4{jobs, m_candidates, m_entries, 0u}, groups_x, groups_y);
+	auto const jobs{static_cast<std::uint32_t>(instance_cull::jobs().size())};
+	shared.cull.dispatch(Commands, descriptors, glm::uvec4{jobs, candidates(), entries(), 0u}, groups_x, groups_y);
 	compute_barrier(Commands);
-	shared.offsets.dispatch(Commands, {buffer_descriptor(m_counters->handle(), 0, VK_WHOLE_SIZE)}, glm::uvec4{m_entries, 0u, 0u, 0u}, 1);
+	shared.offsets.dispatch(Commands, {buffer_descriptor(m_counters->handle(), 0, VK_WHOLE_SIZE)}, glm::uvec4{entries(), 0u, 0u, 0u}, 1);
 	compute_barrier(Commands);
-	shared.cull.dispatch(Commands, descriptors, glm::uvec4{jobs, m_candidates, m_entries, 1u}, groups_x, groups_y);
+	shared.cull.dispatch(Commands, descriptors, glm::uvec4{jobs, candidates(), entries(), 1u}, groups_x, groups_y);
 	// the output and the counts go to draws, indirect draws and the copy for the cpu
 	compute_barrier(Commands);
-	if (false == m_twophase)
+	if (false == two_phase())
 	{
 		read_counters(Commands);
 	}
@@ -337,7 +335,7 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 
 void instance_cull::dispatch_second(command_stream *Commands, cull_occlusion const &Occlusion)
 {
-	if (!m_dispatched || !m_twophase)
+	if (!dispatched() || !two_phase())
 	{
 		return;
 	}
@@ -345,15 +343,15 @@ void instance_cull::dispatch_second(command_stream *Commands, cull_occlusion con
 	// the draws of the first phase read the output and the commands the second phase writes (other slots of them)
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
 	               VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-	auto const groups{(m_candidates + gl::INSTANCE_CULL_GROUP_SIZE - 1) / gl::INSTANCE_CULL_GROUP_SIZE};
+	auto const groups{(candidates() + gl::INSTANCE_CULL_GROUP_SIZE - 1) / gl::INSTANCE_CULL_GROUP_SIZE};
 	auto const groups_x{std::min<std::uint32_t>(groups, 65535)};
 	auto const groups_y{(groups + groups_x - 1) / groups_x};
-	shared.cull.dispatch(Commands, cull_descriptors(&Occlusion), glm::uvec4{static_cast<std::uint32_t>(m_joblist.size()), m_candidates, m_entries, 2u}, groups_x, groups_y);
+	shared.cull.dispatch(Commands, cull_descriptors(&Occlusion), glm::uvec4{static_cast<std::uint32_t>(instance_cull::jobs().size()), candidates(), entries(), 2u}, groups_x, groups_y);
 	compute_barrier(Commands);
-	if (m_commandcount > 0)
+	if (command_count() > 0)
 	{
-		shared.commands.dispatch(Commands, {buffer_descriptor(m_counters->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_commands->handle(), 0, VK_WHOLE_SIZE)}, glm::uvec4{m_commandcount, m_entries, 1u, 0u},
-		                         (m_commandcount + gl::INSTANCE_COMMAND_GROUP_SIZE - 1) / gl::INSTANCE_COMMAND_GROUP_SIZE);
+		shared.commands.dispatch(Commands, {buffer_descriptor(m_counters->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_commands->handle(), 0, VK_WHOLE_SIZE)}, glm::uvec4{command_count(), entries(), 1u, 0u},
+		                         (command_count() + gl::INSTANCE_COMMAND_GROUP_SIZE - 1) / gl::INSTANCE_COMMAND_GROUP_SIZE);
 	}
 	// the commands go to indirect draws, the matrices to the vertex shaders, the counts to the copy for the cpu
 	compute_barrier(Commands);
@@ -362,8 +360,8 @@ void instance_cull::dispatch_second(command_stream *Commands, cull_occlusion con
 
 void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::instance_draw_command> const &Commands_)
 {
-	m_commandcount = static_cast<std::uint32_t>(Commands_.size());
-	if (!m_dispatched || Commands_.empty())
+	set_command_count(static_cast<std::uint32_t>(Commands_.size()));
+	if (!dispatched() || Commands_.empty())
 	{
 		return;
 	}
@@ -373,7 +371,7 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 	auto const size{static_cast<VkDeviceSize>(Commands_.size() * sizeof(gl::instance_draw_command))};
 	if (false == reserve(m_commands, 3 * size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "instance commands"))
 	{
-		m_commandcount = 0;
+		set_command_count(0);
 		return;
 	}
 	before_writes(Commands);
@@ -403,8 +401,8 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 		}
 	}
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-	shared.commands.dispatch(Commands, {buffer_descriptor(m_counters->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_commands->handle(), 0, VK_WHOLE_SIZE)}, glm::uvec4{m_commandcount, m_entries, 0u, 0u},
-	                         (m_commandcount + gl::INSTANCE_COMMAND_GROUP_SIZE - 1) / gl::INSTANCE_COMMAND_GROUP_SIZE);
+	shared.commands.dispatch(Commands, {buffer_descriptor(m_counters->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_commands->handle(), 0, VK_WHOLE_SIZE)}, glm::uvec4{command_count(), entries(), 0u, 0u},
+	                         (command_count() + gl::INSTANCE_COMMAND_GROUP_SIZE - 1) / gl::INSTANCE_COMMAND_GROUP_SIZE);
 	// the commands go to indirect draws, the matrices to the vertex shaders
 	compute_barrier(Commands);
 }

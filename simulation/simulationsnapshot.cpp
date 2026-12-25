@@ -91,10 +91,12 @@ std::string_view heading(std::string_view const Type)
 	static constexpr std::array headings{
 	    entry{"time", "date and time of the simulation"},
 	    entry{"weather", "weather"},
+	    entry{"weatherstate", "weather changed since the start: the described sky and its change going on, the snow, the rails, the ice on the water"},
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
 	    entry{"switch", "switches: the path set, the damage of a run through"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
+	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
@@ -102,10 +104,13 @@ std::string_view heading(std::string_view const Type)
 	    entry{"isolated", "isolated sections: axles counted in"},
 	    entry{"event", "queued events: seconds left, the vehicle which set them off"},
 	    entry{"launcher", "event launchers: their timers"},
+	    entry{"signal", "signals: what is asked of each"},
 	    entry{"model", "lights of the models which events switch: the signals"},
+	    entry{"modelstate", "models changed by events: their parts away from their rest or on the move, their skins"},
+	    entry{"visibility", "models, tracks and wires shown or hidden by events"},
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
-	    entry{"player", "the vehicle of the player"},
+	    entry{"player", "the vehicle of the player, the lights and the radio of its cab"},
 	};
 	auto const lookup{std::ranges::find(headings, Type, &entry::first)};
 	return lookup != headings.end() ? lookup->second : std::string_view{};
@@ -481,7 +486,9 @@ document read(cParser &Input)
 		return result;
 	}
 	if (result.version() > format_version)
-		result.warnings.emplace_back(std::format("the file is of version {}, newer than {} which this build writes", result.version(), format_version));
+		result.problems.emplace_back(std::format("the file is of version {} of the format, newer than {} which this game knows: it takes a newer game", result.version(), format_version));
+	else if (result.version() < format_version)
+		result.warnings.emplace_back(std::format("the file is of version {} of the format, older than {}: what such a file doesn't keep stays as the scenery has it", result.version(), format_version));
 	// the header counts the entries of the file: a file cut short between two entries reads without a fault otherwise
 	if (auto const *entries{header->find("entries")}; entries != nullptr)
 	{

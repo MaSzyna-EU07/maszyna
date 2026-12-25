@@ -13,7 +13,11 @@ add_executable(${WORLD_TESTS_NAME}
 	${WORLD_TEST_SOURCES}
 	"${CMAKE_SOURCE_DIR}/world/TrkFoll.cpp"
 	"${CMAKE_SOURCE_DIR}/world/RoadPoint.cpp"
+	"${CMAKE_SOURCE_DIR}/world/station.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/sceneterrain.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorTerrain.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorTerrainStreamer.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorTerrainStreamerCells.cpp"
 	# what they go by, the nodes of the scene and the scene itself
 	"${CMAKE_SOURCE_DIR}/scene/scene.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"

@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -83,8 +84,8 @@ bool zip_names(std::uint8_t const *Data, std::size_t Size, std::vector<std::stri
 bool zip_trees(std::uint8_t const *Data, std::size_t Size, county_cache &Cache, std::string &Error);
 
 // the file of a county
-bool write_cache(std::string const &Path, county_cache const &Cache);
-bool read_cache(std::string const &Path, county_cache &Cache);
+bool write_cache(std::filesystem::path const &Path, county_cache const &Cache);
+bool read_cache(std::filesystem::path const &Path, county_cache &Cache);
 
 // a point to be covered: where it is and the sheet it lies on
 struct probe

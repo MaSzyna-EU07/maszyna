@@ -38,5 +38,5 @@ Fixes go to the `staging` branch and are carried to `master`. Only the latest re
 ## Getting the simulator safely
 
 - Official sources: [Steam](https://store.steampowered.com/app/1033030/MaSzyna/), the [Epic Games Store](https://store.epicgames.com/pl/p/maszyna-79052a), [eu07.pl](https://eu07.pl/) and the Releases page of this repository.
-- On the Releases page, prereleases named `build-<branch>` are automatic test builds of work branches, not releases.
+- On the Releases page, prereleases named `build-<branch>` are automatic test builds of work branches, not releases; only `build-staging` and `build-master` are the current development builds.
 - Treat add-on packs like any other downloaded software: install them only from sources you trust.

@@ -27,6 +27,9 @@ namespace package_tool {
 // success, the reason otherwise. the folder Out is a new or an empty one, as the writer takes away what else it finds in logic/ and
 // surroundings/ there; with Force, one which isn't empty is first copied to <Out>.bak
 std::string UnpackPackage(std::filesystem::path const &package, std::filesystem::path const &out, bool force = false);
+// where the window exports a package: in the folder exported/ of the scenery, by its place in source/, as a second package in source/
+// would be taken for one of the scenery (world_source_patch::ScenarioPackages()); beside a package which is in no scenery
+std::filesystem::path ExportFolder(std::filesystem::path const &package);
 // writes the package of the text form in the folder Text in the binary form (version 5) into the folder Out; a package unpacked
 // comes back to the same bytes. returns the empty string on success, the reason otherwise
 std::string PackPackage(std::filesystem::path const &text, std::filesystem::path const &out, bool force = false);
@@ -65,6 +68,10 @@ struct StatementText {
 struct BinaryText {
 	std::map<std::string, std::size_t, std::less<>> kinds;
 	std::vector<StatementText> found;
+	// the files holding the word include outside the comments: an include directive left as text, which ends with end and so isn't
+	// found by its end word. some stay text on purpose (a directive over two lines, a template with no definition), so they don't fail
+	// the scan
+	std::vector<StatementText> includes;
 	std::vector<std::pair<std::filesystem::path, std::string>> unreadable;
 };
 BinaryText FindStatementText(std::filesystem::path const &folder);

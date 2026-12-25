@@ -63,7 +63,7 @@ struct template_item
 	bool described{false};
 	std::string track;
 	glm::dvec2 tilt{0.0}; // rot.x and rot.z of a described template, degrees
-	std::map<std::string, std::string> values;
+	std::map<std::string, std::string, std::less<>> values;
 };
 struct standing_template
 {
