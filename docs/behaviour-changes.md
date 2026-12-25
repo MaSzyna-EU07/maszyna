@@ -1041,6 +1041,12 @@ existing data.
   of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
   closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
   everyone who uses the editor (the keys moved). Needs: nothing.
+- **The keys which fly the camera of the editor can be changed in `eu07_input-editor.ini`** (eu07/maszyna#622). The file goes in
+  the folder of the player's settings, or in that of the game, and has the form of `eu07_input-keyboard.ini`: a command and
+  its key in each line, for `moveforward`, `moveback`, `moveleft`, `moveright`, `moveup` and `movedown`. What it leaves out
+  goes by the scheme chosen in the settings of the editor. F1-F12, Esc, Tab, Enter, Backspace and Delete can't be used, and
+  Shift and Ctrl are left out of the keys, as they speed the camera up. The other keys of the editor, and those of the ride
+  along a track, are as before. Notices: nobody without the file. Needs: nothing.
 - **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).
   The commands, their keys and the fields of work they act in are listed in `editor/editorCommands.cpp`, and the
   editor's window of the shortcuts and the launcher's shortcuts panel list them from there. Among others: the gizmo
