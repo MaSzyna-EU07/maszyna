@@ -48,8 +48,43 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include "application/editormodeselftest.h"
 
+namespace
+{
+
+// the events of each list of the path, the lists as the scenery names them
+std::string eventLists(TTrack &track)
+{
+	std::string text;
+	for (int list = 0; list < 6; ++list)
+		for (auto const &[name, bound] : editor_track::events(track, list))
+			text += std::format(" {} {}", editor_track::event_keyword(list), name);
+	return text;
+}
+
+} // namespace
+
 editor_mode::selftest_result editor_mode::selftest_track(std::string_view const command, std::istringstream &words)
 {
+	if (command == "splittrack")
+	{
+		std::string name;
+		double t{0.5};
+		words >> name >> t;
+		auto *track{simulation::Paths.find(name)};
+		if (track == nullptr || track->m_paths.empty())
+		{
+			WriteLog("SELFTEST splittrack: no path " + name);
+			return selftest_result::handled;
+		}
+		auto const before{editor_track::capture(*track)};
+		auto *created{editor_track::split_path(*track, t)};
+		if (created != nullptr)
+			push_track_snapshot({{track, before}}, {created});
+		WriteLog(std::format("SELFTEST splittrack: {} {:.2f} m:{}", track->name(), geometry::bezier{track->m_paths.front()}.plan_length(), eventLists(*track)));
+		if (created != nullptr)
+			WriteLog(std::format("SELFTEST splittrack: {} {:.2f} m:{}", created->name(), geometry::bezier{created->m_paths.front()}.plan_length(), eventLists(*created)));
+		return selftest_result::handled;
+	}
 	if (command == "probe")
 	{
 		// edge of the last laid model as it was made: its distance from the axis and the height of its top over the rail head

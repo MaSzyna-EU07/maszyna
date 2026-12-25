@@ -181,6 +181,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   alignments                           logs the alignments kept in the scenery and the element under each path
 //   digitizeall                          every line not digitized yet kept in the scenery, as the button of the route design does it
 //   splitkind <kind>, nudgekind <kind> <dx> <dz>   the first path over an element of the kind split in two, or moved
+//   splittrack <name> <t>                the path split at the parameter t, the events of both pieces logged
 //   switchplace <template> <x> <z> <direction> <side>   the catalogue template whose label starts so put into the straight
 //                                        nearest the point, or into the curve (switchcurve); slipplace <template> <x> <z>
 //   switchpieces <R> <n> [name]          logs the diverging path made of pieces of each switch: length, the arc R of 1:n against the axis

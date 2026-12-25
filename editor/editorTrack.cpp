@@ -3889,13 +3889,13 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	created->m_friction = Track.m_friction;
 	Track.m_paths.front() = first;
 	// the events stay where the trains run into them: those of the runs towards the end at the start, in the original,
-	// those of the runs towards the start at the end, in the new piece; those of a stop in both. the ones bound
-	// by the name of the path stay with it
-	for (auto const index : {0, 3})
-		for (auto const &event : events(Track, index))
-			if (false == event.first.empty())
-				events(*created, index).push_back(event);
-	for (auto const index : {1, 4})
+	// those of the runs towards the start at the end, in the new piece; those of a stop in the longer piece only, where a train
+	// standing on the path before is the likelier to stand, so that no path has them twice. the ones bound by the name of the
+	// path stay with it
+	std::vector moving{1, 4};
+	if (bezier{second}.plan_length() > bezier{first}.plan_length())
+		moving.insert(moving.end(), {0, 3});
+	for (auto const index : moving)
 	{
 		auto &own{events(Track, index)};
 		for (auto const &event : own)
