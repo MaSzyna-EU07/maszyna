@@ -58,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+#include "vehicle/dynamic/environmentshade.h"
 #include "world/TrackPoint.h"
 #include "vehicle/etcstrackside.h"
 
@@ -403,48 +404,11 @@ void TDynamicObject::place_by_axles()
         { // przeliczenie cienia
             TTrack const *t0 = Axle0.GetTrack(); // już po przesunięciu
             TTrack const *t1 = Axle1.GetTrack();
-            if (t0->eEnvironment == e_flat && t1->eEnvironment == e_flat) // może być e_bridge...
-                fShade = 0.0; // standardowe oświetlenie
-            else
-            { // jeżeli te tory mają niestandardowy stopień zacienienia
-                // (e_canyon, e_tunnel)
-                if (t0->eEnvironment == t1->eEnvironment)
-                {
-                    switch (t0->eEnvironment)
-                    { // typ zmiany oświetlenia
-                    case e_canyon:
-                        fShade = 0.65f;
-                        break; // zacienienie w kanionie
-                    case e_tunnel:
-                        fShade = 0.20f;
-                        break; // zacienienie w tunelu
-                    default:
-                        break;
-                    }
-                }
-                else // dwa różne
-                { // liczymy proporcję
-                    double d = Axle0.GetTranslation(); // aktualne położenie na torze
-                    if (Axle0.GetDirection() < 0)
-                        d = t0->Length() - d; // od drugiej strony liczona długość
-                    d /= fAxleDist; // rozsataw osi procentowe znajdowanie się na torze
-
-                    float shadefrom = 1.0f;
-                    float shadeto = 1.0f;
-                    // NOTE, TODO: calculating brightness level is used enough times to warrant encapsulation into a function
-                    switch( t0->eEnvironment ) {
-                        case e_canyon: { shadeto = 0.65f; break; }
-                        case e_tunnel: { shadeto = 0.2f; break; }
-                        default: {break; }
-                    }
-                    switch( t1->eEnvironment ) {
-                        case e_canyon: { shadefrom = 0.65f; break; }
-                        case e_tunnel: { shadefrom = 0.2f; break; }
-                        default: {break; }
-                    }
-                    fShade = std::lerp( shadefrom, shadeto, static_cast<float>( d ) );
-                }
-            }
+            double d = Axle0.GetTranslation(); // aktualne położenie na torze
+            if (Axle0.GetDirection() < 0)
+                d = t0->Length() - d; // od drugiej strony liczona długość
+            d /= fAxleDist; // jaka część rozstawu osi jest na torze osi 0
+            fShade = environment_shade::Between(t0->eEnvironment, t1->eEnvironment, static_cast<float>(d), fShade);
         }
 }
 
@@ -515,7 +479,6 @@ bool TDynamicObject::FastUpdate(double dt)
     return true; // Ra: chyba tak?
 }
 
-// TODO: compute and cache radius during vehicle initialization
 double
 TDynamicObject::radius() const {
 
