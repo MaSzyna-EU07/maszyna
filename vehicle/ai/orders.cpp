@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
+#include "editor/editorFormat.hpp"
 #include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
@@ -44,7 +45,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldgeometry.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
-#include <array>
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
@@ -101,31 +101,10 @@ std::string TController::OrderCurrent() const
             }
             // try to provide some task details
             auto const count { iVehicleCount };
-            std::array<char, 64> orderbuffer {};
-
-            if( iVehicleCount > 1 ) {
-                std::snprintf(
-                    orderbuffer.data(), orderbuffer.size(),
-				    STR_C("the engine plus %d next vehicles"), // GE#658: implement plural forms
-                    count );
-            }
-            // a copy, the buffer gets overwritten below
-            std::string countstring;
-            if( count == 0 ) {
-                countstring = STR("the engine");
-            }
-            else if( count == 1 ) {
-                countstring = STR("the engine plus the next vehicle");
-            }
-            else {
-                countstring = orderbuffer.data();
-            }
-
-            std::snprintf(
-                orderbuffer.data(), orderbuffer.size(),
-			    STR_C("Uncouple %s"),
-                countstring.c_str() );
-            return orderbuffer.data();
+            auto const vehicles { count == 0 ?
+                STR("the engine") :
+                format( STR_P("the engine plus the next vehicle", "the engine plus %d next vehicles", count), count ) };
+            return format( STR_C("Uncouple %s"), vehicles.c_str() );
         }
 	    case shunt: { return STR("Shunt according to signals"); }
 	    case looseShunt: { return STR("Loose shunt according to signals"); }
@@ -219,9 +198,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     WriteLog("New timetable for " + pVehicle->asName + ": " + newCommand); // informacja
 #endif
     TrainParams = Mtable::TTrainParameters(newCommand); // rozkład jazdy
-    tsGuardSignal = sound_source { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // wywalenie kierownika
-    m_lastexchangestop.clear();
-    m_stopflags = {};
+    clearTimetableState();
     if (newCommand != "none")
     {
         if (false == TrainParams.LoadTTfile(
@@ -238,12 +215,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
             startTimetable( newCommand );
         }
         // jeszcze poustawiać tekstury na wyświetlaczach
-        TDynamicObject *p = pVehicles[VehicleEnd::front];
-        while (p)
-        {
-            p->DestinationSet(newCommand, TrainParams.TrainName); // relacja docelowa
-            p = p->Next(); // pojazd podłączony od tyłu (licząc od czoła)
-        }
+        setDestinationSigns(newCommand);
     }
     if (newLocation) // jeśli podane współrzędne eventu/komórki ustawiającej rozkład (trainset
     // nie podaje)
@@ -270,6 +242,49 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     // nawrotnika użytkownikowi (propaguje się do członów)
     // if (NewValue1>0)
     // TrainNumber=floor(NewValue1); //i co potem ???
+}
+
+std::string TController::PutTimetableText( std::string_view const text, double const speed, int const shift ) {
+    // read aside: a text which can't be read leaves the driver the timetable they have
+    Mtable::TTrainParameters params { "" };
+    if( auto const conversionError { params.LoadTTtext( text, shift ) }; conversionError != 0 ) {
+        return std::format( "the timetable can't be read: error {} in position {}", conversionError, params.StationCount );
+    }
+    TrainParams = std::move( params );
+    clearTimetableState();
+    // the name the departure sound of the train is looked for by, as by the name of the file of the timetable; the
+    // destination of the timetable after startTimetable()
+    std::string destination { TrainParams.TrainName };
+    startTimetable( destination );
+    setDestinationSigns( destination );
+    if( aiControlled ) {
+        // the driver goes on the way they drive, or without a direction yet the way of the cab they sit in, and sits in the
+        // cab of that direction: in a trainset placed with a speed they can still sit in the other one
+        iDirectionOrder = iDirection != 0 ? iDirection : occupied->CabOccupied();
+        if( iDirectionOrder != 0 ) {
+            Activation();
+        }
+    }
+    TableClear();
+    OrdersInit( std::abs( speed ) );
+    return {};
+}
+
+// the guard and the stops of the timetable being replaced
+void TController::clearTimetableState() {
+    tsGuardSignal = sound_source { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // wywalenie kierownika
+    m_lastexchangestop.clear();
+    m_stopflags = {};
+}
+
+// the destination of the timetable on the signs of the vehicles of the train
+void TController::setDestinationSigns( std::string const &destination ) {
+    TDynamicObject *p = pVehicles[VehicleEnd::front];
+    while (p)
+    {
+        p->DestinationSet(destination, TrainParams.TrainName); // relacja docelowa
+        p = p->Next(); // pojazd podłączony od tyłu (licząc od czoła)
+    }
 }
 
 // command SetVelocity
@@ -515,6 +530,7 @@ bool TController::putOrderCommand( std::string_view const newCommand, double con
         }
         OrderNext( DriverOrder::bank );
         OrderCheck(); // jeśli jazda pociągowa teraz, to wykonać niezbędne operacje
+        CheckVehicles(); // in a train another driver leads the engine is prepared as a bank engine already
 
         return true;
     }

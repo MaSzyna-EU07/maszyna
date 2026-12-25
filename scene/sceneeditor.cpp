@@ -160,15 +160,13 @@ basic_editor::rotate( scene::basic_node *Node, glm::vec3 const &Angle, float con
 
     glm::vec3 rotation{Angle.x, Angle.y, Angle.z};
 
-    // quantize resulting angle if requested and type of the node allows it
-    // TBD, GE#648: angle quantization for types other than instanced models
+    // quantize resulting angle if requested; only the instanced models have an angle of their own
     if( Quantization > 0.f
      && typeid(*Node) == typeid(TAnimModel) ) {
 
         auto const initialangle { static_cast<TAnimModel *>( Node )->Angles() };
         rotation += initialangle;
 
-        // TBD, GE#648: adjustable quantization step
         rotation.y = quantize( rotation.y, Quantization );
 
         rotation -= initialangle;

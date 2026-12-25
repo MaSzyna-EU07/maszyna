@@ -347,6 +347,12 @@ void render_task::run()
 
 		Py_DECREF(output);
 	}
+	else if (PyErr_Occurred() != nullptr)
+	{
+		// the script failed. its error is left for the worker to log: python called again with it pending would put an error of the
+		// call over it
+		return;
+	}
 
 	// get commands from renderer
 	auto *commandsPO = PyObject_CallMethod(m_renderer, "getCommands", nullptr);
@@ -406,9 +412,14 @@ void render_task::run()
 	}
 }
 
+bool render_task::has_image() const
+{
+	return m_target && m_target->shared_tex && python_image::IsImage(m_target->width, m_target->height, m_target->image.size());
+}
+
 void render_task::upload() const
 {
-	if (Global.python_uploadmain && m_target && m_target->shared_tex)
+	if (Global.python_uploadmain && has_image())
 	{
 		m_target->shared_tex->update_from_memory(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
 	}
@@ -416,9 +427,9 @@ void render_task::upload() const
 
 void render_task::upload_from_thread()
 {
-	m_uploadedbyworker = true;
-	if (Global.python_uploadmain && m_target && m_target->shared_tex)
+	if (Global.python_uploadmain && has_image())
 	{
+		m_uploadedbyworker = true;
 		m_target->shared_tex->upload_from_thread(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
 	}
 }
@@ -435,9 +446,14 @@ bool render_task::finish_upload() const
 		if (false == m_target->shared_tex->commit_thread_upload())
 			return false;
 	}
-	else
+	else if (has_image())
 	{
 		upload();
+	}
+	else
+	{
+		// the script of the screen failed before it drew anything: the texture stays as it was made
+		return true;
 	}
 	m_target->texture_id = m_target->shared_tex->get_id();
 	return true;

@@ -2694,6 +2694,8 @@ vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const>
 	desc.view_mask = Viewmask;
 	desc.specialization = {Settings & 1u, (Settings >> 1) & 1u, (Settings >> 2) & 1u, (Settings >> 3) & 1u, (Settings >> 4) & 1u, (Settings >> 5) & 1u};
 	desc.name = Name;
+	if (gfx::IsGuardedFragment(Fragment->name))
+		desc.guard = vk14::PipelineGuard::driverCrash;
 	return desc;
 }
 

@@ -142,10 +142,7 @@ world_source::statement_surroundings read_statement(cParser &Input, std::string 
 	}
 	auto line{std::format("{} [{}]", Keyword, std::string{Input.headerText(3)})};
 	std::vector<std::string> tokens;
-	while (true) {
-		auto const token{Input.getToken<std::string>()};
-		if (token.empty())
-			break;
+	for (auto token{Input.getToken<std::string>()}; false == token.empty(); token = Input.getToken<std::string>()) {
 		line += " " + token;
 		tokens.push_back(token);
 		if (token.starts_with("end"))

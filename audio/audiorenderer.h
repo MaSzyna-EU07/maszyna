@@ -128,6 +128,9 @@ public:
     memory_count buffers_memory() const { return m_buffers.memory(); }
 
     bool init();
+    // the context and the device closed, with the threads of the library: before the process ends, which skips the destructor
+    // (std::_Exit in main()). nothing is played after it
+    void Shutdown();
 
     template <std::input_iterator Iterator_>
     void insert( Iterator_ First, Iterator_ Last, sound_source *Controller, uint32_sequence Sounds ) {
@@ -168,6 +171,8 @@ private:
     int hrtf_index( std::string const &Name ) const;
     ALint resampler_index() const;
     void configure_source( ALuint const Source ) const;
+    // updates the active emitters, and puts away the ones which are done
+    void update_sources( double const Deltatime );
     // keeps the sound on an output that works, see audio::output_follower
     void follow_output();
     void reopen_output( output_follower::clock::time_point const Now );

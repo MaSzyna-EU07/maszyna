@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump_format.h"
+#include "utilities/filesopenedahead.h"
 #include "utilities/utilities.h"
 #include "scene/sn_utils.h"
 #include "model/ktx2.h"
@@ -693,6 +694,7 @@ texture_source::load() {
         data_state = resource_state::loading;
         // known only of the data a worker thread reads (complete_data())
         data_alphakept.reset();
+        files_opened_ahead::Opened( name + type );
 
              if( type == ".dds" ) { load_DDS(); }
         else if( type == ".tga" ) { describe_TGA(); }
@@ -1900,8 +1902,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
         }
     }
     // try to locate requested texture in the databank
-    // TBD, TODO: include trait specification in the resource id in the databank?
-    if(auto const lookup { find_in_databank( Filename ) }; lookup != npos ) {
+    if(auto const lookup { find_in_databank( Filename, traits ) }; lookup != npos ) {
         return lookup;
     }
     // if the lookup fails...
@@ -1931,7 +1932,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     texture->components_hint = Formathint;
     auto const textureindex = (texture_handle)m_textures.size();
     m_textures.emplace_back( texture, std::chrono::steady_clock::time_point() );
-    m_texturemappings.try_emplace( locator.first, textureindex );
+    m_texturemappings.add( locator.first, traits, textureindex );
 
     WriteLog( "Created texture object for \"" + locator.first + "\"", logtype::texture );
 
@@ -2250,7 +2251,7 @@ texture_bank::info() const {
 
 // checks whether specified texture is in the texture bank. returns texture id, or npos.
 texture_handle
-texture_bank::find_in_databank( std::string const &Texturename ) const {
+texture_bank::find_in_databank( std::string const &Texturename, std::string_view const Traits ) const {
 
     std::vector<std::string> filenames {
         Global.asCurrentTexturePath + Texturename,
@@ -2261,9 +2262,8 @@ texture_bank::find_in_databank( std::string const &Texturename ) const {
     filenames.insert( filenames.begin(), own.begin(), own.end() );
 
     for( auto const &filename : filenames ) {
-        auto const lookup { m_texturemappings.find( filename ) };
-        if( lookup != m_texturemappings.end() ) {
-            return static_cast<texture_handle>( lookup->second );
+        if( auto const lookup { m_texturemappings.find( filename, Traits ) }; lookup.has_value() ) {
+            return static_cast<texture_handle>( *lookup );
         }
     }
     // all lookups failed
