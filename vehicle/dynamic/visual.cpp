@@ -63,6 +63,398 @@ void TDynamicObject::ABuSetModelShake(glm::dvec3 mShake)
     modelShake = mShake;
 };
 
+namespace {
+
+// the coupler, or the adapter of an end which isn't coupled. returns: whether any was shown
+// display _on if connected with another vehicle and the coupling owner (render flag)
+// display _xon if connected with another vehicle and not the coupling owner
+// display _xon if not connected, but equipped with coupling adapter
+// display _off if not connected, not equipped with coupling adapter or if _xon model is missing
+bool turn_coupler( AirCoupler &Model, TCoupling const &Coupler ) {
+
+    if( Coupler.CouplingFlag.HasAll( Coupling::coupler ) && Coupler.Render ) {
+        Model.TurnOn();
+        return true;
+    }
+    if( Coupler.CouplingFlag.HasAll( Coupling::coupler ) || Coupler.has_adapter() ) {
+        Model.TurnxOnWithOffAsFallback();
+        return true;
+    }
+    return false;
+}
+
+// the hose the way SetPneumatic() found it to lie
+void turn_hose( AirCoupler &Model, AirCoupler &Reversed, char const Layout ) {
+
+    switch( Layout ) {
+        case 1:
+            Model.TurnOn();
+            break;
+        case 2:
+            Model.TurnxOn();
+            break;
+        case 3:
+            Reversed.TurnxOn();
+            break;
+        case 4:
+            Reversed.TurnOn();
+            break;
+        default:
+            break;
+    }
+}
+
+// the hose of the vehicle the coupling is drawn with, or that of the other one
+void turn_hose_by_owner( AirCoupler &Model, AirCoupler &Reversed, bool const Owner ) {
+
+    if( Owner ) { Model.TurnOn(); }
+    else        { Reversed.TurnOn(); }
+}
+
+void turn_lamp( AirCoupler &Lamp, bool const Dimmed ) {
+
+    if( Dimmed ) { Lamp.TurnxOnWithOnAsFallback(); }
+    else         { Lamp.TurnOn(); }
+}
+
+} // namespace
+
+// przewody powietrzne, yB: decyzja na podstawie polaczen w t3d
+void
+TDynamicObject::show_hoses() {
+
+    SetPneumatic(false, false); // wczytywanie z t3d ulozenia wezykow
+    SetPneumatic(true, false); // i zapisywanie do zmiennej
+    SetPneumatic(true, true); // ktore z nich nalezy
+    SetPneumatic(false, true); // wyswietlic w tej klatce
+
+    if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll( Coupling::brakeHose ) ) {
+        turn_hose( btCPneumatic1, btCPneumatic1r, cp1 );
+        btnOn = true;
+    }
+    if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll( Coupling::brakeHose ) ) {
+        turn_hose( btCPneumatic2, btCPneumatic2r, cp2 );
+        btnOn = true;
+    }
+    // przewody zasilajace, j.w. (yB)
+    if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll( Coupling::mainHose ) ) {
+        turn_hose( btPneumatic1, btPneumatic1r, sp1 );
+        btnOn = true;
+    }
+    if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll( Coupling::mainHose ) ) {
+        turn_hose( btPneumatic2, btPneumatic2r, sp2 );
+        btnOn = true;
+    }
+}
+
+// po staremu ABu'oewmu: przewody powietrzne, ABu: decyzja czy rysowac tylko na podstawie 'render'
+void
+TDynamicObject::show_hoses_by_owner() {
+
+    if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll( Coupling::brakeHose ) ) {
+        turn_hose_by_owner( btCPneumatic1, btCPneumatic1r, physics->Couplers[ VehicleEnd::front ].Render );
+        btnOn = true;
+    }
+    if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll( Coupling::brakeHose ) ) {
+        turn_hose_by_owner( btCPneumatic2, btCPneumatic2r, physics->Couplers[ VehicleEnd::rear ].Render );
+        btnOn = true;
+    }
+    // zasilajace
+    if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll( Coupling::mainHose ) ) {
+        turn_hose_by_owner( btPneumatic1, btPneumatic1r, physics->Couplers[ VehicleEnd::front ].Render );
+        btnOn = true;
+    }
+    if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll( Coupling::mainHose ) ) {
+        turn_hose_by_owner( btPneumatic2, btPneumatic2r, physics->Couplers[ VehicleEnd::rear ].Render );
+        btnOn = true;
+    }
+}
+
+// uginanie zderzakow
+void
+TDynamicObject::move_buffers() const {
+
+    for (int i = 0; i < 2; ++i) {
+
+        if( physics->Couplers[ i ].has_adapter() ) {
+            // HACK: if there's coupler adapter on this side, we presume there's additional distance put between vehicles
+            // which prevents buffers from clashing against each other (or the other vehicle doesn't have buffers to begin with)
+            continue;
+        }
+
+        auto const dist { safe_clamp( physics->Couplers[ i ].Dist / 2.0, -physics->Couplers[ i ].DmaxB, 0.0 ) };
+
+        if( dist >= 0.0 ) { continue; }
+
+        if( smBuforLewy[ i ] ) {
+            smBuforLewy[ i ]->SetTranslate( glm::vec3( dist, 0, 0 ) );
+        }
+        if( smBuforPrawy[ i ] ) {
+            smBuforPrawy[ i ]->SetTranslate( glm::vec3( dist, 0, 0 ) );
+        }
+    }
+}
+
+// what is seen from up to 50 m: the shake of the body, the bogies, the couplers, the hoses and the buffers
+void
+TDynamicObject::show_near_parts() {
+
+    // ABu290105: rzucanie pudlem
+    // te animacje wymagają bananów w modelach!
+    mdModel->GetSMRoot()->SetTranslate(modelShake);
+    if (mdKabina)
+        mdKabina->GetSMRoot()->SetTranslate(modelShake);
+    if (mdLoad)
+        mdLoad->GetSMRoot()->SetTranslate(modelShake + vFloor);
+    if (mdLowPolyInt)
+        mdLowPolyInt->GetSMRoot()->SetTranslate(modelShake);
+    // ABu: koniec rzucania
+    // ABu011104: liczenie obrotow wozkow
+    ABuBogies();
+    // Mczapkie-100402: rysowanie lub nie - sprzegow
+    // ABu-240105: Dodatkowy warunek: if (...).Render, zeby rysowal tylko jeden z polaczonych sprzegow
+    if( turn_coupler( btCoupler1, physics->Couplers[ VehicleEnd::front ] ) ) {
+        btnOn = true;
+    }
+    if( turn_coupler( btCoupler2, physics->Couplers[ VehicleEnd::rear ] ) ) {
+        btnOn = true;
+    }
+    if( Global.bnewAirCouplers ) { show_hoses(); }
+    else                         { show_hoses_by_owner(); }
+    move_buffers();
+}
+
+// sygnaly konca pociagu: one model of Both, or one for each lamp
+void
+TDynamicObject::show_end_signals( VehicleEnd const End, TButton &Both, TButton &Left, TButton &Right, bool const Off ) {
+
+    if( Both.Active() ) {
+        if( TestFlag( physics->LitLights()[ End ], light::redmarker_left | light::redmarker_right ) ) {
+            Both.Turn( true );
+            btnOn = true;
+        }
+        return;
+    }
+    if( TestFlag( physics->LitLights()[ End ], light::redmarker_left ) && !Off ) {
+        Left.Turn( true );
+        btnOn = true;
+    }
+    if( TestFlag( physics->LitLights()[ End ], light::redmarker_right ) && !Off ) {
+        Right.Turn( true );
+        btnOn = true;
+    }
+}
+
+// rysowanie figurki mechanika
+void
+TDynamicObject::show_driver_figure() {
+
+    // a player driving a vehicle with a single desk is seen facing the selected direction of travel, as the AI
+    // is, which changes the cab instead (eu07/maszyna#535)
+    auto const followsdirection {
+        Global.DriverFigureFollowsDirection
+     && SingleDesk
+     && false == Mechanik->AIControllFlag() };
+    auto const figure { driver_figure::shown( physics->CabOccupied(), physics->DirAbsolute, followsdirection ) };
+    btMechanik1.Turn( figure > 0 );
+    btMechanik2.Turn( figure < 0 );
+    if( figure != 0 ) {
+        btnOn = true;
+    }
+}
+
+// what is seen from up to 400 m: the animations and the parts turned on and off
+void
+TDynamicObject::show_parts( double const ObjSqrDist ) {
+
+    for( auto &animation : pAnimations ) {
+        // wykonanie kolejnych animacji
+        if( ObjSqrDist < animation.fMaxDist
+         && animation.yUpdate ) {
+            // jeśli zdefiniowana funkcja aktualizacja animacji (położenia submodeli
+            animation.yUpdate( &animation );
+        }
+    }
+    update_slottedlevers();
+
+    if( mdModel != nullptr
+     && ObjSqrDist < 50 * 50 ) {
+        show_near_parts();
+    }
+
+    // Winger 160204 - podnoszenie pantografow
+
+    // przewody sterowania ukrotnionego
+    if (physics->Couplers[0].CouplingFlag.HasAll(Coupling::control))
+    {
+        btCCtrl1.Turn( true );
+        btnOn = true;
+    }
+    if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::control))
+    {
+        btCCtrl2.Turn( true );
+        btnOn = true;
+    }
+    // McZapkie-181103: mostki przejsciowe
+    if (physics->Couplers[0].CouplingFlag.HasAll(Coupling::gangway))
+    {
+        btCPass1.Turn( true );
+        btnOn = true;
+    }
+    if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::gangway))
+    {
+        btCPass2.Turn( true );
+        btnOn = true;
+    }
+    if( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() ) {
+        show_end_signals( VehicleEnd::front, m_endsignals1, m_endsignal13, m_endsignal12, HeadlightsAoff );
+        show_end_signals( VehicleEnd::rear, m_endsignals2, m_endsignal23, m_endsignal22, HeadlightsBoff );
+    }
+    // tablice blaszane:
+    if (TestFlag(physics->LitLights()[VehicleEnd::front], light::rearendsignals)) {
+        m_endtab1.Turn( true );
+        btnOn = true;
+    }
+    if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::rearendsignals)) {
+        m_endtab2.Turn( true );
+        btnOn = true;
+    }
+    // destination signs
+    update_destinations();
+    // else btEndSignalsTab2.TurnOff();
+    // McZapkie-181002: krecenie wahaczem (korzysta z kata obrotu silnika)
+    if (iAnimType[ANIM_LEVERS])
+        for (int i = 0; i < 4; ++i)
+            if (smWahacze[i])
+                smWahacze[i]->SetRotate(float3(1, 0, 0),
+                                        static_cast<float>( fWahaczeAmp * cos(physics->eAngle()) ));
+
+    // cooling shutters
+    // NOTE: shutters display _on state when they're closed, _off otherwise
+    if( true == physics->diesel.heat.water.config.shutters
+     && false == physics->diesel.heat.zaluzje1 ) {
+        btShutters1.Turn( true );
+        btnOn = true;
+    }
+    if( true == physics->diesel.heat.water_aux.config.shutters
+     && false == physics->diesel.heat.zaluzje2 ) {
+        btShutters2.Turn( true );
+        btnOn = true;
+    }
+
+    // only external models ( external_only_on / external_only_off )
+    btExteriorOnly.Turn( !bDisplayCab ); // display only when cab is not rendered
+
+    if( false == bDisplayCab // edge case, lowpoly may act as a stand-in for the hi-fi cab, so make sure not to show the driver when inside
+     && Mechanik != nullptr
+     && Mechanik->action() != TAction::actSleep ) {
+        show_driver_figure();
+    }
+}
+
+// sygnały czoła pociagu
+//Ra: wyświetlamy bez ograniczeń odległości, by były widoczne z daleka
+void
+TDynamicObject::show_headlights() {
+
+    auto const setlamp { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight, bool const Off ) {
+        if( TestFlag( physics->LitLights()[ End ], Headlight ) && !Off ) {
+            turn_lamp( Lamp, DimHeadlights );
+            btnOn = true;
+        } } };
+    // the upper headlamp stays lit with the high beams on, unless the vehicle has an upper high beam to take its place
+    setlamp( m_headlamp13, VehicleEnd::front, light::headlight_left, HeadlightsAoff || HighBeamLights );
+    setlamp( m_headlamp11, VehicleEnd::front, light::headlight_upper, HeadlightsAoff || ( HighBeamLights && m_highbeam11.Active() ) );
+    setlamp( m_headlamp12, VehicleEnd::front, light::headlight_right, HeadlightsAoff || HighBeamLights );
+    setlamp( m_headlamp23, VehicleEnd::rear, light::headlight_left, HeadlightsBoff || HighBeamLights );
+    setlamp( m_headlamp21, VehicleEnd::rear, light::headlight_upper, HeadlightsBoff || ( HighBeamLights && m_highbeam21.Active() ) );
+    setlamp( m_headlamp22, VehicleEnd::rear, light::headlight_right, HeadlightsBoff || HighBeamLights );
+    // auxiliary lights
+    setlamp( m_headsignal13, VehicleEnd::front, light::auxiliary_left, HeadlightsAoff );
+    setlamp( m_headsignal12, VehicleEnd::front, light::auxiliary_right, HeadlightsAoff );
+    setlamp( m_headsignal23, VehicleEnd::rear, light::auxiliary_left, HeadlightsBoff );
+    setlamp( m_headsignal22, VehicleEnd::rear, light::auxiliary_right, HeadlightsBoff );
+
+    // logika dlugich: a high beam takes the place of the headlamp of its side, lit by the same light
+    auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight ) {
+        auto const isoff { End == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff };
+        if( HighBeamLights && !isoff && TestFlag( physics->LitLights()[ End ], Headlight ) ) {
+            Lamp.TurnOnDimmed( DimHeadlights );
+            btnOn = true;
+        }
+        else {
+            Lamp.TurnOff();
+        } } };
+    sethighbeam( m_highbeam11, VehicleEnd::front, light::headlight_upper );
+    sethighbeam( m_highbeam12, VehicleEnd::front, light::headlight_right );
+    sethighbeam( m_highbeam13, VehicleEnd::front, light::headlight_left );
+    sethighbeam( m_highbeam21, VehicleEnd::rear, light::headlight_upper );
+    sethighbeam( m_highbeam22, VehicleEnd::rear, light::headlight_right );
+    sethighbeam( m_highbeam23, VehicleEnd::rear, light::headlight_left );
+}
+
+// interior light levels
+void
+TDynamicObject::update_section_lights() const {
+
+    auto sectionlightcolor { glm::vec4( 1.f ) };
+    bool cabsection{ true };
+    for( auto const &section : Sections ) {
+        if( cabsection ) {
+            // check whether we're still processing cab sections
+            auto const &sectionname { section.compartment->pName };
+			cabsection &= sectionname.size() >= 4 && sectionname.starts_with("cab");
+        }
+        // GE#630: add cablight devices
+        auto const sectionlightlevel { section.light_level * ( cabsection ? 1.0f : physics->CompartmentLights.intensity ) };
+        sectionlightcolor = glm::vec4(
+            sectionlightlevel == 0.f || Global.fLuminance > section.compartment->fLight ?
+		                                  glm::vec3(240.f / 255.f) : // TBD: save and restore initial submodel diffuse instead of enforcing one?
+		                                  InteriorLight, // GE#630: per-compartment (type) light color
+            sectionlightlevel );
+        section.compartment->SetLightLevel( sectionlightcolor, true );
+        if( section.load != nullptr ) {
+            section.load->SetLightLevel( sectionlightcolor, true );
+        }
+    }
+}
+
+// load chunks visibility
+void
+TDynamicObject::update_load_chunks() const {
+
+    for( auto const &section : Sections ) {
+        // section isn't guaranteed to have load model, so check that first
+        if( section.load == nullptr ) { continue; }
+        section.load->iVisible = section.load_chunks_visible > 0;
+        // if the section root isn't visible we can skip meddling with its children
+        if( false == section.load->iVisible ) { continue; }
+        // if the section root is visible set the state of section chunks
+        auto *sectionchunk { section.load->ChildGet() };
+        auto visiblechunkcount { section.load_chunks_visible };
+        while( sectionchunk != nullptr ) {
+            sectionchunk->iVisible = visiblechunkcount > 0;
+            --visiblechunkcount;
+            sectionchunk = sectionchunk->NextGet();
+        }
+    }
+}
+
+// driver cabs visibility
+void
+TDynamicObject::update_cab_visibility() const {
+
+    for( int cabidx = 0; cabidx < LowPolyIntCabs.size(); ++cabidx ) {
+        if( LowPolyIntCabs[ cabidx ] == nullptr ) { continue; }
+        LowPolyIntCabs[ cabidx ]->iVisible = mdKabina == nullptr // there's no hi-fi cab
+         || bDisplayCab == false // we're in external view
+         || simulation::Train == nullptr // not a player-driven vehicle, implies external view
+         || simulation::Train->Dynamic() != this // not a player-driven vehicle, implies external view
+         // internal view: all cabs sharing the model are hidden, otherwise hide occupied cab and show others
+         || ( false == JointCabs && simulation::Train->iCabn != cabidx );
+    }
+}
+
 // ABu 29.01.05 przeklejone z render i renderalpha: *********************
 void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
 { // ABu290105: pozbierane i uporzadkowane powtarzajace
@@ -94,538 +486,19 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
 
     if (ObjSqrDist < 400 * 400 ) // gdy bliżej niż 400m
     {
-        for( auto &animation : pAnimations ) {
-            // wykonanie kolejnych animacji
-            if( ObjSqrDist < animation.fMaxDist
-             && animation.yUpdate ) {
-                // jeśli zdefiniowana funkcja aktualizacja animacji (położenia submodeli
-                animation.yUpdate( &animation );
-            }
-        }
-        update_slottedlevers();
+        show_parts( ObjSqrDist );
+    }
 
-        if( mdModel != nullptr
-         && ObjSqrDist < 50 * 50 ) {
-            // gdy bliżej niż 50m
-            // ABu290105: rzucanie pudlem
-            // te animacje wymagają bananów w modelach!
-            mdModel->GetSMRoot()->SetTranslate(modelShake);
-            if (mdKabina)
-                mdKabina->GetSMRoot()->SetTranslate(modelShake);
-            if (mdLoad)
-                mdLoad->GetSMRoot()->SetTranslate(modelShake + vFloor);
-            if (mdLowPolyInt)
-                mdLowPolyInt->GetSMRoot()->SetTranslate(modelShake);
-            // ABu: koniec rzucania
-            // ABu011104: liczenie obrotow wozkow
-            ABuBogies();
-            // Mczapkie-100402: rysowanie lub nie - sprzegow
-            // ABu-240105: Dodatkowy warunek: if (...).Render, zeby rysowal tylko jeden z polaczonych sprzegow
-            // display _on if connected with another vehicle and the coupling owner (render flag)
-            // display _xon if connected with another vehicle and not the coupling owner
-            // display _xon if not connected, but equipped with coupling adapter
-            // display _off if not connected, not equipped with coupling adapter or if _xon model is missing
-            if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll(Coupling::coupler) ) {
-                if( physics->Couplers[ VehicleEnd::front ].Render ) {
-                    btCoupler1.TurnOn();
-                }
-                else {
-                    btCoupler1.TurnxOnWithOffAsFallback();
-                }
-                btnOn = true;
-            }
-            else {
-                if( true == physics->Couplers[ VehicleEnd::front ].has_adapter() ) {
-                    btCoupler1.TurnxOnWithOffAsFallback();
-                    btnOn = true;
-                }
-            }
-            if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll(Coupling::coupler) ) {
-                if( physics->Couplers[ VehicleEnd::rear ].Render ) {
-                    btCoupler2.TurnOn();
-                }
-                else {
-                    btCoupler2.TurnxOnWithOffAsFallback();
-                }
-                btnOn = true;
-            }
-            else {
-                if( true == physics->Couplers[ VehicleEnd::rear ].has_adapter() ) {
-                    btCoupler2.TurnxOnWithOffAsFallback();
-                    btnOn = true;
-                }
-            }
-            //********************************************************************************
-            // przewody powietrzne j.w., ABu: decyzja czy rysowac tylko na podstawie
-            // 'render' - juz
-            // nie
-            // przewody powietrzne, yB: decyzja na podstawie polaczen w t3d
-            if (Global.bnewAirCouplers)
-            {
-                SetPneumatic(false, false); // wczytywanie z t3d ulozenia wezykow
-                SetPneumatic(true, false); // i zapisywanie do zmiennej
-                SetPneumatic(true, true); // ktore z nich nalezy
-                SetPneumatic(false, true); // wyswietlic w tej klatce
-
-                if (physics->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::brakeHose))
-                {
-                    switch (cp1)
-                    {
-                    case 1:
-                        btCPneumatic1.TurnOn();
-                        break;
-                    case 2:
-                        btCPneumatic1.TurnxOn();
-                        break;
-                    case 3:
-                        btCPneumatic1r.TurnxOn();
-                        break;
-                    case 4:
-                        btCPneumatic1r.TurnOn();
-                        break;
-                    default:
-                        break;
-                    }
-                    btnOn = true;
-                }
-
-                if (physics->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::brakeHose))
-                {
-                    switch (cp2)
-                    {
-                    case 1:
-                        btCPneumatic2.TurnOn();
-                        break;
-                    case 2:
-                        btCPneumatic2.TurnxOn();
-                        break;
-                    case 3:
-                        btCPneumatic2r.TurnxOn();
-                        break;
-                    case 4:
-                        btCPneumatic2r.TurnOn();
-                        break;
-                    default:
-                        break;
-                    }
-                    btnOn = true;
-                }
-
-                // przewody zasilajace, j.w. (yB)
-                if (physics->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::mainHose))
-                {
-                    switch (sp1)
-                    {
-                    case 1:
-                        btPneumatic1.TurnOn();
-                        break;
-                    case 2:
-                        btPneumatic1.TurnxOn();
-                        break;
-                    case 3:
-                        btPneumatic1r.TurnxOn();
-                        break;
-                    case 4:
-                        btPneumatic1r.TurnOn();
-                        break;
-                    default:
-                        break;
-                    }
-                    btnOn = true;
-                }
-
-                if (physics->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::mainHose))
-                {
-                    switch (sp2)
-                    {
-                    case 1:
-                        btPneumatic2.TurnOn();
-                        break;
-                    case 2:
-                        btPneumatic2.TurnxOn();
-                        break;
-                    case 3:
-                        btPneumatic2r.TurnxOn();
-                        break;
-                    case 4:
-                        btPneumatic2r.TurnOn();
-                        break;
-                    default:
-                        break;
-                    }
-                    btnOn = true;
-                }
-            }
-            //*********************************************************************************/
-            else // po staremu ABu'oewmu
-            {
-                // przewody powietrzne j.w., ABu: decyzja czy rysowac tylko na podstawie
-                // 'render'
-                if (physics->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::brakeHose))
-                {
-                    if (physics->Couplers[VehicleEnd::front].Render)
-                        btCPneumatic1.TurnOn();
-                    else
-                        btCPneumatic1r.TurnOn();
-                    btnOn = true;
-                }
-
-                if (physics->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::brakeHose))
-                {
-                    if (physics->Couplers[VehicleEnd::rear].Render)
-                        btCPneumatic2.TurnOn();
-                    else
-                        btCPneumatic2r.TurnOn();
-                    btnOn = true;
-                }
-
-                // przewody powietrzne j.w., ABu: decyzja czy rysowac tylko na podstawie
-                // 'render'
-                // //yB - zasilajace
-                if (physics->Couplers[0].CouplingFlag.HasAll(Coupling::mainHose))
-                {
-                    if (physics->Couplers[0].Render)
-                        btPneumatic1.TurnOn();
-                    else
-                        btPneumatic1r.TurnOn();
-                    btnOn = true;
-                }
-
-                if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::mainHose))
-                {
-                    if (physics->Couplers[1].Render)
-                        btPneumatic2.TurnOn();
-                    else
-                        btPneumatic2r.TurnOn();
-                    btnOn = true;
-                }
-            }
-            //*************************************************************/// koniec
-            // wezykow
-            // uginanie zderzakow
-            for (int i = 0; i < 2; ++i) {
-
-                if( physics->Couplers[ i ].has_adapter() ) {
-                    // HACK: if there's coupler adapter on this side, we presume there's additional distance put between vehicles
-                    // which prevents buffers from clashing against each other (or the other vehicle doesn't have buffers to begin with)
-                    continue;
-                }
-
-                auto const dist { safe_clamp( physics->Couplers[ i ].Dist / 2.0, -physics->Couplers[ i ].DmaxB, 0.0 ) };
-
-                if( dist >= 0.0 ) { continue; }
-
-                if( smBuforLewy[ i ] ) {
-                    smBuforLewy[ i ]->SetTranslate( glm::vec3( dist, 0, 0 ) );
-                }
-                if( smBuforPrawy[ i ] ) {
-                    smBuforPrawy[ i ]->SetTranslate( glm::vec3( dist, 0, 0 ) );
-                }
-            }
-        } // vehicle within 50m
-
-        // Winger 160204 - podnoszenie pantografow
-
-        // przewody sterowania ukrotnionego
-        if (physics->Couplers[0].CouplingFlag.HasAll(Coupling::control))
-        {
-            btCCtrl1.Turn( true );
-            btnOn = true;
-        }
-        if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::control))
-        {
-            btCCtrl2.Turn( true );
-            btnOn = true;
-        }
-        // McZapkie-181103: mostki przejsciowe
-        if (physics->Couplers[0].CouplingFlag.HasAll(Coupling::gangway))
-        {
-            btCPass1.Turn( true );
-            btnOn = true;
-        }
-        if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::gangway))
-        {
-            btCPass2.Turn( true );
-            btnOn = true;
-        }
-        if (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
-        { // sygnaly konca pociagu
-            if (m_endsignals1.Active()) {
-                if (TestFlag(physics->LitLights()[VehicleEnd::front], light::redmarker_left | light::redmarker_right ) ) {
-                    m_endsignals1.Turn( true );
-                    btnOn = true;
-                }
-            }
-            else {
-                if (TestFlag(physics->LitLights()[VehicleEnd::front], light::redmarker_left) && !HeadlightsAoff) 
-                {
-                    m_endsignal13.Turn( true );
-                    btnOn = true;
-                }
-				if (TestFlag(physics->LitLights()[VehicleEnd::front], light::redmarker_right) && !HeadlightsAoff)
-				{
-                    m_endsignal12.Turn( true );
-                    btnOn = true;
-                }
-            }
-            if (m_endsignals2.Active()) {
-                if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::redmarker_left | light::redmarker_right ) ) {
-                    m_endsignals2.Turn( true );
-                    btnOn = true;
-                }
-            }
-            else {
-				if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::redmarker_left) && !HeadlightsBoff)
-				{
-                    m_endsignal23.Turn( true );
-                    btnOn = true;
-                }
-				if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::redmarker_right) && !HeadlightsBoff)
-				{
-                    m_endsignal22.Turn( true );
-                    btnOn = true;
-                }
-            }
-        }
-        // tablice blaszane:
-        if (TestFlag(physics->LitLights()[VehicleEnd::front], light::rearendsignals)) {
-            m_endtab1.Turn( true );
-            btnOn = true;
-        }
-        if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::rearendsignals)) {
-            m_endtab2.Turn( true );
-            btnOn = true;
-        }
-        // destination signs
-        update_destinations();
-        // else btEndSignalsTab2.TurnOff();
-        // McZapkie-181002: krecenie wahaczem (korzysta z kata obrotu silnika)
-        if (iAnimType[ANIM_LEVERS])
-            for (int i = 0; i < 4; ++i)
-                if (smWahacze[i])
-                    smWahacze[i]->SetRotate(float3(1, 0, 0),
-                                            static_cast<float>( fWahaczeAmp * cos(physics->eAngle()) ));
-
-        // cooling shutters
-        // NOTE: shutters display _on state when they're closed, _off otherwise
-        if( true == physics->diesel.heat.water.config.shutters
-         && false == physics->diesel.heat.zaluzje1 ) {
-            btShutters1.Turn( true );
-            btnOn = true;
-        }
-        if( true == physics->diesel.heat.water_aux.config.shutters
-         && false == physics->diesel.heat.zaluzje2 ) {
-            btShutters2.Turn( true );
-            btnOn = true;
-        }
-
-        // only external models ( external_only_on / external_only_off )
-		btExteriorOnly.Turn(!bDisplayCab); // display only when cab is not rendered
-
-		if( false == bDisplayCab // edge case, lowpoly may act as a stand-in for the hi-fi cab, so make sure not to show the driver when inside
-         && Mechanik != nullptr
-         && Mechanik->action() != TAction::actSleep ) {
-            // rysowanie figurki mechanika
-            // a player driving a vehicle with a single desk is seen facing the selected direction of travel, as the AI
-            // is, which changes the cab instead (eu07/maszyna#535)
-            auto const followsdirection {
-                Global.DriverFigureFollowsDirection
-             && SingleDesk
-             && false == Mechanik->AIControllFlag() };
-            auto const figure { driver_figure::shown( physics->CabOccupied(), physics->DirAbsolute, followsdirection ) };
-            btMechanik1.Turn( figure > 0 );
-            btMechanik2.Turn( figure < 0 );
-            if( figure != 0 ) {
-                btnOn = true;
-            }
-        }
-
-    } // vehicle within 400m
-
-    if( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() )
-    { // sygnały czoła pociagu //Ra: wyświetlamy bez
-        // ograniczeń odległości, by były widoczne z
-        // daleka
-
-        if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_left) 
-            && !HeadlightsAoff && !HighBeamLights)
-        {
-            if( DimHeadlights ) {
-                m_headlamp13.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headlamp13.TurnOn();
-            }
-            btnOn = true;
-        }
-		// the upper headlamp stays lit with the high beams on, unless the vehicle has an upper high beam to take its place
-		if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_upper) 
-            && !HeadlightsAoff && !(HighBeamLights && m_highbeam11.Active()))
-        {
-            if( DimHeadlights ) {
-                m_headlamp11.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headlamp11.TurnOn();
-            }
-            btnOn = true;
-        }
-		if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_right) 
-            && !HeadlightsAoff && !HighBeamLights)
-        {
-            if( DimHeadlights ) {
-                m_headlamp12.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headlamp12.TurnOn();
-            }
-            btnOn = true;
-        }
-		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_left) 
-            && !HeadlightsBoff && !HighBeamLights)
-        {
-            if( DimHeadlights ) {
-                m_headlamp23.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headlamp23.TurnOn();
-            }
-            btnOn = true;
-        }
-		// the upper headlamp stays lit with the high beams on, unless the vehicle has an upper high beam to take its place
-		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_upper) 
-            && !HeadlightsBoff && !(HighBeamLights && m_highbeam21.Active()))
-        {
-            if( DimHeadlights ) {
-                m_headlamp21.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headlamp21.TurnOn();
-            }
-            btnOn = true;
-        }
-		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_right) 
-            && !HeadlightsBoff && !HighBeamLights)
-        {
-            if( DimHeadlights ) {
-                m_headlamp22.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headlamp22.TurnOn();
-            }
-            btnOn = true;
-        }
-        // auxiliary lights
-		if (TestFlag(physics->LitLights()[VehicleEnd::front], light::auxiliary_left) && !HeadlightsAoff)
-        {
-            if( DimHeadlights ) {
-                m_headsignal13.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headsignal13.TurnOn();
-            }
-            btnOn = true;
-        }
-		if (TestFlag(physics->LitLights()[VehicleEnd::front], light::auxiliary_right) && !HeadlightsAoff)
-        {
-            if( DimHeadlights ) {
-                m_headsignal12.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headsignal12.TurnOn();
-            }
-            btnOn = true;
-        }
-		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::auxiliary_left) && !HeadlightsBoff)
-        {
-            if( DimHeadlights ) {
-                m_headsignal23.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headsignal23.TurnOn();
-            }
-            btnOn = true;
-        }
-		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::auxiliary_right) && !HeadlightsBoff)
-        {
-            if( DimHeadlights ) {
-                m_headsignal22.TurnxOnWithOnAsFallback();
-            }
-            else {
-                m_headsignal22.TurnOn();
-            }
-            btnOn = true;
-        }
-
-        // logika dlugich: a high beam takes the place of the headlamp of its side, lit by the same light
-        auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight ) {
-            auto const isoff { End == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff };
-            if( HighBeamLights && !isoff && TestFlag( physics->LitLights()[ End ], Headlight ) ) {
-                Lamp.TurnOnDimmed( DimHeadlights );
-                btnOn = true;
-            }
-            else {
-                Lamp.TurnOff();
-            } } };
-        sethighbeam( m_highbeam11, VehicleEnd::front, light::headlight_upper );
-        sethighbeam( m_highbeam12, VehicleEnd::front, light::headlight_right );
-        sethighbeam( m_highbeam13, VehicleEnd::front, light::headlight_left );
-        sethighbeam( m_highbeam21, VehicleEnd::rear, light::headlight_upper );
-        sethighbeam( m_highbeam22, VehicleEnd::rear, light::headlight_right );
-        sethighbeam( m_highbeam23, VehicleEnd::rear, light::headlight_left );
+    if( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() ) {
+        show_headlights();
     }
     // the parts the editor holds, over what the vehicle has set
     if( apply_held_parts() ) {
         btnOn = true;
     }
-    // interior light levels
-    auto sectionlightcolor { glm::vec4( 1.f ) };
-    bool cabsection{ true };
-    for( auto const &section : Sections ) {
-        if( cabsection ) {
-            // check whether we're still processing cab sections
-            auto const &sectionname { section.compartment->pName };
-			cabsection &= sectionname.size() >= 4 && sectionname.starts_with("cab");
-        }
-        // GE#630: add cablight devices
-        auto const sectionlightlevel { section.light_level * ( cabsection ? 1.0f : physics->CompartmentLights.intensity ) };
-        sectionlightcolor = glm::vec4(
-            sectionlightlevel == 0.f || Global.fLuminance > section.compartment->fLight ?
-		                                  glm::vec3(240.f / 255.f) : // TBD: save and restore initial submodel diffuse instead of enforcing one?
-		                                  InteriorLight, // GE#630: per-compartment (type) light color
-            sectionlightlevel );
-        section.compartment->SetLightLevel( sectionlightcolor, true );
-        if( section.load != nullptr ) {
-            section.load->SetLightLevel( sectionlightcolor, true );
-        }
-    }
-    // load chunks visibility
-    for( auto const &section : Sections ) {
-        // section isn't guaranteed to have load model, so check that first
-        if( section.load == nullptr ) { continue; }
-        section.load->iVisible = section.load_chunks_visible > 0;
-        // if the section root isn't visible we can skip meddling with its children
-        if( false == section.load->iVisible ) { continue; }
-        // if the section root is visible set the state of section chunks
-        auto *sectionchunk { section.load->ChildGet() };
-        auto visiblechunkcount { section.load_chunks_visible };
-        while( sectionchunk != nullptr ) {
-            sectionchunk->iVisible = visiblechunkcount > 0;
-            --visiblechunkcount;
-            sectionchunk = sectionchunk->NextGet();
-        }
-    }
-
-    // driver cabs visibility
-    for( int cabidx = 0; cabidx < LowPolyIntCabs.size(); ++cabidx ) {
-        if( LowPolyIntCabs[ cabidx ] == nullptr ) { continue; }
-        LowPolyIntCabs[ cabidx ]->iVisible = mdKabina == nullptr // there's no hi-fi cab
-         || bDisplayCab == false // we're in external view
-         || simulation::Train == nullptr // not a player-driven vehicle, implies external view
-         || simulation::Train->Dynamic() != this // not a player-driven vehicle, implies external view
-         // internal view: all cabs sharing the model are hidden, otherwise hide occupied cab and show others
-         || ( false == JointCabs && simulation::Train->iCabn != cabidx );
-    }
+    update_section_lights();
+    update_load_chunks();
+    update_cab_visibility();
     // a load lying on more than one wagon, bent along the row
     updateContinuousLoad();
     // the parts the editor shows moving, over what the vehicle has set

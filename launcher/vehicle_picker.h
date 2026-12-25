@@ -15,6 +15,16 @@ class vehiclepicker_panel : public ui_panel
 
 private:
 	bool selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable = nullptr) const;
+	// the rows of the columns: the types, the texture groups or the vehicles of the type, the skins
+	void typeRows();
+	void groupRows(std::vector<const std::string *> const &Models);
+	void vehicleRows(std::vector<std::shared_ptr<const vehicle_desc>> const &Models);
+	void skinRows(std::vector<skin_set *> const &Skins);
+	// whether the group has a skin for a vehicle of the type selected; Skins: gets those of the group when it's the one selected
+	bool groupSkins(std::string const &Group, std::set<std::shared_ptr<vehicle_desc>> const &Vehicles, std::vector<skin_set *> &Skins) const;
+	// the texture groups and the vehicles of the type selected; Skins: gets those of the one selected
+	std::vector<const std::string *> groupModels(std::vector<skin_set *> &Skins) const;
+	std::vector<std::shared_ptr<const vehicle_desc>> vehicleModels(std::vector<skin_set *> &Skins) const;
 
 	vehicle_type selected_type = vehicle_type::none;
 	std::shared_ptr<const vehicle_desc> selected_vehicle;

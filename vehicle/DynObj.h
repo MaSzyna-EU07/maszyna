@@ -551,6 +551,18 @@ private:
 
 // methods
     void ABuLittleUpdate(double ObjSqrDist);
+    // the steps of ABuLittleUpdate()
+    void show_parts( double ObjSqrDist );
+    void show_near_parts();
+    void show_hoses();
+    void show_hoses_by_owner();
+    void move_buffers() const;
+    void show_end_signals( VehicleEnd End, TButton &Both, TButton &Left, TButton &Right, bool Off );
+    void show_driver_figure();
+    void show_headlights();
+    void update_section_lights() const;
+    void update_load_chunks() const;
+    void update_cab_visibility() const;
     void ABuBogies();
     void on_season_update();
     void TurnOff();
