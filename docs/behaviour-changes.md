@@ -210,6 +210,10 @@ existing data.
   cab signal came on as the first vehicle got to the magnet, by the place of the magnet in that vehicle: with three
   coaches ahead, 75 m too early. Now it comes on as the occupied vehicle gets there. Notices: trains pushed or driven from
   a vehicle other than the first, for the player as well as the AI. Needs: nothing.
+- **A reduced speed of a signal written as a statement ends past its switches**: the AI keeps to S6 to S13 until the whole
+  train has left the switches between the signal and the next one, and to Sz of an entry signal up to the next signal. Where
+  a W5 board stands past the switches, the reduced speed ended there before too. Notices: only sceneries with
+  `node ... signal`; the other signals are read as before. `ai.signalscope no` in eu07.ini turns it off (default yes).
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).

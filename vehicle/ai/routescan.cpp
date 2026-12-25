@@ -302,6 +302,8 @@ void TController::traceRouteStart( RouteTraceState &state, TDynamicObject *vehic
         // don't allow potential red light overrun keep us from reversing
         VelSignalLast = -1.0;
     }
+    // the signal the speed is from is of the other direction: the speed no longer waits for the next signal to end it
+    signalSpeedEnd = signal_scope::SpeedEnd::unknown;
     iTableDirection = iDirection; // ustalenie w jakim kierunku jest wypełniana tabelka względem pojazdu
     state.track = vehicle->GetTrack(); // odcinek, na którym stoi
     state.trackLength = vehicle->RaTranslationGet(); // pozycja na tym torze (odległość od Point1)
