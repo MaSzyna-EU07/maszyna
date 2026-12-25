@@ -1,0 +1,51 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: roads 8 m wide laid on their own at x -3000
+// to -2790, 60 m up. a car with an AI driver runs along +x at 40 km/h and comes from the side to crossroads of three roads.
+// the main road through them is 40 m long, each way out of the road from the side a turn of about 23 m. past them, 120 m from
+// the middle, each road has a signal at stop, read by an event of that road.
+node -1 0 autotest_road_a track road 0 8 0.15 -1 20 0 flat novis
+-3000.0 60.0 0.0 0
+0 0 0
+0 0 0
+-2800.0 60.0 0.0 0
+0
+endtrack
+
+node -1 0 autotest_crossroads track cross 0 8 0.15 -1 20 0 flat novis
+-2790.0 60.0 -20.0 0
+0 0 13
+0 0 -13
+-2790.0 60.0 20.0 0
+0
+-2790.0 60.0 -20.0 0
+0 0 9
+6 0 0
+-2800.0 60.0 0.0 0
+0
+endtrack
+
+node -1 0 autotest_road_b track road 0 8 0.15 -1 20 0 flat novis
+-2790.0 60.0 -300.0 0
+0 0 0
+0 0 0
+-2790.0 60.0 -20.0 0
+0
+event1 autotest_info_b
+endtrack
+
+node -1 0 autotest_road_c track road 0 8 0.15 -1 20 0 flat novis
+-2790.0 60.0 20.0 0
+0 0 0
+0 0 0
+-2790.0 60.0 300.0 0
+0
+event2 autotest_info_c
+endtrack
+
+node -1 0 autotest_signal_b memcell -2790.0 60.0 -120.0 SetVelocity 0 0 none endmemcell
+event autotest_info_b getvalues 0 autotest_signal_b endevent
+node -1 0 autotest_signal_c memcell -2790.0 60.0 120.0 SetVelocity 0 0 none endmemcell
+event autotest_info_c getvalues 0 autotest_signal_c endevent
+
+trainset none autotest_road_a 20.0 40.0
+node -1 0 {{vehicle}} dynamic {{car}} 0 headdriver 0 0 enddynamic
+endtrainset

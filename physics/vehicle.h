@@ -156,7 +156,7 @@ struct TBoilerType
 	double MaxPressure;
 };
 /// <summary>Pantograph (current collector) model identifier.</summary>
-enum TPantType
+enum class TPantType
 {
 	/// <summary>AKP-4E pantograph (PKP single-arm).</summary>
 	AKP_4E,
@@ -331,7 +331,7 @@ struct TScheme
 	bool AutoSwitch = false; /*czy dana pozycja nastawniana jest recznie czy autom.*/
 	int ScndAct = 0; /*jesli ma bocznik w nastawniku, to ktory bocznik na ktorej pozycji*/
 };
-using TSchemeTable = TScheme[ResArraySize + 2]; /*tablica rezystorow rozr., z pozycja po ostatniej (czytana jako nastepna)*/
+using TSchemeTable = std::array<TScheme, ResArraySize + 2>; /*tablica rezystorow rozr., z pozycja po ostatniej (czytana jako nastepna)*/
 struct TDEScheme
 {
 	double RPM = 0.0; /*obroty diesla*/
@@ -339,13 +339,13 @@ struct TDEScheme
 	double Umax = 0.0; /*napiecie maksymalne*/
 	double Imax = 0.0; /*prad maksymalny*/
 };
-using TDESchemeTable = TDEScheme[33]; /*tablica WWList dla silnikow spalinowych*/
+using TDESchemeTable = std::array<TDEScheme, 33>; /*tablica WWList dla silnikow spalinowych*/
 struct TFFScheme
 {
 	double v = 0.0; // parametr wejsciowy
 	double freq = 0.0; // wyjscie: czestotliwosc falownika
 };
-using TFFSchemeTable = TFFScheme[33];
+using TFFSchemeTable = std::array<TFFScheme, 33>;
 
 struct TShuntScheme
 {
@@ -354,13 +354,13 @@ struct TShuntScheme
 	double Pmin = 0.0;
 	double Pmax = 0.0;
 };
-using TShuntSchemeTable = TShuntScheme[33];
+using TShuntSchemeTable = std::array<TShuntScheme, 33>;
 struct TMPTRelay
 { /*lista przekaznikow bocznikowania*/
 	double Iup = 0.0;
 	double Idown = 0.0;
 };
-using TMPTRelayTable = TMPTRelay[MotorParametersArraySize + 1]; // indexed like MotorParam
+using TMPTRelayTable = std::array<TMPTRelay, MotorParametersArraySize + 1>; // indexed like MotorParam
 
 struct TMotorParameters
 {
@@ -530,13 +530,14 @@ struct TCoupling
 	// the circuit of the power coupling given, nullptr for a coupling which isn't one
 	power_coupling *power(Coupling const kind)
 	{
+		using enum Coupling;
 		switch (kind)
 		{
-		case Coupling::highVoltage:
+		case highVoltage:
 			return &power_high;
-		case Coupling::power110v:
+		case power110v:
 			return &power_110v;
-		case Coupling::power24v:
+		case power24v:
 			return &power_24v;
 		default:
 			return nullptr;
@@ -544,13 +545,14 @@ struct TCoupling
 	}
 	power_coupling const *power(Coupling const kind) const
 	{
+		using enum Coupling;
 		switch (kind)
 		{
-		case Coupling::highVoltage:
+		case highVoltage:
 			return &power_high;
-		case Coupling::power110v:
+		case power110v:
 			return &power_110v;
-		case Coupling::power24v:
+		case power24v:
 			return &power_24v;
 		default:
 			return nullptr;
@@ -1154,7 +1156,7 @@ class Vehicle
 	double eimic = 0; /*aktualna pozycja zintegrowanego sterowania jazda i hamowaniem*/
 	double const &EimicAnalog() const { return eimicAnalog; } /*pozycja zadajnika analogowa*/
 	void SetEimicAnalog(double const Value) { eimicAnalog = Value; }
-	// the demand of the integrated controller the vehicle goes by, the speed control counted /*faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem*/
+	// the demand of the integrated controller the vehicle goes by, the speed control counted (faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem)
 	double const &EimicReal() const { return eimicReal; }
 	void SetEimicReal(double const Value) { eimicReal = Value; }
 	double eim_localbrake = 0; /*nastawa hamowania dodatkowego pneumatycznego lokomotywy*/
@@ -1402,7 +1404,11 @@ class Vehicle
 	bool EIMDirectionChangeAllow(void) const;
 	inline double IsVehicleEIMBrakingFactor() const
 	{
-		return brakes.electrodynamic.on && ResistorsFlag ? 0.0 : inductionMotor.state.lineCurrent < 0 ? -1.0 : 1.0;
+		if (brakes.electrodynamic.on && ResistorsFlag)
+		{
+			return 0.0;
+		}
+		return inductionMotor.state.lineCurrent < 0 ? -1.0 : 1.0;
 	}
 	void BrakeLevelSet(double b);
 	bool BrakeLevelAdd(double b);
@@ -2022,6 +2028,10 @@ class Vehicle
 	bool LoadFIZ_Text(std::string const &Text); // the same, from text in the .fiz format
 	bool CheckLocomotiveParameters(bool ReadyFlag, int Dir);
 	// the parts of CheckLocomotiveParameters()
+	void LimitControllerPositions();
+	void SetBrakesForLoad();
+	void SetDefaultBrakeDelays();
+	void FindUniversalNoPowerPosition();
 	void CreateBrakeValve();
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
@@ -2045,6 +2055,13 @@ class Vehicle
 	// the engine held at the revolutions of no power whatever the controller says
 	bool dieselEngineHeldIdle() const;
 	double dieselCompressorLoad() const;
+	// the parts of ComputeMovement(): what the vehicle takes of the track, its offset from the axis of the track, the step with
+	// its derailments and collisions, the new speed in it (returns the one before) and the legacy derailments by the track
+	void takeTrack(TTrackShape const &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction);
+	void updateTrackOffset();
+	void stepMovement(TTrackShape const &Shape, TTrackParam const &Track, double dt);
+	double stepSpeed(TTrackShape const &Shape, double dt);
+	void derailByTrack(TTrackParam const &Track);
 	// the parts of DieselElectricGovernedRevolutions() and of DieselElectricTractionForce()
 	void dieselEnsureGovernorRating();
 	void dieselTurnStarter(double setRevolutions, double dt);
@@ -2057,6 +2074,7 @@ class Vehicle
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;
 	void dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit const &circuit, double force);
+	struct CrushHit; // the hit crush_hit() goes through, physics/components/collisions.cpp
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
@@ -2254,7 +2272,7 @@ class Vehicle
 	double accVert = 0.0;
 	double distCounter = 0.0;
 	double moveLength = 0.0;
-	// physics.roadsimple, see SetRoadSimple()
+	// the state of the light model of a road vehicle (physics.roadsimple), which SetRoadSimple() turns on
 	struct RoadSimpleState
 	{
 		bool active{false};
@@ -2262,7 +2280,8 @@ class Vehicle
 		int way{0}; // [-1, 0, 1] along the axis of the vehicle
 		road_motion::Limits limits;
 		double acceleration{0.0}; // [m/s²] along the axis of the vehicle, of the step under way
-	} roadSimple;
+	};
+	RoadSimpleState roadSimple;
 	int roadSimpleWay() const;
 	double roadSimpleOutside(int Way) const;
 	void roadSimpleForces(double dt);
@@ -2300,6 +2319,7 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
+	bool LoadFIZ_ControlSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool loadFizCircuitSection(std::string const &inputline) const;
 	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
 	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);

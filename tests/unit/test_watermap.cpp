@@ -179,6 +179,20 @@ double triangle_distance(glm::dvec2 const &Point, water_map::triangle const &Tri
 	return std::min({segment_distance(Point, Triangle.a, Triangle.b), segment_distance(Point, Triangle.b, Triangle.c), segment_distance(Point, Triangle.c, Triangle.a)});
 }
 
+// counts the cells of a row of the map the triangle is to mark, and those marked otherwise
+void countRow(water_map const &map, water_map::triangle const &sliver, int const z, int &expected, int &wrong) {
+	for (int x = 0; x < map.side(); ++x) {
+		auto const middle{map.corner() + glm::dvec2{x + 0.5, z + 0.5} * 8.0};
+		auto const distance{triangle_distance(middle, sliver)};
+		// the cells right at the half of a cell go either way with the rounding
+		if (std::abs(distance - 4.0) < 0.01)
+			continue;
+		auto const water{map.cells()[static_cast<std::size_t>(z) * 64 + static_cast<std::size_t>(x)].distance == 0.f};
+		expected += (distance < 4.0 ? 1 : 0);
+		wrong += (water != (distance < 4.0) ? 1 : 0);
+	}
+}
+
 } // namespace
 
 TEST_CASE("water map: long thin triangles lying askew mark the cells within half a cell of them, and no others") {
@@ -195,18 +209,8 @@ TEST_CASE("water map: long thin triangles lying askew mark the cells within half
 		map.build({0.0, 0.0}, {sliver});
 		auto expected{0};
 		auto wrong{0};
-		for (int z = 0; z < map.side(); ++z) {
-			for (int x = 0; x < map.side(); ++x) {
-				auto const middle{map.corner() + glm::dvec2{x + 0.5, z + 0.5} * 8.0};
-				auto const distance{triangle_distance(middle, sliver)};
-				// the cells right at the half of a cell go either way with the rounding
-				if (std::abs(distance - 4.0) < 0.01)
-					continue;
-				auto const water{map.cells()[static_cast<std::size_t>(z) * 64 + static_cast<std::size_t>(x)].distance == 0.f};
-				expected += (distance < 4.0 ? 1 : 0);
-				wrong += (water != (distance < 4.0) ? 1 : 0);
-			}
-		}
+		for (int z = 0; z < map.side(); ++z)
+			countRow(map, sliver, z, expected, wrong);
 		CAPTURE(sliver.level);
 		CHECK(expected > 20);
 		CHECK(wrong == 0);

@@ -89,7 +89,7 @@ class TTraction : public scene::basic_node
     std::vector<glm::dvec3>
         endpoints() const;
     // creates geometry data in specified geometry bank. returns: number of created elements, or NULL
-    // NOTE: deleting nodes doesn't currently release geometry data owned by the node. TODO: implement erasing individual geometry chunks and banks
+    // NOTE: deleting nodes doesn't currently release geometry data owned by the node.
     std::size_t create_geometry( gfx::geometrybank_handle const &Bank );
     void line_vertices( gfx::vertex_array &Vertices );
     // the wind blowing the wires of the span aside (physics.weather.wirewind, weather_physics::wire_sway()): the horizontal unit

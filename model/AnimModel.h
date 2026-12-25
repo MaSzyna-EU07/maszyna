@@ -267,7 +267,10 @@ public:
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
     std::pair<float, float> lightPeriod( TLightState const Mode, float const Fraction ) const;
-    void animateLight( int const Light, double const Timedelta, bool const Transition );
+    // Elapsed: the time since the timers were last brought up to date, longer than the one of the frame if the model wasn't drawn
+    void animateLight( int const Light, double const Timedelta, double const Elapsed, bool const Transition );
+    // the lights blinking since the scenery was loaded start each instance at another moment of their period
+    void spreadLights();
     // starts the animation clip of the model (EU07M) with the name at From seconds of it (its beginning by default), at Speed times its
     // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. From is counted only for
     // a positive Speed: 0 holds the clip at its start, a negative Speed runs it backwards. false when the model has no clip of the name
@@ -326,7 +329,10 @@ public:
 	TSubModel *sm_autumn_variant {}; // submodel jesiennego wariantu
     std::array<float, iMaxNumLights> lsLights {}; // ls_Off
     std::array<glm::vec3, iMaxNumLights> m_lightcolors; // -1 in constructor
+    // where a light is in its period, s, as of the time m_lightclock
     std::array<float, iMaxNumLights> m_lighttimers {};
+    std::array<bool, iMaxNumLights> m_lightsswitched {}; // the light was switched to blinking after the definition was read
+    double m_lightclock { 0.0 }; // the time of lightClock() the timers were last brought to
     std::array<float, iMaxNumLights> m_lightopacities; // {1} in constructor
     float fOnTime { 1.f / 2 };// { 60.f / 45.f / 2 };
     float fOffTime { 1.f / 2 };// { 60.f / 45.f / 2 }; // były stałymi, teraz mogą być zmienne dla każdego egzemplarza

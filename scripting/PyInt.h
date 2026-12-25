@@ -109,6 +109,9 @@ class render_task
 	}
 
   private:
+	// methods
+	// whether the target has a texture and an image for it, of this task or of one before
+	bool has_image() const;
 	// members
 	std::string m_renderername;
 	PyObject *m_renderer{nullptr};

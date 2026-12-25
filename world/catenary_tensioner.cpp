@@ -900,27 +900,45 @@ void cut_stack( std::vector<std::pair<std::string, int>> &Stack, double const Sh
 
 } // namespace
 
+namespace {
+
+// typy połówki dźwigni: stos podzielony między linę nośną a przewody jezdne, naciąg na otworze odwrotnie do jego ramienia
+std::vector<tensioner_type> half_types( tensioner_device const &Whole, tensioner_lever const *Lever, bool const Messenger ) {
+    std::vector<tensioner_type> types;
+    if( Lever == nullptr ) { return types; }
+    for( auto type : Whole.types ) {
+        if( false == type.second_axis_hole.empty() ) { continue; }
+        auto const arm = [ Lever, axis = Lever->holes.find( type.axis_hole ) ]( std::string const &Hole ) {
+            auto const found { Lever->holes.find( Hole ) };
+            return found == Lever->holes.end() || axis == Lever->holes.end() ? 0.0 : std::abs( found->second.first - axis->second.first );
+        };
+        auto const messenger { arm( type.messenger_hole ) };
+        auto const contact { arm( type.contact_hole ) };
+        if( messenger + contact < 1e-9 ) { continue; }
+        cut_stack( type.stack, ( Messenger ? contact : messenger ) / ( messenger + contact ) );
+        types.push_back( type );
+    }
+    return types;
+}
+
+// typy sieci urządzenia Split, których Into jeszcze nie ma, z prętem tego urządzenia
+void add_split_types( tensioner_device const &Split, tensioner_device &Into ) {
+    for( auto type : Split.types ) {
+        if( std::ranges::any_of( Into.types, [ &type ]( tensioner_type const &Known ) { return Known.code == type.code; } ) ) { continue; }
+        if( type.rod.empty() ) { type.rod = Split.rod; }
+        Into.types.push_back( type );
+    }
+}
+
+} // namespace
+
 void tensioner_catalog::add_half( tensioner_device const &Whole, bool const Messenger ) {
     auto half { Whole };
     half.name += ( Messenger ? "-m" : "-c" );
     half.title.clear();
     half.only = ( Messenger ? "messenger" : "contact" );
     if( device( half.name ) != nullptr ) { return; }    // jest w danych
-    half.types.clear();
-    auto const *lever { this->lever( Whole.lever ) };
-    for( auto type : Whole.types ) {
-        if( lever == nullptr || false == type.second_axis_hole.empty() ) { continue; }
-        auto const arm = [ lever, axis = lever->holes.find( type.axis_hole ) ]( std::string const &Hole ) {
-            auto const found { lever->holes.find( Hole ) };
-            return found == lever->holes.end() || axis == lever->holes.end() ? 0.0 : std::abs( found->second.first - axis->second.first );
-        };
-        auto const messenger { arm( type.messenger_hole ) };
-        auto const contact { arm( type.contact_hole ) };
-        if( messenger + contact < 1e-9 ) { continue; }
-        // dźwignia: naciąg na otworze odwrotnie do jego ramienia
-        cut_stack( type.stack, ( Messenger ? contact : messenger ) / ( messenger + contact ) );
-        half.types.push_back( type );
-    }
+    half.types = half_types( Whole, lever( Whole.lever ), Messenger );
     // sieci tylko z rozdzielonymi stosami: stosy połówek z ciężarami tej samej średnicy (pierścień), z ich prętem; dwie liny przez
     // dźwignię albo wyrównywacz - osobne urządzenie ("-m-32", "-m-35"), dobiera się samo jak w 0482
     std::vector<tensioner_device> variants;
@@ -937,12 +955,7 @@ void tensioner_catalog::add_half( tensioner_device const &Whole, bool const Mess
             variant.messenger_spread = split.messenger_spread;
             variant.messenger_each = split.messenger_each;
         }
-        auto &into { twin ? variant : half };
-        for( auto type : split.types ) {
-            if( std::ranges::any_of( into.types, [ &type ]( tensioner_type const &Known ) { return Known.code == type.code; } ) ) { continue; }
-            if( type.rod.empty() ) { type.rod = split.rod; }
-            into.types.push_back( type );
-        }
+        add_split_types( split, twin ? variant : half );
         if( twin ) { variants.push_back( variant ); }
     }
     m_devices.push_back( half );

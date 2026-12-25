@@ -334,7 +334,7 @@ void TTrain::updatePoweredSounds()
 
 	// buzzer shp
 	switchBuzzer(dsbBuzzerShp, occupied->SecuritySystem.is_cabsignal_beeping());
-	// McZapkie-141102: SHP i czuwak, TODO: sygnalizacja kabinowa
+	// McZapkie-141102: SHP i czuwak
 	// hunter-091012: rozdzielenie alarmow
 	switchAlerterBuzzer(occupied->SecuritySystem.is_beeping());
 

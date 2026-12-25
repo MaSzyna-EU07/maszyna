@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <map>
 #include <string_view>
+#include <system_error>
 
 namespace
 {
@@ -167,7 +168,7 @@ template <typename Browser> void list_textures(Browser &browser)
 			extension = lowercase(path.extension().string());
 			stem = path.stem().string();
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			continue;
 		}

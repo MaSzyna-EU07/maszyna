@@ -153,6 +153,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/EvLaunch.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Sweep.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
+	# and the speed of a car turning at crossroads made of them (test_road_turn.cpp)
+	"${CMAKE_SOURCE_DIR}/world/roadturn.cpp"
 	# the layers of a scenery opened in the editor and their save (test_scenelayers_save_characterisation.cpp), on the same stand-ins
 	"${CMAKE_SOURCE_DIR}/scene/scenelayers.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/scenelayerssave.cpp"
@@ -183,6 +185,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_numbers.cpp"
 	# and the old catenary of a scenery turned into the entries of the new one (test_catenary_conversion.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_conversion.cpp"
+	"${CMAKE_SOURCE_DIR}/world/catenary_conversion_include.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the scene of the catenary put together from its files, in the world of catenary_scene_world.cpp (test_catenary_scene_*.cpp)
@@ -213,6 +216,7 @@ add_executable(${UNIT_TESTS_NAME}
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"
+	"${CMAKE_SOURCE_DIR}/input/editorkeyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/commanddescriptions.cpp"
 	${UNIT_TEST_CASES})
 

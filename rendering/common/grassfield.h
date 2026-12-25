@@ -154,6 +154,9 @@ class grass_field
 		float reach{0.f}; // where the grass of the frame ends
 		float multiplier{0.f}; // of the density
 	};
+	// adds the draw of a chunk, relative to its corner, the heights as they are; the table of its kinds is left to be filled in.
+	// Nearest: the distance of its first tile seen
+	chunk_draw &begin_chunk(std::uint64_t Id, chunk const &Chunk, prepare_pass const &Pass, float Nearest);
 	// the draws of the tiles of a chunk seen, added to those of prepare()
 	void prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, std::function<bool(scene::bounding_area const &)> const &Visible);
 	void upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk const &Source);

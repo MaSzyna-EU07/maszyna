@@ -42,6 +42,10 @@ http://mozilla.org/MPL/2.0/.
 
 class opengl46_renderer;
 
+namespace ai_wire {
+struct pantograph_place;
+}
+
 namespace scene {
 
 namespace height_layer {
@@ -161,6 +165,7 @@ struct scratch_data {
     };
     trainset_data trainset;
     std::size_t skipped_road_vehicles { 0 }; // the road vehicles of the scenery left out (test.roadtraffic)
+    std::map<std::string, std::size_t, std::less<>> origins_given_again; // the events gives_origin_again() is true for, counted by the file
 
     std::string name;
     std::string terrain_name;
@@ -171,6 +176,46 @@ struct scratch_data {
     bool initialized { false };
 	bool time_initialized { false };
 };
+
+// the turn, the scale and the origin which hold where a point of the scenery is read applied to it, before it goes into the world
+inline glm::dvec3 origin_transform( glm::dvec3 Location, scratch_data const &Scratchpad ) {
+
+    if( Scratchpad.location.rotation != glm::vec3( 0, 0, 0 ) ) {
+        auto const rotation = glm::radians( Scratchpad.location.rotation );
+        Location = glm::rotateY<double>( Location, rotation.y ); // Ra 2014-11: uwzględnienie rotacji
+    }
+    // Scale applies in local origin space — positions inside a `scale 2 2 2` block
+    // are pushed twice as far from the local origin along each axis, so a
+    // multi-node-model group (e.g. a building made of separate node models built
+    // around a shared origin) ends up looking uniformly scaled rather than just
+    // having one piece grow. Per-axis values stretch the assembly anisotropically.
+    if( false == Scratchpad.location.scale.empty() ) {
+        auto const &s = Scratchpad.location.scale.top();
+        Location.x *= static_cast<double>( s.x );
+        Location.y *= static_cast<double>( s.y );
+        Location.z *= static_cast<double>( s.z );
+    }
+    if( false == Scratchpad.location.offset.empty() ) {
+        Location += Scratchpad.location.offset.top();
+    }
+    return Location;
+}
+
+// whether a point read in an include is the place of the include given once more, where one relative to it belongs.
+// a run of a package of the world source has the origins around it as one, their sum (run_opening(), world/worldsource.cpp): an
+// include within the origin of another of the same map isn't told there, and its event goes elsewhere than from the text files
+inline bool gives_origin_again( glm::dvec3 const &Location, scratch_data const &Scratchpad ) {
+
+    auto offset { Scratchpad.location.offset };
+    if( offset.empty() || glm::length( Location ) < 0.01 ) { return false; }
+    // the origins add up in the stack: the include's own is what the last one added
+    auto origin { offset.top() };
+    offset.pop();
+    if( false == offset.empty() ) {
+        origin -= offset.top();
+    }
+    return glm::distance( Location, origin ) < 0.01;
+}
 
 struct terrain_source;
 
@@ -207,7 +252,7 @@ public:
         on_click( TAnimModel const *Instance ) const;
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
-        update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const;
+        update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
@@ -499,7 +544,7 @@ public:
         on_click( TAnimModel const *Instance );
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
-        update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const;
+        update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool

@@ -197,4 +197,10 @@ glm::dvec3 driveby_eye(glm::dvec3 const &Position, glm::dvec3 const &Ahead, glm:
 // Left, 1.6 m up
 glm::dvec3 beside_eye(glm::dvec3 const &Camera, glm::dvec3 const &Position, glm::dvec3 const &Left, double Width, glm::dvec3 const &Up = plane_up);
 
+// the views fixed to a vehicle, moved with the keys: how far the camera keeps from the body
+constexpr double body_clearance{0.2};
+// the Offset of the camera from the middle of the vehicle at the rails (x to its left, y up, z to its front), brought out through
+// the nearest side, end or the roof when it's in the body of the Width, Height and Length. never through the floor
+glm::dvec3 outside_body(glm::dvec3 const &Offset, double Width, double Height, double Length);
+
 } // namespace cameraviews

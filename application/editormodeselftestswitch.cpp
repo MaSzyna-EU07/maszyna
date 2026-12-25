@@ -58,8 +58,7 @@ void add_blade_gaps(std::string &text, TTrack const *track)
 		auto const &shape{track->blade(path)};
 		auto const gap = [&shape](double const At) {
 			auto const &gauge{shape.gauge};
-			auto const next{std::ranges::find_if(gauge, [At](glm::dvec2 const &Sample) { return Sample.x >= At; })};
-			if (next != gauge.end())
+			if (auto const next{std::ranges::find_if(gauge, [At](glm::dvec2 const &Sample) { return Sample.x >= At; })}; next != gauge.end())
 				return next->y;
 			return gauge.empty() ? -1.0 : gauge.back().y;
 		};
@@ -968,6 +967,11 @@ editor_mode::selftest_result editor_mode::selftest_switch_free(std::string_view 
 		if (model == nullptr || track == nullptr)
 		{
 			WriteLog("SELFTEST drivetilt: no " + name);
+			return selftest_result::handled;
+		}
+		if (track->m_paths.empty())
+		{
+			WriteLog("SELFTEST drivetilt: no path in the track of " + name);
 			return selftest_result::handled;
 		}
 		auto const &path{track->m_paths[0]};

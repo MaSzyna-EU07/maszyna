@@ -144,7 +144,8 @@ class _Run:
         """Starts the game and waits for its end, or for one of the limits"""
         extra = {} if sys.platform == "win32" else {"preexec_fn": die_with_parent}
         self.process = subprocess.Popen(command, cwd=game, env=env, stdout=stdout, stderr=subprocess.STDOUT, **extra)
-        job = windows_job(self.process, self.limit + self.limit // 4) if sys.platform == "win32" else None  # noqa: F841, kept open
+        if sys.platform == "win32":
+            windows_job(self.process, self.limit + self.limit // 4)  # its handle is never closed, so the job lasts as long as this script
         while self.process.poll() is None and not self.stopped:
             time.sleep(1)
             self.peak = max(self.peak, memory_of(self.process.pid))

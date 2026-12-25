@@ -6,6 +6,7 @@
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcechecks.h"
+#include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenario.h"
 
@@ -14,6 +15,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -334,13 +336,16 @@ TEST_CASE("a record of a statement over many lines keeps its lines where they ma
 	auto const again{world_source_record::Text(pieces)};
 	INFO(again);
 	CHECK(std::ranges::count(again, '\n') == std::ranges::count(text, '\n'));
-	auto const lineOf{[](std::string const &Text) { return std::ranges::count(Text.substr(0, Text.find("FirstInit")), '\n'); }};
+	auto const lineOf{[](std::string_view const Text) { return std::ranges::count(Text.substr(0, Text.find("FirstInit")), '\n'); }};
 	CHECK(lineOf(again) == lineOf(text));
 	CHECK(again.starts_with("// ahead\n// the fog\natmo 0 0 0\n"));
-	// a comment on a line of the words, whose line end isn't there to take, keeps the statement text
+	// a /* */ on a line of the words goes ahead of the statement on its line; one over two lines, whose line end isn't there to take,
+	// keeps the statement text
 	world_source_record::Record record;
 	std::vector<std::uint32_t> lineEnds;
-	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, nullptr, &lineEnds).empty());
+	REQUIRE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000\n0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, nullptr, &lineEnds).empty());
+	CHECK(world_source_record::Statement(record, lineEnds) == "/* x */ atmo 0 0 0 500 3000\n0.5 0.5 0.5 endatmo");
+	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x\ny */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, nullptr, &lineEnds).empty());
 	CHECK(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record).empty());
 }
 
@@ -394,6 +399,76 @@ TEST_CASE("the stored scenario holds the statements of the scenario as records, 
 	CHECK(words(text) == words(original));
 }
 
+namespace {
+
+// the definition of the one template the stored scenario of the test below includes
+std::optional<std::uint64_t> make_pole(std::string const &File) {
+	if (File != "tpl/pole.inc")
+		return std::nullopt;
+	world_source_prefab::Definition definition;
+	if (false == world_source_prefab::MakeDefinition("node 300 0 (p1) model (p2) 0 0 Pole.dds 1 endmodel\n", &make_pole, definition).empty())
+		return std::nullopt;
+	return world_source_prefab::Name(definition);
+}
+
+} // namespace
+
+TEST_CASE("the include directives of templates in the stored scenario become instance records of version 8, a directive over two lines "
+          "stays text, and the text read back is the same") {
+	test::scratch_folder const folder{"world_source_scenario_instances"};
+	world_source_checks::Register();
+	auto const stored{folder.path("source/files/main.scn.eu07")};
+	std::string const text{"// the scenario\ninclude tpl/pole.inc P1 5 end\ntrainset T1 Track_A 0 0\nendtrainset\ninclude tpl/pole.inc\nP2 6 end\n"
+	                       "include tpl/pole.inc P3 7 end\nFirstInit\n"};
+	world_source::write_counts counts;
+	world_source_prefab::Forget();
+	world_source_prefab::MakeDefinitions(&make_pole);
+	world_source_record::MakeRecords(true);
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", text, {}, counts).empty());
+	world_source_record::MakeRecords(false);
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_record::TakeCensus());
+	static_cast<void>(world_source_prefab::TakeCensus());
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(bytes_of(stored), world_source_binary::scenario_type, fields, &version).empty());
+	CHECK(version == world_source_binary::prefab_record_version);
+	CHECK(fields.find("P1 5") == std::string::npos);
+	CHECK(fields.find("P3 7") == std::string::npos);
+	std::string back;
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	CHECK(back == text);
+	// the starters read the same of it
+	CHECK(scenario_index::ReadText(back, "main.scn").trainsets == scenario_index::ReadText(text, "main.scn").trainsets);
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("an editor save of a stored scenario of version 8 without a maker keeps its instance records, so their templates stay noted") {
+	test::scratch_folder const folder{"world_source_scenario_instances_saved"};
+	world_source_checks::Register();
+	auto const stored{folder.path("source/files/main.scn.eu07")};
+	std::string const text{"// the scenario\ninclude tpl/pole.inc P1 5 end\nFirstInit\n"};
+	world_source::write_counts counts;
+	world_source_prefab::Forget();
+	world_source_prefab::MakeDefinitions(&make_pole);
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", text, {}, counts, world_source::StoredRecords::made).empty());
+	world_source_prefab::MakeDefinitions(nullptr);
+	// the editor reads it, with the default settings (no maker), and saves it changed in the newest version
+	world_source_prefab::Forget();
+	std::string back;
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	REQUIRE(world_source_prefab::Noted("tpl/pole.inc").has_value());
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", back + "// changed\n", {}, counts, world_source::StoredRecords::newest).empty());
+	static_cast<void>(world_source_record::TakeCensus());
+	static_cast<void>(world_source_prefab::TakeCensus());
+	// the next load knows the template only from the instance record of the scenario
+	world_source_prefab::Forget();
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	CHECK(back == text + "// changed\n");
+	CHECK(world_source_prefab::Noted("tpl/pole.inc").has_value());
+	world_source_prefab::Forget();
+}
+
 TEST_CASE("the text a package stands for is kept as the records of its include directives where they give it back byte for byte") {
 	world_source_checks::Register();
 	std::vector<world_source_record::Record> records;
@@ -409,7 +484,7 @@ TEST_CASE("the text a package stands for is kept as the records of its include d
 	package.file = "map/a.scm";
 	package.stands_for = text;
 	package.binary = true;
-	package.runs.push_back({0, "node -1 0 t1 track normal endtrack\n", false, "map/a.scm"});
+	package.runs.emplace_back(0, "node -1 0 t1 track normal endtrack\n", false, "map/a.scm");
 	world_source_record::MakeRecords(true);
 	REQUIRE(world_source::write(folder.path("p.eu07"), package).empty());
 	world_source_record::MakeRecords(false);

@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cmath>
 #include <format>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -398,341 +399,388 @@ state_manager::update_scripting_interface() {
     *m_scriptinginterface.date = *date;
 }
 
+namespace {
+
+// the vehicle at the far end of the consist, going by its Next(); null for null
+TDynamicObject *last_vehicle(TDynamicObject *Vehicle) {
+	if (Vehicle == nullptr) {
+		return nullptr;
+	}
+	while (auto *next{Vehicle->Next()}) {
+		Vehicle = next;
+	}
+	return Vehicle;
+}
+
+// the releaser of the brakes of the whole consist
+void release_consist(command_data const &Command) {
+	auto const release = [state = Command.action != GLFW_RELEASE ? 1 : 0](TDynamicObject const &Vehicle) {
+		if (Vehicle.physics->brakes.distributor != nullptr)
+			Vehicle.physics->brakes.distributor->Releaser(state);
+	};
+	TDynamicObject const *found{Vehicles.find(Command.payload)};
+	for (auto const *vehicle{found}; vehicle != nullptr; vehicle = vehicle->Next()) {
+		release(*vehicle);
+	}
+	for (auto const *vehicle{found}; vehicle != nullptr; vehicle = vehicle->Prev()) {
+		release(*vehicle);
+	}
+}
+
+void toggle_pause() {
+	if( Global.iPause & 1 ) {
+		// jeśli pauza startowa
+		// odpauzowanie, gdy po wczytaniu miało nie startować
+		Global.iPause ^= 1;
+	}
+	else {
+		Global.iPause ^= 2; // zmiana stanu zapauzowania
+	}
+}
+
+// the player of the train goes over to the vehicle. returns: false when the train is in it already
+bool move_player(TTrain &Senderlocaltrain, TDynamicObject *Targetvehicle) {
+	auto *currentvehicle { Senderlocaltrain.Dynamic() };
+	if( currentvehicle == Targetvehicle ) {
+		// we already control desired vehicle so don't overcomplicate things
+		return false;
+	}
+
+	// two vehicles with no owner have nothing in common
+	auto const sameconsist{
+		Targetvehicle->ctOwner != nullptr
+	 && ( Targetvehicle->ctOwner == currentvehicle->Mechanik
+	   || Targetvehicle->ctOwner == currentvehicle->ctOwner ) };
+	// a vehicle without its driver is in no one's charge
+	auto const isincharge{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->primary() };
+	auto const aidriveractive{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->AIControllFlag() };
+	if( !sameconsist && isincharge ) {
+		// oddajemy dotychczasowy AI
+		currentvehicle->Mechanik->TakeControl( true );
+	}
+
+	if( sameconsist && !aidriveractive ) {
+		// since we're consist owner we can simply move to the destination vehicle
+		Senderlocaltrain.MoveToVehicle( Targetvehicle );
+		if (Senderlocaltrain.Dynamic()->Mechanik != nullptr)
+			Senderlocaltrain.Dynamic()->Mechanik->TakeControl( false, true );
+	}
+	return true;
+}
+
+// a cab for the vehicle
+void make_train(TDynamicObject *Targetvehicle) {
+	auto train{std::make_unique<TTrain>()};
+	if (train->Init(Targetvehicle)) {
+		auto &cab{*train};
+		Trains.insert(train.release());
+		snapshot::cab_made(cab);
+		return;
+	}
+	train.reset();
+	if( Targetvehicle->name() == Global.local_start_vehicle ) {
+		ErrorLog( "Failed to initialize player train, \"" + Global.local_start_vehicle + "\"" );
+		Global.local_start_vehicle = "ghostview";
+	}
+}
+
+// przesiadka do innego pojazdu
+void enter_vehicle(command_data const &Command) {
+	// only available in free fly mode
+	if( Command.payload == "ghostview" || !Command.freefly ) {
+		return;
+	}
+
+	// NOTE: because malformed scenario can have vehicle name duplicates we first try to locate vehicle in world, with name search as fallback
+	TDynamicObject *targetvehicle = std::get<TDynamicObject *>( Region->find_vehicle( Command.location, 50, false, false ) );
+	if( targetvehicle == nullptr || targetvehicle->name() != Command.payload ) {
+		targetvehicle = Vehicles.find( Command.payload );
+	}
+	if (!targetvehicle)
+		return;
+
+	if( auto *senderlocaltrain { Trains.find_id( static_cast<std::uint16_t>( Command.param2 ) ) };
+	    senderlocaltrain != nullptr && false == move_player( *senderlocaltrain, targetvehicle ) ) {
+		return;
+	}
+
+	if( Trains.find( targetvehicle->name() ) == nullptr ) {
+		make_train( targetvehicle );
+	}
+}
+
+// two texts of the payload, with the separator between them
+std::pair<std::string, std::string> split_payload(command_data const &Command, char const Separator) {
+	std::istringstream ss(Command.payload);
+	std::pair<std::string, std::string> parts;
+	std::getline(ss, parts.first, Separator);
+	std::getline(ss, parts.second, Separator);
+	return parts;
+}
+
+void queue_event(command_data const &Command) {
+	auto const [event_name, vehicle_name]{split_payload(Command, '%')};
+	TDynamicObject const *vehicle = nullptr;
+	if (!vehicle_name.empty())
+		vehicle = Vehicles.find(vehicle_name);
+
+	if (basic_event *ev{Events.FindEvent(event_name)}; ev != nullptr)
+		Events.AddToQuery(ev, vehicle);
+	else
+		// an event in a region of the logic not loaded yet (world.regions) runs when the region loads
+		Events.launch_deferred(event_name, vehicle);
+}
+
+void set_light(command_data const &Command) {
+	// checked before it's made a whole number: one which isn't a number, or is beyond an int, can't be
+	auto const light{std::round(Command.param1)};
+	auto const state{static_cast<float>(Command.param2)};
+	if (auto *model{Instances.find(Command.payload)}; model != nullptr && light >= 0.0 && light < iMaxNumLights && std::isfinite(state))
+		model->LightSet(static_cast<int>(light), state);
+}
+
+void set_datetime(command_data const &Command) {
+	if (Global.ClockLocked) {
+		// the live weather keeps the clock and the date of the system (weather.live.locktime)
+		WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
+		return;
+	}
+	auto const day{command_integer(Command.param1)};
+	auto const time{command_integer(Command.param2)};
+	if (false == day.has_value() || false == time.has_value()) {
+		return;
+	}
+	// a day of the year and a minute of the day
+	int yearday = std::clamp(*day, 0, 366);
+	int minute = std::clamp(*time, 0, 24 * 60 - 1);
+	Time.set_time(yearday, minute);
+
+	auto const weather { Global.Weather };
+	// of the day taken, which the year has
+	Environment.compute_season(Time.year_day());
+	if( weather != Global.Weather ) {
+		// HACK: force re-calculation of precipitation
+		Global.Overcast = std::clamp( Global.Overcast - 0.0001f, 0.0f, 2.0f );
+	}
+
+	Environment.update_moon();
+}
+
+void insert_model(command_data const &Command) {
+	auto const [name, data]{split_payload(Command, ':')};
+	State.create_model(data, name, Command.location);
+	State.create_eventlauncher("node -1 0 launcher eventlauncher 0 0 0 0.8 none -10000.0 obstacle_collision traintriggered end", name + "_snd", Command.location);
+}
+
+void remove_model(command_data const &Command) {
+	// a model of another name, or one already deleted, isn't there
+	if (auto *model{Instances.find(Command.payload)}; model != nullptr)
+		State.delete_model(model);
+	if (auto *launcher{Events.FindEventlauncher(Command.payload + "_snd")}; launcher != nullptr)
+		State.delete_eventlauncher(launcher);
+}
+
+// the pantographs of the vehicle, the broken ones whole again and folded
+void repair_pantographs(TDynamicObject const &Vehicle) {
+	for( auto idx = 0; idx < Vehicle.iAnimType[ ANIM_PANTS ]; ++idx ) {
+		auto &pantograph { *Vehicle.pants[idx].fParamPants };
+		if( pantograph.PantWys >= 0.0 )  // negative value means pantograph is broken
+			continue;
+		pantograph.fAngleL = pantograph.fAngleL0;
+		pantograph.fAngleU = pantograph.fAngleU0;
+		pantograph.PantWys =
+			pantograph.fLenL1 * std::sin( pantograph.fAngleL )
+			+ pantograph.fLenU1 * std::sin( pantograph.fAngleU )
+			+ pantograph.fHeight;
+	}
+}
+
+void reset_consist(command_data const &Command) {
+	for (TDynamicObject const *vehicle{last_vehicle(Vehicles.find(Command.payload))}; vehicle != nullptr; vehicle = vehicle->Prev()) {
+		// no damage, back on the rails with the state of the derailment cleared
+		vehicle->physics->repair_damage();
+		vehicle->physics->SetV(0.000001); // HACK: force vehicle position re-calculation
+		vehicle->physics->SetDistCounter(0.0);
+		vehicle->physics->SetOffsetTrackH(0.0);
+		vehicle->physics->SetOffsetTrackV(0.0);
+
+		repair_pantographs(*vehicle);
+	}
+}
+
+void teleport_consist(command_data const &Command) {
+	auto const [vehicle_name, track_name]{split_payload(Command, '%')};
+	TTrack *track = Paths.find(track_name);
+	if (track == nullptr) {
+		// not loaded, or its region of the logic was let go of (world.regions)
+		WriteLog("Consist of \"" + vehicle_name + "\" not moved: no track \"" + track_name + "\"");
+		return;
+	}
+
+	double offset = 0.0;
+	for (auto *vehicle{last_vehicle(Vehicles.find(vehicle_name))}; vehicle != nullptr; vehicle = vehicle->Prev()) {
+		offset += vehicle->physics->Dim.L;
+		vehicle->place_on_track(track, offset, false);
+	}
+}
+
+void send_ai_command(command_data const &Command) {
+	auto const [vehicle_name, command]{split_payload(Command, '%')};
+	TDynamicObject const *vehicle = Vehicles.find(vehicle_name);
+	glm::dvec3 location = Command.location;
+	if (vehicle && vehicle->Mechanik)
+		vehicle->Mechanik->PutCommand(command, Command.param1, Command.param2, &location);
+}
+
+// the commands to a single vehicle, named by the payload
+void vehicle_command(command_data const &Command) {
+	using enum user_command;
+	auto *vehicle{Vehicles.find(Command.payload)};
+	if (vehicle == nullptr) {
+		return;
+	}
+	switch (Command.command) {
+	case repaircoupler: {
+		using enum VehicleEnd;
+		vehicle->physics->repair_coupler(EndOf(command_integer(Command.param1).value_or(0)) == rear ? rear : front);
+		break;
+	}
+	case fillcompressor:
+		vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
+		break;
+	case dynamicmove:
+		vehicle->move_set(Command.param1);
+		break;
+	case pullalarmchain:
+		vehicle->physics->AlarmChainSwitch(true);
+		break;
+	default:
+		break;
+	}
+}
+
+// the commands to the weather and the time
+void environment_command(command_data const &Command) {
+	using enum user_command;
+	switch (Command.command) {
+	case setdatetime:
+		set_datetime(Command);
+		break;
+	case setweather:
+		Global.fFogEnd = static_cast<float>(Command.param1);
+		Global.Overcast = static_cast<float>(Command.param2);
+		Environment.compute_weather();
+		break;
+	case settemperature:
+		Global.AirTemperature = static_cast<float>(Command.param1);
+		Global.Overcast = static_cast<float>(Command.param2);
+		Environment.compute_weather();
+		catenary_scene_temperature_later(); // ciężary kotwień i wysięgniki idą za temperaturą po kawałku (catenary_scene_frame)
+		break;
+	default:
+		break;
+	}
+}
+
+// the commands of the debug mode
+void debug_command(command_data const &Command) {
+	using enum user_command;
+	if (Command.command == timejump) {
+		Time.update(Command.param1);
+	}
+	else if (Command.command == timejumplarge) {
+		Time.update(20.0 * 60.0);
+	}
+	else if (Command.command == timejumpsmall) {
+		Time.update(5.0 * 60.0);
+	}
+}
+
+// carries out a command given by a key pressed or held, or by another machine
+void run_command(command_data const &Command) {
+	using enum user_command;
+	switch (Command.command) {
+	case focuspauseset:
+		if( Command.param1 == 1.0 )
+			Global.iPause &= ~4; // odpauzowanie, gdy jest na pierwszym planie
+		else
+			Global.iPause |= 4; // włączenie pauzy, gdy nieaktywy
+		break;
+	case entervehicle:
+		enter_vehicle(Command);
+		break;
+	case queueevent:
+		queue_event(Command);
+		break;
+	case setlight:
+		set_light(Command);
+		break;
+	case setdatetime:
+	case setweather:
+	case settemperature:
+		environment_command(Command);
+		break;
+	case insertmodel:
+		insert_model(Command);
+		break;
+	case deletemodel:
+		remove_model(Command);
+		break;
+	case globalradiostop:
+		Region->RadioStop( Command.location );
+		break;
+	case resetconsist:
+		reset_consist(Command);
+		break;
+	case repaircoupler:
+	case fillcompressor:
+	case dynamicmove:
+	case pullalarmchain:
+		vehicle_command(Command);
+		break;
+	case consistteleport:
+		teleport_consist(Command);
+		break;
+	case sendaicommand:
+		send_ai_command(Command);
+		break;
+	case snapshotsave:
+		if (Command.action == GLFW_PRESS)
+			snapshot::save_now();
+		break;
+	case quitsimulation:
+		// TBD: allow clients to go into offline mode?
+		Application.queue_quit(true);
+		break;
+	default:
+		// spawntrainset too: the command is known, but nothing is spawned by it
+		break;
+	}
+}
+
+} // namespace
+
 void state_manager::process_commands() {
 	command_data commanddata;
 	while( Commands.pop( commanddata, (uint32_t)command_target::simulation )) {
 		Blackbox.command( nullptr, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2 );
 		if (commanddata.command == user_command::consistreleaser) {
-			TDynamicObject *found_vehicle = simulation::Vehicles.find(commanddata.payload);
-			TDynamicObject const *vehicle = found_vehicle;
-
-			while (vehicle) {
-				if (vehicle->physics->brakes.distributor != nullptr)
-					vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
-				vehicle = vehicle->Next();
-			}
-
-			vehicle = found_vehicle;
-			while (vehicle) {
-				if (vehicle->physics->brakes.distributor != nullptr)
-					vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
-				vehicle = vehicle->Prev();
-			}
+			release_consist(commanddata);
 		}
 
 		if (commanddata.action == GLFW_RELEASE) {
 			if (commanddata.command == user_command::debugtoggle)
 				DebugModeFlag = !DebugModeFlag;
 
-			if (commanddata.command == user_command::pausetoggle) {
-				if( Global.iPause & 1 ) {
-					// jeśli pauza startowa
-					// odpauzowanie, gdy po wczytaniu miało nie startować
-					Global.iPause ^= 1;
-				}
-				else {
-					Global.iPause ^= 2; // zmiana stanu zapauzowania
-				}
-			}
+			if (commanddata.command == user_command::pausetoggle)
+				toggle_pause();
 			continue;
 		}
 
-		if (commanddata.command == user_command::focuspauseset) {
-			if( commanddata.param1 == 1.0 )
-				Global.iPause &= ~4; // odpauzowanie, gdy jest na pierwszym planie
-			else
-				Global.iPause |= 4; // włączenie pauzy, gdy nieaktywy
-		}
-
-		if (commanddata.command == user_command::entervehicle) {
-			// przesiadka do innego pojazdu
-            if( commanddata.payload == "ghostview" ) {
-                continue;
-            }
-
-            if (!commanddata.freefly)
-                // only available in free fly mode
-                continue;
-
-            // NOTE: because malformed scenario can have vehicle name duplicates we first try to locate vehicle in world, with name search as fallback
-            TDynamicObject *targetvehicle = std::get<TDynamicObject *>( simulation::Region->find_vehicle( commanddata.location, 50, false, false ) );
-            if( targetvehicle == nullptr || targetvehicle->name() != commanddata.payload ) {
-                targetvehicle = simulation::Vehicles.find( commanddata.payload );
-            }
-
-			if (!targetvehicle)
-				continue;
-
-            auto *senderlocaltrain { simulation::Trains.find_id( static_cast<std::uint16_t>( commanddata.param2 ) ) };
-            if( senderlocaltrain  ) {
-                auto *currentvehicle { senderlocaltrain->Dynamic() };
-                auto const samevehicle { currentvehicle == targetvehicle };
-
-                if( samevehicle ) {
-                    // we already control desired vehicle so don't overcomplicate things
-                    continue;
-                }
-
-                // two vehicles with no owner have nothing in common
-                auto const sameconsist{
-                    targetvehicle->ctOwner != nullptr
-                 && ( targetvehicle->ctOwner == currentvehicle->Mechanik
-                   || targetvehicle->ctOwner == currentvehicle->ctOwner ) };
-                // a vehicle without its driver is in no one's charge
-                auto const isincharge{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->primary() };
-                auto const aidriveractive{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->AIControllFlag() };
-                if( !sameconsist && isincharge ) {
-                    // oddajemy dotychczasowy AI
-                    if (currentvehicle->Mechanik != nullptr)
-                        currentvehicle->Mechanik->TakeControl( true );
-                }
-
-                if( sameconsist && !aidriveractive ) {
-                    // since we're consist owner we can simply move to the destination vehicle
-                    senderlocaltrain->MoveToVehicle( targetvehicle );
-                    if (senderlocaltrain->Dynamic()->Mechanik != nullptr)
-                        senderlocaltrain->Dynamic()->Mechanik->TakeControl( false, true );
-                }
-            }
-
-            auto *train { simulation::Trains.find( targetvehicle->name() ) };
-
-            if (train)
-                continue;
-
-			train = new TTrain();
-			if (train->Init(targetvehicle)) {
-				simulation::Trains.insert(train);
-				snapshot::cab_made(*train);
-			}
-			else {
-				delete train;
-				train = nullptr;
-                if( targetvehicle->name() == Global.local_start_vehicle ) {
-                    ErrorLog( "Failed to initialize player train, \"" + Global.local_start_vehicle + "\"" );
-                    Global.local_start_vehicle = "ghostview";
-                }
-			}
-
-        }
-
-		if (commanddata.command == user_command::queueevent) {
-			std::istringstream ss(commanddata.payload);
-
-			std::string event_name;
-			std::string vehicle_name;
-			std::getline(ss, event_name, '%');
-			std::getline(ss, vehicle_name, '%');
-
-			basic_event *ev = Events.FindEvent(event_name);
-			TDynamicObject const *vehicle = nullptr;
-			if (!vehicle_name.empty())
-				vehicle = simulation::Vehicles.find(vehicle_name);
-
-			if (ev)
-				Events.AddToQuery(ev, vehicle);
-			else
-				// an event in a region of the logic not loaded yet (world.regions) runs when the region loads
-				Events.launch_deferred(event_name, vehicle);
-		}
-
-		if (commanddata.command == user_command::setlight) {
-			// checked before it's made a whole number: one which isn't a number, or is beyond an int, can't be
-			auto const light{std::round(commanddata.param1)};
-			auto const state{static_cast<float>(commanddata.param2)};
-			if (auto *model{simulation::Instances.find(commanddata.payload)}; model != nullptr && light >= 0.0 && light < iMaxNumLights && std::isfinite(state))
-				model->LightSet(static_cast<int>(light), state);
-		}
-
-		if ((commanddata.command == user_command::setdatetime) && Global.ClockLocked) {
-			// the live weather keeps the clock and the date of the system (weather.live.locktime)
-			WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
-		}
-		else if (commanddata.command == user_command::setdatetime
-		      && command_integer(commanddata.param1).has_value() && command_integer(commanddata.param2).has_value()) {
-			// a day of the year and a minute of the day
-			int yearday = std::clamp(*command_integer(commanddata.param1), 0, 366);
-			int minute = std::clamp(*command_integer(commanddata.param2), 0, 24 * 60 - 1);
-			simulation::Time.set_time(yearday, minute);
-
-            auto const weather { Global.Weather };
-            // of the day taken, which the year has
-            simulation::Environment.compute_season(simulation::Time.year_day());
-            if( weather != Global.Weather ) {
-                // HACK: force re-calculation of precipitation
-                Global.Overcast = std::clamp( Global.Overcast - 0.0001f, 0.0f, 2.0f );
-            }
-
-            simulation::Environment.update_moon();
-        }
-
-		if (commanddata.command == user_command::setweather) {
-			Global.fFogEnd = static_cast<float>(commanddata.param1);
-			Global.Overcast = static_cast<float>(commanddata.param2);
-
-			simulation::Environment.compute_weather();
-		}
-
-		if (commanddata.command == user_command::settemperature) {
-			Global.AirTemperature = static_cast<float>(commanddata.param1);
-			Global.Overcast = static_cast<float>(commanddata.param2);
-			simulation::Environment.compute_weather();
-			catenary_scene_temperature_later(); // ciężary kotwień i wysięgniki idą za temperaturą po kawałku (catenary_scene_frame)
-		}
-
-		if (commanddata.command == user_command::insertmodel) {
-			std::istringstream ss(commanddata.payload);
-
-			std::string name;
-			std::string data;
-			std::getline(ss, name, ':');
-			std::getline(ss, data, ':');
-
-			simulation::State.create_model(data, name, commanddata.location);
-            simulation::State.create_eventlauncher("node -1 0 launcher eventlauncher 0 0 0 0.8 none -10000.0 obstacle_collision traintriggered end", name + "_snd", commanddata.location);
-		}
-
-		if (commanddata.command == user_command::deletemodel) {
-			// a model of another name, or one already deleted, isn't there
-			if (auto *model{simulation::Instances.find(commanddata.payload)}; model != nullptr)
-				simulation::State.delete_model(model);
-			if (auto *launcher{simulation::Events.FindEventlauncher(commanddata.payload + "_snd")}; launcher != nullptr)
-				simulation::State.delete_eventlauncher(launcher);
-		}
-
-		if (commanddata.command == user_command::globalradiostop) {
-			simulation::Region->RadioStop( commanddata.location );
-		}
-
-		if (commanddata.command == user_command::resetconsist) {
-			TDynamicObject *found_vehicle = simulation::Vehicles.find(commanddata.payload);
-			TDynamicObject const *vehicle = found_vehicle;
-
-			while (vehicle) {
-				if (vehicle->Next())
-					vehicle = vehicle->Next();
-				else
-					break;
-			}
-
-			while (vehicle) {
-				// no damage, back on the rails with the state of the derailment cleared
-				vehicle->physics->repair_damage();
-				vehicle->physics->SetV(0.000001); // HACK: force vehicle position re-calculation
-				vehicle->physics->SetDistCounter(0.0);
-				vehicle->physics->SetOffsetTrackH(0.0);
-				vehicle->physics->SetOffsetTrackV(0.0);
-
-				// pantographs
-				for( auto idx = 0; idx < vehicle->iAnimType[ ANIM_PANTS ]; ++idx ) {
-					auto &pantograph { *vehicle->pants[idx].fParamPants };
-					if( pantograph.PantWys >= 0.0 )  // negative value means pantograph is broken
-						continue;
-					pantograph.fAngleL = pantograph.fAngleL0;
-					pantograph.fAngleU = pantograph.fAngleU0;
-					pantograph.PantWys =
-					pantograph.fLenL1 * std::sin( pantograph.fAngleL )
-						+ pantograph.fLenU1 * std::sin( pantograph.fAngleU )
-						+ pantograph.fHeight; 
-				}
-
-				vehicle = vehicle->Prev();
-			}
-		}
-
-		if (commanddata.command == user_command::repaircoupler) {
-			if (auto *vehicle{simulation::Vehicles.find(commanddata.payload)}; vehicle != nullptr) {
-				vehicle->physics->repair_coupler(EndOf(command_integer(commanddata.param1).value_or(0)) == VehicleEnd::rear ? VehicleEnd::rear : VehicleEnd::front);
-			}
-		}
-
-		if (commanddata.command == user_command::fillcompressor) {
-			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
-			if (vehicle)
-				vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
-		}
-
-		if (commanddata.command == user_command::dynamicmove) {
-			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
-			if (vehicle)
-				vehicle->move_set(commanddata.param1);
-		}
-
-		if (commanddata.command == user_command::consistteleport) {
-			std::istringstream ss(commanddata.payload);
-
-			std::string track_name;
-			std::string vehicle_name;
-			std::getline(ss, vehicle_name, '%');
-			std::getline(ss, track_name, '%');
-
-			TTrack *track = simulation::Paths.find(track_name);
-			TDynamicObject *vehicle = simulation::Vehicles.find(vehicle_name);
-			if (track == nullptr) {
-				// not loaded, or its region of the logic was let go of (world.regions)
-				WriteLog("Consist of \"" + vehicle_name + "\" not moved: no track \"" + track_name + "\"");
-				vehicle = nullptr;
-			}
-
-			while (vehicle) {
-				if (vehicle->Next())
-					vehicle = vehicle->Next();
-				else
-					break;
-			}
-
-			double offset = 0.0;
-
-			while (vehicle) {
-				offset += vehicle->physics->Dim.L;
-				vehicle->place_on_track(track, offset, false);
-				vehicle = vehicle->Prev();
-			}
-		}
-
-		if (commanddata.command == user_command::spawntrainset) {
-
-		}
-
-		if (commanddata.command == user_command::pullalarmchain) {
-			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
-			if (vehicle)
-				vehicle->physics->AlarmChainSwitch(true);
-		}
-
-		if (commanddata.command == user_command::sendaicommand) {
-			std::istringstream ss(commanddata.payload);
-
-			std::string vehicle_name;
-			std::string command;
-			std::getline(ss, vehicle_name, '%');
-			std::getline(ss, command, '%');
-
-			TDynamicObject *vehicle = simulation::Vehicles.find(vehicle_name);
-			glm::dvec3 location = commanddata.location;
-			if (vehicle && vehicle->Mechanik)
-				vehicle->Mechanik->PutCommand(command, commanddata.param1, commanddata.param2, &location);
-		}
-
-		if (commanddata.command == user_command::snapshotsave && commanddata.action == GLFW_PRESS) {
-			snapshot::save_now();
-		}
-
-		if (commanddata.command == user_command::quitsimulation) {
-            // TBD: allow clients to go into offline mode?
-            Application.queue_quit(true);
-		}
+		run_command(commanddata);
 
 		if (DebugModeFlag) {
-			if (commanddata.command == user_command::timejump) {
-				Time.update(commanddata.param1);
-			}
-			else if (commanddata.command == user_command::timejumplarge) {
-				Time.update(20.0 * 60.0);
-			}
-			else if (commanddata.command == user_command::timejumpsmall) {
-				Time.update(5.0 * 60.0);
-			}
+			debug_command(commanddata);
 		}
 	}
 }

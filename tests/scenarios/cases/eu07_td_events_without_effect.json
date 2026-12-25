@@ -1,0 +1,19 @@
+{
+  "description": "The events the simulator reads and does nothing with are told in the log: the text of a message event as it runs (eu07/maszyna#598), and an animation of the digital type as it's read (eu07/maszyna#597).",
+  "base_scenery": "td.scn",
+  "time": "10:33",
+  "fragment": "td_events_without_effect.scn",
+  "expect": "timeout",
+  "duration": 90,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Type: Message - \\[train ready\\], in the log only"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bad event: \"autotest_digital\" \\(type: animation\\) uses the digital animation, which isn't supported: submodel \"counter\" won't move"
+    }
+  ]
+}

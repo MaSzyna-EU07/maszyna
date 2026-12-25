@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
 #include "model/TextModelsAhead.h"
+#include "utilities/filesopenedahead.h"
 #include "scene/scene.h"
 #include "simulation/simulationtestrules.h"
 #include "utilities/utilities.h"
@@ -95,11 +96,22 @@ bool scenarioloader_mode::init() {
     return true;
 }
 
+// tells the player of a network game that the server keeps refusing it, which otherwise looks like waiting for the server
+void scenarioloader_mode::show_refusal() const {
+	auto &screen{static_cast<scenarioloader_ui &>(*m_userinterface)};
+	if (Application.is_refused())
+		screen.set_notice(STR("The server refuses the connection. Check that both games are of the same version."));
+	else
+		screen.set_notice({});
+}
+
 // mode-specific update of simulation data. returns: false on error, true otherwise
 bool scenarioloader_mode::update() {
-	if (!Global.ready_to_load)
+	if (!Global.ready_to_load) {
 		// waiting for network connection
+		show_refusal();
 		return true;
+	}
 
 	if (m_closing > 0) {
 		// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
@@ -119,6 +131,8 @@ bool scenarioloader_mode::update() {
 	}
 
 	if (!state) {
+		// the server has answered
+		static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
 		WriteLog(std::format("using simulation seed: {}", Global.random_seed), logtype::generic);
         WriteLog(std::format("using simulation starting timestamp: {}", Global.starting_timestamp), logtype::generic);
 
@@ -147,8 +161,9 @@ bool scenarioloader_mode::update() {
 		// what the file system throws
 		catch (std::runtime_error const &e) {
 			ErrorLog(std::format("Bad init: scenario \"{}\" couldn't be opened ({})", Global.SceneryFile, e.what()));
-			// the threads reading it ahead (deserialize_begin()) stop with it
+			// the threads reading it ahead (deserialize_begin(), and those started with the program) stop with it
 			text_models_ahead::Stop();
+			files_opened_ahead::Stop();
 			state.reset();
 			if (Global.test.enabled) {
 				simulation::test().finish(simulation::test_result::error, "scenario couldn't be opened");
@@ -169,6 +184,7 @@ bool scenarioloader_mode::update() {
 		// back to the launcher as when the scenario can't be opened, not on to the driver mode with the scenery half loaded
 		ErrorLog( "Bad init: scenario loading failed" );
 		text_models_ahead::Stop();
+		files_opened_ahead::Stop();
 		state.reset();
 		if( Global.test.enabled ) {
 			// there's nothing to test; the exit code says the run went wrong
@@ -215,7 +231,7 @@ bool scenarioloader_mode::update() {
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).
 	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry. the interface
 	// of this mode is always the loader's, made in the constructor
-	m_userinterface->set_progress(std::string{});
+	m_userinterface->set_progress(std::string_view{});
 	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
 	m_closing = 1;
 

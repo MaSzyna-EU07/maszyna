@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 
 namespace package_tool {
 
@@ -398,9 +399,11 @@ fs::path FreePath(fs::path const &base, std::string_view const suffix) {
 	std::error_code error;
 	auto path{base};
 	path += suffix;
-	for (auto number = 2; fs::exists(path, error); ++number) {
+	auto number{2};
+	while (fs::exists(path, error)) {
 		path = base;
 		path += std::format("-{}{}", number, suffix);
+		++number;
 	}
 	return path;
 }
@@ -622,7 +625,7 @@ void Document::openPrefab(std::string const &bytes) {
 		m_problem = std::format("the definition can't be read: {}", failure);
 		return;
 	}
-	m_bytes = std::move(definition.bytes);
+	m_bytes = world_source_prefab_records::TextOf(definition);
 	m_nodes.emplace_back(NodeType::file, 1, "the template", 0);
 	m_firstNode = 1;
 	m_prefabFacts = std::format("parameters: {}, in {} places\nstatements: {}\n", definition.parameters, definition.places.size(), definition.statements.size());
@@ -945,8 +948,7 @@ Document::Contents Document::Count() const {
 
 std::string Document::StoredRegion(std::size_t const region, world_source::StoredRegion &result) const {
 	std::string bytes;
-	auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}};
-	if (false == readBytes(file, bytes))
+	if (auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}}; false == readBytes(file, bytes))
 		return std::format("\"{}\" can't be read", PathText(file));
 	return world_source::ReadStoredRegion(bytes, result);
 }
