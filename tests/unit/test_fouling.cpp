@@ -36,9 +36,12 @@ TEST_CASE("the widening of the gauge from the radius is that of table 1 of the s
 	CHECK(gauge::curve_widening(250.0, true) == 0.0);
 	CHECK(gauge::curve_widening(300.0, false) == 0.0);
 	CHECK(gauge::curve_widening(0.0, false) == 0.0);
-	// the table ends at 150 m: the sharper curves get its value there
-	CHECK(gauge::curve_widening(40.0, true) == doctest::Approx(50.0 / 150.0 - 0.185));
-	CHECK(gauge::curve_widening(100.0, false) == doctest::Approx(60.0 / 150.0 - 0.225));
+	// the table ends at 150 m, its formula goes on down to 50 m: the sharper curves get its value there
+	CHECK(gauge::curve_widening(80.0, true) == doctest::Approx(50.0 / 80.0 - 0.185));
+	CHECK(gauge::curve_widening(100.0, false) == doctest::Approx(60.0 / 100.0 - 0.225));
+	CHECK(gauge::curve_widening(50.0, true) == doctest::Approx(50.0 / 50.0 - 0.185));
+	CHECK(gauge::curve_widening(40.0, true) == doctest::Approx(50.0 / 50.0 - 0.185));
+	CHECK(gauge::curve_widening(4.0, false) == doctest::Approx(60.0 / 50.0 - 0.225));
 }
 
 TEST_CASE("a straight branch at 1:9 off a straight track fouls it where the axes are 3.50 m apart") {

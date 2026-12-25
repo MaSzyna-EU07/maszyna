@@ -235,7 +235,7 @@ public:
     int iAxleFirst { 0 }; // numer pierwszej osi w kierunku ruchu (oś wiążąca pojazd z torem i wyzwalająca eventy)
     float fAxleDist; // rozstaw wózków albo osi do liczenia proporcji zacienienia
 	glm::vec3 modelRot { 0.f, 0.f, 0.f }; // obrot pudła względem świata - do przeanalizowania, czy potrzebne!!!
-    TDynamicObject * ABuFindNearestObject(glm::vec3 pos, TTrack const *Track, TDynamicObject *MyPointer, int &CouplNr );
+    TDynamicObject * ABuFindNearestObject(glm::vec3 pos, TTrack const *Track, TDynamicObject const *MyPointer, int &CouplNr );
     
     glm::dvec3 m_future_movement;
     glm::dvec3 m_future_wheels_angle;

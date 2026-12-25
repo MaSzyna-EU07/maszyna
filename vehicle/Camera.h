@@ -32,7 +32,7 @@ class TCamera {
 	glm::vec3 vUp;
 	glm::dvec3 Velocity;
 
-    TDynamicObject *m_owner { nullptr }; // TODO: change to const when shake calculations are part of vehicles update
+    TDynamicObject *m_owner { nullptr }; // GE#628: change to const when shake calculations are part of vehicles update
 	glm::vec3 m_owneroffset{};
 
 private:

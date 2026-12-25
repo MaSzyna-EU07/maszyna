@@ -82,6 +82,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "vehicle/crew.h"
+#include "vehicle/trainsetcrew.h"
 #include "rendering/common/watersurroundings.h"
 
 #include <algorithm>
@@ -4721,6 +4722,48 @@ add_track_regions( std::vector<std::uint64_t> &Regions, TDynamicObject const &Ve
     }
 }
 
+// the vehicle whose driver drives the trainset, nullptr for a trainset without a driver
+TDynamicObject *
+leading_vehicle( scene::scratch_data const &Scratchpad ) {
+
+    auto const &trainset { Scratchpad.trainset };
+    std::vector<TDynamicObject *> crewed;
+    std::vector<trainset_crew::Driver> drivers;
+    for( auto *vehicle : trainset.vehicles ) {
+        if( vehicle->Mechanik == nullptr
+         || false == vehicle->Mechanik->primary() ) {
+            continue;
+        }
+        crewed.push_back( vehicle );
+        // the cab in the frame of the vehicle, and the vehicle in that of the trainset
+        auto const facesalong { vehicle->physics->CabOccupied() * vehicle->DirectionGet() > 0 };
+        drivers.push_back( { .facesFront = facesalong != trainset.reversed } );
+    }
+    return crewed.empty() ? nullptr : crewed[ trainset_crew::Leading( drivers, trainset.velocity, trainset.reversed ) ];
+}
+
+// leaves the train to its driver: the others in it do nothing until they're given it. the driver of a train under way has seen to
+// it already (TController::CheckVehicles()), the one of a train standing couldn't yet, without a direction, and the others would
+// prepare the train as well meanwhile
+void
+stand_down_others( std::vector<TDynamicObject *> const &Vehicles, TDynamicObject const &Leading ) {
+
+    for( auto const *vehicle : Vehicles ) {
+        auto *other { vehicle->Mechanik };
+        if( other == nullptr
+         || other == Leading.Mechanik
+         || false == other->primary()
+         || vehicle->ctOwner != Leading.Mechanik ) { // in another train, not coupled to the driver's
+            continue;
+        }
+        other->primary( false );
+        auto &occupied { *vehicle->physics };
+        occupied.DecLocalBrakeLevel( LocalBrakePosNo );
+        occupied.BrakeLevelSet( occupied.brakes.driverValve->GetPos( bh_NP ) );
+        WriteLog( "Trainset: the driver of [" + vehicle->name() + "] leaves the train to the one of [" + Leading.name() + "]" );
+    }
+}
+
 } // namespace
 
 // the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp, and
@@ -4746,17 +4789,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     own_load_draws const draws { Scratchpad.trainset.vehicles.front()->name(), 6 };
     std::size_t vehicleindex { 0 };
     for( auto *vehicle : Scratchpad.trainset.vehicles ) {
-        // go through list of vehicles in the trainset, coupling them together and checking for potential driver
-        if( vehicle->Mechanik != nullptr
-         && vehicle->Mechanik->primary() ) {
-            // primary driver will receive the timetable for this trainset
-            Scratchpad.trainset.driver = vehicle;
-            // they'll also receive assignment data if there's any
-            auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) };
-            if( lookup != Scratchpad.trainset.assignment.end() ) {
-                vehicle->Mechanik->assignment() = lookup->second;
-            }
-        }
+        // go through list of vehicles in the trainset, coupling them together
         if( vehicleindex > 0 ) {
             // from second vehicle on couple it with the previous one
             if( Scratchpad.trainset.reversed ) {
@@ -4773,11 +4806,19 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
         ++vehicleindex;
     }
 
+    // the driver of the train will receive the timetable for this trainset
+    Scratchpad.trainset.driver = leading_vehicle( Scratchpad );
     if( Scratchpad.trainset.driver != nullptr ) {
+        auto *controller = Scratchpad.trainset.driver->Mechanik;
+        // they'll also receive assignment data if there's any
+        auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) };
+        if( lookup != Scratchpad.trainset.assignment.end() ) {
+            controller->assignment() = lookup->second;
+        }
         // if present, send timetable to the driver
         // wysłanie komendy "Timetable" ustawia odpowiedni tryb jazdy
-        auto *controller = Scratchpad.trainset.driver->Mechanik;
             controller->DirectionInitial();
+            stand_down_others( Scratchpad.trainset.vehicles, *Scratchpad.trainset.driver );
             controller->PutCommand(
                 "Timetable:" + Scratchpad.trainset.name,
                 Scratchpad.trainset.velocity,
