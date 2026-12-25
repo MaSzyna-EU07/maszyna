@@ -27,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <limits>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -73,6 +75,46 @@ std::vector<std::pair<physics::Vehicle *, int>> coupledLine(physics::Vehicle &Ve
 		}
 	}
 	return train;
+}
+
+// the damage as EngineDescription() tells it: of several the last one here. powered: with an engine rather than a load to damage
+std::string_view damageDescription(DamageSet const &damage, bool const powered, bool const flatWheels)
+{
+	using enum VehicleDamage;
+	std::string_view description{"OK"};
+	if (damage.HasAll(thinWheel))
+	{
+		description = powered ? "Thin wheel" : "Load shifted";
+	}
+	if (flatWheels || damage.HasAll(wheelWear))
+	{
+		description = "Wheel wear";
+	}
+	if (damage.HasAll(bearing))
+	{
+		description = "Bearing damaged";
+	}
+	if (damage.HasAll(coupling))
+	{
+		description = "Coupler broken";
+	}
+	if (damage.HasAll(loadDamage))
+	{
+		description = powered ? "Ventilator damaged" : "Load damaged";
+	}
+	if (damage.HasAll(loadDestroyed))
+	{
+		description = powered ? "Engine damaged" : "LOAD DESTROYED";
+	}
+	if (damage.HasAll(axle))
+	{
+		description = "Axle broken";
+	}
+	if (damage.HasAll(derailed))
+	{
+		description = "DERAILED";
+	}
+	return description;
 }
 
 } // namespace
@@ -288,12 +330,8 @@ void physics::Vehicle::SettleConsistBrakes()
 	}
 }
 
-// *************************************************************************************************
-// Oblicza przemieszczenie taboru
-// *************************************************************************************************
-double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc, TRotation const & /*NewRot*/)
+void physics::Vehicle::takeTrack(TTrackShape const &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction)
 {
-
 	if (!DamageFlag.HasAll(VehicleDamage::derailed))
 	{ // Ra: to przepisywanie tu jest bez sensu
 		RunningShape = Shape;
@@ -306,12 +344,10 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		// off the track the grade is that of the ground under it, along its heading
 		RunningShape.dHtrack = Shape.dHtrack;
 	}
-	if (roadSimple.active)
-	{
-		// physics.roadsimple: the light model instead of the forces
-		return roadSimpleMovement(dt, NewLoc);
-	}
+}
 
+void physics::Vehicle::updateTrackOffset()
+{
 	if (CategoryFlag == 4)
 		offsetTrackV = totalMass / (Dim.L * Dim.W * 1000.0);
 	else if (TestFlag(CategoryFlag, 1) && TestFlag(RunningTrack.CategoryFlag, 1) && DamageFlag.HasAll(VehicleDamage::derailed))
@@ -319,6 +355,106 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		offsetTrackV = -0.2;
 		offsetTrackH = Sign(RunningShape.R) * 0.2;
 	}
+}
+
+double physics::Vehicle::stepSpeed(TTrackShape const &Shape, double const dt)
+{
+	auto const AccSprev{accS};
+	// przyspieszenie styczne
+	accS = std::lerp(AccSprev, FTotal / totalMass, 0.5);
+	// prawo Newtona ale z wygladzaniem (średnia z poprzednim)
+
+	// a vehicle derailed by the physical criteria slides on with the friction of ComputeTotalForce(), and so does one
+	// derailed the legacy way with physics.collisions new
+	if (DamageFlag.HasAll(VehicleDamage::derailed) && derailOutcome == derailment::outcome::none && false == legacy_derailed_slides(*this))
+		accS = -Sign(travelSpeed) * g * 1; // random(0.0, 0.1)
+	// stuck in the ballast: the friction holds a derailed vehicle once it stopped, until the forces on it are larger
+	auto const stuck{(derailOutcome != derailment::outcome::none || legacy_derailed_slides(*this)) && travelSpeed == 0.0 && std::abs(FTrain) <= std::abs(FStand)};
+	if (stuck)
+		accS = 0.0;
+
+	// przyspieszenie normalne
+	if (abs(Shape.R) > 0.01)
+		accN = square(travelSpeed) / Shape.R + g * Shape.dHrail / TrackW; // Q: zamieniam SQR() na sqr()
+	else
+		accN = g * Shape.dHrail / TrackW;
+
+	// velocity change
+	auto const Vprev{travelSpeed};
+	travelSpeed += (3.0 * accS - AccSprev) * dt / 2.0; // przyrost predkosci
+	if (stuck)
+		travelSpeed = 0.0;
+	if (travelSpeed * Vprev <= 0 && std::abs(FStand) > std::abs(FTrain))
+	{
+		// tlumienie predkosci przy hamowaniu
+		// zahamowany
+		travelSpeed = 0;
+	}
+
+	// tangential acceleration, from velocity change
+	accSVBased = std::lerp(accSVBased, (travelSpeed - Vprev) / dt, std::clamp(dt * 3.0, 0.0, 1.0));
+
+	// vertical acceleration
+	accVert = std::abs(accVert) < 0.01 ? 0.0 : accVert * 0.5;
+	return Vprev;
+}
+
+void physics::Vehicle::derailByTrack(TTrackParam const &Track)
+{
+	// szarpanie
+	// wykolejanie na luku oraz z braku szyn
+	if (TestFlag(CategoryFlag, 1))
+	{
+		if (TestFlag(Track.DamageFlag, dtrack_norail))
+			Derail(END_OF_TRACK);
+		// too fast in a curve: the legacy draw in every step (physics.derailment old), or the physical criteria
+		// once the step's distance is known, in stepMovement()
+		if ((Global.derailment == global_settings::derailment_model::old || Global.derailment == global_settings::derailment_model::monitor) && FuzzyLogic(accN / g * (1.0 + 0.1 * (Track.DamageFlag & dtrack_freerail)), TrackW / Dim.H, 1))
+			Derail(TOO_HIGH_SPEED);
+		// wykolejanie na poszerzeniu toru
+		if (FuzzyLogic(abs(Track.Width - TrackW), TrackW / 10.0, 1))
+			Derail(GAUGE_MISMATCH);
+	}
+	// wykolejanie wkutek niezgodnosci kategorii toru i pojazdu
+	if (!TestFlag(RunningTrack.CategoryFlag, CategoryFlag))
+		Derail(WRONG_TRACK_TYPE);
+}
+
+void physics::Vehicle::stepMovement(TTrackShape const &Shape, TTrackParam const &Track, double const dt)
+{
+	auto const Vprev{stepSpeed(Shape, dt)};
+	derailByTrack(Track);
+
+	// przyrost dlugosci czyli przesuniecie
+	dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
+	if (Global.derailment == global_settings::derailment_model::physical || Global.derailment == global_settings::derailment_model::monitor)
+	{
+		// over the distance of this step and of the simpler ones of the frame before it
+		check_derailment(Shape, Track, derailmentDistance + std::abs(dL));
+	}
+	derailmentDistance = 0.0;
+	// ale jesli jest kolizja (zas. zach. pedu) to...}
+	for (auto const b : VehicleEnds)
+		if (Couplers[b].CheckCollision)
+			CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
+	buffer_stop_contact(dt);
+	check_pushed_off(dt, std::abs(dL));
+}
+
+// *************************************************************************************************
+// Oblicza przemieszczenie taboru
+// *************************************************************************************************
+double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc, TRotation const & /*NewRot*/)
+{
+
+	takeTrack(Shape, Track, ElectricTraction);
+	if (roadSimple.active)
+	{
+		// physics.roadsimple: the light model instead of the forces
+		return roadSimpleMovement(dt, NewLoc);
+	}
+
+	updateTrackOffset();
 
 	// NewRot (the heading of the vehicle, modelRot.z, from TDynamicObject) isn't used here or in FastComputeMovement(): the member
 	// Rot it was kept in had no reader left once CollisionDetect() went over to CollisionVelocity(). The parameter can go together
@@ -327,76 +463,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 
 	if (dL == 0) // oblicz przesuniecie}
 	{
-		auto const AccSprev{accS};
-		// przyspieszenie styczne
-		accS = std::lerp(AccSprev, FTotal / totalMass, 0.5);
-		// prawo Newtona ale z wygladzaniem (średnia z poprzednim)
-
-		// a vehicle derailed by the physical criteria slides on with the friction of ComputeTotalForce(), and so does one
-		// derailed the legacy way with physics.collisions new
-		if (DamageFlag.HasAll(VehicleDamage::derailed) && derailOutcome == derailment::outcome::none && false == legacy_derailed_slides(*this))
-			accS = -Sign(travelSpeed) * g * 1; // random(0.0, 0.1)
-		// stuck in the ballast: the friction holds a derailed vehicle once it stopped, until the forces on it are larger
-		auto const stuck{(derailOutcome != derailment::outcome::none || legacy_derailed_slides(*this)) && travelSpeed == 0.0 && std::abs(FTrain) <= std::abs(FStand)};
-		if (stuck)
-			accS = 0.0;
-
-		// przyspieszenie normalne
-		if (abs(Shape.R) > 0.01)
-			accN = square(travelSpeed) / Shape.R + g * Shape.dHrail / TrackW; // Q: zamieniam SQR() na sqr()
-		else
-			accN = g * Shape.dHrail / TrackW;
-
-		// velocity change
-		auto const Vprev{travelSpeed};
-		travelSpeed += (3.0 * accS - AccSprev) * dt / 2.0; // przyrost predkosci
-		if (stuck)
-			travelSpeed = 0.0;
-		if (travelSpeed * Vprev <= 0 && std::abs(FStand) > std::abs(FTrain))
-		{
-			// tlumienie predkosci przy hamowaniu
-			// zahamowany
-			travelSpeed = 0;
-		}
-
-		// tangential acceleration, from velocity change
-		accSVBased = std::lerp(accSVBased, (travelSpeed - Vprev) / dt, std::clamp(dt * 3.0, 0.0, 1.0));
-
-		// vertical acceleration
-		accVert = std::abs(accVert) < 0.01 ? 0.0 : accVert * 0.5;
-		// szarpanie
-		// wykolejanie na luku oraz z braku szyn
-		if (TestFlag(CategoryFlag, 1))
-		{
-			if (TestFlag(Track.DamageFlag, dtrack_norail))
-				Derail(END_OF_TRACK);
-			// too fast in a curve: the legacy draw in every step (physics.derailment old), or the physical criteria
-			// once the step's distance is known, below
-			if ((Global.derailment == global_settings::derailment_model::old || Global.derailment == global_settings::derailment_model::monitor) && FuzzyLogic(accN / g * (1.0 + 0.1 * (Track.DamageFlag & dtrack_freerail)), TrackW / Dim.H, 1))
-				Derail(TOO_HIGH_SPEED);
-			// wykolejanie na poszerzeniu toru
-			if (FuzzyLogic(abs(Track.Width - TrackW), TrackW / 10.0, 1))
-				Derail(GAUGE_MISMATCH);
-		}
-		// wykolejanie wkutek niezgodnosci kategorii toru i pojazdu
-		if (!TestFlag(RunningTrack.CategoryFlag, CategoryFlag))
-			Derail(WRONG_TRACK_TYPE);
-
-		// przyrost dlugosci czyli przesuniecie
-		dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
-		if (Global.derailment == global_settings::derailment_model::physical || Global.derailment == global_settings::derailment_model::monitor)
-		{
-			// over the distance of this step and of the simpler ones of the frame before it
-			check_derailment(Shape, Track, derailmentDistance + std::abs(dL));
-		}
-		derailmentDistance = 0.0;
-		// ale jesli jest kolizja (zas. zach. pedu) to...}
-		for (auto const b : VehicleEnds)
-			if (Couplers[b].CheckCollision)
-				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
-		buffer_stop_contact(dt);
-		check_pushed_off(dt, std::abs(dL));
-
+		stepMovement(Shape, Track, dt);
 	} // liczone dL, predkosc i przyspieszenie
 
 	auto const d{(EngineType == TEngineType::WheelsDriven ? dL * CabActive : // na chwile dla testu
@@ -1360,64 +1427,15 @@ bool physics::Vehicle::ChangeOffsetH(double DeltaOffset)
 // *************************************************************************************************
 std::string physics::Vehicle::EngineDescription(int what) const
 {
-	std::string outstr{"OK"};
-	if (what == 0)
+	if (what != 0)
 	{
-		if (DamageFlag == DamageSet::FromBits(255)) // every damage but the pantograph
-		{
-			outstr = "WRECKED";
-		}
-		else
-		{
-			using enum VehicleDamage;
-			if (DamageFlag.HasAll(thinWheel))
-			{
-				if (Power > 0.1)
-					outstr = "Thin wheel";
-				else
-					outstr = "Load shifted";
-			}
-			if (wheelFlat > 5.0 || DamageFlag.HasAll(wheelWear))
-			{
-				outstr = "Wheel wear";
-			}
-			if (DamageFlag.HasAll(bearing))
-			{
-				outstr = "Bearing damaged";
-			}
-			if (DamageFlag.HasAll(coupling))
-			{
-				outstr = "Coupler broken";
-			}
-			if (DamageFlag.HasAll(loadDamage))
-			{
-				if (Power > 0.1)
-					outstr = "Ventilator damaged";
-				else
-					outstr = "Load damaged";
-			}
-			if (DamageFlag.HasAll(loadDestroyed))
-			{
-				if (Power > 0.1)
-					outstr = "Engine damaged";
-				else
-					outstr = "LOAD DESTROYED";
-			}
-			if (DamageFlag.HasAll(axle))
-			{
-				outstr = "Axle broken";
-			}
-			if (DamageFlag.HasAll(derailed))
-			{
-				outstr = "DERAILED";
-			}
-		}
+		return "Invalid qualifier";
 	}
-	else
+	if (DamageFlag == DamageSet::FromBits(255)) // every damage but the pantograph
 	{
-		outstr = "Invalid qualifier";
+		return "WRECKED";
 	}
-	return outstr;
+	return std::string{damageDescription(DamageFlag, Power > 0.1, wheelFlat > 5.0)};
 }
 
 // *************************************************************************************************
