@@ -610,7 +610,8 @@ TEST_CASE("sky occlusion: the maps come and go") {
 	scene.maps->clear();
 	text += scene.seen("no textures", false) + lamp();
 	scene.frames(2);
-	text += scene.seen("no textures in the next frames", false) + lamp() + std::format("level {}\n", Global.gfx_skyvisibility);
+	auto const seenLater{scene.seen("no textures in the next frames", false)};
+	text += std::format("{}{}level {}\n", seenLater, lamp(), Global.gfx_skyvisibility);
 	for (auto const &line : log.lines()) {
 		text += "log " + line + "\n";
 	}

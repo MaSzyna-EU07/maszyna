@@ -101,14 +101,6 @@
 #include <glm/gtx/norm.hpp>
 #include <glm/gtx/string_cast.hpp>
 
-#ifndef PACKED_VEC3_DEFINED
-#define PACKED_VEC3_DEFINED
-// 12-byte vec3 that stays packed regardless of GLM_FORCE_DEFAULT_ALIGNED_GENTYPES.
-// Use in structs that must match an exact binary layout (UBOs, vertex data, serialized formats).
-using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
-#endif
-
-
 #include "rendering/openglmatrixstack.h"
 #define STRINGIZE_DETAIL(x) #x
 #define STRINGIZE(x) STRINGIZE_DETAIL(x)
@@ -118,5 +110,12 @@ using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
 #define ImVec2S(a, b) ImVec2(a * Global.ui_scale, b * Global.ui_scale)
 
 #include "utilities/crashreporter.h"
+
+#ifndef PACKED_VEC3_DEFINED
+#define PACKED_VEC3_DEFINED
+// 12-byte vec3 that stays packed regardless of GLM_FORCE_DEFAULT_ALIGNED_GENTYPES.
+// Use in structs that must match an exact binary layout (UBOs, vertex data, serialized formats).
+using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
+#endif
 
 #endif

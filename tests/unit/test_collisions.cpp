@@ -12,6 +12,7 @@
 #include <format>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 // collisions past the buffers with physics.collisions new (physics/collision.h): the crush of the ends, the override,
@@ -29,19 +30,19 @@ constexpr double kmh{1.0 / 3.6};
 // the given model of collisions for the test, restored after it
 class model_setting {
 public:
-	explicit model_setting(global_settings::collision_model Model) : m_previous{Global.collisions} { Global.collisions = Model; }
+	explicit model_setting(global_settings::collision_model Model) { Global.collisions = Model; }
 	~model_setting() { Global.collisions = m_previous; }
 	model_setting(model_setting const &) = delete;
 	model_setting &operator=(model_setting const &) = delete;
 
 private:
-	global_settings::collision_model m_previous;
+	global_settings::collision_model m_previous{Global.collisions};
 };
 
 // the given setting of a global flag for the test, restored after it
 class flag_setting {
 public:
-	flag_setting(bool &Flag, bool Enabled) : m_flag{Flag}, m_previous{Flag} { m_flag = Enabled; }
+	flag_setting(bool &Flag, bool Enabled) : m_flag{Flag}, m_previous{std::exchange(Flag, Enabled)} {}
 	~flag_setting() { m_flag = m_previous; }
 	flag_setting(flag_setting const &) = delete;
 	flag_setting &operator=(flag_setting const &) = delete;

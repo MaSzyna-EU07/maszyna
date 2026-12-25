@@ -61,6 +61,7 @@ COL_MASTER_CONTROLLER = 11  # the position of the master controller
 COL_TRAIN_BRAKE = 13  # the position of the train brake handle, 0 running
 COL_INDEPENDENT_BRAKE = 14  # the position of the independent brake lever, 0 released to 1 full
 COL_COMMAND = 16  # text, read as None
+COL_SECURITY = 19  # the light of the security system (SHP, alerter) on, 0 or 1
 COL_WHEELSLIP = 20
 COL_VEHICLE_VELOCITY = 25  # signed vehicle speed, km/h; only in builds which log it
 
@@ -736,6 +737,18 @@ def check_slips(rows, within=None):
     return False, "the wheels never slipped"
 
 
+def check_security_light(rows, min_distance, max_distance, after=20):
+    """The light of the security system comes on first between the two distances run, e.g. over an SHP magnet. The first
+    `after` metres don't count: the system tests itself as the cab is taken."""
+    distances = _distances(rows)
+    lit = False
+    for r, d in zip(rows, distances):
+        was, lit = lit, len(r) > COL_SECURITY and bool(r[COL_SECURITY])
+        if lit and not was and d > after:
+            return min_distance <= d <= max_distance, f"the light came on after {d:.0f} m (wanted {min_distance} to {max_distance})"
+    return False, "the light never came on"
+
+
 def check_holds_still(rows, moving_speed, stop_speed, max_distance):
     """Once stopped after moving off, the vehicle doesn't creep. Uses the vehicle speed rather than the
     wheel speed, so it also catches a vehicle sliding on locked wheels."""
@@ -898,6 +911,7 @@ CHECKS = {
     "traction": check_traction,
     "slips": check_slips,
     "slip_clears": check_slip_clears,
+    "security_light": check_security_light,
     "holds_still": check_holds_still,
     "starts": check_starts,
     "max_speed": check_max_speed,
