@@ -927,6 +927,8 @@ existing data.
   the view nor the vehicle of the player moved since it was drawn: in the editor and at a standstill. On a moving train
   every cascade is drawn every frame, as before. `gfx.shadow.cascade.interval 1` draws every cascade every frame always.
   Notices: a passing train seen from a still view casts its far shadows at half the frame rate. Needs: nothing.
+- **With `gfx.precipitation.gpu no` the rain which turns to snow looks like snow at once** (eu07/maszyna#604), and the
+  other way round. The texture was changed only with the clouds. Notices: players with that setting. Needs: nothing.
 - **OpenGL: the clouds are marched in a quarter of their pixels a frame** (#914), as the Vulkan renderer already did
   (`gfx.clouds.interleave`, now read by both renderers; `no` gives the old clouds). Notices: the same grain of the far
   clouds as in Vulkan, settling over 4 frames after a jump of the camera. Needs: nothing.
@@ -960,6 +962,9 @@ existing data.
   Read as the scenery loads. Models without phases keep their range.
 - **`gfx.catenary.pole_numbers`** (#1050, new, `yes` by default): the number plates of the supports with a `number` in their
   entry; no existing scenery has any.
+- **A texture used with other traits (`name:st`) is a texture of its own** (eu07/maszyna#605). Whoever asked for it first
+  decided for all how its edges are treated. A file used both ways is now loaded twice. Notices: data makers whose
+  texture is used with traits in one place and without them in another. Needs: nothing.
 - **Greyscale TGA textures load** (issue #960). A `.tga` of image type 3, or 11 with run length encoding, with 8 bits a
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
