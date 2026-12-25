@@ -521,9 +521,10 @@ existing data.
   and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
 - **A snapshot of the simulation keeps what the events changed of the models** (Ctrl+Shift+F9, `--snapshot-at`). After
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
-  launches the event at its end, and the skins changed and the models, tracks and wires hidden by events stay so. Before,
+  launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
   all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
-  Older snapshots load as before. Notices: players and testers who load snapshots. Needs: nothing.
+  The format of the snapshots is of version 2. Older ones load as before, with a line in the log, and one of a newer version
+  is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after

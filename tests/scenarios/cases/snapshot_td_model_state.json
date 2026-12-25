@@ -1,5 +1,5 @@
 {
-  "description": "Simulation snapshot of models changed by events: a barrier with its arm on the way down, whose event at the end of the animation comes after the snapshot, another with its arm shifted, another skin and hidden, and a hidden track. Loaded, the arm goes on from where it was and its event comes when it would have.",
+  "description": "Simulation snapshot of models changed by events: a barrier with its arm on the way down, whose event at the end of the animation comes after the snapshot, another with its arm shifted, another skin and hidden, a hidden track, and one hidden in the scenery which is shown. Loaded, the arm goes on from where it was and its event comes when it would have.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_model_state.scn",
@@ -13,7 +13,7 @@
   "checks": [
     {
       "type": "log_lacks",
-      "pattern": "snapshot: .*(modelstate|hidden)"
+      "pattern": "snapshot: .*(modelstate|visibility)"
     }
   ],
   "timeout": 600

@@ -845,8 +845,8 @@ std::pair<std::string_view, std::string> hideable_reference(scene::basic_node co
 	return {};
 }
 
-// the models, tracks and wires the events of the scenery hid. one hidden with its layer by the editor isn't among them
-void capture_hidden(document &Document)
+// the models, tracks and wires the events of the scenery hid or showed. one hidden with its layer by the editor isn't among them
+void capture_visibility(document &Document)
 {
 	std::unordered_set<scene::basic_node const *> seen;
 	for (auto const *scenery_event : Events.sequence())
@@ -855,15 +855,15 @@ void capture_hidden(document &Document)
 			continue;
 		for (auto const *node : scenery_event->target_nodes())
 		{
-			if (node->visible() || node->m_layerhidden || false == seen.emplace(node).second)
+			if ((node->visible() && false == node->m_shownbyevent) || node->m_layerhidden || false == seen.emplace(node).second)
 				continue;
 			if (auto const [kind, name]{hideable_reference(node)}; false == name.empty())
-				Document.add("hidden", name).set("kind", kind);
+				Document.add("visibility", name).set("kind", kind).set("visible", node->visible());
 		}
 	}
 }
 
-bool apply_hidden(record const &Entry)
+bool apply_visibility(record const &Entry)
 {
 	scene::basic_node *node{nullptr};
 	if (auto const kind{Entry.text("kind")}; kind == "model")
@@ -874,7 +874,8 @@ bool apply_hidden(record const &Entry)
 		node = find_in(Traction, Entry.name);
 	if (node == nullptr)
 		return false;
-	node->visible(false);
+	node->visible(Entry.value("visible", 0) != 0);
+	node->m_shownbyevent = node->visible();
 	return true;
 }
 
@@ -1718,7 +1719,7 @@ document capture()
 	capture_launchers(result);
 	capture_lights(result);
 	capture_models(result);
-	capture_hidden(result);
+	capture_visibility(result);
 	capture_vehicles(result);
 	capture_isolated(result);
 	capture_drivers(result);
@@ -1788,7 +1789,7 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_each(Document, "launcher", summary, [&launchers](record const &Entry) { return apply_launcher(Entry, launchers); });
 	apply_each(Document, "model", summary, apply_lights);
 	apply_each(Document, "modelstate", summary, apply_model);
-	apply_each(Document, "hidden", summary, apply_hidden);
+	apply_each(Document, "visibility", summary, apply_visibility);
 
 	Events.suspend(false);
 	// the queue of the scenery just loaded gives way to the saved one
@@ -1911,7 +1912,7 @@ void start()
 		for (auto const &problem : document.problems)
 			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, problem));
 		for (auto const &warning : document.warnings)
-			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, warning));
+			WriteLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, warning));
 		// a damaged file would put back part of the world, and leave the rest as the scenery makes it
 		apply_summary summary;
 		if (accepted(document, schedule.requests.force))
@@ -1923,7 +1924,7 @@ void start()
 		else
 		{
 			summary.refused = true;
-			summary.notes.emplace_back(std::format("\"{}\" isn't loaded: it's damaged (--load-snapshot-force loads what can be read of it)", schedule.requests.load));
+			summary.notes.emplace_back(std::format("\"{}\" isn't loaded, for the reasons above (--load-snapshot-force loads what can be read of it)", schedule.requests.load));
 		}
 		for (auto const &note : summary.notes)
 			ErrorLog(std::format("snapshot: {}", note));

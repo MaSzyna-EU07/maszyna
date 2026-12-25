@@ -2425,6 +2425,7 @@ visible_event::run_() {
         if( targetnode == nullptr ) { continue; }
         // event effect code
         targetnode->visible( m_visible );
+        targetnode->m_shownbyevent = m_visible;
     }
 }
 

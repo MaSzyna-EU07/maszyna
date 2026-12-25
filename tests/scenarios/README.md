@@ -383,7 +383,8 @@ scenery (`#12`), and one added early in a file moves the places of all after it.
 place in the world its entry gives (`x`, `y`, `z`): one put more than 1 m from it, or on a track which
 isn't there, stays where the scenery put it, isn't coupled to the vehicles put where the snapshot has them,
 and keeps the state and the driver the scenery gave it; the isolated sections count its axles where it
-stands instead of where the snapshot has it, and the cells of the sections it moves between say so. A reader skips the entries and
+stands instead of where the snapshot has it, and the cells of the sections it moves between say so. A reader takes the versions up
+to its own (a line of the log tells of an older one), a newer one only with `--load-snapshot-force`; it skips the entries and
 keys it doesn't know, and what a snapshot doesn't have stays as the scenery made it. Every value which is
 used as an index, a count, a choice of a few or the name of something is checked as it is read: a coupler
 end other than 0 or 1, a count past what the entry lists, an index past the end of a table, a number which
@@ -1032,7 +1033,7 @@ first touch, with the whole slide.
 
 `snapshot_td_model_state` (fragment `td_model_state.scn`) takes its snapshot at 90 s, while the arm of a barrier is
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
-cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track.
+cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
