@@ -133,6 +133,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/application/screenislands.cpp"
 	"${CMAKE_SOURCE_DIR}/application/phoneserver.cpp"
 	"${CMAKE_SOURCE_DIR}/application/phonecrypto.cpp"
+	"${CMAKE_SOURCE_DIR}/application/phonepage.cpp"
 	"${CMAKE_SOURCE_DIR}/ref/tweetnacl/tweetnacl.c"
 	# the snow lying, as the weather lays it, drifts and melts it
 	"${CMAKE_SOURCE_DIR}/environment/snowcover.cpp"
@@ -256,6 +257,8 @@ if (WITH_WASM)
 	target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_wamr)
 endif()
 target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${DEPS_DIR}/doctest")
+# naclscript.h, which phonepage.cpp takes
+target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_BINARY_DIR}/generated")
 
 # the properties of the sources don't come down from the main CMakeLists.txt
 if (EU07_WARNINGS_AS_ERRORS)

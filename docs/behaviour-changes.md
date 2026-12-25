@@ -103,6 +103,12 @@ existing data.
   on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
   the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
   time, as before. Needs: nothing.
+- **The timetable and the screens of the cab on a phone or a tablet** (feat/phone-timetable). A new window of the driver mode,
+  "Mode windows" > "Phone / tablet", shows a QR code; a phone in the same local network opens it in its browser, sees the timetable
+  or a screen of the cab, and a tap there is a click on the screen. Opening the window starts a small server on port 7424
+  (`remotetimetable.port` in eu07.ini), which goes on until the simulator closes; with the window never opened nothing
+  listens. See `docs/phone-timetable.md`. Notices: whoever opens the window; the firewall may ask. Needs:
+  `lang/phone_pl.po` in the `lang` folder of the game for the Polish texts, English without it.
 - **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
   default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
   cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the

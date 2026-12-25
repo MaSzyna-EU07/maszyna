@@ -14,11 +14,15 @@ http://mozilla.org/MPL/2.0/.
 
 #include <nlohmann/json.hpp>
 
+#include <string>
+#include <string_view>
+
 namespace
 {
 
-// in pieces, as a compiler limits the length of one literal
-constexpr char const *pageHead{R"page(<!DOCTYPE html>
+// in pieces, as Visual Studio 2022 takes literals of up to 16380 bytes
+std::size_t constexpr longestLiteral{16380};
+constexpr std::string_view pageHead{R"page(<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -115,7 +119,7 @@ body.screen.solo #picture { position:fixed; inset:0; width:100%; height:100vh; h
 <button id="back">&#10005;</button>
 )page"};
 
-constexpr char const *pageScript{R"page(<script>
+constexpr std::string_view pageScript{R"page(<script>
 "use strict";
 const svgSpace = "http://www.w3.org/2000/svg";
 const byId = id => document.getElementById(id);
@@ -298,36 +302,55 @@ function touch(x, y, left, top) {
     .then(response => end(response.ok), () => end(false));
 }
 
+)page"};
+
+constexpr std::string_view pageLink{R"page(
 // one image is loaded at a time: over a slow network a newer one would cancel it, and none would ever show
 let loading = false, newest = null;
 let shownUrl = "", shownScreen = -1;
 
 function loadNewest() {
-  const picture = byId("picture");
-  if (!picture || loading || !newest) return;
+  if (loading || !newest || !byId("picture")) return;
   loading = true;
-  const done = () => { loading = false; loadNewest(); };
-  const { number, address } = newest;
+  const wanted = newest;
   newest = null;
-  fetch(address).then(response => response.ok ? response.arrayBuffer() : null).then(received => {
+  // tried again a few times: a screen where nothing changes sends no other image
+  const failed = () => {
+    loading = false;
+    if (!newest && wanted.id === screen && ++wanted.tries < 5) newest = wanted;
+    setTimeout(loadNewest, 500);
+  };
+  fetch("/screen/" + wanted.id + ".jpg?v=" + wanted.v + "&t=" + token).then(response => response.ok ? response.arrayBuffer() : null).then(received => {
     const bytes = received && unseal(new Uint8Array(received));
-    if (!bytes) { done(); return; }
+    if (!bytes) { failed(); return; }
     const made = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
-    picture.onload = () => {
-      if (shownUrl) URL.revokeObjectURL(shownUrl);
-      shownUrl = made;
-      shownScreen = number;
-      drawMirror();
-      done();
+    const loaded = new Image();
+    loaded.onload = () => {
+      loading = false;
+      if (wanted.id === screen) showImage(made, wanted.id);
+      else URL.revokeObjectURL(made);
+      loadNewest();
     };
-    picture.onerror = () => { URL.revokeObjectURL(made); done(); };
-    picture.src = made;
-  }).catch(done);
+    loaded.onerror = () => { URL.revokeObjectURL(made); failed(); };
+    loaded.src = made;
+  }).catch(failed);
+}
+
+// on the picture the page has now: it may have been drawn anew while the image was on its way
+function showImage(address, number) {
+  const before = shownUrl, picture = byId("picture");
+  shownUrl = address;
+  shownScreen = number;
+  if (picture) {
+    picture.onload = drawMirror;
+    picture.src = address;
+  }
+  if (before) URL.revokeObjectURL(before);
 }
 
 function showFrame(frame) {
   if (frame.id !== screen) return;
-  newest = { number: frame.id, address: "/screen/" + frame.id + ".jpg?v=" + frame.v + "&t=" + token };
+  newest = { id: frame.id, v: frame.v, tries: 0 };
   loadNewest();
 }
 
@@ -520,7 +543,7 @@ byId("back").onclick = () => {
 
 // the screen kept on: the wake lock of the browser where it gives one (https and localhost only), a looping video otherwise.
 // either starts only from a touch
-let awake = true, lock = null, clip = null;
+let awake = true, lock = null, asking = false, clip = null;
 try { awake = localStorage.getItem("awake") !== "no"; } catch (error) { /* private browsing */ }
 
 function keepAwake() {
@@ -532,10 +555,15 @@ function keepAwake() {
     return;
   }
   if (navigator.wakeLock) {
-    if (!lock) navigator.wakeLock.request("screen").then(made => {
+    if (lock || asking) return;
+    asking = true;
+    navigator.wakeLock.request("screen").then(made => {
+      asking = false;
+      // switched off meanwhile
+      if (!awake) { made.release(); return; }
       lock = made;
       made.addEventListener("release", () => lock = null);
-    }).catch(() => {});
+    }).catch(() => { asking = false; });
     return;
   }
   if (!clip) {
@@ -618,6 +646,8 @@ connect();
 </html>
 )page"};
 
+static_assert(pageHead.size() <= longestLiteral && pageScript.size() <= longestLiteral && pageLink.size() <= longestLiteral);
+
 } // namespace
 
 std::string PhonePage(std::string_view const scanAgain)
@@ -634,5 +664,7 @@ std::string PhonePage(std::string_view const scanAgain)
 	for (auto at{text.find('<')}; at != std::string::npos; at = text.find('<'))
 		text.replace(at, 1, "\\u003c");
 	page += "</script>\n<script>const scanAgain = " + text + ";</script>\n";
-	return page + pageScript;
+	page += pageScript;
+	page += pageLink;
+	return page;
 }

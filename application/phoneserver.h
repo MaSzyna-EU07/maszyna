@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -23,6 +24,16 @@ struct PhoneSecrets
 	std::string token;
 	// 32 bytes: the data, the images and the touches are encrypted with it, the page itself is not
 	std::string key;
+};
+
+// how long the server waits
+struct PhoneTimes
+{
+	// for the headers: short, as whoever opens a connection holds one before showing the token
+	std::chrono::milliseconds request{3000};
+	// for the game to take the touches: past it nobody drives (the editor is open, say), and a touch would come to the cab much
+	// later than it was made
+	std::chrono::milliseconds touch{1000};
 };
 
 // a touch of the image of a screen, 0 to 1 from its top left corner
@@ -52,7 +63,7 @@ class PhoneServer
 	static std::size_t constexpr mostTouches{32};
 	// listens on the first free port of port .. port + attempts - 1 (port 0: one picked by the system). throws, with the
 	// reason of every port, when none can be had. localOnly: on 127.0.0.1 alone, out of sight of the network (the tests)
-	PhoneServer(std::uint16_t port, int attempts, std::string page, bool localOnly = false, PhoneSecrets secrets = {});
+	PhoneServer(std::uint16_t port, int attempts, std::string page, bool localOnly = false, PhoneSecrets secrets = {}, PhoneTimes times = {});
 	~PhoneServer();
 	PhoneServer(PhoneServer const &) = delete;
 	PhoneServer &operator=(PhoneServer const &) = delete;
@@ -66,7 +77,7 @@ class PhoneServer
 	void PublishState(std::string json);
 	// the list of the screens, as json of one line
 	void PublishScreens(std::string json);
-	// forgets the images: the screens are others now, whatever their names
+	// forgets the images and the touches: the screens are others now, whatever their names
 	void DropFrames();
 	// a new image of the screen of this number
 	void PublishFrame(int screen, Picture picture);
@@ -79,7 +90,8 @@ class PhoneServer
 	// how many machines watch the stream of changes now
 	std::size_t Devices() const;
 	// the touches since the last call. only a device which has the key and watches the screen can make one, and each only once.
-	// none without a key
+	// none without a key. to be called all the time: left alone for PhoneTimes::touch, the server refuses touches and lets go of
+	// those it has
 	std::vector<PhoneTouch> TakeTouches();
 	// what went wrong on the thread of the server since the last call, a line each, the same thing in a row once
 	std::vector<std::string> TakeFailures();

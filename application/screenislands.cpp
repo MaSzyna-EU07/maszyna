@@ -73,20 +73,25 @@ std::vector<Part> Find(std::vector<Triangle> const &triangles)
 	return parts;
 }
 
-Image Crop(Image const &image, Part const &part)
+Cut CutOf(Part const &part, int const width, int const height)
 {
 	auto const edge = [](float const at, int const size) { return std::clamp(static_cast<int>(std::lround(at * static_cast<float>(size))), 0, size); };
-	auto const left{edge(part.left, image.width)};
-	auto const top{edge(part.top, image.height)};
+	auto const left{edge(part.left, width)};
+	auto const top{edge(part.top, height)};
+	Cut const cut{left, top, edge(part.right, width) - left, edge(part.bottom, height) - top};
+	return cut.width > 0 && cut.height > 0 ? cut : Cut{0, 0, width, height};
+}
+
+Image Crop(Image const &image, Part const &part)
+{
+	auto const cut{CutOf(part, image.width, image.height)};
 	Image result;
-	result.width = edge(part.right, image.width) - left;
-	result.height = edge(part.bottom, image.height) - top;
-	if (result.width <= 0 || result.height <= 0)
-		return image;
+	result.width = cut.width;
+	result.height = cut.height;
 	auto const row{static_cast<std::size_t>(result.width) * 4};
 	result.pixels.resize(row * result.height);
 	for (auto y{0}; y < result.height; ++y)
-		std::memcpy(result.pixels.data() + y * row, image.pixels.data() + (static_cast<std::size_t>(top + y) * image.width + left) * 4, row);
+		std::memcpy(result.pixels.data() + y * row, image.pixels.data() + (static_cast<std::size_t>(cut.top + y) * image.width + cut.left) * 4, row);
 	return result;
 }
 

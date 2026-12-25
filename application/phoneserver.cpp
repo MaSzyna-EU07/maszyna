@@ -46,14 +46,12 @@ int constexpr mostStreams{48};
 int constexpr mostPerDevice{12};
 // messages waiting for a device which doesn't take them, before it is dropped
 std::size_t constexpr longestQueue{32};
-// for the headers: short, as whoever opens a connection holds one before showing the token
-auto constexpr requestTime{std::chrono::seconds(3)};
 auto constexpr replyTime{std::chrono::seconds(10)};
 auto constexpr pingTime{std::chrono::seconds(10)};
 
 class Session;
 
-// what the sessions share, touched by the thread of the server only (devices is read by others)
+// what the sessions share. the thread of the server alone touches it, but for the atomics and what handover guards
 struct Hub
 {
 	std::string page;
@@ -75,8 +73,9 @@ struct Hub
 	std::vector<std::weak_ptr<Session>> streams;
 	std::atomic<std::size_t> devices{0};
 	int connections{0};
-	// the secret of this run, which every request has to carry; none when empty
+	// of this run; without a token every request is answered, without a key nothing is sealed
 	PhoneSecrets secrets;
+	PhoneTimes times;
 	// the number of the next thing sealed
 	std::uint64_t sealed{0};
 	std::map<std::uint32_t, int> perDevice;
@@ -94,6 +93,10 @@ struct Hub
 	// between the thread of the server and the game
 	std::mutex handover;
 	std::vector<PhoneTouch> touches;
+	// when the game last took them
+	std::chrono::steady_clock::time_point taken{std::chrono::steady_clock::now()};
+	// calls of DropFrames() whose images aren't gone yet: a touch now would be of a screen of the cab before
+	int dropping{0};
 	std::vector<std::string> failures;
 	std::string lastFailure;
 };
@@ -179,7 +182,7 @@ class Session : public std::enable_shared_from_this<Session>
 
 	void Start()
 	{
-		limit(requestTime);
+		limit(hub.times.request);
 		asio::async_read_until(socket, incoming, "\r\n\r\n", [self = shared_from_this()](asio::error_code const &error, std::size_t const length) { self->received(error, length); });
 	}
 
@@ -227,7 +230,7 @@ class Session : public std::enable_shared_from_this<Session>
 	}
 
   private:
-	void limit(std::chrono::seconds const time)
+	void limit(std::chrono::milliseconds const time)
 	{
 		deadline.expires_after(time);
 		deadline.async_wait([self = shared_from_this()](asio::error_code const &error) {
@@ -328,8 +331,10 @@ class Session : public std::enable_shared_from_this<Session>
 		replace(pageName);
 		if (false == roomFor(watchedScreen))
 		{
-			// the page is told, then the connection closes; it asks again after a while
-			Send(std::string{"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\nretry: 5000\n\n"} + hub.Event("full", hub.fullNote));
+			// the page is told, with the texts of its buttons and the screens to pick from, then the connection closes; it asks again
+			// after a while
+			Send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\nretry: 5000\n\n" +
+			     hub.Event("timetable", hub.timetable) + hub.Event("screens", hub.screens) + hub.Event("full", hub.fullNote));
 			return;
 		}
 		screen = watchedScreen;
@@ -414,7 +419,7 @@ bool Hub::Touch(std::string_view const message)
 	if (session == nullptr || session->Screen() < 0 || numberOf(json, "screen") != session->Screen() || frames[session->Screen()].jpeg.empty() || false == session->Advance(numberOf(json, "n")))
 		return false;
 	std::scoped_lock lock{handover};
-	if (touches.size() >= PhoneServer::mostTouches)
+	if (dropping > 0 || touches.size() >= PhoneServer::mostTouches || std::chrono::steady_clock::now() - taken > times.touch)
 		return false;
 	touches.emplace_back(session->Screen(), static_cast<float>(x), static_cast<float>(y));
 	return true;
@@ -551,9 +556,10 @@ struct PhoneServer::State
 	}
 };
 
-PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::string page, bool const localOnly, PhoneSecrets secrets) : impl{std::make_unique<State>()}
+PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::string page, bool const localOnly, PhoneSecrets secrets, PhoneTimes const times) : impl{std::make_unique<State>()}
 {
 	impl->hub.secrets = std::move(secrets);
+	impl->hub.times = times;
 	auto const address{localOnly ? asio::ip::address_v4::loopback() : asio::ip::address_v4::any()};
 	impl->hub.page = std::move(page);
 	auto listening{false};
@@ -643,7 +649,16 @@ void PhoneServer::PublishScreens(std::string json)
 
 void PhoneServer::DropFrames()
 {
-	asio::post(impl->context, [state = impl.get()] { state->hub.frames = {}; });
+	{
+		std::scoped_lock lock{impl->hub.handover};
+		impl->hub.touches.clear();
+		++impl->hub.dropping;
+	}
+	asio::post(impl->context, [state = impl.get()] {
+		state->hub.frames = {};
+		std::scoped_lock lock{state->hub.handover};
+		--state->hub.dropping;
+	});
 }
 
 void PhoneServer::PublishFrame(int const screen, Picture picture)
@@ -681,8 +696,12 @@ std::size_t PhoneServer::Devices() const
 
 std::vector<PhoneTouch> PhoneServer::TakeTouches()
 {
+	auto const now{std::chrono::steady_clock::now()};
 	std::scoped_lock lock{impl->hub.handover};
-	return std::exchange(impl->hub.touches, {});
+	auto touches{std::exchange(impl->hub.touches, {})};
+	if (now - std::exchange(impl->hub.taken, now) > impl->hub.times.touch)
+		touches.clear();
+	return touches;
 }
 
 std::vector<std::string> PhoneServer::TakeFailures()

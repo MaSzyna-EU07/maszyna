@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/phonecrypto.h"
 #include "application/phonepage.h"
 #include "application/timetablesnapshot.h"
-#include "ref/qrcodegen/qrcodegen.hpp"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
@@ -43,9 +42,8 @@ auto constexpr listTime{std::chrono::seconds(5)};
 auto constexpr hintTime{std::chrono::seconds(20)};
 
 // the code drawn as squares, black on white with the quiet zone around it, so that it needs no texture of a renderer
-void drawCode(std::string const &text)
+void drawCode(qrcodegen::QrCode const &code)
 {
-	auto const code{qrcodegen::QrCode::encodeText(text.c_str(), qrcodegen::QrCode::Ecc::MEDIUM)};
 	int constexpr quiet{4};
 	auto const module{std::max(3.f, std::round(5.f * Global.ui_scale))};
 	auto const side{(code.getSize() + 2 * quiet) * module};
@@ -88,14 +86,16 @@ void PhonePanel::update()
 	auto const now{std::chrono::steady_clock::now()};
 	if (is_open && now - listed >= listTime)
 		refreshAddresses();
-	// a device which has just come waits for the next look; nothing is made for nobody
-	if (server->Devices() > 0 && now - published >= publishTime)
-		publish();
-	if (now - drawn >= screenTime)
-		publishScreens();
+	// before the look at the cab: these are of the screens the phones have been shown
 	takeTouches();
-	for (auto const &failure : server->TakeFailures())
-		ErrorLog(std::format("phone view: {}", failure));
+	// always: a program which reads /api/timetable.json isn't among the devices
+	if (now - published >= publishTime)
+		publish();
+	// a device which has just come waits for the next look; the cab isn't looked at for nobody
+	if ((is_open || server->Devices() > 0) && now - drawn >= screenTime)
+		publishScreens();
+	for (auto const &reason : server->TakeFailures())
+		ErrorLog(std::format("phone view: {}", reason));
 }
 
 void PhonePanel::takeTouches()
@@ -123,8 +123,8 @@ void PhonePanel::start()
 		server = std::make_unique<PhoneServer>(port, portAttempts, PhonePage(STR("Scan the QR code shown by the simulator again.")), false, secrets);
 		server->PublishFullNote(nlohmann::json(STR("Three devices already watch this. Pick another screen or wait.")).dump());
 		for (auto const &reason : server->Rejected())
-			WriteLog(std::format("phone timetable: can't listen on {}", reason));
-		WriteLog(std::format("phone timetable: listening on port {}", server->Port()));
+			WriteLog(std::format("phone view: can't listen on {}", reason));
+		WriteLog(std::format("phone view: listening on port {}", server->Port()));
 		started = std::chrono::steady_clock::now();
 		refreshAddresses();
 		publish();
@@ -132,7 +132,7 @@ void PhonePanel::start()
 	catch (std::exception const &error)
 	{
 		failure = error.what();
-		ErrorLog(std::format("phone timetable: can't start: {}", failure));
+		ErrorLog(std::format("phone view: can't start: {}", failure));
 	}
 }
 
@@ -255,12 +255,18 @@ void PhonePanel::renderAddress()
 		ImGui::EndCombo();
 	}
 	auto const address{std::format("http://{}:{}/{}", addresses[chosen].ip, server->Port(), showScreen ? "ekran" : "rozklad")};
-	// the token and the key are only in the code and in what is copied, not written out: a screenshot or a stream of the
-	// game mustn't be enough to read them off. after the '#' goes what the browser keeps to itself
+	// the token and the key are only in the code and in what is copied: written out they would be long, and of no use to anybody
+	// typing. the code holds them, so whoever sees it, on a stream of the game too, gets in. after the '#' goes what the browser
+	// keeps to itself
 	auto url{address};
 	url += showScreen ? std::format("?n={}&t={}", chosenScreen + 1, secrets.token) : std::format("?t={}", secrets.token);
 	url += "#k=" + phone_crypto::Hex(secrets.key);
-	drawCode(url);
+	if (false == code.has_value() || codedUrl != url)
+	{
+		code.emplace(qrcodegen::QrCode::encodeText(url.c_str(), qrcodegen::QrCode::Ecc::MEDIUM));
+		codedUrl = url;
+	}
+	drawCode(*code);
 	ImGui::TextUnformatted(address.c_str());
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Copy")))

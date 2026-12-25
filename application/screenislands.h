@@ -44,6 +44,17 @@ using Triangle = std::array<glm::vec2, 3>;
 // the left
 std::vector<Part> Find(std::vector<Triangle> const &triangles);
 
+// the pixels of a part of an image
+struct Cut
+{
+	int left{0};
+	int top{0};
+	int width{0};
+	int height{0};
+};
+// the whole image when the part is less than a pixel
+Cut CutOf(Part const &part, int width, int height);
+
 // the image cut to the part
 Image Crop(Image const &image, Part const &part);
 

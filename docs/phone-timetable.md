@@ -6,7 +6,8 @@ internet. The one thing a phone sends to the game is a touch of a screen of the 
 
 - Port 7424, or the next free one up to 7433. `remotetimetable.port <number>` in `eu07.ini` asks for another. The window shows
   the port in use.
-- The server goes on until the simulator closes, the window closed or not. In the editor it still answers, with the last data.
+- The server goes on until the simulator closes, the window closed or not. In the editor it still answers, with the last data,
+  and takes no touches.
 - Only peers with private, link-local or loopback IPv4 addresses are answered. Plain http: for a home network.
 - Addresses answered: `/`, `/rozklad` and `/ekran` (the page), `/events` (the stream of changes), `/screen/<number>.jpg`,
   `/api/timetable.json` (for other programs, encrypted as the rest) and `POST /touch`. Everything else is 404, without the
@@ -49,9 +50,11 @@ The screens of a cab are drawn only while the camera is in it. With the camera o
   bookmark or home screen icon stops working after a restart: scan the code again.
 - At most 3 devices watch one screen, or the timetable, at once. The next one is told so and gets in when one leaves.
 - At most 48 streams and 12 connections of one address, so that pages and images can always be fetched.
+- Whoever sees the QR code gets in: don't show the window on a stream of the game.
 - The data, the images and the touches are encrypted (TweetNaCl, XSalsa20-Poly1305) with a key of 32 bytes, new at every start. It
   stands after the `#` of the address of the QR code, which a browser never sends. Who listens to the network sees the
-  token and the page, not the timetable or the screens.
+  token and the page, not the timetable or the screens. With the token they can take up the places of the devices, or
+  break the stream of one again and again, but neither see nor touch anything.
 - A touch carries a secret of the stream of the device and a growing number, both encrypted: one heard on the network can't be
   sent again, and only a device which watches the screen can touch it.
 - It does not protect against someone who can change the traffic: the page comes over http and could be swapped for one

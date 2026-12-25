@@ -13,11 +13,13 @@ http://mozilla.org/MPL/2.0/.
 #include "application/phoneserver.h"
 #include "application/screensnapshot.h"
 #include "application/uilayer.h"
+#include "ref/qrcodegen/qrcodegen.hpp"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -59,6 +61,9 @@ class PhonePanel : public ui_panel
 	std::vector<std::string> screenNames;
 	// the secrets of this run of the server, parts of the address of the QR code
 	PhoneSecrets secrets;
+	// the address the QR code was made of, and the code: made again only for another address
+	std::string codedUrl;
+	std::optional<qrcodegen::QrCode> code;
 	screen_snapshot::Monitors monitors;
 	// the screens watched at the last look, and the image of each sent last
 	std::uint64_t watched{0};

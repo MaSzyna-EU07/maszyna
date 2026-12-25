@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/screensnapshot.h"
 
 #include "model/Model3d.h"
-#include "rendering/renderer.h"
+#include "rendering/common/uvtriangles.h"
 #include "scripting/PyInt.h"
 #include "scripting/scriptscreens.h"
 #include "simulation/simulation.h"
@@ -21,8 +21,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <nlohmann/json.hpp>
 
-#include <cstring>
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <format>
 #include <mutex>
 #include <stdexcept>
@@ -34,20 +35,22 @@ namespace
 // sharp enough for the small print of a screen, at a tenth of the raw size
 int constexpr quality{85};
 
-// the python screens come bottom row first, 4 bytes a pixel
-bool copyPython(python_rt &target, std::uint64_t &serial, screen_islands::Image &image)
+// the python screens come bottom row first, 4 bytes a pixel. only the part is copied: several monitors may be on one image
+bool copyPython(python_rt &target, screen_islands::Part const &part, std::uint64_t &serial, screen_islands::Image &image)
 {
 	std::scoped_lock lock{target.mutex};
 	auto const drawn{static_cast<std::uint64_t>(target.timestamp.time_since_epoch().count())};
-	auto const row{static_cast<std::size_t>(target.width) * 4};
-	if (drawn == serial || target.width <= 0 || target.height <= 0 || target.image.size() < row * target.height)
+	auto const whole{static_cast<std::size_t>(target.width) * 4};
+	if (drawn == serial || target.width <= 0 || target.height <= 0 || target.image.size() < whole * target.height)
 		return false;
 	serial = drawn;
-	image.width = target.width;
-	image.height = target.height;
-	image.pixels.resize(row * target.height);
-	for (auto y{0}; y < target.height; ++y)
-		std::memcpy(image.pixels.data() + y * row, target.image.data() + (target.height - 1 - y) * row, row);
+	auto const cut{screen_islands::CutOf(part, target.width, target.height)};
+	auto const row{static_cast<std::size_t>(cut.width) * 4};
+	image.width = cut.width;
+	image.height = cut.height;
+	image.pixels.resize(row * cut.height);
+	for (auto y{0}; y < cut.height; ++y)
+		std::memcpy(image.pixels.data() + y * row, target.image.data() + (target.height - 1 - cut.top - y) * whole + static_cast<std::size_t>(cut.left) * 4, row);
 	return true;
 }
 
@@ -55,29 +58,9 @@ bool copyPython(python_rt &target, std::uint64_t &serial, screen_islands::Image 
 std::vector<screen_islands::Triangle> trianglesOf(TModel3d const &model, material_handle const material)
 {
 	std::vector<screen_islands::Triangle> triangles;
-	std::vector<TSubModel const *> pending{model.Root};
-	while (false == pending.empty())
-	{
-		auto const *submodel{pending.back()};
-		pending.pop_back();
-		if (submodel == nullptr)
-			continue;
-		pending.push_back(submodel->Next);
-		pending.push_back(submodel->Child);
-		auto const handle{submodel->m_geometry.handle};
-		if (submodel->GetMaterial() != material || (handle.bank == 0 && handle.chunk == 0))
-			continue;
-		auto const &vertices{GfxRenderer->Vertices(handle)};
-		auto const &indices{GfxRenderer->Indices(handle)};
-		auto const count{indices.empty() ? vertices.size() : indices.size()};
-		for (std::size_t corner = 0; corner + 2 < count; corner += 3)
-		{
-			screen_islands::Triangle triangle;
-			for (std::size_t i = 0; i < 3; ++i)
-				triangle[i] = vertices[indices.empty() ? corner + i : indices[corner + i]].texture;
-			triangles.push_back(triangle);
-		}
-	}
+	gfx::VisitSubmodels(model.Root, [material, &triangles](TSubModel const *submodel) {
+		gfx::ForEachUvTriangle(submodel, material, [&triangles](std::array<glm::vec3, 3> const &, screen_islands::Triangle const &uvs) { triangles.push_back(uvs); });
+	});
 	return triangles;
 }
 
@@ -121,7 +104,7 @@ std::vector<Monitor> const &Monitors::Current()
 		for (auto const &screen : screens)
 			addMonitors(monitors, screen);
 		for (auto const &monitor : monitors)
-			WriteLog(std::format("phone screens: \"{}\" at {:.3f} {:.3f} {:.3f} {:.3f}", monitor.name, monitor.part.left, monitor.part.top, monitor.part.right, monitor.part.bottom));
+			WriteLog(std::format("phone view: screen \"{}\" at {:.3f} {:.3f} {:.3f} {:.3f}", monitor.name, monitor.part.left, monitor.part.top, monitor.part.right, monitor.part.bottom));
 	}
 	return monitors;
 }
@@ -139,9 +122,9 @@ std::function<std::string()> Take(Monitor const &monitor, std::uint64_t &serial)
 	if (auto const python{monitor.python.lock()})
 	{
 		screen_islands::Image image;
-		if (false == copyPython(*python, serial, image))
+		if (false == copyPython(*python, monitor.part, serial, image))
 			return {};
-		return [whole = std::move(image), part = monitor.part] { return jpegOf(screen_islands::Crop(whole, part)); };
+		return [shown = std::move(image)] { return jpegOf(shown); };
 	}
 	script_screens::post_image image;
 	std::vector<script_screens::post_step> steps;
