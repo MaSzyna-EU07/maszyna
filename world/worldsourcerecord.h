@@ -169,6 +169,8 @@ struct Type {
 	// its words are split at the white space alone, not at ';' too: a section the game reads past, whose ';' belong to the author's prose
 	// (its checker reads the words so too)
 	bool wholeWords{false};
+	// the oldest layout this build reads: the values of an older one don't mean the same any more
+	std::uint32_t oldest{1};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
@@ -310,6 +312,13 @@ std::string Make(Type const &type, std::string_view statement, std::string_view 
 // the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
 // optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
 std::string Check(Record const &record);
+// the check of one field of a record or of a group, as Check() makes it: for an editor which shows the fault at its field
+std::string CheckField(Field const &field, Value const &value);
+// whether a group takes a member of it: some go with a choice of the group alone (the chance with a condition of probability, the values
+// of an attribute of a track), and are left out of the statement with another one. for an editor of the fields: it shows those taken,
+// and gives the needed ones a value
+enum class MemberUse : std::uint8_t { unused, optional, needed };
+MemberUse UseOf(Field const &group, Group const &values, std::size_t member);
 // the first part of it: the fields alone, for a loader which makes its object of them
 std::string CheckFields(Record const &record);
 // the names a record refers to, each with what it names (Field::refers)

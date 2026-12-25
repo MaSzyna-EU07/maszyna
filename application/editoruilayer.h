@@ -152,6 +152,8 @@ class editor_ui : public ui_layer
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	// told of each change of a model made in the inspector, see itemproperties_panel::onChange
 	void OnModelChange(std::function<void(TAnimModel &, std::string const &)> Change) { m_itempropertiespanel.onChange = std::move(Change); }
+	// the fields of the selected element for its card, the same ones the inspector has
+	bool RenderCardFields() { return m_itempropertiespanel.RenderCardFields(); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
 	void set_model_focus(std::function<void(glm::dvec3 const &, double)> Focus) { m_modelpanel.focus = std::move(Focus); }
 	// the window of an EU07M model shows its own gizmo, of the node picked in it, in place of the one of the editor
@@ -342,6 +344,9 @@ class editor_ui : public ui_layer
 	void scene_rebuild();
 	void scene_row(std::size_t const Entry);
 	void render_menu_contents() override;
+	bool f10_asks_to_quit() const override { return false; }
+	// the buttons of the window at the right end of the menu bar: minimise, full screen or back, close
+	void render_window_buttons();
 	// the entry of a menu for a command of the table, drawn and run by the editor mode
 	void command_item(editor_commands::command const Id) const;
 	void render_windows_entries();

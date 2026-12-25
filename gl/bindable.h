@@ -21,7 +21,7 @@ namespace gl
             if (active == this)
                 return;
             active = this;
-            T::bind(*static_cast<T*>(active));
+            T::bind(static_cast<T*>(active)->Handle());
         }
         static void unbind()
         {

@@ -165,7 +165,7 @@ protected:
 
     struct event_conditions {
         unsigned int flags { 0 };
-        float probability { 0.0 }; // used by conditional_probability
+        float chance { 0.0 }; // used by conditional_probability
         double memcompare_value1 { 0.0 }; // used by conditional_memcompare
         double memcompare_value2 { 0.0 }; // used by conditional_memcompare
         std::string memcompare_text; // used by conditional_memcompare

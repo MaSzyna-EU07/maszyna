@@ -59,27 +59,28 @@ void trainingcard_panel::save_thread_func()
 	std::fstream temp("reports/" + recording_timestamp + ".html", std::ios_base::out | std::ios_base::binary);
 	std::fstream input("report_template.html", std::ios_base::in | std::ios_base::binary);
 
+	// the texts are buffers of a set size (clear()), written up to their end and not with the zeros after it
 	std::string in_line;
 	while (std::getline(input, in_line))
 	{
 		const std::string magic("{{CONTENT}}");
 		if (in_line.compare(0, magic.size(), magic) == 0)
 		{
-			temp << "<div><b>Miejsce: </b>" << (std::string(place.c_str())) << "</div><br />\n";
+			temp << "<div><b>Miejsce: </b>" << place.c_str() << "</div><br />\n";
 			temp << "<div><b>Data: </b>" << date << "</div><br />\n";
 			temp << "<div><b>Czas: </b>" << from << " - " << to << "</div><br />\n";
-			temp << "<div><b>Imię (imiona) i nazwisko szkolonego: </b>" << trainee_name << "</div><br />\n";
-			temp << "<div><b>Data urodzenia: </b>" << trainee_birthdate << "</div><br />\n";
-			temp << "<div><b>Firma: </b>" << trainee_company << "</div><br />\n";
-			temp << "<div><b>Imię i nazwisko instruktora: </b>" << instructor_name << "</div><br />\n";
-			temp << "<div><b>Odcinek trasy: </b>" << track_segment << "</div><br />\n";
+			temp << "<div><b>Imię (imiona) i nazwisko szkolonego: </b>" << trainee_name.c_str() << "</div><br />\n";
+			temp << "<div><b>Data urodzenia: </b>" << trainee_birthdate.c_str() << "</div><br />\n";
+			temp << "<div><b>Firma: </b>" << trainee_company.c_str() << "</div><br />\n";
+			temp << "<div><b>Imię i nazwisko instruktora: </b>" << instructor_name.c_str() << "</div><br />\n";
+			temp << "<div><b>Odcinek trasy: </b>" << track_segment.c_str() << "</div><br />\n";
 			if (distance > 0.0f)
 				temp << "<div><b>Przebyta odległość: </b>" << std::round(distance) << " km</div><br />\n";
-			temp << "<div><b>Uwagi: </b><br />" << remarks << "</div>\n";
+			temp << "<div><b>Uwagi: </b><br />" << remarks.c_str() << "</div>\n";
 		}
 		else
 		{
-			temp << in_line;
+			temp << in_line << '\n';
 		}
 	}
 

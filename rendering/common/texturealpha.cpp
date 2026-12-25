@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace gfx
 {
@@ -44,7 +45,7 @@ bool bc1_kept(std::uint8_t const *Block)
 	for (std::size_t row = 4; row < 8; ++row)
 	{
 		// both bits of a 2 bit index set: the index 3
-		if ((Block[row] & (Block[row] >> 1) & 0x55u) != 0)
+		if (std::byte const indices{Block[row]}; (indices & (indices >> 1) & std::byte{0x55}) != std::byte{0})
 		{
 			return false;
 		}
@@ -57,7 +58,7 @@ bool bc2_kept(std::uint8_t const *Block)
 {
 	for (std::size_t byte = 0; byte < 8; ++byte)
 	{
-		if ((Block[byte] & 0x88u) != 0x88u)
+		if ((std::byte{Block[byte]} & std::byte{0x88}) != std::byte{0x88})
 		{
 			return false;
 		}
@@ -147,7 +148,7 @@ bool bc7_kept(std::uint8_t const *Block)
 		return false;
 	}
 	unsigned mode{0};
-	while ((Block[0] & (1u << mode)) == 0)
+	while ((std::byte{Block[0]} & (std::byte{1} << mode)) == std::byte{0})
 	{
 		++mode;
 	}

@@ -128,6 +128,20 @@ void chain_switch_pieces( TTrack &Track, std::size_t const Index ) {
     Track.SwitchExtension->Segments[ Index ]->InitChain( std::move( chain ) );
 }
 
+// the word of the scenery for the surroundings of a track
+char const *environment_word( TEnvironmentType const Environment ) {
+
+    switch( Environment ) {
+        case e_flat: return "flat";
+        case e_bridge: return "bridge";
+        case e_tunnel: return "tunnel";
+        case e_bank: return "bank";
+        case e_canyon: return "canyon";
+        case e_mountains: return "mountains";
+        default: return "none";
+    }
+}
+
 } // namespace
 
 TTrack::profiles_array TTrack::m_profiles;
@@ -160,9 +174,7 @@ TSwitchExtension::TSwitchExtension(TTrack *owner, int const what)
                       std::make_shared<TSegment>(owner) :
                       nullptr; // z punktu 3 do 2              2       2            1       1
 }
-TSwitchExtension::~TSwitchExtension()
-{ // nie ma nic do usuwania
-}
+TSwitchExtension::~TSwitchExtension() = default;
 TIsolated::TIsolated(std::string const &n, TIsolated *i) :
                                 asName( n ),   pNext( i )
 {
@@ -427,15 +439,12 @@ void TTrack::ConnectPrevNext(TTrack *pTrack, int typ)
         iPrevDirection = typ | 1; // 1:zwykły lub pierwszy zwrotnicy, 3:drugi zwrotnicy
         pTrack->trNext = this;
         pTrack->iNextDirection = 0;
-        if (m_visible)
-            if (pTrack->m_visible)
-                if (eType == tt_Normal) // jeśli łączone są dwa normalne
-                    if (pTrack->eType == tt_Normal)
-                        if (fTrackWidth != pTrack->fTrackWidth // Ra: jeśli kolejny ma inne wymiary
-                            ||
-                            fTexHeight1 != pTrack->fTexHeight1 ||
-                            fTexWidth != pTrack->fTexWidth || fTexSlope != pTrack->fTexSlope)
-                            pTrack->iTrapezoid |= 2; // to rysujemy potworka
+        if (m_visible && pTrack->m_visible &&
+            eType == tt_Normal && pTrack->eType == tt_Normal && // jeśli łączone są dwa normalne
+            (fTrackWidth != pTrack->fTrackWidth || // Ra: jeśli kolejny ma inne wymiary
+             fTexHeight1 != pTrack->fTexHeight1 ||
+             fTexWidth != pTrack->fTexWidth || fTexSlope != pTrack->fTexSlope))
+            pTrack->iTrapezoid |= 2; // to rysujemy potworka
     }
 }
 void TTrack::ConnectNextPrev(TTrack *pTrack, int typ)
@@ -447,15 +456,12 @@ void TTrack::ConnectNextPrev(TTrack *pTrack, int typ)
         iNextDirection = pTrack->eType == tt_Switch ? 0 : typ & 2;
         pTrack->trPrev = this;
         pTrack->iPrevDirection = 1;
-        if (m_visible)
-            if (pTrack->m_visible)
-                if (eType == tt_Normal) // jeśli łączone są dwa normalne
-                    if (pTrack->eType == tt_Normal)
-                        if (fTrackWidth != pTrack->fTrackWidth // Ra: jeśli kolejny ma inne wymiary
-                            ||
-                            fTexHeight1 != pTrack->fTexHeight1 ||
-                            fTexWidth != pTrack->fTexWidth || fTexSlope != pTrack->fTexSlope)
-                            iTrapezoid |= 2; // to rysujemy potworka
+        if (m_visible && pTrack->m_visible &&
+            eType == tt_Normal && pTrack->eType == tt_Normal && // jeśli łączone są dwa normalne
+            (fTrackWidth != pTrack->fTrackWidth || // Ra: jeśli kolejny ma inne wymiary
+             fTexHeight1 != pTrack->fTexHeight1 ||
+             fTexWidth != pTrack->fTexWidth || fTexSlope != pTrack->fTexSlope))
+            iTrapezoid |= 2; // to rysujemy potworka
     }
 }
 void TTrack::ConnectNextNext(TTrack *pTrack, int typ)
@@ -489,13 +495,8 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         eType = tt_Switch;
         iCategoryFlag = 1;
     }
-    else if (str == "turn")
-    { // Ra: to jest obrotnica
-        eType = tt_Table;
-        iCategoryFlag = 1;
-    }
-    else if (str == "table")
-    { // Ra: obrotnica, przesuwnica albo wywrotnica
+    else if (str == "turn" || str == "table")
+    { // Ra: "turn" to jest obrotnica, "table" obrotnica, przesuwnica albo wywrotnica
         eType = tt_Table;
         iCategoryFlag = 1;
     }
@@ -618,10 +619,9 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         else if (str == "velocity")
         {
             fVelocity = attribute.number; //*0.28; McZapkie-010602
-            if (SwitchExtension) // jeśli tor ruchomy
-                if (std::abs(fVelocity) >= 1.0) //żeby zero nie ograniczało dożywotnio
-                    // zapamiętanie głównego ograniczenia; a np. -40 ogranicza tylko na bok
-                    SwitchExtension->fVelocity = static_cast<float>(fVelocity);
+            if (SwitchExtension && std::abs(fVelocity) >= 1.0) // jeśli tor ruchomy, żeby zero nie ograniczało dożywotnio
+                // zapamiętanie głównego ograniczenia; a np. -40 ogranicza tylko na bok
+                SwitchExtension->fVelocity = static_cast<float>(fVelocity);
         }
         else if (str == "velocitystraight")
         { // the limit of the main path of a switch, world/switchspeed.h
@@ -747,7 +747,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
             auto modelpath { attribute.word };
 
             if( frequency <= 0.01f ) {
-                ErrorLog( "Bad track: invalid sleepermodel frequency (" + std::to_string( frequency ) + ") for track \"" + m_name + "\"" );
+                ErrorLog( std::format( R"(Bad track: invalid sleepermodel frequency ({:f}) for track "{}")", frequency, m_name ) );
             }
             else {
                 replace_slashes( modelpath );
@@ -937,18 +937,15 @@ void TTrack::init_segments( bool const Initial ) {
         { // SwitchExtension=new TSwitchExtension(this,1); //dodatkowe zmienne dla obrotnicy
             SwitchExtension->Segments[0]->Init(p1, p2, segsize, r1, r2 ); // kopia oryginalnego toru
         }
-        else if (iCategoryFlag & 2)
-            if (m_material1 && fTexLength)
-            { // dla drogi trzeba ustalić proporcje boków nawierzchni
-                auto const &texture1 { GfxRenderer->Texture( GfxRenderer->Material( m_material1 )->GetTexture(0) ) };
-                if( texture1.get_height() > 0 ) {
-                    fTexRatio1 = static_cast<float>( texture1.get_width() ) / static_cast<float>( texture1.get_height() ); // proporcja boków
-                }
-                auto const &texture2 { GfxRenderer->Texture( GfxRenderer->Material( m_material2 )->GetTexture(0) ) };
-                if( texture2.get_height() > 0 ) {
-                    fTexRatio2 = static_cast<float>( texture2.get_width() ) / static_cast<float>( texture2.get_height() ); // proporcja boków
-                }
+        else if ((iCategoryFlag & 2) && m_material1 && fTexLength != 0.f)
+        { // dla drogi trzeba ustalić proporcje boków nawierzchni
+            if( auto const &texture1 { GfxRenderer->Texture( GfxRenderer->Material( m_material1 )->GetTexture(0) ) }; texture1.get_height() > 0 ) {
+                fTexRatio1 = static_cast<float>( texture1.get_width() ) / static_cast<float>( texture1.get_height() ); // proporcja boków
             }
+            if( auto const &texture2 { GfxRenderer->Texture( GfxRenderer->Material( m_material2 )->GetTexture(0) ) }; texture2.get_height() > 0 ) {
+                fTexRatio2 = static_cast<float>( texture2.get_width() ) / static_cast<float>( texture2.get_height() ); // proporcja boków
+            }
+        }
         break;
     }
     case tt_Cross: {
@@ -983,14 +980,12 @@ void TTrack::init_segments( bool const Initial ) {
             // na przechyłce doliczyć jeszcze pół przechyłki?
         }
 
-        if( eType != tt_Cross ) {
-            // dla skrzyżowań muszą być podane kontrolne
-			// length2 is better than length for comparing because it does not require sqrt function
-            if( straightened( p1, cp1, p2 ) ) {
-                // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-				cp2 = glm::dvec3(0, 0, 0);
-				cp1 = cp2;
-            }
+        // dla skrzyżowań muszą być podane kontrolne
+        // length2 is better than length for comparing because it does not require sqrt function
+        if( eType != tt_Cross && straightened( p1, cp1, p2 ) ) {
+            // "prostowanie" prostych z kontrolnymi, dokładność 2cm
+            cp2 = glm::dvec3(0, 0, 0);
+            cp1 = cp2;
         }
 
         if( fRadiusTable[ 0 ] != 0 ) {
@@ -1048,14 +1043,12 @@ void TTrack::init_segments( bool const Initial ) {
             // na przechyłce doliczyć jeszcze pół przechyłki?
         }
 
-        if( eType != tt_Cross ) {
-            // dla skrzyżowań muszą być podane kontrolne
-			// length2 is better than length for comparing because it does not require sqrt function
-            if( straightened( p3, cp3, p4 ) ) {
-                // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-				cp4 = glm::dvec3(0, 0, 0);
-				cp3 = cp4;
-            }
+        // dla skrzyżowań muszą być podane kontrolne
+        // length2 is better than length for comparing because it does not require sqrt function
+        if( eType != tt_Cross && straightened( p3, cp3, p4 ) ) {
+            // "prostowanie" prostych z kontrolnymi, dokładność 2cm
+            cp4 = glm::dvec3(0, 0, 0);
+            cp3 = cp4;
         }
 
         if( fRadiusTable[ 1 ] != 0 ) {
@@ -1155,14 +1148,14 @@ bool TTrack::AssignEvents() {
         { "event1", &m_events1 }, { "eventall1", &m_events1all },
         { "event2", &m_events2 }, { "eventall2", &m_events2all } };
 
-    for( auto &eventsequence : eventsequences ) {
-        for( auto &event : *eventsequence.second ) {
-            event.second = simulation::Events.FindEvent( event.first );
-            if( event.second != nullptr ) {
+    for( auto &[keyword, sequence] : eventsequences ) {
+        for( auto &[eventname, event] : *sequence ) {
+            event = simulation::Events.FindEvent( eventname );
+            if( event != nullptr ) {
                 m_events = true;
             }
             else {
-                ErrorLog( "Bad track: " + ( m_name.empty() ? "unnamed track" : "\"" + m_name + "\"" ) + " can't find assigned event \"" + event.first + "\"" );
+                ErrorLog( "Bad track: " + ( m_name.empty() ? "unnamed track" : "\"" + m_name + "\"" ) + " can't find assigned event \"" + eventname + "\"" );
                 lookupfail = true;
             }
         }
@@ -1172,11 +1165,11 @@ bool TTrack::AssignEvents() {
     if (auto const trackname { name() }; Global.iHiddenEvents & 1
      && false == trackname.empty() ) {
         // jeśli podana jest nazwa torów, można szukać eventów skojarzonych przez nazwę
-        for( auto &eventsequence : eventsequences ) {
-            auto *event = simulation::Events.FindEvent( trackname + ':' + eventsequence.first );
+        for( auto &[keyword, sequence] : eventsequences ) {
+            auto *event = simulation::Events.FindEvent( trackname + ':' + keyword );
             if( event != nullptr ) {
                 // HACK: auto-associated events come with empty lookup string, to avoid including them in the text format export
-                eventsequence.second->emplace_back( "", event );
+                sequence->emplace_back( "", event );
                 m_events = true;
             }
         }
@@ -1200,19 +1193,19 @@ bool TTrack::AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEvent
 
 void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Owner ) const {
 
-    for( auto const &event : Events ) {
-        if( event.second != nullptr ) {
-            simulation::Events.AddToQuery( event.second, Owner );
+    for( auto const &[eventname, event] : Events ) {
+        if( event != nullptr ) {
+            simulation::Events.AddToQuery( event, Owner );
         }
     }
 }
 
 void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit ) const {
 
-    for( auto const &event : Events ) {
-        if( event.second != nullptr
-         && event.second->m_delay <= Delaylimit ) {
-            simulation::Events.AddToQuery( event.second, Owner );
+    for( auto const &[eventname, event] : Events ) {
+        if( event != nullptr
+         && event->m_delay <= Delaylimit ) {
+            simulation::Events.AddToQuery( event, Owner );
         }
     }
 }
@@ -1246,15 +1239,11 @@ bool TTrack::AddDynamicObject(TDynamicObject *Dynamic)
         Dynamic->MyTrack = nullptr; // trzeba by to uzależnić od kierunku ruchu...
         return true;
     }
-    if( Global.iMultiplayer ) {
-        // jeśli multiplayer
-        if( true == Dynamics.empty() ) {
-            // pierwszy zajmujący
-            if( m_name != "none" ) {
-                // przekazanie informacji o zajętości toru
-                multiplayer::WyslijString( m_name, 8 );
-            }
-        }
+    if( Global.iMultiplayer // jeśli multiplayer
+     && true == Dynamics.empty() // pierwszy zajmujący
+     && m_name != "none" ) {
+        // przekazanie informacji o zajętości toru
+        multiplayer::WyslijString( m_name, 8 );
     }
     if( Dynamics.empty() ) {
         // a train comes onto the track, which can buckle under it in the heat
@@ -1271,17 +1260,12 @@ bool TTrack::AddDynamicObject(TDynamicObject *Dynamic)
 
 const int numPts = 4;
 
-bool TTrack::CheckDynamicObject(TDynamicObject *Dynamic) const
+bool TTrack::CheckDynamicObject(TDynamicObject const *Dynamic) const
 { // sprawdzenie, czy pojazd jest przypisany do toru
-    for( auto dynamic : Dynamics ) {
-        if( dynamic == Dynamic ) {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::any_of( Dynamics, [ Dynamic ]( TDynamicObject const *dynamic ) { return dynamic == Dynamic; } );
 };
 
-bool TTrack::RemoveDynamicObject(TDynamicObject *Dynamic)
+bool TTrack::RemoveDynamicObject(TDynamicObject const *Dynamic)
 { // usunięcie pojazdu z listy przypisanych do toru
     bool result = false;
     if( *Dynamics.begin() == Dynamic ) {
@@ -1311,15 +1295,11 @@ bool TTrack::RemoveDynamicObject(TDynamicObject *Dynamic)
         // the head of a train leaving the track the pass was drawn to buckle
         buckle_pass_leave();
     }
-    if( Global.iMultiplayer ) {
-        // jeśli multiplayer
-        if( true == Dynamics.empty() ) {
-            // jeśli już nie ma żadnego
-            if( m_name != "none" ) {
-                // przekazanie informacji o zwolnieniu toru
-                multiplayer::WyslijString( m_name, 9 );
-            }
-        }
+    if( Global.iMultiplayer // jeśli multiplayer
+     && true == Dynamics.empty() // jeśli już nie ma żadnego
+     && m_name != "none" ) {
+        // przekazanie informacji o zwolnieniu toru
+        multiplayer::WyslijString( m_name, 9 );
     }
     
     return result;
@@ -1331,18 +1311,17 @@ bool TTrack::InMovement() const
     {
         if (eType == tt_Switch)
             return SwitchExtension->bMovement; // ze zwrotnicą łatwiej
-        if (eType == tt_Table)
-            if (SwitchExtension->pModel)
-            {
-                if (!SwitchExtension->CurrentIndex)
-                    return false; // 0=zablokowana się nie animuje
-                // trzeba każdorazowo porównywać z kątem modelu
-				auto ac = SwitchExtension->pModel ? SwitchExtension->pModel->GetContainer() : nullptr;
-                return ac ?
-                           ac->AngleGet() != SwitchExtension->fOffset ||
-                               !(ac->TransGet() == SwitchExtension->vTrans) :
-                           false;
-            }
+        if (eType == tt_Table && SwitchExtension->pModel)
+        {
+            if (!SwitchExtension->CurrentIndex)
+                return false; // 0=zablokowana się nie animuje
+            // trzeba każdorazowo porównywać z kątem modelu
+            auto ac = SwitchExtension->pModel ? SwitchExtension->pModel->GetContainer() : nullptr;
+            return ac ?
+                       ac->AngleGet() != SwitchExtension->fOffset ||
+                           !(ac->TransGet() == SwitchExtension->vTrans) :
+                       false;
+        }
     }
     return false;
 };
@@ -1395,7 +1374,7 @@ void TTrack::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx
 	}
 }
 
-TTrack *TTrack::Next(TTrack *visitor) {
+TTrack *TTrack::Next(TTrack const *visitor) {
 	if (eType == tt_Normal) {
 		if (trNext != visitor)
 			return trNext;
@@ -1473,14 +1452,14 @@ void TTrack::get_map_future_paths(map_colored_paths &handles) {
 
 		float distance = Global.map_highlight_distance;
 		TTrack *track = trPrev;
-		TTrack *visitor = this;
+		TTrack const *visitor = this;
 
 		while (distance > 0.0f && track && track->iterate_stamp != stamp) {
 			handles.future.push_back(track->extra_map_geometry);
 			track->iterate_stamp = stamp;
 			distance = static_cast<float>( distance - ( track->ActiveLength() ) );
 
-			TTrack *tmp = track;
+			TTrack const *tmp = track;
 			track = track->Next(visitor);
 			visitor = tmp;
 		}
@@ -1495,7 +1474,7 @@ void TTrack::get_map_future_paths(map_colored_paths &handles) {
 			track->iterate_stamp = stamp;
 			distance = static_cast<float>( distance - ( track->ActiveLength() ) );
 
-			TTrack *tmp = track;
+			TTrack const *tmp = track;
 			track = track->Next(visitor);
 			visitor = tmp;
 		}
@@ -1513,7 +1492,7 @@ glm::vec3 TTrack::get_nearest_point(const glm::dvec3 &point) const
 
 		for (size_t i = 0; i < 2; i++) {
 			glm::dvec3 p = SwitchExtension->Segments[i]->get_nearest_point(point);
-			float dist2 = static_cast<float>( glm::distance2(p, point) );
+			auto dist2 = static_cast<float>( glm::distance2(p, point) );
 			if  (dist2 < min) {
 				nearest = p;
 				min = dist2;
@@ -1609,16 +1588,17 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     track_blend::blending railsblend;
     track_blend::blending ballastblend;
     if( Bank != null_handle && false == movable ) {
+        using enum track_blend::kind;
         if( Geometry1.empty() ) {
-            railsblend = track_blend::setup( *this, track_blend::kind::rails );
+            railsblend = track_blend::setup( *this, rails );
             m_blendmaterial1 = railsblend.material;
         }
         if( eType == tt_Switch ) {
-            ballastblend = track_blend::setup( *this, track_blend::kind::ballast );
+            ballastblend = track_blend::setup( *this, ballast );
             m_blendmaterial3 = ballastblend.material;
         }
         else if( Geometry2.empty() ) {
-            ballastblend = track_blend::setup( *this, track_blend::kind::ballast );
+            ballastblend = track_blend::setup( *this, ballast );
             m_blendmaterial2 = ballastblend.material;
         }
     }
@@ -1669,6 +1649,9 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 gfx::vertex_array vertices;
                 Segment->RenderLoft(vertices, m_origin, bpts1, iTrapezoid > 0, texturelength);
                 if( Bank != 0 && true == Geometry2.empty() ) {
+                    auto const limit { 0.5 * Segment->GetLength() };
+                    track_bed::LayRamp( vertices, ballast_ramp( 0, limit ), false );
+                    track_bed::LayRamp( vertices, ballast_ramp( 1, limit ), true );
                     track_blend::weighing const weighing { &ballastblend };
                     Geometry2.emplace_back(track_rails::insert_chunk(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                 }
@@ -2011,9 +1994,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
         } // road
         break;
     case 4: // Ra: rzeki na razie jak drogi, przechyłki na pewno nie mają
-        switch (eType) // dalej zależnie od typu
-        {
-        case tt_Normal: // drogi proste, bo skrzyżowania osobno
+        if (eType == tt_Normal) // drogi proste, bo skrzyżowania osobno
         {
             gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
             if (m_material1 || m_material2) { // punkty się przydadzą, nawet jeśli nawierzchni nie ma
@@ -2039,9 +2020,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 vertices.clear();
             }
         }
-        default:
-            break;
-        }
+        break;
+    default:
         break;
     }
     return;
@@ -2067,10 +2047,6 @@ bool TTrack::SetConnections(int i)
             SwitchExtension->pPrevs[i ^ 1] = trPrev;
             SwitchExtension->iPrevDirection[i ^ 1] = iPrevDirection;
         }
-        else if (eType == tt_Cross)
-            if (SwitchExtension->iRoads == 3)
-            {
-            }
         if (i)
             Switch(0); // po przypisaniu w punkcie 4 włączyć stan zasadniczy
         return true;
@@ -2271,7 +2247,7 @@ namespace {
 
 // the vehicle (o) ran through the switch, its blades pushed over already: the switch is damaged, the log and the scenery
 // told, and a vehicle that did it too fast derails (physics.derailment new)
-void mark_run_through( TTrack &Track, TDynamicObject &o ) {
+void mark_run_through( TTrack const &Track, TDynamicObject &o ) {
 
     auto const speed { o.GetVelocity() };
     Track.SwitchExtension->m_runthrough = true;
@@ -2574,35 +2550,34 @@ TTrack * TTrack::RaAnimate()
             // //pobranie kąta z modelu
 			auto ac = SwitchExtension->pModel ? SwitchExtension->pModel->GetContainer() : // pobranie głównego submodelu
 			                                    nullptr;
-            if( ac ) {
-                if( ac->AngleGet() != SwitchExtension->fOffset
-                || !( ac->TransGet() == SwitchExtension->vTrans ) ) { // czy przemieściło się od ostatniego sprawdzania
+            if( ac
+             && ( ac->AngleGet() != SwitchExtension->fOffset
+               || !( ac->TransGet() == SwitchExtension->vTrans ) ) ) { // czy przemieściło się od ostatniego sprawdzania
 
-                    double hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
-                    SwitchExtension->fOffset =
-                        static_cast<float>( SwitchExtension->pModel->Angles().y // take into account orientation of the model
-                        + ac->AngleGet() ); // pobranie kąta z submodelu
-                    double sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) );
-                    double cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
-                    SwitchExtension->vTrans = ac->TransGet();
-                    // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
-                    // out in the view there and taken back into the world, the new segment is made outside it
-                    std::array<glm::dvec3, 2> ends;
-                    {
-                        world_geometry::view_scope const view{location()};
-                        auto const middle{location() + SwitchExtension->vTrans}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
-                        ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
-                        ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
-                    }
-                    Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
-                    for( auto dynamic : Dynamics ) {
-                        // minimalny ruch, aby przeliczyć pozycję
-                        dynamic->Move( 0.000001 );
-                    }
-                    // NOTE: passing empty handle is a bit of a hack here. could be refactored into something more elegant
-                    create_geometry( {} );
-                } // animacja trwa nadal
-            }
+                double hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
+                SwitchExtension->fOffset =
+                    static_cast<float>( SwitchExtension->pModel->Angles().y // take into account orientation of the model
+                    + ac->AngleGet() ); // pobranie kąta z submodelu
+                double sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) );
+                double cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
+                SwitchExtension->vTrans = ac->TransGet();
+                // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
+                // out in the view there and taken back into the world, the new segment is made outside it
+                std::array<glm::dvec3, 2> ends;
+                {
+                    world_geometry::view_scope const view{location()};
+                    auto const middle{location() + SwitchExtension->vTrans}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
+                    ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
+                    ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
+                }
+                Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
+                for( auto dynamic : Dynamics ) {
+                    // minimalny ruch, aby przeliczyć pozycję
+                    dynamic->Move( 0.000001 );
+                }
+                // NOTE: passing empty handle is a bit of a hack here. could be refactored into something more elegant
+                create_geometry( {} );
+            } // animacja trwa nadal
         }
         else
             m = false; // koniec animacji albo w ogóle nie połączone z modelem
@@ -2619,10 +2594,10 @@ void TTrack::RadioStop() const
 
 double TTrack::WidthTotal() const
 { // szerokość z poboczem
-    if (iCategoryFlag & 2) // jesli droga
-        if (fTexHeight1 >= 0.0) // i ma boki zagięte w dół (chodnik jest w górę)
-            return 2.0 * fabs(fTexWidth) +
-                   0.5 * fabs(fTrackWidth + fTrackWidth2); // dodajemy pobocze
+    if ((iCategoryFlag & 2) // jesli droga
+        && fTexHeight1 >= 0.0) // i ma boki zagięte w dół (chodnik jest w górę)
+        return 2.0 * fabs(fTexWidth) +
+               0.5 * fabs(fTrackWidth + fTrackWidth2); // dodajemy pobocze
     return 0.5 * fabs(fTrackWidth + fTrackWidth2); // a tak tylko zwykła średnia szerokość
 };
 
@@ -2645,12 +2620,10 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
     switch (eType)
     {
     case tt_Normal: // zwykły odcinek
-        if (trPrev == nullptr)
-            if (Equal(Segment->FastGetPoint_0(), Point))
-                return 0;
-        if (trNext == nullptr)
-            if (Equal(Segment->FastGetPoint_1(), Point))
-                return 1;
+        if (trPrev == nullptr && Equal(Segment->FastGetPoint_0(), Point))
+            return 0;
+        if (trNext == nullptr && Equal(Segment->FastGetPoint_1(), Point))
+            return 1;
         break;
     case tt_Switch: // zwrotnica
     {
@@ -2658,35 +2631,29 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
         // Ra: TODO: jak się zmieni na bezpośrednie odwołania do segmentow zwrotnicy,
         // to się wykoleja, ponieważ trNext zależy od przełożenia
         Switch(0);
-        if (trPrev == nullptr)
-            // if (Equal(SwitchExtension->Segments[0]->FastGetPoint_0(),Point))
-            if (Equal(Segment->FastGetPoint_0(), Point))
-            {
-                Switch(state);
-                return 2;
-            }
-        if (trNext == nullptr)
-            // if (Equal(SwitchExtension->Segments[0]->FastGetPoint_1(),Point))
-            if (Equal(Segment->FastGetPoint_1(), Point))
-            {
-                Switch(state);
-                return 3;
-            }
+        if (trPrev == nullptr && Equal(Segment->FastGetPoint_0(), Point))
+        {
+            Switch(state);
+            return 2;
+        }
+        if (trNext == nullptr && Equal(Segment->FastGetPoint_1(), Point))
+        {
+            Switch(state);
+            return 3;
+        }
         Switch(1); // można by się pozbyć tego przełączania
-        if (trPrev == nullptr) // Ra: z tym chyba nie potrzeba łączyć
-            // if (Equal(SwitchExtension->Segments[1]->FastGetPoint_0(),Point))
-            if (Equal(Segment->FastGetPoint_0(), Point))
-            {
-                Switch(state);
-                return 4;
-            }
-        if (trNext == nullptr) // TODO: to zależy od przełożenia zwrotnicy
-            // if (Equal(SwitchExtension->Segments[1]->FastGetPoint_1(),Point))
-            if (Equal(Segment->FastGetPoint_1(), Point))
-            {
-                Switch(state);
-                return 5;
-            }
+        // Ra: z tym chyba nie potrzeba łączyć
+        if (trPrev == nullptr && Equal(Segment->FastGetPoint_0(), Point))
+        {
+            Switch(state);
+            return 4;
+        }
+        // TODO: to zależy od przełożenia zwrotnicy
+        if (trNext == nullptr && Equal(Segment->FastGetPoint_1(), Point))
+        {
+            Switch(state);
+            return 5;
+        }
         Switch(state);
     }
     break;
@@ -2838,15 +2805,7 @@ TTrack::export_as_text_( std::ostream &Output ) const {
         << iQualityFlag << ' '
         << iDamageFlag << ' ';
     // environment
-    Output << (
-            eEnvironment == e_flat ? "flat" :
-            eEnvironment == e_bridge ? "bridge" :
-            eEnvironment == e_tunnel ? "tunnel" :
-            eEnvironment == e_bank ? "bank" :
-            eEnvironment == e_canyon ? "canyon" :
-            eEnvironment == e_mountains ? "mountains" :
-            "none" )
-           << ' ';
+    Output << environment_word( eEnvironment ) << ' ';
     // visibility
     // NOTE: 'invis' would be less wrong than 'unvis', but potentially incompatible with old 3rd party tools
     Output << ( m_visible ? "vis" : "unvis" ) << ' ';
@@ -2893,15 +2852,15 @@ TTrack::export_as_text_( std::ostream &Output ) const {
         { "event1", &m_events1 }, { "eventall1", &m_events1all },
         { "event2", &m_events2 }, { "eventall2", &m_events2all } };
 
-    for( auto &eventsequence : eventsequences ) {
-        for( auto &event : *eventsequence.second ) {
+    for( auto &[keyword, sequence] : eventsequences ) {
+        for( auto &[eventname, event] : *sequence ) {
             // NOTE: actual event name can be potentially different from its cached name, if it was renamed in the editor
             // therefore on export we pull the name from the event itself, if the binding isn't broken
             Output
-                << eventsequence.first << ' '
-                << ( event.second != nullptr ?
-                        event.second->m_name :
-                        event.first )
+                << keyword << ' '
+                << ( event != nullptr ?
+                        event->m_name :
+                        eventname )
                 << ' ';
         }
     }
@@ -3522,9 +3481,13 @@ TTrack::create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array 
 
 // creates trackbed profile data for current track
 void
-TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next ) {
+TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next, bool const Level ) {
     // geometry parameters
-    auto * profilesource = eType != tt_Switch ? this : Previous && Previous->eType != tt_Switch ? Previous : Next && Next->eType != tt_Switch ? Next : this;
+    TTrack const *profilesource { this };
+    if( eType == tt_Switch ) {
+        if( Previous && Previous->eType != tt_Switch ) { profilesource = Previous; }
+        else if( Next && Next->eType != tt_Switch ) { profilesource = Next; }
+    }
 
     auto const texheight1 { profilesource->fTexHeight1 };
     auto const texwidth { profilesource->fTexWidth };
@@ -3583,7 +3546,9 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
     float roll1{ 0.f };
     float roll2{ 0.f };
 
-    profile_rolls( roll1, roll2 );
+    if( false == Level ) {
+        profile_rolls( roll1, roll2 );
+    }
 
     float const sin1 { std::sin( roll1 ) };
     float const cos1 { std::cos( roll1 ) };
@@ -3748,7 +3713,8 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
                 {0.5f + map12, 0.f} }; // prawy skos
         }
     }
-    if( m_sleepers3d.active && false == ( m_sleeper_enabled && false == m_sleeper_model_name.empty() ) ) {
+    // asked anew: the profile is also taken by a track joined to this one, before this one is laid itself
+    if( false == ( m_sleeper_enabled && false == m_sleeper_model_name.empty() ) && track_sleepers::lays( *this ) ) {
         // the ballast lowered under the sleepers laid on it, so they stick out of it; the ballast under the sleepers of
         // the model of the track itself is moved by its own trackbed shift, as without the 3D sleepers
         for( auto &point : Output ) {
@@ -3759,7 +3725,7 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
 
 // creates road profile data for current path
 void
-TTrack::create_road_profile( gfx::vertex_array &Output, bool const Forcetransition ) {
+TTrack::create_road_profile( gfx::vertex_array &Output, bool const Forcetransition ) const {
 
     auto const fHTW { 0.5f * std::abs( fTrackWidth ) };
     float const fHTW2 { (
@@ -3818,7 +3784,7 @@ TTrack::create_road_profile( gfx::vertex_array &Output, bool const Forcetransiti
 }
 
 void
-TTrack::create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const &Road, bool const Forcetransition ) {
+TTrack::create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const &Road, bool const Forcetransition ) const {
 
     auto const fHTW{ 0.5f * std::abs( fTrackWidth ) };
     auto const side{ std::abs( fTexWidth ) }; // szerokść podsypki na zewnątrz szyny albo pobocza
@@ -3983,7 +3949,7 @@ TTrack::create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &L
 }
 
 void
-TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
+TTrack::settle_switch_trackbed_material() {
     // try to get trackbed material from a regular track connected to the primary path
     if( SwitchExtension->m_material3 == null_handle && trPrev != nullptr
      && trPrev->eType == tt_Normal ) {
@@ -3993,6 +3959,45 @@ TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
      && trNext->eType == tt_Normal ) {
         SwitchExtension->m_material3 = trNext->m_material2;
     }
+}
+
+track_bed::Section
+TTrack::ballast_section( int const End ) {
+
+    gfx::vertex_array profile;
+    auto shift { 0.f };
+    if( eType == tt_Switch ) {
+        settle_switch_trackbed_material();
+        auto const path { End == 2 ? 1 : 0 };
+        create_track_bed_profile( profile, SwitchExtension->pPrevs[ path ], SwitchExtension->pNexts[ path ], true );
+    }
+    else {
+        create_track_bed_profile( profile, trPrev, trNext, true );
+        shift = ( m_sleeper_enabled ? m_sleeper_ballast_z : 0.f );
+    }
+    // the section of the further end follows the one of the nearer end, where they differ
+    auto const first { End != 0 && profile.size() > track_bed::ringSize ? track_bed::ringSize : 0 };
+    track_bed::Section section;
+    for( std::size_t point = 0; point < section.size(); ++point ) {
+        auto const &position { profile[ first + point ].position };
+        section[ point ] = { position.x, position.y + shift };
+    }
+    return section;
+}
+
+track_bed::Ramp
+TTrack::ballast_ramp( int const End, double const Limit ) {
+
+    auto const joined { track_blend::ballast_at( *this, End ) };
+    if( joined.track == nullptr ) {
+        return {};
+    }
+    return track_bed::MeetHalfway( ballast_section( End ), joined.track->ballast_section( joined.end ), ( End == 0 ) == ( joined.end == 0 ), Limit );
+}
+
+void
+TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
+    settle_switch_trackbed_material();
     // without material don't bother, nor when the ballast isn't laid under the 3D sleepers
     if( SwitchExtension->m_material3 == null_handle || ( m_sleepers3d.active && false == Global.Sleepers3DBed ) ) { return; }
     // generate trackbed for each path of the switch...
@@ -4017,6 +4022,18 @@ TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
         create_track_bed_profile( trackbedprofile, SwitchExtension->pPrevs[ 1 ], SwitchExtension->pNexts[ 1 ] );
         SwitchExtension->Segments[ 1 ]->RenderLoftSteps( trackbedvertices2, m_origin, trackbedprofile, texturelength, steps );
     }
+    // led into the ballast of the tracks joined to the switch. the ramps at the ends of the two paths are of one length, as both
+    // paths have to keep the same number of pieces
+    auto const limit { 0.5 * std::min( SwitchExtension->Segments[ 0 ]->GetLength(), SwitchExtension->Segments[ 1 ]->GetLength() ) };
+    auto const startramp { ballast_ramp( 0, limit ) };
+    auto endramp1 { ballast_ramp( 1, limit ) };
+    auto endramp2 { ballast_ramp( 2, limit ) };
+    endramp1.length = std::max( endramp1.length, endramp2.length );
+    endramp2.length = endramp1.length;
+    track_bed::LayRamp( trackbedvertices1, startramp, false );
+    track_bed::LayRamp( trackbedvertices2, startramp, false );
+    track_bed::LayRamp( trackbedvertices1, endramp1, true );
+    track_bed::LayRamp( trackbedvertices2, endramp2, true );
     // ...then combine them into a single geometry sequence
     auto const segmentsize { 10 };
     auto const segmentcount { std::min( trackbedvertices1.size(), trackbedvertices2.size() ) / segmentsize };
@@ -4074,12 +4091,10 @@ TTrack::copy_adjacent_trackbed_material( TTrack const *Exclude ) {
     switch( eType ) {
         case tt_Normal: {
             // for regular tracks don't set the trackbed texture if we aren't sitting next to a part of a double slip
-            auto const hasadjacentswitch {
-                ( trPrev && trPrev->eType == tt_Switch )
-             || ( trNext && trNext->eType == tt_Switch ) };
-
-//            if( true == hasadjacentdoubleslip ) {
-            if( true == hasadjacentswitch ) {
+            if( auto const hasadjacentswitch {
+                    ( trPrev && trPrev->eType == tt_Switch )
+                 || ( trNext && trNext->eType == tt_Switch ) };
+                true == hasadjacentswitch ) {
                 adjacents.emplace_back( trPrev );
                 adjacents.emplace_back( trNext );
             }
@@ -4537,7 +4552,7 @@ void
 path_table::CheckTracks() const {
 
     std::vector<track_check::track> tracks;
-    for( auto *path : sequence() ) {
+    for( auto const *path : sequence() ) {
         if( path == nullptr || ( path->iCategoryFlag & 1 ) == 0 || path->Segment == nullptr ) {
             continue;
         }
@@ -4576,8 +4591,7 @@ path_table::TrackBusyList() const {
 void
 path_table::IsolatedBusyList() const {
     // wysłanie informacji o wszystkich odcinkach izolowanych
-    TIsolated *Current;
-    for( Current = TIsolated::Root(); Current; Current = Current->Next() ) {
+    for( auto *Current = TIsolated::Root(); Current != nullptr; Current = Current->Next() ) {
 
         if( Current->Busy() ) { multiplayer::WyslijString( Current->asName, 11 ); }
         else                  { multiplayer::WyslijString( Current->asName, 10 ); }
@@ -4590,8 +4604,7 @@ void
 path_table::IsolatedBusy( std::string const &Name ) const {
     // wysłanie informacji o odcinku izolowanym (t)
     // Ra 2014-06: do wyszukania użyć drzewka nazw
-    TIsolated *Current;
-    for( Current = TIsolated::Root(); Current; Current = Current->Next() ) {
+    for( auto *Current = TIsolated::Root(); Current != nullptr; Current = Current->Next() ) {
         if( Current->asName == Name ) {
             if( Current->Busy() ) { multiplayer::WyslijString( Current->asName, 11 ); }
             else                  { multiplayer::WyslijString( Current->asName, 10 ); }

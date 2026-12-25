@@ -345,7 +345,7 @@ basic_cell &basic_section::cell(glm::dvec3 const &Location, glm::ivec2 const &)
 }
 
 void basic_cell::erase(TAnimModel *) { /* not reached by these tests */ } // NOSONAR signature from scene/scene.h
-void basic_region::insert(shape_node, scratch_data &, bool const) { /* not reached by these tests */ } // NOSONAR(cpp:S5817) signature from scene/scene.h
+void basic_region::insert(shape_node const &, scratch_data &, bool const) { /* not reached by these tests */ } // NOSONAR(cpp:S5817) signature from scene/scene.h
 
 // the groups of nodes the editor makes and takes apart, as they stand in scene/scenenodegroups.cpp, which reaches for the map and
 // the events

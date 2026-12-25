@@ -213,7 +213,7 @@ std::vector<terrain_streamer::grid_cell> terrain_streamer::cells_under(std::vect
 	if (Outline.size() < 3)
 		return cells;
 	auto const [low, high]{bounds_of(Outline)};
-	for (auto *chunk : chunks_in(low, high, true))
+	for (auto const *chunk : chunks_in(low, high, true))
 		add_cells_touched(cells, *chunk, low, high, Outline);
 	return cells;
 }

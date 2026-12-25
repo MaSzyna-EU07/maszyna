@@ -169,7 +169,7 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 	job.count = static_cast<std::uint32_t>(cache.records.size());
 	job.group = lookup->second.index;
 	job.candidatestart = m_candidates;
-	job.flags = (Sleepers ? gl::INSTANCE_JOB_SLEEPERS : 0u);
+	job.flags = (Sleepers ? static_cast<std::uint32_t>(gl::instance_cull_job_flags::INSTANCE_JOB_SLEEPERS) : 0u);
 	m_joblist.push_back(job);
 	m_buckets.push_back(&Bucket);
 	m_candidates += job.count;

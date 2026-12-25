@@ -358,7 +358,7 @@ TEST_CASE("the stored scenario holds the statements of the scenario as records, 
 	CHECK(version == world_source_binary::first_version);
 
 	world_source_record::MakeRecords(true);
-	REQUIRE(world_source::StoreScenario(stored, "main.scn", scenario, {}, counts).empty());
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", scenario, {}, counts, world_source::StoredRecords::made).empty());
 	world_source_record::MakeRecords(false);
 	auto const census{world_source_record::TakeCensus()};
 	auto const packed{bytes_of(stored)};

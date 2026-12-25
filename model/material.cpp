@@ -873,11 +873,13 @@ constexpr std::array blend_normal_shaders { "normalmap", "sunlessnormalmap", "sh
 constexpr std::array blend_specgloss_shaders { "normalmap_specgloss", "sunlessnormalmap_specgloss", "shadowlessnormalmap_specgloss" };
 int constexpr blend_specgloss { 4 }; // added to the lighting for a material with a specgloss map
 int constexpr blend_parallax { 8 }; // added to the lighting (1, normalmap) of a parallax material
+int constexpr blend_pbr { 16 }; // the lighting of a pbr_parallax material
 
 std::string
 blend_shader( int const Lighting ) {
 
     std::string name { "trackblend" };
+    if( Lighting == blend_pbr ) { return name + "_pbr_parallax"; }
     if( Lighting & blend_specgloss ) { name += "_specgloss"; }
     else if( Lighting & blend_parallax ) { name += "_parallax"; }
     else if( Lighting > 0 ) { name += "_normalmap"; }
@@ -933,6 +935,12 @@ material_manager::blend_lighting( material_handle const Material ) {
             else if( conf.size() == 3 && has_texture( material, "normalmap" ) && has_texture( material, "specgloss" ) ) {
                 lit_as( blend_specgloss_shaders, blend_specgloss );
             }
+            else if( conf.size() == 5 && has_texture( material, "normalmap" ) && has_texture( material, "orm" ) && has_texture( material, "heightmap" ) && has_texture( material, "emissive" )
+                  && material.shader == GfxRenderer->Fetch_Shader( "pbr_parallax" )
+                  // no room for the light it emits
+                  && material.textures[ conf.find( "emissive" )->second.id ] == default_texture( gfx::shader_texture_default::black ) ) {
+                lighting = blend_pbr;
+            }
             if( lighting >= 0 ) {
                 // the parameters of the material go to the blending one as they are, so they have to be in the same places in both
                 auto const blend { GfxRenderer->Fetch_Shader( blend_shader( lighting ) ) };
@@ -974,6 +982,51 @@ material_manager::blendable( material_handle const Material ) {
     return blend_lighting( Material ) >= 0;
 }
 
+texture_handle
+material_manager::blend_texture( material_handle const Material, char const *Name ) {
+
+    if( false == blendable( Material ) ) {
+        return null_handle;
+    }
+    auto const &material { m_materials[ Material ] };
+    auto const found { material.shader->texture_conf.find( Name ) };
+    return ( found != material.shader->texture_conf.end() ? material.textures[ found->second.id ] : null_handle );
+}
+
+// there's room for the four textures of the track and those of one more material. where the track is joined to one other material
+// of the kind, whichever ends it's at, all of its textures are blended in; otherwise the colours of up to three alone, over the
+// relief of the track
+void
+material_manager::fill_pbr_blend( opengl_material &Blend, material_handle const Material, std::array<material_handle, 3> const &Others ) {
+
+    auto joined { null_handle };
+    auto single { true };
+    for( auto const other : Others ) {
+        if( other == null_handle ) { continue; }
+        single = single && ( joined == null_handle || joined == other );
+        joined = other;
+    }
+    single = single && blend_lighting( joined ) == blend_pbr;
+    Blend.shader = GfxRenderer->Fetch_Shader( blend_shader( blend_pbr ) + ( single ? "" : "_colour" ) );
+    // the slots of the textures in mat_trackblend_pbr_parallax*.frag
+    std::array<char const *, 4> const names { "diffuse", "normalmap", "orm", "heightmap" };
+    for( std::size_t index = 0; index < names.size(); ++index ) {
+        Blend.textures[ index ] = blend_texture( Material, names[ index ] );
+        if( single ) {
+            Blend.textures[ names.size() + index ] = blend_texture( joined, names[ index ] );
+        }
+        else if( index < Others.size() ) {
+            // the slots of the ends nothing is blended at take the own colour
+            auto const colour { blend_texture( Others[ index ], "diffuse" ) };
+            Blend.textures[ names.size() + index ] = ( colour != null_handle ? colour : Blend.textures[ 0 ] );
+        }
+    }
+    // the roughness and the height scale of the other one, in the places the shader has no use for otherwise
+    auto const &source { m_materials[ single ? joined : Material ] };
+    Blend.params[ 1 ].w = source.params[ 2 ].x;
+    Blend.params[ 2 ].z = source.params[ 2 ].y;
+}
+
 bool
 material_manager::build_blend( blend_key const &Key, opengl_material &Blend ) {
 
@@ -983,14 +1036,6 @@ material_manager::build_blend( blend_key const &Key, opengl_material &Blend ) {
     if( lighting < 0 ) {
         return false;
     }
-    auto const texture_of = [this]( material_handle const Source, char const *Name ) {
-        if( false == blendable( Source ) ) {
-            return null_handle;
-        }
-        auto const &source { m_materials[ Source ] };
-        auto const found { source.shader->texture_conf.find( Name ) };
-        return ( found != source.shader->texture_conf.end() ? source.textures[ found->second.id ] : null_handle );
-    };
     // the slots of the textures in the blending shaders (mat_trackblend*.frag), parallax as normalmap: with a specgloss map there's room for the textures
     // of two ends alone, p1 and p2, which is all the rails of a plain track have
     auto const normals { lighting > 0 };
@@ -1000,25 +1045,32 @@ material_manager::build_blend( blend_key const &Key, opengl_material &Blend ) {
     auto const ends { specgloss ? 2 : 3 };
     try {
         Blend = variant_of( m_materials[ material ], ":blend" );
-        Blend.shader = GfxRenderer->Fetch_Shader( blend_shader( lighting ) );
         Blend.texture_variants.clear();
         Blend.textures.fill( null_handle );
-        auto const owndiffuse { texture_of( material, "diffuse" ) };
-        auto const ownnormal { texture_of( material, "normalmap" ) };
+        if( lighting == blend_pbr ) {
+            fill_pbr_blend( Blend, material, others );
+            Blend.params_state.clear();
+            Blend.finalize( true );
+            return Blend.is_good;
+        }
+        Blend.shader = GfxRenderer->Fetch_Shader( blend_shader( lighting ) );
+        auto const owndiffuse { blend_texture( material, "diffuse" ) };
+        auto const ownnormal { blend_texture( material, "normalmap" ) };
         Blend.textures[ diffuseslots[ 0 ] ] = owndiffuse;
         if( normals ) {
             Blend.textures[ normalslots[ 0 ] ] = ownnormal;
         }
         if( specgloss ) {
-            Blend.textures[ 6 ] = texture_of( material, "specgloss" );
+            Blend.textures[ 6 ] = blend_texture( material, "specgloss" );
         }
         for( int end = 0; end < ends; ++end ) {
             // the slots of the ends nothing is blended at take the own textures, the shader samples them only with a weight; a
             // material without a normal map blended into one with it takes its normal map
-            auto const diffuse { texture_of( others[ end ], "diffuse" ) };
+            auto const diffuse { blend_texture( others[ end ], "diffuse" ) };
             Blend.textures[ diffuseslots[ 1 + end ] ] = ( diffuse != null_handle ? diffuse : owndiffuse );
             if( normals ) {
-                auto const normal { texture_of( others[ end ], "normalmap" ) };
+                // the normal map of a pbr material holds neither reflections nor heights
+                auto const normal { blend_lighting( others[ end ] ) != blend_pbr ? blend_texture( others[ end ], "normalmap" ) : null_handle };
                 Blend.textures[ normalslots[ 1 + end ] ] = ( normal != null_handle ? normal : ownnormal );
             }
         }
@@ -1128,7 +1180,8 @@ material_manager::find_on_disk( std::string const &Materialname ) {
     }
 
     auto const materialname { ToLower( Materialname ) };
-    return FileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for
+    return DataFileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});
 }
 
 //---------------------------------------------------------------------------

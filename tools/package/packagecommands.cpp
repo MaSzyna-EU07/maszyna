@@ -79,8 +79,8 @@ std::string checkOut(fs::path const &out, bool const force) {
 	if (fs::is_empty(out, error) && !error)
 		return {};
 	if (false == force)
-		return std::format("the folder \"{}\" isn't empty, and the package written there would take the place of what is in it: give a new or an empty folder, "
-		                   "or --force, which copies it to \"{}.previous\" first",
+		return std::format(R"(the folder "{}" isn't empty, and the package written there would take the place of what is in it: give a new or an empty folder, )"
+		                   R"(or --force, which copies it to "{}.previous" first)",
 		                   PathText(out), PathText(out));
 	auto backup{out};
 	backup += ".previous";
@@ -88,7 +88,7 @@ std::string checkOut(fs::path const &out, bool const force) {
 		return std::format("\"{}\" is there already: move it away first", PathText(backup));
 	fs::copy(out, backup, fs::copy_options::recursive, error);
 	if (error)
-		return std::format("\"{}\" can't be copied to \"{}\": {}", PathText(out), PathText(backup), error.message());
+		return std::format(R"("{}" can't be copied to "{}": {})", PathText(out), PathText(backup), error.message());
 	if (fs::exists(backup / "package.eu07", error))
 		fs::rename(backup / "package.eu07", backup / "package.eu07.bak", error);
 	if (error)
@@ -232,6 +232,15 @@ fs::path PathOf(std::string_view const argument) {
 	return fs::path{std::u8string{argument.begin(), argument.end()}};
 }
 
+fs::path ExportFolder(fs::path const &package) {
+	auto const scenery{SceneryFolderOf(package)};
+	auto name{package.filename()};
+	name += ".scm";
+	if (scenery.empty())
+		return package.parent_path() / name;
+	return (scenery / "exported" / package.parent_path().lexically_relative(scenery / "source") / name).lexically_normal();
+}
+
 std::string UnpackPackage(fs::path const &package, fs::path const &out, bool const force) {
 	return convert(package, out, false, force);
 }
@@ -258,7 +267,6 @@ TextCensus CountText(fs::path const &folder) {
 }
 
 std::string CensusText(TextCensus const &census) {
-	constexpr std::size_t shown{8};
 	std::string text{"kind\tfiles\trecords\twords left as text\tfiles whose lines differ\n"};
 	std::size_t words{0};
 	for (auto const &[kind, counts] : census) {
@@ -267,7 +275,7 @@ std::string CensusText(TextCensus const &census) {
 		for (auto const &[statement, count] : counts.left)
 			left.emplace_back(count, statement);
 		std::ranges::sort(left, std::ranges::greater{});
-		for (auto const &[count, statement] : left | std::views::take(shown))
+		for (auto const &[count, statement] : left)
 			text += std::format("\t{}\t{}\n", count, statement);
 		words += counts.words;
 	}
@@ -300,7 +308,8 @@ std::string HelpText() {
 	       "A file is one of: package.eu07 of a package folder (binary or text), a region file (logic/*.eu07, surroundings/*.eu07), a stored\n"
 	       "file (source/files/**/*.eu07), the index of a scenario (source/*.scenario.eu07), a profile of the rails\n"
 	       "(source/railprofiles/*.eu07). A save keeps the first copy of this session of the\n"
-	       "files it replaces: those of a package beside its folder (<folder>.backup/<file>.bak), the others beside them (.bak). It refuses an edit of a run\n"
+	       "files it replaces: those of a package beside its folder (<folder>.backup/<file>.bak), the others beside them (.bak); before a change of the\n"
+	       "version in <folder>.format<version>.backup and .format<version>.bak, which no later save replaces. It refuses an edit of a run\n"
 	       "the text form couldn't hold (a line starting with //$x, the last line end taken away) and a file changed on the disk since it was\n"
 	       "opened; it doesn't check that a node stays in its region.\n";
 }

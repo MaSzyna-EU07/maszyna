@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/worldimport.h"
 #include "world/worldsource.h"
+#include "world/worldsourcebinary.h"
 
 #include <cmath>
 #include <filesystem>
@@ -12048,8 +12049,15 @@ catenary_scene_save( std::string &Message ) {
         if( item.stored.empty() ) {
             RenameHeld( item.path + ".tmp", item.path, error, wait );
         }
-        else if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts ).empty() ) {
-            error = std::make_error_code( std::errc::io_error );
+        else {
+            // in the newest version of a stored file, whatever it was
+            auto const was { world_source_binary::FileHeaderVersion( std::filesystem::path { item.stored }, world_source_binary::file_type ) };
+            if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts, world_source::StoredRecords::newest ).empty() ) {
+                error = std::make_error_code( std::errc::io_error );
+            }
+            else {
+                world_source::LogNewerVersion( "stored file", item.file->name, was, world_source_binary::file_type );
+            }
         }
         if( error ) {
             // te przed nim są już na miejscu (i zapisane), ten i dalsze zostają zmienione do następnego zapisu

@@ -506,6 +506,7 @@ enum class user_command
 	watershutterstoggle, // the shutters of the water radiator by hand
 	oilshutterstoggle, // the shutters of the oil radiator by hand
 	radiatorfantoggle, // the fan of the radiators by hand
+	tempomatdisable, // the cruise control off, never on: its own off button (tempomatoff_sw:)
 	none = -1
 };
 
@@ -513,8 +514,8 @@ enum class command_target {
 
     userinterface,
 /*
-    // NOTE: there's no need for consist- and unit-specific commands at this point, but it's a possibility.
-    // since command targets are mutually exclusive these don't reduce ranges for individual vehicles etc
+    NOTE: there's no need for consist- and unit-specific commands at this point, but it's a possibility.
+    since command targets are mutually exclusive these don't reduce ranges for individual vehicles etc
     consist = 0x4000,
     unit    = 0x8000,
 */

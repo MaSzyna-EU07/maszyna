@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <random>
 #include <ranges>
 #include <iterator>
@@ -43,8 +44,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
-// Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
-extern thread_local bool g_model_layout_only_request;
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
@@ -62,6 +61,9 @@ extern thread_local bool g_model_layout_only_request;
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+
+// Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
+extern thread_local bool g_model_layout_only_request;
 
 namespace
 {
@@ -144,6 +146,17 @@ std::vector<std::int16_t> arc_crackle( unsigned int const Rate ) {
     return samples;
 }
 
+// what the volume and the pitch of the motor blowers in the .mmd are divided by
+float motor_blower_divisor( physics::Vehicle const &Vehicle, bool const Hasbookends ) {
+
+    auto const speed { Vehicle.MotorBlowers[ VehicleEnd::front ].speed };
+    if( speed > 0 ) {
+        return static_cast<float>( speed * Vehicle.nmax * 60 + Vehicle.Power * 3 );
+    }
+    // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
+    return Hasbookends ? 1.f : speed * -1;
+}
+
 } // namespace
 
 void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string const &ReplacableSkin ) {
@@ -152,7 +165,6 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
     Global.asCurrentDynamicPath = asBaseDir;
     std::string asFileName = asBaseDir + TypeName + ".mmd";
     std::string asAnimName;
-    bool Stop_InternalData = false;
     pants = nullptr; // wskaźnik pierwszego obiektu animującego dla pantografów
 	wipers = nullptr; // wskaznik pierwszego obiektu animujacego dla wycieraczek
     {
@@ -301,21 +313,19 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                         } while ( ile >= 0 && co < ANIM_TYPES ); //-1 to znacznik końca
 
                         pAnimations.resize( iAnimations );
-                        int i;
-                        int j;
                         int k = 0;
                         int sm = 0;
-                        for (j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
-                            for (i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
+                        for (int j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
+                            for (int i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
                             {
-                                if (j == ANIM_PANTS) // zliczamy poprzednie animacje
-                                    if (!pants)
-                                        if (iAnimType[ANIM_PANTS]) // o ile jakieś pantografy są (a domyślnie są)
-                                            pants = &pAnimations[k]; // zapamiętanie na potrzeby wyszukania submodeli
-								if (j == ANIM_WIPERS)
-									if (!wipers)
-										if (iAnimType[ANIM_WIPERS])
-											wipers = &pAnimations[k];
+                                if (j == ANIM_PANTS // zliczamy poprzednie animacje
+                                 && !pants
+                                 && iAnimType[ANIM_PANTS]) // o ile jakieś pantografy są (a domyślnie są)
+                                    pants = &pAnimations[k]; // zapamiętanie na potrzeby wyszukania submodeli
+								if (j == ANIM_WIPERS
+								 && !wipers
+								 && iAnimType[ANIM_WIPERS])
+									wipers = &pAnimations[k];
                                 pAnimations[k].iShift = sm; // przesunięcie do przydzielenia wskaźnika
 								sm += pAnimations[k++].TypeSet(j, *physics); // ustawienie typu animacji i zliczanie tablicowanych submodeli
 							}
@@ -346,7 +356,8 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                             ~layout_only_request() { g_model_layout_only_request = false; }
                             layout_only_request( layout_only_request const & ) = delete;
                             layout_only_request &operator=( layout_only_request const & ) = delete;
-                        } const request { Global.test.skip_assets() };
+                        };
+                        layout_only_request const request { Global.test.skip_assets() };
                         mdLowPolyInt = TModelsManager::GetModel(asModel, true);
                     }
                 }
@@ -431,7 +442,7 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                         if (pAnimations[i].smAnimated)
                         {
                             pAnimations[i].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
-							pAnimations[i].yUpdate = std::bind( &TDynamicObject::UpdateAxle, this, std::placeholders::_1 );
+							pAnimations[i].yUpdate = std::bind_front( &TDynamicObject::UpdateAxle, this );
 							pAnimations[i].fMaxDist = Global.fDistanceFactor * physics->WheelDiameter() * 200;
 							pAnimations[i].fMaxDist *= pAnimations[i].fMaxDist;
                         }
@@ -527,7 +538,7 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                                         { // gdy ktoś przesadził ze skalowaniem
                                             pants[i].fParamPants->fHeight = 0.0; // niech będzie odczyt z pantfactors:
                                             ErrorLog(
-                                                "Bad model: " + asModel + ", scale of " + sm->pName + " is " + std::to_string(100.0 * det) + "%",
+                                                std::format( "Bad model: {}, scale of {} is {:f}%", asModel, sm->pName, 100.0 * det ),
                                                 logtype::model );
                                         }
                                     }
@@ -667,7 +678,7 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
                             pants[ i ].smElement[ 4 ] = GetSubmodelFromName( mdModel, asAnimName );
                             if( pants[ i ].smElement[ 4 ] ) {
                                 pants[ i ].smElement[ 4 ]->WillBeAnimated();
-                                pants[ i ].yUpdate = std::bind( &TDynamicObject::UpdatePant, this, std::placeholders::_1 );
+                                pants[ i ].yUpdate = std::bind_front( &TDynamicObject::UpdatePant, this );
                                 pants[ i ].fMaxDist = 300 * 300; // nie podnosić w większej odległości
                                 pants[ i ].iNumber = i;
                             }
@@ -752,17 +763,11 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
                 if (token == "animpistonprefix:") {
 					// prefiks tłoczysk - na razie uzywamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; ++i )
-                    {
-                    }
                 }
 
 				else if( token == "animconrodprefix:" ) {
                  // prefiks korbowodów - na razie używamy modeli pantografów
 					parser.getTokens(); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
 				else if( token == "pistonfactors:" ) {
@@ -788,17 +793,11 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
 				else if( token == "animreturnprefix:" ) {
                  // prefiks drążka mimośrodowego - na razie używamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
                 else if (token == "animexplinkprefix:"){ // animreturnprefix:
                  // prefiks jarzma - na razie używamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
 				else if( token == "animpendulumprefix:" ) {
@@ -925,10 +924,10 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                             switch( physics->Doors.step_type )
                             { // od razu zapinamy potrzebny typ animacji
                             case 1: // shift
-								pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdatePlatformTranslate, this, std::placeholders::_1 );
+								pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformTranslate, this );
                                 break;
                             case 2: // rotate
-								pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdatePlatformRotate, this, std::placeholders::_1 );
+								pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformRotate, this );
                                 break;
 							default:
 								break;
@@ -962,7 +961,7 @@ void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string 
                         if( pAnimations[ i + j ].smAnimated ) {
                             pAnimations[ i + j ].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
                             // od razu zapinamy potrzebny typ animacji
-                            pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdateMirror, this, std::placeholders::_1 );
+                            pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdateMirror, this );
                             // we don't expect more than 2-4 mirrors, so it should be safe to store submodel location (front/rear) in the higher bits
                             // parzyste działają inaczej niż nieparzyste
                             pAnimations[ i + j ].iNumber =
@@ -1039,7 +1038,7 @@ void TDynamicObject::bindWiperArm(int const wiper, std::array<std::string, 3> co
 			submodel->WillBeAnimated();
 		}
 	}
-	wipers[wiper].yUpdate = std::bind(&TDynamicObject::UpdateWiper, this, std::placeholders::_1);
+	wipers[wiper].yUpdate = std::bind_front(&TDynamicObject::UpdateWiper, this);
 	wipers[wiper].fMaxDist = 150 * 150;
 	wipers[wiper].iNumber = wiper;
 }
@@ -1079,7 +1078,7 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         axle_sounds axle {
                             0,
                             std::atof( token.c_str() ) * -1.0, // for axle locations negative value means ahead of centre but vehicle faces +Z in 'its' space
-                            { sound_placement::external, static_cast<float>( dSDist ) } };
+                            sound_source { sound_placement::external, static_cast<float>( dSDist ) } };
                         axle.clatter.deserialize( parser, sound_type::single );
                         axle.clatter.owner( this );
                         axle.clatter.offset( { 0, 0, axle.offset } );
@@ -1098,9 +1097,8 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                     m_powertrainsounds.engine.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     m_powertrainsounds.engine.owner( this );
 
-                    auto const amplitudedivisor = static_cast<float>( physics->EngineType == TEngineType::DieselEngine   ? 1 :
-					                                                 physics->EngineType == TEngineType::DieselElectric ? 1 :
-					                                                                                                              physics->nmax * 60 + physics->Power * 3 );
+                    auto const isdiesel { physics->EngineType == TEngineType::DieselEngine || physics->EngineType == TEngineType::DieselElectric };
+                    auto const amplitudedivisor = static_cast<float>( isdiesel ? 1 : physics->nmax * 60 + physics->Power * 3 );
                     m_powertrainsounds.engine.m_amplitudefactor /= amplitudedivisor;
 
 				} else if (token == "fakeengine:") {
@@ -1222,10 +1220,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     blowertemplate.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     blowertemplate.owner( this );
 
-                    auto const amplitudedivisor { static_cast<float>(
-                        physics->MotorBlowers[ VehicleEnd::front ].speed > 0 ? physics->MotorBlowers[ VehicleEnd::front ].speed * physics->nmax * 60 + physics->Power * 3 :
-                        blowertemplate.has_bookends() ? 1 : // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
-                        physics->MotorBlowers[ VehicleEnd::front ].speed * -1 ) };
+                    auto const amplitudedivisor { motor_blower_divisor( *physics, blowertemplate.has_bookends() ) };
                     blowertemplate.m_amplitudefactor /= amplitudedivisor;
                     blowertemplate.m_frequencyfactor /= amplitudedivisor;
 
@@ -1808,13 +1803,14 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                     // a list of offsets along vehicle's z-axis of the mirror pairs, one at each cab; followed with "end"
                     while( (token = parser.getToken<std::string>()) != ""
                         && token != "end" ) {
+                        using enum VehicleSide;
                         // vehicle faces +Z in 'its' space, as for the doors negative value means ahead of centre
                         auto const offset { std::atof( token.c_str() ) * -1.f };
                         mirror_sounds mirror;
                         mirror.end = offset >= 0.f ? VehicleEnd::front : VehicleEnd::rear;
-                        for( auto const mirrorside : { VehicleSide::left, VehicleSide::right } ) {
+                        for( auto const mirrorside : { left, right } ) {
                             auto const location { glm::vec3 {
-                                physics->Dim.W * ( mirrorside == VehicleSide::left ? 0.5f : -0.5f ),
+                                physics->Dim.W * ( mirrorside == left ? 0.5f : -0.5f ),
                                 physics->Dim.H * 0.5f,
                                 offset } };
                             mirror.placement = mirrorside;
@@ -1829,12 +1825,13 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                     // a list of offsets along vehicle's z-axis; followed with "end"
                     while( (token = parser.getToken<std::string>()) != ""
                         && token != "end" ) {
+                        using enum sound_placement;
                         // vehicle faces +Z in 'its' space, for motor locations negative value means ahead of centre
                         auto const offset { std::atof( token.c_str() ) * -1.f };
                         // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
-                        sound_source motor { sound_placement::external }; // generic traction motor sounds
-                        sound_source acmotor { sound_placement::external }; // inverter-specific traction motor sounds
-                        sound_source motorblower { sound_placement::engine }; // associated motor blowers
+                        sound_source motor { external }; // generic traction motor sounds
+                        sound_source acmotor { external }; // inverter-specific traction motor sounds
+                        sound_source motorblower { engine }; // associated motor blowers
                         // add entry to the list
                         auto const location { glm::vec3 { 0.f, 0.f, offset } };
                         motor.offset( location );
@@ -2282,7 +2279,7 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
 }
 
 // the end of loading the .mmd file: the checks, the destination sign and what the file left out
-void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin ) {
+void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std::string_view const ReplacableSkin ) {
     if( !iAnimations ) {
         // if the animations weren't defined the model is likely to be non-functional. warrants a warning.
         ErrorLog( "Animations tag is missing from the .mmd file \"" + asFileName + "\"" );
@@ -2307,51 +2304,52 @@ void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std
 void TDynamicObject::assignDefaultMMediaSounds() {
     // assign default samples to sound emitters which weren't included in the config file
     if( TestFlag( physics->CategoryFlag, 1 ) ) {
+        using enum sound_type;
         // rail vehicles:
         // engine
         if( physics->Power > 0 ) {
             if( true == m_powertrainsounds.dsbWejscie_na_bezoporow.empty() ) {
                 // hunter-111211: domyslne, gdy brak
-                m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( "wejscie_na_bezoporow", sound_type::single );
+                m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( "wejscie_na_bezoporow", single );
                 m_powertrainsounds.dsbWejscie_na_bezoporow.owner( this );
             }
             if( true == m_powertrainsounds.motor_parallel.empty() ) {
-                m_powertrainsounds.motor_parallel.deserialize( "wescie_na_drugi_uklad", sound_type::single );
+                m_powertrainsounds.motor_parallel.deserialize( "wescie_na_drugi_uklad", single );
                 m_powertrainsounds.motor_parallel.owner( this );
             }
         }
         // braking sounds
         if( true == rsUnbrake.empty() ) {
-            rsUnbrake.deserialize( "[1007]estluz", sound_type::single );
+            rsUnbrake.deserialize( "[1007]estluz", single );
             rsUnbrake.owner( this );
         }
         // couplers
         for( auto &couplersounds : m_couplersounds ) {
             if( true == couplersounds.attach_coupler.empty() ) {
-                couplersounds.attach_coupler.deserialize( "couplerattach_default", sound_type::single );
+                couplersounds.attach_coupler.deserialize( "couplerattach_default", single );
                 couplersounds.attach_coupler.owner( this );
             }
             if( true == couplersounds.detach_coupler.empty() ) {
-                couplersounds.detach_coupler.deserialize( "couplerdetach_default", sound_type::single );
+                couplersounds.detach_coupler.deserialize( "couplerdetach_default", single );
                 couplersounds.detach_coupler.owner( this );
             }
             if( true == couplersounds.dsbCouplerStretch.empty() ) {
-                couplersounds.dsbCouplerStretch.deserialize( "couplerstretch_default", sound_type::single );
+                couplersounds.dsbCouplerStretch.deserialize( "couplerstretch_default", single );
                 couplersounds.dsbCouplerStretch.owner( this );
             }
             if( true == couplersounds.dsbBufferClamp.empty() ) {
-                couplersounds.dsbBufferClamp.deserialize( "bufferclamp_default", sound_type::single );
+                couplersounds.dsbBufferClamp.deserialize( "bufferclamp_default", single );
                 couplersounds.dsbBufferClamp.owner( this );
             }
         }
         // other sounds
         if( true == m_wheelflat.empty() ) {
-            m_wheelflat.deserialize( "lomotpodkucia 0.23 0.0", sound_type::single, sound_parameters::frequency );
+            m_wheelflat.deserialize( "lomotpodkucia 0.23 0.0", single, sound_parameters::frequency );
             m_wheelflat.owner( this );
         }
         if( true == rscurve.empty() ) {
             // hunter-111211: domyslne, gdy brak
-            rscurve.deserialize( "curve", sound_type::single );
+            rscurve.deserialize( "curve", single );
             rscurve.owner( this );
         }
     }
@@ -2495,11 +2493,13 @@ TDynamicObject::LoadMMediaFile_mdload( std::string const &Name ) const {
         loadmodel->GetSMRoot()->WillBeAnimated();
         // the pieces of a load lying on more than one wagon are placed anew in each frame: without the mark the renderer leaves
         // their placement out, and the conversion of the model (convertmodels) works their transforms into the vertices
-        for( std::size_t index = 0; auto *piece { loadmodel->GetFromName( continuous_load::PieceName( index ) ) }; ++index ) {
+        std::size_t index { 0 };
+        while( auto *piece { loadmodel->GetFromName( continuous_load::PieceName( index ) ) } ) {
             piece->WillBeAnimated();
             if( auto *farpiece { loadmodel->GetFromName( continuous_load::FarPieceName( index ) ) }; farpiece != nullptr ) {
                 farpiece->WillBeAnimated();
             }
+            ++index;
         }
     }
 

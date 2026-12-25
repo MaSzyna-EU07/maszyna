@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenerytext.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <span>
@@ -62,7 +63,7 @@ struct Result {
 // sees whole either way; where the file can't be written in place, through a temporary copy next to it which then replaces it. on
 // Windows a file another process holds open for reading (as the game does) is written in place, while a copy can't replace it. a file
 // whose engine hash isn't Engine, of another build, is foreign and left as it is: a load refuses it whatever its source hash
-Result Restamp( std::string const &File, std::uint64_t Engine, std::uint64_t Oldsource, std::uint64_t Newsource );
+Result Restamp( std::filesystem::path const &File, std::uint64_t Engine, std::uint64_t Oldsource, std::uint64_t Newsource );
 
 // both files of the logic cache replaced, given its new source hash (Restamp()). the height layer first, and the cache of the shapes
 // only when that didn't fail: a load re-records the logic cache when the cache of the shapes isn't current and writes both files anew

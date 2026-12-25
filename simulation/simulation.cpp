@@ -481,7 +481,6 @@ void state_manager::process_commands() {
                 // a vehicle without its driver is in no one's charge
                 auto const isincharge{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->primary() };
                 auto const aidriveractive{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->AIControllFlag() };
-                // TODO: support for primary mode request passed as commanddata.param1
                 if( !sameconsist && isincharge ) {
                     // oddajemy dotychczasowy AI
                     currentvehicle->Mechanik->TakeControl( true );

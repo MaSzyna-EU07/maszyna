@@ -213,7 +213,7 @@ std::vector<span> ViaRun::led(std::size_t const At) const
 	auto const part = [this](std::size_t const From, std::size_t const To) { return cut(run, From, To); };
 	auto const head = [this](std::size_t const To) { return cut(route, 0, To); };
 	auto const tail = [this](std::size_t const From) { return cut(route, From, route.size()); };
-	if (low && high)
+	if (low.has_value() && high.has_value())
 	{
 		auto const from{on(*low)};
 		auto const to{on(*high)};
@@ -358,7 +358,10 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 		own.insert(entry.track);
 	std::unordered_set<TTrack const *> tried;
 	auto const step{static_cast<std::size_t>(500.0 / kStep)};
-	for (std::size_t k = 0; k * step < Samples.size() && tried.size() < 4; ++k)
+	for (std::size_t k = 0; k * step < Samples.size(); ++k)
+	{
+		if (tried.size() >= 4)
+			break;
 		for (auto const way : {1, -1})
 		{
 			if (k == 0 && way < 0)
@@ -369,6 +372,7 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 			if (auto result{pairAt(Samples[static_cast<std::size_t>(index)], Samples, own, tried, Vias)})
 				return std::move(*result);
 		}
+	}
 	pairing none;
 	none.match.assign(Samples.size(), -1);
 	none.across.assign(Samples.size(), 0.0);
@@ -852,7 +856,7 @@ state current()
 void put(mark Entry)
 {
 	load();
-	auto *track{track_near(Entry.point, kNear)};
+	auto const *track{track_near(Entry.point, kNear)};
 	Entry.layer = track != nullptr ? alignment_store::layer_of(*track) : scene::Layers.active();
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
@@ -885,7 +889,7 @@ void put(via Entry)
 {
 	load();
 	int path{0};
-	auto *track{track_near(Entry.point, kNear, path)};
+	auto const *track{track_near(Entry.point, kNear, path)};
 	Entry.layer = track != nullptr ? alignment_store::layer_of(*track) : scene::Layers.active();
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
@@ -981,7 +985,7 @@ double km_on(axis const &Axis, double const Chainage)
 		return lower(anchors.front()) - growth * (anchors.front().chainage - Chainage) / 1000.0;
 	if (Chainage >= anchors.back().chainage)
 		return higher(anchors.back()) + growth * (Chainage - anchors.back().chainage) / 1000.0;
-	auto const next{std::upper_bound(anchors.begin(), anchors.end(), Chainage, [](double const Value, axis::anchor const &Anchor) { return Value < Anchor.chainage; })};
+	auto const next{std::ranges::upper_bound(anchors, Chainage, {}, &axis::anchor::chainage)};
 	auto const &to{*next};
 	auto const &from{*std::prev(next)};
 	auto const span{to.chainage - from.chainage};

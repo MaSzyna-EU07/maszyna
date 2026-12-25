@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/dieselgovernor.h"
 #include "physics/components/excitationprotection.h"
 #include "physics/components/shuntcurrentrelay.h"
+#include "physics/components/fieldshuntbutton.h"
 #include "physics/components/motordisconnector.h"
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
@@ -396,6 +397,9 @@ class TSecuritySystem
 	bool pressed = false;
 	bool enabled = false;
 	bool is_sifa = false; // Sifa-like pedal device, with inverted input for convenient keyboard usage
+	// a passive device, held pressed (AwareSystem=Passive): let go with the direction controller out of neutral, it brakes
+	// after AwareDelay, as the WNC-5 of the SM42 (S. Bolewski, E. Kowalczyk, "Lokomotywy spalinowe serii SM42", p. 128)
+	bool is_passive = false;
 	bool separate_acknowledge = false; // cabsignal reset button is separate from vigilance
 	bool cabsignal_lock = false;
 	bool vigilance_suspended = false; // the vigilance device switched off by the shunt mode of the vehicle, see AwareOffInShuntMode
@@ -423,6 +427,8 @@ class TSecuritySystem
 	double StandMaxSpeed = 0.0;
 
 	void reset_standing(double dt);
+	// the time towards the alarm: of a passive device, while it's let go; of an active one, while running
+	void count_vigilance(double dt);
 
   public:
 	void set_enabled(bool e);
@@ -446,6 +452,9 @@ class TSecuritySystem
 	// the vehicle has the cab signal (AwareSystem=CabSignal), which the SHP points along the track set off
 	bool HasCabSignal() const { return cabsignal_enabled; }
 	bool has_separate_acknowledge() const;
+	// the device is one held pressed, AwareSystem=Passive
+	bool is_passive_device() const { return is_passive; }
+	bool is_pressed() const { return pressed; }
 	void load(std::string const &line, double vmax);
 	// what the device keeps from one step to the next, its timers and latches: read and put back by a snapshot of the simulation
 	std::vector<double> state() const;
@@ -781,6 +790,15 @@ class Vehicle
 	int BackwardsBranchesAllowed = 1;
 	// the shunt field relays by the speed and the current of a motor, RelayType=3 (physics/components/shuntcurrentrelay.h)
 	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
+	// the driver's button of the field shunting, ShuntButtonFirst and ShuntButtonLast (physics/components/fieldshuntbutton.h)
+	FieldShuntButton const &ShuntButton() const { return fieldShuntButton; }
+	// what a driver notching up does about the button next, the field full at the speed of the first row of MotorParamTable
+	// (Iup) with the current relay released: from the last position of the master controller back to the button's, there
+	// the button once the engine is down to the revolutions of the position, and nothing else. by what the driver keeps
+	// of it (Attempt): having taken the controller back for the button already, he presses it down to
+	// FieldShuntButton::speedKept of that speed; the relay having taken the field back, the speed is
+	// FieldShuntButton::speedAgain of Iup
+	FieldShuntButton::Step FieldShuntButtonStep(FieldShuntButton::Attempt const &Attempt = {}) const;
 	// the main generator by its characteristic U(I), DEGenUI: (physics/components/dieselgenerator.h)
 	DieselGenerator const &Generator() const { return dieselGenerator; }
 	// what takes the excitation of a diesel-electric away: OverspeedExcitationOff, SecurityExcitationOff
@@ -2181,6 +2199,7 @@ class Vehicle
 	int imaxLo = 0;
 	int autoRelayType = 0;
 	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
+	FieldShuntButton fieldShuntButton; // the driver's button of the field shunting, ShuntButtonFirst and ShuntButtonLast
 	DieselGenerator dieselGenerator; // the generator of DEGenUI:
 	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
 	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
@@ -2298,6 +2317,7 @@ class Vehicle
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
 	void LoadFIZ_Polach(std::string const &line);
+	void LoadFIZ_DEMotor(std::string const &line);
 	// Cooling: the cooling by the heat balance (physics/components/dieselcooling.h)
 	void LoadFIZ_Cooling(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
@@ -2359,8 +2379,10 @@ class Vehicle
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
 	bool readWWListEmergency(std::string const &line);
+	bool readGeneratorPoint(std::string const &line, std::string_view Section, void (DieselGenerator::*Add)(int, dieselelectric::GeneratorPoint));
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
+	bool readDEGenUIShunt(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
 	void openGovernorTable(std::string const &partLoadLine);
 	bool readGovernorTableRow(std::string const &line);
@@ -2368,6 +2390,9 @@ class Vehicle
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together
 	void CompleteDieselElectricDefinition();
+	void completeFieldShuntButton();
+	bool fieldShuntButtonCloses() const;
+	void completeDEMotor();
 	// after the definition is read: the main circuit of its own parts only with what it needs of the rest
 	void completeDieselCircuitDefinition();
 	bool readWiperList(std::string const &line);
