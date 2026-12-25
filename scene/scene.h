@@ -197,7 +197,8 @@ inline glm::dvec3 origin_transform( glm::dvec3 Location, scratch_data const &Scr
     return Location;
 }
 
-// whether a point read in an include is the place of the include given once more, where one relative to it belongs
+// whether a point read in an include is the place of the include given once more, where one relative to it belongs. it's told in
+// an include which isn't itself within the origin of another: there the offset is the sum of the two
 inline bool gives_origin_again( glm::dvec3 const &Location, scratch_data const &Scratchpad ) {
 
     auto const &offset { Scratchpad.location.offset };
