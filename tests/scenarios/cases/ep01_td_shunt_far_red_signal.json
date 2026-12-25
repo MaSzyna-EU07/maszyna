@@ -1,0 +1,17 @@
+{
+  "description": "As et21_td_shunt_red_signal with an EP01 from 20 km/h, 500 m before the signal: it stops first within 30 m of it. The independent brake, worked by time, acts some 5 s after the AI puts it on. The AI asked for more of it at every look until then, up to the full brake for a demand of 0.1 m/s2, and stood 188 m before the signal, then 81 m before it.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_shunt_red_signal.scn",
+  "vars": {
+    "offset": "-349.0",
+    "velocity": "20",
+    "consist": "node -1 0 {{vehicle}} dynamic pkp/ep01_v1 none el101 0 headdriver 0 0 enddynamic"
+  },
+  "duration": 240,
+  "timeout": 600,
+  "checks": [
+    { "type": "stops", "moving_speed": 5, "stop_speed": 0.5, "hold": 1, "min_distance": 470 },
+    { "type": "distance", "max": 500 }
+  ]
+}

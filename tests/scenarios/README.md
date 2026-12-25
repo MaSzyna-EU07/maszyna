@@ -576,14 +576,17 @@ for, and to release when it asks for none.
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
 cylinder fills, and stops after 45 m and 86 m. `eu04_td_shunt_slow_red_signal` is the same from 91 m with an EU04, whose
 cylinder gets 2.8 bar at most and fills slower than the 4 s allowed for an ET21: it stood 1 m past the signal, now the
-time goes with the pressure and it stops after 79 m. That is just out of the 11 m the AI pulls up from, so it edges on
-at 0.6-0.7 km/h for half a metre more: the case lets it move at up to 1 km/h once it has stopped. From 91 m the SM03
-and the EU04 still run past the signal at 20 km/h, the ET21 and the EP01 at 25 km/h.
+time goes with the pressure and it stops after 81 m. From 91 m the SM03 and the EU04 still run past the signal at
+20 km/h, the ET21 and the EP01 at 25 km/h.
 `sm03_coal_td_shunt_slow_red_signal` has five loaded coal wagons behind the SM03, a train the AI brakes with the train
 brake: it has to stop once, without the longer range, which made it stop after 72 m and creep on.
-`sm03_td_shunt_pull_up_red_signal` is the SM03 from 15 km/h, which stops some 15 m before the signal and pulls up
-again. Below the speed at which the clutch of a diesel-mechanical locomotive engages fully, the AI never took the first
-position of the master controller off, so it passed the signal at 3 km/h against the full brake and drove on.
+`sm03_td_shunt_pull_up_red_signal` is the SM03 from 13 km/h and 101 m, which stops some 16 m before the signal and
+pulls up again. Below the speed at which the clutch of a diesel-mechanical locomotive engages fully, the AI never took
+the first position of the master controller off, so it passed the signal at 3 km/h against the full brake and drove on.
+`ep01_td_shunt_far_red_signal` is an EP01 from 20 km/h, 500 m before the signal. Its brake acts some 5 s after the AI
+puts it on, and until then the AI asked for more of it at every look, up to the full brake for a demand of 0.1 m/s2: it
+stood 188 m before the signal and again 81 m before it. Now the AI waits for the brake to act while it has the room to,
+and the EP01 stops first 17 m before the signal and pulls up to 11 m.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the

@@ -13,7 +13,7 @@
   "test_config": ["test.fail_if_stop_overran no"],
   "checks": [
     { "type": "stops", "moving_speed": 5, "stop_speed": 0.5, "hold": 5 },
-    { "type": "stays_stopped", "moving_speed": 5, "stop_speed": 1 },
+    { "type": "stays_stopped", "moving_speed": 5, "stop_speed": 0.5 },
     { "type": "distance", "max": 91 }
   ]
 }

@@ -203,13 +203,14 @@ existing data.
   brake valve sets how fast its cylinder fills rather than the pressure (`LocBrakeHandle=Knorr`: ET21, EU04, EP01,
   SM03, SM04, 2LS150, SM40, SM41, EL204; in some data sets also the Pt31, Ty2 and Ty23, and the `sug_kielce`,
   `suwnica1` and `zaglowka` vehicles, wherever an AI drives them), the AI moves the handle to fill, laps it just above
-  the middle at the pressure it asks for, and releases only when it asks for no braking. Before, it moved the handle a
+  the middle at the pressure it asks for, and releases only when it asks for no braking. The brake acts 4-6 s after it is
+  put on, and as long as there is room the AI waits for it before it asks for more. Before, it moved the handle a
   step at a time from release, so the brake came on seconds late. Notices: such locomotives running alone, mostly
-  shunting, brake sooner and stop further before the signal or the point they stop at; an ET21 no longer passes a
-  signal at stop it shunts up to. Running some hundreds of metres up to it, an EP01 or EU04 can come to a stand
-  on the way and start again. A player who takes over from the AI finds the handle at lap while the AI asked for a
-  pressure and the cylinder holds one, so the brake stays at the pressure reached by then, which can be less than the
-  AI asked for; otherwise the handle is at release. Needs: nothing.
+  shunting, brake sooner, stop further before the signal or the point they stop at, and run past a signal at stop less
+  often. Running up to one from 500 m they stop 10-20 m before it, and all but the ET21 pull up, some in several short
+  moves. A player who takes over from the AI finds the handle at lap while the AI asked for a pressure and the cylinder
+  holds one, so the brake stays at the pressure reached by then, which can be less than the AI asked for; otherwise the
+  handle is at release. Needs: nothing.
 - **The AI takes all the power off a diesel-mechanical vehicle when it brakes at low speed** (#599). Below
   `minVelfullengage` of the .fiz (3.8 km/h on the SM03) it left the master controller in its first position, also when it
   braked, and could drive on at 3 km/h against the full brake, past a signal at stop. Now the controller goes down to

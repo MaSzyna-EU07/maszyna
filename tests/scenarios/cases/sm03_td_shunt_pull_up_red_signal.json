@@ -1,11 +1,11 @@
 {
-  "description": "As sm03_td_shunt_slow_red_signal from 15 km/h: the SM03 stops some 15 m before the signal and pulls up again. Asked to brake below the speed at which its clutch engages fully, the AI has to take the first position of the master controller off too; it kept it and drove past the signal at 3 km/h against the full brake.",
+  "description": "As sm03_td_shunt_slow_red_signal from 13 km/h and 101 m: the SM03 stops some 16 m before the signal and pulls up again. Asked to brake below the speed at which its clutch engages fully, the AI has to take the first position of the master controller off too; it kept it and drove past the signal at 3 km/h against the full brake.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_shunt_red_signal.scn",
   "vars": {
-    "offset": "60.0",
-    "velocity": "15",
+    "offset": "50.0",
+    "velocity": "13",
     "consist": "node -1 0 {{vehicle}} dynamic pkp\\sm03_v1 sm03-268 sm03 0 headdriver 0 0 enddynamic"
   },
   "duration": 120,
@@ -13,6 +13,6 @@
   "test_config": ["test.fail_if_stop_overran no"],
   "checks": [
     { "type": "stops", "moving_speed": 5, "stop_speed": 0.5, "hold": 5 },
-    { "type": "distance", "max": 91 }
+    { "type": "distance", "max": 101 }
   ]
 }

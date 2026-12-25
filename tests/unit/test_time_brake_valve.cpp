@@ -40,14 +40,14 @@ TEST_CASE("an independent brake valve worked by time stays at release with no br
 TEST_CASE("an independent brake valve worked by time releases only when no braking is asked for") {
 
 	CHECK(HandlePosition(0.0, 4.0) == doctest::Approx(releasePosition));
-	// less braking asked for: it keeps what there is, as letting it down would let it all go
+	// less braking asked for: it keeps what there is
 	CHECK(HandlePosition(2.0, 3.0) == doctest::Approx(lapPosition));
 }
 
 TEST_CASE("an independent brake valve worked by time handed over keeps its pressure") {
 
 	// the AI held the vehicle with 1.5 bar, asking for a position in the release half of the handle: put back, that
-	// position would let the cylinder down at once
+	// position would let the cylinder down
 	CHECK(HandOverPosition(1.5, 1.5) == doctest::Approx(lapPosition));
 	CHECK(HandOverPosition(1.5, 0.0) == doctest::Approx(releasePosition));
 	// no brake asked for, as after taking over from a player whose handle was at release: the pressure left in the

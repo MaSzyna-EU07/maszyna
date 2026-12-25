@@ -1350,7 +1350,7 @@ void TController::restoreIndependentValve()
 }
 
 // handing over, the handle of a valve worked by time stays at lap while it holds a pressure the AI asks for, and the asked position
-// isn't put back: in the release half of the handle, it would let the cylinder down at once
+// isn't put back: in the release half of the handle, it would let the cylinder down
 void TController::handOverIndependentValve()
 {
     if( false == independentBrakeAsked.has_value() ) { return; }

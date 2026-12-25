@@ -519,18 +519,41 @@ void TController::controlBrakingForceMultipleUnit( double const velocity, double
     }
 }
 
+// time [s] the independent brake takes to act when it is worked by time and is the one the vehicle brakes with, otherwise 0
+double TController::independentBrakeFillTime() const {
+
+    if( ( false == occupied->brakes.independentValve->Time )
+     || ( ( BrakeSystem != TBrakeSystem::Individual ) && ( false == brakesAsLightEngine() ) ) ) {
+        return 0.0;
+    }
+    return braking_curve::fill_time( occupied->brakes.config.maxCylinderPressure[ 0 ] );
+}
+
+// whether an independent brake worked by time, put on already, is to act before more of it is asked for: asked for more at
+// every look until it did, it came on in full for a demand of 0.1 m/s2 and stopped an EP01 188 m before the signal
+bool TController::waitsForIndependentBrake() const {
+
+    auto const filltime { independentBrakeFillTime() };
+    return ( filltime > 0.0 )
+        && ( occupied->brakes.IndependentPosition() > 0.0 )
+        && braking_curve::waits_for_fill( occupied->Vel, VelNext, ActualProximityDist, filltime );
+}
+
 // the train brake applied further, when the train falls short of the deceleration asked for
 void TController::controlBrakingForceIncrease( double const accDesiredResultant, bool const slippingBackUphill ) {
+    auto const filltime { independentBrakeFillTime() };
     if( (accDesiredResultant < fAccGravity - 0.1 && AbsAccS > accDesiredResultant + brake_increase_margin() // regular braking
          || slippingBackUphill) && // also brake if uphill and slipping back
         (fBrakeTime < 0.0
          // the size of the brake demand decides whether to skip the reaction time, so the brake-only part
          // (on a descent a heavy train needs its brake built up at once, the gravity does not help it slow)
-         || AccDesired < fAccGravity - 0.5 || BrakeCtrlPosition <= 0) ) {
+         || AccDesired < fAccGravity - 0.5
+         || ( BrakeCtrlPosition <= 0 && ( slippingBackUphill || false == waitsForIndependentBrake() ) )) ) {
         // u góry ustawia się hamowanie na fAccThreshold
         // jeśli upłynął czas reakcji hamulca, chyba że nagłe albo luzował
         // TODO: check whether brake delay variable still has any purpose
         cue_action(driver_hint::brakingforceincrease,
+                   filltime > 0.0 ? static_cast<float>( filltime ) :
                    // Ra: ten czas należy zmniejszyć, jeśli czas dojazdu do zatrzymania jest mniejszy
                    static_cast<float>((3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[1] : occupied->brakes.config.delays[3]) - 3.0)) * 0.5)); // Ra: tymczasowo, bo przeżyna S1
     }
