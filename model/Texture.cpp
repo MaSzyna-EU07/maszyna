@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump_format.h"
+#include "utilities/filesopenedahead.h"
 #include "utilities/utilities.h"
 #include "scene/sn_utils.h"
 #include "model/ktx2.h"
@@ -693,6 +694,7 @@ texture_source::load() {
         data_state = resource_state::loading;
         // known only of the data a worker thread reads (complete_data())
         data_alphakept.reset();
+        files_opened_ahead::Opened( name + type );
 
              if( type == ".dds" ) { load_DDS(); }
         else if( type == ".tga" ) { describe_TGA(); }
