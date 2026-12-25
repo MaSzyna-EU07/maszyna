@@ -645,8 +645,8 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         >> m_input.location.z;
     if( scene::gives_origin_again( m_input.location, Scratchpad ) ) {
         // a mistake of several includes in use (pkp/w28.inc, those of level crossings). the event is far from where it belongs,
-        // and stays where it has always been
-        ErrorLog( std::format( R"(Bad event: "{}" gives the place of its include, where one relative to it belongs (0 0 0), so it's far from the include)", m_name ) );
+        // and stays where it has always been. the log tells of the file once the scenery is loaded
+        ++Scratchpad.origins_given_again[ Input.Name() ];
         m_input.location += Scratchpad.location.offset.top();
     }
     else {

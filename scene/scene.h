@@ -161,6 +161,7 @@ struct scratch_data {
     };
     trainset_data trainset;
     std::size_t skipped_road_vehicles { 0 }; // the road vehicles of the scenery left out (test.roadtraffic)
+    std::map<std::string, std::size_t, std::less<>> origins_given_again; // the events gives_origin_again() is true for, counted by the file
 
     std::string name;
     std::string terrain_name;

@@ -3090,6 +3090,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	if( Scratchpad.skipped_road_vehicles > 0 ) {
 		WriteLog( std::format( "test: {} road vehicles left out (test.roadtraffic)", Scratchpad.skipped_road_vehicles ) );
 	}
+	for( auto const &[ file, count ] : Scratchpad.origins_given_again ) {
+		ErrorLog( std::format( R"(Bad scenario: file "{}" gives the place of its events once more within its origin, instead of 0 0 0: {} putvalues event(s) far from where they belong)", file, count ) );
+	}
 
 	return false;
 }

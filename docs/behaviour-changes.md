@@ -460,7 +460,8 @@ existing data.
   signal or the sign there. Notices: authors of turned or scaled includes with such events. An include which made up for
   it by giving the turned place needs the place as it is before the turn. Nine includes of the game (`pkp/w28.inc` and
   those of level crossings, `pkp/przejazd53n2t.inc` among them) give the place of the include once more after its
-  `origin`, instead of `0 0 0`. Their events stay where they were, far from where they belong, and the error log names them.
+  `origin`, instead of `0 0 0`. Their events stay where they were, far from where they belong, and the error log names
+  the files, with the number of the events of each.
 - **New putvalues commands** for sceneries: `Crew:<vehicle> <cab> <flags>` puts an AI driver in a vehicle or takes
   it off (#422); `SignalAreaEnd` (#305, above); the parameter `H` after the coupling of a vehicle prepares it for
   hauling dead in a train, the "pullee mode" (#419).
