@@ -556,6 +556,8 @@ set(SOURCES
 "application/editoruipanels.cpp"
 "application/scenarioloadermode.cpp"
 "application/scenarioloaderuilayer.cpp"
+"application/loadingscene.cpp"
+"application/loadingthread.cpp"
 "scene/scenenodegroups.cpp"
 "scene/scenelayers.cpp"
 "scene/scenelayerssave.cpp"
@@ -731,6 +733,7 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46geometrybank.cpp"
             "rendering/opengl46/opengl46light.cpp"
             "rendering/opengl46/opengl46skydome.cpp"
+            "rendering/opengl46/opengl46loading.cpp"
             "rendering/opengl46/opengl46sky.cpp"
             "rendering/opengl46/opengl46weather.cpp"
             "rendering/opengl46/opengl46exposure.cpp"
@@ -785,6 +788,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14passes.cpp"
 		"rendering/vulkan14/vulkan14texture.cpp"
 		"rendering/vulkan14/vulkan14imgui.cpp"
+		"rendering/vulkan14/vulkan14loading.cpp"
 		"rendering/vulkan14/vulkan14renderer.cpp"
 		"rendering/vulkan14/vulkan14geometry.cpp"
 		"rendering/vulkan14/vulkan14scene.cpp"
@@ -1379,6 +1383,10 @@ inline constexpr std::array naclScript{
 " @ONLY)
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(${PROJECT_NAME} eu07_core)
+if (WIN32)
+	# the context of opengl the thread of the loading screen draws with (rendering/opengl46/opengl46loading.cpp)
+	target_link_libraries(${PROJECT_NAME} opengl32)
+endif()
 if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
 	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}")
