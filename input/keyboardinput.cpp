@@ -268,7 +268,7 @@ void keyboard_input::yield_default( user_command const Command ) {
     }
     WriteLog(
         "Keyboard binding: \"" + simulation::Commands_descriptions[ static_cast<std::size_t>( Command ) ].name + "\" is left without a key, its default one is bound to \""
-        + simulation::Commands_descriptions[ static_cast<std::size_t>( taken->first ) ].name + "\" in eu07_input-keyboard.ini" );
+        + simulation::Commands_descriptions[ static_cast<std::size_t>( taken->first ) ].name + "\" in " + fs::path( bindingsFile ).filename().string() );
     std::get<int>( own->second ) = 0;
 }
 
@@ -426,7 +426,8 @@ keyboard_input::is_movement_key( int const Key ) const {
 void
 keyboard_input::poll() {
 
-    auto const isheld { []( int const Key ) { return input::keys[ Key ] != GLFW_RELEASE; } };
+    // a movement left without a key has -1 here
+    auto const isheld { []( int const Key ) { return Key > 0 && input::keys[ Key ] != GLFW_RELEASE; } };
 
     glm::vec2 const movementhorizontal {
         // x-axis

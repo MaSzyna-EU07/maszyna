@@ -27174,6 +27174,20 @@ msgstr "Problemy przy wczytywaniu (%zu)"
 msgid "The model %s couldn't be read"
 msgstr "Nie udało się wczytać modelu %s"
 
+# the Sound entry of the menu Windows
+
+msgid "Sound"
+msgstr "Dźwięk"
+
+msgid "System default"
+msgstr "Domyślne systemu"
+
+msgid "not connected"
+msgstr "niepodłączone"
+
+msgid "A change works from the next start"
+msgstr "Zmiana zadziała od następnego uruchomienia"
+
 msgid "Asks whether to quit the simulator: Y or Yes quits, N or No leaves the question."
 msgstr "Pyta, czy zamknąć symulator: Y albo Tak zamyka, N albo Nie zamyka pytanie."
 

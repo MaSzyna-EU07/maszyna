@@ -116,8 +116,7 @@ std::optional<std::string> environment(char const *name) {
 ImFont *addFont(ImFontAtlas &atlas, std::vector<fs::path> const &candidates, float const size) {
 	static constexpr std::array<ImWchar, 15> ranges{0x0020, 0x017F, 0x02C7, 0x02DD, 0x03A9, 0x03A9, 0x2010, 0x203A, 0x20AC, 0x20AC, 0x2122, 0x2122, 0xFFFD, 0xFFFD, 0};
 	for (auto const &candidate : candidates) {
-		std::error_code error;
-		if (false == fs::is_regular_file(candidate, error))
+		if (std::error_code error; false == fs::is_regular_file(candidate, error))
 			continue;
 		if (auto *const font{atlas.AddFontFromFileTTF(utf8(candidate).c_str(), size, nullptr, ranges.data())}; font != nullptr)
 			return font;

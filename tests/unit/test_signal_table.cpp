@@ -190,7 +190,7 @@ TEST_CASE("a signal launches the event of the disc it tells for what it shows, a
 	SignalTable signals{written};
 	REQUIRE(signals.Add(placed("a", "0 0 0 0 kind main lamps zpcpb stripes z traits shunting lefttrack tells disc tells rep tells none tells lost")));
 	using Events = std::vector<std::string>;
-	auto const told{[&](std::string_view const Event) {
+	auto const told{[&written, &signals](std::string_view const Event) {
 		written.launched.clear();
 		CHECK(signals.AskByAlias("a", Event));
 		return written.launched;

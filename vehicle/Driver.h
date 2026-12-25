@@ -729,7 +729,7 @@ private:
 // scantable
 // methods
 public:
-    int CrossRoute( TTrack const *tr );
+    int CrossRoute( TTrack const *tr ) const;
     inline void MoveDistanceAdd( double distance ) {
         dMoveLen += distance * iDirection;
     } //jak jedzie do tyłu to trzeba uwzględniać, że distance jest ujemna

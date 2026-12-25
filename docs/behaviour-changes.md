@@ -339,6 +339,11 @@ existing data.
   stops the cab's `main_*` from touching the other vehicles. According to the data owners no cab in the SVN has
   `mainb_*`/`mainc_*` yet (not checked here); without them and without `JointEngineStart=No` nothing changes
   (default `Yes`). New commands `linebreakertoggleb/c`, `linebreakeropenb/c`, `linebreakercloseb/c`, no default keys.
+- **The keys which run the events `keyctrl00`-`keyctrl09` of a scenery can be changed** (eu07/maszyna#622). They are commands now,
+  `eventkey0`-`eventkey9`, on Shift with the digits as before; other keys are given in `eu07_input-keyboard.ini`, and a gamepad or
+  a desk can have them too. A key the player's file gives to another command stays with that command. Ctrl+Shift with a digit
+  no longer runs the event. In a network game the same is sent as before, so the version of the protocol stays. Notices:
+  players of sceneries with such events. Needs: nothing.
 - **The brake commands given beside the train, in the free camera, leave the other trains alone.** They went to the first
   vehicle within 10 m of the camera, so also to one of a train standing next to that of the player. The vehicles in charge of
   another driver are passed over now; the wagons nobody is in charge of, as those uncoupled, stay in reach. The coupling
@@ -888,6 +893,12 @@ existing data.
 
 ## Sound
 
+- **The output device can be chosen in a run** (#73). The menu at the top of the window has a new entry, Windows > Sound, with the devices of
+  the system and "System default", which follows the default output of the system. The sound moves at once, and the choice
+  is kept in `eu07.ini` (`sound.openal.renderer`; the default takes the key out), the rest of the file staying as it is.
+  A device which doesn't play leaves the sound where it was. Notices: whoever has headphones and speakers. Needs: OpenAL
+  Soft 1.22 or newer to change the device in a run; with an older library the choice works from the next start.
+
 - **The rails sing as a train comes** (#584, #655, #661, #685, #786 and the change that took it away from the train), on
   by default. A listener by the track hears the rail next to them ring with the trains coming or going along it, a heavy or
   fast train from about 2 km on a welded rail, much nearer on a jointed one. Near the train the singing is lost in its
@@ -1026,6 +1037,11 @@ existing data.
   textures blended in are laid at the `size` of the track they are drawn on, so between materials of different sizes, or
   between an older ballast and a pbr one, the joint still shows. A ballast with an emissive texture isn't blended. Notices: scenery authors who set the blending lengths. Needs: the lengths in the
   scenery, at both sides of the joint; nothing blends without them, as before.
+- **Vulkan: a glass of the cab the driver crashes on is left out** (fix/vulkan-guard-windscreen-pipelines): the NVIDIA driver
+  610.62 took the simulator down as it compiled the glass with the snow (`mat_snow_windscreen`). On Windows the fault is caught
+  now and the session goes on without that glass: no snow, water, insects or reflections on it, the view through it stays clear.
+  `errors.txt` tells of it, `driver_crashes.txt` in the cache of the renderer lists it, and another version of the driver is tried
+  again. Notices: players whose game ended as the cab was drawn first. Needs: nothing.
 
 ## Editor
 
@@ -1036,6 +1052,12 @@ existing data.
   of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
   closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
   everyone who uses the editor (the keys moved). Needs: nothing.
+- **The keys which fly the camera of the editor can be changed in `eu07_input-editor.ini`** (eu07/maszyna#622). The file goes in
+  the folder of the player's settings, or in that of the game, and has the form of `eu07_input-keyboard.ini`: a command and
+  its key in each line, for `moveforward`, `moveback`, `moveleft`, `moveright`, `moveup` and `movedown`. What it leaves out
+  goes by the scheme chosen in the settings of the editor. F1-F12, Esc, Tab, Enter, Backspace and Delete can't be used, and
+  Shift and Ctrl are left out of the keys, as they speed the camera up. The other keys of the editor, and those of the ride
+  along a track, are as before. Notices: nobody without the file. Needs: nothing.
 - **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).
   The commands, their keys and the fields of work they act in are listed in `editor/editorCommands.cpp`, and the
   editor's window of the shortcuts and the launcher's shortcuts panel list them from there. Among others: the gizmo

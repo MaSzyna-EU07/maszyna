@@ -124,7 +124,7 @@ class Template:
             elif words is not None and conditional and words[0] in ('lights', 'updatevalues') and not short.startswith('sbls'):
                 raise Refused('%s has a condition' % short)
             elif words is not None:
-                self.read_leaf(short, leaf, words)
+                self.read_leaf(short, words)
         for parameter, number in told:
             expected = int(short[2]) if self.head[0] in ('distant', 'repeater') and short[2:3].isdigit() else ANNOUNCED.get(short, 1)
             if number != expected:
@@ -132,7 +132,7 @@ class Template:
             if parameter not in self.tells:
                 self.tells.append(parameter)
 
-    def read_leaf(self, short, leaf, words):
+    def read_leaf(self, short, words):
         if words[0] == 'lights':
             if words[2] not in self.lit() and not LEFT_TRACK.fullmatch(words[2]):
                 raise Refused('%s lights %s' % (short, words[2]))
