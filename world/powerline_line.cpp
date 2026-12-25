@@ -390,7 +390,7 @@ double crossOf(glm::dvec2 const &A, glm::dvec2 const &B)
 
 } // namespace
 
-bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
+std::optional<glm::dvec2> CrossingInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
 {
 	glm::dvec2 const start{A.x, A.z};
 	glm::dvec2 const way{B.x - A.x, B.z - A.z};
@@ -399,11 +399,20 @@ bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, 
 	auto const across{crossOf(way, otherWay)};
 	if (std::abs(across) < 1e-9)
 	{
-		return false;
+		return std::nullopt;
 	}
 	auto const along{crossOf(other - start, otherWay) / across};
 	auto const alongOther{crossOf(other - start, way) / across};
-	return along >= 0.0 && along <= 1.0 && alongOther >= 0.0 && alongOther <= 1.0;
+	if (along < 0.0 || along > 1.0 || alongOther < 0.0 || alongOther > 1.0)
+	{
+		return std::nullopt;
+	}
+	return glm::dvec2{along, alongOther};
+}
+
+bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
+{
+	return CrossingInPlan(A, B, C, D).has_value();
 }
 
 bool IsLowVoltage(LineDefinition const &Line)

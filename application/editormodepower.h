@@ -256,8 +256,8 @@ struct power_editor
 	std::optional<double> free_heading(powerpole_node const &Pole, powerline::LampSpec Lamp) const;
 	// the run goes on to the pole: the conductors are hung on it from the pole before
 	void run_to(powerpole_node &Pole);
-	// a run starting at the Pole is of the page of the pole and, from a tower, of its conductors; the pole put down next stays the
-	// one chosen. As take_wires_of()
+	// a run starting at the Pole is of the page of the pole (page_of(); one it has just put down is of the page shown) and, from a
+	// tower, of its conductors; the pole put down next is the one chosen on that page. As take_wires_of()
 	bool take_page_of(powerpole_node const &Pole);
 	// why the line can't be given the conductor chosen on the page shown, empty when it can
 	std::string other_page_problem(powerline::LineDefinition const &Line) const;

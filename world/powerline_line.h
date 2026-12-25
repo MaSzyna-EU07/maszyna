@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/powerline_catalog.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,9 @@ int SpanSamples(double Length, int Plain);
 // m, and from as much farther from its middle, where the distance to it is counted from, as its ends are than those of 100 m
 double SpanReach(double Length);
 
+// where the segments A-B and C-D cross in plan (x and z), their ends included: how far along each, 0 to 1; running alongside isn't
+// crossing
+std::optional<glm::dvec2> CrossingInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D);
 // whether the segments A-B and C-D cross in plan (x and z), their ends included; running alongside isn't crossing
 bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D);
 

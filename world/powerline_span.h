@@ -91,6 +91,9 @@ std::vector<WireState> WireStates(Conductor const &Wire, double Temperature);
 // tension section behaving as Ruling (RulingSpan()); nullopt where it doesn't hang
 std::optional<double> ClearanceIn(Conductor const &Wire, double Ruling, WireState const &State, double Length, double Rise, double FromGround, double ToGround);
 
+// the height (m, from its first support) of the conductor Along (m) such a span; nullopt where it doesn't hang
+std::optional<double> HeightIn(Conductor const &Wire, double Ruling, WireState const &State, double Length, double Rise, double Along);
+
 // the most (N) the conductor pulls with in a tension section behaving as Ruling, of its states at Temperature (WireStates())
 double GreatestTension(Conductor const &Wire, double Ruling, double Temperature);
 

@@ -305,6 +305,11 @@ TEST_CASE("power line: a span crosses a segment in plan, whatever the heights; a
 	glm::dvec3 const a{0.0, 7.0, 0.0};
 	glm::dvec3 const b{40.0, 7.0, 0.0};
 	CHECK(powerline::CrossInPlan(a, b, {20.0, 5.8, -10.0}, {20.0, 5.8, 10.0}));
+	// where: half the way of the first, a quarter of the second
+	auto const crossing{powerline::CrossingInPlan(a, b, {20.0, 5.8, -5.0}, {20.0, 5.8, 15.0})};
+	REQUIRE(crossing.has_value());
+	CHECK(crossing->x == doctest::Approx((20.0 - a.x) / (b.x - a.x)));
+	CHECK(crossing->y == doctest::Approx(0.25));
 	CHECK(powerline::CrossInPlan(a, b, {20.0, 0.0, -10.0}, {20.0, 50.0, 10.0}));
 	CHECK_FALSE(powerline::CrossInPlan(a, b, {50.0, 5.8, -10.0}, {50.0, 5.8, 10.0}));
 	CHECK_FALSE(powerline::CrossInPlan(a, b, {0.0, 5.8, 3.0}, {40.0, 5.8, 3.0}));

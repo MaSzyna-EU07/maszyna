@@ -25256,8 +25256,8 @@ msgstr "Niskie napięcie (0,4 kV): linie z przewodów izolowanych i oświetlenie
 msgid "SN"
 msgstr "SN"
 
-msgid "Medium voltage (15 to 30 kV): the lines of the bare conductors on crossarms, their poles and conductors"
-msgstr "Średnie napięcie (15–30 kV): linie gołych przewodów na poprzecznikach, ich słupy i przewody"
+msgid "Medium voltage (15 kV): the lines of the bare conductors on crossarms, their poles and conductors"
+msgstr "Średnie napięcie (15 kV): linie gołych przewodów na poprzecznikach, ich słupy i przewody"
 
 msgid "WN"
 msgstr "WN"
@@ -25331,8 +25331,14 @@ msgstr "SN: następny słup"
 msgid "WN: select"
 msgstr "WN: wybór"
 
-msgid "The line goes over the catenary: the distance between their wires isn't checked"
-msgstr "Linia przechodzi nad siecią trakcyjną: odległość między ich przewodami nie jest sprawdzana"
+msgid "The line goes over the catenary, %.2f m over its wires at the lowest: whether that is enough isn't checked"
+msgstr "Linia przechodzi nad siecią trakcyjną, najniżej %.2f m nad jej przewodami: edytor nie sprawdza, czy to wystarczy"
+
+msgid "The conductor would hang as low as the wires of the catenary it crosses, or lower: higher poles are needed there"
+msgstr "Przewód wisiałby na wysokości przewodów sieci trakcyjnej, którą przecina, albo niżej: potrzebne są tam wyższe słupy"
+
+msgid "With this span the one of %.1f m hung before comes down to %.2f m over the ground, which is too low: higher poles there, or spans nearer to each other in length"
+msgstr "Z tym przęsłem wcześniejsze, długie na %.1f m, opada do %.2f m nad ziemią, czyli za nisko: potrzebne są tam wyższe słupy albo przęsła o bardziej zbliżonej długości"
 
 msgid "The last tower only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"
 msgstr "Ostatni słup tylko podtrzymuje przewody: na końcu linii i na załomie stoi słup mocny (typ M)"

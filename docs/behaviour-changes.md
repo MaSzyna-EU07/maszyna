@@ -1050,15 +1050,16 @@ existing data.
 
 - **The editor: the power lines (F8) have the pages SN and WN.** WN puts down the lattice towers of the 110, 220 and 400 kV
   lines (series B2, C3, H52, Y52, E33) with simplified strings of insulators, and hangs their phases, bundles and earth wires
-  with the sag worked out as for the nN lines. SN puts down the concrete poles with a crossarm and the bare conductors.
-  A bare conductor is now checked for 5.10 m over the ground instead of 5.00 m, and may cross the catenary: only the insulated
-  low voltage bundles are refused there; the others get a warning, as the distance between the wires isn't checked. A tower
-  of type M ends a tension section. A conductor is drawn through the strings of such a tower, without jumpers. Every span over
-  100 m, of the lines already in the sceneries too, is drawn with more points and from farther: the distance to it is
-  counted from its middle, so the simplified tube of a long one was drawn already beside its pole. The conductors of the high voltage lines aren't listed on the
-  pages nN and SN. Whether a lattice tower bears the conductors isn't checked, as the sources don't give what it bears.
-  Notices: who builds sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it
-  and leave the tower out. Needs: `data/powerline_catalog.txt` of this version.
+  with the sag worked out as for the nN lines. SN (15 kV) puts down the concrete poles with a crossarm and the bare
+  conductors. A bare conductor is now checked for 5.10 m over the ground instead of 5.00 m, and may cross the catenary: only
+  the insulated low voltage bundles are refused there, and a conductor that would hang as low as its wires; the others get a
+  warning with their height over them. A span which lets one hung before it down too low is warned of. A tower of type M ends
+  a tension section. A conductor is drawn through the strings of such a tower, without jumpers. Every span over 100 m, of the
+  lines already in the sceneries too, is drawn with more points and from farther: the distance to it is counted from its
+  middle, so the simplified tube of a long one was drawn already beside its pole. The conductors of the high voltage lines
+  aren't listed on the pages nN and SN. Whether a lattice tower bears the conductors isn't checked, as the sources don't give
+  what it bears. Notices: who builds sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this
+  one: they log it and leave the tower out. Needs: `data/powerline_catalog.txt` of this version.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two

@@ -5,6 +5,7 @@
 #include "world/powerline_lattice.h"
 #include "world/powerline_model.h"
 #include "world/powerline_run.h"
+#include "world/powerline_span.h"
 
 #include <algorithm>
 #include <cmath>
@@ -113,6 +114,37 @@ TEST_CASE("power line run: the height over the ground by the voltage, the kind o
 		auto const *const tower{catalogue.FindLattice(code)};
 		CHECK(std::abs(powerline::GroundClearance({}, bare, tower) - powerline::GroundClearance(catalogue, bare, tower)) < 0.01);
 	}
+}
+
+TEST_CASE("power line run: a next span which lets an earlier one of its section down too low is told of")
+{
+	auto const catalogue{realCatalogue()};
+	powerline::LineDefinition line;
+	line.wire = *catalogue.FindConductor("AFL-6_240");
+	double constexpr least{5.74};
+	// a span of 400 m hung a centimetre over the least height by itself
+	auto const sag{-*powerline::ClearanceIn(line.wire, 400.0, {40.0, 1.0}, 400.0, 0.0, 0.0, 0.0)};
+	auto const height{100.0 + sag + least + 0.01};
+	line.points = {{glm::dvec3{0.0, height, 0.0}, "a", true}, {glm::dvec3{400.0, height, 0.0}, "b", true}};
+	std::vector const ground{100.0, 100.0};
+	auto const low{powerline::LoweredSpan(line, ground, 200.0, 40.0, least)};
+	REQUIRE(low.has_value());
+	CHECK(low->length == doctest::Approx(400.0));
+	CHECK(low->height < least);
+	auto const ruling{*powerline::RulingSpan(std::vector{400.0, 200.0})};
+	CHECK(low->height == doctest::Approx(height - 100.0 + *powerline::ClearanceIn(line.wire, ruling, {40.0, 1.0}, 400.0, 0.0, 0.0, 0.0)));
+	// one as long changes nothing, a longer one pulls it up
+	CHECK_FALSE(powerline::LoweredSpan(line, ground, 400.0, 40.0, least).has_value());
+	CHECK_FALSE(powerline::LoweredSpan(line, ground, 450.0, 40.0, least).has_value());
+	// too low before too: not the work of the next span
+	CHECK_FALSE(powerline::LoweredSpan(line, {101.0, 101.0}, 200.0, 40.0, least).has_value());
+	// tied off at the second point: the first span is of another section
+	line.points.push_back({glm::dvec3{800.0, height + 20.0, 0.0}, "c", true});
+	CHECK_FALSE(powerline::LoweredSpan(line, {100.0, 100.0, 100.0}, 200.0, 40.0, least).has_value());
+	// the ground of each point is to be known, and a line of one point has no spans
+	CHECK_FALSE(powerline::LoweredSpan(line, ground, 200.0, 40.0, least).has_value());
+	line.points.resize(1);
+	CHECK_FALSE(powerline::LoweredSpan(line, {100.0}, 200.0, 40.0, least).has_value());
 }
 
 TEST_CASE("power line run: a suspension tower is told of at the ends and the turns of a line, where there are tension towers")

@@ -565,6 +565,7 @@ struct span_wire
 	glm::dvec3 back{0.0}; // where it comes to the pole before from the pole before that, when it does
 	bool goes_on{false}; // it does
 	std::vector<double> section;
+	std::optional<powerline::LowSpan> lowered; // the span hung before in the section which this one lets down too low
 };
 
 // why the conductor can't hang in the span over ground running straight between the feet of its poles: too low in some
@@ -632,9 +633,41 @@ std::vector<TTraction const *> catenary_by(std::vector<span_wire> const &Spans)
 	return pieces;
 }
 
-bool crosses_catenary(span_wire const &Span, std::vector<TTraction const *> const &Pieces)
+// m, how high the conductor hangs at its lowest over the wires of the catenary it crosses, the contact wire and the one that
+// carries it; nullopt when it crosses none
+std::optional<double> height_over(span_wire const &Span, std::vector<TTraction const *> const &Pieces)
 {
-	return std::ranges::any_of(Pieces, [&Span](TTraction const *Piece) { return powerline::CrossInPlan(Span.from, Span.to, Piece->pPoint1, Piece->pPoint2); });
+	std::optional<double> least;
+	auto const ruling{powerline::RulingSpan(Span.section)};
+	auto const length{glm::length(plan(Span.to - Span.from))};
+	for (auto const *piece : Pieces)
+	{
+		auto const crossing{powerline::CrossingInPlan(Span.from, Span.to, piece->pPoint1, piece->pPoint2)};
+		if (false == crossing.has_value())
+			continue;
+		auto const top{std::max(std::lerp(piece->pPoint1.y, piece->pPoint2.y, crossing->y), std::lerp(piece->pPoint3.y, piece->pPoint4.y, crossing->y))};
+		auto low{std::lerp(Span.from.y, Span.to.y, crossing->x)};
+		for (auto const &state : powerline::WireStates(Span.wire, kWarmest))
+		{
+			if (auto const up{powerline::HeightIn(Span.wire, ruling.value_or(length), state, length, Span.to.y - Span.from.y, crossing->x * length)}; up.has_value())
+				low = std::min(low, Span.from.y + *up);
+		}
+		least = std::min(least.value_or(low - top), low - top);
+	}
+	return least;
+}
+
+// why the conductor can't cross the catenary Over (m, height_over()) its wires; empty when it can, or crosses none
+std::string crossing_problem(powerline::Conductor const &Wire, std::optional<double> const Over)
+{
+	if (false == Over.has_value())
+		return {};
+	// an overhead low voltage line doesn't cross the wires of the catenary (PKP PLK Iet-107, 2.4.2)
+	if (Wire.kind == powerline::ConductorKind::bundle)
+		return STR("An overhead low voltage line doesn't cross the catenary (Iet-107, 2.4.2): under an electrified track it goes as a cable");
+	if (*Over <= 0.0)
+		return STR("The conductor would hang as low as the wires of the catenary it crosses, or lower: higher poles are needed there");
+	return {};
 }
 
 // what a pole of the Spec bears at its top as its maker gives it, from the catalogue
@@ -707,11 +740,6 @@ std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3
 	              least->force / 1000.0, least->bears / 1000.0);
 }
 
-} // namespace
-
-namespace
-{
-
 powerline::LatticePole const *tower_of(powerline::PoleSpec const &Spec)
 {
 	return run_pole(Spec, {}).tower;
@@ -722,6 +750,14 @@ bool ties_off(powerline::PoleSpec const &Spec)
 {
 	auto const *const tower{tower_of(Spec)};
 	return tower != nullptr && tower->tension;
+}
+
+// the lower of the two spans, when there are any
+std::optional<powerline::LowSpan> lower_of(std::optional<powerline::LowSpan> const &One, std::optional<powerline::LowSpan> const &Other)
+{
+	if (false == One.has_value() || (Other.has_value() && Other->height < One->height))
+		return Other;
+	return One;
 }
 
 void add_warning(std::string &Warnings, std::string const &Warning)
@@ -762,8 +798,21 @@ bool wants_tension_tower(powerpole_node const &Pole, std::vector<glm::dvec3> con
 	return tower != nullptr && powerline::WantsTensionTower(PowerlineCatalogue(), *tower, powerline::LeastTurn(Backs, Pole.Definition().position, Next));
 }
 
-// the lines of the Run gone on to the next pole over their Ends; Tied: tied off at the pole they end at now
-std::vector<span_wire> run_wires(std::vector<powerline_node *> const &Run, std::vector<powerline::SpanEnd> const &Ends, bool const Tied)
+// m, the height of the foot of the pole of each point; of a point without its pole that of the point
+std::vector<double> feet_of(std::vector<powerline::LinePoint> const &Points)
+{
+	std::vector<double> feet;
+	for (auto const &point : Points)
+	{
+		auto const *const pole{simulation::PowerPoles.find(point.pole)};
+		feet.push_back(pole != nullptr ? pole->Definition().position.y : point.position.y);
+	}
+	return feet;
+}
+
+// the lines of the Run gone on to the next pole over their Ends; Tied: tied off at the pole they end at now; Tower: the next
+// pole, when it's a tower
+std::vector<span_wire> run_wires(std::vector<powerline_node *> const &Run, std::vector<powerline::SpanEnd> const &Ends, bool const Tied, powerline::LatticePole const *Tower)
 {
 	std::vector<span_wire> wires;
 	for (auto const *line : Run)
@@ -776,7 +825,11 @@ std::vector<span_wire> run_wires(std::vector<powerline_node *> const &Run, std::
 		// the section the span is of: its own from here on, or the last one of the line gone on with
 		auto section{Tied ? std::vector<double>{} : powerline::LastSection(line->Definition())};
 		section.push_back(glm::length(plan(next - end)));
-		wires.emplace_back(line->Definition().wire, end, next, points[points.size() - 2].position, true, std::move(section));
+		auto const &wire{line->Definition().wire};
+		std::optional<powerline::LowSpan> lowered;
+		if (false == Tied)
+			lowered = powerline::LoweredSpan(line->Definition(), feet_of(points), section.back(), kWarmest, powerline::GroundClearance(PowerlineCatalogue(), wire, Tower));
+		wires.emplace_back(wire, end, next, points[points.size() - 2].position, true, std::move(section), lowered);
 	}
 	return wires;
 }
@@ -832,6 +885,7 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 		verdict.problem = STR("These two poles don't carry the same conductors: a line of towers goes on over towers of its voltage, circuits, bundle and earth wires");
 		return verdict;
 	}
+	auto const *const tower{tower_of(Target.spec)};
 	// the conductors as run_to() hangs them: from each fixing of the first pole, or on from the end of each line of the run
 	std::vector<span_wire> wires;
 	if (m_run.empty())
@@ -840,27 +894,26 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 			wires.emplace_back(*chosen_conductor(end.earth), end.from, end.to, glm::dvec3{0.0}, false, std::vector{verdict.length});
 	}
 	else
-		wires = run_wires(m_run, ends, ties_off(before.Definition().spec));
-	auto const *const tower{tower_of(Target.spec)};
+		wires = run_wires(m_run, ends, ties_off(before.Definition().spec), tower);
 	auto const catenary{catenary_by(wires)};
-	auto over_catenary{false};
+	std::optional<double> over_catenary; // m, the least height of the conductors over it
+	std::optional<powerline::LowSpan> lowered;
 	std::vector<powerline::Pull> on_before;
 	std::vector<powerline::Pull> on_target;
 	for (auto const &span : wires)
 	{
-		// an overhead low voltage line doesn't cross the wires of the catenary (PKP PLK Iet-107, 2.4.2)
-		auto const crosses{crosses_catenary(span, catenary)};
-		over_catenary = over_catenary || crosses;
-		if (crosses && span.wire.kind == powerline::ConductorKind::bundle)
-		{
-			verdict.problem = STR("An overhead low voltage line doesn't cross the catenary (Iet-107, 2.4.2): under an electrified track it goes as a cable");
-			return verdict;
-		}
-		if (auto problem{sag_problem(span, ground_before, Target.foot.y, powerline::GroundClearance(PowerlineCatalogue(), span.wire, tower))}; false == problem.empty())
+		auto const over{height_over(span, catenary)};
+		auto problem{crossing_problem(span.wire, over)};
+		if (problem.empty())
+			problem = sag_problem(span, ground_before, Target.foot.y, powerline::GroundClearance(PowerlineCatalogue(), span.wire, tower));
+		if (false == problem.empty())
 		{
 			verdict.problem = std::move(problem);
 			return verdict;
 		}
+		if (over.has_value())
+			over_catenary = std::min(over_catenary.value_or(*over), *over);
+		lowered = lower_of(lowered, span.lowered);
 		auto const tension{greatest_tension(span)};
 		on_before.push_back(pull_toward(span.from, span.to, tension, ground_before));
 		if (span.goes_on)
@@ -876,8 +929,10 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 	// the new pole is the end of the line until the next span: only warned of
 	if (auto const bent{bending_of(on_target, Target.spec, Target.yaw)}; bent.has_value() && bent->force > bent->bears)
 		add_warning(verdict.warning, format(STR_C("As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"), bent->force / 1000.0, bent->bears / 1000.0));
-	if (over_catenary)
-		add_warning(verdict.warning, STR("The line goes over the catenary: the distance between their wires isn't checked"));
+	if (over_catenary.has_value())
+		add_warning(verdict.warning, format(STR_C("The line goes over the catenary, %.2f m over its wires at the lowest: whether that is enough isn't checked"), *over_catenary));
+	if (lowered.has_value())
+		add_warning(verdict.warning, format(STR_C("With this span the one of %.1f m hung before comes down to %.2f m over the ground, which is too low: higher poles there, or spans nearer to each other in length"), lowered->length, lowered->height));
 	// the run comes to the pole before from the one before that; where it starts, another line may go on from there
 	auto const backs{m_run_poles.size() > 1 ? std::vector{m_run_poles[m_run_poles.size() - 2]->Definition().position} : ways_from(before, m_run)};
 	if (wants_tension_tower(before, backs, Target.foot))
@@ -888,7 +943,8 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 bool power_editor::take_page_of(powerpole_node const &Pole)
 {
 	auto const *const tower{tower_of(Pole.Definition().spec)};
-	if ((tower != nullptr) != (m_page == page::high))
+	// one just put down is of the page it was put down on, whatever its fitting
+	if (std::ranges::find(m_run_placed, &Pole) == m_run_placed.end())
 		choose_page(page_of(Pole.Definition().spec));
 	return tower != nullptr && take_wires_of(*tower);
 }
@@ -1218,7 +1274,12 @@ void power_editor::click()
 				run_to(*m_hover_pole);
 			}
 			else
-				select(m_hover_pole, nullptr);
+			{
+				// the page of the pole, which forgets what's under the cursor
+				auto *const pole{m_hover_pole};
+				choose_page(page_of(pole->Definition().spec));
+				select(pole, nullptr);
+			}
 			return;
 		}
 		place_pole(e.cursor_terrain(std::as_const(e).cursor_ground().y));
@@ -1524,6 +1585,7 @@ bool power_editor::undo()
 		return false;
 	auto const group{m_undo.back().group};
 	std::set<std::string, std::less<>> poles;
+	std::set<powerline_node const *> lines;
 	while (false == m_undo.empty() && m_undo.back().group == group)
 	{
 		auto const step{m_undo.back()};
@@ -1546,16 +1608,14 @@ bool power_editor::undo()
 			if (step.line_before.has_value())
 				line->Define(*step.line_before);
 			line->mark_dirty();
-			if (step.created)
-				line->Hide();
-			else
-				line->Show(Global.AirTemperature);
+			line->Hide();
+			lines.insert(line);
 		}
 	}
-	// the lines on the poles brought back hang on them as they are again
+	// shown once all the poles are as they were: the lines taken back, and those on the poles brought back
 	for (auto *line : simulation::PowerLines.sequence())
 	{
-		if (shown(line) && std::ranges::any_of(line->Definition().points, [&poles](powerline::LinePoint const &Point) { return poles.contains(Point.pole); }))
+		if (shown(line) && (lines.contains(line) || std::ranges::any_of(line->Definition().points, [&poles](powerline::LinePoint const &Point) { return poles.contains(Point.pole); })))
 			line->Show(Global.AirTemperature);
 	}
 	end_run();

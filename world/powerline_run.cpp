@@ -9,12 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/powerline_run.h"
 #include "world/powerline_lattice.h"
+#include "world/powerline_span.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <format>
 #include <iterator>
+#include <limits>
 
 namespace powerline
 {
@@ -120,6 +122,42 @@ double GroundClearance(Catalog const &Catalogue, Conductor const &Wire, LatticeP
 	}
 	auto const low{Catalogue.ClearanceHeight("ground_lv").value_or(defaultClearance)};
 	return Wire.kind == ConductorKind::bare ? Catalogue.ClearanceHeight("ground_15").value_or(low) : low;
+}
+
+std::optional<LowSpan> LoweredSpan(LineDefinition const &Line, std::vector<double> const &Ground, double const Next, double const Temperature, double const Least)
+{
+	auto const &points{Line.points};
+	auto lengths{LastSection(Line)};
+	auto const hung{lengths.size()};
+	auto const before{RulingSpan(lengths)};
+	lengths.push_back(Next);
+	auto const after{RulingSpan(lengths)};
+	if (false == before.has_value() || false == after.has_value() || Ground.size() != points.size())
+	{
+		return std::nullopt;
+	}
+	std::optional<LowSpan> lowest;
+	auto const states{WireStates(Line.wire, Temperature)};
+	for (std::size_t i = 0; i < hung; ++i)
+	{
+		auto const start{points.size() - 1 - hung + i};
+		auto const height{points[start].position.y};
+		// the least height of the span over the ground, in all the states, for a ruling span
+		auto const clearance = [&Line, &states, &lengths, &points, &Ground, i, start, height](double const Ruling) {
+			auto least{std::numeric_limits<double>::max()};
+			for (auto const &state : states)
+			{
+				least = std::min(least, ClearanceIn(Line.wire, Ruling, state, lengths[i], points[start + 1].position.y - height, Ground[start] - height, Ground[start + 1] - height).value_or(least));
+			}
+			return least;
+		};
+		auto const now{clearance(*after)};
+		if (now < Least && clearance(*before) >= Least && (false == lowest.has_value() || now < lowest->height))
+		{
+			lowest = LowSpan{lengths[i], now};
+		}
+	}
+	return lowest;
 }
 
 double TurnOf(glm::dvec3 const &Back, glm::dvec3 const &At, glm::dvec3 const &Next)

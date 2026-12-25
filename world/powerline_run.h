@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 // towers needs a tension tower.
 
 #include "world/powerline_catalog.h"
+#include "world/powerline_line.h"
 
 #include <optional>
 #include <vector>
@@ -55,6 +56,18 @@ bool IsEarthWire(RunPole const &Pole, glm::dvec3 const &Point);
 
 // m, the least height of the conductor over the ground, by the voltage of its Tower (none: by the kind of the conductor)
 double GroundClearance(Catalog const &Catalogue, Conductor const &Wire, LatticePole const *Tower);
+
+// a span too low over the ground
+struct LowSpan
+{
+	double length{0.0}; // m, level
+	double height{0.0}; // m, of its conductor over the ground at its lowest
+};
+
+// the lowest of the spans of the last tension section of the Line which hang under Least (m over the ground) once a span of the
+// Next length (m) goes on in that section, and didn't before: the ruling span of the section changes, and with it the sag of
+// them all. Ground: the height of the ground at each point of the line. Looked at at Temperature (C) and under the ice (WireStates())
+std::optional<LowSpan> LoweredSpan(LineDefinition const &Line, std::vector<double> const &Ground, double Next, double Temperature, double Least);
 
 // degrees, how much a line turns at a point of it, in plan: 0 straight on
 double TurnOf(glm::dvec3 const &Back, glm::dvec3 const &At, glm::dvec3 const &Next);
