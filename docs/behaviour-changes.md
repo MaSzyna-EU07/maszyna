@@ -575,10 +575,6 @@ existing data.
   the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. With `world.regions.release no`, or
   on a scenery that runs scripts, a region a snapshot had let go of now stays loaded when the snapshot is put over the scenery,
   and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
-- **Lights which blink go by the clock, not by the frames their model was drawn in** (eu07/maszyna#616). The lights of a level
-  crossing are switched on together and stay together; before, those out of sight stood still and came back out of step.
-  Lights blinking since the scenery was loaded, as the green of the automatic block signals, start each at another moment of
-  the period instead of all at once. Notices: players, by the look only. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
@@ -878,6 +874,10 @@ existing data.
   headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
   night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
 
+- **Lights which blink go by the clock, not by the frames their model was drawn in** (eu07/maszyna#616). The lights of a level
+  crossing are switched on together and stay together; before, those out of sight stood still and came back out of step.
+  Lights blinking since the scenery was loaded, as the green of the automatic block signals, start each at another moment of
+  the period instead of all at once. Notices: players, by the look only. Needs: nothing.
 - **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
   flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
   `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead
