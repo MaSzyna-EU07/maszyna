@@ -59,6 +59,13 @@ void clear_signal_area_end( TSpeedPos &Point )
     }
 }
 
+void mark_switch_before_signal( TSpeedPos &Point )
+{
+    if( Point.flags.HasAll(SpeedPointFlag::switchTrack) ) {
+        Point.flags |= SpeedPointFlag::switchBeforeSignal;
+    }
+}
+
 } // namespace
 
 auto const passengerstopmaxdistance { 400.0 }; // maximum allowed distance between passenger stop point and consist head
@@ -1213,6 +1220,10 @@ bool TController::tableUpdateSignalPassed( TSpeedPos &point, int const pointInde
         // a marker before this signal ends the interlocking area of an earlier signal, not the area of this one
         // (a train longer than the way between the two, or one which started standing over the marker)
         std::ranges::for_each( sSpeedTable | std::views::take( pointIndex ), clear_signal_area_end );
+        if( signalSpeedEnd == signal_scope::SpeedEnd::switches ) {
+            // a long train may still be on them
+            std::ranges::for_each( sSpeedTable | std::views::take( pointIndex ), mark_switch_before_signal );
+        }
     }
     return false;
 }
@@ -1228,7 +1239,8 @@ void TController::updateSignalSwitches() {
             // the switches past the next signal are of that one
             break;
         }
-        if( point.flags.HasAll(SpeedPointFlag::switchTrack) && point.fDist + point.trTrack->Length() + fLength > 0.0 ) {
+        if( point.flags.HasAll(SpeedPointFlag::switchTrack) && false == point.flags.HasAny(SpeedPointFlag::switchBeforeSignal)
+         && point.fDist + point.trTrack->Length() + fLength > 0.0 ) {
             switchahead = true;
             SwitchClearDist = point.fDist + point.trTrack->Length() + fLength;
         }

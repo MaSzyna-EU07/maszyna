@@ -141,6 +141,7 @@ enum class SpeedPointFlag : unsigned
     pointSpeed = 0x80000, // ograniczenie dla czoła w punkcie fPointDist za wpisem (PointVelocity)
     roadSpeedHeld = 0x100000, // a road speed sign passed by the head, handled, kept until the rear is past it
     signalAreaEnd = 0x200000, // end of the interlocking area of the signal passed last
+    switchBeforeSignal = 0x400000, // a switch which lies before the signal passed last, so that signal doesn't protect it
 };
 template <> struct IsEnumSetKind<SpeedPointFlag> : std::true_type
 {
