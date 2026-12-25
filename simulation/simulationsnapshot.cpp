@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshot.h"
 
 #include "physics/bufferstop.h"
+#include "utilities/functionref.h"
 #include "utilities/parser.h"
 
 #include <algorithm>
