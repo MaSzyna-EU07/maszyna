@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "simulation/simulationtime.h"
 #include "application/application.h"
+#include "application/framebuffersize.h"
 #include "model/AnimModel.h"
 #include "rendering/opengl46/opengl46geometrybank.h"
 #include "rendering/screenshot.h"
@@ -567,6 +568,18 @@ bool opengl46_renderer::AddViewport(const extraviewport_config &conf)
 	glfwMakeContextCurrent(m_window);
 
 	return ret;
+}
+
+glm::ivec2 opengl46_renderer::viewport_config::targetSize() const
+{
+    if (custom_backbuffer)
+        return { width, height };
+    if (main)
+        return Global.fb_size;
+    glm::ivec2 size{ width, height };
+    if (window != nullptr)
+        GetFramebufferSize(window, &size.x, &size.y);
+    return size;
 }
 
 bool opengl46_renderer::init_viewport(viewport_config &vp) const
@@ -1859,9 +1872,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		setup_drawing(false);
 
-		glm::ivec2 target_size(vp.width, vp.height);
-        if (vp.main && !vp.custom_backbuffer) // TODO: update window sizes also for extra viewports
-            target_size = Global.fb_size;
+		auto target_size{vp.targetSize()};
 
 		// the camera with no vehicle of its own (freefly, the editor) blurs the world with its own movement, as a vehicle does with
 		// its (rendering/common/freecameramotion.h)
@@ -2702,10 +2713,6 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 
 	glm::mat4 frustumtest_proj;
 
-	glm::ivec2 target_size(Viewport.width, Viewport.height);
-	if (Viewport.main) // TODO: update window sizes also for extra viewports
-        target_size = Global.fb_size;
-
 	Config.viewport_camera.position() = Global.pCamera.Pos;
 	// the sides of a cascade of the sun shadows (cFrustum::sides())
 	std::vector<glm::vec4> castersides;
@@ -2715,7 +2722,6 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	case rendermode::color:
     {
         if ((Viewport.proj_type == viewport_config::vp_type::normal && Viewport.main) || (Viewport.eye() && (false == headsetRuns()))) {
-            // TODO: update window sizes also for extra viewports
             float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 
             // setup virtual screen
