@@ -147,7 +147,10 @@ existing data.
 - **Shunting, locomotives with an independent brake worked by time brake sooner for a stop** (after #409). With
   `LocBrakeHandle=Knorr` in the .fiz (ET21, SM03, EU04, EP01, SM40 and the like) the cylinder fills seconds after the handle
   is moved. At 10 km/h or less the AI braked only some 11 m before a signal at stop and could run past it; it now starts
-  sooner by the distance run in 4 s, 11 m at 10 km/h. Notices: these locomotives stop before the signal in shunting.
+  sooner by the distance run while it fills: 4 s for the ET21 (11 m at 10 km/h), longer the lower the pressure the cylinder
+  gets, 5.4 s for the EU04 and EP01. Only where the driver brakes with the independent brake (#1222): a train with wagons,
+  or two EU04 coupled by control, is braked with the train brake as before. Notices: these locomotives stop before the
+  signal in shunting.
   Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
 - **A banking AI driver stops before a signal at stop or a vehicle in the way** (eu07/maszyna#589, #1178). The order `Bank`
   had no distances of its own and kept those of the order before it, after coupling -1 m and 0 m: an EU07 pushing three
