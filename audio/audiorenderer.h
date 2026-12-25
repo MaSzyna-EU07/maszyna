@@ -127,6 +127,9 @@ public:
     memory_count buffers_memory() const { return m_buffers.memory(); }
 
     bool init();
+    // the context and the device closed, with the threads of the library: before the process ends, which skips the destructor
+    // (std::_Exit in main()). nothing is played after it
+    void Shutdown();
 
     template <class Iterator_>
     void insert( Iterator_ First, Iterator_ Last, sound_source *Controller, uint32_sequence Sounds ) {
