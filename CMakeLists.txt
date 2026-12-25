@@ -545,6 +545,7 @@ set(SOURCES
 "application/phonecrypto.cpp"
 "ref/tweetnacl/tweetnacl.c"
 "application/timetablesnapshot.cpp"
+"application/timetablecardjson.cpp"
 "ref/qrcodegen/qrcodegen.cpp"
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"

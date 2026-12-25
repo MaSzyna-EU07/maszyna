@@ -35,8 +35,8 @@ constexpr std::string_view pageHead{R"page(<!DOCTYPE html>
 <title>MaSzyna</title>
 <link rel="icon" href="data:,">
 <style>
-:root { --paper:#fff; --ink:#111; --soft:#666; --line:#ccc; --now:#dfe3ea; --stopped:#ffd8a0; --departed:#c4ecc4; }
-body.night { --paper:#16181c; --ink:#ebebe6; --soft:#9a9a95; --line:#3a3d44; --now:#2c323d; --stopped:#5a4320; --departed:#23472a; }
+:root { --paper:#fff; --ink:#111; --soft:#666; --line:#ccc; --now:#dfe3ea; --stopped:#ffd8a0; }
+body.night { --paper:#16181c; --ink:#ebebe6; --soft:#9a9a95; --line:#3a3d44; --now:#2c323d; --stopped:#5a4320; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--paper); color:var(--ink); font:16px system-ui, sans-serif; }
 header { position:sticky; top:0; background:var(--paper); border-bottom:1px solid var(--line); z-index:1;
@@ -64,7 +64,6 @@ td.num { font-family:ui-monospace, monospace; white-space:nowrap; }
 small { color:var(--soft); display:block; }
 tr.now { background:var(--now); }
 tr.stopped { background:var(--stopped); }
-tr.departed { background:var(--departed); }
 svg { display:block; width:100%; height:auto; background:#fff; margin:0 auto; max-width:900px; }
 body.night svg { filter:invert(0.9) hue-rotate(180deg); }
 /* as on paper: flat, black on white, ruled, nothing lit up */
@@ -93,7 +92,7 @@ body.screen #screens { order:3; flex-basis:100%; }
 body.screen.solo header { display:none; }
 #back { display:none; position:fixed; z-index:2; top:max(6px, env(safe-area-inset-top)); right:max(6px, env(safe-area-inset-right)); width:36px; height:36px; padding:0; border-radius:50%; background:#0008; color:#fff; opacity:.6; }
 body.screen.solo #back { display:block; }
-/* where the finger touched: grey on its way, green once the game has it, red when it was refused */
+/* where the finger touched: grey on its way, green once the server took it, red when it was refused */
 .touch { position:fixed; z-index:2; width:32px; height:32px; margin:-16px 0 0 -16px; border-radius:50%; border:2px solid #fff; background:#fff4; pointer-events:none; }
 .touch.taken { background:#1f9d2c99; }
 .touch.refused { background:#c0271b99; }
@@ -297,9 +296,13 @@ function touch(x, y, left, top) {
   const nonce = nacl.randomBytes(24);
   const box = nacl.secretbox(new TextEncoder().encode(JSON.stringify({ seat, n: ++touched, screen, x, y })), nonce, key);
   const message = [...nonce, ...box].map(byte => byte.toString(16).padStart(2, "0")).join("");
-  // one after another, in the order of their numbers
-  sending = sending.then(() => fetch("/touch?t=" + token + "&m=" + message, { method: "POST" }))
-    .then(response => end(response.ok), () => end(false));
+  // one after another, in the order of their numbers. one a slow network kept for a second is let go: it would come to the
+  // cab long after the finger
+  const made = performance.now(), given = new AbortController();
+  setTimeout(() => given.abort(), 1000);
+  sending = sending.then(() => performance.now() - made < 1000 &&
+      fetch("/touch?t=" + token + "&m=" + message, { method: "POST", signal: given.signal }))
+    .then(response => end(response && response.ok), () => end(false));
 }
 
 )page"};
@@ -627,7 +630,22 @@ function connect() {
     if (changed && page === "screen") render();
   });
   stream.addEventListener("frame", event => { const received = read(event); if (received) showFrame(received); });
-  stream.onerror = () => { lost = true; showNote(); };
+  const opened = stream;
+  stream.onerror = () => {
+    lost = true;
+    showNote();
+    if (opened.readyState === EventSource.CLOSED) setTimeout(() => { if (stream === opened) reconnect(); }, 2000);
+  };
+}
+
+// a browser asks again by itself after a break, but not after an answer other than 200: that of a simulator started anew, to
+// which the token of this page means nothing
+function reconnect() {
+  fetch("/screen/none.jpg?t=" + token).then(response => {
+    if (response.status !== 403) { connect(); return; }
+    unread = true;
+    showNote();
+  }, () => connect());
 }
 
 function openPage(chosen) {

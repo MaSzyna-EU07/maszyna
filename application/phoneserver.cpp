@@ -402,7 +402,8 @@ bool Hub::Touch(std::string_view const message)
 	auto const opened{phone_crypto::Open(phone_crypto::FromHex(message), secrets.key)};
 	if (false == opened.has_value())
 		return false;
-	auto const json{nlohmann::json::parse(*opened, nullptr, false)};
+	// = and not braces: a json in braces is an array holding it on GCC (the initializer list constructor), not a copy
+	auto const json = nlohmann::json::parse(*opened, nullptr, false);
 	if (false == json.is_object() || false == json.contains("seat") || false == json["seat"].is_string())
 		return false;
 	auto const x{numberOf(json, "x")};
@@ -637,9 +638,10 @@ void PhoneServer::PublishFullNote(std::string json)
 	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable { state->hub.fullNote = std::move(text); });
 }
 
-void PhoneServer::PublishScreens(std::string json)
+void PhoneServer::PublishScreens(std::vector<std::string> const &names)
 {
-	asio::post(impl->context, [state = impl.get(), text = std::move(json)]() mutable {
+	auto list{nlohmann::json(names).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)};
+	asio::post(impl->context, [state = impl.get(), text = std::move(list)]() mutable {
 		if (text == state->hub.screens)
 			return;
 		state->hub.screens = std::move(text);

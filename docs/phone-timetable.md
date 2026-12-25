@@ -17,7 +17,7 @@ internet. The one thing a phone sends to the game is a touch of a screen of the 
 - "Full screen": an iPhone gives the whole screen to a video only, so a monitor opens as a live video in the player
   of the phone. For the timetable, add the page to the home screen there.
 
-The code: `application/phoneserver.*` (server), `lanaddresses.*` (addresses), `timetablesnapshot.*` (data),
+The code: `application/phoneserver.*` (server), `lanaddresses.*` (addresses), `timetablesnapshot.*` and `timetablecardjson.*` (data),
 `screensnapshot.*` and `screenislands.*` (screens), `phonecrypto.*` (encryption), `phonepage.*` (page), `phoneawake.h` (the
 video which keeps a phone on), `phonepanel.*` (window), `ref/qrcodegen` (QR code), `ref/tweetnacl` (encryption).
 
@@ -47,9 +47,9 @@ The screens of a cab are drawn only while the camera is in it. With the camera o
 ## Who gets in
 
 - The address of the QR code carries a token, new at every start of the server; without it the answer is 403. An old
-  bookmark or home screen icon stops working after a restart: scan the code again.
+  bookmark or home screen icon stops working after a restart: scan the code again. A page left open says so.
 - At most 3 devices watch one screen, or the timetable, at once. The next one is told so and gets in when one leaves.
-- At most 48 streams and 12 connections of one address, so that pages and images can always be fetched.
+- At most 48 streams and 64 connections in all, 12 connections of one address, so that pages and images can always be fetched.
 - Whoever sees the QR code gets in: don't show the window on a stream of the game.
 - The data, the images and the touches are encrypted (TweetNaCl, XSalsa20-Poly1305) with a key of 32 bytes, new at every start. It
   stands after the `#` of the address of the QR code, which a browser never sends. Who listens to the network sees the

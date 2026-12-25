@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/timetablesnapshot.h"
-#include "application/timetabledelay.h"
+#include "application/timetablecardjson.h"
 
 #include "physics/vehicle.h"
 #include "simulation/simulation.h"
@@ -62,40 +62,6 @@ std::string timeOf(int const hour, float const minute)
 	return text;
 }
 
-json elementOf(timetable::CardElement const &element)
-{
-	using enum timetable::CardShape;
-	auto const color{std::format("#{:02x}{:02x}{:02x}", element.color[0], element.color[1], element.color[2])};
-	switch (element.shape)
-	{
-	case line:
-		return json::array({"l", element.x1, element.y1, element.x2, element.y2, element.width, color});
-	case rectangle:
-		return json::array({"r", element.x1, element.y1, element.x2, element.y2, color});
-	case polygon:
-		return json::array({"p", element.points, color});
-	case text:
-		return json::array({"t", element.x1, element.y1, element.width, element.text, element.bold, color});
-	}
-	return json::array();
-}
-
-json cardOf(timetable::Card const &card)
-{
-	auto pages{json::array()};
-	for (auto const &page : card.pages)
-	{
-		auto elements{json::array()};
-		for (auto const &element : page.elements)
-			elements.push_back(elementOf(element));
-		pages.push_back({{"width", page.width}, {"height", page.height}, {"elements", std::move(elements)}});
-	}
-	auto rows{json::array()};
-	for (auto const &row : card.rows)
-		rows.push_back(json::array({row.top, row.bottom}));
-	return {{"pages", std::move(pages)}, {"rows", std::move(rows)}};
-}
-
 // the drawing of the card as the text of json, made again only for another card: it has thousands of elements. empty without one
 std::string const &cachedCard(std::shared_ptr<timetable::Card const> const &card)
 {
@@ -104,7 +70,7 @@ std::string const &cachedCard(std::shared_ptr<timetable::Card const> const &card
 	if (card != drawn)
 	{
 		drawn = card;
-		result = card != nullptr && false == card->pages.empty() ? oneLine(cardOf(*card)) : std::string{};
+		result = card != nullptr && false == card->pages.empty() ? timetable::CardJson(*card) : std::string{};
 	}
 	return result;
 }
@@ -144,13 +110,9 @@ std::string rideOf(Mtable::TTrainParameters const &table, int const row)
 		return {};
 	auto const &station{table.TimeTable[row]};
 	auto const &previous{table.TimeTable[row - 1]};
-	auto const end{station.Ah >= 0 ? station.Ah * 60 + station.Am : station.Dh * 60 + station.Dm};
-	if (previous.Dh < 0 || end < 0)
+	if (previous.Dh < 0 || (station.Ah < 0 && station.Dh < 0))
 		return {};
-	auto minutes{timetable_snapshot::MinutesAfter(end, previous.Dh * 60 + previous.Dm)};
-	if (station.Ah < 0)
-		minutes = std::max(0.0, minutes - 0.5);
-	auto text{to_minutes_str(static_cast<float>(minutes), false, 3)};
+	auto text{to_minutes_str(static_cast<float>(table.RideMinutes(row)), false, 3)};
 	text.erase(text.find_last_not_of(' ') + 1);
 	return text;
 }
@@ -221,7 +183,8 @@ std::string State()
 	auto const minute{departing ? station.Dm : station.Am};
 	if (hour < 0)
 		return oneLine(result);
-	auto const after{MinutesAfter(time.wHour * 60 + time.wMinute + time.wSecond / 60.0, hour * 60 + minute)};
+	// positive when it is past the scheduled time
+	auto const after{-CompareTime(time.wHour, time.wMinute + time.wSecond / 60.0, hour, minute)};
 	result["due"] = timeOf(hour, minute);
 	result["departing"] = departing;
 	result["late"] = after > 0.0;

@@ -3,8 +3,8 @@
 #include "application/lanaddresses.h"
 #include "application/phonecrypto.h"
 #include "application/phonepage.h"
-#include "application/timetabledelay.h"
 #include "application/phoneserver.h"
+#include "application/timetablecardjson.h"
 
 #include <asio.hpp>
 
@@ -147,13 +147,19 @@ TEST_CASE("lan addresses: only private ones, the virtual ones when there is noth
 	CHECK(lan::Choose({{ipv4(172, 17, 0, 1), "docker0", "", false}}).size() == 1);
 }
 
-TEST_CASE("timetable delay: late after the scheduled time, the short way round midnight")
+TEST_CASE("timetable card: the json the page draws has the pages, their things and the rows, each in its place")
 {
-	using timetable_snapshot::MinutesAfter;
-	CHECK(MinutesAfter(600.0, 603.0) == doctest::Approx(-3.0));
-	CHECK(MinutesAfter(605.5, 603.0) == doctest::Approx(2.5));
-	CHECK(MinutesAfter(2.0, 1439.0) == doctest::Approx(3.0));
-	CHECK(MinutesAfter(1439.0, 2.0) == doctest::Approx(-3.0));
+	timetable::CardElement line;
+	line.x2 = 5.f;
+	line.width = 1.f;
+	timetable::CardElement text;
+	text.shape = timetable::CardShape::text;
+	text.text = "Koluszki";
+	text.color = {255, 0, 16};
+	timetable::Card card;
+	card.pages.push_back({100.f, 200.f, 0.f, {line, text}});
+	card.rows = {{}, {10.f, 20.f}};
+	CHECK(timetable::CardJson(card) == R"({"pages":[{"elements":[["l",0.0,0.0,5.0,0.0,1.0,"#000000"],["t",0.0,0.0,0.0,"Koluszki",false,"#ff0010"]],"height":200.0,"width":100.0}],"rows":[[0.0,0.0],[10.0,20.0]]})");
 }
 
 TEST_CASE("phone server: a device gets the images of the screen it watches, and only those")
@@ -164,7 +170,7 @@ TEST_CASE("phone server: a device gets the images of the screen it watches, and 
 	asio::write(socket, asio::buffer(std::string{"GET /events?screen=1 HTTP/1.1\r\n\r\n"}));
 	CHECK(waitForDevices(server, 1));
 	CHECK(server.Watched() == 2);
-	server.PublishScreens(R"(["a","b"])");
+	server.PublishScreens({"a", "b"});
 	server.PublishFrame(0, [] { return std::string{"jpeg 7"}; });
 	server.PublishFrame(1, [] { return std::string{"jpeg 9"}; });
 	auto const received{readUntil(context, socket, "event: frame\ndata: {\"id\":1,\"v\":2}\n\n")};
@@ -191,7 +197,7 @@ TEST_CASE("phone server: three watch one screen, the fourth is told it is full")
 {
 	PhoneServer server{0, 1, "the page", true};
 	server.PublishTimetable(R"({"train":"11012"})");
-	server.PublishScreens(R"(["a","b"])");
+	server.PublishScreens({"a", "b"});
 	asio::io_context context;
 	std::vector<asio::ip::tcp::socket> watching;
 	auto const watch = [&](std::string const &target) {
@@ -225,6 +231,9 @@ TEST_CASE("phone crypto: what is sealed opens with its key alone")
 	auto changed{sealed};
 	changed.back() = static_cast<char>(changed.back() ^ 1);
 	CHECK_FALSE(phone_crypto::Open(changed, key).has_value());
+	// what nacl-fast.min.js of the page makes of the same text, key and nonce
+	CHECK(phone_crypto::Hex(phone_crypto::Seal("IC 11012", std::string(phone_crypto::keyBytes, '\x01'), 258)) == "020100000000000000000000000000000000000000000000610488c3a0af588d29e5b43687dcbd3ea750368f0d457b20");
+	CHECK_THROWS(phone_crypto::Seal("IC 11012", "short", 1));
 	CHECK(phone_crypto::Base64("Ma") == "TWE=");
 	CHECK(phone_crypto::Base64("Man!") == "TWFuIQ==");
 }

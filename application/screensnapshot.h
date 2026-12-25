@@ -53,8 +53,6 @@ class Monitors
 	int generation{0};
 };
 
-// their names as a json list; a monitor is told apart by its place on it
-std::string List(std::vector<Monitor> const &monitors);
 // makes a jpeg file of the image the monitor shows now; touches nothing of the game, so any thread may call it. empty when there
 // is no image newer than serial, which is updated
 std::function<std::string()> Take(Monitor const &monitor, std::uint64_t &serial);

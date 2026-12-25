@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <charconv>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 extern "C"
@@ -102,6 +103,8 @@ std::string Base64(std::string_view const bytes)
 
 std::string Seal(std::string_view const plain, std::string_view const key, std::uint64_t const number)
 {
+	if (key.size() != keyBytes)
+		throw std::invalid_argument{"a key of the wrong length"};
 	std::array<unsigned char, nonceBytes> nonce{};
 	for (std::size_t i = 0; i < sizeof(number); ++i)
 		nonce[i] = static_cast<unsigned char>(number >> (8 * i));

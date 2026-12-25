@@ -158,7 +158,7 @@ void PhonePanel::publishScreens()
 		sent = {};
 		server->DropFrames();
 	}
-	server->PublishScreens(screen_snapshot::List(screens));
+	server->PublishScreens(screenNames);
 
 	// only what some device looks at is copied
 	auto const watching{server->Watched()};

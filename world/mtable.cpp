@@ -202,6 +202,15 @@ double TTrainParameters::seconds_until_departure( double const Hour, double cons
     return 60.0 * CompareTime(Hour, Minute, TimeTable[StationStart].Dh, TimeTable[StationStart].Dm);
 }
 
+double TTrainParameters::RideMinutes(int const Row) const
+{
+    auto const &line{TimeTable[Row]};
+    auto const &previous{TimeTable[Row - 1]};
+    if (line.Ah >= 0)
+        return CompareTime(previous.Dh, previous.Dm, line.Ah, line.Am);
+    return std::max(0.0, CompareTime(previous.Dh, previous.Dm, line.Dh, line.Dm) - 0.5);
+}
+
 std::string TTrainParameters::ShowRelation() const
 /*zwraca informację o relacji*/
 {

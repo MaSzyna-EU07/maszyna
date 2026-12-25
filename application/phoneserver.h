@@ -75,8 +75,8 @@ class PhoneServer
 	// when they differ from the ones before
 	void PublishTimetable(std::string json);
 	void PublishState(std::string json);
-	// the list of the screens, as json of one line
-	void PublishScreens(std::string json);
+	// the names of the screens; one is told apart by its place on the list
+	void PublishScreens(std::vector<std::string> const &names);
 	// forgets the images and the touches: the screens are others now, whatever their names
 	void DropFrames();
 	// a new image of the screen of this number

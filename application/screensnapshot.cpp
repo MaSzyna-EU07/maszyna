@@ -19,8 +19,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "stb/stb_image_write.h"
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -107,14 +105,6 @@ std::vector<Monitor> const &Monitors::Current()
 			WriteLog(std::format("phone view: screen \"{}\" at {:.3f} {:.3f} {:.3f} {:.3f}", monitor.name, monitor.part.left, monitor.part.top, monitor.part.right, monitor.part.bottom));
 	}
 	return monitors;
-}
-
-std::string List(std::vector<Monitor> const &monitors)
-{
-	auto names{nlohmann::json::array()};
-	for (auto const &monitor : monitors)
-		names.push_back(monitor.name);
-	return names.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 std::function<std::string()> Take(Monitor const &monitor, std::uint64_t &serial)
