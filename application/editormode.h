@@ -536,7 +536,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::set<TTrack *> changed; // tracks whose formations are to follow them
 		std::set<std::string, std::less<>> gone; // names of the tracks removed, whose formations go with them
 		// of the tracks with no name changed, whose formations go by where they lie, the place each lay at before
-		std::unordered_map<TTrack const *, std::string> formations_kept;
+		// the uuid tells whether it's the track still: one of a region let go of may leave its address to another
+		struct formation_kept
+		{
+			std::string name;
+			UID uuid;
+		};
+		std::unordered_map<TTrack const *, formation_kept> formations_kept;
 		double changed_time{0.0};
 		bool restoring{false}; // the history is taken back or forward: the terrain comes back with it
 		std::size_t shaped{0};
