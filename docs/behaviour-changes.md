@@ -964,6 +964,11 @@ existing data.
   textures blended in are laid at the `size` of the track they are drawn on, so between materials of different sizes, or
   between an older ballast and a pbr one, the joint still shows. A ballast with an emissive texture isn't blended. Notices: scenery authors who set the blending lengths. Needs: the lengths in the
   scenery, at both sides of the joint; nothing blends without them, as before.
+- **The smoke worked out on the processor has a cap on the particles drawn** (GE#623): with `gfx.smoke.gpu no`, or where the
+  programs of the smoke of the graphics card can't be made, a view draws up to 32768 particles, those of the sources nearest
+  to the camera first; before, all of them, however many. The smoke of the graphics card, the default, has had its own cap.
+  Notices: who plays with `gfx.smoke.gpu no`, by the furthest smoke or whirled up snow missing in a very smoky view, e.g.
+  at `gfx.snow.wake max`. Needs: nothing.
 
 ## Editor
 
