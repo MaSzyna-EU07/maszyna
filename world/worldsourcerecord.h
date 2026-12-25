@@ -169,6 +169,8 @@ struct Type {
 	// its words are split at the white space alone, not at ';' too: a section the game reads past, whose ';' belong to the author's prose
 	// (its checker reads the words so too)
 	bool wholeWords{false};
+	// the oldest layout this build reads: the values of an older one don't mean the same any more
+	std::uint32_t oldest{1};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab

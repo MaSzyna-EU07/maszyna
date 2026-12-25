@@ -237,7 +237,8 @@ double nearest_distance(TSegment const &Segment, glm::dvec3 const &Point)
 	auto low{std::max(0.0, best - step)};
 	auto high{std::min(length, best + step)};
 	constexpr double ratio{0.6180339887498949};
-	for (int i = 0; i < 40 && high - low > 1e-4; ++i)
+	int i{0};
+	while (i < 40 && high - low > 1e-4)
 	{
 		auto const a{high - ratio * (high - low)};
 		auto const b{low + ratio * (high - low)};
@@ -245,6 +246,7 @@ double nearest_distance(TSegment const &Segment, glm::dvec3 const &Point)
 			high = b;
 		else
 			low = a;
+		++i;
 	}
 	return 0.5 * (low + high);
 }
@@ -289,7 +291,7 @@ char const *turn_name(TTrack const &Switch, int const Path)
 std::string switch_states()
 {
 	std::string text;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && track->eType == tt_Switch && track->SwitchExtension != nullptr)
 			text += std::to_string(track->SwitchExtension->CurrentIndex);
 	return text;
@@ -704,42 +706,42 @@ void track_ride::selftest_jump(std::istringstream &Words)
 
 editor_selftest_result track_ride::selftest(std::string const &Command, std::istringstream &Words)
 {
+	using enum editor_selftest_result;
 	if (Command == "ride")
 	{
 		selftest_ride(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "ridewalk")
 	{
 		selftest_walk(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "ridejump")
 	{
 		selftest_jump(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "rideahead")
 	{
 		// rideahead: the switch ahead entered from its blades and the path the camera would take there
 		double distance{0.0};
-		auto *ahead{active() ? track_ride_walk::facing_switch_ahead(m_place, m_direction, switch_reach, distance) : nullptr};
-		if (ahead == nullptr)
+		if (auto const *ahead{active() ? track_ride_walk::facing_switch_ahead(m_place, m_direction, switch_reach, distance) : nullptr}; ahead == nullptr)
 			WriteLog("SELFTEST rideahead: no switch ahead");
 		else
 			WriteLog(format("SELFTEST rideahead: %s in %.2f m, straight path %d", ahead->name().c_str(), distance, track_ride_walk::switch_path(*ahead, 0)));
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "rideprobe")
 	{
 		selftest_report("rideprobe");
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "rideleave")
 	{
 		leave();
 		WriteLog("SELFTEST rideleave");
-		return editor_selftest_result::handled;
+		return handled;
 	}
-	return editor_selftest_result::unhandled;
+	return unhandled;
 }
