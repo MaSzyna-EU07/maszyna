@@ -705,6 +705,14 @@ bool ends_within(road_node const &Left, road_node const &Right, double const Ran
 	return false;
 }
 
+// the roads attached to the arms of the junction
+void add_attached_roads(std::vector<road_node *> &Roads, junction_node const &Junction)
+{
+	for (auto const &arm : Junction.definition().arms)
+		for (auto *road : roads_at(arm.position, nullptr))
+			add_unique(Roads, road);
+}
+
 // adds the pieces whose barriers can come out different after a change of the listed ones. a barrier goes on from a piece
 // to the next, and it's shaped by how far away it ends, so it isn't only the pieces right next to the changed ones
 void add_barrier_dependents(std::vector<road_node *> &Dependents, std::vector<road_node *> const &Roads)
@@ -817,9 +825,7 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 		// a junction changes what the roads attached to it do at their ends
 		for (auto const *junction : junctions)
 			if (false == junction->m_editorremoved)
-				for (auto const &arm : junction->definition().arms)
-					for (auto *road : roads_at(arm.position, nullptr))
-						add_unique(roads, road);
+				add_attached_roads(roads, *junction);
 		for (auto *road : roads)
 		{
 			if (std::ranges::find(affected, road) == affected.end())

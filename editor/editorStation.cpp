@@ -977,6 +977,14 @@ class Generalizer
 		}
 	}
 
+	// the points of the path which lie along the axis
+	void samplePath(std::size_t const Path, std::vector<glm::dvec2> &Samples) const
+	{
+		for (std::size_t i = 0; i < paths[Path].schematic.size(); ++i)
+			if (along[Path][i])
+				Samples.push_back(paths[Path].schematic[i]);
+	}
+
 	// of each run the points along the axis, by the chainage: the middle offset of them
 	void sampleRuns()
 	{
@@ -986,9 +994,7 @@ class Generalizer
 		for (std::size_t r = 0; r < runs.size(); ++r)
 		{
 			for (auto const p : runs[r].paths)
-				for (std::size_t i = 0; i < paths[p].schematic.size(); ++i)
-					if (along[p][i])
-						samples[r].push_back(paths[p].schematic[i]);
+				samplePath(p, samples[r]);
 			if (samples[r].empty())
 				continue;
 			level[r] = 1;
@@ -1042,6 +1048,18 @@ class Generalizer
 		}
 	}
 
+	// each of the runs away from those beside it, returns whether any was moved
+	bool pushAllApart()
+	{
+		auto &runs{result.runs};
+		auto changed{false};
+		for (std::size_t a = 0; a < runs.size(); ++a)
+			for (auto const b : below[a])
+				if (pushApart(runs[a], runs[b]))
+					changed = true;
+		return changed;
+	}
+
 	// the rows: by the offsets, then pushed apart away from the axis where a track lies beside another on the same row or beyond
 	void placeRuns()
 	{
@@ -1049,15 +1067,8 @@ class Generalizer
 		for (auto &run : runs)
 			run.row = static_cast<int>(std::lround(run.offset / result.spacing));
 		for (std::size_t pass = 0; pass < runs.size() + 1; ++pass)
-		{
-			auto changed{false};
-			for (std::size_t a = 0; a < runs.size(); ++a)
-				for (auto const b : below[a])
-					if (pushApart(runs[a], runs[b]))
-						changed = true;
-			if (false == changed)
+			if (false == pushAllApart())
 				break;
-		}
 	}
 
 	// the main track through the station on the middle row

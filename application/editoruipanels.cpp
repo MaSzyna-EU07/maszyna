@@ -1068,22 +1068,14 @@ void nodebank_panel::render_cards(std::vector<std::pair<std::string, std::shared
 	clipper.Begin(rows, cell.y + style.ItemSpacing.y);
 	while (clipper.Step())
 	{
-		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+		auto const last{std::min(clipper.DisplayEnd * columns, static_cast<int>(Entries.size()))};
+		for (int index = clipper.DisplayStart * columns; index < last; ++index)
 		{
-			for (int column = 0; column < columns; ++column)
+			if (index % columns > 0)
 			{
-				auto const index{static_cast<std::size_t>(row * columns + column)};
-				if (index >= Entries.size())
-				{
-					break;
-				}
-				auto const &entry{*Entries[index]};
-				if (column > 0)
-				{
-					ImGui::SameLine();
-				}
-				render_card(entry, cell, side);
+				ImGui::SameLine();
 			}
+			render_card(*Entries[index], cell, side);
 		}
 	}
 	clipper.End();
