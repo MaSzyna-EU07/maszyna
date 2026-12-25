@@ -145,8 +145,8 @@ using DefinitionMaker = std::optional<std::uint64_t> (*)(std::string const &file
 void MakeDefinitions(DefinitionMaker maker);
 DefinitionMaker Maker();
 // what the maker gives for the file, asked once for each name until the maker is set again: one definition of a template in all the
-// packages a load or a compile writes. a template the records read name (Noted()) keeps that definition, whether it is there or not:
-// a package the editor saves names one definition of it. none without a maker
+// packages a load or a compile writes. a template the records read name (Noted()) keeps that definition, whether it is there or not,
+// with or without a maker: a package the editor saves names one definition of it. none for another template without a maker
 std::optional<std::uint64_t> Made(std::string const &file);
 
 // the definition of the template of the bytes, its nested templates given by the maker (when there is one). returns the empty string on

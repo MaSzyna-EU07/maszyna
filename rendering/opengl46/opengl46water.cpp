@@ -176,7 +176,7 @@ bool opengl46_windscreen_water::gpu_init()
 		}
 	}
 	m_storage = std::make_unique<gl::ssbo>(static_cast<GLsizeiptr>(gl::WATER_STORAGE_SIZE), gl::WATER_SSBO_BINDING);
-	::glClearNamedBufferData(*m_storage, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+	::glClearNamedBufferData(m_storage->Handle(), GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
 	m_block = std::make_unique<gl::ubo>(sizeof(gl::water_ubs), gl::WATER_UBO_BINDING);
 	return true;
 }
@@ -186,7 +186,7 @@ void opengl46_windscreen_water::make_rain_cells_storage()
 	if (m_raincells)
 		return;
 	m_raincells = std::make_unique<gl::ssbo>(static_cast<GLsizeiptr>(gl::RAIN_CELLS_COUNT * 16), gl::RAIN_CELLS_SSBO_BINDING);
-	::glClearNamedBufferData(*m_raincells, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+	::glClearNamedBufferData(m_raincells->Handle(), GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
 }
 
 void opengl46_windscreen_water::bind()
@@ -211,13 +211,13 @@ void opengl46_windscreen_water::update_rain_cells(float const Time, float const 
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 	m_raincells->bind_base();
 	auto const groups = [](std::size_t const Count) { return static_cast<GLuint>((Count + gl::RAIN_CELLS_GROUP_SIZE - 1) / gl::RAIN_CELLS_GROUP_SIZE); };
-	::glProgramUniform1f(*m_raincellprogram, 0, Time);
-	::glProgramUniform1f(*m_raincellprogram, 1, Rain);
+	::glProgramUniform1f(m_raincellprogram->Handle(), 0, Time);
+	::glProgramUniform1f(m_raincellprogram->Handle(), 1, Rain);
 	// the cells, then the reach of the drops into the quarters of each drop cell, which reads them
-	::glProgramUniform1i(*m_raincellprogram, 2, 0);
+	::glProgramUniform1i(m_raincellprogram->Handle(), 2, 0);
 	m_raincellprogram->dispatch(groups(gl::RAIN_MASK_BASE));
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
-	::glProgramUniform1i(*m_raincellprogram, 2, 1);
+	::glProgramUniform1i(m_raincellprogram->Handle(), 2, 1);
 	m_raincellprogram->dispatch(groups(gl::RAIN_CELLS_COUNT - gl::RAIN_MASK_BASE));
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 	gl::program::unbind();
@@ -232,7 +232,7 @@ void opengl46_windscreen_water::gpu_setup(std::size_t const Slot, std::vector<gl
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 	// the drops, the grid, the paths, the header and the counts of the slot cleared, the axes of the map put in
 	for (auto const &[partoffset, partsize] : gl::water_slot_parts(Slot))
-		::glClearNamedBufferSubData(*m_storage, GL_R32UI, static_cast<GLintptr>(partoffset), static_cast<GLsizeiptr>(partsize), GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+		::glClearNamedBufferSubData(m_storage->Handle(), GL_R32UI, static_cast<GLintptr>(partoffset), static_cast<GLsizeiptr>(partsize), GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
 	auto const [axesoffset, axessize]{gl::water_slot_parts(Slot)[1]};
 	m_storage->update(Axes.data(), static_cast<GLintptr>(axesoffset), static_cast<GLsizeiptr>(std::min(axessize, Axes.size() * sizeof(glm::vec4))));
 	// where the layer of its snow lies

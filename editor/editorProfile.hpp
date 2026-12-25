@@ -9,7 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include <functional>
+#include "utilities/functionref.h"
+
 #include <string>
 #include <utility>
 #include <vector>
@@ -189,7 +190,7 @@ std::vector<double> breaks(line const &Line);
 // within Tolerance with the heights and the grades of its ends
 std::vector<double> fewest_breaks(line const &Line, std::vector<double> Joints, double const Tolerance);
 // the same of any breaks, the paths following Elevation, the grade of Grade at their ends, the one inward at a break
-std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, std::function<double(double)> const &Elevation, std::function<double(double)> const &Grade);
+std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, function_ref<double(double)> Elevation, function_ref<double(double)> Grade);
 
 std::string format_chainage(double const Chainage);
 

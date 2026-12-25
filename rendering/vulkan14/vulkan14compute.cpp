@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14compute.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 
+#include <array>
 #include <format>
 #include <map>
 #include <optional>
@@ -291,7 +292,7 @@ bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::s
 		sets.push_back(m_set.layout);
 	}
 	VkPushConstantRange const constants{VK_SHADER_STAGE_COMPUTE_BIT, 0, COMPUTE_PUSH_CONSTANTS};
-	m_layout = make_pipeline_layout(Device, sets, {constants}, Name);
+	m_layout = make_pipeline_layout(Device, sets, std::array{constants}, Name);
 	if (m_layout == VK_NULL_HANDLE)
 	{
 		return false;

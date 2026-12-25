@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <limits>
 #include <map>
+#include <span>
 #include <numeric>
 #include <unordered_map>
 #include <unordered_set>
@@ -197,7 +198,7 @@ void join_long_links(area &Result, std::unordered_set<TTrack const *> &Known)
 	for (auto &line : exits)
 	{
 		if (false == line.ended)
-			if (auto const whole{follow(*line.from, line.path, line.atend, std::numeric_limits<double>::max())}; whole.reached != nullptr && Known.count(whole.reached) > 0)
+			if (auto const whole{follow(*line.from, line.path, line.atend, std::numeric_limits<double>::max())}; whole.reached != nullptr && Known.contains(whole.reached))
 			{
 				for (auto *track : whole.tracks)
 					if (Known.insert(track).second)
@@ -461,18 +462,18 @@ std::optional<layout> find(TTrack &From, options const &Options)
 	// line, of their records, of the alignment
 	double constexpr kAgree{50.0}; // m
 	std::vector<std::pair<double, double>> marks; // the chainage and the km, in m
-	for (auto *track : found.switches)
+	for (auto const *track : found.switches)
 	{
 		auto const start{end_of(*track, 0, false)};
 		std::optional<double> km;
 		double line_km{0.0};
 		if (auto const line{kilometrage::line_at(start)}; false == line.empty() && kilometrage::km_at(line, start, line_km))
 			km = line_km * 1000.0;
-		else if (auto const record{switch_store::named(*track)}; record && record->km)
+		else if (auto const record{switch_store::named(*track)}; record && record->km.has_value())
 			km = record->km;
 		else
 			km = alignment_store::chainage_at(start);
-		if (km)
+		if (km.has_value())
 			marks.emplace_back(project(result, start).x, *km);
 	}
 	auto const length{result.chainage.back()};
@@ -496,8 +497,8 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		auto const along{fit_of(false)};
 		auto const against{fit_of(true)};
 		auto const reversed{against.agree > along.agree};
-		auto const &best{reversed ? against : along};
-		if (best.agree * 2 >= marks.size())
+		auto const &chosen{reversed ? against : along};
+		if (chosen.agree * 2 >= marks.size())
 		{
 			if (reversed)
 			{
@@ -505,7 +506,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 				measure();
 			}
 			result.kilometrage = true;
-			result.km = best.origin / 1000.0;
+			result.km = chosen.origin / 1000.0;
 		}
 	}
 	// without the km the station runs from the west to the east, as the map shows it
@@ -582,7 +583,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 			continue;
 		for (auto const &point : entry.schematic)
 		{
-			if (switches.count(entry.track) > 0)
+			if (switches.contains(entry.track))
 			{
 				result.from = std::min(result.from, point.x);
 				result.to = std::max(result.to, point.x);
@@ -603,7 +604,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 	{
 		std::vector<glm::dvec2> points;
 		for (auto const &path : result.paths)
-			if (path.approach && std::find(result.lines[index].begin(), result.lines[index].end(), path.track) != result.lines[index].end())
+			if (path.approach && std::ranges::find(result.lines[index], path.track) != result.lines[index].end())
 				points.insert(points.end(), path.schematic.begin(), path.schematic.end());
 		auto const beyond = [&](glm::dvec2 const &Point) { return std::abs(std::max(result.from - Point.x, Point.x - result.to) - 60.0); };
 		if (false == points.empty())
@@ -611,18 +612,18 @@ std::optional<layout> find(TTrack &From, options const &Options)
 	}
 	for (auto const &[along, at] : leaving)
 	{
-		if (axis.count(result.lines[along].front()) == 0 || false == result.second.empty())
+		if (false == axis.contains(result.lines[along].front()) || false == result.second.empty())
 			continue;
 		for (auto const &[aside, there] : leaving)
 		{
-			if (aside == along || axis.count(result.lines[aside].front()) > 0 || (at.x < result.from) != (there.x < result.from) || std::abs(there.y - at.y) < 3.0 || std::abs(there.y - at.y) > 7.0)
+			if (aside == along || axis.contains(result.lines[aside].front()) || (at.x < result.from) != (there.x < result.from) || std::abs(there.y - at.y) < 3.0 || std::abs(there.y - at.y) > 7.0)
 				continue;
 			// the run goes in from the end of the line at the station
 			auto &first{*result.lines[aside].front()};
 			auto const *start{neighbour(first, 0, false)};
-			auto const inwards{start != nullptr && switches.count(start) > 0 ? false : true};
+			auto const inwards{start == nullptr || false == switches.contains(start)};
 			for (auto *track : straight_run(first, end_of(first, 0, inwards), result.chainage.back() + 2.0 * Options.approach))
-				if (axis.count(track) == 0 && std::find(result.second.begin(), result.second.end(), track) == result.second.end())
+				if (false == axis.contains(track) && std::ranges::find(result.second, track) == result.second.end())
 					result.second.push_back(track);
 			break;
 		}
@@ -867,8 +868,8 @@ drawing generalize(layout const &Layout)
 		result.spacing = std::clamp(gaps[gaps.size() / 2], 3.5, 12.0);
 	}
 	// the rows: by the offsets, then pushed apart away from the axis where a track lies beside another on the same row or beyond
-	for (std::size_t r = 0; r < runs.size(); ++r)
-		runs[r].row = static_cast<int>(std::lround(runs[r].offset / result.spacing));
+	for (auto &run : runs)
+		run.row = static_cast<int>(std::lround(run.offset / result.spacing));
 	for (std::size_t pass = 0; pass < runs.size() + 1; ++pass)
 	{
 		auto changed{false};
@@ -1005,7 +1006,7 @@ drawing generalize(layout const &Layout)
 			auto next{count};
 			auto entered{false};
 			for (auto const &[other, otherend] : met[current][exit])
-				if (seen.count(other) == 0)
+				if (false == seen.contains(other))
 					if (auto const straightness{glm::dot(leaving(other, otherend), away)}; straightness > best)
 					{
 						best = straightness;
@@ -1116,7 +1117,7 @@ unit unit_of(layout const &Layout, TTrack &Track, std::unordered_set<TTrack cons
 		entry.record = record->name;
 		if (record->kind != "switch")
 			for (auto const &name : record->parts)
-				if (auto *part{simulation::Paths.find(name)}; part != nullptr && Members.count(part) > 0 && Taken.insert(part).second)
+				if (auto *part{simulation::Paths.find(name)}; part != nullptr && Members.contains(part) && Taken.insert(part).second)
 					entry.parts.push_back(part);
 	}
 	if (Taken.insert(&Track).second)
@@ -1161,7 +1162,7 @@ std::string switch_name(std::string const &Code, int const Number, std::size_t c
 	return result;
 }
 
-std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, options const &Options)
+std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, options const &)
 {
 	std::unordered_map<TTrack const *, std::size_t> unit_of;
 	for (std::size_t index = 0; index < Units.size(); ++index)
@@ -1175,14 +1176,14 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 	std::unordered_set<TTrack const *> through;
 	std::vector<glm::dvec3> meets;
 	std::vector<joint> result;
-	for (auto *from : Layout.switches)
+	for (auto const *from : Layout.switches)
 		for (auto const &[path, atend] : ends_of(*from))
 		{
 			auto line{follow(*from, path, atend, std::numeric_limits<double>::max())};
 			auto const start{end_of(*from, path, atend)};
 			// out of the station: to a switch of another one, along a line cut off by the edge of the scenery
-			if ((line.reached != nullptr && std::find(Layout.switches.begin(), Layout.switches.end(), line.reached) == Layout.switches.end()) ||
-			    (line.ended && false == line.tracks.empty() && std::any_of(Layout.lines.begin(), Layout.lines.end(), [&](std::vector<TTrack *> const &Line) { return false == Line.empty() && Line.front() == line.tracks.front(); })))
+			if ((line.reached != nullptr && std::ranges::find(Layout.switches, line.reached) == Layout.switches.end()) ||
+			    (line.ended && false == line.tracks.empty() && std::ranges::any_of(Layout.lines, [&](std::span<TTrack *const> const Line) { return false == Line.empty() && Line.front() == line.tracks.front(); })))
 			{
 				line.reached = nullptr;
 				line.ended = false;
@@ -1196,13 +1197,13 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 			if (line.tracks.empty())
 			{
 				// two switches meeting: the joint lies where they meet, unless they're parts of one
-				if (line.reached == nullptr || one_unit(from, line.reached) || std::any_of(meets.begin(), meets.end(), [&](glm::dvec3 const &Meet) { return glm::distance(Meet, start) < same_point; }))
+				if (line.reached == nullptr || one_unit(from, line.reached) || std::ranges::any_of(meets, [&](glm::dvec3 const &Meet) { return glm::distance(Meet, start) < same_point; }))
 					continue;
 				meets.push_back(start);
 				result.emplace_back(nullptr, start);
 				continue;
 			}
-			if (through.count(line.tracks.front()) > 0)
+			if (through.contains(line.tracks.front()))
 				continue;
 			through.insert(line.tracks.begin(), line.tracks.end());
 			// the link as one line from the switch on, and where each of its tracks ends along it
@@ -1262,7 +1263,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 				auto const after{std::min<std::size_t>(std::ranges::upper_bound(lengths, distance) - lengths.begin(), lengths.size() - 1)};
 				auto const before{after > 0 ? after - 1 : 0};
 				auto const span{lengths[after] - lengths[before]};
-				result.push_back({track, glm::mix(points[before], points[after], span > 1e-9 ? (distance - lengths[before]) / span : 0.0)});
+				result.emplace_back(track, glm::mix(points[before], points[after], span > 1e-9 ? (distance - lengths[before]) / span : 0.0));
 			}
 		}
 	return result;
@@ -1289,7 +1290,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 	std::vector<circuit> result;
 	for (auto *seed : tracks)
 	{
-		if (taken.count(seed) > 0)
+		if (taken.contains(seed))
 			continue;
 		taken.insert(seed);
 		circuit entry;
@@ -1303,7 +1304,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 				if (barrier(end_of(track, path, atend)))
 					continue;
 				auto *next{neighbour(track, path, atend)};
-				if (next != nullptr && members.count(next) > 0 && taken.insert(next).second)
+				if (next != nullptr && members.contains(next) && taken.insert(next).second)
 					entry.tracks.push_back(next);
 			}
 		}
@@ -1313,7 +1314,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 				entry.unit = static_cast<int>(found->second);
 				break;
 			}
-		if (entry.unit < 0 && std::any_of(entry.tracks.begin(), entry.tracks.end(), [&](TTrack const *Track) { return approach.count(Track) > 0; }))
+		if (entry.unit < 0 && std::ranges::any_of(entry.tracks, [&](TTrack const *Track) { return approach.contains(Track); }))
 			continue;
 		entry.from = std::numeric_limits<double>::max();
 		entry.to = std::numeric_limits<double>::lowest();
@@ -1321,7 +1322,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 		std::unordered_set<TTrack const *> own(entry.tracks.begin(), entry.tracks.end());
 		for (auto const &path : Layout.paths)
 		{
-			if (own.count(path.track) == 0)
+			if (false == own.contains(path.track))
 				continue;
 			for (std::size_t i = 1; i < path.schematic.size(); ++i)
 			{
@@ -1391,7 +1392,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 						break;
 					if (Circuits[there->second].unit < 0)
 					{
-						if (plain.count(there->second) > 0)
+						if (plain.contains(there->second))
 							group[root(there->second)] = root(index);
 						break;
 					}
@@ -1449,7 +1450,9 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 	for (auto *side : {&right, &left})
 	{
 		std::ranges::sort(*side, [&](auto const &A, auto const &B) { return std::abs(A.second) < std::abs(B.second); });
-		auto number{side == &right ? 3 : other.empty() ? 2 : 4};
+		auto number{3};
+		if (side == &left)
+			number = other.empty() ? 2 : 4;
 		for (auto &[members, offset] : *side)
 		{
 			tracks.emplace_back(std::move(members), number);
@@ -1461,7 +1464,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 	{
 		std::ranges::sort(members, [&](std::size_t A, std::size_t B) { return Circuits[A].from < Circuits[B].from; });
 		for (std::size_t index = 0; index < members.size(); ++index)
-			result[members[index]] = std::to_string(number) + (members.size() > 1 ? std::string(1, static_cast<char>('a' + std::min<std::size_t>(index, 25))) : std::string{});
+			result[members[index]] = std::format("{}{}", number, members.size() > 1 ? std::string(1, static_cast<char>('a' + std::min<std::size_t>(index, 25))) : std::string{});
 	}
 	return result;
 }
@@ -1627,7 +1630,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 		{
 			auto const start{end_of(*track, 0, false)};
 			atend = std::ranges::none_of(Layout.switches, [&](TTrack const *Switch) {
-				return std::any_of(Switch->m_paths.begin(), Switch->m_paths.end(), [&](auto const &Path) { return glm::distance(Path.points[segment_data::point::start], start) < same_point || glm::distance(Path.points[segment_data::point::end], start) < same_point; });
+				return std::ranges::any_of(Switch->m_paths, [&](auto const &Path) { return glm::distance(Path.points[segment_data::point::start], start) < same_point || glm::distance(Path.points[segment_data::point::end], start) < same_point; });
 			});
 		}
 		// out from the joint: along the path when the joint is its start
@@ -1763,8 +1766,8 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 				continue;
 			signal placed;
 			auto const exit{stopping && (start ? starts : ends)};
-			auto const [track, atend, at, way] = back_from(end.track, end.atend, exit ? signal_drop : kJoint);
-			placed.track = track;
+			auto const [reached, atend, at, way] = back_from(end.track, end.atend, exit ? signal_drop : kJoint);
+			placed.track = reached;
 			placed.point = at;
 			placed.facing = atend ? 1 : -1;
 			placed.side = side_for(Layout, at, atend ? way : -way, placed.facing, taken);
@@ -1772,7 +1775,9 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 			if (exit)
 			{
 				placed.kind = signal::role::exit;
-				placed.name = std::string(1, start ? (odd ? odd_start : even_start) : (odd ? odd_end : even_end)) + upper;
+				auto const startLetter{odd ? odd_start : even_start};
+				auto const endLetter{odd ? odd_end : even_end};
+				placed.name = std::string(1, start ? startLetter : endLetter) + upper;
 				result.push_back(std::move(placed));
 			}
 			else
@@ -1859,7 +1864,7 @@ std::vector<line> lines_out(layout const &Layout, std::vector<signal> const &Sig
 				break;
 			auto const end{end_of(*track, 0, outward)};
 			auto *next{neighbour(*track, 0, outward)};
-			if (next == nullptr || false == rail(*next) || seen.count(next) > 0)
+			if (next == nullptr || false == rail(*next) || seen.contains(next))
 				break;
 			if (node(*next))
 			{
@@ -2366,13 +2371,13 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 				{
 					before.node = step.track;
 					before.start = from;
-					if (auto const out{fouling(*step.track, step.path, step.atend)})
+					if (auto const out{fouling(*step.track, step.path, step.atend)}; out.has_value())
 						before.fouling = from - *out;
 				}
 				after.node = step.track;
 				after.start = distances.back();
 				after.fouling.reset();
-				if (auto const out{fouling(*step.track, step.path, false == step.atend)})
+				if (auto const out{fouling(*step.track, step.path, false == step.atend)}; out.has_value())
 					after.fouling = distances.back() + *out;
 			}
 			after.open = before.node == nullptr;
@@ -2398,18 +2403,18 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 		for (auto const &[from, to] : crossings_of(points, distances, roads))
 		{
 			auto const middle{(from + to) * 0.5};
-			for (std::size_t index = 0; index + 1 < bounds.size(); ++index)
-				if (middle > bounds[index].second.joint && middle < bounds[index + 1].first.joint)
-				{
-					bound before;
-					before.crossing = true;
-					before.joint = from;
-					bound after;
-					after.crossing = true;
-					after.joint = to;
-					bounds.emplace(bounds.begin() + index + 1, before, after);
-					break;
-				}
+			std::size_t index{0};
+			while (index + 1 < bounds.size() && false == (middle > bounds[index].second.joint && middle < bounds[index + 1].first.joint))
+				++index;
+			if (index + 1 >= bounds.size())
+				continue;
+			bound before;
+			before.crossing = true;
+			before.joint = from;
+			bound after;
+			after.crossing = true;
+			after.joint = to;
+			bounds.emplace(bounds.begin() + index + 1, before, after);
 		}
 		lengths entry;
 		entry.number = track.number;
@@ -2455,13 +2460,13 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 					tangent = segment / std::sqrt(length2);
 				}
 			}
-			if (gap > kBeside || std::any_of(Layout.paths.begin(), Layout.paths.end(), [&](path const &Path) {
-				    return std::none_of(paths.begin(), paths.end(), [&](auto const &Own) { return Own.first == Path.track && Own.second == Path.index; }) && plan_gap(signal.point, Path.points) < gap - 0.01;
+			if (gap > kBeside || std::ranges::any_of(Layout.paths, [&](path const &Path) {
+				    return std::ranges::none_of(paths, [&](auto const &Own) { return Own.first == Path.track && Own.second == Path.index; }) && plan_gap(signal.point, Path.points) < gap - 0.01;
 			    }))
 				continue;
 			auto const cosine{glm::dot(glm::normalize(glm::dvec2{signal.travel.x, signal.travel.z} + glm::dvec2{1e-12, 0.0}), tangent)};
 			if (std::abs(cosine) >= kFacing)
-				stops.push_back({along, cosine > 0.0 ? 1 : -1, signal.name});
+				stops.emplace_back(along, cosine > 0.0 ? 1 : -1, signal.name);
 		}
 		// each way the longest: from a signal facing the trains back to the end of its stretch behind them, else of the stretches
 		// between the fouling points
@@ -2496,11 +2501,11 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 				{
 					auto const lower{limit_at(bounds[index].second, 1.0, false)};
 					auto const upper{limit_at(bounds[index + 1].first, -1.0, false)};
-					if (auto const length{upper.along - lower.along}; length > part.length)
+					if (auto const between{upper.along - lower.along}; between > part.length)
 					{
 						part.rear = forward ? lower : upper;
 						part.head = forward ? upper : lower;
-						part.length = length;
+						part.length = between;
 					}
 				}
 			part.length = std::max(0.0, part.length);
@@ -2626,8 +2631,7 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 			{
 				auto const speed{path_speed(track, here.path)};
 				auto limit{speed};
-				auto const set{track.SwitchExtension != nullptr ? std::abs(static_cast<double>(track.SwitchExtension->fVelocity)) : here.track->VelocityGet()};
-				if (speed > 0.0 && set >= 2.0)
+				if (auto const set{track.SwitchExtension != nullptr ? std::abs(static_cast<double>(track.SwitchExtension->fVelocity)) : here.track->VelocityGet()}; speed > 0.0 && set >= 2.0)
 					limit = std::min(speed, set);
 				if (limit > 0.0 && (here.speed <= 0.0 || limit < here.speed))
 					here.speed = limit;
@@ -2683,10 +2687,10 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 						if (glm::distance(end_of(*next, other, end), point) >= same_point)
 							continue;
 						auto const facing{end ? -1 : 1};
-						if (std::find(here.passed.begin(), here.passed.end(), std::make_pair(static_cast<TTrack const *>(next), other * 2 + (facing > 0 ? 1 : 0))) != here.passed.end())
+						if (std::ranges::find(here.passed, std::make_pair(static_cast<TTrack const *>(next), other * 2 + (facing > 0 ? 1 : 0))) != here.passed.end())
 							continue;
 						auto const &entered{along_of(*next, other)};
-						stack.push_back({next, other, facing, end ? entered.distances.back() : 0.0, length, here.speed, here.warning, here.turnouts, here.passed});
+						stack.emplace_back(next, other, facing, end ? entered.distances.back() : 0.0, length, here.speed, here.warning, here.turnouts, here.passed);
 						went = true;
 					}
 			if (false == went)

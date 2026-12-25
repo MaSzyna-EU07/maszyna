@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -162,7 +163,7 @@ class local_shadows
 	// the lamp of a slot, within its reach; valid until the next call
 	std::vector<TDynamicObject *> const &lamp_vehicles(glm::dvec3 const &Camera);
 	std::vector<TDynamicObject *> const &slot_vehicles(lamp_slot const &Slot);
-	std::vector<TDynamicObject *> const &slot_vehicles() const
+	std::span<TDynamicObject *const> slot_vehicles() const
 	{
 		return m_slotvehicles;
 	}

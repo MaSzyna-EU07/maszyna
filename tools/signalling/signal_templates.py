@@ -37,7 +37,7 @@ def family(name):
     return next((kind for pattern, kind in signal_headers.FAMILIES if pattern.search(base)), None)
 
 
-# Sonar S8707, here and in write_rows(): false positives, the folder of the game data and the one of the tests, named by the user
+# Sonar S8707, here, in rows_before() and in write_rows(): false positives, the folders of the game data and of the tests, named by the user
 # of a tool they run
 def text_of(path):
     with open(path, encoding='cp1250', errors='replace') as file:  # NOSONAR
@@ -119,17 +119,26 @@ def sign_events(root, name):
     return {event: ' '.join(words[6:9]) for event, words in events.items() if words[0] == 'putvalues'}
 
 
+def named_event(event, parameters):
+    """The name of an event of a template with the parameters of a sign placed by it"""
+    return re.sub(r'\(p(\d+)\)', lambda place: parameters[int(place[1]) - 1] if len(parameters) >= int(place[1]) else 'none', event)
+
+
+def placed_events(root, files, within, events):
+    """((the file, the place in it, the command), the event) of the signs of the files; events: those of each template, by its name"""
+    for name in within:
+        for at, (template, parameters) in enumerate(files[name][1]):
+            for event, command in events.setdefault(template, sign_events(root, template)).items():
+                yield (name, at, command), named_event(event, parameters)
+
+
 def report_signs(root):
     files, events, found = scan_signs(root), {}, {}
     for scenario in (name for name in files if name.endswith('.scn')):
         within = closure(files, scenario)
         words = set().union(*(files[name][2] for name in within))
-        for name in within:
-            for at, (template, parameters) in enumerate(files[name][1]):
-                for event, command in events.setdefault(template, sign_events(root, template)).items():
-                    event = re.sub(r'\(p(\d+)\)', lambda place: parameters[int(place[1]) - 1] if len(parameters) >= int(place[1]) else 'none', event)
-                    key = (name, at, command)
-                    found[key] = found.get(key, False) or event in words
+        for key, event in placed_events(root, files, within, events):
+            found[key] = found.get(key, False) or event in words
     counts = collections.Counter((key[2], launched) for key, launched in found.items())
     for command in sorted({command for command, _ in counts}, key=lambda command: -counts[(command, True)] - counts[(command, False)]):
         print('%-44s in the scenarios %5d, launched %5d' % (command, counts[(command, True)] + counts[(command, False)], counts[(command, True)]))
@@ -160,6 +169,20 @@ def next_speed(event):
     return None
 
 
+def joined(first, second):
+    """A way after which another one is gone"""
+    return (second[0] if second[0] != '-' else first[0], [new if new != '*' else old for old, new in zip(first[1], second[1])], first[2] + second[2])
+
+
+def aspect_parts(event):
+    """The events of the signal itself a multiple event sets off which make its aspect"""
+    for part in event[3:]:
+        if part == 'condition':
+            break
+        if part.startswith('(p1)') and 'wyg' not in part and not part.endswith(('_w24off', '_w24')):
+            yield part
+
+
 def ways(events, name, depth=0):
     """Each way the event goes: (the speed at the next signal or -, the cell written, the lamps lit)"""
     event = events.get(name)
@@ -173,15 +196,8 @@ def ways(events, name, depth=0):
     if event[0] != 'multiple':
         return [nothing]
 
-    def joined(first, second):
-        return (second[0] if second[0] != '-' else first[0], [new if new != '*' else old for old, new in zip(first[1], second[1])], first[2] + second[2])
-
     common, choices = nothing, []
-    for part in event[3:]:
-        if part == 'condition':
-            break
-        if not part.startswith('(p1)') or 'wyg' in part or part.endswith(('_w24off', '_w24')):
-            continue
+    for part in aspect_parts(event):
         found = ways(events, part, depth + 1)
         if any(way[0] != '-' for way in found):
             choices += [way for way in found if way[0] != '-']
@@ -222,18 +238,24 @@ def lamps_of(path, name, text, rows):
     return lamps
 
 
-def head_of(name, kind, lamps, rows, left_track):
+def arms_of(name, rows):
     if rows & {'od1', 'z2'} or name.startswith('mk'):
-        arms = 1
-    elif rows & {'ot1', 'sr3'}:
-        arms = 2
-    else:
-        arms = 1 if 'sr1' in rows else 0
-    kind = 'blocking' if re.match(r'(tzm|z1)', name) else KINDS[kind]
-    stripes = ('z' if rows & {'s6', 's7', 's8', 's9'} else '') + ('p' if rows & {'s10a', 's11a', 's12a', 's13a'} else '')
+        return 1
+    if rows & {'ot1', 'sr3'}:
+        return 2
+    return 1 if 'sr1' in rows else 0
+
+
+def flags_of(name, kind, rows, left_track):
     flags = ('m' if rows & {'ms2', 'm40'} and kind == 'main' else '') + ('4' if kind == 'block' and 's3' in rows else '')
     flags += ('w' if left_track else '') + ('l' if kind == 'block' and 'w18' in name else '')
-    return kind, lamps or '-', stripes or '-', str(arms), flags or '-'
+    return flags or '-'
+
+
+def head_of(name, kind, lamps, rows, left_track):
+    kind = 'blocking' if re.match(r'(tzm|z1)', name) else KINDS[kind]
+    stripes = ('z' if rows & {'s6', 's7', 's8', 's9'} else '') + ('p' if rows & {'s10a', 's11a', 's12a', 's13a'} else '')
+    return kind, lamps or '-', stripes or '-', str(arms_of(name, rows)), flags_of(name, kind, rows, left_track)
 
 
 def number(value):
@@ -253,7 +275,8 @@ def lights_text(lights, lamps):
     return ','.join(values)
 
 
-def write_rows(root, placed, names, path):
+def rows_before(path):
+    """The comments of the file of the rows there was, and the last word of each of its rows"""
     comments, before = [], {}
     if os.path.exists(path):
         with open(path, encoding='utf-8') as file:  # NOSONAR
@@ -263,17 +286,27 @@ def write_rows(root, placed, names, path):
                 elif line.strip():
                     words = line.split()
                     before[tuple(words[:11])] = words[-1]
+    return comments, before
+
+
+def rows_of(root, name):
+    """The rows of a template, one for each way of each of its aspects"""
+    file = os.path.join(root, name)
+    text, base = text_of(file), name.rsplit('/', 1)[-1]
+    aspects, left_track = aspects_of(text)
+    events = {aspect[0] for aspect in aspects}
+    lamps = lamps_of(file, base, text, events)
+    head = head_of(base, family(name), lamps, events, left_track)
+    for event, speed, cell, lights in aspects:
+        values = ('-', '*', '*') if cell[0] == '*' else (cell[0], number(cell[1]), number(cell[2]))
+        yield head + (event, speed if speed == '-' else number(speed)) + values + (lights_text(lights, lamps),)
+
+
+def write_rows(root, placed, names, path):
+    comments, before = rows_before(path)
     rows = {}
     for name in names:
-        file = os.path.join(root, name)
-        text, base = text_of(file), name.rsplit('/', 1)[-1]
-        aspects, left_track = aspects_of(text)
-        events = {aspect[0] for aspect in aspects}
-        lamps = lamps_of(file, base, text, events)
-        head = head_of(base, family(name), lamps, events, left_track)
-        for event, speed, cell, lights in aspects:
-            values = ('-', '*', '*') if cell[0] == '*' else (cell[0], number(cell[1]), number(cell[2]))
-            row = head + (event, speed if speed == '-' else number(speed)) + values + (lights_text(lights, lamps),)
+        for row in rows_of(root, name):
             rows.setdefault(row, []).append((placed.get(name, 1), name[:-4]))
     with open(path, 'w', encoding='utf-8', newline='\n') as file:  # NOSONAR
         file.writelines(comments)
@@ -328,6 +361,17 @@ def links_of(signal, roles):
     return [(role, words[place - 1] if len(words) >= place else None) for place, kinds in roles[signal[1]].items() for role in kinds]
 
 
+def add_links(links, here, roles):
+    """Adds what each name the signals of a scenario give leads to there; one found in any scenario counts as found"""
+    for name, signal in here.items():
+        for role, target in links_of(signal, roles):
+            key = (signal[0], name, signal[1], role, target)
+            if target in here:
+                links[key] = family(here[target][1])
+            else:
+                links.setdefault(key, 'none' if target in NOTHING else 'absent')
+
+
 def report_links(root, files):
     templates = {template for _, signals in files.values() for template, _ in signals}
     roles = {template: link_roles(root, template) for template in templates if os.path.exists(os.path.join(root, template))}
@@ -335,13 +379,7 @@ def report_links(root, files):
     for scenario in (name for name in files if name.endswith('.scn')):
         here = signals_of(files, scenario, roles)
         signals.update((signal[0], name) for name, signal in here.items())
-        for name, signal in here.items():
-            for role, target in links_of(signal, roles):
-                key = (signal[0], name, signal[1], role, target)
-                if target in here:
-                    links[key] = family(here[target][1])
-                else:
-                    links.setdefault(key, 'none' if target in NOTHING else 'absent')
+        add_links(links, here, roles)
     print('%d signals in the %d scenarios' % (len(signals), sum(name.endswith('.scn') for name in files)))
     counts = collections.Counter((family(key[2]), key[3], found) for key, found in links.items())
     for (kind, role, found), count in sorted(counts.items(), key=lambda item: (item[0][:2], -item[1])):

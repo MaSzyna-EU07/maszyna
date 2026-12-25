@@ -126,13 +126,13 @@ opengl46_geometry_page *makePage( std::vector<std::unique_ptr<opengl46_geometry_
     newpage->vertexcapacity = std::max( opengl46_geometry_page::VERTICES, vertexcount );
     newpage->indexcapacity = std::max( opengl46_geometry_page::INDICES, indexcount );
     newpage->vao.bind();
-    newpage->indices.allocate( gl::buffer::ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>( newpage->indexcapacity * sizeof( gfx::basic_index ) ), GL_STATIC_DRAW );
+    newpage->indices.allocate( gl::buffer::targets::ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>( newpage->indexcapacity * sizeof( gfx::basic_index ) ), GL_STATIC_DRAW );
     if( ::glGetError() == GL_OUT_OF_MEMORY ) {
         ErrorLog( "openGL error: out of memory; failed to create a shared geometry index buffer" );
         throw std::bad_alloc();
     }
     newpage->vao.setup_ebo( newpage->indices );
-    newpage->vertices.allocate( gl::buffer::ARRAY_BUFFER, static_cast<GLsizeiptr>( newpage->vertexcapacity * sizeof( gfx::basic_vertex ) ), GL_STATIC_DRAW );
+    newpage->vertices.allocate( gl::buffer::targets::ARRAY_BUFFER, static_cast<GLsizeiptr>( newpage->vertexcapacity * sizeof( gfx::basic_vertex ) ), GL_STATIC_DRAW );
     if( ::glGetError() == GL_OUT_OF_MEMORY ) {
         ErrorLog( "openGL error: out of memory; failed to create a shared geometry buffer" );
         throw std::bad_alloc();
@@ -257,7 +257,7 @@ void opengl46_vaogeometrybank::setup_buffer()
     // optional index buffer...
     if( indexcount > 0 ) {
         m_indexbuffer.emplace();
-        m_indexbuffer->allocate( gl::buffer::ELEMENT_ARRAY_BUFFER, indexcount * sizeof( gfx::basic_index ), GL_STATIC_DRAW );
+        m_indexbuffer->allocate( gl::buffer::targets::ELEMENT_ARRAY_BUFFER, indexcount * sizeof( gfx::basic_index ), GL_STATIC_DRAW );
         if( ::glGetError() == GL_OUT_OF_MEMORY ) {
             ErrorLog( "openGL error: out of memory; failed to create a geometry index buffer" );
             throw std::bad_alloc();
@@ -265,14 +265,14 @@ void opengl46_vaogeometrybank::setup_buffer()
         m_vao->setup_ebo( *m_indexbuffer );
     }
     else {
-        gl::buffer::unbind( gl::buffer::ELEMENT_ARRAY_BUFFER );
+        gl::buffer::unbind( gl::buffer::targets::ELEMENT_ARRAY_BUFFER );
     }
     // ...and geometry buffer
 	m_vertexbuffer.emplace();
     // NOTE: we're using static_draw since it's generally true for all we have implemented at the moment
     // TODO: allow to specify usage hint at the object creation, and pass it here
 	auto const vertex_size { vertex_stride() + ( has_userdata ? sizeof( gfx::vertex_userdata ) : 0 ) };
-    m_vertexbuffer->allocate( gl::buffer::ARRAY_BUFFER, static_cast<int>(vertexcount * vertex_size), GL_STATIC_DRAW );
+    m_vertexbuffer->allocate( gl::buffer::targets::ARRAY_BUFFER, static_cast<int>(vertexcount * vertex_size), GL_STATIC_DRAW );
     if( ::glGetError() == GL_OUT_OF_MEMORY ) {
         ErrorLog( "openGL error: out of memory; failed to create a geometry buffer" );
         throw std::bad_alloc();
@@ -354,28 +354,28 @@ opengl46_vaogeometrybank::upload_chunk( chunk_record &Record, geometry_chunk con
     if( m_page != nullptr ) {
         // straight to the shared buffers, without binding them: the element buffer is a part of whichever vao is bound
         if( Record.index_count > 0 ) {
-            ::glNamedBufferSubData( m_page->indices, static_cast<GLintptr>( Record.index_offset * sizeof( gfx::basic_index ) ), static_cast<GLsizeiptr>( Record.index_count * sizeof( gfx::basic_index ) ), Chunk.indices.data() );
+            ::glNamedBufferSubData( m_page->indices.Handle(), static_cast<GLintptr>( Record.index_offset * sizeof( gfx::basic_index ) ), static_cast<GLsizeiptr>( Record.index_count * sizeof( gfx::basic_index ) ), Chunk.indices.data() );
         }
-        ::glNamedBufferSubData( m_page->vertices, static_cast<GLintptr>( Record.vertex_offset * sizeof( gfx::basic_vertex ) ), static_cast<GLsizeiptr>( Record.vertex_count * sizeof( gfx::basic_vertex ) ), Chunk.vertices.data() );
+        ::glNamedBufferSubData( m_page->vertices.Handle(), static_cast<GLintptr>( Record.vertex_offset * sizeof( gfx::basic_vertex ) ), static_cast<GLsizeiptr>( Record.vertex_count * sizeof( gfx::basic_vertex ) ), Chunk.vertices.data() );
         Record.is_good = true;
         return;
     }
     m_vao->bind();
     // we may potentially need to upload new buffer data before we can draw it
     if( Record.index_count > 0 ) {
-        m_indexbuffer->upload( gl::buffer::ELEMENT_ARRAY_BUFFER, Chunk.indices.data(), static_cast<int>( Record.index_offset * sizeof( gfx::basic_index ) ), Record.index_count * sizeof( gfx::basic_index ) );
+        m_indexbuffer->upload( gl::buffer::targets::ELEMENT_ARRAY_BUFFER, Chunk.indices.data(), static_cast<int>( Record.index_offset * sizeof( gfx::basic_index ) ), Record.index_count * sizeof( gfx::basic_index ) );
     }
     if( m_compact ) {
-        m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.positions.data(), static_cast<int>( Record.vertex_offset * sizeof( glm::vec3 ) ), static_cast<int>( Record.vertex_count * sizeof( glm::vec3 ) ) );
-        m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.attributes.data(),
+        m_vertexbuffer->upload( gl::buffer::targets::ARRAY_BUFFER, Chunk.positions.data(), static_cast<int>( Record.vertex_offset * sizeof( glm::vec3 ) ), static_cast<int>( Record.vertex_count * sizeof( glm::vec3 ) ) );
+        m_vertexbuffer->upload( gl::buffer::targets::ARRAY_BUFFER, Chunk.attributes.data(),
             static_cast<int>( m_vertex_count * sizeof( glm::vec3 ) + Record.vertex_offset * sizeof( gfx::compact_attributes ) ),
             static_cast<int>( Record.vertex_count * sizeof( gfx::compact_attributes ) ) );
     }
     else {
-        m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.vertices.data(), static_cast<int>( Record.vertex_offset * sizeof( gfx::basic_vertex ) ), Record.vertex_count * sizeof( gfx::basic_vertex ) );
+        m_vertexbuffer->upload( gl::buffer::targets::ARRAY_BUFFER, Chunk.vertices.data(), static_cast<int>( Record.vertex_offset * sizeof( gfx::basic_vertex ) ), Record.vertex_count * sizeof( gfx::basic_vertex ) );
     }
     if( Record.has_userdata ) {
-        m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.userdata.data(),
+        m_vertexbuffer->upload( gl::buffer::targets::ARRAY_BUFFER, Chunk.userdata.data(),
             static_cast<int>( m_vertex_count * vertex_stride() + Record.vertex_offset * sizeof( gfx::vertex_userdata ) ),
             static_cast<int>( Record.vertex_count * sizeof( gfx::vertex_userdata ) ) );
     }

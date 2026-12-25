@@ -172,7 +172,7 @@ void opengl46_cab_probe::gpu_end()
 	glCopyImageSubData(m_albedo, GL_TEXTURE_CUBE_MAP, mask_level(), 0, 0, 0, m_mask, GL_TEXTURE_CUBE_MAP, 0, 0, 0, 0, masksize, masksize, 6);
 	// the light the cab lights itself with again, from a small level of the light reflected
 	glBindTextureUnit(0, m_light);
-	glProgramUniform2i(*m_sh_program, SH_LEVEL_LOCATION, sh_level(), sh_size());
+	glProgramUniform2i(m_sh_program->Handle(), SH_LEVEL_LOCATION, sh_level(), sh_size());
 	m_sh->bind_base();
 	m_sh_program->dispatch(1);
 	// the shading reads it as a uniform block
