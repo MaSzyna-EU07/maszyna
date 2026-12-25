@@ -283,6 +283,10 @@ existing data.
 - **The cruise control has a switch of its own** where the secondary controller shunts the field (6Dg, ST45, BR285)
   (#391): `tempomat_sw`/`tempomatoff_sw` follow the cruise control, not `ScndCtrl`. Vehicles with only one of the two
   are unchanged. No new keys.
+- **The off button of the converter (`converteroff_sw:`) only switches it off** (#1175). It sent the command of the on/off
+  button, so with an impulse switch and no 110 V it switched the converter on. It sends `converterdisable` now; its tooltip
+  shows the key of `convertertoggle`, which works both ways as before. Notices: players in the EN57, EN57-2000, EN71KM and
+  ED72, the only vehicles with that button. Needs: nothing.
 - **The compartment lights keyboard toggle** latches also in cabs without `compartmentlights_sw:` or with the on/off
   push buttons (#353); the light preset selector with `Wrap=Yes` turns past its end with animation and sound (#345).
 - **The HUD shows the radio channel only with the radio fuse closed**; the radio has a fuse and a hint "Close radio
