@@ -1733,9 +1733,9 @@ void world_weather::update_water(double const Deltatime, snow_weather const &Wea
 			settle_water();
 		m_wateryearday = today;
 	}
-	m_water.time_scale = m_snow.time_scale;
+	m_water.set_time_scale(m_snow.time_scale());
 	m_water.update(Deltatime, Weather, rails_daylight());
-	m_waterfog.time_scale = m_snow.time_scale;
+	m_waterfog.set_time_scale(m_snow.time_scale());
 	m_waterfog.update(Deltatime, water_air(), m_water);
 }
 
@@ -1854,12 +1854,12 @@ void world_weather::update_snow(double const Deltatime)
 	auto const weather{surface_weather()};
 	// the kinds of the ice on the wires the settings let the weather lay (physics.weather.glaze, .rimehard, .rimesoft, .wetsnow)
 	auto const &settings{Global.physics_weather};
-	m_snow.wire_ice_kinds[static_cast<int>(glaze)] = settings.glaze;
-	m_snow.wire_ice_kinds[static_cast<int>(rime_hard)] = settings.rime_hard;
-	m_snow.wire_ice_kinds[static_cast<int>(rime_soft)] = settings.rime_soft;
-	m_snow.wire_ice_kinds[static_cast<int>(wet_snow)] = settings.wet_snow;
+	m_snow.set_wire_ice_kind(glaze, settings.glaze);
+	m_snow.set_wire_ice_kind(rime_hard, settings.rime_hard);
+	m_snow.set_wire_ice_kind(rime_soft, settings.rime_soft);
+	m_snow.set_wire_ice_kind(wet_snow, settings.wet_snow);
 	m_snow.update(Deltatime, weather);
-	m_rails.time_scale = m_snow.time_scale;
+	m_rails.set_time_scale(m_snow.time_scale());
 	m_rails.update(Deltatime, weather, rails_daylight(), rails_leaves());
 	update_water(Deltatime, weather);
 }

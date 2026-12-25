@@ -176,15 +176,15 @@ void push_set::destroy(VkDevice Device)
 	}
 }
 
-void push_set::push(command_stream *Commands, VkPipelineLayout Layout, void const *Data) const
+void push_set::push_bytes(command_stream *Commands, VkPipelineLayout Layout, std::span<std::byte const> const Data) const
 {
 	VkPushDescriptorSetWithTemplateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_PUSH_DESCRIPTOR_SET_WITH_TEMPLATE_INFO;
 	info.descriptorUpdateTemplate = update;
 	info.layout = Layout;
 	info.set = set;
-	info.pData = Data;
-	Commands->push_descriptor_set_with_template2(&info, m_bindings.size() * m_stride, bind_point);
+	info.pData = Data.data();
+	Commands->push_descriptor_set_with_template2(&info, Data.size(), bind_point);
 }
 
 VkPipelineLayout make_pipeline_layout(VkDevice Device, std::span<VkDescriptorSetLayout const> const Sets, std::span<VkPushConstantRange const> const PushConstants, std::string const &Name)

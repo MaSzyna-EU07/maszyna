@@ -23,8 +23,9 @@ constexpr Driver rear{false};
 
 // two EU07 coupled by control, as two locomotives with a driver in each are placed cold in a scenery
 void couple_pair(test::consist &Train, std::size_t const Driven) {
+	using enum Coupling;
 	auto const eu07{definition::fiz("4e_v1/4e")};
-	auto constexpr couplings{Coupling::coupler | Coupling::brakeHose | Coupling::control};
+	auto constexpr couplings{coupler | brakeHose | control};
 	Train.add(eu07, Driven == 0 ? 1 : 0);
 	Train.add(eu07, Driven == 1 ? 1 : 0, couplings);
 }
