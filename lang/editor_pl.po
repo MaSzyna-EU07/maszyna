@@ -18610,6 +18610,9 @@ msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dł
 msgid "The server refuses the connection. Check that both games are of the same version."
 msgstr "Serwer odrzuca połączenie. Sprawdź, czy obie gry mają tę samą wersję."
 
+msgid "Catching up with the server"
+msgstr "Doganianie serwera"
+
 msgid "Weather physics"
 msgstr "Fizyka pogody"
 
