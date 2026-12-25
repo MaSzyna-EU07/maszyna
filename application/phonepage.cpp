@@ -237,7 +237,7 @@ function renderScreen() {
   });
   byId("main").replaceChildren();
   if (!screens[screen]) {
-    byId("main").appendChild(element("p", screens.length ? "" : labels.noscreens));
+    byId("main").appendChild(element("p", labels.noscreens));
     return;
   }
   const picture = byId("main").appendChild(element("img"));
@@ -292,7 +292,7 @@ function touch(x, y, left, top) {
     mark.classList.add(taken ? "taken" : "refused");
     setTimeout(() => mark.remove(), 400);
   };
-  if (!key || !seat || state.outside) { end(false); return; }
+  if (!key || !seat || state.outside || state.paused) { end(false); return; }
   const nonce = nacl.randomBytes(24);
   const box = nacl.secretbox(new TextEncoder().encode(JSON.stringify({ seat, n: ++touched, screen, x, y })), nonce, key);
   const message = [...nonce, ...box].map(byte => byte.toString(16).padStart(2, "0")).join("");
@@ -395,7 +395,8 @@ function render() {
 }
 
 function showTimetable(received) {
-  if (!received.labels) return;
+  // the same comes again with every connection: drawn anew, the buttons would go from under the finger
+  if (!received.labels || JSON.stringify(received) === JSON.stringify(data)) return;
   data = received;
   render();
 }
@@ -627,7 +628,10 @@ function connect() {
     const changed = JSON.stringify(received) !== JSON.stringify(screens);
     screens = received;
     if (changed) shownScreen = -1;
-    if (changed && page === "screen") render();
+    if (page !== "screen") return;
+    // a vehicle with fewer screens than the one before
+    if (screens.length && !screens[screen]) choosePicture(0);
+    else if (changed) render();
   });
   stream.addEventListener("frame", event => { const received = read(event); if (received) showFrame(received); });
   const opened = stream;

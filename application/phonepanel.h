@@ -53,6 +53,7 @@ class PhonePanel : public ui_panel
 	std::size_t chosen{0}; // of the addresses
 	std::chrono::steady_clock::time_point started{};
 	std::chrono::steady_clock::time_point published{};
+	std::chrono::steady_clock::time_point timetabled{};
 	std::chrono::steady_clock::time_point listed{};
 	std::chrono::steady_clock::time_point drawn{};
 	// what the window points the phone at

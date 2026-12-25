@@ -34,6 +34,8 @@ namespace
 // ports tried from the one asked for on
 int constexpr portAttempts{10};
 auto constexpr publishTime{std::chrono::milliseconds(500)};
+// the timetable with no device watching, for the programs which read /api/timetable.json: it is long to put together
+auto constexpr idleTime{std::chrono::seconds(5)};
 // at most 5 images of a screen a second
 auto constexpr screenTime{std::chrono::milliseconds(200)};
 
@@ -101,8 +103,8 @@ void PhonePanel::update()
 void PhonePanel::takeTouches()
 {
 	auto const touches{server->TakeTouches()};
-	// with the camera outside the cab its screens stand still, and would get all the touches once it is back
-	if (touches.empty() || FreeFlyModeFlag)
+	// with the camera outside the cab, or in a pause, its screens stand still, and would get all the touches at once afterwards
+	if (touches.empty() || FreeFlyModeFlag || Global.iPause != 0)
 		return;
 	auto const &screens{monitors.Current()};
 	// those of another cab than the one looked at are let go
@@ -117,10 +119,9 @@ void PhonePanel::start()
 {
 	try
 	{
-		auto const port{static_cast<std::uint16_t>(std::clamp(Global.remoteTimetablePort, 1, 0xFFFF))};
 		// new at every start: only who sees the screen of the computer gets in, and reads what is sent
 		secrets = {phone_crypto::Hex(phone_crypto::Random(8)), phone_crypto::Random(phone_crypto::keyBytes)};
-		server = std::make_unique<PhoneServer>(port, portAttempts, PhonePage(STR("Scan the QR code shown by the simulator again.")), false, secrets);
+		server = std::make_unique<PhoneServer>(PhoneServer::PortOf(Global.remoteTimetablePort), portAttempts, PhonePage(STR("Scan the QR code shown by the simulator again.")), false, secrets);
 		server->PublishFullNote(nlohmann::json(STR("Three devices already watch this. Pick another screen or wait.")).dump());
 		for (auto const &reason : server->Rejected())
 			WriteLog(std::format("phone view: can't listen on {}", reason));
@@ -139,7 +140,11 @@ void PhonePanel::start()
 void PhonePanel::publish()
 {
 	published = std::chrono::steady_clock::now();
-	server->PublishTimetable(timetable_snapshot::Timetable());
+	if (server->Devices() > 0 || published - timetabled >= idleTime)
+	{
+		timetabled = published;
+		server->PublishTimetable(timetable_snapshot::Timetable());
+	}
 	server->PublishState(timetable_snapshot::State());
 }
 

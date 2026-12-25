@@ -16,6 +16,10 @@ http://mozilla.org/MPL/2.0/.
 #include <asio.hpp>
 #include <nlohmann/json.hpp>
 
+#ifndef _WIN32
+#include <netinet/tcp.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -50,6 +54,38 @@ auto constexpr replyTime{std::chrono::seconds(10)};
 auto constexpr pingTime{std::chrono::seconds(10)};
 
 class Session;
+
+// as utf-8: on Windows the system gives it in the code page of its language
+std::string messageOf(asio::error_code const &error)
+{
+	auto const text{error.message()};
+#ifdef _WIN32
+	std::wstring wide(text.size(), L'\0');
+	wide.resize(static_cast<std::size_t>(MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()), wide.data(), static_cast<int>(wide.size()))));
+	std::string converted(wide.size() * 3, '\0');
+	converted.resize(static_cast<std::size_t>(
+	    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), converted.data(), static_cast<int>(converted.size()), nullptr, nullptr)));
+	return converted;
+#else
+	return text;
+#endif
+}
+
+// the connection breaks when what was sent isn't confirmed for that long. the systems wait up to a quarter of an hour by
+// themselves, and keepalive looks only at a connection with nothing on its way, which a stream hardly ever is
+void limitUnconfirmed(asio::ip::tcp::socket &socket, std::chrono::seconds const time)
+{
+#ifdef _WIN32
+	asio::detail::socket_option::integer<IPPROTO_TCP, TCP_MAXRT> const option{static_cast<int>(time.count())};
+#elif defined(__APPLE__)
+	asio::detail::socket_option::integer<IPPROTO_TCP, TCP_RXT_CONNDROPTIME> const option{static_cast<int>(time.count())};
+#else
+	asio::detail::socket_option::integer<IPPROTO_TCP, TCP_USER_TIMEOUT> const option{static_cast<int>(std::chrono::milliseconds{time}.count())};
+#endif
+	// a system without it only frees the place later
+	asio::error_code ignored;
+	socket.set_option(option, ignored);
+}
 
 // what the sessions share. the thread of the server alone touches it, but for the atomics and what handover guards
 struct Hub
@@ -342,6 +378,7 @@ class Session : public std::enable_shared_from_this<Session>
 		seat = phone_crypto::Hex(phone_crypto::Random(8));
 		streaming = true;
 		deadline.cancel();
+		limitUnconfirmed(socket, hub.times.lost);
 		hub.streams.push_back(weak_from_this());
 		hub.Count();
 		Send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\n"
@@ -494,7 +531,7 @@ std::string listenOn(asio::ip::tcp::acceptor &acceptor, asio::ip::address_v4 con
 		return {};
 	asio::error_code ignored;
 	acceptor.close(ignored);
-	return std::format("port {}: {}", port, error.message());
+	return std::format("port {}: {}", port, messageOf(error));
 }
 
 } // namespace
@@ -601,6 +638,11 @@ PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::stri
 PhoneServer::~PhoneServer()
 {
 	impl->context.stop();
+}
+
+std::uint16_t PhoneServer::PortOf(int const asked)
+{
+	return asked >= 1 && asked <= 0xFFFF ? static_cast<std::uint16_t>(asked) : defaultPort;
 }
 
 std::uint16_t PhoneServer::Port() const

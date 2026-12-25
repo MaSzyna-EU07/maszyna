@@ -7,6 +7,7 @@
 #include "application/timetablecardjson.h"
 
 #include <asio.hpp>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -123,10 +124,22 @@ TEST_CASE("phone server: a taken port is skipped, and freed when the server goes
 		PhoneServer two{first, 10, "", true};
 		CHECK(two.Port() != first);
 		CHECK_FALSE(two.Rejected().empty());
+		// the reason of the system is shown in the window: writing it out as json throws on what isn't utf-8
+		for (auto const &reason : two.Rejected())
+			CHECK_NOTHROW(nlohmann::json(reason).dump());
 		CHECK_THROWS(PhoneServer{first, 1, "", true});
 	}
 	PhoneServer again{first, 1, "", true};
 	CHECK(again.Port() == first);
+}
+
+TEST_CASE("phone server: a number which isn't a port gives the default one")
+{
+	CHECK(PhoneServer::PortOf(1) == 1);
+	CHECK(PhoneServer::PortOf(8080) == 8080);
+	CHECK(PhoneServer::PortOf(65535) == 65535);
+	for (auto const asked : {0, -1, 65536})
+		CHECK(PhoneServer::PortOf(asked) == 7424);
 }
 
 TEST_CASE("lan addresses: only private ones, the virtual ones when there is nothing else")
@@ -200,7 +213,7 @@ TEST_CASE("phone server: three watch one screen, the fourth is told it is full")
 	server.PublishScreens({"a", "b"});
 	asio::io_context context;
 	std::vector<asio::ip::tcp::socket> watching;
-	auto const watch = [&](std::string const &target) {
+	auto const watch = [&context, &server, &watching](std::string const &target) {
 		auto socket{connectTo(context, server.Port())};
 		asio::write(socket, asio::buffer("GET " + target + " HTTP/1.1\r\n\r\n"));
 		auto const received{readUntil(context, socket, "event: ")};

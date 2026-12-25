@@ -22,7 +22,7 @@ namespace phone_crypto
 // that many bytes from the system
 std::string Random(std::size_t bytes);
 std::string Hex(std::string_view bytes);
-// nothing for what isn't pairs of the digits 0-9 a-f
+// nothing for what isn't pairs of the digits 0-9 a-f, small or capital
 std::string FromHex(std::string_view text);
 std::string Base64(std::string_view bytes);
 

@@ -34,6 +34,8 @@ struct PhoneTimes
 	// for the game to take the touches: past it nobody drives (the editor is open, say), and a touch would come to the cab much
 	// later than it was made
 	std::chrono::milliseconds touch{1000};
+	// for a device to confirm what was sent to it: one which left the network without a word gives its place back
+	std::chrono::seconds lost{20};
 };
 
 // a touch of the image of a screen, 0 to 1 from its top left corner
@@ -61,6 +63,9 @@ class PhoneServer
 	static int constexpr mostPerScreen{3};
 	// touches waiting for TakeTouches(); more are refused
 	static std::size_t constexpr mostTouches{32};
+	static std::uint16_t constexpr defaultPort{7424};
+	// the port asked for, or the default one for a number which isn't a port
+	static std::uint16_t PortOf(int asked);
 	// listens on the first free port of port .. port + attempts - 1 (port 0: one picked by the system). throws, with the
 	// reason of every port, when none can be had. localOnly: on 127.0.0.1 alone, out of sight of the network (the tests)
 	PhoneServer(std::uint16_t port, int attempts, std::string page, bool localOnly = false, PhoneSecrets secrets = {}, PhoneTimes times = {});

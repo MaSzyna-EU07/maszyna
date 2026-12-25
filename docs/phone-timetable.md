@@ -5,7 +5,7 @@ phone, in the same local network, scans the QR code and gets the timetable of th
 internet. The one thing a phone sends to the game is a touch of a screen of the cab.
 
 - Port 7424, or the next free one up to 7433. `remotetimetable.port <number>` in `eu07.ini` asks for another. The window shows
-  the port in use.
+  the port in use. A number which isn't a port gives 7424, and a scenery can't set it.
 - The server goes on until the simulator closes, the window closed or not. In the editor it still answers, with the last data,
   and takes no touches.
 - Only peers with private, link-local or loopback IPv4 addresses are answered. Plain http: for a home network.
@@ -43,12 +43,14 @@ does something only where the script of the screen reads them. Controls of the c
 pressed. In the player of an iPhone ("Full screen" there) the picture is for viewing only.
 
 The screens of a cab are drawn only while the camera is in it. With the camera outside, the page says so and takes no touches.
+In a pause a touch is let go too, and its mark is red.
 
 ## Who gets in
 
 - The address of the QR code carries a token, new at every start of the server; without it the answer is 403. An old
   bookmark or home screen icon stops working after a restart: scan the code again. A page left open says so.
-- At most 3 devices watch one screen, or the timetable, at once. The next one is told so and gets in when one leaves.
+- At most 3 devices watch one screen, or the timetable, at once. The next one is told so and gets in when one leaves. One which
+  went out of the network without a word gives its place back after about 20 seconds.
 - At most 48 streams and 64 connections in all, 12 connections of one address, so that pages and images can always be fetched.
 - Whoever sees the QR code gets in: don't show the window on a stream of the game.
 - The data, the images and the touches are encrypted (TweetNaCl, XSalsa20-Poly1305) with a key of 32 bytes, new at every start. It
@@ -64,7 +66,8 @@ The screens of a cab are drawn only while the camera is in it. With the camera o
 
 The window and the page are in the language of the simulator (`lang` in `eu07.ini`). Their texts are in
 `lang/phone_<language>.po`, read after `lang/<language>.po`; the file has to be in the `lang` folder of the game. Without it they
-show in English. `lang/phone_pl.po` is in this repository.
+show in English. `lang/phone_pl.po` is in this repository. "Timetable", "Screen" and "(no timetable)" aren't in it: the game had them
+before, in `lang/<language>.po`.
 
 ## Views on the phone
 

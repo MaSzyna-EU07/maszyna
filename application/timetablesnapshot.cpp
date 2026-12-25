@@ -160,7 +160,7 @@ std::string Timetable()
 std::string State()
 {
 	auto const &time{simulation::Time.data()};
-	json result{{"time", std::format("{}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond)}, {"station", 0}, {"mark", ""}, {"outside", FreeFlyModeFlag}};
+	json result{{"time", std::format("{}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond)}, {"station", 0}, {"mark", ""}, {"outside", FreeFlyModeFlag}, {"paused", Global.iPause != 0}};
 	auto const *driver{playerDriver()};
 	if (driver == nullptr)
 		return oneLine(result);
