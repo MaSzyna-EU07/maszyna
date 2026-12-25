@@ -303,22 +303,32 @@ drivingaid_panel::update() {
 
 void
 drivingaid_panel::render() {
-    // opened with nobody driving, the window is only as wide as its check box, and would cut the button of the repair off
+    // a window nobody has resized is only as large as its check box, and would cut the button of the repair off
     if( is_open && m_brokenvehicle != nullptr ) {
-        ImGui::SetNextWindowSizeConstraints( { repair_width(), 0.f }, { FLT_MAX, FLT_MAX } );
+        ImGui::SetNextWindowSizeConstraints( repair_size(), { FLT_MAX, FLT_MAX } );
     }
     ui_panel::render();
 }
 
-// the width of the window the button of the repair fits in: under the autopilot's check box, or next to the one which expands the panel
-float
-drivingaid_panel::repair_width() const {
+// the size of the window the button of the repair fits in: under the autopilot's check box, or next to the one which expands the panel
+ImVec2
+drivingaid_panel::repair_size() const {
     auto const &style { ImGui::GetStyle() };
-    auto width { 2.f * ( style.WindowPadding.x + style.FramePadding.x ) + ImGui::CalcTextSize( STR_C( "Repair coupler" ) ).x };
-    if( autopilot_driver() == nullptr ) {
-        width += ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
+    auto const row { ImGui::GetFrameHeight() }; // of the title too
+    ImVec2 size {
+        2.f * ( style.WindowPadding.x + style.FramePadding.x ) + ImGui::CalcTextSize( STR_C( "Repair coupler" ) ).x,
+        2.f * ( style.WindowPadding.y + row ) };
+    if( autopilot_driver() != nullptr ) {
+        size.y += style.ItemSpacing.y + row;
     }
-    return std::ceil( width );
+    else {
+        size.x += row + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
+    }
+    if( false == text_lines.empty() ) {
+        // the lines below don't have to fit, and bring the scroll bar
+        size.x += style.ScrollbarSize;
+    }
+    return { std::ceil( size.x ), std::ceil( size.y ) };
 }
 
 void
