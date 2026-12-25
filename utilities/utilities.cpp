@@ -1385,9 +1385,13 @@ std::optional<int> path_depth(std::string_view const Path, int Depth)
 		}
 		// "..", and the names Windows may take for it: the dots and the spaces at the end of a name are dropped there. a name of
 		// one dot (".", ". ") or none is the folder itself
-		else if (std::ranges::count(part, '.') >= 2 && --Depth < 0)
+		else if (std::ranges::count(part, '.') >= 2)
 		{
-			return std::nullopt;
+			--Depth;
+			if (Depth < 0)
+			{
+				return std::nullopt;
+			}
 		}
 		start = end + 1;
 	}

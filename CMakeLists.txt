@@ -221,6 +221,7 @@ set(SOURCES
 "world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
 "world/catenary_conversion.cpp"
+"world/catenary_conversion_include.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
 "world/catenary_fittings.cpp"
