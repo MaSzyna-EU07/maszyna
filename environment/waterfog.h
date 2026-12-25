@@ -73,9 +73,17 @@ class water_fog
 	layer radiation() const;
 
 	// the fog goes this many times faster than the time of the simulation (to see it come and go, from the window)
-	float time_scale{1.f};
+	float time_scale() const
+	{
+		return m_timescale;
+	}
+	void set_time_scale(float const Scale)
+	{
+		m_timescale = Scale;
+	}
 
   private:
 	std::array<float, static_cast<std::size_t>(water_ice::water_kind::count)> m_steam{};
 	float m_radiation{0.f};
+	float m_timescale{1.f};
 };
