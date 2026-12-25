@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14texture.h"
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -123,7 +124,7 @@ class instance_cull : public gfx::instance_cull
 		compute_kernel offsets;
 		compute_kernel commands;
 		std::shared_ptr<buffer> records;
-		std::vector<std::uint8_t> pending;
+		std::vector<std::byte> pending;
 		std::vector<std::pair<VkDeviceSize, VkDeviceSize>> parts;
 		cull_environment environment;
 	};

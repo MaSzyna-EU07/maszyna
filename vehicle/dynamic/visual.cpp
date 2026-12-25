@@ -183,6 +183,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                     case 4:
                         btCPneumatic1r.TurnOn();
                         break;
+                    default:
+                        break;
                     }
                     btnOn = true;
                 }
@@ -202,6 +204,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                         break;
                     case 4:
                         btCPneumatic2r.TurnOn();
+                        break;
+                    default:
                         break;
                     }
                     btnOn = true;
@@ -224,6 +228,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                     case 4:
                         btPneumatic1r.TurnOn();
                         break;
+                    default:
+                        break;
                     }
                     btnOn = true;
                 }
@@ -243,6 +249,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                         break;
                     case 4:
                         btPneumatic2r.TurnOn();
+                        break;
+                    default:
                         break;
                     }
                     btnOn = true;
@@ -579,12 +587,12 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             auto const &sectionname { section.compartment->pName };
 			cabsection &= sectionname.size() >= 4 && sectionname.starts_with("cab");
         }
-        // TODO: add cablight devices
+        // GE#630: add cablight devices
         auto const sectionlightlevel { section.light_level * ( cabsection ? 1.0f : physics->CompartmentLights.intensity ) };
         sectionlightcolor = glm::vec4(
             sectionlightlevel == 0.f || Global.fLuminance > section.compartment->fLight ?
 		                                  glm::vec3(240.f / 255.f) : // TBD: save and restore initial submodel diffuse instead of enforcing one?
-		                                  InteriorLight, // TODO: per-compartment (type) light color
+		                                  InteriorLight, // GE#630: per-compartment (type) light color
             sectionlightlevel );
         section.compartment->SetLightLevel( sectionlightcolor, true );
         if( section.load != nullptr ) {
@@ -611,12 +619,12 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
     // driver cabs visibility
     for( int cabidx = 0; cabidx < LowPolyIntCabs.size(); ++cabidx ) {
         if( LowPolyIntCabs[ cabidx ] == nullptr ) { continue; }
-        LowPolyIntCabs[ cabidx ]->iVisible = mdKabina == nullptr ? true : // there's no hi-fi cab
-            bDisplayCab == false ? true : // we're in external view
-            simulation::Train == nullptr ? true : // not a player-driven vehicle, implies external view
-            simulation::Train->Dynamic() != this ? true : // not a player-driven vehicle, implies external view
-            JointCabs ? false : // internal view, all cabs share the model so hide them 'all'
-            simulation::Train->iCabn != cabidx; // internal view, hide occupied cab and show others
+        LowPolyIntCabs[ cabidx ]->iVisible = mdKabina == nullptr // there's no hi-fi cab
+         || bDisplayCab == false // we're in external view
+         || simulation::Train == nullptr // not a player-driven vehicle, implies external view
+         || simulation::Train->Dynamic() != this // not a player-driven vehicle, implies external view
+         // internal view: all cabs sharing the model are hidden, otherwise hide occupied cab and show others
+         || ( false == JointCabs && simulation::Train->iCabn != cabidx );
     }
     // a load lying on more than one wagon, bent along the row
     updateContinuousLoad();

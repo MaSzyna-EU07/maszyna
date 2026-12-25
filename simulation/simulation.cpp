@@ -403,7 +403,7 @@ void state_manager::process_commands() {
 	while( Commands.pop( commanddata, (uint32_t)command_target::simulation )) {
 		Blackbox.command( nullptr, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2 );
 		if (commanddata.command == user_command::consistreleaser) {
-			TDynamicObject *found_vehicle = simulation::Vehicles.find(commanddata.payload);
+			TDynamicObject const *found_vehicle = simulation::Vehicles.find(commanddata.payload);
 			TDynamicObject const *vehicle = found_vehicle;
 
 			while (vehicle) {
@@ -481,11 +481,9 @@ void state_manager::process_commands() {
                 // a vehicle without its driver is in no one's charge
                 auto const isincharge{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->primary() };
                 auto const aidriveractive{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->AIControllFlag() };
-                // TODO: support for primary mode request passed as commanddata.param1
                 if( !sameconsist && isincharge ) {
                     // oddajemy dotychczasowy AI
-                    if (currentvehicle->Mechanik != nullptr)
-                        currentvehicle->Mechanik->TakeControl( true );
+                    currentvehicle->Mechanik->TakeControl( true );
                 }
 
                 if( sameconsist && !aidriveractive ) {
@@ -605,7 +603,7 @@ void state_manager::process_commands() {
 		}
 
 		if (commanddata.command == user_command::resetconsist) {
-			TDynamicObject *found_vehicle = simulation::Vehicles.find(commanddata.payload);
+			TDynamicObject const *found_vehicle = simulation::Vehicles.find(commanddata.payload);
 			TDynamicObject const *vehicle = found_vehicle;
 
 			while (vehicle) {
@@ -642,7 +640,8 @@ void state_manager::process_commands() {
 
 		if (commanddata.command == user_command::repaircoupler) {
 			if (auto *vehicle{simulation::Vehicles.find(commanddata.payload)}; vehicle != nullptr) {
-				vehicle->physics->repair_coupler(EndOf(command_integer(commanddata.param1).value_or(0)) == VehicleEnd::rear ? VehicleEnd::rear : VehicleEnd::front);
+				using enum VehicleEnd;
+				vehicle->physics->repair_coupler(EndOf(command_integer(commanddata.param1).value_or(0)) == rear ? rear : front);
 			}
 		}
 
@@ -691,7 +690,7 @@ void state_manager::process_commands() {
 		}
 
 		if (commanddata.command == user_command::spawntrainset) {
-
+			// the command is known, but nothing is spawned by it
 		}
 
 		if (commanddata.command == user_command::pullalarmchain) {
@@ -724,13 +723,14 @@ void state_manager::process_commands() {
 		}
 
 		if (DebugModeFlag) {
-			if (commanddata.command == user_command::timejump) {
+			using enum user_command;
+			if (commanddata.command == timejump) {
 				Time.update(commanddata.param1);
 			}
-			else if (commanddata.command == user_command::timejumplarge) {
+			else if (commanddata.command == timejumplarge) {
 				Time.update(20.0 * 60.0);
 			}
-			else if (commanddata.command == user_command::timejumpsmall) {
+			else if (commanddata.command == timejumpsmall) {
 				Time.update(5.0 * 60.0);
 			}
 		}

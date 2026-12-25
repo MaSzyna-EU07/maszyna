@@ -67,7 +67,7 @@ VkPrimitiveTopology topology_of(unsigned int const Type)
 
 vulkan14_geometrybank::~vulkan14_geometrybank()
 {
-	release_();
+	vulkan14_geometrybank::release_();
 }
 
 void vulkan14_geometrybank::create_(gfx::geometry_handle const &Geometry)

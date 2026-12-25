@@ -191,7 +191,12 @@ void TController::AutoRewident()
 
     if( OrderCurrentGet() & ( DriverOrder::shunt | DriverOrder::looseShunt ) ) {
         // for uniform behaviour and compatibility with older scenarios set default acceleration table values for shunting
-        fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
+        if( is_emu() ) {
+            fAccThreshold = -0.55;
+        }
+        else {
+            fAccThreshold = is_dmu() ? -0.45 : -0.2;
+        }
         // HACK: emu with induction motors need to start their braking a bit sooner than the ones with series motors
         if( is_emu()
          && mvControlling->EngineType == TEngineType::ElectricInductionMotor ) {
@@ -232,7 +237,7 @@ void TController::AutoRewident()
         IsCargoTrain = is_train() && (occupied->brakes.delaySetting & bdelay_G) != 0;
         IsHeavyCargoTrain = true == IsCargoTrain && fBrake_a0[1] > 0.4 && iVehicles - ControlledEnginesCount > 0 && fMass / iVehicles > 50000;
 
-        BrakingInitialLevel = IsHeavyCargoTrain ? 1.25 : IsCargoTrain ? 1.25 : 1.00;
+        BrakingInitialLevel = IsHeavyCargoTrain || IsCargoTrain ? 1.25 : 1.00;
 
         BrakingLevelIncrease = 0.25;
 
@@ -371,6 +376,7 @@ bool TController::CheckVehicles(DriverOrders user)
         p = frontvehicle;
         ControlledEnginesCount = p->physics->Power > 1.0 ? 1 : 0;
         auto hasheaters { false };
+        auto isheatingcoupled { false }; // the heating line of the engine gets to a vehicle with heaters
         while (p)
         {
             if( p != pVehicle ) {
@@ -383,6 +389,7 @@ bool TController::CheckVehicles(DriverOrders user)
                         p->physics->trainHeating.Allow(true);
                         p->physics->ConverterSwitch( true, range_t::local );
                         hasheaters = true;
+                        isheatingcoupled |= p->is_connected( pVehicle, Coupling::heating );
                     }
                 }
                 else {
@@ -458,17 +465,14 @@ bool TController::CheckVehicles(DriverOrders user)
             // potentially enable train heating
             {
                 auto const ispassengertrain { IsPassengerTrain && iVehicles - ControlledEnginesCount > 0 };
-                // TODO: replace connection test with connection check between last engine and first car, specifically
-                auto const isheatingcouplingactive { (
-                    ControlledEnginesCount == 1 ?
-                        frontvehicle->is_connected( pVehicles[ VehicleEnd::rear ], Coupling::heating ) :
-                        true ) };
+                // a coach without the line, at the end or further on, leaves those before it heated (eu07/maszyna#590)
+                auto const isheatingcouplingactive { ControlledEnginesCount == 1 ? isheatingcoupled : true };
                 auto const isheatingneeded {
-                    (is_emu() || is_dmu() ? true :
-                    false == OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank) ? false :
-                    false == isheatingcouplingactive ? false :
-                    ispassengertrain ? hasheaters :
-                    false) };
+                    is_emu() || is_dmu()
+                 || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
+                   && isheatingcouplingactive
+                   && ispassengertrain
+                   && hasheaters ) };
                 if( mvControlling->trainHeating.IsAllowed() != isheatingneeded ) {
                     cue_action(
                         isheatingneeded ?
@@ -574,15 +578,19 @@ void TController::DirectionForward(bool forward)
         // specjalnie dla SN61 żeby nie zgasł
         while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn == 0
             && mvControlling->IncMainCtrl(1) ) {
-            ; // all work is done in the header
+            // all work is done in the header
         }
     }
 }
 
 void TController::ZeroDirection() {
 
-    while( occupied->DirActive > 0 && occupied->DirectionBackward() ) { ; }
-    while( occupied->DirActive < 0 && occupied->DirectionForward() ) { ; }
+    while( occupied->DirActive > 0 && occupied->DirectionBackward() ) {
+        // all work is done in the header
+    }
+    while( occupied->DirActive < 0 && occupied->DirectionForward() ) {
+        // all work is done in the header
+    }
 }
 
 void TController::sync_consist_reversers() {
@@ -679,7 +687,7 @@ TController::determine_consist_state() {
 		cue_action( driver_hint::cabdeactivation );
 	}
 
-	int index = static_cast<int>( double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax()) );
+	auto index = static_cast<int>( double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax()) );
 	index = std::min(BrakeAccTableSize, std::max(1, index));
 	fBrake_a0[0] = fBrake_a0[index];
 	fBrake_a1[0] = fBrake_a1[index];
@@ -772,8 +780,8 @@ TController::determine_consist_state() {
         // check door state
         {
 			auto const switchsides{ p->DirectionGet() != (iDirection == 0 ? occupied->CabOccupied() : iDirection) };
-            auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::left : VehicleSide::right ) ] };
-            auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::right : VehicleSide::left ) ] };
+            auto const &rightdoor { vehicle->Doors.instances[ switchsides ? VehicleSide::left : VehicleSide::right ] };
+            auto const &leftdoor { vehicle->Doors.instances[ switchsides ? VehicleSide::right : VehicleSide::left ] };
             if( vehicle->Doors.close_control != control_t::autonomous ) {
                 IsAnyDoorOpen[ right ] |= false == rightdoor.is_closed;
                 IsAnyDoorOpen[ left  ] |= false == leftdoor.is_closed;
@@ -813,7 +821,8 @@ TController::determine_consist_state() {
 
     pVehicle->for_each(
         Coupling::control,
-        [this, &islocalconverterswitchoff]( TDynamicObject * Vehicle ) {
+        [this, &islocalconverterswitchoff]( TDynamicObject const * Vehicle ) {
+            using enum start_t;
             auto const *vehicle { Vehicle->physics };
             islocalconverterswitchoff |= vehicle->LineContactorsHeldByLocalConverterSwitch();
             IsAnyConverterOverloadRelayOpen |= vehicle->converter.IsOverloaded();
@@ -822,10 +831,10 @@ TController::determine_consist_state() {
             IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag || (vehicle->DieselCircuit() != nullptr && vehicle->DieselCircuit()->IsIdleForced());
             IsAnyGroundRelayOpen |= !vehicle->protection.GroundHolds();
             IsAnyCompressorPresent |= vehicle->air.compressor.config.speed > 0.0;
-            IsAnyCompressorEnabled |= vehicle->air.compressor.config.speed > 0.0 ? (vehicle->air.compressor.IsAllowed() || vehicle->air.compressor.config.start == start_t::automatic) && vehicle->air.compressor.LocalSwitchOn() : false;
+            IsAnyCompressorEnabled |= vehicle->air.compressor.config.speed > 0.0 ? (vehicle->air.compressor.IsAllowed() || vehicle->air.compressor.config.start == automatic) && vehicle->air.compressor.LocalSwitchOn() : false;
             IsAnyCompressorExplicitlyEnabled |= vehicle->air.compressor.config.speed > 0.0 ? vehicle->air.compressor.IsAllowed() && vehicle->air.compressor.LocalSwitchOn() : false;
-            IsAnyConverterPresent |= vehicle->converter.config.start != start_t::disabled;
-            IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == start_t::automatic ) && vehicle->converter.LocalSwitchOn();
+            IsAnyConverterPresent |= vehicle->converter.config.start != disabled;
+            IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == automatic ) && vehicle->converter.LocalSwitchOn();
             IsAnyConverterExplicitlyEnabled |= vehicle->converter.IsAllowed() && vehicle->converter.LocalSwitchOn();
             if( vehicle->Power > 0.01 ) {
                 IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed(); } } );
@@ -923,12 +932,12 @@ TController::determine_consist_state() {
      && ( false == heldforstart ) ) {
         Ready = false;
     }
-    auto const departblocked {
-        aiControlled
-     && occupied->Vel < EU07_AI_NOMOVEMENT
-     && VelDesired > 0.0
-     && ( false == Ready || fReady > 0.4 ) };
-    if( false == departblocked ) {
+    if( auto const departblocked {
+            aiControlled
+         && occupied->Vel < EU07_AI_NOMOVEMENT
+         && VelDesired > 0.0
+         && ( false == Ready || fReady > 0.4 ) };
+        false == departblocked ) {
         DepartBlockedStart = -1.0;
     }
     else if( DepartBlockedStart < 0.0 ) {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "simulation/simulation.h"
 #include "world/Event.h"
 #include "scene/scene.h"
@@ -42,7 +44,7 @@ struct launcher : public map_object
 	basic_event *first_event = nullptr;
 	basic_event *second_event = nullptr;
 
-	enum type_e {
+	enum class type_e {
 		track_switch,
 		level_crossing
 	};
@@ -50,7 +52,7 @@ struct launcher : public map_object
 
 	gfx::basic_vertex vertex() override {
 		return gfx::basic_vertex(location, glm::vec3(),
-		    type == track_switch ? glm::vec2(0.4f, 0.6f) : glm::vec2(0.6f, 0.8f));
+		    type == type_e::track_switch ? glm::vec2(0.4f, 0.6f) : glm::vec2(0.6f, 0.8f));
 	}
 };
 
@@ -58,7 +60,7 @@ struct launcher : public map_object
 struct track_switch : public map_object
 {
     std::array<basic_event*, 4> action = { nullptr };
-    std::array<char[4], 4> preview;
+    std::array<std::array<char, 4>, 4> preview;
     std::array<TTrack*, 4> track = { nullptr };
 
     gfx::basic_vertex vertex() override {

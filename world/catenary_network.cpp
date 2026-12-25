@@ -328,7 +328,9 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
     auto const &m0 { Points.messenger_start };
     auto const &m1 { Points.messenger_end };
     auto const length { std::hypot( c1.x - c0.x, c1.z - c0.z ) };
-    if( length < 1.0 ) { Error = "span shorter than 1 m"; return false; }
+    if( length < 0.05 ) { Error = "span shorter than 5 cm"; return false; }
+    // między wysięgnikami rozstawionymi na jednym słupie: za krótko na wieszaki i linki Y
+    auto const stub { length < 1.0 };
 
     span_input input;
     input.length = length;
@@ -346,7 +348,7 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
     int attempt { 0 };
     while( attempt < 3 && false == solved ) {
         try {
-            if( attempt == 2 || Hangergaps.empty() ) { result = solve_free_span( type, length, input.height_start, input.height_end ); }
+            if( attempt == 2 || stub || Hangergaps.empty() ) { result = solve_free_span( type, length, input.height_start, input.height_end ); }
             else {
                 if( attempt == 1 ) {
                     input.y_at_end = false;

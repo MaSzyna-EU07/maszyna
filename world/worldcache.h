@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <iosfwd>
 #include <optional>
 #include <span>
@@ -20,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/worldgeometry.h"
 #include "world/worldtiles.h"
+#include "utilities/functionref.h"
 
 // the cache file of the new world format (docs/world-format-eu07.md, section 7): one file per package and layer, so that a layer
 // streams and rebuilds on its own. a header, a table of sections, the name table, the directory of tiles and the tile blocks. the
@@ -173,12 +173,12 @@ std::string PackTile(tile_block const &Tile, std::uint8_t LodCount, PackedTile &
 std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles);
 // packs the tile Index of a file in the order of the file, for write() below. returns the empty string on success, the reason of the
 // failure otherwise
-using tile_packer = std::function<std::string(std::size_t Index, PackedTile &Packed)>;
+using tile_packer = function_ref<std::string(std::size_t Index, PackedTile &Packed)>;
 // writes the file as write() above, of Count tiles packed by Pack one at a time as they are written, in the order of the file (by
 // tile and level of detail, each once), each let go of once written: a writer of many tiles holds only one of them packed. the tiles
 // of the contents aren't read. returns the empty string on success, the reason of the failure otherwise (that of Pack, or a tile out
 // of the order of the file)
-std::string write(std::ostream &Output, file_contents const &Contents, std::size_t Count, tile_packer const &Pack);
+std::string write(std::ostream &Output, file_contents const &Contents, std::size_t Count, tile_packer Pack);
 
 // the threads the packing of the blocks runs now besides the threads which asked for it, of all the blocks being packed at once: a
 // block of many frames is packed in slices on threads of their own, and those of all the blocks share worker_pool::capacity() - 1

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/editoroverlay.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/castersides.h"
+#include "rendering/common/cursordepths.h"
 #include "rendering/common/exposure.h"
 #include "rendering/common/vrview.h"
 #include "application/application.h"
@@ -104,7 +105,7 @@ glm::mat4 perspective_projection(viewport_proj_config const &c, float n, float f
 	return glm::translate(R * M, -c.pe);
 }
 
-glm::mat4 perspective_projection_raw(float fovy, float aspect, float znear, float zfar)
+glm::mat4 perspective_projection_raw(float fovy, float aspect, float znear, float)
 {
 	const float f = 1.0f / std::tan(fovy / 2.0f);
 	return glm::mat4(f / aspect, 0.0f, 0.0f, 0.0f, 0.0f, f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, znear, 0.0f);
@@ -140,50 +141,59 @@ struct precipitation_mesh
 
 	void create(int const Tesselation)
 	{
-		auto const heightfactor{10.f};
-		auto const verticaltexturestretchfactor{1.5f};
-		auto const latitudes{3};
-		auto const longitudes{Tesselation};
-		auto const longitudehalfstep{0.5f * static_cast<float>(2.0 * std::numbers::pi * 1.f / longitudes)};
 		std::uint16_t index = 0;
 		std::vector radii{25.f, 10.f, 5.f, 1.f};
 		for (auto radius : radii)
 		{
-			for (int i = 0; i <= latitudes; ++i)
+			addShell(radius, Tesselation, index);
+		}
+	}
+
+  private:
+	// a layer of the cone, Index the vertex added next
+	void addShell(float const Radius, int const Longitudes, std::uint16_t &Index)
+	{
+		auto const heightfactor{10.f};
+		auto const verticaltexturestretchfactor{1.5f};
+		auto const latitudes{3};
+		auto const longitudehalfstep{0.5f * static_cast<float>(2.0 * std::numbers::pi * 1.f / Longitudes)};
+		for (int i = 0; i <= latitudes; ++i)
+		{
+			auto const latitude{static_cast<float>(std::numbers::pi * (-0.5f + (float)(i) / latitudes))};
+			auto const z{std::sin(latitude)};
+			auto const zr{std::cos(latitude)};
+			for (int j = 0; j <= Longitudes; ++j)
 			{
-				auto const latitude{static_cast<float>(std::numbers::pi * (-0.5f + (float)(i) / latitudes))};
-				auto const z{std::sin(latitude)};
-				auto const zr{std::cos(latitude)};
-				for (int j = 0; j <= longitudes; ++j)
+				auto const longitude{static_cast<float>(2.0 * std::numbers::pi * (float)(j) / Longitudes)};
+				auto const x{std::cos(longitude)};
+				auto const y{std::sin(longitude)};
+				vertices.emplace_back(glm::vec3(-x * zr, -z * heightfactor, -y * zr) * Radius);
+				auto const nearlast{i == latitudes ? longitude - longitudehalfstep : longitude};
+				auto u = (i == 0 ? longitude + longitudehalfstep : nearlast);
+				uvs.emplace_back(u / (2.0 * std::numbers::pi) * Radius, 1.f - (float)(i) / latitudes * Radius * heightfactor * 0.5f / verticaltexturestretchfactor);
+				if ((i != 0) && (j != 0))
 				{
-					auto const longitude{static_cast<float>(2.0 * std::numbers::pi * (float)(j) / longitudes)};
-					auto const x{std::cos(longitude)};
-					auto const y{std::sin(longitude)};
-					vertices.emplace_back(glm::vec3(-x * zr, -z * heightfactor, -y * zr) * radius);
-					auto u = (i == 0 ? longitude + longitudehalfstep : i == latitudes ? longitude - longitudehalfstep : longitude);
-					uvs.emplace_back(u / (2.0 * std::numbers::pi) * radius, 1.f - (float)(i) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor);
-					if ((i == 0) || (j == 0))
-					{
-						++index;
-					}
-					else
-					{
-						if (i < latitudes)
-						{
-							indices.emplace_back(index - 1 - (longitudes + 1));
-							indices.emplace_back(index - 1);
-							indices.emplace_back(index);
-						}
-						if (i > 1)
-						{
-							indices.emplace_back(index);
-							indices.emplace_back(index - (longitudes + 1));
-							indices.emplace_back(index - 1 - (longitudes + 1));
-						}
-						++index;
-					}
+					addTriangles(Index, Longitudes, i < latitudes, i > 1);
 				}
+				++Index;
 			}
+		}
+	}
+
+	// the triangles between the vertex Index and the ones before it, of its latitude and of the one before
+	void addTriangles(std::uint16_t const Index, int const Longitudes, bool const Lower, bool const Upper)
+	{
+		if (Lower)
+		{
+			indices.emplace_back(Index - 1 - (Longitudes + 1));
+			indices.emplace_back(Index - 1);
+			indices.emplace_back(Index);
+		}
+		if (Upper)
+		{
+			indices.emplace_back(Index);
+			indices.emplace_back(Index - (Longitudes + 1));
+			indices.emplace_back(Index - 1 - (Longitudes + 1));
 		}
 	}
 };
@@ -262,8 +272,47 @@ VkRenderingAttachmentInfo attachment_info(VkImageView View, VkImageLayout Layout
 	return info;
 }
 
+// an image of the frame generation, already a transfer source, sent to one of the window of the same Extent, by a blit or by a copy
+void sendToWindow(vk14::command_stream *Commands, vk14::image const &Source, VkImage const Destination, VkExtent2D const Extent, bool const Blit)
+{
+	if (Blit)
+	{
+		VkImageBlit2 region{};
+		region.sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2;
+		region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+		region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+		region.srcOffsets[1] = {static_cast<std::int32_t>(Extent.width), static_cast<std::int32_t>(Extent.height), 1};
+		region.dstOffsets[1] = region.srcOffsets[1];
+		VkBlitImageInfo2 blit{};
+		blit.sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2;
+		blit.srcImage = Source.handle();
+		blit.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+		blit.dstImage = Destination;
+		blit.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		blit.regionCount = 1;
+		blit.pRegions = &region;
+		blit.filter = VK_FILTER_NEAREST;
+		Commands->blit_image2(&blit);
+		return;
+	}
+	VkImageCopy2 region{};
+	region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
+	region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.extent = {Extent.width, Extent.height, 1};
+	VkCopyImageInfo2 copy{};
+	copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
+	copy.srcImage = Source.handle();
+	copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	copy.dstImage = Destination;
+	copy.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	copy.regionCount = 1;
+	copy.pRegions = &region;
+	Commands->copy_image2(&copy);
+}
+
 // the image, already a transfer source, copied into a buffer the cpu reads once the gpu is done with the frame value
-void copyScreenshot(vk14::command_stream *commands, vk14::allocator &memory, vk14::scene_state &scene, VkImage const image, VkExtent2D const extent,
+void copyScreenshot(vk14::command_stream *commands, vk14::allocator const &memory, vk14::scene_state &scene, VkImage const image, VkExtent2D const extent,
                     std::uint64_t const value)
 {
 	scene.screenshot = std::make_shared<vk14::buffer>();
@@ -539,13 +588,14 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 			return true;
 		};
 		auto bloomok{true};
-		for (std::size_t level = 0; bloomok && (level < sizes.size()); ++level)
+		// after a level which can't be made no other is
+		for (std::size_t level = 0; level < sizes.size(); ++level)
 		{
-			bloomok = makelevel(Targets.bloom_down, sizes[level], "bloom down");
+			bloomok = bloomok && makelevel(Targets.bloom_down, sizes[level], "bloom down");
 		}
-		for (std::size_t level = 0; bloomok && (level + 1 < sizes.size()); ++level)
+		for (std::size_t level = 0; level + 1 < sizes.size(); ++level)
 		{
-			bloomok = makelevel(Targets.bloom_up, sizes[level], "bloom up");
+			bloomok = bloomok && makelevel(Targets.bloom_up, sizes[level], "bloom up");
 		}
 		if (bloomok)
 		{
@@ -724,8 +774,7 @@ bool vulkan14_renderer::Render()
 	// the occlusion queries of the lamps the slot made the last time
 	{
 		scene.glare_frame = m_framestamp;
-		auto &submodels{scene.occlusion_submodels[slot]};
-		if (false == submodels.empty())
+		if (auto &submodels{scene.occlusion_submodels[slot]}; false == submodels.empty())
 		{
 			if (std::vector<std::uint32_t> results(submodels.size(), 1); vkGetQueryPoolResults(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()), results.size() * sizeof(std::uint32_t), results.data(), sizeof(std::uint32_t), 0) == VK_SUCCESS)
 			{
@@ -1220,7 +1269,8 @@ bool vulkan14_renderer::Render()
 		// the render thread records, submits and presents the frame while the simulation goes on; the value of the frame is
 		// known now, the gpu reaches it once the thread submitted it
 		job.windows.swap(ctx.acquired);
-		frame.done = ctx.timelinevalue = value;
+		ctx.timelinevalue = value;
+		frame.done = value;
 		ctx.hand_over(std::move(job));
 	}
 	else
@@ -1239,7 +1289,8 @@ bool vulkan14_renderer::Render()
 			}
 			ctx.acquired.clear();
 		}
-		frame.done = ctx.timelinevalue = value;
+		ctx.timelinevalue = value;
+		frame.done = value;
 	}
 
 	m_laststats = m_colorpass.draw_stats;
@@ -1334,13 +1385,13 @@ void vulkan14_renderer::render_scene()
 
 // the passes of the walk
 
-void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int const Width, int const Height, int const Set, bool const Shadows)
+void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int const Width, int const Height, vk14::pass_set_kind const Set, bool const Shadows)
 {
 	auto &draw{*m_draw};
 	draw.commands = m_commands;
 	draw.targets = &Targets;
 	draw.extent = {static_cast<std::uint32_t>(Width), static_cast<std::uint32_t>(Height)};
-	draw.set = static_cast<vk14::scene_state::pass_set_kind>(Set);
+	draw.set = Set;
 	draw.shadows = Shadows;
 	draw.rendering = true;
 	draw.set_dirty = true;
@@ -1397,7 +1448,7 @@ void vulkan14_renderer::upload_light_header()
 	// with a copy of the lights, the shaders read the buffer whole
 	auto &ctx{*m_context};
 	// the lights stay the same between the calls of update_lights(): a header with the sun given already goes again
-	auto const *header{reinterpret_cast<std::uint8_t const *>(&light_data)};
+	void const *header{&light_data};
 	for (auto const &[copy, offset] : m_lightheaders)
 	{
 		if (0 == std::memcmp(copy.data(), header, copy.size()))
@@ -1419,9 +1470,9 @@ void vulkan14_renderer::upload_light_header()
 	std::memcpy(slice.data, &light_data, size);
 	if (m_lightheaders.size() < 32)
 	{
-		auto &entry{m_lightheaders.emplace_back()};
-		std::memcpy(entry.first.data(), header, entry.first.size());
-		entry.second = static_cast<std::uint32_t>(slice.offset);
+		auto &[copy, offset]{m_lightheaders.emplace_back()};
+		std::memcpy(copy.data(), header, copy.size());
+		offset = static_cast<std::uint32_t>(slice.offset);
 	}
 	if (m_draw)
 	{
@@ -1510,7 +1561,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 	case rendermode::color:
 	{
-		if (((Viewport.proj_type == viewport_config::normal) && Viewport.main) || (Viewport.eye() && (false == headsetRuns())))
+		if (((Viewport.proj_type == viewport_config::vp_type::normal) && Viewport.main) || (Viewport.eye() && (false == headsetRuns())))
 		{
 			float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 			// setup virtual screen
@@ -1540,7 +1591,8 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		Config.draw_range = std::min(Config.draw_range, m_fogrange * 2);
 		Config.draw_range = std::max(2000.f, Config.draw_range);
 		auto zfar = (Zfar > 1.f ? Zfar : Config.draw_range * Zfar);
-		auto const znear = (Znear > 1.f ? Znear : Znear > 0.f ? Znear * zfar : 0.1f * Global.ZoomFactor);
+		auto const znearpart = (Znear > 0.f ? Znear * zfar : 0.1f * Global.ZoomFactor);
+		auto const znear = (Znear > 1.f ? Znear : znearpart);
 		if (EditorModeFlag && Viewport.main)
 		{
 			zfar = editor_track_view_range(zfar, true);
@@ -1701,7 +1753,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &vp{m_viewports[Index]};
-	auto &targets{scene.targets[Index]};
+	auto const &targets{scene.targets[Index]};
 	auto const commands{m_commands};
 	m_current_viewport = &vp;
 	if (false == vp.main)
@@ -1758,7 +1810,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		windGustLast = scene_ubs.wind_gust;
 	}
 	{
-		float percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
+		auto percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
 		scene_ubs.rain_params.x = percipitation_intensity;
 		scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity));
 		scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
@@ -1974,7 +2026,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	ctx.passes.begin_pass("sky", uses);
 	begin_colour_rendering(Index, true);
 	// as in the opengl renderer, the shadow map and the environment map are those of the main view (and of both eyes of a vr headset)
-	start_draws(targets.formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), sceneView(vp) ? vk14::scene_state::set_colour : vk14::scene_state::set_plain, false);
+	start_draws(targets.formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), sceneView(vp) ? vk14::pass_set_kind::set_colour : vk14::pass_set_kind::set_plain, false);
 	upload_light_header();
 	if (clustered)
 	{
@@ -2523,12 +2575,55 @@ void vulkan14_renderer::drop_ray_scene()
 	m_context->scene.raytracing->clear(m_rtbuildvalue);
 }
 
+namespace
+{
+
+bool rayTriangles(VkPrimitiveTopology const Topology)
+{
+	return (Topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST) || (Topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP) || (Topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN);
+}
+
+} // namespace
+
+// the id of a texture of the material in the image table, 0: none (yet)
+std::uint64_t vulkan14_renderer::rayImage(texture_handle const Texture)
+{
+	if (Texture == null_handle)
+	{
+		return 0;
+	}
+	// made by the background threads as the ones of the draws are (gfx.vulkan.asyncresources; made now without them): what the rays
+	// hit goes without its texture till it's there, the frame doesn't wait for the files of everything within their range
+	auto &texture{static_cast<vk14::vulkan14_texture &>(used_texture(Texture))};
+	return ((texture.request_background() && (m_context->images.find(texture.get_id()) != nullptr)) ? texture.get_id() : 0);
+}
+
+void vulkan14_renderer::setRayTextures(vk14::ray_draw &Ray)
+{
+	auto const &draw{*m_draw};
+	if ((draw.program != nullptr) && ((draw.program == m_rtterrain[0]) || (draw.program == m_rtterrain[1])))
+	{
+		// a chunk of the heightmap terrain: its layers blended by its weights (mat_terrain.glsl: weights0 1, weights1 2, the array of the
+		// diffuse maps of the layers 3, the table 6, the placement param[2])
+		Ray.terrain_weights[0] = rayImage(draw.textures[1]);
+		Ray.terrain_weights[1] = rayImage(draw.textures[2]);
+		Ray.terrain_layers = rayImage(draw.textures[3]);
+		Ray.terrain_table = rayImage(draw.textures[6]);
+		Ray.placement = model_ubs.param[2];
+	}
+	else if (auto const texture{rayImage(draw.textures[0])}; texture != 0)
+	{
+		// the diffuse texture of the material, and its alpha test when it has an alpha channel
+		Ray.texture = texture;
+		Ray.cutoff = (used_texture(draw.textures[0]).get_has_alpha() ? std::max(model_ubs.opacity, 0.f) : 0.f);
+	}
+}
+
 // a draw of the walk noted for the ray tracing: the chunk with its data on the gpu, the transform, the texture and the colour of the
 // material, for each instance of an instanced draw
 void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 {
-	auto &draw{*m_draw};
-	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare || draw.additive)
+	if (auto const &draw{*m_draw}; (Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare || draw.additive)
 	{
 		return;
 	}
@@ -2547,7 +2642,7 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 	{
 		return;
 	}
-	if (((chunk.topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST) && (chunk.topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP) && (chunk.topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)) || (chunk.vertex_address == 0))
+	if ((false == rayTriangles(chunk.topology)) || (chunk.vertex_address == 0))
 	{
 		return;
 	}
@@ -2565,33 +2660,7 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 	ray.colour = (value > 0.f ? colour * (model_ubs.param[1].x / value) : glm::vec3{0.f});
 	// a script screen drawn as a display gives its light as a negative emission (gl::model_ubs::emission)
 	ray.glow = std::abs(model_ubs.emission);
-	// the id of a texture of the material in the image table, 0: none (yet)
-	auto const image_of = [&](texture_handle const Texture) -> std::uint64_t {
-		if (Texture == null_handle)
-		{
-			return 0;
-		}
-		// made by the background threads as the ones of the draws are (gfx.vulkan.asyncresources; made now without them): what the rays
-		// hit goes without its texture till it's there, the frame doesn't wait for the files of everything within their range
-		auto &texture{static_cast<vk14::vulkan14_texture &>(used_texture(Texture))};
-		return ((texture.request_background() && (m_context->images.find(texture.get_id()) != nullptr)) ? texture.get_id() : 0);
-	};
-	if ((draw.program != nullptr) && ((draw.program == m_rtterrain[0]) || (draw.program == m_rtterrain[1])))
-	{
-		// a chunk of the heightmap terrain: its layers blended by its weights (mat_terrain.glsl: weights0 1, weights1 2, the array of the
-		// diffuse maps of the layers 3, the table 6, the placement param[2])
-		ray.terrain_weights[0] = image_of(draw.textures[1]);
-		ray.terrain_weights[1] = image_of(draw.textures[2]);
-		ray.terrain_layers = image_of(draw.textures[3]);
-		ray.terrain_table = image_of(draw.textures[6]);
-		ray.placement = model_ubs.param[2];
-	}
-	else if (auto const texture{image_of(draw.textures[0])}; texture != 0)
-	{
-		// the diffuse texture of the material, and its alpha test when it has an alpha channel
-		ray.texture = texture;
-		ray.cutoff = (used_texture(draw.textures[0]).get_has_alpha() ? std::max(model_ubs.opacity, 0.f) : 0.f);
-	}
+	setRayTextures(ray);
 	glm::mat4 const modelview{model_ubs.modelview};
 	if (m_current_instance_count > 0)
 	{
@@ -2722,7 +2791,7 @@ void vulkan14_renderer::resolve_colour(std::size_t const Index)
 void vulkan14_renderer::begin_colour_rendering(std::size_t const Index, bool const Clear)
 {
 	auto &ctx{*m_context};
-	auto &targets{ctx.scene.targets[Index]};
+	auto const &targets{ctx.scene.targets[Index]};
 	auto const msaa{targets.samples != VK_SAMPLE_COUNT_1_BIT};
 	VkClearValue colourclear{};
 	colourclear.color = {{0.f, 0.f, 0.f, 0.f}};
@@ -2852,7 +2921,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		setup_pass(Viewport, m_renderpass, rendermode::shadows, csmstageboundaries[idx], csmstageboundaries[idx + 1]);
 		m_shadowfitarea = nullptr;
 		auto const csmstagezfar{(csmstageboundaries[idx + 1]) + (m_shadowpass.size() - idx)};
-		scene_ubs.cascade_end[idx] = csmstagezfar * csmstagezfar;
+		scene_ubs.cascade_end[static_cast<glm::vec3::length_type>(idx)] = csmstagezfar * csmstagezfar;
 		// a far cascade keeps the map of an earlier frame while it holds the slice of the view (gfx.shadow.cascade.interval): its
 		// pass stays the one it was drawn with, which setup_shadow_matrices() makes the matrix of its map of
 		if ((false == fitted) && gfx::shadow_fit::keep_cascade(idx, m_framestamp, m_shadowcascadeframes[idx], m_shadowpass[idx].pass_camera, m_shadowslice, m_shadowslicecamera, shadowCascadeCameras[idx]) &&
@@ -2906,7 +2975,7 @@ void vulkan14_renderer::walk_cascade(std::size_t const Index)
 	rendering.pDepthAttachment = &depth;
 	commands->begin_rendering(&rendering);
 	remember_rendering(rendering, {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
-	start_draws(scene.shadow_formats, static_cast<int>(scene.shadow_size), static_cast<int>(scene.shadow_size), vk14::scene_state::set_plain, true);
+	start_draws(scene.shadow_formats, static_cast<int>(scene.shadow_size), static_cast<int>(scene.shadow_size), vk14::pass_set_kind::set_plain, true);
 	m_shadowcascade = static_cast<int>(Index);
 	walk_blending(false);
 	// the rotation and the place of the camera of the cascade (the sun's): the shaders which put the model in the world (mat_vat.vert,
@@ -3061,7 +3130,7 @@ void vulkan14_renderer::render_reflection_face(viewport_config &Viewport)
 	commands->begin_rendering(&rendering);
 	remember_rendering(rendering, {vk14::use_of(*scene.env_map, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access),
 	                               vk14::use_of(*scene.env_depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
-	start_draws(scene.reflection_formats, static_cast<int>(size), static_cast<int>(size), vk14::scene_state::set_reflections, false);
+	start_draws(scene.reflection_formats, static_cast<int>(size), static_cast<int>(size), vk14::pass_set_kind::set_reflections, false);
 
 	setup_matrices();
 	// the fog volume is the one of the main view
@@ -3315,22 +3384,27 @@ void vulkan14_renderer::push_constants(void const *Constants)
 	draw.pushed_draw = ~0u;
 }
 
-// the grass of the heightmap terrain (opengl46_renderer::Render_grass(), opengl46_grass::render()): a draw of the instances of a
-// blade for each tile seen, the textures of its chunk pushed in place of those of a material
-void vulkan14_renderer::render_grass(glm::mat4 const &Future)
+namespace
+{
+
+// the textures pushed for the grass: those of its chunk at their units, White at the others
+std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> grassTextures(vk14::grass_field::chunk_images const &Images, VkDescriptorImageInfo const &White)
+{
+	std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> descriptors;
+	for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
+	{
+		descriptors[unit] = (unit < Images.images.size()) ? VkDescriptorImageInfo{Images.samplers[unit], Images.images[unit]->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL} : White;
+	}
+	return descriptors;
+}
+
+} // namespace
+
+// the program of the grass, made the first time; nullptr when it can't be
+vk14::scene_program *vulkan14_renderer::grassProgram()
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &draw{*m_draw};
-	auto &grass{scene.grass};
-	if ((false == Global.gfx_grass) || grass.empty())
-	{
-		return;
-	}
-	if (auto const &camera{m_renderpass.pass_camera}; false == grass.prepare(camera.position(), [&camera](scene::bounding_area const &Area) { return camera.visible(Area); }))
-	{
-		return;
-	}
 	if ((scene.grass_program == nullptr) && (false == scene.grass_tried))
 	{
 		scene.grass_tried = true;
@@ -3352,7 +3426,27 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 			ErrorLog("heightmap terrain: can't use the grass shader: " + std::string(e.what()));
 		}
 	}
-	if ((scene.grass_program == nullptr) || grass.chunk_draws().empty())
+	return scene.grass_program.get();
+}
+
+// the grass of the heightmap terrain (opengl46_renderer::Render_grass(), opengl46_grass::render()): a draw of the instances of a
+// blade for each tile seen, the textures of its chunk pushed in place of those of a material
+void vulkan14_renderer::render_grass(glm::mat4 const &Future)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	auto &grass{scene.grass};
+	if ((false == Global.gfx_grass) || grass.empty())
+	{
+		return;
+	}
+	if (auto const &camera{m_renderpass.pass_camera}; false == grass.prepare(camera.position(), [&camera](scene::bounding_area const &Area) { return camera.visible(Area); }))
+	{
+		return;
+	}
+	auto *program{grassProgram()};
+	if ((program == nullptr) || grass.chunk_draws().empty())
 	{
 		return;
 	}
@@ -3364,7 +3458,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 	model_ubs.emission = 0.f;
 	model_ubs.alpha_mult = 1.f;
 	model_ubs.opacity = 0.5f;
-	if (false == bind_scene_pipeline(*scene.grass_program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP))
+	if (false == bind_scene_pipeline(*program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP))
 	{
 		return;
 	}
@@ -3394,12 +3488,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 		{
 			bind_pass_set();
 		}
-		std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> descriptors;
-		for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
-		{
-			descriptors[unit] = (unit < images->images.size()) ? VkDescriptorImageInfo{images->samplers[unit], images->images[unit]->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
-			                                                    : VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-		}
+		auto const descriptors{grassTextures(*images, VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL})};
 		scene.material_set.push(draw.commands, scene.scene_layout, descriptors.data());
 		vk14::draw_constants constants;
 		constants.draw = block;
@@ -3488,7 +3577,7 @@ vk14::scene_program *vulkan14_renderer::insectProgram(std::shared_ptr<vk14::scen
 bool vulkan14_renderer::butterflyAtlas(VkDescriptorImageInfo &atlas)
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	if (false == butterflyAtlasTried)
 	{
 		butterflyAtlasTried = true;
@@ -3916,24 +4005,8 @@ void vulkan14_renderer::render_particles()
 	draw.userdata = VK_NULL_HANDLE;
 }
 
-// the rain and the snow of the cpu (opengl46_renderer::Render_precipitation(), opengl46_precipitation)
-void vulkan14_renderer::render_precipitation()
+void vulkan14_renderer::fetchPrecipitationTexture()
 {
-	if (Global.Overcast <= 1.f)
-	{
-		return;
-	}
-	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
-	auto &draw{*m_draw};
-	if (Global.gfx_precipitation_gpu && scene.particles.precipitation_available())
-	{
-		// the particles of the gpu: the overcast above 1 is how heavy the rain or snow is
-		model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
-		scene.particles.render_precipitation(particles_view(), Global.Weather == "snow:", std::clamp(Global.Overcast - 1.f, 0.f, 1.f), m_framestamp);
-		resume_rendering();
-		return;
-	}
 	if (m_precipitationovercast != Global.Overcast)
 	{
 		m_precipitationovercast = Global.Overcast;
@@ -3947,7 +4020,10 @@ void vulkan14_renderer::render_precipitation()
 			m_precipitationtexture = Fetch_Texture("fx/snow" + densitysuffix);
 		}
 	}
-	::glPushMatrix();
+}
+
+void vulkan14_renderer::turnPrecipitation()
+{
 	// the cone falls along the vertical: on a curved body it is drawn in the local axes of the body at the camera, the vectors of the
 	// world taken into them
 	if (auto const &body{world_geometry::current_body()}; body.curved())
@@ -3976,11 +4052,13 @@ void vulkan14_renderer::render_precipitation()
 		m_precipitationrotation = (Global.Weather == "rain:" ? LocalRandom() * 360 : 0.0);
 	}
 	::glRotated(m_precipitationrotation, 0.0, 1.0, 0.0);
-	model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
-	model_ubs.param[0] = glm::mix(0.5f * (Global.DayLight.diffuse + Global.DayLight.ambient), colors::white, 0.5f * std::clamp((float)Global.fLuminance, 0.f, 1.f));
-	model_ubs.param[1].x = simulation::Environment.precipitation().get_textureoffset();
-	walk_texture(0, m_precipitationtexture);
+}
 
+void vulkan14_renderer::drawPrecipitation()
+{
+	auto &ctx{*m_context};
+	auto const &scene{ctx.scene};
+	auto &draw{*m_draw};
 	auto const &mesh{precipitation()};
 	auto const vertexslice{ctx.ring.allocate(mesh.vertices.size() * sizeof(glm::vec3), 16)};
 	auto const uvslice{ctx.ring.allocate(mesh.uvs.size() * sizeof(glm::vec2), 16)};
@@ -4014,6 +4092,32 @@ void vulkan14_renderer::render_precipitation()
 			draw.indices = VK_NULL_HANDLE;
 		}
 	}
+}
+
+// the rain and the snow of the cpu (opengl46_renderer::Render_precipitation(), opengl46_precipitation)
+void vulkan14_renderer::render_precipitation()
+{
+	if (Global.Overcast <= 1.f)
+	{
+		return;
+	}
+	if (auto &scene{m_context->scene}; Global.gfx_precipitation_gpu && scene.particles.precipitation_available())
+	{
+		// the particles of the gpu: the overcast above 1 is how heavy the rain or snow is
+		model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
+		scene.particles.render_precipitation(particles_view(), Global.Weather == "snow:", std::clamp(Global.Overcast - 1.f, 0.f, 1.f), m_framestamp);
+		resume_rendering();
+		return;
+	}
+	fetchPrecipitationTexture();
+	::glPushMatrix();
+	turnPrecipitation();
+	model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
+	model_ubs.param[0] = glm::mix(0.5f * (Global.DayLight.diffuse + Global.DayLight.ambient), colors::white, 0.5f * std::clamp((float)Global.fLuminance, 0.f, 1.f));
+	model_ubs.param[1].x = simulation::Environment.precipitation().get_textureoffset();
+	walk_texture(0, m_precipitationtexture);
+
+	drawPrecipitation();
 	::glPopMatrix();
 }
 
@@ -4364,7 +4468,7 @@ bool vulkan14_renderer::prepare_generation(std::size_t const Index)
 		if (((features(format) & (needed | VK_FORMAT_FEATURE_BLIT_SRC_BIT)) != (needed | VK_FORMAT_FEATURE_BLIT_SRC_BIT)) || ((features(windowformat) & VK_FORMAT_FEATURE_BLIT_DST_BIT) == 0) || window.srgb())
 		{
 			generation.unusable = windowformat;
-			vk14::log_info("gfx.framegeneration: the format " + std::to_string(windowformat) + " of the main window can't be given the frames, they aren't generated");
+			vk14::log_info(std::format("gfx.framegeneration: the format {} of the main window can't be given the frames, they aren't generated", static_cast<int>(windowformat)));
 			return false;
 		}
 	}
@@ -4397,7 +4501,7 @@ bool vulkan14_renderer::prepare_generation(std::size_t const Index)
 	{
 		generation = vk14::generation_targets{};
 		generation.unusable = windowformat;
-		vk14::log_error("gfx.framegeneration: the images for the window of " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + " can't be made, the frames aren't generated");
+		vk14::log_error(std::format("gfx.framegeneration: the images for the window of {}x{} can't be made, the frames aren't generated", extent.width, extent.height));
 		return false;
 	}
 	generation = std::move(fresh);
@@ -4557,47 +4661,11 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 		copies.push_back(window.generated_use(i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, transfer, VK_ACCESS_2_TRANSFER_WRITE_BIT));
 	}
 	ctx.passes.begin_pass("frame generation to the window", copies);
-	auto const send = [&](vk14::image const &Source, VkImage const Destination) {
-		if (generation.blit)
-		{
-			VkImageBlit2 region{};
-			region.sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2;
-			region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-			region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-			region.srcOffsets[1] = {static_cast<std::int32_t>(extent.width), static_cast<std::int32_t>(extent.height), 1};
-			region.dstOffsets[1] = region.srcOffsets[1];
-			VkBlitImageInfo2 blit{};
-			blit.sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2;
-			blit.srcImage = Source.handle();
-			blit.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-			blit.dstImage = Destination;
-			blit.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-			blit.regionCount = 1;
-			blit.pRegions = &region;
-			blit.filter = VK_FILTER_NEAREST;
-			m_commands->blit_image2(&blit);
-			return;
-		}
-		VkImageCopy2 region{};
-		region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
-		region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-		region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-		region.extent = {extent.width, extent.height, 1};
-		VkCopyImageInfo2 copy{};
-		copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
-		copy.srcImage = Source.handle();
-		copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-		copy.dstImage = Destination;
-		copy.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-		copy.regionCount = 1;
-		copy.pRegions = &region;
-		m_commands->copy_image2(&copy);
-	};
 	for (std::uint32_t i = 0; i < window.generated_count(); ++i)
 	{
-		send(*generation.outputs[std::min(i, count - 1)], window.generated_image(i));
+		sendToWindow(m_commands, *generation.outputs[std::min(i, count - 1)], window.generated_image(i), extent, generation.blit);
 	}
-	send(*generation.backbuffer, window.image());
+	sendToWindow(m_commands, *generation.backbuffer, window.image(), extent, generation.blit);
 	ctx.passes.end_pass();
 	presentGenerationImages(Index);
 }
@@ -4770,6 +4838,89 @@ void vulkan14_renderer::keepMetalfxOutput(std::size_t const index)
 }
 #endif
 
+vk14::image *vulkan14_renderer::renderUpscaled(std::size_t const Index)
+{
+	auto const &targets{m_context->scene.targets[Index]};
+#ifdef __APPLE__
+	if (metalfxActive())
+	{
+		renderMetalfx(Index);
+	}
+	else
+#endif
+	if (fsrActive())
+	{
+		renderFsr(Index);
+	}
+	else
+	{
+		render_dlss(Index);
+	}
+	auto *output{targets.dlss_output.get()};
+	if ((m_generatedframe > 0) && m_viewports[Index].main)
+	{
+#ifdef __APPLE__
+		// metalfx takes the output with the depth and the velocities the scaler took, the way they are
+		m_generationinputs = metalfxActive();
+		if (false == m_generationinputs)
+#endif
+		{
+			flip_generation_inputs(Index);
+		}
+	}
+	return output;
+}
+
+vk14::image *vulkan14_renderer::blendTemporal(std::size_t const Index)
+{
+	auto const &targets{m_context->scene.targets[Index]};
+	auto const target{m_taa.target()};
+	vk14::draw_constants constants;
+	// the near plane gives the distance of the pixels from their depth
+	constants.data[0] = glm::vec4{m_taa.history_valid() ? 1.f : 0.f, m_colorpass.znear, 0.f, 0.f};
+	auto const &reprojection{m_taa.reprojection()};
+	for (int column = 0; column < 4; ++column)
+	{
+		constants.data[2 + column] = reprojection[column];
+	}
+	post_pass("postfx_taa.frag", *targets.taa_history[target], {targets.colour.get(), targets.motion_image.get(), targets.depth.get(), targets.taa_history[1 - target].get()}, constants, "temporal anti-aliasing");
+	return targets.taa_history[target].get();
+}
+
+vk14::image *vulkan14_renderer::blurMotion(std::size_t const Index, vk14::image &Source, bool const Motionblur)
+{
+	auto const &targets{m_context->scene.targets[Index]};
+	vk14::draw_constants constants;
+	constants.data[0].x = static_cast<float>(Motionblur ? m_framerate / (1.0 / Global.gfx_postfx_motionblur_shutter) : 0.0);
+	// with the frames generated by dlss each frame drawn is shown for a part of its time: the blur as much shorter (the guide of
+	// the frame generation)
+	if (m_generationinputs && m_viewports[Index].main)
+	{
+		constants.data[0].x /= static_cast<float>(1 + m_generatedframe);
+	}
+	post_pass("postfx_motionblur.frag", *targets.blurred, {&Source, targets.motion_image.get(), targets.depth.get()}, constants, "resolve, ambient occlusion, motion blur");
+	return targets.blurred.get();
+}
+
+void vulkan14_renderer::tonemapViewport(std::size_t const Index, vk14::image *Hdr, vk14::image *Bloom)
+{
+	auto const &targets{m_context->scene.targets[Index]};
+	vk14::draw_constants tonemap;
+	tonemap.data[0] = gfx::exposure_settings::tonemap_params(Bloom != nullptr ? targets.bloom_sizes.size() : 0);
+	// the dither goes to the last pass before the window: the chromatic aberration, when it follows
+	tonemap.data[1] = glm::vec4{targets.aberration ? 0.f : 1.f, gfx::exposure_settings::white_balance()};
+	std::vector const tonemapinput{Hdr, (Bloom != nullptr ? Bloom : Hdr)};
+	if (targets.aberration && targets.tonemapped)
+	{
+		post_pass("postfx_tonemapping.frag", *targets.tonemapped, tonemapinput, tonemap, "tonemapping, output");
+		post_pass("postfx_chromaticaberration.frag", *targets.output, {targets.tonemapped.get()}, vk14::draw_constants{});
+	}
+	else
+	{
+		post_pass("postfx_tonemapping.frag", *targets.output, tonemapinput, tonemap, "tonemapping, output");
+	}
+}
+
 // the post-processing of a viewport: from the colour of the scene to its output, which the window shows (the part of
 // opengl46_renderer::Render_pass() after the colour pass)
 void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionblur)
@@ -4792,48 +4943,12 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	// dlss, metalfx or fsr: the scene anti-aliased and upscaled to the window, into the images the rest of the post-processing reads
 	if (m_motionhistory && targets.dlss && targets.dlss_output && targets.dlss_motion && targets.motion_image && upscalerActive())
 	{
-#ifdef __APPLE__
-		if (metalfxActive())
-		{
-			renderMetalfx(Index);
-		}
-		else
-#endif
-		if (fsrActive())
-		{
-			renderFsr(Index);
-		}
-		else
-		{
-			render_dlss(Index);
-		}
-		hdr = targets.dlss_output.get();
-		if ((m_generatedframe > 0) && m_viewports[Index].main)
-		{
-#ifdef __APPLE__
-			// metalfx takes the output with the depth and the velocities the scaler took, the way they are
-			m_generationinputs = metalfxActive();
-			if (false == m_generationinputs)
-#endif
-			{
-				flip_generation_inputs(Index);
-			}
-		}
+		hdr = renderUpscaled(Index);
 	}
 	// the temporal anti-aliasing: the scene blended into its history (the motion blur takes the result)
 	if (m_motionhistory && targets.taa && targets.taa_history[0] && targets.taa_history[1] && targets.motion_image)
 	{
-		auto const target{m_taa.target()};
-		vk14::draw_constants constants;
-		// the near plane gives the distance of the pixels from their depth
-		constants.data[0] = glm::vec4{m_taa.history_valid() ? 1.f : 0.f, m_colorpass.znear, 0.f, 0.f};
-		auto const &reprojection{m_taa.reprojection()};
-		for (int column = 0; column < 4; ++column)
-		{
-			constants.data[2 + column] = reprojection[column];
-		}
-		post_pass("postfx_taa.frag", *targets.taa_history[target], {targets.colour.get(), targets.motion_image.get(), targets.depth.get(), targets.taa_history[1 - target].get()}, constants, "temporal anti-aliasing");
-		hdr = targets.taa_history[target].get();
+		hdr = blendTemporal(Index);
 	}
 	// the image before the blur is the one the reflections of the next frame take
 	if (m_ssrframe && m_viewports[Index].main)
@@ -4846,16 +4961,7 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	// motion blur off and with any anti-aliasing. the motion is blurred only with Motionblur (by 0 otherwise)
 	if (targets.blurred && targets.motion_image && (Motionblur || ctx.scene.water.wants_glass_requests()))
 	{
-		vk14::draw_constants constants;
-		constants.data[0].x = Motionblur ? m_framerate / (1.0 / Global.gfx_postfx_motionblur_shutter) : 0.0;
-		// with the frames generated by dlss each frame drawn is shown for a part of its time: the blur as much shorter (the guide of
-		// the frame generation)
-		if (m_generationinputs && m_viewports[Index].main)
-		{
-			constants.data[0].x /= static_cast<float>(1 + m_generatedframe);
-		}
-		post_pass("postfx_motionblur.frag", *targets.blurred, {hdr, targets.motion_image.get(), targets.depth.get()}, constants, "resolve, ambient occlusion, motion blur");
-		hdr = targets.blurred.get();
+		hdr = blurMotion(Index, *hdr, Motionblur);
 	}
 	ctx.passes.begin_pass("exposure, bloom");
 	// the exposure follows the main view; the other viewports use it too
@@ -4868,20 +4974,7 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	{
 		bloom = render_bloom(Index, *hdr);
 	}
-	vk14::draw_constants tonemap;
-	tonemap.data[0] = gfx::exposure_settings::tonemap_params(bloom != nullptr ? targets.bloom_sizes.size() : 0);
-	// the dither goes to the last pass before the window: the chromatic aberration, when it follows
-	tonemap.data[1] = glm::vec4{targets.aberration ? 0.f : 1.f, gfx::exposure_settings::white_balance()};
-	std::vector const tonemapinput{hdr, (bloom != nullptr ? bloom : hdr)};
-	if (targets.aberration && targets.tonemapped)
-	{
-		post_pass("postfx_tonemapping.frag", *targets.tonemapped, tonemapinput, tonemap, "tonemapping, output");
-		post_pass("postfx_chromaticaberration.frag", *targets.output, {targets.tonemapped.get()}, vk14::draw_constants{});
-	}
-	else
-	{
-		post_pass("postfx_tonemapping.frag", *targets.output, tonemapinput, tonemap, "tonemapping, output");
-	}
+	tonemapViewport(Index, hdr, bloom);
 	// the lights of the clusters of the pixels over the image, for the debugging of the lights (the clusters are those of the size the
 	// scene is drawn at, which dlss upscales)
 	if (Global.gfx_lights_clusterheatmap && (false == targets.dlss))
@@ -5072,12 +5165,12 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 		auto const luminance = static_cast<float>(Global.fLuminance) * gfx::vehicle_light_level(scenelight.owner);
 		renderlight.diffuse = glm::vec4{glm::max(glm::vec3{colors::none}, scenelight.color - glm::vec3{luminance}), renderlight.diffuse[3]};
 		renderlight.ambient = glm::vec4{glm::max(glm::vec3{colors::none}, scenelight.color * glm::vec3{scenelight.intensity} - glm::vec3{luminance}), renderlight.ambient[3]};
-		renderlight.factor = (scenelight.count * 0.5) * (scenelight.owner->DimHeadlights ? 0.5 : 1.0);
+		renderlight.factor = static_cast<float>((scenelight.count * 0.5) * (scenelight.owner->DimHeadlights ? 0.5 : 1.0));
 
 		gl::light_element *light = &light_data.lights[light_i];
 		light->pos = mv * glm::vec4(renderlight.position, 1.0f);
 		light->dir = mv * glm::vec4(renderlight.direction, 0.0f);
-		light->type = gl::light_element::HEADLIGHTS;
+		light->type = gl::light_element::type_e::HEADLIGHTS;
 		light->in_cutoff = in_cutoff;
 		light->out_cutoff = out_cutoff;
 		light->color = renderlight.diffuse * renderlight.factor;
@@ -5149,7 +5242,7 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 	// fill sunlight data
 	light_data.ambient = m_sunlight.ambient * m_sunlight.factor;
 	light_data.sky_ambient_factor = (Global.gfx_ambient_sh ? m_sunlight.factor : 0.f);
-	light_data.lights[0].type = gl::light_element::DIR;
+	light_data.lights[0].type = gl::light_element::type_e::DIR;
 	light_data.lights[0].dir = mv * glm::vec4(m_sunlight.direction, 0.0f);
 	light_data.lights[0].color = m_sunlight.diffuse * m_sunlight.factor * simulation::Environment.light_intensity();
 	light_data.lights[0].ambient = 0.0f;
@@ -5223,14 +5316,14 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const
 {
 	// a cone wider than a half of the space is no limit for the culling, but the shading still fades the light out of it
-	Light.type = gl::light_element::SPOT;
+	Light.type = gl::light_element::type_e::SPOT;
 	Light.pos = View * glm::vec4(glm::vec3{Source.position - Camera}, 1.0f);
 	Light.dir = glm::normalize(glm::vec3{View * glm::vec4(Source.direction, 0.0f)});
 	Light.in_cutoff = Source.cos_inner;
 	Light.out_cutoff = Source.cos_outer;
 	if (Source.cos_outer <= -1.f)
 	{
-		Light.type = gl::light_element::POINT;
+		Light.type = gl::light_element::type_e::POINT;
 	}
 	Light.color = Source.color;
 	Light.intensity = 1.0f;
@@ -5247,7 +5340,7 @@ void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_l
 void vulkan14_renderer::headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const
 {
 	auto const &ownerdimensions{Light.owner->Dimensions()};
-	auto const up{static_cast<glm::dvec3>(Light.owner->VectorUp())};
+	auto const up{Light.owner->VectorUp()};
 	auto const size{static_cast<float>(std::max(ownerdimensions.W, ownerdimensions.H) * 1.0)};
 	auto const cone{5.f};
 	auto const offset{75.f * (5.f / cone)};
@@ -5269,7 +5362,7 @@ void vulkan14_renderer::update_clusters(glm::ivec2 const &Targetsize)
 	auto &scene{ctx.scene};
 	auto &clusters{scene.clusters};
 	auto const commands{m_commands};
-	auto const projection{OpenGLMatrices.data(GL_PROJECTION)};
+	auto const &projection{OpenGLMatrices.data(GL_PROJECTION)};
 	auto const znear{m_renderpass.znear};
 	auto const zfar{m_renderpass.zfar};
 	auto params{clusters.params};
@@ -5357,7 +5450,7 @@ void vulkan14_renderer::render_picking(rendermode const Mode)
 	rendering.pColorAttachments = &colour;
 	rendering.pDepthAttachment = &depth;
 	commands->begin_rendering(&rendering);
-	start_draws(scene.pick_formats, pick_buffer_size, pick_buffer_size, vk14::scene_state::set_plain, false);
+	start_draws(scene.pick_formats, pick_buffer_size, pick_buffer_size, vk14::pass_set_kind::set_plain, false);
 	setup_matrices();
 	walk_blending(false);
 	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
@@ -5506,11 +5599,12 @@ void vulkan14_renderer::Update_Pick_Node()
 			node = m_picksceneryitems[nodeindex - 1];
 		}
 		m_picksceneryitem = node;
-		for (auto const &callback : m_node_pick_requests)
+		// taken out first: a request made by a callback goes to the next pick
+		auto const requests{std::exchange(m_node_pick_requests, {})};
+		for (auto const &callback : requests)
 		{
 			callback(m_picksceneryitem);
 		}
-		m_node_pick_requests.clear();
 		readback.data.reset();
 	}
 	if (false == m_node_pick_requests.empty())
@@ -5581,60 +5675,46 @@ glm::dvec3 vulkan14_renderer::Camera_Position() const
 	return m_colorpass.pass_camera.position();
 }
 
+void vulkan14_renderer::readCursorDepths()
+{
+	auto &ctx{*m_context};
+	auto &cursor{ctx.scene.cursor};
+	if ((false == cursor.pending) || (ctx.completed() < cursor.value) || ctx.scene.targets.empty())
+	{
+		return;
+	}
+	cursor.pending = false;
+	gfx::CursorDepths block{{}, m_cursorblocksize};
+	auto const count{static_cast<std::size_t>(std::clamp(m_cursorblocksize.x * m_cursorblocksize.y, 0, static_cast<int>(block.depths.size())))};
+	cursor.data->invalidate(0, sizeof(float) * count);
+	std::memcpy(block.depths.data(), cursor.data->mapped(), sizeof(float) * count);
+	cursor.data.reset();
+	auto const centre{cursor.position - m_cursorblockcorner};
+	float pointdepth{block.at(centre)};
+	if (m_cursorbiased && (pointdepth > 0.f))
+	{
+		// the depth pass of the scene draws everything a little farther than it lies (depth bias -1, slope -1), so the colour
+		// pass passes on the same surface. the slope of the depth grows towards the horizon, and the ground seen at a grazing
+		// angle came out much farther than it lies, or not at all. the slope is taken back: the pixels next to it on the same
+		// triangle are moved by the same bias, so their difference is the slope; of the two sides the smaller, which is less
+		// likely to lie on another surface. the larger slope of the two axes, the one implementations use for m
+		pointdepth += std::max(block.slope(centre, pointdepth, {1, 0}), block.slope(centre, pointdepth, {0, 1})) + std::ldexp(1.f, std::ilogb(pointdepth) - 23);
+	}
+	auto const extent{ctx.scene.targets.front().extent};
+	m_mousehit = pointdepth > 0.0f;
+	if (pointdepth > 0.0f)
+	{
+		m_worldmousecoordinates = glm::unProjectZO(glm::vec3(cursor.position, pointdepth), glm::mat4(glm::mat3(m_colorpass.pass_camera.modelview())), m_colorpass.pass_camera.projection(),
+		                                           glm::vec4(0, 0, extent.width, extent.height));
+	}
+}
+
 // the position of the cursor of the editor in the scene: the depth under it read back from an earlier frame
 glm::dvec3 vulkan14_renderer::Update_Mouse_Position()
 {
 	if (m_context)
 	{
-		auto &ctx{*m_context};
-		auto &cursor{ctx.scene.cursor};
-		if (cursor.pending && (ctx.completed() >= cursor.value) && (false == ctx.scene.targets.empty()))
-		{
-			cursor.pending = false;
-			std::array<float, 9> depths{};
-			auto const count{static_cast<std::size_t>(std::clamp(m_cursorblocksize.x * m_cursorblocksize.y, 0, static_cast<int>(depths.size())))};
-			cursor.data->invalidate(0, sizeof(float) * count);
-			std::memcpy(depths.data(), cursor.data->mapped(), sizeof(float) * count);
-			cursor.data.reset();
-			auto const centre{cursor.position - m_cursorblockcorner};
-			auto const depth_at = [&](glm::ivec2 const Pixel) {
-				if ((Pixel.x < 0) || (Pixel.y < 0) || (Pixel.x >= m_cursorblocksize.x) || (Pixel.y >= m_cursorblocksize.y))
-				{
-					return 0.f;
-				}
-				return depths[static_cast<std::size_t>(Pixel.y * m_cursorblocksize.x + Pixel.x)];
-			};
-			float pointdepth{depth_at(centre)};
-			if (m_cursorbiased && (pointdepth > 0.f))
-			{
-				// the depth pass of the scene draws everything a little farther than it lies (depth bias -1, slope -1), so the colour
-				// pass passes on the same surface. the slope of the depth grows towards the horizon, and the ground seen at a grazing
-				// angle came out much farther than it lies, or not at all. the slope is taken back: the pixels next to it on the same
-				// triangle are moved by the same bias, so their difference is the slope; of the two sides the smaller, which is less
-				// likely to lie on another surface. the larger slope of the two axes, the one implementations use for m
-				auto const slope = [&](glm::ivec2 const Step) {
-					auto result{-1.f};
-					for (auto const side : {-1, 1})
-					{
-						auto const other{depth_at(centre + Step * side)};
-						if (other > 0.f)
-						{
-							auto const difference{std::abs(other - pointdepth)};
-							result = (result < 0.f ? difference : std::min(result, difference));
-						}
-					}
-					return std::max(result, 0.f);
-				};
-				pointdepth += std::max(slope({1, 0}), slope({0, 1})) + std::ldexp(1.f, std::ilogb(pointdepth) - 23);
-			}
-			auto const extent{ctx.scene.targets.front().extent};
-			m_mousehit = pointdepth > 0.0f;
-			if (pointdepth > 0.0f)
-			{
-				m_worldmousecoordinates = glm::unProjectZO(glm::vec3(cursor.position, pointdepth), glm::mat4(glm::mat3(m_colorpass.pass_camera.modelview())), m_colorpass.pass_camera.projection(),
-				                                           glm::vec4(0, 0, extent.width, extent.height));
-			}
-		}
+		readCursorDepths();
 	}
 	return m_colorpass.pass_camera.position() + glm::dvec3{m_worldmousecoordinates};
 }
@@ -5696,6 +5776,36 @@ void vulkan14_renderer::update_screenshot()
 	screenshot_manager::save(std::move(image), width, height);
 }
 
+void vulkan14_renderer::markModelTextures(TModel3d *Model, bool const Needed)
+{
+	auto &textures{*m_context->textures};
+	if (Model == nullptr)
+	{
+		return;
+	}
+	for (auto const texture : Model_Textures(Model))
+	{
+		textures.mark_as_needed(texture, Needed);
+	}
+}
+
+void vulkan14_renderer::markSkinTextures(material_handle const Skin, bool const Needed)
+{
+	auto &textures{*m_context->textures};
+	auto const &material{m_materials.material(Skin)};
+	for (auto const texture : material.textures)
+	{
+		textures.mark_as_needed(texture, Needed);
+	}
+	for (auto const &variant : material.texture_variants)
+	{
+		for (auto const texture : variant)
+		{
+			textures.mark_as_needed(texture, Needed);
+		}
+	}
+}
+
 // textures used only by vehicles farther than gfx.textures.releasedistance times the draw range give their images back
 // (opengl46_renderer::Update_Texture_Release())
 void vulkan14_renderer::update_texture_release()
@@ -5715,22 +5825,12 @@ void vulkan14_renderer::update_texture_release()
 			continue;
 		}
 		bool const isnear{glm::length(vehicle->vPosition - camera) - vehicle->radius() <= releaseRange};
-		auto const mark_model = [&](TModel3d *Model) {
-			if (Model == nullptr)
-			{
-				return;
-			}
-			for (auto const texture : Model_Textures(Model))
-			{
-				textures.mark_as_needed(texture, isnear);
-			}
-		};
-		mark_model(vehicle->mdModel);
-		mark_model(vehicle->mdLowPolyInt);
-		mark_model(vehicle->mdLoad);
+		markModelTextures(vehicle->mdModel, isnear);
+		markModelTextures(vehicle->mdLowPolyInt, isnear);
+		markModelTextures(vehicle->mdLoad, isnear);
 		for (auto *attachment : vehicle->mdAttachments)
 		{
-			mark_model(attachment);
+			markModelTextures(attachment, isnear);
 		}
 		for (auto const skin : vehicle->Material()->replacable_skins)
 		{
@@ -5738,18 +5838,7 @@ void vulkan14_renderer::update_texture_release()
 			{
 				continue;
 			}
-			auto const &material{m_materials.material(skin)};
-			for (auto const texture : material.textures)
-			{
-				textures.mark_as_needed(texture, isnear);
-			}
-			for (auto const &variant : material.texture_variants)
-			{
-				for (auto const texture : variant)
-				{
-					textures.mark_as_needed(texture, isnear);
-				}
-			}
+			markSkinTextures(skin, isnear);
 		}
 	}
 	textures.release_unneeded();
@@ -5874,6 +5963,22 @@ std::size_t vulkan14_renderer::Textures_Being_Read() const
 	return Prefetches_Textures() ? static_cast<std::size_t>(m_context->textures->memory().reading) : 0;
 }
 
+namespace
+{
+
+void addTextures(opengl_material::texture_set const &Set, std::vector<texture_handle> &Textures)
+{
+	for (auto const texture : Set)
+	{
+		if (texture > 0)
+		{
+			Textures.emplace_back(texture);
+		}
+	}
+}
+
+} // namespace
+
 std::vector<texture_handle> const &vulkan14_renderer::Model_Textures(TModel3d *Model)
 {
 	if (auto const lookup{m_modeltextures.find(Model)}; lookup != m_modeltextures.end())
@@ -5904,22 +6009,10 @@ std::vector<texture_handle> const &vulkan14_renderer::Model_Textures(TModel3d *M
 			continue;
 		}
 		auto const &material{m_materials.material(submodel->GetMaterial())};
-		for (auto const texture : material.textures)
-		{
-			if (texture > 0)
-			{
-				textures.emplace_back(texture);
-			}
-		}
+		addTextures(material.textures, textures);
 		for (auto const &variant : material.texture_variants)
 		{
-			for (auto const texture : variant)
-			{
-				if (texture > 0)
-				{
-					textures.emplace_back(texture);
-				}
-			}
+			addTextures(variant, textures);
 		}
 	}
 	std::ranges::sort(textures);

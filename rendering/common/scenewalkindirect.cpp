@@ -30,6 +30,9 @@ namespace gfx
 namespace
 {
 
+// the end of a queue of the recorded draws, or a state no queue waits for (scene_walk::Order_Indirect_Draws())
+std::uint32_t constexpr noneIndex{std::numeric_limits<std::uint32_t>::max()};
+
 // the group of the sleepers of a track in the gpu culling: their model, and the skin in the slot Render_Sleepers() sets it in
 scene::basic_cell::instance_bucket_key sleeper_key(TTrack const &Track)
 {
@@ -37,6 +40,26 @@ scene::basic_cell::instance_bucket_key sleeper_key(TTrack const &Track)
 	key.pModel = Track.m_sleeper_model;
 	key.skins[1] = Track.m_sleeper_skin;
 	return key;
+}
+
+// whether a lod bound of a model splits its instances into bands: past 0 and short of the largest float
+bool splitsBands(float const Bound)
+{
+	return (Bound > 0.f) && (Bound < std::numeric_limits<float>::max());
+}
+
+// the lod band of an instance at the squared Distance: as many of the bounds which split the bands as it's past
+std::size_t lodBand(std::vector<float> const &Lodbounds, float const Distance)
+{
+	std::size_t band{0};
+	for (auto const bound : Lodbounds)
+	{
+		if (splitsBands(bound) && (bound <= Distance))
+		{
+			++band;
+		}
+	}
+	return band;
 }
 
 // the walks of a group: one per lod band, and for a tree crossfading its levels as many more, of the instances fading in to the
@@ -211,25 +234,14 @@ void scene_walk::walk_sleepers_drawn(TTrack const &Track, std::vector<float> con
 	{
 		// the comparison with the gpu culling: the sleepers drawn by lod band, the bands as the culling makes them, split by
 		// the bounds of the model past 0 and short of the largest float
-		auto const counted = [](float const Bound) {
-			return (Bound > 0.f) && (Bound < std::numeric_limits<float>::max());
-		};
 		auto &counts{m_sleeperbandcounts[sleeper_key(Track)]};
-		if (auto const bands{static_cast<std::size_t>(std::ranges::count_if(Lodbounds, counted)) + 1}; counts.size() < bands)
+		if (auto const bands{static_cast<std::size_t>(std::ranges::count_if(Lodbounds, splitsBands)) + 1}; counts.size() < bands)
 		{
 			counts.resize(bands, 0);
 		}
-		for (auto const &survivor : Drawn)
+		for (auto const &[distance, modelview] : Drawn)
 		{
-			std::size_t band{0};
-			for (auto const bound : Lodbounds)
-			{
-				if (counted(bound) && (bound <= survivor.first))
-				{
-					++band;
-				}
-			}
-			++counts[band];
+			++counts[lodBand(Lodbounds, distance)];
 		}
 	}
 }
@@ -403,7 +415,7 @@ bool scene_walk::Instances_Cast_Shadow(scene::basic_cell::instance_bucket_key co
 		}
 		if (submodel->eType < TP_ROTATOR)
 		{
-			auto const material{submodel->m_material >= 0 ? submodel->m_material : (skins != nullptr ? skins[-submodel->m_material] : null_handle)};
+			auto const material{drawnMaterial(submodel->m_material, skins)};
 			castsshadow = (walk_material_data(material).shadow_rank <= Global.gfx_shadow_rank_cutoff);
 		}
 		m_instance_lodpending.push_back(submodel->Child);
@@ -585,7 +597,8 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				continue;
 			}
 			auto const walkfirst{m_indirectdraws.size()};
-			if (auto *keptwalk{kept != nullptr ? &kept->bands[shadows ? 1 : 0][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
+			auto const keptpass{shadows ? 1 : 0};
+			if (auto *keptwalk{kept != nullptr ? &kept->bands[keptpass][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
 			    (keptwalk->blending == walk_blending_enabled()))
 			{
 				// walked in an earlier frame, with the model as it is now
@@ -759,7 +772,8 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 				}
 				Helper.m_indirectentry = group.entryfirst + band;
 				auto const walkfirst{Helper.m_indirectdraws.size()};
-				if (auto *keptwalk{kept != nullptr ? &kept->bands[Shadows ? 1 : 0][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
+				auto const keptpass{Shadows ? 1 : 0};
+				if (auto *keptwalk{kept != nullptr ? &kept->bands[keptpass][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
 				    (keptwalk->blending == Helper.walk_blending_enabled()))
 				{
 					Helper.Replay_Walk(*keptwalk, Shadows);
@@ -936,26 +950,27 @@ texture_handle scene_walk::Indirect_Shadow_Texture(material_handle const Materia
 	return walk_material_data(Material).textures[0];
 }
 
-// the order of the recorded draws for multi draws. draws go in one multi draw when they follow one another with the same
-// state (material and its texture variant, geometry bank, primitive, blending, faces culled; Indirect_Mergeable()). the draws of one entry,
-// the walk of one submodel tree in one lod band, keep their order: submodels of a model may lie on one another and rely on
-// the later one being drawn over the earlier one. the draws of different entries are drawn for different instances, which
-// the gpu draws in no particular order anyway, so they're free to move. the entries are queues of draws; the draws at the
-// heads of the queues which have the state taken next all go, each queue as far as its draws keep that state, then the
-// queues wait for the state of their next draw. the states go in the order in which the queues first reach them
-void scene_walk::Order_Indirect_Draws()
+std::uint32_t scene_walk::indirectTextureVariant(indirect_draw const &Draw) const
 {
-	auto const count{m_indirectdraws.size()};
-	if (count < 2)
+	if (Draw.material == null_handle)
 	{
-		return;
+		return 0u;
 	}
+	auto const &material{walk_material_data(Draw.material)};
+	if (material.texture_variants.empty())
+	{
+		return 0u;
+	}
+	return TSubModel::VariantId(Draw.submodel) % static_cast<std::uint32_t>(material.texture_variants.size());
+}
 
+std::uint32_t scene_walk::numberIndirectStates(std::size_t const Count)
+{
 	// a number for each state the draws have, by sorting the states (the buffers are kept between frames)
 	m_indirectstatekeys.clear();
 	// the sun shadows draw with the program and the texture of the alpha test, whatever the material
 	auto const shadows{m_renderpass.draw_mode == rendermode::shadows};
-	for (std::size_t index = 0; index < count; ++index)
+	for (std::size_t index = 0; index < Count; ++index)
 	{
 		auto const &draw{m_indirectdraws[index]};
 		if (shadows)
@@ -963,21 +978,12 @@ void scene_walk::Order_Indirect_Draws()
 			m_indirectstatekeys.emplace_back(Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, draw.twosided, static_cast<std::uint32_t>(index));
 			continue;
 		}
-		auto variant{0u};
-		if (draw.material != null_handle)
-		{
-			auto const &material{walk_material_data(draw.material)};
-			if (false == material.texture_variants.empty())
-			{
-				variant = TSubModel::VariantId(draw.submodel) % static_cast<std::uint32_t>(material.texture_variants.size());
-			}
-		}
-		m_indirectstatekeys.emplace_back(draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, draw.twosided, static_cast<std::uint32_t>(index));
+		m_indirectstatekeys.emplace_back(draw.material, indirectTextureVariant(draw), draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, draw.twosided, static_cast<std::uint32_t>(index));
 	}
 	std::ranges::sort(m_indirectstatekeys, [](indirect_state_key const &Left, indirect_state_key const &Right) { return Left.tie() < Right.tie(); });
-	m_indirectdrawstates.resize(count);
+	m_indirectdrawstates.resize(Count);
 	std::uint32_t statecount{0};
-	for (std::size_t index = 0; index < count; ++index)
+	for (std::size_t index = 0; index < Count; ++index)
 	{
 		if ((index > 0) && (m_indirectstatekeys[index].tie() != m_indirectstatekeys[index - 1].tie()))
 		{
@@ -986,36 +992,32 @@ void scene_walk::Order_Indirect_Draws()
 		m_indirectdrawstates[m_indirectstatekeys[index].draw] = statecount;
 	}
 	++statecount;
-	if (statecount == count)
-	{
-		// no two draws share a state, nothing would go together
-		return;
-	}
+	return statecount;
+}
 
-	auto constexpr noneIndex{std::numeric_limits<std::uint32_t>::max()};
-	m_indirectstates.assign(statecount, indirect_state{noneIndex, noneIndex});
-	m_indirectstateorder.clear();
-	m_indirectqueues.clear();
-	// the queue waits for the state of its next draw, behind the queues waiting for it already
-	auto const enqueue = [this](std::uint32_t const Queue) {
-		auto &queue{m_indirectqueues[Queue]};
-		auto &state{m_indirectstates[m_indirectdrawstates[queue.next]]};
-		queue.link = noneIndex;
-		if (state.head == noneIndex)
-		{
-			state.head = Queue;
-			m_indirectstateorder.push_back(m_indirectdrawstates[queue.next]);
-		}
-		else
-		{
-			m_indirectqueues[state.tail].link = Queue;
-		}
-		state.tail = Queue;
-	};
-	for (std::size_t index = 0; index < count;)
+void scene_walk::enqueueIndirect(std::uint32_t const Queue)
+{
+	auto &queue{m_indirectqueues[Queue]};
+	auto &state{m_indirectstates[m_indirectdrawstates[queue.next]]};
+	queue.link = noneIndex;
+	if (state.head == noneIndex)
+	{
+		state.head = Queue;
+		m_indirectstateorder.push_back(m_indirectdrawstates[queue.next]);
+	}
+	else
+	{
+		m_indirectqueues[state.tail].link = Queue;
+	}
+	state.tail = Queue;
+}
+
+void scene_walk::queueIndirectDraws(std::size_t const Count)
+{
+	for (std::size_t index = 0; index < Count;)
 	{
 		auto end{index + 1};
-		while ((end < count) && (m_indirectcommands[end].entry == m_indirectcommands[index].entry))
+		while ((end < Count) && (m_indirectcommands[end].entry == m_indirectcommands[index].entry))
 		{
 			++end;
 		}
@@ -1024,8 +1026,12 @@ void scene_walk::Order_Indirect_Draws()
 	}
 	for (std::uint32_t queue = 0; queue < m_indirectqueues.size(); ++queue)
 	{
-		enqueue(queue);
+		enqueueIndirect(queue);
 	}
+}
+
+void scene_walk::takeIndirectQueues()
+{
 	m_indirectorder.clear();
 	for (std::size_t taken = 0; taken < m_indirectstateorder.size(); ++taken)
 	{
@@ -1043,11 +1049,40 @@ void scene_walk::Order_Indirect_Draws()
 			}
 			if (queue.next < queue.end)
 			{
-				enqueue(queueindex);
+				enqueueIndirect(queueindex);
 			}
 			queueindex = nextqueue;
 		}
 	}
+}
+
+// the order of the recorded draws for multi draws. draws go in one multi draw when they follow one another with the same
+// state (material and its texture variant, geometry bank, primitive, blending, faces culled; Indirect_Mergeable()). the draws of one entry,
+// the walk of one submodel tree in one lod band, keep their order: submodels of a model may lie on one another and rely on
+// the later one being drawn over the earlier one. the draws of different entries are drawn for different instances, which
+// the gpu draws in no particular order anyway, so they're free to move. the entries are queues of draws; the draws at the
+// heads of the queues which have the state taken next all go, each queue as far as its draws keep that state, then the
+// queues wait for the state of their next draw. the states go in the order in which the queues first reach them
+void scene_walk::Order_Indirect_Draws()
+{
+	auto const count{m_indirectdraws.size()};
+	if (count < 2)
+	{
+		return;
+	}
+
+	auto const statecount{numberIndirectStates(count)};
+	if (statecount == count)
+	{
+		// no two draws share a state, nothing would go together
+		return;
+	}
+
+	m_indirectstates.assign(statecount, indirect_state{noneIndex, noneIndex});
+	m_indirectstateorder.clear();
+	m_indirectqueues.clear();
+	queueIndirectDraws(count);
+	takeIndirectQueues();
 
 	m_indirectdrawsordered.clear();
 	m_indirectcommandsordered.clear();

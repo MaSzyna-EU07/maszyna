@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
 #include "application/editormodetrackshared.h"
+#include "editor/editorContextClick.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorSettings.hpp"
@@ -53,8 +54,6 @@ double const kLinesFrom{0.5};
 double const kCatenaryHoverRange{1500.0}; // m from the camera: the paths the catenary looks at under the cursor
 double const kHoverLabelDelay{0.35}; // s the cursor rests on a path before its data shows up
 double const kFocusDistance{25.0};
-auto const kContextClick{std::chrono::milliseconds(350)};
-float const kContextTurn{0.02f}; // rad the camera may turn during a click of the right button
 std::size_t const kSearchLimit{200};
 int const kRailCategory{1};
 
@@ -1674,15 +1673,23 @@ void editor_mode::track_context_release()
 	if (false == context.armed)
 		return;
 	context.armed = false;
-	if (std::chrono::steady_clock::now() - context.pressed < kContextClick && glm::length(Camera.Angle - context.angle) < kContextTurn)
+	// the menu of the tracks goes by the time and the turn of the camera alone, as it did before the card
+	if (editor_context::IsClick({std::chrono::steady_clock::now() - context.pressed, glm::length(Camera.Angle - context.angle), 0.0}))
 		context.pending = true;
 }
 
-void editor_mode::split_track_at(TTrack &Track, glm::dvec3 const &Point)
+void editor_mode::split_track_at(TTrack &Track, glm::dvec3 const &Point, bool const gradeBreak)
 {
 	auto const parameter{editor_track::nearest_parameter(Track, Point)};
 	auto const before{editor_track::capture(Track)};
-	if (auto *created{editor_track::split_path(Track, parameter)})
+	auto *created{editor_track::split_path(Track, parameter)};
+	if (created != nullptr && false == gradeBreak)
+	{
+		// the track split where it is, its plan and its heights as they were
+		push_track_snapshot({{&Track, before}}, {created});
+		straight_refresh();
+	}
+	else if (created != nullptr)
 	{
 		// a break of the grade, as a point of a road: the point between the two takes the height of the ground and the ballast
 		// there, each of them an even grade from its other end up to it
@@ -1872,9 +1879,12 @@ void editor_mode::render_track_context()
 		paste_track_style(tracks);
 	render_context_alike(track);
 	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Split here, a break of the grade"), editor_commands::key_text(editor_commands::command::tracks_split), false, normal))
-		split_track_at(*track, point);
+	if (ImGui::MenuItem(STR_C("Split here"), editor_commands::key_text(editor_commands::command::tracks_split), false, normal))
+		split_track_at(*track, point, false);
 	ui::command_tooltip(editor_commands::command::tracks_split);
+	if (ImGui::MenuItem(STR_C("Split here, a break of the grade"), nullptr, false, normal))
+		split_track_at(*track, point, true);
+	item_tooltip("The track split at the spot under the cursor, the point between the two at the height of the ground and the ballast there, each of them an even grade from its other end up to it");
 	ImGui::Separator();
 	render_context_tools(track, point, normal);
 	ImGui::Separator();

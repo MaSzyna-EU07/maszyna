@@ -69,6 +69,16 @@ struct lod_fade_walk
 // none where the model doesn't crossfade (Fades)
 lod_fade_walk Band_Lod_Fade(std::size_t Band, std::span<float const> Bounds, bool Fades);
 
+// the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
+inline material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
+{
+	if (Material >= 0)
+	{
+		return Material;
+	}
+	return (Skins != nullptr ? Skins[-Material] : null_handle);
+}
+
 class scene_walk
 {
   public:
@@ -165,6 +175,12 @@ class scene_walk
 	// the view, not cut off by its far plane
 	void renderFarTerrain(scene::basic_region const &Region, float const Range);
 	void Render(TAnimModel *Instance);
+	// the steps of Render(TAnimModel *): the square of the distance the instance is drawn at in the pass, scaled as the pass does it,
+	// or none past the range of the reflections; whether it's drawn at that distance, neither out of range nor too small; the draw of
+	// its model at the place, angles and scale of the instance
+	std::optional<double> instanceSquareDistance(TAnimModel const &Instance) const;
+	bool instanceInRange(TAnimModel *Instance, double const distancesquared) const;
+	void drawInstanceModel(TAnimModel const *Instance, float const distancesquared);
 	// batched render path for many TAnimModel instances that share the same TModel3d.
 	// Caller guarantees every instance was instanceable when bucketed (no per-instance lights,
 	// no submodel animation, same replacable skins); the records of the instances tell which
@@ -179,7 +195,7 @@ class scene_walk
 	// makes the records of the instances held by a bucket of a scene cell, with locations relative to Origin
 	void Update_Instance_Records(TModel3d const *Model, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin);
 	// the opaque instances of a scene cell which aren't drawn with the others of their model, made anew with the instance records
-	scene::basic_cell::instance_sequence const &Single_Instances(scene::basic_cell const &Cell) const;
+	std::span<TAnimModel *const> Single_Instances(scene::basic_cell const &Cell) const;
 	// whether none of the instances of a bucket can pass the culling of the current pass, by the bounds of their records
 	bool Bucket_Culled(scene::basic_cell::instance_bucket const &Bucket) const;
 	// whether the current pass draws an instance whose model has light points (Lightpoints) however small it is in the view,
@@ -222,6 +238,9 @@ class scene_walk
 	// draws what Render_Timbers() gathered in the pass since the last time
 	void Flush_Timbers();
 	bool Render_cab(TDynamicObject const *Dynamic, float const Lightlevel, bool const Alpha = false);
+	// the model of the cab with the light of the colour pass, and its opaque or translucent parts alone
+	void renderCabColour(TDynamicObject const *Dynamic, float const Lightlevel, bool const Alpha);
+	void renderCabParts(TDynamicObject const *Dynamic, bool const Alpha);
 	bool Render_interior(bool const Alpha = false);
 	bool Render_lowpoly(TDynamicObject *Dynamic, float const Squaredistance, bool const Setup, bool const Alpha = false);
 	bool Render_coupler_adapter(TDynamicObject *Dynamic, float const Squaredistance, VehicleEnd const End, bool const Alpha = false);
@@ -295,7 +314,7 @@ class scene_walk
 	}
 	// the instances of the tracks placed on the gpu; false when they don't fit and Restart is false: the runs gathered before are to
 	// be drawn first
-	virtual bool walk_timbers_place(std::vector<TTrack *> const &Tracks, bool const Restart)
+	virtual bool walk_timbers_place(std::span<TTrack *const> const Tracks, bool const Restart)
 	{
 		return true;
 	}
@@ -689,6 +708,14 @@ class scene_walk
 	std::vector<std::uint32_t> m_indirectorder;
 	std::vector<indirect_draw> m_indirectdrawsordered;
 	std::vector<gl::instance_draw_command> m_indirectcommandsordered;
+	// the steps of Order_Indirect_Draws(): the variant of the textures of the material a draw takes, a number for the state of each of
+	// the draws (returns how many there are), the draws of each entry made into a queue, a queue put behind those waiting for the state
+	// of its next draw, and the draws taken off the queues state by state
+	std::uint32_t indirectTextureVariant(indirect_draw const &Draw) const;
+	std::uint32_t numberIndirectStates(std::size_t const Count);
+	void queueIndirectDraws(std::size_t const Count);
+	void enqueueIndirect(std::uint32_t const Queue);
+	void takeIndirectQueues();
 	// a vehicle drawn in the colour pass of this frame moved (motion blur)
 	bool m_vehiclesmoving{false};
 	// the velocities point to the last frame (the temporal anti-aliasing, gfx::temporal_aa) instead of the next one (the motion

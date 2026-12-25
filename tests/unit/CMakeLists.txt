@@ -168,8 +168,6 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
-	# and the suspensions and the supports of the catenary
-	"${CMAKE_SOURCE_DIR}/world/catenary_suspension.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
 	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
 	# and the catalogue of the structures of the catenary, with the choice of a card from it
@@ -181,6 +179,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the cards of the overlaps and the lengths of the spans
 	"${CMAKE_SOURCE_DIR}/world/catenary_overlap.cpp"
 	"${CMAKE_SOURCE_DIR}/world/catenary_layout.cpp"
+	# and the number plates of the supports
+	"${CMAKE_SOURCE_DIR}/world/catenary_numbers.cpp"
 	# and the old catenary of a scenery turned into the entries of the new one (test_catenary_conversion.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_conversion.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)

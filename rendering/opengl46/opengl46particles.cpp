@@ -61,12 +61,12 @@ opengl46_particles::update( opengl_camera const &Camera ) {
                 + 0.35f * glm::vec3{ Global.DayLight.diffuse } ) * simulation::Environment.light_intensity(),
 			    glm::vec3{ 0.f }, glm::vec3{ 1.f } ) };
 		auto const &particles { sourcedata.sequence() };
-		// TODO: put sanity cap on the overall amount of particles that can be drawn
+		// GE#623: put sanity cap on the overall amount of particles that can be drawn
 		auto const sizestep { 256.0 * billboard_vertices.size() };
 		m_particlevertices.reserve(
 		    static_cast<std::size_t>( sizestep * std::ceil( static_cast<double>(m_particlevertices.size()) + ( static_cast<double>(particles.size() * billboard_vertices.size()) ) / sizestep ) ) );
 		for( auto const &particle : particles ) {
-			// TODO: particle color support
+			// GE#623: particle color support
 			vertex.color[ 0 ] = particlecolor.r;
 			vertex.color[ 1 ] = particlecolor.g;
 			vertex.color[ 2 ] = particlecolor.b;
@@ -91,13 +91,13 @@ opengl46_particles::update( opengl_camera const &Camera ) {
 		if (!m_buffer)
 			m_buffer.emplace();
 
-		m_buffer->allocate(gl::buffer::ARRAY_BUFFER,
+		m_buffer->allocate(gl::buffer::targets::ARRAY_BUFFER,
 		                   m_buffercapacity * sizeof(particle_vertex), GL_STREAM_DRAW);
 	}
 
 	if (m_buffer) {
 		// ...send the data...
-		m_buffer->upload(gl::buffer::ARRAY_BUFFER,
+		m_buffer->upload(gl::buffer::targets::ARRAY_BUFFER,
 		                 m_particlevertices.data(), 0, m_particlevertices.size() * sizeof(particle_vertex));
 	}
 }
@@ -116,7 +116,7 @@ opengl46_particles::render() {
 		m_vao->setup_attrib(*m_buffer, 1, 4, GL_FLOAT, sizeof(particle_vertex), static_cast<int>(offsetof(particle_vertex, color)));
 		m_vao->setup_attrib(*m_buffer, 2, 2, GL_FLOAT, sizeof(particle_vertex), static_cast<int>(offsetof(particle_vertex, texture)));
 
-		gl::buffer::unbind(gl::buffer::ARRAY_BUFFER);
+		gl::buffer::unbind(gl::buffer::targets::ARRAY_BUFFER);
 		gl::vao::unbind();
 	}
 
@@ -126,7 +126,7 @@ opengl46_particles::render() {
 		m_shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vert, frag});
 	}
 
-	m_buffer->bind(gl::buffer::ARRAY_BUFFER);
+	m_buffer->bind(gl::buffer::targets::ARRAY_BUFFER);
 	m_shader->bind();
 	m_vao->bind();
 
@@ -134,7 +134,7 @@ opengl46_particles::render() {
 
 	gl::program::unbind();
 	gl::vao::unbind();
-	gl::buffer::unbind(gl::buffer::ARRAY_BUFFER);
+	gl::buffer::unbind(gl::buffer::targets::ARRAY_BUFFER);
 
     return m_particlevertices.size() / 6;
 }

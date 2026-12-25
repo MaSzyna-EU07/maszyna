@@ -13,6 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/packing.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <bit>
+#include <format>
+
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
@@ -108,15 +111,13 @@ double wrap(double const Value, double const Size)
 
 std::uint64_t hash_mix(std::uint64_t Hash, std::uint64_t const Value)
 {
-	Hash ^= Value + 0x9e3779b97f4a7c15ull + (Hash << 6) + (Hash >> 2);
+	Hash ^= Value + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
 	return Hash;
 }
 
 std::uint64_t hash_mix_double(std::uint64_t Hash, double const Value)
 {
-	std::uint64_t bits;
-	std::memcpy(&bits, &Value, sizeof(bits));
-	return hash_mix(Hash, bits);
+	return hash_mix(Hash, std::bit_cast<std::uint64_t>(Value));
 }
 
 // the share of the sky of an elevation band, from the tangents of its ends: the share of the solid angle of the hemisphere, not
@@ -438,6 +439,16 @@ void fade_out(float const Weight, glm::vec4 &Heights, glm::vec4 &Value)
 // on the plane, the local axes at the camera on a curved body
 using map_conversion = std::function<glm::dvec3(glm::dvec3 const &)>;
 
+// the tracks of the cell not in Paths yet added to it
+void add_paths(scene::basic_cell const &Cell, std::vector<TTrack const *> &Paths)
+{
+	for (auto const *path : Cell.m_paths)
+	{
+		if ((path != nullptr) && (path->CurrentSegment() != nullptr) && (std::ranges::find(Paths, path) == Paths.end()))
+			Paths.push_back(path);
+	}
+}
+
 // the tracks of the cells over a square of Tilesize at Corner and Reach around it, each once; Corner in the map
 std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 const &Corner, double const Tilesize, double const Reach, map_conversion const &ToMap, map_conversion const &FromMap)
 {
@@ -447,19 +458,15 @@ std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 c
 	std::vector<TTrack const *> paths;
 	auto const &found{Region->sections(FromMap(center), static_cast<float>(Tilesize * 0.75 + Reach))};
 	std::vector<scene::basic_section *> const sections{found.begin(), found.end()};
-	for (auto *section : sections)
+	for (auto const *section : sections)
 	{
-		for (auto &cell : section->m_cells)
+		for (auto const &cell : section->m_cells)
 		{
 			auto const &area{cell.area()};
 			auto const centre{ToMap(area.center)};
 			if (auto const radius{static_cast<double>(area.radius)}; (centre.x + radius < low.x) || (centre.x - radius > high.x) || (centre.z + radius < low.y) || (centre.z - radius > high.y))
 				continue;
-			for (auto const *path : cell.m_paths)
-			{
-				if ((path != nullptr) && (path->CurrentSegment() != nullptr) && (std::ranges::find(paths, path) == paths.end()))
-					paths.push_back(path);
-			}
+			add_paths(cell, paths);
 		}
 	}
 	return paths;
@@ -653,7 +660,7 @@ void sky_occlusion::start(int const Level)
 	m_checkslot = 0;
 	m_thread = std::jthread{[this]() { work(); }};
 	g_current = this;
-	WriteLog("sky occlusion: " + std::to_string(side) + "x" + std::to_string(side) + " texels of " + to_string(m_layout.texel(), 2) + " m, tiles of " + to_string(m_layout.tile, 0) + " m");
+	WriteLog(std::format("sky occlusion: {}x{} texels of {} m, tiles of {} m", side, side, to_string(m_layout.texel(), 2), to_string(m_layout.tile, 0)));
 }
 
 void sky_occlusion::stop()
@@ -964,12 +971,12 @@ void sky_occlusion::gather_wanted(scene::basic_region *Region, std::vector<raste
 	// all of them at once, or the one of the frame whole: the editor moves and removes what the gathers read
 	m_cursor.active = false;
 	auto const budget{bulk ? count : 1};
-	for (auto const &entry : wanted)
+	for (auto const &[distance, slotindex] : wanted)
 	{
 		if ((static_cast<int>(Jobs.size()) >= budget) || ((false == bulk) && (queued + static_cast<int>(Jobs.size()) >= 8)))
 			break;
 		auto const gatherstart{std::chrono::steady_clock::now()};
-		begin_gather(Region, entry.second);
+		begin_gather(Region, slotindex);
 		step_gather(std::chrono::steady_clock::time_point::max());
 		m_cursor.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - gatherstart).count();
 		end_gather(Region, Jobs);
@@ -1176,7 +1183,7 @@ std::uint64_t sky_occlusion::instances_signature(scene::basic_cell const &Cell)
 				continue;
 			}
 			hash = hash_mix(hash, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(instance)) ^ static_cast<std::uint64_t>(instance->visible() ? 1 : 0));
-			auto const location{instance->location()};
+			auto const &location{instance->location()};
 			hash = hash_mix_double(hash, location.x);
 			hash = hash_mix_double(hash, location.y);
 			hash = hash_mix_double(hash, location.z);
@@ -1297,9 +1304,9 @@ void sky_occlusion::gather_triangle(gather_bounds const &Bounds, glm::dvec3 cons
 		down = (faceNormal.y < 0.f);
 	else
 		down = (geometric.y < 0.f);
-	Triangles.push_back(triangle{glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
-	                             glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
-	                             glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down});
+	Triangles.emplace_back(glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
+	                       glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
+	                       glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down);
 }
 
 bool sky_occlusion::gather_shape(scene::shape_node &Shape, gather_bounds const &Bounds, std::size_t &Next, std::vector<triangle> &Triangles) const
@@ -1524,9 +1531,9 @@ void sky_occlusion::gather_part(TSubModel const &Part, glm::dmat4 const &Transfo
 		glm::vec3 const faceNormal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
 		auto const geometric{glm::cross(glm::vec3{pb - pa}, glm::vec3{pc - pa})};
 		auto const down{std::abs(faceNormal.y) > 0.1f ? (faceNormal.y < 0.f) : (geometric.y < 0.f)};
-		Triangles.push_back(triangle{glm::vec3{static_cast<float>(pa.x - Corner.x), static_cast<float>(pa.y), static_cast<float>(pa.z - Corner.y)},
-		                             glm::vec3{static_cast<float>(pb.x - Corner.x), static_cast<float>(pb.y), static_cast<float>(pb.z - Corner.y)},
-		                             glm::vec3{static_cast<float>(pc.x - Corner.x), static_cast<float>(pc.y), static_cast<float>(pc.z - Corner.y)}, down});
+		Triangles.emplace_back(glm::vec3{static_cast<float>(pa.x - Corner.x), static_cast<float>(pa.y), static_cast<float>(pa.z - Corner.y)},
+		                       glm::vec3{static_cast<float>(pb.x - Corner.x), static_cast<float>(pb.y), static_cast<float>(pb.z - Corner.y)},
+		                       glm::vec3{static_cast<float>(pc.x - Corner.x), static_cast<float>(pc.y), static_cast<float>(pc.z - Corner.y)}, down);
 	}
 }
 
@@ -1755,10 +1762,45 @@ void sky_occlusion::rasterize_triangle(int const Slot, triangle const &Triangle)
 	}
 }
 
-void sky_occlusion::stamp_tracks(raster_job const &Job)
+void sky_occlusion::stamp_track(int const Slot, glm::vec4 const &Point, track_ref const *Ref)
 {
 	auto const px{m_layout.tile_texels};
 	auto const texel{m_layout.texel()};
+	auto const x0{(Slot % m_layout.tiles) * px};
+	auto const z0{(Slot / m_layout.tiles) * px};
+	auto const road{Point.w < 0.f};
+	auto const flat{std::abs(Point.w)};
+	auto const reach{flat + CAP_SLOPE_REACH};
+	auto const slope{road ? CAP_ROAD_SLOPE : CAP_RAIL_SLOPE};
+	auto const level{road ? Point.z + CAP_ROAD_ABOVE : Point.z - CAP_RAIL_BELOW};
+	auto const minx{std::max(0, static_cast<int>(std::floor((Point.x - reach) / texel)))};
+	auto const maxx{std::min(px - 1, static_cast<int>(std::floor((Point.x + reach) / texel)))};
+	auto const minz{std::max(0, static_cast<int>(std::floor((Point.y - reach) / texel)))};
+	auto const maxz{std::min(px - 1, static_cast<int>(std::floor((Point.y + reach) / texel)))};
+	for (int z = minz; z <= maxz; ++z)
+	{
+		auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
+		for (int x = minx; x <= maxx; ++x)
+		{
+			glm::vec2 const middle{(static_cast<float>(x) + 0.5f) * texel, (static_cast<float>(z) + 0.5f) * texel};
+			auto const distance{glm::length(middle - glm::vec2{Point.x, Point.y})};
+			if (distance > reach)
+				continue;
+			auto &cap{m_cap[row + x]};
+			cap = std::min(cap, level + std::max(0.f, distance - flat) * slope);
+			// between the rails and just outside them: the place on the track whose snow lies there
+			if ((Ref != nullptr) && (Ref->track != nullptr) && (distance <= flat) && (distance < m_workerrefdistance[row + x]))
+			{
+				m_workerrefdistance[row + x] = distance;
+				m_workerrefs[row + x] = *Ref;
+			}
+		}
+	}
+}
+
+void sky_occlusion::stamp_tracks(raster_job const &Job)
+{
+	auto const px{m_layout.tile_texels};
 	auto const x0{(Job.slot % m_layout.tiles) * px};
 	auto const z0{(Job.slot / m_layout.tiles) * px};
 	for (int z = 0; z < px; ++z)
@@ -1770,36 +1812,7 @@ void sky_occlusion::stamp_tracks(raster_job const &Job)
 	}
 	for (std::size_t p = 0; p < Job.tracks.size(); ++p)
 	{
-		auto const &point{Job.tracks[p]};
-		auto const *ref{p < Job.trackrefs.size() ? &Job.trackrefs[p] : nullptr};
-		auto const road{point.w < 0.f};
-		auto const flat{std::abs(point.w)};
-		auto const reach{flat + CAP_SLOPE_REACH};
-		auto const slope{road ? CAP_ROAD_SLOPE : CAP_RAIL_SLOPE};
-		auto const level{road ? point.z + CAP_ROAD_ABOVE : point.z - CAP_RAIL_BELOW};
-		auto const minx{std::max(0, static_cast<int>(std::floor((point.x - reach) / texel)))};
-		auto const maxx{std::min(px - 1, static_cast<int>(std::floor((point.x + reach) / texel)))};
-		auto const minz{std::max(0, static_cast<int>(std::floor((point.y - reach) / texel)))};
-		auto const maxz{std::min(px - 1, static_cast<int>(std::floor((point.y + reach) / texel)))};
-		for (int z = minz; z <= maxz; ++z)
-		{
-			auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
-			for (int x = minx; x <= maxx; ++x)
-			{
-				glm::vec2 const middle{(static_cast<float>(x) + 0.5f) * texel, (static_cast<float>(z) + 0.5f) * texel};
-				auto const distance{glm::length(middle - glm::vec2{point.x, point.y})};
-				if (distance > reach)
-					continue;
-				auto &cap{m_cap[row + x]};
-				cap = std::min(cap, level + std::max(0.f, distance - flat) * slope);
-				// between the rails and just outside them: the place on the track whose snow lies there
-				if ((ref != nullptr) && (ref->track != nullptr) && (distance <= flat) && (distance < m_workerrefdistance[row + x]))
-				{
-					m_workerrefdistance[row + x] = distance;
-					m_workerrefs[row + x] = *ref;
-				}
-			}
-		}
+		stamp_track(Job.slot, Job.tracks[p], p < Job.trackrefs.size() ? &Job.trackrefs[p] : nullptr);
 	}
 }
 
@@ -1923,10 +1936,9 @@ std::string sky_occlusion::info() const
 		workertime = m_workertime;
 		done = m_workertiles_done;
 	}
-	return "sky occlusion: " + std::to_string(m_side) + "x" + std::to_string(m_side) + " of " + to_string(m_layout.texel(), 2) + " m, tiles " + std::to_string(ready) + "/" +
-	       std::to_string(m_slots.size()) + " ready, " + std::to_string(m_pending) + " queued; gathered " + std::to_string(m_gathered) + " (" + std::to_string(m_regathered) + " again, last " +
-	       std::to_string(m_triangles) + " triangles), " + to_string(m_gathertime / std::max<std::uint32_t>(m_gathered, 1), 2) + " ms each on the main thread; " + std::to_string(done) +
-	       " worked out in the background, " + to_string(workertime / std::max<std::uint32_t>(done, 1), 1) + " ms each; " + std::to_string(m_uploaded) + " uploads";
+	return std::format("sky occlusion: {}x{} of {} m, tiles {}/{} ready, {} queued; gathered {} ({} again, last {} triangles), {} ms each on the main thread; {} worked out in the background, {} ms each; {} uploads",
+	                   m_side, m_side, to_string(m_layout.texel(), 2), ready, m_slots.size(), m_pending, m_gathered, m_regathered, m_triangles, to_string(m_gathertime / std::max<std::uint32_t>(m_gathered, 1), 2), done,
+	                   to_string(workertime / std::max<std::uint32_t>(done, 1), 1), m_uploaded);
 }
 
 void sky_occlusion::draw_debug_ui()

@@ -106,7 +106,7 @@ std::string TController::OrderCurrent() const
             if( iVehicleCount > 1 ) {
                 std::snprintf(
                     orderbuffer.data(), orderbuffer.size(),
-				    STR_C("the engine plus %d next vehicles"), // TODO: implement plural forms
+				    STR_C("the engine plus %d next vehicles"), // GE#658: implement plural forms
                     count );
             }
             // a copy, the buffer gets overwritten below
@@ -148,7 +148,7 @@ void TController::OrdersClear()
 void TController::RecognizeCommand()
 { // odczytuje i wykonuje komendę przekazaną lokomotywie
     TCommand *c = &occupied->CommandIn;
-    PutCommand(c->Text, c->Value1, c->Value2, c->Location, stopComm);
+    PutCommand(c->Text, c->Value1, c->Value2, c->Location, TStopReason::stopComm);
     c->Command = VehicleCommand::none;
     c->Argument.clear();
     c->Text = ""; // usunięcie obsłużonej komendy
@@ -190,7 +190,7 @@ void TController::startTimetable( std::string &newCommand ) {
     m_lastannouncement = announcement_t::idle;
     drivingFlags.primary = true; // skoro dostał rozkład, to jest teraz głównym
     if( auto lookup =
-        FileExists(
+        DataFileExists(
             { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
             { ".ogg", ".flac", ".wav" } ); false == lookup.first.empty() ) {
         //  wczytanie dźwięku odjazdu podawanego bezpośrenido
@@ -200,7 +200,7 @@ void TController::startTimetable( std::string &newCommand ) {
     else {
         newCommand += "radio";
         lookup =
-            FileExists(
+            DataFileExists(
                 { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
                 { ".ogg", ".flac", ".wav" } );
         if( false == lookup.first.empty() ) {
@@ -396,7 +396,7 @@ void TController::putCommandShuntUncouple() {
     else {
         // both couplers empty
         // NOTE: this condition implements legacy behavior (mis)used by some scenarios to keep vehicle idling without moving
-        SetVelocity( 0, 0, stopJoin );
+        SetVelocity( 0, 0, TStopReason::stopJoin );
         drivingFlags.stopHere = true; // nie podjeżdżać do semafora, jeśli droga nie jest wolna
     }
     WaitingTime = 0.0; // nie ma co dalej czekać, można zatrąbić i jechać, chyba że już jedzie
@@ -805,7 +805,7 @@ void TController::ordersInitTimetableStops() {
     Mtable::TMTableLine const *t;
     for (int i = 0; i <= TrainParams.StationCount; ++i)
     {
-        t = TrainParams.TimeTable + i;
+        t = TrainParams.TimeTable.data() + i;
         if (DebugModeFlag) {
             // normalnie nie ma po co tego wypisywa?
             WriteLog( std::format( "{} {}:{:f}, {}:{:f} {}", t->StationName, t->Ah, t->Am, t->Dh, t->Dm, t->StationWare ) );
@@ -852,7 +852,7 @@ void TController::OrdersInit(double fVel)
     // McZapkie-100302 - to ma byc wyzwalane ze scenerii
     if( fVel == 0.0 ) {
         // jeśli nie ma prędkości początkowej, to śpi
-        SetVelocity( 0, 0, stopSleep );
+        SetVelocity( 0, 0, TStopReason::stopSleep );
     }
     else {
         // jeśli podana niezerowa prędkość
@@ -871,7 +871,7 @@ void TController::OrdersInit(double fVel)
         if (fVel >= 1.0) // jeśli ma jechać
             SetVelocity(fVel, -1); // ma ustawić żądaną prędkość
         else
-            SetVelocity(0, 0, stopSleep); // prędkość w przedziale (0;1) oznacza, że ma stać
+            SetVelocity(0, 0, TStopReason::stopSleep); // prędkość w przedziale (0;1) oznacza, że ma stać
     }
 #if LOGORDERS
     OrdersDump( "OrdersInit", DebugModeFlag ); // wypisanie kontrolne tabelki rozkazów
@@ -920,7 +920,7 @@ bool TController::IsOccupiedByAnotherConsist( TTrack const *Track, double const 
 void
 TController::UpdateChangeDirection() {
     using enum DriverOrder;
-    // TODO: rework into driver mode independent routine
+    // GE#624: rework into driver mode independent routine
     if( false == OrderCurrentGet().HasAll(changeDirection) ) { return; }
 
     if( true == aiControlled && occupied->Vel < EU07_AI_NOMOVEMENT ) {
@@ -952,7 +952,7 @@ void
 TController::UpdateLooseShunt() {
     using enum VehicleEnd;
     // when loose shunting try to detect situations where engaged brakes in a consist to be pushed prevent movement
-    // TODO: run also for potential settings-based virtual assistant
+    // GE#624: run also for potential settings-based virtual assistant
     auto const autobrakerelease { ( true == aiControlled ) };
 
     if( autobrakerelease
@@ -968,7 +968,7 @@ TController::UpdateLooseShunt() {
                 vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
             }
             // NOTE: we trust the consist to be arranged in a valid chain
-            // TBD, TODO: traversal direction validation?
+            // TBD, GE#665: traversal direction validation?
             vehicle = direction == front ? vehicle->Prev() : vehicle->Next();
         }
     }

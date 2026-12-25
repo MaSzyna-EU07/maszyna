@@ -89,6 +89,18 @@ world_source::statement_surroundings surroundings_of(std::vector<std::string> co
 	return result;
 }
 
+// the folder of the sceneries while it lives, as the game has it: the includes of the terrain files are named from there
+class sceneries_in {
+public:
+	explicit sceneries_in(std::string const &Folder) { Global.asCurrentSceneryPath = Folder; }
+	~sceneries_in() { Global.asCurrentSceneryPath = m_before; }
+	sceneries_in(sceneries_in const &) = delete;
+	sceneries_in &operator=(sceneries_in const &) = delete;
+
+private:
+	std::string m_before{Global.asCurrentSceneryPath};
+};
+
 // a statement of the small grammar of the test: a transformation, a terrain directive, or a node read up to its end keyword. Folder:
 // that of the scenario, which the terrain files are named in. returns what it made of the surroundings
 world_source::statement_surroundings read_statement(cParser &Input, std::string const &Keyword, std::string_view const Folder, transformations &Location, std::vector<std::string> &Transcript) {
@@ -1154,10 +1166,10 @@ TEST_CASE("the editor's marks of the files of a map go with their files into the
 	auto const &map{result.packages.front()};
 	CHECK(map.catenaries == std::vector<std::string>{"net/a.ctn"});
 	// the runs of each file hold its marks, in their order, and no mark of another file
-	auto const marks{[](std::string const &Text) {
+	auto const marks{[](std::string_view const Text) {
 		std::vector<std::string> found;
-		for (auto at{Text.find("//$")}; at != std::string::npos; at = Text.find("//$", at + 1))
-			found.push_back(Text.substr(at, Text.find('\n', at) - at));
+		for (auto at{Text.find("//$")}; at != std::string_view::npos; at = Text.find("//$", at + 1))
+			found.emplace_back(Text.substr(at, Text.find('\n', at) - at));
 		return found;
 	}};
 	for (auto const *name : {"map/a.scm", "map/marks.scm", "map/b.scm"}) {
@@ -1247,6 +1259,7 @@ TEST_CASE("a terrain directive of a map, whose text terrain file the loader incl
 	// package ("the file \"\" can't be read", braniewo_szeroki.scn with l204/l204_teren.scm). the directive is copied, and read from
 	// the package it brings the include again. a directive of the scenario itself doesn't begin a run
 	test::scratch_folder const folder{"world_source_terrain"};
+	sceneries_in const sceneries{folder.path()};
 	folder.write("main.scn",
 		"include map/t.scm end\n"
 		"terrain map/lake.txtf endterrain\n"
@@ -1570,9 +1583,9 @@ TEST_CASE("a file included at two places of a scenario gets a package for each, 
 namespace {
 
 // the files of the folder and its folders, by their paths in it, with their bytes
-std::map<std::string, std::string, std::less<>> files_of(std::string const &Folder) {
+std::map<std::string, std::string, std::less<>> files_of(std::filesystem::path const &Folder) {
 	std::map<std::string, std::string, std::less<>> result;
-	for (auto const &entry : std::filesystem::recursive_directory_iterator{std::filesystem::path{Folder}}) {
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{Folder}) {
 		if (entry.is_regular_file())
 			REQUIRE(read_file(entry.path().string(), result[std::filesystem::relative(entry.path(), Folder).generic_string()]));
 	}
@@ -1790,7 +1803,7 @@ TEST_CASE("a package of the binary form of a newer version, or broken, isn't rea
 	std::string text;
 	CHECK_FALSE(world_source::read(packagefolder, text).empty());
 
-	folder.write("source/map/a.eu07/package.eu07", bytes.substr(0, bytes.size() - 1));
+	folder.write("source/map/a.eu07/package.eu07", std::string_view{bytes}.substr(0, bytes.size() - 1));
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
 
 	// a region file of another region than its name says
@@ -1823,7 +1836,7 @@ bool read_stored(std::string const &Name, std::string &Bytes) {
 // the stored files read by the parsers while it lives
 class stored_files_read {
 public:
-	explicit stored_files_read(std::string const &Folder) {
+	explicit stored_files_read(std::string_view const Folder) {
 		stored_folder() = Folder;
 		cParser::ReadStoredFiles(&read_stored);
 	}
@@ -1836,6 +1849,7 @@ public:
 
 TEST_CASE("the files a scenery reads as files go into stored files, and with its packages it loads with no file but the scenario") {
 	test::scratch_folder const folder{"world_source_stored"};
+	sceneries_in const sceneries{folder.path()};
 	write_binary_scenery(folder);
 	// a template which includes another, and a text terrain file of a map
 	folder.write("tpl/pole.inc", "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\ninclude tpl/base.inc (p1)_base end\n");
@@ -1911,7 +1925,7 @@ bool read_noted(std::string const &Name, std::string &Bytes) {
 // the packages written while it lives keep the directives of the templates as instance records, as with world.binary.standalone
 class prefabs_made {
 public:
-	explicit prefabs_made(std::string const &Folder) {
+	explicit prefabs_made(std::string_view const Folder) {
 		stored_folder() = Folder;
 		world_source_prefab::MakeDefinitions(&make_stored_definition);
 	}
@@ -1962,6 +1976,19 @@ std::string scenario_text(test::scratch_folder const &Folder) {
 	std::string text;
 	REQUIRE(read_file(Folder.path("main.scn"), text));
 	return text;
+}
+
+// the packages of the scenario of the folder written again in the newest version (world_source::package::newest)
+void raise_packages(test::scratch_folder const &Folder) {
+	std::string error;
+	for (auto const &packageFolder : world_source_patch::ScenarioPackages(Folder.path(), scenario_text(Folder), error)) {
+		world_source::package package;
+		REQUIRE(world_source::ReadPackage(packageFolder, package).empty());
+		package.binary = true;
+		package.newest = true;
+		REQUIRE(world_source::write(packageFolder, package).empty());
+	}
+	static_cast<void>(world_source_record::TakeCensus());
 }
 
 // the maps the parsers read in the tests below, as the editor reads them (cParser::ReadStoredFiles() takes a function)
@@ -2146,6 +2173,9 @@ TEST_CASE("the editor reads the files of the maps from their packages, with the 
 TEST_CASE("the editor saves into the packages only the files of the regions it changed, and the scenery loads as edited") {
 	test::scratch_folder const folder{"world_source_editor_save"};
 	auto const recorded{migrate(folder)};
+	world_source_checks::Register();
+	// the packages in the newest version, which a save of the editor keeps them in (an older one it writes whole, the next test case)
+	raise_packages(folder);
 	world_source_editor::MapStore maps;
 	maps.Open(folder.path(), scenario_text(folder));
 	auto const before{files_of(folder.path("source"))};
@@ -2285,6 +2315,85 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 	}
 }
 
+TEST_CASE("the editor saves a package of an older version whole in the newest one, and puts every file of it back when the save fails") {
+	world_source_checks::Register();
+	for (auto const binary : {true, false}) {
+		CAPTURE(binary);
+		test::scratch_folder const folder{"world_source_editor_newest"};
+		auto const recorded{migrate(folder)};
+		std::string error;
+		auto const packages{world_source_patch::ScenarioPackages(folder.path(), scenario_text(folder), error)};
+		auto const packageA{std::ranges::find_if(packages, [](std::string_view const Folder) { return Folder.find("/a.") != std::string::npos; })};
+		REQUIRE(packageA != packages.end());
+		// of version 5, or of the text form (version 4)
+		if (false == binary) {
+			for (auto const &packageFolder : packages) {
+				world_source::package package;
+				REQUIRE(world_source::ReadPackage(packageFolder, package).empty());
+				package.binary = false;
+				REQUIRE(world_source::write(packageFolder, package).empty());
+			}
+		}
+		auto const other{std::ranges::find_if(packages, [](std::string_view const Folder) { return Folder.find("/b.") != std::string::npos; })};
+		REQUIRE(other != packages.end());
+		world_source_editor::MapStore maps;
+		maps.Open(folder.path(), scenario_text(folder));
+		// as the save finds them
+		auto const before{files_of(folder.path("source"))};
+		auto const otherBefore{files_of(*other)};
+		auto const a{*maps.Text("map/a.scm")};
+		auto const edited{replaced(a, "Wire_2 model 1 2 3", "Wire_2 model 4 2 3")};
+
+		// a save which fails half way through the package: every file of it back as it was, those of the text form included. a folder in
+		// the way of the temporary file of the package file, or of the text form, whose package file the write removes first, of a region
+		// file of the binary form, which isn't there yet
+		std::filesystem::path blocked{std::filesystem::path{*packageA} / "package.eu07.tmp"};
+		if (false == binary) {
+			world_source::package package;
+			REQUIRE(world_source::ReadPackage(*packageA, package).empty());
+			auto const run{std::ranges::find_if(package.runs, [](world_source::run const &Run) { return false == Run.surroundings; })};
+			REQUIRE(run != package.runs.end());
+			blocked = std::filesystem::path{*packageA} / (world_source::region_file_name(run->region, true) + ".tmp");
+		}
+		std::filesystem::create_directories(blocked / "in the way");
+		std::vector<std::string> written;
+		auto const failedWith{maps.Write({{"map/a.scm", edited}}, written)};
+		CHECK_FALSE(failedWith.empty());
+		// (the folder in the way of the package file stands in the way of putting it back too, though it is as it was)
+		CHECK((binary || failedWith.find("can't all be taken back") == std::string::npos));
+		std::filesystem::remove_all(blocked);
+		auto after{files_of(folder.path("source"))};
+		std::erase_if(after, [](auto const &File) { return File.first.ends_with(".bak"); });
+		for (auto const &name : changed_files(before, after))
+			FAIL_CHECK(name);
+
+		// saved: every file of the package in the newest version, the other package as it was, and taken back whole
+		REQUIRE(maps.Write({{"map/a.scm", edited}}, written).empty());
+		std::size_t files{0};
+		for (auto const &[name, bytes] : files_of(*packageA)) {
+			CAPTURE(name);
+			CHECK(name.ends_with(".eu07"));
+			auto const type{name == "package.eu07" ? world_source_binary::package_type : world_source_binary::region_type};
+			CHECK(world_source_binary::HeaderVersion(bytes, type) == std::optional{world_source_binary::NewestVersion(type)});
+			++files;
+		}
+		CHECK(files >= 2);
+		CHECK(files_of(*other) == otherBefore);
+		auto expected{recorded.transcript};
+		auto const moved{std::ranges::find_if(expected, [](std::string_view const Line) { return Line.find("Wire_2") != std::string::npos; })};
+		REQUIRE(moved != expected.end());
+		*moved = replaced(*moved, "model 1 2 3", "model 4 2 3");
+		std::vector<std::string> substituted;
+		CHECK(read_with_packages(folder, world_source::MapSettings(), true, substituted).transcript == expected);
+		CHECK(maps.TakeBack().empty());
+		after = files_of(folder.path("source"));
+		std::erase_if(after, [](auto const &File) { return File.first.ends_with(".bak"); });
+		for (auto const &name : changed_files(before, after))
+			FAIL_CHECK(name);
+	}
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
 #ifdef _WIN32
 // the files of the regions of the packages, opened as a virus scanner reads them: others may read and write them, not replace them
 std::vector<HANDLE> holdRegions(test::scratch_folder const &Folder) {
@@ -2301,9 +2410,42 @@ void release(std::vector<HANDLE> const &Held) {
 		CloseHandle(handle);
 }
 
+TEST_CASE("the editor refuses a save it couldn't take back, a file of the package it would replace unreadable, and writes nothing") {
+	world_source_checks::Register();
+	// of an older version, saved whole, and in the newest one, the files of the regions changed only
+	for (auto const newest : {false, true}) {
+		CAPTURE(newest);
+		test::scratch_folder const folder{"world_source_editor_unreadable"};
+		static_cast<void>(migrate(folder));
+		if (newest)
+			raise_packages(folder);
+		world_source_editor::MapStore maps;
+		maps.Open(folder.path(), scenario_text(folder));
+		auto const edited{replaced(*maps.Text("map/a.scm"), "Wire_2 model 1 2 3", "Wire_2 model 4 2 3")};
+		auto const before{files_of(folder.path("source"))};
+		// the files of the regions open to no one else, as a program holding them whole: they can't be read
+		std::vector<HANDLE> held;
+		for (auto const &entry : std::filesystem::recursive_directory_iterator{std::filesystem::path{folder.path("source")}}) {
+			if (entry.is_regular_file() && entry.path().generic_string().find("/logic/") != std::string::npos)
+				held.push_back(CreateFileW(entry.path().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+		}
+		REQUIRE_FALSE(held.empty());
+		std::vector<std::string> written;
+		auto const failedWith{maps.Write({{"map/a.scm", edited}}, written)};
+		release(held);
+		CHECK(failedWith.find("can't be kept for a take-back") != std::string::npos);
+		CHECK(written.empty());
+		CHECK(changed_files(before, files_of(folder.path("source"))).empty());
+	}
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
 TEST_CASE("the editor saves into a package whose files are held a moment by another program, and takes back a save they stay held for") {
 	test::scratch_folder const folder{"world_source_editor_held"};
 	static_cast<void>(migrate(folder));
+	world_source_checks::Register();
+	// in the newest version, which a save keeps them in, writing only the files of the regions it changes
+	raise_packages(folder);
 	world_source_editor::MapStore maps;
 	maps.Open(folder.path(), scenario_text(folder));
 	auto const a{*maps.Text("map/a.scm")};
@@ -2615,7 +2757,8 @@ TEST_CASE("the editor opens packages of records with the templates gone, saves a
 		CHECK(written.size() == 1);
 	}
 	CHECK(files_of(folder.path("source/prefabs")) == definitions);
-	CHECK(prefab_files(files_of(folder.path("source"))) == versions);
+	// the package saved is whole in the newest version, its regions of version 6 now of 7 with their instance records (read below)
+	CHECK(prefab_files(files_of(folder.path("source"))) < versions);
 	auto expected{recorded.transcript};
 	auto const moved{std::ranges::find_if(expected, [](std::string_view const Line) { return Line.find("After") != std::string::npos; })};
 	REQUIRE(moved != expected.end());
@@ -2902,6 +3045,9 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		std::string back;
 		REQUIRE(world_source::ReadStoredFile(stored, back));
 		CHECK(back == edited);
+		// of version 5 before, in the newest version now
+		CHECK(version_of(before.at("files/main.scn.eu07")) == world_source_binary::first_version);
+		CHECK(version_of(files_of(folder.path("source")).at("files/main.scn.eu07")) == world_source_binary::NewestVersion(world_source_binary::scenario_type));
 		// the stored scenario, its index and the copy of the stored scenario before the first save
 		CHECK(changed_files(before, files_of(folder.path("source"))) == std::vector<std::string>{"files/main.scn.eu07", "files/main.scn.eu07.bak", "main.scenario.eu07"});
 		CHECK(files_of(folder.path("source")).at("files/main.scn.eu07.bak") == before.at("files/main.scn.eu07"));

@@ -235,9 +235,9 @@ bool TDynamicObject::finishUpdate( double const dt, double const dt1, UpdateStag
 
     // compartment lights
     // if the vehicle has a controller, we base the light state on state of the controller otherwise we check the vehicle itself
-    if( ctOwner != nullptr  ? SectionLightsActive != physics->CompartmentLights.is_active :
-	    Mechanik != nullptr ? SectionLightsActive != physics->CompartmentLights.is_active :
-	                          SectionLightsActive ) { // without controller switch the lights off
+    if( ctOwner != nullptr || Mechanik != nullptr ?
+            SectionLightsActive != physics->CompartmentLights.is_active :
+            SectionLightsActive ) { // without controller switch the lights off
         toggle_lights();
     }
 
@@ -466,7 +466,6 @@ void TDynamicObject::updateTrackParameters( bool const Ahead )
     else {
         computeTrackShape( ts );
     }
-    // TTrackParam tp;
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202
     // the rails are read before the snow is pushed off them, as the axles meet them (rails_on_track())
@@ -520,23 +519,19 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
             if( NoVoltTime <= 0.2 ) {
                 tmpTraction.TractionVoltage = physics->pantographCircuit.SupplyVoltage();
             }
-            else {
-                // jeśli jedzie
-                if( physics->Vel > 0.5 ) {
-                    // Ra 2014-07: doraźna blokada logowania zimnych lokomotyw - zrobić to trzeba inaczej
-                    if( physics->pantographs[VehicleEnd::front].is_active
-                     || physics->pantographs[VehicleEnd::rear].is_active ) {
-                        if( physics->lineBreaker.IsClosed() // Ra 15-01: logować tylko, jeśli WS załączony
-                         && physics->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
-                         && false == physics->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
-                            // Ra 15-01: bezwzględne współrzędne pantografu nie są dostępne więc lepiej się tego nie zaloguje
-                            ErrorLog(
-                                "Bad traction: " + physics->Name
-                                + " lost power for " + to_string( NoVoltTime, 2 ) + " sec. at "
-                                + to_string(vPosition) );
-                        }
-                    }
-                }
+            // jeśli jedzie
+            // Ra 2014-07: doraźna blokada logowania zimnych lokomotyw - zrobić to trzeba inaczej
+            else if( physics->Vel > 0.5
+                  && ( physics->pantographs[VehicleEnd::front].is_active
+                    || physics->pantographs[VehicleEnd::rear].is_active )
+                  && physics->lineBreaker.IsClosed() // Ra 15-01: logować tylko, jeśli WS załączony
+                  && physics->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
+                  && false == physics->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
+                // Ra 15-01: bezwzględne współrzędne pantografu nie są dostępne więc lepiej się tego nie zaloguje
+                ErrorLog(
+                    "Bad traction: " + physics->Name
+                    + " lost power for " + to_string( NoVoltTime, 2 ) + " sec. at "
+                    + to_string(vPosition) );
             }
         }
     }
@@ -609,24 +604,19 @@ void TDynamicObject::distributeInductionBraking( double const dt1 )
 void TDynamicObject::switchOffMainsWithoutBattery()
 {
     // fragment "z EXE Kursa"
-    if( physics->lineBreaker.IsClosed() ) { // nie wchodzić w funkcję bez potrzeby
-        if( false == (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
-/*
-           NOTE: disabled on account of multi-unit setups, where the unmanned unit wouldn't be affected
-            && ( Controller == Humandriver )
-*/
-            && physics->EngineType != TEngineType::DieselEngine
-            && physics->EngineType != TEngineType::WheelsDriven ) { // jeśli bateria wyłączona, a nie diesel ani drezyna reczna
-            if( physics->MainSwitch( false, physics->TrainType() == train_type::emu ? range_t::unit : range_t::local ) ) {
-                // wyłączyć zasilanie
-                // NOTE: we turn off entire EMU, but only the affected unit for other multi-unit consists
-                physics->RaiseEventFlag();
-                // drop pantographs
-                // NOTE: this isn't universal behaviour
-                // TODO: have this dependent on .fiz-driven flag
-                // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
-            }
-        }
+    if( physics->lineBreaker.IsClosed() // nie wchodzić w funkcję bez potrzeby
+     && false == (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
+     // NOTE: whoever drives, on account of multi-unit setups, where the unmanned unit wouldn't be affected
+     && physics->EngineType != TEngineType::DieselEngine
+     && physics->EngineType != TEngineType::WheelsDriven // jeśli bateria wyłączona, a nie diesel ani drezyna reczna
+     && physics->MainSwitch( false, physics->TrainType() == train_type::emu ? range_t::unit : range_t::local ) ) {
+        // wyłączyć zasilanie
+        // NOTE: we turn off entire EMU, but only the affected unit for other multi-unit consists
+        physics->RaiseEventFlag();
+        // drop pantographs
+        // NOTE: this isn't universal behaviour
+        // TODO: have this dependent on .fiz-driven flag
+        // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
     }
 }
 
@@ -683,47 +673,46 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
             }
             dRailLength = MyTrack->fSoundDistance;
         }
-        if( dRailLength > 0.0 ) {
-            if( physics->Vel > 0 ) {
-                // TODO: track quality and/or environment factors as separate subroutine
-                auto volume =
-                    std::lerp(
-                        0.8, 1.2,
-                        std::clamp(
-                            MyTrack->iQualityFlag / 10.0,
-                            0.0, 1.5 ) );
-                switch( MyTrack->eEnvironment ) {
-                    case e_tunnel: {
-                        volume *= 1.3;
-                        break;
-                    }
-                    case  e_bridge: {
-                        volume *= 1.5;
-                        break;
-                    }
-                    default: {
-                        break;
-                    }
+        if( dRailLength > 0.0
+         && physics->Vel > 0 ) {
+            // TODO: track quality and/or environment factors as separate subroutine
+            auto volume =
+                std::lerp(
+                    0.8, 1.2,
+                    std::clamp(
+                        MyTrack->iQualityFlag / 10.0,
+                        0.0, 1.5 ) );
+            switch( MyTrack->eEnvironment ) {
+                case e_tunnel: {
+                    volume *= 1.3;
+                    break;
                 }
-                if( dRailLength > 0.0 ) {
-                    auto axleindex { 0 };
-                    auto const directioninconsist { (
-                        ctOwner == nullptr ?
-                            1 :
-                            ctOwner->Vehicle()->DirectionGet() == DirectionGet() ? 1 : -1 ) };
-                    for( auto &axle : m_axlesounds ) {
-                        if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
-                         && physics->Vel > 0.1 ) {
-                            // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
-                            auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
-                            axle.clatter
-                                .pitch( static_cast<float>( frequency ) )
-                                .gain( static_cast<float>( volume ) )
-                                .play();
-                            applyJointJolt( axleindex );
-                        }
-                        ++axleindex;
+                case  e_bridge: {
+                    volume *= 1.5;
+                    break;
+                }
+                default: {
+                    break;
+                }
+            }
+            if( dRailLength > 0.0 ) {
+                auto axleindex { 0 };
+                auto const directioninconsist { (
+                    ctOwner == nullptr || ctOwner->Vehicle()->DirectionGet() == DirectionGet() ?
+                        1 :
+                        -1 ) };
+                for( auto &axle : m_axlesounds ) {
+                    if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
+                     && physics->Vel > 0.1 ) {
+                        // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
+                        auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
+                        axle.clatter
+                            .pitch( static_cast<float>( frequency ) )
+                            .gain( static_cast<float>( volume ) )
+                            .play();
+                        applyJointJolt( axleindex );
                     }
+                    ++axleindex;
                 }
             }
         }
@@ -754,7 +743,7 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
 {
     if (physics->Vel != 0)
     { // McZapkie-050402: krecenie kolami:
-        glm::dvec3 old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
+        auto old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
 
         dWheelAngle[0] += 360.0 / std::numbers::pi * physics->V() * dt1 /
                           physics->WheelDiameterL; // przednie toczne
@@ -807,11 +796,10 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         } // koniec pętli po pantografach
         playPantographDropSounds();
     }
-    else if (physics->EnginePowerSource.SourceType == TPowerSource::InternalSource)
-        if (physics->EnginePowerSource.PowerType == TPowerType::SteamPower)
-        // if (smPatykird1[0])
-        { // Ra: animacja rozrządu parowozu, na razie nieoptymalizowane
-        }
+    else if (physics->EnginePowerSource.SourceType == TPowerSource::InternalSource
+          && physics->EnginePowerSource.PowerType == TPowerType::SteamPower)
+    { // Ra: animacja rozrządu parowozu, na razie nieoptymalizowane
+    }
 
 	if (physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
 	        && physics->EnginePowerSource.CollectorParameters.FakePower) {
@@ -973,12 +961,13 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
                 physics->pantographCircuit.SetRearVoltage(0.0);
         }
         else {
-//            Global.iPause ^= 2;
             physics->pantographCircuit.SetRearVoltage(0.0);
         }
         ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.RearVoltage() * fPantCurrent * dt1 / 3600000.0;
         break;
-    } // pozostałe na razie nie obsługiwane
+    default: // pozostałe na razie nie obsługiwane
+        break;
+    }
 }
 
 // iskrzenie pantografu (catenary_arcing): punkt styku ślizgu z przewodem, łuk przy oblodzeniu, przejściu sekcji i oderwaniu pod prądem
@@ -1325,19 +1314,18 @@ void TDynamicObject::TurnOff()
 //---------------------------------------------------------------------------
 void TDynamicObject::RadioStop()
 { // zatrzymanie pojazdu
-    if( Mechanik ) {
-        // o ile ktoś go prowadzi
-		if( physics->SecuritySystem.radiostop_available()
-         && physics->Radio()
-         && physics->RadioFuse() ) {
-            // jeśli pojazd ma RadioStop i jest on aktywny
-			glm::dvec3 pos = static_cast<glm::dvec3>(vPosition);
-            Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, stopRadio );
-            // add onscreen notification for human driver
-            // TODO: do it selectively for the 'local' driver once the multiplayer is in
-            if( false == Mechanik->AIControllFlag() ) {
-                ui::Transcripts.AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
-            }
+    if( Mechanik // o ile ktoś go prowadzi
+     && physics->SecuritySystem.radiostop_available()
+     && physics->Radio()
+     && physics->RadioFuse() ) {
+        // jeśli pojazd ma RadioStop i jest on aktywny
+		auto pos = static_cast<glm::dvec3>(vPosition);
+        Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, TStopReason::stopRadio );
+        // add onscreen notification for the driver of this game; those of the other games get it there
+        if( false == Mechanik->AIControllFlag()
+         && simulation::Train != nullptr
+         && simulation::Train->Dynamic() == this ) {
+            ui::Transcripts.AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
         }
     }
 };
@@ -1396,18 +1384,16 @@ bool TDynamicObject::roadSimpleEligible() const
     }
     auto const speed { std::abs( physics->V() ) };
     auto const margin { physics->RoadSimple() ? 1.0 : takeBack };
-    for( auto const end : VehicleEnds ) {
-        if( physics->Couplers[ end ].Connected != nullptr ) {
+    return std::ranges::all_of( VehicleEnds, [ this, speed, margin ]( VehicleEnd const End ) {
+        if( physics->Couplers[ End ].Connected != nullptr ) {
             return false;
         }
-        auto const &neighbour { physics->Neighbours[ end ] };
+        auto const &neighbour { physics->Neighbours[ End ] };
         if( neighbour.vehicle == nullptr ) {
-            continue;
+            return true;
         }
         auto const closing { speed + std::abs( neighbour.vehicle->physics->V() ) };
-        if( neighbour.distance < margin * ( nearGap + closing * nearTime ) ) {
-            return false;
-        }
-    }
-    return true;
+        // not less, rather than at least: a distance that isn't a number keeps the light model as before
+        return !( neighbour.distance < margin * ( nearGap + closing * nearTime ) );
+    } );
 }

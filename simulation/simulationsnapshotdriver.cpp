@@ -561,7 +561,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	Entry.get("orderpos", OrderPos, 0, maxorders - 1);
 
 	Entry.get("action", eAction, TAction::actUnknown, TAction::actTrial);
-	Entry.get("stopreason", eStopReason, stopNone, stopError);
+	Entry.get("stopreason", eStopReason, TStopReason::stopNone, TStopReason::stopError);
 	members::numbers(*this, converted, load);
 	members::flags(*this, converted, load);
 	members::speeds(*this, converted, load);
@@ -571,9 +571,9 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	members::put(*this, converted);
 	Entry.get("exchangetime", ExchangeTime);
 	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea0"))}; numbers.size() == std::size(fBrake_a0))
-		std::ranges::copy(numbers, fBrake_a0);
+		std::ranges::copy(numbers, fBrake_a0.begin());
 	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea1"))}; numbers.size() == std::size(fBrake_a1))
-		std::ranges::copy(numbers, fBrake_a1);
+		std::ranges::copy(numbers, fBrake_a1.begin());
 	Entry.get("brakesystem", BrakeSystem, TBrakeSystem::Individual, TBrakeSystem::ElectroPneumatic);
 	Entry.get("doorclosure", DoorClosure, door_closure_t::none, door_closure_t::open);
 	Entry.get("lastannouncement", m_lastannouncement, announcement_t::idle, announcement_t::end);

@@ -110,3 +110,32 @@ TEST_CASE( "traction: the resistance of the spans from the ones which are fed is
     CHECK( colours > 2000 );
     CHECK( hash == 9663437262558432676ULL );
 }
+
+// the catenary makes some of its spans anew while the scenery loads: the ones let go of leave empty places in the table
+TEST_CASE( "traction: the pieces are joined past the empty places of the table" ) {
+    traction_table table;
+    std::vector<TTraction *> spans;
+    for( auto const *name : { "a", "b", "c" } ) {
+        scene::node_data data;
+        data.name = name;
+        auto span { std::make_unique<TTraction>( data ) };
+        span->m_catenary = true;
+        spans.push_back( span.get() );
+        table.insert( span.release() );
+    }
+    auto const check = [ & ]( std::size_t const First ) {
+        table.InitTraction( First );
+        CHECK( table.sequence()[ 1 ] == nullptr );
+        CHECK( table.find( "a" ) == spans[ 0 ] );
+        CHECK( table.find( "c" ) == spans[ 2 ] );
+    };
+    table.purge( spans[ 1 ] );
+    // the ends joined already: no region of the scene to look for a piece in here
+    for( auto const end : { 0, 1 } ) {
+        spans[ 0 ]->hvNext[ end ] = spans[ 2 ];
+        spans[ 2 ]->hvNext[ end ] = spans[ 0 ];
+    }
+    // the whole scenery, then a region added to it: from the empty place on
+    check( 0 );
+    check( 1 );
+}

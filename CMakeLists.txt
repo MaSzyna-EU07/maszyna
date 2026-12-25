@@ -143,6 +143,7 @@ else()
 endif()
 option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
+option(EU07_TESTS_IN_BUILD "Build and run the tests (WITH_TESTS) with every build of the game; off, only the target eu07_check does" ON)
 option(EU07_WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
@@ -212,12 +213,12 @@ set(SOURCES
 "world/catenary_network.cpp"
 "world/catenary_span.cpp"
 "world/catenary_tensioner.cpp"
-"world/catenary_suspension.cpp"
 "world/catenary_scene.cpp"
 "world/catenary_arcing.cpp"
 "world/catenary_dust.cpp"
 "world/catenary_cantilever.cpp"
 "world/catenary_layout.cpp"
+"world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
 "world/catenary_conversion.cpp"
 "world/catenary_catalog.cpp"
@@ -343,6 +344,7 @@ set(SOURCES
 "world/Spring.cpp"
 "rendering/frustum.cpp"
 "application/uilayer.cpp"
+"application/uistyle.cpp"
 "rendering/openglmatrixstack.cpp"
 "environment/moon.cpp"
 "input/command.cpp"
@@ -502,6 +504,7 @@ set(SOURCES
 "application/editormodelineside.cpp"
 "application/editormodevehicle.cpp"
 "application/editormodeselection.cpp"
+"application/editormodecontext.cpp"
 "application/editormodebrush.cpp"
 "application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
@@ -973,6 +976,24 @@ string(REGEX REPLACE "(................................)" "\\1\n" EDITOR_ICONS_H
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," EDITOR_ICONS_HEX "${EDITOR_ICONS_HEX}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/geninc/editor_icons_png.inc" CONTENT "${EDITOR_ICONS_HEX}\n")
 
+# the texts of eu07-package are built into it (tools/package/packagetexts.cpp), as it runs without a game folder beside it too: the part
+# of the translation of the editor between the two lines naming the tool, as the bytes of an array
+set(PACKAGE_TEXTS "${CMAKE_SOURCE_DIR}/lang/editor_pl.po")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PACKAGE_TEXTS}")
+file(READ "${PACKAGE_TEXTS}" PACKAGE_TEXTS_HEX HEX)
+string(HEX "# eu07-package: begin" PACKAGE_TEXTS_BEGIN)
+string(HEX "# eu07-package: end" PACKAGE_TEXTS_END)
+string(FIND "${PACKAGE_TEXTS_HEX}" "${PACKAGE_TEXTS_BEGIN}" PACKAGE_TEXTS_FROM)
+string(FIND "${PACKAGE_TEXTS_HEX}" "${PACKAGE_TEXTS_END}" PACKAGE_TEXTS_TO)
+if (PACKAGE_TEXTS_FROM LESS 0 OR PACKAGE_TEXTS_TO LESS PACKAGE_TEXTS_FROM)
+	message(FATAL_ERROR "lang/editor_pl.po has no texts of eu07-package between its two marks")
+endif()
+math(EXPR PACKAGE_TEXTS_SIZE "${PACKAGE_TEXTS_TO} - ${PACKAGE_TEXTS_FROM}")
+string(SUBSTRING "${PACKAGE_TEXTS_HEX}" ${PACKAGE_TEXTS_FROM} ${PACKAGE_TEXTS_SIZE} PACKAGE_TEXTS_HEX)
+string(REGEX REPLACE "(................................)" "\\1\n" PACKAGE_TEXTS_HEX "${PACKAGE_TEXTS_HEX}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," PACKAGE_TEXTS_HEX "${PACKAGE_TEXTS_HEX}")
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/geninc/package_texts_pl.inc" CONTENT "${PACKAGE_TEXTS_HEX}\n")
+
 set (PREFIX "")
 set (SUFFIX "")
 
@@ -1042,6 +1063,7 @@ set(CORE_SOURCES
 "utilities/fileassociation.cpp"
 "audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
+"world/TrackBedJoint.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
@@ -1132,6 +1154,8 @@ set(CORE_SOURCES
 "utilities/crashdump_format.cpp"
 "utilities/sessionstate.cpp"
 "utilities/gpupolicy.cpp"
+# the texts of the .po files, looked up by the game (utilities/translation.cpp) and by eu07-package
+"utilities/translationcatalogue.cpp"
 # which glyphs the fonts of the interface get with the language
 "application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
@@ -1228,6 +1252,9 @@ set(CORE_SOURCES
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
 "world/RailProfileFile.cpp"
+# and the records of the entries of the catenary, compared by its reader of the suspensions, which the game shares
+"world/worldsourcecatenary.cpp"
+"world/catenary_suspension.cpp"
 # and the types of what a scenery is built of: models, triangles, lines, sounds, event launchers, isolated circuits, terrain, placement
 "world/worldsourcescenery.cpp"
 # and the signals, whose loader reads them with the same fields
@@ -1885,6 +1912,12 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packagecommands.cpp"
 	"tools/package/packageassociation.cpp"
 	"tools/package/packagegui.cpp"
+	# the look of the scenery editor (its palettes, the sizes of its elements), and the islands and the widgets of the window in it
+	"application/uistyle.cpp"
+	"tools/package/packagelook.cpp"
+	"tools/package/packagetexts.cpp"
+	"tools/package/packagestructureview.cpp"
+	"tools/package/packageui.cpp"
 	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run
 	"tools/package/packageevents.cpp"
 	"tools/package/packagedocumentevents.cpp"
@@ -1912,7 +1945,8 @@ set_target_properties(eu07_package_tool PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${C
 option(EU07_BUILD_PACKAGE_TOOL "Build eu07-package, the viewer and editor of the world source files, with the game" ON)
 if (EU07_BUILD_PACKAGE_TOOL)
 	find_package(OpenGL REQUIRED)
-	set(EU07_PACKAGE_SOURCES "tools/package/main.cpp" "tools/package/enginestubs.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp")
+	# with the settings of the scenery editor, whose palette the window follows
+	set(EU07_PACKAGE_SOURCES "tools/package/main.cpp" "tools/package/enginestubs.cpp" "tools/package/packagesettings.cpp" "editor/editorSettings.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp")
 	if (MSVC)
 		# the icon of the program and of the files .eu07 it opens; GLFW gives its windows the icon of this name
 		file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/eu07_package.rc" CONTENT "GLFW_ICON ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"\n" @ONLY)
@@ -1944,6 +1978,11 @@ if(WITH_TESTS)
 	enable_testing()
 	add_subdirectory(tests/unit)
 	add_subdirectory(tests/world)
+	# the tests of the input devices, the models of the scenery and the cab, a program of their own
+	add_subdirectory(tests/engine)
+endif()
+
+if(WITH_TESTS AND EU07_TESTS_IN_BUILD)
 	# the unit tests run at the end of building the game, once it's linked: a failing one fails the build
 	# (and removes the game binary, so the next build links it again and reruns them)
 	add_dependencies(${PROJECT_NAME} eu07_unit_tests eu07_world_tests)
@@ -1962,12 +2001,8 @@ if(WITH_TESTS)
 	# Visual Studio builds rerun them with the next change of the game)
 	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
 		$<TARGET_FILE:eu07_unit_tests> ${UNIT_TEST_DATA} $<TARGET_FILE:eu07_world_tests> ${WORLD_TEST_DATA} "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake")
-endif()
 
-# the tests of the input devices, the models of the scenery and the cab, a program of their own (tests/engine/CMakeLists.txt): they run
-# at the end of building the game too
-if(WITH_TESTS)
-	add_subdirectory(tests/engine)
+	# the engine tests run at the end of building the game too
 	add_dependencies(${PROJECT_NAME} eu07_engine_tests)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 		COMMAND ${CMAKE_COMMAND}
@@ -1977,4 +2012,25 @@ if(WITH_TESTS)
 		COMMENT "Running the engine tests"
 		VERBATIM)
 	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:eu07_engine_tests> ${ENGINE_TEST_DATA})
+elseif(WITH_TESTS)
+	# the tests are built and run only when asked for, by this target. it takes the folder of the game rather than the game:
+	# naming its file would make the game a dependency, and a failing test leaves it where it is
+	set_target_properties(eu07_unit_tests eu07_world_tests eu07_engine_tests PROPERTIES EXCLUDE_FROM_ALL ON)
+	add_custom_target(eu07_check
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_unit_tests>
+			-DGAME_FOLDER=$<TARGET_FILE_DIR:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_world_tests>
+			-DGAME_FOLDER=$<TARGET_FILE_DIR:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_engine_tests>
+			-DGAME_FOLDER=$<TARGET_FILE_DIR:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMENT "Running the tests"
+		VERBATIM)
+	add_dependencies(eu07_check eu07_unit_tests eu07_world_tests eu07_engine_tests)
+	set_target_properties(eu07_check PROPERTIES FOLDER "tests")
 endif()

@@ -133,8 +133,31 @@ struct Growth
 	bool written{false};
 };
 
+// the variants the classic trees placed as models (treegenx.classicmodels) may be drawn with, the token of their model just read:
+// all of the height of the tree, as which of them it is goes by its place with the origins in effect
+std::vector<trees::variant> classicModelVariants(std::string const &Model, cParser &Parser)
+{
+	trees::pool_settings const settings;
+	auto const texture{Parser.getToken<std::string>()};
+	auto scale{1.f};
+	for (auto token{Parser.getToken<std::string>()}; (false == token.empty()) && (token != "endmodel"); token = Parser.getToken<std::string>())
+	{
+		if (token != "scale")
+			continue;
+		Parser.getToken<std::string>(); // x
+		scale = Parser.getToken<float>();
+	}
+	auto const tree{trees::ClassicModelTree(Model, texture, scale, 0.0, 0.0, settings)};
+	std::vector<trees::variant> variants;
+	if (tree.has_value())
+		variants.assign(static_cast<std::size_t>(settings.variants), tree->model);
+	for (auto index{0}; auto &variant : variants)
+		variant.index = ++index;
+	return variants;
+}
+
 // the variants the scenery names whose models aren't in Folder yet: its text read through once, the classic trees as
-// treegenx.classic turns them, with no node made of it
+// treegenx.classic and treegenx.classicmodels turn them, with no node made of it
 std::vector<Growth> missingVariants(std::string const &Scenery, std::string const &Folder)
 {
 	cParser parser{Scenery, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction};
@@ -142,17 +165,19 @@ std::vector<Growth> missingVariants(std::string const &Scenery, std::string cons
 		parser.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) { return trees::classic_tree_text(File, Parameters, trees::pool_settings{}); });
 	std::set<std::string, std::less<>> seen;
 	std::vector<Growth> missing;
+	auto const add{[&seen, &missing, &Folder](trees::variant const &Variant) {
+		if (false == seen.insert(Variant.name()).second)
+			return;
+		if (auto const path{Folder + Variant.name()}; FileCased(path + ".e3d").empty() && FileCased(path + ".t3d").empty())
+			missing.emplace_back(Variant, path);
+	}};
 	// to the first empty token, as the load reads it: a file which can't be read gives none
 	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>())
 	{
-		if (false == trees::is_tree(token))
-			continue;
-		auto const variant{trees::parse_variant(token)};
-		if ((false == variant.has_value()) || (false == seen.insert(variant->name()).second))
-			continue;
-		auto const path{Folder + variant->name()};
-		if (FileCased(path + ".e3d").empty() && FileCased(path + ".t3d").empty())
-			missing.emplace_back(*variant, path);
+		if (Global.treegenxClassicModels && (token == "tree.t3d" || token == "tree_small.t3d"))
+			std::ranges::for_each(classicModelVariants(token, parser), add);
+		else if (auto const variant{trees::is_tree(token) ? trees::parse_variant(token) : std::nullopt}; variant.has_value())
+			add(*variant);
 	}
 	return missing;
 }
@@ -396,7 +421,7 @@ void reset()
 	kept.grownAhead = false;
 }
 
-void Loading(std::string const &Scenery)
+void Loading(std::string_view const Scenery)
 {
 	state().scenery = Scenery;
 }

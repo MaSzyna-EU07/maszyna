@@ -11,8 +11,10 @@ file(GLOB ENGINE_TEST_DATA CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/*
 
 add_executable(${ENGINE_TESTS_NAME}
 	${ENGINE_TEST_SOURCES}
+	"${CMAKE_SOURCE_DIR}/application/uitranscripts.cpp"
 	"${CMAKE_SOURCE_DIR}/input/gamepadinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/commanddescriptions.cpp"
+	"${CMAKE_SOURCE_DIR}/input/drivermouseinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/model/AnimModel.cpp"
 	"${CMAKE_SOURCE_DIR}/model/partposes.cpp"

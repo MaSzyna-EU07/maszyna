@@ -496,7 +496,7 @@ std::vector<span> blocks_of(legs const &Legs, std::vector<span> const &Spans, st
 		auto rest{whole};
 		auto const end{whole.to.has_value() ? whole.to->leg : Legs.count()};
 		auto from{whole.from.has_value() ? whole.from->leg : std::size_t{0}};
-		while (auto const leg{block_leg(Legs, from, end, Settings)})
+		for (auto leg{block_leg(Legs, from, end, Settings)}; leg.has_value(); leg = block_leg(Legs, from, end, Settings))
 		{
 			auto part{rest};
 			part.to = cut{*leg, 0.5};

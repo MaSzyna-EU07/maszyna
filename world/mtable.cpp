@@ -43,7 +43,7 @@ std::string TTrainParameters::NextStop() const
 sound_source
 TTrainParameters::next_stop_sound() const {
     if( StationIndex > StationCount ) {
-        return { sound_placement::engine };
+        return sound_source { sound_placement::engine };
     }
     for( auto stationidx { StationIndex }; stationidx < StationCount + 1; ++stationidx ) {
         auto &station{ TimeTable[ stationidx ] };
@@ -54,7 +54,7 @@ TTrainParameters::next_stop_sound() const {
         return station.name_sound;
     }
     // shouldn't normally get here, unless the timetable is malformed
-    return { sound_placement::engine };
+    return sound_source { sound_placement::engine };
 }
 
 sound_source
@@ -100,7 +100,7 @@ sound_source TTrainParameters::current_stop_sound() const {
     if( StationIndex <= StationCount )
         return TimeTable[ StationIndex ].name_sound;
     else
-        return { sound_placement::engine };
+        return sound_source { sound_placement::engine };
 }
 
 timetable::service_flags const &TTrainParameters::stop_flags() const {
@@ -123,31 +123,29 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
 {
     bool OK;
     OK = false;
-    if (StationIndex <= StationCount) // Ra: "<=", bo ostatni przystanek jest traktowany wyjątkowo
-    {
-        if (NewName == NextStationName) // jeśli dojechane do następnego
-        { // Ra: wywołanie może być powtarzane, jak stoi na W4
-            if (TimeTable[StationIndex + 1].km - TimeTable[StationIndex].km < 0) // to jest bez sensu
-                Direction = -1;
-            else
-                Direction = 1; // prowizorka bo moze byc zmiana kilometrazu
-            // ustalenie, czy opóźniony (porównanie z czasem odjazdu)
-            LastStationLatency =
-                CompareTime(hh, mm, TimeTable[StationIndex].Dh, TimeTable[StationIndex].Dm);
-            // inc(StationIndex); //przejście do następnej pozycji StationIndex<=StationCount
-            // Ra: "<", bo dodaje 1 przy przejściu do następnej stacji
-            if (StationIndex < StationCount) {
-                // jeśli nie ostatnia stacja
-                NextStationName = TimeTable[StationIndex + 1].StationName; // zapamiętanie nazwy
-                // Ra: nowa prędkość rozkładowa na kolejnym odcinku
-                TTVmax = TimeTable[StationIndex + 1].vmax;
-            }
-            else {
-                // gdy ostatnia stacja, nie ma następnej stacji
-                NextStationName = "";
-            }
-            OK = true;
+    if (StationIndex <= StationCount // Ra: "<=", bo ostatni przystanek jest traktowany wyjątkowo
+        && NewName == NextStationName) // jeśli dojechane do następnego
+    { // Ra: wywołanie może być powtarzane, jak stoi na W4
+        if (TimeTable[StationIndex + 1].km - TimeTable[StationIndex].km < 0) // to jest bez sensu
+            Direction = -1;
+        else
+            Direction = 1; // prowizorka bo moze byc zmiana kilometrazu
+        // ustalenie, czy opóźniony (porównanie z czasem odjazdu)
+        LastStationLatency =
+            CompareTime(hh, mm, TimeTable[StationIndex].Dh, TimeTable[StationIndex].Dm);
+        // inc(StationIndex); //przejście do następnej pozycji StationIndex<=StationCount
+        // Ra: "<", bo dodaje 1 przy przejściu do następnej stacji
+        if (StationIndex < StationCount) {
+            // jeśli nie ostatnia stacja
+            NextStationName = TimeTable[StationIndex + 1].StationName; // zapamiętanie nazwy
+            // Ra: nowa prędkość rozkładowa na kolejnym odcinku
+            TTVmax = TimeTable[StationIndex + 1].vmax;
         }
+        else {
+            // gdy ostatnia stacja, nie ma następnej stacji
+            NextStationName = "";
+        }
+        OK = true;
     }
     return OK; /*czy jest nastepna stacja*/
 }
@@ -445,7 +443,7 @@ TTrainParameters::load_sounds() {
                 station.StationName ) };
 
         auto const [filepath, fileextension]{
-            FileExists(
+            DataFileExists(
                 { Global.asCurrentSceneryPath + stationname, std::string{ paths::sounds } + "sip/" + stationname },
                 { ".ogg", ".flac", ".wav" } ) };
         if( filepath.empty() ) {
@@ -484,7 +482,7 @@ void TTrainParameters::serialize( dictionary_source *Output ) const {
     if( StationCount > 0 ) {
         // timetable stations data, if there's any
         for( auto stationidx = 1; stationidx <= StationCount; ++stationidx ) {
-            auto const stationlabel { "train_station" + std::to_string( stationidx ) + "_" };
+            auto const stationlabel { std::format( "train_station{}_", stationidx ) };
             auto const &timetableline { TimeTable[ stationidx ] };
             Output->insert( stationlabel + "name", Bezogonkow( timetableline.StationName ) );
             Output->insert( stationlabel + "fclt", Bezogonkow( timetableline.StationWare ) );

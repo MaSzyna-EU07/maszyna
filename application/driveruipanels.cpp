@@ -465,7 +465,7 @@ timetable_panel::update() {
             Mtable::TMTableLine const *tableline;
             for( int i = table.StationStart; i <= table.StationCount; ++i ) {
                 // wyświetlenie pozycji z rozkładu
-                tableline = table.TimeTable + i; // linijka rozkładu
+                tableline = table.TimeTable.data() + i; // linijka rozkładu
 
                 bool vmaxchange { true };
                 if( i > table.StationStart ) {
@@ -720,7 +720,7 @@ debug_panel::render() {
                 avlports.push_back(port.c_str());
             }
             ImGui::Combo("Port", &UartStatus.selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
-            ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list, static_cast<int>(uart_baudrates_list_num));
+            ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list.data(), static_cast<int>(uart_baudrates_list_num));
             ImGui::Checkbox("Enabled", &UartStatus.enabled);
         }
 #endif

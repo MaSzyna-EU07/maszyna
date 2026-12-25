@@ -100,7 +100,7 @@ bool grade_line(request const &Asked, profile::line &Line)
 	auto const &Grading{Asked.grades};
 	auto const none{std::numeric_limits<double>::quiet_NaN()};
 	std::vector chainages{0.0};
-	std::vector<double> ground{none};
+	std::vector ground{none};
 	chainages.insert(chainages.end(), Asked.chainages.begin(), Asked.chainages.end());
 	ground.insert(ground.end(), Asked.targets.begin(), Asked.targets.end());
 	chainages.push_back(Total);
