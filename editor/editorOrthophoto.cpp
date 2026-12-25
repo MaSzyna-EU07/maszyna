@@ -125,6 +125,37 @@ std::string wms_url(tile_request const &Request, bool Hires, int Pixels, bool Pn
 	return url;
 }
 
+void moveOldCache(fs::path const &Root)
+{
+	auto const old{user_config_path(".cache")};
+	std::error_code ec;
+	if (old.empty() || false == fs::exists(old, ec))
+		return;
+	std::vector<fs::path> products;
+	for (auto const &entry : fs::directory_iterator(old / "geoportal", ec))
+	{
+		auto const name{entry.path().filename().string()};
+		if (entry.is_directory(ec) && (name.rfind("sr_", 0) == 0 || name.rfind("hr_", 0) == 0))
+			products.push_back(entry.path());
+	}
+	if (false == products.empty() && false == fs::exists(Root, ec))
+	{
+		fs::create_directories(Root, ec);
+		std::size_t count{0};
+		for (auto const &product : products)
+		{
+			fs::rename(product, Root / product.filename(), ec);
+			count += ec ? 0 : 1;
+		}
+		auto const path{Root.u8string()};
+		WriteLog(std::format("Editor orthophoto: {} products of the orthophoto moved to {}", count, std::string(path.begin(), path.end())));
+	}
+	// only what the editor kept there; the folder itself where nothing else is left in it
+	fs::remove_all(old / "geoportal", ec);
+	if (fs::is_empty(old, ec) && !ec)
+		fs::remove(old, ec);
+}
+
 // among the files kept to be fetched again faster, which don't roam with the profile. The orthophoto an older editor kept with the
 // settings, the standard and the 4K imagery of each year, is moved there once, as the first tile is asked for; whatever else it
 // kept there, the base maps of old among it, is deleted, and so is the orthophoto where it can't be moved or the new place has its own
@@ -134,35 +165,7 @@ fs::path cache_root()
 	if (root.empty())
 		root = fs::path{".cache"} / "geoportal";
 	static std::once_flag moved;
-	std::call_once(moved, [&root]() {
-		auto const old{user_config_path(".cache")};
-		std::error_code ec;
-		if (old.empty() || false == fs::exists(old, ec))
-			return;
-		std::vector<fs::path> products;
-		for (auto const &entry : fs::directory_iterator(old / "geoportal", ec))
-		{
-			auto const name{entry.path().filename().string()};
-			if (entry.is_directory(ec) && (name.rfind("sr_", 0) == 0 || name.rfind("hr_", 0) == 0))
-				products.push_back(entry.path());
-		}
-		if (false == products.empty() && false == fs::exists(root, ec))
-		{
-			fs::create_directories(root, ec);
-			std::size_t count{0};
-			for (auto const &product : products)
-			{
-				fs::rename(product, root / product.filename(), ec);
-				count += ec ? 0 : 1;
-			}
-			auto const path{root.u8string()};
-			WriteLog(std::format("Editor orthophoto: {} products of the orthophoto moved to {}", count, std::string(path.begin(), path.end())));
-		}
-		// only what the editor kept there; the folder itself where nothing else is left in it
-		fs::remove_all(old / "geoportal", ec);
-		if (fs::is_empty(old, ec) && !ec)
-			fs::remove(old, ec);
-	});
+	std::call_once(moved, [&root]() { moveOldCache(root); });
 	return root;
 }
 
@@ -1890,10 +1893,8 @@ void editor_orthophoto::take_results(double const Now)
 		result done;
 		{
 			std::scoped_lock lock(m_mutex);
-			if (m_done.empty())
-				break;
 			// a 4K tile only in a frame of its own: two in one frame would stall it twice as long
-			if (uploaded > 0 && m_done.front().pixels.size() > upload_budget)
+			if (m_done.empty() || (uploaded > 0 && m_done.front().pixels.size() > upload_budget))
 				break;
 			done = std::move(m_done.front());
 			m_done.pop_front();

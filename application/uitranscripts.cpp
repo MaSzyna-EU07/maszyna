@@ -15,7 +15,7 @@ TTranscripts::AddLine( std::string_view txt, float show, float hide, bool it ) {
 
     if( show == hide ) { return; } // komentarz jest ignorowany
 
-    // TODO: replace the timeangledeg mess with regular time points math
+    // GE#718: replace the timeangledeg mess with regular time points math
     show = static_cast<float>(Global.fTimeAngleDeg + show / 240.0); // jeśli doba to 360, to 1s będzie równe 1/240
     hide = static_cast<float>(Global.fTimeAngleDeg + hide / 240.0);
 
