@@ -37,16 +37,17 @@ namespace network
 		virtual void send_messages(const std::vector<std::shared_ptr<message>> &messages) = 0;
 
 		explicit connection(bool client = false, size_t counter = 0);
-		void set_handler(std::function<void(const message &msg)> handler);
+		void set_handler(std::function<void(const message &msg)> const &handler);
 
 		virtual void disconnect() = 0;
 
-		enum peer_state {
+		enum class peer_state {
 			AWAITING_HELLO,
 			CATCHING_UP,
 			ACTIVE,
 			DEAD
 		};
+		using enum peer_state;
 		peer_state state;
 		// whether the server takes the commands of the peer: once its hello was answered, until it's dropped
 		bool accepted() const {
@@ -123,7 +124,6 @@ namespace network
 	};
 
     // HACK: static initialization order fiasco fix
-//	extern std::unordered_map<std::string, backend_manager*> backend_list;
     using backend_list_t = std::unordered_map<std::string, backend_manager*, transparent_string_hash, std::equal_to<>>;
     backend_list_t& backend_list();
 }

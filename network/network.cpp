@@ -10,7 +10,8 @@
 #include <cmath>
 #include <format>
 
-std::uint32_t const EU07_NETWORK_VERSION = 2;
+// raised when the numbers of the commands (input/command.h) or the layout of a message change
+std::uint32_t const EU07_NETWORK_VERSION = 3;
 
 namespace network {
 
@@ -47,7 +48,7 @@ void network::connection::disconnect() {
 	state = DEAD;
 }
 
-void network::connection::set_handler(std::function<void (const message &)> handler) {
+void network::connection::set_handler(std::function<void (const message &)> const &handler) {
 	message_handler = handler;
 }
 

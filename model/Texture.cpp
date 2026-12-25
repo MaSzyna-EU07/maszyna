@@ -31,9 +31,12 @@ http://mozilla.org/MPL/2.0/.
 #include "stb/stb_image.h"
 #include "utilities/winheaders.h"
 
+#include <array>
 #include <bit>
+#include <cstddef>
 #include <format>
 #include <span>
+#include <string_view>
 #include <utility>
 
 #define EU07_DEFERRED_TEXTURE_UPLOAD
@@ -64,14 +67,16 @@ struct texture_request {
         bool decoded { false };
         std::string traits;
         int maxsize { 0 }; // maxtexturesize when the texture was described
-    } tga;
+    };
+    tga_source tga;
     // handed to the workers (texture_source::prefetch()), and when: the main thread only
     struct submission {
         bool submitted { false };
         std::chrono::steady_clock::time_point time;
         bool ahead { false }; // read ahead of the camera, which was at the origin then
         glm::dvec3 origin { 0.0 };
-    } submit;
+    };
+    submission submit;
     // results, written by the thread reading the data
     std::vector<unsigned char> data;
     // every texel passes the alpha test of the shadow maps: checked by the worker threads, not by a thread waiting for the data
@@ -299,9 +304,9 @@ private:
 
         if( Request.flip ) {
             auto *mipmap = (char *)&Request.data[ 0 ];
-            int mapcount = Request.mapcount,
-                width = Request.width,
-                height = Request.height;
+            int mapcount = Request.mapcount;
+            int width = Request.width;
+            int height = Request.height;
             while( mapcount ) {
                 if( Request.fourcc == FOURCC_DXT1 )
                     flip_s3tc::flip_dxt1_image( mipmap, width, height );
@@ -341,7 +346,7 @@ std::uint32_t bc7_bits( unsigned char const *Block, int const Offset, int const 
     std::uint32_t result { 0 };
     for( int bit = 0; bit < Count; ++bit ) {
         auto const idx { Offset + bit };
-        result |= ( ( Block[ idx >> 3 ] >> ( idx & 7 ) ) & 1u ) << bit;
+        result |= std::to_integer<std::uint32_t>( ( std::byte { Block[ idx >> 3 ] } >> ( idx & 7 ) ) & std::byte { 1 } ) << bit;
     }
     return result; }
 
@@ -358,10 +363,8 @@ bool bc7_block_has_alpha( unsigned char const *Block ) {
         // reserved mode, decodes to transparent black
         return true;
     }
-    int mode { 0 };
-    while( ( Block[ 0 ] & ( 1 << mode ) ) == 0 ) {
-        ++mode;
-    }
+    // the number of the mode is that of the lowest bit set
+    auto const mode { std::countr_zero( Block[ 0 ] ) };
     switch( mode ) {
         case 4:
         case 5: {
@@ -415,10 +418,12 @@ GLint bc7_components( std::istream &File, std::streamoff const Start, std::size_
     // up to 256x256, small enough to read quickly while translucent areas a few texels wide still show in it
     auto const blocks = [ & ]() { return static_cast<std::size_t>( ( Width + 3 ) / 4 ) * ( ( Height + 3 ) / 4 ); };
     std::size_t offset { 0 };
-    for( unsigned int level = 1; ( level < Mapcount ) && ( std::max( Width, Height ) > 256 ); ++level ) {
+    unsigned int level { 1 };
+    while( ( level < Mapcount ) && ( std::max( Width, Height ) > 256 ) ) {
         offset += blocks() * 16;
         Width = std::max( Width / 2, 1u );
         Height = std::max( Height / 2, 1u );
+        ++level;
     }
     std::vector<unsigned char> probe( blocks() * 16 );
     if( offset + probe.size() > Datasize ) {
@@ -706,10 +711,8 @@ texture_source::load() {
 
         // verify texture size. the textures the engine makes itself are only stubs here, their size is no fault of the data
         auto const enginemade { type == "internalsrc:" };
-        if( clamp_power_of_two(data_width) != data_width || clamp_power_of_two(data_height) != data_height ) {
-            if( name != "logo" && false == enginemade ) {
-                WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't powers of 2", logtype::texture );
-            }
+        if( name != "logo" && false == enginemade && ( clamp_power_of_two(data_width) != data_width || clamp_power_of_two(data_height) != data_height ) ) {
+            WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't powers of 2", logtype::texture );
         }
         if( false == enginemade && ( quantize(data_width, 4u) != data_width || quantize(data_height, 4u) != data_height ) ) {
             WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't multiples of 4", logtype::texture );
@@ -746,7 +749,7 @@ void texture_source::load_STBI()
 
 	data.resize(x * y * 4);
 	memcpy(&data[0], image, data.size());
-    free(image);
+    stbi_image_free(image);
 
 	data_format = GL_RGBA;
 	data_components = n == 4 ? GL_RGBA : GL_RGB;
@@ -776,8 +779,8 @@ texture_source::make_from_memory(size_t width, size_t height, const uint8_t *raw
 {
     release();
 
-    data_width = width;
-    data_height = height;
+    data_width = static_cast<unsigned int>(width);
+    data_height = static_cast<unsigned int>(height);
     data.resize(data_width * data_height * 4);
     memcpy(data.data(), raw, data.size());
 
@@ -798,8 +801,8 @@ void opengl_texture::update_from_memory(size_t width, size_t height, const uint8
 	}
 	if (id == invalid_id) // NOSONAR
 	{
-		data_width = width;
-		data_height = height;
+		data_width = static_cast<unsigned int>(width);
+		data_height = static_cast<unsigned int>(height);
 		data_format = GL_SRGB8_ALPHA8;
 		data_components = GL_RGBA;
 		glGenTextures(1, &id);
@@ -1028,12 +1031,11 @@ texture_source::load_DDS() {
     auto filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
     file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
 
-    char filecode[5];
-    file.read(filecode, 4);
+    std::array<char, 4> filecode {};
+    file.read(filecode.data(), filecode.size());
     filesize -= 4;
-    filecode[4] = 0;
 
-    if( filecode != std::string( "DDS " ) )
+    if( std::string_view( filecode.data(), filecode.size() ) != "DDS " )
     {
         data_state = resource_state::failed;
         return;
@@ -1148,12 +1150,11 @@ texture_source::load_DDS() {
     if( Global.dds_upper_origin && ( false == flip ) ) {
         WriteLog( "Warning: BC7 texture \"" + name + "\" can't be flipped for ddsupperorigin, it's loaded as stored", logtype::texture );
     }
+    GLint const dxtcomponents { ddsd.ddpfPixelFormat.dwFourCC == FOURCC_DXT1 ? GL_RGB : GL_RGBA };
     GLint const components { (
         data_format == GL_COMPRESSED_RGBA_BPTC_UNORM ?
             bc7_components( file, static_cast<std::streamoff>( file.tellg() ) + offset, datasize, data_width, data_height, data_mapcount, alphamode ) :
-        ddsd.ddpfPixelFormat.dwFourCC == FOURCC_DXT1 ?
-            GL_RGB :
-            GL_RGBA ) };
+            dxtcomponents ) };
 
     if( true == describedOnly ) {
         data_components = components;
@@ -1251,19 +1252,18 @@ texture_source::load_TEX() {
 
     std::ifstream file( FileOnDisk( name + type ), std::ios::binary ); file.unsetf( std::ios::skipws );
 
-    char head[ 5 ];
-    file.read( head, 4 );
-    head[ 4 ] = 0;
+    std::array<char, 5> head {}; // null-terminated
+    file.read( head.data(), 4 );
 
     bool hasalpha;
-    if( std::string( "RGB " ) == head ) {
+    if( std::string_view( "RGB " ) == head.data() ) {
         hasalpha = false;
     }
-    else if( std::string( "RGBA" ) == head ) {
+    else if( std::string_view( "RGBA" ) == head.data() ) {
         hasalpha = true;
     }
     else {
-        ErrorLog( "Bad texture: unrecognized TEX texture sub-format: " + std::string(head), logtype::texture );
+        ErrorLog( "Bad texture: unrecognized TEX texture sub-format: " + std::string(head.data()), logtype::texture );
         data_state = resource_state::failed;
         return;
     }
@@ -1448,22 +1448,23 @@ opengl_texture::create( bool const Static ) {
 
 			    case 's': { wrap_mode_s = GL_CLAMP_TO_EDGE; break; }
 			    case 't': { wrap_mode_t = GL_CLAMP_TO_EDGE; break; }
+			    default: { break; } // the other traits aren't about the wrapping
             }
         }
 
         // upload texture data
-        int dataoffset = 0,
-            datasize = 0,
-            datawidth = data_width,
-            dataheight = data_height;
+        int dataoffset = 0;
+        int datasize = 0;
+        int datawidth = data_width;
+        int dataheight = data_height;
         if (is_rendertarget)
         {
             if (data_components == GL_DEPTH_COMPONENT)
             {
                 wrap_mode_s = GL_CLAMP_TO_BORDER;
                 wrap_mode_t = GL_CLAMP_TO_BORDER;
-                float borderColor[] = { 0.0f, 0.0f, 0.0f, 0.0f };
-                glTexParameterfv(target, GL_TEXTURE_BORDER_COLOR, borderColor);
+                std::array<float, 4> const borderColor { 0.0f, 0.0f, 0.0f, 0.0f };
+                glTexParameterfv(target, GL_TEXTURE_BORDER_COLOR, borderColor.data());
 			}
             glTexParameteri( target, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
             glTexParameteri( target, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
@@ -1960,17 +1961,17 @@ texture_manager::bind( std::size_t const Unit, texture_handle const Texture ) {
 texture_source &
 texture_bank::mark_as_used(const texture_handle Texture) {
 
-    auto &pair = m_textures[ Texture ];
-    pair.second = m_garbagecollector.timestamp();
-    return *pair.first;
+    auto &[ texture, timestamp ] = m_textures[ Texture ];
+    timestamp = m_garbagecollector.timestamp();
+    return *texture;
 }
 
 void
 texture_bank::delete_textures() {
-    for( auto const &texture : m_textures ) {
+    for( auto const &[ texture, timestamp ] : m_textures ) {
         // usunięcie wszyskich tekstur (bez usuwania struktury)
-        texture.first->destroy();
-        delete texture.first;
+        texture->destroy();
+        delete texture;
     }
     m_textures.clear();
 }
@@ -2047,9 +2048,9 @@ texture_bank::unload( texture_handle const Texture ) {
      || ( Texture >= static_cast<texture_handle>( m_textures.size() ) ) ) {
         return;
     }
-    auto const &record { m_textures[ Texture ] };
-    auto &texture { *record.first };
-    if( ( record.second != resource_timestamp() )
+    auto const &[ source, timestamp ] { m_textures[ Texture ] };
+    auto &texture { *source };
+    if( ( timestamp != resource_timestamp() )
      || ( true == texture.busy() ) // another thread of the renderer makes it
      || ( ( true == texture.resident() ) && ( texture.get_id() == 0 ) ) // failed to load
      || ( true == texture.is_static )
@@ -2095,8 +2096,8 @@ texture_bank::release_unneeded() {
          || ( m_releasescantime - needed < delay ) ) {
             continue;
         }
-        auto &record { m_textures[ index ] };
-        auto &texture { *record.first };
+        auto const &[ source, timestamp ] { m_textures[ index ] };
+        auto &texture { *source };
         if( ( false == texture.resident() )
          || ( texture.get_id() == 0 )
          || ( true == texture.is_static )
@@ -2105,7 +2106,7 @@ texture_bank::release_unneeded() {
          || ( texture.type == "internalsrc:" ) ) {
             continue;
         }
-        if( m_releasescantime - record.second < delay ) {
+        if( m_releasescantime - timestamp < delay ) {
             // drawn lately, the texture is also used by something else than far vehicles
             continue;
         }
@@ -2142,20 +2143,20 @@ texture_bank::memory_data
 texture_bank::memory() const {
 
     memory_data result;
-    for( auto const &texture : m_textures ) {
-        if( texture.first == nullptr ) { continue; }
+    for( auto const &[ texture, timestamp ] : m_textures ) {
+        if( texture == nullptr ) { continue; }
         // made by another thread at the moment
-        if( texture.first->busy() ) { continue; }
-        if( false == texture.first->data.empty() ) {
+        if( texture->busy() ) { continue; }
+        if( false == texture->data.empty() ) {
             ++result.cpu.count;
-            result.cpu.bytes += memory_of( texture.first->data );
+            result.cpu.bytes += memory_of( texture->data );
         }
-        if( true == texture.first->resident() ) {
+        if( true == texture->resident() ) {
             ++result.gpu.count;
-            result.gpu.bytes += static_cast<std::uint64_t>( texture.first->size ) * 1024;
+            result.gpu.bytes += static_cast<std::uint64_t>( texture->size ) * 1024;
         }
-        if( texture.first->request != nullptr ) {
-            auto const &request { *texture.first->request };
+        if( texture->request != nullptr ) {
+            auto const &request { *texture->request };
             if( false == request.submit.submitted ) {
                 ++result.waiting;
             }
@@ -2189,12 +2190,12 @@ texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, gl
 
     auto const now { std::chrono::steady_clock::now() };
     std::size_t count { 0 };
-    for( auto const &texture : m_textures ) {
-        if( ( texture.first == nullptr )
-         || ( texture.first->request == nullptr ) ) {
+    for( auto const &[ texture, timestamp ] : m_textures ) {
+        if( ( texture == nullptr )
+         || ( texture->request == nullptr ) ) {
             continue;
         }
-        auto &request { *texture.first->request };
+        auto &request { *texture->request };
         if( false == request.submit.submitted ) {
             continue;
         }
@@ -2222,35 +2223,28 @@ texture_bank::info() const {
     std::size_t readytexturesize{ 0 };
 #endif
 
-    for( auto const& texture : m_textures ) {
+    for( auto const &[ texture, timestamp ] : m_textures ) {
 
-        if( texture.first->busy() ) {
+        if( texture->busy() ) {
             // made by another thread at the moment, counted once it's done
             continue;
         }
-        totaltexturesize += texture.first->size;
+        totaltexturesize += texture->size;
 #ifdef EU07_DEFERRED_TEXTURE_UPLOAD
 
-        if( texture.first->is_ready ) {
+        if( texture->is_ready ) {
 
             ++readytexturecount;
-            readytexturesize += texture.first->size;
+            readytexturesize += texture->size;
         }
 #endif
     }
 
-    return
-        "textures: "
+    std::string invram;
 #ifdef EU07_DEFERRED_TEXTURE_UPLOAD
-        + std::to_string( readytexturecount )
-        + " ("
-        + to_string( readytexturesize / 1024.0f, 2 ) + " mb)"
-        + " in vram, "
+    invram = std::format( "{} ({:.2f} mb) in vram, ", readytexturecount, static_cast<float>( readytexturesize ) / 1024.0f );
 #endif
-        + std::to_string( totaltexturecount )
-        + " ("
-        + to_string( totaltexturesize / 1024.0f, 2 ) + " mb)"
-        + " total";
+    return std::format( "textures: {}{} ({:.2f} mb) total", invram, totaltexturecount, static_cast<float>( totaltexturesize ) / 1024.0f );
 }
 
 // checks whether specified texture is in the texture bank. returns texture id, or npos.
@@ -2267,7 +2261,7 @@ texture_bank::find_in_databank( std::string const &Texturename, std::string_view
 
     for( auto const &filename : filenames ) {
         if( auto const lookup { m_texturemappings.find( filename, Traits ) }; lookup.has_value() ) {
-            return *lookup;
+            return static_cast<texture_handle>( *lookup );
         }
     }
     // all lookups failed
