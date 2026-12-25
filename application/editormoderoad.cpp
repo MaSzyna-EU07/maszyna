@@ -3389,6 +3389,7 @@ void editor_mode::render_road_context()
 		auto style{*m_road_style};
 		style.axis = layout.axis;
 		style.taper = layout.taper;
+		style.roundabout = layout.roundabout; // its part in the traffic, not its layout
 		tool.settings = style;
 		road_apply();
 	}
@@ -3434,11 +3435,14 @@ void editor_mode::render_road_context()
 	}
 	ImGui::Separator();
 	if (ui::command_menu_item(editor_commands::command::roads_split, editable))
+	{
+		tool.mouse = context.ground; // update_road_tool() has moved it to what's under the entry
 		road_split();
+	}
 	if (ui::command_menu_item(editor_commands::command::roads_profile, true))
 		road_profile_window_toggle();
 	if (ImGui::MenuItem(STR_C("Terrain to the road")))
-		road_terrain(false);
+		road_lead_selected(); // this road only, also with all the roads chosen in the window
 	item_tooltip("The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside");
 	if (ImGui::MenuItem(STR_C("Build from here")))
 	{

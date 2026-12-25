@@ -1455,9 +1455,9 @@ void editor_ui::island_heading(char const *Kind, char const *Name, bool *const O
 
 void editor_ui::render_inspector()
 {
-	auto const island{place_island(island::inspector)};
 	if (false == m_inspectoropen)
 		return;
+	auto const island{place_island(island::inspector)};
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(420, 480), ImGuiCond_FirstUseEver);
 	if (auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Inspector")) + "###inspector").c_str(), island ? nullptr : &m_inspectoropen, flags))

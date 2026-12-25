@@ -1935,6 +1935,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int m_track_event_edit_list{-1};
 	std::size_t m_track_event_edit_index{0};
 	std::array<char, 128> m_track_event_edit{};
+	std::string m_track_event_edit_name; // as it was when the rename started
 	bool m_track_event_edit_focus{false};
 	int m_track_event_list{0};
 	std::string m_track_events_missing;

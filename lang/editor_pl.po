@@ -27162,8 +27162,8 @@ msgstr "Problemy przy wczytywaniu (%zu)"
 msgid "The model %s couldn't be read"
 msgstr "Nie udało się wczytać modelu %s"
 
-msgid "An event name has letters, digits and _ - : + . ( ) only, and isn't a number alone"
-msgstr "Nazwa eventu składa się z liter, cyfr i znaków _ - : + . ( ), i nie jest samą liczbą"
+msgid "An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"
+msgstr "Nazwa eventu to jedno słowo: bez spacji, ; , | i cudzysłowów, bez // i /*, i nie sama liczba"
 
 msgid "Close the window; it comes back from View > Interface"
 msgstr "Zamyka okno; wraca z menu Widok > Interfejs"

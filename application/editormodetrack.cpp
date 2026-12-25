@@ -1744,21 +1744,20 @@ void editor_mode::path_events_changed(TTrack *track, editor_track::state const &
 	track->mark_dirty();
 }
 
-// an event of the list of the path; true when it was taken off
 namespace
 {
-// what the names of the events in the sceneries are made of: letters, digits and _ - : + . ( ). A name isn't a number alone, and
-// holds no white space and no other sign, which the scenery files couldn't tell from their own syntax
+// a name the reader of the scenery takes as one word: no white space, no separator of words or of event lists, no quote and no
+// start of a comment; and not a number alone. The sceneries use many other signs, such as # > < [ ] = @ }
 bool valid_event_name(std::string_view const Name)
 {
-	if (Name.empty())
-		return false;
-	auto const plain = [](char const Sign) { return std::isalnum(static_cast<unsigned char>(Sign)) != 0 && static_cast<unsigned char>(Sign) < 128; };
-	auto const allowed = [&](char const Sign) { return plain(Sign) || std::string_view{"_-:+.()"}.find(Sign) != std::string_view::npos; };
-	return std::ranges::all_of(Name, allowed) && std::ranges::any_of(Name, [](char const Sign) { return std::isdigit(static_cast<unsigned char>(Sign)) == 0; });
+	auto const splits = [](char const Sign) { return std::isspace(static_cast<unsigned char>(Sign)) != 0 || std::string_view{";,|\""}.find(Sign) != std::string_view::npos; };
+	auto const digit = [](char const Sign) { return std::isdigit(static_cast<unsigned char>(Sign)) != 0; };
+	return false == Name.empty() && std::ranges::none_of(Name, splits) && Name.find("//") == std::string_view::npos && Name.find("/*") == std::string_view::npos &&
+	       false == std::ranges::all_of(Name, digit);
 }
 } // namespace
 
+// an event of the list of the path; true when it was taken off
 bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before)
 {
 	auto &events{editor_track::events(*track, list)};
@@ -1775,12 +1774,17 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 	if (remove && editable_events)
 	{
 		events.erase(events.begin() + i);
+		if (m_track_event_edit_list == list)
+			m_track_event_edit_list = -1; // the rows below move up
 		editor_track::bind_events(*track, m_track_events_missing);
 		path_events_changed(track, before);
 		ImGui::PopID();
 		return true;
 	}
 	ImGui::SameLine();
+	// an undo can put another event in the row being renamed
+	if (m_track_event_edit_list == list && m_track_event_edit_index == i && eventName != m_track_event_edit_name)
+		m_track_event_edit_list = -1;
 	if (m_track_event_edit_list == list && m_track_event_edit_index == i)
 	{
 		// renamed in place: Enter keeps the new name, Esc leaves the old one
@@ -1797,13 +1801,18 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 		else if (entered)
 		{
 			m_track_event_edit_list = -1;
-			if (false == valid_event_name(m_track_event_edit.data()))
-				ui()->set_status(STR_C("An event name has letters, digits and _ - : + . ( ) only, and isn't a number alone"), true);
-			else if (editable_events && eventName != m_track_event_edit.data())
+			if (eventName != m_track_event_edit.data())
 			{
-				events[i].first = m_track_event_edit.data();
-				editor_track::bind_events(*track, m_track_events_missing);
-				path_events_changed(track, before);
+				if (false == valid_event_name(m_track_event_edit.data()))
+					ui()->set_status(STR_C("An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"), true);
+				else if (false == editable_events)
+					ui()->set_status(STR_C("The events can't change while vehicles stand on the path"), true);
+				else
+				{
+					events[i].first = m_track_event_edit.data();
+					editor_track::bind_events(*track, m_track_events_missing);
+					path_events_changed(track, before);
+				}
 			}
 		}
 		ImGui::PopID();
@@ -1811,10 +1820,16 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 	}
 	if (ImGui::SmallButton("E"))
 	{
-		m_track_event_edit_list = list;
-		m_track_event_edit_index = i;
-		m_track_event_edit_focus = true;
-		std::snprintf(m_track_event_edit.data(), m_track_event_edit.size(), "%s", eventName.c_str());
+		if (editable_events)
+		{
+			m_track_event_edit_list = list;
+			m_track_event_edit_index = i;
+			m_track_event_edit_name = eventName;
+			m_track_event_edit_focus = true;
+			std::snprintf(m_track_event_edit.data(), m_track_event_edit.size(), "%s", eventName.c_str());
+		}
+		else
+			ui()->set_status(STR_C("The events can't change while vehicles stand on the path"), true);
 	}
 	item_tooltip("Changes the name of this event; not while vehicles stand on the path");
 	ImGui::SameLine();
@@ -1876,7 +1891,7 @@ void editor_mode::render_path_events(TTrack &Track, bool const Bare)
 	{
 		if (false == valid_event_name(m_track_event.data()))
 		{
-			ui()->set_status(STR_C("An event name has letters, digits and _ - : + . ( ) only, and isn't a number alone"), true);
+			ui()->set_status(STR_C("An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"), true);
 		}
 		else if (false == editable_events)
 		{
