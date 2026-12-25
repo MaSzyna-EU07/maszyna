@@ -621,6 +621,7 @@ extern command_queue Commands;
 // TODO: add name to command map, and wrap these two into helper object
 extern commanddescription_sequence const Commands_descriptions;
 
+// the commands by their names, for the screens of the cab and the diagnostic channel
 extern std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap;
 }
 
