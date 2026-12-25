@@ -10,8 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 #include "model/Texture.h"
 #include "widgets/popup.h"
+#include "application/uistyle.h"
 
 // GuiLayer -- basic user interface class. draws requested information on top of openGL screen
 
@@ -22,8 +24,8 @@ public:
     ui_panel( std::string Identifier, bool Isopen );
 	virtual ~ui_panel() = default;
 // methods
-    virtual void update() {}
-	virtual void on_window_resize(int w, int h) {}
+    virtual void update() { /* nothing by default: a layer overrides it */ }
+	virtual void on_window_resize(int w, int h) { /* nothing by default: a layer overrides it */ }
 	virtual void render();
 	virtual void render_contents();
     // temporary  access
@@ -45,7 +47,7 @@ public:
 	int window_flags = -1;
 	bool no_title_bar = false;
 
-	const std::string& name() { return m_name; }
+	const std::string& name() const { return m_name; }
 	void register_popup(std::unique_ptr<ui::popup> &&popup);
 
 protected:
@@ -82,13 +84,13 @@ public:
 	// 2 and 3 the light and the dark ones of the editor with rounded, padded elements and a colour of the work mode
 	static void imgui_colors(int const Palette);
 	// the palettes drawn with rounded, padded elements and an accent given by the ui, see accent()
-	static bool rounded_palette(int const Palette) { return Palette == 2 || Palette == 3; }
+	static bool rounded_palette(int const Palette) { return ui_style::Rounded(Palette); }
 	static bool rounded() { return rounded_palette(m_palette); }
 
     // assign texturing hardware unit
     static void set_unit( GLint const Textureunit ) { m_textureunit = GL_TEXTURE0 + Textureunit; }
     static void shutdown();
-	virtual void showDebugUI() {};
+	virtual void showDebugUI() { /* nothing by default: a layer overrides it */ };
     // potentially processes provided input key. returns: true if the input was processed, false otherwise
     virtual bool on_key( int Key, int Action );
     // potentially processes provided mouse movement. returns: true if the input was processed, false otherwise
@@ -112,11 +114,11 @@ public:
 	static void draw_cursor( bool Draw );
 	static bool drawn_cursor() { return m_drawcursor; }
 	// loading
-	void set_progress(std::string const &Text);
+	void set_progress(std::string_view const Text);
 	void set_progress(float progress, float subtaskprogress);
 	// sets the ui background texture, if any
 	void set_background( std::string const &Filename = "" );
-    void set_tooltip( std::string const &Tooltip ) { m_tooltip = Tooltip; }
+    void set_tooltip( std::string_view const Tooltip ) { m_tooltip = Tooltip; }
     void clear_panels();
     void add_external_panel( ui_panel *Panel ) { m_panels.emplace_back( Panel ); }
 	void add_owned_panel( ui_panel *Panel );
@@ -137,6 +139,9 @@ public:
 	static ImFont *font_default;
 	static ImFont *font_mono;
 	static ImFont *font_loading;
+	// the serif fonts of the timetable card, none without their files
+	static ImFont *font_card;
+	static ImFont *font_card_bold;
 	// bigger and bold, for headings like the fields of work of the editor; nullptr if the font isn't there
 	static ImFont *font_bold;
 
@@ -150,9 +155,9 @@ protected:
 
    virtual void render_menu_contents();
 	// items of the windows menu which belong to the ui of a mode, after the common ones
-	virtual void render_windows_menu() {}
+	virtual void render_windows_menu() { /* nothing by default: a layer overrides it */ }
 	// items of the tools menu which belong to the ui of a mode, after the common ones
-	virtual void render_tools_menu() {}
+	virtual void render_tools_menu() { /* nothing by default: a layer overrides it */ }
 	// colours this ui is drawn in, see imgui_colors()
 	virtual int palette() const
 	{
@@ -166,6 +171,13 @@ protected:
 	static int m_palette; // colours set at the moment
 	static int m_accent; // accent set at the moment
    ui_log_panel m_logpanel { "Log", true };
+	// the question whether to quit (F10) asked, or taken back
+	void toggle_quit() { m_quit_active = false == m_quit_active; }
+	bool quit_asked() const { return m_quit_active; }
+	// the entries of the windows menu for those who work on the simulator, in the debug mode only: the ImGui demo, the debug windows of the renderer
+	void render_debug_windows_entries();
+	// the entry of the windows menu of the editor for the window of the nodes registered in the scene
+	void render_hierarchy_entry();
 	bool m_suppress_menu = false; // if `true`, the menu at the top of the window will not be present
 	bool m_menu_always = false; // if `true`, the menu is shown all the time, not only when the mouse is at the top of the window
 	int m_dockspaceframe{-1}; // frame the dockspace was last submitted in
@@ -177,14 +189,14 @@ protected:
  private:
 // methods
 	// render() subclass details
-   virtual void render_() {}
+   virtual void render_() { /* nothing by default: a layer overrides it */ }
 	// called before the frame of imgui starts, once its colours are set: the settings of imgui can be loaded there
-	virtual void before_frame() {}
+	virtual void before_frame() { /* nothing by default: a layer overrides it */ }
 	// submitted right after the start of the frame, before any window that may be docked in it
-	virtual void render_dockspace() {}
+	virtual void render_dockspace() { /* nothing by default: a layer overrides it */ }
     // draws background quad with specified earlier texture
-    void render_background();
-    void render_tooltip();
+    void render_background() const;
+    void render_tooltip() const;
 	void render_panels();
 	void render_menu();
 	void render_quit_widget();

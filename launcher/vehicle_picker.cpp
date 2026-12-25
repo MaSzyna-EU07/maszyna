@@ -1,10 +1,9 @@
 #include "stdafx.h"
 #include "launcher/vehicle_picker.h"
-#include "rendering/renderer.h"
-#include "utilities/translation.h"
+#include "utilities/utilities.h"
 
 ui::vehiclepicker_panel::vehiclepicker_panel()
-    : ui_panel(STR("Select vehicle"), false), placeholder_mini("textures/mini/other")
+    : ui_panel(STR("Select vehicle"), false)
 {
 	bank.scan_textures();
 }
@@ -16,14 +15,13 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
 
 	if (ImGui::BeginChild("box1")) {
-		for (auto const &e : type_names) {
+		for (auto const &[type, name] : type_names) {
 			deferred_image *image = nullptr;
-			auto it = bank.category_icons.find(e.first);
-			if (it != bank.category_icons.end())
+			if (auto it = bank.category_icons.find(type); it != bank.category_icons.end())
 				image = &it->second;
 
-			if (selectable_image(Translations.lookup_s(e.second).c_str(), e.first == selected_type, image))
-				selected_type = e.first;
+			if (selectable_image(Translations.lookup_s(name).c_str(), type == selected_type, image))
+				selected_type = type;
 		}
 	}
 	ImGui::EndChild();
@@ -42,14 +40,12 @@ void ui::vehiclepicker_panel::render_contents()
 	if (display_by_groups) {
 		std::vector<const std::string*> model_list;
 
-		for (auto const &kv : bank.group_map) {
-			const std::string &group = kv.first;
-
+		for (auto const &[group, vehicles] : bank.group_map) {
 			bool model_added = false;
 			bool can_break = false;
 			bool map_sel_eq = selected_group && group == *selected_group;
 
-			for (auto const &vehicle : kv.second) {
+			for (auto const &vehicle : vehicles) {
 				if (vehicle->type != selected_type)
 					continue;
 
@@ -79,14 +75,13 @@ void ui::vehiclepicker_panel::render_contents()
 
 		if (ImGui::BeginChild("box2")) {
 			ImGuiListClipper clipper;
-			clipper.Begin(model_list.size());
+			clipper.Begin(static_cast<int>(model_list.size()));
 			while (clipper.Step())
 				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 					auto group = model_list[i];
 
 					deferred_image *image = nullptr;
-					auto it = bank.group_icons.find(*group);
-					if (it != bank.group_icons.end())
+					if (auto it = bank.group_icons.find(*group); it != bank.group_icons.end())
 						image = &it->second;
 
 					if (selectable_image(group->c_str(), group == selected_group, image))
@@ -97,24 +92,22 @@ void ui::vehiclepicker_panel::render_contents()
 	else {
 		std::vector<std::shared_ptr<const vehicle_desc>> model_list;
 
-		for (auto const &v : bank.vehicles) {
-			auto desc = v.second;
-
-			if (selected_type == desc->type && desc->matching_skinsets.size() > 0)
+		for (auto const &[path, desc] : bank.vehicles) {
+			if (selected_type == desc->type && !desc->matching_skinsets.empty())
 				model_list.push_back(desc);
 
 			if (selected_vehicle == desc && selected_type == desc->type) {
-				for (auto &skin : desc->matching_skinsets)
+				for (auto const &skin : desc->matching_skinsets)
 					skinset_list.push_back(skin.get());
 			}
 		}
 
 		if (ImGui::BeginChild("box2")) {
 			ImGuiListClipper clipper;
-			clipper.Begin(model_list.size());
+			clipper.Begin(static_cast<int>(model_list.size()));
 			while (clipper.Step())
 				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-					auto &desc = model_list[i];
+					auto const &desc = model_list[i];
 
 					deferred_image *image = nullptr;
 					for (auto const &skinset : desc->matching_skinsets) {
@@ -136,15 +129,12 @@ void ui::vehiclepicker_panel::render_contents()
 
 	ImGui::SetNextItemWidth(-1);
 	ImGui::InputText("##search", search_query.data(), search_query.size());
-	auto query_info = parse_search_query(search_query.data());
-	if (!query_info.empty())
-		skinset_list.erase(std::remove_if(skinset_list.begin(), skinset_list.end(),
-		                                  std::bind(&vehiclepicker_panel::skin_filter, this, std::placeholders::_1, query_info)),
-		                   skinset_list.end());
+	if (auto query_info = parse_search_query(search_query.data()); !query_info.empty())
+		std::erase_if(skinset_list, [this, &query_info](skin_set const *Skin) { return skin_filter(Skin, query_info); });
 
 	if (ImGui::BeginChild("box3")) {
 		ImGuiListClipper clipper;
-		clipper.Begin(skinset_list.size());
+		clipper.Begin(static_cast<int>(skinset_list.size()));
 		while (clipper.Step())
 			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 				auto skin = skinset_list[i];
@@ -153,8 +143,7 @@ void ui::vehiclepicker_panel::render_contents()
 				if (skin->meta && !skin->meta->name.empty() && skin->meta->name != "?")
 					label = skin->meta->name;
 
-				auto mini = skin->mini ? &skin->mini : &placeholder_mini;
-				if (selectable_image(label.c_str(), skin == selected_skinset, mini, skin))
+				if (auto mini = skin->mini ? &skin->mini : &placeholder_mini; selectable_image(label.c_str(), skin == selected_skinset, mini, skin))
 					selected_skinset = skin;
 
 				if (skin->meta && ImGui::IsItemHovered()) {
@@ -177,7 +166,7 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::PopStyleVar();
 }
 
-std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse_search_query(const std::string &str)
+std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse_search_query(const std::string &str) const
 {
 	std::vector<search_info> info_list;
 	std::istringstream query_stream(ToLower(str));
@@ -221,29 +210,33 @@ std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse
 	return info_list;
 }
 
-bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<search_info> &info_list)
+bool ui::vehiclepicker_panel::term_found(const skin_set *skin, const search_info &term)
+{
+	bool found = false;
+
+	if (term.mode == search_info::TEXT) {
+		if (skin->skin.find(term.text) != -1)
+			found = true;
+		else if (skin->meta && skin->meta->search_lowered.find(term.text) != -1)
+			found = true;
+	} else if (skin->meta && skin->meta->rev_year != -1) {
+		if (term.mode == search_info::YEAR_MIN && skin->meta->rev_year >= term.number)
+			found = true;
+		else if (term.mode == search_info::YEAR_MAX && skin->meta->rev_year <= term.number)
+			found = true;
+	}
+
+	return found;
+}
+
+bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<search_info> const &info_list) const
 {
 	bool any = false;
 	bool alternative_present = false;
 
 	for (auto const &term : info_list) {
 		alternative_present |= term.alternative;
-		bool found = false;
-
-		if (term.mode == search_info::TEXT) {
-			if (skin->skin.find(term.text) != -1)
-				found = true;
-			else if (skin->meta && skin->meta->search_lowered.find(term.text) != -1)
-				found = true;
-		} else if (skin->meta && skin->meta->rev_year != -1) {
-			if (term.mode == search_info::YEAR_MIN) {
-				if (skin->meta->rev_year >= term.number)
-					found = true;
-			} else if (term.mode == search_info::YEAR_MAX) {
-				if (skin->meta->rev_year <= term.number)
-					found = true;
-			}
-		}
+		bool found = term_found(skin, term);
 
 		if (term.negation)
 			found = !found;
@@ -258,7 +251,7 @@ bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<sear
 	return alternative_present ? !any : false;
 }
 
-bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable)
+bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable) const
 {
 	ImGui::PushID(pickable);
 
@@ -271,10 +264,9 @@ bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, 
 		return ret;
 	}
 
-	GLuint tex = image->get();
-	if (tex != deferred_image::invalid_id) {
-		glm::ivec2 size = image->size();
-		float width = 30.0f / size.y * size.x;
+	if (GLuint tex = image->get(); tex != deferred_image::invalid_id) {
+		glm::ivec2 innerSize = image->size();
+		float width = 30.0f / static_cast<float>(innerSize.y) * static_cast<float>(innerSize.x);
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - width);
 		ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(width, 30), ImVec2(0, 1), ImVec2(1, 0));
 

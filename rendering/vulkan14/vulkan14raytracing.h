@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14memory.h"
 #include "rendering/vulkan14/vulkan14geometry.h"
 
+#include <array>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -45,7 +46,7 @@ struct ray_draw
 	float glow{0.f}; // the light of its own
 	// a chunk of the heightmap terrain: its weights (two maps of four layers), its table of the layers (the ids of the images) and
 	// the texture array of the diffuse maps of the layers, shared by the chunks; placement: param[2] of its material
-	std::uint64_t terrain_weights[2]{0, 0};
+	std::array<std::uint64_t, 2> terrain_weights{0, 0};
 	std::uint64_t terrain_table{0};
 	std::uint64_t terrain_layers{0};
 	glm::vec4 placement{0.f};

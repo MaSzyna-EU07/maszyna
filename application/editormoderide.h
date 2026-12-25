@@ -65,6 +65,8 @@ class track_ride final : public editor_tool
 	// along the track, else it keeps looking where it did. False where it can't
 	bool enter(TTrack *Track, int const Path, glm::dvec3 const &Near, glm::dvec3 const &Look, bool const Orient);
 	void leave();
+	// the way at the next switch ahead, in turn (editor_commands::command::ride_way). returns: false if there is no ride
+	bool choose_way();
 	TTrack const *track() const { return m_place.track; }
 	// a key while riding; true when it was taken. Status is a message to show. The keys driving the ride are taken only with
 	// Driving, the right button held as it is to fly the camera; without it they're the editor's
@@ -86,6 +88,16 @@ class track_ride final : public editor_tool
 	int look_direction(glm::dvec3 const &Look) const;
 	void cycle_choice();
 	glm::dvec3 rail_point() const;
+	// the commands of selftest()
+	void selftest_report(char const *What) const;
+	void selftest_ride(std::istringstream &Words);
+	void selftest_walk(std::istringstream &Words);
+	void selftest_jump(std::istringstream &Words);
+	// the steps of advance()
+	void advance_place(double const dt);
+	void update_kilometrage();
+	void orient_camera(TCamera &Camera);
+	void glide_camera(TCamera &Camera, double const dt);
 
 	track_ride_walk::place m_place;
 	int m_direction{1}; // the growing distance (1) or the other way (-1), which is ahead

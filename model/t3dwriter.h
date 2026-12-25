@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <filesystem>
 #include <list>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +38,25 @@ double constexpr SelfIllumAlways{2.0};
 std::string_view constexpr LightOnName{"Light_On00"};
 std::string_view constexpr LightOffName{"Light_Off00"};
 
+// where a part stands and how it's turned, in the axes of the scenery: its own x along Along, its z along Up (made square
+// to Along), its y square to both. What's under it is in its axes
+struct Frame
+{
+	glm::dvec3 position{0.0};
+	glm::dvec3 along{1.0, 0.0, 0.0};
+	glm::dvec3 up{0.0, 1.0, 0.0};
+};
+
+// a model of the game taken into this one (an include line): its root under the part Parent, handed Parent and Args as
+// its parameters (p1) (p2)...; Parts names what it brings that lights of this model may be under (light_on01)
+struct Inclusion
+{
+	std::string file; // from the folder of the game (models/...), with its extension
+	std::string parent;
+	std::vector<std::string> args;
+	std::vector<std::string> parts;
+};
+
 struct MeshPart
 {
 	std::string name;
@@ -50,6 +70,9 @@ struct MeshPart
 	std::vector<glm::dvec3> points; // three a triangle, in the axes of the scenery
 	std::vector<glm::dvec3> normals; // one a point
 	std::vector<glm::vec2> uvs; // one a point
+	// a part placed and turned: it holds no points of its own (std::invalid_argument from Text()), only what's under it,
+	// a model taken in (Include())
+	std::optional<Frame> frame;
 };
 
 struct SpotLight
@@ -65,6 +88,10 @@ struct SpotLight
 	double farDecayRadius{100.0}; // metres
 	double maxDistance{-1.0};
 	double minDistance{0.0};
+	// the frame of the placed part it's under, through the parts a model taken in brings there (whose own transforms are
+	// the identity): the light is written in that frame, still given in the axes of the scenery. None: under parts that
+	// aren't placed
+	std::optional<Frame> within;
 };
 
 class Model
@@ -74,8 +101,15 @@ class Model
 	// yet is an error (std::invalid_argument), so the text lists every parent before its children. Asked for again, the
 	// mesh is the same one only with the same parent, material and colour; anything else is an error (std::invalid_argument)
 	MeshPart &Mesh(std::string_view Name, std::string_view Parent = {}, std::string_view Material = {}, glm::ivec3 const &Colour = {255, 255, 255});
-	// a light under a mesh made before (std::invalid_argument otherwise)
+	// a light under a mesh made before or a part a model taken in brings (std::invalid_argument otherwise)
 	void Light(SpotLight const &Spot);
+	// a model of the game taken in under a mesh made before (std::invalid_argument otherwise). In the text the models
+	// taken in come after the meshes and before the lights, so a light may be under a part of theirs
+	void Include(Inclusion const &Taken);
+	std::vector<Inclusion> const &Inclusions() const
+	{
+		return inclusionList;
+	}
 	std::list<MeshPart> const &Meshes() const
 	{
 		return meshList;
@@ -97,8 +131,11 @@ class Model
 	bool hasMesh(std::string_view Name) const;
 	bool hasChildren(std::string_view Name) const;
 
+	bool brought(std::string_view Name) const;
+
 	std::list<MeshPart> meshList; // a list: the parts handed out stay where they are as more are made
 	std::vector<SpotLight> lightList;
+	std::vector<Inclusion> inclusionList;
 };
 
 // a cone cut square to its axis: a round pole, a tube, a lamp body

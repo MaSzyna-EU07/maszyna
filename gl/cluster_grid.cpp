@@ -24,7 +24,7 @@ gl::cluster_grid::~cluster_grid()
 	}
 }
 
-void gl::cluster_grid::bind()
+void gl::cluster_grid::bind() const
 {
 	m_aabbs.bind_base();
 	m_ranges.bind_base();
@@ -92,7 +92,7 @@ void gl::cluster_grid::cull(program &cull_program)
 			glCreateBuffers(1, &slot.buffer);
 			glNamedBufferStorage(slot.buffer, sizeof(cluster_counters), nullptr, GL_CLIENT_STORAGE_BIT);
 		}
-		glCopyNamedBufferSubData(m_counters, slot.buffer, 0, 0, sizeof(cluster_counters));
+		glCopyNamedBufferSubData(m_counters.Handle(), slot.buffer, 0, 0, sizeof(cluster_counters));
 		slot.copied = std::make_unique<fence>();
 		++m_readback_used;
 	}

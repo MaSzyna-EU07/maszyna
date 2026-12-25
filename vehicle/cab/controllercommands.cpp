@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -35,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -555,6 +554,21 @@ void TTrain::OnCommand_tempomattoggle(TTrain *Train, command_data const &Command
 	}
 }
 
+// the off button of the cruise control: a press with the cruise control off changes nothing
+void TTrain::OnCommand_tempomatdisable(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_REPEAT)
+	{
+		return;
+	}
+	if (Command.action == GLFW_PRESS && Train->controlled->IsSpeedCtrlEngaged())
+	{
+		Train->controlled->SpeedCtrlSwitch(false);
+	}
+	// visual feedback
+	Train->ggScndCtrlOffButton.UpdateValue(Command.action == GLFW_PRESS ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
 void TTrain::OnCommand_distancecounteractivate(TTrain *Train, command_data const &Command)
 {
 	// NOTE: distance meter activation button is presumed to be of impulse type
@@ -566,10 +580,10 @@ void TTrain::OnCommand_distancecounteractivate(TTrain *Train, command_data const
 		if (Train->occupied->isDoubleClickForMeasureNeeded)
 		{
 			// handler tempomatu dla podwojnego kliku
-			if (Train->trainLenghtMeasureTimer >= 0.f) // jesli zdazylismy w czasie sekundy
+			if (Train->trainLengthMeasureTimer >= 0.f) // jesli zdazylismy w czasie sekundy
 				Train->m_distancecounter = 0.f; // rozpoczynamy pomiar
 			else
-				Train->trainLenghtMeasureTimer = Train->occupied->DistanceCounterDoublePressPeriod; // odpalamy zegarek od nowa
+				Train->trainLengthMeasureTimer = Train->occupied->DistanceCounterDoublePressPeriod; // odpalamy zegarek od nowa
 		}
 		else
 		{

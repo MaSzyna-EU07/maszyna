@@ -4,12 +4,12 @@
 
 gl::renderbuffer::renderbuffer()
 {
-    glGenRenderbuffers(1, *this);
+    glGenRenderbuffers(1, HandleAddress());
 }
 
 gl::renderbuffer::~renderbuffer()
 {
-    glDeleteRenderbuffers(1, *this);
+    glDeleteRenderbuffers(1, HandleAddress());
 }
 
 void gl::renderbuffer::bind(GLuint id)

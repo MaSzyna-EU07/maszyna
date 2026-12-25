@@ -181,3 +181,20 @@ TEST_CASE("ini only settings: a scenery's config block doesn't change what a tes
 		CHECK(changed == std::vector<std::string_view>{"test.roadtraffic"});
 	}
 }
+
+TEST_CASE("ini only settings: a scenery's config block doesn't name the files of the radio stations and of the log") {
+	auto const settings{std::make_unique<global_settings>()};
+	settings->fmradio_stations = "fmradio.txt";
+	settings->SceneryFile = "td.scn";
+	settings->MultipleLogs = false;
+	ini_only_settings const ini{*settings};
+	// "config fmradio.stations \\host\share\list.txt sceneryfile ../../x multiplelogs yes endconfig" in the .scn
+	settings->fmradio_stations = "\\\\host\\share\\list.txt";
+	settings->SceneryFile = "../../x";
+	settings->MultipleLogs = true;
+	auto const changed{ini.restore(*settings)};
+	CHECK(settings->fmradio_stations == "fmradio.txt");
+	CHECK(settings->SceneryFile == "td.scn");
+	CHECK_FALSE(settings->MultipleLogs);
+	CHECK(changed == std::vector<std::string_view>{"fmradio.stations", "sceneryfile", "multiplelogs"});
+}

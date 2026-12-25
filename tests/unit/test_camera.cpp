@@ -11,6 +11,7 @@
 #include "utilities/Timer.h"
 #include "vehicle/Camera.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
 
 // the view matrix of the camera (TCamera::SetMatrix): the pitch (Angle.x) and the yaw (Angle.y) give the line of sight,
 // the roll (Angle.z) turns the view about that line, wherever the camera looks. The roll comes from the sway of the cab
@@ -153,6 +154,45 @@ TEST_CASE("camera: in the cab, the sway leaves the view out of a side window lev
 			// the sway tilts the view about that line by its angle
 			CHECK(glm::dot(view.up, view.forward) == doctest::Approx(0.0).epsilon(1e-9));
 			CHECK(view.up.y == doctest::Approx(std::cos(static_cast<double>(roll))).epsilon(1e-9));
+		}
+	}
+}
+
+// TCamera::RaLook() turns the free camera to its LookAt once: the drive-by view of Shift+F4 and the view beside the cab
+// (driver_mode::DistantView), the left mouse button outside the cab. The angles of the free camera are in the local axes of
+// the body at the camera, so on a curved body (world.planet) they're worked out in them too: in the axes of the world the
+// drive-by view looked into the sky
+TEST_CASE("camera: turned to a point, the free camera looks at it, level, on the plane and on a curved body") {
+	struct body_restore {
+		body_restore() = default;
+		body_restore(body_restore const &) = delete;
+		body_restore &operator=(body_restore const &) = delete;
+		~body_restore() { world_geometry::set_current_body(world_geometry::body::plane()); }
+	};
+	body_restore const restore{};
+
+	for (auto const &body : {world_geometry::body::plane(), world_geometry::body::fictional_planet()}) {
+		CAPTURE(body.curved());
+		world_geometry::set_current_body(body);
+		// on the body a point of its surface away from its axes
+		auto const ground{body.curved() ? body.surface_along({0.6, 0.5, 0.62}) : glm::dvec3{120.0, 4.5, -300.0}};
+		auto const up{body.up(ground)};
+		auto const eye{ground + up * 1.6};
+		auto const away{glm::normalize(glm::cross(up, glm::dvec3{0.3, -0.2, 1.0}))};
+		auto const aside{glm::cross(up, away)};
+		for (auto const &target : {eye + away * 50.0 - up * 1.6, eye + aside * 30.0 + up * 5.0, eye - away * 10.0 - aside * 4.0 - up * 8.0}) {
+			auto camera{free_camera(eye, {})};
+			camera.LookAt = target;
+			camera.RaLook();
+			auto const view{axes(camera)};
+			auto const sight{glm::normalize(target - eye)};
+			CAPTURE(view.forward.x);
+			CAPTURE(view.forward.y);
+			CAPTURE(view.forward.z);
+			// the angles are floats
+			CHECK(glm::dot(view.forward, sight) == doctest::Approx(1.0).epsilon(1e-9));
+			CHECK(glm::length(view.forward - sight) < 1e-5);
+			CHECK(glm::dot(view.right, up) == doctest::Approx(0.0).epsilon(1e-6));
 		}
 	}
 }

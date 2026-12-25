@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 
 // Dodaj brakujące includy
+#include <iterator>
 #include <list>
 #include <stack>
 #include <cstdint>
@@ -85,7 +86,7 @@ struct openal_source {
 
     openal_source() = default;
 
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     openal_source &bind( sound_source *Controller, uint32_sequence Sounds, Iterator_ First, Iterator_ Last );
 
     void play();
@@ -128,13 +129,15 @@ public:
 
     bool init();
 
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     void insert( Iterator_ First, Iterator_ Last, sound_source *Controller, uint32_sequence Sounds ) {
         m_sources.emplace_back( fetch_source().bind( Controller, Sounds, First, Last ) );
     }
 
     void erase( sound_source const *Controller );
     void update( double const Deltatime );
+    // seconds of audio updates so far, standing still while the simulation is paused
+    double time() const { return m_time; }
     // provides access to the broadcast radio receiver
     audio::fm_radio &fmradio() { return m_fmradio; }
 
@@ -183,6 +186,7 @@ private:
     bool m_freeflymode { true };
     bool m_windowopen { true };
     int m_activecab { 0 };
+    double m_time { 0.0 };
 
     buffer_manager m_buffers;
     source_list m_sources;
@@ -219,11 +223,11 @@ private:
     LPALCEVENTCONTROLSOFT m_alcEventControlSOFT { nullptr };
     LPALCEVENTCALLBACKSOFT m_alcEventCallbackSOFT { nullptr };
     bool m_usedeviceevents { false };
-    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::event, set from the (possibly off-thread) event callback
+    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::default_changed, device_removed and device_added, set from the (possibly off-thread) event callback
     static void ALC_APIENTRY device_event_callback( ALCenum eventtype, ALCenum devicetype, ALCdevice *device, ALCsizei length, ALCchar const *message, void *userparam ) noexcept;
 };
 
 extern openal_renderer renderer;
 extern bool event_volume_change;
 
-} // namespace audio
+} // namespace audio

@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -54,8 +54,10 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "vehicle/dynamic/roadzones.h"
+#include "vehicle/crossingyield.h"
+#include "world/worldgeometry.h"
 
 
 
@@ -149,27 +151,13 @@ nextTrack( TTrack const *track, int &direction ) {
     return track;
 }
 
-// a door opened or closed by a local parameter: no sound for either yet
-void
-doorParamSet( bool const isOpen, int const into ) {
-
-    if( isOpen )
-    { // są otwarte
-        if (!into) // jeśli zamykanie
-        {
-            // dźwięk zamykania
-        }
-    }
-    else
-    { // są zamknięte
-        if (into) // jeśli otwieranie
-        {
-            // dźwięk otwierania
-        }
-    }
-}
-
 } // namespace
+
+TTrack const *
+vehicle_dynamic::NextTrack( TTrack const *track, int &direction ) {
+
+    return nextTrack( track, direction );
+}
 
 //---------------------------------------------------------------------------
 TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf)
@@ -428,6 +416,89 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     return { foundobject, foundcoupler, distance, true };
 }
 
+namespace {
+
+// how far [m] the vehicle is short of the nearest of the level crossings of the road track that a train keeps closed and that it
+// isn't past yet; Ahead gives the distance along its heading to a point along the road track
+template <typename Ahead>
+std::optional<double>
+nearestClosedCrossing( RoadZones const &Zones, TTrack const &Track, int const Direction, Ahead const &ahead ) {
+
+    auto const *crossings { Zones.CrossingsOf( &Track ) };
+    if( crossings == nullptr ) {
+        return std::nullopt;
+    }
+    std::optional<double> result;
+    for( auto const *crossing : *crossings ) {
+        auto const edges { crossing_yield::EdgesOf( Direction, crossing->roadFrom, crossing->roadTo ) };
+        // the end of the room of the rails on the way of the vehicle behind it: it is past this crossing
+        if( ahead( Track, edges.exit ) < 0.0
+         || false == simulation::Vehicles.CrossingClosed( *crossing ) ) {
+            continue;
+        }
+        auto const front { ahead( Track, edges.entry ) };
+        result = std::min( result.value_or( front ), front );
+    }
+    return result;
+}
+
+} // namespace
+
+std::optional<double>
+TDynamicObject::FindClosedCrossing( int const Direction, double const Range ) const {
+
+    // physics.collisions.road.yield, and the road collisions acting, not only watched (monitor), with which the vehicles are to
+    // behave as before
+    if( false == Global.collisionsRoadYield
+     || false == Global.collisionsRoad
+     || Global.collisions != global_settings::collision_model::physical ) {
+        return std::nullopt;
+    }
+    auto const *zones { simulation::Vehicles.CrossingZones() };
+    auto const *track { RaTrackGet() };
+    if( zones == nullptr || track == nullptr ) {
+        return std::nullopt;
+    }
+    // along the tracks from the axle, as find_vehicle()
+    auto direction { ( EndOf( Direction ) == VehicleEnd::front ? 1 : -1 ) };
+    if( RaDirectionGet() < 0 ) {
+        direction = -direction;
+    }
+    auto covered { direction > 0 ? track->Length() - RaTranslationGet() : RaTranslationGet() };
+    // and the distances from the end of the vehicle in the plan, along its heading
+    auto const end { CouplerPosition( EndOf( Direction ) ) };
+    // level at the end, across the vertical there, which isn't the y of the world on a curved body
+    auto heading { world_geometry::level_vector( end, end - vPosition ) };
+    if( glm::length( heading ) < 1e-6 ) {
+        return std::nullopt;
+    }
+    heading = glm::normalize( heading );
+    auto const ahead = [ &end, &heading ]( TTrack const &Road, double const Along ) {
+        glm::dvec3 point;
+        glm::vec3 rotation;
+        Road.Segment->RaPositionGet( Along, point, rotation );
+        return crossing_yield::Ahead( end, heading, point ); };
+
+    // a road of a hundred tracks within the range is a road of pieces shorter than any car
+    constexpr int mostTracks { 100 };
+    for( auto count { 0 }; count < mostTracks; ++count ) {
+        if( track == nullptr ) {
+            break;
+        }
+        if( auto const result { nearestClosedCrossing( *zones, *track, direction, ahead ) }; result.has_value() ) {
+            return result;
+        }
+        if( covered >= Range ) {
+            break;
+        }
+        track = vehicle_dynamic::NextTrack( track, direction );
+        if( track != nullptr ) {
+            covered += track->Length();
+        }
+    }
+    return std::nullopt;
+}
+
 TDynamicObject * TDynamicObject::FindPowered()
 { // taka proteza:
     // chcę podłączyć kabinę EN57 bezpośrednio z silnikowym, aby nie robić tego przez ukrotnienie
@@ -474,19 +545,6 @@ TDynamicObject::FindPantographCarrier() {
 
 //---------------------------------------------------------------------------
 
-void TDynamicObject::ParamSet(int what, int into)
-{ // ustawienie lokalnego parametru (what) na stan (into)
-    if ((what & 0xFF00) == 0x0100) // to np. są drzwi, bity 0..7 określają numer 1..254 albo maskę
-    {
-        // dla 8 różnych
-        if (what & 1) // na razie mamy lewe oraz prawe, czyli używamy maskę 1=lewe,
-            // 2=prawe, 3=wszystkie
-            doorParamSet( physics->Doors.instances[VehicleSide::left].is_open, into );
-        if (what & 2) // prawe działają niezależnie od lewych
-            doorParamSet( physics->Doors.instances[VehicleSide::right].is_open, into );
-    }
-};
-
 int TDynamicObject::RouteWish(TTrack *tr)
 { // zapytanie do AI, po którym
     // segmencie (-6..6) jechać na
@@ -502,9 +560,8 @@ TDynamicObject *TDynamicObject::PrevConnected() const { return physics->Neighbou
 int TDynamicObject::NextConnectedNo() const { return physics->Neighbours[ VehicleEnd::rear ].vehicle_end; }
 int TDynamicObject::PrevConnectedNo() const { return physics->Neighbours[ VehicleEnd::front ].vehicle_end; }
 
-void TDynamicObject::SetdMoveLen( double dMoveLen ) { physics->SetMoveLength(dMoveLen); }
 void TDynamicObject::ResetdMoveLen() { physics->SetMoveLength(0); }
-double TDynamicObject::GetdMoveLen() { return physics->MoveLength(); }
+double TDynamicObject::GetdMoveLen() const { return physics->MoveLength(); }
 
 double TDynamicObject::GetVelocity() const { return physics->Vel; }
 double TDynamicObject::GetLength() const { return physics->Dim.L; }

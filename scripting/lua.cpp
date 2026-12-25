@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scripting/lua.h"
+#include "utilities/Globals.h"
 #include "world/Event.h"
 #include "utilities/Logs.h"
 #include "world/MemCell.h"
@@ -42,6 +43,7 @@ lua::lua()
 		{"isolated_find", scriptapi_isolated_find},
 		{"isolated_isoccupied", scriptapi_isolated_isoccupied},
 		{"isolated_isoccupied_n", scriptapi_isolated_isoccupied_n},
+		{"isolated_getlength", scriptapi_isolated_getlength},
 		{"train_getname", scriptapi_train_getname},
 		{"dynobj_getname", scriptapi_dynobj_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
@@ -338,6 +340,25 @@ int lua::scriptapi_isolated_isoccupied_n(lua_State *L)
 	}
 	ErrorLog("lua: missing isolated: " + name);
 	return 0;
+}
+
+// the length of the isolated circuit: isolated_getlength(name) gives the sum of the lengths of the pieces of track which are in the
+// circuit of that name, in metres, nil when no track is in it. A circuit isn't looked for by TIsolated::Find(), which would make
+// a new one for a name not known
+int lua::scriptapi_isolated_getlength(lua_State *L)
+{
+	std::string const name = luaL_checkstring(L, 1);
+	auto length{0.0};
+	for (auto const *track : simulation::Paths.sequence())
+	{
+		auto const inCircuit = std::ranges::any_of(track->Isolated, [&name](TIsolated const *isolated) { return isolated->asName == name; });
+		if (inCircuit)
+			length += track->Length();
+	}
+	if (length <= 0.0)
+		return 0;
+	lua_pushnumber(L, length);
+	return 1;
 }
 
 int lua::scriptapi_train_getname(lua_State *L)

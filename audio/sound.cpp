@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "audio/sound.h"
+#include "audio/soundvariants.h"
 #include "utilities/parser.h"
+#include "utilities/datanumber.h"
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
@@ -18,6 +20,23 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "audio/audiorenderer_extra.h"
 #include "physics/vehicle.h"
+
+#include <format>
+
+namespace {
+
+// where the listener is, as the soundproofing tables and the inside variants of the sounds see it
+int current_listener_location() {
+
+    auto const *listenervehicle { Global.pCamera.m_owner }; // nullptr in free roam mode
+    return sound_variants::listener_location(
+        Global.CabWindowOpen,
+        FreeFlyModeFlag,
+        listenervehicle != nullptr,
+        listenervehicle != nullptr ? listenervehicle->physics->CabOccupied() : 0 );
+}
+
+} // namespace
 
 // constructors
 sound_source::sound_source( sound_placement const Placement, float const Range ) :
@@ -45,9 +64,12 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     auto const inputautoclear { Input.autoclear() };
 
     Input.getTokens( 1, true, "\n\r\t ,;" );
+    // a definition read again (a key given twice in the .mmd, the last one wins) starts without the inside variant of the
+    // one before, in either form: its own inside: block, if it has one, is the only variant
+    m_variants.clear();
     if( Input.peek() == "{" ) {
         // block type config
-        while( true == deserialize_mapping( Input ) ) {
+        while( true == deserialize_mapping( Input, Chunkrange ) ) {
             // all work done by while()
         }
 
@@ -60,27 +82,12 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
             // on the far end the crossfade section extends to the threshold point of the next chunk...
             for( std::size_t idx = 0; idx < m_soundchunks.size() - 1; ++idx ) {
                 m_soundchunks[ idx ].second.fadeout = static_cast<float>(m_soundchunks[ idx + 1 ].second.threshold);
-/*
-                m_soundchunks[ idx ].second.fadeout =
-                    interpolate<float>(
-                        m_soundchunks[ idx ].second.threshold,
-                        m_soundchunks[ idx + 1 ].second.threshold,
-                        m_crossfaderange * 0.01f );
-*/
             }
             //  ...and on the other end from the threshold point back into the range of previous chunk
             m_soundchunks.front().second.fadein = static_cast<float>(std::max( 0, m_soundchunks.front().second.threshold ));
-//            m_soundchunks.front().second.fadein = m_soundchunks.front().second.threshold;
             for( std::size_t idx = 1; idx < m_soundchunks.size(); ++idx ) {
                 auto const previouschunkwidth { m_soundchunks[ idx ].second.threshold - m_soundchunks[ idx - 1 ].second.threshold };
                 m_soundchunks[ idx ].second.fadein = static_cast<float>(m_soundchunks[ idx ].second.threshold) - 0.01f * static_cast<float>(m_crossfaderange) * static_cast<float>(previouschunkwidth);
-/*
-                m_soundchunks[ idx ].second.fadein =
-                    interpolate<float>(
-                        m_soundchunks[ idx ].second.threshold,
-                        m_soundchunks[ idx - 1 ].second.threshold,
-                        m_crossfaderange * 0.01f );
-*/
             }
             m_soundchunks.back().second.fadeout = static_cast<float>(std::max( Chunkrange, m_soundchunks.back().second.threshold ));
 //            m_soundchunks.back().second.fadeout = m_soundchunks.back().second.threshold;
@@ -142,12 +149,50 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
         m_sounds[ end ].buffer = null_handle;
     }
 
+    if( false == m_variants.empty()
+     && m_variants.front().is_combined() != is_combined() ) {
+        // the vehicle drives a sample table differently from a single sample, the variant has to be of the same kind
+        ErrorLog(
+            "Bad sound: inside variant of a " + std::string( is_combined() ? "sample table" : "single sample" )
+            + " sound is a " + ( m_variants.front().is_combined() ? "sample table" : "single sample" )
+            + ", ignored (" + Input.Name() + ")" );
+        m_variants.clear();
+    }
+
     return *this;
 }
 
+namespace {
+
+// the threshold of the chunk a numbered key of a sound is for (soundN:, pitchN:). a key whose number can't be read
+// ("sound-:") is logged and gives nothing: the entry is left out, rather than taken as 0, where it would retune the
+// chunk of sound0: or put a second one at its threshold
+std::optional<int> chunk_threshold( std::string const &Key, cParser const &Input ) {
+    auto const number { data_number::numbered_key( Key ) };
+    if( false == number.value.has_value() ) {
+        ErrorLog( std::format( R"(Bad data: the key "{}" in {} has no number to read, the entry is left out)", Key, data_number::where( Input ) ), logtype::sound );
+    }
+    return number.value;
+}
+
+// a chunk of the sound read from Files at the Threshold, none for a key without a number
+template<typename Chunks_>
+void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::string const &Files ) {
+    if( false == Threshold.has_value() ) {
+        return;
+    }
+    Chunks.emplace_back( typename Chunks_::value_type {
+        // sound data
+        { audio::renderer.fetch_buffer( Files ), {} },
+        // chunk data
+        { *Threshold, 0, 0, 1.f } } );
+}
+
+} // namespace
+
 // imports member data pair from the config file
 bool
-sound_source::deserialize_mapping( cParser &Input ) {
+sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
     // token can be a key or block end
     std::string const key { Input.getToken<std::string>( true, "\n\r\t  ,;[]" ) };
 
@@ -167,35 +212,19 @@ sound_source::deserialize_mapping( cParser &Input ) {
         sound( sound_id::end ).buffer = audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) );
     }
     else if( key == "soundproofing:" ) {
-        // custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
-        Input.getTokens( 6, false, "\n\r\t ,;[]" );
-        std::array<float, 6> soundproofing;
-        Input
-            >> soundproofing[ 0 ]
-            >> soundproofing[ 1 ]
-            >> soundproofing[ 2 ]
-            >> soundproofing[ 3 ]
-            >> soundproofing[ 4 ]
-            >> soundproofing[ 5 ];
-        for( auto & soundproofingelement : soundproofing ) {
-            if( soundproofingelement != -1.f ) {
-                soundproofingelement = std::sqrt( std::clamp( soundproofingelement, 0.f, 1.f ) );
-            }
-        }
-        m_soundproofing = soundproofing;
+        deserialize_soundproofing( Input );
+    }
+    else if( key == sound_variants::inside_key ) {
+        // optional variant heard instead of this definition by a listener enclosed in the vehicle carrying it
+        deserialize_variant( Input, Chunkrange );
     }
     else if( key.starts_with("sound") ) {
         // sound chunks, defined with key soundX where X = activation threshold
         auto const indexstart { key.find_first_of( "-1234567890" ) };
-        auto const indexend { key.find_first_not_of( "-1234567890", indexstart ) };
         if( indexstart != std::string::npos ) {
             // NOTE: we'll sort the chunks at the end of deserialization
-            m_soundchunks.emplace_back(
-                soundchunk_pair {
-                    // sound data
-                    { audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) ), 0 },
-                    // chunk data
-                    { std::stoi( key.substr( indexstart, indexend - indexstart ) ), 0, 0, 1.f } } );
+            auto const threshold { chunk_threshold( key, Input ) };
+            add_chunk( m_soundchunks, threshold, deserialize_random_set( Input, "\n\r\t ,;" ) );
         }
     }
     else if( key == "pitchvariation:" ) {
@@ -205,27 +234,17 @@ sound_source::deserialize_mapping( cParser &Input ) {
                 0.0f, 1.0f )
             * 100.0f / 2.0f };
         m_pitchvariation = variation == 0.0f ? 1.0f : 0.01f * static_cast<float>(LocalRandom(100.0 - variation, 100.0 + variation));
+        m_explicit |= explicit_pitchvariation;
     }
     else if( key == "startoffset:" ) {
         m_startoffset =
             std::clamp(
                 Input.getToken<float>( false, "\n\r\t ,;" ),
                 0.0f, 1.0f );
+        m_explicit |= explicit_startoffset;
     }
 	else if ( key.starts_with("pitch") ) {
-        // sound chunk pitch, defined with key pitchX where X = activation threshold
-        auto const indexstart { key.find_first_of( "-1234567890" ) };
-        auto const indexend { key.find_first_not_of( "-1234567890", indexstart ) };
-        if( indexstart != std::string::npos ) {
-            auto const index { std::stoi( key.substr( indexstart, indexend - indexstart ) ) };
-            auto const pitch { Input.getToken<float>( false, "\n\r\t ,;" ) };
-            for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
-                if( chunkdata.threshold == index ) {
-                    chunkdata.pitch = pitch > 0.f ? pitch : 1.f;
-                    break;
-                }
-            }
-        }
+        deserialize_chunk_pitch( Input, key );
     }
     else if( key == "crossfade:" ) {
         // for combined sounds, percentage of assigned range allocated to crossfade sections
@@ -245,6 +264,7 @@ sound_source::deserialize_mapping( cParser &Input ) {
         auto lookup{ placements.find( value ) };
         if( lookup != placements.end() ) {
             m_placement = lookup->second;
+            m_explicit |= explicit_placement;
         }
     }
     else if( key == "offset:" ) {
@@ -254,24 +274,104 @@ sound_source::deserialize_mapping( cParser &Input ) {
             >> m_offset.x
             >> m_offset.y
             >> m_offset.z;
+        m_explicit |= explicit_offset;
     }
     else {
-        // floating point properties
-        std::map<std::string, float &, std::less<>> const properties {
-            { "frequencyfactor:", m_frequencyfactor },
-            { "frequencyoffset:", m_frequencyoffset },
-            { "amplitudefactor:", m_amplitudefactor },
-            { "amplitudeoffset:", m_amplitudeoffset },
-            { "range:", m_range } };
-
-        auto lookup { properties.find( key ) };
-        if( lookup != properties.end() ) {
-            Input.getTokens( 1, false, "\n\r\t ,;" );
-            Input >> lookup->second;
-        }
+        deserialize_property( Input, key );
     }
 
     return true; // return value marks a [ key: value ] pair was extracted, nothing about whether it's recognized
+}
+
+// imports custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
+void
+sound_source::deserialize_soundproofing( cParser &Input ) {
+
+    Input.getTokens( 6, false, "\n\r\t ,;[]" );
+    std::array<float, 6> soundproofing;
+    Input
+        >> soundproofing[ 0 ]
+        >> soundproofing[ 1 ]
+        >> soundproofing[ 2 ]
+        >> soundproofing[ 3 ]
+        >> soundproofing[ 4 ]
+        >> soundproofing[ 5 ];
+    for( auto & soundproofingelement : soundproofing ) {
+        if( soundproofingelement != -1.f ) {
+            soundproofingelement = std::sqrt( std::clamp( soundproofingelement, 0.f, 1.f ) );
+        }
+    }
+    m_soundproofing = soundproofing;
+    m_explicit |= explicit_soundproofing;
+}
+
+// imports sound chunk pitch, defined with key pitchX where X = activation threshold
+void
+sound_source::deserialize_chunk_pitch( cParser &Input, std::string_view const Key ) {
+
+    if( Key.find_first_of( "-1234567890" ) == std::string_view::npos ) {
+        return;
+    }
+    // a key without a number to read gives nothing, which matches no chunk: its pitch is read and dropped
+    auto const index { chunk_threshold( std::string { Key }, Input ) };
+    auto const pitch { Input.getToken<float>( false, "\n\r\t ,;" ) };
+    for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
+        if( chunkdata.threshold == index ) {
+            chunkdata.pitch = pitch > 0.f ? pitch : 1.f;
+            break;
+        }
+    }
+}
+
+// imports one of the floating point properties, if the key names one
+void
+sound_source::deserialize_property( cParser &Input, std::string_view const Key ) {
+
+    std::map<std::string, float &, std::less<>> const properties {
+        { "frequencyfactor:", m_frequencyfactor },
+        { "frequencyoffset:", m_frequencyoffset },
+        { "amplitudefactor:", m_amplitudefactor },
+        { "amplitudeoffset:", m_amplitudeoffset },
+        { "range:", m_range } };
+
+    auto lookup { properties.find( Key ) };
+    if( lookup != properties.end() ) {
+        Input.getTokens( 1, false, "\n\r\t ,;" );
+        Input >> lookup->second;
+        if( Key == "range:" ) {
+            m_explicit |= explicit_range;
+        }
+    }
+}
+
+// reads the block of the inside variant and adds the variant, if it's usable
+void
+sound_source::deserialize_variant( cParser &Input, int const Chunkrange ) {
+
+    auto const block { sound_variants::capture_block( Input ) };
+    auto const location { std::format( "{} (line {})", Input.Name(), Input.Line() ) };
+    if( true == block.empty() ) {
+        ErrorLog( "Bad sound: inside variant isn't a { } block, ignored (" + location + ")" );
+        return;
+    }
+    if( true == m_isvariant ) {
+        ErrorLog( "Bad sound: inside variant inside of an inside variant, ignored (" + location + ")" );
+        return;
+    }
+    if( false == m_variants.empty() ) {
+        ErrorLog( "Bad sound: more than one inside variant, the first one kept (" + location + ")" );
+        return;
+    }
+    sound_source variant { m_placement, m_range };
+    variant.m_isvariant = true;
+    variant.m_variantchosen = false;
+    cParser blockparser { block };
+    variant.deserialize( blockparser, sound_type::single, 0, Chunkrange );
+    if( true == variant.is_definition_empty() ) {
+        ErrorLog( "Bad sound: inside variant without a sound, ignored (" + location + ")" );
+        return;
+    }
+    m_variants.emplace_back( variant );
 }
 
 // imports values for initial, main and ending sounds from provided data stream
@@ -292,6 +392,11 @@ void
 sound_source::export_as_text( std::ostream &Output ) const {
 
     if( sound( sound_id::main ).buffer == null_handle ) { return;  }
+
+    if( false == m_variants.empty() ) {
+        // the text format of the node has no place for it
+        WriteLog( std::format( "Sound node \"{}\" saved without its inside variant", m_name ) );
+    }
 
     // generic node header
     Output
@@ -330,12 +435,10 @@ sound_source::copy_sounds( sound_source const &Source ) {
     m_sounds = Source.m_sounds;
     m_soundchunks = Source.m_soundchunks;
     m_soundchunksempty = Source.m_soundchunksempty;
-    // reset source's playback counters
-    for( auto &sound : m_sounds ) {
-        sound.playing = 0;
-    }
-    for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
-        chunkbuffer.playing = 0;
+    // the playback counters of the provided source aren't copied, see play_counter
+    m_variants.clear();
+    for( auto const &sourcevariant : Source.m_variants ) {
+        m_variants.emplace_back( sourcevariant ).copy_sounds( sourcevariant );
     }
     return *this;
 }
@@ -344,8 +447,95 @@ sound_source::copy_sounds( sound_source const &Source ) {
 void
 sound_source::play( int const Flags ) {
 
+    if( true == m_variants.empty() ) {
+        play_definition( Flags );
+    }
+    else {
+        play_variants( Flags );
+    }
+}
+
+// plays the definition or its inside variant, whichever suits the listener, crossfading them when that changes
+void
+sound_source::play_variants( int const Flags ) {
+
     if( false == Global.bSoundEnabled
      || true == empty() ) {
+        return;
+    }
+    // the variant takes the emitter-specific pitch variation of the definition, so the pitch stays when they change
+    if( m_pitchvariation == 0.f ) {
+        m_pitchvariation = 0.01f * static_cast<float>( LocalRandom( 97.5, 102.5 ) );
+    }
+    auto &variant { m_variants.front() };
+    // only the listener in the vehicle carrying the sound hears it from the inside
+    auto const insidechosen {
+        sound_variants::select(
+            true,
+            current_listener_location(),
+            m_owner != nullptr && m_owner == Global.pCamera.m_owner ) == sound_variants::choice::inside };
+    if( insidechosen != variant.m_variantchosen ) {
+        // the listener moved between the inside and the outside of the vehicle
+        auto &previous { insidechosen ? *this : variant };
+        auto &next { insidechosen ? variant : *this };
+        auto const previousplaying { previous.is_definition_playing() };
+        // crossfade, if there's anything to fade out. a crossfade still going on turns back from where it is
+        auto const switchtime {
+            previousplaying ?
+                sound_variants::crossfade_start( audio::renderer.time(), previous.m_variantswitchtime, EU07_SOUND_VARIANTCROSSFADE ) :
+                -1.0e9 };
+        previous.m_variantchosen = false;
+        previous.m_variantswitchtime = switchtime;
+        next.m_variantchosen = true;
+        next.m_variantswitchtime = switchtime;
+        // what fades in continues a playing sound, without its opening bookend. it can also be an instance which faded out
+        // a moment ago and waits to be stopped, it fades back in instead
+        next.m_stop = false;
+        // the same after a definition activated out of range, which plays nothing: the sound has begun all the same
+        if( ( true == previousplaying ) || ( false == previous.m_playbeginning ) ) {
+            next.m_playbeginning = false;
+        }
+    }
+    sync_variant( variant );
+    ( insidechosen ? variant : *this ).play_definition( Flags );
+    // the definition keeps the flags also when the variant plays, they re-activate event sounds
+    m_flags = Flags;
+}
+
+// gives the inside variant what it takes from this definition
+void
+sound_source::sync_variant( sound_source &Variant ) const {
+
+    Variant.m_owner = m_owner;
+    Variant.m_name = m_name;
+    Variant.m_properties.gain = m_properties.gain;
+    Variant.m_properties.pitch = m_properties.pitch;
+    if( false == TestFlag( Variant.m_explicit, explicit_offset ) ) {
+        Variant.m_offset = m_offset;
+    }
+    if( false == TestFlag( Variant.m_explicit, explicit_range ) ) {
+        Variant.m_range = m_range;
+    }
+    if( false == TestFlag( Variant.m_explicit, explicit_placement ) ) {
+        Variant.m_placement = m_placement;
+    }
+    if( false == TestFlag( Variant.m_explicit, explicit_soundproofing ) ) {
+        Variant.m_soundproofing = m_soundproofing;
+    }
+    if( false == TestFlag( Variant.m_explicit, explicit_pitchvariation ) ) {
+        Variant.m_pitchvariation = m_pitchvariation;
+    }
+    if( false == TestFlag( Variant.m_explicit, explicit_startoffset ) ) {
+        Variant.m_startoffset = m_startoffset;
+    }
+}
+
+// issues contextual play commands for the audio renderer, for this definition alone
+void
+sound_source::play_definition( int const Flags ) {
+
+    if( false == Global.bSoundEnabled
+     || true == is_definition_empty() ) {
         // if the sound is disabled altogether or nothing can be emitted from this source, no point wasting time
         return;
     }
@@ -367,16 +557,20 @@ sound_source::play( int const Flags ) {
     if( m_pitchvariation == 0.f ) {
         m_pitchvariation = 0.01f * static_cast<float>( LocalRandom( 97.5, 102.5 ) );
     }
-/*
-    if( ( ( m_flags & sound_flags::exclusive ) != 0 )
-     && ( sound( sound_id::end ).playing > 0 ) ) {
-        // request termination of the optional ending bookend for single instance sounds
-        m_stopend = true;
-    }
-*/
     // determine sound category
     // TBD, TODO: user-configurable
-    m_properties.category = m_owner ? sound_category::vehicle : m_range < 0 ? sound_category::ambient : sound_category::local;
+    if (m_owner)
+    {
+        m_properties.category = sound_category::vehicle;
+    }
+    else if (m_range < 0)
+    {
+        m_properties.category = sound_category::ambient;
+    }
+    else
+    {
+        m_properties.category = sound_category::local;
+    }
 
     if( sound( sound_id::main ).buffer != null_handle ) {
         // basic variant: single main sound, with optional bookends
@@ -391,7 +585,7 @@ sound_source::play( int const Flags ) {
 void
 sound_source::play_basic() {
 
-    if( false == is_playing() ) {
+    if( false == is_definition_playing() ) {
         // dispatch appropriate sound
         if( true == m_playbeginning
          && sound(sound_id::begin).buffer != null_handle) {
@@ -426,7 +620,7 @@ sound_source::play_combined() {
         if( soundpoint >= chunkdata.fadeout ) { continue; }
         
         if( chunkbuffer.buffer == null_handle || ( (m_flags & (sound_flags::exclusive | sound_flags::looping)) != 0
-           && chunkbuffer.playing > 0 ) ) {
+           && chunkbuffer.playing.value() > 0 ) ) {
             // combined sounds only play looped, single copy of each activated chunk
             continue;
         }
@@ -446,7 +640,7 @@ sound_source::play_combined() {
                 // beginning requested, not playing; queue beginning and chunk
                 // beginning not requested, not playing; queue chunk
                 // otherwise skip, one instance is already in the audio queue
-                if( sound( sound_id::begin ).playing == 0 ) {
+                if( sound( sound_id::begin ).playing.value() == 0 ) {
                     if( true == m_playbeginning ) {
                         std::vector<sound_handle> sounds{ sound_id::begin, sound_id::chunk | idx };
                         insert( std::begin( sounds ), std::end( sounds ) );
@@ -489,19 +683,30 @@ sound_source::play_event() {
 void
 sound_source::stop( bool const Skipend ) {
 
+    // only the definition chosen for the listener ends with its closing bookend
+    for( auto &variant : m_variants ) {
+        variant.stop_definition( Skipend || false == variant.m_variantchosen );
+    }
+    stop_definition( Skipend || false == m_variantchosen );
+}
+
+// stops currently active play commands of this definition alone
+void
+sound_source::stop_definition( bool const Skipend ) {
+
     // if the source was stopped on simulation side, we should play the opening bookend next time it's activated
     m_playbeginning = true;
     // clear the event flags to discern between manual stop and out-of-range/sound-end stop
     m_flags = 0;
 
-    if( false == is_playing() ) { return; }
+    if( false == is_definition_playing() ) { return; }
 
     m_stop = true;
 
     if( false == Skipend
      && sound(sound_id::end).buffer != null_handle
 	    /*     && ( sound( sound_id::end ).buffer != sound( sound_id::main ).buffer ) */ // end == main can happen in malformed legacy cases
-     && sound(sound_id::end).playing < 2 ) { // allows potential single extra instance to account for longer overlapping sounds
+     && sound(sound_id::end).playing.value() < 2 ) { // allows potential single extra instance to account for longer overlapping sounds
         // spawn potentially defined sound end sample, if the emitter is currently active
         insert( sound_id::end );
     }
@@ -517,6 +722,44 @@ sound_source::update( audio::openal_source &Source ) {
         // TBD, TODO: replace with a listener pattern to receive vehicle removal and cab change events and such?
         m_stop = true;
     }
+
+    if( false == m_isvariant
+     && true == m_variants.empty() ) {
+        update_definition( Source );
+        return;
+    }
+    // a definition with an inside variant, or the variant: both play at their crossfade volume
+    update_variant_fade();
+    auto const basegain { m_properties.gain };
+    m_properties.gain *= m_variantgain;
+    update_definition( Source );
+    m_properties.gain = basegain;
+}
+
+// updates the crossfade volume factor of a definition which has a variant, or is one
+void
+sound_source::update_variant_fade() {
+
+    if( false == TestFlag( m_flags, sound_flags::looping ) ) {
+        // single plays end on their own, in the definition they started in
+        m_variantgain = 1.f;
+        return;
+    }
+    m_variantgain =
+        sound_variants::crossfade_gain(
+            m_variantchosen,
+            audio::renderer.time() - m_variantswitchtime,
+            EU07_SOUND_VARIANTCROSSFADE );
+    if( false == m_variantchosen
+     && m_variantgain <= 0.f ) {
+        // faded out, no longer needed
+        m_stop = true;
+    }
+}
+
+// adjusts parameters of provided implementation-side sound source, for this definition alone
+void
+sound_source::update_definition( audio::openal_source &Source ) {
 
     if( sound( sound_id::main ).buffer != null_handle ) {
         // basic variant: single main sound, with optional bookends
@@ -555,21 +798,9 @@ sound_source::update_basic( audio::openal_source &Source ) {
             // kill the sound if stop was requested, unless it's sound bookend sample
             update_counter( soundhandle, -1 );
             Source.stop();
-            m_stop = is_playing(); // end the stop mode when all active sounds are dead
+            m_stop = is_definition_playing(); // end the stop mode when all active sounds are dead
             return;
         }
-/*
-        if( ( true == m_stopend )
-         && ( soundhandle == sound_id::end ) ) {
-            // kill the sound if it's the bookend sample and stopping it was requested
-            Source.stop();
-            update_counter( sound_id::end, -1 );
-            if( sound( sound_id::end ).playing == 0 ) {
-                m_stopend = false;
-            }
-            return;
-        }
-*/
         // check and update if needed current sound properties
         update_location();
         update_soundproofing();
@@ -609,19 +840,7 @@ sound_source::update_basic( audio::openal_source &Source ) {
         }
         else {
             // the emitter is either all done or was terminated early
-            if( true == Source.sound_change ) {
-                // HACK: sound change flag means when the emitter was stopped our state counters were tracking previous sound in the sequence
-                // the id of that sound is no longer available, but for basic sounds we can make presumption about it
-                update_counter( Source.sounds[ Source.sound_index - 1 ] - 1, -1 );
-            }
-            else {
-                update_counter( Source.sounds[ Source.sound_index - 1 ], -1 );
-            }
-            /*
-            for( auto &soundchunk : m_soundchunks ) {
-                soundchunk.first.playing = 0;
-            }
-            */
+            update_counter( finished_sound( Source ), -1 );
         }
     }
 }
@@ -649,23 +868,11 @@ sound_source::update_combined( audio::openal_source &Source ) {
             // kill the sound if stop was requested, unless it's sound bookend sample
             Source.stop();
             update_counter( soundhandle, -1 );
-            if( false == is_playing() ) {
+            if( false == is_definition_playing() ) {
                 m_stop = false;
             }
             return;
         }
-/*
-        if( ( true == m_stopend )
-         && ( soundhandle == sound_id::end ) ) {
-            // kill the sound if it's the bookend sample and stopping it was requested
-            Source.stop();
-            update_counter( sound_id::end, -1 );
-            if( sound( sound_id::end ).playing == 0 ) {
-                m_stopend = false;
-            }
-            return;
-        }
-*/
         if( ( soundhandle & sound_id::chunk ) != 0 ) {
             // for sound chunks, test whether the chunk should still be active given current value of the controlling variable
             if( ( m_flags & ( sound_flags::exclusive | sound_flags::looping ) ) != 0 ) {
@@ -734,9 +941,23 @@ sound_source::update_combined( audio::openal_source &Source ) {
         }
         else {
             // the emitter is either all done or was terminated early
-            update_counter( Source.sounds[ Source.sound_index - 1 ], -1 );
+            update_counter( finished_sound( Source ), -1 );
         }
     }
+}
+
+// returns: the sound whose play counter the given emitter holds, for an emitter that has stopped
+sound_source::sound_handle
+sound_source::finished_sound( audio::openal_source const &Source ) const {
+    // the only sequence of more than one sound is the opening bookend followed by the main sound or a chunk, and the
+    // counter moves from the bookend to the next sound once the playing emitter is seen to change sound. a change flag on
+    // a stopped emitter means the bookend and the sound after it were both done since the previous update (a long frame,
+    // or the output device lost, which stops every source), so the counter is still held by the bookend: the sound the
+    // renderer leaves in the sequence never got it
+    return (
+        Source.sound_change ?
+            sound_id::begin :
+            Source.sounds[ Source.sound_index - 1 ] );
 }
 
 void
@@ -835,6 +1056,9 @@ sound_source &
 sound_source::gain( float const Gain ) {
 
     m_properties.gain = std::clamp( Gain, 0.f, 2.f );
+    for( auto &variant : m_variants ) {
+        variant.gain( Gain );
+    }
     return *this;
 }
 
@@ -850,11 +1074,21 @@ sound_source &
 sound_source::pitch( float const Pitch ) {
 
     m_properties.pitch = Pitch;
+    for( auto &variant : m_variants ) {
+        variant.pitch( Pitch );
+    }
     return *this;
 }
 
 bool
 sound_source::empty() const {
+
+    return is_definition_empty()
+        && std::ranges::all_of( m_variants, []( sound_source const &Variant ) { return Variant.is_definition_empty(); } );
+}
+
+bool
+sound_source::is_definition_empty() const {
 
     // NOTE: we test only the main sound, won't bother playing potential bookends if this is missing
     return sound(sound_id::main).buffer == null_handle && m_soundchunksempty;
@@ -864,12 +1098,20 @@ sound_source::empty() const {
 bool
 sound_source::is_playing( bool const /*Includesoundends*/ ) const {
 
-    auto isplaying { sound(sound_id::begin).playing > 0 || sound(sound_id::main).playing > 0 };
+    return is_definition_playing()
+        || std::ranges::any_of( m_variants, []( sound_source const &Variant ) { return Variant.is_definition_playing(); } );
+}
+
+// returns true if this definition alone emits any sound
+bool
+sound_source::is_definition_playing() const {
+
+    auto isplaying { sound(sound_id::begin).playing.value() > 0 || sound(sound_id::main).playing.value() > 0 };
     if( false == isplaying
      && false == m_soundchunks.empty() ) {
         // for emitters with sample tables check also if any of the chunks is active
         for( auto const &[chunkbuffer, chunkdata] : m_soundchunks ) {
-            if( chunkbuffer.playing > 0 ) {
+            if( chunkbuffer.playing.value() > 0 ) {
                 isplaying = true;
                 break; // one will do
             }
@@ -950,19 +1192,21 @@ sound_source::main_buffer( audio::buffer_handle const Buffer ) {
 void
 sound_source::update_counter( sound_handle const Sound, int const Value ) {
 
-//    sound( Sound ).playing = std::max( 0, sound( Sound ).playing + Value );
     sound( Sound ).playing += Value;
-    if( m_properties.gain > 0.f
-     && sound(Sound).playing == 1 ) {
+    if( Value > 0 // a sound which starts, not one of two which ends
+     && m_properties.gain > 0.f
+     && sound(Sound).playing.value() == 1 ) {
         auto const &buffer { audio::renderer.buffer( sound( Sound ).buffer ) };
         if( false == buffer.caption.empty() ) {
             ui::Transcripts.Add( buffer.caption );
         }
     }
-//    assert( sound( Sound ).playing >= 0 );
-    if( sound( Sound ).playing < 0 ) {
-        // HACK: counter can occassionally go into negative values
-        // TODO: investigate and fix
+    if( sound( Sound ).playing.value() < 0 ) {
+        // below zero an emitter gave back a count it didn't hold. the ways found to get here are closed: a sample table
+        // whose bookend and chunk were both done within one update took the count off the chunk (finished_sound()),
+        // a sound without a buffer kept in the emitter's sequence moved the count to the wrong sound (insert()), and an
+        // assignment to a playing source copied a zero over the counts of its emitters (play_counter). the clamp stays
+        // so a way not found yet leaves a usable count, and the log tells of it
         ErrorLog("sound: negative sound playcount!!");
         sound( Sound ).playing = 0;
     }
@@ -979,13 +1223,8 @@ sound_source::update_soundproofing() {
     // NOTE, HACK: current cab id can vary from -1 to +1, and we use higher priority values for open cab window and external views
     // we use this as modifier to force re-calculations when moving between compartments or changing window state
     auto const *listenervehicle { Global.pCamera.m_owner }; // nullptr in free roam mode
-    auto const occupiedcab { (
-        Global.CabWindowOpen ? 2 : // window view
-        FreeFlyModeFlag ? (
-            listenervehicle ?
-                3 : // external view
-                4 ) : // free roam view
-        listenervehicle->physics->CabOccupied() ) }; // some internal view so we can be sure listener isn't a nullptr
+    // 2 window view, 3 external view, 4 free roam view, otherwise the occupied cab
+    auto const occupiedcab { current_listener_location() };
     // location-based gain factor:
     std::uintptr_t soundproofingstamp =
         reinterpret_cast<std::uintptr_t>( listenervehicle )

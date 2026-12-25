@@ -16,8 +16,10 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
+#include <array>
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
@@ -25,7 +27,7 @@ http://mozilla.org/MPL/2.0/.
 ImU32 const kGestureLit{IM_COL32(90, 175, 255, 255)};
 
 // the mouse with the part used lit: LMB, RMB, MMB, wheel (with arrows), move (with arrows); the width it took
-inline float gesture_mouse(ImDrawList &List, ImVec2 const At, float const Height, std::string const &Part)
+inline float gesture_mouse(ImDrawList &List, ImVec2 const At, float const Height, std::string_view const Part)
 {
 	auto const width{std::round(Height * 0.68f)};
 	auto const line{ImGui::GetColorU32(ImGuiCol_Text)};
@@ -91,15 +93,16 @@ struct gesture_word
 		mouse,
 		key,
 		plus,
-		text
-	} what;
+		other
+	};
+	kind what;
 	std::string text;
 };
 
 // "Ctrl+wheel", "Shift+click x4", "Drag a point", "Q W E": the keys and the parts of the mouse it names, the rest as text
 inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 {
-	static char const *const keys[]{"Ctrl", "Shift", "Alt", "Esc", "Del", "Enter", "Backspace", "Tab", "Space", "Home", "End", "PrtScr"};
+	static std::array const keys{"Ctrl", "Shift", "Alt", "Esc", "Del", "Enter", "Backspace", "Tab", "Space", "Home", "End", "PrtScr"};
 	auto const mouse = [](std::string const &Word) -> std::string {
 		if (Word == "LMB" || Word == "click" || Word == "Click" || Word == "Press")
 			return "LMB";
@@ -116,13 +119,13 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 			return true;
 		if (Word.size() >= 2 && Word[0] == 'F' && std::isdigit(static_cast<unsigned char>(Word[1])))
 			return true;
-		return std::find_if(std::begin(keys), std::end(keys), [&](char const *Key) { return Word == Key; }) != std::end(keys);
+		return std::ranges::find_if(keys, [&](char const *Key) { return Word == Key; }) != std::end(keys);
 	};
 	std::vector<gesture_word> words;
 	std::string text;
 	auto const flush = [&]() {
 		if (false == text.empty())
-			words.push_back({gesture_word::kind::text, text});
+			words.emplace_back(gesture_word::kind::other, text);
 		text.clear();
 	};
 	std::istringstream stream{Keys};
@@ -130,11 +133,15 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 	{
 		std::vector<std::string> parts;
 		std::size_t from{0};
-		for (std::size_t plus; (plus = word.find('+', from)) != std::string::npos && plus > from; from = plus + 1)
+		auto plus{word.find('+', from)};
+		while (plus != std::string::npos && plus > from)
+		{
 			parts.push_back(word.substr(from, plus - from));
+			from = plus + 1;
+			plus = word.find('+', from);
+		}
 		parts.push_back(word.substr(from));
-		bool const all{std::all_of(parts.begin(), parts.end(), [&](std::string const &Part) { return false == mouse(Part).empty() || key(Part); })};
-		if (false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::text && false == key(parts[0]) && mouse(parts[0]).empty()))
+		if (bool const all{std::ranges::all_of(parts, [&mouse, &key](std::string const &Part) { return false == mouse(Part).empty() || key(Part); })}; false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::other && false == key(parts[0]) && mouse(parts[0]).empty()))
 		{
 			text += (text.empty() ? "" : " ") + word;
 			continue;
@@ -143,11 +150,11 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 		for (std::size_t index = 0; index < parts.size(); ++index)
 		{
 			if (index > 0)
-				words.push_back({gesture_word::kind::plus, "+"});
+				words.emplace_back(gesture_word::kind::plus, "+");
 			if (auto const part{mouse(parts[index])}; false == part.empty())
-				words.push_back({gesture_word::kind::mouse, part});
+				words.emplace_back(gesture_word::kind::mouse, part);
 			else
-				words.push_back({gesture_word::kind::key, parts[index]});
+				words.emplace_back(gesture_word::kind::key, parts[index]);
 		}
 	}
 	flush();
@@ -157,11 +164,12 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 // the mouse and the keys of a gesture only, its words left to the text beside it
 inline std::vector<gesture_word> gesture_picture(std::string const &Keys)
 {
+	using enum gesture_word::kind;
 	std::vector<gesture_word> words;
 	for (auto const &word : gesture_words(Keys))
-		if (word.what != gesture_word::kind::text && (word.what != gesture_word::kind::plus || (false == words.empty() && words.back().what != gesture_word::kind::plus)))
+		if (word.what != other && (word.what != plus || (false == words.empty() && words.back().what != plus)))
 			words.push_back(word);
-	while (false == words.empty() && words.back().what == gesture_word::kind::plus)
+	while (false == words.empty() && words.back().what == plus)
 		words.pop_back();
 	return words;
 }
@@ -170,12 +178,13 @@ inline std::vector<gesture_word> gesture_picture(std::string const &Keys)
 inline bool gesture_keys_only(std::string const &Keys)
 {
 	auto const words{gesture_words(Keys)};
-	return false == words.empty() && std::all_of(words.begin(), words.end(), [](gesture_word const &Word) { return Word.what == gesture_word::kind::key || Word.what == gesture_word::kind::plus; });
+	return false == words.empty() && std::ranges::all_of(words, [](gesture_word const &Word) { return Word.what == gesture_word::kind::key || Word.what == gesture_word::kind::plus; });
 }
 
 // the gesture drawn in a row; the width it took
 inline float gesture_draw(ImDrawList &List, ImVec2 const At, float const Height, std::vector<gesture_word> const &Words, ImU32 const Text)
 {
+	using enum gesture_word::kind;
 	auto const gap{std::round(Height * 0.2f)};
 	float x{0.0f};
 	for (auto const &word : Words)
@@ -183,13 +192,13 @@ inline float gesture_draw(ImDrawList &List, ImVec2 const At, float const Height,
 		ImVec2 const place{At.x + x, At.y};
 		switch (word.what)
 		{
-		case gesture_word::kind::mouse: x += gesture_mouse(List, place, Height, word.text) + gap; break;
-		case gesture_word::kind::key: x += gesture_key(List, place, Height, word.text) + gap; break;
-		case gesture_word::kind::plus:
-		case gesture_word::kind::text:
+		case mouse: x += gesture_mouse(List, place, Height, word.text) + gap; break;
+		case key: x += gesture_key(List, place, Height, word.text) + gap; break;
+		case plus:
+		case other:
 		{
 			auto const size{ImGui::CalcTextSize(word.text.c_str())};
-			List.AddText(ImVec2(place.x, std::round(At.y + (Height - size.y) * 0.5f)), word.what == gesture_word::kind::plus ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : Text, word.text.c_str());
+			List.AddText(ImVec2(place.x, std::round(At.y + (Height - size.y) * 0.5f)), word.what == plus ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : Text, word.text.c_str());
 			x += size.x + gap;
 			break;
 		}
@@ -208,8 +217,15 @@ inline float gesture_width(float const Height, std::vector<gesture_word> const &
 		switch (word.what)
 		{
 		case gesture_word::kind::mouse:
-			x += std::round(Height * 0.68f) + (word.text == "wheel" ? arrow * 2.6f : word.text == "move" ? arrow * 0.8f + Height * 0.84f : 0.0f);
+		{
+			auto arrows{0.0f};
+			if (word.text == "wheel")
+				arrows = arrow * 2.6f;
+			else if (word.text == "move")
+				arrows = arrow * 0.8f + Height * 0.84f;
+			x += std::round(Height * 0.68f) + arrows;
 			break;
+		}
 		case gesture_word::kind::key: x += std::max(std::round(ImGui::CalcTextSize(word.text.c_str()).x + Height * 0.6f), Height); break;
 		default: x += ImGui::CalcTextSize(word.text.c_str()).x; break;
 		}
@@ -227,9 +243,9 @@ inline void gesture_rows(std::vector<std::pair<char const *, char const *>> cons
 	auto const pad{std::round(font * 0.6f)};
 	std::vector<std::vector<gesture_word>> pictures;
 	float column{0.0f};
-	for (auto const &row : Rows)
+	for (auto const &[gesture, meaning] : Rows)
 	{
-		pictures.push_back(gesture_picture(row.first));
+		pictures.push_back(gesture_picture(gesture));
 		column = std::max(column, gesture_width(size, pictures.back()));
 	}
 	for (std::size_t i = 0; i < Rows.size(); ++i)
@@ -243,8 +259,16 @@ inline void gesture_rows(std::vector<std::pair<char const *, char const *>> cons
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((height - line) * 0.5f));
 		if (false == gesture_keys_only(Rows[i].first))
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", STR_C(Rows[i].first));
-			ImGui::SameLine();
+			// the words of the gesture, and what it does beside them while that has room for a few words: in a narrow window it
+			// goes under them, from the same column
+			auto const left{ImGui::GetCursorPosX()};
+			auto const *keys{STR_C(Rows[i].first)};
+			auto const room{ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(keys).x - ImGui::GetStyle().ItemSpacing.x};
+			ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", keys);
+			if (room >= font * 9.0f)
+				ImGui::SameLine();
+			else
+				ImGui::SetCursorPosX(left);
 		}
 		ImGui::TextWrapped("%s", STR_C(Rows[i].second));
 	}

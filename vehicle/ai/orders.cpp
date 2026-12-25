@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "world/Track.h"
 #include "world/station.h"
+#include "world/worldgeometry.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
 #include <array>
@@ -48,23 +49,6 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include "vehicle/ai/internal.h"
 
-
-std::array<std::string, 13> StopReasonTable = {
-    // przyczyny zatrzymania ruchu AI
-    "", // stopNone, //nie ma powodu - powinien jechać
-    "Off", // stopSleep, //nie został odpalony, to nie pojedzie
-    "Semaphore", // stopSem, //semafor zamknięty
-    "Time", // stopTime, //czekanie na godzinę odjazdu
-    "End of track", // stopEnd, //brak dalszej części toru
-    "Change direction", // stopDir, //trzeba stanąć, by zmienić kierunek jazdy
-    "Joining", // stopJoin, //zatrzymanie przy (p)odczepianiu
-    "Block", // stopBlock, //przeszkoda na drodze ruchu
-    "A command", // stopComm, //otrzymano taką komendę (niewiadomego pochodzenia)
-    "Out of station", // stopOut, //komenda wyjazdu poza stację (raczej nie powinna zatrzymywać!)
-    "Radiostop", // stopRadio, //komunikat przekazany radiem (Radiostop)
-    "External", // stopExt, //przesłany z zewnątrz
-    "Error", // stopError //z powodu błędu w obliczeniu drogi hamowania
-};
 
 // zamiana kodu rozkazu na opis
 std::string TController::Order2Str(DriverOrders Order) const {
@@ -94,8 +78,6 @@ std::string TController::Order2Str(DriverOrders Order) const {
     }
 }
 
-std::array<char, 64> orderbuffer;
-
 std::string TController::OrderCurrent() const
 { // pobranie aktualnego rozkazu celem wyświetlenia
     using enum DriverOrder;
@@ -119,6 +101,7 @@ std::string TController::OrderCurrent() const
             }
             // try to provide some task details
             auto const count { iVehicleCount };
+            std::array<char, 64> orderbuffer {};
 
             if( iVehicleCount > 1 ) {
                 std::snprintf(
@@ -165,13 +148,13 @@ void TController::OrdersClear()
 void TController::RecognizeCommand()
 { // odczytuje i wykonuje komendę przekazaną lokomotywie
     TCommand *c = &occupied->CommandIn;
-    PutCommand(c->Text, c->Value1, c->Value2, c->Location, stopComm);
+    PutCommand(c->Text, c->Value1, c->Value2, c->Location, TStopReason::stopComm);
     c->Command = VehicleCommand::none;
     c->Argument.clear();
     c->Text = ""; // usunięcie obsłużonej komendy
 }
 
-void TController::PutCommand(std::string NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason)
+void TController::PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason)
 { // wysłanie komendy przez event PutValues, jak pojazd ma obsadę, to wysyła tutaj, a nie do pojazdu bezpośrednio
     // zamiana na współrzędne scenerii
     glm::dvec3 sl { -NewLocation.X, NewLocation.Z, NewLocation.Y };
@@ -206,9 +189,8 @@ void TController::startTimetable( std::string &newCommand ) {
     m_stopflags = TrainParams.stop_flags();
     m_lastannouncement = announcement_t::idle;
     drivingFlags.primary = true; // skoro dostał rozkład, to jest teraz głównym
-//                NewCommand = Global.asCurrentSceneryPath + NewCommand;
     if( auto lookup =
-        FileExists(
+        DataFileExists(
             { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
             { ".ogg", ".flac", ".wav" } ); false == lookup.first.empty() ) {
         //  wczytanie dźwięku odjazdu podawanego bezpośrenido
@@ -218,7 +200,7 @@ void TController::startTimetable( std::string &newCommand ) {
     else {
         newCommand += "radio";
         lookup =
-            FileExists(
+            DataFileExists(
                 { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
                 { ".ogg", ".flac", ".wav" } );
         if( false == lookup.first.empty() ) {
@@ -236,7 +218,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
 #if LOGSTOPS
     WriteLog("New timetable for " + pVehicle->asName + ": " + newCommand); // informacja
 #endif
-    TrainParams = TTrainParameters(newCommand); // rozkład jazdy
+    TrainParams = Mtable::TTrainParameters(newCommand); // rozkład jazdy
     tsGuardSignal = sound_source { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // wywalenie kierownika
     m_lastexchangestop.clear();
     m_stopflags = {};
@@ -268,7 +250,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     {
         auto v = *newLocation - pVehicle->GetPosition(); // wektor do punktu sterującego
         auto d = pVehicle->VectorFront(); // wektor wskazujący przód
-        iDirectionOrder = (v.x * d.x + v.z * d.z) * newValue1 > 0 ?
+        iDirectionOrder = world_geometry::plan_dot(v, d) * newValue1 > 0 ?
                               1 :
                               -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
         if (aiControlled) // jeśli prowadzi komputer
@@ -354,10 +336,9 @@ void TController::putCommandChangeDirection( double const newValue1, glm::dvec3 
     {
         auto v = *newLocation - pVehicle->GetPosition(); // wektor do punktu sterującego
         auto d = pVehicle->VectorFront(); // wektor wskazujący przód
-        iDirectionOrder = (v.x * d.x + v.z * d.z) * newValue1 > 0 ?
+        iDirectionOrder = world_geometry::plan_dot(v, d) * newValue1 > 0 ?
                               1 :
                               -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
-        // iDirectionOrder=1; else if (NewValue1<0.0) iDirectionOrder=-1;
     }
     if (
 
@@ -415,7 +396,7 @@ void TController::putCommandShuntUncouple() {
     else {
         // both couplers empty
         // NOTE: this condition implements legacy behavior (mis)used by some scenarios to keep vehicle idling without moving
-        SetVelocity( 0, 0, stopJoin );
+        SetVelocity( 0, 0, TStopReason::stopJoin );
         drivingFlags.stopHere = true; // nie podjeżdżać do semafora, jeśli droga nie jest wolna
     }
     WaitingTime = 0.0; // nie ma co dalej czekać, można zatrąbić i jechać, chyba że już jedzie
@@ -587,10 +568,6 @@ bool TController::putOrderCommand( std::string_view const newCommand, double con
         return true;
     }
 
-	if (newCommand == "SetSignal") {
-		putCommandSetSignal( newValue1, newValue2 );
-	}
-
     return false; // nierozpoznana - wysłać bezpośrednio do pojazdu
 }
 
@@ -670,6 +647,12 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     if (NewCommand == "Change_direction")
     {
         putCommandChangeDirection( NewValue1, NewLocation );
+        return true;
+    }
+
+    if (NewCommand == "SetSignal")
+    { // the driver's own: not handed on to the vehicle, which doesn't know it
+        putCommandSetSignal( NewValue1, NewValue2 );
         return true;
     }
 
@@ -788,7 +771,7 @@ void TController::OrderPush(DriverOrders NewOrder)
 #endif
 }
 
-void TController::OrdersDump( std::string const Neworder, bool const Verbose )
+void TController::OrdersDump( std::string const &Neworder, bool const Verbose ) const
 { // wypisanie kolejnych rozkazów do logu
     WriteLog( "New order for [" + pVehicle->asName + "]: " + Neworder );
     if( false == Verbose ) { return; }
@@ -819,10 +802,10 @@ void TController::ordersInitTimetableStart( double const velocity ) {
 // the orders for the stations of the timetable where the train changes its direction
 void TController::ordersInitTimetableStops() {
     using enum DriverOrder;
-    TMTableLine const *t;
+    Mtable::TMTableLine const *t;
     for (int i = 0; i <= TrainParams.StationCount; ++i)
     {
-        t = TrainParams.TimeTable + i;
+        t = TrainParams.TimeTable.data() + i;
         if (DebugModeFlag) {
             // normalnie nie ma po co tego wypisywa?
             WriteLog( std::format( "{} {}:{:f}, {}:{:f} {}", t->StationName, t->Ah, t->Am, t->Dh, t->Dm, t->StationWare ) );
@@ -869,7 +852,7 @@ void TController::OrdersInit(double fVel)
     // McZapkie-100302 - to ma byc wyzwalane ze scenerii
     if( fVel == 0.0 ) {
         // jeśli nie ma prędkości początkowej, to śpi
-        SetVelocity( 0, 0, stopSleep );
+        SetVelocity( 0, 0, TStopReason::stopSleep );
     }
     else {
         // jeśli podana niezerowa prędkość
@@ -888,21 +871,13 @@ void TController::OrdersInit(double fVel)
         if (fVel >= 1.0) // jeśli ma jechać
             SetVelocity(fVel, -1); // ma ustawić żądaną prędkość
         else
-            SetVelocity(0, 0, stopSleep); // prędkość w przedziale (0;1) oznacza, że ma stać
+            SetVelocity(0, 0, TStopReason::stopSleep); // prędkość w przedziale (0;1) oznacza, że ma stać
     }
 #if LOGORDERS
     OrdersDump( "OrdersInit", DebugModeFlag ); // wypisanie kontrolne tabelki rozkazów
 #endif
     // McZapkie! - zeby w ogole AI ruszyl to musi wykonac powyzsze rozkazy
     // Ale mozna by je zapodac ze scenerii
-};
-
-std::string TController::StopReasonText() const
-{ // informacja tekstowa o przyczynie zatrzymania
-    if (eStopReason != 7) // zawalidroga będzie inaczej
-        return StopReasonTable[eStopReason];
-    else
-        return "Blocked by " + pVehicles[0]->PrevAny()->name();
 };
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -932,7 +907,7 @@ bool TController::isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack 
     return false;
 }
 
-bool TController::IsOccupiedByAnotherConsist( TTrack *Track, double const Distance )
+bool TController::IsOccupiedByAnotherConsist( TTrack const *Track, double const Distance ) const
 { // najpierw sprawdzamy, czy na danym torze są pojazdy z innego składu
     if( false == Track->Dynamics.empty() ) {
         for( auto dynamic : Track->Dynamics ) {
@@ -1077,7 +1052,7 @@ TController::UpdateConnect() {
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag != expectedcoupling ) {
             updateConnectAttach( vehicleparameters, couplingend, neighbour );
         }
-        // NOTE: no else as the preceeding block can potentially establish expected connection
+        // NOTE: no else as the preceding block can potentially establish expected connection
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag == expectedcoupling ) {
             // jeżeli został podłączony
             CheckVehicles( DriverOrder::connect ); // sprawdzić światła nowego składu
@@ -1169,12 +1144,10 @@ void TController::uncoupleVehicle( TDynamicObject *decoupledVehicle, int const d
 
 // 3rd stage of the uncoupling: the buffers compressed and the vehicle uncoupled
 void TController::updateDisconnectUncouple() {
-    if( iVehicleCount >= 0 ) {
-        // zmieni się po odczepieniu
-        WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
-        cue_action( driver_hint::independentbrakerelease );
-        cue_action( driver_hint::bufferscompress );
-    }
+    // UpdateDisconnect() calls it only while iVehicleCount >= 0, which changes after the uncoupling
+    WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
+    cue_action( driver_hint::independentbrakerelease );
+    cue_action( driver_hint::bufferscompress );
 
     WriteLog( "Uncoupling [" + occupied->Name + "]: from " + ( occupied->DirAbsolute > 0 ? "front" : "rear" ) );
     int decoupledend; // numer sprzęgu, który sprawdzamy albo odczepiamy

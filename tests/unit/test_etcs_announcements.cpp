@@ -90,7 +90,7 @@ TEST_CASE("etcs: the content of a balise group, written into the data of its poi
 	content.conditions.push_back(condition(EtcsTrackConditionKind::mainSwitchOff, 200.0, 100.0));
 	content.conditions.push_back(condition(EtcsTrackConditionKind::tractionSystem, 1500.0, 0.0, 1));
 	content.conditions.push_back(condition(EtcsTrackConditionKind::stationPlatform, 50.0, 200.0, 2));
-	content.restrictions.push_back({500.0, 300.0, 40.0});
+	content.restrictions.emplace_back(500.0, 300.0, 40.0);
 	physics::EtcsModeArea area;
 	area.start = 100.0;
 	area.length = 300.0;
@@ -235,7 +235,7 @@ TEST_CASE("etcs: a temporary speed restriction in the speed profile until the wh
 	Run run{unit};
 	run(1.0, 0.0);
 	auto telegram{balise(3000.0, 120.0)};
-	telegram.etcs->restrictions.push_back({500.0, 200.0, 40.0});
+	telegram.etcs->restrictions.emplace_back(500.0, 200.0, 40.0);
 	telegram.etcs->text.text = "Roboty na torze";
 	REQUIRE(unit.Read(telegram));
 	auto const speeds{unit.Display().speeds};
@@ -393,4 +393,29 @@ TEST_CASE("etcs: the balises of a group, as many as SUBSET-091 and its content a
 	point.kind = "info";
 	point.data = {{"text", std::string(250, 'x')}};
 	CHECK(EtcsBaliseCount(point).count == 3);
+}
+
+TEST_CASE("etcs: the levels of a transition order in their priority, read and written") {
+	TrackPointDefinition point;
+	point.system = physics::AtpSystem::etcs;
+	point.data = {{"level", "2,1,teleport,shp,1"}, {"distance", "400"}, {"rbc", "7"}};
+	auto const content{ReadEtcsBalise(point)};
+	REQUIRE(content.levelOrder.has_value());
+	CHECK(content.levelOrder->level == physics::EtcsLevel::level2);
+	// a name not known and a level twice left out
+	REQUIRE(content.levelOrder->alternatives.size() == 2);
+	CHECK(content.levelOrder->alternatives[0] == physics::EtcsLevel::level1);
+	CHECK(content.levelOrder->alternatives[1] == physics::EtcsLevel::ntc);
+	CHECK(content.levelOrder->Orders(physics::EtcsLevel::ntc));
+	CHECK_FALSE(content.levelOrder->Orders(physics::EtcsLevel::level0));
+	WriteEtcsBalise(content, point);
+	CHECK(valueOf(point, "level") == "2,1,shp");
+	CHECK(valueOf(point, "rbc") == "7");
+	// a level 2 of lower priority calls its radio block centre too
+	EtcsBaliseContent lower;
+	lower.levelOrder = EtcsBaliseLevelOrder{physics::EtcsLevel::level1, 300.0, 4};
+	lower.levelOrder->alternatives = {physics::EtcsLevel::level2};
+	WriteEtcsBalise(lower, point);
+	CHECK(valueOf(point, "level") == "1,2");
+	CHECK(valueOf(point, "rbc") == "4");
 }

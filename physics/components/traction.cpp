@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -571,8 +570,8 @@ double physics::Vehicle::TractionForce(double dt)
 	auto const revolutions{UpdateEngineRevolutions(dt, dtrans, dmoment)};
 
 	eAngleValue += enrot * dt;
-	if (eAngleValue > M_PI * 2.0)
-		eAngleValue = std::fmod(eAngleValue, M_PI * 2.0);
+	if (eAngleValue > std::numbers::pi * 2.0)
+		eAngleValue = std::fmod(eAngleValue, std::numbers::pi * 2.0);
 	// hunter-091012: przeniesione z if DirActive<>0 (zeby po zejsciu z kierunku dalej spadala predkosc wentylatorow)
 	// wentylatory rozruchowe
 	// TBD, TODO: move this to update, it doesn't exactly have much to do with traction
@@ -786,7 +785,7 @@ void physics::Vehicle::SeriesMotorDynamicBrake(double dt)
 
 // the shunt field relays of a diesel-electric, each kind its own conditions on the current, the speed or the
 // power (tmp, the power the engine gives)
-void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const PosRatio, double const tmp)
+void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const PosRatio, double const tmp, double const dt)
 {
 	auto const shuntfieldstate{scndCtrlPos};
 
@@ -808,7 +807,18 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	}
 	case 1:
 	{
-
+		if (shuntResistanceRelay.Enabled())
+		{
+			// with ShuntResistanceOn the relays of type 4: an older build, without it, shunts by the speed
+			shuntFieldRelaysType4(dt);
+			break;
+		}
+		if (shuntRelay.config.currentBlock > 0.0)
+		{
+			// with the current relay of ShuntCurrentBlock the relays of type 3: an older build, without it, shunts by the speed
+			ShuntFieldRelaysType3(tmpV, dt);
+			break;
+		}
 		if (scndCtrlPos < scndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel)
 		{
 			++scndCtrlPos;
@@ -823,6 +833,24 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	{
 
 		ShuntFieldRelaysType2(tmp);
+		break;
+	}
+	case 3:
+	{
+		// without the current relay of ShuntCurrentBlock, nothing, as before the relays of type 3
+		if (shuntRelay.config.currentBlock > 0.0)
+		{
+			ShuntFieldRelaysType3(tmpV, dt);
+		}
+		break;
+	}
+	case 4:
+	{
+		// without ShuntResistanceOn none, as before the relays of type 4
+		if (shuntResistanceRelay.Enabled())
+		{
+			shuntFieldRelaysType4(dt);
+		}
 		break;
 	}
 	case 41:
@@ -850,6 +878,23 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	{
 		SetFlag(soundFlag, sound::relay | sound::shuntfield);
 	}
+}
+
+// the relays of type 3 (physics/components/shuntcurrentrelay.h): up by the speed, with a delay, while the current relay
+// of a motor is released, down by the speed or at once to the full field when it picks up
+void physics::Vehicle::ShuntFieldRelaysType3(double const tmpV, double const dt)
+{
+	ShuntCurrentRelay::Inputs const inputs{
+	    .motorCurrent = std::abs(Im) / std::max(1, nPoweredAxles),
+	    // the speed contacts are those of the speedometer, driven from a wheelset, as the overspeed relay
+	    .speed = std::abs(tmpV) * 3.6,
+	    .stage = scndCtrlPos,
+	    .stages = scndCtrlPosNo,
+	    .upSpeed = MPTRelay[scndCtrlPos].Iup,
+	    .downSpeed = MPTRelay[scndCtrlPos].Idown,
+	    .dt = dt,
+	};
+	scndCtrlPos = shuntRelay.Update(inputs);
 }
 
 // the relays of type 2: up by the speed while the engine has power to spare (tmp, the power it gives), down by the current
@@ -1003,7 +1048,8 @@ void physics::Vehicle::InductionMotorTractionForce(double dt)
 			if (inv.IsActive)
 				ActiveInverters += 1.0;
 		}
-		inductionMotor.inverterRatio = ActiveInverters / (double)inductionMotor.inverterCount;
+		// a motor of no power has no inverters (InvNo): none of them active, rather than NaN, which 0 of the force doesn't stop
+		inductionMotor.inverterRatio = (inductionMotor.inverterCount > 0 ? ActiveInverters / (double)inductionMotor.inverterCount : 0.0);
 		if (inductionMotor.maxPowerTable.size() > 1)
 		{
 			inductionMotor.traction.maxPower = TableInterpolation(inductionMotor.maxPowerTable, Vel);
@@ -1258,8 +1304,6 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	inductionMotor.state.slipShare = inductionMotor.state.force / inductionMotor.state.absoluteMaxForce;
 	inductionMotor.state.slipFrequency = inductionMotor.state.slipShare * inductionMotor.motor.maxSlipFrequency;
 	inductionMotor.state.supplyFrequency = DirAbsolute * enrot * inductionMotor.motor.polePairs + inductionMotor.state.slipFrequency; // do przemyslenia dzialanie pp z tmpV
-	//         inductionMotor.state.voltage:=std::max(inductionMotor.state.linkVoltage,std::min(inductionMotor.converter.voltsPerHertz*inductionMotor.state.supplyFrequency,inductionMotor.state.linkVoltage));
-	//         inductionMotor.state.flux:=inductionMotor.state.voltage/(inductionMotor.state.supplyFrequency*inductionMotor.motor.voltsPerHertz);
 	if (abs(inductionMotor.state.supplyFrequency) <= inductionMotor.state.criticalFrequency)
 		inductionMotor.state.flux = f_cfu / inductionMotor.motor.voltsPerHertz;
 	else
@@ -1493,7 +1537,7 @@ double physics::Vehicle::v2n(void)
 	double n;
 	double deltan = 0;
 
-	n = travelSpeed / (M_PI * wheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
+	n = travelSpeed / (std::numbers::pi * wheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
 	deltan = n - nrotValue; //"pochodna" prędkości obrotowej
 	// the slip is not cleared here, that happens elsewhere
 	if (slippingWheels) // nie ma zwiazku z predkoscia liniowa V
@@ -1548,6 +1592,143 @@ bool physics::Vehicle::CutOffEngine(void)
 		COE = true;
 	}
 	return COE;
+}
+
+// the switch of running on part of the motors (PoweredAxlesEmergency, WWListEmergency), as the motor disconnector OS of the
+// SM31: only with the master controller at 0. the positions take the rows of WWListEmergency meanwhile, the field isn't
+// shunted
+bool physics::Vehicle::EmergencyMotorsSwitch(bool const State)
+{
+	if (false == motorDisconnector.IsAvailable() || State == motorDisconnector.IsOn() || false == IsMainCtrlNoPowerPos())
+	{
+		return false;
+	}
+	motorDisconnector.Switch(State);
+	nPoweredAxles = motorDisconnector.PoweredAxles();
+	PutDEListRows();
+	return true;
+}
+
+// the rows of WWList or of WWListEmergency into DElist, as the motor disconnector is set
+void physics::Vehicle::PutDEListRows()
+{
+	if (false == motorDisconnector.HasRows())
+	{
+		return;
+	}
+	for (int position = 0; position <= MainCtrlPosNo && position < static_cast<int>(MotorDisconnector::positions); ++position)
+	{
+		auto const &row{motorDisconnector.RowOf(position)};
+		DElist[position].RPM = row.rpm;
+		DElist[position].GenPower = row.genPower;
+		DElist[position].Umax = row.umax;
+		DElist[position].Imax = row.imax;
+	}
+}
+
+// what a diesel-electric's definition gives only once it's read whole: WWList kept for the motor disconnector, with the rows
+// WWListEmergency lacks taken from it; and the keys which do nothing without others, told in the log
+void physics::Vehicle::CompleteDieselElectricDefinition()
+{
+	if (EngineType != TEngineType::DieselElectric)
+	{
+		return;
+	}
+	if (motorDisconnector.IsAvailable() || motorDisconnector.HasRows())
+	{
+		std::array<MotorDisconnector::Row, MotorDisconnector::positions> normal{};
+		for (std::size_t position = 0; position < normal.size(); ++position)
+		{
+			normal[position] = {DElist[position].RPM, DElist[position].GenPower, DElist[position].Umax, DElist[position].Imax};
+		}
+		if (auto const taken{motorDisconnector.Complete(nPoweredAxles, normal, MainCtrlPosNo)}; taken > 0)
+		{
+			WriteLog(std::format("WWListEmergency: {} rows missing up to position {}, taken from WWList", taken, MainCtrlPosNo));
+		}
+	}
+	if (shuntRelay.config.currentBlock > 0.0 && shuntRelay.config.currentRelease <= 0.0)
+	{
+		WriteLog("ShuntCurrentBlock without ShuntCurrentRelease: the current relay of the shunting drops out only at no current");
+	}
+	completeFieldShuntButton();
+	if (dieselGenerator.HasShuntTables() && false == dieselGenerator.HasTables())
+	{
+		WriteLog("DEGenUIShunt: without DEGenUI the generator has no characteristic, the table isn't read for anything");
+	}
+	completeDEMotor();
+	completeSelectiveDefinition();
+}
+
+// the button of the shunting checked against the rest of the definition, told in the log
+void physics::Vehicle::completeFieldShuntButton()
+{
+	if (fieldShuntButton.IsMalformed())
+	{
+		WriteLog(std::format("ShuntButtonFirst={} ShuntButtonLast={}: no positions of the master controller between them, the vehicle has no button of the shunting",
+		                     fieldShuntButton.config.firstPosition, fieldShuntButton.config.lastPosition));
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (false == fieldShuntButton.Enabled())
+	{
+		return;
+	}
+	if (fieldShuntButton.config.lastPosition > MainCtrlPosNo)
+	{
+		WriteLog(std::format("ShuntButtonLast={}: over the last position of the master controller, {}", fieldShuntButton.config.lastPosition, MainCtrlPosNo));
+	}
+	if (autoRelayType != 0)
+	{
+		// the relays set the shunting: the driver's button has no part then
+		WriteLog("ShuntButtonFirst: the button of the shunting is the driver's, with AutoRelay=No only; the relays shunt the field");
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (CoupledCtrl)
+	{
+		WriteLog("ShuntButtonFirst: with CoupledCtrl=Yes the master controller sets the shunting, the vehicle has no button of the shunting");
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (scndCtrlPosNo <= 0)
+	{
+		WriteLog("ShuntButtonFirst: the vehicle has no stage of shunting (SCPN), the button closes nothing");
+	}
+}
+
+// the motor of DEMotor: checked against the rest of the definition, told in the log
+void physics::Vehicle::completeDEMotor()
+{
+	auto const &config{dieselGenerator.config};
+	auto const defined{dieselGenerator.HasMotor()};
+	if (false == defined && (config.motor.config.fluxSaturation > 0.0 || config.motor.config.froelichSlope > 0.0 || config.motor.config.resistance > 0.0))
+	{
+		WriteLog("DEMotor: needs a curve (FluxSat or FroelichSlope) and a Resistance, the balance takes the motor of MotorParamTable");
+		return;
+	}
+	if (false == defined)
+	{
+		return;
+	}
+	if (false == dieselGenerator.HasTables())
+	{
+		WriteLog("DEMotor: without DEGenUI there is no balance of the generator, the motor isn't read for anything");
+	}
+	if (static_cast<int>(config.fieldShares.size()) <= scndCtrlPosNo)
+	{
+		WriteLog(std::format("DEMotor: {} shares of the field (FieldShare...) for {} stages of shunting (SCPN), the further stages keep the last one",
+		                     config.fieldShares.size() - 1, scndCtrlPosNo));
+	}
+}
+
+int physics::Vehicle::GeneratorPosition() const
+{
+	// with DEGenUIEmergency the positions running on part of the motors have characteristics of their own
+	if (dieselGenerator.HasEmergencyTables())
+	{
+		return mainCtrlPos;
+	}
+	return motorDisconnector.GeneratorPosition(mainCtrlPos);
 }
 
 // *************************************************************************************************

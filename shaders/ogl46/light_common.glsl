@@ -23,6 +23,7 @@ layout(std140, binding = CAB_PROBE_UBO_BINDING) uniform cab_probe_ubo
 #include "envmapping.glsl"
 #include "ssr.glsl"
 #include "conversion.glsl"
+#include "screen_display.glsl"
 #include "weather_common.glsl"
 #include "sky_occlusion.glsl"
 
@@ -84,6 +85,9 @@ float length2(vec3 v)
 // the largest difference of the distance of a texel of the ambient occlusion from the one of the fragment (a share of it) the
 // texel is taken to be of the surface of the fragment at
 const float AO_SURFACE_MATCH = 0.05;
+// how much nearer than the depth before the colour at its own pixel (a share of its distance), over a pixel's worth of its slope, a
+// fragment may lie and still be of a surface that depth holds
+const float AO_HELD_MARGIN = 0.002;
 
 // how many more lamps and headlights the fragment traces contact shadows to, see add_headlights()
 int contact_shadow_budget = 0;
@@ -281,6 +285,13 @@ float spec_roughness = 0.5;
 
 // a matte material (mat_default) reflects nothing: neither the surroundings nor the sun and the lamps, only the diffuse light
 bool matte = false;
+
+// the share of the sun a leaf lets through (mat_leaves): seen against the sun, it glows with the light coming through it
+float translucency = 0.0;
+// how narrow the glow is round the direction of the sun: a power of the cosine of the angle from it
+const float LEAF_TRANSLUCENCY_FOCUS = 2.0;
+// the share of the light through the leaves the shadow of the crown holds back
+const float LEAF_TRANSLUCENCY_SHADOW = 0.5;
 
 // light of a light from Light_dir reflected by the surface, in the units of the diffuse shading (a white lambertian surface
 // facing the light reflects 1 of it): pi times the cook-torrance brdf with schlick's fresnel of F0, times n.l. Limit caps the
@@ -725,7 +736,15 @@ vec3 material_diffuse()
     return (value > 0.0 ? diffusecolor * (param[1].x / value) : vec3(0.0));
 }
 
-// directional part of the sky ambient light (sky_ubo, bands 1 and 2 of the spherical harmonics) for a world space direction
+// the vertical, +y of the local axes of the body at the camera, in the world space (gl::scene_ubs::world_frame): (0, 1, 0) on the
+// plane
+vec3 local_up()
+{
+    return vec3(0.0, 1.0, 0.0) * mat3(world_frame);
+}
+
+// directional part of the sky ambient light (sky_ubo, bands 1 and 2 of the spherical harmonics) for a direction in the local axes of
+// the body at the camera, which the sky is worked out in (the world space on the plane)
 vec3 sky_ambient_directional(vec3 n)
 {
     return sky_ambient_sh[1].rgb * (0.488603 * n.y)
@@ -746,7 +765,7 @@ vec3 add_sky_ambient(vec3 basecolor, vec3 fragnormal)
     if (sky_ambient_factor == 0.0)
         return basecolor;
     float share = dot(basecolor, vec3(1.0)) / max(dot(ambient, vec3(1.0)), 1e-4);
-    vec3 worldnormal = normalize(mat3(inv_view) * fragnormal);
+    vec3 worldnormal = normalize(mat3(world_frame) * (mat3(inv_view) * fragnormal));
     return max(basecolor + sky_ambient_directional(worldnormal) * (sky_ambient_factor * share), vec3(0.0));
 }
 
@@ -761,7 +780,7 @@ vec3 reflection_ground()
     if (lights_count > 0U)
     {
         vec3 sun = -normalize(mat3(inv_view) * lights[0].dir);
-        light += lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * max(sun.y, 0.0));
+        light += lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * max(dot(sun, local_up()), 0.0));
     }
     return light * env_params.x;
 }
@@ -771,14 +790,16 @@ vec3 reflection_ground()
 vec3 reflection_surroundings(vec3 fragnormal, float roughness)
 {
     vec3 direction = normalize(envmap_direction(fragnormal));
-    vec3 sky = envmap_sample_rough(normalize(vec3(direction.x, max(direction.y, 0.0), direction.z)), roughness);
+    // the horizon is the local one, the map in the world space
+    float rise = dot(direction, local_up());
+    vec3 sky = envmap_sample_rough(normalize(direction - local_up() * min(rise, 0.0)), roughness);
 #ifdef PBR_SURFACE
     // the lobe of a rough surface takes in the sky and the ground at once: the horizon spreads with the roughness, instead of
     // drawing a line across the surface
     float spread = roughness * roughness;
-    float below = smoothstep(-spread, 0.25 + spread, -direction.y);
+    float below = smoothstep(-spread, 0.25 + spread, -rise);
 #else
-    float below = smoothstep(0.0, 0.25, -direction.y);
+    float below = smoothstep(0.0, 0.25, -rise);
 #endif
     if ((below <= 0.0) || (false == ENVMAP_ENABLED))
         return sky;
@@ -826,8 +847,11 @@ vec4 reflection_scene(vec3 fragnormal, float roughness)
 // from the depth of the opaque scene drawn before its colour (gfx.postfx.ao.lighting), half its size. the four nearest texels are
 // weighed by how close they are and by how close their distance is to the one of the fragment (as in postfx_ssao_apply.frag); where
 // none of them is of the surface of the fragment (what the depth before the colour doesn't hold: the blended surfaces, the grass,
-// the cab drawn after the precipitation, the edges of objects) there's no occlusion. the distance is the one along the axis of the
-// view, near / depth with the far plane at infinity
+// the cab drawn after the precipitation, the edges of objects) there's no occlusion. a surface it doesn't hold lying just in front of
+// one it holds (the parallax skin of a coach a few decimetres in front of its seats) matches that one too, so the fragment has to
+// be the surface the depth holds at its own pixel as well: that depth is at most about a pixel's worth of the slope farther (the
+// bias of the depth pass, the first sample with msaa). the distance is the one along the axis of the view, near / depth with the
+// far plane at infinity
 float ambient_occlusion()
 {
     if (ao_params.x <= 0.0)
@@ -836,6 +860,10 @@ float ambient_occlusion()
     ivec2 half_size = textureSize(scene_ao, 0);
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float distance = max(-f_pos.z, 1e-3);
+    float slope = (abs(dFdx(distance)) + abs(dFdy(distance))) / distance;
+    float helddepth = texelFetch(scene_depth, min(pixel, full_size - 1), 0).r;
+    if ((helddepth <= 0.0) || ((projection[3][2] / helddepth - distance) / distance > AO_HELD_MARGIN + 2.0 * slope))
+        return 1.0;
     vec2 position = vec2(pixel) * 0.5;
     ivec2 base = ivec2(floor(position));
     vec2 fraction = position - vec2(base);
@@ -949,7 +977,8 @@ float snow_foliage = -1.0;
 // the snow over the surface of the fragment: its colour, normal (view space) and gloss. how much of it covers the surface, 0..1
 float apply_snow(inout vec3 fragnormal, inout vec3 texturecolor, inout float reflectivity, inout float specularity)
 {
-    mat3 toworld = mat3(inv_view);
+    // in the local axes of the body at the camera, up along +y (gl::scene_ubs::world_frame; the world space on the plane)
+    mat3 toworld = mat3(world_frame) * mat3(inv_view);
     vec3 world = toworld * f_pos.xyz;
     vec3 worldnormal = normalize(toworld * fragnormal);
     float depth;
@@ -984,7 +1013,7 @@ void apply_wet(vec3 fragnormal, float snow, inout vec3 texturecolor, inout float
     if (open <= 0.0)
         return;
     // the faces turned up hold the water, the walls let it run off
-    float up = smoothstep(-0.2, 0.6, worldnormal.y);
+    float up = smoothstep(-0.2, 0.6, dot(worldnormal, local_up()));
     float wet = clamp(surface_state.x, 0.0, 1.0) * open * mix(0.35, 1.0, up);
     float ice = clamp(surface_state.y, 0.0, 1.0) * open * mix(0.5, 1.0, up);
     float covered = max(wet, ice);
@@ -1021,7 +1050,7 @@ void snow_foliage_from(sampler2D tex, vec2 uv)
         return;
     normal = normalize(normal);
     // the world up laid on the plane, made of the steps of a pixel across and down the screen (least squares)
-    vec3 up = vec3(0.0, 1.0, 0.0) - normal * normal.y;
+    vec3 up = local_up() - normal * dot(normal, local_up());
     float a = dot(dpx, dpx);
     float b = dot(dpx, dpy);
     float c = dot(dpy, dpy);
@@ -1050,6 +1079,9 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
 {
     // Diffuse colour is applied once, to the albedo; the light terms below are not scaled by it again
     texturecolor *= material_diffuse();
+    // a lit script screen drawn as a display shows the image of its script, whatever light falls on it
+    if (display_surface)
+        return screen_display_color(texturecolor * emission);
 #ifndef NO_SNOW
     // not inside the cabs and the interiors of the vehicles, under their roofs
     // a sunless surface takes none, but the leaves of the trees drawn so (no sun on their crossed planes), never in a cab
@@ -1304,6 +1336,11 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     // nothing to the highlight
     if (!sunless)
         fragcolor += sunlight * (sun_NdotL * (1.0 - (1.0 - shadowtone) * shadow));
+    // the sun through a leaf, the more the nearer the sun is behind it as seen. the leaves seen against the sun are on the far
+    // side of the crown, in its shadow, which the light still comes through: the shadow holds back only a share of it
+    if (!sunless && translucency > 0.0)
+        fragcolor += sunlight * (translucency * pow(max(dot(-view_dir, light_dir), 0.0), LEAF_TRANSLUCENCY_FOCUS)
+                                 * (1.0 - LEAF_TRANSLUCENCY_SHADOW * shadow));
     vec3 specular = matte ? vec3(0.0) : sunlight * specular_light(light_dir, fragnormal, f0, roughness, SUN_BRDF_LIMIT) * (1.0 - shadow);
 
     vec3 lampspecular = vec3(0.0);

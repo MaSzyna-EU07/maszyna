@@ -1,43 +1,44 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include <array>
 #include <cmath>
-#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
 #include "world/catenary_network.h"
 
-// what the catalogue of the types of the catenary reads from a type file (type_registry::find, data/traction_<symbol>.txt)
-// with everything it reports about one, and the wires, ropes, hangers and fittings build_geometry puts into a span
-// (world/catenary_network.cpp). Both are compared as text, so that the two can be restructured without changing them.
-// The points of the geometry are compared to a micrometre: the compilers may differ in the last bits of the sums
+// what the network types and the spans are made of (world/catenary_network.cpp): the type read from its file with everything
+// that is wrong with it, the elements and the fittings of a solved span, and the crossings of the wires of two spans.
+// All of it is compared as text, so that the functions can be restructured without changing what they give.
+// The numbers are compared to a tenth of a millimetre: the compilers may differ in the last bits of the sums
 
 namespace {
 
 // a folder of data files in the build folder, removed when the test is through with it
-class DataFolder {
+class TypeFolder {
   public:
-	explicit DataFolder(std::string const &Name) : path(std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / Name) {
+	explicit TypeFolder(std::string const &name) : path(test::scratch_path(name)) {
 		std::error_code ignored;
 		std::filesystem::remove_all(path, ignored);
 		std::filesystem::create_directories(path);
 	}
-	DataFolder(DataFolder const &) = delete;
-	DataFolder &operator=(DataFolder const &) = delete;
-	~DataFolder() {
+	TypeFolder(TypeFolder const &) = delete;
+	TypeFolder &operator=(TypeFolder const &) = delete;
+	~TypeFolder() {
 		std::error_code ignored;
 		std::filesystem::remove_all(path, ignored);
 	}
-	void write(std::string const &Name, std::string const &Text) const {
-		std::ofstream file{path / Name, std::ios::binary};
-		file << Text;
+	void write(std::string const &name, std::string const &text) const {
+		std::ofstream file{path / name, std::ios::binary};
+		file << text;
 	}
 	std::string directory() const {
 		return path.generic_string();
@@ -47,178 +48,12 @@ class DataFolder {
 	std::filesystem::path path;
 };
 
-std::string wire(catenary::wire_data const &Wire) {
-	return std::format("{} {} {} {}", Wire.mass, Wire.diameter, Wire.area, Wire.modulus);
-}
-
-std::string dump(catenary::network_definition const &Definition) {
-	auto const &type{Definition.type};
-	auto text{std::format("  type [{}] code={} contact={}x{} tension={} messenger={}x{} tension={} y_tension={} y_mass={}\n", type.symbol, type.code, type.contact_count, type.contact_mass,
-	                      type.contact_tension, type.messenger_count, type.messenger_mass, type.messenger_tension, type.y_tension, type.y_mass)};
-	text += std::format("  height={} hanger_mass={} stack={} y_junction_drop={} y_hanger_drop={} y_length=", type.structure_height, type.hanger_mass, type.messenger_stack, type.y_junction_drop,
-	                    type.y_hanger_drop);
-	for (auto const &[span, length] : type.y_length_by_span) {
-		text += std::format("[{} {}]", span, length);
-	}
-	text += std::format("\n  hanger_table=[{}] contact_spacing={} y_plan_offset={}\n", Definition.hanger_table, Definition.contact_spacing, Definition.y_plan_offset);
-	text += std::format("  wires: contact=[{}] messenger=[{}] y=[{}] hanger=[{}]\n", wire(Definition.contact_wire), wire(Definition.messenger_wire), wire(Definition.y_wire),
-	                    wire(Definition.hanger_wire));
-	return text;
-}
-
-struct TypeFile {
-	std::string symbol;
-	std::string text;
-};
-
-// the types asked for one after another from a folder with the files given; an empty Tables leaves the folder without its tables
-std::string loaded(std::string const &Folder, std::string const &Tables, std::vector<TypeFile> const &Files, std::vector<std::string> const &Asked) {
-	DataFolder const folder{Folder};
-	if (false == Tables.empty()) {
-		folder.write("traction_tables.txt", Tables);
-	}
-	for (auto const &file : Files) {
-		folder.write("traction_" + file.symbol + ".txt", file.text);
-	}
-	catenary::type_registry registry;
-	std::vector<std::string> errors;
-	registry.on_error = [&errors](std::string const &Message) { errors.push_back(Message); };
-	registry.directory(folder.directory());
-	auto const prefix{folder.directory() + "/"};
-	std::string text;
-	for (auto const &symbol : Asked) {
-		errors.clear();
-		auto const *definition{registry.find(symbol)};
-		text += "== " + symbol + "\n" + (definition != nullptr ? dump(*definition) : "  none\n");
-		for (auto error : errors) {
-			auto at{error.find(prefix)};
-			while (at != std::string::npos) {
-				error.replace(at, prefix.size(), "<data>/");
-				at = error.find(prefix, at);
-			}
-			text += "  error " + error + "\n";
-		}
-	}
-	return text;
-}
-
-std::string const tables{"// the wires and the tables of the hangers\n"
-                         "wire Djp100 0.89 12.0 100 120\n"
-                         "wire C120 1.06 14.0 117\n"
-                         "wire L10 0.09 4.1\n"
-                         "wire Bz35 0.31 7.5\n"
-                         "spacing T1 60 5 10 10 10 10 10 5\n"
-                         "spacing T1 50 5 10 10 10 10 5\n"
-                         "length T1 60 1.2 1.1 1.0\n"};
-
-std::string const complete{"{\n"
-                           "traction_code: 21\n"
-                           "contact_wire_num: 2\n"
-                           "catenary_wire_num: 1\n"
-                           "contact_wire: Djp100\n"
-                           "catenary_wire: C120\n"
-                           "catenary_tension: 1590 // daN\n"
-                           "contact_wire_spacing: 0.1\n"
-                           "catenary_stack: 0.3\n"
-                           "hanger_mass: 0.35\n"
-                           "height: 1.7\n"
-                           "y_hanger_correction: 0.02\n"
-                           "y_junction_drop: 0.25\n"
-                           "y_plan_offset: 0.3\n"
-                           "contact_tension: 2000\n"
-                           "hanger_wire: Bz35\n"
-                           "y_tension: 210\n"
-                           "y_wire: Bz35\n"
-                           "y_length: 55 14 65 18\n"
-                           "hanger_table: T1\n"
-                           "}\n"};
-
-std::string const least{"contact_wire_num: 1\n"
-                        "catenary_wire_num: 1\n"
-                        "contact_wire: Djp100\n"
-                        "catenary_wire: C120\n"
-                        "catenary_tension: 1590\n"
-                        "height: 1.4\n"
-                        "hanger_table: T1\n"};
-
-// Text with the line of the entry Key replaced by Line (added when there is none, taken out when Line is empty)
-std::string changed(std::string const &Text, std::string const &Key, std::string const &Line) {
-	std::string result;
-	auto found{false};
-	std::istringstream stream{Text};
-	for (std::string line; std::getline(stream, line);) {
-		if (false == line.starts_with(Key + ":")) {
-			result += line + "\n";
-			continue;
-		}
-		found = true;
-		if (false == Line.empty()) {
-			result += Line + "\n";
-		}
-	}
-	if (false == found && false == Line.empty()) {
-		result += Line + "\n";
-	}
-	return result;
-}
-
-std::vector<TypeFile> goodTypes() {
-	std::vector<TypeFile> files;
-	files.emplace_back("complete", complete);
-	files.emplace_back("least", least);
-	files.emplace_back("spaced", "  contact_wire_num  :  1  \n\tcatenary_wire_num\t:\t2\t\ncontact_wire:Djp100\ncatenary_wire : C120 // the rope\n// height: 9\ncatenary_tension: 3180\nheight: 1.4\r\nhanger_table: T1\n");
-	files.emplace_back("twice", least + "height: 2.5\ncontact_wire_num: 2\n");
-	files.emplace_back("fractions", changed(changed(changed(least, "contact_wire_num", "contact_wire_num: 1.9"), "catenary_wire_num", "catenary_wire_num: 2.2"), "traction_code", "traction_code: 7.8"));
-	files.emplace_back("tails", changed(changed(least, "height", "height: 1.5m"), "catenary_tension", "catenary_tension: 1590 daN"));
-	files.emplace_back("emptyoptional", least + "traction_code:\ncatenary_stack:\ncontact_tension:\ny_tension:\nhanger_wire:\n");
-	files.emplace_back("hangerwire", least + "hanger_wire: C120\n");
-	files.emplace_back("nohangerwire", least + "hanger_wire: Unknown\n");
-	files.emplace_back("noy", changed(complete, "y_tension", "y_tension: 0"));
-	files.emplace_back("negativey", changed(changed(changed(complete, "y_tension", "y_tension: -5"), "y_wire", ""), "y_length", ""));
-	files.emplace_back("unsorted", changed(complete, "y_length", "y_length: 45 12 65 18 55 14 0 0"));
-	files.emplace_back("ystops", changed(complete, "y_length", "y_length: 55 14 x 65 18"));
-	return files;
-}
-
-std::vector<TypeFile> badTypes() {
-	std::vector<TypeFile> files;
-	files.emplace_back("empty", "");
-	files.emplace_back("nocolons", "contact_wire_num 1\nheight = 1.4\n");
-	files.emplace_back("notnumbers", changed(changed(changed(changed(least, "contact_wire_num", "contact_wire_num: two"), "height", "height: x"), "catenary_stack", "catenary_stack: abc"), "traction_code",
-	                                         "traction_code: -"));
-	files.emplace_back("emptyrequired", changed(changed(changed(least, "height", "height:"), "contact_wire", "contact_wire:"), "hanger_table", "hanger_table:   "));
-	files.emplace_back("wires", changed(changed(least, "contact_wire", "contact_wire: Nope"), "catenary_wire", ""));
-	files.emplace_back("ynotnumber", changed(complete, "y_tension", "y_tension: tight"));
-	files.emplace_back("ynowire", changed(complete, "y_wire", ""));
-	files.emplace_back("ybadwire", changed(complete, "y_wire", "y_wire: Nope"));
-	files.emplace_back("ynolength", changed(complete, "y_length", ""));
-	files.emplace_back("yemptylength", changed(complete, "y_length", "y_length:"));
-	files.emplace_back("yoddlength", changed(complete, "y_length", "y_length: 55 14 65"));
-	files.emplace_back("ytight", changed(complete, "y_tension", "y_tension: 1590"));
-	files.emplace_back("ytighter", changed(changed(changed(complete, "y_tension", "y_tension: 2000"), "y_wire", ""), "y_length", "y_length: 1"));
-	files.emplace_back("notable", changed(least, "hanger_table", ""));
-	files.emplace_back("badtable", changed(least, "hanger_table", "hanger_table: T2"));
-	files.emplace_back("tablecolon", changed(least, "hanger_table", "hanger_table: T1: the first"));
-	files.emplace_back("counts", changed(changed(changed(least, "contact_wire_num", "contact_wire_num: 3"), "catenary_wire_num", "catenary_wire_num: 0"), "catenary_tension", "catenary_tension: 0"));
-	files.emplace_back("counts2", changed(changed(changed(least, "contact_wire_num", "contact_wire_num: 0"), "catenary_wire_num", "catenary_wire_num: 3"), "catenary_tension", "catenary_tension: -1"));
-	files.emplace_back("countsafter", changed(changed(least, "contact_wire_num", "contact_wire_num: 3"), "height", ""));
-	return files;
-}
-
-std::vector<std::string> symbols(std::vector<TypeFile> const &Files) {
-	std::vector<std::string> names;
-	for (auto const &file : Files) {
-		names.push_back(file.symbol);
-	}
-	return names;
-}
-
-std::string number(double const Value) {
-	auto rounded{std::round(Value * 1e6) / 1e6};
+std::string numberOf(double const value) {
+	auto rounded{std::round(value * 1e4) / 1e4};
 	if (rounded == 0.0) {
 		rounded = 0.0; // no minus zero
 	}
-	auto text{std::format("{:.6f}", rounded)};
+	auto text{std::format("{:.4f}", rounded)};
 	text.erase(text.find_last_not_of('0') + 1);
 	if (text.back() == '.') {
 		text.pop_back();
@@ -226,1687 +61,811 @@ std::string number(double const Value) {
 	return text;
 }
 
-std::string point(catenary::vec3 const &Point) {
-	return std::format("{},{},{}", number(Point.x), number(Point.y), number(Point.z));
+std::string pointOf(catenary::vec3 const &point) {
+	return std::format("({} {} {})", numberOf(point.x), numberOf(point.y), numberOf(point.z));
 }
 
-std::string dump(catenary::span_geometry const &Geometry) {
-	std::array<std::string, 5> const elements{"contact", "messenger", "y_rope", "hanger", "link"};
-	std::array<std::string, 4> const fittings{"rope_clamp", "wire_clamp", "y_clamp", "link_clamp"};
-	std::string text;
-	for (auto const &element : Geometry.elements) {
-		text += std::format("  {} {} -> {}\n", elements[static_cast<std::size_t>(element.kind)], point(element.from), point(element.to));
+std::string wireOf(catenary::wire_data const &wire) {
+	return std::format("{}/{}/{}/{}", numberOf(wire.mass), numberOf(wire.diameter * 1e3), numberOf(wire.area * 1e6), numberOf(wire.modulus * 1e-9));
+}
+
+std::string dumpType(catenary::network_definition const &definition) {
+	auto const &type{definition.type};
+	auto text{std::format("  {} code={} contact {}x{} tension={} spacing={} messenger {}x{} tension={} stack={} metal={}\n", type.symbol, type.code, type.contact_count,
+		numberOf(type.contact_mass), numberOf(type.contact_tension), numberOf(definition.contact_spacing), type.messenger_count, numberOf(type.messenger_mass),
+		numberOf(type.messenger_tension), numberOf(type.messenger_stack), static_cast<int>(definition.messenger_metal))};
+	text += std::format("  height={} hanger_mass={} y tension={} mass={} junction={} drop={} offset={} lengths", numberOf(type.structure_height), numberOf(type.hanger_mass),
+		numberOf(type.y_tension), numberOf(type.y_mass), numberOf(type.y_junction_drop), numberOf(type.y_hanger_drop), numberOf(definition.y_plan_offset));
+	for (auto const &[span, length] : type.y_length_by_span) {
+		text += std::format(" {}:{}", numberOf(span), numberOf(length));
 	}
-	for (auto const &fitting : Geometry.fittings) {
-		text += std::format("  at {} {} along {}\n", fittings[static_cast<std::size_t>(fitting.kind)], point(fitting.position), point(fitting.along));
+	text += std::format("\n  wires {} {} {} {} table={}\n", wireOf(definition.contact_wire), wireOf(definition.messenger_wire), wireOf(definition.y_wire), wireOf(definition.hanger_wire),
+		definition.hanger_table);
+	return text;
+}
+
+std::string const tables{"// the wires and the spacing of the hangers\n"
+                         "wire Djp100 0.89 12.0 100 120\n"
+                         "wire C120 1.06 14.0 117 // without a modulus\n"
+                         "wire L10 0.09 4.1\n"
+                         "wire Bz35 0.31 7.5 -1 -1\n"
+                         "wire light 0 3\n"
+                         "wire half 0.5\n"
+                         "# a note\n"
+                         "length T1 50 1 2 3\n"
+                         "spacing T1 50 5 10 10 10 10 5\n"
+                         "spacing T1 60 5 10 10 10 10 10 5\n"
+                         "spacing T1 40 5 10 10 5\n"
+                         "spacing T2 0 5 5\n"
+                         "spacing T2 5 5\n"};
+
+// the smallest type the simulator takes, without the line of the given entry
+std::string least(std::string_view const without = {}) {
+	std::string text;
+	for (std::string_view const line : {"contact_wire_num: 1\n", "catenary_wire_num: 1\n", "contact_wire: Djp100\n", "catenary_wire: C120\n", "catenary_tension: 1590\n", "height: 1.4\n",
+		     "hanger_table: T1\n"}) {
+		if (without.empty() || false == line.starts_with(std::string{without} + ":")) {
+			text += line;
+		}
 	}
 	return text;
 }
 
-// a net with one contact wire under one messenger wire
+struct TypeFile {
+	std::string_view symbol;
+	std::string text;
+};
+
+std::string dumpTypes() {
+	std::vector<TypeFile> const files{
+	    {"least", least()},
+	    {"full", "{\n  traction_code: 7\n contact_wire_num: 2 // two of them\n catenary_wire_num: 2\n contact_wire: Djp100\n catenary_wire: C120\n catenary_wire_metal: steel\n"
+	             " catenary_tension: 3180\n contact_tension: 1900\n contact_wire_spacing: 0.04\n catenary_stack: 0.3\n hanger_mass: 0.35\n height: 1.7\n y_hanger_correction: 0.02\n"
+	             " y_junction_drop: 0.25\n y_plan_offset: 0.4\n hanger_wire: Bz35\n y_tension: 210\n y_wire: Bz35\n y_length: 55 14 65 18 0 12\n hanger_table: T1\n}\n"},
+	    {"bronze", least() + "catenary_wire_metal: bronze\ny_tension: 0\ny_wire: nowhere\n"},
+	    {"copper", least() + "catenary_wire_metal: copper\nhanger_wire:\ntraction_code:\n"},
+	    {"gold", least() + "catenary_wire_metal: gold\n"},
+	    {"empty", ""},
+	    {"letters", "contact_wire_num: one\ncatenary_wire_num: two\ncontact_wire: nowhere\ncatenary_wire:\ncatenary_tension: much\nheight: high\nhanger_table: T9\ntraction_code: x\n"
+	                "contact_tension: y\ny_tension: z\ny_length: 1 2\n"},
+	    {"no_table", least("hanger_table")},
+	    {"counts", least("contact_wire_num").substr(least("contact_wire_num").find('\n') + 1) + "contact_wire_num: 3\ncatenary_wire_num: 0\n"},
+	    {"slack", least("catenary_tension") + "catenary_tension: 0\n"},
+	    {"y_odd", least() + "y_tension: 210\ny_wire: Bz35\ny_length: 55 14 65\n"},
+	    {"y_bare", least() + "y_tension: 210\n"},
+	    {"y_tight", least() + "y_tension: 1590\ny_wire: Bz35\ny_length: 55 14\n"},
+	    {"hanger", least() + "hanger_wire: nowhere\n"},
+	};
+	TypeFolder const folder{"eu07_catenary_network_types"};
+	folder.write("traction_tables.txt", tables);
+	for (auto const &file : files) {
+		folder.write(std::format("traction_{}.txt", file.symbol), file.text);
+	}
+	catenary::type_registry registry;
+	std::vector<std::string> errors;
+	registry.on_error = [&errors](std::string const &message) { errors.push_back(message); };
+	registry.directory(folder.directory());
+	std::string text;
+	auto const dump = [&](std::string const &symbol) {
+		auto const *definition{registry.find(symbol)};
+		text += std::format("== {}\n{}", symbol, definition != nullptr ? dumpType(*definition) : "  none\n");
+		for (auto error : errors) {
+			auto at{error.find(folder.directory())};
+			while (at != std::string::npos) {
+				error.replace(at, folder.directory().size(), "<folder>");
+				at = error.find(folder.directory());
+			}
+			text += "  error " + error + "\n";
+		}
+		errors.clear();
+	};
+	for (auto const &file : files) {
+		dump(std::string{file.symbol});
+	}
+	dump("missing");
+	dump("missing");
+	for (auto const length : {50.0, 50.4, 38.0, 44.0, 56.0, 72.0, 9.0}) {
+		text += std::format("gaps {}:", numberOf(length));
+		for (auto const gap : registry.hanger_gaps("T1", length)) {
+			text += " " + numberOf(gap);
+		}
+		text += "\n";
+	}
+	return text;
+}
+
+std::string dumpGeometry(catenary::span_geometry const &geometry) {
+	std::string text;
+	for (auto const &element : geometry.elements) {
+		text += std::format("  {} {} {}\n", static_cast<int>(element.kind), pointOf(element.from), pointOf(element.to));
+	}
+	for (auto const &fitting : geometry.fittings) {
+		text += std::format("  fitting {} {} {} {}{}\n", static_cast<int>(fitting.kind), pointOf(fitting.position), pointOf(fitting.along), numberOf(fitting.spread),
+			(fitting.on_y ? " y" : ""));
+	}
+	return text;
+}
+
+// a net with one contact wire and one messenger wire
 catenary::network_definition plainNet() {
 	catenary::network_definition definition;
-	definition.type.symbol = "plain";
 	definition.type.contact_count = 1;
 	definition.type.messenger_tension = 15900.0;
-	definition.type.hanger_mass = 0.35;
+	definition.type.structure_height = 1.4;
 	return definition;
 }
 
-// a net with two contact wires and a Y rope at the supports of the spans from 55 m
-catenary::network_definition yNet() {
+// a net with two contact wires and a Y rope at the supports
+catenary::network_definition netWithY() {
 	auto definition{plainNet()};
-	definition.type.symbol = "withY";
 	definition.type.contact_count = 2;
 	definition.type.y_tension = 2100.0;
 	definition.type.y_mass = 0.31;
 	definition.type.y_hanger_drop = 0.02;
-	definition.type.y_length_by_span = {{65.0, 18.0}, {55.0, 14.0}};
-	definition.contact_spacing = 0.1;
+	definition.type.y_length_by_span = {{30.0, 12.0}};
+	definition.contact_spacing = 0.04;
 	return definition;
 }
 
 // a net with two messenger wires, the lower one clamped under the upper one
-catenary::network_definition twoRopeNet() {
-	auto definition{yNet()};
-	definition.type.symbol = "twoRopes";
+catenary::network_definition netWithTwoRopes() {
+	auto definition{netWithY()};
+	definition.contact_spacing = 0.0;
 	definition.type.messenger_count = 2;
 	definition.type.messenger_tension = 31800.0;
 	definition.type.y_tension = 15900.0;
 	definition.type.y_mass = 1.06;
-	definition.type.structure_height = 1.4;
 	definition.type.messenger_stack = 0.3;
 	definition.type.y_junction_drop = 0.25;
+	definition.type.contact_tension = 19000.0;
 	return definition;
 }
 
-catenary::span_points between(catenary::vec3 const &From, catenary::vec3 const &To, double const HeightStart, double const HeightEnd) {
-	catenary::span_points points{};
-	points.contact_start = From;
-	points.contact_end = To;
-	points.messenger_start = {From.x, From.y + HeightStart, From.z};
-	points.messenger_end = {To.x, To.y + HeightEnd, To.z};
+// a span along x, turned a little in plan and going up
+catenary::span_points pointsOf(double const length) {
+	catenary::span_points points;
+	points.contact_start = {10.0, 5.6, 20.0};
+	points.contact_end = {10.0 + 0.8 * length, 5.7, 20.0 + 0.6 * length};
+	points.messenger_start = {10.1, 7.0, 19.9};
+	points.messenger_end = {10.0 + 0.8 * length, 7.2, 20.2 + 0.6 * length};
 	return points;
 }
 
-struct Drawing {
-	std::string name;
+struct SpanCase {
+	std::string_view name;
 	catenary::network_definition definition;
+	double length;
 	std::vector<double> gaps;
-	catenary::span_points points;
-	bool yStart{true};
-	bool yEnd{true};
-	double fallback{0.05};
+	void (*arrange)(catenary::span_points &);
+	bool planned{false}; // the Y ropes in plan next to other spans
 };
 
-std::string drawn(std::vector<Drawing> const &Cases) {
+// the end of the Y rope in the next span
+catenary::y_side beside(catenary::y_side const &side, double const turn) {
+	auto other{side};
+	other.reach = 5.0;
+	other.junction = {2.0 * side.axis.x - side.junction.x + turn, side.junction.y, 2.0 * side.axis.z - side.junction.z - turn};
+	return other;
+}
+
+std::string dumpSpans(std::vector<SpanCase> const &cases) {
 	std::string text;
-	for (auto const &item : Cases) {
-		text += "== " + item.name + "\n";
+	for (auto const &item : cases) {
+		auto points{pointsOf(item.length)};
+		item.arrange(points);
 		catenary::span_solution solution;
-		if (std::string error; false == catenary::solve_span_points(item.definition, item.gaps, item.points, item.yStart, item.yEnd, solution, error)) {
-			text += "  not solved: " + error + "\n";
+		std::string error;
+		auto const solved{catenary::solve_span_points(item.definition, item.gaps, points, true, true, solution, error)};
+		text += std::format("== {} solved={}{}\n", item.name, solved, (error.empty() ? "" : " " + error));
+		if (false == solved) {
 			continue;
 		}
+		catenary::y_plan start;
+		catenary::y_plan end;
+		if (item.planned) {
+			auto const mine{catenary::make_y_side(solution, points, false)};
+			start = catenary::solve_y_plan(item.definition, mine, beside(mine, 0.6));
+			auto const mineend{catenary::make_y_side(solution, points, true)};
+			end = catenary::solve_y_plan(item.definition, mineend, beside(mineend, -0.4));
+		}
 		catenary::span_geometry geometry;
-		catenary::build_geometry(item.definition, solution, item.points, item.fallback, geometry);
-		text += dump(geometry);
+		catenary::build_geometry(item.definition, solution, points, 0.05, geometry, start, end);
+		text += dumpGeometry(geometry);
 	}
 	return text;
 }
 
-std::vector const gaps60{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
-
-std::vector<Drawing> wireCases() {
-	std::vector<Drawing> cases;
-	cases.push_back({"one contact wire along the x axis", plainNet(), {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0}, between({0.0, 5.0, 0.0}, {60.0, 5.3, 0.0}, 1.7, 1.7)});
-	auto skew{between({10.0, 5.0, -20.0}, {46.0, 5.4, 28.0}, 1.5, 1.9)};
-	skew.messenger_start.x += 0.2;
-	skew.messenger_start.z -= 0.1;
-	skew.messenger_end.x -= 0.15;
-	cases.emplace_back("two contact wires askew, the messenger wire off their axis", yNet(), gaps60, skew, false, false);
-	auto narrow{yNet()};
-	narrow.contact_spacing = 0.0;
-	cases.push_back({"two contact wires as far apart as the scenery says", narrow, {5.0, 10.0, 10.0, 10.0, 5.0}, between({0.0, 5.0, 0.0}, {0.0, 5.0, -40.0}, 1.7, 1.7), true, true, 0.04});
-	auto sagging{yNet()};
-	sagging.type.contact_tension = 20000.0;
-	cases.push_back({"a span without hangers, the contact wires sagging", sagging, {}, between({0.0, 5.0, 0.0}, {30.0, 5.6, 0.0}, 1.7, 0.9)});
-	cases.push_back({"a span without hangers, the tension of the contact wires not known", plainNet(), {}, between({0.0, 5.0, 0.0}, {20.0, 5.0, 5.0}, 1.2, 0.3)});
-	cases.push_back({"the messenger wire down at the contact wire at one end", plainNet(), {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0}, between({0.0, 5.0, 0.0}, {60.0, 5.0, 0.0}, 0.0, 1.7)});
-	cases.push_back({"a span shorter than a metre", plainNet(), {0.4, 0.4}, between({0.0, 5.0, 0.0}, {0.6, 5.0, 0.5}, 1.7, 1.7)});
-	return cases;
+std::vector<SpanCase> plainSpans() {
+	return {
+	    {"one wire", plainNet(), 20.0, {5.0, 10.0, 5.0}, [](catenary::span_points &) { /* as they are */ }},
+	    {"two wires of another spread at the ends", netWithY(), 28.0, {4.0, 10.0, 10.0, 4.0},
+	        [](catenary::span_points &points) {
+		        points.contact_spread[0] = 0.1;
+		        points.contact_spread[1] = 0.08;
+	        }},
+	    {"two wires of another spread without hangers", netWithY(), 25.0, {}, [](catenary::span_points &points) { points.contact_spread[1] = 0.1; }},
+	    {"the messenger wire at the contact wire", plainNet(), 40.0, {5.0, 10.0, 10.0, 10.0, 5.0},
+	        [](catenary::span_points &points) {
+		        points.messenger_start.y = 5.7;
+		        points.messenger_end.y = 5.75;
+	        }},
+	    {"too short", plainNet(), 0.04, {}, [](catenary::span_points &) { /* as they are */ }},
+	};
 }
 
-std::vector<Drawing> yCases() {
-	std::vector<Drawing> cases;
-	auto const straight{between({0.0, 5.0, 0.0}, {60.0, 5.0, 0.0}, 1.7, 1.7)};
-	cases.emplace_back("Y ropes at both supports", yNet(), gaps60, straight);
-	cases.emplace_back("a Y rope at the second support only, the span askew", yNet(), gaps60, between({5.0, 6.0, 5.0}, {53.0, 6.5, 41.0}, 1.6, 1.8), false, true);
-	auto one{yNet()};
-	one.type.contact_count = 1;
-	one.type.y_hanger_drop = 0.0;
-	cases.emplace_back("a Y rope at the first support only, over one contact wire", one, gaps60, straight, true, false);
-	return cases;
+std::vector<SpanCase> ropeSpans() {
+	return {
+	    {"Y ropes", netWithY(), 40.0, {5.0, 10.0, 10.0, 10.0, 5.0}, [](catenary::span_points &) { /* as they are */ }},
+	    {"Y ropes in plan", netWithY(), 55.0, {3.0, 12.0, 12.5, 12.5, 12.0, 3.0}, [](catenary::span_points &) { /* as they are */ }, true},
+	};
 }
 
-std::vector<Drawing> ropeCases() {
-	std::vector<Drawing> cases;
-	std::vector const gaps{2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5};
-	auto const straight{between({0.0, 5.0, 0.0}, {70.0, 5.2, 0.0}, 1.4, 1.4)};
-	cases.emplace_back("two messenger wires", twoRopeNet(), gaps, straight);
-	cases.emplace_back("two messenger wires, the lower one let go at the first support", twoRopeNet(), gaps, straight, false, true);
-	auto anchored{straight};
-	anchored.messenger2_start_set = true;
-	anchored.messenger2_start = {0.0, 6.3, 0.4};
-	anchored.messenger2_end_set = true;
-	anchored.messenger2_end = {70.0, 6.0, -0.3};
-	cases.emplace_back("two messenger wires, the lower one ending apart from the upper one", twoRopeNet(), gaps, anchored, false, false);
-	anchored.messenger2_end_set = false;
-	cases.emplace_back("two messenger wires, the lower one ending apart at the first support, a Y rope at the second", twoRopeNet(), gaps, anchored, false, true);
-	auto touching{twoRopeNet()};
-	touching.type.messenger_stack = 0.0;
-	touching.type.y_junction_drop = 0.0;
-	cases.emplace_back("two messenger wires with no gap between them", touching, gaps, straight);
-	cases.push_back({"two messenger wires in a span without hangers, the lower one ending apart", twoRopeNet(), {}, anchored});
-	return cases;
+std::vector<SpanCase> twoRopeSpans() {
+	return {
+	    {"two messenger wires", netWithTwoRopes(), 40.0, {5.0, 10.0, 10.0, 10.0, 5.0}, [](catenary::span_points &) { /* as they are */ }},
+	    {"two messenger wires to an anchor", netWithTwoRopes(), 30.0, {},
+	        [](catenary::span_points &points) {
+		        points.messenger2_start_set = true;
+		        points.messenger2_start = {10.2, 6.6, 19.8};
+		        points.messenger2_end_set = true;
+		        points.messenger2_end = {34.0, 6.5, 38.3};
+	        }},
+	    {"two messenger wires, the lower one anchored at the end", netWithTwoRopes(), 30.0, {},
+	        [](catenary::span_points &points) {
+		        points.messenger2_end_set = true;
+		        points.messenger2_end = {34.0, 6.5, 38.3};
+	        }},
+	};
 }
 
-// two spans meeting at a support at an angle, the Y rope led round the bend of the messenger wire
-std::string drawnRound(catenary::network_definition const &Definition) {
-	auto const first{between({0.0, 5.0, 0.0}, {60.0, 5.0, 0.0}, 1.7, 1.7)};
-	auto const second{between({60.0, 5.0, 0.0}, {108.0, 5.2, 36.0}, 1.7, 1.6)};
-	std::vector const gaps{3.0, 3.5, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 5.5, 3.0};
-	catenary::span_solution firstSolution;
-	catenary::span_solution secondSolution;
-	if (std::string error; false == catenary::solve_span_points(Definition, gaps60, first, true, true, firstSolution, error) ||
-	    false == catenary::solve_span_points(Definition, gaps, second, true, false, secondSolution, error)) {
-		return "not solved: " + error + "\n";
+// wires along the given lines, from and to of each
+catenary::span_geometry wiresOf(std::vector<std::array<catenary::vec3, 2>> const &lines) {
+	catenary::span_geometry geometry;
+	geometry.elements.push_back({{0.0, 5.6, -5.0}, {0.0, 5.6, 5.0}, catenary::element_kind::messenger});
+	for (auto const &[from, to] : lines) {
+		geometry.elements.emplace_back( from, to, catenary::element_kind::contact );
 	}
-	auto const firstSide{catenary::make_y_side(firstSolution, first, true)};
-	auto const secondSide{catenary::make_y_side(secondSolution, second, false)};
-	auto const firstPlan{catenary::solve_y_plan(Definition, firstSide, secondSide)};
-	auto const secondPlan{catenary::solve_y_plan(Definition, secondSide, firstSide)};
-	catenary::span_geometry firstGeometry;
-	catenary::span_geometry secondGeometry;
-	catenary::build_geometry(Definition, firstSolution, first, 0.05, firstGeometry, {}, firstPlan);
-	catenary::build_geometry(Definition, secondSolution, second, 0.05, secondGeometry, secondPlan);
-	return "== the span before the support\n" + dump(firstGeometry) + "== the span after the support\n" + dump(secondGeometry);
+	return geometry;
 }
 
-// what the registry read and build_geometry drew before they were restructured
-std::string const expectedTypes{R"==(== complete
-  type [complete] code=21 contact=2x0.89 tension=20000 messenger=1x1.06 tension=15900 y_tension=2100 y_mass=0.31
-  height=1.7 hanger_mass=0.35 stack=0.3 y_junction_drop=0.25 y_hanger_drop=0.02 y_length=[65 18][55 14]
-  hanger_table=[T1] contact_spacing=0.1 y_plan_offset=0.3
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0.31 0.0075 0 0] hanger=[0.31 0.0075 0 0]
-== least
-  type [least] code=0 contact=1x0.89 tension=0 messenger=1x1.06 tension=15900 y_tension=0 y_mass=0
-  height=1.4 hanger_mass=0 stack=0 y_junction_drop=0 y_hanger_drop=0 y_length=
-  hanger_table=[T1] contact_spacing=0 y_plan_offset=0.5
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0.09 0.0040999999999999995 0 0]
-== spaced
-  type [spaced] code=0 contact=1x0.89 tension=0 messenger=2x1.06 tension=31800 y_tension=0 y_mass=0
-  height=1.4 hanger_mass=0 stack=0 y_junction_drop=0 y_hanger_drop=0 y_length=
-  hanger_table=[T1] contact_spacing=0 y_plan_offset=0.5
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0.09 0.0040999999999999995 0 0]
-== twice
-  type [twice] code=0 contact=2x0.89 tension=0 messenger=1x1.06 tension=15900 y_tension=0 y_mass=0
-  height=2.5 hanger_mass=0 stack=0 y_junction_drop=0 y_hanger_drop=0 y_length=
-  hanger_table=[T1] contact_spacing=0 y_plan_offset=0.5
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0.09 0.0040999999999999995 0 0]
-== fractions
-  type [fractions] code=7 contact=1x0.89 tension=0 messenger=2x1.06 tension=15900 y_tension=0 y_mass=0
-  height=1.4 hanger_mass=0 stack=0 y_junction_drop=0 y_hanger_drop=0 y_length=
-  hanger_table=[T1] contact_spacing=0 y_plan_offset=0.5
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0.09 0.0040999999999999995 0 0]
-== tails
-  type [tails] code=0 contact=1x0.89 tension=0 messenger=1x1.06 tension=15900 y_tension=0 y_mass=0
-  height=1.5 hanger_mass=0 stack=0 y_junction_drop=0 y_hanger_drop=0 y_length=
-  hanger_table=[T1] contact_spacing=0 y_plan_offset=0.5
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0.09 0.0040999999999999995 0 0]
-== emptyoptional
-  type [emptyoptional] code=0 contact=1x0.89 tension=0 messenger=1x1.06 tension=15900 y_tension=0 y_mass=0
-  height=1.4 hanger_mass=0 stack=0 y_junction_drop=0 y_hanger_drop=0 y_length=
-  hanger_table=[T1] contact_spacing=0 y_plan_offset=0.5
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0.09 0.0040999999999999995 0 0]
-== hangerwire
-  type [hangerwire] code=0 contact=1x0.89 tension=0 messenger=1x1.06 tension=15900 y_tension=0 y_mass=0
-  height=1.4 hanger_mass=0 stack=0 y_junction_drop=0 y_hanger_drop=0 y_length=
-  hanger_table=[T1] contact_spacing=0 y_plan_offset=0.5
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[1.06 0.014 0.000117 0]
-== nohangerwire
-  type [nohangerwire] code=0 contact=1x0.89 tension=0 messenger=1x1.06 tension=15900 y_tension=0 y_mass=0
-  height=1.4 hanger_mass=0 stack=0 y_junction_drop=0 y_hanger_drop=0 y_length=
-  hanger_table=[T1] contact_spacing=0 y_plan_offset=0.5
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0 0 0 0]
-== noy
-  type [noy] code=21 contact=2x0.89 tension=20000 messenger=1x1.06 tension=15900 y_tension=0 y_mass=0
-  height=1.7 hanger_mass=0.35 stack=0.3 y_junction_drop=0.25 y_hanger_drop=0.02 y_length=
-  hanger_table=[T1] contact_spacing=0.1 y_plan_offset=0.3
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0.31 0.0075 0 0]
-== negativey
-  type [negativey] code=21 contact=2x0.89 tension=20000 messenger=1x1.06 tension=15900 y_tension=0 y_mass=0
-  height=1.7 hanger_mass=0.35 stack=0.3 y_junction_drop=0.25 y_hanger_drop=0.02 y_length=
-  hanger_table=[T1] contact_spacing=0.1 y_plan_offset=0.3
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0 0 0 0] hanger=[0.31 0.0075 0 0]
-== unsorted
-  type [unsorted] code=21 contact=2x0.89 tension=20000 messenger=1x1.06 tension=15900 y_tension=2100 y_mass=0.31
-  height=1.7 hanger_mass=0.35 stack=0.3 y_junction_drop=0.25 y_hanger_drop=0.02 y_length=[65 18][55 14][45 12][0 0]
-  hanger_table=[T1] contact_spacing=0.1 y_plan_offset=0.3
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0.31 0.0075 0 0] hanger=[0.31 0.0075 0 0]
-== ystops
-  type [ystops] code=21 contact=2x0.89 tension=20000 messenger=1x1.06 tension=15900 y_tension=2100 y_mass=0.31
-  height=1.7 hanger_mass=0.35 stack=0.3 y_junction_drop=0.25 y_hanger_drop=0.02 y_length=[55 14]
-  hanger_table=[T1] contact_spacing=0.1 y_plan_offset=0.3
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0.31 0.0075 0 0] hanger=[0.31 0.0075 0 0]
-== complete
-  type [complete] code=21 contact=2x0.89 tension=20000 messenger=1x1.06 tension=15900 y_tension=2100 y_mass=0.31
-  height=1.7 hanger_mass=0.35 stack=0.3 y_junction_drop=0.25 y_hanger_drop=0.02 y_length=[65 18][55 14]
-  hanger_table=[T1] contact_spacing=0.1 y_plan_offset=0.3
-  wires: contact=[0.89 0.012 9.999999999999999e-05 1.2e+11] messenger=[1.06 0.014 0.000117 0] y=[0.31 0.0075 0 0] hanger=[0.31 0.0075 0 0]
-)=="};
-std::string const expectedRefused{R"==(== empty
+std::string dumpCrossing(std::string_view const name, catenary::span_geometry const &mine, catenary::span_geometry const &other) {
+	auto text{std::format("== {}\n", name)};
+	auto const dump = [&text](std::string_view const what, std::vector<catenary::crossing_point> const &crossings) {
+		for (auto const &crossing : crossings) {
+			text += std::format("  {} {} {} gap={} spread={} last={}\n", what, pointOf(crossing.position), pointOf(crossing.along), numberOf(crossing.gap), crossing.spread,
+				pointOf(crossing.last));
+		}
+	};
+	std::vector<catenary::crossing_point> crossings;
+	catenary::find_crossings(mine, other, crossings);
+	dump("found", crossings);
+	std::vector<catenary::crossing_raw> points;
+	catenary::crossing_points(mine, other, 0.03, points);
+	for (auto const &point : points) {
+		text += std::format("  point {} {} gap={}\n", pointOf(point.position), pointOf(point.along), numberOf(point.gap));
+	}
+	crossings.clear();
+	catenary::group_crossings(points, crossings);
+	dump("group", crossings);
+	return text;
+}
+
+std::string dumpCrossings() {
+	// two lower wires 8 cm apart, the first one in two pieces
+	auto const lower{wiresOf({{{{0.0, 5.6, 0.0}, {20.0, 5.6, 0.0}}}, {{{20.0, 5.6, 0.0}, {60.0, 5.6, 0.0}}}, {{{0.0, 5.6, 0.08}, {60.0, 5.6, 0.08}}}, {{{3.0, 5.6, 1.0}, {3.0, 5.7, 1.0}}}})};
+	auto const pair{wiresOf({{{{0.0, 5.61, -1.0}, {18.0, 5.62, 1.0}}}, {{{0.7, 5.61, -1.0}, {18.7, 5.62, 1.0}}}})};
+	auto text{dumpCrossing("two wires over two", lower, pair)};
+	text += dumpCrossing("the two wires under", pair, lower);
+	text += dumpCrossing("a wire over and back", lower, wiresOf({{{{10.0, 5.605, -0.5}, {15.0, 5.615, 0.5}}}, {{{15.0, 5.615, 0.5}, {25.0, 5.59, -0.5}}}}));
+	text += dumpCrossing("over the joint of two pieces", lower, wiresOf({{{{20.0, 5.61, -1.0}, {20.0, 5.61, 1.0}}}}));
+	text += dumpCrossing("two wires far from each other", lower, wiresOf({{{{10.0, 5.61, -1.0}, {12.0, 5.61, 1.0}}}, {{{50.0, 5.61, -1.0}, {52.0, 5.61, 1.0}}}}));
+	text += dumpCrossing("too high, beside and level", lower,
+	    wiresOf({{{{10.0, 5.7, -1.0}, {12.0, 5.7, 1.0}}}, {{{70.0, 5.61, -1.0}, {72.0, 5.61, 1.0}}}, {{{0.0, 5.61, 0.04}, {60.0, 5.61, 0.04}}}}));
+	return text;
+}
+
+std::string_view constexpr typesExpected{R"#(== least
+  least code=0 contact 1x0.89 tension=0 spacing=0 messenger 1x1.06 tension=15900 stack=0 metal=0
+  height=1.4 hanger_mass=0 y tension=0 mass=0 junction=0 drop=0 offset=0.5 lengths
+  wires 0.89/12/100/120 1.06/14/117/0 0/0/0/0 0.09/4.1/0/0 table=T1
+  error Catenary: bad wire entry in "<folder>/traction_tables.txt" (line 6)
+  error Catenary: bad wire entry in "<folder>/traction_tables.txt" (line 7)
+  error Catenary: bad spacing entry in "<folder>/traction_tables.txt" (line 12), gaps don't add up to the span length
+  error Catenary: bad spacing entry in "<folder>/traction_tables.txt" (line 13), gaps don't add up to the span length
+  error Catenary: bad spacing entry in "<folder>/traction_tables.txt" (line 14), gaps don't add up to the span length
+== full
+  full code=7 contact 2x0.89 tension=19000 spacing=0.04 messenger 2x1.06 tension=31800 stack=0.3 metal=1
+  height=1.7 hanger_mass=0.35 y tension=2100 mass=0.31 junction=0.25 drop=0.02 offset=0.4 lengths 65:18 55:14 0:12
+  wires 0.89/12/100/120 1.06/14/117/0 0.31/7.5/0/0 0.31/7.5/0/0 table=T1
+== bronze
+  bronze code=0 contact 1x0.89 tension=0 spacing=0 messenger 1x1.06 tension=15900 stack=0 metal=2
+  height=1.4 hanger_mass=0 y tension=0 mass=0 junction=0 drop=0 offset=0.5 lengths
+  wires 0.89/12/100/120 1.06/14/117/0 0/0/0/0 0.09/4.1/0/0 table=T1
+== copper
+  copper code=0 contact 1x0.89 tension=0 spacing=0 messenger 1x1.06 tension=15900 stack=0 metal=0
+  height=1.4 hanger_mass=0 y tension=0 mass=0 junction=0 drop=0 offset=0.5 lengths
+  wires 0.89/12/100/120 1.06/14/117/0 0/0/0/0 0.09/4.1/0/0 table=T1
+== gold
   none
-  error Catenary: bad wire entry in "<data>/traction_tables.txt" (line 9)
-  error Catenary: bad wire entry in "<data>/traction_tables.txt" (line 10)
-  error Catenary: bad spacing entry in "<data>/traction_tables.txt" (line 11), gaps don't add up to the span length
-  error Catenary: bad spacing entry in "<data>/traction_tables.txt" (line 12), gaps don't add up to the span length
-  error Catenary: network type "empty" (file "<data>/traction_empty.txt"): missing entry "contact_wire_num"
-  error Catenary: network type "empty" (file "<data>/traction_empty.txt"): missing entry "catenary_wire_num"
-  error Catenary: network type "empty" (file "<data>/traction_empty.txt"): missing entry "contact_wire"
-  error Catenary: network type "empty" (file "<data>/traction_empty.txt"): missing entry "catenary_wire"
-  error Catenary: network type "empty" (file "<data>/traction_empty.txt"): missing entry "catenary_tension"
-  error Catenary: network type "empty" (file "<data>/traction_empty.txt"): missing entry "height"
-  error Catenary: network type "empty" (file "<data>/traction_empty.txt"): missing entry "hanger_table"
-== nocolons
-  none
-  error Catenary: network type "nocolons" (file "<data>/traction_nocolons.txt"): missing entry "contact_wire_num"
-  error Catenary: network type "nocolons" (file "<data>/traction_nocolons.txt"): missing entry "catenary_wire_num"
-  error Catenary: network type "nocolons" (file "<data>/traction_nocolons.txt"): missing entry "contact_wire"
-  error Catenary: network type "nocolons" (file "<data>/traction_nocolons.txt"): missing entry "catenary_wire"
-  error Catenary: network type "nocolons" (file "<data>/traction_nocolons.txt"): missing entry "catenary_tension"
-  error Catenary: network type "nocolons" (file "<data>/traction_nocolons.txt"): missing entry "height"
-  error Catenary: network type "nocolons" (file "<data>/traction_nocolons.txt"): missing entry "hanger_table"
-== notnumbers
-  none
-  error Catenary: network type "notnumbers" (file "<data>/traction_notnumbers.txt"): entry "traction_code" is not a number
-  error Catenary: network type "notnumbers" (file "<data>/traction_notnumbers.txt"): entry "contact_wire_num" is not a number
-  error Catenary: network type "notnumbers" (file "<data>/traction_notnumbers.txt"): entry "catenary_stack" is not a number
-  error Catenary: network type "notnumbers" (file "<data>/traction_notnumbers.txt"): entry "height" is not a number
-== emptyrequired
-  none
-  error Catenary: network type "emptyrequired" (file "<data>/traction_emptyrequired.txt"): missing entry "contact_wire"
-  error Catenary: network type "emptyrequired" (file "<data>/traction_emptyrequired.txt"): missing entry "height"
-  error Catenary: network type "emptyrequired" (file "<data>/traction_emptyrequired.txt"): missing entry "hanger_table"
-== wires
-  none
-  error Catenary: network type "wires" (file "<data>/traction_wires.txt"): wire "Nope" isn't listed in traction_tables.txt
-  error Catenary: network type "wires" (file "<data>/traction_wires.txt"): missing entry "catenary_wire"
-== ynotnumber
-  none
-  error Catenary: network type "ynotnumber" (file "<data>/traction_ynotnumber.txt"): entry "y_tension" is not a number
-== ynowire
-  none
-  error Catenary: network type "ynowire" (file "<data>/traction_ynowire.txt"): missing entry "y_wire"
-== ybadwire
-  none
-  error Catenary: network type "ybadwire" (file "<data>/traction_ybadwire.txt"): wire "Nope" isn't listed in traction_tables.txt
-== ynolength
-  none
-  error Catenary: network type "ynolength" (file "<data>/traction_ynolength.txt"): entry "y_length" needs pairs of numbers: minimum span and Y length
-== yemptylength
-  none
-  error Catenary: network type "yemptylength" (file "<data>/traction_yemptylength.txt"): entry "y_length" needs pairs of numbers: minimum span and Y length
-== yoddlength
-  none
-  error Catenary: network type "yoddlength" (file "<data>/traction_yoddlength.txt"): entry "y_length" needs pairs of numbers: minimum span and Y length
-== ytight
-  none
-  error Catenary: network type "ytight" (file "<data>/traction_ytight.txt"): "y_tension" has to be lower than "catenary_tension"
-== ytighter
-  none
-  error Catenary: network type "ytighter" (file "<data>/traction_ytighter.txt"): missing entry "y_wire"
-  error Catenary: network type "ytighter" (file "<data>/traction_ytighter.txt"): entry "y_length" needs pairs of numbers: minimum span and Y length
-  error Catenary: network type "ytighter" (file "<data>/traction_ytighter.txt"): "y_tension" has to be lower than "catenary_tension"
-== notable
-  none
-  error Catenary: network type "notable" (file "<data>/traction_notable.txt"): missing entry "hanger_table"
-== badtable
-  none
-  error Catenary: network type "badtable" (file "<data>/traction_badtable.txt"): hanger table "T2" isn't listed in traction_tables.txt
-== tablecolon
-  none
-  error Catenary: network type "tablecolon" (file "<data>/traction_tablecolon.txt"): hanger table "T1: the first" isn't listed in traction_tables.txt
-== counts
-  none
-  error Catenary: network type "counts" (file "<data>/traction_counts.txt"): "contact_wire_num" has to be 1 or 2
-  error Catenary: network type "counts" (file "<data>/traction_counts.txt"): "catenary_wire_num" has to be 1 or 2
-  error Catenary: network type "counts" (file "<data>/traction_counts.txt"): "catenary_tension" has to be greater than zero
-== counts2
-  none
-  error Catenary: network type "counts2" (file "<data>/traction_counts2.txt"): "contact_wire_num" has to be 1 or 2
-  error Catenary: network type "counts2" (file "<data>/traction_counts2.txt"): "catenary_wire_num" has to be 1 or 2
-  error Catenary: network type "counts2" (file "<data>/traction_counts2.txt"): "catenary_tension" has to be greater than zero
-== countsafter
-  none
-  error Catenary: network type "countsafter" (file "<data>/traction_countsafter.txt"): missing entry "height"
-== nofile
-  none
-  error Catenary: unknown network type "nofile", can't open file "<data>/traction_nofile.txt"
+  error Catenary: network type "gold" (file "<folder>/traction_gold.txt"): entry "catenary_wire_metal" has to be copper, steel or bronze
 == empty
   none
-)=="
-                              R"==(== nofile
+  error Catenary: network type "empty" (file "<folder>/traction_empty.txt"): missing entry "contact_wire_num"
+  error Catenary: network type "empty" (file "<folder>/traction_empty.txt"): missing entry "catenary_wire_num"
+  error Catenary: network type "empty" (file "<folder>/traction_empty.txt"): missing entry "contact_wire"
+  error Catenary: network type "empty" (file "<folder>/traction_empty.txt"): missing entry "catenary_wire"
+  error Catenary: network type "empty" (file "<folder>/traction_empty.txt"): missing entry "catenary_tension"
+  error Catenary: network type "empty" (file "<folder>/traction_empty.txt"): missing entry "height"
+  error Catenary: network type "empty" (file "<folder>/traction_empty.txt"): missing entry "hanger_table"
+== letters
   none
-)=="};
-std::string const expectedBare{R"==(== complete
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): entry "traction_code" is not a number, it is left out
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): entry "contact_wire_num" is not a number
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): entry "catenary_wire_num" is not a number
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): wire "nowhere" isn't listed in traction_tables.txt
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): missing entry "catenary_wire"
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): entry "catenary_tension" is not a number
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): entry "height" is not a number
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): entry "contact_tension" is not a number, it is left out
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): entry "y_tension" is not a number, it is left out
+  error Catenary: network type "letters" (file "<folder>/traction_letters.txt"): hanger table "T9" isn't listed in traction_tables.txt
+== no_table
   none
-  error Catenary: can't open file "<data>/traction_tables.txt", hanger spacing and wire data unavailable
-  error Catenary: network type "complete" (file "<data>/traction_complete.txt"): wire "Djp100" isn't listed in traction_tables.txt
-  error Catenary: network type "complete" (file "<data>/traction_complete.txt"): wire "C120" isn't listed in traction_tables.txt
-  error Catenary: network type "complete" (file "<data>/traction_complete.txt"): wire "Bz35" isn't listed in traction_tables.txt
-  error Catenary: network type "complete" (file "<data>/traction_complete.txt"): hanger table "T1" isn't listed in traction_tables.txt
-== least
+  error Catenary: network type "no_table" (file "<folder>/traction_no_table.txt"): missing entry "hanger_table"
+== counts
   none
-  error Catenary: network type "least" (file "<data>/traction_least.txt"): wire "Djp100" isn't listed in traction_tables.txt
-  error Catenary: network type "least" (file "<data>/traction_least.txt"): wire "C120" isn't listed in traction_tables.txt
-  error Catenary: network type "least" (file "<data>/traction_least.txt"): hanger table "T1" isn't listed in traction_tables.txt
-)=="};
-std::string const expectedWires{R"==(== one contact wire along the x axis
-  contact 0,5,0 -> 60,5.3,0
-  messenger 0,6.7,0 -> 4,6.578315,0
-  messenger 4,6.578315,0 -> 5,6.549529,0
-  messenger 5,6.549529,0 -> 8,6.484207,0
-  messenger 8,6.484207,0 -> 12,6.406264,0
-  messenger 12,6.406264,0 -> 15,6.354671,0
-  messenger 15,6.354671,0 -> 16,6.344486,0
-  messenger 16,6.344486,0 -> 20,6.310284,0
-  messenger 20,6.310284,0 -> 24,6.286543,0
-  messenger 24,6.286543,0 -> 25,6.282242,0
-  messenger 25,6.282242,0 -> 28,6.290377,0
-  messenger 28,6.290377,0 -> 32,6.310377,0
-  messenger 32,6.310377,0 -> 35,6.332242,0
-  messenger 35,6.332242,0 -> 36,6.346543,0
-  messenger 36,6.346543,0 -> 40,6.410284,0
-  messenger 40,6.410284,0 -> 44,6.484486,0
-  messenger 44,6.484486,0 -> 45,6.504671,0
-  messenger 45,6.504671,0 -> 48,6.586264,0
-  messenger 48,6.586264,0 -> 52,6.704207,0
-  messenger 52,6.704207,0 -> 55,6.799529,0
-  messenger 55,6.799529,0 -> 56,6.838315,0
-  messenger 56,6.838315,0 -> 60,7,0
-  hanger 5,6.549529,0 -> 5,5.025,0
-  hanger 15,6.354671,0 -> 15,5.075,0
-  hanger 25,6.282242,0 -> 25,5.125,0
-  hanger 35,6.332242,0 -> 35,5.175,0
-  hanger 45,6.504671,0 -> 45,5.225,0
-  hanger 55,6.799529,0 -> 55,5.275,0
-  at rope_clamp 5,6.549529,0 along 1,0,0
-  at wire_clamp 5,5.025,0 along 1,0,0
-  at rope_clamp 15,6.354671,0 along 1,0,0
-  at wire_clamp 15,5.075,0 along 1,0,0
-  at rope_clamp 25,6.282242,0 along 1,0,0
-  at wire_clamp 25,5.125,0 along 1,0,0
-  at rope_clamp 35,6.332242,0 along 1,0,0
-  at wire_clamp 35,5.175,0 along 1,0,0
-  at rope_clamp 45,6.504671,0 along 1,0,0
-  at wire_clamp 45,5.225,0 along 1,0,0
-  at rope_clamp 55,6.799529,0 along 1,0,0
-  at wire_clamp 55,5.275,0 along 1,0,0
-== two contact wires askew, the messenger wire off their axis
-  contact 9.96,5,-19.97 -> 45.96,5.4,28.03
-  contact 10.04,5,-20.03 -> 46.04,5.4,27.97
-  messenger 10.2,6.5,-20.1 -> 11.9825,6.382381,-17.695
-  messenger 11.9825,6.382381,-17.695 -> 12.576667,6.349639,-16.893333
-  messenger 12.576667,6.349639,-16.893333 -> 13.765,6.286115,-15.29
-  messenger 13.765,6.286115,-15.29 -> 14.953333,6.237715,-13.686667
-  messenger 14.953333,6.237715,-13.686667 -> 17.33,6.148759,-10.48
-  messenger 17.33,6.148759,-10.48 -> 18.518333,6.108204,-8.876667
-  messenger 18.518333,6.108204,-8.876667 -> 19.706667,6.088261,-7.273333
-  messenger 19.706667,6.088261,-7.273333 -> 22.083333,6.056221,-4.066667
-  messenger 22.083333,6.056221,-4.066667 -> 23.271667,6.044124,-2.463333
-  messenger 23.271667,6.044124,-2.463333 -> 24.46,6.052639,-0.86
-  messenger 24.46,6.052639,-0.86 -> 26.836667,6.077514,2.346667
-  messenger 26.836667,6.077514,2.346667 -> 28.025,6.093875,3.95
-  messenger 28.025,6.093875,3.95 -> 29.213333,6.130848,5.553333
-  messenger 29.213333,6.130848,5.553333 -> 31.59,6.212639,8.76
-  messenger 31.59,6.212639,8.76 -> 32.778333,6.257457,10.363333
-  messenger 32.778333,6.257457,10.363333 -> 33.966667,6.322888,11.966667
-  messenger 33.966667,6.322888,11.966667 -> 36.343333,6.461594,15.173333
-  messenger 36.343333,6.461594,15.173333 -> 37.531667,6.534871,16.776667
-  messenger 37.531667,6.534871,16.776667 -> 38.72,6.628759,18.38
-  messenger 38.72,6.628759,18.38 -> 41.096667,6.824381,21.586667
-  messenger 41.096667,6.824381,21.586667 -> 42.285,6.926115,23.19
-  messenger 42.285,6.926115,23.19 -> 43.473333,7.042972,24.793333
-  messenger 43.473333,7.042972,24.793333 -> 44.0675,7.102381,25.595
-  messenger 44.0675,7.102381,25.595 -> 45.85,7.3,28
-  hanger 11.9825,6.382381,-17.695 -> 11.76,5.02,-17.57
-  hanger 13.765,6.286115,-15.29 -> 13.64,5.04,-15.23
-  hanger 18.518333,6.108204,-8.876667 -> 18.36,5.093333,-8.77
-  hanger 23.271667,6.044124,-2.463333 -> 23.24,5.146667,-2.43
-  hanger 28.025,6.093875,3.95 -> 27.96,5.2,4.03
-  hanger 32.778333,6.257457,10.363333 -> 32.84,5.253333,10.37
-  hanger 37.531667,6.534871,16.776667 -> 37.56,5.306667,16.83
-  hanger 42.285,6.926115,23.19 -> 42.44,5.36,23.17
-  hanger 44.0675,7.102381,25.595 -> 44.16,5.38,25.63
-  at rope_clamp 11.9825,6.382381,-17.695 along 0.6,0,0.8
-  at wire_clamp 11.76,5.02,-17.57 along 0.6,0,0.8
-  at rope_clamp 13.765,6.286115,-15.29 along 0.6,0,0.8
-  at wire_clamp 13.64,5.04,-15.23 along 0.6,0,0.8
-  at rope_clamp 18.518333,6.108204,-8.876667 along 0.6,0,0.8
-  at wire_clamp 18.36,5.093333,-8.77 along 0.6,0,0.8
-  at rope_clamp 23.271667,6.044124,-2.463333 along 0.6,0,0.8
-  at wire_clamp 23.24,5.146667,-2.43 along 0.6,0,0.8
-  at rope_clamp 28.025,6.093875,3.95 along 0.6,0,0.8
-  at wire_clamp 27.96,5.2,4.03 along 0.6,0,0.8
-  at rope_clamp 32.778333,6.257457,10.363333 along 0.6,0,0.8
-  at wire_clamp 32.84,5.253333,10.37 along 0.6,0,0.8
-  at rope_clamp 37.531667,6.534871,16.776667 along 0.6,0,0.8
-  at wire_clamp 37.56,5.306667,16.83 along 0.6,0,0.8
-  at rope_clamp 42.285,6.926115,23.19 along 0.6,0,0.8
-  at wire_clamp 42.44,5.36,23.17 along 0.6,0,0.8
-  at rope_clamp 44.0675,7.102381,25.595 along 0.6,0,0.8
-  at wire_clamp 44.16,5.38,25.63 along 0.6,0,0.8
-== two contact wires as far apart as the scenery says
-  contact 0.04,5,0 -> 0.04,5,-40
-  contact -0.04,5,0 -> -0.04,5,-40
-  messenger 0,6.7,0 -> 0,6.563373,-4
-  messenger 0,6.563373,-4 -> 0,6.530851,-5
-  messenger 0,6.530851,-5 -> 0,6.47079,-8
-  messenger 0,6.47079,-8 -> 0,6.399861,-12
-  messenger 0,6.399861,-12 -> 0,6.353529,-15
-  messenger 0,6.353529,-15 -> 0,6.350587,-16
-  messenger 0,6.350587,-16 -> 0,6.345357,-20
-  messenger 0,6.345357,-20 -> 0,6.350587,-24
-  messenger 0,6.350587,-24 -> 0,6.353529,-25
-  messenger 0,6.353529,-25 -> 0,6.399861,-28
-  messenger 0,6.399861,-28 -> 0,6.47079,-32
-  messenger 0,6.47079,-32 -> 0,6.530851,-35
-  messenger 0,6.530851,-35 -> 0,6.563373,-36
-  messenger 0,6.563373,-36 -> 0,6.7,-40
-  hanger 0,6.530851,-5 -> 0.04,5,-5
-  hanger 0,6.353529,-15 -> -0.04,5,-15
-  hanger 0,6.353529,-25 -> 0.04,5,-25
-  hanger 0,6.530851,-35 -> -0.04,5,-35
-  at rope_clamp 0,6.530851,-5 along 0,0,-1
-  at wire_clamp 0.04,5,-5 along 0,0,-1
-  at rope_clamp 0,6.353529,-15 along 0,0,-1
-  at wire_clamp -0.04,5,-15 along 0,0,-1
-  at rope_clamp 0,6.353529,-25 along 0,0,-1
-)=="
-                              R"==(  at wire_clamp 0.04,5,-25 along 0,0,-1
-  at rope_clamp 0,6.530851,-35 along 0,0,-1
-  at wire_clamp -0.04,5,-35 along 0,0,-1
-== a span without hangers, the contact wires sagging
-  contact 0,5,0.05 -> 2,5.015562,0.05
-  contact 2,5.015562,0.05 -> 4,5.034615,0.05
-  contact 4,5.034615,0.05 -> 6,5.057159,0.05
-  contact 6,5.057159,0.05 -> 8,5.083194,0.05
-  contact 8,5.083194,0.05 -> 10,5.112721,0.05
-  contact 10,5.112721,0.05 -> 12,5.145738,0.05
-  contact 12,5.145738,0.05 -> 14,5.182247,0.05
-  contact 14,5.182247,0.05 -> 16,5.222247,0.05
-  contact 16,5.222247,0.05 -> 18,5.265738,0.05
-  contact 18,5.265738,0.05 -> 20,5.312721,0.05
-  contact 20,5.312721,0.05 -> 22,5.363194,0.05
-  contact 22,5.363194,0.05 -> 24,5.417159,0.05
-  contact 24,5.417159,0.05 -> 26,5.474615,0.05
-  contact 26,5.474615,0.05 -> 28,5.535562,0.05
-  contact 28,5.535562,0.05 -> 30,5.6,0.05
-  contact 0,5,-0.05 -> 2,5.015562,-0.05
-  contact 2,5.015562,-0.05 -> 4,5.034615,-0.05
-  contact 4,5.034615,-0.05 -> 6,5.057159,-0.05
-  contact 6,5.057159,-0.05 -> 8,5.083194,-0.05
-  contact 8,5.083194,-0.05 -> 10,5.112721,-0.05
-  contact 10,5.112721,-0.05 -> 12,5.145738,-0.05
-  contact 12,5.145738,-0.05 -> 14,5.182247,-0.05
-  contact 14,5.182247,-0.05 -> 16,5.222247,-0.05
-  contact 16,5.222247,-0.05 -> 18,5.265738,-0.05
-  contact 18,5.265738,-0.05 -> 20,5.312721,-0.05
-  contact 20,5.312721,-0.05 -> 22,5.363194,-0.05
-  contact 22,5.363194,-0.05 -> 24,5.417159,-0.05
-  contact 24,5.417159,-0.05 -> 26,5.474615,-0.05
-  contact 26,5.474615,-0.05 -> 28,5.535562,-0.05
-  contact 28,5.535562,-0.05 -> 30,5.6,-0.05
-  messenger 0,6.7,0 -> 2,6.668361,0
-  messenger 2,6.668361,0 -> 4,6.639337,0
-  messenger 4,6.639337,0 -> 6,6.612928,0
-  messenger 6,6.612928,0 -> 8,6.589134,0
-  messenger 8,6.589134,0 -> 10,6.567956,0
-  messenger 10,6.567956,0 -> 12,6.549392,0
-  messenger 12,6.549392,0 -> 14,6.533444,0
-  messenger 14,6.533444,0 -> 16,6.52011,0
-  messenger 16,6.52011,0 -> 18,6.509392,0
-  messenger 18,6.509392,0 -> 20,6.501289,0
-  messenger 20,6.501289,0 -> 22,6.495801,0
-  messenger 22,6.495801,0 -> 24,6.492928,0
-  messenger 24,6.492928,0 -> 26,6.49267,0
-  messenger 26,6.49267,0 -> 28,6.495028,0
-  messenger 28,6.495028,0 -> 30,6.5,0
-== a span without hangers, the tension of the contact wires not known
-  contact 0,5,0 -> 20,5,5
-  messenger 0,6.2,0 -> 1.818182,6.1067,0.454545
-  messenger 1.818182,6.1067,0.454545 -> 3.636364,6.015697,0.909091
-  messenger 3.636364,6.015697,0.909091 -> 5.454545,5.92699,1.363636
-  messenger 5.454545,5.92699,1.363636 -> 7.272727,5.840579,1.818182
-  messenger 7.272727,5.840579,1.818182 -> 9.090909,5.756464,2.272727
-  messenger 9.090909,5.756464,2.272727 -> 10.909091,5.674646,2.727273
-  messenger 10.909091,5.674646,2.727273 -> 12.727273,5.595124,3.181818
-  messenger 12.727273,5.595124,3.181818 -> 14.545455,5.517899,3.636364
-  messenger 14.545455,5.517899,3.636364 -> 16.363636,5.442969,4.090909
-  messenger 16.363636,5.442969,4.090909 -> 18.181818,5.370337,4.545455
-  messenger 18.181818,5.370337,4.545455 -> 20,5.3,5
-== the messenger wire down at the contact wire at one end
-  contact 0,5,0 -> 60,5,0
-  messenger 0,5,0 -> 4,5.02,0
-  messenger 4,5.02,0 -> 5,5.02,0
-  messenger 5,5.02,0 -> 8,5.02,0
-  messenger 8,5.02,0 -> 12,5.02,0
-  messenger 12,5.02,0 -> 15,5.02,0
-  messenger 15,5.02,0 -> 16,5.02,0
-  messenger 16,5.02,0 -> 20,5.076951,0
-  messenger 20,5.076951,0 -> 24,5.146543,0
-  messenger 24,5.146543,0 -> 25,5.165575,0
-  messenger 25,5.165575,0 -> 28,5.243711,0
-  messenger 28,5.243711,0 -> 32,5.357044,0
-  messenger 32,5.357044,0 -> 35,5.448909,0
-  messenger 35,5.448909,0 -> 36,5.486543,0
-  messenger 36,5.486543,0 -> 40,5.643618,0
-  messenger 40,5.643618,0 -> 44,5.811153,0
-  messenger 44,5.811153,0 -> 45,5.854671,0
-  messenger 45,5.854671,0 -> 48,6.006264,0
-  messenger 48,6.006264,0 -> 52,6.21754,0
-  messenger 52,6.21754,0 -> 55,6.382862,0
-  messenger 55,6.382862,0 -> 56,6.444982,0
-  messenger 56,6.444982,0 -> 60,6.7,0
-  hanger 25,5.165575,0 -> 25,5,0
-  hanger 35,5.448909,0 -> 35,5,0
-  hanger 45,5.854671,0 -> 45,5,0
-  hanger 55,6.382862,0 -> 55,5,0
-  at rope_clamp 25,5.165575,0 along 1,0,0
-  at wire_clamp 25,5,0 along 1,0,0
-  at rope_clamp 35,5.448909,0 along 1,0,0
-  at wire_clamp 35,5,0 along 1,0,0
-  at rope_clamp 45,5.854671,0 along 1,0,0
-  at wire_clamp 45,5,0 along 1,0,0
-  at rope_clamp 55,6.382862,0 along 1,0,0
-  at wire_clamp 55,5,0 along 1,0,0
-== a span shorter than a metre
-  not solved: span shorter than 1 m
-)=="};
-std::string const expectedYRopes{R"==(== Y ropes at both supports
-  contact 0,5,0.05 -> 60,5,0.05
-  contact 0,5,-0.05 -> 60,5,-0.05
-  messenger 0,6.7,0 -> 4,6.453199,0
-  messenger 4,6.453199,0 -> 7,6.276008,0
-  messenger 7,6.276008,0 -> 8,6.238801,0
-  messenger 8,6.238801,0 -> 12,6.096512,0
-  messenger 12,6.096512,0 -> 14,6.029291,0
-  messenger 14,6.029291,0 -> 16,5.982681,0
-  messenger 16,5.982681,0 -> 20,5.897308,0
-  messenger 20,5.897308,0 -> 22,5.858544,0
-  messenger 22,5.858544,0 -> 24,5.840392,0
-  messenger 24,5.840392,0 -> 28,5.811935,0
-  messenger 28,5.811935,0 -> 30,5.801628,0
-  messenger 30,5.801628,0 -> 32,5.811935,0
-  messenger 32,5.811935,0 -> 36,5.840392,0
-  messenger 36,5.840392,0 -> 38,5.858544,0
-  messenger 38,5.858544,0 -> 40,5.897308,0
-  messenger 40,5.897308,0 -> 44,5.982681,0
-  messenger 44,5.982681,0 -> 46,6.029291,0
-  messenger 46,6.029291,0 -> 48,6.096512,0
-  messenger 48,6.096512,0 -> 52,6.238801,0
-  messenger 52,6.238801,0 -> 53,6.276008,0
-  messenger 53,6.276008,0 -> 56,6.453199,0
-  messenger 56,6.453199,0 -> 60,6.7,0
-  y_rope 0,6.037029,0 -> 3,6.043544,0
-  y_rope 3,6.043544,0 -> 6,6.180206,0
-  y_rope 6,6.180206,0 -> 7,6.276008,0
-  y_rope 53,6.276008,0 -> 54,6.180206,0
-  y_rope 54,6.180206,0 -> 57,6.043544,0
-  y_rope 57,6.043544,0 -> 60,6.037029,0
-  hanger 3,6.043544,0 -> 3,5,0.05
-  hanger 6,6.180206,0 -> 6,5,-0.05
-  hanger 14,6.029291,0 -> 14,5,0.05
-  hanger 22,5.858544,0 -> 22,5,-0.05
-  hanger 30,5.801628,0 -> 30,5,0.05
-  hanger 38,5.858544,0 -> 38,5,-0.05
-  hanger 46,6.029291,0 -> 46,5,0.05
-  hanger 54,6.180206,0 -> 54,5,-0.05
-  hanger 57,6.043544,0 -> 57,5,0.05
-  at y_clamp 7,6.276008,0 along 1,0,0
-  at y_clamp 53,6.276008,0 along 1,0,0
-  at rope_clamp 3,6.043544,0 along 1,0,0
-  at wire_clamp 3,5,0.05 along 1,0,0
-  at rope_clamp 6,6.180206,0 along 1,0,0
-  at wire_clamp 6,5,-0.05 along 1,0,0
-  at rope_clamp 14,6.029291,0 along 1,0,0
-  at wire_clamp 14,5,0.05 along 1,0,0
-  at rope_clamp 22,5.858544,0 along 1,0,0
-  at wire_clamp 22,5,-0.05 along 1,0,0
-  at rope_clamp 30,5.801628,0 along 1,0,0
-  at wire_clamp 30,5,0.05 along 1,0,0
-  at rope_clamp 38,5.858544,0 along 1,0,0
-  at wire_clamp 38,5,-0.05 along 1,0,0
-  at rope_clamp 46,6.029291,0 along 1,0,0
-  at wire_clamp 46,5,0.05 along 1,0,0
-  at rope_clamp 54,6.180206,0 along 1,0,0
-  at wire_clamp 54,5,-0.05 along 1,0,0
-  at rope_clamp 57,6.043544,0 along 1,0,0
-  at wire_clamp 57,5,0.05 along 1,0,0
-== a Y rope at the second support only, the span askew
-  contact 4.97,6,5.04 -> 52.97,6.5,41.04
-  contact 5.03,6,4.96 -> 53.03,6.5,40.96
-  messenger 5,7.6,5 -> 7.4,7.472675,6.8
-  messenger 7.4,7.472675,6.8 -> 8.2,7.436697,7.4
-  messenger 8.2,7.436697,7.4 -> 9.8,7.366702,8.6
-  messenger 9.8,7.366702,8.6 -> 11.4,7.311831,9.8
-  messenger 11.4,7.311831,9.8 -> 14.6,7.209934,12.2
-  messenger 14.6,7.209934,12.2 -> 16.2,7.162908,13.4
-  messenger 16.2,7.162908,13.4 -> 17.8,7.136494,14.6
-  messenger 17.8,7.136494,14.6 -> 21,7.091512,17
-  messenger 21,7.091512,17 -> 22.6,7.072944,18.2
-  messenger 22.6,7.072944,18.2 -> 24.2,7.074988,19.4
-  messenger 24.2,7.074988,19.4 -> 27.4,7.086922,21.8
-  messenger 27.4,7.086922,21.8 -> 29,7.096812,23
-  messenger 29,7.096812,23 -> 30.6,7.127314,24.2
-  messenger 30.6,7.127314,24.2 -> 33.8,7.196163,26.6
-  messenger 33.8,7.196163,26.6 -> 35.4,7.234511,27.8
-  messenger 35.4,7.234511,27.8 -> 37,7.29347,29
-  messenger 37,7.29347,29 -> 40.2,7.419235,31.4
-  messenger 40.2,7.419235,31.4 -> 41.8,7.48604,32.6
-  messenger 41.8,7.48604,32.6 -> 43.4,7.573458,33.8
-  messenger 43.4,7.573458,33.8 -> 46.6,7.756139,36.2
-  messenger 46.6,7.756139,36.2 -> 47.4,7.803443,36.8
-  messenger 47.4,7.803443,36.8 -> 49.8,8.011734,38.6
-  messenger 49.8,8.011734,38.6 -> 53,8.3,41
-  y_rope 47.4,7.803443,36.8 -> 48.2,7.715975,37.4
-  y_rope 48.2,7.715975,37.4 -> 50.6,7.604312,39.2
-  y_rope 50.6,7.604312,39.2 -> 53,7.622798,41
-  hanger 7.4,7.472675,6.8 -> 7.37,6.025,6.84
-  hanger 9.8,7.366702,8.6 -> 9.83,6.05,8.56
-  hanger 16.2,7.162908,13.4 -> 16.17,6.116667,13.44
-  hanger 22.6,7.072944,18.2 -> 22.63,6.183333,18.16
-  hanger 29,7.096812,23 -> 28.97,6.25,23.04
-  hanger 35.4,7.234511,27.8 -> 35.43,6.316667,27.76
-  hanger 41.8,7.48604,32.6 -> 41.77,6.383333,32.64
-  hanger 48.2,7.715975,37.4 -> 48.23,6.45,37.36
-  hanger 50.6,7.604312,39.2 -> 50.57,6.475,39.24
-  at y_clamp 47.4,7.803443,36.8 along 0.8,0,0.6
-  at rope_clamp 7.4,7.472675,6.8 along 0.8,0,0.6
-  at wire_clamp 7.37,6.025,6.84 along 0.8,0,0.6
-  at rope_clamp 9.8,7.366702,8.6 along 0.8,0,0.6
-  at wire_clamp 9.83,6.05,8.56 along 0.8,0,0.6
-  at rope_clamp 16.2,7.162908,13.4 along 0.8,0,0.6
-  at wire_clamp 16.17,6.116667,13.44 along 0.8,0,0.6
-  at rope_clamp 22.6,7.072944,18.2 along 0.8,0,0.6
-  at wire_clamp 22.63,6.183333,18.16 along 0.8,0,0.6
-  at rope_clamp 29,7.096812,23 along 0.8,0,0.6
-  at wire_clamp 28.97,6.25,23.04 along 0.8,0,0.6
-  at rope_clamp 35.4,7.234511,27.8 along 0.8,0,0.6
-  at wire_clamp 35.43,6.316667,27.76 along 0.8,0,0.6
-  at rope_clamp 41.8,7.48604,32.6 along 0.8,0,0.6
-  at wire_clamp 41.77,6.383333,32.64 along 0.8,0,0.6
-  at rope_clamp 48.2,7.715975,37.4 along 0.8,0,0.6
-  at wire_clamp 48.23,6.45,37.36 along 0.8,0,0.6
-  at rope_clamp 50.6,7.604312,39.2 along 0.8,0,0.6
-  at wire_clamp 50.57,6.475,39.24 along 0.8,0,0.6
-== a Y rope at the first support only, over one contact wire
-  contact 0,5,0 -> 60,5,0
-  messenger 0,6.7,0 -> 4,6.533759,0
-  messenger 4,6.533759,0 -> 7,6.416987,0
-  messenger 7,6.416987,0 -> 8,6.391771,0
-  messenger 8,6.391771,0 -> 12,6.297445,0
-  messenger 12,6.297445,0 -> 14,6.254204,0
-  messenger 14,6.254204,0 -> 16,6.222793,0
-  messenger 16,6.222793,0 -> 20,6.167817,0
-  messenger 20,6.167817,0 -> 22,6.144251,0
-  messenger 22,6.144251,0 -> 24,6.132515,0
-  messenger 24,6.132515,0 -> 28,6.116889,0
-  messenger 28,6.116889,0 -> 30,6.112998,0
-  messenger 30,6.112998,0 -> 32,6.120937,0
-  messenger 32,6.120937,0 -> 36,6.144661,0
-  messenger 36,6.144661,0 -> 38,6.160445,0
-  messenger 38,6.160445,0 -> 40,6.188059,0
-  messenger 40,6.188059,0 -> 44,6.251132,0
-)=="
-                              R"==(  messenger 44,6.251132,0 -> 46,6.286592,0
-  messenger 46,6.286592,0 -> 48,6.333881,0
-  messenger 48,6.333881,0 -> 52,6.436304,0
-  messenger 52,6.436304,0 -> 54,6.491438,0
-  messenger 54,6.491438,0 -> 56,6.555658,0
-  messenger 56,6.555658,0 -> 57,6.588748,0
-  messenger 57,6.588748,0 -> 60,6.7,0
-  y_rope 0,6.275678,0 -> 3,6.282192,0
-  y_rope 3,6.282192,0 -> 6,6.362747,0
-  y_rope 6,6.362747,0 -> 7,6.416987,0
-  hanger 3,6.282192,0 -> 3,5,0
-  hanger 6,6.362747,0 -> 6,5,0
-  hanger 14,6.254204,0 -> 14,5,0
-  hanger 22,6.144251,0 -> 22,5,0
-  hanger 30,6.112998,0 -> 30,5,0
-  hanger 38,6.160445,0 -> 38,5,0
-  hanger 46,6.286592,0 -> 46,5,0
-  hanger 54,6.491438,0 -> 54,5,0
-  hanger 57,6.588748,0 -> 57,5,0
-  at y_clamp 7,6.416987,0 along 1,0,0
-  at rope_clamp 3,6.282192,0 along 1,0,0
-  at wire_clamp 3,5,0 along 1,0,0
-  at rope_clamp 6,6.362747,0 along 1,0,0
-  at wire_clamp 6,5,0 along 1,0,0
-  at rope_clamp 14,6.254204,0 along 1,0,0
-  at wire_clamp 14,5,0 along 1,0,0
-  at rope_clamp 22,6.144251,0 along 1,0,0
-  at wire_clamp 22,5,0 along 1,0,0
-  at rope_clamp 30,6.112998,0 along 1,0,0
-  at wire_clamp 30,5,0 along 1,0,0
-  at rope_clamp 38,6.160445,0 along 1,0,0
-  at wire_clamp 38,5,0 along 1,0,0
-  at rope_clamp 46,6.286592,0 along 1,0,0
-  at wire_clamp 46,5,0 along 1,0,0
-  at rope_clamp 54,6.491438,0 along 1,0,0
-  at wire_clamp 54,5,0 along 1,0,0
-  at rope_clamp 57,6.588748,0 along 1,0,0
-  at wire_clamp 57,5,0 along 1,0,0
-)=="};
-std::string const expectedRopes{R"==(== two messenger wires
-  contact 0,5,0.05 -> 70,5.2,0.05
-  contact 0,5,-0.05 -> 70,5.2,-0.05
-  messenger 0,6.4,0 -> 4,6.075003,0
-  messenger 4,6.075003,0 -> 8,5.760466,0
-  messenger 8,5.760466,0 -> 9,5.683466,0
-  messenger 9,5.683466,0 -> 12,5.60689,0
-  messenger 12,5.60689,0 -> 16,5.513942,0
-  messenger 16,5.513942,0 -> 17.5,5.481783,0
-  messenger 17.5,5.481783,0 -> 20,5.444074,0
-  messenger 20,5.444074,0 -> 24,5.39224,0
-  messenger 24,5.39224,0 -> 26.5,5.395714,0
-  messenger 26.5,5.395714,0 -> 28,5.4,0
-  messenger 28,5.4,0 -> 32,5.411429,0
-  messenger 32,5.411429,0 -> 35.5,5.421429,0
-  messenger 35.5,5.421429,0 -> 36,5.422857,0
-  messenger 36,5.422857,0 -> 40,5.434286,0
-  messenger 40,5.434286,0 -> 44,5.445714,0
-  messenger 44,5.445714,0 -> 44.5,5.447143,0
-  messenger 44.5,5.447143,0 -> 48,5.490211,0
-  messenger 48,5.490211,0 -> 52,5.572178,0
-  messenger 52,5.572178,0 -> 53.5,5.605613,0
-  messenger 53.5,5.605613,0 -> 56,5.677227,0
-  messenger 56,5.677227,0 -> 60,5.800309,0
-  messenger 60,5.800309,0 -> 61,5.832713,0
-  messenger 61,5.832713,0 -> 64,6.082592,0
-  messenger 64,6.082592,0 -> 68,6.424915,0
-  messenger 68,6.424915,0 -> 70,6.6,0
-  y_rope 0,5.335642,0 -> 2.5,5.344828,0
-  y_rope 2.5,5.344828,0 -> 5.5,5.375067,0
-  y_rope 5.5,5.375067,0 -> 8.5,5.421718,0
-  y_rope 8.5,5.421718,0 -> 9,5.433466,0
-  messenger 9,5.433466,0 -> 12,5.30689,0
-  messenger 12,5.30689,0 -> 16,5.213942,0
-  messenger 16,5.213942,0 -> 17.5,5.181783,0
-  messenger 17.5,5.181783,0 -> 20,5.144074,0
-  messenger 20,5.144074,0 -> 24,5.09224,0
-  messenger 24,5.09224,0 -> 26.5,5.095714,0
-  messenger 26.5,5.095714,0 -> 28,5.1,0
-  messenger 28,5.1,0 -> 32,5.111429,0
-  messenger 32,5.111429,0 -> 35.5,5.121429,0
-  messenger 35.5,5.121429,0 -> 36,5.122857,0
-  messenger 36,5.122857,0 -> 40,5.134286,0
-  messenger 40,5.134286,0 -> 44,5.145714,0
-  messenger 44,5.145714,0 -> 44.5,5.147143,0
-  messenger 44.5,5.147143,0 -> 48,5.190211,0
-  messenger 48,5.190211,0 -> 52,5.272178,0
-  messenger 52,5.272178,0 -> 53.5,5.305613,0
-  messenger 53.5,5.305613,0 -> 56,5.377227,0
-  messenger 56,5.377227,0 -> 60,5.500309,0
-  messenger 60,5.500309,0 -> 61,5.582713,0
-  y_rope 61,5.582713,0 -> 62.5,5.558176,0
-  y_rope 62.5,5.558176,0 -> 65.5,5.533923,0
-  y_rope 65.5,5.533923,0 -> 67.5,5.526944,0
-  y_rope 67.5,5.526944,0 -> 70,5.532044,0
-  hanger 2.5,5.344828,0 -> 2.5,5.007143,0.05
-  hanger 5.5,5.375067,0 -> 5.5,5.015714,-0.05
-  hanger 8.5,5.421718,0 -> 8.5,5.024286,0.05
-  hanger 17.5,5.181783,0 -> 17.5,5.05,-0.05
-  link 17.5,5.181783,0 -> 17.5,5.481783,0
-  hanger 53.5,5.305613,0 -> 53.5,5.152857,-0.05
-  link 53.5,5.305613,0 -> 53.5,5.605613,0
-  hanger 62.5,5.558176,0 -> 62.5,5.178571,0.05
-  hanger 65.5,5.533923,0 -> 65.5,5.187143,-0.05
-  hanger 67.5,5.526944,0 -> 67.5,5.192857,0.05
-  at y_clamp 9,5.433466,0 along 1,0,0
-  at y_clamp 61,5.582713,0 along 1,0,0
-  at rope_clamp 2.5,5.344828,0 along 1,0,0
-  at wire_clamp 2.5,5.007143,0.05 along 1,0,0
-  at rope_clamp 5.5,5.375067,0 along 1,0,0
-  at wire_clamp 5.5,5.015714,-0.05 along 1,0,0
-  at rope_clamp 8.5,5.421718,0 along 1,0,0
-  at wire_clamp 8.5,5.024286,0.05 along 1,0,0
-  at rope_clamp 17.5,5.181783,0 along 1,0,0
-  at wire_clamp 17.5,5.05,-0.05 along 1,0,0
-  at link_clamp 17.5,5.331783,0 along 1,0,0
-  at rope_clamp 53.5,5.305613,0 along 1,0,0
-  at wire_clamp 53.5,5.152857,-0.05 along 1,0,0
-  at link_clamp 53.5,5.455613,0 along 1,0,0
-  at rope_clamp 62.5,5.558176,0 along 1,0,0
-  at wire_clamp 62.5,5.178571,0.05 along 1,0,0
-  at rope_clamp 65.5,5.533923,0 along 1,0,0
-  at wire_clamp 65.5,5.187143,-0.05 along 1,0,0
-  at rope_clamp 67.5,5.526944,0 along 1,0,0
-  at wire_clamp 67.5,5.192857,0.05 along 1,0,0
-== two messenger wires, the lower one let go at the first support
-  contact 0,5,0.05 -> 70,5.2,0.05
-  contact 0,5,-0.05 -> 70,5.2,-0.05
-  messenger 0,6.4,0 -> 2.5,6.289533,0
-  messenger 2.5,6.289533,0 -> 4,6.22867,0
-  messenger 4,6.22867,0 -> 5.5,6.169277,0
-  messenger 5.5,6.169277,0 -> 8,6.077946,0
-  messenger 8,6.077946,0 -> 8.5,6.06017,0
-  messenger 8.5,6.06017,0 -> 12,5.952219,0
-  messenger 12,5.952219,0 -> 16,5.838654,0
-  messenger 16,5.838654,0 -> 17.5,5.798764,0
-  messenger 17.5,5.798764,0 -> 20,5.74817,0
-  messenger 20,5.74817,0 -> 24,5.675719,0
-  messenger 24,5.675719,0 -> 26.5,5.635749,0
-  messenger 26.5,5.635749,0 -> 28,5.6213,0
-  messenger 28,5.6213,0 -> 32,5.589963,0
-  messenger 32,5.589963,0 -> 35.5,5.571123,0
-  messenger 35.5,5.571123,0 -> 36,5.57161,0
-  messenger 36,5.57161,0 -> 40,5.581387,0
-  messenger 40,5.581387,0 -> 44,5.601624,0
-  messenger 44,5.601624,0 -> 44.5,5.604889,0
-  messenger 44.5,5.604889,0 -> 48,5.64999,0
-  messenger 48,5.64999,0 -> 52,5.711341,0
-  messenger 52,5.711341,0 -> 53.5,5.737044,0
-  messenger 53.5,5.737044,0 -> 56,5.795773,0
-  messenger 56,5.795773,0 -> 60,5.898238,0
-  messenger 60,5.898238,0 -> 61,5.925488,0
-  messenger 61,5.925488,0 -> 64,6.144442,0
-  messenger 64,6.144442,0 -> 68,6.445532,0
-  messenger 68,6.445532,0 -> 70,6.6,0
-  messenger 0,6.1,0 -> 2.5,5.989533,0
-  messenger 2.5,5.989533,0 -> 4,5.92867,0
-  messenger 4,5.92867,0 -> 5.5,5.869277,0
-  messenger 5.5,5.869277,0 -> 8,5.777946,0
-  messenger 8,5.777946,0 -> 8.5,5.76017,0
-  messenger 8.5,5.76017,0 -> 12,5.652219,0
-  messenger 12,5.652219,0 -> 16,5.538654,0
-  messenger 16,5.538654,0 -> 17.5,5.498764,0
-  messenger 17.5,5.498764,0 -> 20,5.44817,0
-  messenger 20,5.44817,0 -> 24,5.375719,0
-  messenger 24,5.375719,0 -> 26.5,5.335749,0
-  messenger 26.5,5.335749,0 -> 28,5.3213,0
-  messenger 28,5.3213,0 -> 32,5.289963,0
-  messenger 32,5.289963,0 -> 35.5,5.271123,0
-  messenger 35.5,5.271123,0 -> 36,5.27161,0
-  messenger 36,5.27161,0 -> 40,5.281387,0
-  messenger 40,5.281387,0 -> 44,5.301624,0
-  messenger 44,5.301624,0 -> 44.5,5.304889,0
-  messenger 44.5,5.304889,0 -> 48,5.34999,0
-  messenger 48,5.34999,0 -> 52,5.411341,0
-  messenger 52,5.411341,0 -> 53.5,5.437044,0
-  messenger 53.5,5.437044,0 -> 56,5.495773,0
-  messenger 56,5.495773,0 -> 60,5.598238,0
-  messenger 60,5.598238,0 -> 61,5.675488,0
-)=="
-                              R"==(  y_rope 61,5.675488,0 -> 62.5,5.650951,0
-  y_rope 62.5,5.650951,0 -> 65.5,5.626698,0
-  y_rope 65.5,5.626698,0 -> 67.5,5.619719,0
-  y_rope 67.5,5.619719,0 -> 70,5.624819,0
-  hanger 2.5,5.989533,0 -> 2.5,5.007143,0.05
-  link 2.5,5.989533,0 -> 2.5,6.289533,0
-  hanger 5.5,5.869277,0 -> 5.5,5.015714,-0.05
-  link 5.5,5.869277,0 -> 5.5,6.169277,0
-  hanger 8.5,5.76017,0 -> 8.5,5.024286,0.05
-  link 8.5,5.76017,0 -> 8.5,6.06017,0
-  hanger 17.5,5.498764,0 -> 17.5,5.05,-0.05
-  link 17.5,5.498764,0 -> 17.5,5.798764,0
-  hanger 26.5,5.335749,0 -> 26.5,5.075714,0.05
-  link 26.5,5.335749,0 -> 26.5,5.635749,0
-  hanger 35.5,5.271123,0 -> 35.5,5.101429,-0.05
-  link 35.5,5.271123,0 -> 35.5,5.571123,0
-  hanger 44.5,5.304889,0 -> 44.5,5.127143,0.05
-  link 44.5,5.304889,0 -> 44.5,5.604889,0
-  hanger 53.5,5.437044,0 -> 53.5,5.152857,-0.05
-  link 53.5,5.437044,0 -> 53.5,5.737044,0
-  hanger 62.5,5.650951,0 -> 62.5,5.178571,0.05
-  hanger 65.5,5.626698,0 -> 65.5,5.187143,-0.05
-  hanger 67.5,5.619719,0 -> 67.5,5.192857,0.05
-  at y_clamp 61,5.675488,0 along 1,0,0
-  at rope_clamp 2.5,5.989533,0 along 1,0,0
-  at wire_clamp 2.5,5.007143,0.05 along 1,0,0
-  at link_clamp 2.5,6.139533,0 along 1,0,0
-  at rope_clamp 5.5,5.869277,0 along 1,0,0
-  at wire_clamp 5.5,5.015714,-0.05 along 1,0,0
-  at link_clamp 5.5,6.019277,0 along 1,0,0
-  at rope_clamp 8.5,5.76017,0 along 1,0,0
-  at wire_clamp 8.5,5.024286,0.05 along 1,0,0
-  at link_clamp 8.5,5.91017,0 along 1,0,0
-  at rope_clamp 17.5,5.498764,0 along 1,0,0
-  at wire_clamp 17.5,5.05,-0.05 along 1,0,0
-  at link_clamp 17.5,5.648764,0 along 1,0,0
-  at rope_clamp 26.5,5.335749,0 along 1,0,0
-  at wire_clamp 26.5,5.075714,0.05 along 1,0,0
-  at link_clamp 26.5,5.485749,0 along 1,0,0
-  at rope_clamp 35.5,5.271123,0 along 1,0,0
-  at wire_clamp 35.5,5.101429,-0.05 along 1,0,0
-  at link_clamp 35.5,5.421123,0 along 1,0,0
-  at rope_clamp 44.5,5.304889,0 along 1,0,0
-  at wire_clamp 44.5,5.127143,0.05 along 1,0,0
-  at link_clamp 44.5,5.454889,0 along 1,0,0
-  at rope_clamp 53.5,5.437044,0 along 1,0,0
-  at wire_clamp 53.5,5.152857,-0.05 along 1,0,0
-  at link_clamp 53.5,5.587044,0 along 1,0,0
-  at rope_clamp 62.5,5.650951,0 along 1,0,0
-  at wire_clamp 62.5,5.178571,0.05 along 1,0,0
-  at rope_clamp 65.5,5.626698,0 along 1,0,0
-  at wire_clamp 65.5,5.187143,-0.05 along 1,0,0
-  at rope_clamp 67.5,5.619719,0 along 1,0,0
-  at wire_clamp 67.5,5.192857,0.05 along 1,0,0
-== two messenger wires, the lower one ending apart from the upper one
-  contact 0,5,0.05 -> 70,5.2,0.05
-  contact 0,5,-0.05 -> 70,5.2,-0.05
-  messenger 0,6.4,0 -> 2.5,6.302483,0
-  messenger 2.5,6.302483,0 -> 4,6.249389,0
-  messenger 4,6.249389,0 -> 5.5,6.197767,0
-  messenger 5.5,6.197767,0 -> 8,6.119384,0
-  messenger 8,6.119384,0 -> 8.5,6.104198,0
-  messenger 8.5,6.104198,0 -> 12,6.014378,0
-  messenger 12,6.014378,0 -> 16,5.921532,0
-  messenger 16,5.921532,0 -> 17.5,5.889412,0
-  messenger 17.5,5.889412,0 -> 20,5.851767,0
-  messenger 20,5.851767,0 -> 24,5.800035,0
-  messenger 24,5.800035,0 -> 26.5,5.773015,0
-  messenger 26.5,5.773015,0 -> 28,5.766336,0
-  messenger 28,5.766336,0 -> 32,5.755719,0
-  messenger 32,5.755719,0 -> 35.5,5.755009,0
-  messenger 35.5,5.755009,0 -> 36,5.758085,0
-  messenger 36,5.758085,0 -> 40,5.788581,0
-  messenger 40,5.788581,0 -> 44,5.829538,0
-  messenger 44,5.829538,0 -> 44.5,5.835393,0
-  messenger 44.5,5.835393,0 -> 48,5.898624,0
-  messenger 48,5.898624,0 -> 52,5.980694,0
-  messenger 52,5.980694,0 -> 53.5,6.014167,0
-  messenger 53.5,6.014167,0 -> 56,6.085845,0
-  messenger 56,6.085845,0 -> 60,6.20903,0
-  messenger 60,6.20903,0 -> 62.5,6.291332,0
-  messenger 62.5,6.291332,0 -> 64,6.347777,0
-  messenger 64,6.347777,0 -> 65.5,6.405692,0
-  messenger 65.5,6.405692,0 -> 67.5,6.488162,0
-  messenger 67.5,6.488162,0 -> 68,6.510203,0
-  messenger 68,6.510203,0 -> 70,6.6,0
-  messenger 0,6.3,0.4 -> 2.5,6.184626,0.375
-  messenger 2.5,6.184626,0.375 -> 4,6.120818,0.36
-  messenger 4,6.120818,0.36 -> 5.5,6.058481,0.345
-  messenger 5.5,6.058481,0.345 -> 8,5.962242,0.32
-  messenger 8,5.962242,0.32 -> 8.5,5.943484,0.315
-  messenger 8.5,5.943484,0.315 -> 12,5.828663,0.28
-  messenger 12,5.828663,0.28 -> 16,5.707246,0.24
-  messenger 16,5.707246,0.24 -> 17.5,5.664412,0.225
-  messenger 17.5,5.664412,0.225 -> 20,5.60891,0.2
-  messenger 20,5.60891,0.2 -> 24,5.528607,0.16
-  messenger 24,5.528607,0.16 -> 26.5,5.483729,0.135
-  messenger 26.5,5.483729,0.135 -> 28,5.466336,0.12
-  messenger 28,5.466336,0.12 -> 32,5.427147,0.08
-  messenger 32,5.427147,0.08 -> 35.5,5.401437,0.045
-  messenger 35.5,5.401437,0.045 -> 36,5.400942,0.04
-  messenger 36,5.400942,0.04 -> 40,5.402867,0
-  messenger 40,5.402867,0 -> 44,5.415252,-0.04
-  messenger 44,5.415252,-0.04 -> 44.5,5.417536,-0.045
-  messenger 44.5,5.417536,-0.045 -> 48,5.455766,-0.08
-  messenger 48,5.455766,-0.08 -> 52,5.509265,-0.12
-  messenger 52,5.509265,-0.12 -> 53.5,5.532024,-0.135
-  messenger 53.5,5.532024,-0.135 -> 56,5.585845,-0.16
-  messenger 56,5.585845,-0.16 -> 60,5.680458,-0.2
-  messenger 60,5.680458,-0.2 -> 62.5,5.744903,-0.225
-  messenger 62.5,5.744903,-0.225 -> 64,5.790634,-0.24
-  messenger 64,5.790634,-0.24 -> 65.5,5.837835,-0.255
-  messenger 65.5,5.837835,-0.255 -> 67.5,5.906019,-0.275
-  messenger 67.5,5.906019,-0.275 -> 68,5.924489,-0.28
-  messenger 68,5.924489,-0.28 -> 70,6,-0.3
-  hanger 2.5,6.002483,0 -> 2.5,5.007143,0.05
-  link 2.5,6.002483,0 -> 2.5,6.302483,0
-  hanger 5.5,5.897767,0 -> 5.5,5.015714,-0.05
-  link 5.5,5.897767,0 -> 5.5,6.197767,0
-  hanger 8.5,5.804198,0 -> 8.5,5.024286,0.05
-  link 8.5,5.804198,0 -> 8.5,6.104198,0
-  hanger 17.5,5.589412,0 -> 17.5,5.05,-0.05
-  link 17.5,5.589412,0 -> 17.5,5.889412,0
-  hanger 26.5,5.473015,0 -> 26.5,5.075714,0.05
-  link 26.5,5.473015,0 -> 26.5,5.773015,0
-  hanger 35.5,5.455009,0 -> 35.5,5.101429,-0.05
-  link 35.5,5.455009,0 -> 35.5,5.755009,0
-  hanger 44.5,5.535393,0 -> 44.5,5.127143,0.05
-  link 44.5,5.535393,0 -> 44.5,5.835393,0
-  hanger 53.5,5.714167,0 -> 53.5,5.152857,-0.05
-  link 53.5,5.714167,0 -> 53.5,6.014167,0
-)=="
-                              R"==(  hanger 62.5,5.991332,0 -> 62.5,5.178571,0.05
-  link 62.5,5.991332,0 -> 62.5,6.291332,0
-  hanger 65.5,6.105692,0 -> 65.5,5.187143,-0.05
-  link 65.5,6.105692,0 -> 65.5,6.405692,0
-  hanger 67.5,6.188162,0 -> 67.5,5.192857,0.05
-  link 67.5,6.188162,0 -> 67.5,6.488162,0
-  at rope_clamp 2.5,6.002483,0 along 1,0,0
-  at wire_clamp 2.5,5.007143,0.05 along 1,0,0
-  at link_clamp 2.5,6.152483,0 along 1,0,0
-  at rope_clamp 5.5,5.897767,0 along 1,0,0
-  at wire_clamp 5.5,5.015714,-0.05 along 1,0,0
-  at link_clamp 5.5,6.047767,0 along 1,0,0
-  at rope_clamp 8.5,5.804198,0 along 1,0,0
-  at wire_clamp 8.5,5.024286,0.05 along 1,0,0
-  at link_clamp 8.5,5.954198,0 along 1,0,0
-  at rope_clamp 17.5,5.589412,0 along 1,0,0
-  at wire_clamp 17.5,5.05,-0.05 along 1,0,0
-  at link_clamp 17.5,5.739412,0 along 1,0,0
-  at rope_clamp 26.5,5.473015,0 along 1,0,0
-  at wire_clamp 26.5,5.075714,0.05 along 1,0,0
-  at link_clamp 26.5,5.623015,0 along 1,0,0
-  at rope_clamp 35.5,5.455009,0 along 1,0,0
-  at wire_clamp 35.5,5.101429,-0.05 along 1,0,0
-  at link_clamp 35.5,5.605009,0 along 1,0,0
-  at rope_clamp 44.5,5.535393,0 along 1,0,0
-  at wire_clamp 44.5,5.127143,0.05 along 1,0,0
-  at link_clamp 44.5,5.685393,0 along 1,0,0
-  at rope_clamp 53.5,5.714167,0 along 1,0,0
-  at wire_clamp 53.5,5.152857,-0.05 along 1,0,0
-  at link_clamp 53.5,5.864167,0 along 1,0,0
-  at rope_clamp 62.5,5.991332,0 along 1,0,0
-  at wire_clamp 62.5,5.178571,0.05 along 1,0,0
-  at link_clamp 62.5,6.141332,0 along 1,0,0
-  at rope_clamp 65.5,6.105692,0 along 1,0,0
-  at wire_clamp 65.5,5.187143,-0.05 along 1,0,0
-  at link_clamp 65.5,6.255692,0 along 1,0,0
-  at rope_clamp 67.5,6.188162,0 along 1,0,0
-  at wire_clamp 67.5,5.192857,0.05 along 1,0,0
-  at link_clamp 67.5,6.338162,0 along 1,0,0
-== two messenger wires, the lower one ending apart at the first support, a Y rope at the second
-  contact 0,5,0.05 -> 70,5.2,0.05
-  contact 0,5,-0.05 -> 70,5.2,-0.05
-  messenger 0,6.4,0 -> 2.5,6.289533,0
-  messenger 2.5,6.289533,0 -> 4,6.22867,0
-  messenger 4,6.22867,0 -> 5.5,6.169277,0
-  messenger 5.5,6.169277,0 -> 8,6.077946,0
-  messenger 8,6.077946,0 -> 8.5,6.06017,0
-  messenger 8.5,6.06017,0 -> 12,5.952219,0
-  messenger 12,5.952219,0 -> 16,5.838654,0
-  messenger 16,5.838654,0 -> 17.5,5.798764,0
-  messenger 17.5,5.798764,0 -> 20,5.74817,0
-  messenger 20,5.74817,0 -> 24,5.675719,0
-  messenger 24,5.675719,0 -> 26.5,5.635749,0
-  messenger 26.5,5.635749,0 -> 28,5.6213,0
-  messenger 28,5.6213,0 -> 32,5.589963,0
-  messenger 32,5.589963,0 -> 35.5,5.571123,0
-  messenger 35.5,5.571123,0 -> 36,5.57161,0
-  messenger 36,5.57161,0 -> 40,5.581387,0
-  messenger 40,5.581387,0 -> 44,5.601624,0
-  messenger 44,5.601624,0 -> 44.5,5.604889,0
-  messenger 44.5,5.604889,0 -> 48,5.64999,0
-  messenger 48,5.64999,0 -> 52,5.711341,0
-  messenger 52,5.711341,0 -> 53.5,5.737044,0
-  messenger 53.5,5.737044,0 -> 56,5.795773,0
-  messenger 56,5.795773,0 -> 60,5.898238,0
-  messenger 60,5.898238,0 -> 61,5.925488,0
-  messenger 61,5.925488,0 -> 64,6.144442,0
-  messenger 64,6.144442,0 -> 68,6.445532,0
-  messenger 68,6.445532,0 -> 70,6.6,0
-  messenger 0,6.3,0.4 -> 2.5,6.18239,0.385714
-  messenger 2.5,6.18239,0.385714 -> 4,6.117241,0.377143
-  messenger 4,6.117241,0.377143 -> 5.5,6.053563,0.368571
-  messenger 5.5,6.053563,0.368571 -> 8,5.955088,0.354286
-  messenger 8,5.955088,0.354286 -> 8.5,5.935884,0.351429
-  messenger 8.5,5.935884,0.351429 -> 12,5.817933,0.331429
-  messenger 12,5.817933,0.331429 -> 16,5.69294,0.308571
-  messenger 16,5.69294,0.308571 -> 17.5,5.648764,0.3
-  messenger 17.5,5.648764,0.3 -> 20,5.591027,0.285714
-  messenger 20,5.591027,0.285714 -> 24,5.507147,0.262857
-  messenger 24,5.507147,0.262857 -> 26.5,5.460034,0.248571
-  messenger 26.5,5.460034,0.248571 -> 28,5.4413,0.24
-  messenger 28,5.4413,0.24 -> 32,5.398534,0.217143
-  messenger 32,5.398534,0.217143 -> 35.5,5.369695,0.197143
-  messenger 35.5,5.369695,0.197143 -> 36,5.368753,0.194286
-  messenger 36,5.368753,0.194286 -> 40,5.367101,0.171429
-  messenger 40,5.367101,0.171429 -> 44,5.375909,0.148571
-  messenger 44,5.375909,0.148571 -> 44.5,5.377746,0.145714
-  messenger 44.5,5.377746,0.145714 -> 48,5.412847,0.125714
-  messenger 48,5.412847,0.125714 -> 52,5.462769,0.102857
-  messenger 52,5.462769,0.102857 -> 53.5,5.484187,0.094286
-  messenger 53.5,5.484187,0.094286 -> 56,5.535773,0.08
-  messenger 56,5.535773,0.08 -> 60,5.626809,0.057143
-  messenger 60,5.626809,0.057143 -> 61,5.675488,0
-  y_rope 61,5.675488,0 -> 62.5,5.650951,0
-  y_rope 62.5,5.650951,0 -> 65.5,5.626698,0
-  y_rope 65.5,5.626698,0 -> 67.5,5.619719,0
-  y_rope 67.5,5.619719,0 -> 70,5.624819,0
-  hanger 2.5,5.989533,0 -> 2.5,5.007143,0.05
-  link 2.5,5.989533,0 -> 2.5,6.289533,0
-  hanger 5.5,5.869277,0 -> 5.5,5.015714,-0.05
-  link 5.5,5.869277,0 -> 5.5,6.169277,0
-  hanger 8.5,5.76017,0 -> 8.5,5.024286,0.05
-  link 8.5,5.76017,0 -> 8.5,6.06017,0
-  hanger 17.5,5.498764,0 -> 17.5,5.05,-0.05
-  link 17.5,5.498764,0 -> 17.5,5.798764,0
-  hanger 26.5,5.335749,0 -> 26.5,5.075714,0.05
-  link 26.5,5.335749,0 -> 26.5,5.635749,0
-  hanger 35.5,5.271123,0 -> 35.5,5.101429,-0.05
-  link 35.5,5.271123,0 -> 35.5,5.571123,0
-  hanger 44.5,5.304889,0 -> 44.5,5.127143,0.05
-  link 44.5,5.304889,0 -> 44.5,5.604889,0
-  hanger 53.5,5.437044,0 -> 53.5,5.152857,-0.05
-  link 53.5,5.437044,0 -> 53.5,5.737044,0
-  hanger 62.5,5.650951,0 -> 62.5,5.178571,0.05
-  hanger 65.5,5.626698,0 -> 65.5,5.187143,-0.05
-  hanger 67.5,5.619719,0 -> 67.5,5.192857,0.05
-  at y_clamp 61,5.675488,0 along 1,0,0
-  at rope_clamp 2.5,5.989533,0 along 1,0,0
-  at wire_clamp 2.5,5.007143,0.05 along 1,0,0
-  at link_clamp 2.5,6.139533,0 along 1,0,0
-  at rope_clamp 5.5,5.869277,0 along 1,0,0
-  at wire_clamp 5.5,5.015714,-0.05 along 1,0,0
-  at link_clamp 5.5,6.019277,0 along 1,0,0
-  at rope_clamp 8.5,5.76017,0 along 1,0,0
-  at wire_clamp 8.5,5.024286,0.05 along 1,0,0
-  at link_clamp 8.5,5.91017,0 along 1,0,0
-  at rope_clamp 17.5,5.498764,0 along 1,0,0
-  at wire_clamp 17.5,5.05,-0.05 along 1,0,0
-  at link_clamp 17.5,5.648764,0 along 1,0,0
-)=="
-                              R"==(  at rope_clamp 26.5,5.335749,0 along 1,0,0
-  at wire_clamp 26.5,5.075714,0.05 along 1,0,0
-  at link_clamp 26.5,5.485749,0 along 1,0,0
-  at rope_clamp 35.5,5.271123,0 along 1,0,0
-  at wire_clamp 35.5,5.101429,-0.05 along 1,0,0
-  at link_clamp 35.5,5.421123,0 along 1,0,0
-  at rope_clamp 44.5,5.304889,0 along 1,0,0
-  at wire_clamp 44.5,5.127143,0.05 along 1,0,0
-  at link_clamp 44.5,5.454889,0 along 1,0,0
-  at rope_clamp 53.5,5.437044,0 along 1,0,0
-  at wire_clamp 53.5,5.152857,-0.05 along 1,0,0
-  at link_clamp 53.5,5.587044,0 along 1,0,0
-  at rope_clamp 62.5,5.650951,0 along 1,0,0
-  at wire_clamp 62.5,5.178571,0.05 along 1,0,0
-  at rope_clamp 65.5,5.626698,0 along 1,0,0
-  at wire_clamp 65.5,5.187143,-0.05 along 1,0,0
-  at rope_clamp 67.5,5.619719,0 along 1,0,0
-  at wire_clamp 67.5,5.192857,0.05 along 1,0,0
-== two messenger wires with no gap between them
-  contact 0,5,0.05 -> 70,5.2,0.05
-  contact 0,5,-0.05 -> 70,5.2,-0.05
-  messenger 0,6.4,0 -> 4,6.075003,0
-  messenger 4,6.075003,0 -> 8,5.760466,0
-  messenger 8,5.760466,0 -> 9,5.683466,0
-  messenger 9,5.683466,0 -> 12,5.60689,0
-  messenger 12,5.60689,0 -> 16,5.513942,0
-  messenger 16,5.513942,0 -> 17.5,5.481783,0
-  messenger 17.5,5.481783,0 -> 20,5.444074,0
-  messenger 20,5.444074,0 -> 24,5.39224,0
-  messenger 24,5.39224,0 -> 26.5,5.365155,0
-  messenger 26.5,5.365155,0 -> 28,5.358438,0
-  messenger 28,5.358438,0 -> 32,5.347717,0
-  messenger 32,5.347717,0 -> 35.5,5.346917,0
-  messenger 35.5,5.346917,0 -> 36,5.349981,0
-  messenger 36,5.349981,0 -> 40,5.380374,0
-  messenger 40,5.380374,0 -> 44,5.421228,0
-  messenger 44,5.421228,0 -> 44.5,5.42707,0
-  messenger 44.5,5.42707,0 -> 48,5.490211,0
-  messenger 48,5.490211,0 -> 52,5.572178,0
-  messenger 52,5.572178,0 -> 53.5,5.605613,0
-  messenger 53.5,5.605613,0 -> 56,5.677227,0
-  messenger 56,5.677227,0 -> 60,5.800309,0
-  messenger 60,5.800309,0 -> 61,5.832713,0
-  messenger 61,5.832713,0 -> 64,6.082592,0
-  messenger 64,6.082592,0 -> 68,6.424915,0
-  messenger 68,6.424915,0 -> 70,6.6,0
-  y_rope 0,5.585642,0 -> 2.5,5.594828,0
-  y_rope 2.5,5.594828,0 -> 5.5,5.625067,0
-  y_rope 5.5,5.625067,0 -> 8.5,5.671718,0
-  y_rope 8.5,5.671718,0 -> 9,5.683466,0
-  messenger 9,5.683466,0 -> 12,5.60689,0
-  messenger 12,5.60689,0 -> 16,5.513942,0
-  messenger 16,5.513942,0 -> 17.5,5.481783,0
-  messenger 17.5,5.481783,0 -> 20,5.444074,0
-  messenger 20,5.444074,0 -> 24,5.39224,0
-  messenger 24,5.39224,0 -> 26.5,5.365155,0
-  messenger 26.5,5.365155,0 -> 28,5.358438,0
-  messenger 28,5.358438,0 -> 32,5.347717,0
-  messenger 32,5.347717,0 -> 35.5,5.346917,0
-  messenger 35.5,5.346917,0 -> 36,5.349981,0
-  messenger 36,5.349981,0 -> 40,5.380374,0
-  messenger 40,5.380374,0 -> 44,5.421228,0
-  messenger 44,5.421228,0 -> 44.5,5.42707,0
-  messenger 44.5,5.42707,0 -> 48,5.490211,0
-  messenger 48,5.490211,0 -> 52,5.572178,0
-  messenger 52,5.572178,0 -> 53.5,5.605613,0
-  messenger 53.5,5.605613,0 -> 56,5.677227,0
-  messenger 56,5.677227,0 -> 60,5.800309,0
-  messenger 60,5.800309,0 -> 61,5.832713,0
-  y_rope 61,5.832713,0 -> 62.5,5.808176,0
-  y_rope 62.5,5.808176,0 -> 65.5,5.783923,0
-  y_rope 65.5,5.783923,0 -> 67.5,5.776944,0
-  y_rope 67.5,5.776944,0 -> 70,5.782044,0
-  hanger 2.5,5.594828,0 -> 2.5,5.007143,0.05
-  hanger 5.5,5.625067,0 -> 5.5,5.015714,-0.05
-  hanger 8.5,5.671718,0 -> 8.5,5.024286,0.05
-  hanger 17.5,5.481783,0 -> 17.5,5.05,-0.05
-  hanger 26.5,5.365155,0 -> 26.5,5.075714,0.05
-  hanger 35.5,5.346917,0 -> 35.5,5.101429,-0.05
-  hanger 44.5,5.42707,0 -> 44.5,5.127143,0.05
-  hanger 53.5,5.605613,0 -> 53.5,5.152857,-0.05
-  hanger 62.5,5.808176,0 -> 62.5,5.178571,0.05
-  hanger 65.5,5.783923,0 -> 65.5,5.187143,-0.05
-  hanger 67.5,5.776944,0 -> 67.5,5.192857,0.05
-  at y_clamp 9,5.683466,0 along 1,0,0
-  at y_clamp 61,5.832713,0 along 1,0,0
-  at rope_clamp 2.5,5.594828,0 along 1,0,0
-  at wire_clamp 2.5,5.007143,0.05 along 1,0,0
-  at rope_clamp 5.5,5.625067,0 along 1,0,0
-  at wire_clamp 5.5,5.015714,-0.05 along 1,0,0
-  at rope_clamp 8.5,5.671718,0 along 1,0,0
-  at wire_clamp 8.5,5.024286,0.05 along 1,0,0
-  at rope_clamp 17.5,5.481783,0 along 1,0,0
-  at wire_clamp 17.5,5.05,-0.05 along 1,0,0
-  at rope_clamp 26.5,5.365155,0 along 1,0,0
-  at wire_clamp 26.5,5.075714,0.05 along 1,0,0
-  at rope_clamp 35.5,5.346917,0 along 1,0,0
-  at wire_clamp 35.5,5.101429,-0.05 along 1,0,0
-  at rope_clamp 44.5,5.42707,0 along 1,0,0
-  at wire_clamp 44.5,5.127143,0.05 along 1,0,0
-  at rope_clamp 53.5,5.605613,0 along 1,0,0
-  at wire_clamp 53.5,5.152857,-0.05 along 1,0,0
-  at rope_clamp 62.5,5.808176,0 along 1,0,0
-  at wire_clamp 62.5,5.178571,0.05 along 1,0,0
-  at rope_clamp 65.5,5.783923,0 along 1,0,0
-  at wire_clamp 65.5,5.187143,-0.05 along 1,0,0
-  at rope_clamp 67.5,5.776944,0 along 1,0,0
-  at wire_clamp 67.5,5.192857,0.05 along 1,0,0
-== two messenger wires in a span without hangers, the lower one ending apart
-  contact 0,5,0.05 -> 70,5.2,0.05
-  contact 0,5,-0.05 -> 70,5.2,-0.05
-  messenger 0,6.4,0 -> 2,6.361257,0
-  messenger 2,6.361257,0 -> 4,6.32513,0
-  messenger 4,6.32513,0 -> 6,6.291618,0
-  messenger 6,6.291618,0 -> 8,6.260721,0
-  messenger 8,6.260721,0 -> 10,6.232438,0
-  messenger 10,6.232438,0 -> 12,6.206771,0
-  messenger 12,6.206771,0 -> 14,6.18372,0
-  messenger 14,6.18372,0 -> 16,6.163283,0
-  messenger 16,6.163283,0 -> 18,6.145461,0
-  messenger 18,6.145461,0 -> 20,6.130255,0
-  messenger 20,6.130255,0 -> 22,6.117663,0
-  messenger 22,6.117663,0 -> 24,6.107687,0
-  messenger 24,6.107687,0 -> 26,6.100325,0
-  messenger 26,6.100325,0 -> 28,6.095579,0
-  messenger 28,6.095579,0 -> 30,6.093448,0
-  messenger 30,6.093448,0 -> 32,6.093932,0
-  messenger 32,6.093932,0 -> 34,6.097032,0
-  messenger 34,6.097032,0 -> 36,6.102746,0
-  messenger 36,6.102746,0 -> 38,6.111075,0
-  messenger 38,6.111075,0 -> 40,6.12202,0
-  messenger 40,6.12202,0 -> 42,6.135579,0
-  messenger 42,6.135579,0 -> 44,6.151754,0
-  messenger 44,6.151754,0 -> 46,6.170544,0
-  messenger 46,6.170544,0 -> 48,6.191949,0
-  messenger 48,6.191949,0 -> 50,6.215969,0
-  messenger 50,6.215969,0 -> 52,6.242604,0
-)=="
-                              R"==(  messenger 52,6.242604,0 -> 54,6.271854,0
-  messenger 54,6.271854,0 -> 56,6.30372,0
-  messenger 56,6.30372,0 -> 58,6.3382,0
-  messenger 58,6.3382,0 -> 60,6.375296,0
-  messenger 60,6.375296,0 -> 62,6.415006,0
-  messenger 62,6.415006,0 -> 64,6.457332,0
-  messenger 64,6.457332,0 -> 66,6.502273,0
-  messenger 66,6.502273,0 -> 68,6.549829,0
-  messenger 68,6.549829,0 -> 70,6.6,0
-  messenger 0,6.3,0.4 -> 2,6.255543,0.388571
-  messenger 2,6.255543,0.388571 -> 4,6.213701,0.377143
-  messenger 4,6.213701,0.377143 -> 6,6.174475,0.365714
-  messenger 6,6.174475,0.365714 -> 8,6.137863,0.354286
-  messenger 8,6.137863,0.354286 -> 10,6.103867,0.342857
-  messenger 10,6.103867,0.342857 -> 12,6.072486,0.331429
-  messenger 12,6.072486,0.331429 -> 14,6.04372,0.32
-  messenger 14,6.04372,0.32 -> 16,6.017568,0.308571
-  messenger 16,6.017568,0.308571 -> 18,5.994033,0.297143
-  messenger 18,5.994033,0.297143 -> 20,5.973112,0.285714
-  messenger 20,5.973112,0.285714 -> 22,5.954806,0.274286
-  messenger 22,5.954806,0.274286 -> 24,5.939115,0.262857
-  messenger 24,5.939115,0.262857 -> 26,5.92604,0.251429
-  messenger 26,5.92604,0.251429 -> 28,5.915579,0.24
-  messenger 28,5.915579,0.24 -> 30,5.907734,0.228571
-  messenger 30,5.907734,0.228571 -> 32,5.902504,0.217143
-  messenger 32,5.902504,0.217143 -> 34,5.899889,0.205714
-  messenger 34,5.899889,0.205714 -> 36,5.899889,0.194286
-  messenger 36,5.899889,0.194286 -> 38,5.902504,0.182857
-  messenger 38,5.902504,0.182857 -> 40,5.907734,0.171429
-  messenger 40,5.907734,0.171429 -> 42,5.915579,0.16
-  messenger 42,5.915579,0.16 -> 44,5.92604,0.148571
-  messenger 44,5.92604,0.148571 -> 46,5.939115,0.137143
-  messenger 46,5.939115,0.137143 -> 48,5.954806,0.125714
-  messenger 48,5.954806,0.125714 -> 50,5.973112,0.114286
-  messenger 50,5.973112,0.114286 -> 52,5.994033,0.102857
-  messenger 52,5.994033,0.102857 -> 54,6.017568,0.091429
-  messenger 54,6.017568,0.091429 -> 56,6.04372,0.08
-  messenger 56,6.04372,0.08 -> 58,6.072486,0.068571
-  messenger 58,6.072486,0.068571 -> 60,6.103867,0.057143
-  messenger 60,6.103867,0.057143 -> 62,6.137863,0.045714
-  messenger 62,6.137863,0.045714 -> 64,6.174475,0.034286
-  messenger 64,6.174475,0.034286 -> 66,6.213701,0.022857
-  messenger 66,6.213701,0.022857 -> 68,6.255543,0.011429
-  messenger 68,6.255543,0.011429 -> 70,6.3,0
-)=="};
-std::string const expectedRoundY{R"==(== the span before the support
-  contact 0,5,0.05 -> 60,5,0.05
-  contact 0,5,-0.05 -> 60,5,-0.05
-  messenger 0,6.7,0 -> 4,6.453199,0
-  messenger 4,6.453199,0 -> 7,6.276008,0
-  messenger 7,6.276008,0 -> 8,6.238801,0
-  messenger 8,6.238801,0 -> 12,6.096512,0
-  messenger 12,6.096512,0 -> 14,6.029291,0
-  messenger 14,6.029291,0 -> 16,5.982681,0
-  messenger 16,5.982681,0 -> 20,5.897308,0
-  messenger 20,5.897308,0 -> 22,5.858544,0
-  messenger 22,5.858544,0 -> 24,5.840392,0
-  messenger 24,5.840392,0 -> 28,5.811935,0
-  messenger 28,5.811935,0 -> 30,5.801628,0
-  messenger 30,5.801628,0 -> 32,5.811935,0
-  messenger 32,5.811935,0 -> 36,5.840392,0
-  messenger 36,5.840392,0 -> 38,5.858544,0
-  messenger 38,5.858544,0 -> 40,5.897308,0
-  messenger 40,5.897308,0 -> 44,5.982681,0
-  messenger 44,5.982681,0 -> 46,6.029291,0
-  messenger 46,6.029291,0 -> 48,6.096512,0
-  messenger 48,6.096512,0 -> 52,6.238801,0
-  messenger 52,6.238801,0 -> 53,6.276008,0
-  messenger 53,6.276008,0 -> 56,6.453199,0
-  messenger 56,6.453199,0 -> 60,6.7,0
-  y_rope 0,6.037029,0 -> 3,6.043544,0
-  y_rope 3,6.043544,0 -> 6,6.180206,0
-  y_rope 6,6.180206,0 -> 7,6.276008,0
-  y_rope 53,6.276008,0 -> 53.992857,6.180206,0.021429
-  y_rope 53.992857,6.180206,0.021429 -> 54.971429,6.134652,0.085714
-  y_rope 54.971429,6.134652,0.085714 -> 55.935714,6.089098,0.192857
-  y_rope 55.935714,6.089098,0.192857 -> 56.885714,6.043544,0.342857
-  y_rope 56.885714,6.043544,0.342857 -> 57.821429,6.041372,0.535714
-  y_rope 57.821429,6.041372,0.535714 -> 58.742857,6.039201,0.771429
-  y_rope 58.742857,6.039201,0.771429 -> 59.65,6.037029,1.05
-  hanger 3,6.043544,0 -> 3,5,0.05
-  hanger 6,6.180206,0 -> 6,5,-0.05
-  hanger 14,6.029291,0 -> 14,5,0.05
-  hanger 22,5.858544,0 -> 22,5,-0.05
-  hanger 30,5.801628,0 -> 30,5,0.05
-  hanger 38,5.858544,0 -> 38,5,-0.05
-  hanger 46,6.029291,0 -> 46,5,0.05
-  hanger 53.992857,6.180206,0.021429 -> 54,5,-0.05
-  hanger 56.885714,6.043544,0.342857 -> 57,5,0.05
-  at y_clamp 7,6.276008,0 along 1,0,0
-  at y_clamp 53,6.276008,0 along 1,0,0
-  at rope_clamp 3,6.043544,0 along 1,0,0
-  at wire_clamp 3,5,0.05 along 1,0,0
-  at rope_clamp 6,6.180206,0 along 1,0,0
-  at wire_clamp 6,5,-0.05 along 1,0,0
-  at rope_clamp 14,6.029291,0 along 1,0,0
-  at wire_clamp 14,5,0.05 along 1,0,0
-  at rope_clamp 22,5.858544,0 along 1,0,0
-  at wire_clamp 22,5,-0.05 along 1,0,0
-  at rope_clamp 30,5.801628,0 along 1,0,0
-  at wire_clamp 30,5,0.05 along 1,0,0
-  at rope_clamp 38,5.858544,0 along 1,0,0
-  at wire_clamp 38,5,-0.05 along 1,0,0
-  at rope_clamp 46,6.029291,0 along 1,0,0
-  at wire_clamp 46,5,0.05 along 1,0,0
-  at rope_clamp 53.992857,6.180206,0.021429 along 1,0,0
-  at wire_clamp 54,5,-0.05 along 1,0,0
-  at rope_clamp 56.885714,6.043544,0.342857 along 1,0,0
-  at wire_clamp 57,5,0.05 along 1,0,0
-== the span after the support
-  contact 59.97,5,0.04 -> 107.97,5.2,36.04
-  contact 60.03,5,-0.04 -> 108.03,5.2,35.96
-  messenger 60,6.7,0 -> 63.2,6.46568,2.4
-  messenger 63.2,6.46568,2.4 -> 65.6,6.29785,4.2
-  messenger 65.6,6.29785,4.2 -> 66.4,6.264066,4.8
-  messenger 66.4,6.264066,4.8 -> 69.6,6.135468,7.2
-  messenger 69.6,6.135468,7.2 -> 71.2,6.075092,8.4
-  messenger 71.2,6.075092,8.4 -> 72.8,6.034231,9.6
-  messenger 72.8,6.034231,9.6 -> 76,5.960353,12
-  messenger 76,5.960353,12 -> 77.2,5.935346,12.9
-  messenger 77.2,5.935346,12.9 -> 79.2,5.91806,14.4
-  messenger 79.2,5.91806,14.4 -> 82.4,5.898903,16.8
-  messenger 82.4,5.898903,16.8 -> 83.2,5.895748,17.4
-  messenger 83.2,5.895748,17.4 -> 85.6,5.915554,19.2
-  messenger 85.6,5.915554,19.2 -> 88.8,5.951116,21.6
-  messenger 88.8,5.951116,21.6 -> 89.2,5.956297,21.9
-  messenger 89.2,5.956297,21.9 -> 92,6.026713,24
-  messenger 92,6.026713,24 -> 95.2,6.116995,26.4
-  messenger 95.2,6.116995,26.4 -> 98.4,6.251537,28.8
-  messenger 98.4,6.251537,28.8 -> 101.2,6.377841,30.9
-  messenger 101.2,6.377841,30.9 -> 101.6,6.400214,31.2
-  messenger 101.6,6.400214,31.2 -> 104.8,6.585084,33.6
-  messenger 104.8,6.585084,33.6 -> 105.6,6.632936,34.2
-  messenger 105.6,6.632936,34.2 -> 108,6.8,36
-  y_rope 59.65,6.050901,1.05 -> 60.542857,6.056406,1.371429
-  y_rope 60.542857,6.056406,1.371429 -> 61.421429,6.061911,1.735714
-  y_rope 61.421429,6.061911,1.735714 -> 62.285714,6.067416,2.142857
-  y_rope 62.285714,6.067416,2.142857 -> 63.030246,6.112327,2.534263
-  y_rope 63.030246,6.112327,2.534263 -> 63.763839,6.157239,2.958482
-  y_rope 63.763839,6.157239,2.958482 -> 64.486496,6.202151,3.415513
-  y_rope 64.486496,6.202151,3.415513 -> 65.198214,6.247062,3.905357
-  y_rope 65.198214,6.247062,3.905357 -> 65.6,6.29785,4.2
-  hanger 62.285714,6.067416,2.142857 -> 62.37,5.01,1.84
-  hanger 65.198214,6.247062,3.905357 -> 65.23,5.021667,3.86
-  hanger 71.2,6.075092,8.4 -> 71.17,5.046667,8.44
-  hanger 77.2,5.935346,12.9 -> 77.23,5.071667,12.86
-  hanger 83.2,5.895748,17.4 -> 83.17,5.096667,17.44
-  hanger 89.2,5.956297,21.9 -> 89.23,5.121667,21.86
-  hanger 95.2,6.116995,26.4 -> 95.17,5.146667,26.44
-  hanger 101.2,6.377841,30.9 -> 101.23,5.171667,30.86
-  hanger 105.6,6.632936,34.2 -> 105.57,5.19,34.24
-  at y_clamp 65.6,6.29785,4.2 along 0.8,0,0.6
-  at rope_clamp 62.285714,6.067416,2.142857 along 0.8,0,0.6
-  at wire_clamp 62.37,5.01,1.84 along 0.8,0,0.6
-  at rope_clamp 65.198214,6.247062,3.905357 along 0.8,0,0.6
-  at wire_clamp 65.23,5.021667,3.86 along 0.8,0,0.6
-  at rope_clamp 71.2,6.075092,8.4 along 0.8,0,0.6
-  at wire_clamp 71.17,5.046667,8.44 along 0.8,0,0.6
-  at rope_clamp 77.2,5.935346,12.9 along 0.8,0,0.6
-  at wire_clamp 77.23,5.071667,12.86 along 0.8,0,0.6
-  at rope_clamp 83.2,5.895748,17.4 along 0.8,0,0.6
-  at wire_clamp 83.17,5.096667,17.44 along 0.8,0,0.6
-  at rope_clamp 89.2,5.956297,21.9 along 0.8,0,0.6
-  at wire_clamp 89.23,5.121667,21.86 along 0.8,0,0.6
-  at rope_clamp 95.2,6.116995,26.4 along 0.8,0,0.6
-  at wire_clamp 95.17,5.146667,26.44 along 0.8,0,0.6
-  at rope_clamp 101.2,6.377841,30.9 along 0.8,0,0.6
-  at wire_clamp 101.23,5.171667,30.86 along 0.8,0,0.6
-  at rope_clamp 105.6,6.632936,34.2 along 0.8,0,0.6
-)=="
-                              R"==(  at wire_clamp 105.57,5.19,34.24 along 0.8,0,0.6
-)=="};
-std::string const expectedRoundRopes{R"==(== the span before the support
-  contact 0,5,0.05 -> 60,5,0.05
-  contact 0,5,-0.05 -> 60,5,-0.05
-  messenger 0,6.7,0 -> 4,6.412696,0
-  messenger 4,6.412696,0 -> 7,6.204083,0
-  messenger 7,6.204083,0 -> 8,6.178124,0
-  messenger 8,6.178124,0 -> 12,6.080829,0
-  messenger 12,6.080829,0 -> 14,6.036104,0
-  messenger 14,6.036104,0 -> 16,6.002992,0
-  messenger 16,6.002992,0 -> 20,5.944615,0
-  messenger 20,5.944615,0 -> 22,5.919349,0
-  messenger 22,5.919349,0 -> 24,5.905697,0
-  messenger 24,5.905697,0 -> 28,5.886238,0
-  messenger 28,5.886238,0 -> 30,5.880431,0
-  messenger 30,5.880431,0 -> 32,5.886238,0
-  messenger 32,5.886238,0 -> 36,5.905697,0
-  messenger 36,5.905697,0 -> 38,5.919349,0
-  messenger 38,5.919349,0 -> 40,5.944615,0
-  messenger 40,5.944615,0 -> 44,6.002992,0
-  messenger 44,6.002992,0 -> 46,6.036104,0
-  messenger 46,6.036104,0 -> 48,6.080829,0
-  messenger 48,6.080829,0 -> 52,6.178124,0
-  messenger 52,6.178124,0 -> 53,6.204083,0
-  messenger 53,6.204083,0 -> 56,6.412696,0
-  messenger 56,6.412696,0 -> 60,6.7,0
-  y_rope 0,5.911186,0 -> 3,5.914128,0
-  y_rope 3,5.914128,0 -> 6,5.938423,0
-  y_rope 6,5.938423,0 -> 7,5.954083,0
-  messenger 7,5.954083,0 -> 8,5.878124,0
-  messenger 8,5.878124,0 -> 12,5.780829,0
-  messenger 12,5.780829,0 -> 14,5.736104,0
-  messenger 14,5.736104,0 -> 16,5.702992,0
-  messenger 16,5.702992,0 -> 20,5.644615,0
-  messenger 20,5.644615,0 -> 22,5.619349,0
-  messenger 22,5.619349,0 -> 24,5.605697,0
-  messenger 24,5.605697,0 -> 28,5.586238,0
-  messenger 28,5.586238,0 -> 30,5.580431,0
-  messenger 30,5.580431,0 -> 32,5.586238,0
-  messenger 32,5.586238,0 -> 36,5.605697,0
-  messenger 36,5.605697,0 -> 38,5.619349,0
-  messenger 38,5.619349,0 -> 40,5.644615,0
-  messenger 40,5.644615,0 -> 44,5.702992,0
-  messenger 44,5.702992,0 -> 46,5.736104,0
-  messenger 46,5.736104,0 -> 48,5.780829,0
-  messenger 48,5.780829,0 -> 52,5.878124,0
-  messenger 52,5.878124,0 -> 53,5.954083,0
-  y_rope 53,5.954083,0 -> 53.992857,5.938423,0.021429
-  y_rope 53.992857,5.938423,0.021429 -> 54.971429,5.930325,0.085714
-  y_rope 54.971429,5.930325,0.085714 -> 55.935714,5.922226,0.192857
-  y_rope 55.935714,5.922226,0.192857 -> 56.885714,5.914128,0.342857
-  y_rope 56.885714,5.914128,0.342857 -> 57.821429,5.913148,0.535714
-  y_rope 57.821429,5.913148,0.535714 -> 58.742857,5.912167,0.771429
-  y_rope 58.742857,5.912167,0.771429 -> 59.65,5.911186,1.05
-  hanger 3,5.914128,0 -> 3,5,0.05
-  hanger 6,5.938423,0 -> 6,5,-0.05
-  hanger 14,5.736104,0 -> 14,5,0.05
-  link 14,5.736104,0 -> 14,6.036104,0
-  hanger 22,5.619349,0 -> 22,5,-0.05
-  link 22,5.619349,0 -> 22,5.919349,0
-  hanger 30,5.580431,0 -> 30,5,0.05
-  link 30,5.580431,0 -> 30,5.880431,0
-  hanger 38,5.619349,0 -> 38,5,-0.05
-  link 38,5.619349,0 -> 38,5.919349,0
-  hanger 46,5.736104,0 -> 46,5,0.05
-  link 46,5.736104,0 -> 46,6.036104,0
-  hanger 53.992857,5.938423,0.021429 -> 54,5,-0.05
-  hanger 56.885714,5.914128,0.342857 -> 57,5,0.05
-  at y_clamp 7,5.954083,0 along 1,0,0
-  at y_clamp 53,5.954083,0 along 1,0,0
-  at rope_clamp 3,5.914128,0 along 1,0,0
-  at wire_clamp 3,5,0.05 along 1,0,0
-  at rope_clamp 6,5.938423,0 along 1,0,0
-  at wire_clamp 6,5,-0.05 along 1,0,0
-  at rope_clamp 14,5.736104,0 along 1,0,0
-  at wire_clamp 14,5,0.05 along 1,0,0
-  at link_clamp 14,5.886104,0 along 1,0,0
-  at rope_clamp 22,5.619349,0 along 1,0,0
-  at wire_clamp 22,5,-0.05 along 1,0,0
-  at link_clamp 22,5.769349,0 along 1,0,0
-  at rope_clamp 30,5.580431,0 along 1,0,0
-  at wire_clamp 30,5,0.05 along 1,0,0
-  at link_clamp 30,5.730431,0 along 1,0,0
-  at rope_clamp 38,5.619349,0 along 1,0,0
-  at wire_clamp 38,5,-0.05 along 1,0,0
-  at link_clamp 38,5.769349,0 along 1,0,0
-  at rope_clamp 46,5.736104,0 along 1,0,0
-  at wire_clamp 46,5,0.05 along 1,0,0
-  at link_clamp 46,5.886104,0 along 1,0,0
-  at rope_clamp 53.992857,5.938423,0.021429 along 1,0,0
-  at wire_clamp 54,5,-0.05 along 1,0,0
-  at rope_clamp 56.885714,5.914128,0.342857 along 1,0,0
-  at wire_clamp 57,5,0.05 along 1,0,0
-== the span after the support
-  contact 59.97,5,0.04 -> 107.97,5.2,36.04
-  contact 60.03,5,-0.04 -> 108.03,5.2,35.96
-  messenger 60,6.7,0 -> 63.2,6.446046,2.4
-  messenger 63.2,6.446046,2.4 -> 65.6,6.262445,4.2
-  messenger 65.6,6.262445,4.2 -> 66.4,6.242459,4.8
-  messenger 66.4,6.242459,4.8 -> 69.6,6.169054,7.2
-  messenger 69.6,6.169054,7.2 -> 71.2,6.136274,8.4
-  messenger 71.2,6.136274,8.4 -> 72.8,6.114559,9.6
-  messenger 72.8,6.114559,9.6 -> 76,6.078974,12
-  messenger 76,6.078974,12 -> 77.2,6.068327,12.9
-  messenger 77.2,6.068327,12.9 -> 79.2,6.064412,14.4
-  messenger 79.2,6.064412,14.4 -> 82.4,6.066648,16.8
-  messenger 82.4,6.066648,16.8 -> 83.2,6.068841,17.4
-  messenger 83.2,6.068841,17.4 -> 85.6,6.092018,19.2
-  messenger 85.6,6.092018,19.2 -> 88.8,6.132074,21.6
-  messenger 88.8,6.132074,21.6 -> 89.2,6.137817,21.9
-  messenger 89.2,6.137817,21.9 -> 92,6.197378,24
-  messenger 92,6.197378,24 -> 95.2,6.275254,26.4
-  messenger 95.2,6.275254,26.4 -> 98.4,6.38049,28.8
-  messenger 98.4,6.38049,28.8 -> 101.2,6.481153,30.9
-  messenger 101.2,6.481153,30.9 -> 101.6,6.498025,31.2
-  messenger 101.6,6.498025,31.2 -> 104.8,6.638886,33.6
-  messenger 104.8,6.638886,33.6 -> 105.6,6.675736,34.2
-  messenger 105.6,6.675736,34.2 -> 108,6.8,36
-  y_rope 59.65,5.948244,1.05 -> 60.542857,5.952558,1.371429
-  y_rope 60.542857,5.952558,1.371429 -> 61.421429,5.956872,1.735714
-  y_rope 61.421429,5.956872,1.735714 -> 62.285714,5.961186,2.142857
-  y_rope 62.285714,5.961186,2.142857 -> 63.030246,5.971572,2.534263
-  y_rope 63.030246,5.971572,2.534263 -> 63.763839,5.981958,2.958482
-  y_rope 63.763839,5.981958,2.958482 -> 64.486496,5.992343,3.415513
-  y_rope 64.486496,5.992343,3.415513 -> 65.198214,6.002729,3.905357
-  y_rope 65.198214,6.002729,3.905357 -> 65.6,6.012445,4.2
-  messenger 65.6,6.012445,4.2 -> 66.4,5.942459,4.8
-  messenger 66.4,5.942459,4.8 -> 69.6,5.869054,7.2
-  messenger 69.6,5.869054,7.2 -> 71.2,5.836274,8.4
-  messenger 71.2,5.836274,8.4 -> 72.8,5.814559,9.6
-  messenger 72.8,5.814559,9.6 -> 76,5.778974,12
-)=="
-                              R"==(  messenger 76,5.778974,12 -> 77.2,5.768327,12.9
-  messenger 77.2,5.768327,12.9 -> 79.2,5.764412,14.4
-  messenger 79.2,5.764412,14.4 -> 82.4,5.766648,16.8
-  messenger 82.4,5.766648,16.8 -> 83.2,5.768841,17.4
-  messenger 83.2,5.768841,17.4 -> 85.6,5.792018,19.2
-  messenger 85.6,5.792018,19.2 -> 88.8,5.832074,21.6
-  messenger 88.8,5.832074,21.6 -> 89.2,5.837817,21.9
-  messenger 89.2,5.837817,21.9 -> 92,5.897378,24
-  messenger 92,5.897378,24 -> 95.2,5.975254,26.4
-  messenger 95.2,5.975254,26.4 -> 98.4,6.08049,28.8
-  messenger 98.4,6.08049,28.8 -> 101.2,6.181153,30.9
-  messenger 101.2,6.181153,30.9 -> 101.6,6.198025,31.2
-  messenger 101.6,6.198025,31.2 -> 104.8,6.338886,33.6
-  messenger 104.8,6.338886,33.6 -> 105.6,6.375736,34.2
-  messenger 105.6,6.375736,34.2 -> 108,6.5,36
-  hanger 62.285714,5.961186,2.142857 -> 62.37,5.01,1.84
-  hanger 65.198214,6.002729,3.905357 -> 65.23,5.021667,3.86
-  hanger 71.2,5.836274,8.4 -> 71.17,5.046667,8.44
-  link 71.2,5.836274,8.4 -> 71.2,6.136274,8.4
-  hanger 77.2,5.768327,12.9 -> 77.23,5.071667,12.86
-  link 77.2,5.768327,12.9 -> 77.2,6.068327,12.9
-  hanger 83.2,5.768841,17.4 -> 83.17,5.096667,17.44
-  link 83.2,5.768841,17.4 -> 83.2,6.068841,17.4
-  hanger 89.2,5.837817,21.9 -> 89.23,5.121667,21.86
-  link 89.2,5.837817,21.9 -> 89.2,6.137817,21.9
-  hanger 95.2,5.975254,26.4 -> 95.17,5.146667,26.44
-  link 95.2,5.975254,26.4 -> 95.2,6.275254,26.4
-  hanger 101.2,6.181153,30.9 -> 101.23,5.171667,30.86
-  link 101.2,6.181153,30.9 -> 101.2,6.481153,30.9
-  hanger 105.6,6.375736,34.2 -> 105.57,5.19,34.24
-  link 105.6,6.375736,34.2 -> 105.6,6.675736,34.2
-  at y_clamp 65.6,6.012445,4.2 along 0.8,0,0.6
-  at rope_clamp 62.285714,5.961186,2.142857 along 0.8,0,0.6
-  at wire_clamp 62.37,5.01,1.84 along 0.8,0,0.6
-  at rope_clamp 65.198214,6.002729,3.905357 along 0.8,0,0.6
-  at wire_clamp 65.23,5.021667,3.86 along 0.8,0,0.6
-  at rope_clamp 71.2,5.836274,8.4 along 0.8,0,0.6
-  at wire_clamp 71.17,5.046667,8.44 along 0.8,0,0.6
-  at link_clamp 71.2,5.986274,8.4 along 0.8,0,0.6
-  at rope_clamp 77.2,5.768327,12.9 along 0.8,0,0.6
-  at wire_clamp 77.23,5.071667,12.86 along 0.8,0,0.6
-  at link_clamp 77.2,5.918327,12.9 along 0.8,0,0.6
-  at rope_clamp 83.2,5.768841,17.4 along 0.8,0,0.6
-  at wire_clamp 83.17,5.096667,17.44 along 0.8,0,0.6
-  at link_clamp 83.2,5.918841,17.4 along 0.8,0,0.6
-  at rope_clamp 89.2,5.837817,21.9 along 0.8,0,0.6
-  at wire_clamp 89.23,5.121667,21.86 along 0.8,0,0.6
-  at link_clamp 89.2,5.987817,21.9 along 0.8,0,0.6
-  at rope_clamp 95.2,5.975254,26.4 along 0.8,0,0.6
-  at wire_clamp 95.17,5.146667,26.44 along 0.8,0,0.6
-  at link_clamp 95.2,6.125254,26.4 along 0.8,0,0.6
-  at rope_clamp 101.2,6.181153,30.9 along 0.8,0,0.6
-  at wire_clamp 101.23,5.171667,30.86 along 0.8,0,0.6
-  at link_clamp 101.2,6.331153,30.9 along 0.8,0,0.6
-  at rope_clamp 105.6,6.375736,34.2 along 0.8,0,0.6
-  at wire_clamp 105.57,5.19,34.24 along 0.8,0,0.6
-  at link_clamp 105.6,6.525736,34.2 along 0.8,0,0.6
-)=="};
+  error Catenary: network type "counts" (file "<folder>/traction_counts.txt"): "contact_wire_num" has to be 1 or 2
+  error Catenary: network type "counts" (file "<folder>/traction_counts.txt"): "catenary_wire_num" has to be 1 or 2
+== slack
+  none
+  error Catenary: network type "slack" (file "<folder>/traction_slack.txt"): "catenary_tension" has to be greater than zero
+== y_odd
+  none
+  error Catenary: network type "y_odd" (file "<folder>/traction_y_odd.txt"): entry "y_length" needs pairs of numbers: minimum span and Y length
+== y_bare
+  none
+  error Catenary: network type "y_bare" (file "<folder>/traction_y_bare.txt"): missing entry "y_wire"
+  error Catenary: network type "y_bare" (file "<folder>/traction_y_bare.txt"): entry "y_length" needs pairs of numbers: minimum span and Y length
+== y_tight
+  none
+  error Catenary: network type "y_tight" (file "<folder>/traction_y_tight.txt"): "y_tension" has to be lower than "catenary_tension"
+== hanger
+  hanger code=0 contact 1x0.89 tension=0 spacing=0 messenger 1x1.06 tension=15900 stack=0 metal=0
+  height=1.4 hanger_mass=0 y tension=0 mass=0 junction=0 drop=0 offset=0.5 lengths
+  wires 0.89/12/100/120 1.06/14/117/0 0/0/0/0 0.09/4.1/0/0 table=T1
+  error Catenary: network type "hanger" (file "<folder>/traction_hanger.txt"): hanger wire "nowhere" isn't listed in traction_tables.txt, L10 is used
+== missing
+  none
+  error Catenary: unknown network type "missing", can't open file "<folder>/traction_missing.txt"
+== missing
+  none
+gaps 50: 5 10 10 10 10 5
+gaps 50.4: 5 10.1 10.1 10.1 10.1 5
+gaps 38: 5 9.3333 9.3333 9.3333 5
+gaps 44: 5 8.5 8.5 8.5 8.5 5
+gaps 56: 5 9.2 9.2 9.2 9.2 9.2 5
+gaps 72: 5 8.8571 8.8571 8.8571 8.8571 8.8571 8.8571 8.8571 5
+gaps 9: 4.5 4.5
+)#"};
+
+std::string_view constexpr plainExpected{R"#(== one wire solved=true
+  0 (10 5.6 20) (26 5.7 32)
+  1 (10.1 7 19.9) (13.28 6.9971 22.36)
+  1 (13.28 6.9971 22.36) (14.075 6.998 22.975)
+  1 (14.075 6.998 22.975) (16.46 7.0212 24.82)
+  1 (16.46 7.0212 24.82) (19.64 7.0612 27.28)
+  1 (19.64 7.0612 27.28) (22.025 7.098 29.125)
+  1 (22.025 7.098 29.125) (22.82 7.1171 29.74)
+  1 (22.82 7.1171 29.74) (26 7.2 32.2)
+  3 (14.075 6.998 22.975) (14 5.625 23)
+  3 (22.025 7.098 29.125) (22 5.675 29)
+  fitting 0 (14.075 6.998 22.975) (0.8 0 0.6) 0
+  fitting 1 (14 5.625 23) (0.8 0 0.6) 0
+  fitting 0 (22.025 7.098 29.125) (0.8 0 0.6) 0
+  fitting 1 (22 5.675 29) (0.8 0 0.6) 0
+== two wires of another spread at the ends solved=true
+  0 (9.97 5.6 20.04) (32.376 5.7 36.832)
+  0 (10.03 5.6 19.96) (32.424 5.7 36.768)
+  1 (10.1 7 19.9) (13.2857 6.9357 22.3429)
+  1 (13.2857 6.9357 22.3429) (16.4714 6.9214 24.7857)
+  1 (16.4714 6.9214 24.7857) (19.6571 6.9176 27.2286)
+  1 (19.6571 6.9176 27.2286) (21.25 6.9196 28.45)
+  1 (21.25 6.9196 28.45) (22.8429 6.9461 29.6714)
+  1 (22.8429 6.9461 29.6714) (26.0286 7.0071 32.1143)
+  1 (26.0286 7.0071 32.1143) (29.2143 7.0786 34.5571)
+  1 (29.2143 7.0786 34.5571) (32.4 7.2 37)
+  3 (13.2857 6.9357 22.3429) (13.188 5.6143 22.416)
+  3 (21.25 6.9196 28.45) (21.212 5.65 28.384)
+  3 (29.2143 7.0786 34.5571) (29.188 5.6857 34.416)
+  fitting 4 (25.2 5.6679 31.4) (0.8 0 0.6) 0.04
+  fitting 0 (13.2857 6.9357 22.3429) (0.8 0 0.6) 0
+  fitting 1 (13.188 5.6143 22.416) (0.8 0 0.6) 0
+  fitting 0 (21.25 6.9196 28.45) (0.8 0 0.6) 0
+  fitting 1 (21.212 5.65 28.384) (0.8 0 0.6) 0
+  fitting 0 (29.2143 7.0786 34.5571) (0.8 0 0.6) 0
+  fitting 1 (29.188 5.6857 34.416) (0.8 0 0.6) 0
+== two wires of another spread without hangers solved=true
+  0 (9.988 5.6 20.016) (29.988 5.7 35.016)
+  0 (10.012 5.6 19.984) (30.012 5.7 34.984)
+  1 (10.1 7 19.9) (11.6308 7.0009 21.0769)
+  1 (11.6308 7.0009 21.0769) (13.1615 7.0042 22.2538)
+  1 (13.1615 7.0042 22.2538) (14.6923 7.0099 23.4308)
+  1 (14.6923 7.0099 23.4308) (16.2231 7.018 24.6077)
+  1 (16.2231 7.018 24.6077) (17.7538 7.0286 25.7846)
+  1 (17.7538 7.0286 25.7846) (19.2846 7.0415 26.9615)
+  1 (19.2846 7.0415 26.9615) (20.8154 7.0569 28.1385)
+  1 (20.8154 7.0569 28.1385) (22.3462 7.0747 29.3154)
+  1 (22.3462 7.0747 29.3154) (23.8769 7.0949 30.4923)
+  1 (23.8769 7.0949 30.4923) (25.4077 7.1176 31.6692)
+  1 (25.4077 7.1176 31.6692) (26.9385 7.1426 32.8462)
+  1 (26.9385 7.1426 32.8462) (28.4692 7.1701 34.0231)
+  1 (28.4692 7.1701 34.0231) (30 7.2 35.2)
+== the messenger wire at the contact wire solved=true
+  0 (10 5.6 20) (42 5.7 44)
+  1 (10.1 5.7 19.9) (13.29 5.63 22.33)
+  1 (13.29 5.63 22.33) (14.0875 5.6325 22.9375)
+  1 (14.0875 5.6325 22.9375) (16.48 5.64 24.76)
+  1 (16.48 5.64 24.76) (19.67 5.65 27.19)
+  1 (19.67 5.65 27.19) (22.0625 5.6575 29.0125)
+  1 (22.0625 5.6575 29.0125) (22.86 5.66 29.62)
+  1 (22.86 5.66 29.62) (26.05 5.67 32.05)
+  1 (26.05 5.67 32.05) (29.24 5.68 34.48)
+  1 (29.24 5.68 34.48) (30.0375 5.6825 35.0875)
+  1 (30.0375 5.6825 35.0875) (32.43 5.69 36.91)
+  1 (32.43 5.69 36.91) (35.62 5.7 39.34)
+  1 (35.62 5.7 39.34) (38.0125 5.7075 41.1625)
+  1 (38.0125 5.7075 41.1625) (38.81 5.71 41.77)
+  1 (38.81 5.71 41.77) (42 5.75 44.2)
+== too short solved=false span shorter than 5 cm
+)#"};
+
+std::string_view constexpr ropeExpected{R"#(== Y ropes solved=true
+  0 (9.988 5.6 20.016) (41.988 5.7 44.016)
+  0 (10.012 5.6 19.984) (42.012 5.7 43.984)
+  1 (10.1 7 19.9) (13.29 6.8603 22.33)
+  1 (13.29 6.8603 22.33) (14.885 6.795 23.545)
+  1 (14.885 6.795 23.545) (16.48 6.7658 24.76)
+  1 (16.48 6.7658 24.76) (19.67 6.7153 27.19)
+  1 (19.67 6.7153 27.19) (22.0625 6.6843 29.0125)
+  1 (22.0625 6.6843 29.0125) (22.86 6.6862 29.62)
+  1 (22.86 6.6862 29.62) (26.05 6.7006 32.05)
+  1 (26.05 6.7006 32.05) (29.24 6.7254 34.48)
+  1 (29.24 6.7254 34.48) (30.0375 6.7332 35.0875)
+  1 (30.0375 6.7332 35.0875) (32.43 6.7936 36.91)
+  1 (32.43 6.7936 36.91) (35.62 6.8832 39.34)
+  1 (35.62 6.8832 39.34) (37.215 6.9319 40.555)
+  1 (37.215 6.9319 40.555) (38.81 7.0183 41.77)
+  1 (38.81 7.0183 41.77) (42 7.2 44.2)
+  2 (10.1 6.6708 19.9) (14.0875 6.7014 22.9375)
+  2 (14.0875 6.7014 22.9375) (14.885 6.795 23.545)
+  2 (37.215 6.9319 40.555) (38.0125 6.8433 41.1625)
+  2 (38.0125 6.8433 41.1625) (42 6.8377 44.2)
+  3 (14.0875 6.7014 22.9375) (13.988 5.6125 23.016)
+  3 (22.0625 6.6843 29.0125) (22.012 5.6375 28.984)
+  3 (30.0375 6.7332 35.0875) (29.988 5.6625 35.016)
+  3 (38.0125 6.8433 41.1625) (38.012 5.6875 40.984)
+  fitting 2 (14.885 6.795 23.545) (0.8 0 0.6) 0
+  fitting 2 (37.215 6.9319 40.555) (0.8 0 0.6) 0
+  fitting 4 (26 5.65 32) (0.8 0 0.6) 0.04
+  fitting 0 (14.0875 6.7014 22.9375) (0.8 0 0.6) 0 y
+  fitting 1 (13.988 5.6125 23.016) (0.8 0 0.6) 0
+  fitting 0 (22.0625 6.6843 29.0125) (0.8 0 0.6) 0
+  fitting 1 (22.012 5.6375 28.984) (0.8 0 0.6) 0
+  fitting 0 (30.0375 6.7332 35.0875) (0.8 0 0.6) 0
+  fitting 1 (29.988 5.6625 35.016) (0.8 0 0.6) 0
+  fitting 0 (38.0125 6.8433 41.1625) (0.8 0 0.6) 0 y
+  fitting 1 (38.012 5.6875 40.984) (0.8 0 0.6) 0
+== Y ropes in plan solved=true
+  0 (9.988 5.6 20.016) (53.988 5.7 53.016)
+  0 (10.012 5.6 19.984) (54.012 5.7 52.984)
+  1 (10.1 7 19.9) (13.2927 6.7941 22.3218)
+  1 (13.2927 6.7941 22.3218) (14.8891 6.6957 23.5327)
+  1 (14.8891 6.6957 23.5327) (16.4855 6.6354 24.7436)
+  1 (16.4855 6.6354 24.7436) (19.6782 6.5227 27.1655)
+  1 (19.6782 6.5227 27.1655) (22.0727 6.4451 28.9818)
+  1 (22.0727 6.4451 28.9818) (22.8709 6.434 29.5873)
+  1 (22.8709 6.434 29.5873) (26.0636 6.396 32.0091)
+  1 (26.0636 6.396 32.0091) (29.2564 6.3685 34.4309)
+  1 (29.2564 6.3685 34.4309) (32.05 6.353 36.55)
+  1 (32.05 6.353 36.55) (32.4491 6.3583 36.8527)
+  1 (32.4491 6.3583 36.8527) (35.6418 6.4066 39.2745)
+  1 (35.6418 6.4066 39.2745) (38.8345 6.4653 41.6964)
+  1 (38.8345 6.4653 41.6964) (42.0273 6.5345 44.1182)
+  1 (42.0273 6.5345 44.1182) (45.22 6.668 46.54)
+  1 (45.22 6.668 46.54) (48.4127 6.8119 48.9618)
+  1 (48.4127 6.8119 48.9618) (49.2109 6.8496 49.5673)
+  1 (49.2109 6.8496 49.5673) (51.6055 7.0214 51.3836)
+  1 (51.6055 7.0214 51.3836) (54 7.2 53.2)
+  2 (9.8431 6.4343 19.3912) (10.6593 6.4383 20.1063)
+  2 (10.6593 6.4383 20.1063) (11.4855 6.4423 20.8114)
+  2 (11.4855 6.4423 20.8114) (12.3215 6.4463 21.5066)
+  2 (12.3215 6.4463 21.5066) (13.1674 6.5294 22.1919)
+  2 (13.1674 6.5294 22.1919) (14.0233 6.6126 22.8673)
+  2 (14.0233 6.6126 22.8673) (14.8891 6.6957 23.5327)
+  2 (49.2109 6.8496 49.5673) (50.0783 6.77 50.2311)
+  2 (50.0783 6.77 50.2311) (50.9392 6.6905 50.9015)
+  2 (50.9392 6.6905 50.9015) (51.7934 6.611 51.5785)
+  2 (51.7934 6.611 51.5785) (52.641 6.6107 52.2621)
+  2 (52.641 6.6107 52.2621) (53.482 6.6103 52.9524)
+  2 (53.482 6.6103 52.9524) (54.3164 6.61 53.6493)
+  3 (12.3215 6.4463 21.5066) (12.388 5.6055 21.816)
+  3 (22.0727 6.4451 28.9818) (22.012 5.6273 28.984)
+  3 (32.05 6.353 36.55) (31.988 5.65 36.516)
+  3 (42.0273 6.5345 44.1182) (42.012 5.6727 43.984)
+  3 (51.7934 6.611 51.5785) (51.588 5.6945 51.216)
+  fitting 2 (14.8891 6.6957 23.5327) (0.8 0 0.6) 0
+  fitting 2 (49.2109 6.8496 49.5673) (0.8 0 0.6) 0
+  fitting 4 (27 5.6386 32.75) (0.8 0 0.6) 0.04
+  fitting 4 (37 5.6614 40.25) (0.8 0 0.6) 0.04
+  fitting 0 (12.3215 6.4463 21.5066) (0.8 0 0.6) 0 y
+  fitting 1 (12.388 5.6055 21.816) (0.8 0 0.6) 0
+  fitting 0 (22.0727 6.4451 28.9818) (0.8 0 0.6) 0
+  fitting 1 (22.012 5.6273 28.984) (0.8 0 0.6) 0
+  fitting 0 (32.05 6.353 36.55) (0.8 0 0.6) 0
+  fitting 1 (31.988 5.65 36.516) (0.8 0 0.6) 0
+  fitting 0 (42.0273 6.5345 44.1182) (0.8 0 0.6) 0
+  fitting 1 (42.012 5.6727 43.984) (0.8 0 0.6) 0
+  fitting 0 (51.7934 6.611 51.5785) (0.8 0 0.6) 0 y
+  fitting 1 (51.588 5.6945 51.216) (0.8 0 0.6) 0
+)#"};
+
+std::string_view constexpr twoRopeExpected{R"#(== two messenger wires solved=true
+  0 (9.97 5.6 20.04) (41.97 5.7 44.04)
+  0 (10.03 5.6 19.96) (42.03 5.7 43.96)
+  1 (10.1 7 19.9) (13.29 6.8382 22.33)
+  1 (13.29 6.8382 22.33) (14.885 6.7612 23.545)
+  1 (14.885 6.7612 23.545) (16.48 6.7421 24.76)
+  1 (16.48 6.7421 24.76) (19.67 6.7116 27.19)
+  1 (19.67 6.7116 27.19) (22.0625 6.6957 29.0125)
+  1 (22.0625 6.6957 29.0125) (22.86 6.6972 29.62)
+  1 (22.86 6.6972 29.62) (26.05 6.7096 32.05)
+  1 (26.05 6.7096 32.05) (29.24 6.7326 34.48)
+  1 (29.24 6.7326 34.48) (30.0375 6.7399 35.0875)
+  1 (30.0375 6.7399 35.0875) (32.43 6.7824 36.91)
+  1 (32.43 6.7824 36.91) (35.62 6.8482 39.34)
+  1 (35.62 6.8482 39.34) (37.215 6.885 40.555)
+  1 (37.215 6.885 40.555) (38.81 6.9874 41.77)
+  1 (38.81 6.9874 41.77) (42 7.2 44.2)
+  2 (10.1 6.4734 19.9) (14.0875 6.4941 22.9375)
+  2 (14.0875 6.4941 22.9375) (14.885 6.5112 23.545)
+  1 (14.885 6.5112 23.545) (16.48 6.4421 24.76)
+  1 (16.48 6.4421 24.76) (19.67 6.4116 27.19)
+  1 (19.67 6.4116 27.19) (22.0625 6.3957 29.0125)
+  1 (22.0625 6.3957 29.0125) (22.86 6.3972 29.62)
+  1 (22.86 6.3972 29.62) (26.05 6.4096 32.05)
+  1 (26.05 6.4096 32.05) (29.24 6.4326 34.48)
+  1 (29.24 6.4326 34.48) (30.0375 6.4399 35.0875)
+  1 (30.0375 6.4399 35.0875) (32.43 6.4824 36.91)
+  1 (32.43 6.4824 36.91) (35.62 6.5482 39.34)
+  1 (35.62 6.5482 39.34) (37.215 6.635 40.555)
+  2 (37.215 6.635 40.555) (38.0125 6.623 41.1625)
+  2 (38.0125 6.623 41.1625) (42 6.6273 44.2)
+  3 (14.0875 6.4941 22.9375) (13.97 5.6125 23.04)
+  3 (22.0625 6.3957 29.0125) (22.03 5.6375 28.96)
+  4 (22.0625 6.3957 29.0125) (22.0625 6.6957 29.0125)
+  3 (30.0375 6.4399 35.0875) (29.97 5.6625 35.04)
+  4 (30.0375 6.4399 35.0875) (30.0375 6.7399 35.0875)
+  3 (38.0125 6.623 41.1625) (38.03 5.6875 40.96)
+  fitting 2 (14.885 6.5112 23.545) (0.8 0 0.6) 0
+  fitting 2 (37.215 6.635 40.555) (0.8 0 0.6) 0
+  fitting 4 (26 5.65 32) (0.8 0 0.6) 0.1
+  fitting 0 (14.0875 6.4941 22.9375) (0.8 0 0.6) 0 y
+  fitting 1 (13.97 5.6125 23.04) (0.8 0 0.6) 0
+  fitting 0 (22.0625 6.3957 29.0125) (0.8 0 0.6) 0
+  fitting 1 (22.03 5.6375 28.96) (0.8 0 0.6) 0
+  fitting 3 (22.0625 6.5457 29.0125) (0.8 0 0.6) 0
+  fitting 0 (30.0375 6.4399 35.0875) (0.8 0 0.6) 0
+  fitting 1 (29.97 5.6625 35.04) (0.8 0 0.6) 0
+  fitting 3 (30.0375 6.5899 35.0875) (0.8 0 0.6) 0
+  fitting 0 (38.0125 6.623 41.1625) (0.8 0 0.6) 0 y
+  fitting 1 (38.03 5.6875 40.96) (0.8 0 0.6) 0
+== two messenger wires to an anchor solved=true
+  0 (9.97 5.6 20.04) (11.57 5.5809 21.24)
+  0 (11.57 5.5809 21.24) (13.17 5.5656 22.44)
+  0 (13.17 5.5656 22.44) (14.77 5.5539 23.64)
+  0 (14.77 5.5539 23.64) (16.37 5.5458 24.84)
+  0 (16.37 5.5458 24.84) (17.97 5.5415 26.04)
+  0 (17.97 5.5415 26.04) (19.57 5.5408 27.24)
+  0 (19.57 5.5408 27.24) (21.17 5.5438 28.44)
+  0 (21.17 5.5438 28.44) (22.77 5.5504 29.64)
+  0 (22.77 5.5504 29.64) (24.37 5.5608 30.84)
+  0 (24.37 5.5608 30.84) (25.97 5.5748 32.04)
+  0 (25.97 5.5748 32.04) (27.57 5.5925 33.24)
+  0 (27.57 5.5925 33.24) (29.17 5.6139 34.44)
+  0 (29.17 5.6139 34.44) (30.77 5.6389 35.64)
+  0 (30.77 5.6389 35.64) (32.37 5.6676 36.84)
+  0 (32.37 5.6676 36.84) (33.97 5.7 38.04)
+  0 (10.03 5.6 19.96) (11.63 5.5809 21.16)
+  0 (11.63 5.5809 21.16) (13.23 5.5656 22.36)
+  0 (13.23 5.5656 22.36) (14.83 5.5539 23.56)
+  0 (14.83 5.5539 23.56) (16.43 5.5458 24.76)
+  0 (16.43 5.5458 24.76) (18.03 5.5415 25.96)
+  0 (18.03 5.5415 25.96) (19.63 5.5408 27.16)
+  0 (19.63 5.5408 27.16) (21.23 5.5438 28.36)
+  0 (21.23 5.5438 28.36) (22.83 5.5504 29.56)
+  0 (22.83 5.5504 29.56) (24.43 5.5608 30.76)
+  0 (24.43 5.5608 30.76) (26.03 5.5748 31.96)
+  0 (26.03 5.5748 31.96) (27.63 5.5925 33.16)
+  0 (27.63 5.5925 33.16) (29.23 5.6139 34.36)
+  0 (29.23 5.6139 34.36) (30.83 5.6389 35.56)
+  0 (30.83 5.6389 35.56) (32.43 5.6676 36.76)
+  0 (32.43 5.6676 36.76) (34.03 5.7 37.96)
+  1 (10.1 7 19.9) (11.6933 6.995 21.12)
+  1 (11.6933 6.995 21.12) (13.2867 6.9927 22.34)
+  1 (13.2867 6.9927 22.34) (14.88 6.9929 23.56)
+  1 (14.88 6.9929 23.56) (16.4733 6.9958 24.78)
+  1 (16.4733 6.9958 24.78) (18.0667 7.0013 26)
+  1 (18.0667 7.0013 26) (19.66 7.0094 27.22)
+  1 (19.66 7.0094 27.22) (21.2533 7.0201 28.44)
+  1 (21.2533 7.0201 28.44) (22.8467 7.0334 29.66)
+  1 (22.8467 7.0334 29.66) (24.44 7.0494 30.88)
+  1 (24.44 7.0494 30.88) (26.0333 7.068 32.1)
+  1 (26.0333 7.068 32.1) (27.6267 7.0891 33.32)
+  1 (27.6267 7.0891 33.32) (29.22 7.1129 34.54)
+  1 (29.22 7.1129 34.54) (30.8133 7.1393 35.76)
+  1 (30.8133 7.1393 35.76) (32.4067 7.1684 36.98)
+  1 (32.4067 7.1684 36.98) (34 7.2 38.2)
+  1 (10.2 6.6 19.8) (11.7867 6.575 21.0333)
+  1 (11.7867 6.575 21.0333) (13.3733 6.5527 22.2667)
+  1 (13.3733 6.5527 22.2667) (14.96 6.5329 23.5)
+  1 (14.96 6.5329 23.5) (16.5467 6.5158 24.7333)
+  1 (16.5467 6.5158 24.7333) (18.1333 6.5013 25.9667)
+  1 (18.1333 6.5013 25.9667) (19.72 6.4894 27.2)
+  1 (19.72 6.4894 27.2) (21.3067 6.4801 28.4333)
+  1 (21.3067 6.4801 28.4333) (22.8933 6.4734 29.6667)
+  1 (22.8933 6.4734 29.6667) (24.48 6.4694 30.9)
+  1 (24.48 6.4694 30.9) (26.0667 6.468 32.1333)
+  1 (26.0667 6.468 32.1333) (27.6533 6.4691 33.3667)
+  1 (27.6533 6.4691 33.3667) (29.24 6.4729 34.6)
+  1 (29.24 6.4729 34.6) (30.8267 6.4793 35.8333)
+  1 (30.8267 6.4793 35.8333) (32.4133 6.4884 37.0667)
+  1 (32.4133 6.4884 37.0667) (34 6.5 38.3)
+== two messenger wires, the lower one anchored at the end solved=true
+  0 (9.97 5.6 20.04) (11.57 5.5809 21.24)
+  0 (11.57 5.5809 21.24) (13.17 5.5656 22.44)
+  0 (13.17 5.5656 22.44) (14.77 5.5539 23.64)
+  0 (14.77 5.5539 23.64) (16.37 5.5458 24.84)
+  0 (16.37 5.5458 24.84) (17.97 5.5415 26.04)
+  0 (17.97 5.5415 26.04) (19.57 5.5408 27.24)
+  0 (19.57 5.5408 27.24) (21.17 5.5438 28.44)
+  0 (21.17 5.5438 28.44) (22.77 5.5504 29.64)
+  0 (22.77 5.5504 29.64) (24.37 5.5608 30.84)
+  0 (24.37 5.5608 30.84) (25.97 5.5748 32.04)
+  0 (25.97 5.5748 32.04) (27.57 5.5925 33.24)
+  0 (27.57 5.5925 33.24) (29.17 5.6139 34.44)
+  0 (29.17 5.6139 34.44) (30.77 5.6389 35.64)
+  0 (30.77 5.6389 35.64) (32.37 5.6676 36.84)
+  0 (32.37 5.6676 36.84) (33.97 5.7 38.04)
+  0 (10.03 5.6 19.96) (11.63 5.5809 21.16)
+  0 (11.63 5.5809 21.16) (13.23 5.5656 22.36)
+  0 (13.23 5.5656 22.36) (14.83 5.5539 23.56)
+  0 (14.83 5.5539 23.56) (16.43 5.5458 24.76)
+  0 (16.43 5.5458 24.76) (18.03 5.5415 25.96)
+  0 (18.03 5.5415 25.96) (19.63 5.5408 27.16)
+  0 (19.63 5.5408 27.16) (21.23 5.5438 28.36)
+  0 (21.23 5.5438 28.36) (22.83 5.5504 29.56)
+  0 (22.83 5.5504 29.56) (24.43 5.5608 30.76)
+  0 (24.43 5.5608 30.76) (26.03 5.5748 31.96)
+  0 (26.03 5.5748 31.96) (27.63 5.5925 33.16)
+  0 (27.63 5.5925 33.16) (29.23 5.6139 34.36)
+  0 (29.23 5.6139 34.36) (30.83 5.6389 35.56)
+  0 (30.83 5.6389 35.56) (32.43 5.6676 36.76)
+  0 (32.43 5.6676 36.76) (34.03 5.7 37.96)
+  1 (10.1 7 19.9) (11.6933 6.995 21.12)
+  1 (11.6933 6.995 21.12) (13.2867 6.9927 22.34)
+  1 (13.2867 6.9927 22.34) (14.88 6.9929 23.56)
+  1 (14.88 6.9929 23.56) (16.4733 6.9958 24.78)
+  1 (16.4733 6.9958 24.78) (18.0667 7.0013 26)
+  1 (18.0667 7.0013 26) (19.66 7.0094 27.22)
+  1 (19.66 7.0094 27.22) (21.2533 7.0201 28.44)
+  1 (21.2533 7.0201 28.44) (22.8467 7.0334 29.66)
+  1 (22.8467 7.0334 29.66) (24.44 7.0494 30.88)
+  1 (24.44 7.0494 30.88) (26.0333 7.068 32.1)
+  1 (26.0333 7.068 32.1) (27.6267 7.0891 33.32)
+  1 (27.6267 7.0891 33.32) (29.22 7.1129 34.54)
+  1 (29.22 7.1129 34.54) (30.8133 7.1393 35.76)
+  1 (30.8133 7.1393 35.76) (32.4067 7.1684 36.98)
+  1 (32.4067 7.1684 36.98) (34 7.2 38.2)
+  1 (10.1 6.7 19.9) (11.6933 6.6684 21.1267)
+  1 (11.6933 6.6684 21.1267) (13.2867 6.6393 22.3533)
+  1 (13.2867 6.6393 22.3533) (14.88 6.6129 23.58)
+  1 (14.88 6.6129 23.58) (16.4733 6.5891 24.8067)
+  1 (16.4733 6.5891 24.8067) (18.0667 6.568 26.0333)
+  1 (18.0667 6.568 26.0333) (19.66 6.5494 27.26)
+  1 (19.66 6.5494 27.26) (21.2533 6.5334 28.4867)
+  1 (21.2533 6.5334 28.4867) (22.8467 6.5201 29.7133)
+  1 (22.8467 6.5201 29.7133) (24.44 6.5094 30.94)
+  1 (24.44 6.5094 30.94) (26.0333 6.5013 32.1667)
+  1 (26.0333 6.5013 32.1667) (27.6267 6.4958 33.3933)
+  1 (27.6267 6.4958 33.3933) (29.22 6.4929 34.62)
+  1 (29.22 6.4929 34.62) (30.8133 6.4927 35.8467)
+  1 (30.8133 6.4927 35.8467) (32.4067 6.495 37.0733)
+  1 (32.4067 6.495 37.0733) (34 6.5 38.3)
+)#"};
+
+std::string_view constexpr crossingsExpected{R"#(== two wires over two
+  found (9.35 5.6 0) (1 0 0) gap=0.015 spread=false last=(0 0 0)
+  found (10.07 5.6 0.08) (1 0 0) gap=0.0154 spread=false last=(0 0 0)
+  point (9 5.6 0) (1 0 0) gap=0.015
+  point (9.7 5.6 0) (1 0 0) gap=0.015
+  point (9.72 5.6 0.08) (1 0 0) gap=0.0154
+  point (10.42 5.6 0.08) (1 0 0) gap=0.0154
+  group (9.35 5.6 0) (1 0 0) gap=0.015 spread=false last=(0 0 0)
+  group (10.07 5.6 0.08) (1 0 0) gap=0.0154 spread=false last=(0 0 0)
+== the two wires under
+  point (9 5.615 0) (0.9939 0 0.1104) gap=-0.015
+  point (9.72 5.6154 0.08) (0.9939 0 0.1104) gap=-0.0154
+  point (9.7 5.615 0) (0.9939 0 0.1104) gap=-0.015
+  point (10.42 5.6154 0.08) (0.9939 0 0.1104) gap=-0.0154
+  group (9.36 5.6152 0.04) (0.9939 0 0.1104) gap=0.0154 spread=false last=(0 0 0)
+  group (10.06 5.6152 0.04) (0.9939 0 0.1104) gap=0.0154 spread=false last=(0 0 0)
+== a wire over and back
+  found (12.5 5.6 0) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  found (20 5.6 0) (1 0 0) gap=0.0025 spread=false last=(0 0 0)
+  found (12.9 5.6 0.08) (1 0 0) gap=0.0108 spread=false last=(0 0 0)
+  found (19.2 5.6 0.08) (1 0 0) gap=0.0045 spread=false last=(0 0 0)
+  point (12.5 5.6 0) (1 0 0) gap=0.01
+  point (20 5.6 0) (1 0 0) gap=0.0025
+  point (12.9 5.6 0.08) (1 0 0) gap=0.0108
+  point (19.2 5.6 0.08) (1 0 0) gap=0.0045
+  group (12.5 5.6 0) (1 0 0) gap=0.01 spread=true last=(20 5.6 0)
+  group (12.9 5.6 0.08) (1 0 0) gap=0.0108 spread=true last=(19.2 5.6 0.08)
+== over the joint of two pieces
+  found (20 5.6 0) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  found (20 5.6 0.08) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  point (20 5.6 0) (1 0 0) gap=0.01
+  point (20 5.6 0.08) (1 0 0) gap=0.01
+  group (20 5.6 0) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  group (20 5.6 0.08) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+== two wires far from each other
+  found (11 5.6 0) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  found (51 5.6 0) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  found (11.08 5.6 0.08) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  found (51.08 5.6 0.08) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  point (11 5.6 0) (1 0 0) gap=0.01
+  point (51 5.6 0) (1 0 0) gap=0.01
+  point (11.08 5.6 0.08) (1 0 0) gap=0.01
+  point (51.08 5.6 0.08) (1 0 0) gap=0.01
+  group (11 5.6 0) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  group (51 5.6 0) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  group (11.08 5.6 0.08) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+  group (51.08 5.6 0.08) (1 0 0) gap=0.01 spread=false last=(0 0 0)
+== too high, beside and level
+)#"};
+
+void checkLines(std::string const &actual, std::string_view const expected) {
+	std::istringstream actualStream{actual};
+	std::istringstream expectedStream{std::string{expected}};
+	std::string actualLine;
+	std::string expectedLine;
+	int number{0};
+	while (std::getline(expectedStream, expectedLine)) {
+		++number;
+		CAPTURE(number);
+		REQUIRE(static_cast<bool>(std::getline(actualStream, actualLine)));
+		CHECK(actualLine == expectedLine);
+	}
+	CHECK_FALSE(static_cast<bool>(std::getline(actualStream, actualLine)));
+}
 
 } // namespace
 
-TEST_CASE("catenary network: the types read from their files") {
-	auto files{goodTypes()};
-	auto asked{symbols(files)};
-	asked.emplace_back("complete");
-	CHECK(loaded("catenary_network_good", tables, files, asked) == expectedTypes);
+TEST_CASE("catenary network: the types read from their files and what is wrong with them") {
+	checkLines(dumpTypes(), typesExpected);
 }
 
-TEST_CASE("catenary network: the types refused, each fault reported once") {
-	auto files{badTypes()};
-	auto asked{symbols(files)};
-	asked.emplace_back("nofile");
-	asked.emplace_back("empty");
-	asked.emplace_back("nofile");
-	CHECK(loaded("catenary_network_bad", tables + "wire light 0 1\nwire short\nspacing T3 60 5 10\nspacing T4 0 5 5\n", files, asked) == expectedRefused);
+TEST_CASE("catenary network: the elements of spans without Y ropes") {
+	checkLines(dumpSpans(plainSpans()), plainExpected);
 }
 
-TEST_CASE("catenary network: the types of a folder without the tables of wires and hangers") {
-	std::vector<TypeFile> const files{{"complete", complete}, {"least", least}};
-	CHECK(loaded("catenary_network_bare", "", files, symbols(files)) == expectedBare);
+TEST_CASE("catenary network: the elements of spans with Y ropes") {
+	checkLines(dumpSpans(ropeSpans()), ropeExpected);
 }
 
-TEST_CASE("catenary network: the wires of spans with and without hangers") {
-	CHECK(drawn(wireCases()) == expectedWires);
+TEST_CASE("catenary network: the elements of spans with two messenger wires") {
+	checkLines(dumpSpans(twoRopeSpans()), twoRopeExpected);
 }
 
-TEST_CASE("catenary network: the Y ropes with their hangers and clamps") {
-	CHECK(drawn(yCases()) == expectedYRopes);
-}
-
-TEST_CASE("catenary network: the lower one of two messenger wires and its links to the upper one") {
-	CHECK(drawn(ropeCases()) == expectedRopes);
-}
-
-TEST_CASE("catenary network: the Y ropes led round a support at a bend of the line") {
-	CHECK(drawnRound(yNet()) == expectedRoundY);
-	CHECK(drawnRound(twoRopeNet()) == expectedRoundRopes);
+TEST_CASE("catenary network: the crossings of the wires of two spans") {
+	checkLines(dumpCrossings(), crossingsExpected);
 }

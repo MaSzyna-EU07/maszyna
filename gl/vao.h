@@ -17,6 +17,7 @@ namespace gl
 			int type;
 			int stride;
 			int offset;
+			bool normalized;
 		};
 		buffer *ebo = nullptr;
 
@@ -26,7 +27,8 @@ namespace gl
 		vao();
 		~vao();
 
-		void setup_attrib(buffer &buffer, int attrib, int size, int type, int stride, int offset);
+		// Normalized: integers read as floats of -1..1 (signed) or 0..1 (unsigned)
+		void setup_attrib(buffer &buffer, int attrib, int size, int type, int stride, int offset, bool normalized = false);
 		void setup_ebo(buffer &ebo);
 
 		void bind();

@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -35,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -71,6 +70,7 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::dynamicbrakecontrollerset, &TTrain::OnCommand_DynamicBrakeControllerSet},
     {user_command::notchingrelaytoggle, &TTrain::OnCommand_notchingrelaytoggle},
     {user_command::tempomattoggle, &TTrain::OnCommand_tempomattoggle},
+    {user_command::tempomatdisable, &TTrain::OnCommand_tempomatdisable},
     {user_command::mucurrentindicatorothersourceactivate, &TTrain::OnCommand_mucurrentindicatorothersourceactivate},
     {user_command::independentbrakeincrease, &TTrain::OnCommand_independentbrakeincrease},
     {user_command::independentbrakeincreasefast, &TTrain::OnCommand_independentbrakeincreasefast},
@@ -146,6 +146,38 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
 
     {user_command::wiperswitchincrease, &TTrain::OnCommand_wiperswitchincrease},
     {user_command::wiperswitchdecrease, &TTrain::OnCommand_wiperswitchdecrease},
+    {user_command::wiper1switchincrease, &TTrain::OnCommand_wiperownswitchincrease},
+    {user_command::wiper2switchincrease, &TTrain::OnCommand_wiperownswitchincrease},
+    {user_command::wiper3switchincrease, &TTrain::OnCommand_wiperownswitchincrease},
+    {user_command::wiper4switchincrease, &TTrain::OnCommand_wiperownswitchincrease},
+    {user_command::wiper1switchdecrease, &TTrain::OnCommand_wiperownswitchdecrease},
+    {user_command::wiper2switchdecrease, &TTrain::OnCommand_wiperownswitchdecrease},
+    {user_command::wiper3switchdecrease, &TTrain::OnCommand_wiperownswitchdecrease},
+    {user_command::wiper4switchdecrease, &TTrain::OnCommand_wiperownswitchdecrease},
+    {user_command::wiper1cutofftoggle, &TTrain::OnCommand_wipercutofftoggle},
+    {user_command::wiper2cutofftoggle, &TTrain::OnCommand_wipercutofftoggle},
+    {user_command::wiper3cutofftoggle, &TTrain::OnCommand_wipercutofftoggle},
+    {user_command::wiper4cutofftoggle, &TTrain::OnCommand_wipercutofftoggle},
+    {user_command::wiper1handle, &TTrain::OnCommand_wiperhandle},
+    {user_command::wiper2handle, &TTrain::OnCommand_wiperhandle},
+    {user_command::wiper3handle, &TTrain::OnCommand_wiperhandle},
+    {user_command::wiper4handle, &TTrain::OnCommand_wiperhandle},
+    {user_command::wiper1handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper2handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper3handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper4handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper1reducerincrease, &TTrain::OnCommand_wiperreducerincrease},
+    {user_command::wiper2reducerincrease, &TTrain::OnCommand_wiperreducerincrease},
+    {user_command::wiper3reducerincrease, &TTrain::OnCommand_wiperreducerincrease},
+    {user_command::wiper4reducerincrease, &TTrain::OnCommand_wiperreducerincrease},
+    {user_command::wiper1reducerdecrease, &TTrain::OnCommand_wiperreducerdecrease},
+    {user_command::wiper2reducerdecrease, &TTrain::OnCommand_wiperreducerdecrease},
+    {user_command::wiper3reducerdecrease, &TTrain::OnCommand_wiperreducerdecrease},
+    {user_command::wiper4reducerdecrease, &TTrain::OnCommand_wiperreducerdecrease},
+    {user_command::wiper1reducerset, &TTrain::OnCommand_wiperreducerset},
+    {user_command::wiper2reducerset, &TTrain::OnCommand_wiperreducerset},
+    {user_command::wiper3reducerset, &TTrain::OnCommand_wiperreducerset},
+    {user_command::wiper4reducerset, &TTrain::OnCommand_wiperreducerset},
 
     {user_command::lightsset, &TTrain::OnCommand_lightsset},
 
@@ -214,6 +246,12 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::motorconnectorsclose, &TTrain::OnCommand_motorconnectorsclose},
     {user_command::motordisconnect, &TTrain::OnCommand_motordisconnect},
     {user_command::motoroverloadrelaythresholdtoggle, &TTrain::OnCommand_motoroverloadrelaythresholdtoggle},
+    {user_command::emergencymotorstoggle, &TTrain::OnCommand_emergencymotorstoggle},
+    {user_command::emergencyexcitationtoggle, &TTrain::OnCommand_emergencyexcitationtoggle},
+    {user_command::coolingautomatictoggle, &TTrain::OnCommand_coolingautomatictoggle},
+    {user_command::watershutterstoggle, &TTrain::OnCommand_watershutterstoggle},
+    {user_command::oilshutterstoggle, &TTrain::OnCommand_oilshutterstoggle},
+    {user_command::radiatorfantoggle, &TTrain::OnCommand_radiatorfantoggle},
     {user_command::motoroverloadrelaythresholdsetlow, &TTrain::OnCommand_motoroverloadrelaythresholdsetlow},
     {user_command::motoroverloadrelaythresholdsethigh, &TTrain::OnCommand_motoroverloadrelaythresholdsethigh},
     {user_command::motoroverloadrelayreset, &TTrain::OnCommand_motoroverloadrelayreset},

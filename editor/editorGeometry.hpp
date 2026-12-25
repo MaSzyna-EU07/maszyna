@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -281,7 +282,7 @@ inline bool square_touches(std::vector<glm::dvec2> const &Polygon, double const 
 {
 	if (Polygon.size() < 3)
 		return false;
-	glm::dvec2 const corners[]{{West, South}, {West + Size, South}, {West + Size, South + Size}, {West, South + Size}};
+	std::array<glm::dvec2, 4> const corners{glm::dvec2{West, South}, glm::dvec2{West + Size, South}, glm::dvec2{West + Size, South + Size}, glm::dvec2{West, South + Size}};
 	for (auto const &corner : corners)
 		if (point_in_polygon(Polygon, corner))
 			return true;

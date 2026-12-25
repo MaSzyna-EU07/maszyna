@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/terrainmaterials.h"
 
 #include "rendering/common/shadersource.h"
+#include "simulation/simulationtime.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -76,6 +78,22 @@ int textureSlot(opengl_material const &material, char const *name, int const fal
 	return fallback;
 }
 
+// the unit of the third map of a layer (specgloss, or orm of a physically based material), -1 when it has none
+int thirdSlot(opengl_material const &material, bool const specgloss, bool const orm)
+{
+	if (specgloss)
+		return textureSlot(material, "specgloss", 2);
+	return orm ? textureSlot(material, "orm", 2) : -1;
+}
+
+// what the table says of the third map of a layer: 0 none, 1 specular/gloss, 2 occlusion/roughness/metalness
+float thirdMap(bool const specgloss, bool const orm)
+{
+	if (specgloss)
+		return 1.f;
+	return orm ? 2.f : 0.f;
+}
+
 // what became of a texture of a layer which wasn't ready to be copied
 enum class TextureState
 {
@@ -118,6 +136,8 @@ bool terrain_materials::init()
 		return false;
 
 	m_white = make_texture("internal_src:terrain/white", texture_kind::white);
+	// its one texel is opaque: the shadows of the terrain, which take the first texture of its material, need no alpha test
+	m_textures.texture(m_white).data_alphakept = true;
 	gpu_white(m_textures.texture(m_white));
 	std::array const names{"internal_src:terrain/layers_diffuse", "internal_src:terrain/layers_normal", "internal_src:terrain/layers_specgloss"};
 	for (std::size_t i = 0; i < m_arrays.size(); ++i)
@@ -170,6 +190,7 @@ void terrain_materials::read_material(layer &Layer)
 		Layer.repeat = default_repeat;
 	Layer.normalmap = (material.shader && material.shader->texture_conf.contains("normalmap"));
 	Layer.specgloss = (material.shader && material.shader->texture_conf.contains("specgloss"));
+	Layer.orm = (false == Layer.specgloss && material.shader && material.shader->texture_conf.contains("orm"));
 	Layer.reflection = (std::isfinite(material.params[1].z) ? material.params[1].z : 0.f);
 }
 
@@ -286,6 +307,8 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 	}
 	entry.count = count;
 	entry.layers = indices;
+	// the chunk gives its grass again after the material (SetGrass())
+	entry.grass = far_grass_paint{};
 	for (std::size_t i = 0; i < count; ++i)
 		entry.rotations[i] = Layers[i].rotation;
 	write_table(entry);
@@ -310,21 +333,25 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 void terrain_materials::write_table(slot const &Slot)
 {
 	// what the layers are: index in the arrays, repeat, which maps they have, reflection
-	std::array<float, max_layers * 2 * 4> table{};
+	std::vector table(max_layers * 2 * 4, 0.f);
 	for (std::size_t i = 0; i < Slot.count; ++i)
 	{
 		auto const &layer{m_layers[Slot.layers[i]]};
 		table[i * 4 + 0] = static_cast<float>(layer.index);
 		table[i * 4 + 1] = 1.f / std::max(0.01f, layer.repeat);
 		table[i * 4 + 2] = layer.normalmap ? 1.f : 0.f;
-		table[i * 4 + 3] = layer.specgloss ? 1.f : 0.f;
+		table[i * 4 + 3] = thirdMap(layer.specgloss, layer.orm);
 		table[(max_layers + i) * 4 + 0] = layer.reflection;
 		// the textures turned by the layer of the chunk (the same material can be turned differently in another layer)
 		auto const angle{glm::radians(static_cast<double>(Slot.rotations[i]))};
 		table[(max_layers + i) * 4 + 1] = static_cast<float>(std::cos(angle));
 		table[(max_layers + i) * 4 + 2] = static_cast<float>(std::sin(angle));
 	}
-	gpu_table(Slot.table, table.data());
+	auto width{static_cast<int>(max_layers)};
+	auto height{2};
+	if (m_grassframe != far_grass_frame{})
+		table = FarGrassTable(table, width, Slot.grass, m_grassframe, width, height);
+	gpu_table(Slot.table, table.data(), width, height);
 	gpu_changed();
 }
 
@@ -358,13 +385,54 @@ void terrain_materials::release(material_handle const Material)
 	if (lookup == m_slotof.end() || false == m_slots[lookup->second].used)
 		return;
 	m_slots[lookup->second].used = false;
+	m_slots[lookup->second].grass = far_grass_paint{};
 	m_free.push_back(lookup->second);
+}
+
+void terrain_materials::SetGrass(material_handle const Material, far_grass_paint const &Paint)
+{
+	auto const lookup{m_slotof.find(Material)};
+	if (lookup == m_slotof.end() || false == m_slots[lookup->second].used)
+		return;
+	auto &entry{m_slots[lookup->second]};
+	entry.grass = Paint;
+	write_table(entry);
+}
+
+void terrain_materials::updateGrass()
+{
+	far_grass_frame frame;
+	if (Global.gfx_grass && Global.gfx_grass_far)
+	{
+		frame.light = Global.gfx_grass_light;
+		frame.shade = Global.gfx_grass_shade;
+		frame.season = GrassSeason(simulation::Time.year_day());
+		frame.lod = GrassFrameLod(Global.gfx_grass_distance, Global.gfx_grass_fadedistance);
+		frame.crops = Global.gfx_grass_crops;
+		frame.density = Global.gfx_grass_density;
+	}
+	if (frame != m_grassframe)
+	{
+		m_grassframe = frame;
+		m_grassstale.clear();
+		for (std::size_t index = 0; index < m_slots.size(); ++index)
+			if (m_slots[index].used && m_slots[index].grass.side > 0)
+				m_grassstale.push_back(index);
+	}
+	// a few tables a frame, so a new day or another setting doesn't upload those of every chunk in one frame
+	for (auto count{0}; count < grass_tables_per_frame && false == m_grassstale.empty(); ++count)
+	{
+		auto const &entry{m_slots[m_grassstale.back()]};
+		m_grassstale.pop_back();
+		if (entry.used && entry.grass.side > 0)
+			write_table(entry);
+	}
 }
 
 bool terrain_materials::copy_layer(layer &Layer)
 {
 	auto const &material{m_materials.material(Layer.material)};
-	std::array<int, 3> const slots{textureSlot(material, "diffuse", 0), Layer.normalmap ? textureSlot(material, "normalmap", 1) : -1, Layer.specgloss ? textureSlot(material, "specgloss", 2) : -1};
+	std::array<int, 3> const slots{textureSlot(material, "diffuse", 0), Layer.normalmap ? textureSlot(material, "normalmap", 1) : -1, thirdSlot(material, Layer.specgloss, Layer.orm)};
 	// all maps of the layer have to be ready, so they go together
 	std::array<texture_source *, 3> sources{};
 	for (std::size_t i = 0; i < slots.size(); ++i)
@@ -382,8 +450,10 @@ bool terrain_materials::copy_layer(layer &Layer)
 		}
 		sources[i] = &source;
 	}
-	// defaults for maps the layer doesn't have: grey, flat, without specular reflections
-	std::array<std::array<float, 4>, 3> const defaults{{{0.5f, 0.5f, 0.5f, 1.f}, {0.5f, 0.5f, 1.f, 1.f}, {0.f, 1.f, 0.f, 1.f}}};
+	// defaults for maps the layer doesn't have: grey, flat, without specular reflections (or, of a physically based material,
+	// without occlusion, rough, not a metal)
+	std::array<float, 4> const third{Layer.orm ? std::array<float, 4>{1.f, 1.f, 0.f, 1.f} : std::array<float, 4>{0.f, 1.f, 0.f, 1.f}};
+	std::array<std::array<float, 4>, 3> const defaults{{{0.5f, 0.5f, 0.5f, 1.f}, {0.5f, 0.5f, 1.f, 1.f}, third}};
 	for (std::size_t i = 0; i < m_arrays.size(); ++i)
 		gpu_copy(m_arrays[i], Layer.index, sources[i], defaults[i]);
 	Layer.copied = true;
@@ -392,7 +462,10 @@ bool terrain_materials::copy_layer(layer &Layer)
 
 void terrain_materials::update()
 {
-	if (false == m_pending || m_state <= 0)
+	if (m_state <= 0)
+		return;
+	updateGrass();
+	if (false == m_pending)
 		return;
 
 	gpu_begin_copies();

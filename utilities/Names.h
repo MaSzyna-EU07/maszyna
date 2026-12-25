@@ -9,14 +9,17 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/stringhash.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
 #include <algorithm>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -110,6 +113,10 @@ template <typename Type_>
 class basic_table {
 
 public:
+    basic_table() = default;
+    // the table owns its items: a copy of it would delete them again
+    basic_table( basic_table const & ) = delete;
+    basic_table &operator=( basic_table const & ) = delete;
 // destructor
     ~basic_table() {
         for( auto *item : m_items ) {
@@ -169,13 +176,12 @@ public:
                     return false; } }
             // the current name leads to the item unless the item has none, or shares it with an item added later
             auto itemhandle { m_items.size() };
-            auto const current { m_itemmap.find( Item->name() ) };
-            if( current != m_itemmap.end()
+            if( auto const current { m_itemmap.find( Item->name() ) }; current != m_itemmap.end()
              && m_items[ current->second ] == Item ) {
                 itemhandle = current->second;
                 m_itemmap.erase( current ); }
             else {
-                auto const lookup { std::find( m_items.begin(), m_items.end(), Item ) };
+                auto const lookup { std::ranges::find( m_items, Item ) };
                 if( lookup == m_items.end() ) {
                     return false; }
                 itemhandle = static_cast<std::size_t>( std::distance( m_items.begin(), lookup ) ); }
@@ -208,13 +214,22 @@ public:
 	}
 	void purge (Type_ *Item)
 	{
-		for (auto it = m_items.begin(); it != m_items.end(); it++) {
-			if (*it == Item) {
-				delete *it;
-				*it = nullptr;
-				return;
-			}
+		// an item is in the table once. The catenary deletes and makes anew the parts of a cantilever or an anchor while loading,
+		// among some 300 000 models, in the order they were made: the place after the one purged last is tried first, then
+		// the places from the end, where the items added lately are
+		auto place { m_items.size() };
+		if (m_purged + 1 < m_items.size() && m_items[m_purged + 1] == Item) {
+			place = m_purged + 1;
 		}
+		else if (auto const found { std::ranges::find(m_items | std::views::reverse, Item) }; found.base() != m_items.begin()) {
+			place = static_cast<std::size_t>(std::distance(m_items.begin(), found.base())) - 1;
+		}
+		if (place == m_items.size()) {
+			return;
+		}
+		delete m_items[place]; // NOSONAR: owned by the table as a plain pointer, as everywhere in basic_table
+		m_items[place] = nullptr;
+		m_purged = place;
 	}
     // takes the items Taken picks out of the table: the rest keep their order, and their names lead to them as before; a name
     // of an item taken out leads to the latest item of the name left, if any. the items taken out are the caller's to delete.
@@ -242,7 +257,7 @@ public:
             m_items = std::move( items );
             m_orders = std::move( orders );
             m_births = std::move( births );
-            std::unordered_set<std::string> orphaned;
+            std::unordered_set<std::string, string_hash, std::equal_to<>> orphaned;
             for( auto entry { m_itemmap.begin() }; entry != m_itemmap.end(); ) {
                 if( auto const place { places[ entry->second ] }; place != gone ) {
                     entry->second = place;
@@ -310,6 +325,8 @@ protected:
     // the birth of each item, and the latest one, see table_births
     std::vector<std::uint64_t> m_births;
     std::uint64_t m_lastbirth { 0 };
+    // the place of the item purged last, see purge()
+    std::size_t m_purged { 0 };
 
 public:
     // data access

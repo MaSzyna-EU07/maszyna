@@ -9,15 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/catenary_tensioner.h"
 
+#include <format>
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <format>
-#include <memory>
+#include <iterator>
 #include <numbers>
 #include <fstream>
 #include <sstream>
-#include <stdexcept>
 #include <string_view>
 
 namespace catenary {
@@ -41,7 +40,8 @@ bool number_of( std::string const &Word, double &Value ) {
         Value = std::stod( Word, &used );
         return used == Word.size();
     }
-    catch( std::logic_error const & ) { return false; }   // std::stod: std::invalid_argument, std::out_of_range
+    catch( std::invalid_argument const & ) { return false; }   // std::stod
+    catch( std::out_of_range const & ) { return false; }
 }
 
 // położenie z interpolacją liniową w tablicy rosnącej; Index i Fraction między Index a Index + 1. false poza zakresem
@@ -205,81 +205,106 @@ bool tensioner_catalog::load( std::string const &Filename, std::vector<std::stri
 
 namespace {
 
-using Words = std::vector<std::string>;
-
-// błędy wierszy katalogu: każdy ze źródłem i numerem swojego wiersza
-struct LineErrors {
+// czytanie katalogu: plik, numer wiersza i lista błędów
+struct catalog_reader {
     std::string const &source;
     std::vector<std::string> &errors;
     int number { 0 };
 
-    void report( std::string_view const text ) const { errors.push_back( std::format( "{}:{}: {}", source, number, text ) ); }
+    void report( std::string const &Text ) const { errors.push_back( std::format( "{}:{}: {}", source, number, Text ) ); }
+    // pary "część długość" od pozycji From
+    void links_of( std::vector<std::string> const &Words, std::size_t const From, std::vector<tensioner_link> &Links ) const {
+        for( auto k { From }; k + 1 < Words.size(); k += 2 ) {
+            tensioner_link link;
+            link.name = Words[ k ];
+            if( auto const at { link.name.find( '@' ) }; at != std::string::npos ) {
+                if( false == number_of( link.name.substr( at + 1 ), link.roll ) ) { report( "bad roll in \"" + link.name + "\"" ); }
+                link.name.erase( at );
+            }
+            if( false == number_of( Words[ k + 1 ], link.length ) ) { report( "bad length \"" + Words[ k + 1 ] + "\"" ); return; }
+            Links.push_back( link );
+        }
+        if( ( Words.size() - From ) % 2 != 0 ) { report( "\"" + Words[ 0 ] + "\": a part without a length" ); }
+    }
 };
 
-// pary "część długość" od pozycji from
-void parseLinks( Words const &words, std::size_t const from, std::vector<tensioner_link> &links, LineErrors const &errors ) {
-    for( auto k { from }; k + 1 < words.size(); k += 2 ) {
-        tensioner_link link;
-        link.name = words[ k ];
-        if( auto const at { link.name.find( '@' ) }; at != std::string::npos ) {
-            if( false == number_of( link.name.substr( at + 1 ), link.roll ) ) { errors.report( "bad roll in \"" + link.name + "\"" ); }
-            link.name.erase( at );
-        }
-        if( false == number_of( words[ k + 1 ], link.length ) ) { errors.report( "bad length \"" + words[ k + 1 ] + "\"" ); return; }
-        links.push_back( link );
+// koniec tablicy montażowej: wiersze b i s po wartości na każdą temperaturę; wiersz o innej liczbie wartości jest
+// zgłaszany i odpada cały, bo lookup() czyta b i s każdej odległości pod indeksami temperatur
+void table_end( catalog_reader const &Reader, tensioner_table &Table ) {
+    for( auto const &row : Table.b ) {
+        if( row.size() != Table.temperatures.size() ) { Reader.report( "table " + Table.name + ": a row of b has a wrong number of values" ); }
     }
-    if( ( words.size() - from ) % 2 != 0 ) { errors.report( "\"" + words[ 0 ] + "\": a part without a length" ); }
-}
-
-// tablica montażowa: wiersze między "table" a "endtable"
-
-void checkTableRows( tensioner_table const &table, LineErrors const &errors ) {
-    for( auto const &row : table.b ) {
-        if( row.size() != table.temperatures.size() ) { errors.report( "table " + table.name + ": a row of b has a wrong number of values" ); }
+    for( auto const &row : Table.s ) {
+        if( row.size() != Table.temperatures.size() ) { Reader.report( "table " + Table.name + ": a row of s has a wrong number of values" ); }
     }
-    for( auto const &row : table.s ) {
-        if( row.size() != table.temperatures.size() ) { errors.report( "table " + table.name + ": a row of s has a wrong number of values" ); }
+    auto const columns { Table.temperatures.size() };
+    for( auto row { Table.distances.size() }; row-- > 0; ) {
+        if( Table.b[ row ].size() == columns && Table.s[ row ].size() == columns ) { continue; }
+        auto const at { static_cast<std::ptrdiff_t>( row ) };
+        Table.distances.erase( Table.distances.begin() + at );
+        Table.b.erase( Table.b.begin() + at );
+        Table.s.erase( Table.s.begin() + at );
     }
 }
 
-void parseTemperatures( tensioner_table &table, Words const &words, LineErrors const &errors ) {
-    table.temperatures.clear();
-    for( std::size_t k = 1; k < words.size(); ++k ) {
+void table_temperatures( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_table &Table ) {
+    Table.temperatures.clear();
+    for( std::size_t k = 1; k < Words.size(); ++k ) {
         double value;
-        if( number_of( words[ k ], value ) ) { table.temperatures.push_back( value ); }
-        else { errors.report( "bad temperature \"" + words[ k ] + "\"" ); }
+        if( number_of( Words[ k ], value ) ) { Table.temperatures.push_back( value ); }
+        else { Reader.report( "bad temperature \"" + Words[ k ] + "\"" ); }
     }
 }
 
-void parseTableRow( tensioner_table &table, Words const &words, LineErrors const &errors ) {
+void table_row( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_table &Table ) {
     double distance;
-    if( false == number_of( words[ 1 ], distance ) ) { errors.report( "bad distance \"" + words[ 1 ] + "\"" ); return; }
+    if( false == number_of( Words[ 1 ], distance ) ) { Reader.report( "bad distance \"" + Words[ 1 ] + "\"" ); return; }
     std::vector<double> *target { nullptr };
-    table.distances.push_back( distance );
-    table.b.emplace_back();
-    table.s.emplace_back();
-    for( std::size_t k = 2; k < words.size(); ++k ) {
-        if( words[ k ] == "b" ) { target = &table.b.back(); continue; }
-        if( words[ k ] == "s" ) { target = &table.s.back(); continue; }
+    Table.distances.push_back( distance );
+    Table.b.emplace_back();
+    Table.s.emplace_back();
+    for( std::size_t k = 2; k < Words.size(); ++k ) {
+        if( Words[ k ] == "b" ) { target = &Table.b.back(); continue; }
+        if( Words[ k ] == "s" ) { target = &Table.s.back(); continue; }
         double value;
-        if( target == nullptr || false == number_of( words[ k ], value ) ) { errors.report( "bad value \"" + words[ k ] + "\"" ); continue; }
+        if( target == nullptr || false == number_of( Words[ k ], value ) ) { Reader.report( "bad value \"" + Words[ k ] + "\"" ); continue; }
         target->push_back( value );
     }
 }
 
-// urządzenie: wiersze między "device" a "enddevice"
+// wiersz tablicy montażowej; false - koniec tablicy (endtable)
+bool table_line( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_table &Table ) {
+    auto const &keyword { Words[ 0 ] };
+    if( keyword == "endtable" ) { table_end( Reader, Table ); return false; }
+    if( keyword == "temperatures" ) { table_temperatures( Reader, Words, Table ); return true; }
+    if( keyword == "row" && Words.size() > 2 ) { table_row( Reader, Words, Table ); return true; }
+    Reader.report( "unknown keyword \"" + keyword + "\" in a table" );
+    return true;
+}
 
-// series <mała rolka> <odstęp osi w bloku> <zaczep liny od osi dużej stałej> [holder <uchwyt stały>]
-void parseSeries( tensioner_device &device, Words const &words, LineErrors const &errors ) {
+// wiersz w treści urządzenia
+struct device_context {
+    catalog_reader const &reader;
+    std::vector<std::string> const &words;
+    tensioner_device &device;
+    std::vector<tensioner_weight> const &weights;   // ciężary zdefiniowane do tej pory
+};
+
+void device_series( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    // series <mała rolka> <odstęp osi w bloku> <zaczep liny od osi dużej stałej> [holder [~]<uchwyt stały>] (~ - odwrócony: zero w zaczepie liny)
     device.small_pulley = words[ 1 ];
-    if( false == number_of( words[ 2 ], device.small_spacing ) || false == number_of( words[ 3 ], device.dead_end ) ) { errors.report( "series: bad numbers" ); }
+    if( false == number_of( words[ 2 ], device.small_spacing ) || false == number_of( words[ 3 ], device.dead_end ) ) { Context.reader.report( "series: bad numbers" ); }
     if( words.size() >= 6 && words[ 4 ] == "holder" ) { device.fixed_holder = words[ 5 ]; }
 }
 
-// messenger_equalizer <część> <długość> [spread <rozstaw lin>] [z]
-void parseMessengerEqualizer( tensioner_device &device, Words const &words, LineErrors const &errors ) {
+void device_messenger_equalizer( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    // messenger_equalizer <część> <długość> [spread <rozstaw lin>] [z]
     device.messenger_equalizer.name = words[ 1 ];
-    if( false == number_of( words[ 2 ], device.messenger_equalizer.length ) ) { errors.report( "bad length \"" + words[ 2 ] + "\"" ); }
+    if( false == number_of( words[ 2 ], device.messenger_equalizer.length ) ) { Context.reader.report( "bad length \"" + words[ 2 ] + "\"" ); }
     std::size_t k { 3 };
     while( k < words.size() ) {
         if( words[ k ] == "spread" && k + 1 < words.size() ) { number_of( words[ ++k ], device.messenger_spread ); }
@@ -288,102 +313,200 @@ void parseMessengerEqualizer( tensioner_device &device, Words const &words, Line
     }
 }
 
-void parseOnly( tensioner_device &device, Words const &words, LineErrors const &errors ) {
-    if( words[ 1 ] == "messenger" || words[ 1 ] == "contact" ) { device.only = words[ 1 ]; }
-    else { errors.report( "only: messenger or contact" ); }
+void device_only( device_context &Context ) {
+    auto const &words { Context.words };
+    if( words[ 1 ] == "messenger" || words[ 1 ] == "contact" ) { Context.device.only = words[ 1 ]; }
+    else { Context.reader.report( "only: messenger or contact" ); }
 }
 
-void parseSplit( tensioner_device &device, Words const &words, LineErrors const & ) {
-    device.split_messenger = words[ 1 ];
-    device.split_contact = words[ 2 ];
+void device_split( device_context &Context ) {
+    Context.device.split_messenger = Context.words[ 1 ];
+    Context.device.split_contact = Context.words[ 2 ];
 }
 
-void parseFrame( tensioner_device &device, Words const &words, LineErrors const &errors ) {
+void device_frame( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
     device.frame = words[ 1 ];
     double side { -1.0 };
-    if( false == number_of( words[ 2 ], device.frame_length ) || false == number_of( words[ 3 ], device.frame_y ) || false == number_of( words[ 4 ], side ) ) { errors.report( "frame: bad numbers" ); }
+    if( false == number_of( words[ 2 ], device.frame_length ) || false == number_of( words[ 3 ], device.frame_y ) || false == number_of( words[ 4 ], side ) ) { Context.reader.report( "frame: bad numbers" ); }
     device.frame_side = side < 0.0 ? -1 : 1;
     device.frame_owner = words.size() >= 6 && words[ 5 ] == "owner";
 }
 
-void parseGuide( tensioner_device &device, Words const &words, LineErrors const &errors ) {
+void device_guide( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
     device.guide = words[ 1 ];
-    if( false == number_of( words[ 2 ], device.guide_length ) ) { errors.report( "bad guide length \"" + words[ 2 ] + "\"" ); }
+    if( false == number_of( words[ 2 ], device.guide_length ) ) { Context.reader.report( "bad guide length \"" + words[ 2 ] + "\"" ); }
     for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) {
         if( words[ k ] == "mount" ) { number_of( words[ k + 1 ], device.guide_mount ); }
         else if( words[ k ] == "bottom" ) { number_of( words[ k + 1 ], device.guide_bottom ); }
-        else { errors.report( "unknown guide keyword \"" + words[ k ] + "\"" ); }
+        else { Context.reader.report( "unknown guide keyword \"" + words[ k ] + "\"" ); }
     }
 }
 
-// jedno słowo kluczowe wpisu "brackets" na pozycji at, przesuwa at za jego wartości; false przy nieznanym
-bool parseBracketsOption( tensioner_device::bracket_set &set, Words const &words, std::size_t &at, LineErrors const &errors ) {
-    auto const &key { words[ at ] };
-    if( ( key == "top" || key == "bottom" ) && at + 2 < words.size() ) {
-        ( key == "top" ? set.top_front : set.bottom_front ) = words[ at + 1 ];
-        ( key == "top" ? set.top_back : set.bottom_back ) = words[ at + 2 ];
-        at += 3;
+// słowo opisu wsporników od K; false - nieznane, dalsze słowa nie są czytane
+bool bracket_key( device_context const &Context, tensioner_device::bracket_set &Set, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto const &key { words[ K ] };
+    if( ( key == "top" || key == "bottom" ) && K + 2 < words.size() ) {
+        // "-": bez tej części (uchwyt bez tyłu, np. 4570 na słupach przestrzennych)
+        ( key == "top" ? Set.top_front : Set.bottom_front ) = words[ K + 1 ] == "-" ? std::string{} : words[ K + 1 ];
+        ( key == "top" ? Set.top_back : Set.bottom_back ) = words[ K + 2 ] == "-" ? std::string{} : words[ K + 2 ];
+        K += 3;
         return true;
     }
-    if( key == "hole" && at + 2 < words.size() ) { number_of( words[ at + 1 ], set.hole_out ); number_of( words[ at + 2 ], set.hole_drop ); at += 3; return true; }
-    if( key == "bolt" && at + 1 < words.size() ) { number_of( words[ at + 1 ], set.bolt ); at += 2; return true; }
-    errors.report( "unknown brackets keyword \"" + key + "\"" );
+    if( key == "hole" && K + 2 < words.size() ) { number_of( words[ K + 1 ], Set.hole_out ); number_of( words[ K + 2 ], Set.hole_drop ); K += 3; return true; }
+    if( key == "bolt" && K + 1 < words.size() ) { number_of( words[ K + 1 ], Set.bolt ); K += 2; return true; }
+    Context.reader.report( "unknown brackets keyword \"" + key + "\"" );
     return false;
 }
 
-void parseBrackets( tensioner_device &device, Words const &words, LineErrors const &errors ) {
+void device_brackets( device_context &Context ) {
+    auto const &words { Context.words };
     tensioner_device::bracket_set set;
     std::size_t k { 1 };
     for( ; k < words.size() && words[ k ] != "top" && words[ k ] != "bottom" && words[ k ] != "hole" && words[ k ] != "bolt"; ++k ) {
         set.poles.push_back( words[ k ] );
     }
-    auto known { true };
-    while( known && k < words.size() ) { known = parseBracketsOption( set, words, k, errors ); }
-    device.brackets.push_back( set );
+    while( k < words.size() ) {
+        if( false == bracket_key( Context, set, k ) ) { break; }
+    }
+    Context.device.brackets.push_back( set );
 }
 
-void parsePivot( tensioner_device &device, Words const &words, LineErrors const & ) {
+// słowo opisu starej prowadnicy od K; false - nieznane, dalsze słowa nie są czytane
+bool old_guide_key( device_context &Context, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    auto const &key { words[ K ] };
+    if( key == "rings" ) {
+        ++K;
+        double z { 0.0 };
+        while( K < words.size() && number_of( words[ K ], z ) ) { device.old_rings.push_back( z ); ++K; }
+        return true;
+    }
+    if( key == "rod" && K + 4 < words.size() ) {
+        device.old_rod = words[ K + 1 ];
+        for( int axis = 0; axis < 3; ++axis ) {
+            if( false == number_of( words[ K + 2 + axis ], device.old_rod_at[ axis ] ) ) { Context.reader.report( "old_guide: bad rod position" ); }
+        }
+        K += 5;
+        return true;
+    }
+    if( key == "count" && K + 1 < words.size() ) {
+        double count { 4.0 };
+        number_of( words[ K + 1 ], count );
+        device.old_rods = std::max( 0, static_cast<int>( count + 0.5 ) );
+        K += 2;
+        return true;
+    }
+    if( key == "turn" && K + 1 < words.size() ) { number_of( words[ K + 1 ], device.old_rod_turn ); K += 2; return true; }
+    Context.reader.report( "unknown old_guide keyword \"" + key + "\"" );
+    return false;
+}
+
+// stara prowadnica 0454: "old_guide <pierścień> <mount> rings <z>... rod <pręt> <x> <y> <z> [count <n>] [turn <stopnie>]"
+void device_old_guide( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.old_ring = words[ 1 ];
+    if( false == number_of( words[ 2 ], device.old_ring_mount ) ) { Context.reader.report( "old_guide: bad ring mount \"" + words[ 2 ] + "\"" ); }
+    device.old_rings.clear();
+    for( std::size_t k = 3; k < words.size(); ) {
+        if( false == old_guide_key( Context, k ) ) { break; }
+    }
+    if( device.old_rings.empty() ) { Context.reader.report( "old_guide: no ring heights (\"rings <z>...\")" ); }
+}
+
+// słowo opisu wsporników pierścieni od K; false - nieznane, dalsze słowa nie są czytane
+bool ring_bracket_key( device_context const &Context, tensioner_device::ring_bracket_set &Set, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto const &key { words[ K ] };
+    if( ( key == "low" || key == "high" ) && K + 2 < words.size() ) {
+        ( key == "low" ? Set.low_front : Set.high_front ) = words[ K + 1 ] == "-" ? std::string{} : words[ K + 1 ];
+        ( key == "low" ? Set.low_back : Set.high_back ) = words[ K + 2 ] == "-" ? std::string{} : words[ K + 2 ];
+        K += 3;
+        return true;
+    }
+    if( key == "hole" && K + 2 < words.size() ) { number_of( words[ K + 1 ], Set.hole_out ); number_of( words[ K + 2 ], Set.hole_drop ); K += 3; return true; }
+    Context.reader.report( "unknown ring_brackets keyword \"" + key + "\"" );
+    return false;
+}
+
+// wsporniki pierścieni starej prowadnicy: "ring_brackets <słupy...> [hole <przed czołem> <pod zerem>] low <przód> <tył> high <przód> <tył>"
+void device_ring_brackets( device_context &Context ) {
+    auto const &words { Context.words };
+    tensioner_device::ring_bracket_set set;
+    std::size_t k { 1 };
+    for( ; k < words.size() && words[ k ] != "low" && words[ k ] != "high" && words[ k ] != "hole"; ++k ) {
+        set.poles.push_back( words[ k ] );
+    }
+    while( k < words.size() ) {
+        if( false == ring_bracket_key( Context, set, k ) ) { break; }
+    }
+    Context.device.ring_brackets.push_back( set );
+}
+
+void device_pivot( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
     number_of( words[ 1 ], device.pivot_top );
     number_of( words[ 2 ], device.pivot_bottom );
     if( words.size() >= 5 && words[ 3 ] == "rise" ) { number_of( words[ 4 ], device.mount_rise ); }
 }
 
-void parseRing( tensioner_device &device, Words const &words, LineErrors const &errors ) {
+void device_ring( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
     device.ring = words[ 1 ];
-    if( false == number_of( words[ 2 ], device.ring_arm ) ) { errors.report( "bad ring arm \"" + words[ 2 ] + "\"" ); }
+    if( false == number_of( words[ 2 ], device.ring_arm ) ) { Context.reader.report( "bad ring arm \"" + words[ 2 ] + "\"" ); }
     for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) {
         if( words[ k ] == "turn" ) { number_of( words[ k + 1 ], device.ring_turn ); }
         else if( words[ k ] == "at" ) { number_of( words[ k + 1 ], device.ring_at ); }
-        else { errors.report( "unknown ring keyword \"" + words[ k ] + "\"" ); }
+        else { Context.reader.report( "unknown ring keyword \"" + words[ k ] + "\"" ); }
     }
 }
 
-// <słowo kluczowe> <część> <długość>: uchwyt krańcowy albo wyrównywacz
-void parseClamp( tensioner_link &link, Words const &words, LineErrors const &errors ) {
+void device_beam( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.beam_clamp = words[ 1 ];
+    device.beam_shackle.name = words[ 3 ];
+    if( false == number_of( words[ 2 ], device.beam_reach ) || false == number_of( words[ 4 ], device.beam_shackle.length ) ) { Context.reader.report( "bad beam fitting" ); }
+}
+
+tensioner_link &clamp_link_of( tensioner_device &Device, std::string_view const Keyword ) {
+    if( Keyword == "messenger_clamp" ) { return Device.messenger_clamp; }
+    if( Keyword == "contact_clamp" ) { return Device.contact_clamp; }
+    if( Keyword == "contact_clamp_old" ) { return Device.contact_clamp_old; }
+    return Device.equalizer;
+}
+
+void device_clamp( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    auto const &keyword { words[ 0 ] };
+    auto &link { clamp_link_of( device, keyword ) };
     link.name = words[ 1 ];
-    if( false == number_of( words[ 2 ], link.length ) ) { errors.report( "bad length \"" + words[ 2 ] + "\"" ); }
+    if( false == number_of( words[ 2 ], link.length ) ) { Context.reader.report( "bad length \"" + words[ 2 ] + "\"" ); }
+    if( keyword == "equalizer" && words.size() >= 5 && words[ 3 ] == "spread" ) { number_of( words[ 4 ], device.equalizer_spread ); }
 }
 
-void parseMessengerClamp( tensioner_device &device, Words const &words, LineErrors const &errors ) { parseClamp( device.messenger_clamp, words, errors ); }
-
-void parseContactClamp( tensioner_device &device, Words const &words, LineErrors const &errors ) { parseClamp( device.contact_clamp, words, errors ); }
-
-void parseContactClampOld( tensioner_device &device, Words const &words, LineErrors const &errors ) { parseClamp( device.contact_clamp_old, words, errors ); }
-
-void parseEqualizer( tensioner_device &device, Words const &words, LineErrors const &errors ) {
-    parseClamp( device.equalizer, words, errors );
-    if( words.size() >= 5 && words[ 3 ] == "spread" ) { number_of( words[ 4 ], device.equalizer_spread ); }
-}
-
-// safety <ramię przy rolce stałej> <ramię przy ruchomej> <rozstaw otworów> <odsunięcie w bok>
-void parseSafety( tensioner_device &device, Words const &words, LineErrors const & ) {
+void device_safety( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    // safety <ramię przy rolce stałej> <ramię przy ruchomej> <rozstaw otworów> <odsunięcie w bok>
     device.safety_fixed = words[ 1 ];
     device.safety_moving = words[ 2 ];
     number_of( words[ 3 ], device.safety_arm );
     number_of( words[ 4 ], device.safety_offset );
 }
 
-void parseSafetySeries( tensioner_device &device, Words const &words, LineErrors const & ) {
+void device_safety_series( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
     device.series_arm_fixed = words[ 1 ];
     device.series_arm_moving = words[ 2 ];
     device.series_bar = words[ 3 ];
@@ -392,272 +515,239 @@ void parseSafetySeries( tensioner_device &device, Words const &words, LineErrors
     number_of( words[ 6 ], device.safety_offset );
 }
 
-void parseTitle( tensioner_device &device, Words const &words, LineErrors const & ) {
+void device_title( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
     device.title.clear();
     for( std::size_t k = 1; k < words.size(); ++k ) { device.title += ( k > 1 ? " " : "" ) + words[ k ]; }
 }
 
-bool isWeight( std::vector<tensioner_weight> const &weights, std::string const &name ) {
-    return std::ranges::any_of( weights, [ &name ]( tensioner_weight const &weight ) { return weight.name == name; } );
-}
-
-// stos typu sieci od pozycji at: pary "ciężar liczba", dopóki słowo jest ciężarem z katalogu
-void parseTypeStack( tensioner_type &type, Words const &words, std::size_t &at, std::vector<tensioner_weight> const &weights, LineErrors const &errors ) {
-    while( at + 1 < words.size() && isWeight( weights, words[ at ] ) ) {
+// "stack <ciężar> <liczba>...": pary, dopóki słowo jest nazwą zdefiniowanego ciężaru
+void type_stack( device_context const &Context, tensioner_type &Type, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto const &weights { Context.weights };
+    while( K + 1 < words.size() && weights.end() != std::ranges::find_if( weights, [ & ]( tensioner_weight const &W ) { return W.name == words[ K ]; } ) ) {
         double count;
-        if( false == number_of( words[ at + 1 ], count ) ) { errors.report( "bad count \"" + words[ at + 1 ] + "\"" ); return; }
-        type.stack.emplace_back( words[ at ], static_cast<int>( count ) );
-        at += 2;
+        if( false == number_of( words[ K + 1 ], count ) ) { Context.reader.report( "bad count \"" + words[ K + 1 ] + "\"" ); break; }
+        Type.stack.emplace_back( words[ K ], static_cast<int>( count ) );
+        K += 2;
     }
 }
 
-// jedno słowo kluczowe wpisu "type" na pozycji at, przesuwa at za jego wartości; false przy nieznanym
-bool parseTypeOption( tensioner_type &type, Words const &words, std::size_t &at, std::vector<tensioner_weight> const &weights, LineErrors const &errors ) {
-    auto const &key { words[ at++ ] };
-    if( key == "stack" ) { parseTypeStack( type, words, at, weights, errors ); return true; }
-    if( key == "lever" && at + 2 < words.size() ) {
-        type.messenger_hole = words[ at++ ];
-        type.contact_hole = words[ at++ ];
-        type.axis_hole = words[ at++ ];
+// słowo opisu typu od K; false - nieznane, dalsze słowa nie są czytane
+bool type_key( device_context const &Context, tensioner_type &Type, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto const &key { words[ K++ ] };
+    if( key == "stack" ) { type_stack( Context, Type, K ); return true; }
+    if( key == "lever" && K + 2 < words.size() ) {
+        Type.messenger_hole = words[ K++ ];
+        Type.contact_hole = words[ K++ ];
+        Type.axis_hole = words[ K++ ];
         return true;
     }
-    if( key == "second" && at + 2 < words.size() ) {
-        type.second_messenger_hole = words[ at++ ];
-        type.second_contact_hole = words[ at++ ];
-        type.second_axis_hole = words[ at++ ];
+    if( key == "second" && K + 2 < words.size() ) {
+        Type.second_messenger_hole = words[ K++ ];
+        Type.second_contact_hole = words[ K++ ];
+        Type.second_axis_hole = words[ K++ ];
         return true;
     }
-    if( key == "rod" && at < words.size() ) { type.rod = words[ at++ ]; return true; }
-    if( key == "clamp" && at < words.size() ) { type.messenger_clamp = words[ at++ ]; return true; }
-    errors.report( "type " + words[ 1 ] + ": unknown keyword \"" + key + "\" (a weight has to be defined before the device)" );
+    if( key == "rod" && K < words.size() ) { Type.rod = words[ K++ ]; return true; }
+    if( key == "clamp" && K < words.size() ) { Type.messenger_clamp = words[ K++ ]; return true; }
+    Context.reader.report( "type " + words[ 1 ] + ": unknown keyword \"" + key + "\" (a weight has to be defined before the device)" );
     return false;
 }
 
-void parseType( tensioner_device &device, Words const &words, std::vector<tensioner_weight> const &weights, LineErrors const &errors ) {
+void device_type( device_context &Context ) {
+    auto const &words { Context.words };
     tensioner_type type;
     double code;
-    if( false == number_of( words[ 1 ], code ) ) { errors.report( "bad type \"" + words[ 1 ] + "\"" ); return; }
+    if( false == number_of( words[ 1 ], code ) ) { Context.reader.report( "bad type \"" + words[ 1 ] + "\"" ); return; }
     type.code = static_cast<int>( code );
-    auto known { true };
-    std::size_t k { 2 };
-    while( known && k < words.size() ) { known = parseTypeOption( type, words, k, weights, errors ); }
-    device.types.push_back( type );
+    for( std::size_t k = 2; k < words.size(); ) {
+        if( false == type_key( Context, type, k ) ) { break; }
+    }
+    Context.device.types.push_back( type );
 }
 
-// łańcuchy części urządzenia: słowo kluczowe i lista, do której wiersz dopisuje pary "część długość"
-struct ChainKeyword {
-    std::string_view word;
-    std::vector<tensioner_link> tensioner_device::*links;
-};
-
-constexpr std::array chainKeywords {
-    ChainKeyword { "mount", &tensioner_device::mount },
-    ChainKeyword { "holder", &tensioner_device::holder },
-    ChainKeyword { "hanger", &tensioner_device::hanger },
-    ChainKeyword { "messenger", &tensioner_device::messenger },
-    ChainKeyword { "contact", &tensioner_device::contact },
-    ChainKeyword { "cascade", &tensioner_device::cascade },
-    ChainKeyword { "messenger_each", &tensioner_device::messenger_each },
-    ChainKeyword { "contact_each", &tensioner_device::contact_each },
-    ChainKeyword { "messenger2", &tensioner_device::messenger2 },
-    ChainKeyword { "messenger_old", &tensioner_device::messenger_old },
-    ChainKeyword { "contact_old", &tensioner_device::contact_old } };
-
-ChainKeyword const *chainKeywordOf( std::string_view const word ) {
-    auto const found { std::ranges::find( chainKeywords, word, &ChainKeyword::word ) };
-    return found != chainKeywords.end() ? std::to_address( found ) : nullptr;
-}
-
-// pozostałe wpisy urządzenia: słowo kluczowe, najmniejsza liczba słów wiersza i funkcja, która go czyta
-struct DeviceKeyword {
-    std::string_view word;
+// słowo kluczowe urządzenia, najmniejsza liczba słów jego wiersza i to, co je czyta
+struct device_key {
+    std::string_view name;
     std::size_t words;
-    void ( *parse )( tensioner_device &, Words const &, LineErrors const & );
+    void ( *read )( device_context & );
 };
 
-constexpr std::array deviceKeywords {
-    DeviceKeyword { "series", 4, parseSeries },
-    DeviceKeyword { "messenger_equalizer", 3, parseMessengerEqualizer },
-    DeviceKeyword { "only", 2, parseOnly },
-    DeviceKeyword { "split", 3, parseSplit },
-    DeviceKeyword { "frame", 5, parseFrame },
-    DeviceKeyword { "guide", 3, parseGuide },
-    DeviceKeyword { "brackets", 2, parseBrackets },
-    DeviceKeyword { "pivot", 3, parsePivot },
-    DeviceKeyword { "ring", 3, parseRing },
-    DeviceKeyword { "messenger_clamp", 3, parseMessengerClamp },
-    DeviceKeyword { "contact_clamp", 3, parseContactClamp },
-    DeviceKeyword { "contact_clamp_old", 3, parseContactClampOld },
-    DeviceKeyword { "equalizer", 3, parseEqualizer },
-    DeviceKeyword { "safety", 5, parseSafety },
-    DeviceKeyword { "safety_series", 7, parseSafetySeries },
-    DeviceKeyword { "title", 2, parseTitle } };
+constexpr auto kDeviceKeys { std::to_array<device_key>( {
+    { "mount", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.mount ); } },
+    { "holder", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.holder ); } },
+    { "hanger", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.hanger ); } },
+    { "messenger", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.messenger ); } },
+    { "contact", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.contact ); } },
+    { "cascade", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.cascade ); } },
+    { "series", 4, device_series },
+    { "messenger_each", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.messenger_each ); } },
+    { "contact_each", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.contact_each ); } },
+    { "messenger_equalizer", 3, device_messenger_equalizer },
+    { "only", 2, device_only },
+    { "split", 3, device_split },
+    { "frame", 5, device_frame },
+    { "messenger2", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.messenger2 ); } },
+    { "guide", 3, device_guide },
+    { "brackets", 2, device_brackets },
+    { "old_guide", 3, device_old_guide },
+    { "ring_brackets", 2, device_ring_brackets },
+    { "pivot", 3, device_pivot },
+    { "ring", 3, device_ring },
+    { "messenger_old", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.messenger_old ); } },
+    { "contact_old", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.contact_old ); } },
+    { "beam", 5, device_beam },
+    { "messenger_clamp", 3, device_clamp },
+    { "contact_clamp", 3, device_clamp },
+    { "contact_clamp_old", 3, device_clamp },
+    { "equalizer", 3, device_clamp },
+    { "safety", 5, device_safety },
+    { "safety_series", 7, device_safety_series },
+    { "title", 2, device_title },
+    { "type", 2, device_type },
+} ) };
 
-// wpis urządzenia o tym słowie kluczowym, gdy wiersz ma dość słów; nullptr dla nieznanego albo za krótkiego
-DeviceKeyword const *deviceKeywordOf( std::string_view const word, std::size_t const count ) {
-    auto const found { std::ranges::find_if( deviceKeywords, [ word, count ]( DeviceKeyword const &entry ) { return entry.word == word && count >= entry.words; } ) };
-    return found != deviceKeywords.end() ? std::to_address( found ) : nullptr;
+// wiersz urządzenia; false - koniec urządzenia (enddevice)
+bool device_line( device_context &Context ) {
+    auto const &keyword { Context.words[ 0 ] };
+    if( keyword == "enddevice" ) { return false; }
+    if( auto const found { std::ranges::find( kDeviceKeys, std::string_view { keyword }, &device_key::name ) }; found != kDeviceKeys.end() && Context.words.size() >= found->words ) { found->read( Context ); }
+    else { Context.reader.report( "unknown keyword \"" + keyword + "\" in a device" ); }
+    return true;
 }
 
-// wpisy poza tablicą i urządzeniem
-
-void parseNetwork( Words const &words, std::map<std::string, int, std::less<>> &networks, LineErrors const &errors ) {
-    double code;
-    if( false == number_of( words[ 3 ], code ) ) { errors.report( "bad network code \"" + words[ 3 ] + "\"" ); return; }
-    networks[ words[ 1 ] ] = static_cast<int>( code );
+// wiersz "device <nazwa> <klucz> <wartość>..."
+void device_kind( catalog_reader const &Reader, tensioner_device &Device, std::string const &Value ) {
+    if( Value == "fixed" ) { Device.fixed = true; }
+    else if( Value == "split" ) { Device.split = true; }
+    else if( Value != "weights" ) { Reader.report( "device " + Device.name + ": unknown kind \"" + Value + "\"" ); }
 }
 
-// wpis "table" w trakcie czytania: tablica i przesunięcia wartości tablicy wziętej z innej
-struct TableEntry {
-    tensioner_table table;
-    double shiftB { 0.0 };
-    double shiftS { 0.0 };
-    bool derived { false };
-};
+void device_header( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_device &Device ) {
+    std::size_t k { 2 };
+    while( k + 1 < Words.size() ) {
+        auto const &key { Words[ k ] };
+        auto const &value { Words[ k + 1 ] };
+        if( key == "table" ) { Device.table = value; }
+        else if( key == "pulley" ) { Device.pulley = value; }
+        else if( key == "lever" ) { Device.lever = value; }
+        else if( key == "lever2" ) { Device.lever2 = value; }
+        else if( key == "rod" ) { Device.rod = value; }
+        else if( key == "kind" ) { device_kind( Reader, Device, value ); }
+        else if( key == "rope" ) { Device.rope = value; }
+        else if( key == "rope_diameter" ) { number_of( value, Device.rope_diameter ); }
+        else if( key == "rope_eye" && k + 2 < Words.size() ) { Device.rope_eye = value; number_of( Words[ k + 2 ], Device.rope_eye_length ); ++k; }
+        else if( key == "rope_spacer" && k + 2 < Words.size() ) { Device.rope_spacer = value; number_of( Words[ k + 2 ], Device.rope_spacer_length ); ++k; }
+        else { Reader.report( "device " + Device.name + ": unknown keyword \"" + key + "\"" ); }
+        k += 2;
+    }
+}
 
 // "formula <bn> <sn> <tn> <alfa>": cztery liczby
-void parseTableFormula( tensioner_table &table, Words const &words, std::size_t const k, LineErrors const &errors ) {
-    if( k + 4 < words.size() && number_of( words[ k + 1 ], table.bn ) && number_of( words[ k + 2 ], table.sn )
-     && number_of( words[ k + 3 ], table.tn ) && number_of( words[ k + 4 ], table.alpha ) ) { table.formula = true; }
-    else { errors.report( "table " + table.name + ": formula needs bn sn tn alpha" ); }
+void table_formula( catalog_reader const &Reader, std::vector<std::string> const &Words, std::size_t const K, tensioner_table &Entry ) {
+    if( K + 4 < Words.size() && number_of( Words[ K + 1 ], Entry.bn ) && number_of( Words[ K + 2 ], Entry.sn )
+     && number_of( Words[ K + 3 ], Entry.tn ) && number_of( Words[ K + 4 ], Entry.alpha ) ) { Entry.formula = true; }
+    else { Reader.report( "table " + Entry.name + ": formula needs bn sn tn alpha" ); }
 }
 
-void copyBaseTable( tensioner_table &table, tensioner_table const *base, std::string const &name, LineErrors const &errors ) {
-    if( base == nullptr ) { errors.report( "table " + table.name + ": no base table " + name + " before it" ); return; }
-    table.temperatures = base->temperatures;
-    table.distances = base->distances;
-    table.b = base->b;
-    table.s = base->s;
-    table.formula = base->formula;
-    table.bn = base->bn;
-    table.sn = base->sn;
-    table.tn = base->tn;
-    table.alpha = base->alpha;
+// "base <inna>": wartości innej, wcześniejszej tablicy
+void table_base( catalog_reader const &Reader, std::vector<std::string> const &Words, std::size_t const K, tensioner_catalog const &Catalog, tensioner_table &Entry ) {
+    auto const *base { Catalog.table( Words[ K + 1 ] ) };
+    if( base == nullptr ) { Reader.report( "table " + Entry.name + ": no base table " + Words[ K + 1 ] + " before it" ); return; }
+    Entry.temperatures = base->temperatures;
+    Entry.distances = base->distances;
+    Entry.b = base->b;
+    Entry.s = base->s;
+    Entry.formula = base->formula;
+    Entry.bn = base->bn;
+    Entry.sn = base->sn;
+    Entry.tn = base->tn;
+    Entry.alpha = base->alpha;
 }
 
-// jedno słowo kluczowe wpisu "table" z wartością, na pozycji k; zwraca, o ile słów dalej jest następne
-std::size_t parseTableOption( TableEntry &entry, Words const &words, std::size_t const k, tensioner_catalog const &catalog, LineErrors const &errors ) {
-    auto &table { entry.table };
-    if( words[ k ] == "height" ) { number_of( words[ k + 1 ], table.height ); }
-    else if( words[ k ] == "rod" ) { number_of( words[ k + 1 ], table.rod ); }
-    else if( words[ k ] == "shift_b" ) { number_of( words[ k + 1 ], entry.shiftB ); }
-    else if( words[ k ] == "shift_s" ) { number_of( words[ k + 1 ], entry.shiftS ); }
-    else if( words[ k ] == "formula" ) {
-        parseTableFormula( table, words, k, errors );
-        return 5; // słowo i cztery liczby
-    }
-    else if( words[ k ] == "base" ) {
-        entry.derived = true;
-        copyBaseTable( table, catalog.table( words[ k + 1 ] ), words[ k + 1 ], errors );
-    }
-    else { errors.report( "table " + table.name + ": unknown keyword \"" + words[ k ] + "\"" ); }
-    return 2;
+void table_shift( tensioner_table &Entry, double const ShiftB, double const ShiftS ) {
+    for( auto &row : Entry.b ) { for( auto &value : row ) { value += ShiftB; } }
+    for( auto &row : Entry.s ) { for( auto &value : row ) { value += ShiftS; } }
+    Entry.bn += ShiftB;
+    Entry.sn += ShiftS;
 }
 
-void shiftRows( std::vector<std::vector<double>> &rows, double const shift ) {
-    for( auto &row : rows ) { for( auto &value : row ) { value += shift; } }
-}
-
-// "table <nazwa> base <inna> shift_b <m> shift_s <m> ..." - jednowierszowa, wartości innej tablicy przesunięte
-// o stałą (tablice 0011-6/-7/-8 różnią się od 0011-1 tylko położeniem nominalnym)
-// zwraca true, gdy za wpisem idą wiersze tablicy
-bool parseTable( Words const &words, tensioner_catalog const &catalog, std::vector<tensioner_table> &tables, LineErrors const &errors ) {
-    TableEntry entry;
-    entry.table.name = words[ 1 ];
+// wiersz "table <nazwa> ..."; true dla tablicy pochodnej, bez własnych wierszy
+bool catalog_table( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_catalog const &Catalog, tensioner_table &Entry ) {
+    // "table <nazwa> base <inna> shift_b <m> shift_s <m> ..." - jednowierszowa, wartości innej tablicy przesunięte
+    // o stałą (tablice 0011-6/-7/-8 różnią się od 0011-1 tylko położeniem nominalnym)
+    Entry.name = Words[ 1 ];
+    double shiftb { 0.0 };
+    double shifts { 0.0 };
+    auto derived { false };
     std::size_t k { 2 };
-    while( k + 1 < words.size() ) { k += parseTableOption( entry, words, k, catalog, errors ); }
-    if( entry.derived ) {
-        shiftRows( entry.table.b, entry.shiftB );
-        shiftRows( entry.table.s, entry.shiftS );
-        entry.table.bn += entry.shiftB;
-        entry.table.sn += entry.shiftS;
-    }
-    tables.push_back( entry.table );
-    return false == entry.derived;
-}
-
-void parseWeight( Words const &words, std::vector<tensioner_weight> &weights, LineErrors const &errors ) {
-    tensioner_weight weight;
-    weight.name = words[ 1 ];
-    for( std::size_t k = 2; k + 1 < words.size(); k += 2 ) {
-        if( words[ k ] == "height" ) { number_of( words[ k + 1 ], weight.height ); }
-        else if( words[ k ] == "mass" ) { number_of( words[ k + 1 ], weight.mass ); }
-        else if( words[ k ] == "turn" ) { number_of( words[ k + 1 ], weight.turn ); }
-        else if( words[ k ] == "model" ) { weight.model = words[ k + 1 ]; }
-        else if( words[ k ] == "offset" ) { double value { 0.0 }; number_of( words[ k + 1 ], value ); weight.offset = static_cast<int>( value ); }
-        else { errors.report( "weight " + weight.name + ": unknown keyword \"" + words[ k ] + "\"" ); }
-    }
-    weights.push_back( weight );
-}
-
-void parsePulley( Words const &words, std::vector<tensioner_pulley> &pulleys, LineErrors const &errors ) {
-    tensioner_pulley pulley;
-    pulley.name = words[ 1 ];
-    for( std::size_t k = 2; k + 1 < words.size(); k += 2 ) {
-        double value { 0.0 };
-        number_of( words[ k + 1 ], value );
-        if( words[ k ] == "diameter" ) { pulley.diameter = value; }
-        else if( words[ k ] == "width" ) { pulley.width = value; }
-        else if( words[ k ] == "grooves" ) { pulley.grooves = static_cast<int>( value ); }
-        else if( words[ k ] == "sheave" ) { pulley.sheave = words[ k + 1 ]; }
-        else { errors.report( "pulley " + pulley.name + ": unknown keyword \"" + words[ k ] + "\"" ); }
-    }
-    pulleys.push_back( pulley );
-}
-
-void parseLever( Words const &words, std::vector<tensioner_lever> &levers, LineErrors const &errors ) {
-    tensioner_lever lever;
-    lever.name = words[ 1 ];
-    for( std::size_t k = 2; k < words.size(); ) {
-        if( words[ k ] == "hole" && k + 3 < words.size() ) {
-            double along;
-            if( double aside; number_of( words[ k + 2 ], along ) && number_of( words[ k + 3 ], aside ) ) { lever.holes[ words[ k + 1 ] ] = { along, aside }; }
-            else { errors.report( "lever " + lever.name + ": bad hole \"" + words[ k + 1 ] + "\"" ); }
-            k += 4;
+    while( k + 1 < Words.size() ) {
+        if( auto const &key { Words[ k ] }; key == "height" ) { number_of( Words[ k + 1 ], Entry.height ); }
+        else if( key == "rod" ) { number_of( Words[ k + 1 ], Entry.rod ); }
+        else if( key == "shift_b" ) { number_of( Words[ k + 1 ], shiftb ); }
+        else if( key == "shift_s" ) { number_of( Words[ k + 1 ], shifts ); }
+        else if( key == "formula" ) {
+            table_formula( Reader, Words, k, Entry );
+            k += 3; // pętla doda jeszcze 2
         }
-        else { errors.report( "lever " + lever.name + ": unknown keyword \"" + words[ k ] + "\"" ); break; }
+        else if( key == "base" ) {
+            derived = true;
+            table_base( Reader, Words, k, Catalog, Entry );
+        }
+        else { Reader.report( "table " + Entry.name + ": unknown keyword \"" + key + "\"" ); }
+        k += 2;
     }
-    levers.push_back( lever );
+    if( derived ) { table_shift( Entry, shiftb, shifts ); }
+    return derived;
 }
 
-void parsePart( Words const &words, std::map<std::string, double, std::less<>> &lengths, LineErrors const &errors ) {
-    if( double value; number_of( words[ 3 ], value ) ) { lengths[ words[ 1 ] ] = value; }
-    else { errors.report( "part " + words[ 1 ] + ": bad length" ); }
+tensioner_weight catalog_weight( catalog_reader const &Reader, std::vector<std::string> const &Words ) {
+    tensioner_weight weight;
+    weight.name = Words[ 1 ];
+    for( std::size_t k = 2; k + 1 < Words.size(); k += 2 ) {
+        if( Words[ k ] == "height" ) { number_of( Words[ k + 1 ], weight.height ); }
+        else if( Words[ k ] == "mass" ) { number_of( Words[ k + 1 ], weight.mass ); }
+        else if( Words[ k ] == "turn" ) { number_of( Words[ k + 1 ], weight.turn ); }
+        else if( Words[ k ] == "model" ) { weight.model = Words[ k + 1 ]; }
+        else if( Words[ k ] == "offset" ) { double value { 0.0 }; number_of( Words[ k + 1 ], value ); weight.offset = static_cast<int>( value ); }
+        else { Reader.report( "weight " + weight.name + ": unknown keyword \"" + Words[ k ] + "\"" ); }
+    }
+    return weight;
 }
 
-void parseDeviceKind( tensioner_device &device, std::string const &value, LineErrors const &errors ) {
-    if( value == "fixed" ) { device.fixed = true; }
-    else if( value == "split" ) { device.split = true; }
-    else if( value != "weights" ) { errors.report( "device " + device.name + ": unknown kind \"" + value + "\"" ); }
+tensioner_pulley catalog_pulley( catalog_reader const &Reader, std::vector<std::string> const &Words ) {
+    tensioner_pulley pulley;
+    pulley.name = Words[ 1 ];
+    for( std::size_t k = 2; k + 1 < Words.size(); k += 2 ) {
+        double value { 0.0 };
+        number_of( Words[ k + 1 ], value );
+        if( Words[ k ] == "diameter" ) { pulley.diameter = value; }
+        else if( Words[ k ] == "width" ) { pulley.width = value; }
+        else if( Words[ k ] == "grooves" ) { pulley.grooves = static_cast<int>( value ); }
+        else if( Words[ k ] == "sheave" ) { pulley.sheave = Words[ k + 1 ]; }
+        else { Reader.report( "pulley " + pulley.name + ": unknown keyword \"" + Words[ k ] + "\"" ); }
+    }
+    return pulley;
 }
 
-// jedno słowo kluczowe wpisu "device" z wartością, na pozycji k; zwraca, o ile słów dalej jest następne
-std::size_t parseDeviceOption( tensioner_device &device, Words const &words, std::size_t const k, LineErrors const &errors ) {
-    auto const &key { words[ k ] };
-    auto const &value { words[ k + 1 ] };
-    if( key == "table" ) { device.table = value; }
-    else if( key == "pulley" ) { device.pulley = value; }
-    else if( key == "lever" ) { device.lever = value; }
-    else if( key == "lever2" ) { device.lever2 = value; }
-    else if( key == "rod" ) { device.rod = value; }
-    else if( key == "kind" ) { parseDeviceKind( device, value, errors ); }
-    else if( key == "rope" ) { device.rope = value; }
-    else if( key == "rope_diameter" ) { number_of( value, device.rope_diameter ); }
-    else if( key == "rope_eye" && k + 2 < words.size() ) { device.rope_eye = value; number_of( words[ k + 2 ], device.rope_eye_length ); return 3; }
-    else if( key == "rope_spacer" && k + 2 < words.size() ) { device.rope_spacer = value; number_of( words[ k + 2 ], device.rope_spacer_length ); return 3; }
-    else { errors.report( "device " + device.name + ": unknown keyword \"" + key + "\"" ); }
-    return 2;
+tensioner_lever catalog_lever( catalog_reader const &Reader, std::vector<std::string> const &Words ) {
+    tensioner_lever lever;
+    lever.name = Words[ 1 ];
+    for( std::size_t k = 2; k < Words.size(); ) {
+        if( Words[ k ] != "hole" || k + 3 >= Words.size() ) { Reader.report( "lever " + lever.name + ": unknown keyword \"" + Words[ k ] + "\"" ); break; }
+        double along;
+        if( double aside; number_of( Words[ k + 2 ], along ) && number_of( Words[ k + 3 ], aside ) ) { lever.holes[ Words[ k + 1 ] ] = { along, aside }; }
+        else { Reader.report( "lever " + lever.name + ": bad hole \"" + Words[ k + 1 ] + "\"" ); }
+        k += 4;
+    }
+    return lever;
 }
 
-void parseDevice( tensioner_device &device, Words const &words, LineErrors const &errors ) {
-    device.name = words[ 1 ];
-    std::size_t k { 2 };
-    while( k + 1 < words.size() ) { k += parseDeviceOption( device, words, k, errors ); }
-}
-
-// katalog w trakcie czytania: jego listy, do których dopisują wiersze, i otwarta tablica albo otwarte urządzenie
-struct CatalogParser {
-    tensioner_catalog const &catalog;
+// listy katalogu, do których trafiają wpisy spoza tablic i urządzeń
+struct catalog_lists {
     std::vector<tensioner_table> &tables;
     std::vector<tensioner_weight> &weights;
     std::vector<tensioner_pulley> &pulleys;
@@ -665,77 +755,79 @@ struct CatalogParser {
     std::vector<tensioner_device> &devices;
     std::map<std::string, double, std::less<>> &lengths;
     std::map<std::string, int, std::less<>> &networks;
-    LineErrors errors;
-    tensioner_table *table { nullptr };
-    tensioner_device *device { nullptr };
-
-    // tablica montażowa
-    void tableLine( Words const &words ) {
-        auto const &keyword { words[ 0 ] };
-        if( keyword == "endtable" ) {
-            checkTableRows( *table, errors );
-            table = nullptr;
-            return;
-        }
-        if( keyword == "temperatures" ) { parseTemperatures( *table, words, errors ); return; }
-        if( keyword == "row" && words.size() > 2 ) { parseTableRow( *table, words, errors ); return; }
-        errors.report( "unknown keyword \"" + keyword + "\" in a table" );
-    }
-
-    // urządzenie
-    void deviceLine( Words const &words ) {
-        auto const &keyword { words[ 0 ] };
-        if( keyword == "enddevice" ) { device = nullptr; return; }
-        if( auto const *chain { chainKeywordOf( keyword ) }; chain != nullptr ) { parseLinks( words, 1, device->*( chain->links ), errors ); return; }
-        if( keyword == "type" && words.size() >= 2 ) { parseType( *device, words, weights, errors ); return; }
-        if( auto const *entry { deviceKeywordOf( keyword, words.size() ) }; entry != nullptr ) { entry->parse( *device, words, errors ); return; }
-        errors.report( "unknown keyword \"" + keyword + "\" in a device" );
-    }
-
-    void catalogLine( Words const &words ) {
-        auto const &keyword { words[ 0 ] };
-        auto const count { words.size() };
-        if( keyword == "network" && count >= 4 && words[ 2 ] == "as" ) { parseNetwork( words, networks, errors ); return; }
-        if( keyword == "table" && count >= 2 ) {
-            if( parseTable( words, catalog, tables, errors ) ) { table = &tables.back(); }
-            return;
-        }
-        if( keyword == "weight" && count >= 2 ) { parseWeight( words, weights, errors ); return; }
-        if( keyword == "pulley" && count >= 2 ) { parsePulley( words, pulleys, errors ); return; }
-        if( keyword == "lever" && count >= 2 ) { parseLever( words, levers, errors ); return; }
-        if( keyword == "part" && count >= 4 && words[ 2 ] == "length" ) { parsePart( words, lengths, errors ); return; }
-        if( keyword == "device" && count >= 2 ) {
-            devices.emplace_back();
-            device = &devices.back();
-            parseDevice( *device, words, errors );
-            return;
-        }
-        errors.report( "unknown keyword \"" + keyword + "\"" );
-    }
-
-    void parseLine( Words const &words ) {
-        if( table != nullptr ) { tableLine( words ); }
-        else if( device != nullptr ) { deviceLine( words ); }
-        else { catalogLine( words ); }
-    }
-
-    void finish() const {
-        if( table != nullptr ) { errors.report( "table " + table->name + " without endtable" ); }
-        if( device != nullptr ) { errors.report( "device " + device->name + " without enddevice" ); }
-    }
 };
+
+// wiersz poza tablicą i urządzeniem; Table i Device - otwarte nim tablica albo urządzenie
+void catalog_entry( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_catalog const &Catalog, catalog_lists &Lists, tensioner_table *&Table, tensioner_device *&Device ) {
+    auto const &keyword { Words[ 0 ] };
+    if( keyword == "network" && Words.size() >= 4 && Words[ 2 ] == "as" ) {
+        double code;
+        if( false == number_of( Words[ 3 ], code ) ) { Reader.report( "bad network code \"" + Words[ 3 ] + "\"" ); return; }
+        Lists.networks[ Words[ 1 ] ] = static_cast<int>( code );
+        return;
+    }
+    if( keyword == "table" && Words.size() >= 2 ) {
+        tensioner_table entry;
+        auto const derived { catalog_table( Reader, Words, Catalog, entry ) };
+        Lists.tables.push_back( entry );
+        if( false == derived ) { Table = &Lists.tables.back(); }
+        return;
+    }
+    if( keyword == "weight" && Words.size() >= 2 ) { Lists.weights.push_back( catalog_weight( Reader, Words ) ); return; }
+    if( keyword == "pulley" && Words.size() >= 2 ) { Lists.pulleys.push_back( catalog_pulley( Reader, Words ) ); return; }
+    if( keyword == "lever" && Words.size() >= 2 ) { Lists.levers.push_back( catalog_lever( Reader, Words ) ); return; }
+    if( keyword == "part" && Words.size() >= 4 && Words[ 2 ] == "length" ) {
+        if( double value; number_of( Words[ 3 ], value ) ) { Lists.lengths[ Words[ 1 ] ] = value; }
+        else { Reader.report( "part " + Words[ 1 ] + ": bad length" ); }
+        return;
+    }
+    if( keyword == "device" && Words.size() >= 2 ) {
+        Lists.devices.emplace_back();
+        Device = &Lists.devices.back();
+        Device->name = Words[ 1 ];
+        device_header( Reader, Words, *Device );
+        return;
+    }
+    Reader.report( "unknown keyword \"" + keyword + "\"" );
+}
 
 } // namespace
 
 void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors ) {
-    CatalogParser parser { *this, m_tables, m_weights, m_pulleys, m_levers, m_devices, m_lengths, m_networks, { Source, Errors } };
+    tensioner_table *table { nullptr };
+    tensioner_device *device { nullptr };
+    catalog_reader reader { Source, Errors };
+    catalog_lists lists { m_tables, m_weights, m_pulleys, m_levers, m_devices, m_lengths, m_networks };
     for( auto const &text : Lines ) {
-        ++parser.errors.number;
+        ++reader.number;
         auto const words { words_of( text ) };
         if( words.empty() ) { continue; }
-        parser.parseLine( words );
+        // tablica montażowa
+        if( table != nullptr ) {
+            if( false == table_line( reader, words, *table ) ) { table = nullptr; }
+            continue;
+        }
+        // urządzenie
+        if( device != nullptr ) {
+            if( device_context context { reader, words, *device, m_weights }; false == device_line( context ) ) { device = nullptr; }
+            continue;
+        }
+        catalog_entry( reader, words, *this, lists, table, device );
     }
-    parser.finish();
+    resolve_type_clamps();
+    if( table != nullptr ) {
+        reader.report( "table " + table->name + " without endtable" );
+        table_end( reader, *table );
+    }
+    if( device != nullptr ) { reader.report( "device " + device->name + " without enddevice" ); }
+}
+
+void tensioner_catalog::resolve_type_clamps() {
+    for( auto &device : m_devices ) {
+        for( auto &type : device.types ) {
+            if( auto const found { m_lengths.find( type.messenger_clamp ) }; found != m_lengths.end() ) { type.messenger_clamp_length = found->second; }
+        }
+    }
 }
 
 tensioner_table const *tensioner_catalog::table( std::string_view Name ) const {
@@ -761,6 +853,17 @@ tensioner_device::bracket_set const *tensioner_device::brackets_for( std::string
     return best;
 }
 
+tensioner_device::ring_bracket_set const *tensioner_device::ring_brackets_for( std::string const &Pole ) const {
+    ring_bracket_set const *best { nullptr };
+    std::size_t length { 0 };
+    for( auto const &set : ring_brackets ) {
+        for( auto const &pole : set.poles ) {
+            if( Pole.rfind( pole, 0 ) == 0 && ( best == nullptr || pole.size() > length ) ) { best = &set; length = pole.size(); }
+        }
+    }
+    return best;
+}
+
 tensioner_lever const *tensioner_catalog::lever( std::string_view Name ) const {
     for( auto const &entry : m_levers ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
@@ -770,6 +873,82 @@ int tensioner_catalog::code_for( std::string const &Symbol, int const Code ) con
     return ( found != m_networks.end() ? found->second : Code );
 }
 
+void tensioner_catalog::add_halves() {
+    std::vector<tensioner_device> wholes;
+    std::ranges::copy_if( m_devices, std::back_inserter( wholes ), []( tensioner_device const &Device ) {
+        return false == Device.fixed && false == Device.split && Device.only.empty() && Device.name.find( '-' ) == std::string::npos; } );
+    for( auto const &whole : wholes ) {
+        add_half( whole, true );
+        add_half( whole, false );
+    }
+}
+
+namespace {
+
+// stos na część naciągu Share: z góry ubywa ciężarów (wszystkie po 27 kg), na dole zostają te same
+void cut_stack( std::vector<std::pair<std::string, int>> &Stack, double const Share ) {
+    int total { 0 };
+    for( auto const &[ name, count ] : Stack ) { total += count; }
+    auto surplus { total - static_cast<int>( std::lround( Share * total ) ) };
+    while( surplus > 0 && false == Stack.empty() ) {
+        auto const taken { std::min( surplus, Stack.back().second ) };
+        Stack.back().second -= taken;
+        surplus -= taken;
+        if( Stack.back().second == 0 ) { Stack.pop_back(); }
+    }
+}
+
+} // namespace
+
+void tensioner_catalog::add_half( tensioner_device const &Whole, bool const Messenger ) {
+    auto half { Whole };
+    half.name += ( Messenger ? "-m" : "-c" );
+    half.title.clear();
+    half.only = ( Messenger ? "messenger" : "contact" );
+    if( device( half.name ) != nullptr ) { return; }    // jest w danych
+    half.types.clear();
+    auto const *lever { this->lever( Whole.lever ) };
+    for( auto type : Whole.types ) {
+        if( lever == nullptr || false == type.second_axis_hole.empty() ) { continue; }
+        auto const arm = [ lever, axis = lever->holes.find( type.axis_hole ) ]( std::string const &Hole ) {
+            auto const found { lever->holes.find( Hole ) };
+            return found == lever->holes.end() || axis == lever->holes.end() ? 0.0 : std::abs( found->second.first - axis->second.first );
+        };
+        auto const messenger { arm( type.messenger_hole ) };
+        auto const contact { arm( type.contact_hole ) };
+        if( messenger + contact < 1e-9 ) { continue; }
+        // dźwignia: naciąg na otworze odwrotnie do jego ramienia
+        cut_stack( type.stack, ( Messenger ? contact : messenger ) / ( messenger + contact ) );
+        half.types.push_back( type );
+    }
+    // sieci tylko z rozdzielonymi stosami: stosy połówek z ciężarami tej samej średnicy (pierścień), z ich prętem; dwie liny przez
+    // dźwignię albo wyrównywacz - osobne urządzenie ("-m-32", "-m-35"), dobiera się samo jak w 0482
+    std::vector<tensioner_device> variants;
+    for( auto const &split : m_devices ) {
+        if( split.only != half.only || split.fixed || split.frame.empty() || split.ring != Whole.ring ) { continue; }
+        auto variant { half };
+        auto const twin { false == split.messenger_equalizer.name.empty() };
+        if( twin ) {
+            variant.name += split.name.substr( split.name.rfind( '-' ) );
+            variant.types.clear();
+            variant.messenger = split.messenger;
+            variant.messenger_equalizer = split.messenger_equalizer;
+            variant.messenger_equalizer_z = split.messenger_equalizer_z;
+            variant.messenger_spread = split.messenger_spread;
+            variant.messenger_each = split.messenger_each;
+        }
+        auto &into { twin ? variant : half };
+        for( auto type : split.types ) {
+            if( std::ranges::any_of( into.types, [ &type ]( tensioner_type const &Known ) { return Known.code == type.code; } ) ) { continue; }
+            if( type.rod.empty() ) { type.rod = split.rod; }
+            into.types.push_back( type );
+        }
+        if( twin ) { variants.push_back( variant ); }
+    }
+    m_devices.push_back( half );
+    m_devices.insert( m_devices.end(), variants.begin(), variants.end() );
+}
+
 tensioner_device const *tensioner_catalog::device( std::string_view Name ) const {
     for( auto const &entry : m_devices ) { if( entry.name == Name ) { return &entry; } }
     return nullptr;
@@ -777,1137 +956,1161 @@ tensioner_device const *tensioner_catalog::device( std::string_view Name ) const
 
 namespace {
 
-using Hole = std::pair<double, double>;
-
-constexpr vec outward { 1.0, 0.0, 0.0 };
-constexpr vec downward { 0.0, 0.0, -1.0 };
-// urządzenie tylko liny albo tylko przewodów (kotwienie rozdzielone): bez dźwigni, wszystkie "otwory" w osi na końcu uchwytu
-constexpr Hole nowhere { 0.0, 0.0 };
-
-bool fail( tensioner_result &result, std::string const &text ) {
-    result.warnings.push_back( text );
-    return false;
+// długość uchwytu krańcowego liny nośnej: podmienionego przez typ sieci, gdy katalog ją zna, inaczej uchwytu urządzenia
+double messenger_clamp_length( tensioner_device const &Device, tensioner_type const &Type ) {
+    if( Type.messenger_clamp.empty() || Type.messenger_clamp_length <= 0.0 ) { return Device.messenger_clamp.length; }
+    return Type.messenger_clamp_length;
 }
 
-// ostrzeżenie, którego jeszcze nie ma
-void warnOnce( tensioner_result &result, std::string const &text ) {
-    if( std::ranges::find( result.warnings, text ) == result.warnings.end() ) { result.warnings.push_back( text ); }
-}
-
-void copyPoint( vec const &p, double *out ) { out[ 0 ] = p.x; out[ 1 ] = p.y; out[ 2 ] = p.z; }
-
-// obrót części o 180 stopni wokół jej długiej osi
-void turnAboutLongAxis( tensioner_placement &placement ) {
-    auto &r { placement.rotation };
-    for( auto const column : { 1, 2 } ) { for( int row = 0; row < 3; ++row ) { r[ row * 3 + column ] = -r[ row * 3 + column ]; } }
-}
-
-double lengthOf( std::vector<tensioner_link> const &links ) {
-    double total { 0.0 };
-    for( auto const &link : links ) { total += link.length; }
-    return total;
-}
-
-// kierunek łańcucha do ostatniego podwieszenia albo poziomo; tooShort: cel za blisko albo za konstrukcją
-vec aim( tensioner_input const &input, vec const &from, double const *target, bool &tooShort ) {
-    tooShort = false;
-    if( false == input.aimed ) { return outward; }
-    vec const to { target[ 0 ] - from.x, target[ 1 ] - from.y, target[ 2 ] - from.z };
-    if( to.x < 1.0 ) { tooShort = true; return outward; }
-    return unit( to );
-}
-
-// układ konstrukcji: obrócony o structure_angle wokół pionu przez zero (czoło); części konstrukcji liczone w nim, potem tu
-struct StructureFrame {
-    double angle;
-    double ca;
-    double sa;
-
-    explicit StructureFrame( double const turn ) : angle { turn }, ca { std::cos( turn ) }, sa { std::sin( turn ) } {}
-
-    vec onStructure( vec const &p ) const { return vec { ca * p.x - sa * p.y, sa * p.x + ca * p.y, p.z }; }
-    // części od from: z układu konstrukcji do układu urządzenia
-    void fix( std::vector<tensioner_placement> &parts, std::size_t const from ) const {
+// obrót układu konstrukcji względem urządzenia: o kąt wokół pionu przez zero (czoło); części konstrukcji liczone w nim, potem tu
+struct structure_frame {
+    explicit structure_frame( double const Angle ) : angle( Angle ), ca( std::cos( Angle ) ), sa( std::sin( Angle ) ) {}
+    vec at( vec const &P ) const { return vec { ca * P.x - sa * P.y, sa * P.x + ca * P.y, P.z }; }
+    // części od numeru From z układu konstrukcji do układu urządzenia
+    void turn( tensioner_result &Result, std::size_t const From ) const {
         if( angle == 0.0 ) { return; }
-        for( auto k { from }; k < parts.size(); ++k ) {
-            auto &part { parts[ k ] };
-            auto const at { onStructure( vec { part.position[ 0 ], part.position[ 1 ], part.position[ 2 ] } ) };
-            part.position[ 0 ] = at.x; part.position[ 1 ] = at.y; part.position[ 2 ] = at.z;
-            for( int column = 0; column < 3; ++column ) {
-                auto const axis { onStructure( vec { part.rotation[ column ], part.rotation[ 3 + column ], part.rotation[ 6 + column ] } ) };
-                part.rotation[ column ] = axis.x; part.rotation[ 3 + column ] = axis.y; part.rotation[ 6 + column ] = axis.z;
+        for( auto k { From }; k < Result.parts.size(); ++k ) {
+            auto &part { Result.parts[ k ] };
+            auto const p { at( vec { part.position[ 0 ], part.position[ 1 ], part.position[ 2 ] } ) };
+            part.position[ 0 ] = p.x; part.position[ 1 ] = p.y; part.position[ 2 ] = p.z;
+            for( int c = 0; c < 3; ++c ) {
+                auto const q { at( vec { part.rotation[ c ], part.rotation[ 3 + c ], part.rotation[ 6 + c ] } ) };
+                part.rotation[ c ] = q.x; part.rotation[ 3 + c ] = q.y; part.rotation[ 6 + c ] = q.z;
             }
         }
     }
+    double angle;
+    double ca;
+    double sa;
 };
 
-// konstrukcja, na której wisi urządzenie: jej układ i uchwyty, oraz cel łańcuchów do drutów
-struct Mounting {
-    tensioner_input const &input;
-    tensioner_result &result;
-    // uchwyty do konstrukcji: 4450 zaczyna się w otworach uchwytów, hole_out przed czołem
-    tensioner_device::bracket_set const *brackets;
-    double pivotx;
-    StructureFrame frame;
-    bool warned { false };
+void copy_point( vec const &P, double *Out ) { Out[ 0 ] = P.x; Out[ 1 ] = P.y; Out[ 2 ] = P.z; }
 
-    // przód: -X modelu przed czoło (obrót o 180 stopni wokół pionu); upside: do góry nogami (otwór nad zerem)
-    void front( std::string const &role, std::string const &part, vec const &at, bool const upside ) const {
-        if( part.empty() ) { return; }
-        auto placement { placed( role, part, at ) };
-        if( upside ) { set_rotation( placement, vec { -1.0, 0.0, 0.0 }, vec { 0.0, 1.0, 0.0 }, vec { 0.0, 0.0, -1.0 } ); }
-        else { set_rotation( placement, vec { -1.0, 0.0, 0.0 }, vec { 0.0, -1.0, 0.0 }, vec { 0.0, 0.0, 1.0 } ); }
-        result.parts.push_back( placement );
-    }
-    // tył: na tylnej ścianie konstrukcji, -X modelu na zewnątrz (w -X urządzenia)
-    void back( std::string const &role, std::string const &part, vec const &at, bool const upside ) const {
-        if( part.empty() || brackets == nullptr ) { return; }
-        auto const depth { input.depth ? input.depth( at.z ) : 0.0 };
-        if( depth <= 0.0 ) { return; }
-        auto placement { placed( role, part, vec { -depth, at.y, at.z } ) };
-        if( upside ) { set_rotation( placement, vec { 1.0, 0.0, 0.0 }, vec { 0.0, -1.0, 0.0 }, vec { 0.0, 0.0, -1.0 } ); }
-        result.parts.push_back( placement );
-        if( depth > brackets->bolt + 1e-6 ) { warnOnce( result, "the bracket bolts are shorter than the structure is deep" ); }
-    }
-    // łańcuchy do drutów: w stronę ostatniego podwieszenia (gdy podane), inaczej poziomo
-    vec aimed( vec const &from, double const *target ) {
-        bool tooShort { false };
-        auto const way { aim( input, from, target, tooShort ) };
-        if( tooShort && false == warned ) {
-            result.warnings.emplace_back( "the last suspension is behind or too close to the anchor, the wires are pulled level" );
-            warned = true;
-        }
-        return way;
-    }
-};
-
-Mounting mountingOf( tensioner_device const &device, tensioner_input const &input, tensioner_result &result ) {
-    auto const *brackets { input.pole.empty() ? nullptr : device.brackets_for( input.pole ) };
-    return { input, result, brackets, brackets != nullptr ? brackets->hole_out : 0.0, StructureFrame { input.structure_angle } };
+// uwaga o tej samej treści tylko raz
+void warn_once( tensioner_result &Result, std::string const &Text ) {
+    if( std::ranges::find( Result.warnings, Text ) == Result.warnings.end() ) { Result.warnings.push_back( Text ); }
 }
 
-// jeden łańcuch kotwienia stałego: od przegubu do liny albo do przewodów
-struct FixedWires {
-    std::string role;
-    double height;
-    double const *target;
-    std::vector<tensioner_link> const &links;
-    tensioner_link const &equalizer;
-    int count;
-    double spread;
-    std::vector<tensioner_link> const &each;
-    tensioner_link const &clamp;
-    bool vertical;
-};
-
-// uchwyt pary wokół przegubu: górny wprost, dolny (upside) odwrócony, z tyłem po drugiej stronie konstrukcji
-void fixedBracket( Mounting const &site, tensioner_device const &device, std::string const &role, double const height, bool const upside ) {
-    auto const &brackets { *site.brackets };
-    vec const at { 0.0, 0.0, upside ? height - device.pivot_bottom - brackets.hole_drop : height + device.pivot_top + brackets.hole_drop };
-    auto const name { role + ( upside ? "_bottom" : "_top" ) };
-    site.front( name, brackets.top_front, at, upside );
-    auto const depth { site.input.depth ? site.input.depth( at.z ) : 0.0 };
-    if( false == brackets.top_back.empty() && depth > 0.0 ) {
-        auto placement { placed( name + ".back", brackets.top_back, vec { -depth, 0.0, at.z } ) };
-        if( upside ) { set_rotation( placement, vec { 1.0, 0.0, 0.0 }, vec { 0.0, -1.0, 0.0 }, vec { 0.0, 0.0, -1.0 } ); }
-        site.result.parts.push_back( placement );
-        if( depth > brackets.bolt + 1e-6 ) { warnOnce( site.result, "the bracket bolts are shorter than the structure is deep" ); }
-    }
+// uchwyt na czole konstrukcji: -X modelu przed czoło (obrót o 180 stopni wokół pionu); Upside: do góry nogami (otwór nad zerem)
+void place_front( std::string const &Role, std::string const &Part, vec const &At, bool const Upside, tensioner_result &Result ) {
+    if( Part.empty() ) { return; }
+    auto placement { placed( Role, Part, At ) };
+    if( Upside ) { set_rotation( placement, vec { -1.0, 0.0, 0.0 }, vec { 0.0, 1.0, 0.0 }, vec { 0.0, 0.0, -1.0 } ); }
+    else { set_rotation( placement, vec { -1.0, 0.0, 0.0 }, vec { 0.0, -1.0, 0.0 }, vec { 0.0, 0.0, 1.0 } ); }
+    Result.parts.push_back( placement );
 }
 
-// para uchwytów wokół przegubu na wysokości height (górny wprost, dolny odwrócony), z tyłem po drugiej stronie konstrukcji
-void fixedBrackets( Mounting const &site, tensioner_device const &device, std::string const &role, double const height ) {
-    if( site.brackets == nullptr ) { return; }
-    auto const from { site.result.parts.size() };
-    for( auto const upside : { false, true } ) { fixedBracket( site, device, role, height, upside ); }
-    site.frame.fix( site.result.parts, from );
+// tył uchwytu: na tylnej ścianie konstrukcji, -X modelu na zewnątrz (w -X urządzenia)
+void place_back( std::string const &Role, std::string const &Part, vec const &At, bool const Upside, tensioner_device::bracket_set const &Brackets,
+    tensioner_input const &Input, tensioner_result &Result ) {
+    if( Part.empty() ) { return; }
+    auto const depth { Input.depth ? Input.depth( At.z ) : 0.0 };
+    if( depth <= 0.0 ) { return; }
+    auto placement { placed( Role, Part, vec { -depth, At.y, At.z } ) };
+    if( Upside ) { set_rotation( placement, vec { 1.0, 0.0, 0.0 }, vec { 0.0, -1.0, 0.0 }, vec { 0.0, 0.0, -1.0 } ); }
+    Result.parts.push_back( placement );
+    if( depth > Brackets.bolt + 1e-6 ) { warn_once( Result, "the bracket bolts are shorter than the structure is deep" ); }
 }
 
-// początki drutów za łańcuchem: za wyrównywaczem każdy drut osobno
-std::vector<vec> fixedStarts( FixedWires const &wires, vec end, vec const &way, tensioner_result &result ) {
-    std::vector<vec> starts;
-    if( wires.count >= 2 && false == wires.equalizer.name.empty() ) {
-        // przewody obok siebie, liny jedna nad drugą (wyrównywacz obrócony o 90 stopni wokół łańcucha)
-        vec const up { -way.x * way.z, -way.y * way.z, way.x * way.x + way.y * way.y };
-        auto const across { wires.vertical ? unit( up ) : unit( vec { -way.y, way.x, 0.0 } ) };
-        auto placement { placed_along( wires.role + "_equalizer", wires.equalizer.name, end, way ) };
-        if( wires.vertical ) { set_rotation( placement, way * -1.0, across, cross( way * -1.0, across ) ); }
-        result.parts.push_back( placement );
-        end = end + way * wires.equalizer.length;
-        for( int k = 0; k < wires.count; ++k ) { starts.push_back( end + across * ( ( k - 0.5 * ( wires.count - 1 ) ) * wires.spread ) ); }
-    }
-    else { starts.push_back( end ); }
-    return starts;
-}
-
-// łańcuch od przegubu do drutów: przegub obraca się za drutami, za wyrównywaczem każdy drut osobno
-void fixedWires( Mounting &site, tensioner_device const &device, FixedWires const &wires, std::vector<vec> &ends ) {
-    fixedBrackets( site, device, "bracket_" + wires.role, wires.height );
-    auto const start { site.frame.onStructure( vec { site.pivotx, 0.0, wires.height } ) };
-    auto const way { site.aimed( start, wires.target ) };
-    std::vector<tensioner_link> chain { device.mount.empty() ? std::vector<tensioner_link> {} : std::vector<tensioner_link> { device.mount.front() } };
-    chain.insert( chain.end(), wires.links.begin(), wires.links.end() );
-    auto const end { place_chain( chain, wires.role, start, way, site.result ) };
-    auto const starts { fixedStarts( wires, end, way, site.result ) };
-    for( std::size_t k = 0; k < starts.size(); ++k ) {
-        auto const tag { std::format( "{}_each.{}", wires.role, k + 1 ) };
-        // dwie liny nośne: górna celuje w linę przęsła, dolna o odstęp lin niżej
-        auto own { way };
-        if( wires.vertical && starts.size() == 2 && site.input.aimed ) {
-            std::array const lower { wires.target[ 0 ], wires.target[ 1 ], wires.target[ 2 ] - ( k == 0 ? site.input.messenger_stack : 0.0 ) };
-            own = site.aimed( starts[ k ], lower.data() );
-        }
-        auto at { place_chain( wires.each, tag, starts[ k ], own, site.result ) };
-        if( false == wires.clamp.name.empty() ) {
-            site.result.parts.push_back( placed_along( std::format( "{}_clamp.{}", wires.role, k + 1 ), wires.clamp.name, at, own ) );
-            at = at + own * wires.clamp.length;
-        }
-        ends.push_back( at );
-    }
-}
-
-// wysokości: przewody - podana albo ostatniego podwieszenia; lina - ostatniego podwieszenia albo 1,70 wyżej
-double fixedContactHeight( tensioner_input const &input ) {
-    if( input.height > 0.0 ) { return input.height; }
-    return input.aimed ? input.contact_target[ 2 ] : 5.60;
-}
-
-double fixedMessengerHeight( tensioner_input const &input, double const contactHeight ) {
-    if( input.rope_height > 0.0 ) { return input.rope_height; }
-    if( false == input.aimed ) { return contactHeight + 1.70; }
-    return input.messenger_target[ 2 ] + ( input.height > 0.0 ? input.height - input.contact_target[ 2 ] : 0.0 );
+// część obrócona o 180 stopni wokół swojej długiej osi
+void
+turn_half( tensioner_placement &Part ) {
+    auto &r { Part.rotation };
+    for( auto const column : { 1, 2 } ) { for( int row = 0; row < 3; ++row ) { r[ row * 3 + column ] = -r[ row * 3 + column ]; } }
 }
 
 // kotwienie stałe: przegubowy uchwyt (4430) w parze uchwytów konstrukcji na wysokości liny i drugi na wysokości przewodów,
 // łańcuchy do drutów wycelowane w ostatnie podwieszenie. Uchwyty w układzie konstrukcji (structure_angle) jak przy ciężarowym
-bool solve_fixed( tensioner_device const &Device, tensioner_type const &Type, tensioner_input const &Input, tensioner_result &Result ) {
-    Result.fixed = true;
-    auto site { mountingOf( Device, Input, Result ) };
-    auto const contactheight { fixedContactHeight( Input ) };
-    auto const messengerheight { fixedMessengerHeight( Input, contactheight ) };
-    Result.rope_height = messengerheight;
-    Result.height = contactheight;
-    std::vector<vec> ropes;
-    std::vector<vec> contacts;
-    auto messengerclamp { Device.messenger_clamp };
-    if( false == Type.messenger_clamp.empty() ) { messengerclamp.name = Type.messenger_clamp; }
-    // kotwienie samych przewodów (only contact, 0404): bez łańcucha liny
-    if( Device.only != "contact" ) {
-        fixedWires( site, Device, { "messenger", messengerheight, Input.messenger_target.data(), Device.messenger, Device.messenger_equalizer, Input.messengers, Device.equalizer_spread,
-            Device.messenger_each, messengerclamp, true }, ropes );
-    }
-    auto const &clamp { Input.old_fittings && false == Device.contact_clamp_old.name.empty() ? Device.contact_clamp_old : Device.contact_clamp };
-    // kotwienie środkowe: tylko lina kotwienia (only messenger)
-    if( Device.only != "messenger" ) {
-        fixedWires( site, Device, { "contact", contactheight, Input.contact_target.data(), Device.contact, Device.equalizer, Input.contacts, Device.equalizer_spread, Device.contact_each, clamp, false }, contacts );
-    }
-    // lina nośna przęsła to górna (dolna o odstęp lin niżej, jak w typie sieci)
-    if( false == ropes.empty() ) { copyPoint( ropes.back(), Result.messenger_end.data() ); }
-    if( ropes.size() >= 2 ) { copyPoint( ropes.front(), Result.messenger2_end.data() ); }
-    for( auto const &end : contacts ) { Result.contact_ends.push_back( { end.x, end.y, end.z } ); }
-    // obrys dla edytora: od czoła do końca przegubu, na wysokości przewodów
-    Result.b = site.pivotx + ( Device.mount.empty() ? 0.0 : Device.mount.front().length );
-    Result.s = contactheight;
-    return true;
-}
+class fixed_anchor {
+public:
+    fixed_anchor( tensioner_device const &Device, tensioner_type const &Type, tensioner_input const &Input, tensioner_result &Result )
+        : m_device( Device ), m_type( Type ), m_input( Input ), m_result( Result ), m_structure( Input.structure_angle ),
+          m_brackets( Input.pole.empty() || Input.beam ? nullptr : Device.brackets_for( Input.pole ) ),
+          m_pivotx( m_brackets != nullptr ? m_brackets->hole_out : 0.0 ) {}
 
-// kotwienie rozdzielone: urządzenie liny i urządzenie przewodów (albo ich odmiana dla typu sieci: <nazwa>-<cokolwiek>)
-tensioner_device const *pickDevice( tensioner_catalog const &catalog, std::string const &name, int const type ) {
-    if( auto const *exact { catalog.device( name ) }; exact != nullptr && exact->type( type ) != nullptr ) { return exact; }
-    for( auto const &other : catalog.devices() ) {
-        if( other.name.rfind( name + "-", 0 ) == 0 && other.type( type ) != nullptr ) { return &other; }
+    void solve() {
+        m_result.fixed = true;
+        // wysokości: przewody - podana albo ostatniego podwieszenia; lina - ostatniego podwieszenia albo 1,70 wyżej
+        double contactheight { 5.60 };
+        if( m_input.height > 0.0 ) { contactheight = m_input.height; }
+        else if( m_input.aimed ) { contactheight = m_input.contact_target[ 2 ]; }
+        double messengerheight { contactheight + 1.70 };
+        if( m_input.rope_height > 0.0 ) { messengerheight = m_input.rope_height; }
+        else if( m_input.aimed ) { messengerheight = m_input.messenger_target[ 2 ] + ( m_input.height > 0.0 ? m_input.height - m_input.contact_target[ 2 ] : 0.0 ); }
+        contactheight += m_input.shift;
+        messengerheight += m_input.shift;
+        m_result.rope_height = messengerheight;
+        m_result.height = contactheight;
+        if( m_input.beam ) { place_beam_clamp(); }
+        std::vector<vec> ropes;
+        std::vector<vec> contacts;
+        auto messengerclamp { m_device.messenger_clamp };
+        if( false == m_type.messenger_clamp.empty() ) { messengerclamp.name = m_type.messenger_clamp; }
+        messengerclamp.length = messenger_clamp_length( m_device, m_type );
+        // kotwienie samych przewodów (only contact, 0404): bez łańcucha liny; dwie liny za messenger_equalizer w jego rozstawie
+        if( m_device.only != "contact" ) {
+            wires( { "messenger", messengerheight, m_input.messenger_target.data(), m_device.messenger, m_device.messenger_equalizer, m_input.messengers, m_device.messenger_spread,
+                m_device.messenger_each, messengerclamp, true }, ropes );
+        }
+        auto const &clamp { m_input.old_fittings && false == m_device.contact_clamp_old.name.empty() ? m_device.contact_clamp_old : m_device.contact_clamp };
+        // kotwienie środkowe: tylko lina kotwienia (only messenger)
+        if( m_device.only != "messenger" ) {
+            wires( { "contact", contactheight, m_input.contact_target.data(), m_device.contact, m_device.equalizer, m_input.contacts, m_device.equalizer_spread, m_device.contact_each, clamp, false }, contacts );
+        }
+        // lina nośna przęsła to górna (dolna o odstęp lin niżej, jak w typie sieci)
+        if( false == ropes.empty() ) { copy_point( ropes.back(), m_result.messenger_end.data() ); }
+        if( ropes.size() >= 2 ) { copy_point( ropes.front(), m_result.messenger2_end.data() ); }
+        for( auto const &end : contacts ) { m_result.contact_ends.push_back( { end.x, end.y, end.z } ); }
+        // obrys dla edytora: od czoła do końca przegubu, na wysokości przewodów
+        m_result.b = m_pivotx + ( m_device.mount.empty() ? 0.0 : m_device.mount.front().length );
+        m_result.s = contactheight;
+    }
+
+private:
+    // jedna grupa drutów: lina nośna (liny) albo przewody jezdne
+    struct wire_group {
+        std::string role;
+        double height;
+        double const *target;
+        std::vector<tensioner_link> const &links;
+        tensioner_link const &equalizer;
+        int count;
+        double spread;
+        std::vector<tensioner_link> const &each;
+        tensioner_link const &clamp;
+        bool vertical;                  // druty jeden nad drugim
+    };
+
+    // pod dźwigarem (0463): uchwyt w zerze, oba łańcuchy z jego ucha na szaklach
+    void place_beam_clamp() {
+        auto clamp { placed( "bracket_beam", m_device.beam_clamp, vec { 0.0, 0.0, 0.0 } ) };
+        set_rotation( clamp, vec { 0.0, -1.0, 0.0 }, vec { 1.0, 0.0, 0.0 }, vec { 0.0, 0.0, 1.0 } );
+        m_result.parts.push_back( clamp );
+        m_beameye = m_out * ( m_input.beam_reach > 0.0 ? m_input.beam_reach : m_device.beam_reach );
+    }
+    vec aimed( vec const &From, double const *Target ) {
+        if( false == m_input.aimed ) { return m_out; }
+        vec const to { Target[ 0 ] - From.x, Target[ 1 ] - From.y, Target[ 2 ] - From.z };
+        if( to.x < 1.0 ) {
+            if( false == m_warned ) { m_result.warnings.emplace_back( "the last suspension is behind or too close to the anchor, the wires are pulled level" ); m_warned = true; }
+            return m_out;
+        }
+        return unit( to );
+    }
+    // para uchwytów wokół przegubu na wysokości Height (górny wprost, dolny odwrócony), z tyłem po drugiej stronie konstrukcji
+    void pair( std::string const &Role, double const Height ) {
+        if( m_brackets == nullptr ) { return; }
+        auto const from { m_result.parts.size() };
+        for( auto const upside : { false, true } ) {
+            vec const at { 0.0, 0.0, upside ? Height - m_device.pivot_bottom - m_brackets->hole_drop : Height + m_device.pivot_top + m_brackets->hole_drop };
+            auto const name { Role + ( upside ? "_bottom" : "_top" ) };
+            place_front( name, m_brackets->top_front, at, upside, m_result );
+            place_back( name + ".back", m_brackets->top_back, at, upside, *m_brackets, m_input, m_result );
+        }
+        m_structure.turn( m_result, from );
+    }
+    // łańcuch od przegubu do drutów: przegub obraca się za drutami, za wyrównywaczem każdy drut osobno
+    void wires( wire_group const &Group, std::vector<vec> &Ends ) {
+        pair( "bracket_" + Group.role, Group.height );
+        auto const start { m_input.beam ? m_beameye : m_structure.at( vec { m_pivotx, 0.0, Group.height } ) };
+        m_result.hinges.push_back( tensioner_hinge { Group.role, { start.x, start.y, start.z } } );
+        auto const way { aimed( start, Group.target ) };
+        std::vector<tensioner_link> chain;
+        if( m_input.beam ) { chain.push_back( m_device.beam_shackle ); }
+        else if( false == m_device.mount.empty() ) { chain.push_back( m_device.mount.front() ); }
+        chain.insert( chain.end(), Group.links.begin(), Group.links.end() );
+        auto const end { place_chain( chain, Group.role, start, way, m_result ) };
+        auto const starts { equalized( Group, end, way ) };
+        for( std::size_t k = 0; k < starts.size(); ++k ) {
+            auto const tag { std::format( "{}_each.{}", Group.role, k + 1 ) };
+            // dwie liny nośne: górna celuje w linę przęsła, dolna o odstęp lin niżej
+            auto own { way };
+            if( Group.vertical && starts.size() == 2 && m_input.aimed ) {
+                std::array<double, 3> const lower { Group.target[ 0 ], Group.target[ 1 ], Group.target[ 2 ] - ( k == 0 ? m_input.messenger_stack : 0.0 ) };
+                own = aimed( starts[ k ], lower.data() );
+            }
+            auto at { place_chain( Group.each, tag, starts[ k ], own, m_result ) };
+            if( false == Group.clamp.name.empty() ) {
+                m_result.parts.push_back( placed_along( std::format( "{}_clamp.{}", Group.role, k + 1 ), Group.clamp.name, at, own ) );
+                at = at + own * Group.clamp.length;
+            }
+            Ends.push_back( at );
+        }
+    }
+    // początki drutów za wyrównywaczem (jednego drutu - koniec łańcucha)
+    std::vector<vec> equalized( wire_group const &Group, vec const &End, vec const &way ) {
+        if( Group.count < 2 || Group.equalizer.name.empty() ) { return { End }; }
+        // przewody obok siebie, liny jedna nad drugą (wyrównywacz obrócony o 90 stopni wokół łańcucha)
+        vec const up { -way.x * way.z, -way.y * way.z, way.x * way.x + way.y * way.y };
+        auto const across { Group.vertical ? unit( up ) : unit( vec { -way.y, way.x, 0.0 } ) };
+        auto placement { placed_along( Group.role + "_equalizer", Group.equalizer.name, End, way ) };
+        if( Group.vertical ) { set_rotation( placement, way * -1.0, across, cross( way * -1.0, across ) ); }
+        m_result.parts.push_back( placement );
+        auto const end { End + way * Group.equalizer.length };
+        std::vector<vec> starts;
+        for( int k = 0; k < Group.count; ++k ) { starts.push_back( end + across * ( ( k - 0.5 * ( Group.count - 1 ) ) * Group.spread ) ); }
+        return starts;
+    }
+
+    tensioner_device const &m_device;
+    tensioner_type const &m_type;
+    tensioner_input const &m_input;
+    tensioner_result &m_result;
+    structure_frame const m_structure;
+    tensioner_device::bracket_set const *const m_brackets;
+    double const m_pivotx;
+    vec const m_out { 1.0, 0.0, 0.0 };
+    vec m_beameye { 0.0, 0.0, 0.0 };
+    bool m_warned { false };
+};
+
+// kotwienie rozdzielone: urządzenie liny albo urządzenie przewodów (albo ich odmiana dla typu sieci: <nazwa>-<cokolwiek>)
+tensioner_device const *split_device( tensioner_catalog const &Catalog, std::string const &Name, int const Type ) {
+    if( auto const *exact { Catalog.device( Name ) }; exact != nullptr && exact->type( Type ) != nullptr ) { return exact; }
+    for( auto const &other : Catalog.devices() ) {
+        if( other.name.rfind( Name + "-", 0 ) == 0 && other.type( Type ) != nullptr ) { return &other; }
     }
     return nullptr;
 }
 
-// wynik kotwienia rozdzielonego: urządzenie liny, a do niego części, lina i naciąg urządzenia przewodów
-void mergeSplit( tensioner_result const &rope, tensioner_result const &wires, tensioner_result &result ) {
-    result = rope;
-    for( auto part : wires.parts ) { part.role = "contact_device." + part.role; result.parts.push_back( part ); }
-    result.rope2 = wires.rope;
-    result.contact_ends = wires.contact_ends;
-    result.contact_tension = wires.contact_tension;
-    result.tension = rope.tension + wires.tension;
-    result.nominal_tension = rope.nominal_tension + wires.nominal_tension;
-    result.weights = rope.weights + wires.weights;
-    result.grounded = rope.grounded || wires.grounded;
-    for( auto const &warning : wires.warnings ) { warnOnce( result, warning ); }
-}
-
-bool solveSplit( tensioner_catalog const &catalog, tensioner_device const &device, tensioner_input const &input, tensioner_result &result ) {
-    auto const *messengerdevice { pickDevice( catalog, device.split_messenger, input.type ) };
-    auto const *contactdevice { pickDevice( catalog, device.split_contact, input.type ) };
-    if( messengerdevice == nullptr || contactdevice == nullptr ) { return fail( result, std::format( "device {} has no messenger / contact device for network type {}", device.name, input.type ) ); }
+// kotwienie rozdzielone: urządzenie liny i urządzenie przewodów policzone osobno, wynik razem
+bool solve_split( tensioner_catalog const &Catalog, tensioner_device const &Device, tensioner_input const &Input, tensioner_result &Result ) {
+    auto const *messengerdevice { split_device( Catalog, Device.split_messenger, Input.type ) };
+    auto const *contactdevice { split_device( Catalog, Device.split_contact, Input.type ) };
+    if( messengerdevice == nullptr || contactdevice == nullptr ) {
+        Result.warnings.push_back( std::format( "device {} has no messenger / contact device for network type {}", Device.name, Input.type ) );
+        return false;
+    }
     tensioner_result rope;
     tensioner_result wires;
-    auto contactinput { input };
+    auto contactinput { Input };
     contactinput.missing = 0;    // brakujące ciężary - ze stosu liny
-    if( input.height > 0.0 ) {
+    if( Input.height > 0.0 ) {
         // wysokość podana dla rolek liny; przewody o tyle niżej, co w tablicach
-        auto const *upper { catalog.table( messengerdevice->table ) };
-        auto const *lower { catalog.table( contactdevice->table ) };
-        if( upper != nullptr && lower != nullptr ) { contactinput.height = input.height - ( upper->height - lower->height ); }
+        auto const *upper { Catalog.table( messengerdevice->table ) };
+        auto const *lower { Catalog.table( contactdevice->table ) };
+        if( upper != nullptr && lower != nullptr ) { contactinput.height = Input.height - ( upper->height - lower->height ); }
     }
-    if( false == solve_tensioner( catalog, *messengerdevice, input, rope ) ) { result = rope; return false; }
-    if( false == solve_tensioner( catalog, *contactdevice, contactinput, wires ) ) { result = wires; return false; }
-    mergeSplit( rope, wires, result );
+    if( false == solve_tensioner( Catalog, *messengerdevice, Input, rope ) ) { Result = rope; return false; }
+    if( false == solve_tensioner( Catalog, *contactdevice, contactinput, wires ) ) { Result = wires; return false; }
+    Result = rope;
+    for( auto part : wires.parts ) { part.role = "contact_device." + part.role; Result.parts.push_back( part ); }
+    Result.rope2 = wires.rope;
+    for( auto hinge : wires.hinges ) { hinge.group = "contact_device." + hinge.group; Result.hinges.push_back( hinge ); }
+    Result.contact_ends = wires.contact_ends;
+    Result.contact_tension = wires.contact_tension;
+    Result.tension = rope.tension + wires.tension;
+    Result.nominal_tension = rope.nominal_tension + wires.nominal_tension;
+    Result.weights = rope.weights + wires.weights;
+    Result.grounded = rope.grounded || wires.grounded;
+    for( auto const &warning : wires.warnings ) { warn_once( Result, warning ); }
     return true;
 }
 
-Hole const *holeOf( tensioner_lever const &lever, std::string const &name ) {
-    auto const found { lever.holes.find( name ) };
-    return found == lever.holes.end() ? nullptr : &found->second;
-}
+// urządzenie ciężarowe: rolki, dźwignia (albo dwie szeregowo), łańcuchy do drutów, lina i stos ciężarów z prowadnicą
+class weight_anchor {
+public:
+    weight_anchor( tensioner_catalog const &Catalog, tensioner_device const &Device, tensioner_type const &Type, tensioner_input const &Input, tensioner_result &Result )
+        : m_catalog( Catalog ), m_device( Device ), m_type( Type ), m_input( Input ), m_result( Result ),
+          m_only( false == Device.only.empty() ), m_onlymessenger( Device.only == "messenger" ),
+          m_cascade( false == m_only && false == Type.second_axis_hole.empty() ), m_series( false == Device.small_pulley.empty() ),
+          m_structure( Input.structure_angle ) {}
 
-// otwory dźwigni: liny nośnej, przewodów i osi
-struct LeverHoles {
-    Hole const *messenger { nullptr };
-    Hole const *contact { nullptr };
-    Hole const *axis { nullptr };
-
-    bool complete() const { return messenger != nullptr && contact != nullptr && axis != nullptr; }
-};
-
-// części urządzenia ciężarowego dla typu sieci, z katalogu
-struct DeviceParts {
-    tensioner_type const &type;
-    tensioner_table const *table { nullptr };
-    tensioner_pulley const *pulley { nullptr };
-    tensioner_lever const *lever { nullptr };
-    tensioner_lever const *secondLever { nullptr };
-    LeverHoles holes;
-    LeverHoles secondHoles;
-    bool only { false };
-    bool onlyMessenger { false };
-    bool cascade { false };
-    bool series { false };
-    std::string rodName;
-    double rodLength { 0.0 };
-};
-
-bool findLever( tensioner_catalog const &catalog, tensioner_device const &device, tensioner_result &result, DeviceParts &parts ) {
-    // urządzenie tylko liny albo tylko przewodów (kotwienie rozdzielone): bez dźwigni, wszystkie "otwory" w osi na końcu uchwytu
-    parts.only = false == device.only.empty();
-    parts.onlyMessenger = device.only == "messenger";
-    if( parts.only ) {
-        parts.holes = { &nowhere, &nowhere, &nowhere };
+    bool solve() {
+        if( false == find_parts() || false == find_second_lever() ) { return false; }
+        m_result.cascade = m_cascade;
+        read_table();
+        if( false == stack_weights() ) { return false; }
+        share_tension();
+        if( m_mass > 0.0 && m_result.tension < m_result.nominal_tension && ( m_input.messenger_stiffness > 0.0 || m_input.contact_stiffness > 0.0 ) ) { shorten(); }
+        rest_weights();
+        m_result.b = m_b;
+        m_result.s = m_s;
+        m_result.height = m_height;
+        place_mount();
+        // rolki szeregowe: b to oś dużej ruchomej (skrajnej), uchwyt dźwigni zaczyna się na małej ruchomej
+        m_smallpulley = m_series ? m_catalog.pulley( m_device.small_pulley ) : nullptr;
+        if( m_series && m_smallpulley == nullptr ) { return fail( "no pulley " + m_device.small_pulley ); }
+        if( m_input.slack ) { hang_straight(); }
+        place_axles();
+        if( m_series ) { place_series_pulleys(); }
+        else { place_parallel_pulleys(); }
+        aim_levers();
+        place_holder();
+        place_safety();
+        place_levers();
+        place_messengers();
+        if( false == m_only || false == m_onlymessenger ) { place_contacts(); }
+        lay_rope();
+        choose_guide();
+        auto const stackfrom { m_result.parts.size() };
+        place_stack();
+        if( m_onbrackets ) { place_guide(); }
+        if( m_oldguide ) { place_old_guide(); }
+        if( m_instructure ) { m_structure.turn( m_result, stackfrom ); }
         return true;
     }
-    parts.lever = catalog.lever( device.lever );
-    if( parts.lever == nullptr ) { return fail( result, "no lever " + device.lever ); }
-    auto const &type { parts.type };
-    parts.holes = { holeOf( *parts.lever, type.messenger_hole ), holeOf( *parts.lever, type.contact_hole ), holeOf( *parts.lever, type.axis_hole ) };
-    if( false == parts.holes.complete() ) {
-        return fail( result, "lever " + parts.lever->name + " has no hole " + type.messenger_hole + "/" + type.contact_hole + "/" + type.axis_hole );
+
+private:
+    using hole = std::pair<double, double>;
+
+    bool fail( std::string const &Text ) {
+        m_result.warnings.push_back( Text );
+        return false;
     }
-    return true;
-}
-
-// druga dźwignia (dźwignie szeregowo): lever2 urządzenia albo ta sama część co pierwsza
-bool findSecondLever( tensioner_catalog const &catalog, tensioner_device const &device, tensioner_result &result, DeviceParts &parts ) {
-    auto const &type { parts.type };
-    parts.cascade = false == parts.only && false == type.second_axis_hole.empty();
-    if( false == parts.cascade ) { return true; }
-    parts.secondLever = catalog.lever( device.lever2.empty() ? device.lever : device.lever2 );
-    if( parts.secondLever == nullptr ) { return fail( result, "no lever " + device.lever2 ); }
-    auto const &lever { *parts.secondLever };
-    parts.secondHoles = { holeOf( lever, type.second_messenger_hole ), holeOf( lever, type.second_contact_hole ), holeOf( lever, type.second_axis_hole ) };
-    if( false == parts.secondHoles.complete() ) {
-        return fail( result, "lever " + lever.name + " has no hole " + type.second_messenger_hole + "/" + type.second_contact_hole + "/" + type.second_axis_hole );
+    static hole const *hole_of( tensioner_lever const &Lever, std::string const &Name ) {
+        auto const found { Lever.holes.find( Name ) };
+        return found == Lever.holes.end() ? nullptr : &found->second;
     }
-    if( device.cascade.empty() || device.messenger2.empty() ) { return fail( result, "device " + device.name + " has no cascade/messenger2 chain for the second lever" ); }
-    return true;
-}
-
-bool findParts( tensioner_catalog const &catalog, tensioner_device const &device, tensioner_result &result, DeviceParts &parts ) {
-    parts.table = catalog.table( device.table );
-    if( parts.table == nullptr ) { return fail( result, "no table " + device.table ); }
-    parts.pulley = catalog.pulley( device.pulley );
-    if( parts.pulley == nullptr ) { return fail( result, "no pulley " + device.pulley ); }
-    if( false == findLever( catalog, device, result, parts ) ) { return false; }
-    if( false == findSecondLever( catalog, device, result, parts ) ) { return false; }
-    result.cascade = parts.cascade;
-    parts.series = false == device.small_pulley.empty();
-    parts.rodName = parts.type.rod.empty() ? device.rod : parts.type.rod;
-    auto const found { catalog.part_lengths().find( parts.rodName ) };
-    parts.rodLength = found != catalog.part_lengths().end() ? found->second : parts.table->rod;
-    return true;
-}
-
-// położenie rolki ruchomej (b) i spodu ciężarów (s), oś rolek nad główką szyny (height)
-struct Travel {
-    double b { 0.0 };
-    double s { 0.0 };
-    double height { 0.0 };
-};
-
-// położenie z tablicy, trwałe wydłużenie sieci przesuwa rolkę do konstrukcji (ciężary 4 razy więcej)
-Travel tableTravel( DeviceParts const &parts, tensioner_input const &input, tensioner_result &result ) {
-    auto const &table { *parts.table };
-    Travel position;
-    if( false == table.lookup( input.temperature, input.distance, position.b, position.s ) ) {
-        result.warnings.push_back( "temperature or distance outside table " + table.name + ", taken from its edge" );
+    // tablica, rolka i dźwignia z otworami
+    bool find_parts() {
+        m_table = m_catalog.table( m_device.table );
+        if( m_table == nullptr ) { return fail( "no table " + m_device.table ); }
+        m_pulley = m_catalog.pulley( m_device.pulley );
+        if( m_pulley == nullptr ) { return fail( "no pulley " + m_device.pulley ); }
+        // urządzenie tylko liny albo tylko przewodów (kotwienie rozdzielone): bez dźwigni, wszystkie "otwory" w osi na końcu uchwytu
+        if( m_only ) {
+            static hole const nowhere { 0.0, 0.0 };
+            m_messengerhole = &nowhere;
+            m_contacthole = &nowhere;
+            m_axishole = &nowhere;
+            return true;
+        }
+        m_lever = m_catalog.lever( m_device.lever );
+        if( m_lever == nullptr ) { return fail( "no lever " + m_device.lever ); }
+        m_messengerhole = hole_of( *m_lever, m_type.messenger_hole );
+        m_contacthole = hole_of( *m_lever, m_type.contact_hole );
+        m_axishole = hole_of( *m_lever, m_type.axis_hole );
+        if( m_messengerhole == nullptr || m_contacthole == nullptr || m_axishole == nullptr ) {
+            return fail( "lever " + m_lever->name + " has no hole " + m_type.messenger_hole + "/" + m_type.contact_hole + "/" + m_type.axis_hole );
+        }
+        return true;
     }
-    position.b -= input.elongation;
-    position.s -= 4.0 * input.elongation;
-    // pręt innej długości niż w tablicy: spód ciężarów niżej o różnicę (uwaga 3 na karcie 0011-1), góra pręta na tej samej linie
-    position.s -= parts.rodLength - table.rod;
-    // urządzenie wyżej albo niżej na konstrukcji niż w tablicy: lina ta sama, ciężary przesunięte o tyle samo
-    position.height = input.height > 0.0 ? input.height : table.height;
-    position.s += position.height - table.height;
-    return position;
-}
-
-// zawieszone ciężary, od dołu
-struct WeightStack {
-    std::vector<tensioner_weight const *> weights;
-    double mass { 0.0 };
-};
-
-// stos ciężarów od dołu, brakujące z góry
-bool stackWeights( tensioner_catalog const &catalog, tensioner_type const &type, tensioner_input const &input, tensioner_result &result, WeightStack &hung ) {
-    auto &stack { hung.weights };
-    for( auto const &[ name, count ] : type.stack ) {
-        auto const *weight { catalog.weight( name ) };
-        if( weight == nullptr ) { return fail( result, "no weight " + name ); }
-        for( int k = 0; k < count; ++k ) { stack.push_back( weight ); }
+    // druga dźwignia (dźwignie szeregowo): lever2 urządzenia albo ta sama część co pierwsza
+    bool find_second_lever() {
+        if( false == m_cascade ) { return true; }
+        m_secondlever = m_catalog.lever( m_device.lever2.empty() ? m_device.lever : m_device.lever2 );
+        if( m_secondlever == nullptr ) { return fail( "no lever " + m_device.lever2 ); }
+        m_secondmessenger = hole_of( *m_secondlever, m_type.second_messenger_hole );
+        m_secondcontact = hole_of( *m_secondlever, m_type.second_contact_hole );
+        m_secondaxis = hole_of( *m_secondlever, m_type.second_axis_hole );
+        if( m_secondmessenger == nullptr || m_secondcontact == nullptr || m_secondaxis == nullptr ) {
+            return fail( "lever " + m_secondlever->name + " has no hole " + m_type.second_messenger_hole + "/" + m_type.second_contact_hole + "/" + m_type.second_axis_hole );
+        }
+        if( m_device.cascade.empty() || m_device.messenger2.empty() ) { return fail( "device " + m_device.name + " has no cascade/messenger2 chain for the second lever" ); }
+        return true;
     }
-    double fullmass { 0.0 };
-    for( auto const *weight : stack ) { fullmass += weight->mass; }
-    for( int k = 0; k < input.missing && false == stack.empty(); ++k ) { stack.pop_back(); }
-    double mass { 0.0 };
-    double stackheight { 0.0 };
-    for( auto const *weight : stack ) { mass += weight->mass; stackheight += weight->height; }
-    result.weights = static_cast<int>( stack.size() );
-    result.stack_height = stackheight;
-    result.tension = 4.0 * mass * input.gravity;
-    result.nominal_tension = 4.0 * fullmass * input.gravity;
-    hung.mass = mass;
-    return true;
-}
-
-// podział naciągu dźwignią: momenty względem osi; część naciągu na otworze liny
-double shareOf( LeverHoles const &holes ) {
-    auto const arm_m { std::abs( holes.messenger->first - holes.axis->first ) };
-    auto const arm_c { std::abs( holes.contact->first - holes.axis->first ) };
-    return arm_m + arm_c > 1e-9 ? arm_c / ( arm_m + arm_c ) : 0.5;
-}
-
-// części naciągu całej sieci: pierwsza lina, druga lina (szeregowo), przewody. Przesunięcia końców drutów przenoszą się na oś
-// pierwszej dźwigni z tymi samymi wagami (dźwignia sztywna: oś = część·przesunięcie liny + reszta·przesunięcie drugiej strony)
-struct Shares {
-    double messenger { 0.0 };       // część naciągu na otworze liny pierwszej dźwigni
-    double secondLever { 0.0 };     // i drugiej
-    double first { 0.0 };
-    double second { 0.0 };
-    double wires { 0.0 };
-    double rope { 0.0 };
-};
-
-double messengerShareOf( DeviceParts const &parts ) {
-    if( false == parts.only ) { return shareOf( parts.holes ); }
-    return parts.onlyMessenger ? 1.0 : 0.0;
-}
-
-Shares sharesOf( DeviceParts const &parts ) {
-    Shares share;
-    share.messenger = messengerShareOf( parts );
-    share.secondLever = parts.cascade ? shareOf( parts.secondHoles ) : 0.0;
-    share.first = share.messenger;
-    share.second = parts.cascade ? ( 1.0 - share.messenger ) * share.secondLever : 0.0;
-    share.wires = 1.0 - share.first - share.second;
-    share.rope = share.first + share.second;
-    return share;
-}
-
-// nadmiar długości zwisu przy mniejszym naciągu: liny i przewodów
-struct SagShift {
-    double messenger { 0.0 };
-    double contact { 0.0 };
-};
-
-SagShift sagShiftOf( tensioner_input const &input, tensioner_result const &result, Shares const &share, double const run ) {
-    auto const messenger0 { result.nominal_tension * share.rope };
-    auto const messenger { result.tension * share.rope };
-    auto const contact { result.tension * share.wires };
-    SagShift shift;
-    if( input.load > 0.0 && input.span > 0.0 && messenger0 > 0.0 && messenger + contact > 0.0 ) {
-        auto const sag0 { input.load * input.span * input.span / ( 8.0 * messenger0 ) };
-        auto const sagmessenger { sag0 * ( messenger0 + contact ) / ( messenger + contact ) };
-        auto const sagcontact { sag0 * ( messenger0 - messenger ) / ( messenger + contact ) };
-        auto const spans { run / input.span };
-        shift.messenger = spans * 8.0 / ( 3.0 * input.span ) * ( sagmessenger * sagmessenger - sag0 * sag0 );
-        shift.contact = spans * 8.0 / ( 3.0 * input.span ) * sagcontact * sagcontact;
+    // położenie z tablicy, trwałe wydłużenie sieci przesuwa rolkę do konstrukcji (ciężary 4 razy więcej)
+    void read_table() {
+        m_rodname = m_type.rod.empty() ? m_device.rod : m_type.rod;
+        auto const found { m_catalog.part_lengths().find( m_rodname ) };
+        m_rodlength = found != m_catalog.part_lengths().end() ? found->second : m_table->rod;
+        if( false == m_table->lookup( m_input.temperature, m_input.distance, m_b, m_s ) ) {
+            m_result.warnings.push_back( "temperature or distance outside table " + m_table->name + ", taken from its edge" );
+        }
+        m_b -= m_input.elongation;
+        m_s -= 4.0 * m_input.elongation;
+        // pręt innej długości niż w tablicy: spód ciężarów niżej o różnicę (uwaga 3 na karcie 0011-1), góra pręta na tej samej linie
+        m_s -= m_rodlength - m_table->rod;
+        // urządzenie wyżej albo niżej na konstrukcji niż w tablicy: lina ta sama, ciężary przesunięte o tyle samo
+        m_height = ( m_input.height > 0.0 ? m_input.height : m_table->height ) + m_input.shift;
+        m_s += m_height - m_table->height;
     }
-    return shift;
-}
-
-// mniejszy naciąg niż w tablicy: sieć krótsza o wydłużenie sprężyste od różnicy naciągów i o nadmiar długości zwisu.
-// Wieszaki trzymają przewody pod liną, więc dodatkowy zwis jest wspólny i niesie go naciąg liny i przewodów razem:
-// lina zwisa f0·(Hm0 + Hc)/(Hm + Hc), przewody (prosto przy pełnym naciągu) f0·(Hm0 − Hm)/(Hm + Hc), gdzie
-// f0 = w·a²/(8·Hm0); nadmiar długości zwisu w przęśle 8·f²/(3·a), przęseł distance/a. Dwie liny szeregowo: każda ma połowę
-// sztywności i swoją część naciągu
-void shortenForLostTension( DeviceParts const &parts, Shares const &share, tensioner_input const &input, double const mass, tensioner_result &result, Travel &position ) {
-    if( auto const lighter { mass > 0.0 && result.tension < result.nominal_tension && ( input.messenger_stiffness > 0.0 || input.contact_stiffness > 0.0 ) };
-        false == lighter ) { return; }
-    auto const run { std::max( 0.0, input.distance ) };
-    auto const drop { result.nominal_tension - result.tension };
-    auto const sag { sagShiftOf( input, result, share, run ) };
-    // przesunięcie końca jednej grupy drutów o części Part naciągu i sztywności Stiffness
-    auto const shift = [ drop, run ]( double const Part, double const Stiffness, double const Sag ) {
-        return Part * ( ( Stiffness > 0.0 ? Part * drop * run / Stiffness : 0.0 ) + Sag );
-    };
-    if( parts.cascade ) {
-        result.shortening = shift( share.first, 0.5 * input.messenger_stiffness, sag.messenger ) + shift( share.second, 0.5 * input.messenger_stiffness, sag.messenger );
+    // stos ciężarów od dołu, brakujące z góry
+    bool stack_weights() {
+        for( auto const &[ name, count ] : m_type.stack ) {
+            auto const *weight { m_catalog.weight( name ) };
+            if( weight == nullptr ) { return fail( "no weight " + name ); }
+            for( int k = 0; k < count; ++k ) { m_stack.push_back( weight ); }
+        }
+        double fullmass { 0.0 };
+        for( auto const *weight : m_stack ) { fullmass += weight->mass; }
+        for( int k = 0; k < m_input.missing && false == m_stack.empty(); ++k ) { m_stack.pop_back(); }
+        for( auto const *weight : m_stack ) { m_mass += weight->mass; m_stackheight += weight->height; }
+        m_result.weights = static_cast<int>( m_stack.size() );
+        m_result.stack_height = m_stackheight;
+        m_result.tension = 4.0 * m_mass * m_input.gravity;
+        m_result.nominal_tension = 4.0 * fullmass * m_input.gravity;
+        return true;
     }
-    else {
-        result.shortening = shift( share.first, input.messenger_stiffness, sag.messenger );
+    // podział naciągu dźwignią: momenty względem osi; część naciągu na otworze liny
+    static double share( hole const &Messenger, hole const &Contact, hole const &Axis ) {
+        auto const arm_m { std::abs( Messenger.first - Axis.first ) };
+        auto const arm_c { std::abs( Contact.first - Axis.first ) };
+        return arm_m + arm_c > 1e-9 ? arm_c / ( arm_m + arm_c ) : 0.5;
     }
-    result.shortening += shift( share.wires, input.contact_stiffness, sag.contact );
-    position.b += result.shortening;
-    position.s += 4.0 * result.shortening;
-}
-
-// ciężary nie zejdą niżej niż grunt: lina nie puści rolki bliżej konstrukcji, sieć traci naciąg
-void restOnGround( tensioner_input const &input, tensioner_result &result, Travel &position ) {
-    if( position.s < input.ground ) {
-        position.b += ( input.ground - position.s ) / 4.0;
-        position.s = input.ground;
-        result.grounded = true;
-        result.tension = 0.0;
-        result.warnings.emplace_back( "the weights rest on the ground: the network has no tension from the device" );
+    void share_tension() {
+        if( m_only ) { m_messengershare = m_onlymessenger ? 1.0 : 0.0; }
+        else { m_messengershare = share( *m_messengerhole, *m_contacthole, *m_axishole ); }
+        m_secondshare = m_cascade ? share( *m_secondmessenger, *m_secondcontact, *m_secondaxis ) : 0.0;
+        // części naciągu całej sieci: pierwsza lina, druga lina (szeregowo), przewody. Przesunięcia końców drutów przenoszą się na oś
+        // pierwszej dźwigni z tymi samymi wagami (dźwignia sztywna: oś = część·przesunięcie liny + reszta·przesunięcie drugiej strony)
+        m_first = m_messengershare;
+        m_second = m_cascade ? ( 1.0 - m_messengershare ) * m_secondshare : 0.0;
+        m_wires = 1.0 - m_first - m_second;
+        m_ropeshare = m_first + m_second;
     }
-    result.b = position.b;
-    result.s = position.s;
 
-    result.height = position.height;
-}
-
-// rolka stała na uchwytach od czoła konstrukcji, rolka ruchoma w b
-void placeMountBrackets( Mounting const &site, tensioner_device const &device, double const height ) {
-    auto const bracketsfrom { site.result.parts.size() };
-    if( auto const *brackets { site.brackets }; brackets != nullptr ) {
-        // dwa uchwyty wokół 4450: górny za mount_top, dolny odwrócony za mount_bottom
-        vec const top { 0.0, 0.0, height - device.mount_rise + device.pivot_top + brackets->hole_drop };
-        vec const bottom { 0.0, 0.0, height - device.mount_rise - device.pivot_bottom - brackets->hole_drop };
-        site.front( "bracket_top", brackets->top_front, top, false );
-        site.back( "bracket_top.back", brackets->top_back, top, false );
-        site.front( "bracket_bottom", brackets->top_front, bottom, true );
-        site.back( "bracket_bottom.back", brackets->top_back, bottom, true );
+    // mniejszy naciąg niż w tablicy: sieć krótsza o wydłużenie sprężyste od różnicy naciągów i o nadmiar długości zwisu.
+    // Wieszaki trzymają przewody pod liną, więc dodatkowy zwis jest wspólny i niesie go naciąg liny i przewodów razem:
+    // lina zwisa f0·(Hm0 + Hc)/(Hm + Hc), przewody (prosto przy pełnym naciągu) f0·(Hm0 − Hm)/(Hm + Hc), gdzie
+    // f0 = w·a²/(8·Hm0); nadmiar długości zwisu w przęśle 8·f²/(3·a), przęseł distance/a. Dwie liny szeregowo: każda ma połowę
+    // sztywności i swoją część naciągu
+    void shorten() {
+        auto const length { std::max( 0.0, m_input.distance ) };
+        auto const drop { m_result.nominal_tension - m_result.tension };
+        auto const messenger0 { m_result.nominal_tension * m_ropeshare };
+        auto const messenger { m_result.tension * m_ropeshare };
+        auto const contact { m_result.tension * m_wires };
+        double sagmessengershift { 0.0 };
+        double sagcontactshift { 0.0 };
+        if( m_input.load > 0.0 && m_input.span > 0.0 && messenger0 > 0.0 && messenger + contact > 0.0 ) {
+            auto const sag0 { m_input.load * m_input.span * m_input.span / ( 8.0 * messenger0 ) };
+            auto const sagmessenger { sag0 * ( messenger0 + contact ) / ( messenger + contact ) };
+            auto const sagcontact { sag0 * ( messenger0 - messenger ) / ( messenger + contact ) };
+            auto const spans { length / m_input.span };
+            sagmessengershift = spans * 8.0 / ( 3.0 * m_input.span ) * ( sagmessenger * sagmessenger - sag0 * sag0 );
+            sagcontactshift = spans * 8.0 / ( 3.0 * m_input.span ) * sagcontact * sagcontact;
+        }
+        // przesunięcie końca jednej grupy drutów o części Part naciągu i sztywności Stiffness
+        auto const shift = [ & ]( double const Part, double const Stiffness, double const Sag ) {
+            return Part * ( ( Stiffness > 0.0 ? Part * drop * length / Stiffness : 0.0 ) + Sag );
+        };
+        if( m_cascade ) {
+            m_result.shortening = shift( m_first, 0.5 * m_input.messenger_stiffness, sagmessengershift ) + shift( m_second, 0.5 * m_input.messenger_stiffness, sagmessengershift );
+        }
+        else {
+            m_result.shortening = shift( m_first, m_input.messenger_stiffness, sagmessengershift );
+        }
+        m_result.shortening += shift( m_wires, m_input.contact_stiffness, sagcontactshift );
+        m_b += m_result.shortening;
+        m_s += 4.0 * m_result.shortening;
     }
-    site.frame.fix( site.result.parts, bracketsfrom );
-}
 
-// rolki: osie i promienie biegu liny
-struct Pulleys {
-    tensioner_pulley const *smallPulley { nullptr };
-    vec fixedAxle;
-    vec fixedSmall;
-    vec movingAxle;
-    vec movingBig;
-    double radius { 0.0 };
-    double smallRadius { 0.0 };
-};
-
-// krążek obrócony o angle wokół swojej osi
-void placeSpun( tensioner_result &result, std::string const &role, std::string const &part, vec const &axle, double const angle ) {
-    auto placement { placed( role, part, axle ) };
-    auto const c { std::cos( angle ) };
-    auto const s { std::sin( angle ) };
-    set_rotation( placement, vec { c, 0.0, -s }, vec { 0.0, 1.0, 0.0 }, vec { s, 0.0, c } );
-    result.parts.push_back( placement );
-}
-
-// o ile rolka ruchoma odjechała od położenia przy +10 °C (bez wydłużenia)
-double travelFromTable( tensioner_table const &table, tensioner_input const &input, double const b ) {
-    double b0 { b };
-    double s0 { 0.0 };
-    table.lookup( 10.0, input.distance, b0, s0 );
-    return b - b0;
-}
-
-void placeSeriesPulleys( tensioner_device const &device, DeviceParts const &parts, Pulleys const &wheels, double const travel, tensioner_result &result ) {
-    // lina przechodzi: mała ruchoma d, mała stała 2d, duża ruchoma 3d, duża stała 4d
-    result.turn_moving_a = travel / wheels.smallRadius;
-    result.turn_fixed_a = 2.0 * travel / wheels.smallRadius;
-    result.turn_moving_b = 3.0 * travel / wheels.radius;
-    result.turn_fixed_b = 4.0 * travel / wheels.radius;
-    placeSpun( result, "pulley_fixed", parts.pulley->name, wheels.fixedAxle, result.turn_fixed_b );
-    placeSpun( result, "pulley_fixed_small", wheels.smallPulley->name, wheels.fixedSmall, result.turn_fixed_a );
-    placeSpun( result, "pulley_moving", wheels.smallPulley->name, wheels.movingAxle, result.turn_moving_a );
-    placeSpun( result, "pulley_moving_big", parts.pulley->name, wheels.movingBig, result.turn_moving_b );
-    if( false == device.fixed_holder.empty() ) { result.parts.push_back( placed_along( "holder_fixed", device.fixed_holder, wheels.fixedAxle, outward ) ); }
-}
-
-// krążki obracają się o linę przewiniętą od położenia przy +10 °C (bez wydłużenia). Przy przesunięciu rolki ruchomej
-// o d lina przechodzi kolejno: ruchoma A d, stała A 2d, ruchoma B 3d, stała B 4d (tyle jadą ciężary); wszystkie
-// krążki obracają się w tę samą stronę: przy rolce oddalającej się od konstrukcji lina cofa się w stronę zaczepu,
-// co w płaszczyźnie X-Z jest obrotem wokół +Y (Z w stronę X)
-void placeParallelPulleys( tensioner_pulley const &pulley, Pulleys const &wheels, double const travel, tensioner_result &result ) {
-    auto const radius { wheels.radius };
-    auto const turn = [ travel, radius ]( double const Times ) { return Times * travel / radius; };
-    auto const twin { pulley.grooves >= 2 && false == pulley.sheave.empty() };
-    result.turn_moving_a = turn( 1.0 );
-    result.turn_fixed_a = turn( 2.0 );
-    result.turn_moving_b = turn( pulley.grooves >= 2 ? 3.0 : 1.0 );
-    result.turn_fixed_b = turn( pulley.grooves >= 2 ? 4.0 : 2.0 );
-    placeSpun( result, "pulley_fixed", pulley.name, wheels.fixedAxle, result.turn_fixed_a );
-    placeSpun( result, "pulley_moving", pulley.name, wheels.movingAxle, result.turn_moving_a );
-    if( twin ) {
-        placeSpun( result, "sheave_fixed", pulley.sheave, wheels.fixedAxle, result.turn_fixed_b );
-        placeSpun( result, "sheave_moving", pulley.sheave, wheels.movingAxle, result.turn_moving_b );
-    }
-}
-
-bool placePulleys( tensioner_catalog const &catalog, tensioner_device const &device, DeviceParts const &parts, Mounting const &site, Travel const &position, Pulleys &wheels ) {
-    auto &result { site.result };
-    auto const b { position.b };
-    auto const height { position.height };
-    auto const series { parts.series };
-    // przegub 4450 w otworach uchwytów (przy konstrukcji), dalej urządzenie w stronę drutów
-    // uchwyt z otworem rolki nad zerem (5040) zaczyna się niżej, rolka zostaje na wysokości z tablicy
-    wheels.fixedAxle = place_chain( device.mount, "mount", site.frame.onStructure( vec { site.pivotx, 0.0, height - device.mount_rise } ), outward, result ) + vec { 0.0, 0.0, device.mount_rise };
-    // rolki szeregowe: b to oś dużej ruchomej (skrajnej), uchwyt dźwigni zaczyna się na małej ruchomej
-    wheels.smallPulley = series ? catalog.pulley( device.small_pulley ) : nullptr;
-    if( series && wheels.smallPulley == nullptr ) { return fail( result, "no pulley " + device.small_pulley ); }
-    wheels.movingAxle = vec { series ? b - device.small_spacing : b, 0.0, height };
-    wheels.movingBig = vec { b, 0.0, height };
-    wheels.fixedSmall = wheels.fixedAxle + outward * device.small_spacing;
-    wheels.radius = 0.5 * parts.pulley->diameter + 0.5 * device.rope_diameter;
-    wheels.smallRadius = series ? 0.5 * wheels.smallPulley->diameter + 0.5 * device.rope_diameter : wheels.radius;
-    if( series ? wheels.movingAxle.x - wheels.fixedSmall.x < 2.0 * wheels.smallRadius : wheels.movingAxle.x - wheels.fixedAxle.x < 2.0 * wheels.radius ) {
-        result.warnings.emplace_back( "the pulleys overlap: the network pulled the moving one to the structure" );
-    }
-    auto const travel { travelFromTable( *parts.table, site.input, b ) };
-    if( series ) { placeSeriesPulleys( device, parts, wheels, travel, result ); }
-    else { placeParallelPulleys( *parts.pulley, wheels, travel, result ); }
-    return true;
-}
-
-void shareTension( Shares const &share, tensioner_result &result ) {
-    result.messenger_tensions[ 0 ] = result.tension * share.first;
-    result.messenger_tensions[ 1 ] = result.tension * share.second;
-    result.messenger_tension = result.tension * share.rope;
-    result.contact_tension = result.tension - result.messenger_tension;
-}
-
-// wypadkowa w płaszczyźnie X-Z; dźwignia nie przechyla się dalej niż do 45 stopni (dziwny cel - zostaje bliżej pionu)
-bool flatPull( vec const &resultant, vec &pull ) {
-    vec const flat { resultant.x, 0.0, resultant.z };
-    if( length( flat ) < 1e-9 || flat.x < std::abs( flat.z ) ) { return false; }
-    pull = unit( flat );
-    return true;
-}
-
-// dźwignia: otwór osi na końcu uchwytu od rolki ruchomej; przy otworze liny niżej niż otwór przewodów odwrócona.
-// Dźwignia na sworzniu staje prostopadle do wypadkowej sił z obu łańcuchów, a uchwyt 4440 idzie wzdłuż tej
-// wypadkowej (pochylenie tylko w płaszczyźnie X-Z urządzenia; łańcuchy celują dalej w 3D). Otwory zależą od
-// pochylenia, a pochylenie od kierunków z otworów, więc kilka przybliżeń (cel daleko - zbiega się od razu)
-struct Levers {
-    LeverHoles holes;
-    LeverHoles secondHoles;
-    bool cascade;
-    vec movingAxle;
-    double sign;
-    double holderLength;
-    // druga dźwignia (szeregowo): oś na końcu łańcucha "cascade" z otworu przewodów pierwszej, wzdłuż wypadkowej drugiej
-    double secondSign;
-    double cascadeLength;
-    vec pull { outward };                       // kierunek uchwytu i wypadkowej, w płaszczyźnie X-Z
-    // oś dźwigni i jej osie: across = wzdłuż pull, upward = wzdłuż dźwigni
-    vec axisPoint;
-    vec across;
-    vec upward;
-    vec secondPull { outward };
-    vec secondAxisPoint;
-
-    void leverFrame() {
-        axisPoint = movingAxle + pull * holderLength;
-        across = pull;
-        upward = vec { -pull.z, 0.0, pull.x };
-    }
-    vec holePoint( Hole const &hole ) const {
-        return axisPoint + across * ( sign * ( hole.second - holes.axis->second ) ) + upward * ( sign * ( hole.first - holes.axis->first ) );
-    }
-    vec secondHole( Hole const &hole ) const {
-        vec const up { -secondPull.z, 0.0, secondPull.x };
-        return secondAxisPoint + secondPull * ( secondSign * ( hole.second - secondHoles.axis->second ) ) + up * ( secondSign * ( hole.first - secondHoles.axis->first ) );
-    }
-    void secondFrame() { if( cascade ) { secondAxisPoint = holePoint( *holes.contact ) + secondPull * cascadeLength; } }
-    // kierunek, w którym przewody (albo druga dźwignia) ciągną pierwszą
-    vec contactWay( tensioner_input const &input, Shares const &share ) {
-        bool tooShort { false };
-        if( false == cascade ) { return aim( input, holePoint( *holes.contact ), input.contact_target.data(), tooShort ); }
-        // druga dźwignia ciągnie pierwszą wzdłuż swojej wypadkowej
-        auto const wm2 { aim( input, secondHole( *secondHoles.messenger ), input.messenger_target.data(), tooShort ) };
-        auto const wc2 { aim( input, secondHole( *secondHoles.contact ), input.contact_target.data(), tooShort ) };
-        flatPull( wm2 * share.secondLever + wc2 * ( 1.0 - share.secondLever ), secondPull );
-        return secondPull;
-    }
-    // jedno przybliżenie pochylenia; false, gdy następne nic już nie zmieni
-    bool tilt( tensioner_input const &input, Shares const &share, int const pass ) {
-        bool tooShort { false };
-        auto const previous { pull };
-        auto const wm { aim( input, holePoint( *holes.messenger ), input.messenger_target.data(), tooShort ) };
-        if( auto const wc { contactWay( input, share ) };
-            false == flatPull( wm * share.messenger + wc * ( 1.0 - share.messenger ), pull ) ) { return false; }
-        leverFrame();
-        secondFrame();
-        return false == ( length( pull - previous ) < 1e-6 && pass > 0 );
-    }
-};
-
-Levers leversOf( tensioner_device const &device, DeviceParts const &parts, Pulleys const &wheels ) {
-    auto const flipped { parts.holes.messenger->first < parts.holes.contact->first };
-    auto const secondsign { parts.cascade && parts.secondHoles.messenger->first < parts.secondHoles.contact->first ? -1.0 : 1.0 };
-    Levers levers { parts.holes, parts.secondHoles, parts.cascade, wheels.movingAxle, flipped ? -1.0 : 1.0, lengthOf( device.holder ), secondsign, lengthOf( device.cascade ) };
-    levers.leverFrame();
-    levers.secondFrame();
-    return levers;
-}
-
-void tiltLevers( Levers &levers, tensioner_input const &input, Shares const &share ) {
-    if( false == input.aimed ) { return; }
-    int pass { 0 };
-    while( pass < 6 && levers.tilt( input, share, pass ) ) { ++pass; }
-}
-
-void placeHolder( tensioner_device const &device, bool const series, vec const &movingAxle, vec const &pull, tensioner_result &result ) {
-    auto const from { result.parts.size() };
-    place_chain( device.holder, "holder", movingAxle, pull, result );
-    // rolki szeregowe: uchwyt 4440-5 odwrócony tyłem na przód względem uchwytu rolki stałej (Jan 2026-10-25) - obrót o 180
-    // stopni wokół jego długiej osi
-    if( false == series ) { return; }
-    for( auto k { from }; k < result.parts.size(); ++k ) { turnAboutLongAxis( result.parts[ k ] ); }
-}
-
-// zabezpieczenie rolek szeregowych: ramiona z osi małych rolek pochylone tak, żeby ich końce dzielił drążek
-void placeSeriesSafety( tensioner_device const &device, Pulleys const &wheels, double const height, tensioner_result &result ) {
-    auto const offset { 0.5 * ( ( wheels.movingAxle.x - wheels.fixedSmall.x ) - device.series_bar_length ) };
-    if( std::abs( offset ) < device.series_arm ) {
-        auto const drop { std::sqrt( device.series_arm * device.series_arm - offset * offset ) };
-        for( auto const side : { -1.0, 1.0 } ) {
-            vec const aside { 0.0, side * device.safety_offset, 0.0 };
-            auto const a { wheels.fixedSmall + aside };
-            auto const b { wheels.movingAxle + aside };
-            vec const lowa { a.x + offset, a.y, height - drop };
-            vec const lowb { b.x - offset, b.y, height - drop };
-            auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
-            result.parts.push_back( placed_along( role + ".fixed", device.series_arm_fixed, a, lowa - a ) );
-            result.parts.push_back( placed_along( role + ".moving", device.series_arm_moving, b, lowb - b ) );
-            if( false == device.series_bar.empty() ) { result.parts.push_back( placed_along( role + ".bar", device.series_bar, lowa, lowb - lowa ) ); }
+    // ciężary nie zejdą niżej niż grunt, a z prowadnicą rurową na uchwytach - niż pierścień na dolnym końcu prowadnicy (Jan 2026-11-25:
+    // stos opiera się o najniższe położenie na prowadnicy, nie o ziemię): lina nie puści rolki bliżej konstrukcji, sieć traci naciąg
+    void rest_weights() {
+        auto const onguide { false == m_input.old_guide && false == m_input.pole.empty() && m_device.brackets_for( m_input.pole ) != nullptr
+                             && false == m_device.guide.empty() && false == m_device.ring.empty() };
+        auto const ringoffset { m_device.ring_at < 0.0 ? m_stackheight : std::min( m_device.ring_at, m_stackheight ) };
+        auto const lowest { onguide ? std::max( m_input.ground, m_device.guide_bottom - ringoffset ) : m_input.ground };
+        m_result.lowest = lowest;
+        if( m_s < lowest ) {
+            m_b += ( lowest - m_s ) / 4.0;
+            m_s = lowest;
+            m_result.grounded = true;
+            m_result.tension = 0.0;
+            if( onguide && lowest > m_input.ground ) { m_result.warnings.emplace_back( "the weights rest on the bottom of the guide: the network has no tension from the device" ); }
+            else { m_result.warnings.emplace_back( "the weights rest on the ground: the network has no tension from the device" ); }
         }
     }
-    else { result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
-}
 
-// zabezpieczenie: ramiona z osi obu rolek do wspólnej dolnej śruby, para po obu stronach rolek
-void placeSafety( tensioner_device const &device, Pulleys const &wheels, double const height, tensioner_result &result ) {
-    auto const half { 0.5 * ( wheels.movingAxle.x - wheels.fixedAxle.x ) };
-    if( half < device.safety_arm ) {
-        auto const drop { std::sqrt( device.safety_arm * device.safety_arm - half * half ) };
-        for( auto const side : { -1.0, 1.0 } ) {
-            vec const offset { 0.0, side * device.safety_offset, 0.0 };
-            vec const bolt { wheels.fixedAxle.x + half, offset.y, height - drop };
-            auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
-            result.parts.push_back( placed_along( role + ".fixed", device.safety_fixed, wheels.fixedAxle + offset, bolt - ( wheels.fixedAxle + offset ) ) );
-            result.parts.push_back( placed_along( role + ".moving", device.safety_moving, wheels.movingAxle + offset, bolt - ( wheels.movingAxle + offset ) ) );
+    // rolka stała na uchwytach od czoła konstrukcji, rolka ruchoma w b
+    // uchwyty do konstrukcji: 4450 zaczyna się w otworach uchwytów, hole_out przed czołem
+    void place_mount() {
+        m_brackets = m_input.pole.empty() ? nullptr : m_device.brackets_for( m_input.pole );
+        auto const pivotx { m_brackets != nullptr ? m_brackets->hole_out : 0.0 };
+        auto const bracketsfrom { m_result.parts.size() };
+        if( m_brackets != nullptr ) {
+            // dwa uchwyty wokół 4450: górny za mount_top, dolny odwrócony za mount_bottom
+            vec const top { 0.0, 0.0, m_height - m_device.mount_rise + m_device.pivot_top + m_brackets->hole_drop };
+            vec const bottom { 0.0, 0.0, m_height - m_device.mount_rise - m_device.pivot_bottom - m_brackets->hole_drop };
+            front( "bracket_top", m_brackets->top_front, top, false );
+            back( "bracket_top.back", m_brackets->top_back, top, false );
+            front( "bracket_bottom", m_brackets->top_front, bottom, true );
+            back( "bracket_bottom.back", m_brackets->top_back, bottom, true );
+        }
+        m_structure.turn( m_result, bracketsfrom );
+        // przegub 4450 w otworach uchwytów (przy konstrukcji), dalej urządzenie w stronę drutów
+        // uchwyt z otworem rolki nad zerem (5040) zaczyna się niżej, rolka zostaje na wysokości z tablicy
+        auto const pivot { m_structure.at( vec { pivotx, 0.0, m_height - m_device.mount_rise } ) };
+        m_result.hinges.push_back( tensioner_hinge { "*", { pivot.x, pivot.y, pivot.z } } );
+        m_fixedaxle = place_chain( m_device.mount, "mount", pivot, m_out, m_result ) + vec { 0.0, 0.0, m_device.mount_rise };
+    }
+    void front( std::string const &Role, std::string const &Part, vec const &At, bool const Upside ) { place_front( Role, Part, At, Upside, m_result ); }
+    void back( std::string const &Role, std::string const &Part, vec const &At, bool const Upside ) {
+        if( m_brackets != nullptr ) { place_back( Role, Part, At, Upside, *m_brackets, m_input, m_result ); }
+    }
+    // bez naciągu drutów: ramiona zabezpieczenia wyprostowane (prawie - wzór niżej liczy je pod kątem, przy pełnej długości kąt 0)
+    void hang_straight() {
+        auto constexpr kStraight { 0.9999 };
+        if( m_series && false == m_device.series_arm_fixed.empty() ) {
+            m_b = m_fixedaxle.x + m_device.small_spacing + m_device.series_bar_length + 2.0 * m_device.series_arm * kStraight + m_device.small_spacing;
+        }
+        else if( false == m_series && false == m_device.safety_fixed.empty() ) {
+            m_b = m_fixedaxle.x + 2.0 * m_device.safety_arm * kStraight;
+        }
+        m_result.b = m_b;
+    }
+    void place_axles() {
+        m_movingaxle = vec { m_series ? m_b - m_device.small_spacing : m_b, 0.0, m_height };
+        m_movingbig = vec { m_b, 0.0, m_height };
+        m_fixedsmall = m_fixedaxle + m_out * m_device.small_spacing;
+        m_radius = 0.5 * m_pulley->diameter + 0.5 * m_device.rope_diameter;
+        m_smallradius = m_series ? 0.5 * m_smallpulley->diameter + 0.5 * m_device.rope_diameter : m_radius;
+        if( m_series ? m_movingaxle.x - m_fixedsmall.x < 2.0 * m_smallradius : m_movingaxle.x - m_fixedaxle.x < 2.0 * m_radius ) {
+            m_result.warnings.emplace_back( "the pulleys overlap: the network pulled the moving one to the structure" );
         }
     }
-    else { result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
-}
-
-// model dźwigni (Jan): zero w otworze osi II, otwory na drutach odsunięte w -X modelu, czyli w stronę drutów;
-// -X modelu idzie więc w stronę drutów (obrót o 180 stopni wokół pionu), odwrócona dodatkowo o 180 wokół Y;
-// przechylona razem z układem across/upward
-void placeLevers( tensioner_device const &device, DeviceParts const &parts, Levers const &levers, tensioner_result &result ) {
-    if( false == parts.only ) {
-        auto placement { placed( "lever", parts.lever->name, levers.holePoint( { 0.0, 0.0 } ) ) };
-        set_rotation( placement, levers.across * -levers.sign, vec { 0.0, -1.0, 0.0 }, levers.upward * levers.sign );
-        result.parts.push_back( placement );
+    // rolka albo krążek obrócony wokół osi o Angle
+    void spun( std::string const &Role, std::string const &Part, vec const &Axle, double const Angle ) {
+        auto placement { placed( Role, Part, Axle ) };
+        auto const c { std::cos( Angle ) };
+        auto const s { std::sin( Angle ) };
+        set_rotation( placement, vec { c, 0.0, -s }, vec { 0.0, 1.0, 0.0 }, vec { s, 0.0, c } );
+        m_result.parts.push_back( placement );
     }
-    if( parts.cascade ) {
-        auto const &secondpull { levers.secondPull };
-        place_chain( device.cascade, "cascade", levers.holePoint( *parts.holes.contact ), secondpull, result );
-        auto placement { placed( "lever2", parts.secondLever->name, levers.secondHole( { 0.0, 0.0 } ) ) };
-        set_rotation( placement, secondpull * -levers.secondSign, vec { 0.0, -1.0, 0.0 }, vec { -secondpull.z, 0.0, secondpull.x } * levers.secondSign );
-        result.parts.push_back( placement );
+    // przesunięcie rolki ruchomej od położenia przy +10 °C
+    double moving_travel() const {
+        double b0 { m_b };
+        double s0 { 0.0 };
+        m_table->lookup( 10.0, m_input.distance, b0, s0 );
+        return m_b - b0;
     }
-}
-
-// łańcuchy od otworów dźwigni do drutów
-struct WireChains {
-    tensioner_device const &device;
-    DeviceParts const &parts;
-    Levers const &levers;
-    Mounting &site;
-    // druga (dolna) lina nośna celuje o odstęp lin niżej niż pierwsza
-    std::array<double, 3> lowerTarget;
-
-    std::string const &messengerClamp() const { return parts.type.messenger_clamp.empty() ? device.messenger_clamp.name : parts.type.messenger_clamp; }
-    // lina nośna z otworu dźwigni do uchwytu krańcowego; role: messenger albo messenger2
-    void ropeChain( vec const &start, std::vector<tensioner_link> const &links, std::string const &role, double *ending, double const *target ) const {
-        auto const way { site.aimed( start, target ) };
-        auto end { place_chain( links, role, start, way, site.result ) };
-        if( auto const &clamp { messengerClamp() }; false == clamp.empty() ) {
-            site.result.parts.push_back( placed_along( role + "_clamp", clamp, end, way ) );
-            end = end + way * device.messenger_clamp.length;
+    void place_series_pulleys() {
+        auto const travel { moving_travel() };
+        // lina przechodzi: mała ruchoma d, mała stała 2d, duża ruchoma 3d, duża stała 4d
+        m_result.turn_moving_a = travel / m_smallradius;
+        m_result.turn_fixed_a = 2.0 * travel / m_smallradius;
+        m_result.turn_moving_b = 3.0 * travel / m_radius;
+        m_result.turn_fixed_b = 4.0 * travel / m_radius;
+        spun( "pulley_fixed", m_pulley->name, m_fixedaxle, m_result.turn_fixed_b );
+        spun( "pulley_fixed_small", m_smallpulley->name, m_fixedsmall, m_result.turn_fixed_a );
+        spun( "pulley_moving", m_smallpulley->name, m_movingaxle, m_result.turn_moving_a );
+        spun( "pulley_moving_big", m_pulley->name, m_movingbig, m_result.turn_moving_b );
+        // uchwyt stały: od osi dużej rolki; "~uchwyt" - odwrócony (użytkownik 2026-12-13, 4440 w 0471: zero modelu w zaczepie liny,
+        // hole_2 w osi dużej rolki, hole_1 przy małej)
+        if( false == m_device.fixed_holder.empty() ) {
+            auto const reversed { m_device.fixed_holder.front() == '~' };
+            auto const name { reversed ? m_device.fixed_holder.substr( 1 ) : m_device.fixed_holder };
+            m_result.parts.push_back( reversed ? placed_along( "holder_fixed", name, m_fixedaxle + m_out * m_device.dead_end, m_out * -1.0 )
+                                             : placed_along( "holder_fixed", name, m_fixedaxle, m_out ) );
         }
-        ending[ 0 ] = end.x;
-        ending[ 1 ] = end.y;
-        ending[ 2 ] = end.z;
+    }
+    // krążki obracają się o linę przewiniętą od położenia przy +10 °C (bez wydłużenia). Przy przesunięciu rolki ruchomej
+    // o d lina przechodzi kolejno: ruchoma A d, stała A 2d, ruchoma B 3d, stała B 4d (tyle jadą ciężary); wszystkie
+    // krążki obracają się w tę samą stronę: przy rolce oddalającej się od konstrukcji lina cofa się w stronę zaczepu,
+    // co w płaszczyźnie X-Z jest obrotem wokół +Y (Z w stronę X)
+    void place_parallel_pulleys() {
+        auto const travel { moving_travel() };
+        auto const turn = [ & ]( double const Times ) { return Times * travel / m_radius; };
+        auto const twin { m_pulley->grooves >= 2 && false == m_pulley->sheave.empty() };
+        m_result.turn_moving_a = turn( 1.0 );
+        m_result.turn_fixed_a = turn( 2.0 );
+        m_result.turn_moving_b = turn( m_pulley->grooves >= 2 ? 3.0 : 1.0 );
+        m_result.turn_fixed_b = turn( m_pulley->grooves >= 2 ? 4.0 : 2.0 );
+        spun( "pulley_fixed", m_pulley->name, m_fixedaxle, m_result.turn_fixed_a );
+        spun( "pulley_moving", m_pulley->name, m_movingaxle, m_result.turn_moving_a );
+        if( twin ) {
+            spun( "sheave_fixed", m_pulley->sheave, m_fixedaxle, m_result.turn_fixed_b );
+            spun( "sheave_moving", m_pulley->sheave, m_movingaxle, m_result.turn_moving_b );
+        }
+    }
+
+    // kierunek łańcucha do ostatniego podwieszenia albo poziomo; Short: cel za blisko albo za konstrukcją
+    vec aim( vec const &From, double const *Target, bool &Short ) const {
+        Short = false;
+        if( false == m_input.aimed ) { return m_out; }
+        vec const to { Target[ 0 ] - From.x, Target[ 1 ] - From.y, Target[ 2 ] - From.z };
+        if( to.x < 1.0 ) { Short = true; return m_out; }
+        return unit( to );
+    }
+    // to samo dla stawianego łańcucha, z jedną uwagą o złym celu
+    vec aimed( vec const &From, double const *Target ) {
+        bool tooshort;
+        auto const way { aim( From, Target, tooshort ) };
+        if( tooshort && false == m_warned ) {
+            m_result.warnings.emplace_back( "the last suspension is behind or too close to the anchor, the wires are pulled level" );
+            m_warned = true;
+        }
+        return way;
+    }
+    void lever_frame() {
+        m_axispoint = m_movingaxle + m_pull * m_holderlength;
+        m_across = m_pull;
+        m_upward = vec { -m_pull.z, 0.0, m_pull.x };
+    }
+    vec holepoint( hole const &Hole ) const {
+        // odwrócona dźwignia obraca się o 180 stopni wokół osi uchwytu (across): otwory zamieniają się góra-dół, a odsunięcie
+        // otworów w stronę drutów zostaje w stronę drutów
+        return m_axispoint + m_across * ( Hole.second - m_axishole->second ) + m_upward * ( m_sign * ( Hole.first - m_axishole->first ) );
+    }
+    vec secondhole( hole const &Hole ) const {
+        vec const up { -m_secondpull.z, 0.0, m_secondpull.x };
+        return m_secondaxispoint + m_secondpull * ( Hole.second - m_secondaxis->second ) + up * ( m_secondsign * ( Hole.first - m_secondaxis->first ) );
+    }
+    void second_frame() { if( m_cascade ) { m_secondaxispoint = holepoint( *m_contacthole ) + m_secondpull * m_cascadelength; } }
+    // wypadkowa w płaszczyźnie X-Z; dźwignia nie przechyla się dalej niż do 45 stopni (dziwny cel - zostaje bliżej pionu)
+    static bool flat_pull( vec const &Resultant, vec &Pull ) {
+        vec const flat { Resultant.x, 0.0, Resultant.z };
+        if( length( flat ) < 1e-9 || flat.x < std::abs( flat.z ) ) { return false; }
+        Pull = unit( flat );
+        return true;
+    }
+    // dźwignia: otwór osi na końcu uchwytu od rolki ruchomej; przy otworze liny niżej niż otwór przewodów odwrócona.
+    // Dźwignia na sworzniu staje prostopadle do wypadkowej sił z obu łańcuchów, a uchwyt 4440 idzie wzdłuż tej
+    // wypadkowej (pochylenie tylko w płaszczyźnie X-Z urządzenia; łańcuchy celują dalej w 3D). Otwory zależą od
+    // pochylenia, a pochylenie od kierunków z otworów, więc kilka przybliżeń (cel daleko - zbiega się od razu)
+    void aim_levers() {
+        auto const flipped { m_messengerhole->first < m_contacthole->first };
+        m_sign = flipped ? -1.0 : 1.0;
+        m_result.messenger_tensions[ 0 ] = m_result.tension * m_first;
+        m_result.messenger_tensions[ 1 ] = m_result.tension * m_second;
+        m_result.messenger_tension = m_result.tension * m_ropeshare;
+        m_result.contact_tension = m_result.tension - m_result.messenger_tension;
+        for( auto const &link : m_device.holder ) { m_holderlength += link.length; }
+        lever_frame();
+        // druga dźwignia (szeregowo): oś na końcu łańcucha "cascade" z otworu przewodów pierwszej, wzdłuż wypadkowej drugiej
+        m_secondsign = m_cascade && m_secondmessenger->first < m_secondcontact->first ? -1.0 : 1.0;
+        for( auto const &link : m_device.cascade ) { m_cascadelength += link.length; }
+        second_frame();
+        if( m_input.aimed ) {
+            for( int pass = 0; pass < 6; ++pass ) {
+                auto const previous { m_pull };
+                if( false == pull_levers() || ( length( m_pull - previous ) < 1e-6 && pass > 0 ) ) { break; }
+            }
+        }
+        if( m_input.messenger_only ) { tilt_lever(); }
+        m_result.lever_tilt = std::atan2( -m_pull.z, m_pull.x );
+    }
+    // jedno przybliżenie pochylenia dźwigni; false, gdy wypadkowa go nie daje
+    bool pull_levers() {
+        bool shortm;
+        bool shortc;
+        auto const wm { aim( holepoint( *m_messengerhole ), m_input.messenger_target.data(), shortm ) };
+        vec wc;
+        if( m_cascade ) {
+            // druga dźwignia ciągnie pierwszą wzdłuż swojej wypadkowej
+            auto const wm2 { aim( secondhole( *m_secondmessenger ), m_input.messenger_target.data(), shortm ) };
+            auto const wc2 { aim( secondhole( *m_secondcontact ), m_input.contact_target.data(), shortc ) };
+            flat_pull( wm2 * m_secondshare + wc2 * ( 1.0 - m_secondshare ), m_secondpull );
+            wc = m_secondpull;
+        }
+        else { wc = aim( holepoint( *m_contacthole ), m_input.contact_target.data(), shortc ); }
+        if( false == flat_pull( wm * m_messengershare + wc * ( 1.0 - m_messengershare ), m_pull ) ) { return false; }
+        lever_frame();
+        second_frame();
+        return true;
+    }
+    // bez przewodów jezdnych nic nie ciągnie dolnego otworu: dźwignia obraca się wokół osi uchwytu, otwór liny w stronę drutów
+    void tilt_lever() {
+        auto const m { m_sign * ( m_messengerhole->first - m_axishole->first ) };
+        auto const turn { m >= 0.0 ? 1.0 : -1.0 };
+        auto const c { std::cos( std::numbers::pi / 4.0 ) };
+        auto const s { std::sin( std::numbers::pi / 4.0 ) };
+        auto const up { m_upward * c + m_across * ( s * turn ) };
+        auto const side { m_across * c - m_upward * ( s * turn ) };
+        m_upward = up;
+        m_across = side;
+    }
+    void place_holder() {
+        auto const from { m_result.parts.size() };
+        place_chain( m_device.holder, "holder", m_movingaxle, m_pull, m_result );
+        // rolki szeregowe: uchwyt 4440-5 odwrócony tyłem na przód względem uchwytu rolki stałej (Jan 2026-10-25) - obrót o 180
+        // stopni wokół jego długiej osi
+        if( m_series ) {
+            for( auto k { from }; k < m_result.parts.size(); ++k ) {
+                turn_half( m_result.parts[ k ] );
+            }
+        }
+    }
+    // ramiona 4600 w dół od osi rolek, obrócone - w górę
+    double safety_side() const { return m_input.safety_up ? 1.0 : -1.0; }
+    void place_safety() {
+        if( m_series && false == m_device.series_arm_fixed.empty() ) { place_series_safety(); }
+        if( false == m_series && false == m_device.safety_fixed.empty() ) { place_parallel_safety(); }
+    }
+    // zabezpieczenie rolek szeregowych: ramiona z osi małych rolek pochylone tak, żeby ich końce dzielił drążek
+    void place_series_safety() {
+        auto const offset { 0.5 * ( ( m_movingaxle.x - m_fixedsmall.x ) - m_device.series_bar_length ) };
+        if( std::abs( offset ) < m_device.series_arm ) {
+            auto const drop { std::sqrt( m_device.series_arm * m_device.series_arm - offset * offset ) };
+            for( auto const side : { -1.0, 1.0 } ) {
+                vec const aside { 0.0, side * m_device.safety_offset, 0.0 };
+                auto const a { m_fixedsmall + aside };
+                auto const b { m_movingaxle + aside };
+                vec const lowa { a.x + offset, a.y, m_height + safety_side() * drop };
+                vec const lowb { b.x - offset, b.y, m_height + safety_side() * drop };
+                auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
+                m_result.parts.push_back( placed_along( role + ".fixed", m_device.series_arm_fixed, a, lowa - a ) );
+                m_result.parts.push_back( placed_along( role + ".moving", m_device.series_arm_moving, b, lowb - b ) );
+                if( false == m_device.series_bar.empty() ) { m_result.parts.push_back( placed_along( role + ".bar", m_device.series_bar, lowa, lowb - lowa ) ); }
+            }
+        }
+        else { m_result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
+    }
+    // zabezpieczenie: ramiona z osi obu rolek do wspólnej dolnej śruby, para po obu stronach rolek
+    void place_parallel_safety() {
+        auto const half { 0.5 * ( m_movingaxle.x - m_fixedaxle.x ) };
+        if( half < m_device.safety_arm ) {
+            auto const drop { std::sqrt( m_device.safety_arm * m_device.safety_arm - half * half ) };
+            for( auto const side : { -1.0, 1.0 } ) {
+                vec const offset { 0.0, side * m_device.safety_offset, 0.0 };
+                vec const bolt { m_fixedaxle.x + half, offset.y, m_height + safety_side() * drop };
+                auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
+                m_result.parts.push_back( placed_along( role + ".fixed", m_device.safety_fixed, m_fixedaxle + offset, bolt - ( m_fixedaxle + offset ) ) );
+                m_result.parts.push_back( placed_along( role + ".moving", m_device.safety_moving, m_movingaxle + offset, bolt - ( m_movingaxle + offset ) ) );
+            }
+        }
+        else { m_result.warnings.emplace_back( "the pulleys are further apart than the safety arms reach" ); }
+    }
+
+    // model dźwigni (Jan): zero w otworze osi II, otwory na drutach odsunięte w -X modelu, czyli w stronę drutów;
+    // -X modelu idzie więc w stronę drutów (obrót o 180 stopni wokół pionu), odwrócona dodatkowo o 180 wokół Y;
+    // przechylona razem z układem across/upward
+    void place_levers() {
+        if( false == m_only ) {
+            auto placement { placed( "lever", m_lever->name, holepoint( { 0.0, 0.0 } ) ) };
+            // odwrócona (otwór liny niżej niż otwór przewodów): obrót o 180 stopni wokół osi uchwytu, nie wokół pionu - -X modelu
+            // dalej w stronę drutów (Jan 2026-10-31: w YpC120-2C, YpC95-2C, YwsC120-2C była tyłem na przód)
+            set_rotation( placement, m_across * -1.0, vec { 0.0, -m_sign, 0.0 }, m_upward * m_sign );
+            m_result.parts.push_back( placement );
+        }
+        if( m_cascade ) {
+            place_chain( m_device.cascade, "cascade", holepoint( *m_contacthole ), m_secondpull, m_result );
+            auto placement { placed( "lever2", m_secondlever->name, secondhole( { 0.0, 0.0 } ) ) };
+            set_rotation( placement, m_secondpull * -1.0, vec { 0.0, -m_secondsign, 0.0 }, vec { -m_secondpull.z, 0.0, m_secondpull.x } * m_secondsign );
+            m_result.parts.push_back( placement );
+        }
+    }
+
+    // uchwyt krańcowy liny nośnej: typu sieci albo urządzenia
+    std::string const &messenger_clamp() const { return m_type.messenger_clamp.empty() ? m_device.messenger_clamp.name : m_type.messenger_clamp; }
+    // łańcuchy do drutów: w stronę ostatniego podwieszenia (gdy podane), inaczej poziomo
+    // lina nośna z otworu dźwigni do uchwytu krańcowego; Role: messenger albo messenger2
+    void rope_chain( vec const &Start, std::vector<tensioner_link> const &Links, std::string const &Role, double *End, double const *Target ) {
+        auto const way { aimed( Start, Target ) };
+        auto end { place_chain( Links, Role, Start, way, m_result ) };
+        if( auto const &clamp { messenger_clamp() }; false == clamp.empty() ) {
+            m_result.parts.push_back( placed_along( Role + "_clamp", clamp, end, way ) );
+            end = end + way * messenger_clamp_length( m_device, m_type );
+        }
+        copy_point( end, End );
+    }
+    void place_messengers() {
+        // druga (dolna) lina nośna celuje o odstęp lin niżej niż pierwsza
+        std::array<double, 3> const lowertarget { m_input.messenger_target[ 0 ], m_input.messenger_target[ 1 ], m_input.messenger_target[ 2 ] - m_input.messenger_stack };
+        // izolatory rolkowe tylko w zwykłym złożeniu (szeregowo izolator jest w łańcuchu do drugiej dźwigni)
+        if( m_only && m_onlymessenger && m_input.messengers >= 2 && false == m_device.messenger_equalizer.name.empty() ) { place_twin_messengers( lowertarget.data() ); }
+        else if( false == m_only || m_onlymessenger ) {
+            rope_chain( holepoint( *m_messengerhole ), m_input.old_messenger && false == m_cascade && false == m_device.messenger_old.empty() ? m_device.messenger_old : m_device.messenger, "messenger", m_result.messenger_end.data(), m_input.messenger_target.data() );
+        }
+        if( m_cascade ) { rope_chain( secondhole( *m_secondmessenger ), m_device.messenger2, "messenger2", m_result.messenger2_end.data(), lowertarget.data() ); }
     }
     // dwie liny z jednego urządzenia (sieć 32: dźwignia równoramienna 6403, 35: wyrównywacz 4410): jedna nad drugą
-    void twinRopes() const {
-        auto &result { site.result };
-        auto const start { levers.holePoint( *parts.holes.messenger ) };
-        auto const way { site.aimed( start, site.input.messenger_target.data() ) };
-        auto end { place_chain( device.messenger, "messenger", start, way, result ) };
+    void place_twin_messengers( double const *lowertarget ) {
+        auto const start { holepoint( *m_messengerhole ) };
+        auto const way { aimed( start, m_input.messenger_target.data() ) };
+        auto end { place_chain( m_device.messenger, "messenger", start, way, m_result ) };
         vec const up { -way.x * way.z, -way.y * way.z, way.x * way.x + way.y * way.y };
         auto const across { unit( up ) };
-        auto placement { placed_along( "messenger_equalizer", device.messenger_equalizer.name, end, way ) };
-        if( false == device.messenger_equalizer_z ) { set_rotation( placement, way * -1.0, across, cross( way * -1.0, across ) ); }
-        result.parts.push_back( placement );
-        end = end + way * device.messenger_equalizer.length;
-        auto const &clamp { messengerClamp() };
+        auto placement { placed_along( "messenger_equalizer", m_device.messenger_equalizer.name, end, way ) };
+        if( false == m_device.messenger_equalizer_z ) { set_rotation( placement, way * -1.0, across, cross( way * -1.0, across ) ); }
+        m_result.parts.push_back( placement );
+        end = end + way * m_device.messenger_equalizer.length;
+        auto const &clamp { messenger_clamp() };
         for( int k = 0; k < 2; ++k ) {
             auto const tag { std::format( "messenger_each.{}", k + 1 ) };
             // każda lina celuje w ostatnie podwieszenie osobno (rozstaw dźwigni 6403 zbiega się w przęśle)
-            auto const from { end + across * ( ( k - 0.5 ) * device.messenger_spread ) };
-            auto const own { site.aimed( from, k == 1 ? site.input.messenger_target.data() : lowerTarget.data() ) };
-            auto at { place_chain( device.messenger_each, tag, from, own, result ) };
+            auto const from { end + across * ( ( k - 0.5 ) * m_device.messenger_spread ) };
+            auto const own { aimed( from, k == 1 ? m_input.messenger_target.data() : lowertarget ) };
+            auto at { place_chain( m_device.messenger_each, tag, from, own, m_result ) };
             if( false == clamp.empty() ) {
-                result.parts.push_back( placed_along( std::format( "messenger_clamp.{}", k + 1 ), clamp, at, own ) );
-                at = at + own * device.messenger_clamp.length;
+                m_result.parts.push_back( placed_along( std::format( "messenger_clamp.{}", k + 1 ), clamp, at, own ) );
+                at = at + own * messenger_clamp_length( m_device, m_type );
             }
-            copyPoint( at, ( k == 1 ? result.messenger_end : result.messenger2_end ).data() );
+            copy_point( at, k == 1 ? m_result.messenger_end.data() : m_result.messenger2_end.data() );
         }
     }
-    // końce przewodów za łańcuchem: za wyrównywaczem każdy przewód osobno
-    std::vector<vec> contactStarts( vec end, vec const &way ) const {
-        auto const contacts { site.input.contacts };
-        std::vector<vec> ends;
-        if( contacts >= 2 && false == device.equalizer.name.empty() ) {
-            site.result.parts.push_back( placed_along( "equalizer", device.equalizer.name, end, way ) );
-            end = end + way * device.equalizer.length;
-            // rozstaw przewodów poziomo, w poprzek kierunku łańcucha
-            auto const across { unit( vec { -way.y, way.x, 0.0 } ) };
-            for( int k = 0; k < contacts; ++k ) {
-                auto const offset { ( k - 0.5 * ( contacts - 1 ) ) * device.equalizer_spread };
-                ends.push_back( end + across * offset );
+    void place_contacts() {
+        auto const contactfrom { m_result.parts.size() };
+        auto const start { m_cascade ? secondhole( *m_secondcontact ) : holepoint( *m_contacthole ) };
+        auto const way { aimed( start, m_input.contact_target.data() ) };
+        auto const &links { m_input.old_contact && false == m_cascade && false == m_device.contact_old.empty() ? m_device.contact_old : m_device.contact };
+        auto end { place_chain( links, "contact", start, way, m_result ) };
+        auto const &clamp { m_input.old_fittings && false == m_device.contact_clamp_old.name.empty() ? m_device.contact_clamp_old : m_device.contact_clamp };
+        for( std::size_t k = 0; auto at : equalized_contacts( end, way ) ) {
+            ++k;
+            if( false == clamp.name.empty() ) {
+                m_result.parts.push_back( placed_along( std::format( "contact_clamp.{}", k ), clamp.name, at, way ) );
+                at = at + way * clamp.length;
             }
+            m_result.contact_ends.push_back( { at.x, at.y, at.z } );
         }
-        else {
-            ends.push_back( end );
+        // sama lina nośna (Jan 2026-12-06): bez izolatora, wyrównywacza i uchwytów przewodów jezdnych (końce zostają policzone)
+        if( m_input.messenger_only ) { m_result.parts.erase( m_result.parts.begin() + static_cast<std::ptrdiff_t>( contactfrom ), m_result.parts.end() ); }
+    }
+    // początki przewodów za wyrównywaczem (jednego przewodu - koniec łańcucha)
+    std::vector<vec> equalized_contacts( vec end, vec const &way ) {
+        if( m_input.contacts < 2 || m_device.equalizer.name.empty() ) { return { end }; }
+        std::vector<vec> ends;
+        m_result.parts.push_back( placed_along( "equalizer", m_device.equalizer.name, end, way ) );
+        end = end + way * m_device.equalizer.length;
+        // rozstaw przewodów poziomo, w poprzek kierunku łańcucha
+        auto const across { unit( vec { -way.y, way.x, 0.0 } ) };
+        for( int k = 0; k < m_input.contacts; ++k ) {
+            auto const offset { ( k - 0.5 * ( m_input.contacts - 1 ) ) * m_device.equalizer_spread };
+            ends.push_back( end + across * offset );
         }
         return ends;
     }
-    void contactChain() const {
-        auto const &input { site.input };
-        auto &result { site.result };
-        auto const cascade { parts.cascade };
-        auto const start { cascade ? levers.secondHole( *parts.secondHoles.contact ) : levers.holePoint( *parts.holes.contact ) };
-        auto const way { site.aimed( start, input.contact_target.data() ) };
-        auto const &links { input.old_contact && false == cascade && false == device.contact_old.empty() ? device.contact_old : device.contact };
-        auto const ends { contactStarts( place_chain( links, "contact", start, way, result ), way ) };
-        auto const &clamp { input.old_fittings && false == device.contact_clamp_old.name.empty() ? device.contact_clamp_old : device.contact_clamp };
-        for( std::size_t k = 0; k < ends.size(); ++k ) {
-            auto at { ends[ k ] };
-            if( false == clamp.name.empty() ) {
-                result.parts.push_back( placed_along( std::format( "contact_clamp.{}", k + 1 ), clamp.name, at, way ) );
-                at = at + way * clamp.length;
-            }
-            result.contact_ends.push_back( { at.x, at.y, at.z } );
+
+    void rope_point( vec const &P ) { m_result.rope.push_back( { P.x, P.y, P.z } ); }
+    void rope_arc( vec const &Center, double const Y, double const Radius, double const From, double const To ) {
+        // kąt w płaszczyźnie X-Z od +X w stronę +Z; punkty co najwyżej co 5 stopni (gładka rura liny), bez pierwszego
+        auto const steps { std::max( 1, static_cast<int>( std::ceil( std::abs( To - From ) / ( kPi / 36.0 ) - 1e-9 ) ) ) };
+        for( int k = 1; k <= steps; ++k ) {
+            auto const angle { From + ( To - From ) * k / steps };
+            rope_point( vec { Center.x + Radius * std::cos( angle ), Y, Center.z + Radius * std::sin( angle ) } );
         }
     }
-    void place() const {
-        auto const &input { site.input };
-        auto &result { site.result };
-        auto const only { parts.only };
-        auto const onlymessenger { parts.onlyMessenger };
-        auto const cascade { parts.cascade };
-        // izolatory rolkowe tylko w zwykłym złożeniu (szeregowo izolator jest w łańcuchu do drugiej dźwigni)
-        if( only && onlymessenger && input.messengers >= 2 && false == device.messenger_equalizer.name.empty() ) {
-            twinRopes();
+    // połowa odstępu rowków A i B krążka
+    double groove() const { return m_pulley->grooves >= 2 ? 0.25 * m_pulley->width : 0.0; }
+    // lina: koniec przy rolce stałej (dołem), żyły między rowkami A i B, wolny koniec z rolki stałej w dół
+    void lay_rope() {
+        if( m_series ) {
+            // zaczep na uchwycie stałym, ukośnie pod małą ruchomą, wokół niej w górę, górą do małej stałej, wokół niej w dół,
+            // dołem do dużej ruchomej, wokół niej w górę, górą do dużej stałej i z jej lewej strony w dół
+            rope_point( vec { m_fixedaxle.x + m_device.dead_end, 0.0, m_height } );
+            rope_point( vec { m_movingaxle.x, 0.0, m_height - m_smallradius } );
+            rope_arc( m_movingaxle, 0.0, m_smallradius, -0.5 * kPi, 0.5 * kPi );
+            rope_point( vec { m_fixedsmall.x, 0.0, m_height + m_smallradius } );
+            rope_arc( m_fixedsmall, 0.0, m_smallradius, 0.5 * kPi, 1.5 * kPi );
+            rope_point( vec { m_movingbig.x, 0.0, m_height - m_radius } );
+            rope_arc( m_movingbig, 0.0, m_radius, -0.5 * kPi, 0.5 * kPi );
+            rope_point( vec { m_fixedaxle.x, 0.0, m_height + m_radius } );
+            rope_arc( m_fixedaxle, 0.0, m_radius, 0.5 * kPi, kPi );
+            return;
         }
-        else if( false == only || onlymessenger ) {
-            auto const old { input.old_messenger && false == cascade && false == device.messenger_old.empty() };
-            ropeChain( levers.holePoint( *parts.holes.messenger ), old ? device.messenger_old : device.messenger, "messenger", result.messenger_end.data(), input.messenger_target.data() );
+        double const ya { -groove() };
+        double const yb { groove() };
+        rope_point( vec { m_fixedaxle.x, 0.0, m_height - m_radius } );
+        rope_point( vec { m_movingaxle.x, ya, m_height - m_radius } );
+        rope_arc( m_movingaxle, ya, m_radius, -0.5 * kPi, 0.5 * kPi );
+        rope_point( vec { m_fixedaxle.x, ya, m_height + m_radius } );
+        rope_arc( m_fixedaxle, ya, m_radius, 0.5 * kPi, 1.5 * kPi );
+        rope_point( vec { m_movingaxle.x, yb, m_height - m_radius } );
+        rope_arc( m_movingaxle, yb, m_radius, -0.5 * kPi, 0.5 * kPi );
+        rope_point( vec { m_fixedaxle.x, yb, m_height + m_radius } );
+        rope_arc( m_fixedaxle, yb, m_radius, 0.5 * kPi, kPi );
+    }
+
+    // oś stosu: pod rolką stałą; z prowadnicą na uchwytach ustawia ją pierścień jeżdżący po osi prowadnicy (mount 5070 w hole_1
+    // uchwytu, Jan 2026-10-24) - lina schodzi z rolki lekko ukośnie
+    void choose_guide() {
+        auto const turn { m_device.ring_turn * kPi / 180.0 };
+        m_toward = vec { -std::cos( turn ), std::sin( turn ), 0.0 };
+        // stara prowadnica 0454 (pierścienie 5060 na wspornikach 4550, pręty 5050): na życzenie, gdy urządzenie ma jej dane, a słup wsporniki
+        m_ringbrackets = m_input.old_guide && false == m_device.old_ring.empty() && false == m_device.old_rings.empty() && false == m_input.pole.empty()
+            ? m_device.ring_brackets_for( m_input.pole ) : nullptr;
+        if( m_input.old_guide && m_ringbrackets == nullptr ) {
+            if( m_device.old_ring.empty() ) { m_result.warnings.emplace_back( "the device has no old guide (0454); the tube guide is used" ); }
+            else { m_result.warnings.emplace_back( "the structure has no brackets for the old guide (0454); the tube guide is used" ); }
         }
-        if( cascade ) { ropeChain( levers.secondHole( *parts.secondHoles.messenger ), device.messenger2, "messenger2", result.messenger2_end.data(), lowerTarget.data() ); }
-        if( false == only || false == onlymessenger ) { contactChain(); }
+        m_oldguide = m_ringbrackets != nullptr && m_device.frame.empty();
+        m_onbrackets = false == m_oldguide && m_brackets != nullptr && false == m_device.guide.empty() && false == m_device.ring.empty();
+        m_onframe = m_onbrackets && false == m_device.frame.empty();
+        // stos liczony w układzie konstrukcji (obrót na końcu): przy prowadnicy rurowej i przy starej
+        m_instructure = m_onbrackets || m_oldguide;
+        // na ramie 5090: prowadnica w otworze ramy, stos pod liną (Y 0) o ramię pierścienia od prowadnicy, przy konstrukcji albo dalej;
+        // pierścień obrócony w stronę prowadnicy (Jan 2026-10-24)
+        if( m_onframe ) {
+            auto const offset { std::max( 0.0, m_device.ring_arm * m_device.ring_arm - m_device.frame_y * m_device.frame_y ) };
+            vec const guide { m_brackets->hole_out + m_device.frame_length, m_device.frame_y, 0.0 };
+            vec const stack { guide.x + m_device.frame_side * std::sqrt( offset ), 0.0, 0.0 };
+            m_toward = unit( vec { guide.x - stack.x, guide.y - stack.y, 0.0 } );
+        }
+        place_column();
     }
-};
-
-void ropePoint( tensioner_result &result, vec const &p ) { result.rope.push_back( { p.x, p.y, p.z } ); }
-
-// łuk liny wokół rolki, w płaszczyźnie y
-void ropeArc( tensioner_result &result, vec const &center, double const y, double const radius, double const from, double const to ) {
-    // kąt w płaszczyźnie X-Z od +X w stronę +Z; punkty co najwyżej co 5 stopni (gładka rura liny), bez pierwszego
-    auto const steps { std::max( 1, static_cast<int>( std::ceil( std::abs( to - from ) / ( kPi / 36.0 ) - 1e-9 ) ) ) };
-    for( int k = 1; k <= steps; ++k ) {
-        auto const angle { from + ( to - from ) * k / steps };
-        ropePoint( result, vec { center.x + radius * std::cos( angle ), y, center.z + radius * std::sin( angle ) } );
+    // oś stosu ciężarów.
+    // z prowadnicą stos liczony w układzie konstrukcji (obrót na końcu), bez niej - pod rolką, w układzie urządzenia
+    void place_column() {
+        if( m_oldguide ) {
+            // stara prowadnica: oś stosu w osi pierścieni, których mocowania siedzą w otworach wsporników (hole_out przed czołem)
+            m_columnx = m_ringbrackets->hole_out - m_toward.x * m_device.old_ring_mount;
+            m_columny = -m_toward.y * m_device.old_ring_mount;
+        }
+        else if( m_onbrackets ) {
+            vec const guideaxis { m_onframe ? vec { m_brackets->hole_out + m_device.frame_length, m_device.frame_y, 0.0 } : vec { m_brackets->hole_out, 0.0, 0.0 } - m_toward * m_device.guide_mount };
+            m_columnx = guideaxis.x - m_toward.x * m_device.ring_arm;
+            m_columny = guideaxis.y - m_toward.y * m_device.ring_arm;
+        }
+        else {
+            m_columnx = m_fixedaxle.x - m_radius;
+            m_columny = groove();
+        }
     }
-}
-
-// zaczep na uchwycie stałym, ukośnie pod małą ruchomą, wokół niej w górę, górą do małej stałej, wokół niej w dół,
-// dołem do dużej ruchomej, wokół niej w górę, górą do dużej stałej i z jej lewej strony w dół
-void seriesRope( tensioner_device const &device, Pulleys const &wheels, double const height, tensioner_result &result ) {
-    auto const radius { wheels.radius };
-    auto const smallradius { wheels.smallRadius };
-    ropePoint( result, vec { wheels.fixedAxle.x + device.dead_end, 0.0, height } );
-    ropePoint( result, vec { wheels.movingAxle.x, 0.0, height - smallradius } );
-    ropeArc( result, wheels.movingAxle, 0.0, smallradius, -0.5 * kPi, 0.5 * kPi );
-    ropePoint( result, vec { wheels.fixedSmall.x, 0.0, height + smallradius } );
-    ropeArc( result, wheels.fixedSmall, 0.0, smallradius, 0.5 * kPi, 1.5 * kPi );
-    ropePoint( result, vec { wheels.movingBig.x, 0.0, height - radius } );
-    ropeArc( result, wheels.movingBig, 0.0, radius, -0.5 * kPi, 0.5 * kPi );
-    ropePoint( result, vec { wheels.fixedAxle.x, 0.0, height + radius } );
-    ropeArc( result, wheels.fixedAxle, 0.0, radius, 0.5 * kPi, kPi );
-}
-
-// lina: koniec przy rolce stałej (dołem), żyły między rowkami A i B, wolny koniec z rolki stałej w dół
-void parallelRope( Pulleys const &wheels, double const height, double const groove, tensioner_result &result ) {
-    auto const radius { wheels.radius };
-    double const ya { -groove };
-    double const yb { groove };
-    ropePoint( result, vec { wheels.fixedAxle.x, 0.0, height - radius } );
-    ropePoint( result, vec { wheels.movingAxle.x, ya, height - radius } );
-    ropeArc( result, wheels.movingAxle, ya, radius, -0.5 * kPi, 0.5 * kPi );
-    ropePoint( result, vec { wheels.fixedAxle.x, ya, height + radius } );
-    ropeArc( result, wheels.fixedAxle, ya, radius, 0.5 * kPi, 1.5 * kPi );
-    ropePoint( result, vec { wheels.movingAxle.x, yb, height - radius } );
-    ropeArc( result, wheels.movingAxle, yb, radius, -0.5 * kPi, 0.5 * kPi );
-    ropePoint( result, vec { wheels.fixedAxle.x, yb, height + radius } );
-    ropeArc( result, wheels.fixedAxle, yb, radius, 0.5 * kPi, kPi );
-}
-
-// oś stosu: pod rolką stałą; z prowadnicą na uchwytach ustawia ją pierścień jeżdżący po osi prowadnicy (mount 5070 w hole_1
-// uchwytu, Jan 2026-10-24) - lina schodzi z rolki lekko ukośnie
-struct Column {
-    vec toward;                 // od osi stosu do prowadnicy
-    bool onBrackets { false };
-    bool onFrame { false };
-    double x { 0.0 };
-    double y { 0.0 };
-};
-
-vec guideAxisOf( tensioner_device const &device, tensioner_device::bracket_set const *brackets, Column const &axis ) {
-    if( axis.onFrame ) { return vec { brackets->hole_out + device.frame_length, device.frame_y, 0.0 }; }
-    if( axis.onBrackets ) { return vec { brackets->hole_out, 0.0, 0.0 } - axis.toward * device.guide_mount; }
-    return vec {};
-}
-
-Column columnOf( tensioner_device const &device, tensioner_device::bracket_set const *brackets, Pulleys const &wheels, double const yb ) {
-    auto const turn { device.ring_turn * kPi / 180.0 };
-    Column axis;
-    axis.toward = vec { -std::cos( turn ), std::sin( turn ), 0.0 };
-    axis.onBrackets = brackets != nullptr && false == device.guide.empty() && false == device.ring.empty();
-    axis.onFrame = axis.onBrackets && false == device.frame.empty();
-    // na ramie 5090: prowadnica w otworze ramy, stos pod liną (Y 0) o ramię pierścienia od prowadnicy, przy konstrukcji albo dalej;
-    // pierścień obrócony w stronę prowadnicy (Jan 2026-10-24)
-    if( axis.onFrame ) {
-        auto const offset { std::max( 0.0, device.ring_arm * device.ring_arm - device.frame_y * device.frame_y ) };
-        vec const guide { brackets->hole_out + device.frame_length, device.frame_y, 0.0 };
-        vec const stack { guide.x + device.frame_side * std::sqrt( offset ), 0.0, 0.0 };
-        axis.toward = unit( vec { guide.x - stack.x, guide.y - stack.y, 0.0 } );
+    // pręt z ciężarami pod liną, łączniki między liną a prętem
+    void place_stack() {
+        double hangerlength { 0.0 };
+        for( auto const &link : m_device.hanger ) { hangerlength += link.length; }
+        vec const ropeend { m_columnx, m_columny, m_s + m_rodlength + hangerlength };
+        if( ropeend.z > m_height - 0.05 ) { m_result.warnings.emplace_back( "the weights would hang above the pulley: rod or hangers too long for the table" ); }
+        rope_point( m_instructure ? m_structure.at( ropeend ) : ropeend );
+        place_chain( m_device.hanger, "hanger", ropeend, m_down, m_result );
+        m_result.parts.push_back( placed( "rod", m_rodname, vec { m_columnx, m_columny, m_s } ) );
+        auto z { m_s };
+        int index { 0 };
+        int turns { 0 }; // ciężary już leżące na pręcie (każdy kolejny obrócony o "turn" swojego rodzaju)
+        for( auto const *weight : m_stack ) {
+            ++index;
+            auto const model { weight_model( *weight, index == static_cast<int>( m_stack.size() ) ) };
+            auto placement { placed( std::format( "weight.{}", index ), model, vec { m_columnx, m_columny, z } ) };
+            auto const angle { weight->turn * ( turns++ ) * kPi / 180.0 };
+            set_rotation( placement, vec { std::cos( angle ), std::sin( angle ), 0.0 }, vec { -std::sin( angle ), std::cos( angle ), 0.0 }, vec { 0.0, 0.0, 1.0 } );
+            m_result.parts.push_back( placement );
+            z += weight->height;
+        }
+        if( z > m_s + m_rodlength ) { m_result.warnings.emplace_back( "the stack is higher than the rod" ); }
+        m_ringz = m_device.ring_at < 0.0 ? z : m_s + std::min( m_device.ring_at, z - m_s );
     }
-    auto const guideaxis { guideAxisOf( device, brackets, axis ) };
-    // z prowadnicą stos liczony w układzie konstrukcji (fix na końcu), bez niej - pod rolką, w układzie urządzenia
-    axis.x = axis.onBrackets ? guideaxis.x - axis.toward.x * device.ring_arm : wheels.fixedAxle.x - wheels.radius;
-    axis.y = axis.onBrackets ? guideaxis.y - axis.toward.y * device.ring_arm : yb;
-    return axis;
-}
-
-// model ciężaru w kolorze color
-std::string weightModel( tensioner_weight const &weight, std::string const &color ) {
-    if( weight.model.empty() ) { return weight.name; }
-    auto number { tensioner_color( color ) };
-    if( number == 0 ) { number = 2; }
-    number += weight.offset;
-    return std::format( "{}-{}{}", weight.model, number < 10 ? "0" : "", number );
-}
-
-// ciężary na pręcie od bottom w górę; zwraca wierzch stosu
-double placeWeights( WeightStack const &hung, tensioner_input const &input, Column const &axis, double const bottom, tensioner_result &result ) {
-    auto const &stack { hung.weights };
-    auto z { bottom };
-    int index { 0 };
-    int turns { 0 }; // ciężary już leżące na pręcie (każdy kolejny obrócony o "turn" swojego rodzaju)
-    for( auto const *weight : stack ) {
-        ++index;
-        auto const top { index == static_cast<int>( stack.size() ) };
-        auto const &color { top && false == input.top_color.empty() ? input.top_color : input.color };
-        auto placement { placed( std::format( "weight.{}", index ), weightModel( *weight, color ), vec { axis.x, axis.y, z } ) };
-        auto const angle { weight->turn * ( turns++ ) * kPi / 180.0 };
-        set_rotation( placement, vec { std::cos( angle ), std::sin( angle ), 0.0 }, vec { -std::sin( angle ), std::cos( angle ), 0.0 }, vec { 0.0, 0.0, 1.0 } );
-        result.parts.push_back( placement );
-        z += weight->height;
+    // model ciężaru w jego kolorze (najwyższego - w osobnym, gdy podany)
+    std::string weight_model( tensioner_weight const &Weight, bool const Top ) const {
+        if( Weight.model.empty() ) { return Weight.name; }
+        auto number { tensioner_color( Top && false == m_input.top_color.empty() ? m_input.top_color : m_input.color ) };
+        if( number == 0 ) { number = 2; }
+        number += Weight.offset;
+        return std::format( "{}-{}{}", Weight.model, number < 10 ? "0" : "", number );
     }
-    return z;
-}
-
-// pierścień prowadzący na stosie, prowadnica w osi jego przesuwu, w stronę konstrukcji
-// obrót wokół osi stosu: -X modelu (w stronę prowadnicy) idzie w kierunku toward
-tensioner_placement turnedToGuide( vec const &toward, std::string const &role, std::string const &part, vec const &at ) {
-    auto placement { placed( role, part, at ) };
-    set_rotation( placement, toward * -1.0, vec { -toward.y, toward.x, 0.0 } * -1.0, vec { 0.0, 0.0, 1.0 } );
-    return placement;
-}
-
-// na ramach 5090: ramy w otworach uchwytów (środek słupa), stawia je i ich uchwyty jedno z dwóch urządzeń (owner)
-void placeFrames( tensioner_device const &device, tensioner_device::bracket_set const &brackets, tensioner_result &result ) {
-    for( auto const z : { result.guide_mount[ 2 ], result.guide_end[ 2 ] } ) {
-        auto const low { z == result.guide_mount[ 2 ] };
-        auto placement { placed_along( low ? "frame_low" : "frame_high", device.frame, vec { brackets.hole_out, 0.0, z }, outward ) };
-        // dolna rama odwrócona o 180 stopni wokół swojej długiej osi (Jan 2026-10-25), jak dolny uchwyt
-        if( low ) { turnAboutLongAxis( placement ); }
-        result.parts.push_back( placement );
+    // pierścień prowadzący na stosie, prowadnica w osi jego przesuwu, w stronę konstrukcji
+    // obrót wokół osi stosu: -X modelu (w stronę prowadnicy) idzie w kierunku toward
+    tensioner_placement turned( std::string const &Role, std::string const &Part, vec const &At ) const {
+        auto placement { placed( Role, Part, At ) };
+        set_rotation( placement, m_toward * -1.0, vec { -m_toward.y, m_toward.x, 0.0 } * -1.0, vec { 0.0, 0.0, 1.0 } );
+        return placement;
     }
-}
-
-// uchwyty prowadnicy (karta 33-0455): dolny poz. 2 przy spodzie, górny poz. 1 przy końcu; otwory w mount / end
-void placeGuideBrackets( Mounting const &site, double const y ) {
-    auto const &brackets { *site.brackets };
-    // dolny odwrócony o 180 stopni (karta 33-0455): otwór nad zerem
-    vec const low { 0.0, y, site.result.guide_mount[ 2 ] - brackets.hole_drop };
-    vec const high { 0.0, y, site.result.guide_end[ 2 ] + brackets.hole_drop };
-    site.front( "bracket_guide_low", brackets.bottom_front, low, true );
-    site.back( "bracket_guide_low.back", brackets.bottom_back, low, true );
-    site.front( "bracket_guide_high", brackets.top_front, high, false );
-    site.back( "bracket_guide_high.back", brackets.top_back, high, false );
-}
-
-void placeGuide( tensioner_device const &device, Mounting const &site, Column const &axis, double const ringz ) {
-    auto &result { site.result };
-    auto const guide { vec { axis.x, axis.y, device.guide_bottom } + axis.toward * ( device.ring.empty() ? 0.0 : device.ring_arm ) };
-    result.parts.push_back( turnedToGuide( axis.toward, "guide", device.guide, guide ) );
-    result.has_guide = true;
-    auto const at { guide + axis.toward * device.guide_mount };
-    copyPoint( at, result.guide_mount.data() );
-    copyPoint( at, result.guide_end.data() );
-    result.guide_end[ 2 ] += device.guide_length;
-    if( at.x < 0.0 ) { result.warnings.emplace_back( "the guide mounts are behind the face of the structure" ); }
-    if( axis.onFrame && device.frame_owner ) { placeFrames( device, *site.brackets, result ); }
-    if( false == axis.onFrame || device.frame_owner ) { placeGuideBrackets( site, axis.onFrame ? 0.0 : at.y ); }
-    if( false == device.ring.empty() && ( ringz < device.guide_bottom || ringz > device.guide_bottom + device.guide_length ) ) {
-        result.warnings.emplace_back( "the guide ring is off the guide" );
-    }
-    // mocowania prowadnicy w układzie urządzenia
-    for( auto *point : { result.guide_mount.data(), result.guide_end.data() } ) {
-        auto const p { site.frame.onStructure( vec { point[ 0 ], point[ 1 ], point[ 2 ] } ) };
-        point[ 0 ] = p.x; point[ 1 ] = p.y; point[ 2 ] = p.z;
-    }
-}
-
-// pręt z ciężarami pod liną, łączniki między liną a prętem
-void placeStack( tensioner_device const &device, DeviceParts const &parts, Mounting const &site, Travel const &position, WeightStack const &hung, Column const &axis ) {
-    auto &result { site.result };
-    auto const s { position.s };
-    auto const rodlength { parts.rodLength };
-    auto const hangerlength { lengthOf( device.hanger ) };
-    vec const ropeend { axis.x, axis.y, s + rodlength + hangerlength };
-    if( ropeend.z > position.height - 0.05 ) { result.warnings.emplace_back( "the weights would hang above the pulley: rod or hangers too long for the table" ); }
-    ropePoint( result, axis.onBrackets ? site.frame.onStructure( ropeend ) : ropeend );
-    auto const stackfrom { result.parts.size() };
-    place_chain( device.hanger, "hanger", ropeend, downward, result );
-    result.parts.push_back( placed( "rod", parts.rodName, vec { axis.x, axis.y, s } ) );
-    auto const z { placeWeights( hung, site.input, axis, s, result ) };
-    if( z > s + rodlength ) { result.warnings.emplace_back( "the stack is higher than the rod" ); }
-    auto const ringz { device.ring_at < 0.0 ? z : s + std::min( device.ring_at, z - s ) };
     // prowadnica tylko na uchwytach konstrukcji (bez nich nie ma jej gdzie przykręcić) - wtedy też bez pierścienia
-    if( false == axis.onBrackets ) { return; }
-    result.parts.push_back( turnedToGuide( axis.toward, "ring", device.ring, vec { axis.x, axis.y, ringz } ) );
-    placeGuide( device, site, axis, ringz );
-    site.frame.fix( result.parts, stackfrom );
-}
+    void place_guide() {
+        m_result.parts.push_back( turned( "ring", m_device.ring, vec { m_columnx, m_columny, m_ringz } ) );
+        auto const guide { vec { m_columnx, m_columny, m_device.guide_bottom } + m_toward * ( m_device.ring.empty() ? 0.0 : m_device.ring_arm ) };
+        m_result.parts.push_back( turned( "guide", m_device.guide, guide ) );
+        m_result.has_guide = true;
+        auto const at { guide + m_toward * m_device.guide_mount };
+        std::array<double, 3> const mount { at.x, at.y, at.z };
+        m_result.guide_mount = mount;
+        m_result.guide_end = mount;
+        m_result.guide_end[ 2 ] += m_device.guide_length;
+        if( mount[ 0 ] < 0.0 ) { m_result.warnings.emplace_back( "the guide mounts are behind the face of the structure" ); }
+        // uchwyty prowadnicy (karta 33-0455): dolny poz. 2 przy spodzie, górny poz. 1 przy końcu; otwory w mount / end
+        // na ramach 5090: ramy w otworach uchwytów (środek słupa), stawia je i ich uchwyty jedno z dwóch urządzeń (owner)
+        if( m_onframe && m_device.frame_owner ) { place_frames(); }
+        if( false == m_onframe || m_device.frame_owner ) { place_guide_brackets( at ); }
+        if( false == m_device.ring.empty() && ( m_ringz < m_device.guide_bottom || m_ringz > m_device.guide_bottom + m_device.guide_length ) ) {
+            m_result.warnings.emplace_back( "the guide ring is off the guide" );
+        }
+        // mocowania prowadnicy w układzie urządzenia
+        for( auto *guidepoint : { &m_result.guide_mount, &m_result.guide_end } ) {
+            auto &point { *guidepoint };
+            auto const p { m_structure.at( vec { point[ 0 ], point[ 1 ], point[ 2 ] } ) };
+            point[ 0 ] = p.x; point[ 1 ] = p.y; point[ 2 ] = p.z;
+        }
+    }
+    void place_frames() {
+        for( auto const z : { m_result.guide_mount[ 2 ], m_result.guide_end[ 2 ] } ) {
+            auto placement { placed_along( z == m_result.guide_mount[ 2 ] ? "frame_low" : "frame_high", m_device.frame, vec { m_brackets->hole_out, 0.0, z }, m_out ) };
+            // dolna rama odwrócona o 180 stopni wokół swojej długiej osi (Jan 2026-10-25), jak dolny uchwyt
+            if( z == m_result.guide_mount[ 2 ] ) {
+                turn_half( placement );
+            }
+            m_result.parts.push_back( placement );
+        }
+    }
+    void place_guide_brackets( vec const &at ) {
+        // dolny odwrócony o 180 stopni (karta 33-0455): otwór nad zerem
+        auto const y { m_onframe ? 0.0 : at.y };
+        vec const low { 0.0, y, m_result.guide_mount[ 2 ] - m_brackets->hole_drop };
+        vec const high { 0.0, y, m_result.guide_end[ 2 ] + m_brackets->hole_drop };
+        front( "bracket_guide_low", m_brackets->bottom_front, low, true );
+        back( "bracket_guide_low.back", m_brackets->bottom_back, low, true );
+        front( "bracket_guide_high", m_brackets->top_front, high, false );
+        back( "bracket_guide_high.back", m_brackets->top_back, high, false );
+    }
+    void place_old_guide() {
+        // pierścienie nieruchome na zadanych wysokościach, stos przez nie przechodzi
+        auto const lowest { *std::ranges::min_element( m_device.old_rings ) };
+        int ringindex { 0 };
+        for( auto const zr : m_device.old_rings ) {
+            ++ringindex;
+            auto const tag { std::to_string( ringindex ) };
+            vec const centre { m_columnx, m_columny, zr };
+            m_result.parts.push_back( turned( "old_ring." + tag, m_device.old_ring, centre ) );
+            if( false == m_device.old_rod.empty() ) { place_old_rods( centre, tag ); }
+            // wspornik: najniższy pierścień na dolnym (poz. 3), pozostałe na górnym (poz. 2); otwór pod zerem wspornika
+            auto const islow { zr == lowest && m_device.old_rings.size() > 1 };
+            vec const at { 0.0, m_columny + m_toward.y * m_device.old_ring_mount, zr + m_ringbrackets->hole_drop };
+            front( "old_ring_bracket." + tag, islow ? m_ringbrackets->low_front : m_ringbrackets->high_front, at, false );
+            back( "old_ring_bracket." + tag + ".back", islow ? m_ringbrackets->low_back : m_ringbrackets->high_back, at, false );
+        }
+        // stos Ø400 nie przejdzie przez pierścień Ø350 (karta 23-5060)
+        for( auto const *weight : m_stack ) {
+            if( weight->name.rfind( "6322", 0 ) == 0 ) { m_result.warnings.emplace_back( "the Ø400 weights don't fit through the old guide rings" ); break; }
+        }
+    }
+    // pręty starej prowadnicy wokół osi stosu w układzie pierścienia (x' = -toward, jak turned()), wspornik pierścienia otworem w punkcie mount
+    void place_old_rods( vec const &centre, std::string const &tag ) {
+        vec const lx { m_toward * -1.0 };
+        vec const ly { vec { -m_toward.y, m_toward.x, 0.0 } * -1.0 };
+        for( int k = 0; k < m_device.old_rods; ++k ) {
+            auto const angle { ( m_device.old_rod_turn + 360.0 * k / std::max( 1, m_device.old_rods ) ) * kPi / 180.0 };
+            auto const c { std::cos( angle ) };
+            auto const si { std::sin( angle ) };
+            vec const ax { lx * c + ly * si };
+            vec const ay { lx * -si + ly * c };
+            auto const at { centre + ax * m_device.old_rod_at[ 0 ] + ay * m_device.old_rod_at[ 1 ] + vec { 0.0, 0.0, m_device.old_rod_at[ 2 ] } };
+            auto placement { placed( std::format( "old_rod.{}.{}", tag, k + 1 ), m_device.old_rod, at ) };
+            set_rotation( placement, ax, ay, vec { 0.0, 0.0, 1.0 } );
+            m_result.parts.push_back( placement );
+        }
+    }
 
-// urządzenie ciężarowe: rolki na uchwytach konstrukcji, dźwignia z łańcuchami do drutów, lina i stos ciężarów
-bool solveWeighted( tensioner_catalog const &catalog, tensioner_device const &device, tensioner_type const &type, tensioner_input const &input, tensioner_result &result ) {
-    DeviceParts parts { type };
-    if( false == findParts( catalog, device, result, parts ) ) { return false; }
-    auto position { tableTravel( parts, input, result ) };
-    WeightStack hung;
-    if( false == stackWeights( catalog, type, input, result, hung ) ) { return false; }
-    auto const share { sharesOf( parts ) };
-    shortenForLostTension( parts, share, input, hung.mass, result, position );
-    restOnGround( input, result, position );
-    auto site { mountingOf( device, input, result ) };
-    placeMountBrackets( site, device, position.height );
-    Pulleys wheels;
-    if( false == placePulleys( catalog, device, parts, site, position, wheels ) ) { return false; }
-    shareTension( share, result );
-    auto levers { leversOf( device, parts, wheels ) };
-    tiltLevers( levers, input, share );
-    result.lever_tilt = std::atan2( -levers.pull.z, levers.pull.x );
-    placeHolder( device, parts.series, wheels.movingAxle, levers.pull, result );
-    if( parts.series && false == device.series_arm_fixed.empty() ) { placeSeriesSafety( device, wheels, position.height, result ); }
-    if( false == parts.series && false == device.safety_fixed.empty() ) { placeSafety( device, wheels, position.height, result ); }
-    placeLevers( device, parts, levers, result );
-    WireChains const chains { device, parts, levers, site, { input.messenger_target[ 0 ], input.messenger_target[ 1 ], input.messenger_target[ 2 ] - input.messenger_stack } };
-    chains.place();
-    auto const groove { parts.pulley->grooves >= 2 ? 0.25 * parts.pulley->width : 0.0 };
-    if( parts.series ) { seriesRope( device, wheels, position.height, result ); }
-    else { parallelRope( wheels, position.height, groove, result ); }
-    placeStack( device, parts, site, position, hung, columnOf( device, site.brackets, wheels, groove ) );
-    return true;
-}
+    tensioner_catalog const &m_catalog;
+    tensioner_device const &m_device;
+    tensioner_type const &m_type;
+    tensioner_input const &m_input;
+    tensioner_result &m_result;
+    bool const m_only;                  // urządzenie tylko liny albo tylko przewodów
+    bool const m_onlymessenger;
+    bool const m_cascade;               // dwie dźwignie szeregowo
+    bool const m_series;                // rolki szeregowe
+    structure_frame const m_structure;
+    vec const m_out { 1.0, 0.0, 0.0 };
+    vec const m_down { 0.0, 0.0, -1.0 };
+    // części z katalogu
+    tensioner_table const *m_table { nullptr };
+    tensioner_pulley const *m_pulley { nullptr };
+    tensioner_pulley const *m_smallpulley { nullptr };
+    tensioner_lever const *m_lever { nullptr };
+    tensioner_lever const *m_secondlever { nullptr };
+    hole const *m_messengerhole { nullptr };
+    hole const *m_contacthole { nullptr };
+    hole const *m_axishole { nullptr };
+    hole const *m_secondmessenger { nullptr };
+    hole const *m_secondcontact { nullptr };
+    hole const *m_secondaxis { nullptr };
+    tensioner_device::bracket_set const *m_brackets { nullptr };
+    tensioner_device::ring_bracket_set const *m_ringbrackets { nullptr };
+    std::string m_rodname;
+    double m_rodlength { 0.0 };
+    // położenie rolki ruchomej, spodu ciężarów i oś rolek
+    double m_b { 0.0 };
+    double m_s { 0.0 };
+    double m_height { 0.0 };
+    // stos ciężarów i podział naciągu
+    std::vector<tensioner_weight const *> m_stack;
+    double m_mass { 0.0 };
+    double m_stackheight { 0.0 };
+    double m_messengershare { 0.0 };
+    double m_secondshare { 0.0 };
+    double m_first { 0.0 };
+    double m_second { 0.0 };
+    double m_wires { 0.0 };
+    double m_ropeshare { 0.0 };
+    // osie rolek
+    vec m_fixedaxle;
+    vec m_fixedsmall;
+    vec m_movingaxle;
+    vec m_movingbig;
+    double m_radius { 0.0 };
+    double m_smallradius { 0.0 };
+    // dźwignie
+    double m_sign { 1.0 };
+    double m_secondsign { 1.0 };
+    double m_holderlength { 0.0 };
+    double m_cascadelength { 0.0 };
+    vec m_pull { 1.0, 0.0, 0.0 };       // kierunek uchwytu i wypadkowej, w płaszczyźnie X-Z
+    // oś dźwigni i jej osie: across = wzdłuż pull, upward = wzdłuż dźwigni
+    vec m_axispoint;
+    vec m_across;
+    vec m_upward;
+    vec m_secondpull { 1.0, 0.0, 0.0 };
+    vec m_secondaxispoint;
+    bool m_warned { false };
+    // prowadnica i oś stosu
+    vec m_toward;                       // od osi stosu do prowadnicy
+    bool m_oldguide { false };
+    bool m_onbrackets { false };
+    bool m_onframe { false };
+    bool m_instructure { false };
+    double m_columnx { 0.0 };
+    double m_columny { 0.0 };
+    double m_ringz { 0.0 };
+};
 
 } // namespace
 
 bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &Device, tensioner_input const &Input, tensioner_result &Result ) {
     Result = tensioner_result();
     auto const *type { Device.type( Input.type ) };
-    if( type == nullptr ) { return fail( Result, std::format( "device {} has no data for network type {}", Device.name, Input.type ) ); }
-    if( Device.fixed ) { return solve_fixed( Device, *type, Input, Result ); }
-    if( Device.split ) { return solveSplit( Catalog, Device, Input, Result ); }
-    return solveWeighted( Catalog, Device, *type, Input, Result );
+    if( type == nullptr ) {
+        Result.warnings.push_back( std::format( "device {} has no data for network type {}", Device.name, Input.type ) );
+        return false;
+    }
+    if( Device.fixed ) { fixed_anchor( Device, *type, Input, Result ).solve(); return true; }
+    if( Device.split ) { return solve_split( Catalog, Device, Input, Result ); }
+    return weight_anchor( Catalog, Device, *type, Input, Result ).solve();
 }
 
-void tensioner_rope_solid( tensioner_result &Result, double const Radius, int const Sides, std::string const &Eye, double const EyeLength, std::vector<tensioner_vertex> &Triangles,
-    std::string const &Spacer, double const SpacerLength ) {
+namespace {
+
+// ścieżka liny bez powtórzonych punktów
+std::vector<vec> rope_path( tensioner_result const &Result ) {
     std::vector<vec> points;
     for( auto const &point : Result.rope ) {
         vec const p { point[ 0 ], point[ 1 ], point[ 2 ] };
         if( points.empty() || length( p - points.back() ) > 1e-6 ) { points.push_back( p ); }
     }
-    if( points.size() < 2 || Radius <= 0.0 ) { return; }
-    // ucha: zaczep ("eye") w skrajnym punkcie liny, zero ucha w stronę liny; rura zaczyna się i kończy w zerze ucha
-    if( false == Eye.empty() && EyeLength > 1e-6 ) {
-        auto const eye = [ & ]( std::string const &Role, vec const &Joint, vec const &Toward ) {
-            auto const z { unit( Toward ) };
-            auto const y { side_of( z ) };
-            auto placement { placed( Role, Eye, Joint ) };
-            // ucho obrócone o 90 stopni wokół liny względem pierwotnego (Jan 2026-10-25): płaszczyzna ucha pionowo
-            set_rotation( placement, y, cross( y, z ) * -1.0, z );
-            Result.parts.push_back( placement );
-        };
-        auto const n { points.size() };
-        auto const startdir { unit( points[ 1 ] - points[ 0 ] ) };
-        auto const enddir { unit( points[ n - 1 ] - points[ n - 2 ] ) };
-        auto const start { points[ 0 ] + startdir * std::min( EyeLength, length( points[ 1 ] - points[ 0 ] ) ) };
-        auto const end { points[ n - 1 ] - enddir * std::min( EyeLength, length( points[ n - 1 ] - points[ n - 2 ] ) ) };
-        eye( "rope_eye.1", start, startdir * -1.0 );
-        eye( "rope_eye.2", end, enddir );
-        // przekładka ślizgowa na sworzniu ucha przy pręcie: sworzeń wzdłuż X ucha (ucho płaskie w Y-Z modelu), w zaczepie
-        if( false == Spacer.empty() ) {
-            auto const z { unit( enddir ) };
-            auto const pin { side_of( z ) };   // X ucha (obróconego o 90 stopni)
-            auto placement { placed( "rope_spacer", Spacer, points[ n - 1 ] - pin * ( 0.5 * SpacerLength ) ) };
-            set_rotation( placement, z, cross( pin, z ), pin );
-            Result.parts.push_back( placement );
-        }
-        points.front() = start;
-        points.back() = end;
+    return points;
+}
+
+// ucha: zaczep ("eye") w skrajnym punkcie liny, zero ucha w stronę liny; rura zaczyna się i kończy w zerze ucha
+void place_rope_eyes( std::string const &Eye, double const EyeLength, std::string const &Spacer, double const SpacerLength, std::vector<vec> &Points, tensioner_result &Result ) {
+    auto const eye = [ & ]( std::string const &Role, vec const &Joint, vec const &Toward ) {
+        auto const z { unit( Toward ) };
+        auto const y { side_of( z ) };
+        auto placement { placed( Role, Eye, Joint ) };
+        // ucho obrócone o 90 stopni wokół liny względem pierwotnego (Jan 2026-10-25): płaszczyzna ucha pionowo
+        set_rotation( placement, y, cross( y, z ) * -1.0, z );
+        Result.parts.push_back( placement );
+    };
+    auto const n { Points.size() };
+    auto const startdir { unit( Points[ 1 ] - Points[ 0 ] ) };
+    auto const enddir { unit( Points[ n - 1 ] - Points[ n - 2 ] ) };
+    auto const start { Points[ 0 ] + startdir * std::min( EyeLength, length( Points[ 1 ] - Points[ 0 ] ) ) };
+    auto const end { Points[ n - 1 ] - enddir * std::min( EyeLength, length( Points[ n - 1 ] - Points[ n - 2 ] ) ) };
+    eye( "rope_eye.1", start, startdir * -1.0 );
+    eye( "rope_eye.2", end, enddir );
+    // przekładka ślizgowa na sworzniu ucha przy pręcie: sworzeń wzdłuż X ucha (ucho płaskie w Y-Z modelu), w zaczepie
+    if( false == Spacer.empty() ) {
+        auto const z { unit( enddir ) };
+        auto const pin { side_of( z ) };   // X ucha (obróconego o 90 stopni)
+        auto placement { placed( "rope_spacer", Spacer, Points[ n - 1 ] - pin * ( 0.5 * SpacerLength ) ) };
+        set_rotation( placement, z, cross( pin, z ), pin );
+        Result.parts.push_back( placement );
     }
+    Points.front() = start;
+    Points.back() = end;
+}
+
+// rura liny: pierścienie przekroju w każdym punkcie ścieżki i trójkąty między nimi
+class rope_tube {
+public:
+    rope_tube( std::vector<vec> const &Points, double const Radius, int const Sides, std::vector<tensioner_vertex> &Triangles )
+        : points( Points ), radius( Radius ), count( Points.size() ), sides( std::max( 3, Sides ) ), along( Points.size() ), across( Points.size() ), triangles( Triangles ) {
+        for( std::size_t k = 0; k < count; ++k ) { place_section( k ); }
+    }
+    void build() {
+        triangles.reserve( triangles.size() + ( count - 1 ) * sides * 6 );
+        for( std::size_t k = 0; k + 1 < count; ++k ) {
+            for( int side = 0; side < sides; ++side ) { wall( k, side ); }
+        }
+        // zaślepki końców (Jan 2026-12-04: na końcach lin widać było dziurę): wachlarz z pierścienia, normalna wzdłuż osi na zewnątrz
+        for( auto const last : { false, true } ) { cap( last ); }
+    }
+
+private:
     // pierścienie przekroju w każdym punkcie ścieżki, w płaszczyźnie dwusiecznej sąsiednich odcinków; oś odniesienia
     // przekroju przenoszona z punktu do punktu bez skręcania (rura się nie skręca na łukach)
-    auto const count { points.size() };
-    auto const sides { std::max( 3, Sides ) };
-    std::vector<vec> along( count );
-    std::vector<vec> across( count );
-    for( std::size_t k = 0; k < count; ++k ) {
+    void place_section( std::size_t const k ) {
         auto const before { k > 0 ? unit( points[ k ] - points[ k - 1 ] ) : vec {} };
         auto const after { k + 1 < count ? unit( points[ k + 1 ] - points[ k ] ) : vec {} };
         if( k == 0 ) { along[ k ] = after; }
@@ -1916,35 +2119,62 @@ void tensioner_rope_solid( tensioner_result &Result, double const Radius, int co
         auto const reference { k == 0 ? side_of( along[ 0 ] ) : across[ k - 1 ] };
         across[ k ] = unit( reference - along[ k ] * dot( reference, along[ k ] ) );
     }
-    auto const ring = [ & ]( std::size_t const Point, int const Side, vec &Position, vec &Normal ) {
+    void ring( std::size_t const Point, int const Side, vec &Position, vec &Normal ) const {
         auto const angle { 2.0 * kPi * ( Side % sides ) / sides };
         auto const &u { across[ Point ] };
         auto const v { cross( along[ Point ], u ) };
         Normal = u * std::cos( angle ) + v * std::sin( angle );
-        Position = points[ Point ] + Normal * Radius;
-    };
-    auto const emit = [ & ]( vec const &Position, vec const &Normal ) {
-        Triangles.push_back( { { Position.x, Position.y, Position.z }, { Normal.x, Normal.y, Normal.z } } );
-    };
-    Triangles.reserve( Triangles.size() + ( count - 1 ) * sides * 6 );
-    for( std::size_t k = 0; k + 1 < count; ++k ) {
+        Position = points[ Point ] + Normal * radius;
+    }
+    void emit( vec const &Position, vec const &Normal ) {
+        triangles.push_back( { { Position.x, Position.y, Position.z }, { Normal.x, Normal.y, Normal.z } } );
+    }
+    void wall( std::size_t const k, int const side ) {
+        vec p00;
+        vec n00;
+        vec p01;
+        vec n01;
+        vec p10;
+        vec n10;
+        vec p11;
+        vec n11;
+        ring( k, side, p00, n00 );
+        ring( k, side + 1, p01, n01 );
+        ring( k + 1, side, p10, n10 );
+        ring( k + 1, side + 1, p11, n11 );
+        emit( p00, n00 ); emit( p11, n11 ); emit( p10, n10 );
+        emit( p00, n00 ); emit( p01, n01 ); emit( p11, n11 );
+    }
+    void cap( bool const last ) {
+        auto const k { last ? count - 1 : 0 };
+        auto const out { last ? along[ k ] : along[ k ] * -1.0 };
         for( int side = 0; side < sides; ++side ) {
-            vec p00;
-            vec n00;
-            vec p01;
-            vec n01;
-            vec p10;
-            vec n10;
-            vec p11;
-            vec n11;
-            ring( k, side, p00, n00 );
-            ring( k, side + 1, p01, n01 );
-            ring( k + 1, side, p10, n10 );
-            ring( k + 1, side + 1, p11, n11 );
-            emit( p00, n00 ); emit( p11, n11 ); emit( p10, n10 );
-            emit( p00, n00 ); emit( p01, n01 ); emit( p11, n11 );
+            vec a;
+            vec b;
+            vec unused;
+            ring( k, last ? side : side + 1, a, unused );
+            ring( k, last ? side + 1 : side, b, unused );
+            emit( points[ k ], out ); emit( a, out ); emit( b, out );
         }
     }
+
+    std::vector<vec> const &points;
+    double const radius;
+    std::size_t const count;
+    int const sides;
+    std::vector<vec> along;
+    std::vector<vec> across;
+    std::vector<tensioner_vertex> &triangles;
+};
+
+} // namespace
+
+void tensioner_rope_solid( tensioner_result &Result, double const Radius, int const Sides, std::string const &Eye, double const EyeLength, std::vector<tensioner_vertex> &Triangles,
+    std::string const &Spacer, double const SpacerLength ) {
+    auto points { rope_path( Result ) };
+    if( points.size() < 2 || Radius <= 0.0 ) { return; }
+    if( false == Eye.empty() && EyeLength > 1e-6 ) { place_rope_eyes( Eye, EyeLength, Spacer, SpacerLength, points, Result ); }
+    rope_tube( points, Radius, Sides, Triangles ).build();
 }
 
 } // namespace catenary

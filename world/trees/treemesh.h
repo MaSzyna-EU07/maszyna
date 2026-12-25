@@ -11,9 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 // the geometry of a tree made from its skeleton, at one level of detail: the bark of the branches as tubes, the leaves and the
 // sprays of needles as folded diamonds of two triangles near and as clumps further off (there's no alpha anywhere, the textures
-// give them their look), the flowers and the fruits. the foliage is lit out of the crown and shaded by its depth in it. every
-// vertex knows its bone for the wind; the triangles of the leaves are in the order of their rank, so the renderer drops the leaves
-// of the autumn one by one by drawing fewer of them. engine-free
+// give them their look), the flowers and the fruits; the leaves and the petals are written once and seen from both sides
+// (mesh_part::two_sided). the foliage is lit out of the crown and shaded by its depth in it. every vertex knows its bone, and how
+// it goes in the wind (flex, phase), which the export writes into the userdata of the model (sway_of()); the leaves are in the order
+// of their rank, and the time of the year keeps those below its share of them (writeLeaves()). engine-free
 
 #include <array>
 #include <cstdint>
@@ -33,7 +34,12 @@ enum class part
 	flowers,
 	fruits,
 	twigs, // of a bare tree from afar: clumps in the colour of the twigs, where the twigs are too thin to be drawn one by one
+	shapedLeaves, // the leaves in the outline of their species (treegenx.detail): of the nearest level, near by only
 };
+
+// added to the phase of the flutter of the leaves of a tree in more detail (treegenx.detail): it turns their flutter by whole turns,
+// so they flutter as before, and it tells the shaders a leaf, which takes the shade of its tree (tree_tint(), tree_sway.glsl)
+inline constexpr float leaf_mark{2.f};
 
 struct vertex
 {
@@ -46,6 +52,7 @@ struct vertex
 	float flex{0.f}; // 0..1, how much it flutters
 	float rank{0.f}; // 0..1, the order in which the leaves come and go
 	float shade{1.f}; // 0..1, how much light reaches a leaf: 0 deep in the crown and under it, 1 on its outside
+	float swing{0.f}; // metres the branch it's on swings it in a wind of 10 m/s (treegenx.detail); 0 on the trunk
 };
 
 struct mesh_part
@@ -71,7 +78,10 @@ struct tree_mesh
 int constexpr levels{4};
 
 // Share: of the leaves of the full tree, 1 for the full tree; under 1 the leaves are fewer and larger and the thinnest twigs have
-// no bark, for trees planted by the thousand. Bare: the tree is drawn without its leaves, so its twigs show
-tree_mesh build_mesh(skeleton const &Skeleton, species const &Species, instance const &Tree, int Level, float Share = 1.f, bool Bare = false);
+// no bark, for trees planted by the thousand. Bare: the tree is drawn without its leaves, so its twigs show. detailed: the tree near
+// by in more detail (treegenx.detail): the nearest level has its leaves in the outline of their species too (part::shapedLeaves),
+// up to six triangles each, drawn near by in place of the leaves, and every level's big branches swing each on its own
+// (vertex::swing)
+tree_mesh build_mesh(skeleton const &Skeleton, species const &Species, instance const &Tree, int Level, float Share = 1.f, bool Bare = false, bool detailed = false);
 
 } // namespace trees

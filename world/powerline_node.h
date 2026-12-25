@@ -21,8 +21,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/powerline_entry.h"
 #include "world/powerline_line.h"
+#include "world/worldimport.h"
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,7 +49,6 @@ class powerline_node : public powerline_entry
 	void Hide();
 	// to be called now and then: makes the spans over the chunks of the heightmap terrain loaded since the last call
 	void Update(double Temperature);
-	std::size_t SpansShown() const;
 
   private:
 	struct SpanState
@@ -69,6 +70,9 @@ class powerline_node : public powerline_entry
 	powerline::LineDefinition entry;
 	powerline::LineDefinition hung; // the line as it's drawn (hungLine()); the entry is what's saved, as it was read
 	std::vector<SpanState> spans;
+	// world.planet: the placement the line was read with. its points stay in the axes of the scenery, where the poles and the terrain are,
+	// and the tubes made of them go into the world through it; none on the plane
+	std::optional<world_geometry::scenery_placement> placement;
 };
 
 class powerline_table : public basic_table<powerline_node>

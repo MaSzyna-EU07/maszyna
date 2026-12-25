@@ -92,9 +92,20 @@ class joints_tool final : public editor_tool
 	void live_update();
 	void joints_start();
 	void joints_check(TTrack &Track, std::vector<joint_issue> &Issues, std::set<std::pair<end_key, end_key>> &Seen, bool const Open) const;
+	void joint_check(TTrack &Track, editor_track::point_ref const &point, glm::dvec3 const &position, std::pair<TTrack *, editor_track::point_ref> const &connection, std::vector<joint_issue> &Issues, std::set<std::pair<end_key, end_key>> &Seen) const;
 	// the paths lying off the terrain model by more than the threshold. returns: false while the model under them is coming
 	bool joints_model();
+	bool joints_model_arrived();
+	double joints_model_differences(std::vector<double> &differences) const;
 	void joints_focus(int const Index);
-	bool joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed);
+	bool joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed) const;
 	void joints_fix(std::vector<int> const &Indices);
+	editor_selftest_result selftest_model(std::istringstream &Words);
+	editor_selftest_result selftest_live();
+	editor_selftest_result selftest_joints(std::istringstream &Words);
+	void render_check();
+	void render_thresholds();
+	std::vector<int> render_filter();
+	void render_results(std::vector<int> const &listed, float const details);
+	void render_chosen();
 };

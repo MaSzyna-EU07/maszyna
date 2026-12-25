@@ -10,8 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/Road.h"
 #include "world/worldimport.h"
+#include "world/levelgeometry.h"
 
 #include "world/RoadOrder.h"
+#include "world/RoadRough.h"
 #include "world/Track.h"
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
@@ -20,8 +22,16 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include <algorithm>
+#include <array>
+#include <format>
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
+
+#include <cmath>
+#include <functional>
+#include <string_view>
+#include <type_traits>
 
 namespace
 {
@@ -39,8 +49,6 @@ constexpr float turn_velocity{10.f};
 constexpr double turn_reach{6.0};
 // length of the paths left of the lanes at the ends of a piece which gains or loses lanes
 constexpr double lane_lead{2.0};
-
-glm::dvec3 const up{0.0, 1.0, 0.0};
 
 // placement of a cross-section of the road
 struct axis_frame
@@ -110,8 +118,9 @@ class road_axis
 	// curvature of the axis seen from above, positive when it bends to the left
 	double curvature(double const T) const
 	{
-		auto const first{derivative(T)};
-		auto const second{6.0 * (1.0 - T) * (m_points[2] - 2.0 * m_points[1] + m_points[0]) + 6.0 * T * (m_points[3] - 2.0 * m_points[2] + m_points[1])};
+		// seen from above in the plan of the scenery: the world itself on the plane, where y is up
+		auto const first{world_geometry::plan_vector(derivative(T))};
+		auto const second{world_geometry::plan_vector(6.0 * (1.0 - T) * (m_points[2] - 2.0 * m_points[1] + m_points[0]) + 6.0 * T * (m_points[3] - 2.0 * m_points[2] + m_points[1]))};
 		auto const speedsquared{first.x * first.x + first.z * first.z};
 		if (speedsquared < 1e-9)
 		{
@@ -139,12 +148,13 @@ class road_axis
 			direction = glm::dvec3{0.0, 0.0, 1.0};
 		}
 		frame.tangent = glm::normalize(direction);
-		// with the y axis up and the vehicle facing along z its left side is at positive x
-		glm::dvec3 across{frame.tangent.z, 0.0, -frame.tangent.x};
-		across = (glm::length2(across) < 1e-9 ? glm::dvec3{1.0, 0.0, 0.0} : glm::normalize(across));
+		// with the y axis up and the vehicle facing along z its left side is at positive x. level across the vertical at the point,
+		// which is the y of the world on the plane only
+		auto across{world_geometry::level_left(frame.position, frame.tangent)};
+		across = (glm::length2(across) < 1e-9 ? world_geometry::level_vector(frame.position, glm::dvec3{1.0, 0.0, 0.0}) : glm::normalize(across));
 		// positive roll lowers the right side of the road, same as it does for the tracks
 		frame.roll = glm::mix(m_rolls[0], m_rolls[1], T);
-		frame.left = across * std::cos(frame.roll) + up * std::sin(frame.roll);
+		frame.left = across * std::cos(frame.roll) + world_geometry::up_at(frame.position) * std::sin(frame.roll);
 		return frame;
 	}
 	// cross-section at specified distance from the start of the axis
@@ -174,7 +184,7 @@ class road_axis
 			return 1.0;
 		}
 		// first of the sampled distances past the requested one; it's never the very first sample
-		auto const idx{std::distance(m_stations.begin(), std::upper_bound(m_stations.begin(), m_stations.end(), Station))};
+		auto const idx{std::distance(m_stations.begin(), std::ranges::upper_bound(m_stations, Station))};
 		auto const span{m_stations[idx] - m_stations[idx - 1]};
 		auto const fraction{span > 0.0 ? (Station - m_stations[idx - 1]) / span : 0.0};
 		return (static_cast<double>(idx - 1) + fraction) / samples;
@@ -223,13 +233,14 @@ class road_axis
 
 // lines of a road a corner of a cross-section can be measured from. on a piece which gains or loses lanes the edges
 // and the line the directions meet at move across the axis along the way, each on its own
-enum profile_anchor : int
+enum class profile_anchor : int
 {
 	anchor_axis = 0,
 	anchor_left = 1, // left edge of the lanes
 	anchor_right = 2, // right edge of the lanes
 	anchor_middle = 3 // the line the two directions meet at
 };
+using enum profile_anchor;
 
 // corner of the cross-section of something laid along the road
 struct profile_point
@@ -241,7 +252,7 @@ struct profile_point
 	double spread{0.0}; // how much of the gap between the two directions of the road it's moved by: 0.5 for their left edge, -0.5 for the right one
 	double grow{0.0}; // what the shift changes by along the axis, evenly
 	double sink{0.0}; // what the height changes by along the axis, evenly
-	int anchor{anchor_axis}; // line of the road the corner is measured from, one of profile_anchor
+	profile_anchor anchor{anchor_axis}; // line of the road the corner is measured from
 	double tile{0.0}; // if set the image is laid across the road by where the corner is: its coordinate grows by one for each that many metres from the axis
 };
 
@@ -253,10 +264,54 @@ double taper_progress(double const Fraction)
 	return t * t * (3.0 - 2.0 * t);
 }
 
+// the corners of two sections following one another, and what the triangles between them take
+struct loft_rows
+{
+	std::vector<glm::dvec3> const &previous;
+	std::vector<glm::dvec3> const &current;
+	std::vector<float> const &previoustexture;
+	std::vector<float> const &currenttexture;
+	float texturestart;
+	float textureend;
+};
+
+// the band between the corners Idx and Idx + 1 of the two sections, split into Parts alike across, with the given normals
+void loft_band(std::vector<world_vertex> &Output, loft_rows const &Rows, std::size_t const Idx, int const Parts, glm::vec3 const &Normalstart, glm::vec3 const &Normalend)
+{
+	// the corners themselves at the two ends of the band, so a band in one part is made of them alone
+	auto const at = [Idx, Parts](auto const &Values, int const Part) {
+		if (Part == 0)
+		{
+			return Values[Idx];
+		}
+		if (Part == Parts)
+		{
+			return Values[Idx + 1];
+		}
+		return Values[Idx] + (Values[Idx + 1] - Values[Idx]) * static_cast<std::remove_cvref_t<decltype(Values[Idx])>>(static_cast<double>(Part) / Parts);
+	};
+	for (int part = 0; part < Parts; ++part)
+	{
+		world_vertex const leftstart{at(Rows.previous, part), Normalstart, {at(Rows.previoustexture, part), Rows.texturestart}};
+		world_vertex const rightstart{at(Rows.previous, part + 1), Normalstart, {at(Rows.previoustexture, part + 1), Rows.texturestart}};
+		world_vertex const leftend{at(Rows.current, part), Normalend, {at(Rows.currenttexture, part), Rows.textureend}};
+		world_vertex const rightend{at(Rows.current, part + 1), Normalend, {at(Rows.currenttexture, part + 1), Rows.textureend}};
+		Output.push_back(leftstart);
+		Output.push_back(rightstart);
+		Output.push_back(leftend);
+
+		Output.push_back(rightstart);
+		Output.push_back(rightend);
+		Output.push_back(leftend);
+	}
+}
+
 // stretches provided profile along a part of the axis. the profile points go left to right, each two neighbours make a band of triangles.
-// Road: the road it's done for, which says how the offsets of the profile change along the axis
+// Road: the road it's done for, which says how the offsets of the profile change along the axis.
+// Across: if set, each band is split so no two points of a section are farther apart across it; the same along the whole part, so
+// the bands of two sections meet point for point
 void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<profile_point> const &Profile, double const From, double const To, double const Step, double const Texturelength,
-          road_node::state const &Road)
+          road_node::state const &Road, double const Across = 0.0)
 {
 	auto const &Taper{Road.taper};
 	auto const &median{Road.median.width};
@@ -268,21 +323,19 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 	auto const count{std::max(1, static_cast<int>(std::ceil((To - From) / Step - 0.001)))};
 	auto const pointcount{Profile.size()};
 	// each band is flat across the road, and follows its bends along it
-	auto const normal = [](glm::dvec3 const &Tangent, glm::dvec3 const &Across) {
-		auto const result{glm::cross(Tangent, Across)};
-		return glm::vec3{glm::length2(result) < 1e-12 ? up : glm::normalize(result)};
+	auto const normal = [](axis_frame const &Frame, glm::dvec3 const &Side) {
+		auto const result{glm::cross(Frame.tangent, Side)};
+		return glm::vec3{glm::length2(result) < 1e-12 ? world_geometry::up_at(Frame.position) : glm::normalize(result)};
 	};
-	std::vector<glm::dvec3> previous(pointcount), current(pointcount);
-	std::vector<float> previoustexture(pointcount), currenttexture(pointcount);
-	auto const anchored{std::any_of(Profile.begin(), Profile.end(), [](profile_point const &Point) { return Point.anchor != anchor_axis; })};
-	axis_frame previousframe;
-	double previousstation{From};
-
-	for (int section = 0; section <= count; ++section)
-	{
-		auto const station{From + (To - From) * section / count};
-		auto const frame{Axis.at(station)};
-		auto const fraction{Axis.length() > 0.0 ? station / Axis.length() : 0.0};
+	std::vector<glm::dvec3> previous(pointcount);
+	std::vector<glm::dvec3> current(pointcount);
+	std::vector<float> previoustexture(pointcount);
+	std::vector<float> currenttexture(pointcount);
+	auto const anchored{std::ranges::any_of(Profile, [](profile_point const &Point) { return Point.anchor != anchor_axis; })};
+	// the corners of the section at the station
+	auto const section_at = [&Axis, &Taper, &median, &Road, &Profile, divided, anchored, pointcount](double const Station, std::vector<glm::dvec3> &Corners, std::vector<float> &Textures) {
+		auto const frame{Axis.at(Station)};
+		auto const fraction{Axis.length() > 0.0 ? Station / Axis.length() : 0.0};
 		auto const scale{Taper[0] == Taper[1] ? static_cast<double>(Taper[0]) : glm::mix(static_cast<double>(Taper[0]), static_cast<double>(Taper[1]), taper_progress(fraction))};
 		auto const gap{false == divided ? 0.0 : glm::mix(static_cast<double>(median[0]), static_cast<double>(median[1]), taper_progress(fraction))};
 		// where the lines the corners are measured from are at this section
@@ -295,29 +348,39 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 		for (std::size_t idx = 0; idx < pointcount; ++idx)
 		{
 			auto const &point{Profile[idx]};
-			auto const across{lead[point.anchor] + (point.offset * scale + point.shift + point.spread * gap + point.grow * fraction)};
-			current[idx] = frame.position + frame.left * across + up * (point.height + point.sink * fraction);
-			currenttexture[idx] = (point.tile > 0.0 ? static_cast<float>(point.texture + across / point.tile) : point.texture);
+			auto const across{lead[static_cast<std::size_t>(point.anchor)] + (point.offset * scale + point.shift + point.spread * gap + point.grow * fraction)};
+			Corners[idx] = frame.position + frame.left * across + world_geometry::up_at(frame.position) * (point.height + point.sink * fraction);
+			Textures[idx] = (point.tile > 0.0 ? static_cast<float>(point.texture + across / point.tile) : point.texture);
 		}
+		return frame;
+	};
+	// how many parts each band is split into across: as many as its widest end needs
+	std::vector parts(pointcount, 1);
+	if (Across > 0.0)
+	{
+		section_at(From, previous, previoustexture);
+		section_at(To, current, currenttexture);
+		for (std::size_t idx = 0; idx + 1 < pointcount; ++idx)
+		{
+			auto const widest{std::max(glm::distance(previous[idx], previous[idx + 1]), glm::distance(current[idx], current[idx + 1]))};
+			parts[idx] = std::max(1, static_cast<int>(std::ceil(widest / Across - 0.001)));
+		}
+	}
+	axis_frame previousframe;
+	double previousstation{From};
+
+	for (int section = 0; section <= count; ++section)
+	{
+		auto const station{From + (To - From) * section / count};
+		auto const frame{section_at(station, current, currenttexture)};
 		if (section > 0)
 		{
-			auto const texturestart{static_cast<float>(previousstation / Texturelength)};
-			auto const textureend{static_cast<float>(station / Texturelength)};
+			loft_rows const rows{previous, current, previoustexture, currenttexture, static_cast<float>(previousstation / Texturelength), static_cast<float>(station / Texturelength)};
 			for (std::size_t idx = 0; idx + 1 < pointcount; ++idx)
 			{
-				auto const normalstart{normal(previousframe.tangent, previous[idx] - previous[idx + 1])};
-				auto const normalend{normal(frame.tangent, current[idx] - current[idx + 1])};
-				world_vertex const leftstart{previous[idx], normalstart, {previoustexture[idx], texturestart}};
-				world_vertex const rightstart{previous[idx + 1], normalstart, {previoustexture[idx + 1], texturestart}};
-				world_vertex const leftend{current[idx], normalend, {currenttexture[idx], textureend}};
-				world_vertex const rightend{current[idx + 1], normalend, {currenttexture[idx + 1], textureend}};
-				Output.push_back(leftstart);
-				Output.push_back(rightstart);
-				Output.push_back(leftend);
-
-				Output.push_back(rightstart);
-				Output.push_back(rightend);
-				Output.push_back(leftend);
+				auto const normalstart{normal(previousframe, previous[idx] - previous[idx + 1])};
+				auto const normalend{normal(frame, current[idx] - current[idx + 1])};
+				loft_band(Output, rows, idx, parts[idx], normalstart, normalend);
 			}
 		}
 		previous.swap(current);
@@ -326,7 +389,6 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 		previousstation = station;
 	}
 }
-
 // shape of a line running beside a part of the axis of a road, from one distance from the axis to another, positive being to the left.
 // From, To: values of the curve parameter of the axis. the line is laid out the way the axis goes
 segment_data offset_path(segment_data const &Axis, road_axis const &Centre, double const From, double const To, double const Fromoffset, double const Tooffset)
@@ -345,8 +407,8 @@ segment_data offset_path(segment_data const &Axis, road_axis const &Centre, doub
 		path.points[segment_data::point::control2] = Centre.control(1, From, To) * std::max(0.05, 1.0 - Tooffset * std::cos(end.roll) * Centre.curvature(To));
 		// if the roll changes along the road its sides rise or fall relative to the axis
 		auto const climb{(Tooffset * std::sin(end.roll) - Fromoffset * std::sin(begin.roll)) / 3.0};
-		path.points[segment_data::point::control1].y += climb;
-		path.points[segment_data::point::control2].y -= climb;
+		world_geometry::raise_at(path.points[segment_data::point::control1], begin.position, climb);
+		world_geometry::raise_at(path.points[segment_data::point::control2], end.position, -climb);
 	}
 	path.rolls = {From <= 0.0 ? Axis.rolls[0] : glm::mix(Axis.rolls[0], Axis.rolls[1], static_cast<float>(From)),
 	              To >= 1.0 ? Axis.rolls[1] : glm::mix(Axis.rolls[0], Axis.rolls[1], static_cast<float>(To))};
@@ -372,8 +434,10 @@ segment_data lane_shape(segment_data Path, bool const Against)
 	{
 		// with this setting on a rolled path gets raised when it's set up, by an amount fit for a railway track.
 		// the surface of the road stays where it is, so the lane is lowered beforehand to make up for it
-		Path.points[segment_data::point::start].y -= std::abs(std::sin(glm::radians(static_cast<double>(Path.rolls[0])))) * 0.75;
-		Path.points[segment_data::point::end].y -= std::abs(std::sin(glm::radians(static_cast<double>(Path.rolls[1])))) * 0.75;
+		auto &start{Path.points[segment_data::point::start]};
+		auto &end{Path.points[segment_data::point::end]};
+		world_geometry::raise(start, -(std::abs(std::sin(glm::radians(static_cast<double>(Path.rolls[0])))) * 0.75));
+		world_geometry::raise(end, -(std::abs(std::sin(glm::radians(static_cast<double>(Path.rolls[1])))) * 0.75));
 	}
 	return Path;
 }
@@ -391,12 +455,14 @@ struct section_corner
 template <class Shape_>
 void sweep(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<double> const &Stations, double const Texturelength, Shape_ Shape)
 {
-	auto const normal = [](glm::dvec3 const &Tangent, glm::dvec3 const &Across) {
-		auto const result{glm::cross(Tangent, Across)};
-		return glm::vec3{glm::length2(result) < 1e-12 ? up : glm::normalize(result)};
+	auto const normal = [](axis_frame const &Frame, glm::dvec3 const &Across) {
+		auto const result{glm::cross(Frame.tangent, Across)};
+		return glm::vec3{glm::length2(result) < 1e-12 ? world_geometry::up_at(Frame.position) : glm::normalize(result)};
 	};
-	std::vector<section_corner> corners, previouscorners;
-	std::vector<glm::dvec3> previous, current;
+	std::vector<section_corner> corners;
+	std::vector<section_corner> previouscorners;
+	std::vector<glm::dvec3> previous;
+	std::vector<glm::dvec3> current;
 	axis_frame previousframe;
 	double previousstation{0.0};
 	for (std::size_t section = 0; section < Stations.size(); ++section)
@@ -408,7 +474,7 @@ void sweep(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector
 		current.resize(corners.size());
 		for (std::size_t idx = 0; idx < corners.size(); ++idx)
 		{
-			current[idx] = frame.position + frame.left * corners[idx].offset + up * corners[idx].height;
+			current[idx] = frame.position + frame.left * corners[idx].offset + world_geometry::up_at(frame.position) * corners[idx].height;
 		}
 		if (section > 0 && previous.size() == current.size())
 		{
@@ -416,8 +482,8 @@ void sweep(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector
 			auto const textureend{static_cast<float>(station / Texturelength)};
 			for (std::size_t idx = 0; idx + 1 < current.size(); ++idx)
 			{
-				auto const normalstart{normal(previousframe.tangent, previous[idx] - previous[idx + 1])};
-				auto const normalend{normal(frame.tangent, current[idx] - current[idx + 1])};
+				auto const normalstart{normal(previousframe, previous[idx] - previous[idx + 1])};
+				auto const normalend{normal(frame, current[idx] - current[idx + 1])};
 				world_vertex const leftstart{previous[idx], normalstart, {previouscorners[idx].texture, texturestart}};
 				world_vertex const rightstart{previous[idx + 1], normalstart, {previouscorners[idx + 1].texture, texturestart}};
 				world_vertex const leftend{current[idx], normalend, {corners[idx].texture, textureend}};
@@ -447,7 +513,8 @@ void cap(std::vector<world_vertex> &Output, axis_frame const &Frame, std::vector
 		return;
 	}
 	auto const facing{Forward ? Frame.tangent : -Frame.tangent};
-	auto const point = [&Frame](section_corner const &Corner) { return Frame.position + Frame.left * Corner.offset + up * Corner.height; };
+	auto const up{world_geometry::up_at(Frame.position)};
+	auto const point = [&Frame, &up](section_corner const &Corner) { return Frame.position + Frame.left * Corner.offset + up * Corner.height; };
 	for (std::size_t idx = 1; idx + 1 < Corners.size(); ++idx)
 	{
 		std::array<std::size_t, 3> order{0, idx, idx + 1};
@@ -458,6 +525,119 @@ void cap(std::vector<world_vertex> &Output, axis_frame const &Frame, std::vector
 		for (auto const corner : order)
 		{
 			Output.push_back({point(Corners[corner]), glm::vec3{facing}, {static_cast<float>(Corners[corner].offset / Tile), static_cast<float>(Corners[corner].height / Tile)}});
+		}
+	}
+}
+
+// where a vertex lies seen from above, for what is laid flat over the world: x and z of the world as the floats they always were on
+// the plane; on a curved body those of the plan of the scenery, as the world is too far from its zero there for floats and its y
+// isn't up
+glm::dvec2 ground_place(glm::dvec3 const &Position)
+{
+	if (false == world_geometry::current_body().curved())
+	{
+		glm::vec3 const position{Position};
+		return {position.x, position.z};
+	}
+	return world_geometry::plan_xz(Position);
+}
+
+// the image of a surface laid flat over the world rather than along the road: Tile metres across the image, Length metres along
+// it, turned by Angle degrees, for a surface with a grain (ruts, slabs) to go along the road or across it
+void flatten_texture(std::vector<world_vertex> &Vertices, std::size_t const From, double const Tile, double const Length, double const Angle)
+{
+	if (From >= Vertices.size())
+	{
+		return;
+	}
+	auto const turn{glm::radians(Angle)};
+	auto const cosine{std::cos(turn)};
+	auto const sine{std::sin(turn)};
+	auto const image = [Tile, Length, cosine, sine](glm::dvec3 const &Position) {
+		auto const place{ground_place(Position)};
+		auto const across{place.x * cosine + place.y * sine};
+		auto const along{place.y * cosine - place.x * sine};
+		return glm::dvec2{across / Tile, along / Length};
+	};
+	// the coordinates kept small by whole images taken off, the same ones for all the vertices: a whole image less doesn't change
+	// the picture, so the pieces still meet without a seam, and no triangle has an edge of the coordinates wrapping round in it
+	auto const whole{glm::floor(image(Vertices[From].position))};
+	for (auto i = From; i < Vertices.size(); ++i)
+	{
+		auto const coordinates{image(Vertices[i].position) - whole};
+		Vertices[i].texture = {static_cast<float>(coordinates.x), static_cast<float>(coordinates.y)};
+	}
+}
+
+// a number of -1 to 1 for a square of the plan, the same whenever it's asked for
+double square_noise(int const X, int const Z)
+{
+	auto hash{static_cast<std::uint32_t>(X) * 374761393u + static_cast<std::uint32_t>(Z) * 668265263u};
+	hash = (hash ^ (hash >> 13)) * 1274126177u;
+	hash ^= hash >> 16;
+	return static_cast<double>(hash & 0xffffu) / 32767.5 - 1.0;
+}
+
+// smooth noise of -1 to 1 over the plan, about a wave for a unit of X and Z, with a finer one half as high on it
+double ground_noise(double const X, double const Z)
+{
+	double sum{0.0};
+	double height{1.0};
+	double scale{1.0};
+	for (int octave = 0; octave < 2; ++octave)
+	{
+		auto const x{X * scale};
+		auto const z{Z * scale};
+		auto const cellx{std::floor(x)};
+		auto const cellz{std::floor(z)};
+		auto const fx{x - cellx};
+		auto const fz{z - cellz};
+		auto const sx{fx * fx * (3.0 - 2.0 * fx)};
+		auto const sz{fz * fz * (3.0 - 2.0 * fz)};
+		auto const ix{static_cast<int>(cellx) + octave * 131};
+		auto const iz{static_cast<int>(cellz) + octave * 71};
+		auto const low{std::lerp(square_noise(ix, iz), square_noise(ix + 1, iz), sx)};
+		auto const high{std::lerp(square_noise(ix, iz + 1), square_noise(ix + 1, iz + 1), sx)};
+		sum += height * std::lerp(low, high, sz);
+		height *= 0.5;
+		scale *= 2.3;
+	}
+	return sum / 1.5;
+}
+
+// the length of a wave of an uneven road
+double rough_wave(road_node::state const &Road)
+{
+	return std::max(0.5, static_cast<double>(Road.roughscale));
+}
+
+// the noise of an uneven road at a place, metres up or down
+double rough_lift(road_node::state const &Road, glm::dvec3 const &Position)
+{
+	auto const wave{rough_wave(Road)};
+	auto const place{ground_place(Position)};
+	return Road.rough * ground_noise(place.x / wave, place.y / wave);
+}
+
+// a vertex of an uneven road moved up by the noise there, along the vertical: its y on the plane. Sign: 1 to add it, -1 to take it off
+void rough_move(road_node::state const &Road, glm::dvec3 &Position, double const Sign)
+{
+	auto const lift{static_cast<double>(static_cast<float>(rough_lift(Road, Position)))};
+	world_geometry::raise(Position, Sign * lift);
+}
+
+// the foot of a bank kept where the editor led it to the ground: the noise of an uneven road, added afterwards to all that's seen of
+// it, is taken off there beforehand, so it fades out down the bank. Foot: which of the two corners of its profile the foot is
+void keep_foot(std::vector<world_vertex> &Vertices, std::size_t const From, std::size_t const Foot, road_node::state const &Road)
+{
+	for (auto i = From; i < Vertices.size(); ++i)
+	{
+		// loft() puts down each band as the corners 0, 1, 0 and 1, 1, 0
+		auto const corner{(i - From) % 6};
+		auto const second{corner == 1 || corner == 3 || corner == 4};
+		if (second == (Foot == 1))
+		{
+			rough_move(Road, Vertices[i].position, -1.0);
 		}
 	}
 }
@@ -477,6 +657,97 @@ float texture_ratio(std::string const &Material)
 	}
 	auto const &image{GfxRenderer->Texture(texture)};
 	return image.get_height() > 0 ? static_cast<float>(image.get_width()) / static_cast<float>(image.get_height()) : 1.f;
+}
+
+// the words of the scenery for the looks of a road and of a junction, both ways. a word which isn't known reads as none, for a
+// median as painted
+road_node::marking_colour marking_of(std::string_view const Word)
+{
+	using enum road_node::marking_colour;
+	if (Word == "white")
+	{
+		return white;
+	}
+	return Word == "orange" ? orange : none;
+}
+
+char const *marking_word(road_node::marking_colour const Colour)
+{
+	using enum road_node::marking_colour;
+	if (Colour == white)
+	{
+		return "white";
+	}
+	return Colour == orange ? "orange" : "none";
+}
+
+road_node::side_type side_of(std::string_view const Word)
+{
+	using enum road_node::side_type;
+	if (Word == "shoulder")
+	{
+		return shoulder;
+	}
+	return Word == "sidewalk" ? sidewalk : none;
+}
+
+road_node::median_type median_of(std::string_view const Word)
+{
+	using enum road_node::median_type;
+	if (Word == "gap")
+	{
+		return gap;
+	}
+	return Word == "island" ? island : painted;
+}
+
+char const *median_word(road_node::median_type const Type)
+{
+	using enum road_node::median_type;
+	if (Type == gap)
+	{
+		return "gap";
+	}
+	return Type == island ? "island" : "painted";
+}
+
+// permission to change the lane, one of road_node::lane_change
+char const *change_word(int const Change)
+{
+	switch (Change)
+	{
+	case road_node::change_both:
+		return "both";
+	case road_node::change_toright:
+		return "ab";
+	case road_node::change_toleft:
+		return "ba";
+	default:
+		return "none";
+	}
+}
+
+char const *kerbs_word(bool const Left, bool const Right)
+{
+	if (Left && Right)
+	{
+		return "both";
+	}
+	return Left ? "left" : "right";
+}
+
+junction_node::right_of_way right_of_way_of(std::string_view const Word)
+{
+	using enum junction_node::right_of_way;
+	if (Word == "main")
+	{
+		return priority;
+	}
+	if (Word == "yield")
+	{
+		return yield;
+	}
+	return Word == "stop" ? stop : none;
 }
 
 } // namespace
@@ -558,8 +829,7 @@ void road_node::state::normalize()
 		surface = "none";
 	}
 	// the paths of the lanes are loaded from text, so what goes into it has to be something they understand
-	static std::array<std::string, 7> const environments{"flat", "mountains", "mountain", "canyon", "tunnel", "bridge", "bank"};
-	if (std::find(environments.begin(), environments.end(), environment) == environments.end())
+	if (static std::array<std::string, 7> const environments{"flat", "mountains", "mountain", "canyon", "tunnel", "bridge", "bank"}; std::ranges::find(environments, environment) == environments.end())
 	{
 		environment = "flat";
 	}
@@ -587,13 +857,17 @@ void road_node::state::normalize()
 	{
 		change = std::clamp(change, static_cast<int>(change_none), static_cast<int>(change_both));
 	}
+	if (false == barriers.empty())
+	{
+		road_barrier::normalize(barriers, length());
+	}
 }
 
 // identifier of a lane: f1..fn go along the axis and b1..bn against it, both counted outwards from where the directions meet
 std::string road_node::state::lane_id(std::size_t const Lane) const
 {
 	auto const against{static_cast<std::size_t>(backward)};
-	return Lane < against ? "b" + std::to_string(against - Lane) : "f" + std::to_string(Lane - against + 1);
+	return Lane < against ? std::format("b{}", against - Lane) : std::format("f{}", Lane - against + 1);
 }
 
 // number of a lane in the left to right order, -1 if there's no lane with such identifier
@@ -629,8 +903,7 @@ bool road_node::state::changing() const
 void road_node::state::lanes_between(int const Startforward, int const Startbackward, int const Endforward, int const Endbackward)
 {
 	auto const along{std::clamp(std::max(Startforward, Endforward), 0, 8)};
-	auto const against{std::clamp(std::max(Startbackward, Endbackward), 0, 8)};
-	if (along != forward || against != backward)
+	if (auto const against{std::clamp(std::max(Startbackward, Endbackward), 0, 8)}; along != forward || against != backward)
 	{
 		// a different set of lanes starts with the common width and speed limit, and the default rules for changing lanes
 		forward = along;
@@ -685,8 +958,7 @@ road_node::state road_node::state::section(int const End) const
 // permission to change the lane a pair of neighbouring lanes gets if the scenery doesn't say otherwise
 int road_node::state::default_change(std::size_t const Boundary) const
 {
-	auto const opposite{backward > 0 && forward > 0 && Boundary + 1 == static_cast<std::size_t>(backward)};
-	if (false == opposite)
+	if (auto const opposite{backward > 0 && forward > 0 && Boundary + 1 == static_cast<std::size_t>(backward)}; false == opposite)
 	{
 		return change_both;
 	}
@@ -971,6 +1243,16 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			Input.getTokens();
 			Input >> m_state.texturelength;
 		}
+		else if (token == "texangle")
+		{
+			// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
+			float angle{0.f};
+			Input.getTokens();
+			Input >> angle;
+			// an angle which isn't a number would make every coordinate of the image one: the image as before
+			if (std::isfinite(angle))
+				m_state.textureangle = angle;
+		}
 		else if (token == "side")
 		{
 			// side <left|right|both> <none|shoulder|sidewalk> <width> <material>
@@ -981,7 +1263,7 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			Input >> side.width;
 			side.material = Input.getToken<std::string>();
 			replace_slashes(side.material);
-			side.type = (type == "shoulder" ? side_type::shoulder : type == "sidewalk" ? side_type::sidewalk : side_type::none);
+			side.type = side_of(type);
 			if (type != "shoulder" && type != "sidewalk" && type != "none")
 			{
 				ErrorLog("Bad road: unknown kind of side \"" + type + "\" defined for " + label);
@@ -1013,7 +1295,7 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		else if (token == "markings")
 		{
 			auto const colour{Input.getToken<std::string>()};
-			m_state.markings = (colour == "white" ? marking_colour::white : colour == "orange" ? marking_colour::orange : marking_colour::none);
+			m_state.markings = marking_of(colour);
 			if (colour != "white" && colour != "orange" && colour != "none")
 			{
 				ErrorLog("Bad road: unknown colour of markings \"" + colour + "\" defined for " + label);
@@ -1037,7 +1319,7 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		{
 			// median <gap|painted|island> <width at the start> <width at the end> <material>
 			auto const type{Input.getToken<std::string>()};
-			m_state.median.type = (type == "gap" ? median_type::gap : type == "island" ? median_type::island : median_type::painted);
+			m_state.median.type = median_of(type);
 			if (type != "gap" && type != "island" && type != "painted")
 			{
 				ErrorLog("Bad road: unknown kind of median \"" + type + "\" defined for " + label);
@@ -1097,6 +1379,30 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		{
 			m_state.roundabout = true;
 		}
+		else if (token == "rough")
+		{
+			// rough <metres up and down> <metres a wave>
+			Input.getTokens(2);
+			Input >> m_state.rough >> m_state.roughscale;
+			// no more than the panel offers: the vehicles go by the axis, not by the waves
+			m_state.rough = std::isfinite(m_state.rough) ? std::clamp(m_state.rough, 0.f, 0.25f) : 0.f;
+			m_state.roughscale = std::isfinite(m_state.roughscale) ? m_state.roughscale : 0.5f;
+			m_state.roughscale = std::max(0.5f, m_state.roughscale);
+		}
+		else if (token == "barrier")
+		{
+			// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>
+			auto const text{Input.getToken<std::string>()};
+			if (road_barrier::entry barrier; road_barrier::parse(text, barrier))
+			{
+				replace_slashes(barrier.material);
+				m_state.barriers.emplace_back(barrier);
+			}
+			else
+			{
+				ErrorLog("Bad road: barrier \"" + text + "\" defined for " + label + " isn't one, it's left out");
+			}
+		}
 		else
 		{
 			ErrorLog("Bad road: unknown property: \"" + token + "\" defined for " + label);
@@ -1117,9 +1423,9 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		}
 		m_state.lanes_between(m_state.forward, m_state.backward, endlanes[0], endlanes[1]);
 		// the traffic going along the axis gets on the piece at its start, the one going against it at its end
-		int const gains[]{m_state.lanes_at(1, true) - m_state.lanes_at(0, true), m_state.lanes_at(0, false) - m_state.lanes_at(1, false)};
-		int const leaving[]{m_state.lanes_at(1, true), m_state.lanes_at(0, false)};
-		int const arriving[]{m_state.lanes_at(0, true), m_state.lanes_at(1, false)};
+		std::array<int, 2> const gains {m_state.lanes_at(1, true) - m_state.lanes_at(0, true), m_state.lanes_at(0, false) - m_state.lanes_at(1, false)};
+		std::array<int, 2> const leaving {m_state.lanes_at(1, true), m_state.lanes_at(0, false)};
+		std::array<int, 2> const arriving {m_state.lanes_at(0, true), m_state.lanes_at(1, false)};
 		for (int direction = 0; direction < 2; ++direction)
 		{
 			if (arriving[direction] > 0 && gains[direction] > 2)
@@ -1281,10 +1587,12 @@ void road_node::create_links()
 			}
 			// a lane leads to itself; one the road loses leads to the outermost lane left, and the outermost lane of a road
 			// which gains lanes leads to these as well. a path has up to three ways out, so that's two lanes gained at most
-			std::vector<std::size_t> targets{index(std::min(number, leaving))};
-			for (int extra = arriving + 1; number == arriving && extra <= leaving && targets.size() < 3; ++extra)
+			std::vector targets{index(std::min(number, leaving))};
+			auto extra{arriving + 1};
+			while (number == arriving && extra <= leaving && targets.size() < 3)
 			{
 				targets.emplace_back(index(extra));
+				++extra;
 			}
 			std::vector<TTrack *> tails;
 			std::vector<segment_data> ways;
@@ -1324,7 +1632,7 @@ void road_node::create_links()
 			auto const raise = [](glm::dvec3 Point, float const Roll) {
 				if (Global.bRollFix)
 				{
-					Point.y += std::abs(std::sin(glm::radians(static_cast<double>(Roll)))) * 0.75;
+					world_geometry::raise(Point, std::abs(std::sin(glm::radians(static_cast<double>(Roll)))) * 0.75);
 				}
 				return Point;
 			};
@@ -1391,8 +1699,8 @@ void road_node::create_links()
 				// the drivers take each of the lanes as readily as any other
 				link->m_routeweights = {100.f, 100.f, tails.size() == 3 ? 100.f : 0.f};
 				// the lanes get to know the path leading to them, for whatever goes backwards and for those who look who's coming
-				int const ends2[]{1, 2};
-				int const ends3[]{1, 3, 2};
+				std::array<int, 2> const ends2 {1, 2};
+				std::array<int, 3> const ends3 {1, 3, 2};
 				for (std::size_t idx = 0; idx < tails.size(); ++idx)
 				{
 					if (tails[idx]->trPrev == nullptr)
@@ -1437,7 +1745,8 @@ void road_node::close_ends()
 			path.points[segment_data::point::control1] = outwards * std::max(turn_reach, 1.5 * span);
 			path.points[segment_data::point::control2] = outwards * std::max(turn_reach, 1.5 * span);
 			path.radius = static_cast<float>(std::max(2.0, 0.5 * span));
-			auto *turn{create_track(m_name.empty() ? std::string{} : m_name + ":" + (end == 1 ? "endturn" : "startturn") + std::to_string(pair), path, m_state.lanes[forward].width, turn_velocity)};
+			auto const *kind{end == 1 ? "endturn" : "startturn"};
+			auto *turn{create_track(m_name.empty() ? std::string{} : std::format("{}:{}{}", m_name, kind, pair), path, m_state.lanes[forward].width, turn_velocity)};
 			exit->ConnectNextPrev(turn, 0);
 			turn->ConnectNextPrev(entry, 0);
 			m_turns.emplace_back(turn);
@@ -1457,7 +1766,7 @@ std::vector<TTrack *> road_node::release_lanes()
 	{
 		tracks.clear();
 	}
-	released.erase(std::remove(released.begin(), released.end(), nullptr), released.end());
+	std::erase(released, nullptr);
 	return released;
 }
 
@@ -1485,7 +1794,202 @@ bool road_node::occupied() const
 	return false;
 }
 
-// generates geometry of the surface, the sides and the markings
+namespace
+{
+
+constexpr double barrier_setback{3.0}; // a barrier ends this far short of a junction
+
+// a barrier of a piece as something to make the shape of, with nothing known of where it ends.
+// the piece and its axis have to stay around for as long as what's returned is in use
+road_barrier::layout barrier_layout(road_node::state const &Road, road_axis const &Axis, road_barrier::entry const &Entry)
+{
+	road_barrier::layout layout;
+	layout.type = Entry.type;
+	layout.onleft = (Entry.where == road_barrier::side::left);
+	layout.offset = Entry.offset;
+	layout.from = Entry.from;
+	layout.to = road_barrier::end_of(Entry, Axis.length());
+	layout.step = Axis.step();
+	layout.ends[0].distant = true;
+	layout.ends[1].distant = true;
+	layout.at = [&Axis](double const Station) {
+		auto const frame{Axis.at(Station)};
+		return road_barrier::frame{frame.position, frame.tangent, frame.left};
+	};
+	layout.edge = [&Road, &Axis](double const Station) { return 0.5 * Road.span(Axis.length() > 0.0 ? Station / Axis.length() : 0.0); };
+	return layout;
+}
+
+// true if the barrier gets to specified end of the axis of its piece
+bool barrier_reaches(road_barrier::entry const &Entry, bool const Atend)
+{
+	return Atend ? Entry.to < 0.f : Entry.from <= 0.f;
+}
+
+// where the line the barrier stands on is at an end of the axis
+glm::dvec3 barrier_tip(road_node::state const &Road, road_axis const &Axis, road_barrier::entry const &Entry, bool const Atend)
+{
+	return road_barrier::line_point(barrier_layout(Road, Axis, Entry), Atend ? Axis.length() : 0.0);
+}
+
+// a barrier at an end of a piece
+struct barrier_link
+{
+	road_node const *road{nullptr};
+	road_barrier::entry const *entry{nullptr};
+	bool atend{false};
+};
+
+// the barrier of a piece which carries on a barrier whose line ends at specified point
+barrier_link barrier_on(road_node const &Other, road_barrier::entry const &Entry, glm::dvec3 const &Tip)
+{
+	auto const &state{Other.definition()};
+	auto const within{0.5 * std::max(state.span(0.0), state.span(1.0)) + 60.0};
+	for (auto const atend : {false, true})
+	{
+		// most of the pieces are nowhere near, which their ends tell without measuring their axes
+		if (glm::distance(state.axis.points[atend ? segment_data::point::end : segment_data::point::start], Tip) > within)
+		{
+			continue;
+		}
+		road_axis const axis{state.axis};
+		for (auto const &candidate : state.barriers)
+		{
+			if (candidate.type == Entry.type && candidate.material == Entry.material && barrier_reaches(candidate, atend) &&
+			    glm::distance(barrier_tip(state, axis, candidate, atend), Tip) < road_barrier::meeting)
+			{
+				return {&Other, &candidate, atend};
+			}
+		}
+	}
+	return {};
+}
+
+barrier_link barrier_next(barrier_link const &At, glm::dvec3 const &Tip)
+{
+	for (auto const *other : simulation::Roads.sequence())
+	{
+		if (other == nullptr || other == At.road || other->m_editorremoved || other->definition().barriers.empty())
+		{
+			continue;
+		}
+		if (auto const link{barrier_on(*other, *At.entry, Tip)}; link.road != nullptr)
+		{
+			return link;
+		}
+	}
+	return {};
+}
+
+// what's found by following a barrier from an end of its piece
+struct barrier_fate
+{
+	road_barrier::end_data end;
+	road_node const *neighbour{nullptr}; // the piece the barrier goes on to from there
+};
+
+// follows the barrier from specified end of its piece, over the pieces it carries on along, to where it really ends
+barrier_fate barrier_end(road_node const &Road, road_barrier::entry const &Entry, bool const Atend)
+{
+	barrier_fate fate;
+	barrier_link at{&Road, &Entry, Atend};
+	double beyond{0.0};
+	// a barrier going around a roundabout has no end to find
+	for (int guard = 0; guard < 64; ++guard)
+	{
+		if (false == (beyond <= road_barrier::reach))
+		{
+			break;
+		}
+		barrier_link next;
+		if (barrier_reaches(*at.entry, at.atend))
+		{
+			road_axis const axis{at.road->definition().axis};
+			next = barrier_next(at, barrier_tip(at.road->definition(), axis, *at.entry, at.atend));
+		}
+		if (next.road == nullptr)
+		{
+			// the barrier ends here, the way this piece says it does
+			fate.end.beyond = beyond;
+			fate.end.style = at.entry->endings[at.atend ? 1 : 0];
+			fate.end.length = at.entry->lengths[at.atend ? 1 : 0];
+			return fate;
+		}
+		if (fate.neighbour == nullptr)
+		{
+			fate.neighbour = next.road;
+		}
+		beyond += road_barrier::end_of(*next.entry, next.road->definition().length()) - next.entry->from;
+		at = barrier_link{next.road, next.entry, false == next.atend};
+	}
+	fate.end.distant = true;
+	return fate;
+}
+
+// true if a road ends at specified point for a junction to take over
+bool junction_at(glm::dvec3 const &Point)
+{
+	for (auto const *junction : simulation::Junctions.sequence())
+	{
+		if (junction == nullptr || junction->m_editorremoved)
+		{
+			continue;
+		}
+		if (std::ranges::any_of(junction->definition().arms, [&Point](junction_node::arm_data const &Arm) { return glm::distance(Arm.position, Point) < 0.25; }))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// a barrier of a piece with its ends worked out from what's around the piece
+road_barrier::layout barrier_shape(road_node const &Road, road_axis const &Axis, road_barrier::entry const &Entry)
+{
+	auto const &state{Road.definition()};
+	auto layout{barrier_layout(state, Axis, Entry)};
+	for (auto const atend : {false, true})
+	{
+		auto const end{atend ? 1 : 0};
+		auto const fate{barrier_end(Road, Entry, atend)};
+		layout.ends[end] = fate.end;
+		if (fate.neighbour != nullptr)
+		{
+			// one of the two pieces puts the post they share: the first by name, and where the names don't tell (the same, or none)
+			// the one kept first
+			layout.posted[end] = (Road.name() != fate.neighbour->name() ? Road.name() < fate.neighbour->name() : std::less<>{}(&Road, fate.neighbour));
+			continue;
+		}
+		if (false == barrier_reaches(Entry, atend) || false == junction_at(state.axis.points[atend ? segment_data::point::end : segment_data::point::start]))
+		{
+			continue;
+		}
+		// a barrier led away from the road would get into the corner of the junction
+		layout.ends[end].style = road_barrier::ending::ramp;
+		if (atend)
+		{
+			layout.to -= barrier_setback;
+		}
+		else
+		{
+			layout.from += barrier_setback;
+		}
+	}
+	return layout;
+}
+
+// galvanised steel
+lighting_data barrier_paint()
+{
+	lighting_data paint;
+	paint.diffuse = glm::vec4{0.62f, 0.64f, 0.66f, 1.f};
+	paint.ambient = paint.diffuse;
+	return paint;
+}
+
+} // namespace
+
+// generates geometry of the surface, the sides and the markings, and of the barriers
 std::vector<scene::shape_node> road_node::create_shapes() const
 {
 	// triangles are gathered separately for each look, so the lot can be drawn with as few shapes as possible
@@ -1496,7 +2000,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		std::vector<world_vertex> vertices;
 	};
 	std::vector<batch> batches;
-	auto const vertices = [&batches](std::string const &Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
+	auto const vertices = [&batches](std::string_view const Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
 		for (auto &entry : batches)
 		{
 			if (entry.material == Material && entry.lighting == Lighting)
@@ -1514,6 +2018,9 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	road_axis const axis{road.axis};
 	auto const length{axis.length()};
 	auto const step{axis.step()};
+	// an uneven road is made finer, along and across, so its surface, its sides and its markings follow its waves alike
+	auto const roughstep{RoadRoughStep(road.rough, rough_wave(road), road.markings != marking_colour::none)};
+	auto const finer = [roughstep](double const Step) { return roughstep > 0.0 ? std::min(Step, roughstep) : Step; };
 	auto const halfwidth{0.5 * road.width()};
 	double const texturelength{road.texturelength};
 	// where the two directions are kept apart there's a roadway for each, moved away from the axis by half of what's between them
@@ -1521,14 +2028,26 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	auto const divide{road.divide()};
 	auto const widest{static_cast<double>(std::max(road.median.width[0], road.median.width[1]))};
 	auto const height{static_cast<double>(road.kerbheight)};
-	auto const usable = [](std::string const &Material) { return false == Material.empty() && Material != "none"; };
+	auto const usable = [](std::string_view const Material) { return false == Material.empty() && Material != "none"; };
 	// on a piece which gains or loses lanes the edges and the line the directions meet at move across the axis along the way,
 	// so what's laid along them is measured from them. elsewhere they keep their distance from the axis, and it's measured from the axis
 	auto const changing{road.changing()};
 	// distance of one of these lines from the axis, on a road as wide as its lanes say
-	auto const distance = [&](int const Line) { return Line == anchor_left ? halfwidth : Line == anchor_right ? -halfwidth : Line == anchor_middle ? divide : 0.0; };
+	auto const distance = [halfwidth, divide](profile_anchor const Line) {
+		switch (Line)
+		{
+		case anchor_left:
+			return halfwidth;
+		case anchor_right:
+			return -halfwidth;
+		case anchor_middle:
+			return divide;
+		default:
+			return 0.0;
+		}
+	};
 	// where the line the directions meet at is, for specified distance from the start of the axis
-	auto const meeting = [&](double const Station) {
+	auto const meeting = [changing, &road, length, divide](double const Station) {
 		return changing ? road.middle(Station / length) : divide * glm::mix(static_cast<double>(road.taper[0]), static_cast<double>(road.taper[1]), taper_progress(Station / length));
 	};
 
@@ -1536,7 +2055,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	if (road.surface != "none")
 	{
 		auto const tile{static_cast<double>(texture_ratio(road.surface)) * texturelength};
-		auto const corner = [&](int const Line, double const Spread) {
+		auto const corner = [&](profile_anchor const Line, double const Spread) {
 			if (changing)
 			{
 				return profile_point{0.0, 0.0, 0.5f, 0.0, Spread, 0.0, 0.0, Line, tile};
@@ -1545,19 +2064,24 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			return profile_point{offset, 0.0, static_cast<float>(0.5 + (offset + Spread * widest) / tile), 0.0, Spread};
 		};
 		auto &surface{vertices(road.surface, lighting_data{})};
+		auto const first{surface.size()};
 		if (false == divided)
 		{
-			loft(surface, axis, {corner(anchor_left, 0.0), corner(anchor_right, 0.0)}, 0.0, length, step, texturelength, road);
+			loft(surface, axis, {corner(anchor_left, 0.0), corner(anchor_right, 0.0)}, 0.0, length, finer(step), texturelength, road, roughstep);
 		}
 		else
 		{
-			loft(surface, axis, {corner(anchor_left, 0.5), corner(anchor_middle, 0.5)}, 0.0, length, step, texturelength, road);
+			loft(surface, axis, {corner(anchor_left, 0.5), corner(anchor_middle, 0.5)}, 0.0, length, finer(step), texturelength, road, roughstep);
 			if (road.median.type != median_type::gap)
 			{
 				// the surface carries on between the roadways; an island stands on it, so there's something under its rounded ends
-				loft(surface, axis, {corner(anchor_middle, 0.5), corner(anchor_middle, -0.5)}, 0.0, length, step, texturelength, road);
+				loft(surface, axis, {corner(anchor_middle, 0.5), corner(anchor_middle, -0.5)}, 0.0, length, finer(step), texturelength, road, roughstep);
 			}
-			loft(surface, axis, {corner(anchor_middle, -0.5), corner(anchor_right, -0.5)}, 0.0, length, step, texturelength, road);
+			loft(surface, axis, {corner(anchor_middle, -0.5), corner(anchor_right, -0.5)}, 0.0, length, finer(step), texturelength, road, roughstep);
+		}
+		if (road.textureangle.has_value())
+		{
+			flatten_texture(surface, first, tile, texturelength, *road.textureangle);
 		}
 	}
 
@@ -1569,7 +2093,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		// the ends of the island can be rounded; it gets narrower there along a quarter of an ellipse
 		std::array<double, 2> const nose{std::min(static_cast<double>(road.median.round[0]), 0.5 * length), std::min(static_cast<double>(road.median.round[1]), 0.5 * length)};
 		int const nosesteps{8};
-		double const quarter{1.5707963267948966};
+		double const quarter{0.5 * std::numbers::pi};
 		std::vector<double> stations;
 		for (int idx = 0; idx < nosesteps && nose[0] > 0.0; ++idx)
 		{
@@ -1607,11 +2131,11 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			auto const top{static_cast<float>(height / tile)};
 			auto const inner{static_cast<float>((height + road.kerbwidth) / tile)};
 			auto &kerbs{vertices(road.kerbmaterial, lighting_data{})};
-			sweep(kerbs, axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(kerbs, axis, stations, texturelength, [&middle, &half, height, top, inner, &road](double const Station, std::vector<section_corner> &Corners) {
 				auto const edge{middle(Station) + half(Station)};
 				Corners = {{edge, 0.0, 0.f}, {edge, height, top}, {edge - std::min(static_cast<double>(road.kerbwidth), half(Station)), height, inner}};
 			});
-			sweep(kerbs, axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(kerbs, axis, stations, texturelength, [&middle, &half, height, top, inner, &road](double const Station, std::vector<section_corner> &Corners) {
 				auto const edge{middle(Station) - half(Station)};
 				Corners = {{edge + std::min(static_cast<double>(road.kerbwidth), half(Station)), height, inner}, {edge, height, top}, {edge, 0.0, 0.f}};
 			});
@@ -1619,7 +2143,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		if (covered)
 		{
 			auto const tile{static_cast<double>(texture_ratio(road.median.material)) * texturelength};
-			sweep(vertices(road.median.material, lighting_data{}), axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(vertices(road.median.material, lighting_data{}), axis, stations, texturelength, [&middle, &half, kerbed, &road, height, tile](double const Station, std::vector<section_corner> &Corners) {
 				auto const centre{middle(Station)};
 				auto const reach{half(Station)};
 				auto const inset{kerbed ? std::min(static_cast<double>(road.kerbwidth), reach) : 0.0};
@@ -1627,13 +2151,13 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				if (false == kerbed)
 				{
 					// without kerbs of their own material the sides of the island are covered with what its top is
-					Corners.push_back({centre + reach, 0.0, 0.f});
+					Corners.emplace_back( centre + reach, 0.0, 0.f );
 				}
-				Corners.push_back({centre + reach - inset, height, static_cast<float>(height / tile)});
-				Corners.push_back({centre - reach + inset, height, static_cast<float>((height + 2.0 * reach) / tile)});
+				Corners.emplace_back( centre + reach - inset, height, static_cast<float>(height / tile) );
+				Corners.emplace_back( centre - reach + inset, height, static_cast<float>((height + 2.0 * reach) / tile) );
 				if (false == kerbed)
 				{
-					Corners.push_back({centre - reach, 0.0, static_cast<float>((2.0 * height + 2.0 * reach) / tile)});
+					Corners.emplace_back( centre - reach, 0.0, static_cast<float>((2.0 * height + 2.0 * reach) / tile) );
 				}
 			});
 		}
@@ -1665,11 +2189,12 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		auto const sided{data.type != side_type::none && data.width > 0.f && usable(data.material)};
 		auto const kerbed{road.kerbs[side] && usable(road.kerbmaterial)};
 		// the profiles are given from the edge of the surface outwards, as distances from that edge
+		auto const edge{side == 0 ? anchor_left : anchor_right};
 		auto const emit = [&](std::string const &Material, std::vector<profile_point> Profile) {
 			for (auto &point : Profile)
 			{
 				point.offset = (changing ? 0.0 : direction * halfwidth);
-				point.anchor = (changing ? (side == 0 ? anchor_left : anchor_right) : anchor_axis);
+				point.anchor = (changing ? edge : anchor_axis);
 				point.spread = (divided ? direction * 0.5 : 0.0);
 				point.shift *= direction;
 				point.grow *= direction;
@@ -1677,9 +2202,9 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			if (side == 0)
 			{
 				// the loft takes the corners left to right
-				std::reverse(Profile.begin(), Profile.end());
+				std::ranges::reverse(Profile);
 			}
-			loft(vertices(Material, lighting_data{}), axis, Profile, 0.0, length, step, texturelength, road);
+			loft(vertices(Material, lighting_data{}), axis, Profile, 0.0, length, finer(step), texturelength, road);
 		};
 		// faces closing what's raised over the surface at both ends of the piece, so it isn't hollow where the next piece has none.
 		// From, To: distances from the edge of the surface
@@ -1703,7 +2228,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			if (false == sided || data.type != side_type::sidewalk)
 			{
 				// with nothing raised behind it the kerb has a back
-				kerb.push_back({0.0, 0.0, static_cast<float>((2.0 * height + width) / tile), width});
+				kerb.emplace_back( 0.0, 0.0, static_cast<float>((2.0 * height + width) / tile), width );
 			}
 			emit(road.kerbmaterial, kerb);
 			reach = width;
@@ -1715,10 +2240,9 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			reach += data.width;
 			auto const &bank{road.banks[side]};
 			glm::dvec2 const start{bank.set ? bank.width[0] : road.slope.x, bank.set ? bank.drop[0] : road.slope.y};
-			glm::dvec2 const end{bank.set ? bank.width[1] : road.slope.x, bank.set ? bank.drop[1] : road.slope.y};
-			if (start.x > 0.0 || end.x > 0.0)
+			if (glm::dvec2 const end{bank.set ? bank.width[1] : road.slope.x, bank.set ? bank.drop[1] : road.slope.y}; start.x > 0.0 || end.x > 0.0)
 			{
-				profile.push_back({0.0, -start.y, 0.f, reach + start.x, 0.0, end.x - start.x, start.y - end.y});
+				profile.emplace_back( 0.0, -start.y, 0.f, reach + start.x, 0.0, end.x - start.x, start.y - end.y );
 			}
 			emit(data.material, profile);
 		}
@@ -1729,10 +2253,10 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			std::vector<profile_point> profile;
 			if (false == kerbed)
 			{
-				profile.push_back({0.0, 0.0, 0.f, 0.0});
+				profile.emplace_back( 0.0, 0.0, 0.f, 0.0 );
 			}
-			profile.push_back({0.0, height, static_cast<float>(height / tile), reach});
-			profile.push_back({0.0, height, static_cast<float>((height + data.width) / tile), reach + data.width});
+			profile.emplace_back( 0.0, height, static_cast<float>(height / tile), reach );
+			profile.emplace_back( 0.0, height, static_cast<float>((height + data.width) / tile), reach + data.width );
 			emit(data.material, profile);
 			close(data.material, reach, reach + data.width);
 			reach += data.width;
@@ -1746,7 +2270,13 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			profile_point foot{0.0, level - bank.drop[0], static_cast<float>(std::max(bank.width[0], bank.width[1]) / tile), reach + bank.width[0]};
 			foot.grow = static_cast<double>(bank.width[1]) - bank.width[0];
 			foot.sink = static_cast<double>(bank.drop[0]) - bank.drop[1];
+			auto const first{vertices(road.bankmaterial, lighting_data{}).size()};
 			emit(road.bankmaterial, {{0.0, level, 0.f, reach}, foot});
+			if (road.rough > 0.f)
+			{
+				// the profile is turned round on the left, so it goes left to right
+				keep_foot(vertices(road.bankmaterial, lighting_data{}), first, side == 0 ? 0 : 1, road);
+			}
 		}
 	}
 
@@ -1761,13 +2291,13 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		// Line, Offset: where the line runs on a road as wide as its lanes say, as a distance from one of the lines of the road,
 		// Shift: how far from there it's kept whatever the width, Spread: which of the roadways it goes with, where the road has two,
 		// From, To: part of the piece it's painted on
-		auto const solid = [&](int const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
+		auto const solid = [&](profile_anchor const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
 			std::vector<profile_point> const line{{Offset, line_lift, 0.f, Shift + 0.5 * line_width, Spread, 0.0, 0.0, Line},
 			                                      {Offset, line_lift, 1.f, Shift - 0.5 * line_width, Spread, 0.0, 0.0, Line}};
-			loft(lines, axis, line, From, To, std::min(step, dash_step), texturelength, road);
+			loft(lines, axis, line, From, To, finer(std::min(step, dash_step)), texturelength, road);
 		};
 		// the dashes are fitted so the gaps at both ends of the road are a half of the regular one, which makes them match the next piece
-		auto const dashed = [&](int const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
+		auto const dashed = [&](profile_anchor const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
 			auto const count{std::max(1, static_cast<int>(std::lround(length / dash_period)))};
 			auto const period{length / count};
 			std::vector<profile_point> const line{{Offset, line_lift, 0.f, Shift + 0.5 * line_width, Spread, 0.0, 0.0, Line},
@@ -1779,7 +2309,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				{
 					continue;
 				}
-				loft(lines, axis, line, from, from + period / 3.0, dash_step, texturelength, road);
+				loft(lines, axis, line, from, from + period / 3.0, finer(dash_step), texturelength, road);
 			}
 		};
 		// part of the piece the line between two lanes is painted on. a lane the road gains or loses along the piece
@@ -1842,36 +2372,37 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			// the lanes keep their widths, and so the lines between them keep their distance from where the directions meet
 			auto const from{changing ? anchor_middle : anchor_axis};
 			auto const place{changing ? offset - divide : offset};
-			auto const range{stretch(boundary)};
-			if (changing && range.second - range.first < 1.0)
+			auto const [paintfrom, paintto]{stretch(boundary)};
+			if (changing && paintto - paintfrom < 1.0)
 			{
 				continue;
 			}
 			if (opposite && divided)
 			{
 				// each of the two roadways gets its edge line
-				solid(from, place, inset, 0.5, range.first, range.second);
-				solid(from, place, -inset, -0.5, range.first, range.second);
+				solid(from, place, inset, 0.5, paintfrom, paintto);
+				solid(from, place, -inset, -0.5, paintfrom, paintto);
 				continue;
 			}
-			auto const spread{false == divided ? 0.0 : boundary + 1 < static_cast<std::size_t>(road.backward) ? 0.5 : -0.5};
+			auto const roadway{boundary + 1 < static_cast<std::size_t>(road.backward) ? 0.5 : -0.5}; // the one the line goes with
+			auto const spread{divided ? roadway : 0.0};
 			switch (road.changes[boundary])
 			{
 			case change_both:
 			{
-				dashed(from, place, 0.0, spread, range.first, range.second);
+				dashed(from, place, 0.0, spread, paintfrom, paintto);
 				break;
 			}
 			case change_toright:
 			{
-				dashed(from, place, pair, spread, range.first, range.second);
-				solid(from, place, -pair, spread, range.first, range.second);
+				dashed(from, place, pair, spread, paintfrom, paintto);
+				solid(from, place, -pair, spread, paintfrom, paintto);
 				break;
 			}
 			case change_toleft:
 			{
-				solid(from, place, pair, spread, range.first, range.second);
-				dashed(from, place, -pair, spread, range.first, range.second);
+				solid(from, place, pair, spread, paintfrom, paintto);
+				dashed(from, place, -pair, spread, paintfrom, paintto);
 				break;
 			}
 			default:
@@ -1879,12 +2410,12 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				if (opposite)
 				{
 					// traffic going opposite ways is kept apart with a double line
-					solid(from, place, pair, spread, range.first, range.second);
-					solid(from, place, -pair, spread, range.first, range.second);
+					solid(from, place, pair, spread, paintfrom, paintto);
+					solid(from, place, -pair, spread, paintfrom, paintto);
 				}
 				else
 				{
-					solid(from, place, 0.0, spread, range.first, range.second);
+					solid(from, place, 0.0, spread, paintfrom, paintto);
 				}
 				break;
 			}
@@ -1895,13 +2426,13 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			// what's between the roadways is closed to the traffic: slanted stripes are led from one edge line to the other
 			double const period{3.0};
 			double const stripe{0.5};
-			glm::vec3 const upwards{0.f, 1.f, 0.f};
+			glm::vec3 const upwards{world_geometry::up_at(axis.at(0.0).position)};
 			auto const gap_at = [&](double const Station) { return glm::mix(static_cast<double>(road.median.width[0]), static_cast<double>(road.median.width[1]), taper_progress(Station / length)); };
 			// point of the edge of one of the roadways, a bit into what's between them. Side: 1 for the left one, -1 for the right one
 			auto const edge = [&](double const Station, double const Side) {
 				auto const station{std::clamp(Station, 0.0, length)};
 				auto const frame{axis.at(station)};
-				return frame.position + frame.left * (meeting(station) + Side * std::max(0.0, 0.5 * gap_at(station) - 2.0 * inset)) + up * line_lift;
+				return frame.position + frame.left * (meeting(station) + Side * std::max(0.0, 0.5 * gap_at(station) - 2.0 * inset)) + world_geometry::up_at(frame.position) * line_lift;
 			};
 			// the stripes are spread evenly over the piece, and none of them reaches past its ends
 			auto const count{std::max(1, static_cast<int>(std::lround(length / period)))};
@@ -1921,14 +2452,39 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				auto const leftend{edge(station + stripe, 1.0)};
 				auto const rightstart{edge(station + slant, -1.0)};
 				auto const rightend{edge(station + slant + stripe, -1.0)};
-				lines.push_back({leftstart, upwards, {0.f, 0.f}});
-				lines.push_back({rightstart, upwards, {1.f, 0.f}});
-				lines.push_back({leftend, upwards, {0.f, 1.f}});
-				lines.push_back({rightstart, upwards, {1.f, 0.f}});
-				lines.push_back({rightend, upwards, {1.f, 1.f}});
-				lines.push_back({leftend, upwards, {0.f, 1.f}});
+				// on an uneven road in pieces as short as those of the surface, as only their corners are lifted with it
+				RoadHatchStripe(lines, {world_vertex{leftstart, upwards, {0.f, 0.f}}, world_vertex{leftend, upwards, {0.f, 1.f}}},
+				            {world_vertex{rightstart, upwards, {1.f, 0.f}}, world_vertex{rightend, upwards, {1.f, 1.f}}}, roughstep);
 			}
 		}
+	}
+
+	// an uneven road: all that's seen of it rises and falls with the noise of the ground, the surface, its sides and its banks alike
+	if (road.rough > 0.f)
+	{
+		for (auto &entry : batches)
+		{
+			for (auto &vertex : entry.vertices)
+			{
+				rough_move(road, vertex.position, 1.0);
+			}
+		}
+	}
+
+	// safety barriers. these come last, so whatever is done to the road as a whole leaves them straight
+	for (auto const &barrier : road.barriers)
+	{
+		// a barrier in the middle is kept, not drawn yet; the panel says so
+		if (barrier.where == road_barrier::side::middle)
+		{
+			continue;
+		}
+		road_barrier::mesh mesh;
+		road_barrier::build(barrier_shape(*this, axis, barrier), mesh);
+		auto const plain{barrier.material.empty() || barrier.material == "none"};
+		auto &target{vertices(plain ? std::string{"colored"} : barrier.material, plain ? barrier_paint() : lighting_data{})};
+		target.insert(target.end(), mesh.rail.begin(), mesh.rail.end());
+		target.insert(target.end(), mesh.posts.begin(), mesh.posts.end());
 	}
 
 	std::vector<scene::shape_node> shapes;
@@ -1988,7 +2544,7 @@ struct edge_lining
 std::vector<edge_lining> edge_linings(junction_node::state const &State, road_node::bank_data const &Bank)
 {
 	std::vector<edge_lining> linings;
-	auto const usable = [](std::string const &Material) { return false == Material.empty() && Material != "none"; };
+	auto const usable = [](std::string_view const Material) { return false == Material.empty() && Material != "none"; };
 	auto const &side{State.side};
 	auto const sided{side.type != road_node::side_type::none && side.width > 0.f && usable(side.material)};
 	auto const kerbed{State.kerbs && usable(State.kerbmaterial)};
@@ -2005,7 +2561,7 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 		if (false == sided || side.type != road_node::side_type::sidewalk)
 		{
 			// with nothing raised behind it the kerb has a back
-			kerb.profile.push_back({width, 0.0, static_cast<float>((2.0 * height + width) / tile)});
+			kerb.profile.emplace_back( width, 0.0, static_cast<float>((2.0 * height + width) / tile) );
 		}
 		linings.emplace_back(kerb);
 		reach = width;
@@ -2017,10 +2573,9 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 		shoulder.profile = {{reach, 0.0, 1.f}, {reach + side.width, 0.0, 0.5f}};
 		reach += side.width;
 		glm::dvec2 const start{Bank.set ? Bank.width[0] : State.slope.x, Bank.set ? Bank.drop[0] : State.slope.y};
-		glm::dvec2 const end{Bank.set ? Bank.width[1] : State.slope.x, Bank.set ? Bank.drop[1] : State.slope.y};
-		if (start.x > 0.0 || end.x > 0.0)
+		if (glm::dvec2 const end{Bank.set ? Bank.width[1] : State.slope.x, Bank.set ? Bank.drop[1] : State.slope.y}; start.x > 0.0 || end.x > 0.0)
 		{
-			shoulder.profile.push_back({reach + start.x, -start.y, 0.f, end.x - start.x, start.y - end.y});
+			shoulder.profile.emplace_back( reach + start.x, -start.y, 0.f, end.x - start.x, start.y - end.y );
 		}
 		linings.emplace_back(shoulder);
 	}
@@ -2031,10 +2586,10 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 		sidewalk.material = side.material;
 		if (false == kerbed)
 		{
-			sidewalk.profile.push_back({0.0, 0.0, 0.f});
+			sidewalk.profile.emplace_back( 0.0, 0.0, 0.f );
 		}
-		sidewalk.profile.push_back({reach, height, static_cast<float>(height / tile)});
-		sidewalk.profile.push_back({reach + side.width, height, static_cast<float>((height + side.width) / tile)});
+		sidewalk.profile.emplace_back( reach, height, static_cast<float>(height / tile) );
+		sidewalk.profile.emplace_back( reach + side.width, height, static_cast<float>((height + side.width) / tile) );
 		linings.emplace_back(sidewalk);
 		reach += side.width;
 		level = height;
@@ -2053,10 +2608,23 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 	return linings;
 }
 
-// direction on the ground as a vector in space
-glm::dvec3 flat(glm::dvec2 const &Direction)
+// direction on the ground, seen from above in the plan of the scenery, as a vector in space lying level at the point. the directions
+// of the arms of a junction are read in the axes of the scenery, which on a curved body are those of the plan but for a turn of the
+// second order in the distance from the zero of the scenery, a hundred-thousandth of a radian at 50 km
+glm::dvec3 flat(glm::dvec2 const &Direction, glm::dvec3 const &At)
 {
-	return glm::dvec3{Direction.x, 0.0, Direction.y};
+	return world_geometry::plan_level(At, Direction);
+}
+
+// the point moved along the vertical to be as high as the other one: given the y of the other one on the plane
+void level_with(glm::dvec3 &Point, glm::dvec3 const &Other)
+{
+	if (false == world_geometry::current_body().curved())
+	{
+		Point.y = Other.y;
+		return;
+	}
+	world_geometry::raise(Point, world_geometry::rise_at(Point, Other - Point));
 }
 
 // direction to the left of the provided one, on the ground
@@ -2080,9 +2648,12 @@ double lane_grade(TTrack const &Lane, bool const Atend)
 	}
 	auto const &path{Lane.m_paths.front()};
 	auto const &control{path.points[Atend ? segment_data::point::control2 : segment_data::point::control1]};
-	auto const direction{control != glm::dvec3{0.0} ? (Atend ? -control : control) : path.points[segment_data::point::end] - path.points[segment_data::point::start]};
-	auto const run{glm::length(glm::dvec2{direction.x, direction.z})};
-	return run > 1e-6 ? direction.y / run : 0.0;
+	auto const outwards{Atend ? -control : control};
+	auto const direction{control != glm::dvec3{0.0} ? outwards : path.points[segment_data::point::end] - path.points[segment_data::point::start]};
+	// along the vertical at the end, which is the y of the world on the plane only
+	auto const &at{path.points[Atend ? segment_data::point::end : segment_data::point::start]};
+	auto const run{glm::length(world_geometry::level_vector(at, direction))};
+	return run > 1e-6 ? world_geometry::rise_at(at, direction) / run : 0.0;
 }
 
 // what a driver calls the way of a fork which leads to specified lane: the number of the path of the crossroads it's on,
@@ -2101,9 +2672,103 @@ int fork_code(TTrack const &Fork, TTrack const *Lane)
 	if (extension.pNexts[1] != nullptr)
 	{
 		// three ways out
-		return extension.pNexts[1] == Lane ? 5 : extension.pPrevs[1] == Lane ? -4 : 0;
+		if (extension.pNexts[1] == Lane)
+		{
+			return 5;
+		}
+		return extension.pPrevs[1] == Lane ? -4 : 0;
 	}
 	return extension.pPrevs[1] == Lane ? -2 : 0;
+}
+
+// how the image of the surface of a junction goes when no texangle lays it over the world: the way it goes on the road
+// through the junction, carried on from where that road ends
+struct surface_grain
+{
+	glm::dvec3 origin{0.0}; // a point of the axis of the road
+	glm::dvec2 along{0.0, 1.0}; // the way the image goes along, seen from above
+	double station{0.0}; // how far along the road the origin is
+};
+
+// the arm the image of a junction follows: of the two arms which come nearest to being one road going straight through,
+// the pair with the right of way first; where no two arms are like that, the widest one
+std::size_t grain_arm(junction_node::state const &State)
+{
+	auto const &arms{State.arms};
+	std::size_t best{0};
+	auto bestscore{0.0};
+	for (std::size_t first = 0; first < arms.size(); ++first)
+	{
+		for (auto second = first + 1; second < arms.size(); ++second)
+		{
+			auto const straight{-glm::dot(arms[first].direction, arms[second].direction)};
+			if (straight < 0.5)
+			{
+				continue; // the road would turn too much to be one going through
+			}
+			auto const bothmain{arms[first].priority == junction_node::right_of_way::priority && arms[second].priority == junction_node::right_of_way::priority};
+			if (auto const score{straight + (bothmain ? 1.0 : 0.0)}; score > bestscore)
+			{
+				bestscore = score;
+				best = first;
+			}
+		}
+	}
+	if (bestscore > 0.0)
+	{
+		return best;
+	}
+	for (std::size_t arm = 1; arm < arms.size(); ++arm)
+	{
+		if (State.arm_width(arm) > State.arm_width(best))
+		{
+			best = arm;
+		}
+	}
+	return best;
+}
+
+// the image of a junction goes the way it goes on the road of its main arm, so the ruts and the slabs of that road carry on
+// across the junction rather than turn there, and the road meets the junction without a step in the image
+surface_grain junction_grain(junction_node::state const &State)
+{
+	surface_grain grain;
+	if (State.arms.empty())
+	{
+		return grain;
+	}
+	auto const &arm{State.arms[grain_arm(State)]};
+	grain.origin = arm.position;
+	// with no road there the image goes into the junction from the arm
+	grain.along = -arm.direction;
+	for (auto const *road : simulation::Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved)
+		{
+			continue;
+		}
+		auto const &layout{road->definition()};
+		// the image carries on from the road only where the road lays it the way the junction does: along itself, with the same
+		// material and the same length of the image; otherwise it goes into the junction from the arm, as with no road
+		if (auto const meets{glm::distance(layout.axis.points[segment_data::point::end], arm.position) <= junction_reach || glm::distance(layout.axis.points[segment_data::point::start], arm.position) <= junction_reach};
+		    meets && (layout.textureangle.has_value() || layout.texturelength != State.texturelength || layout.surface != State.surface))
+		{
+			return grain;
+		}
+		if (glm::distance(layout.axis.points[segment_data::point::end], arm.position) <= junction_reach)
+		{
+			// the road comes into the junction, its stations grow on into it
+			grain.station = layout.length();
+			return grain;
+		}
+		if (glm::distance(layout.axis.points[segment_data::point::start], arm.position) <= junction_reach)
+		{
+			// the road leaves the junction, its stations grow away from it
+			grain.along = arm.direction;
+			return grain;
+		}
+	}
+	return grain;
 }
 
 } // namespace
@@ -2147,12 +2812,11 @@ void owned_shapes::hide()
 	}
 	// our shapes are told from the others by their geometry. the renderer reclaims the chunks once they're no longer drawn
 	auto &shapes{m_section->m_shapes};
-	shapes.erase(std::remove_if(shapes.begin(), shapes.end(),
+	std::erase_if(shapes,
 	                            [this](scene::shape_node const &Shape) {
 		                            auto const handle{Shape.data().geometry};
-		                            return std::any_of(m_geometry.begin(), m_geometry.end(), [&handle](gfx::geometry_handle const &Own) { return Own.bank == handle.bank && Own.chunk == handle.chunk; });
-	                            }),
-	             shapes.end());
+		                            return std::ranges::any_of(m_geometry, [&handle](gfx::geometry_handle const &Own) { return Own.bank == handle.bank && Own.chunk == handle.chunk; });
+	                            });
 	m_geometry.clear();
 	m_section = nullptr;
 }
@@ -2160,7 +2824,7 @@ void owned_shapes::hide()
 // true if specified geometry was put in the scene by any object of this class
 bool owned_shapes::owns(gfx::geometry_handle const &Geometry)
 {
-	return Geometry.bank != 0 && ownedbanks.count(Geometry.bank) != 0;
+	return Geometry.bank != 0 && ownedbanks.contains(Geometry.bank);
 }
 
 // puts geometry of the road in the scene as shapes of its own, which can be taken back
@@ -2229,7 +2893,7 @@ void junction_node::state::normalize()
 		surface = "none";
 	}
 	static std::array<std::string, 7> const environments{"flat", "mountains", "mountain", "canyon", "tunnel", "bridge", "bank"};
-	if (std::find(environments.begin(), environments.end(), environment) == environments.end())
+	if (std::ranges::find(environments, environment) == environments.end())
 	{
 		environment = "flat";
 	}
@@ -2249,7 +2913,7 @@ glm::dvec3 junction_node::state::lane_point(std::size_t const Arm, bool const In
 	auto const divide{0.5 * arm_width(Arm) - static_cast<double>(arm.incoming) * arm.width};
 	// what keeps the two directions apart lies past the lanes coming in
 	auto const offset{Incoming ? divide + (Lane - 0.5) * arm.width : divide - arm.median - (Lane - 0.5) * arm.width};
-	return arm.position + flat(left_of(arm.direction)) * offset;
+	return arm.position + flat(left_of(arm.direction), arm.position) * offset;
 }
 
 // arms in the order they're met going around the junction
@@ -2261,7 +2925,7 @@ std::vector<std::size_t> junction_node::state::arm_order() const
 		order[idx] = idx;
 	}
 	// the order goes from the z axis towards the x axis, which makes triangles spanned from the centre face up
-	std::sort(order.begin(), order.end(), [this](std::size_t const Left, std::size_t const Right) { return std::atan2(arms[Left].direction.x, arms[Left].direction.y) < std::atan2(arms[Right].direction.x, arms[Right].direction.y); });
+	std::ranges::sort(order, [this](std::size_t const Left, std::size_t const Right) { return std::atan2(arms[Left].direction.x, arms[Left].direction.y) < std::atan2(arms[Right].direction.x, arms[Right].direction.y); });
 	return order;
 }
 
@@ -2277,24 +2941,23 @@ std::vector<glm::dvec3> junction_node::state::outline(std::vector<std::vector<gl
 		auto const halfwidth{0.5 * arm_width(order[idx])};
 		auto const nexthalfwidth{0.5 * arm_width(order[(idx + 1) % order.size()])};
 		// the end of the arm, then the corner leading to the next one
-		auto const right{arm.position - flat(left_of(arm.direction)) * halfwidth};
-		auto const left{arm.position + flat(left_of(arm.direction)) * halfwidth};
-		auto const nextright{next.position - flat(left_of(next.direction)) * nexthalfwidth};
-		points.emplace_back(right);
+		auto const left{arm.position + flat(left_of(arm.direction), arm.position) * halfwidth};
+		auto const nextright{next.position - flat(left_of(next.direction), next.position) * nexthalfwidth};
+		points.emplace_back(arm.position - flat(left_of(arm.direction), arm.position) * halfwidth);
 		points.emplace_back(left);
 		// the corner is bent towards the point where the edges of both roads would meet, if there's a reasonable one
 		auto control{0.5 * (left + nextright)};
-		auto const cross{arm.direction.x * next.direction.y - arm.direction.y * next.direction.x};
-		if (std::abs(cross) > 0.05)
+		if (auto const cross{arm.direction.x * next.direction.y - arm.direction.y * next.direction.x}; std::abs(cross) > 0.05)
 		{
-			// left - arm.direction * t == nextright - next.direction * s
-			glm::dvec2 const delta{nextright.x - left.x, nextright.z - left.z};
+			// both edges carry on past the ends of their arms (against the directions of the arms, so with a minus), by t and by s, to the point where they meet
+			auto const delta{world_geometry::plan_xz(nextright) - world_geometry::plan_xz(left)};
 			auto const t{-(delta.x * next.direction.y - delta.y * next.direction.x) / cross};
 			auto const s{-(delta.x * arm.direction.y - delta.y * arm.direction.x) / cross};
 			if (t > 0.0 && s > 0.0 && t < 100.0 && s < 100.0)
 			{
-				control = left - flat(arm.direction) * t;
-				control.y = 0.5 * (left.y + nextright.y);
+				control = left - flat(arm.direction, left) * t;
+				// as high as the middle of the two ends
+				level_with(control, 0.5 * (left + nextright));
 			}
 		}
 		std::vector<glm::dvec3> corner{left};
@@ -2365,10 +3028,20 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			Input.getTokens();
 			Input >> m_state.texturelength;
 		}
+		else if (token == "texangle")
+		{
+			// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
+			float angle{0.f};
+			Input.getTokens();
+			Input >> angle;
+			// an angle which isn't a number would make every coordinate of the image one: the image as before
+			if (std::isfinite(angle))
+				m_state.textureangle = angle;
+		}
 		else if (token == "markings")
 		{
 			auto const colour{Input.getToken<std::string>()};
-			m_state.markings = (colour == "white" ? road_node::marking_colour::white : colour == "orange" ? road_node::marking_colour::orange : road_node::marking_colour::none);
+			m_state.markings = marking_of(colour);
 		}
 		else if (token == "side")
 		{
@@ -2378,7 +3051,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			Input >> m_state.side.width;
 			m_state.side.material = Input.getToken<std::string>();
 			replace_slashes(m_state.side.material);
-			m_state.side.type = (type == "shoulder" ? road_node::side_type::shoulder : type == "sidewalk" ? road_node::side_type::sidewalk : road_node::side_type::none);
+			m_state.side.type = side_of(type);
 			if (type != "shoulder" && type != "sidewalk" && type != "none")
 			{
 				ErrorLog("Bad junction: unknown kind of side \"" + type + "\" defined for " + label);
@@ -2448,7 +3121,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		{
 			// median <gap|painted|island> <material>
 			auto const type{Input.getToken<std::string>()};
-			m_state.median = (type == "gap" ? road_node::median_type::gap : type == "island" ? road_node::median_type::island : road_node::median_type::painted);
+			m_state.median = median_of(type);
 			m_state.medianmaterial = Input.getToken<std::string>();
 			replace_slashes(m_state.medianmaterial);
 		}
@@ -2496,57 +3169,56 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	{
 		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(number) + " to put a stop line at");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to put a stop line at", label, number));
 			continue;
 		}
 		m_state.arms[number - 1].stopline = true;
 	}
-	for (auto const &entry : medians)
+	for (auto const &[number, width] : medians)
 	{
-		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
+		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(entry.first) + " to set the median for");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the median for", label, number));
 			continue;
 		}
-		m_state.arms[entry.first - 1].median = entry.second;
+		m_state.arms[number - 1].median = width;
 	}
-	for (auto const &entry : crosswalks)
+	for (auto const &[number, length] : crosswalks)
 	{
-		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
+		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(entry.first) + " to paint a pedestrian crossing at");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to paint a pedestrian crossing at", label, number));
 			continue;
 		}
-		m_state.arms[entry.first - 1].crosswalk = entry.second;
+		m_state.arms[number - 1].crosswalk = length;
 	}
-	for (auto const &entry : banks)
+	for (auto const &[number, bank] : banks)
 	{
-		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
+		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(entry.first) + " to set the bank for");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the bank for", label, number));
 			continue;
 		}
-		m_state.arms[entry.first - 1].bank = entry.second;
+		m_state.arms[number - 1].bank = bank;
 	}
-	for (auto const &entry : priorities)
+	for (auto const &[number, ruling] : priorities)
 	{
-		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
+		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(entry.first) + " to set the right of way for");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the right of way for", label, number));
 			continue;
 		}
-		auto &priority{m_state.arms[entry.first - 1].priority};
-		priority = (entry.second == "main" ? right_of_way::priority : entry.second == "yield" ? right_of_way::yield : entry.second == "stop" ? right_of_way::stop : right_of_way::none);
-		if (entry.second != "main" && entry.second != "yield" && entry.second != "stop" && entry.second != "none")
+		m_state.arms[number - 1].priority = right_of_way_of(ruling);
+		if (ruling != "main" && ruling != "yield" && ruling != "stop" && ruling != "none")
 		{
-			ErrorLog("Bad junction: unknown right of way \"" + entry.second + "\" defined for " + label);
+			ErrorLog("Bad junction: unknown right of way \"" + ruling + "\" defined for " + label);
 		}
 	}
 	for (auto const &entry : turns)
 	{
 		if (entry.arm < 1 || entry.arm > static_cast<int>(m_state.arms.size()) || entry.lane < 1 || entry.lane > m_state.arms[entry.arm - 1].incoming)
 		{
-			ErrorLog("Bad junction: " + label + " has no lane " + std::to_string(entry.lane) + " leading in at arm " + std::to_string(entry.arm));
+			ErrorLog(std::format("Bad junction: {} has no lane {} leading in at arm {}", label, entry.lane, entry.arm));
 			continue;
 		}
 		auto &lanes{m_state.arms[entry.arm - 1].turns};
@@ -2556,7 +3228,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	}
 	if (m_state.arms.size() < 2 || m_state.arms.size() > 4)
 	{
-		ErrorLog("Bad junction: " + label + " has " + std::to_string(m_state.arms.size()) + " arms, it takes 2 to 4");
+		ErrorLog(std::format("Bad junction: {} has {} arms, it takes 2 to 4", label, m_state.arms.size()));
 		if (m_state.arms.size() > 4)
 		{
 			m_state.arms.resize(4);
@@ -2592,8 +3264,8 @@ bool junction_node::as_road(road_node::state &Road) const
 	road_node::state road;
 	// the axis is the way from the first road to the second, which leaves and joins them the way they go
 	road.axis.points[segment_data::point::start] = from.position;
-	road.axis.points[segment_data::point::control1] = glm::dvec3{0.0} - flat(from.direction) * (0.39 * span);
-	road.axis.points[segment_data::point::control2] = glm::dvec3{0.0} - flat(to.direction) * (0.39 * span);
+	road.axis.points[segment_data::point::control1] = glm::dvec3{0.0} - flat(from.direction, from.position) * (0.39 * span);
+	road.axis.points[segment_data::point::control2] = glm::dvec3{0.0} - flat(to.direction, to.position) * (0.39 * span);
 	road.axis.points[segment_data::point::end] = to.position;
 	// at the first road the lanes leading into the junction go the way the axis does, at the second one it's the lanes leading out of it
 	road.lanewidth = from.width;
@@ -2605,6 +3277,7 @@ bool junction_node::as_road(road_node::state &Road) const
 	road.median.width = {from.median, to.median};
 	road.surface = m_state.surface;
 	road.texturelength = m_state.texturelength;
+	road.textureangle = m_state.textureangle;
 	road.markings = m_state.markings;
 	road.sides = {m_state.side, m_state.side};
 	road.kerbs = {m_state.kerbs, m_state.kerbs};
@@ -2659,12 +3332,13 @@ void junction_node::create_links()
 					continue;
 				}
 				lanes[arm].weight = layout.weight;
+				auto const end{atend ? 1 : 0};
 				// the lanes heading for this end of the road lead into the junction, the others lead out of it
 				for (int lane = 1; lane <= arms[arm].incoming; ++lane)
 				{
 					// the road may have other lanes at its other end; it's the ones it has here which count
-					auto const index{layout.lane_index((atend ? "f" : "b") + std::to_string(lane))};
-					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), atend ? 1 : 0) : nullptr};
+					auto const index{layout.lane_index(std::format("{}{}", atend ? "f" : "b", lane))};
+					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), end) : nullptr};
 					if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_1()}, m_state.lane_point(arm, true, lane)) < junction_fit)
 					{
 						lanes[arm].incoming[lane - 1] = track;
@@ -2672,8 +3346,8 @@ void junction_node::create_links()
 				}
 				for (int lane = 1; lane <= arms[arm].outgoing; ++lane)
 				{
-					auto const index{layout.lane_index((atend ? "b" : "f") + std::to_string(lane))};
-					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), atend ? 1 : 0) : nullptr};
+					auto const index{layout.lane_index(std::format("{}{}", atend ? "b" : "f", lane))};
+					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), end) : nullptr};
 					if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_0()}, m_state.lane_point(arm, false, lane)) < junction_fit)
 					{
 						lanes[arm].outgoing[lane - 1] = track;
@@ -2696,6 +3370,25 @@ void junction_node::create_links()
 		way kind;
 		TTrack *track;
 	};
+	// the flag of a way (turn_flags) and the kind of a way which turns by so much, more than sideways or not
+	auto const flag_of = [](way const Kind) {
+		switch (Kind)
+		{
+		case way::left:
+			return turn_left;
+		case way::right:
+			return turn_right;
+		default:
+			return turn_straight;
+		}
+	};
+	auto const kind_of = [](double const Turn, double const Sideways) {
+		if (Turn > Sideways)
+		{
+			return way::left;
+		}
+		return Turn < -Sideways ? way::right : way::straight;
+	};
 	std::ostringstream text;
 	text.precision(std::numeric_limits<double>::digits10);
 	auto const write_point = [&text](glm::dvec3 const &Point) { text << Point.x << ' ' << Point.y << ' ' << Point.z << ' '; };
@@ -2707,13 +3400,13 @@ void junction_node::create_links()
 		std::vector<exit_data> exits;
 		for (std::size_t other = 0; other < arms.size(); ++other)
 		{
-			if (other == arm || std::all_of(lanes[other].outgoing.begin(), lanes[other].outgoing.end(), [](TTrack const *Track) { return Track == nullptr; }))
+			if (other == arm || std::ranges::all_of(lanes[other].outgoing, [](TTrack const *Track) { return Track == nullptr; }))
 			{
 				continue;
 			}
-			exits.push_back({other, turn_angle(heading, arms[other].direction), way::straight, nullptr});
+			exits.emplace_back( other, turn_angle(heading, arms[other].direction), way::straight, nullptr );
 		}
-		std::sort(exits.begin(), exits.end(), [](exit_data const &Left, exit_data const &Right) { return Left.turn > Right.turn; });
+		std::ranges::sort(exits, [](exit_data const &Left, exit_data const &Right) { return Left.turn > Right.turn; });
 		if (exits.size() == 3)
 		{
 			exits[0].kind = way::left;
@@ -2724,7 +3417,7 @@ void junction_node::create_links()
 			auto const sideways{glm::radians(50.0)};
 			for (auto &exit : exits)
 			{
-				exit.kind = (exit.turn > sideways ? way::left : exit.turn < -sideways ? way::right : way::straight);
+				exit.kind = kind_of(exit.turn, sideways);
 			}
 			if (exits.size() == 2 && exits[0].kind == exits[1].kind)
 			{
@@ -2758,8 +3451,8 @@ void junction_node::create_links()
 			std::vector<exit_data> ways;
 			for (auto const &exit : exits)
 			{
-				auto const allowed{turns != 0 ? (turns & (exit.kind == way::left ? turn_left : exit.kind == way::right ? turn_right : turn_straight)) != 0 :
-				                                lanecount == 1 || exit.kind == way::straight || (exit.kind == way::left && lane == 1) || (exit.kind == way::right && lane == lanecount)};
+				auto const usual{lanecount == 1 || exit.kind == way::straight || (exit.kind == way::left && lane == 1) || (exit.kind == way::right && lane == lanecount)};
+				auto const allowed{turns != 0 ? (turns & flag_of(exit.kind)) != 0 : usual};
 				if (allowed)
 				{
 					ways.emplace_back(exit);
@@ -2789,7 +3482,7 @@ void junction_node::create_links()
 					exit.track = candidates.back();
 				}
 			}
-			ways.erase(std::remove_if(ways.begin(), ways.end(), [](exit_data const &Exit) { return Exit.track == nullptr; }), ways.end());
+			std::erase_if(ways, [](exit_data const &Exit) { return Exit.track == nullptr; });
 			if (ways.empty())
 			{
 				continue;
@@ -2804,7 +3497,8 @@ void junction_node::create_links()
 				// where the only road to leave by has more lanes than the one coming in, the road gets wider: the lanes it gains
 				// are entered from the outermost lane. a path has up to three ways out, so that's two lanes gained at most
 				auto const &candidates{lanes[exits[0].arm].outgoing};
-				for (auto extra = static_cast<std::size_t>(lanecount); extra < candidates.size() && ways.size() < 3; ++extra)
+				auto extra{static_cast<std::size_t>(lanecount)};
+				while (extra < candidates.size() && ways.size() < 3)
 				{
 					if (candidates[extra] != nullptr && candidates[extra] != ways.front().track)
 					{
@@ -2812,6 +3506,7 @@ void junction_node::create_links()
 						way.track = candidates[extra];
 						ways.emplace_back(way);
 					}
+					++extra;
 				}
 			}
 
@@ -2826,18 +3521,18 @@ void junction_node::create_links()
 				auto const span{glm::distance(start, end)};
 				ends.emplace_back(end);
 				// the slopes of the lanes are carried on, so a junction on a hill doesn't make a step
-				endcontrols.emplace_back(-(flat(arms[exit.arm].direction) + up * lane_grade(*exit.track, false)) * (0.39 * span));
-				reach += 0.39 * span / ways.size();
+				endcontrols.emplace_back(-(flat(arms[exit.arm].direction, end) + world_geometry::up_at(end) * lane_grade(*exit.track, false)) * (0.39 * span));
+				reach += 0.39 * span / static_cast<double>( ways.size() );
 			}
-			auto const startcontrol{(flat(heading) + up * lane_grade(*entry, true)) * reach};
+			auto const startcontrol{(flat(heading, start) + world_geometry::up_at(start) * lane_grade(*entry, true)) * reach};
 			gate_data gate;
 			gate.arm = arm;
 			gate.lane = lane;
 			gate.entry = entry;
 			gate.line = start;
 			// what a driver calls each way, once they picked it: the number of the path of the crossroads it's on, negative if it's taken against the path
-			int const codes2[]{1, -2};
-			int const codes3[]{1, 5, -4};
+			std::array<int, 2> const codes2 {1, -2};
+			std::array<int, 3> const codes3 {1, 5, -4};
 			for (std::size_t idx = 0; idx < ways.size(); ++idx)
 			{
 				segment_data movement;
@@ -2848,8 +3543,15 @@ void junction_node::create_links()
 				m_movements.emplace_back(movement);
 				way_data route;
 				route.exit = ways[idx].arm;
-				route.kind = (ways[idx].kind == way::left ? turn_left : ways[idx].kind == way::right ? turn_right : turn_straight);
-				route.code = (ways.size() == 3 ? codes3[idx] : ways.size() == 2 ? codes2[idx] : 0);
+				route.kind = flag_of(ways[idx].kind);
+				if (ways.size() == 3)
+				{
+					route.code = codes3[idx];
+				}
+				else if (ways.size() == 2)
+				{
+					route.code = codes2[idx];
+				}
 				route.track = ways[idx].track;
 				route.path = movement;
 				gate.ways.emplace_back(route);
@@ -2930,8 +3632,8 @@ void junction_node::create_links()
 					link->m_routeweights = {lanes[ways[0].arm].weight, lanes[ways[1].arm].weight, 0.f};
 				}
 				// the lanes going out get to know one of the paths leading to them, for whatever goes backwards
-				int const ends2[]{1, 2};
-				int const ends3[]{1, 3, 2};
+				std::array<int, 2> const ends2 {1, 2};
+				std::array<int, 3> const ends3 {1, 3, 2};
 				for (std::size_t idx = 0; idx < ways.size(); ++idx)
 				{
 					if (ways[idx].track->trPrev == nullptr)
@@ -2965,7 +3667,7 @@ void junction_node::create_gates()
 		auto const p2{p3 + Path.points[segment_data::point::control2]};
 		auto const u{1.0 - T};
 		auto const result{u * u * u * p0 + 3.0 * u * u * T * p1 + 3.0 * u * T * T * p2 + T * T * T * p3};
-		return glm::dvec2{result.x, result.z};
+		return world_geometry::plan_xz(result);
 	};
 	int const samples{10};
 	for (std::size_t index = 0; index < m_gates.size(); ++index)
@@ -3013,14 +3715,14 @@ void junction_node::create_gates()
 		if (index >= m_orders.size())
 		{
 			m_orders.emplace_back(new road_order());
-			m_orders.back()->m_name = m_name + ":gate" + std::to_string(m_orders.size());
+			m_orders.back()->m_name = std::format("{}:gate{}", m_name, m_orders.size());
 		}
 		gate.order = m_orders[index];
 		gate.order->m_velocity = -1.0;
 		gate.order->m_location = gate.line;
 		gate.entry->m_events2.emplace_back(gate.order->m_name, gate.order);
 		// ways which get in the way of each other: the ones from other roads which cross it, or lead to the same lane
-		for (std::size_t way = 0; way < gate.ways.size(); ++way)
+		for (auto &way : gate.ways)
 		{
 			for (std::size_t other = 0; other < m_gates.size(); ++other)
 			{
@@ -3030,7 +3732,7 @@ void junction_node::create_gates()
 				}
 				for (std::size_t otherway = 0; otherway < m_gates[other].ways.size(); ++otherway)
 				{
-					auto const &path{gate.ways[way].path};
+					auto const &path{way.path};
 					auto const &otherpath{m_gates[other].ways[otherway].path};
 					auto nearest{std::numeric_limits<double>::max()};
 					for (int first = 0; first <= samples; ++first)
@@ -3042,7 +3744,7 @@ void junction_node::create_gates()
 					}
 					if (nearest < way_clearance)
 					{
-						gate.ways[way].conflicts.emplace_back(other, otherway);
+						way.conflicts.emplace_back(other, otherway);
 					}
 				}
 			}
@@ -3064,7 +3766,7 @@ std::vector<TTrack *> junction_node::release_links()
 		}
 		auto &events{gate.entry->m_events2};
 		auto const *order{static_cast<basic_event const *>(gate.order)};
-		events.erase(std::remove_if(events.begin(), events.end(), [order](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == order; }), events.end());
+		std::erase_if(events, [order](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == order; });
 	}
 	for (auto *order : m_orders)
 	{
@@ -3135,7 +3837,7 @@ void junction_node::update(double const Deltatime)
 					}
 				}
 				auto const position{vehicle->GetPosition()};
-				auto const distance{glm::distance(glm::dvec2{position.x, position.z}, glm::dvec2{gate.line.x, gate.line.z})};
+				auto const distance{glm::distance(world_geometry::plan_xz(position), world_geometry::plan_xz(gate.line))};
 				if (distance < nearest)
 				{
 					nearest = distance;
@@ -3190,7 +3892,14 @@ void junction_node::update(double const Deltatime)
 	m_quiet = false;
 
 	auto const &arms{m_state.arms};
-	auto const rank = [&arms](gate_data const &Gate) { return arms[Gate.arm].priority == right_of_way::priority ? 2 : arms[Gate.arm].priority == right_of_way::none ? 1 : 0; };
+	auto const rank = [&arms](gate_data const &Gate) {
+		auto const priority{arms[Gate.arm].priority};
+		if (priority == right_of_way::priority)
+		{
+			return 2;
+		}
+		return priority == right_of_way::none ? 1 : 0;
+	};
 	// true if any of the ways marked for one lane gets in the way of any marked for another
 	auto const clash = [this](std::size_t const Gate, unsigned const Ways, std::size_t const Other, unsigned const Otherways) {
 		auto const &gate{m_gates[Gate]};
@@ -3200,9 +3909,9 @@ void junction_node::update(double const Deltatime)
 			{
 				continue;
 			}
-			for (auto const &conflict : gate.ways[way].conflicts)
+			for (auto const &[rival, rivalway] : gate.ways[way].conflicts)
 			{
-				if (conflict.first == Other && (Otherways & (1u << conflict.second)) != 0)
+				if (rival == Other && (Otherways & (1u << rivalway)) != 0)
 				{
 					return true;
 				}
@@ -3245,7 +3954,7 @@ void junction_node::update(double const Deltatime)
 	{
 		order[index] = index;
 	}
-	std::stable_sort(order.begin(), order.end(), [&](std::size_t const Left, std::size_t const Right) {
+	std::ranges::stable_sort(order, [&](std::size_t const Left, std::size_t const Right) {
 		return rank(m_gates[Left]) != rank(m_gates[Right]) ? rank(m_gates[Left]) > rank(m_gates[Right]) : m_gates[Left].waited > m_gates[Right].waited;
 	});
 	for (auto const index : order)
@@ -3330,7 +4039,7 @@ void junction_node::update(double const Deltatime)
 // true if there's a vehicle on any path of the junction
 bool junction_node::occupied() const
 {
-	return std::any_of(m_links.begin(), m_links.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->Dynamics.empty(); });
+	return std::ranges::any_of(m_links, [](TTrack const *Track) { return Track != nullptr && false == Track->Dynamics.empty(); });
 }
 
 // geometry of a junction of two roads: a stretch of road, on which the lanes of one are led to the lanes of the other
@@ -3341,15 +4050,15 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 	auto const &from{arms[0]};
 	auto const &to{arms[1]};
 	// the way from the first road to the second, which leaves and joins them the way they go
-	auto const p0{from.position};
-	auto const p3{to.position};
+	auto const &p0{from.position};
+	auto const &p3{to.position};
 	auto const span{glm::distance(p0, p3)};
 	if (span < 0.1)
 	{
 		return shapes;
 	}
-	auto const p1{p0 - flat(from.direction) * (0.39 * span)};
-	auto const p2{p3 - flat(to.direction) * (0.39 * span)};
+	auto const p1{p0 - flat(from.direction, p0) * (0.39 * span)};
+	auto const p2{p3 - flat(to.direction, p3) * (0.39 * span)};
 	// edges of the two roadways as distances from that way, positive to the left of it. at the first road the lanes
 	// leading into the junction go the way the stretch does, at the second one it's the lanes leading out of it
 	struct edges
@@ -3378,9 +4087,9 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 		auto const u{1.0 - T};
 		result.position = u * u * u * p0 + 3.0 * u * u * T * p1 + 3.0 * u * T * T * p2 + T * T * T * p3;
 		auto const direction{3.0 * u * u * (p1 - p0) + 6.0 * u * T * (p2 - p1) + 3.0 * T * T * (p3 - p2)};
-		glm::dvec2 const heading{direction.x, direction.z};
-		result.tangent = (glm::length2(direction) > 1e-12 ? glm::normalize(direction) : flat(to.direction));
-		result.left = flat(left_of(glm::length(heading) > 1e-9 ? glm::normalize(heading) : to.direction));
+		auto const heading{world_geometry::plan_xz_vector(direction)};
+		result.tangent = (glm::length2(direction) > 1e-12 ? glm::normalize(direction) : flat(to.direction, result.position));
+		result.left = flat(left_of(glm::length(heading) > 1e-9 ? glm::normalize(heading) : to.direction), result.position);
 		// the edges get from where they are at one road to where they are at the other the way the edges of a road which changes its width do
 		auto const blend{taper_progress(T)};
 		result.offsets = {glm::mix(start.right, end.right, blend), glm::mix(start.forward, end.forward, blend), glm::mix(start.backward, end.backward, blend), glm::mix(start.left, end.left, blend),
@@ -3409,7 +4118,7 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 		std::vector<world_vertex> vertices;
 	};
 	std::vector<batch> batches;
-	auto const vertices = [&batches](std::string const &Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
+	auto const vertices = [&batches](std::string_view const Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
 		for (auto &entry : batches)
 		{
 			if (entry.material == Material && entry.lighting == Lighting)
@@ -3422,8 +4131,8 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 		batches.back().lighting = Lighting;
 		return batches.back().vertices;
 	};
-	auto const usable = [](std::string const &Material) { return false == Material.empty() && Material != "none"; };
-	auto const place = [](section const &Section, section_corner const &Corner) { return Section.position + Section.left * Corner.offset + up * Corner.height; };
+	auto const usable = [](std::string_view const Material) { return false == Material.empty() && Material != "none"; };
+	auto const place = [](section const &Section, section_corner const &Corner) { return Section.position + Section.left * Corner.offset + world_geometry::up_at(Section.position) * Corner.height; };
 	// a band of triangles between two lines running along the stretch, from a section to another.
 	// Left, Right: give the distance from the way, the height and the texture coordinate of each line at a section
 	auto const strip = [&](std::vector<world_vertex> &Output, auto const &Left, auto const &Right, std::size_t const First, std::size_t const Last) {
@@ -3440,7 +4149,7 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 			auto const leftend{place(there, left1)};
 			auto const rightend{place(there, right1)};
 			auto const facing{glm::cross(here.tangent, leftstart - rightstart)};
-			glm::vec3 const normal{glm::length2(facing) < 1e-12 ? up : glm::normalize(facing)};
+			glm::vec3 const normal{glm::length2(facing) < 1e-12 ? world_geometry::up_at(here.position) : glm::normalize(facing)};
 			auto const texturestart{static_cast<float>(here.station / m_state.texturelength)};
 			auto const textureend{static_cast<float>(there.station / m_state.texturelength)};
 			Output.push_back({leftstart, normal, {left0.texture, texturestart}});
@@ -3466,6 +4175,7 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 			return [tile, Edge](section const &Section) { return section_corner{Section.offsets.*Edge, 0.0, static_cast<float>(0.5 + Section.offsets.*Edge / tile)}; };
 		};
 		auto &surface{vertices(m_state.surface, lighting_data{})};
+		auto const first{surface.size()};
 		if (apart && m_state.median == road_node::median_type::gap)
 		{
 			// a roadway for each direction, with the ground showing between them
@@ -3475,6 +4185,10 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 		else
 		{
 			strip(surface, along(&edges::left), along(&edges::right), 0, whole);
+		}
+		if (m_state.textureangle.has_value())
+		{
+			flatten_texture(surface, first, tile, m_state.texturelength, *m_state.textureangle);
 		}
 	}
 	// an island where the two directions part
@@ -3588,13 +4302,13 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 			// what's between the roadways is closed to the traffic: slanted stripes are led from one edge line to the other
 			double const period{3.0};
 			double const stripe{0.5};
-			glm::vec3 const upwards{0.f, 1.f, 0.f};
+			glm::vec3 const upwards{world_geometry::up_at(p0)};
 			// point of the edge of one of the roadways, a bit into what's between them
 			auto const edge = [&](double const Station, bool const Left) {
 				auto const where{at(std::clamp(Station / length, 0.0, 1.0))};
 				auto const gap{where.offsets.backward - where.offsets.forward};
 				auto const margin{std::min(2.0 * inset, 0.5 * gap)};
-				return where.position + where.left * (Left ? where.offsets.backward - margin : where.offsets.forward + margin) + up * line_lift;
+				return where.position + where.left * (Left ? where.offsets.backward - margin : where.offsets.forward + margin) + world_geometry::up_at(where.position) * line_lift;
 			};
 			auto const count{std::max(1, static_cast<int>(std::lround(length / period)))};
 			auto const spacing{length / count};
@@ -3655,10 +4369,16 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 	auto const &centre{m_state.centre};
 	if (m_state.surface != "none")
 	{
-		// a fan of triangles spanned from the centre, with the image laid out flat over the ground
+		// a fan of triangles spanned from the centre, with the image laid out flat over the ground the way it goes on the main road
 		auto const tile{static_cast<double>(texture_ratio(m_state.surface)) * m_state.texturelength};
-		auto const vertex = [&](glm::dvec3 const &Point, glm::vec3 const &Normal) {
-			return world_vertex{Point, Normal, {static_cast<float>(0.5 + (Point.x - centre.x) / tile), static_cast<float>(0.5 + (Point.z - centre.z) / m_state.texturelength)}};
+		auto const grain{junction_grain(m_state)};
+		auto const across{left_of(grain.along)};
+		auto const texturelength{static_cast<double>(m_state.texturelength)};
+		// seen from above in the plan of the scenery: the world itself on the plane
+		auto const origin{world_geometry::plan_xz(grain.origin)};
+		auto const vertex = [&grain, &across, &origin, tile, texturelength](glm::dvec3 const &Point, glm::vec3 const &Normal) {
+			auto const offset{world_geometry::plan_xz(Point) - origin};
+			return world_vertex{Point, Normal, {static_cast<float>(0.5 + glm::dot(offset, across) / tile), static_cast<float>((grain.station + glm::dot(offset, grain.along)) / texturelength)}};
 		};
 		std::vector<world_vertex> vertices;
 		for (std::size_t idx = 0; idx < points.size(); ++idx)
@@ -3675,6 +4395,11 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 			vertices.emplace_back(vertex(current, facing));
 			vertices.emplace_back(vertex(next, facing));
 		}
+		if (m_state.textureangle.has_value())
+		{
+			// laid over the world the way the roads joined to it are, so the image goes on across the junction without a seam
+			flatten_texture(vertices, 0, tile, m_state.texturelength, *m_state.textureangle);
+		}
 		if (false == vertices.empty())
 		{
 			scene::shape_node shape;
@@ -3688,11 +4413,11 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 		// triangles are gathered for each material, in the order the materials come up
 		std::vector<std::pair<std::string, std::vector<world_vertex>>> lined;
 		auto const batch = [&lined](std::string const &Material) -> std::vector<world_vertex> & {
-			for (auto &entry : lined)
+			for (auto &[material, triangles] : lined)
 			{
-				if (entry.first == Material)
+				if (material == Material)
 				{
-					return entry.second;
+					return triangles;
 				}
 			}
 			lined.emplace_back(Material, std::vector<world_vertex>{});
@@ -3708,13 +4433,13 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 			// the way out of the surface at each point of the corner. at its ends it's the way across the roads there,
 			// so what lines the corner meets what the roads have along their edges
 			std::vector<glm::dvec3> outwards(corner.size());
-			outwards.front() = flat(left_of(m_state.arms[order[idx]].direction));
-			outwards.back() = -flat(left_of(m_state.arms[order[(idx + 1) % order.size()]].direction));
+			outwards.front() = flat(left_of(m_state.arms[order[idx]].direction), corner.front());
+			outwards.back() = -flat(left_of(m_state.arms[order[(idx + 1) % order.size()]].direction), corner.back());
 			for (std::size_t point = 1; point + 1 < corner.size(); ++point)
 			{
 				// going around the junction the surface is on the left, and the way out of it on the right
-				glm::dvec2 const along{corner[point + 1].x - corner[point - 1].x, corner[point + 1].z - corner[point - 1].z};
-				outwards[point] = (glm::length(along) > 1e-9 ? -flat(left_of(glm::normalize(along))) : outwards[point - 1]);
+				auto const along{world_geometry::plan_xz(corner[point + 1]) - world_geometry::plan_xz(corner[point - 1])};
+				outwards[point] = (glm::length(along) > 1e-9 ? -flat(left_of(glm::normalize(along)), corner[point]) : outwards[point - 1]);
 			}
 			double total{0.0};
 			for (std::size_t point = 0; point + 1 < corner.size(); ++point)
@@ -3735,16 +4460,18 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 					auto const textureend{static_cast<float>((station + length) / m_state.texturelength)};
 					auto const fractionstart{total > 0.0 ? station / total : 0.0};
 					auto const fractionend{total > 0.0 ? (station + length) / total : 0.0};
+					auto const upstart{world_geometry::up_at(corner[point])};
+					auto const upend{world_geometry::up_at(corner[point + 1])};
 					for (std::size_t band = 0; band + 1 < profile.size(); ++band)
 					{
 						auto const &inner{profile[band]};
 						auto const &outer{profile[band + 1]};
-						auto const leftstart{corner[point] + outwards[point] * (inner.offset + inner.grow * fractionstart) + up * (inner.height + inner.sink * fractionstart)};
-						auto const rightstart{corner[point] + outwards[point] * (outer.offset + outer.grow * fractionstart) + up * (outer.height + outer.sink * fractionstart)};
-						auto const leftend{corner[point + 1] + outwards[point + 1] * (inner.offset + inner.grow * fractionend) + up * (inner.height + inner.sink * fractionend)};
-						auto const rightend{corner[point + 1] + outwards[point + 1] * (outer.offset + outer.grow * fractionend) + up * (outer.height + outer.sink * fractionend)};
+						auto const leftstart{corner[point] + outwards[point] * (inner.offset + inner.grow * fractionstart) + upstart * (inner.height + inner.sink * fractionstart)};
+						auto const rightstart{corner[point] + outwards[point] * (outer.offset + outer.grow * fractionstart) + upstart * (outer.height + outer.sink * fractionstart)};
+						auto const leftend{corner[point + 1] + outwards[point + 1] * (inner.offset + inner.grow * fractionend) + upend * (inner.height + inner.sink * fractionend)};
+						auto const rightend{corner[point + 1] + outwards[point + 1] * (outer.offset + outer.grow * fractionend) + upend * (outer.height + outer.sink * fractionend)};
 						auto facing{glm::cross(tangent, leftstart - rightstart)};
-						glm::vec3 const normal{glm::length2(facing) < 1e-12 ? up : glm::normalize(facing)};
+						glm::vec3 const normal{glm::length2(facing) < 1e-12 ? upstart : glm::normalize(facing)};
 						vertices.push_back({leftstart, normal, {inner.texture, texturestart}});
 						vertices.push_back({rightstart, normal, {outer.texture, texturestart}});
 						vertices.push_back({leftend, normal, {inner.texture, textureend}});
@@ -3756,14 +4483,14 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 				}
 			}
 		}
-		for (auto &entry : lined)
+		for (auto &[material, triangles] : lined)
 		{
-			if (entry.second.empty())
+			if (triangles.empty())
 			{
 				continue;
 			}
 			scene::shape_node shape;
-			shape.make_terrain(GfxRenderer->Fetch_Material(entry.first), std::move(entry.second), glm::dvec3{0.0});
+			shape.make_terrain(GfxRenderer->Fetch_Material(material), std::move(triangles), glm::dvec3{0.0});
 			shapes.emplace_back(std::move(shape));
 		}
 	}
@@ -3771,8 +4498,9 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 	{
 		// edge lines carried around the corners
 		std::vector<world_vertex> vertices;
-		glm::dvec3 const lift{0.0, line_lift, 0.0};
-		glm::vec3 const upwards{0.f, 1.f, 0.f};
+		// over the surface along the vertical at the centre, which is the y of the world on the plane only
+		auto const lift{world_geometry::up_at(centre) * line_lift};
+		glm::vec3 const upwards{world_geometry::up_at(centre)};
 		auto const &arms{m_state.arms};
 		for (std::size_t arm = 0; arm < arms.size(); ++arm)
 		{
@@ -3781,8 +4509,8 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 				continue;
 			}
 			// a stop line: across the lanes leading into the junction, right where the road ends
-			auto const across{flat(left_of(arms[arm].direction))};
-			auto const inwards{-flat(arms[arm].direction)};
+			auto const across{flat(left_of(arms[arm].direction), arms[arm].position)};
+			auto const inwards{-flat(arms[arm].direction, arms[arm].position)};
 			auto const halfwidth{0.5 * m_state.arm_width(arm)};
 			auto const from{arms[arm].position + across * (halfwidth - static_cast<double>(arms[arm].incoming) * arms[arm].width + 0.5 * line_width) + lift};
 			auto const to{arms[arm].position + across * (halfwidth - edge_inset - line_width) + lift};
@@ -3804,8 +4532,8 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 				continue;
 			}
 			// a pedestrian crossing: stripes laid the way the road goes, side by side across it, past the place for a stop line
-			auto const across{flat(left_of(arms[arm].direction))};
-			auto const inwards{-flat(arms[arm].direction)};
+			auto const across{flat(left_of(arms[arm].direction), arms[arm].position)};
+			auto const inwards{-flat(arms[arm].direction, arms[arm].position)};
 			auto const reach{0.5 * m_state.arm_width(arm) - edge_inset};
 			auto const stripes{std::max(1, static_cast<int>(std::floor((2.0 * reach + stopline_width) / (2.0 * stopline_width))))};
 			auto const first{-0.5 * (stripes * 2 - 1) * stopline_width};
@@ -3829,24 +4557,24 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 		if (arms.size() == 2 && arms[0].incoming > 0 && arms[0].outgoing > 0 && arms[1].incoming > 0 && arms[1].outgoing > 0)
 		{
 			// a junction of two roads is where a road changes its lanes. the double line keeping the directions apart is led through it
-			auto const divide = [&](std::size_t const Arm) { return arms[Arm].position + flat(left_of(arms[Arm].direction)) * (0.5 * m_state.arm_width(Arm) - static_cast<double>(arms[Arm].incoming) * arms[Arm].width); };
+			auto const divide = [&](std::size_t const Arm) { return arms[Arm].position + flat(left_of(arms[Arm].direction), arms[Arm].position) * (0.5 * m_state.arm_width(Arm) - static_cast<double>(arms[Arm].incoming) * arms[Arm].width); };
 			auto const p0{divide(0)};
 			auto const p3{divide(1)};
 			auto const reach{0.39 * glm::distance(p0, p3)};
-			auto const p1{p0 - flat(arms[0].direction) * reach};
-			auto const p2{p3 - flat(arms[1].direction) * reach};
+			auto const p1{p0 - flat(arms[0].direction, p0) * reach};
+			auto const p2{p3 - flat(arms[1].direction, p3) * reach};
 			auto const pair{0.5 * (line_width + line_spacing)};
 			int const steps{12};
 			glm::dvec3 previous{p0};
-			glm::dvec3 previousleft{flat(left_of(-arms[0].direction))};
+			glm::dvec3 previousleft{flat(left_of(-arms[0].direction), p0)};
 			for (int step = 1; step <= steps; ++step)
 			{
 				auto const t{static_cast<double>(step) / steps};
 				auto const u{1.0 - t};
 				auto const current{u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3};
 				auto const direction{3.0 * u * u * (p1 - p0) + 6.0 * u * t * (p2 - p1) + 3.0 * t * t * (p3 - p2)};
-				glm::dvec2 const heading{direction.x, direction.z};
-				auto const left{glm::length(heading) > 1e-9 ? flat(left_of(glm::normalize(heading))) : previousleft};
+				auto const heading{world_geometry::plan_xz_vector(direction)};
+				auto const left{glm::length(heading) > 1e-9 ? flat(left_of(glm::normalize(heading)), current) : previousleft};
 				for (auto const side : {-1.0, 1.0})
 				{
 					auto const leftstart{previous + previousleft * (side * pair + 0.5 * line_width) + lift};
@@ -3870,8 +4598,7 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 			{
 				// the line keeps its distance from the edge, on the side of the centre
 				auto const inwards = [&](glm::dvec3 const &Point) {
-					auto direction{centre - Point};
-					direction.y = 0.0;
+					auto const direction{world_geometry::level_vector(Point, centre - Point)};
 					return glm::length2(direction) > 1e-12 ? glm::normalize(direction) : glm::dvec3{0.0};
 				};
 				auto const outer0{corner[idx] + inwards(corner[idx]) * edge_inset + lift};
@@ -3921,7 +4648,7 @@ TTrack *junction_node::create_track(std::string const &Definition, std::size_t c
 	cParser parser(Definition, cParser::buffer_TEXT);
 	scene::node_data nodedata;
 	nodedata.range_max = -1.0;
-	nodedata.name = (m_name.empty() ? std::string{} : m_name + ":way" + std::to_string(Index + 1));
+	nodedata.name = (m_name.empty() ? std::string{} : std::format("{}:way{}", m_name, Index + 1));
 	nodedata.type = "track";
 	auto *track{new TTrack(nodedata)};
 	track->Load(&parser, glm::dvec3{0.0});
@@ -3964,7 +4691,11 @@ void junction_node::export_as_text_(std::ostream &Output) const
 	}
 	Output.precision(precision);
 	Output << "surface " << m_state.surface << ' ' << "texlength " << m_state.texturelength << ' ' << "markings "
-	       << (m_state.markings == road_node::marking_colour::white ? "white" : m_state.markings == road_node::marking_colour::orange ? "orange" : "none") << ' ';
+	       << marking_word(m_state.markings) << ' ';
+	if (m_state.textureangle.has_value())
+	{
+		Output << "texangle " << *m_state.textureangle << ' ';
+	}
 	if (m_state.side.type != road_node::side_type::none)
 	{
 		Output << "side " << (m_state.side.type == road_node::side_type::shoulder ? "shoulder" : "sidewalk") << ' ' << m_state.side.width << ' ' << (m_state.side.material.empty() ? "none" : m_state.side.material) << ' ' << "kerb " << m_state.kerbheight << ' '
@@ -3992,15 +4723,14 @@ void junction_node::export_as_text_(std::ostream &Output) const
 		{
 			Output << "crosswalk " << arm + 1 << ' ' << m_state.arms[arm].crosswalk << ' ';
 		}
-		auto const &bank{m_state.arms[arm].bank};
-		if (bank.set)
+		if (auto const &bank{m_state.arms[arm].bank}; bank.set)
 		{
 			Output << "cornerbank " << arm + 1 << ' ' << bank.width[0] << ' ' << bank.drop[0] << ' ' << bank.width[1] << ' ' << bank.drop[1] << ' ';
 		}
-		auto const priority{m_state.arms[arm].priority};
-		if (priority != right_of_way::none)
+		if (auto const priority{m_state.arms[arm].priority}; priority != right_of_way::none)
 		{
-			Output << "priority " << arm + 1 << ' ' << (priority == right_of_way::priority ? "main" : priority == right_of_way::yield ? "yield" : "stop") << ' ';
+			auto const *otherword{priority == right_of_way::yield ? "yield" : "stop"};
+			Output << "priority " << arm + 1 << ' ' << (priority == right_of_way::priority ? "main" : otherword) << ' ';
 		}
 		for (std::size_t lane = 0; lane < m_state.arms[arm].turns.size(); ++lane)
 		{
@@ -4018,7 +4748,7 @@ void junction_node::export_as_text_(std::ostream &Output) const
 	}
 	if (m_state.arms.size() == 2 && (m_state.arms[0].median > 0.f || m_state.arms[1].median > 0.f))
 	{
-		Output << "median " << (m_state.median == road_node::median_type::gap ? "gap" : m_state.median == road_node::median_type::island ? "island" : "painted") << ' ';
+		Output << "median " << median_word(m_state.median) << ' ';
 		Output << m_state.medianmaterial << ' ';
 	}
 	Output << "velocity " << m_state.velocity << ' ' << "friction " << m_state.friction << ' ' << "environment " << m_state.environment << ' ';
@@ -4048,7 +4778,7 @@ TTrack *road_node::create_track(std::string const &Name, segment_data const &Pat
 }
 
 // creates a path for the vehicles from its definition and registers it with the simulation
-TTrack *road_node::create_track(std::string const &Name, std::string const &Definition)
+TTrack *road_node::create_track(std::string_view const Name, std::string const &Definition)
 {
 	cParser parser(Definition, cParser::buffer_TEXT);
 	scene::node_data nodedata;
@@ -4056,15 +4786,17 @@ TTrack *road_node::create_track(std::string const &Name, std::string const &Defi
 	nodedata.name = Name;
 	nodedata.type = "track";
 	auto *track{new TTrack(nodedata)};
-	track->Load(&parser, glm::dvec3{0.0});
-	track->m_road = this;
-	if (false == simulation::Paths.insert(track))
 	{
-		// NOTE: the table points the name at the newest path, which is what a road made anew in the editor needs
-		if (false == m_editorremoved && false == dirty())
-		{
-			ErrorLog("Bad scenario: duplicate track name \"" + track->name() + "\" generated for a road");
-		}
+		// the path is made of the points of the road, which are in the world already: the placement of the scenery being read
+		// (world.planet) isn't applied to them a second time
+		world_geometry::PlacementPause const pause;
+		track->Load(&parser, glm::dvec3{0.0});
+	}
+	track->m_road = this;
+	// NOTE: the table points the name at the newest path, which is what a road made anew in the editor needs
+	if (false == simulation::Paths.insert(track) && false == m_editorremoved && false == dirty())
+	{
+		ErrorLog("Bad scenario: duplicate track name \"" + track->name() + "\" generated for a road");
 	}
 	simulation::Region->insert_and_register(track);
 	return track;
@@ -4080,6 +4812,11 @@ float road_node::radius_() const
 		{
 			reach = std::max(reach, static_cast<double>(std::max(bank.width[0], bank.width[1])));
 		}
+	}
+	for (auto const &barrier : m_state.barriers)
+	{
+		// a barrier can be led away from the road at its ends
+		reach = std::max(reach, barrier.offset + 2.0 - m_state.kerbwidth - std::max(m_state.sides[0].width, m_state.sides[1].width));
 	}
 	return static_cast<float>(0.5 * m_state.length() + 0.5 * std::max(m_state.span(0.0), m_state.span(1.0)) + m_state.kerbwidth + std::max(m_state.sides[0].width, m_state.sides[1].width) + reach);
 }
@@ -4141,12 +4878,16 @@ void road_node::export_as_text_(std::ostream &Output) const
 		{
 			continue;
 		}
-		Output << "change " << road.lane_id(boundary) << ' ' << road.lane_id(boundary + 1) << ' ' << (road.changes[boundary] == change_both ? "both" : road.changes[boundary] == change_toright ? "ab" : road.changes[boundary] == change_toleft ? "ba" : "none") << ' ';
+		Output << "change " << road.lane_id(boundary) << ' ' << road.lane_id(boundary + 1) << ' ' << change_word(road.changes[boundary]) << ' ';
 	}
 	// appearance
 	Output << "surface " << road.surface << ' ' << "texlength " << road.texturelength << ' ';
+	if (road.textureangle.has_value())
+	{
+		Output << "texangle " << *road.textureangle << ' ';
+	}
 	Output << road_surface::entry(road.surfacetype);
-	char const *sidenames[]{"left", "right"};
+	std::array<char const *, 2> sidenames {"left", "right"};
 	for (int side = 0; side < 2; ++side)
 	{
 		auto const &data{road.sides[side]};
@@ -4156,7 +4897,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 		}
 		Output << "side " << sidenames[side] << ' ' << (data.type == side_type::shoulder ? "shoulder" : "sidewalk") << ' ' << data.width << ' ' << (data.material.empty() ? "none" : data.material) << ' ';
 	}
-	Output << "kerb " << road.kerbheight << ' ' << "slope " << road.slope.x << ' ' << road.slope.y << ' ' << "markings " << (road.markings == marking_colour::white ? "white" : road.markings == marking_colour::orange ? "orange" : "none") << ' ';
+	Output << "kerb " << road.kerbheight << ' ' << "slope " << road.slope.x << ' ' << road.slope.y << ' ' << "markings " << marking_word(road.markings) << ' ';
 	// properties passed on to the lanes
 	Output << "friction " << road.friction << ' ' << "environment " << road.environment << ' ';
 	if (road.weight != 100.f)
@@ -4165,7 +4906,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 	}
 	if (road.median.width[0] > 0.f || road.median.width[1] > 0.f)
 	{
-		Output << "median " << (road.median.type == median_type::gap ? "gap" : road.median.type == median_type::island ? "island" : "painted") << ' ';
+		Output << "median " << median_word(road.median.type) << ' ';
 		Output << road.median.width[0] << ' ' << road.median.width[1] << ' ' << road.median.material << ' ';
 		if (road.median.round[0] > 0.f || road.median.round[1] > 0.f)
 		{
@@ -4174,7 +4915,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 	}
 	if (road.kerbs[0] || road.kerbs[1])
 	{
-		Output << "kerbs " << (road.kerbs[0] && road.kerbs[1] ? "both" : road.kerbs[0] ? "left" : "right") << ' ' << road.kerbwidth << ' ' << road.kerbmaterial << ' ';
+		Output << "kerbs " << kerbs_word(road.kerbs[0], road.kerbs[1]) << ' ' << road.kerbwidth << ' ' << road.kerbmaterial << ' ';
 	}
 	for (int side = 0; side < 2; ++side)
 	{
@@ -4192,13 +4933,21 @@ void road_node::export_as_text_(std::ostream &Output) const
 	{
 		Output << "roundabout ";
 	}
+	if (road.rough > 0.f)
+	{
+		Output << "rough " << road.rough << ' ' << road.roughscale << ' ';
+	}
+	for (auto const &barrier : road.barriers)
+	{
+		Output << "barrier " << road_barrier::format(barrier) << ' ';
+	}
 	// footer
 	Output << "endroad"
 	       << "\n";
 }
 
 // legacy style initialization, to be performed when the tracks are already joined
-void road_table::InitLanes()
+void road_table::InitLanes() const
 {
 	// the pieces which gain or lose lanes lead the ones they have at one end to the ones they have at the other
 	for (auto *road : m_items)
@@ -4211,7 +4960,7 @@ void road_table::InitLanes()
 }
 
 // legacy style initialization, to be performed when the junctions are done
-void road_table::InitRoads()
+void road_table::InitRoads() const
 {
 	for (auto *road : m_items)
 	{
@@ -4223,7 +4972,7 @@ void road_table::InitRoads()
 }
 
 // generates geometry of the roads and puts it in the scene
-void road_table::create_geometry(scene::scratch_data &Scratchpad)
+void road_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{
@@ -4242,7 +4991,7 @@ void road_table::create_geometry(scene::scratch_data &Scratchpad)
 			continue;
 		}
 		// otherwise the geometry joins the rest of the scenery, which lets it be drawn along with it at no extra cost
-		for (auto &shape : road->create_shapes())
+		for (auto const &shape : road->create_shapes())
 		{
 			// it's already where it belongs, so the placement set by the scenery isn't to be applied to it
 			simulation::Region->insert(shape, Scratchpad, false);
@@ -4252,7 +5001,7 @@ void road_table::create_geometry(scene::scratch_data &Scratchpad)
 }
 
 // legacy style initialization, to be performed when the tracks are joined, ahead of the roads
-void junction_table::InitJunctions()
+void junction_table::InitJunctions() const
 {
 	for (auto *junction : m_items)
 	{
@@ -4264,7 +5013,7 @@ void junction_table::InitJunctions()
 }
 
 // to be called with each step of the simulation
-void junction_table::update(double const Deltatime)
+void junction_table::update(double const Deltatime) const
 {
 	for (auto *junction : m_items)
 	{
@@ -4276,7 +5025,7 @@ void junction_table::update(double const Deltatime)
 }
 
 // generates geometry of the junctions and puts it in the scene
-void junction_table::create_geometry(scene::scratch_data &Scratchpad)
+void junction_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{
@@ -4293,7 +5042,7 @@ void junction_table::create_geometry(scene::scratch_data &Scratchpad)
 			junction->show();
 			continue;
 		}
-		for (auto &shape : junction->create_shapes())
+		for (auto const &shape : junction->create_shapes())
 		{
 			simulation::Region->insert(shape, Scratchpad, false);
 		}

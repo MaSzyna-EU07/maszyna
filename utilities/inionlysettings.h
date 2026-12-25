@@ -22,8 +22,10 @@ http://mozilla.org/MPL/2.0/.
 // (execonexit, extcam.cmd, extcam.rec), write the screenshots or the snapshots elsewhere (screenshotsdir, snapshotsdir), open connections and ports
 // (network.server, network.client, zmq.address, motiontelemetry, uart, feedbackmode, feedbackport), switch back on a
 // script runtime the player switched off (python.enabled, luascreens.enabled, wasm.enabled), take its own scripts
-// out of the sandbox (lua.fulllibraries), drop the odometer states the player keeps (odometer.expiry) or change
-// what a test run loads while it loads (test.noassets, test.roadtraffic). they keep
+// out of the sandbox (lua.fulllibraries), drop the odometer states the player keeps (odometer.expiry), change
+// what a test run loads while it loads (test.noassets, test.roadtraffic), read the list of the radio stations from
+// another file (fmradio.stations) or name the log files after another scenery, written then to another folder
+// (sceneryfile, multiplelogs). they keep
 // what eu07.ini set; a scenery may still switch a runtime off, or keep its scripts in the sandbox when eu07.ini didn't,
 // as it always could
 class ini_only_settings
@@ -48,7 +50,7 @@ class ini_only_settings
 #endif
 	motiontelemetry::conf_t m_motiontelemetry;
 #ifdef WITH_UART
-	uart_input::conf_t m_uart;
+	uart_config m_uart;
 #endif
 	int m_feedback_mode;
 	int m_feedback_port;
@@ -59,4 +61,7 @@ class ini_only_settings
 	int m_odometer_expiry;
 	bool m_test_no_assets;
 	bool m_test_road_traffic;
+	std::string m_fmradio_stations;
+	std::string m_scenery_file;
+	bool m_multiple_logs;
 };

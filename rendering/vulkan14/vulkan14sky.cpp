@@ -376,7 +376,7 @@ void vulkan14_renderer::prefilter_environment()
 // the stars, in the sky pass (opengl46_weather::draw_stars()). View: the rotation of the camera of the pass
 void vulkan14_renderer::render_stars(glm::mat4 const &View)
 {
-	auto &ctx{*m_context};
+	auto const &ctx{*m_context};
 	auto const &scene{ctx.scene};
 	auto const &sky{scene.sky};
 	auto &draw{*m_draw};

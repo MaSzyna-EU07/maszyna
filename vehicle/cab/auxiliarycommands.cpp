@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -35,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -1277,7 +1276,7 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 				Train->controlled->MotorBlowersSwitchOff(true, front);
 				Train->controlled->MotorBlowersSwitchOff(true, rear);
 				// visual feedback
-				Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
+				Train->ggMotorBlowersAllOffButton.UpdateValue(1.f, Train->dsbSwitch);
 			}
 			else
 			{
@@ -1285,7 +1284,7 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 				Train->controlled->MotorBlowersSwitchOff(false, front);
 				Train->controlled->MotorBlowersSwitchOff(false, rear);
 				// visual feedback
-				Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
+				Train->ggMotorBlowersAllOffButton.UpdateValue(0.f, Train->dsbSwitch);
 			}
 		}
 	}

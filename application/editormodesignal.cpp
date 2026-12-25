@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTrackTrace.hpp"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -32,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include "utilities/transparenthash.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -40,9 +42,11 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <ranges>
 #include <string_view>
 #include <tuple>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -121,11 +125,20 @@ std::size_t const kOrphanRecords{64};
 ImU32 const kReadColour{IM_COL32(255, 90, 220, 255)};
 char const *const kOtherPath{"On this side the signal would stand on the other path of the switch: place it on the outer side"};
 
-char const *const kKinds[] = {"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
-char const *const kKindLabels[] = {"Semaphore", "Automatic block", "Warning signal", "Shunting signal", "Stop signal", "Substitute signal", "Repeater", "Level crossing disc"};
+std::array const kKinds = {"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
+std::array const kKindLabels = {"Semaphore", "Automatic block", "Warning signal", "Shunting signal", "Stop signal", "Substitute signal", "Repeater", "Level crossing disc"};
 int const kKindCount{8};
+std::array<char const *, kKindCount> const kKindTooltips{
+    "Semaphores and main light signals: the templates of this kind are shown below",
+    "Signals of an automatic line block: the templates of this kind are shown below",
+    "Warning signals, repeating ahead what the signal after them shows: the templates of this kind are shown below",
+    "Shunting signals: the templates of this kind are shown below",
+    "Stop signals and discs: the templates of this kind are shown below",
+    "Substitute signals: the templates of this kind are shown below",
+    "Repeaters: the templates of this kind are shown below",
+    "Level crossing discs: the templates of this kind are shown below"};
 
-int kind_index(std::string const &Kind)
+int kind_index(std::string_view const Kind)
 {
 	for (int i = 0; i < kKindCount; ++i)
 		if (Kind == kKinds[i])
@@ -205,8 +218,15 @@ glm::dmat4 placement_of(TAnimModel const &Instance)
 // the model of the include with the lights, else the first one
 TAnimModel *main_model(std::vector<TAnimModel *> const &Models)
 {
-	auto const lit{std::find_if(Models.begin(), Models.end(), [](TAnimModel const *Model) { return Model->iNumLights > 0; })};
-	return lit != Models.end() ? *lit : Models.empty() ? nullptr : Models.front();
+	if (auto const lit{std::ranges::find_if(Models, [](TAnimModel const *Model) { return Model->iNumLights > 0; })}; lit != Models.end())
+	{
+		return *lit;
+	}
+	if (Models.empty())
+	{
+		return nullptr;
+	}
+	return Models.front();
 }
 
 // the rotation of the signal, of its model
@@ -230,7 +250,7 @@ void lamp_points(TSubModel *Submodel, glm::dmat4 const &Matrix, bool const Lamp,
 		auto matrix{Matrix};
 		if ((submodel->iFlags & 0xC000) && submodel->GetMatrix() != nullptr)
 			matrix *= glm::dmat4(glm::make_mat4(submodel->GetMatrix()->readArray()));
-		auto const lamp{Lamp || Lamps.count(submodel) > 0};
+		auto const lamp{Lamp || Lamps.contains(submodel)};
 		if (lamp && submodel->eType == GL_TRIANGLES && submodel->m_geometry.handle != null_handle)
 		{
 			for (auto const &vertex : GfxRenderer->Vertices(submodel->m_geometry.handle))
@@ -307,9 +327,17 @@ int lean_wanted(int const Side)
 	return Side > 0 ? 1 : 2;
 }
 
-int lean_of(std::string const &Lean)
+int lean_of(std::string_view const Lean)
 {
-	return Lean == "left" ? 1 : Lean == "right" ? 2 : 0;
+	if (Lean == "left")
+	{
+		return 1;
+	}
+	if (Lean == "right")
+	{
+		return 2;
+	}
+	return 0;
 }
 
 std::size_t edit_distance(std::string const &A, std::string const &B)
@@ -370,10 +398,10 @@ std::vector<std::string> const &plate_textures()
 		{
 			continue;
 		}
-		if (std::find(plates.begin(), plates.end(), stem) == plates.end())
+		if (std::ranges::find(plates, stem) == plates.end())
 			plates.push_back(stem);
 	}
-	std::sort(plates.begin(), plates.end());
+	std::ranges::sort(plates);
 	return plates;
 }
 
@@ -415,7 +443,7 @@ void draw_signal_icon(ImDrawList *Draw, ImVec2 const Origin, ImVec2 const Size, 
 	Draw->AddRectFilled(ImVec2(centre - headwidth * 0.5f, headtop), ImVec2(centre + headwidth * 0.5f, headtop + headheight), IM_COL32(25, 25, 25, 255), 3.0f);
 	Draw->AddRect(ImVec2(centre - headwidth * 0.5f, headtop), ImVec2(centre + headwidth * 0.5f, headtop + headheight), Frame, 3.0f);
 	for (int i = 0; i < static_cast<int>(Lamps.size()); ++i)
-		Draw->AddCircleFilled(ImVec2(centre, headtop + 2.0f + lamp * 1.1f + i * lamp * 2.2f), lamp, lamp_colour(Lamps[i]));
+		Draw->AddCircleFilled(ImVec2(centre, headtop + 2.0f + lamp * 1.1f + static_cast<float>(i) * lamp * 2.2f), lamp, lamp_colour(Lamps[i]));
 }
 
 
@@ -487,7 +515,10 @@ bool plan_overlaps(TTrack const &A, TTrack const &B, double const Margin)
 			}
 		}
 	};
-	glm::dvec2 low_a, high_a, low_b, high_b;
+	glm::dvec2 low_a;
+	glm::dvec2 high_a;
+	glm::dvec2 low_b;
+	glm::dvec2 high_b;
 	box(A, low_a, high_a);
 	box(B, low_b, high_b);
 	return low_a.x - Margin <= high_b.x && low_b.x - Margin <= high_a.x && low_a.y - Margin <= high_b.y && low_b.y - Margin <= high_a.y;
@@ -501,7 +532,109 @@ std::string listed(std::vector<std::string> const &Names)
 	return text;
 }
 
+// the plate textures of textures/tabl starting with what is typed in the plate field, a click puts one in it
+void plate_suggestions(char *Plate, std::size_t const Size)
+{
+	auto const &plates{plate_textures()};
+	auto const typed{ToLower(Plate)};
+	int shown{0};
+	for (auto const &plate : plates)
+	{
+		if (typed.empty() || plate.compare(0, typed.size(), typed) != 0 || plate == typed)
+			continue;
+		if (shown % 6 != 0)
+			ImGui::SameLine();
+		if (ImGui::SmallButton(plate.c_str()))
+			*std::format_to_n(Plate, static_cast<std::ptrdiff_t>(Size) - 1, "{}", plate).out = '\0';
+		item_tooltip("A plate texture of textures/tabl starting with what is typed: a click puts it in the field");
+		if (++shown >= 18)
+			break;
+	}
+}
+
 } // namespace
+
+std::optional<editor_mode::indicator_template> editor_mode::indicator_template_read(std::string const &File)
+{
+	include_info info;
+	if (std::string error; editor_includes::load(File, info, error) && false == info.indicator_sign.empty())
+		return indicator_template{File, info.name.empty() ? File : info.name, info.description, info.indicator_sign, info.indicator_place == "head" ? std::string{"head"} : std::string{"foot"}, info.indicator_events};
+	return std::nullopt;
+}
+
+std::optional<editor_mode::signal_template> editor_mode::signal_template_read(std::string const &File)
+{
+	include_info info;
+	if (std::string error; false == editor_includes::load(File, info, error) || kind_index(info.signal_kind) < 0)
+		return std::nullopt;
+	signal_template item;
+	item.file = File;
+	item.name = info.name.empty() ? File : info.name;
+	item.description = info.description;
+	item.kind = info.signal_kind;
+	item.mount = info.signal_mount.empty() ? std::string{"mast"} : info.signal_mount;
+	item.lamps = info.signal_lamps;
+	item.lean = info.signal_lean;
+	item.read = info.signal_read;
+	item.arms = info.signal_arms;
+	item.height = info.signal_height;
+	item.depth = info.signal_depth;
+	item.aspect_events = info.signal_aspects;
+	item.repeats = info.signal_repeats;
+	for (auto const &parameter : info.parameters)
+	{
+		item.parameters = std::max(item.parameters, parameter.id);
+		if (parameter.id == 6 && parameter.role == "texture")
+			item.plate = true;
+		// the signal it's linked to: a link, or a text as the older descriptions give it, not a texture or another value
+		if (parameter.id == 7 && (parameter.role == "link" || parameter.role == "text"))
+			item.linked = true;
+	}
+	editor_includes::signal_speeds(File, item.speeds);
+	if (item.kind == "block")
+		item.aspects = editor_includes::block_aspects(File);
+	return item;
+}
+
+int editor_mode::signal_template_chosen(int const Kind, std::string_view const File) const
+{
+	auto const &tool{m_signal};
+	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sizes;
+	for (auto const &item : tool.templates)
+		if (item.kind == kKinds[Kind])
+			++sizes[group_of(item.mount, item.lamps, item.arms)];
+	auto best{-1};
+	for (int k = 0; k < static_cast<int>(tool.templates.size()); ++k)
+	{
+		auto const &item{tool.templates[k]};
+		if (item.kind != kKinds[Kind])
+			continue;
+		if (item.file == File)
+			return k;
+		if (best < 0 || sizes[group_of(item.mount, item.lamps, item.arms)] > sizes[group_of(tool.templates[best].mount, tool.templates[best].lamps, tool.templates[best].arms)])
+			best = k;
+	}
+	return best;
+}
+
+void editor_mode::signal_templates_read()
+{
+	auto &tool{m_signal};
+	for (auto const &entry : EditorIncludes.entries())
+	{
+		// the indicators, put on a signal named after it: the signal is its first parameter, the description needn't give it
+		if (entry.category == "indicator")
+		{
+			if (auto indicator{indicator_template_read(entry.file)}; indicator.has_value())
+				tool.indicators.push_back(std::move(*indicator));
+			continue;
+		}
+		if (entry.category != "signal" || false == entry.complete)
+			continue;
+		if (auto item{signal_template_read(entry.file)}; item.has_value())
+			tool.templates.push_back(std::move(*item));
+	}
+}
 
 bool editor_mode::signal_scan(bool const Wait)
 {
@@ -513,83 +646,21 @@ bool editor_mode::signal_scan(bool const Wait)
 	if (false == EditorIncludes.scanned() || tool.revision == EditorIncludes.revision())
 		return false;
 	tool.revision = EditorIncludes.revision();
-	std::string chosen[kKindCount];
+	std::array<std::string, kKindCount> chosen;
 	for (int i = 0; i < kKindCount; ++i)
 		if (tool.chosen[i] >= 0 && tool.chosen[i] < static_cast<int>(tool.templates.size()))
 			chosen[i] = tool.templates[tool.chosen[i]].file;
 	tool.templates.clear();
 	tool.indicators.clear();
-	for (auto const &entry : EditorIncludes.entries())
-	{
-		// the indicators, put on a signal named after it: the signal is its first parameter, the description needn't give it
-		if (entry.category == "indicator")
-		{
-			include_info info;
-			std::string error;
-			if (editor_includes::load(entry.file, info, error) && false == info.indicator_sign.empty())
-				tool.indicators.push_back({entry.file, info.name.empty() ? entry.file : info.name, info.description, info.indicator_sign, info.indicator_place == "head" ? std::string{"head"} : std::string{"foot"}, info.indicator_events});
-			continue;
-		}
-		if (entry.category != "signal" || false == entry.complete)
-			continue;
-		include_info info;
-		std::string error;
-		if (false == editor_includes::load(entry.file, info, error) || kind_index(info.signal_kind) < 0)
-			continue;
-		signal_template item;
-		item.file = entry.file;
-		item.name = info.name.empty() ? entry.file : info.name;
-		item.description = info.description;
-		item.kind = info.signal_kind;
-		item.mount = info.signal_mount.empty() ? std::string{"mast"} : info.signal_mount;
-		item.lamps = info.signal_lamps;
-		item.lean = info.signal_lean;
-		item.read = info.signal_read;
-		item.arms = info.signal_arms;
-		item.height = info.signal_height;
-		item.depth = info.signal_depth;
-		item.aspect_events = info.signal_aspects;
-		item.repeats = info.signal_repeats;
-		for (auto const &parameter : info.parameters)
-		{
-			item.parameters = std::max(item.parameters, parameter.id);
-			if (parameter.id == 6 && parameter.role == "texture")
-				item.plate = true;
-			// the signal it's linked to: a link, or a text as the older descriptions give it, not a texture or another value
-			if (parameter.id == 7 && (parameter.role == "link" || parameter.role == "text"))
-				item.linked = true;
-		}
-		editor_includes::signal_speeds(entry.file, item.speeds);
-		if (item.kind == "block")
-			item.aspects = editor_includes::block_aspects(entry.file);
-		tool.templates.push_back(std::move(item));
-	}
-	std::sort(tool.indicators.begin(), tool.indicators.end(), [](indicator_template const &A, indicator_template const &B) { return std::tie(A.sign, A.name) < std::tie(B.sign, B.name); });
-	std::sort(tool.templates.begin(), tool.templates.end(), [](signal_template const &A, signal_template const &B) {
+	signal_templates_read();
+	std::ranges::sort(tool.indicators, [](indicator_template const &A, indicator_template const &B) { return std::tie(A.sign, A.name) < std::tie(B.sign, B.name); });
+	std::ranges::sort(tool.templates, [](signal_template const &A, signal_template const &B) {
 		return std::make_tuple(kind_index(A.kind), A.lamps.empty(), A.mount != "mast", A.lamps.size(), A.lamps, A.name.size(), A.name) < std::make_tuple(kind_index(B.kind), B.lamps.empty(), B.mount != "mast", B.lamps.size(), B.lamps, B.name.size(), B.name);
 	});
 	for (int i = 0; i < kKindCount; ++i)
 	{
 		tool.chosen[i] = -1;
-		std::unordered_map<std::string, int> sizes;
-		for (auto const &item : tool.templates)
-			if (item.kind == kKinds[i])
-				++sizes[group_of(item.mount, item.lamps, item.arms)];
-		auto best{-1};
-		for (int k = 0; k < static_cast<int>(tool.templates.size()); ++k)
-		{
-			auto const &item{tool.templates[k]};
-			if (item.kind != kKinds[i])
-				continue;
-			if (item.file == chosen[i])
-			{
-				best = k;
-				break;
-			}
-			if (best < 0 || sizes[group_of(item.mount, item.lamps, item.arms)] > sizes[group_of(tool.templates[best].mount, tool.templates[best].lamps, tool.templates[best].arms)])
-				best = k;
-		}
-		tool.chosen[i] = best;
+		tool.chosen[i] = signal_template_chosen(i, chosen[i]);
 	}
 	// the first of a file, as the lookups took it going through the lists
 	tool.template_at.clear();
@@ -700,7 +771,7 @@ bool editor_mode::signal_spot_at(TTrack &Track, int const Path, glm::dvec3 const
 
 std::string editor_mode::signal_intent_label(signal_template const &Template, signal_spot const &Spot) const
 {
-	auto const name{m_signal.name[0] != '\0' ? std::string{m_signal.name} : std::string{"?"}};
+	auto const name{m_signal.name[0] != '\0' ? std::string{m_signal.name.data()} : std::string{"?"}};
 	auto const right{glm::dot(right_of(Spot.travel), plan_of(Spot.position) - plan_of(Spot.axis)) >= 0.0};
 	auto const where{right ? STR(" on the right of the trains") : STR(" on the left of the trains")};
 	auto variant{signal_variant(Template, Spot)};
@@ -709,9 +780,9 @@ std::string editor_mode::signal_intent_label(signal_template const &Template, si
 		return STR(kOtherPath);
 	if (Template.read.empty())
 		return format(STR_C("Click: %s %s (%s)%s, the train doesn't read it"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
-	auto const event{editor_includes::substitute(Template.read, {name})};
+	auto const substituted{editor_includes::substitute(Template.read, {name})};
 	auto const path{name_of(*Spot.reader)};
-	return format(STR_C("Click: %s %s (%s)%s, read by %s %s of %s"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str(), editor_track::event_keyword(Spot.reader_list), event.c_str(), path.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
+	return format(STR_C("Click: %s %s (%s)%s, read by %s %s of %s"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str(), editor_track::event_keyword(Spot.reader_list), substituted.c_str(), path.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
 }
 
 void editor_mode::signal_refresh(bool const Force)
@@ -724,7 +795,7 @@ void editor_mode::signal_refresh(bool const Force)
 	tool.standing_history = history_revision();
 	tool.standing_time = now;
 	tool.standing = signal_standing_now();
-	if (tool.selected != 0 && std::none_of(tool.standing.begin(), tool.standing.end(), [&](signal_standing const &Standing) { return Standing.include.instance == tool.selected; }))
+	if (tool.selected != 0 && std::ranges::none_of(tool.standing, [&](signal_standing const &Standing) { return Standing.include.instance == tool.selected; }))
 		tool.selected = 0;
 }
 
@@ -740,7 +811,8 @@ int editor_mode::signal_hit() const
 		auto const &location{m_signal.standing[i].include.location};
 		if (glm::distance(location, camera) > kSignalRange)
 			continue;
-		ImVec2 foot, head;
+		ImVec2 foot;
+		ImVec2 head;
 		if (false == projection.project(location, foot) || false == projection.project(location + glm::dvec3{0.0, kSignalHead, 0.0}, head))
 			continue;
 		ImVec2 const span{head.x - foot.x, head.y - foot.y};
@@ -810,8 +882,7 @@ void editor_mode::signal_move_update()
 			return;
 		tool.facing = along > 0.0 ? 1 : -1;
 		// from where it was pressed each time, so turning it this way and that doesn't walk it along the track
-		signal_spot spot;
-		if (signal_spot_at(*raw.track, raw.path, raw.axis, cursor, tool.facing, raw.side, *armed, spot))
+		if (signal_spot spot; signal_spot_at(*raw.track, raw.path, raw.axis, cursor, tool.facing, raw.side, *armed, spot))
 		{
 			signal_snap(spot, *armed);
 			tool.press = spot;
@@ -899,31 +970,55 @@ editor_mode::signal_metre const &editor_mode::signal_metre_of(signal_standing co
 	return metre;
 }
 
+namespace
+{
+
+// the paths having an event, each with its list, by the name of the event in small letters
+using event_paths = std::unordered_map<std::string, std::vector<std::pair<TTrack *, int>>, transparent_string_hash, std::equal_to<>>;
+
+void add_event_paths(TTrack *Track, event_paths &Paths)
+{
+	if (Track == nullptr || Track->m_editorremoved)
+		return;
+	for (int list = 0; list < 6; ++list)
+		for (auto const &[label, event] : editor_track::events(*Track, list))
+		{
+			if (label.empty())
+				continue;
+			auto &reads{Paths[ToLower(label)]};
+			if (std::ranges::find(reads, std::make_pair(Track, list)) == reads.end())
+				reads.emplace_back(Track, list);
+		}
+}
+
+// the indicators by the name of their signal
+using indicator_marks = std::unordered_map<std::string, std::vector<standing_template const *>, transparent_string_hash, std::equal_to<>>;
+
+// those named after the signal Name which stand by its foot, at Location, the highest first
+void add_indicators(indicator_marks const &Marks, std::string const &Name, glm::dvec3 const &Location, std::vector<standing_template> &Indicators)
+{
+	if (auto const named{Marks.find(ToLower(Name))}; named != Marks.end())
+		for (auto const *mark : named->second)
+			if (geometry::plan_distance(mark->location, Location) <= kIndicatorReach)
+				Indicators.push_back(*mark);
+	std::ranges::sort(Indicators, [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
+}
+
+} // namespace
+
 std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() const
 {
 	std::vector<signal_standing> standing;
 	if (scene::Layers.empty() || m_signal.templates.empty())
 		return standing;
 	auto const found{standing_templates([this](std::string const &File) { return signal_template_of(File) != nullptr || indicator_template_of(File) != nullptr; })};
-	// the indicators by the name of their signal
-	std::unordered_map<std::string, std::vector<standing_template const *>> marks;
+	indicator_marks marks;
 	for (auto const &include : found)
 		if (false == include.values.empty() && indicator_template_of(include.file) != nullptr)
 			marks[ToLower(include.values.front())].push_back(&include);
-	std::unordered_map<std::string, std::vector<std::pair<TTrack *, int>>> readers;
+	event_paths readers;
 	for (auto *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || track->m_editorremoved)
-			continue;
-		for (int list = 0; list < 6; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-				if (false == event.first.empty())
-				{
-					auto &reads{readers[ToLower(event.first)]};
-					if (std::find(reads.begin(), reads.end(), std::make_pair(track, list)) == reads.end())
-						reads.emplace_back(track, list);
-				}
-	}
+		add_event_paths(track, readers);
 	for (auto const &include : found)
 	{
 		auto const *item{signal_template_of(include.file)};
@@ -943,11 +1038,7 @@ std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() con
 				signal.list = signal.reads.front().second;
 			}
 		}
-		if (auto const named{marks.find(ToLower(signal.name))}; named != marks.end())
-			for (auto const *mark : named->second)
-				if (geometry::plan_distance(mark->location, include.location) <= kIndicatorReach)
-					signal.indicators.push_back(*mark);
-		std::sort(signal.indicators.begin(), signal.indicators.end(), [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
+		add_indicators(marks, signal.name, include.location, signal.indicators);
 		standing.push_back(std::move(signal));
 	}
 	return standing;
@@ -974,8 +1065,8 @@ standing_signal editor_mode::atp_signal(signal_standing const &Standing) const
 editor_mode::signal_standing const *editor_mode::signal_standing_of(scene::instance_handle const Instance) const
 {
 	auto const &standing{m_signal.standing};
-	auto const found{std::find_if(standing.begin(), standing.end(), [&](signal_standing const &Standing) { return Standing.include.instance == Instance; })};
-	return found != standing.end() ? &*found : nullptr;
+	auto const found{std::ranges::find_if(standing, [&](signal_standing const &Standing) { return Standing.include.instance == Instance; })};
+	return found != standing.end() ? std::to_address(found) : nullptr;
 }
 
 bool editor_mode::signal_drop_at(signal_standing const &Standing, TTrack &Track, int const Path, glm::dvec3 const &Point, int const Side, signal_spot &Spot) const
@@ -1000,8 +1091,7 @@ double editor_mode::signal_default_height(signal_template const &Template, glm::
 	if (false == Template.depth.has_value())
 		return zero;
 	auto const bottom{zero - *Template.depth};
-	auto const ground{ground_at({Position.x, rails, Position.z}).y};
-	if (ground < bottom && bottom - ground < kGroundReach)
+	if (auto const ground{ground_at({Position.x, rails, Position.z}).y}; ground < bottom && bottom - ground < kGroundReach)
 		return zero - (bottom - ground);
 	return zero;
 }
@@ -1015,8 +1105,7 @@ double editor_mode::signal_default_change(signal_template const &From, signal_te
 
 void editor_mode::signal_carry(signal_spot const &From, signal_spot &To, signal_template const &Template) const
 {
-	auto const gantry{Template.mount == "gantry"};
-	if (false == gantry && From.offset >= kCarryNearest && From.offset <= kCarryFarthest)
+	if (auto const gantry{Template.mount == "gantry"}; false == gantry && From.offset >= kCarryNearest && From.offset <= kCarryFarthest)
 		if (auto const away{plan_of(To.position) - plan_of(To.axis)}; glm::length(away) >= 1e-6)
 		{
 			auto const out{glm::normalize(away) * From.offset};
@@ -1030,21 +1119,26 @@ void editor_mode::signal_carry(signal_spot const &From, signal_spot &To, signal_
 		To.position.y = signal_default_height(Template, To.axis, To.position) + raised;
 }
 
-bool editor_mode::signal_standing_spot(signal_standing const &Standing, signal_spot &Spot, bool const Moved) const
+namespace
 {
-	auto const &location{Standing.include.location};
+
+// the path nearest to a place in the plan of the tracks considered, none farther than the reach of a signal
+struct nearest_signal_path
+{
+	glm::dvec3 location;
 	TTrack *track{nullptr};
 	int path{0};
-	auto best{kSignalReach};
-	auto const consider = [&](TTrack *Track) {
+	double best{kSignalReach};
+
+	void consider(TTrack *Track)
+	{
 		if (Track == nullptr || Track->m_editorremoved)
 			return;
 		for (int p = 0; p < static_cast<int>(Track->m_paths.size()); ++p)
 		{
 			bezier const curve{Track->m_paths[p]};
 			auto const low{glm::min(glm::min(plan_of(curve.p0), plan_of(curve.p1)), glm::min(plan_of(curve.p2), plan_of(curve.p3)))};
-			auto const high{glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3)))};
-			if (glm::length(glm::max(glm::max(low - plan_of(location), plan_of(location) - high), glm::dvec2{0.0})) >= best)
+			if (auto const high{glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3)))}; glm::length(glm::max(glm::max(low - plan_of(location), plan_of(location) - high), glm::dvec2{0.0})) >= best)
 				continue;
 			auto const distance{geometry::plan_distance(curve.point(nearest_on(*Track, p, location)), location)};
 			if (distance < best)
@@ -1054,39 +1148,55 @@ bool editor_mode::signal_standing_spot(signal_standing const &Standing, signal_s
 				path = p;
 			}
 		}
-	};
-	consider(Standing.track);
-	// a signal past the frog of a switch is read by the track joined to its path: it stands by the switch
-	if (Standing.track != nullptr && Standing.track->eType == tt_Normal)
-		for (auto *neighbour : editor_track::neighbours(*Standing.track))
-		{
-			if (neighbour == nullptr || neighbour->eType != tt_Switch)
-				continue;
-			auto const kept{std::make_tuple(track, path, best)};
-			consider(neighbour);
-			if (track == neighbour && reader_at(*neighbour, path, bezier{neighbour->m_paths[path]}.point(nearest_on(*neighbour, path, location)), 2).first != Standing.track)
-				std::tie(track, path, best) = kept;
-		}
-	// moved, by another track: that one if it's the nearer by more than a little, so a signal only turned between two tracks keeps
-	// its own; dropped onto a track it keeps its own too, its side of that one unsure, the gauge would push it anywhere
-	if (track == nullptr || Moved)
-	{
-		auto const kept{std::make_tuple(track, path, best)};
-		if (track != nullptr)
-		{
-			best -= kTrackNearer;
-			track = nullptr;
-		}
-		for (auto *candidate : simulation::Paths.sequence())
-			consider(candidate);
-		if (track == nullptr || (std::get<0>(kept) != nullptr && best < kOnTrack))
-			std::tie(track, path, best) = kept;
 	}
-	if (track == nullptr)
+};
+
+// a signal past the frog of a switch is read by the track joined to its path: it stands by the switch
+void consider_switches(TTrack const &Read, nearest_signal_path &Nearest)
+{
+	for (auto *neighbour : editor_track::neighbours(Read))
+	{
+		if (neighbour == nullptr || neighbour->eType != tt_Switch)
+			continue;
+		auto const kept{Nearest};
+		Nearest.consider(neighbour);
+		if (Nearest.track == neighbour && reader_at(*neighbour, Nearest.path, bezier{neighbour->m_paths[Nearest.path]}.point(nearest_on(*neighbour, Nearest.path, Nearest.location)), 2).first != &Read)
+			Nearest = kept;
+	}
+}
+
+// moved, by another track: that one if it's the nearer by more than a little, so a signal only turned between two tracks keeps
+// its own; dropped onto a track it keeps its own too, its side of that one unsure, the gauge would push it anywhere
+void consider_all(nearest_signal_path &Nearest)
+{
+	auto const kept{Nearest};
+	if (Nearest.track != nullptr)
+	{
+		Nearest.best -= kTrackNearer;
+		Nearest.track = nullptr;
+	}
+	for (auto *candidate : simulation::Paths.sequence())
+		Nearest.consider(candidate);
+	if (Nearest.track == nullptr || (kept.track != nullptr && Nearest.best < kOnTrack))
+		Nearest = kept;
+}
+
+} // namespace
+
+bool editor_mode::signal_standing_spot(signal_standing const &Standing, signal_spot &Spot, bool const Moved) const
+{
+	auto const &location{Standing.include.location};
+	nearest_signal_path nearest{location};
+	nearest.consider(Standing.track);
+	if (Standing.track != nullptr && Standing.track->eType == tt_Normal)
+		consider_switches(*Standing.track, nearest);
+	if (nearest.track == nullptr || Moved)
+		consider_all(nearest);
+	if (nearest.track == nullptr)
 		return false;
-	auto const axis{bezier{track->m_paths[path]}.point(nearest_on(*track, path, location))};
-	auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(Standing.include.yaw))) >= 0.0 ? 1 : -1};
-	if (false == signal_drop_at(Standing, *track, path, location, side, Spot))
+	auto &track{*nearest.track};
+	auto const axis{bezier{track.m_paths[nearest.path]}.point(nearest_on(track, nearest.path, location))};
+	if (auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(Standing.include.yaw))) >= 0.0 ? 1 : -1}; false == signal_drop_at(Standing, track, nearest.path, location, side, Spot))
 		return false;
 	Spot.offset = geometry::plan_distance(location, axis);
 	Spot.position = location;
@@ -1107,8 +1217,7 @@ void editor_mode::signal_release()
 	if (false == tool.moving)
 		return;
 	tool.moving = false;
-	auto const &mouse{ImGui::GetIO().MousePos};
-	if (glm::length(glm::vec2{mouse.x, mouse.y} - tool.pressed) <= kDragStart)
+	if (auto const &mouse{ImGui::GetIO().MousePos}; glm::length(glm::vec2{mouse.x, mouse.y} - tool.pressed) <= kDragStart)
 		return;
 	if (false == tool.moved_valid)
 	{
@@ -1118,6 +1227,81 @@ void editor_mode::signal_release()
 	tool.moved_valid = false;
 	if (auto const *found{signal_standing_of(tool.selected)})
 		signal_move_to(*found, tool.moved, STR_C("Signal %s moved, read by %s %s of %s, Ctrl+Z takes it back"), STR_C("Signal %s moved, Ctrl+Z takes it back"));
+}
+
+namespace
+{
+
+// the event given to the list of the track, once, the track as it was kept in States
+void add_read(TTrack *Track, int const List, std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::string &Missing)
+{
+	if (std::ranges::none_of(States, [Track](auto const &State) { return State.first == Track; }))
+		States.emplace_back(Track, editor_track::capture(*Track));
+	if (auto &events{editor_track::events(*Track, List)}; std::ranges::none_of(events, [&Read](auto const &Event) { return ToLower(Event.first) == ToLower(Read); }))
+		events.emplace_back(ToLower(Read), nullptr);
+	editor_track::bind_events(*Track, Missing);
+	Track->mark_dirty();
+}
+
+} // namespace
+
+void editor_mode::signal_move_reads(signal_standing const &Standing, signal_spot const &Spot, signal_spot const *Before, std::string const &Read, track_states &States) const
+{
+	signal_detach_events(Standing.read, States);
+	if (std::ranges::none_of(States, [&Spot](auto const &State) { return State.first == Spot.reader; }))
+		States.emplace_back(Spot.reader, editor_track::capture(*Spot.reader));
+	editor_track::events(*Spot.reader, Spot.reader_list).emplace_back(ToLower(Read), nullptr);
+	std::string missing;
+	editor_track::bind_events(*Spot.reader, missing);
+	Spot.reader->mark_dirty();
+	// the reads picked by hand stay where they were, all but the one the signal got by the track it stood by, which goes with it;
+	// turned, the signal is read by the other list of each of them
+	auto const turned{glm::dot(travel_of(Standing.include.yaw), travel_of(Spot.yaw)) < 0.0};
+	for (std::size_t i = 0; i < Standing.reads.size(); ++i)
+	{
+		auto [track, list] = Standing.reads[i];
+		if (Before != nullptr ? track == Before->reader && list == Before->reader_list : i == 0)
+			continue;
+		if (turned && list % 3 != 0)
+			list = list % 3 == 1 ? list + 1 : list - 1;
+		add_read(track, list, Read, States, missing);
+	}
+}
+
+void editor_mode::signal_let_go(scene::instance_handle const Instance, std::vector<standing_template> const &Indicators)
+{
+	// taken up by the track it stood by, it would be put back by it as that one changes: it is let go, for the track it stands by now
+	infra::binding bound;
+	bound.type = infra::kind::include;
+	bound.include = Instance;
+	if (auto const *found{infra_find(bound)}; found != nullptr && found->adopted)
+		infra_unbind({static_cast<std::size_t>(found - m_bindings.data())});
+	for (auto const &mark : Indicators)
+	{
+		bound.include = mark.instance;
+		if (auto const *found{infra_find(bound)}; found != nullptr && found->adopted)
+			infra_unbind({static_cast<std::size_t>(found - m_bindings.data())});
+	}
+}
+
+void editor_mode::signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string_view const Node, track_states States)
+{
+	if (States.empty())
+	{
+		EditorSnapshot snap;
+		snap.directives.emplace_back(Instance, std::move(Directive));
+		snap.directives.insert(snap.directives.end(), Carried.begin(), Carried.end());
+		snap.node_name = Node;
+		trim_history();
+		m_history.push_back(std::move(snap));
+		g_redo.clear();
+	}
+	else
+	{
+		push_track_snapshot(std::move(States));
+		m_history.back().directives.emplace_back(Instance, std::move(Directive));
+		m_history.back().directives.insert(m_history.back().directives.end(), Carried.begin(), Carried.end());
+	}
 }
 
 bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot const &Spot, char const *Read, char const *Unread)
@@ -1156,33 +1340,7 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	auto directive{scene::Layers.directive(instance)};
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	if (false == Standing.read.empty() && Spot.reader->Dynamics.empty())
-	{
-		signal_detach_events(Standing.read, states);
-		if (std::none_of(states.begin(), states.end(), [&](auto const &State) { return State.first == Spot.reader; }))
-			states.emplace_back(Spot.reader, editor_track::capture(*Spot.reader));
-		editor_track::events(*Spot.reader, Spot.reader_list).emplace_back(ToLower(read), nullptr);
-		std::string missing;
-		editor_track::bind_events(*Spot.reader, missing);
-		Spot.reader->mark_dirty();
-		// the reads picked by hand stay where they were, all but the one the signal got by the track it stood by, which goes with it;
-		// turned, the signal is read by the other list of each of them
-		auto const turned{glm::dot(travel_of(Standing.include.yaw), travel_of(Spot.yaw)) < 0.0};
-		for (std::size_t i = 0; i < Standing.reads.size(); ++i)
-		{
-			auto [track, list] = Standing.reads[i];
-			if (stood ? track == before.reader && list == before.reader_list : i == 0)
-				continue;
-			if (turned && list % 3 != 0)
-				list = list % 3 == 1 ? list + 1 : list - 1;
-			if (std::none_of(states.begin(), states.end(), [&](auto const &State) { return State.first == track; }))
-				states.emplace_back(track, editor_track::capture(*track));
-			auto &events{editor_track::events(*track, list)};
-			if (std::none_of(events.begin(), events.end(), [&](auto const &Event) { return ToLower(Event.first) == ToLower(read); }))
-				events.emplace_back(ToLower(read), nullptr);
-			editor_track::bind_events(*track, missing);
-			track->mark_dirty();
-		}
-	}
+		signal_move_reads(Standing, Spot, stood ? &before : nullptr, read, states);
 	auto const name{Standing.name};
 	auto const node{Standing.include.file};
 	auto const signalled{atp_signal(Standing)};
@@ -1196,34 +1354,8 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 		shift = signal_off_gauge(instance, file, values, local, hit);
 	std::vector<std::pair<scene::instance_handle, std::string>> carried;
 	signal_indicators_follow(Standing, held, carried);
-	// taken up by the track it stood by, it would be put back by it as that one changes: it is let go, for the track it stands by now
-	infra::binding bound;
-	bound.type = infra::kind::include;
-	bound.include = instance;
-	if (auto const *found{infra_find(bound)}; found != nullptr && found->adopted)
-		infra_unbind({static_cast<std::size_t>(found - m_bindings.data())});
-	for (auto const &mark : Standing.indicators)
-	{
-		bound.include = mark.instance;
-		if (auto const *found{infra_find(bound)}; found != nullptr && found->adopted)
-			infra_unbind({static_cast<std::size_t>(found - m_bindings.data())});
-	}
-	if (states.empty())
-	{
-		EditorSnapshot snap;
-		snap.directives.emplace_back(instance, std::move(directive));
-		snap.directives.insert(snap.directives.end(), carried.begin(), carried.end());
-		snap.node_name = node;
-		trim_history();
-		m_history.push_back(std::move(snap));
-		g_redo.clear();
-	}
-	else
-	{
-		push_track_snapshot(std::move(states));
-		m_history.back().directives.emplace_back(instance, std::move(directive));
-		m_history.back().directives.insert(m_history.back().directives.end(), carried.begin(), carried.end());
-	}
+	signal_let_go(instance, Standing.indicators);
+	signal_move_step(instance, std::move(directive), carried, node, std::move(states));
 	signal_refresh(true);
 	signal_select(instance);
 	auto const *moved{signal_standing_of(instance)};
@@ -1299,6 +1431,86 @@ void editor_mode::signal_gauge_note(std::string &Status, double const Shift, gau
 	Status += (Status.empty() ? "" : " ") + note;
 }
 
+namespace
+{
+
+// the events both the signal and the indicator of the files define, as they are of the signal named Name, listed; empty for none
+std::string defined_twice(std::string const &Signal, std::string const &Indicator, std::string const &Name)
+{
+	std::vector<std::string> own;
+	std::vector<std::string> theirs;
+	std::string twice;
+	if (editor_includes::event_names(Signal, own) && editor_includes::event_names(Indicator, theirs))
+		for (auto const &event : theirs)
+			if (std::ranges::find(own, event) != own.end())
+				twice += (twice.empty() ? "" : ", ") + editor_includes::substitute(event, {Name});
+	return twice;
+}
+
+} // namespace
+
+bool editor_mode::signal_indicators_down(std::vector<standing_template const *> const &Heads, std::size_t const Place, glm::dmat3 const &Frame, include_directives &Moved)
+{
+	std::string reason;
+	for (auto i = Place; i < Heads.size(); ++i)
+		if (false == scene::Layers.tracked(Heads[i]->instance) || false == scene::Layers.removable(Heads[i]->instance, &reason))
+		{
+			m_signal.status = refused(format(STR_C("The indicator can't be moved: %s"), reason.c_str()));
+			return false;
+		}
+	for (auto i = Place; i < Heads.size(); ++i)
+	{
+		std::string file;
+		std::vector<std::string> values;
+		auto directive{scene::Layers.directive(Heads[i]->instance)};
+		if (false == editor_includes::parse_directive(directive, file, values) || values.size() < 5)
+			continue;
+		auto const local{Heads[i]->location + Frame * glm::dvec3{0.0, -kIndicatorStep, 0.0} - scene::Layers.instance(Heads[i]->instance).context.offset};
+		values[1] = editor_includes::number(local.x);
+		values[2] = editor_includes::number(local.y);
+		values[3] = editor_includes::number(local.z);
+		set_include_directive(Heads[i]->instance, editor_includes::compose_directive(file, values));
+		Moved.emplace_back(Heads[i]->instance, std::move(directive));
+	}
+	return true;
+}
+
+bool editor_mode::signal_indicator_place(signal_standing const &Standing, indicator_template const &Indicator, std::vector<TAnimModel *> const &Models, glm::dvec3 &Location, include_directives &Moved)
+{
+	if (auto const *item{signal_template_of(Standing.include.file)}; item != nullptr && item->mount == "dwarf")
+	{
+		m_signal.status = refused(STR_C("A dwarf signal has no mast for an indicator under its lights"));
+		return false;
+	}
+	// in its place by Ie-117 among the ones under the lights, from the top: under the last one it doesn't go above
+	std::vector<standing_template const *> heads;
+	for (auto const &mark : Standing.indicators)
+		if (auto const *other{indicator_template_of(mark.file)}; other != nullptr && other->place == "head")
+			heads.push_back(&mark);
+	std::ranges::sort(heads, [](standing_template const *A, standing_template const *B) { return A->location.y > B->location.y; });
+	auto const rank{indicator_rank(Indicator.sign)};
+	std::size_t place{0};
+	for (std::size_t i = 0; i < heads.size(); ++i)
+		if (auto const *other{indicator_template_of(heads[i]->file)}; other != nullptr && indicator_rank(other->sign) <= rank)
+			place = i + 1;
+	auto const frame{frame_of(Models)};
+	if (place < heads.size())
+	{
+		// where the first one under it stands; that one and the ones under it a place down
+		Location = heads[place]->location;
+		return signal_indicators_down(heads, place, frame, Moved);
+	}
+	if (false == heads.empty())
+		Location = heads.back()->location + frame * glm::dvec3{0.0, -kIndicatorStep, 0.0};
+	else
+	{
+		// under the lowest lamp
+		auto const lamp{lowest_lamp(Models) - Standing.include.location.y};
+		Location += frame * glm::dvec3{0.0, lamp > kIndicatorUnder + 1.0 && lamp < 50.0 ? lamp - kIndicatorUnder : kIndicatorHead, kIndicatorAhead};
+	}
+	return true;
+}
+
 bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicator_template const &Indicator)
 {
 	auto &tool{m_signal};
@@ -1312,7 +1524,7 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 		tool.status = refused(STR_C("A signal on a gantry takes no indicator from the list"));
 		return false;
 	}
-	if (std::any_of(Standing.indicators.begin(), Standing.indicators.end(), [&](standing_template const &Mark) { return ToLower(Mark.file) == ToLower(Indicator.file); }))
+	if (std::ranges::any_of(Standing.indicators, [&](standing_template const &Mark) { return ToLower(Mark.file) == ToLower(Indicator.file); }))
 	{
 		tool.status = refused(format(STR_C("Signal %s has the indicator %s already"), name.c_str(), Indicator.name.c_str()));
 		return false;
@@ -1320,71 +1532,18 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 	glm::dvec3 location{Standing.include.location};
 	// the ones under the lights below the place of the new one, each a place down, with the directives they had
 	std::vector<std::pair<scene::instance_handle, std::string>> moved;
-	if (Indicator.place == "head")
-	{
-		if (auto const *item{signal_template_of(signal_file)}; item != nullptr && item->mount == "dwarf")
-		{
-			tool.status = refused(STR_C("A dwarf signal has no mast for an indicator under its lights"));
-			return false;
-		}
-		// in its place by Ie-117 among the ones under the lights, from the top: under the last one it doesn't go above
-		std::vector<standing_template const *> heads;
-		for (auto const &mark : Standing.indicators)
-			if (auto const *other{indicator_template_of(mark.file)}; other != nullptr && other->place == "head")
-				heads.push_back(&mark);
-		std::sort(heads.begin(), heads.end(), [](standing_template const *A, standing_template const *B) { return A->location.y > B->location.y; });
-		auto const rank{indicator_rank(Indicator.sign)};
-		std::size_t place{0};
-		for (std::size_t i = 0; i < heads.size(); ++i)
-			if (auto const *other{indicator_template_of(heads[i]->file)}; other != nullptr && indicator_rank(other->sign) <= rank)
-				place = i + 1;
-		auto const frame{frame_of(models)};
-		if (place < heads.size())
-		{
-			// where the first one under it stands; that one and the ones under it a place down
-			location = heads[place]->location;
-			std::string reason;
-			for (auto i = place; i < heads.size(); ++i)
-				if (false == scene::Layers.tracked(heads[i]->instance) || false == scene::Layers.removable(heads[i]->instance, &reason))
-				{
-					tool.status = refused(format(STR_C("The indicator can't be moved: %s"), reason.c_str()));
-					return false;
-				}
-			for (auto i = place; i < heads.size(); ++i)
-			{
-				std::string file;
-				std::vector<std::string> values;
-				auto directive{scene::Layers.directive(heads[i]->instance)};
-				if (false == editor_includes::parse_directive(directive, file, values) || values.size() < 5)
-					continue;
-				auto const local{heads[i]->location + frame * glm::dvec3{0.0, -kIndicatorStep, 0.0} - scene::Layers.instance(heads[i]->instance).context.offset};
-				values[1] = editor_includes::number(local.x);
-				values[2] = editor_includes::number(local.y);
-				values[3] = editor_includes::number(local.z);
-				set_include_directive(heads[i]->instance, editor_includes::compose_directive(file, values));
-				moved.emplace_back(heads[i]->instance, std::move(directive));
-			}
-		}
-		else if (false == heads.empty())
-			location = heads.back()->location + frame * glm::dvec3{0.0, -kIndicatorStep, 0.0};
-		else
-		{
-			// under the lowest lamp
-			auto const lamp{lowest_lamp(models) - Standing.include.location.y};
-			location += frame * glm::dvec3{0.0, lamp > kIndicatorUnder + 1.0 && lamp < 50.0 ? lamp - kIndicatorUnder : kIndicatorHead, kIndicatorAhead};
-		}
-	}
+	if (Indicator.place == "head" && false == signal_indicator_place(Standing, Indicator, models, location, moved))
+		return false;
 	template_item item;
 	item.file = Indicator.file;
 	item.location = location;
 	item.yaw = Standing.include.yaw;
 	item.described = true;
 	item.values["#1"] = name;
-	std::string error;
-	if (place_templates({item}, error, output_layer("srk")) == 0)
+	if (std::string error; place_templates({item}, error, output_layer("srk")) == 0)
 	{
-		for (auto const &[instance, directive] : moved)
-			set_include_directive(instance, directive);
+		for (auto const &[mark, directive] : moved)
+			set_include_directive(mark, directive);
 		tool.status = refused(STR_C("The indicator couldn't be placed: ") + error);
 		return false;
 	}
@@ -1392,14 +1551,7 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 	history_add_directives(m_history.back(), moved);
 	tool.status = format(STR_C("Indicator %s put on signal %s, Ctrl+Z takes it back"), Indicator.name.c_str(), name.c_str());
 	// an event both define the scenery keeps once, the indicator's may be the one lost
-	std::vector<std::string> own;
-	std::vector<std::string> theirs;
-	std::string twice;
-	if (editor_includes::event_names(signal_file, own) && editor_includes::event_names(Indicator.file, theirs))
-		for (auto const &event : theirs)
-			if (std::find(own.begin(), own.end(), event) != own.end())
-				twice += (twice.empty() ? "" : ", ") + editor_includes::substitute(event, {name});
-	if (false == twice.empty())
+	if (auto const twice{defined_twice(signal_file, Indicator.file, name)}; false == twice.empty())
 		tool.status += ". " + format(STR_C("Both the signal and the indicator define %s: the scenery keeps one of each, the indicator may not work"), twice.c_str());
 	signal_refresh(true);
 	signal_select(instance);
@@ -1421,12 +1573,12 @@ std::vector<editor_mode::standing_template> editor_mode::signal_indicators_of(st
 		return {};
 	auto const name{ToLower(Name)};
 	auto marks{standing_templates([this](std::string const &File) { return indicator_template_of(File) != nullptr; })};
-	marks.erase(std::remove_if(marks.begin(), marks.end(), [&](standing_template const &Mark) { return Mark.values.empty() || ToLower(Mark.values.front()) != name || geometry::plan_distance(Mark.location, Location) > kIndicatorReach; }), marks.end());
-	std::sort(marks.begin(), marks.end(), [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
+	std::erase_if(marks, [&](standing_template const &Mark) { return Mark.values.empty() || ToLower(Mark.values.front()) != name || geometry::plan_distance(Mark.location, Location) > kIndicatorReach; });
+	std::ranges::sort(marks, [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
 	return marks;
 }
 
-void editor_mode::signal_indicators_renamed(std::string const &Before, std::string const &After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives)
+void editor_mode::signal_indicators_renamed(std::string const &Before, std::string_view const After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives)
 {
 	if (Before == After)
 		return;
@@ -1439,13 +1591,13 @@ void editor_mode::signal_indicators_renamed(std::string const &Before, std::stri
 		if (false == scene::Layers.tracked(mark.instance) || false == scene::Layers.removable(mark.instance) || false == editor_includes::parse_directive(had, own, placed) || placed.empty())
 			continue;
 		placed[0] = After;
-		if (std::none_of(Directives.begin(), Directives.end(), [&](auto const &Entry) { return Entry.first == mark.instance; }))
+		if (std::ranges::none_of(Directives, [&](auto const &Entry) { return Entry.first == mark.instance; }))
 			Directives.emplace_back(mark.instance, had);
 		set_include_directive(mark.instance, editor_includes::compose_directive(own, placed));
 	}
 }
 
-void editor_mode::history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives)
+void editor_mode::history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives) const
 {
 	if (Directives.empty())
 		return;
@@ -1456,7 +1608,7 @@ void editor_mode::history_add_directives(EditorSnapshot &Step, std::vector<std::
 		Step.serialized.clear();
 	}
 	for (auto const &entry : Directives)
-		if (std::none_of(Step.directives.begin(), Step.directives.end(), [&](auto const &Taken) { return Taken.first == entry.first; }))
+		if (std::ranges::none_of(Step.directives, [&](auto const &Taken) { return Taken.first == entry.first; }))
 			Step.directives.push_back(entry);
 }
 
@@ -1482,7 +1634,7 @@ void editor_mode::signal_gizmo_begin()
 
 void editor_mode::signal_gizmo_step()
 {
-	auto &gizmo{m_signal.gizmo};
+	auto const &gizmo{m_signal.gizmo};
 	if (gizmo.instance == 0 || gizmo.instance != m_instance)
 		return;
 	// none before the gizmo made its step: grabbed and let go it changes nothing
@@ -1546,8 +1698,7 @@ void editor_mode::signal_gizmo_end()
 
 bool editor_mode::signal_indicator_remove(scene::instance_handle const Indicator)
 {
-	std::string reason;
-	if (false == scene::Layers.tracked(Indicator) || false == scene::Layers.removable(Indicator, &reason))
+	if (std::string reason; false == scene::Layers.tracked(Indicator) || false == scene::Layers.removable(Indicator, &reason))
 	{
 		m_signal.status = refused(format(STR_C("The indicator can't be removed: %s"), reason.c_str()));
 		return false;
@@ -1684,68 +1835,54 @@ void editor_mode::signal_indicators_follow(signal_standing const &Standing, glm:
 		auto composed{editor_includes::compose_directive(own, placed)};
 		if (composed == directive)
 			continue;
-		set_include_directive(mark.instance, std::move(composed));
+		set_include_directive(mark.instance, composed);
 		Directives.emplace_back(mark.instance, std::move(directive));
 	}
 }
 
-bool editor_mode::render_signal_indicators(signal_standing const &Found)
+bool editor_mode::signal_indicator_head(signal_standing const &Found, std::size_t const Index) const
 {
-	auto const &tool{m_signal};
-	if (tool.indicators.empty())
-		return false;
-	if (false == Found.indicators.empty())
-		ImGui::TextDisabled("%s", STR_C("Indicators on it:"));
-	for (auto const &mark : Found.indicators)
+	auto const *other{indicator_template_of(Found.indicators[Index].file)};
+	return other != nullptr && other->place == "head";
+}
+
+void editor_mode::signal_indicator_tooltip(signal_standing const &Found, standing_template const &Mark, indicator_template const &Item)
+{
+	std::string events;
+	for (auto const &[shown, event] : Item.events)
+		events += "\n" + shown + ": " + Found.name + "_" + event;
+	ImGui::SetTooltip("%s\n%s%s", Mark.file.c_str(), Item.description.c_str(), events.c_str());
+}
+
+std::optional<std::size_t> editor_mode::render_signal_indicator_order(signal_standing const &Found, std::size_t const Index) const
+{
+	std::optional<std::size_t> swap;
+	if (signal_indicator_head(Found, Index))
 	{
-		auto const *item{indicator_template_of(mark.file)};
-		ImGui::PushID(static_cast<int>(mark.instance));
-		ImGui::Bullet();
 		ImGui::SameLine();
-		ImGui::TextUnformatted(item != nullptr ? item->name.c_str() : mark.file.c_str());
-		if (item != nullptr && ImGui::IsItemHovered())
-		{
-			std::string events;
-			for (auto const &[shown, event] : item->events)
-				events += "\n" + shown + ": " + Found.name + "_" + event;
-			ImGui::SetTooltip("%s\n%s%s", mark.file.c_str(), item->description.c_str(), events.c_str());
-		}
-		// the ones under the lights, one above another: each changes places with the one above or below it
-		auto const head = [&](std::size_t const Index) {
-			auto const *other{indicator_template_of(Found.indicators[Index].file)};
-			return other != nullptr && other->place == "head";
-		};
-		auto const index{static_cast<std::size_t>(&mark - Found.indicators.data())};
-		std::optional<std::size_t> swap;
-		if (head(index))
-		{
-			ImGui::SameLine();
-			ImGui::BeginDisabled(index == 0 || false == head(index - 1));
-			if (ImGui::ArrowButton("##up", ImGuiDir_Up))
-				swap = index - 1;
-			ImGui::EndDisabled();
-			item_tooltip("Up: it changes places with the indicator above it. One step of undo");
-			ImGui::SameLine();
-			ImGui::BeginDisabled(index + 1 >= Found.indicators.size() || false == head(index + 1));
-			if (ImGui::ArrowButton("##down", ImGuiDir_Down))
-				swap = index + 1;
-			ImGui::EndDisabled();
-			item_tooltip("Down: it changes places with the indicator below it. One step of undo");
-		}
+		ImGui::BeginDisabled(Index == 0 || false == signal_indicator_head(Found, Index - 1));
+		if (ImGui::ArrowButton("##up", ImGuiDir_Up))
+			swap = Index - 1;
+		ImGui::EndDisabled();
+		item_tooltip("Up: it changes places with the indicator above it. One step of undo");
 		ImGui::SameLine();
-		auto const drop{ImGui::SmallButton(STR_C("Remove"))};
-		ImGui::PopID();
-		if (swap.has_value())
-			return signal_indicators_swap(Found, std::min(index, *swap), std::max(index, *swap));
-		if (drop)
-			return signal_indicator_remove(mark.instance);
+		ImGui::BeginDisabled(Index + 1 >= Found.indicators.size() || false == signal_indicator_head(Found, Index + 1));
+		if (ImGui::ArrowButton("##down", ImGuiDir_Down))
+			swap = Index + 1;
+		ImGui::EndDisabled();
+		item_tooltip("Down: it changes places with the indicator below it. One step of undo");
 	}
+	return swap;
+}
+
+editor_mode::indicator_template const *editor_mode::signal_indicator_combo() const
+{
 	ImGui::SetNextItemWidth(-1.0f);
 	indicator_template const *chosen{nullptr};
 	if (ImGui::BeginCombo("##indicator", STR_C("Add an indicator...")))
 	{
 		std::string sign;
-		for (auto const &item : tool.indicators)
+		for (auto const &item : m_signal.indicators)
 		{
 			if (item.sign != sign)
 			{
@@ -1760,6 +1897,37 @@ bool editor_mode::render_signal_indicators(signal_standing const &Found)
 		ImGui::EndCombo();
 	}
 	item_tooltip("An indicator of the scenery templates described as one, named after the signal: a lit one under its lights in its place by Ie-117 (from the top W21, W24, W20, W19, W26, the others below them), a plate at its foot. It moves with the signal");
+	return chosen;
+}
+
+bool editor_mode::render_signal_indicators(signal_standing const &Found)
+{
+	if (auto const &tool{m_signal}; tool.indicators.empty())
+		return false;
+	if (false == Found.indicators.empty())
+		ImGui::TextDisabled("%s", STR_C("Indicators on it:"));
+	for (auto const &mark : Found.indicators)
+	{
+		auto const *item{indicator_template_of(mark.file)};
+		ImGui::PushID(static_cast<int>(mark.instance));
+		ImGui::Bullet();
+		ImGui::SameLine();
+		ImGui::TextUnformatted(item != nullptr ? item->name.c_str() : mark.file.c_str());
+		if (item != nullptr && ImGui::IsItemHovered())
+			signal_indicator_tooltip(Found, mark, *item);
+		// the ones under the lights, one above another: each changes places with the one above or below it
+		auto const index{static_cast<std::size_t>(&mark - Found.indicators.data())};
+		auto const swap{render_signal_indicator_order(Found, index)};
+		ImGui::SameLine();
+		auto const drop{ImGui::SmallButton(STR_C("Remove"))};
+		item_tooltip("Takes this indicator off the signal. Ctrl+Z brings it back");
+		ImGui::PopID();
+		if (swap.has_value())
+			return signal_indicators_swap(Found, std::min(index, *swap), std::max(index, *swap));
+		if (drop)
+			return signal_indicator_remove(mark.instance);
+	}
+	auto const *chosen{signal_indicator_combo()};
 	return chosen != nullptr && signal_indicator_add(Found, *chosen);
 }
 
@@ -1835,7 +2003,7 @@ void signal_looks(basic_event *First, double const At, std::vector<std::pair<dou
 {
 	for (auto *current{First}; current != nullptr; current = current->m_sibling)
 	{
-		if (current->m_ignored || false == Seen.insert(current).second || Seen.size() > 1024)
+		if (current->Ignored() || false == Seen.insert(current).second || Seen.size() > 1024)
 			continue;
 		auto const at{At + current->m_delay};
 		auto const *multiple{dynamic_cast<multi_event const *>(current)};
@@ -1919,9 +2087,8 @@ std::string editor_mode::signal_next_name(std::string const &Name) const
 	while (digits > 0 && std::isdigit(static_cast<unsigned char>(Name[digits - 1])))
 		--digits;
 	if (digits < Name.size() && Name.size() - digits < 9)
-		return Name.substr(0, digits) + std::to_string(std::stoi(Name.substr(digits)) + 1);
-	auto const last{static_cast<unsigned char>(Name.back())};
-	if (std::isalpha(last) && last != 'z' && last != 'Z')
+		return std::format("{}{}", Name.substr(0, digits), std::stoi(Name.substr(digits)) + 1);
+	if (auto const last{static_cast<unsigned char>(Name.back())}; std::isalpha(last) && last != 'z' && last != 'Z')
 		return Name.substr(0, Name.size() - 1) + static_cast<char>(last + 1);
 	return Name + "2";
 }
@@ -1931,7 +2098,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	// a copy: the refresh below may scan the templates again, and the one given may be in the old list
 	auto const Template{Chosen};
 	auto &tool{m_signal};
-	std::string name{tool.name};
+	std::string name{tool.name.data()};
 	if (name.empty() || name.find_first_of(" \t\";") != std::string::npos)
 	{
 		tool.status = refused(STR_C("Give the signal a name without spaces first"));
@@ -1944,10 +2111,14 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	}
 	signal_refresh(true);
 	auto const taken = [&](std::string const &Name) {
-		return std::any_of(tool.standing.begin(), tool.standing.end(), [&](signal_standing const &Standing) { return ToLower(Standing.name) == ToLower(Name); });
+		return std::ranges::any_of(tool.standing, [&](signal_standing const &Standing) { return ToLower(Standing.name) == ToLower(Name); });
 	};
-	for (int guard = 0; taken(name) && guard < 1000; ++guard)
+	int guard{0};
+	while (taken(name) && guard < 1000)
+	{
 		name = signal_next_name(name);
+		++guard;
+	}
 	auto const file{signal_variant(Template, Spot)};
 	template_item item;
 	item.file = file;
@@ -1958,11 +2129,10 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	item.described = true;
 	item.values["name"] = name;
 	if (Template.plate)
-		item.values["#6"] = tool.plate[0] != '\0' ? std::string{tool.plate} : signal_plate(name, set_plate_style(tool.plate_index.data(), tool.plate_m));
+		item.values["#6"] = tool.plate[0] != '\0' ? std::string{tool.plate.data()} : signal_plate(name, set_plate_style(tool.plate_index.data(), tool.plate_m));
 	if (Template.linked)
-		item.values["#7"] = tool.linked[0] != '\0' ? std::string{tool.linked} : std::string{"none"};
-	std::string error;
-	if (place_templates({item}, error, output_layer("srk")) == 0)
+		item.values["#7"] = tool.linked[0] != '\0' ? std::string{tool.linked.data()} : std::string{"none"};
+	if (std::string error; place_templates({item}, error, output_layer("srk")) == 0)
 	{
 		tool.status = refused(STR_C("The signal couldn't be placed: ") + error);
 		return false;
@@ -1993,8 +2163,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	}
 	// out of the gauge of the tracks around at once, in the same step of the undo; a gantry spans the track, it is only measured
 	std::string included;
-	std::vector<std::string> values;
-	if (editor_includes::parse_directive(scene::Layers.directive(instance), included, values) && values.size() > 4)
+	if (std::vector<std::string> values; editor_includes::parse_directive(scene::Layers.directive(instance), included, values) && values.size() > 4)
 	{
 		gauge_tool::gauge_hit hit;
 		double shift{0.0};
@@ -2004,14 +2173,14 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 			shift = signal_off_gauge(instance, *scene::Layers.instance(instance).file, values, Spot.position - scene::Layers.instance(instance).context.offset, hit);
 		signal_gauge_note(tool.status, shift, hit, Template.mount == "gantry");
 	}
-	std::snprintf(tool.name, sizeof(tool.name), "%s", signal_next_name(name).c_str());
+	*std::format_to_n(tool.name.data(), std::ssize(tool.name) - 1, "{}", signal_next_name(name)).out = '\0';
 	signal_refresh(true);
 	signal_select(instance);
 	first_step_done(first_step::signal);
 	return true;
 }
 
-void editor_mode::signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States)
+void editor_mode::signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States) const
 {
 	auto const name{ToLower(Read)};
 	for (auto *track : simulation::Paths.sequence())
@@ -2019,17 +2188,21 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 		if (track == nullptr || track->m_editorremoved)
 			continue;
 		bool carries{false};
-		for (int list = 0; list < 6 && false == carries; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-				carries = carries || ToLower(event.first) == name;
+		int checked{0};
+		while (checked < 6 && false == carries)
+		{
+			for (auto const &[event, target] : editor_track::events(*track, checked))
+				carries = carries || ToLower(event) == name;
+			++checked;
+		}
 		if (false == carries)
 			continue;
-		if (std::none_of(States.begin(), States.end(), [&](auto const &State) { return State.first == track; }))
+		if (std::ranges::none_of(States, [&](auto const &State) { return State.first == track; }))
 			States.emplace_back(track, editor_track::capture(*track));
 		for (int list = 0; list < 6; ++list)
 		{
 			auto &events{editor_track::events(*track, list)};
-			events.erase(std::remove_if(events.begin(), events.end(), [&](auto const &Event) { return ToLower(Event.first) == name; }), events.end());
+			std::erase_if(events, [&](auto const &Event) { return ToLower(Event.first) == name; });
 		}
 		std::string missing;
 		editor_track::bind_events(*track, missing);
@@ -2037,50 +2210,67 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 	}
 }
 
+namespace
+{
+
+// an event of the track not bound yet
+bool waits_for_event(TTrack &Track)
+{
+	for (auto const index : {1, 2})
+		for (auto const &[event, target] : editor_track::events(Track, index))
+			if (false == event.empty() && target == nullptr)
+				return true;
+	return false;
+}
+
+double plan_gap_of(TTrack const &Piece, glm::dvec3 const &Point)
+{
+	return geometry::plan_distance(editor_track::point_at(Piece, editor_track::nearest_parameter(Piece, Point)), Point);
+}
+
+// the events of the list of a track split in two not bound yet, reads of the signals standing by name at their places, each left on
+// the piece nearer to its signal
+void share_reads(TTrack &Original, TTrack &Created, int const List, std::unordered_map<std::string, glm::dvec3, transparent_string_hash, std::equal_to<>> const &Standing)
+{
+	auto &own{editor_track::events(Original, List)};
+	auto &theirs{editor_track::events(Created, List)};
+	std::vector<std::pair<std::string, basic_event *>> kept;
+	std::vector<std::pair<std::string, basic_event *>> given;
+	auto const read_at = [&Standing](std::pair<std::string, basic_event *> const &Event) -> glm::dvec3 const * {
+		if (Event.first.empty() || Event.second != nullptr)
+			return nullptr;
+		auto const found{Standing.find(ToLower(Event.first))};
+		return found != Standing.end() ? &found->second : nullptr;
+	};
+	for (auto const &event : own)
+	{
+		auto const *at{read_at(event)};
+		(at != nullptr && plan_gap_of(Created, *at) < plan_gap_of(Original, *at) ? given : kept).push_back(event);
+	}
+	for (auto const &event : theirs)
+	{
+		auto const *at{read_at(event)};
+		(at != nullptr && plan_gap_of(Original, *at) < plan_gap_of(Created, *at) ? kept : given).push_back(event);
+	}
+	own = std::move(kept);
+	theirs = std::move(given);
+}
+
+} // namespace
+
 void editor_mode::signal_split(TTrack &Original, TTrack &Created)
 {
 	// the bound reads went by the cells they read already, as the split took them; one not bound has no event to tell where it is read
-	auto const waiting = [](TTrack &Track) {
-		for (auto const index : {1, 2})
-			for (auto const &event : editor_track::events(Track, index))
-				if (false == event.first.empty() && event.second == nullptr)
-					return true;
-		return false;
-	};
-	if (false == waiting(Original) && false == waiting(Created))
+	if (false == waits_for_event(Original) && false == waits_for_event(Created))
 		return;
 	if (m_signal.templates.empty())
 		signal_scan(false);
-	std::unordered_map<std::string, glm::dvec3> standing;
+	std::unordered_map<std::string, glm::dvec3, transparent_string_hash, std::equal_to<>> standing;
 	for (auto const &signal : signal_standing_now())
 		if (false == signal.read.empty())
-			standing.emplace(ToLower(signal.read), signal.include.location);
-	auto const gap = [](TTrack const &Piece, glm::dvec3 const &Point) { return geometry::plan_distance(editor_track::point_at(Piece, editor_track::nearest_parameter(Piece, Point)), Point); };
+			standing.try_emplace(ToLower(signal.read), signal.include.location);
 	for (auto const index : {1, 2})
-	{
-		auto &own{editor_track::events(Original, index)};
-		auto &theirs{editor_track::events(Created, index)};
-		std::vector<std::pair<std::string, basic_event *>> kept;
-		std::vector<std::pair<std::string, basic_event *>> given;
-		auto const read_at = [&](std::pair<std::string, basic_event *> const &Event) -> glm::dvec3 const * {
-			if (Event.first.empty() || Event.second != nullptr)
-				return nullptr;
-			auto const found{standing.find(ToLower(Event.first))};
-			return found != standing.end() ? &found->second : nullptr;
-		};
-		for (auto const &event : own)
-		{
-			auto const *at{read_at(event)};
-			(at != nullptr && gap(Created, *at) < gap(Original, *at) ? given : kept).push_back(event);
-		}
-		for (auto const &event : theirs)
-		{
-			auto const *at{read_at(event)};
-			(at != nullptr && gap(Original, *at) < gap(Created, *at) ? kept : given).push_back(event);
-		}
-		own = std::move(kept);
-		theirs = std::move(given);
-	}
+		share_reads(Original, Created, index, standing);
 }
 
 int editor_mode::signal_read_list(signal_standing const &Standing, TTrack const &Track, int const Path) const
@@ -2114,8 +2304,7 @@ bool editor_mode::signal_read_set(signal_standing const &Standing, std::vector<s
 	auto const instance{Standing.include.instance};
 	auto const name{Standing.name};
 	auto const read{ToLower(Standing.read)};
-	auto const same{Reads.size() == Standing.reads.size() && std::all_of(Reads.begin(), Reads.end(), [&](auto const &Read) { return std::find(Standing.reads.begin(), Standing.reads.end(), Read) != Standing.reads.end(); })};
-	if (same)
+	if (auto const same{Reads.size() == Standing.reads.size() && std::ranges::all_of(Reads, [&](auto const &Read) { return std::ranges::find(Standing.reads, Read) != Standing.reads.end(); })}; same)
 	{
 		tool.status = format(STR_C("Signal %s is read so already"), name.c_str());
 		return false;
@@ -2125,10 +2314,9 @@ bool editor_mode::signal_read_set(signal_standing const &Standing, std::vector<s
 	std::string where;
 	for (auto const &[track, list] : Reads)
 	{
-		if (std::none_of(states.begin(), states.end(), [&](auto const &State) { return State.first == track; }))
+		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == track; }))
 			states.emplace_back(track, editor_track::capture(*track));
-		auto &events{editor_track::events(*track, list)};
-		if (std::none_of(events.begin(), events.end(), [&](auto const &Event) { return ToLower(Event.first) == read; }))
+		if (auto &events{editor_track::events(*track, list)}; std::ranges::none_of(events, [&](auto const &Event) { return ToLower(Event.first) == read; }))
 			events.emplace_back(read, nullptr);
 		std::string missing;
 		editor_track::bind_events(*track, missing);
@@ -2157,7 +2345,7 @@ bool editor_mode::signal_read_pick(TTrack &Track, int const Path, bool const Add
 	auto reads{standing->reads};
 	if (false == Add)
 		reads = {read};
-	else if (auto const found{std::find(reads.begin(), reads.end(), read)}; found != reads.end())
+	else if (auto const found{std::ranges::find(reads, read)}; found != reads.end())
 		reads.erase(found);
 	else
 		reads.push_back(read);
@@ -2170,64 +2358,110 @@ std::string editor_mode::signal_read_label(TTrack const &Track, int const Path, 
 	if (standing == nullptr)
 		return {};
 	auto const list{signal_read_list(*standing, Track, Path)};
-	auto const there{std::any_of(standing->reads.begin(), standing->reads.end(), [&](auto const &Read) { return Read.first == &Track && Read.second == list; })};
+	auto const there{std::ranges::any_of(standing->reads, [&](auto const &Read) { return Read.first == &Track && Read.second == list; })};
 	if (Add)
 		return format(there ? STR_C("Click: %s no more read by %s of %s") : STR_C("Click: %s read by %s of %s too"), standing->name.c_str(), editor_track::event_keyword(list), name_of(Track).c_str());
 	return format(STR_C("Click: %s read by %s of %s only. Shift+click: one read more or less, Esc: done"), standing->name.c_str(), editor_track::event_keyword(list), name_of(Track).c_str());
 }
 
+namespace
+{
+
+using text_set = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
+
+// an event or a circuit of the track
+bool carries_records(TTrack &Track)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto const &[event, target] : editor_track::events(Track, list))
+			if (false == event.empty())
+				return true;
+	return false == Track.Isolated.empty();
+}
+
+// the events on the tracks of the scenery, in small letters
+text_set events_on_tracks()
+{
+	text_set carried;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		for (int list = 0; list < 6; ++list)
+			for (auto const &[event, target] : editor_track::events(*track, list))
+				carried.insert(ToLower(event));
+	}
+	return carried;
+}
+
+// the circuits of the tracks, in small letters
+text_set circuits_on(std::span<TTrack *const> const Tracks)
+{
+	text_set circuits;
+	for (auto const *track : Tracks)
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		for (auto const *isolated : track->Isolated)
+			if (isolated != nullptr)
+				circuits.insert(ToLower(isolated->asName));
+	}
+	return circuits;
+}
+
+// the events of the deleted track no other one carries, each with the list it was on
+std::vector<std::pair<std::string, int>> events_lost(TTrack &Track, text_set const &Carried)
+{
+	std::vector<std::pair<std::string, int>> events;
+	for (int list = 0; list < 6; ++list)
+		for (auto const &[label, event] : editor_track::events(Track, list))
+		{
+			auto const name{ToLower(label)};
+			if (false == name.empty() && false == Carried.contains(name) && std::ranges::none_of(events, [&](auto const &Event) { return Event.first == name; }))
+				events.emplace_back(name, list);
+		}
+	return events;
+}
+
+// its circuits none of the tracks kept has
+std::vector<std::string> circuits_lost(TTrack const &Track, text_set const &Kept)
+{
+	std::vector<std::string> circuits;
+	for (auto const *isolated : Track.Isolated)
+		if (isolated != nullptr && false == Kept.contains(ToLower(isolated->asName)))
+			circuits.push_back(isolated->asName);
+	return circuits;
+}
+
+} // namespace
+
 void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::vector<TTrack *> const &Kept)
 {
-	auto const carries = [](TTrack &Track) {
-		for (int list = 0; list < 6; ++list)
-			for (auto const &event : editor_track::events(Track, list))
-				if (false == event.first.empty())
-					return true;
-		return false == Track.Isolated.empty();
-	};
 	// a record of a track removed again, after an undo brought it back, is the step's to make anew
-	m_orphans.erase(std::remove_if(m_orphans.begin(), m_orphans.end(), [&](orphan_record const &Record) { return std::find(Removed.begin(), Removed.end(), Record.track) != Removed.end(); }), m_orphans.end());
+	std::erase_if(m_orphans, [&](orphan_record const &Record) { return std::ranges::find(Removed, Record.track) != Removed.end(); });
 	// a track which took the circuits over, removed by the step, leaves them to what the step made
 	for (auto &record : m_orphans)
-		if (std::any_of(record.given.begin(), record.given.end(), [&](TTrack const *Track) { return std::find(Removed.begin(), Removed.end(), Track) != Removed.end(); }))
+		if (std::ranges::any_of(record.given, [&](TTrack const *Track) { return std::ranges::find(Removed, Track) != Removed.end(); }))
 		{
 			record.circuits.clear();
 			record.given.clear();
 		}
 	std::vector<TTrack *> gone;
 	for (auto *track : Removed)
-		if (track != nullptr && track->m_editorremoved && false == track->m_paths.empty() && carries(*track))
+		if (track != nullptr && track->m_editorremoved && false == track->m_paths.empty() && carries_records(*track))
 			gone.push_back(track);
 	if (gone.empty())
 		return;
 	// what the step moved onto the tracks left isn't lost
-	std::unordered_set<std::string> carried;
-	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved)
-			for (int list = 0; list < 6; ++list)
-				for (auto const &event : editor_track::events(*track, list))
-					carried.insert(ToLower(event.first));
-	std::unordered_set<std::string> circuits;
-	for (auto *track : Kept)
-		if (track != nullptr && false == track->m_editorremoved)
-			for (auto const *isolated : track->Isolated)
-				if (isolated != nullptr)
-					circuits.insert(ToLower(isolated->asName));
+	auto const carried{events_on_tracks()};
+	auto const circuits{circuits_on(Kept)};
 	for (auto *track : gone)
 	{
 		orphan_record record;
 		record.track = track;
 		record.fresh = true;
-		for (int list = 0; list < 6; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-			{
-				auto const name{ToLower(event.first)};
-				if (false == name.empty() && carried.count(name) == 0 && std::none_of(record.events.begin(), record.events.end(), [&](auto const &Event) { return Event.first == name; }))
-					record.events.emplace_back(name, list);
-			}
-		for (auto const *isolated : track->Isolated)
-			if (isolated != nullptr && circuits.count(ToLower(isolated->asName)) == 0)
-				record.circuits.push_back(isolated->asName);
+		record.events = events_lost(*track, carried);
+		record.circuits = circuits_lost(*track, circuits);
 		if (record.events.empty() && record.circuits.empty())
 			continue;
 		m_orphans.push_back(std::move(record));
@@ -2236,50 +2470,234 @@ void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::ve
 		m_orphans.erase(m_orphans.begin(), m_orphans.begin() + static_cast<std::ptrdiff_t>(m_orphans.size() - kOrphanRecords));
 }
 
-void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::vector<TTrack *> const &Changed)
+// what a step takes over from the tracks deleted, and what of theirs is left
+struct editor_mode::orphan_takeover
 {
-	// a record waits while its track stays deleted, so the step laying another one in its place, undone and laid again, gets it again
-	if (std::none_of(m_orphans.begin(), m_orphans.end(), [](orphan_record const &Record) { return Record.track->m_editorremoved; }))
-		return;
+	struct parts
+	{
+		std::vector<std::string> signals; // whose reads they are, by name
+		std::size_t events{0}; // the others
+		std::vector<std::string> circuits;
+
+		std::string told() const
+		{
+			std::vector<std::string> part;
+			if (false == signals.empty())
+				part.push_back(format(STR_P("the read of signal %s", "the reads of signals %s", static_cast<long long>(signals.size())), listed(signals).c_str()));
+			if (events > 0)
+				part.push_back(format(STR_P("%zu event", "%zu events", static_cast<long long>(events)), events));
+			if (false == circuits.empty())
+				part.push_back(format(STR_P("the track circuit %s", "the track circuits %s", static_cast<long long>(circuits.size())), listed(circuits).c_str()));
+			return listed(part);
+		}
+	};
+
+	std::vector<TTrack *> candidates; // the tracks which may take something
+	text_set carried; // the events on the tracks
+	std::vector<signal_standing> signals;
+	std::unordered_map<std::string, signal_standing const *, transparent_string_hash, std::equal_to<>> readers; // of the signals, by the events
+	bool known{false}; // the signals were looked for
+	parts taken;
+	parts left;
+};
+
+namespace
+{
+
+// the tracks of a step which can take something over
+std::vector<TTrack *> tracks_taking(std::span<TTrack *const> const Created, std::span<TTrack *const> const Changed)
+{
 	std::vector<TTrack *> candidates;
 	for (auto const *tracks : {&Created, &Changed})
 		for (auto *track : *tracks)
 			if (track != nullptr && false == track->m_editorremoved && false == track->m_paths.empty() && track->Dynamics.empty() && editor_track::is_supported(*track) &&
-			    std::find(candidates.begin(), candidates.end(), track) == candidates.end())
+			    std::ranges::find(candidates, track) == candidates.end())
 				candidates.push_back(track);
-	if (candidates.empty() && std::none_of(m_orphans.begin(), m_orphans.end(), [](orphan_record const &Record) { return Record.fresh; }))
-		return;
-	std::unordered_set<std::string> carried;
-	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved)
-			for (int list = 0; list < 6; ++list)
-				for (auto const &event : editor_track::events(*track, list))
-					carried.insert(ToLower(event.first));
+	return candidates;
+}
+
+struct axis_place
+{
+	TTrack *track{nullptr};
+	int path{0};
+	double parameter{0.0};
+};
+
+// where a track laid in the place of a deleted one runs by the point of its axis, along Forward or against it; no track if none does
+axis_place place_of_orphan(std::span<TTrack *const> const Candidates, glm::dvec3 const &Anchor, glm::dvec2 const &Forward)
+{
+	axis_place best;
+	auto nearest{kOrphanReach};
+	for (auto *track : Candidates)
+	{
+		int path{0};
+		double parameter{0.0};
+		auto const gap{plan_gap(*track, Anchor, path, parameter)};
+		if (gap <= nearest && std::abs(glm::dot(forward_at(*track, path, parameter), Forward)) > 0.9)
+		{
+			nearest = gap;
+			best = {track, path, parameter};
+		}
+	}
+	return best;
+}
+
+// the track is in these circuits, in this order
+bool in_circuits(TTrack const &Track, std::span<std::string const> const Circuits)
+{
+	return Track.Isolated.size() == Circuits.size() && std::ranges::equal(Circuits, Track.Isolated, [](std::string const &Name, TIsolated const *Isolated) { return Isolated != nullptr && ToLower(Isolated->asName) == ToLower(Name); });
+}
+
+// at least a half of the track lies on the axes of the old one
+bool lies_along(TTrack const &Track, TTrack const &Old)
+{
+	std::size_t on{0};
+	std::size_t all{0};
+	for (auto const &path : Track.m_paths)
+	{
+		bezier const curve{path};
+		for (int k = 0; k <= 32; ++k)
+		{
+			int old_path{0};
+			double old_parameter{0.0};
+			++all;
+			if (plan_gap(Old, curve.point(k / 32.0), old_path, old_parameter) <= kOrphanReach)
+				++on;
+		}
+	}
+	return all > 0 && on * 2 >= all;
+}
+
+} // namespace
+
+editor_mode::signal_standing const *editor_mode::orphan_reader(orphan_takeover &Takeover, std::string const &Name)
+{
 	// not the signals standing as last listed, nor the templates once found: the step taken may hold one of them; looked for once an event
 	// waits
-	std::vector<signal_standing> signals;
-	std::unordered_map<std::string, signal_standing const *> readers;
-	auto known{false};
-	auto const reader_of = [&](std::string const &Name) -> signal_standing const * {
-		if (false == known)
+	if (false == Takeover.known)
+	{
+		Takeover.known = true;
+		if (m_signal.templates.empty())
+			signal_scan(false);
+		Takeover.signals = signal_standing_now();
+		for (auto const &standing : Takeover.signals)
+			if (false == standing.read.empty())
+				Takeover.readers.try_emplace(ToLower(standing.read), &standing);
+	}
+	auto const found{Takeover.readers.find(Name)};
+	return found != Takeover.readers.end() ? found->second : nullptr;
+}
+
+int editor_mode::orphan_read_list(signal_standing const &Standing, TTrack &Best, int const Path, int const List, int const Target) const
+{
+	auto const &location{Standing.include.location};
+	auto const axis{bezier{Best.m_paths[Path]}.point(nearest_on(Best, Path, location))};
+	auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(Standing.include.yaw))) >= 0.0 ? 1 : -1};
+	if (signal_spot spot; signal_drop_at(Standing, Best, Path, location, side, spot))
+		return spot.list + (List >= 3 ? 3 : 0);
+	return Target;
+}
+
+bool editor_mode::orphan_event_taken(orphan_takeover &Takeover, TTrack const &Old, std::string const &Name, int const List, signal_standing const *Standing) const
+{
+	// the place on the old axis: by the signal reading it, else the middle of the track
+	int old_path{0};
+	double old_parameter{0.5};
+	auto const by_signal{Standing != nullptr && plan_gap(Old, Standing->include.location, old_path, old_parameter) <= kSignalReach};
+	if (false == by_signal)
+	{
+		old_path = 0;
+		old_parameter = 0.5;
+	}
+	auto const anchor{bezier{Old.m_paths[old_path]}.point(old_parameter)};
+	auto const old_forward{forward_at(Old, old_path, old_parameter)};
+	auto const best{place_of_orphan(Takeover.candidates, anchor, old_forward)};
+	if (best.track == nullptr)
+		return false;
+	// laid the other way round, the trains running towards its end read it at its start
+	auto const reversed{glm::dot(forward_at(*best.track, best.path, best.parameter), old_forward) < 0.0};
+	auto target{List};
+	if (reversed && List % 3 != 0)
+		target += List % 3 == 1 ? 1 : -1;
+	if (by_signal)
+		target = orphan_read_list(*Standing, *best.track, best.path, List, target);
+	editor_track::events(*best.track, target).emplace_back(Name, nullptr);
+	std::string missing;
+	editor_track::bind_events(*best.track, missing);
+	best.track->mark_dirty();
+	Takeover.carried.insert(Name);
+	return true;
+}
+
+void editor_mode::orphan_events_taken(orphan_takeover &Takeover, orphan_record const &Record)
+{
+	for (auto const &[name, list] : Record.events)
+	{
+		if (Takeover.carried.contains(name))
+			continue;
+		auto const *standing{orphan_reader(Takeover, name)};
+		// an event no longer there, of a signal taken away, stays off the tracks
+		auto const got{false == Takeover.candidates.empty() && simulation::Events.FindEvent(name) != nullptr && orphan_event_taken(Takeover, *Record.track, name, list, standing)};
+		if (got)
 		{
-			known = true;
-			if (m_signal.templates.empty())
-				signal_scan(false);
-			signals = signal_standing_now();
-			for (auto const &standing : signals)
-				if (false == standing.read.empty())
-					readers.emplace(ToLower(standing.read), &standing);
+			if (standing != nullptr)
+				Takeover.taken.signals.push_back(standing->name);
+			else
+				++Takeover.taken.events;
 		}
-		auto const found{readers.find(Name)};
-		return found != readers.end() ? found->second : nullptr;
-	};
-	std::vector<std::string> taken;
-	std::vector<std::string> left;
-	std::size_t taken_events{0};
-	std::size_t left_events{0};
-	std::vector<std::string> taken_circuits;
-	std::vector<std::string> left_circuits;
+		else if (Record.fresh)
+		{
+			if (standing != nullptr)
+				Takeover.left.signals.push_back(standing->name);
+			else
+				++Takeover.left.events;
+		}
+	}
+}
+
+void editor_mode::orphan_circuits_taken(orphan_takeover &Takeover, orphan_record &Record, std::vector<TTrack *> const &Created)
+{
+	auto got{false};
+	// a track lying in the place of the old one for the most part: a new one, in the circuit of the track it was made from,
+	// or one without a circuit
+	for (auto *track : Takeover.candidates)
+	{
+		if (auto const made{std::ranges::find(Created, track) != Created.end()}; (false == made && false == track->Isolated.empty()) || false == plan_overlaps(*track, *Record.track, 2.0))
+			continue;
+		if (in_circuits(*track, Record.circuits) || false == lies_along(*track, *Record.track))
+			continue;
+		editor_track::isolated(*track, Record.circuits);
+		if (std::ranges::find(Record.given, track) == Record.given.end())
+			Record.given.push_back(track);
+		got = true;
+	}
+	if (got)
+		Takeover.taken.circuits.insert(Takeover.taken.circuits.end(), Record.circuits.begin(), Record.circuits.end());
+	else if (Record.fresh)
+		Takeover.left.circuits.insert(Takeover.left.circuits.end(), Record.circuits.begin(), Record.circuits.end());
+}
+
+std::string editor_mode::orphans_note(orphan_takeover const &Takeover, std::size_t const Deleted)
+{
+	std::string note;
+	if (auto const got{Takeover.taken.told()}; false == got.empty())
+		note = format(STR_C("Taken over from the deleted track: %s"), got.c_str());
+	if (auto const lost{Takeover.left.told()}; false == lost.empty())
+		note += (note.empty() ? "" : "\n") +
+		        format(STR_P("The deleted track carried %s: a track laid in its place takes it over, Ctrl+Z brings it back", "The deleted tracks carried %s: tracks laid in their place take it over, Ctrl+Z brings them back", static_cast<long long>(std::max<std::size_t>(Deleted, 1))), lost.c_str());
+	return note;
+}
+
+void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::vector<TTrack *> const &Changed)
+{
+	// a record waits while its track stays deleted, so the step laying another one in its place, undone and laid again, gets it again
+	if (std::ranges::none_of(m_orphans, [](orphan_record const &Record) { return Record.track->m_editorremoved; }))
+		return;
+	orphan_takeover takeover;
+	takeover.candidates = tracks_taking(Created, Changed);
+	if (takeover.candidates.empty() && std::ranges::none_of(m_orphans, [](orphan_record const &Record) { return Record.fresh; }))
+		return;
+	takeover.carried = events_on_tracks();
 	std::size_t deleted{0};
 	for (auto &record : m_orphans)
 	{
@@ -2288,141 +2706,15 @@ void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::v
 			record.fresh = false;
 			continue;
 		}
-		if (candidates.empty() && false == record.fresh)
+		if (takeover.candidates.empty() && false == record.fresh)
 			continue;
-		auto const &old{*record.track};
 		deleted += record.fresh ? 1 : 0;
-		for (auto const &[name, list] : record.events)
-		{
-			if (carried.count(name) > 0)
-				continue;
-			auto const *standing{reader_of(name)};
-			auto got{false};
-			// an event no longer there, of a signal taken away, stays off the tracks
-			if (false == candidates.empty() && simulation::Events.FindEvent(name) != nullptr)
-			{
-				// the place on the old axis: by the signal reading it, else the middle of the track
-				int old_path{0};
-				double old_parameter{0.5};
-				auto const by_signal{standing != nullptr && plan_gap(old, standing->include.location, old_path, old_parameter) <= kSignalReach};
-				if (false == by_signal)
-				{
-					old_path = 0;
-					old_parameter = 0.5;
-				}
-				auto const anchor{bezier{old.m_paths[old_path]}.point(old_parameter)};
-				auto const old_forward{forward_at(old, old_path, old_parameter)};
-				TTrack *best{nullptr};
-				int best_path{0};
-				double best_parameter{0.0};
-				auto nearest{kOrphanReach};
-				for (auto *track : candidates)
-				{
-					int path{0};
-					double parameter{0.0};
-					auto const gap{plan_gap(*track, anchor, path, parameter)};
-					if (gap <= nearest && std::abs(glm::dot(forward_at(*track, path, parameter), old_forward)) > 0.9)
-					{
-						nearest = gap;
-						best = track;
-						best_path = path;
-						best_parameter = parameter;
-					}
-				}
-				if (best != nullptr)
-				{
-					// laid the other way round, the trains running towards its end read it at its start
-					auto const reversed{glm::dot(forward_at(*best, best_path, best_parameter), old_forward) < 0.0};
-					auto target{reversed && list % 3 != 0 ? list + (list % 3 == 1 ? 1 : -1) : list};
-					if (by_signal)
-					{
-						auto const &location{standing->include.location};
-						auto const axis{bezier{best->m_paths[best_path]}.point(nearest_on(*best, best_path, location))};
-						auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(standing->include.yaw))) >= 0.0 ? 1 : -1};
-						signal_spot spot;
-						if (signal_drop_at(*standing, *best, best_path, location, side, spot))
-							target = spot.list + (list >= 3 ? 3 : 0);
-					}
-					editor_track::events(*best, target).emplace_back(name, nullptr);
-					std::string missing;
-					editor_track::bind_events(*best, missing);
-					best->mark_dirty();
-					carried.insert(name);
-					got = true;
-				}
-			}
-			if (got)
-			{
-				if (standing != nullptr)
-					taken.push_back(standing->name);
-				else
-					++taken_events;
-			}
-			else if (record.fresh)
-			{
-				if (standing != nullptr)
-					left.push_back(standing->name);
-				else
-					++left_events;
-			}
-		}
-		if (false == record.circuits.empty() && std::all_of(record.given.begin(), record.given.end(), [](TTrack const *Track) { return Track->m_editorremoved; }))
-		{
-			auto got{false};
-			// a track lying in the place of the old one for the most part: a new one, in the circuit of the track it was made from,
-			// or one without a circuit
-			for (auto *track : candidates)
-			{
-				auto const made{std::find(Created.begin(), Created.end(), track) != Created.end()};
-				if ((false == made && false == track->Isolated.empty()) || false == plan_overlaps(*track, old, 2.0))
-					continue;
-				auto const same{track->Isolated.size() == record.circuits.size() && std::equal(record.circuits.begin(), record.circuits.end(), track->Isolated.begin(), [](std::string const &Name, TIsolated const *Isolated) { return Isolated != nullptr && ToLower(Isolated->asName) == ToLower(Name); })};
-				if (same)
-					continue;
-				std::size_t on{0};
-				std::size_t all{0};
-				for (auto const &path : track->m_paths)
-				{
-					bezier const curve{path};
-					for (int k = 0; k <= 32; ++k)
-					{
-						int old_path{0};
-						double old_parameter{0.0};
-						++all;
-						if (plan_gap(old, curve.point(k / 32.0), old_path, old_parameter) <= kOrphanReach)
-							++on;
-					}
-				}
-				if (all == 0 || on * 2 < all)
-					continue;
-				editor_track::isolated(*track, record.circuits);
-				if (std::find(record.given.begin(), record.given.end(), track) == record.given.end())
-					record.given.push_back(track);
-				got = true;
-			}
-			if (got)
-				taken_circuits.insert(taken_circuits.end(), record.circuits.begin(), record.circuits.end());
-			else if (record.fresh)
-				left_circuits.insert(left_circuits.end(), record.circuits.begin(), record.circuits.end());
-		}
+		orphan_events_taken(takeover, record);
+		if (false == record.circuits.empty() && std::ranges::all_of(record.given, [](TTrack const *Track) { return Track->m_editorremoved; }))
+			orphan_circuits_taken(takeover, record, Created);
 		record.fresh = false;
 	}
-	auto const parts = [](std::vector<std::string> const &Signals, std::size_t const Events, std::vector<std::string> const &Circuits) {
-		std::vector<std::string> part;
-		if (false == Signals.empty())
-			part.push_back(format(STR_P("the read of signal %s", "the reads of signals %s", static_cast<long long>(Signals.size())), listed(Signals).c_str()));
-		if (Events > 0)
-			part.push_back(format(STR_P("%zu event", "%zu events", static_cast<long long>(Events)), Events));
-		if (false == Circuits.empty())
-			part.push_back(format(STR_P("the track circuit %s", "the track circuits %s", static_cast<long long>(Circuits.size())), listed(Circuits).c_str()));
-		return listed(part);
-	};
-	std::string note;
-	if (auto const got{parts(taken, taken_events, taken_circuits)}; false == got.empty())
-		note = format(STR_C("Taken over from the deleted track: %s"), got.c_str());
-	if (auto const lost{parts(left, left_events, left_circuits)}; false == lost.empty())
-		note += (note.empty() ? "" : "\n") +
-		        format(STR_P("The deleted track carried %s: a track laid in its place takes it over, Ctrl+Z brings it back", "The deleted tracks carried %s: tracks laid in their place take it over, Ctrl+Z brings them back", static_cast<long long>(std::max<std::size_t>(deleted, 1))), lost.c_str());
+	auto const note{orphans_note(takeover, deleted)};
 	if (false == note.empty())
 		m_orphan_note += (m_orphan_note.empty() ? "" : "\n") + note;
 }
@@ -2440,10 +2732,9 @@ std::size_t editor_mode::signal_reattach(std::vector<scene::instance_handle> con
 		signal_spot spot;
 		if (false == signal_standing_spot(*standing, spot) || spot.reader == nullptr || false == spot.reader->Dynamics.empty())
 			continue;
-		if (std::none_of(states.begin(), states.end(), [&](auto const &State) { return State.first == spot.reader; }))
+		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == spot.reader; }))
 			states.emplace_back(spot.reader, editor_track::capture(*spot.reader));
-		auto &events{editor_track::events(*spot.reader, spot.reader_list)};
-		if (std::none_of(events.begin(), events.end(), [&](auto const &Event) { return ToLower(Event.first) == ToLower(standing->read); }))
+		if (auto &events{editor_track::events(*spot.reader, spot.reader_list)}; std::ranges::none_of(events, [&](auto const &Event) { return ToLower(Event.first) == ToLower(standing->read); }))
 			events.emplace_back(ToLower(standing->read), nullptr);
 		std::string missing;
 		editor_track::bind_events(*spot.reader, missing);
@@ -2499,25 +2790,42 @@ bool editor_mode::signal_delete(scene::instance_handle const Instance)
 	return true;
 }
 
-void editor_mode::signal_renamed(std::string const &Before, std::string const &After, EditorSnapshot &Snapshot)
+namespace
+{
+
+// the track has an event of the name in small letters
+bool has_event(TTrack &Track, std::string_view const Name)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto const &[label, event] : editor_track::events(Track, list))
+			if (ToLower(label) == Name)
+				return true;
+	return false;
+}
+
+// its events of the name in small letters called After, to be bound anew
+void rename_events(TTrack &Track, std::string_view const Name, std::string const &After)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto &event : editor_track::events(Track, list))
+			if (ToLower(event.first) == Name)
+				event = {ToLower(After), nullptr};
+}
+
+} // namespace
+
+void editor_mode::signal_renamed(std::string const &Before, std::string const &After, EditorSnapshot &Snapshot) const
 {
 	auto const name{ToLower(Before)};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
-		bool carries{false};
-		for (int list = 0; list < 6 && false == carries; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-				carries = carries || ToLower(event.first) == name;
-		if (false == carries)
+		if (false == has_event(*track, name))
 			continue;
-		if (std::none_of(Snapshot.tracks.begin(), Snapshot.tracks.end(), [&](auto const &State) { return State.first == track; }))
+		if (std::ranges::none_of(Snapshot.tracks, [&](auto const &State) { return State.first == track; }))
 			Snapshot.tracks.emplace_back(track, editor_track::capture(*track));
-		for (int list = 0; list < 6; ++list)
-			for (auto &event : editor_track::events(*track, list))
-				if (ToLower(event.first) == name)
-					event = {ToLower(After), nullptr};
+		rename_events(*track, name, After);
 		std::string missing;
 		editor_track::bind_events(*track, missing);
 		track->mark_dirty();
@@ -2600,11 +2908,26 @@ bool editor_mode::standing_signals(std::vector<standing_signal> &Signals, bool c
 		std::vector<std::string> values;
 		auto const *item{signal_template_of(standing.include.file)};
 		auto const linked{item != nullptr && item->linked && editor_includes::parse_directive(scene::Layers.directive(standing.include.instance), file, values) && values.size() > 6};
-		Signals.push_back({standing.include.instance, standing.name, kKinds[standing.kind], standing.include.location, standing.include.yaw, linked ? values[6] : std::string{}});
+		Signals.emplace_back(standing.include.instance, standing.name, kKinds[standing.kind], standing.include.location, standing.include.yaw, linked ? values[6] : std::string{});
 		auto &signal{Signals.back()};
 		signal.file = standing.include.file;
 		signal.track = standing.track;
-		signal.facing = standing.track == nullptr ? 0 : standing.list % 3 == 2 ? 1 : standing.list % 3 == 1 ? -1 : 0;
+		if (standing.track == nullptr)
+		{
+			signal.facing = 0;
+		}
+		else if (standing.list % 3 == 2)
+		{
+			signal.facing = 1;
+		}
+		else if (standing.list % 3 == 1)
+		{
+			signal.facing = -1;
+		}
+		else
+		{
+			signal.facing = 0;
+		}
 		signal.read = standing.read;
 	}
 	return true;
@@ -2624,8 +2947,8 @@ bool editor_mode::signal_heads(std::vector<signal_head> &Heads, bool const Wait)
 			continue;
 		auto const kind{kind_index(item.kind)};
 		std::vector<std::string> names;
-		for (auto const &aspect : item.aspect_events)
-			names.push_back(aspect.first);
+		for (auto const &[aspect, event] : item.aspect_events)
+			names.push_back(aspect);
 		// a semaphore described with its arms but not its aspects: those its arms give, Sr1 and Sr2 of the first, Sr3 of the second
 		if (names.empty() && item.arms > 0)
 		{
@@ -2651,19 +2974,53 @@ std::string editor_mode::signal_mount(std::string const &Kind, std::string const
 	return index >= 0 && index < static_cast<int>(m_signal.templates.size()) ? m_signal.templates[index].mount : std::string{};
 }
 
-std::size_t editor_mode::signal_batch(signal_changes const &Changes, std::vector<std::pair<TTrack *, editor_track::state>> States, std::vector<TTrack *> Created, std::string &Error)
+// the step of the history the batch makes: the tracks as they were in step, the includes changed with the directives they had, once each
+struct editor_mode::signal_batch_step
 {
-	signal_scan();
-	signal_refresh(true);
-	std::vector<template_item> items;
-	std::vector<std::pair<signal_spot, std::string>> reads;
-	for (auto const &order : Changes.placed)
+	EditorSnapshot step;
+	include_directives directives;
+	std::unordered_set<scene::instance_handle> changed;
+	std::unordered_set<TTrack const *> created; // the tracks made for the batch, in no need of being kept as they were
+
+	void record(scene::instance_handle const Instance, std::string const &Before)
+	{
+		if (changed.insert(Instance).second)
+			directives.emplace_back(Instance, Before);
+	}
+	bool keeps(TTrack const *Track) const
+	{
+		return created.contains(Track) || std::ranges::any_of(step.tracks, [Track](auto const &State) { return State.first == Track; });
+	}
+};
+
+namespace
+{
+
+// the value of the first parameter of the old template having the role, one told by it; empty for none
+std::string value_of_role(include_info &Had, std::string_view const Role, std::vector<std::string> const &Values)
+{
+	for (int old = 1; old <= static_cast<int>(Values.size()); ++old)
+		if (Role != "free" && Role != "text" && Had.parameter(old).role == Role && false == Values[old - 1].empty())
+			return Values[old - 1];
+	return {};
+}
+
+std::string described_value(include_info &Info, int const Id)
+{
+	return Info.parameter(Id).value.empty() ? std::string{"none"} : Info.parameter(Id).value;
+}
+
+} // namespace
+
+void editor_mode::signal_batch_orders(std::vector<signal_order> const &Orders, std::vector<template_item> &Items, signal_read_orders &Reads, std::string &Error) const
+{
+	for (auto const &order : Orders)
 	{
 		auto const *item{signal_template_for(order)};
 		if (item == nullptr)
 		{
 			Error = no_template(order.kind);
-			break;
+			return;
 		}
 		signal_spot spot;
 		if (order.track == nullptr || false == signal_spot_at(*order.track, order.path, order.point, order.point, order.facing, order.side, *item, spot))
@@ -2682,9 +3039,214 @@ std::size_t editor_mode::signal_batch(signal_changes const &Changes, std::vector
 			placing.values["#6"] = signal_plate(order.plate, set_plate_style());
 		if (variant->linked)
 			placing.values["#7"] = order.linked.empty() ? std::string{"none"} : order.linked;
-		items.push_back(std::move(placing));
-		reads.emplace_back(spot, variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, {order.name}));
+		Items.push_back(std::move(placing));
+		Reads.emplace_back(spot, variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, {order.name}));
 	}
+}
+
+void editor_mode::signal_rename_values(signal_template const &Item, signal_rename const &Rename, std::string const &Named, std::vector<std::string> &Values)
+{
+	// a plate picked by hand stays; the drawn one, none, or the texture named like the signal take the new name, in the look
+	// the plate had. A plate of no text asked for is one of a signal left for removal
+	// the station signalling looked the texture up by the end of the name, bpd_tm3 by tm3
+	if (Item.plate && Values.size() > 5 && false == Rename.plate.empty()
+	 && (signal_plate_drawn(Values[5]) || signal_plate_blank(Named, Values[5]) || ToLower(Values[5]) == ToLower(signal_plate_text(Named))))
+		Values[5] = Rename.plate == "0_nothing" ? Rename.plate : signal_plate(Rename.plate, signal_plate_style(Values[5]));
+	if (Item.linked && Values.size() > 6 && false == Rename.linked.empty())
+		Values[6] = Rename.linked;
+}
+
+void editor_mode::signal_batch_indicators(signal_standing const &Standing, std::string_view const Name, signal_batch_step &Batch)
+{
+	for (auto const &mark : Standing.indicators)
+	{
+		auto const had{scene::Layers.directive(mark.instance)};
+		std::string own;
+		std::vector<std::string> placed;
+		if (false == scene::Layers.tracked(mark.instance) || false == scene::Layers.removable(mark.instance) || false == editor_includes::parse_directive(had, own, placed) || placed.empty())
+			continue;
+		placed[0] = Name;
+		Batch.record(mark.instance, had);
+		set_include_directive(mark.instance, editor_includes::compose_directive(own, placed));
+	}
+}
+
+void editor_mode::signal_batch_rename(signal_rename const &Rename, bool const Temporary, signal_batch_step &Batch)
+{
+	auto const *standing{signal_standing_of(Rename.instance)};
+	auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
+	auto const before{scene::Layers.directive(Rename.instance)};
+	std::string file;
+	std::vector<std::string> values;
+	if (item == nullptr || false == editor_includes::parse_directive(before, file, values) || values.empty())
+		return;
+	if (Temporary && ToLower(values[0]) == ToLower(Rename.name))
+		return;
+	auto const read_before{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
+	auto const named{ToLower(values[0])};
+	values[0] = Rename.name + (Temporary ? "~" : "");
+	signal_rename_values(*item, Rename, named, values);
+	auto const read_after{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
+	auto const directive{editor_includes::compose_directive(file, values)};
+	if (directive == before)
+		return;
+	Batch.record(Rename.instance, before);
+	set_include_directive(Rename.instance, directive);
+	if (read_before != read_after)
+		signal_renamed(read_before, read_after, Batch.step);
+	if (false == Temporary)
+		signal_batch_indicators(*standing, Rename.name, Batch);
+}
+
+void editor_mode::signal_batch_values(scene::instance_handle const Instance, std::vector<std::string> const &Values, signal_batch_step &Batch)
+{
+	auto const before{scene::Layers.directive(Instance)};
+	std::string file;
+	if (std::vector<std::string> standing; false == editor_includes::parse_directive(before, file, standing))
+		return;
+	if (auto const directive{editor_includes::compose_directive(file, Values)}; directive != before)
+	{
+		Batch.record(Instance, before);
+		set_include_directive(Instance, directive);
+	}
+}
+
+std::vector<std::string> editor_mode::signal_values_for(signal_template const &Item, signal_template const &Variant, std::vector<std::string> const &Values, bool const Stood, signal_spot const &Spot) const
+{
+	include_info had;
+	include_info info;
+	std::string missing;
+	editor_includes::load(Item.file, had, missing);
+	editor_includes::load(Variant.file, info, missing);
+	std::vector<std::string> after(std::max(Variant.parameters, 1));
+	for (int id = 1; id <= static_cast<int>(after.size()); ++id)
+	{
+		auto &value{after[id - 1]};
+		auto const role{info.parameter(id).role};
+		value = value_of_role(had, role, Values);
+		if (id == 7 && Variant.linked)
+			value = Item.linked && Values.size() > 6 ? Values[6] : std::string{"none"};
+		if (value.empty() && id == 6 && Variant.plate)
+			value = signal_plate(signal_plate_text(Values[0]), set_plate_style());
+		if (value.empty())
+			value = described_value(info, id);
+		// as raised over where the template stands by default as it was over where the one it had does
+		if (role == "pos.y" && Stood)
+			value = editor_includes::number(std::atof(value.c_str()) + signal_default_change(Item, Variant, Spot.axis, Spot.position));
+	}
+	return after;
+}
+
+void editor_mode::signal_batch_file(scene::instance_handle const Instance, std::string const &Wanted, signal_batch_step &Batch)
+{
+	auto const *standing{signal_standing_of(Instance)};
+	auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
+	auto const *chosen{signal_template_of(Wanted)};
+	auto const before{scene::Layers.directive(Instance)};
+	std::string file;
+	std::vector<std::string> values;
+	if (item == nullptr || chosen == nullptr || chosen->kind != item->kind || false == editor_includes::parse_directive(before, file, values) || values.empty())
+		return;
+	signal_spot spot;
+	auto const stood{signal_standing_spot(*standing, spot)};
+	auto const *variant{stood ? signal_template_of(signal_variant(*chosen, spot)) : chosen};
+	if (variant == nullptr)
+		variant = chosen;
+	if (variant->file == item->file)
+		return;
+	auto const after{signal_values_for(*item, *variant, values, stood, spot)};
+	auto const read_before{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
+	auto const read_after{variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, after)};
+	Batch.record(Instance, before);
+	set_include_directive(Instance, editor_includes::compose_directive(variant->file, after));
+	if (false == read_before.empty() && false == read_after.empty() && ToLower(read_before) != ToLower(read_after))
+		signal_renamed(read_before, read_after, Batch.step);
+}
+
+void editor_mode::signal_batch_detach(scene::instance_handle const Instance, signal_template const &Item, signal_batch_step &Batch) const
+{
+	std::string file;
+	std::vector<std::string> values;
+	if (Item.read.empty() || false == editor_includes::parse_directive(scene::Layers.directive(Instance), file, values))
+		return;
+	track_states states;
+	signal_detach_events(editor_includes::substitute(Item.read, values), states);
+	for (auto &state : states)
+		if (false == Batch.keeps(state.first))
+			Batch.step.tracks.push_back(std::move(state));
+}
+
+void editor_mode::signal_batch_remove(scene::instance_handle const Instance, signal_batch_step &Batch, std::vector<scene::instance_handle> &Removed) const
+{
+	if (false == scene::Layers.tracked(Instance) || false == scene::Layers.removable(Instance) || scene::Layers.instance(Instance).removed)
+		return;
+	auto const *standing{signal_standing_of(Instance)};
+	if (auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr}; item != nullptr)
+		signal_batch_detach(Instance, *item, Batch);
+	scene::Layers.removed(Instance, true);
+	Removed.push_back(Instance);
+	if (standing != nullptr)
+		for (auto const &mark : standing->indicators)
+			if (scene::Layers.tracked(mark.instance) && scene::Layers.removable(mark.instance) && false == scene::Layers.instance(mark.instance).removed)
+			{
+				scene::Layers.removed(mark.instance, true);
+				Removed.push_back(mark.instance);
+			}
+}
+
+std::vector<scene::instance_handle> editor_mode::signal_batch_place(std::vector<template_item> const &Items, signal_read_orders &Reads, std::string &Error)
+{
+	std::vector<scene::instance_handle> instances;
+	if (Error.empty() && false == Items.empty())
+	{
+		if (place_templates(Items, Error, output_layer("srk")) == 0)
+			Reads.clear();
+		else
+		{
+			auto placed{std::move(m_history.back())};
+			m_history.pop_back();
+			instances = std::move(placed.instances);
+		}
+	}
+	else
+		Reads.clear();
+	return instances;
+}
+
+void editor_mode::signal_batch_read(signal_spot const &Spot, std::string const &Read, signal_batch_step &Batch)
+{
+	if (Read.empty() || false == Spot.reader->Dynamics.empty() || false == scene::Layers.editable(Spot.reader))
+		return;
+	if (false == Batch.keeps(Spot.reader))
+		Batch.step.tracks.emplace_back(Spot.reader, editor_track::capture(*Spot.reader));
+	editor_track::events(*Spot.reader, Spot.reader_list).emplace_back(ToLower(Read), nullptr);
+	std::string missing;
+	editor_track::bind_events(*Spot.reader, missing);
+	Spot.reader->mark_dirty();
+}
+
+void editor_mode::signal_batch_push(signal_batch_step &Batch, std::vector<scene::instance_handle> const &Instances, std::vector<TTrack *> Created)
+{
+	if (Batch.step.tracks.empty() && Created.empty())
+	{
+		EditorSnapshot only;
+		auto const *file{scene::Layers.instance(Batch.directives.empty() ? Instances.front() : Batch.directives.front().first).file};
+		only.node_name = file != nullptr ? *file : std::string{};
+		trim_history();
+		m_history.push_back(std::move(only));
+		g_redo.clear();
+	}
+	else
+		push_track_snapshot(std::move(Batch.step.tracks), std::move(Created));
+}
+
+std::size_t editor_mode::signal_batch(signal_changes const &Changes, std::vector<std::pair<TTrack *, editor_track::state>> States, std::vector<TTrack *> Created, std::string &Error)
+{
+	signal_scan();
+	signal_refresh(true);
+	std::vector<template_item> items;
+	signal_read_orders reads;
+	signal_batch_orders(Changes.placed, items, reads, Error);
 	if (false == Error.empty())
 	{
 		// nothing changed but the tracks cut for them, a step of undo
@@ -2694,191 +3256,30 @@ std::size_t editor_mode::signal_batch(signal_changes const &Changes, std::vector
 	}
 	// the names passed round among the signals go through ones of their own first, or a read event renamed would be renamed again
 	items.insert(items.end(), Changes.others.begin(), Changes.others.end());
-	EditorSnapshot step;
-	step.tracks = std::move(States);
-	std::vector<std::pair<scene::instance_handle, std::string>> directives;
-	std::unordered_set<scene::instance_handle> changed;
-	auto const record = [&](scene::instance_handle const Instance, std::string const &Before) {
-		if (changed.insert(Instance).second)
-			directives.emplace_back(Instance, Before);
-	};
+	signal_batch_step batch;
+	batch.step.tracks = std::move(States);
 	for (auto const temporary : {true, false})
 		for (auto const &rename : Changes.renamed)
-		{
-			auto const *standing{signal_standing_of(rename.instance)};
-			auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
-			auto const before{scene::Layers.directive(rename.instance)};
-			std::string file;
-			std::vector<std::string> values;
-			if (item == nullptr || false == editor_includes::parse_directive(before, file, values) || values.empty())
-				continue;
-			if (temporary && ToLower(values[0]) == ToLower(rename.name))
-				continue;
-			auto const read_before{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
-			auto const named{ToLower(values[0])};
-			values[0] = rename.name + (temporary ? "~" : "");
-			// a plate picked by hand stays; the drawn one, none, or the texture named like the signal take the new name, in the look
-			// the plate had. A plate of no text asked for is one of a signal left for removal
-			// the station signalling looked the texture up by the end of the name, bpd_tm3 by tm3
-			if (item->plate && values.size() > 5 && false == rename.plate.empty()
-			 && (signal_plate_drawn(values[5]) || signal_plate_blank(named, values[5]) || ToLower(values[5]) == ToLower(signal_plate_text(named))))
-				values[5] = rename.plate == "0_nothing" ? rename.plate : signal_plate(rename.plate, signal_plate_style(values[5]));
-			if (item->linked && values.size() > 6 && false == rename.linked.empty())
-				values[6] = rename.linked;
-			auto const read_after{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
-			auto const directive{editor_includes::compose_directive(file, values)};
-			if (directive == before)
-				continue;
-			record(rename.instance, before);
-			set_include_directive(rename.instance, directive);
-			if (read_before != read_after)
-				signal_renamed(read_before, read_after, step);
-			if (temporary)
-				continue;
-			for (auto const &mark : standing->indicators)
-			{
-				auto const had{scene::Layers.directive(mark.instance)};
-				std::string own;
-				std::vector<std::string> placed;
-				if (false == scene::Layers.tracked(mark.instance) || false == scene::Layers.removable(mark.instance) || false == editor_includes::parse_directive(had, own, placed) || placed.empty())
-					continue;
-				placed[0] = rename.name;
-				record(mark.instance, had);
-				set_include_directive(mark.instance, editor_includes::compose_directive(own, placed));
-			}
-		}
+			signal_batch_rename(rename, temporary, batch);
 	for (auto const &[instance, values] : Changes.values)
-	{
-		auto const before{scene::Layers.directive(instance)};
-		std::string file;
-		std::vector<std::string> standing;
-		if (false == editor_includes::parse_directive(before, file, standing))
-			continue;
-		if (auto const directive{editor_includes::compose_directive(file, values)}; directive != before)
-		{
-			record(instance, before);
-			set_include_directive(instance, directive);
-		}
-	}
+		signal_batch_values(instance, values, batch);
 	for (auto const &[instance, wanted] : Changes.files)
-	{
-		auto const *standing{signal_standing_of(instance)};
-		auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
-		auto const *chosen{signal_template_of(wanted)};
-		auto const before{scene::Layers.directive(instance)};
-		std::string file;
-		std::vector<std::string> values;
-		if (item == nullptr || chosen == nullptr || chosen->kind != item->kind || false == editor_includes::parse_directive(before, file, values) || values.empty())
-			continue;
-		signal_spot spot;
-		auto const stood{signal_standing_spot(*standing, spot)};
-		auto const *variant{stood ? signal_template_of(signal_variant(*chosen, spot)) : chosen};
-		if (variant == nullptr)
-			variant = chosen;
-		if (variant->file == item->file)
-			continue;
-		include_info had;
-		include_info info;
-		std::string missing;
-		editor_includes::load(item->file, had, missing);
-		editor_includes::load(variant->file, info, missing);
-		auto const role_of = [](include_info &Info, int const Id) { return Info.parameter(Id).role; };
-		std::vector<std::string> after(std::max(variant->parameters, 1));
-		for (int id = 1; id <= static_cast<int>(after.size()); ++id)
-		{
-			auto &value{after[id - 1]};
-			auto const role{role_of(info, id)};
-			for (int old = 1; old <= static_cast<int>(values.size()) && value.empty(); ++old)
-				if (role != "free" && role != "text" && role_of(had, old) == role)
-					value = values[old - 1];
-			if (id == 7 && variant->linked)
-				value = item->linked && values.size() > 6 ? values[6] : std::string{"none"};
-			if (value.empty() && id == 6 && variant->plate)
-				value = signal_plate(signal_plate_text(values[0]), set_plate_style());
-			if (value.empty())
-				value = info.parameter(id).value.empty() ? std::string{"none"} : info.parameter(id).value;
-			// as raised over where the template stands by default as it was over where the one it had does
-			if (role == "pos.y" && stood)
-				value = editor_includes::number(std::atof(value.c_str()) + signal_default_change(*item, *variant, spot.axis, spot.position));
-		}
-		auto const read_before{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
-		auto const read_after{variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, after)};
-		record(instance, before);
-		set_include_directive(instance, editor_includes::compose_directive(variant->file, after));
-		if (false == read_before.empty() && false == read_after.empty() && ToLower(read_before) != ToLower(read_after))
-			signal_renamed(read_before, read_after, step);
-	}
-	std::unordered_set<TTrack const *> const created(Created.begin(), Created.end());
+		signal_batch_file(instance, wanted, batch);
+	batch.created.insert(Created.begin(), Created.end());
 	std::vector<scene::instance_handle> removed;
 	for (auto const instance : Changes.removed)
-	{
-		if (false == scene::Layers.tracked(instance) || false == scene::Layers.removable(instance) || scene::Layers.instance(instance).removed)
-			continue;
-		auto const *standing{signal_standing_of(instance)};
-		auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
-		std::string file;
-		std::vector<std::string> values;
-		if (item != nullptr && false == item->read.empty() && editor_includes::parse_directive(scene::Layers.directive(instance), file, values))
-		{
-			std::vector<std::pair<TTrack *, editor_track::state>> states;
-			signal_detach_events(editor_includes::substitute(item->read, values), states);
-			for (auto &state : states)
-				if (created.count(state.first) == 0 && std::none_of(step.tracks.begin(), step.tracks.end(), [&](auto const &Taken) { return Taken.first == state.first; }))
-					step.tracks.push_back(std::move(state));
-		}
-		scene::Layers.removed(instance, true);
-		removed.push_back(instance);
-		if (standing != nullptr)
-			for (auto const &mark : standing->indicators)
-				if (scene::Layers.tracked(mark.instance) && scene::Layers.removable(mark.instance) && false == scene::Layers.instance(mark.instance).removed)
-				{
-					scene::Layers.removed(mark.instance, true);
-					removed.push_back(mark.instance);
-				}
-	}
-	std::vector<scene::instance_handle> instances;
-	if (Error.empty() && false == items.empty())
-	{
-		if (place_templates(items, Error, output_layer("srk")) == 0)
-			reads.clear();
-		else
-		{
-			auto placed{std::move(m_history.back())};
-			m_history.pop_back();
-			instances = std::move(placed.instances);
-		}
-	}
-	else
-		reads.clear();
+		signal_batch_remove(instance, batch, removed);
+	auto instances{signal_batch_place(items, reads, Error)};
 	for (auto const &[spot, read] : reads)
-	{
-		if (read.empty() || false == spot.reader->Dynamics.empty() || false == scene::Layers.editable(spot.reader))
-			continue;
-		if (created.count(spot.reader) == 0 && std::none_of(step.tracks.begin(), step.tracks.end(), [&](auto const &State) { return State.first == spot.reader; }))
-			step.tracks.emplace_back(spot.reader, editor_track::capture(*spot.reader));
-		editor_track::events(*spot.reader, spot.reader_list).emplace_back(ToLower(read), nullptr);
-		std::string missing;
-		editor_track::bind_events(*spot.reader, missing);
-		spot.reader->mark_dirty();
-	}
+		signal_batch_read(spot, read, batch);
 	auto const count{instances.size()};
 	instances.insert(instances.end(), removed.begin(), removed.end());
-	if (step.tracks.empty() && Created.empty() && instances.empty() && directives.empty())
+	if (batch.step.tracks.empty() && Created.empty() && instances.empty() && batch.directives.empty())
 		return 0;
-	if (step.tracks.empty() && Created.empty())
-	{
-		EditorSnapshot only;
-		auto const *file{scene::Layers.instance(directives.empty() ? instances.front() : directives.front().first).file};
-		only.node_name = file != nullptr ? *file : std::string{};
-		trim_history();
-		m_history.push_back(std::move(only));
-		g_redo.clear();
-	}
-	else
-		push_track_snapshot(std::move(step.tracks), std::move(Created));
+	signal_batch_push(batch, instances, std::move(Created));
 	auto &pushed{m_history.back()};
 	pushed.instances = std::move(instances);
-	pushed.directives.insert(pushed.directives.end(), directives.begin(), directives.end());
+	pushed.directives.insert(pushed.directives.end(), batch.directives.begin(), batch.directives.end());
 	signal_refresh(true);
 	return count;
 }
@@ -2892,32 +3293,192 @@ void editor_mode::signal_select(scene::instance_handle const Instance)
 		select_include(Instance);
 }
 
-void editor_mode::render_signal_palette()
+namespace
 {
-	auto &tool{m_signal};
-	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##signalfilter", STR_C("filter: name, w24, sbl..."), tool.filter, sizeof(tool.filter));
-	auto const filter{ToLower(tool.filter)};
-	auto const *current{signal_current()};
-	std::vector<std::vector<int>> groups;
-	std::vector<std::string> keys;
+
+ImU32 tile_colour(bool const Armed, bool const Chosen, bool const Hovered)
+{
+	if (Armed)
+		return IM_COL32(45, 110, 60, 255);
+	if (Chosen)
+		return IM_COL32(60, 90, 140, 255);
+	return Hovered ? IM_COL32(60, 60, 60, 255) : IM_COL32(40, 40, 40, 255);
+}
+
+std::string lean_arrow(std::string_view const Lean)
+{
+	if (Lean == "left")
+		return "  \xE2\x86\x96";
+	if (Lean == "right")
+		return "  \xE2\x86\x97";
+	return {};
+}
+
+} // namespace
+
+void editor_mode::signal_palette_groups(std::string_view const Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const
+{
+	auto const &tool{m_signal};
 	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
 	{
 		auto const &item{tool.templates[i]};
 		if (item.kind != kKinds[tool.kind])
 			continue;
-		if (false == filter.empty() && item.name.find(filter) == std::string::npos && ToLower(item.description).find(filter) == std::string::npos)
+		if (false == Filter.empty() && item.name.find(Filter) == std::string::npos && ToLower(item.description).find(Filter) == std::string::npos)
 			continue;
 		auto const key{group_of(item.mount, item.lamps, item.arms)};
-		auto const found{std::find(keys.begin(), keys.end(), key)};
-		if (found == keys.end())
+		auto const found{std::ranges::find(Keys, key)};
+		if (found == Keys.end())
 		{
-			keys.push_back(key);
-			groups.push_back({i});
+			Keys.push_back(key);
+			Groups.emplace_back(std::vector<int>{i});
 		}
 		else
-			groups[found - keys.begin()].push_back(i);
+			Groups[found - Keys.begin()].push_back(i);
 	}
+}
+
+void editor_mode::signal_tile_tooltip(signal_template const &First, std::size_t const Count, bool const Armed)
+{
+	ImGui::BeginTooltip();
+	ImGui::TextUnformatted(First.description.empty() ? First.name.c_str() : First.description.c_str());
+	ImGui::TextDisabled(STR_C("%zu variants, e.g. %s"), Count, First.file.c_str());
+	ImGui::TextDisabled("%s", First.read.empty() ? STR_C("The train doesn't read it") : STR_C("The train reads it by an event of the path"));
+	ImGui::TextDisabled("%s", Armed ? STR_C("Click: stop placing") : STR_C("Click: place it by a track, the signalling of the station places its signals of this kind with it too"));
+	ImGui::EndTooltip();
+}
+
+void editor_mode::render_signal_tile(ImDrawList *Draw, ImVec2 const &Tile, std::vector<int> const &Group, bool const Chosen, signal_template const &Shown)
+{
+	auto &tool{m_signal};
+	auto const &first{tool.templates[Group.front()]};
+	auto const origin{ImGui::GetCursorScreenPos()};
+	if (ImGui::InvisibleButton("##tile", Tile))
+	{
+		if (Chosen && tool.armed)
+			tool.armed = false;
+		else
+		{
+			tool.chosen[tool.kind] = Chosen ? tool.chosen[tool.kind] : Group.front();
+			tool.armed = true;
+			tool.picking_read = false;
+		}
+	}
+	auto const hovered{ImGui::IsItemHovered()};
+	auto const armed{Chosen && tool.armed};
+	Draw->AddRectFilled(origin, ImVec2(origin.x + Tile.x, origin.y + Tile.y), tile_colour(armed, Chosen, hovered), 4.0f);
+	// a semaphore with the arms of the one chosen on its tile
+	draw_signal_icon(Draw, origin, ImVec2(Tile.x, Tile.y - 14.0f), first.mount, first.lamps, Chosen ? overlay_color::selected : IM_COL32(120, 120, 120, 255), Shown.arms);
+	// a semaphore says arms, a disc its name, a signal with lights its lights
+	std::string caption{first.lamps.empty() ? first.name : first.lamps};
+	if (first.arms > 0)
+		caption = STR_C("arms");
+	auto const captionsize{ImGui::CalcTextSize(caption.c_str())};
+	Draw->AddText(ImVec2(origin.x + std::max(2.0f, (Tile.x - captionsize.x) * 0.5f), origin.y + Tile.y - 15.0f), IM_COL32(220, 220, 220, 255), caption.c_str());
+	if (Group.size() > 1)
+		Draw->AddText(ImVec2(origin.x + 3.0f, origin.y + 2.0f), IM_COL32(170, 170, 170, 255), std::to_string(Group.size()).c_str());
+	if (hovered)
+		signal_tile_tooltip(first, Group.size(), armed);
+}
+
+std::string editor_mode::signal_read_told(signal_template const &Current) const
+{
+	auto const &tool{m_signal};
+	if (Current.read.empty())
+		return Current.kind == "warning" || Current.kind == "repeater" ? STR_C("The train doesn't read it: it repeats what the signal ahead of it shows") : STR_C("The train doesn't read it");
+	return format(STR_C("The train reads it by %s on the path it stands by"), editor_includes::substitute(Current.read, {tool.name[0] != '\0' ? std::string{tool.name.data()} : std::string{"?"}}).c_str());
+}
+
+void editor_mode::render_signal_variants(signal_template const &Current, std::string_view const Key)
+{
+	auto &tool{m_signal};
+	ImGui::SetNextItemWidth(-1.0f);
+	if (ImGui::BeginCombo("##signalvariant", Current.name.c_str()))
+	{
+		for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
+		{
+			auto const &item{tool.templates[i]};
+			if (item.kind != Current.kind || group_of(item.mount, item.lamps, item.arms) != Key)
+				continue;
+			if (auto const label{item.name + lean_arrow(item.lean) + "##" + item.file}; ImGui::Selectable(label.c_str(), &item == &Current))
+				tool.chosen[tool.kind] = i;
+			if (ImGui::IsItemHovered() && false == item.description.empty())
+				ImGui::SetTooltip("%s\n%s", item.description.c_str(), item.file.c_str());
+		}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s\n%s", STR_C("Variant of the chosen type. A head leaning to one side is swapped for its counterpart leaning towards the track on the other side"), signal_read_told(Current).c_str());
+}
+
+bool editor_mode::signal_has_substitute(signal_template const &Item)
+{
+	return std::ranges::any_of(Item.aspect_events, [](auto const &Aspect) { return Aspect.first == "Sz"; });
+}
+
+int editor_mode::signal_like(signal_template const &Current, std::string_view const Key, int const Arms, bool const Substitute) const
+{
+	auto const &tool{m_signal};
+	auto best{-1};
+	std::pair<bool, std::size_t> rank;
+	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
+	{
+		auto const &item{tool.templates[i]};
+		if (item.kind != Current.kind || group_of(item.mount, item.lamps, item.arms) != Key || item.arms != Arms || signal_has_substitute(item) != Substitute)
+			continue;
+		std::pair<bool, std::size_t> const score{item.lean != Current.lean, edit_distance(item.name, Current.name)};
+		if (best < 0 || score < rank)
+		{
+			best = i;
+			rank = score;
+		}
+	}
+	return best;
+}
+
+void editor_mode::render_signal_arm(int const Count, int const Arms, int const Found)
+{
+	ImGui::BeginDisabled(Found < 0);
+	if (ImGui::RadioButton(Count == 1 ? STR_C("1 arm") : STR_C("2 arms"), Arms == Count) && Found >= 0)
+		m_signal.chosen[m_signal.kind] = Found;
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+	{
+		auto const *meaning{Count == 1 ? STR_C("Sr1 stop, Sr2 go at the highest speed") : STR_C("Sr3 too, with the second arm: go at no more than 40 km/h")};
+		ImGui::SetTooltip("%s", Found < 0 ? STR_C("No template of this tile has it") : meaning);
+	}
+	ImGui::SameLine();
+}
+
+void editor_mode::render_signal_arms(signal_template const &Current, std::string_view const Key)
+{
+	auto &tool{m_signal};
+	// a semaphore: its arms and the substitute signal picked, the template with them taken, of the same tile
+	auto const sz{signal_has_substitute(Current)};
+	auto const arms{Current.arms};
+	for (auto const count : {1, 2})
+		render_signal_arm(count, arms, signal_like(Current, Key, count, sz));
+	auto const other{signal_like(Current, Key, arms, false == sz)};
+	auto shown{sz};
+	ImGui::BeginDisabled(other < 0);
+	if (ImGui::Checkbox(STR_C("Sz"), &shown) && other >= 0)
+		tool.chosen[tool.kind] = other;
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", other < 0 ? STR_C("No template of this tile has it") : STR_C("The substitute signal under the arms: it lets a train past the semaphore at stop"));
+}
+
+void editor_mode::render_signal_palette()
+{
+	auto &tool{m_signal};
+	ImGui::SetNextItemWidth(-1.0f);
+	ImGui::InputTextWithHint("##signalfilter", STR_C("filter: name, w24, sbl..."), tool.filter.data(), tool.filter.size());
+	item_tooltip("Shows only the templates of the chosen kind whose name or description holds this text");
+	auto const filter{ToLower(tool.filter.data())};
+	auto const *current{signal_current()};
+	std::vector<std::vector<int>> groups;
+	std::vector<std::string> keys;
+	signal_palette_groups(filter, groups, keys);
 	if (groups.empty())
 	{
 		ImGui::TextDisabled("%s", STR_C("No template of this kind matches the filter"));
@@ -2936,118 +3497,16 @@ void editor_mode::render_signal_palette()
 		if (g % columns != 0)
 			ImGui::SameLine();
 		ImGui::PushID(g);
-		auto const origin{ImGui::GetCursorScreenPos()};
-		if (ImGui::InvisibleButton("##tile", tile))
-		{
-			if (chosen && tool.armed)
-				tool.armed = false;
-			else
-			{
-				tool.chosen[tool.kind] = chosen ? tool.chosen[tool.kind] : group.front();
-				tool.armed = true;
-				tool.picking_read = false;
-			}
-		}
-		auto const hovered{ImGui::IsItemHovered()};
-		auto const armed{chosen && tool.armed};
-		draw->AddRectFilled(origin, ImVec2(origin.x + tile.x, origin.y + tile.y), armed ? IM_COL32(45, 110, 60, 255) : chosen ? IM_COL32(60, 90, 140, 255) : hovered ? IM_COL32(60, 60, 60, 255) : IM_COL32(40, 40, 40, 255), 4.0f);
-		// a semaphore with the arms of the one chosen on its tile
-		auto const &shown{chosen ? *current : first};
-		draw_signal_icon(draw, origin, ImVec2(tile.x, tile.y - 14.0f), first.mount, first.lamps, chosen ? overlay_color::selected : IM_COL32(120, 120, 120, 255), shown.arms);
-		// a semaphore says arms, a disc its name, a signal with lights its lights
-		std::string caption{first.lamps.empty() ? first.name : first.lamps};
-		if (first.arms > 0)
-			caption = STR_C("arms");
-		auto const captionsize{ImGui::CalcTextSize(caption.c_str())};
-		draw->AddText(ImVec2(origin.x + std::max(2.0f, (tile.x - captionsize.x) * 0.5f), origin.y + tile.y - 15.0f), IM_COL32(220, 220, 220, 255), caption.c_str());
-		if (group.size() > 1)
-			draw->AddText(ImVec2(origin.x + 3.0f, origin.y + 2.0f), IM_COL32(170, 170, 170, 255), std::to_string(group.size()).c_str());
-		if (hovered)
-		{
-			ImGui::BeginTooltip();
-			ImGui::TextUnformatted(first.description.empty() ? first.name.c_str() : first.description.c_str());
-			ImGui::TextDisabled(STR_C("%zu variants, e.g. %s"), group.size(), first.file.c_str());
-			ImGui::TextDisabled("%s", first.read.empty() ? STR_C("The train doesn't read it") : STR_C("The train reads it by an event of the path"));
-			ImGui::TextDisabled("%s", armed ? STR_C("Click: stop placing") : STR_C("Click: place it by a track, the signalling of the station places its signals of this kind with it too"));
-			ImGui::EndTooltip();
-		}
+		render_signal_tile(draw, tile, group, chosen, chosen ? *current : first);
 		ImGui::PopID();
 	}
 	ImGui::EndChild();
 	if (current == nullptr)
 		return;
 	auto const key{group_of(current->mount, current->lamps, current->arms)};
-	ImGui::SetNextItemWidth(-1.0f);
-	if (ImGui::BeginCombo("##signalvariant", current->name.c_str()))
-	{
-		for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-		{
-			auto const &item{tool.templates[i]};
-			if (item.kind != current->kind || group_of(item.mount, item.lamps, item.arms) != key)
-				continue;
-			auto const label{item.name + (item.lean == "left" ? std::string{"  \xE2\x86\x96"} : item.lean == "right" ? std::string{"  \xE2\x86\x97"} : std::string{}) + "##" + item.file};
-			if (ImGui::Selectable(label.c_str(), &item == current))
-				tool.chosen[tool.kind] = i;
-			if (ImGui::IsItemHovered() && false == item.description.empty())
-				ImGui::SetTooltip("%s\n%s", item.description.c_str(), item.file.c_str());
-		}
-		ImGui::EndCombo();
-	}
-	if (ImGui::IsItemHovered())
-	{
-		auto const read{current->read.empty() ? std::string{current->kind == "warning" || current->kind == "repeater" ? STR_C("The train doesn't read it: it repeats what the signal ahead of it shows") : STR_C("The train doesn't read it")}
-		                                      : format(STR_C("The train reads it by %s on the path it stands by"), editor_includes::substitute(current->read, {tool.name[0] != '\0' ? std::string{tool.name} : std::string{"?"}}).c_str())};
-		ImGui::SetTooltip("%s\n%s", STR_C("Variant of the chosen type. A head leaning to one side is swapped for its counterpart leaning towards the track on the other side"), read.c_str());
-	}
+	render_signal_variants(*current, key);
 	if (current->arms > 0)
-	{
-		// a semaphore: its arms and the substitute signal picked, the template with them taken, of the same tile
-		auto const substitute = [](signal_template const &Item) {
-			return std::ranges::any_of(Item.aspect_events, [](auto const &Aspect) { return Aspect.first == "Sz"; });
-		};
-		// of those with them, the one leaning as the chosen one and most like it by its name
-		auto const with = [&](int const Arms, bool const Substitute) {
-			auto best{-1};
-			std::pair<bool, std::size_t> rank;
-			for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-			{
-				auto const &item{tool.templates[i]};
-				if (item.kind != current->kind || group_of(item.mount, item.lamps, item.arms) != key || item.arms != Arms || substitute(item) != Substitute)
-					continue;
-				std::pair<bool, std::size_t> const score{item.lean != current->lean, edit_distance(item.name, current->name)};
-				if (best < 0 || score < rank)
-				{
-					best = i;
-					rank = score;
-				}
-			}
-			return best;
-		};
-		auto const sz{substitute(*current)};
-		auto const arms{current->arms};
-		for (auto const count : {1, 2})
-		{
-			auto const found{with(count, sz)};
-			ImGui::BeginDisabled(found < 0);
-			if (ImGui::RadioButton(count == 1 ? STR_C("1 arm") : STR_C("2 arms"), arms == count) && found >= 0)
-				tool.chosen[tool.kind] = found;
-			ImGui::EndDisabled();
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			{
-				auto const *meaning{count == 1 ? STR_C("Sr1 stop, Sr2 go at the highest speed") : STR_C("Sr3 too, with the second arm: go at no more than 40 km/h")};
-				ImGui::SetTooltip("%s", found < 0 ? STR_C("No template of this tile has it") : meaning);
-			}
-			ImGui::SameLine();
-		}
-		auto const other{with(arms, false == sz)};
-		auto shown{sz};
-		ImGui::BeginDisabled(other < 0);
-		if (ImGui::Checkbox(STR_C("Sz"), &shown) && other >= 0)
-			tool.chosen[tool.kind] = other;
-		ImGui::EndDisabled();
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", other < 0 ? STR_C("No template of this tile has it") : STR_C("The substitute signal under the arms: it lets a train past the semaphore at stop"));
-	}
+		render_signal_arms(*current, key);
 	if (false == current->description.empty())
 		ImGui::TextWrapped("%s", current->description.c_str());
 	if (shaped_disc(current->kind, current->lamps, current->arms))
@@ -3060,8 +3519,10 @@ void editor_mode::render_signal_palette()
 	{
 		if (ImGui::Button(STR_C("Stop placing (Esc)"), ImVec2(-1.0f, 0.0f)))
 			tool.armed = false;
+		item_tooltip("Ends the placing: a click by a track places no more signals");
+		return;
 	}
-	else if (main_button(STR_C("Place by a track"), ImVec2(-1.0f, 0.0f)))
+	if (main_button(STR_C("Place by a track"), ImVec2(-1.0f, 0.0f)))
 	{
 		tool.armed = true;
 		tool.picking_read = false;
@@ -3132,6 +3593,91 @@ bool editor_mode::render_signal_template(signal_standing const &Found, signal_te
 	return false;
 }
 
+bool editor_mode::render_signal_height(signal_standing const &Found, signal_metre const &Metre, signal_template const *Shape, bool const Gantry)
+{
+	// a gantry head stands by default at the height over the rails set in More settings: shown and typed over the rail heads
+	auto const lift{Gantry ? static_cast<double>(m_signal.height) : 0.0};
+	auto height{static_cast<float>(Found.include.location.y - (Shape != nullptr ? signal_default_height(*Shape, Metre.spot.axis, Found.include.location) : Metre.spot.axis.y + kRailTop) + lift)};
+	auto const before{height};
+	ImGui::SetNextItemWidth(-1.0f);
+	ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
+	if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
+	{
+		ImGui::EndTable();
+		signal_set_across(Found, std::nullopt, std::clamp(static_cast<double>(height), -10.0, 20.0) - lift);
+		return true;
+	}
+	return false;
+}
+
+bool editor_mode::render_signal_metre(signal_standing const &Found, signal_metre const &Metre)
+{
+	auto const *shape{signal_template_of(Found.include.file)};
+	auto const gantry{shape != nullptr && shape->mount == "gantry"};
+	field_row("From the track axis");
+	if (gantry)
+		ImGui::Text("%.2f m", Metre.spot.offset);
+	else
+	{
+		auto offset{static_cast<float>(Metre.spot.offset)};
+		auto const before{offset};
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputFloat("##signalacross", &offset, 0.05f, 0.25f, "%.2f m");
+		if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(offset - before) > 0.005f)
+		{
+			ImGui::EndTable();
+			signal_set_across(Found, std::clamp(static_cast<double>(offset), 0.0, 10.0), std::nullopt);
+			return true;
+		}
+	}
+	item_tooltip("The distance of the mast from the axis of the track it stands by, in the plan: type another one and the signal moves across, as far along the track as it stands. Not nearer than the gauge lets it: the gauge chosen in the Gauge window pushes it out again. One step of undo");
+	field_row(gantry ? "Over the rails (m)" : "Raised (m)");
+	if (render_signal_height(Found, Metre, shape, gantry))
+		return true;
+	item_tooltip(gantry ? "The head hangs this high over the rail heads of its track. One step of undo" : "0: the signal stands as high as its include gives for the rail heads of its track, by Ie-117 the top of its foundation 0.10 m under them, of a dwarf 0.20 m; where the ground falls away, down an embankment, lower, its foundation on the ground. Raise it where it stands higher, on a platform. One step of undo");
+	field_row("To the switch ahead");
+	auto const text{danger_text(Metre.danger)};
+	if (Metre.danger.what == track_trace::danger::kind::none)
+		ImGui::TextDisabled("%s", text.c_str());
+	else if (Metre.danger.distance < 0.0)
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", text.c_str());
+	else
+		ImGui::TextWrapped("%s", text.c_str());
+	item_tooltip("Along the track the trains it faces run: to the start of the first switch they run onto, or to the fouling point of one they run onto from behind, where the axes of its tracks are 3.50 m apart, more in a curve under 250 m by the widening of the gauge and on a cant by the leaning of the cars, a W17 marker there or not. Dragged or placed the signal goes to 50, 100, 150 m... from it when that near, Alt keeps it where it is");
+	if (Metre.danger.what == track_trace::danger::kind::fouling)
+		ImGui::TextDisabled("%s", format(STR_C("the axes %.2f m apart there"), Metre.danger.spacing).c_str());
+	ImGui::EndTable();
+	return false;
+}
+
+bool editor_mode::render_signal_gauge(signal_standing const &Found)
+{
+	auto const instance{Found.include.instance};
+	// the gauge of the tracks around, measured again after each change
+	auto &gauge{m_signal.gauge};
+	if (gauge.instance != instance || gauge.history != history_revision() || gauge.location != Found.include.location)
+	{
+		gauge.instance = instance;
+		gauge.history = history_revision();
+		gauge.location = Found.include.location;
+		gauge.hit = signal_gauge(instance);
+	}
+	if (gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
+		if (auto const *item{signal_template_of(Found.include.file)}; (item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
+		{
+			if (signal_spot spot; signal_standing_spot(Found, spot))
+				signal_move_to(Found, spot, STR_C("Signal %s moved out of the gauge, read by %s %s of %s, Ctrl+Z takes it back"), STR_C("Signal %s moved out of the gauge, Ctrl+Z takes it back"));
+			else
+				m_signal.status = refused(STR_C("No track by the signal to take it from"));
+			return true;
+		}
+		item_tooltip("Moves the signal sideways, away from the axis of the track whose gauge it enters, as far as it goes in. The gauge is the one chosen in the Gauge window");
+	}
+	return false;
+}
+
 void editor_mode::render_signal_selected()
 {
 	auto const *found{m_signal.selected == m_instance ? signal_standing_of(m_signal.selected) : nullptr};
@@ -3144,54 +3690,8 @@ void editor_mode::render_signal_selected()
 	else if (render_signal_reads(*found))
 		return;
 	// where it stands: from the axis of its track, along it to the switch ahead
-	if (auto const &metre{signal_metre_of(*found)}; metre.valid && begin_fields("##signalmetre"))
-	{
-		auto const *shape{signal_template_of(found->include.file)};
-		auto const gantry{shape != nullptr && shape->mount == "gantry"};
-		field_row("From the track axis");
-		if (gantry)
-			ImGui::Text("%.2f m", metre.spot.offset);
-		else
-		{
-			auto offset{static_cast<float>(metre.spot.offset)};
-			auto const before{offset};
-			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::InputFloat("##signalacross", &offset, 0.05f, 0.25f, "%.2f m");
-			if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(offset - before) > 0.005f)
-			{
-				ImGui::EndTable();
-				signal_set_across(*found, std::clamp(static_cast<double>(offset), 0.0, 10.0), std::nullopt);
-				return;
-			}
-		}
-		item_tooltip("The distance of the mast from the axis of the track it stands by, in the plan: type another one and the signal moves across, as far along the track as it stands. Not nearer than the gauge lets it: the gauge chosen in the Gauge window pushes it out again. One step of undo");
-		field_row(gantry ? "Over the rails (m)" : "Raised (m)");
-		{
-			auto height{static_cast<float>(found->include.location.y - (shape != nullptr ? signal_default_height(*shape, metre.spot.axis, found->include.location) : metre.spot.axis.y + kRailTop))};
-			auto const before{height};
-			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
-			if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
-			{
-				ImGui::EndTable();
-				signal_set_across(*found, std::nullopt, std::clamp(static_cast<double>(height), -10.0, 20.0));
-				return;
-			}
-		}
-		item_tooltip(gantry ? "The head hangs this high over the rail heads of its track. One step of undo" : "0: the signal stands as high as its include gives for the rail heads of its track, by Ie-117 the top of its foundation 0.10 m under them, of a dwarf 0.20 m; where the ground falls away, down an embankment, lower, its foundation on the ground. Raise it where it stands higher, on a platform. One step of undo");
-		field_row("To the switch ahead");
-		auto const text{danger_text(metre.danger)};
-		if (metre.danger.what == track_trace::danger::kind::none)
-			ImGui::TextDisabled("%s", text.c_str());
-		else if (metre.danger.distance < 0.0)
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", text.c_str());
-		else
-			ImGui::TextWrapped("%s", text.c_str());
-		item_tooltip("Along the track the trains it faces run: to the start of the first switch they run onto, or to the fouling point of one they run onto from behind, where the axes of its tracks are 3.50 m apart, more in a curve under 250 m by the widening of the gauge and on a cant by the leaning of the cars, a W17 marker there or not. Dragged or placed the signal goes to 50, 100, 150 m... from it when that near, Alt keeps it where it is");
-		if (metre.danger.what == track_trace::danger::kind::fouling)
-			ImGui::TextDisabled("%s", format(STR_C("the axes %.2f m apart there"), metre.danger.spacing).c_str());
-		ImGui::EndTable();
-	}
+	if (auto const &metre{signal_metre_of(*found)}; metre.valid && begin_fields("##signalmetre") && render_signal_metre(*found, metre))
+		return;
 	auto const instance{found->include.instance};
 	if (auto const *item{signal_template_of(found->include.file)}; item != nullptr && render_signal_template(*found, *item))
 		return;
@@ -3212,31 +3712,52 @@ void editor_mode::render_signal_selected()
 	item_tooltip("Turns the signal to the trains of the other direction, they read it by the other event of the path");
 	if (render_signal_indicators(*found))
 		return;
-	// the gauge of the tracks around, measured again after each change
-	auto &gauge{m_signal.gauge};
-	if (gauge.instance != instance || gauge.history != history_revision() || gauge.location != found->include.location)
-	{
-		gauge.instance = instance;
-		gauge.history = history_revision();
-		gauge.location = found->include.location;
-		gauge.hit = signal_gauge(instance);
-	}
-	if (gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
-	{
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
-		auto const *item{signal_template_of(found->include.file)};
-		if ((item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
-		{
-			signal_spot spot;
-			if (signal_standing_spot(*found, spot))
-				signal_move_to(*found, spot, STR_C("Signal %s moved out of the gauge, read by %s %s of %s, Ctrl+Z takes it back"), STR_C("Signal %s moved out of the gauge, Ctrl+Z takes it back"));
-			else
-				m_signal.status = refused(STR_C("No track by the signal to take it from"));
-			return;
-		}
-		item_tooltip("Moves the signal sideways, away from the axis of the track whose gauge it enters, as far as it goes in. The gauge is the one chosen in the Gauge window");
-	}
+	if (render_signal_gauge(*found))
+		return;
 	ImGui::Separator();
+}
+
+namespace
+{
+
+// the list of the trains running the other way than those of the list, the same for one of all the trains
+int other_way(int const List)
+{
+	if (List % 3 == 2)
+		return List - 1;
+	return List % 3 == 1 ? List + 1 : List;
+}
+
+} // namespace
+
+bool editor_mode::render_signal_read(signal_standing const &Found, std::size_t const Index, std::vector<std::pair<TTrack *, int>> &Reads)
+{
+	auto const &[track, list] = Found.reads[Index];
+	ImGui::PushID(static_cast<int>(Index));
+	auto const &events{editor_track::events(*track, list)};
+	auto const bound{std::ranges::any_of(events, [&](auto const &Event) { return Event.second != nullptr && ToLower(Event.first) == ToLower(Found.read); })};
+	ImGui::Bullet();
+	ImGui::SameLine();
+	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kReadColour), "%s %s", editor_track::event_keyword(list), name_of(*track).c_str());
+	if (false == bound)
+		item_tooltip("Bound to its event when the scenery is saved and opened again");
+	ImGui::SameLine();
+	auto changed{false};
+	if (ImGui::SmallButton(STR_C("Other way")))
+	{
+		Reads[Index].second = other_way(list);
+		changed = true;
+	}
+	item_tooltip("The trains of the other direction read it on this path: event1 and event2 swapped");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Remove")))
+	{
+		Reads.erase(Reads.begin() + static_cast<std::ptrdiff_t>(Index));
+		changed = true;
+	}
+	item_tooltip("This path doesn't read it any more");
+	ImGui::PopID();
+	return changed;
 }
 
 bool editor_mode::render_signal_reads(signal_standing const &Found)
@@ -3247,36 +3768,8 @@ bool editor_mode::render_signal_reads(signal_standing const &Found)
 	else
 		ImGui::TextDisabled(STR_C("Read by %s on:"), Found.read.c_str());
 	for (std::size_t i = 0; i < Found.reads.size(); ++i)
-	{
-		auto const &[track, list] = Found.reads[i];
-		ImGui::PushID(static_cast<int>(i));
-		auto const &events{editor_track::events(*track, list)};
-		auto const bound{std::any_of(events.begin(), events.end(), [&](auto const &Event) { return Event.second != nullptr && ToLower(Event.first) == ToLower(Found.read); })};
-		ImGui::Bullet();
-		ImGui::SameLine();
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kReadColour), "%s %s", editor_track::event_keyword(list), name_of(*track).c_str());
-		if (false == bound)
-			item_tooltip("Bound to its event when the scenery is saved and opened again");
-		ImGui::SameLine();
-		auto changed{false};
-		auto reads{Found.reads};
-		if (ImGui::SmallButton(STR_C("Other way")))
-		{
-			reads[i].second = list % 3 == 2 ? list - 1 : list % 3 == 1 ? list + 1 : list;
-			changed = true;
-		}
-		item_tooltip("The trains of the other direction read it on this path: event1 and event2 swapped");
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("Remove")))
-		{
-			reads.erase(reads.begin() + static_cast<std::ptrdiff_t>(i));
-			changed = true;
-		}
-		item_tooltip("This path doesn't read it any more");
-		ImGui::PopID();
-		if (changed)
+		if (auto reads{Found.reads}; render_signal_read(Found, i, reads))
 			return signal_read_set(Found, reads);
-	}
 	auto const width{(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f};
 	if (tool.picking_read)
 		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
@@ -3293,8 +3786,7 @@ bool editor_mode::render_signal_reads(signal_standing const &Found)
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("By the path it stands by"), ImVec2(width, 0.0f)))
 	{
-		signal_spot spot;
-		if (signal_standing_spot(Found, spot) && spot.reader != nullptr)
+		if (signal_spot spot; signal_standing_spot(Found, spot) && spot.reader != nullptr)
 			return signal_read_set(Found, {{spot.reader, spot.reader_list}});
 		tool.status = refused(STR_C("No track by the signal to read it"));
 	}
@@ -3308,9 +3800,43 @@ void editor_mode::select_signal(scene::instance_handle const Instance)
 	signal_select(Instance);
 }
 
-void editor_mode::render_signal_templates(std::vector<std::string> const &Kinds)
+void editor_mode::render_signal_kind_list(int const Kind, int const Chosen)
 {
 	auto &tool{m_signal};
+	auto const shown = [](signal_template const &Template) { return Template.lamps.empty() ? Template.name : Template.name + "  " + Template.lamps; };
+	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
+	{
+		auto const &item{tool.templates[i]};
+		if (item.kind != kKinds[Kind])
+			continue;
+		if (ImGui::Selectable((shown(item) + "##" + item.file).c_str(), i == Chosen))
+			tool.chosen[Kind] = i;
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s\n%s", item.description.empty() ? item.name.c_str() : item.description.c_str(), item.file.c_str());
+	}
+}
+
+void editor_mode::render_signal_kind(int const Kind)
+{
+	auto &tool{m_signal};
+	auto const shown = [](signal_template const &Template) { return Template.lamps.empty() ? Template.name : Template.name + "  " + Template.lamps; };
+	field_row(kKindLabels[Kind]);
+	auto const index{tool.chosen[Kind]};
+	auto const *current{index >= 0 && index < static_cast<int>(tool.templates.size()) ? &tool.templates[index] : nullptr};
+	ImGui::PushID(Kind);
+	ImGui::SetNextItemWidth(-1.0f);
+	if (ImGui::BeginCombo("##kindtemplate", current != nullptr ? shown(*current).c_str() : STR_C("none"), ImGuiComboFlags_HeightLarge))
+	{
+		render_signal_kind_list(Kind, index);
+		ImGui::EndCombo();
+	}
+	item_tooltip("The template the signals of this kind are placed with; the Signals tool places it too");
+	ImGui::PopID();
+}
+
+void editor_mode::render_signal_templates(std::vector<std::string> const &Kinds)
+{
+	auto const &tool{m_signal};
 	signal_scan(false);
 	ImGui::SeparatorText(STR_C("Templates"));
 	if (tool.templates.empty())
@@ -3320,33 +3846,9 @@ void editor_mode::render_signal_templates(std::vector<std::string> const &Kinds)
 	}
 	if (false == begin_fields("##signalkinds", 0.4f))
 		return;
-	auto const shown = [](signal_template const &Template) { return Template.lamps.empty() ? Template.name : Template.name + "  " + Template.lamps; };
 	for (int k = 0; k < kKindCount; ++k)
-	{
-		if (false == Kinds.empty() && std::find(Kinds.begin(), Kinds.end(), kKinds[k]) == Kinds.end())
-			continue;
-		field_row(kKindLabels[k]);
-		auto const index{tool.chosen[k]};
-		auto const *current{index >= 0 && index < static_cast<int>(tool.templates.size()) ? &tool.templates[index] : nullptr};
-		ImGui::PushID(k);
-		ImGui::SetNextItemWidth(-1.0f);
-		if (ImGui::BeginCombo("##kindtemplate", current != nullptr ? shown(*current).c_str() : STR_C("none"), ImGuiComboFlags_HeightLarge))
-		{
-			for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-			{
-				auto const &item{tool.templates[i]};
-				if (item.kind != kKinds[k])
-					continue;
-				if (ImGui::Selectable((shown(item) + "##" + item.file).c_str(), i == index))
-					tool.chosen[k] = i;
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s\n%s", item.description.empty() ? item.name.c_str() : item.description.c_str(), item.file.c_str());
-			}
-			ImGui::EndCombo();
-		}
-		item_tooltip("The template the signals of this kind are placed with; the Signals tool places it too");
-		ImGui::PopID();
-	}
+		if (Kinds.empty() || std::ranges::find(Kinds, kKinds[k]) != Kinds.end())
+			render_signal_kind(k);
 	ImGui::EndTable();
 }
 
@@ -3368,105 +3870,33 @@ void editor_mode::render_signal_ui()
 	labels.reserve(kKindCount);
 	std::vector<segment_option> kinds;
 	for (int k = 0; k < kKindCount; ++k)
-		if (std::any_of(tool.templates.begin(), tool.templates.end(), [&](signal_template const &Item) { return Item.kind == kKinds[k]; }))
+		if (std::ranges::any_of(tool.templates, [&](signal_template const &Item) { return Item.kind == kKinds[k]; }))
 		{
 			labels.push_back(STR(kKindLabels[k]));
-			kinds.push_back({k, labels.back().c_str()});
+			kinds.emplace_back(k, labels.back().c_str());
 		}
-	if (false == kinds.empty() && std::none_of(kinds.begin(), kinds.end(), [&](segment_option const &Option) { return Option.value == tool.kind; }))
+	if (false == kinds.empty() && std::ranges::none_of(kinds, [&](segment_option const &Option) { return Option.value == tool.kind; }))
 		tool.kind = kinds.front().value;
+	for (auto &option : kinds)
+		option.tooltip = kKindTooltips[option.value];
 	choice_chips("signalkinds", tool.kind, kinds);
 	render_signal_palette();
 	auto const *armed{signal_current()};
 	if (begin_fields("##signalnames", 0.3f))
 	{
 		field_row("Name");
-		ImGui::InputText("##signalname", tool.name, sizeof(tool.name));
+		ImGui::InputText("##signalname", tool.name.data(), tool.name.size());
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Name of the next signal; it counts up after each one placed. Its events and memory cell are named after it"));
 		ImGui::EndTable();
 	}
 	ImGui::PushID("signalmore");
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The plate and the linked signal of the signal placed next, and the settings every signal placed from now on takes");
+	if (more)
 	{
-		bool missing{false};
-		if (begin_fields("##signalplace", 0.45f))
-		{
-			if (armed != nullptr && armed->plate)
-			{
-				auto const look{std::clamp(EditorSettings.signal_plate_look(), 0, kPlateLookCount - 1)};
-				auto const plate{signal_plate(tool.name, set_plate_style(tool.plate_index.data(), tool.plate_m))};
-				auto const automatic{signal_plate_drawn(plate) ? format(STR_C("auto: drawn \"%s\""), plate_shown(tool.name, tool.plate_index.data(), tool.plate_m).c_str()) : format(STR_C("auto: %s"), plate.c_str())};
-				field_row("Plate");
-				ImGui::InputTextWithHint("##signalplate", automatic.c_str(), tool.plate, sizeof(tool.plate));
-				auto const typing{ImGui::IsItemActive()};
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Texture of the plate from textures/tabl, e.g. a-12 or tob. Left empty: a plate with the name of the signal, drawn by python/local/signal_plate.py"));
-				auto const &plates{plate_textures()};
-				auto const typed{ToLower(tool.plate)};
-				auto const exists{typed.empty() || std::binary_search(plates.begin(), plates.end(), typed)};
-				if (false == exists)
-					ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
-				missing = typing || (false == exists && false == typed.empty());
-				if (typed.empty())
-				{
-					field_row("Plate look");
-					plate_look_combo(look);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("How the drawn plates look: plain is clean and bright, toned greyish and a little dusty, aged darker and dusty. The look is kept with the plate, a rename doesn't change it"));
-					field_row("Speed index");
-					// digits only, kept out of the field as they are typed: the decimal one lets in signs and dots too
-					auto const digits = [](ImGuiInputTextCallbackData *Data) { return Data->EventChar >= '0' && Data->EventChar <= '9' ? 0 : 1; };
-					ImGui::InputText("##signalplateindex", tool.plate_index.data(), tool.plate_index.size(), ImGuiInputTextFlags_CallbackCharFilter, digits);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("The speed index after the name on the drawn plate: one digit, e.g. 4, or two drawn as a fraction, 12 for 1/2. Kept with the plate through a rename"));
-					field_row("Shunting (m)");
-					ImGui::Checkbox("##signalplatem", &tool.plate_m);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("The signal gives shunting signals too (Ms2): the drawn plate gets an \"m\" on a strip under the name, as Ie-1 marks it"));
-				}
-			}
-			if (armed != nullptr && armed->linked)
-			{
-				field_row("Linked signal");
-				ImGui::InputText("##linked", tool.linked, sizeof(tool.linked));
-				item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
-			}
-			auto offset{static_cast<float>(EditorSettings.signal_offset())};
-			field_row("From the axis (m)");
-			if (ImGui::InputFloat("##signaloffset", &offset, 0.05f, 0.25f, "%.2f"))
-			{
-				EditorSettings.signal_offset(std::clamp(static_cast<double>(offset), 0.0, 10.0));
-				EditorSettings.save();
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Distance of the mast from the axis of the track. 2.25 m is what the signals of the sceneries stand at"));
-			if (armed != nullptr && armed->mount == "gantry")
-			{
-				field_row("Over the rails (m)");
-				ImGui::InputFloat("##signalheight", &tool.height, 0.1f, 0.5f, "%.2f");
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("A head for a gantry hangs over the axis of the track this high over the rail heads"));
-			}
-			ImGui::EndTable();
-		}
-		if (missing)
-		{
-			auto const &plates{plate_textures()};
-			auto const typed{ToLower(tool.plate)};
-			int shown{0};
-			for (auto const &plate : plates)
-			{
-				if (typed.empty() || plate.compare(0, typed.size(), typed) != 0 || plate == typed)
-					continue;
-				if (shown % 6 != 0)
-					ImGui::SameLine();
-				if (ImGui::SmallButton(plate.c_str()))
-					std::snprintf(tool.plate, sizeof(tool.plate), "%s", plate.c_str());
-				if (++shown >= 18)
-					break;
-			}
-		}
+		render_signal_own_settings(armed);
+		render_signal_defaults(armed);
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
@@ -3474,15 +3904,125 @@ void editor_mode::render_signal_ui()
 		ImGui::TextWrapped("%s", tool.status.c_str());
 }
 
-void editor_mode::draw_signal_overlay() const
+void editor_mode::render_signal_own_settings(signal_template const *Armed)
 {
-	auto const &tool{m_signal};
-	screen_projection const projection;
-	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	glm::dvec3 const camera{Global.pCamera.Pos};
-	auto const arrow = [&](glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour) {
+	auto &tool{m_signal};
+	if (Armed == nullptr || (false == Armed->plate && false == Armed->linked))
+		return;
+	ImGui::SeparatorText(STR_C("This signal"));
+	item_tooltip("Of the signal placed next, the one named above. A signal already standing keeps its own, they are in its node properties");
+	bool missing{false};
+	if (begin_fields("##signalplace", 0.45f))
+	{
+		if (Armed->plate)
+			missing = render_signal_plate_fields();
+		if (Armed->linked)
+		{
+			field_row("Linked signal");
+			ImGui::InputText("##linked", tool.linked.data(), tool.linked.size());
+			item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
+		}
+		ImGui::EndTable();
+	}
+	if (missing)
+		plate_suggestions(tool.plate.data(), tool.plate.size());
+}
+
+bool editor_mode::render_signal_plate_fields()
+{
+	auto &tool{m_signal};
+	auto const plate{signal_plate(tool.name.data(), set_plate_style(tool.plate_index.data(), tool.plate_m))};
+	auto const automatic{signal_plate_drawn(plate) ? format(STR_C("auto: drawn \"%s\""), plate_shown(tool.name.data(), tool.plate_index.data(), tool.plate_m).c_str()) : format(STR_C("auto: %s"), plate.c_str())};
+	field_row("Plate");
+	ImGui::InputTextWithHint("##signalplate", automatic.c_str(), tool.plate.data(), tool.plate.size());
+	auto const typing{ImGui::IsItemActive()};
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Texture of the plate from textures/tabl, e.g. a-12 or tob. Left empty: a plate with the name of the signal, drawn by python/local/signal_plate.py"));
+	auto const &plates{plate_textures()};
+	auto const typed{ToLower(tool.plate.data())};
+	auto const exists{typed.empty() || std::ranges::binary_search(plates, typed)};
+	if (false == exists)
+		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
+	if (typed.empty())
+	{
+		field_row("Speed index");
+		// digits only, kept out of the field as they are typed: the decimal one lets in signs and dots too
+		auto const digits = [](ImGuiInputTextCallbackData *Data) { return Data->EventChar >= '0' && Data->EventChar <= '9' ? 0 : 1; };
+		ImGui::InputText("##signalplateindex", tool.plate_index.data(), tool.plate_index.size(), ImGuiInputTextFlags_CallbackCharFilter, digits);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The speed index after the name on the drawn plate: one digit, e.g. 4, or two drawn as a fraction, 12 for 1/2. Kept with the plate through a rename"));
+		field_row("Shunting \"m\"");
+		ImGui::Checkbox("##signalplatem", &tool.plate_m);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The signal gives shunting signals too (Ms2): the drawn plate gets an \"m\" on a strip under the name, as Ie-1 marks it"));
+	}
+	return typing || (false == exists && false == typed.empty());
+}
+
+void editor_mode::render_signal_defaults(signal_template const *Armed)
+{
+	auto &tool{m_signal};
+	ImGui::SeparatorText(STR_C("Defaults"));
+	item_tooltip("Kept for every signal placed from now on, of any name; the signals already standing don't change");
+	if (false == begin_fields("##signaldefaults", 0.45f))
+		return;
+	if (Armed != nullptr && Armed->plate && tool.plate[0] == '\0')
+	{
+		field_row("Plate look");
+		plate_look_combo(std::clamp(EditorSettings.signal_plate_look(), 0, kPlateLookCount - 1));
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("How the drawn plates look: plain is clean and bright, toned greyish and a little dusty, aged darker and dusty. The look is kept with the plate, a rename doesn't change it"));
+	}
+	auto offset{static_cast<float>(EditorSettings.signal_offset())};
+	field_row("From the axis (m)");
+	if (ImGui::InputFloat("##signaloffset", &offset, 0.05f, 0.25f, "%.2f"))
+	{
+		EditorSettings.signal_offset(std::clamp(static_cast<double>(offset), 0.0, 10.0));
+		EditorSettings.save();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Distance of the mast from the axis of the track. 2.25 m is what the signals of the sceneries stand at"));
+	if (Armed != nullptr && Armed->mount == "gantry")
+	{
+		field_row("Over the rails (m)");
+		ImGui::InputFloat("##signalheight", &tool.height, 0.1f, 0.5f, "%.2f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("A head for a gantry hangs over the axis of the track this high over the rail heads"));
+	}
+	ImGui::EndTable();
+}
+
+namespace
+{
+
+ImU32 dimmed(ImU32 const Colour)
+{
+	return (Colour & 0x00FFFFFFu) | (static_cast<ImU32>(160) << IM_COL32_A_SHIFT);
+}
+
+ImU32 standing_colour(bool const Selected, bool const Hovered, bool const Unread)
+{
+	if (Selected)
+		return overlay_color::selected;
+	if (Hovered)
+		return overlay_color::highlight;
+	return Unread ? overlay_color::invalid : IM_COL32(255, 210, 60, 160);
+}
+
+} // namespace
+
+struct editor_mode::signal_pen
+{
+	screen_projection projection;
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	glm::dvec3 lift{0.0, kRailTop + 0.05, 0.0};
+	ImU32 outline{IM_COL32(15, 15, 25, 170)};
+
+	void arrow(glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour) const
+	{
 		glm::dvec3 const tip{From.x + Direction.x * 6.0, From.y, From.z + Direction.y * 6.0};
-		ImVec2 a, b;
+		ImVec2 a;
+		ImVec2 b;
 		if (false == projection.project(From, a) || false == projection.project(tip, b))
 			return;
 		drawlist->AddLine(a, b, Colour, 2.5f);
@@ -3494,17 +4034,18 @@ void editor_mode::draw_signal_overlay() const
 		ImVec2 const unit{dx / size, dy / size};
 		ImVec2 const side{-unit.y, unit.x};
 		drawlist->AddTriangleFilled(ImVec2(b.x + unit.x * 9.0f, b.y + unit.y * 9.0f), ImVec2(b.x + side.x * 6.0f, b.y + side.y * 6.0f), ImVec2(b.x - side.x * 6.0f, b.y - side.y * 6.0f), Colour);
-	};
-	auto const mast = [&](glm::dvec3 const &Foot, ImU32 const Colour, float const Width) { projection.line(drawlist, Foot, Foot + glm::dvec3{0.0, kSignalHead, 0.0}, Colour, Width); };
-	// a path reading a signal: a thick band along it over the rails, outlined dark to stand out of the ballast, arrows of the way of
-	// the trains reading it along the band, a line from the foot of the signal to the path, the event and the path named on a plate
-	glm::dvec3 const lift{0.0, kRailTop + 0.05, 0.0};
-	ImU32 const outline{IM_COL32(15, 15, 25, 170)};
-	auto const thick = [&](glm::dvec3 const &A, glm::dvec3 const &B, ImU32 const Colour, float const Width) {
+	}
+	void mast(glm::dvec3 const &Foot, ImU32 const Colour, float const Width) const
+	{
+		projection.line(drawlist, Foot, Foot + glm::dvec3{0.0, kSignalHead, 0.0}, Colour, Width);
+	}
+	void thick(glm::dvec3 const &A, glm::dvec3 const &B, ImU32 const Colour, float const Width) const
+	{
 		projection.line(drawlist, A, B, outline, Width + 3.0f);
 		projection.line(drawlist, A, B, Colour, Width);
-	};
-	auto const read_arrow = [&](glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour, float const Width) {
+	}
+	void read_arrow(glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour, float const Width) const
+	{
 		ImVec2 a;
 		ImVec2 b;
 		if (false == projection.project(From, a) || false == projection.project(glm::dvec3{From.x + Direction.x * 4.0, From.y, From.z + Direction.y * 4.0}, b))
@@ -3522,8 +4063,9 @@ void editor_mode::draw_signal_overlay() const
 		ImVec2 const right{b.x - side.x * head * 0.7f, b.y - side.y * head * 0.7f};
 		drawlist->AddTriangleFilled(tip, left, right, Colour);
 		drawlist->AddTriangle(tip, left, right, outline, 1.5f);
-	};
-	auto const plate = [&](glm::dvec3 const &At, ImU32 const Colour, std::string const &Text) {
+	}
+	void plate(glm::dvec3 const &At, ImU32 const Colour, std::string const &Text) const
+	{
 		ImVec2 at;
 		if (false == projection.project(At, at))
 			return;
@@ -3533,8 +4075,11 @@ void editor_mode::draw_signal_overlay() const
 		ImVec2 const corner{at.x + 10.0f, at.y + 8.0f};
 		drawlist->AddRectFilled(ImVec2(corner.x - 4.0f, corner.y - 2.0f), ImVec2(corner.x + extent.x + 4.0f, corner.y + extent.y + 2.0f), IM_COL32(15, 15, 25, 210), 4.0f);
 		drawlist->AddText(font, size, corner, Colour, Text.c_str());
-	};
-	auto const reading = [&](TTrack const &Track, int const List, glm::dvec3 const &Foot, ImU32 const Colour, float const Width) {
+	}
+	// a path reading a signal: a thick band along it over the rails, outlined dark to stand out of the ballast, arrows of the way of
+	// the trains reading it along the band, a line from the foot of the signal to the path, the event and the path named on a plate
+	void reading(TTrack const &Track, int const List, glm::dvec3 const &Foot, ImU32 const Colour, float const Width) const
+	{
 		if (Track.m_paths.empty())
 			return;
 		auto const way{List % 3 == 1 ? -1.0 : 1.0};
@@ -3563,11 +4108,11 @@ void editor_mode::draw_signal_overlay() const
 		auto const closest{bezier{Track.m_paths[path]}.point(parameter) + lift};
 		thick(Foot, closest, Colour, std::max(2.0f, Width * 0.5f));
 		plate(closest, Colour, format("%s %s", editor_track::event_keyword(List), name_of(Track).c_str()));
-	};
-	auto const dim = [](ImU32 const Colour) { return (Colour & 0x00FFFFFFu) | (static_cast<ImU32>(160) << IM_COL32_A_SHIFT); };
+	}
 	// the way of a signal along its track to the switch ahead, a bar across at the place, how far written there, and its distance from
 	// the axis of the track by its foot
-	auto const way = [&](signal_spot const &Spot, track_trace::danger const &Danger) {
+	void way_ahead(signal_spot const &Spot, track_trace::danger const &Danger) const
+	{
 		plate(Spot.axis + lift, IM_COL32(220, 220, 220, 235), format(STR_C("%.2f m from the axis"), Spot.offset));
 		if (Danger.what == track_trace::danger::kind::none || Danger.line.size() < 2)
 			return;
@@ -3577,11 +4122,11 @@ void editor_mode::draw_signal_overlay() const
 		// a dimension line by the track on the side of the signal, off the band of the path reading it
 		auto const sign{glm::dot(right_of(Spot.travel), plan_of(Spot.position) - plan_of(Spot.axis)) >= 0.0 ? 1.0 : -1.0};
 		std::pair<TTrack *, int> unused;
-		auto const across_at = [&](double const Distance) {
+		auto const across_at = [&Danger, &unused](double const Distance) {
 			auto const along{plan_of(Danger.at(Distance + 1.0, unused) - Danger.at(Distance - 1.0, unused))};
 			return glm::length(along) > 1e-6 ? right_of(glm::normalize(along)) : glm::dvec2{0.0};
 		};
-		auto const aside = [&](double const Distance, double const Off) {
+		auto const aside = [this, &across_at, &Danger, &unused, sign](double const Distance, double const Off) {
 			auto const across{across_at(Distance) * sign * Off};
 			return Danger.at(Distance, unused) + lift + glm::dvec3{across.x, 0.0, across.y};
 		};
@@ -3599,82 +4144,113 @@ void editor_mode::draw_signal_overlay() const
 		thick(aside(0.0, kWayAside - 0.5), aside(0.0, kWayAside + 0.5), colour, 3.0f);
 		thick(aside(Danger.distance, -2.5), aside(Danger.distance, 2.5), colour, 4.0f);
 		plate(aside(Danger.distance, kWayAside), colour, danger_text(Danger));
-	};
-	for (int i = 0; i < static_cast<int>(tool.standing.size()); ++i)
-	{
-		auto const &standing{tool.standing[i]};
-		auto const &location{standing.include.location};
-		if (glm::distance(location, camera) > kSignalRange)
-			continue;
-		auto const selected{standing.include.instance == tool.selected};
-		auto const hovered{m_intent.what == track_intent::kind::signal_move && m_intent.index == i};
-		auto const unread{false == standing.read.empty() && standing.track == nullptr};
-		auto const colour{selected ? overlay_color::selected : hovered ? overlay_color::highlight : unread ? overlay_color::invalid : IM_COL32(255, 210, 60, 160)};
-		mast(location, colour, selected || hovered ? 3.0f : 1.5f);
-		ImVec2 head;
-		if ((selected || hovered || unread) && projection.project(location + glm::dvec3{0.0, kSignalHead, 0.0}, head))
-		{
-			auto const label{standing.name + (unread ? std::string{"  "} + STR(" not read") : std::string{})};
-			drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
-		}
-		if (selected && false == tool.moving)
-			if (auto const &metre{signal_metre_of(standing)}; metre.valid)
-				way(metre.spot, metre.danger);
-		if (selected || hovered)
-		{
-			arrow(location, travel_of(standing.include.yaw), colour);
-			// not while it is dragged: the read it gets where it is dropped is drawn then
-			if (false == (selected && tool.moving && tool.moved_valid))
-				for (auto const &[track, list] : standing.reads)
-					reading(*track, list, location, selected ? kReadColour : dim(kReadColour), selected ? 7.0f : 4.0f);
-		}
 	}
-	// the path a click gives the read of the selected signal to
-	if (tool.picking_read && m_intent.what == track_intent::kind::signal_read && m_intent.track != nullptr)
-		if (auto const *picked{signal_standing_of(tool.selected)}; picked != nullptr)
-			reading(*m_intent.track, signal_read_list(*picked, *m_intent.track, m_intent.path), picked->include.location, overlay_color::highlight, 8.0f);
-	auto const preview = [&](signal_spot const &Spot, ImU32 const Colour, bool const Read) {
-		projection.line(drawlist, Spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, Spot.position, Colour, 2.0f);
-		mast(Spot.position, Colour, 3.0f);
-		arrow(Spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, Spot.travel, Colour);
-		if (Read && Spot.reader != nullptr)
-			reading(*Spot.reader, Spot.reader_list, Spot.position, kReadColour, 6.0f);
-		way(Spot, signal_danger(Spot));
-		ImVec2 head;
-		auto const *armed{signal_armed()};
-		if (armed != nullptr && false == armed->lamps.empty() && projection.project(Spot.position + glm::dvec3{0.0, kSignalHead, 0.0}, head))
-		{
-			auto const lamps{static_cast<int>(armed->lamps.size())};
-			drawlist->AddRectFilled(ImVec2(head.x - 6.0f, head.y - 4.0f), ImVec2(head.x + 6.0f, head.y + lamps * 10.0f), IM_COL32(20, 20, 20, 220), 3.0f);
-			for (int i = 0; i < lamps; ++i)
-				drawlist->AddCircleFilled(ImVec2(head.x, head.y + 1.0f + i * 10.0f), 4.0f, lamp_colour(armed->lamps[i]));
-		}
-	};
+};
+
+void editor_mode::draw_signal_reads(signal_pen const &Pen, signal_standing const &Standing, bool const Selected) const
+{
+	// not while it is dragged: the read it gets where it is dropped is drawn then
+	if (Selected && m_signal.moving && m_signal.moved_valid)
+		return;
+	for (auto const &[track, list] : Standing.reads)
+		Pen.reading(*track, list, Standing.include.location, Selected ? kReadColour : dimmed(kReadColour), Selected ? 7.0f : 4.0f);
+}
+
+void editor_mode::draw_signal_standing(signal_pen const &Pen, int const Index) const
+{
+	auto const &tool{m_signal};
+	auto const &standing{tool.standing[Index]};
+	auto const &location{standing.include.location};
+	auto const selected{standing.include.instance == tool.selected};
+	auto const hovered{m_intent.what == track_intent::kind::signal_move && m_intent.index == Index};
+	auto const unread{false == standing.read.empty() && standing.track == nullptr};
+	auto const colour{standing_colour(selected, hovered, unread)};
+	Pen.mast(location, colour, selected || hovered ? 3.0f : 1.5f);
+	if (ImVec2 head; (selected || hovered || unread) && Pen.projection.project(location + glm::dvec3{0.0, kSignalHead, 0.0}, head))
+	{
+		auto const label{standing.name + (unread ? std::string{"  "} + STR(" not read") : std::string{})};
+		Pen.drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
+	}
+	if (selected && false == tool.moving)
+		if (auto const &metre{signal_metre_of(standing)}; metre.valid)
+			Pen.way_ahead(metre.spot, metre.danger);
+	if (selected || hovered)
+	{
+		Pen.arrow(location, travel_of(standing.include.yaw), colour);
+		draw_signal_reads(Pen, standing, selected);
+	}
+}
+
+void editor_mode::draw_signal_preview(signal_pen const &Pen, signal_spot const &Spot, ImU32 const Colour, bool const Read) const
+{
+	Pen.projection.line(Pen.drawlist, Spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, Spot.position, Colour, 2.0f);
+	Pen.mast(Spot.position, Colour, 3.0f);
+	Pen.arrow(Spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, Spot.travel, Colour);
+	if (Read && Spot.reader != nullptr)
+		Pen.reading(*Spot.reader, Spot.reader_list, Spot.position, kReadColour, 6.0f);
+	Pen.way_ahead(Spot, signal_danger(Spot));
+	ImVec2 head;
+	auto const *armed{signal_armed()};
+	if (armed != nullptr && false == armed->lamps.empty() && Pen.projection.project(Spot.position + glm::dvec3{0.0, kSignalHead, 0.0}, head))
+	{
+		auto const lamps{static_cast<int>(armed->lamps.size())};
+		Pen.drawlist->AddRectFilled(ImVec2(head.x - 6.0f, head.y - 4.0f), ImVec2(head.x + 6.0f, head.y + static_cast<float>(lamps) * 10.0f), IM_COL32(20, 20, 20, 220), 3.0f);
+		for (int i = 0; i < lamps; ++i)
+			Pen.drawlist->AddCircleFilled(ImVec2(head.x, head.y + 1.0f + static_cast<float>(i) * 10.0f), 4.0f, lamp_colour(armed->lamps[i]));
+	}
+}
+
+void editor_mode::draw_signal_placing(signal_pen const &Pen) const
+{
+	auto const &tool{m_signal};
 	auto const *template_armed{signal_armed()};
 	auto const *dragged{tool.moving ? signal_standing_of(tool.selected) : nullptr};
 	if (tool.placing)
-		preview(tool.press, overlay_color::grip, template_armed != nullptr && false == template_armed->read.empty());
+		draw_signal_preview(Pen, tool.press, overlay_color::grip, template_armed != nullptr && false == template_armed->read.empty());
 	else if (tool.moving && tool.moved_valid)
-		preview(tool.moved, overlay_color::selected, dragged != nullptr && false == dragged->read.empty());
+		draw_signal_preview(Pen, tool.moved, overlay_color::selected, dragged != nullptr && false == dragged->read.empty());
 	else if (m_intent.what == track_intent::kind::signal_place && m_hover.track != nullptr && template_armed != nullptr)
 	{
 		signal_spot spot;
 		if (signal_spot_at(*m_hover.track, m_hover.path, m_hover.point, cursor_level(m_hover.point.y), 0, 0, *template_armed, spot))
 		{
 			signal_snap(spot, *template_armed);
-			preview(spot, overlay_color::marked, false == template_armed->read.empty());
+			draw_signal_preview(Pen, spot, overlay_color::marked, false == template_armed->read.empty());
 		}
 	}
-	// the deepest place of the selected signal in the gauge of a track
+}
+
+void editor_mode::draw_signal_gauge(signal_pen const &Pen) const
+{
+	auto const &tool{m_signal};
 	if (auto const &gauge{tool.gauge}; tool.selected != 0 && gauge.instance == tool.selected && gauge.history == history_revision() && gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
 	{
 		ImU32 const warning{IM_COL32(255, 70, 50, 255)};
-		ImVec2 at;
-		if (projection.project(gauge.hit.point, at))
+		if (ImVec2 at; Pen.projection.project(gauge.hit.point, at))
 		{
-			drawlist->AddCircle(at, 9.0f, outline, 0, 5.0f);
-			drawlist->AddCircle(at, 9.0f, warning, 0, 3.0f);
+			Pen.drawlist->AddCircle(at, 9.0f, Pen.outline, 0, 5.0f);
+			Pen.drawlist->AddCircle(at, 9.0f, warning, 0, 3.0f);
 		}
-		plate(gauge.hit.point, warning, format(STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0));
+		Pen.plate(gauge.hit.point, warning, format(STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0));
 	}
+}
+
+void editor_mode::draw_signal_overlay() const
+{
+	auto const &tool{m_signal};
+	signal_pen const pen;
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	for (int i = 0; i < static_cast<int>(tool.standing.size()); ++i)
+	{
+		if (glm::distance(tool.standing[i].include.location, camera) > kSignalRange)
+			continue;
+		draw_signal_standing(pen, i);
+	}
+	// the path a click gives the read of the selected signal to
+	if (tool.picking_read && m_intent.what == track_intent::kind::signal_read && m_intent.track != nullptr)
+		if (auto const *picked{signal_standing_of(tool.selected)}; picked != nullptr)
+			pen.reading(*m_intent.track, signal_read_list(*picked, *m_intent.track, m_intent.path), picked->include.location, overlay_color::highlight, 8.0f);
+	draw_signal_placing(pen);
+	// the deepest place of the selected signal in the gauge of a track
+	draw_signal_gauge(pen);
 }

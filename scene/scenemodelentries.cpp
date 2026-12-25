@@ -25,27 +25,28 @@ namespace scene
 namespace
 {
 
-enum char_kind : unsigned char
+enum class char_kind : unsigned char
 {
-	char_regular,
-	char_separator, // one of the separators the scenery parser splits the text on
-	char_special // can make the parser treat the token in a way of its own: a quote, or a part of a comment mark
+	regular,
+	separator, // one of the separators the scenery parser splits the text on
+	special // can make the parser treat the token in a way of its own: a quote, or a part of a comment mark
 };
 
-constexpr std::array<unsigned char, 256> make_char_kinds()
+constexpr std::array<char_kind, 256> make_char_kinds()
 {
-	std::array<unsigned char, 256> kinds{};
-	kinds['\n'] = char_separator;
-	kinds['\r'] = char_separator;
-	kinds['\t'] = char_separator;
-	kinds[' '] = char_separator;
-	kinds[';'] = char_separator;
-	kinds['"'] = char_special;
-	kinds['/'] = char_special;
+	using enum scene::char_kind;
+	std::array<char_kind, 256> kinds{};
+	kinds['\n'] = separator;
+	kinds['\r'] = separator;
+	kinds['\t'] = separator;
+	kinds[' '] = separator;
+	kinds[';'] = separator;
+	kinds['"'] = special;
+	kinds['/'] = special;
 	return kinds;
 }
 
-constexpr std::array<unsigned char, 256> char_kinds{make_char_kinds()};
+constexpr std::array<char_kind, 256> char_kinds{make_char_kinds()};
 
 char to_lower(char const Character)
 {
@@ -70,6 +71,16 @@ bool equals(std::string_view const Token, std::string_view const Keyword)
 	return true;
 }
 
+// whether the special character at specified place is a quote, or starts a comment in the middle of a token
+bool breaks_token(std::string_view const Text, std::size_t const Position)
+{
+	if (Text[Position] == '"')
+	{
+		return true;
+	}
+	return Position + 1 < Text.size() && (Text[Position + 1] == '/' || Text[Position + 1] == '*');
+}
+
 // reads the definitions held by one piece of a text
 class entry_reader
 {
@@ -78,11 +89,26 @@ class entry_reader
 	// reads definitions from specified place in the text, until the end of one reaches Limit or something else turns up.
 	// NOTE: line breaks are counted from the place the reading starts at
 	void read(std::size_t Begin, std::size_t Limit, bool Keywordread);
-	// members
-	model_entry_block block;
-	std::size_t cursor{0}; // end of the last definition read, or the place the reading started at
-	std::size_t linebreaks{0}; // line breaks ahead of the cursor
-	bool complete{false}; // the reading got as far as the limit
+	// the definitions read
+	model_entry_block &block()
+	{
+		return m_block;
+	}
+	// end of the last definition read, or the place the reading started at
+	std::size_t cursor() const
+	{
+		return m_cursor;
+	}
+	// line breaks ahead of the cursor
+	std::size_t linebreaks() const
+	{
+		return m_linebreaks;
+	}
+	// the reading got as far as the limit
+	bool complete() const
+	{
+		return m_complete;
+	}
 
   private:
 	// moves past the separators and the line comments. returns: false at a block comment
@@ -103,13 +129,32 @@ class entry_reader
 	}
 	// takes a complete definition. returns: false if what's there isn't one, or isn't one the reader covers
 	bool entry(std::size_t &Position, std::size_t &Linebreaks, bool Keywordread, model_entry &Entry);
+	// takes the optional blocks of a definition, up to the keyword which ends it. returns: false if there is one the reader doesn't cover
+	bool options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry) const;
 	std::uint32_t appearance(std::string_view Model, std::string_view Texture);
 	// members
+	model_entry_block m_block;
+	std::size_t m_cursor{0};
+	std::size_t m_linebreaks{0};
+	bool m_complete{false};
 	std::string_view m_text;
 	std::unordered_map<std::string_view, std::uint32_t> m_appearances; // by the part of the text which names the model and the texture
 	std::string_view m_recentkey;
 	std::uint32_t m_recentappearance{0};
 };
+
+// the comment which starts at Position takes the rest of the line, along with the line break
+void skip_line_comment(std::string_view const Text, std::size_t &Position, std::size_t &Linebreaks)
+{
+	auto const end{Text.find('\n', Position + 2)};
+	if (end == std::string_view::npos)
+	{
+		Position = Text.size();
+		return;
+	}
+	Position = end + 1;
+	++Linebreaks;
+}
 
 bool entry_reader::skip(std::size_t &Position, std::size_t &Linebreaks) const
 {
@@ -118,7 +163,7 @@ bool entry_reader::skip(std::size_t &Position, std::size_t &Linebreaks) const
 	while (Position < size)
 	{
 		auto const character{data[Position]};
-		if (char_kinds[static_cast<unsigned char>(character)] == char_separator)
+		if (char_kinds[static_cast<unsigned char>(character)] == char_kind::separator)
 		{
 			if (character == '\n')
 			{
@@ -131,17 +176,7 @@ bool entry_reader::skip(std::size_t &Position, std::size_t &Linebreaks) const
 		{
 			if (data[Position + 1] == '/')
 			{
-				// the comment takes the rest of the line, along with the line break
-				auto const end{m_text.find('\n', Position + 2)};
-				if (end == std::string_view::npos)
-				{
-					Position = size;
-				}
-				else
-				{
-					Position = end + 1;
-					++Linebreaks;
-				}
+				skip_line_comment(m_text, Position, Linebreaks);
 				continue;
 			}
 			if (data[Position + 1] == '*')
@@ -162,24 +197,59 @@ bool entry_reader::token(std::size_t &Position, std::string_view &Token) const
 	while (Position < size)
 	{
 		auto const kind{char_kinds[static_cast<unsigned char>(data[Position])]};
-		if (kind == char_separator)
+		if (kind == char_kind::separator)
 		{
 			break;
 		}
-		if (kind == char_special)
+		if (kind == char_kind::special && breaks_token(m_text, Position))
 		{
-			if (data[Position] == '"')
-			{
-				return false;
-			}
-			if (Position + 1 < size && (data[Position + 1] == '/' || data[Position + 1] == '*'))
-			{
-				return false;
-			}
+			return false;
 		}
 		++Position;
 	}
 	Token = m_text.substr(begin, Position - begin);
+	return true;
+}
+
+bool entry_reader::options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry) const
+{
+	std::string_view word;
+	while (true)
+	{
+		if (false == next(Position, Linebreaks, word))
+		{
+			return false;
+		}
+		if (equals(word, "endmodel"))
+		{
+			break;
+		}
+		if (equals(word, "angles"))
+		{
+			// NOTE: a block which shows up again is left to the parser, along with the question of what it means
+			if (Entry.has_angles || false == number(Position, Linebreaks, Entry.angles.x) || false == number(Position, Linebreaks, Entry.angles.y) || false == number(Position, Linebreaks, Entry.angles.z))
+			{
+				return false;
+			}
+			Entry.has_angles = true;
+		}
+		else if (equals(word, "scale"))
+		{
+			if (Entry.has_scale || false == number(Position, Linebreaks, Entry.scale.x) || false == number(Position, Linebreaks, Entry.scale.y) || false == number(Position, Linebreaks, Entry.scale.z))
+			{
+				return false;
+			}
+			Entry.has_scale = true;
+		}
+		else if (equals(word, "notransition"))
+		{
+			Entry.notransition = true;
+		}
+		else
+		{
+			return false;
+		}
+	}
 	return true;
 }
 
@@ -221,41 +291,9 @@ bool entry_reader::entry(std::size_t &Position, std::size_t &Linebreaks, bool co
 	{
 		return false;
 	}
-	while (true)
+	if (false == options(Position, Linebreaks, Entry))
 	{
-		if (false == next(Position, Linebreaks, word))
-		{
-			return false;
-		}
-		if (equals(word, "endmodel"))
-		{
-			break;
-		}
-		if (equals(word, "angles"))
-		{
-			// NOTE: a block which shows up again is left to the parser, along with the question of what it means
-			if (Entry.has_angles || false == number(Position, Linebreaks, Entry.angles.x) || false == number(Position, Linebreaks, Entry.angles.y) || false == number(Position, Linebreaks, Entry.angles.z))
-			{
-				return false;
-			}
-			Entry.has_angles = true;
-		}
-		else if (equals(word, "scale"))
-		{
-			if (Entry.has_scale || false == number(Position, Linebreaks, Entry.scale.x) || false == number(Position, Linebreaks, Entry.scale.y) || false == number(Position, Linebreaks, Entry.scale.z))
-			{
-				return false;
-			}
-			Entry.has_scale = true;
-		}
-		else if (equals(word, "notransition"))
-		{
-			Entry.notransition = true;
-		}
-		else
-		{
-			return false;
-		}
+		return false;
 	}
 	Entry.end = Position;
 	Entry.appearance = appearance(model, texture);
@@ -275,11 +313,11 @@ std::uint32_t entry_reader::appearance(std::string_view const Model, std::string
 	{
 		model_appearance appearance;
 		appearance.model.assign(Model);
-		std::transform(std::begin(appearance.model), std::end(appearance.model), std::begin(appearance.model), [](char const Character) { return Character == '\\' ? '/' : to_lower(Character); });
+		std::ranges::transform(appearance.model, std::begin(appearance.model), [](char const Character) { return Character == '\\' ? '/' : to_lower(Character); });
 		appearance.texture.assign(Texture);
-		std::replace(std::begin(appearance.texture), std::end(appearance.texture), '\\', '/');
-		block.appearances.emplace_back(std::move(appearance));
-		lookup = m_appearances.emplace(key, static_cast<std::uint32_t>(block.appearances.size() - 1)).first;
+		std::ranges::replace(appearance.texture, '\\', '/');
+		m_block.appearances.emplace_back(std::move(appearance));
+		lookup = m_appearances.try_emplace(key, static_cast<std::uint32_t>(m_block.appearances.size() - 1)).first;
 	}
 	m_recentkey = key;
 	m_recentappearance = lookup->second;
@@ -288,23 +326,112 @@ std::uint32_t entry_reader::appearance(std::string_view const Model, std::string
 
 void entry_reader::read(std::size_t const Begin, std::size_t const Limit, bool Keywordread)
 {
-	cursor = Begin;
-	linebreaks = 0;
-	while (cursor < Limit)
+	m_cursor = Begin;
+	m_linebreaks = 0;
+	while (m_cursor < Limit)
 	{
-		auto position{cursor};
-		auto breaks{linebreaks};
+		auto position{m_cursor};
+		auto breaks{m_linebreaks};
 		model_entry definition;
 		if (false == entry(position, breaks, Keywordread, definition))
 		{
 			break;
 		}
 		Keywordread = false;
-		block.entries.emplace_back(definition);
-		cursor = position;
-		linebreaks = breaks;
+		m_block.entries.emplace_back(definition);
+		m_cursor = position;
+		m_linebreaks = breaks;
 	}
-	complete = (cursor >= Limit);
+	m_complete = (m_cursor >= Limit);
+}
+
+// the places the text past the cursor is divided at between the threads, the last one is the limit of the window. a thread needs a
+// place to start at, which is found by looking for the keyword ending a definition
+std::vector<std::size_t> piece_bounds(std::string_view const Text, std::size_t const Cursor, model_reader_setup const &Setup)
+{
+	auto const limit{Cursor + std::min(Text.size() - Cursor, std::max<std::size_t>(Setup.window, 1))};
+	auto const threads{std::clamp<std::size_t>(Setup.threads != 0 ? Setup.threads : std::thread::hardware_concurrency(), 1, 16)};
+	auto const count{std::clamp<std::size_t>((limit - Cursor) / std::max<std::size_t>(Setup.share, 1), 1, threads)};
+	std::string_view const endmark{"endmodel"};
+	std::vector bounds{Cursor};
+	for (std::size_t idx = 1; idx < count; ++idx)
+	{
+		auto const mark{Text.find(endmark, Cursor + (limit - Cursor) / count * idx)};
+		if (mark == std::string_view::npos || mark + endmark.size() >= limit)
+		{
+			break;
+		}
+		if (mark + endmark.size() > bounds.back())
+		{
+			bounds.emplace_back(mark + endmark.size());
+		}
+	}
+	bounds.emplace_back(limit);
+	return bounds;
+}
+
+// the pieces read at the same time, the first one by this thread
+void read_pieces(std::vector<entry_reader> &Readers, std::vector<std::size_t> const &Bounds)
+{
+	// a thread of its own for each piece; the futures of the tasks bring an exception of a piece back here, as std::async did
+	std::vector<std::future<void>> tasks;
+	std::vector<std::jthread> threads;
+	for (std::size_t idx = 1; idx < Readers.size(); ++idx)
+	{
+		auto const work{[&Readers, &Bounds, idx]() { Readers[idx].read(Bounds[idx], Bounds[idx + 1], false); }};
+		try
+		{
+			std::packaged_task<void()> task{work};
+			auto done{task.get_future()};
+			threads.emplace_back(std::move(task));
+			tasks.push_back(std::move(done));
+		}
+		catch (std::system_error const &)
+		{
+			// no thread to be had, the piece is read right here
+			work();
+		}
+	}
+	Readers.front().read(Bounds[0], Bounds[1], false);
+	for (auto &task : tasks)
+	{
+		task.get();
+	}
+}
+
+// the pieces put together as long as each one ended right where the next one began
+void join_pieces(std::vector<entry_reader> &Readers, std::vector<std::size_t> const &Bounds, std::size_t &Cursor, std::size_t &Linebreaks, model_entry_run &Run)
+{
+	for (std::size_t idx = 0; idx < Readers.size(); ++idx)
+	{
+		auto &reader{Readers[idx]};
+		for (auto &definition : reader.block().entries)
+		{
+			definition.line += Linebreaks;
+		}
+		Cursor = reader.cursor();
+		Linebreaks += reader.linebreaks();
+		if (false == reader.block().entries.empty())
+		{
+			Run.blocks.emplace_back(std::move(reader.block()));
+		}
+		if (reader.cursor() != Bounds[idx + 1])
+		{
+			break;
+		}
+	}
+}
+
+// the run goes on: the next part of the text is divided between the threads. whether the place a thread starts at really is an end
+// of a definition is known only when the thread reading the part ahead of it gets there, so the pieces are put together as long as
+// each one ended right where the next one began. if that's not the case, e.g. the place found was inside a comment,
+// the pieces past it are dropped and their text is read again by the next call, starting from a place which is certain
+void read_ahead(std::string_view const Text, model_reader_setup const &Setup, std::size_t &Cursor, std::size_t &Linebreaks, model_entry_run &Run)
+{
+	auto const bounds{piece_bounds(Text, Cursor, Setup)};
+	std::vector readers(bounds.size() - 1, entry_reader{Text});
+	read_pieces(readers, bounds);
+	join_pieces(readers, bounds, Cursor, Linebreaks, Run);
 }
 
 } // namespace
@@ -315,80 +442,17 @@ model_entry_run read_model_entries(std::string_view const Text, bool const Keywo
 
 	entry_reader lead{Text};
 	lead.read(0, std::min(Text.size(), Setup.lead), Keywordread);
-	if (lead.block.entries.empty())
+	if (lead.block().entries.empty())
 	{
 		return run;
 	}
-	auto cursor{lead.cursor};
-	auto linebreaks{lead.linebreaks};
-	run.blocks.emplace_back(std::move(lead.block));
+	auto cursor{lead.cursor()};
+	auto linebreaks{lead.linebreaks()};
+	run.blocks.emplace_back(std::move(lead.block()));
 
-	if (lead.complete && cursor < Text.size())
+	if (lead.complete() && cursor < Text.size())
 	{
-		// the run goes on: the next part of the text is divided between the threads. a thread needs a place to start at,
-		// which is found by looking for the keyword ending a definition. whether the place really is an end of a definition
-		// is known only when the thread reading the part ahead of it gets there, so the pieces are put together as long as
-		// each one ended right where the next one began. if that's not the case, e.g. the place found was inside a comment,
-		// the pieces past it are dropped and their text is read again by the next call, starting from a place which is certain
-		auto const limit{cursor + std::min(Text.size() - cursor, std::max<std::size_t>(Setup.window, 1))};
-		auto const threads{std::clamp<std::size_t>(Setup.threads != 0 ? Setup.threads : std::thread::hardware_concurrency(), 1, 16)};
-		auto const count{std::clamp<std::size_t>((limit - cursor) / std::max<std::size_t>(Setup.share, 1), 1, threads)};
-		std::string_view const endmark{"endmodel"};
-		std::vector<std::size_t> bounds{cursor};
-		for (std::size_t idx = 1; idx < count; ++idx)
-		{
-			auto const mark{Text.find(endmark, cursor + (limit - cursor) / count * idx)};
-			if (mark == std::string_view::npos || mark + endmark.size() >= limit)
-			{
-				break;
-			}
-			if (mark + endmark.size() > bounds.back())
-			{
-				bounds.emplace_back(mark + endmark.size());
-			}
-		}
-		bounds.emplace_back(limit);
-
-		std::vector<entry_reader> readers(bounds.size() - 1, entry_reader{Text});
-		{
-			std::vector<std::future<void>> tasks;
-			for (std::size_t idx = 1; idx < readers.size(); ++idx)
-			{
-				auto const work{[&readers, &bounds, idx]() { readers[idx].read(bounds[idx], bounds[idx + 1], false); }};
-				try
-				{
-					tasks.emplace_back(std::async(std::launch::async, work));
-				}
-				catch (std::system_error const &)
-				{
-					// no thread to be had, the piece is read right here
-					work();
-				}
-			}
-			readers.front().read(bounds[0], bounds[1], false);
-			for (auto &task : tasks)
-			{
-				task.get();
-			}
-		}
-		for (std::size_t idx = 0; idx < readers.size(); ++idx)
-		{
-			auto &reader{readers[idx]};
-			for (auto &definition : reader.block.entries)
-			{
-				definition.line += linebreaks;
-			}
-			cursor = reader.cursor;
-			linebreaks += reader.linebreaks;
-			if (false == reader.block.entries.empty())
-			{
-				run.blocks.emplace_back(std::move(reader.block));
-			}
-			if (reader.cursor != bounds[idx + 1])
-			{
-				break;
-			}
-		}
+		read_ahead(Text, Setup, cursor, linebreaks, run);
 	}
 	run.length = cursor;
 	run.linebreaks = linebreaks;

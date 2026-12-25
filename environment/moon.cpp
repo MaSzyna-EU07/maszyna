@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "environment/moon.h"
+#include "environment/degrees.h"
 #include "utilities/Globals.h"
 #include "world/mtable.h"
 #include "utilities/utilities.h"
@@ -43,7 +44,7 @@ cMoon::~cMoon() = default;
 void
 cMoon::init() {
 
-    m_observer.timezone = -1.0 * simulation::Time.zone_bias();
+    m_observer.timeZone = -1.0 * simulation::Time.zone_bias();
     move();
     phase();
 }
@@ -61,7 +62,7 @@ cMoon::update( [[maybe_unused]] bool const Includephase ) {
 }
 
 void
-cMoon::render() {
+cMoon::render() const {
 
     //m7t
 }
@@ -145,9 +146,6 @@ void cMoon::setPressure( float const Pressure ) {
 
 void cMoon::move() {
 
-	static double radtodeg = 57.295779513; // converts from radians to degrees
-	static double degtorad = 0.0174532925; // converts from degrees to radians
-
     SYSTEMTIME localtime = simulation::Time.data(); // time for the calculation
 
     if( m_observer.hour >= 0 ) { localtime.wHour = static_cast<uint16_t>(m_observer.hour); }
@@ -158,19 +156,16 @@ void cMoon::move() {
         localtime.wHour
         + localtime.wMinute / 60.0 // too low resolution, noticeable skips
         + localtime.wSecond / 3600.0; // good enough in normal circumstances
-/*
-        + localtime.wMilliseconds / 3600000.0; // for really smooth movement
-*/
     double daynumber
         = 367 * localtime.wYear
         - 7 * ( localtime.wYear + ( localtime.wMonth + 9 ) / 12 ) / 4
         + 275 * localtime.wMonth / 9
         + localtime.wDay
         - 730530
-        + ( localut - m_observer.timezone ) / 24.0; // the orbital elements count days of universal time
+        + ( localut - m_observer.timeZone ) / 24.0; // the orbital elements count days of universal time
 
     // Universal Coordinated (Greenwich standard) time
-    m_observer.utime = localut - m_observer.timezone;
+    m_observer.utime = localut - m_observer.timeZone;
 
     // obliquity of the ecliptic
     m_body.oblecl = clamp_circular( 23.4393 - 3.563e-7 * daynumber );
@@ -302,7 +297,7 @@ void cMoon::move() {
 	cz = tdatsd * tdatsl + tdatcd * tdatcl * tdatch;
 
     // (watch out for the roundoff errors)
-	if( fabs (cz) > 1.0 ) {	cz >= 0.0 ? cz = 1.0 : cz = -1.0; }
+	if( fabs (cz) > 1.0 ) {	cz = cz >= 0.0 ? 1.0 : -1.0; }
 
 	m_body.zenetr = std::acos( cz ) * radtodeg;
 	m_body.elevetr = 90.0 - m_body.zenetr;
@@ -312,8 +307,6 @@ void cMoon::move() {
 }
 
 void cMoon::refract() {
-
-	static double degtorad = 0.0174532925;					// converts from degrees to radians
 
 	double prestemp;	// temporary pressure/temperature correction
 	double refcor;		// temporary refraction correction
@@ -348,8 +341,6 @@ void cMoon::refract() {
 }
 
 void cMoon::irradiance() {
-
-	static double degtorad = 0.0174532925;					// converts from degrees to radians
 
 	m_body.dayang = ( simulation::Time.year_day() - 1 ) * 360.0 / 365.0;
 	double sd = sin( degtorad * m_body.dayang );				// sine of the day angle

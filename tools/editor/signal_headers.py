@@ -95,60 +95,71 @@ def kept_of(text, file=''):
     return signal, description, params
 
 
-def examine(path, file):
-    raw = load(path)
-    text, encoding = decode(raw, 'utf-8')
-    kept_signal, kept_description, kept_params = kept_of(text, file)
-    lines = body_lines(text)
-    body = '\n'.join(lines)
-    words = tokens(body)
-    count = max([int(m) for m in re.findall(r'\(p(\d+)\)', body)] or [0])
+# the commands a train reads: of a signal, and of a crossing warning disc, its speed at the crossing
+COMMANDS = ('setvelocity', 'shuntvelocity', 'setproximityvelocity', 'pointvelocity')
 
+
+def placement_fault(words, count):
+    """Why the template can't be placed the way the editor does it, empty when it can"""
     if 'origin' not in words or words[words.index('origin') + 1:words.index('origin') + 4] != ['(p2)', '(p3)', '(p4)']:
-        return None, 'no origin (p2) (p3) (p4)'
+        return 'no origin (p2) (p3) (p4)'
     if 'rotate' not in words or words[words.index('rotate') + 1:words.index('rotate') + 4] != ['0', '(p5)', '0']:
-        return None, 'no rotate 0 (p5) 0'
+        return 'no rotate 0 (p5) 0'
     if count < 5:
-        return None, 'fewer than 5 parameters'
+        return 'fewer than 5 parameters'
+    return ''
 
-    models = [n for n in statements(words, 'node') if len(n) > 9 and n[4] == 'model']
-    head = next((n for n in models if n[3].startswith('(p1)')), None)
-    if head is None:
-        return None, 'no model named after (p1)'
-    model = head[9]
 
-    cells = {}
-    for n in statements(words, 'node'):
-        if len(n) > 8 and n[4] == 'memcell':
-            cells[n[3]] = n[8]
+def memory_cells(words):
+    """The command each memory cell of the template holds at first, by the name of the cell"""
+    return {n[3]: n[8] for n in statements(words, 'node') if len(n) > 8 and n[4] == 'memcell'}
+
+
+def gives_velocity(event, cells):
+    """Whether the event gives a train a speed: from one of the cells, or by itself"""
+    return (len(event) > 4 and event[2] == 'getvalues' and cells.get(event[4]) in COMMANDS) or (len(event) > 8 and event[2] == 'putvalues' and event[8] in COMMANDS)
+
+
+def read_event(words, cells):
+    """The event of the template a train reads, empty without one"""
+    events = statements(words, 'event')
     read = ''
-    for e in statements(words, 'event'):
-        # the commands a train reads: of a signal, and of a crossing warning disc, its speed at the crossing
-        commands = ('setvelocity', 'shuntvelocity', 'setproximityvelocity', 'pointvelocity')
-        velocity = (len(e) > 4 and e[2] == 'getvalues' and cells.get(e[4]) in commands) or (len(e) > 8 and e[2] == 'putvalues' and e[8] in commands)
-        if velocity and e[1].startswith('(p1)'):
-            if not read or e[1].endswith('_sem_info'):
-                read = e[1]
+    for e in events:
+        if gives_velocity(e, cells) and e[1].startswith('(p1)') and (not read or e[1].endswith('_sem_info')):
+            read = e[1]
     # the older crossing warning discs (top.inc, tsosp.inc) set off the getvalues of their cell from a multiple event, which is
     # the one on the track
     if read and not read.endswith('_sem_info'):
-        wrapper = next((e[1] for e in statements(words, 'event') if len(e) > 3 and e[2] == 'multiple' and read in e[3:] and e[1].endswith('_sem_info')), '')
+        wrapper = next((e[1] for e in events if len(e) > 3 and e[2] == 'multiple' and read in e[3:] and e[1].endswith('_sem_info')), '')
         read = wrapper or read
+    return read
 
-    kind = next((k for pattern, k in FAMILIES if pattern.search(file)), None)
+
+def kind_fault(kind, cells, read):
+    """Why a signal of the kind can't be described, empty when it can"""
     if kind is None:
-        return None, 'not a signal family'
+        return 'not a signal family'
     if kind == 'repeater' and cells:
-        return None, 'repeater with a memory cell'
+        return 'repeater with a memory cell'
     if kind in ('main', 'block', 'shunt', 'stop', 'substitute') and not read and cells:
-        return None, 'memory cell which no event reads for the train'
-    if kind in ('warning', 'repeater'):
-        read = ''
+        return 'memory cell which no event reads for the train'
+    return ''
 
-    models_used = [n[9] for n in models]
+
+def chamber_lamps(lines):
+    """The lamps by the comment which lists the chambers of the head"""
+    for line in lines:
+        if line.lower().lstrip('/ ').startswith('komory:'):
+            words = [word.strip().lower() for word in line.split(':', 1)[1].split(',')]
+            return ''.join(next((c for prefix, c in COLOURS if word.startswith(prefix)), '') for word in words)
+    return ''
+
+
+def lamps_and_lean(model, lines):
+    """The lamps of the head and the side it leans to, by the name of its model, the lamps else by the comment"""
     lamps = ''
     lean = ''
-    m = re.match(r'sem/(?:[a-z]+)_(\d)_([lpyk])_([a-z]+)[_.]', model)
+    m = re.match(r'sem/[a-z]+_(\d)_([lpyk])_([a-z]+)[_.]', model)
     if m:
         lamps = m.group(3)
         lean = {'l': 'left', 'y': 'right', 'p': '', 'k': ''}[m.group(2)]
@@ -156,42 +167,46 @@ def examine(path, file):
         m = re.match(r'sem/karzelki/k(?:[a-z]*?\d|tm|to|s)([zcpbnx]+)[.+]', model) or re.match(r'sem/glowice/(?:s|to)\d(?:i|y[lp])([zcpbnx]+)_dd\.', model)
         if m:
             lamps = m.group(1)
-    if not lamps:
-        for line in lines:
-            if line.lower().lstrip('/ ').startswith('komory:'):
-                for word in line.split(':', 1)[1].split(','):
-                    word = word.strip().lower()
-                    lamps += next((c for prefix, c in COLOURS if word.startswith(prefix)), '')
-                break
+    return lamps or chamber_lamps(lines), lean
 
+
+def mount_of(model, models_used, file, body):
     if 'karzelki/' in model or re.search(r'k(w\d+)?(\+.*)?\.inc$', file) or 'pod_betonowa' in body:
-        mount = 'dwarf'
-    elif '_drb_' in model and not any(('slupy/' in m or 'post' in m or 'drabinki/' in m) for m in models_used):
-        mount = 'gantry'
-    else:
-        mount = 'mast'
+        return 'dwarf'
+    if '_drb_' in model and not any(('slupy/' in m or 'post' in m or 'drabinki/' in m) for m in models_used):
+        return 'gantry'
+    return 'mast'
 
-    description = ''
+
+def first_comment(lines):
+    """The first comment with a text at the top of the template, as its description"""
     for line in lines:
         stripped = line.strip()
-        if stripped.startswith('//'):
-            stripped = stripped.lstrip('/').strip()
-            if stripped.lower().startswith('typ:'):
-                stripped = stripped[4:].strip()
-            if stripped:
-                description = stripped
-                break
-        elif stripped:
+        if not stripped:
+            continue
+        if not stripped.startswith('//'):
             break
+        stripped = stripped.lstrip('/').strip()
+        if stripped.lower().startswith('typ:'):
+            stripped = stripped[4:].strip()
+        if stripped:
+            return stripped
+    return ''
 
+
+def said_lean(description, lean):
+    """The side the description says the head leans to, the one given when it says none"""
     said = description.lower()
     if 'w lewo' in said:
-        lean = 'left'
-    elif 'w prawo' in said:
-        lean = 'right'
-    elif 'prost' in said:
-        lean = ''
+        return 'left'
+    if 'w prawo' in said:
+        return 'right'
+    if 'prost' in said:
+        return ''
+    return lean
 
+
+def params_of(count, kept_params, body):
     params = [
         "{id: 1, role: name, label: Name, default: A}",
         "{id: 2, role: pos.x}",
@@ -204,7 +219,10 @@ def examine(path, file):
     for id in range(7, count + 1):
         label = 'Linked signal' if id == 7 else 'Parameter %d' % id
         params.append(kept_params.get(id) or "{id: %d, role: text, label: %s, default: none}" % (id, label))
+    return params
 
+
+def signal_map(kind, mount, lamps, lean, read):
     signal = ['kind: ' + kind, 'mount: ' + mount]
     if lamps:
         signal.append('lamps: ' + lamps)
@@ -212,8 +230,45 @@ def examine(path, file):
         signal.append('lean: ' + lean)
     if read:
         signal.append('read: "' + read + '"')
+    return signal
+
+
+def examine(path, file):
+    raw = load(path)
+    text, encoding = decode(raw, 'utf-8')
+    kept_signal, kept_description, kept_params = kept_of(text, file)
+    lines = body_lines(text)
+    body = '\n'.join(lines)
+    words = tokens(body)
+    count = max([int(m) for m in re.findall(r'\(p(\d+)\)', body)] or [0])
+
+    fault = placement_fault(words, count)
+    if fault:
+        return None, fault
+
+    models = [n for n in statements(words, 'node') if len(n) > 9 and n[4] == 'model']
+    head = next((n for n in models if n[3].startswith('(p1)')), None)
+    if head is None:
+        return None, 'no model named after (p1)'
+    model = head[9]
+
+    cells = memory_cells(words)
+    read = read_event(words, cells)
+    kind = next((k for pattern, k in FAMILIES if pattern.search(file)), None)
+    fault = kind_fault(kind, cells, read)
+    if fault:
+        return None, fault
+    if kind in ('warning', 'repeater'):
+        read = ''
+
+    lamps, lean = lamps_and_lean(model, lines)
+    mount = mount_of(model, [n[9] for n in models], file, body)
+    description = first_comment(lines)
+    lean = said_lean(description, lean)
+    params = params_of(count, kept_params, body)
+
     # the keys written by hand stay: the arms, the aspects, the events a disc repeats
-    signal += kept_signal
+    signal = signal_map(kind, mount, lamps, lean, read) + kept_signal
     header = [
         'version: 1',
         'name: ' + file[:-4],

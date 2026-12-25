@@ -13,7 +13,7 @@ from pathlib import Path
 
 from agentcommon import setting  # also makes the output UTF-8
 
-STAMP = re.compile(r"^\[\s*([0-9.]+)\s*\]\s*(.*)$")
+STAMP = re.compile(r"^\[\s*([0-9.]+)\s*\](.*)$")  # the message is stripped where it is used
 ERROR = re.compile(r"\b(error|failed|failure|fail|exception|crash|cannot|can't|couldn't|unable|not found|missing|invalid)\b", re.IGNORECASE)
 WARNING = re.compile(r"\bwarning\b", re.IGNORECASE)
 QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
@@ -33,6 +33,48 @@ def shape(message):
     return NUMBER.sub("#", QUOTED.sub('"…"', message))
 
 
+def timed_lines(lines, since):
+    """(line, time, message) of the lines of the log from the time on"""
+    for line in lines:
+        stamp = STAMP.match(line)
+        if not stamp:
+            continue  # the settings written out at the start, and the like
+        time, message = float(stamp.group(1)), stamp.group(2).strip()
+        if time < since:
+            continue
+        yield line, time, message
+
+
+def grouped(lines, since):
+    """The errors and the warnings by their shape: [count, time of the first, its message]"""
+    groups = {"ERRORS": {}, "WARNINGS": {}}
+    for _, time, message in timed_lines(lines, since):
+        if WARNING.search(message):
+            kind = "WARNINGS"
+        elif ERROR.search(message):
+            kind = "ERRORS"
+        else:
+            continue
+        entry = groups[kind].setdefault(shape(message), [0, time, message])
+        entry[0] += 1
+    return groups
+
+
+def print_matched(matched, limit):
+    for line in matched[-limit:]:
+        print("  " + line)
+    print(f"{len(matched)} lines match" + (f", the last {limit} shown" if len(matched) > limit else ""))
+
+
+def print_kind(kind, entries, limit):
+    print(f"{kind} ({sum(e[0] for e in entries.values())} lines, {len(entries)} kinds):")
+    ordered = sorted(entries.values(), key=lambda e: e[1])
+    for count, time, message in ordered[:limit]:
+        print(f"  [{time:9.3f}] {message}" + (f"  (x{count})" if count > 1 else ""))
+    if len(ordered) > limit:
+        print(f"  ... {len(ordered) - limit} more kinds")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("path", nargs="?", default=setting("GAME_DIR"))
@@ -50,50 +92,22 @@ def main():
     # Sonar S8707: a false positive, the log the user names, read by a tool they run
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR
 
-    grep = re.compile(args.grep, re.IGNORECASE) if args.grep else None
-    groups = {"ERRORS": {}, "WARNINGS": {}}
-    matched = []
-    for line in lines:
-        stamp = STAMP.match(line)
-        if not stamp:
-            continue  # the settings written out at the start, and the like
-        time, message = float(stamp.group(1)), stamp.group(2).strip()
-        if time < args.since:
-            continue
-        if grep:
-            if grep.search(message):
-                matched.append(line)
-            continue
-        if WARNING.search(message):
-            kind = "WARNINGS"
-        elif ERROR.search(message):
-            kind = "ERRORS"
-        else:
-            continue
-        entry = groups[kind].setdefault(shape(message), [0, time, message])
-        entry[0] += 1
-
+    if args.grep:
+        grep = re.compile(args.grep, re.IGNORECASE)
+        matched = [line for line, _, message in timed_lines(lines, args.since) if grep.search(message)]
+        print(f"{path} ({len(lines)} lines)")
+        print_matched(matched, args.limit)
+        return
+    groups = grouped(lines, args.since)
     print(f"{path} ({len(lines)} lines)")
-    if grep:
-        for line in matched[-args.limit:]:
-            print("  " + line)
-        print(f"{len(matched)} lines match" + (f", the last {args.limit} shown" if len(matched) > args.limit else ""))
-        return 0
     for kind, entries in groups.items():
-        if not entries:
-            continue
-        print(f"{kind} ({sum(e[0] for e in entries.values())} lines, {len(entries)} kinds):")
-        ordered = sorted(entries.values(), key=lambda e: e[1])
-        for count, time, message in ordered[: args.limit]:
-            print(f"  [{time:9.3f}] {message}" + (f"  (x{count})" if count > 1 else ""))
-        if len(ordered) > args.limit:
-            print(f"  ... {len(ordered) - args.limit} more kinds")
+        if entries:
+            print_kind(kind, entries, args.limit)
     if args.tail > 0:
         print("LAST LINES:")
         for line in lines[-args.tail:]:
             print("  " + line)
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

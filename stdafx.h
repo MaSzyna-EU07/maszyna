@@ -18,13 +18,12 @@
 #ifdef _MSC_VER
 // memory debug functions
 #define _CRTDBG_MAP_ALLOC
-#include <stdlib.h>
+#include <cstdlib>
 #include <crtdbg.h>
 #endif
 // operating system
 #ifdef _WIN32
 #include "targetver.h"
-#define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shlobj.h>
@@ -35,7 +34,6 @@
 #endif
 // stl
 #define _USE_MATH_DEFINES
-#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstdio>
@@ -62,6 +60,7 @@
 #include <random>
 #include <algorithm>
 #include <functional>
+#include <numbers>
 #include <numeric>
 #include <regex>
 #include <limits>
@@ -102,14 +101,6 @@
 #include <glm/gtx/norm.hpp>
 #include <glm/gtx/string_cast.hpp>
 
-#ifndef PACKED_VEC3_DEFINED
-#define PACKED_VEC3_DEFINED
-// 12-byte vec3 that stays packed regardless of GLM_FORCE_DEFAULT_ALIGNED_GENTYPES.
-// Use in structs that must match an exact binary layout (UBOs, vertex data, serialized formats).
-using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
-#endif
-
-
 #include "rendering/openglmatrixstack.h"
 #define STRINGIZE_DETAIL(x) #x
 #define STRINGIZE(x) STRINGIZE_DETAIL(x)
@@ -119,5 +110,12 @@ using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
 #define ImVec2S(a, b) ImVec2(a * Global.ui_scale, b * Global.ui_scale)
 
 #include "utilities/crashreporter.h"
+
+#ifndef PACKED_VEC3_DEFINED
+#define PACKED_VEC3_DEFINED
+// 12-byte vec3 that stays packed regardless of GLM_FORCE_DEFAULT_ALIGNED_GENTYPES.
+// Use in structs that must match an exact binary layout (UBOs, vertex data, serialized formats).
+using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
+#endif
 
 #endif

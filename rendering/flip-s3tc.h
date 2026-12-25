@@ -5,6 +5,8 @@
 
 #include <stdint.h>
 
+#include <array>
+
 #ifdef __cplusplus
 namespace flip_s3tc
 {
@@ -36,15 +38,17 @@ struct dxt23_block
 	uint8_t		ponm;
 };
 
+struct dxt45_alpha_row
+{
+	std::array<uint8_t, 3>	alpha;
+};
+
 struct dxt45_block
 {
 	uint8_t		a0;
 	uint8_t		a1;
-	struct
-	{
-		uint8_t	alpha[3];
-	}			ahagafaeadacabaa,
-				apaoanamalakajai;
+	dxt45_alpha_row	ahagafaeadacabaa;
+	dxt45_alpha_row	apaoanamalakajai;
 	uint16_t	c0;
 	uint16_t	c1;
 	uint8_t		dcba;
@@ -54,6 +58,8 @@ struct dxt45_block
 };
 
 #pragma pack(pop)
+
+static_assert(sizeof(dxt45_block) == 16, "the block of the file");
 
 /** Performs an Y-flip of the given DXT1 block in place. */
 void flip_dxt1_block(struct dxt1_block *block)
@@ -94,10 +100,10 @@ void flip_dxt45_block(struct dxt45_block *block)
 {
 	uint8_t 		temp8;
 	uint32_t		temp32;
-	uint32_t		*as_int[2];
+	std::array<uint32_t *, 2>	as_int;
 	
-	as_int[0]		= (uint32_t *)block->ahagafaeadacabaa.alpha;
-	as_int[1]		= (uint32_t *)block->apaoanamalakajai.alpha;
+	as_int[0]		= (uint32_t *)block->ahagafaeadacabaa.alpha.data();
+	as_int[1]		= (uint32_t *)block->apaoanamalakajai.alpha.data();
 	// swap adacabaa with apaoanam
 	temp32			= *as_int[0] & ((1 << 12) - 1);
 	*as_int[0]		&= ~((1 << 12) - 1);

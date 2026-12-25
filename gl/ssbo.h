@@ -28,7 +28,7 @@ namespace gl
 			return m_size;
 		}
 
-		void update(const void *data, GLintptr offset, GLsizeiptr size);
+		void update(const void *data, GLintptr offset, GLsizeiptr size) const;
 		template <typename T> void update(const T &data, GLintptr offset = 0)
 		{
 			static_assert(std::is_trivially_copyable_v<T>, "ssbo data must be trivially copyable");

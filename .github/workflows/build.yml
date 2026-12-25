@@ -5,19 +5,22 @@
 
 name: Build
 
+# A push to staging feeds the analysis of the main branch of the SonarQube Cloud project, which is
+# staging: that analysis leaves the cache the pull requests into staging start from. A push to master
+# isn't analysed (sonar.yml), so it isn't built here either.
 on:
   push:
     branches:
-      - master
+      - staging
   pull_request:
     types: [ opened, reopened, synchronize ]
 
 permissions: {}
 
 # A newer push to a pull request makes the run for its older commit pointless, so that run is
-# cancelled (sonar.yml then marks the analysis of the older commit as skipped). A push to master
-# gets a group of its own, its commit, so the runs on master are neither cancelled nor held back
-# by one another.
+# cancelled (sonar.yml then cancels the analysis of the older commit too, if one is going). A push to staging
+# gets a group of its own, its commit, so the runs on staging are neither cancelled nor held back
+# by one another (sonar.yml queues their analyses).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: true
@@ -81,7 +84,7 @@ jobs:
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-            -DWITH_ZMQ=OFF -DWITH_OPENVR=OFF -DUSE_LTO=OFF -DWITH_TREEGEN=ON \
+            -DWITH_ZMQ=OFF -DUSE_LTO=OFF -DWITH_TREEGEN=ON \
             -DCMAKE_CXX_FLAGS="-Wno-attributes -fno-inline-functions-called-once" \
             -DPython3_EXECUTABLE="$(which python3)"
 
@@ -113,7 +116,8 @@ jobs:
       # trusted workflow reads it). compile_commands.json holds absolute paths, so the trusted workflow must
       # unpack this at the same $GITHUB_WORKSPACE path — same repo, so it matches. build/CMakeFiles stays in:
       # with nothing compiled it is small, and it holds cmake_pch.hxx, which every command of the targets with
-      # the precompiled header includes (-include).
+      # the precompiled header includes (-include). The trusted workflow refuses an archive with a link in it, and the
+      # language bindings of wamr, which nothing here compiles, hold one.
       - name: Pack analysis input
         run: |
           tar -czf /tmp/workspace.tar.gz \
@@ -121,6 +125,7 @@ jobs:
             --exclude='*.a' \
             --exclude='*.so' \
             --exclude='*.so.*' \
+            --exclude='./ref/wamr/language-bindings' \
             -C "$GITHUB_WORKSPACE" .
 
       - name: Upload analysis input

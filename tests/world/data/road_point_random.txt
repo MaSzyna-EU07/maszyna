@@ -1,0 +1,183 @@
+run 1
+crossing: crossing at -20.853117 2.409455 -0.00066, open, 3 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail1 rail2 rail3
+despawn at -30.354329 -2.365555 4.556326, open, 0 rails, cell none, lanes: road2:0:link
+spawn at -4.354847 -1.336803 -34.889115, open, 0 rails, cell none, lanes:
+crosswalk at -43.089051 -1.104814 18.318845, open, 0 rails, cell none, lanes:
+run 2
+crossing: crossing at -2.091774 0.459286 35.647153, open, 5 rails, cell crossing:block, lanes:
+  stop on road2:0 at -18.199312 0.400641 0.940563 going 0.695938 -0.009348 0.718041, 3.621074 m wide
+  stop on road2:1 at -14.581812 0.400641 0.78404 going 0.695938 -0.009348 0.718041, 3.621074 m wide
+  stop on road2:0 at -9.918548 1.080689 51.527566 going -0.275616 0.01878 0.961084, 3.621074 m wide
+  stop on road2:3 at -4.900499 0.979415 57.009063 going 0.341601 0.062656 0.937754, 3.621074 m wide
+  painted: 24 vertices, from -19.739682 0.420641 1.737209 to -3.340258 0.999415 56.440705
+  on road2:0: crossing:stop1, velocity -1 at -18.199312 0.400641 0.940563
+  on road2:0: crossing:stop3, velocity -1 at -9.918548 1.080689 51.527566
+  on road2:1: crossing:stop2, velocity -1 at -14.581812 0.400641 0.78404
+  on road2:3: crossing:stop4, velocity -1 at -4.900499 0.979415 57.009063
+  held on: road2:0 road2:1 road2:3
+  closed from: rail0 rail1 rail3 rail5 rail7
+despawn at -23.819989 1.584128 25.665703, open, 0 rails, cell none, lanes:
+spawn at -11.314466 2.327736 -33.666919, open, 0 rails, cell none, lanes:
+crosswalk at -34.860915 -1.659508 -21.409196, open, 0 rails, cell none, lanes:
+run 3
+crossing: crossing at 12.887181 -0.713705 -9.083073, open, 6 rails, cell crossing:block, lanes:
+  stop on road2:0 at -19.706967 -2.080927 12.561162 going 0.906349 0.007999 -0.422454, 2.611807 m wide
+  stop on road2:1 at 33.22112 -1.604093 -14.990415 going -0.906349 -0.007999 0.422454, 2.611807 m wide
+  stop on road2:2 at 32.117751 -1.604093 -17.357623 going -0.906349 -0.007999 0.422454, 2.611807 m wide
+  painted: 18 vertices, from -19.671824 -2.060927 13.820082 to 32.606083 -1.584093 -16.309938
+  on road2:0: crossing:stop1, velocity -1 at -19.706967 -2.080927 12.561162
+  on road2:1: crossing:stop2, velocity -1 at 33.22112 -1.604093 -14.990415
+  on road2:2: crossing:stop3, velocity -1 at 32.117751 -1.604093 -17.357623
+  held on: road2:0 road2:1 road2:2
+  closed from: rail0 rail1 rail2 rail5 rail6 rail7
+despawn at 20.768158 1.220744 58.707604, open, 0 rails, cell none, lanes:
+spawn at -13.17218 -2.41753 0.610858, open, 0 rails, cell none, lanes: road2:2
+crosswalk at -53.48642 1.028949 8.155716, open, 0 rails, cell none, lanes:
+run 4
+crossing: crossing at 45.916842 -0.473861 -9.832831, open, 2 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail3 rail4
+despawn at -8.359595 2.061826 -31.867764, open, 0 rails, cell none, lanes: road1:0 road2:0 road2:1 road2:2 road4:0:link
+spawn at 34.507156 1.388733 -0.01158, open, 0 rails, cell none, lanes:
+crosswalk at 45.505963 1.822622 -19.87056, open, 0 rails, cell none, lanes:
+run 5
+crossing: crossing at 31.280726 0.062437 -22.499753, open, 2 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail3 rail7
+despawn at 11.027787 -0.172147 0.700858, open, 0 rails, cell none, lanes: road3:0:link road4:0:0 road4:0:link road5:0 road5:1
+spawn at 51.501505 2.074996 -56.346371, open, 0 rails, cell none, lanes:
+crosswalk at -3.903528 -2.277191 -13.067661, open, 0 rails, cell none, lanes:
+run 6
+crossing: crossing at 27.826537 1.766957 -57.290768, open, 3 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail3 rail5 rail7
+despawn at -13.615099 -1.450303 -58.630444, open, 0 rails, cell none, lanes: road2:1:1 road2:0:link road2:1:link
+spawn at -58.368965 0.84221 -32.640202, open, 0 rails, cell none, lanes:
+crosswalk at -7.047879 0.71546 -5.032005, open, 0 rails, cell none, lanes:
+run 7
+crossing: crossing at 15.771853 -0.078842 42.507532, open, 1 rails, cell crossing:block, lanes:
+  stop on road2:0 at 4.319059 1.965933 18.256713 going 0.417343 -0.011773 0.908673, 3.860677 m wide
+  painted: 6 vertices, from 2.492515 1.985933 18.545409 to 5.936917 1.985933 17.51365
+  on road2:0: crossing:stop1, velocity -1 at 4.319059 1.965933 18.256713
+  held on: road2:0
+  closed from: rail1
+despawn at -5.579803 -0.725755 -6.962199, open, 0 rails, cell none, lanes: road0:0:link road4:2
+spawn at -37.676227 -0.926905 32.060124, open, 0 rails, cell none, lanes: road4:0
+crosswalk at 32.641282 0.440626 13.514659, open, 0 rails, cell none, lanes:
+run 8
+crossing: crossing at -26.82646 2.049771 -29.747011, open, 3 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail0 rail1 rail7
+despawn at -9.684271 0.114607 19.439642, open, 0 rails, cell none, lanes: road3:0 road3:1
+spawn at 33.556399 -0.654996 50.01951, open, 0 rails, cell none, lanes:
+crosswalk at 15.362654 1.926532 32.653162, open, 0 rails, cell none, lanes:
+run 9
+crossing: crossing at -4.192727 -2.188821 -57.431768, open, 3 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail3 rail4 rail6
+despawn at 0.181259 1.374093 28.463015, open, 0 rails, cell none, lanes:
+spawn at -7.259798 -1.726947 -58.911483, open, 0 rails, cell none, lanes:
+crosswalk at -37.210963 -0.783166 35.823555, open, 0 rails, cell none, lanes:
+  painted: 60 vertices, from -41.921437 -0.72114 33.732582 to -32.500489 -0.805191 37.914527
+run 10
+crossing: crossing at 22.282913 0.523601 41.272016, open, 5 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail1 rail2 rail3 rail4 rail7
+despawn at 50.598508 0.323832 10.510228, open, 0 rails, cell none, lanes:
+spawn at 35.369714 1.964077 14.764216, open, 0 rails, cell none, lanes:
+crosswalk at -56.855865 -1.808827 -37.066437, open, 0 rails, cell none, lanes:
+  painted: 90 vertices, from -64.312926 -2.020371 -36.117155 to -49.398805 -1.557284 -38.015719
+run 11
+crossing: crossing at 6.57496 1.931292 -53.058381, open, 2 rails, cell crossing:block, lanes:
+  stop on road5:0 at 7.877974 -0.515291 -47.566477 going -0.995019 0.024677 -0.096579, 2.763888 m wide
+  stop on road0:1:0 at -54.262701 0.697305 46.971784 going -0.312347 -0.020838 0.949739, 2.763888 m wide
+  stop on road5:2 at 22.499575 -0.325612 -26.79982 going -0.999661 -0.01392 0.021986, 2.763888 m wide
+  painted: 18 vertices, from 8.494652 -0.495291 -48.744354 to 22.526664 -0.305612 -25.568174
+  on road0:1:0: crossing:stop2, velocity -1 at -54.262701 0.697305 46.971784
+  on road5:0: crossing:stop1, velocity -1 at 7.877974 -0.515291 -47.566477
+  on road5:2: crossing:stop3, velocity -1 at 22.499575 -0.325612 -26.79982
+  held on: road0:1:0 road5:0 road5:2
+  closed from: rail1 rail6
+despawn at 59.280122 0.687915 -56.60437, open, 0 rails, cell none, lanes:
+spawn at -20.749198 1.100314 33.33164, open, 0 rails, cell none, lanes:
+crosswalk at 34.244237 -0.98343 -39.294182, open, 0 rails, cell none, lanes:
+run 12
+crossing: crossing at -44.354567 -1.151089 -27.279818, open, 5 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail0 rail1 rail3 rail5 rail6
+despawn at 32.252963 -0.276112 -4.705006, open, 0 rails, cell none, lanes:
+spawn at 44.860845 1.839762 11.745985, open, 0 rails, cell none, lanes:
+crosswalk at 55.514413 -1.931537 -52.516942, open, 0 rails, cell none, lanes:
+run 13
+crossing: crossing at -36.109392 1.212794 -19.94844, open, 4 rails, cell crossing:block, lanes:
+  stop on road0:1:1 at 0.13602 1.538153 28.632934 going -0.576352 -0.006764 -0.817173, 3.444853 m wide
+  stop on road0:2:0 at -57.405698 0.89587 -46.975064 going 0.576352 0.006764 0.817173, 3.444853 m wide
+  painted: 12 vertices, from 1.709177 1.558153 28.135237 to -56.120724 0.91587 -47.881356
+  error: Bad road point: crossing "crossing" lies on a piece of road which gains or loses lanes, the vehicles are stopped before that piece
+  on road0:1:1: crossing:stop1, velocity -1 at 0.13602 1.538153 28.632934
+  on road0:2:0: crossing:stop2, velocity -1 at -57.405698 0.89587 -46.975064
+  held on: road0:1:1 road0:2:0 road3:3:0
+  closed from: rail2 rail4 rail5 rail6
+despawn at -17.996886 -1.430198 -33.005361, open, 0 rails, cell none, lanes:
+spawn at -26.006502 0.464956 -53.17394, open, 0 rails, cell none, lanes:
+crosswalk at 56.384411 1.481123 -9.665191, open, 0 rails, cell none, lanes:
+run 14
+crossing: crossing at -31.129167 0.83601 -2.831932, open, 0 rails, cell crossing:block, lanes:
+  held on:
+  closed from:
+despawn at -26.365901 -0.262072 39.9231, open, 0 rails, cell none, lanes:
+spawn at -58.218845 0.331742 9.93759, open, 0 rails, cell none, lanes:
+crosswalk at -13.21682 -2.191751 -9.269072, open, 0 rails, cell none, lanes:
+run 15
+crossing: crossing at 14.499137 -1.025619 41.215616, open, 0 rails, cell crossing:block, lanes:
+  held on:
+  closed from:
+despawn at -49.93419 -1.771397 35.483594, open, 0 rails, cell none, lanes:
+spawn at -23.867868 2.067271 -15.013695, open, 0 rails, cell none, lanes: road0:1
+crosswalk at -55.675333 -0.81214 -11.132907, open, 0 rails, cell none, lanes:
+run 16
+crossing: crossing at 35.015235 -1.362208 57.811207, open, 0 rails, cell crossing:block, lanes:
+  held on:
+  closed from:
+despawn at -54.970695 0.338721 -55.207814, open, 0 rails, cell none, lanes:
+spawn at -59.280962 1.718867 51.885744, open, 0 rails, cell none, lanes:
+crosswalk at 1.681495 0.427966 56.221451, open, 0 rails, cell none, lanes:
+run 17
+crossing: crossing at 5.705803 -1.912277 6.7552, open, 1 rails, cell crossing:block, lanes:
+  stop on road2:0 at -0.767442 -1.106093 -11.305624 going 0.241972 -0.062562 0.968264, 3.901359 m wide
+  stop on road2:1 at 3.010105 -1.106093 -12.249643 going 0.241972 -0.062562 0.968264, 3.901359 m wide
+  stop on road2:2 at 11.018046 -2.199861 3.734518 going -0.241972 0.062562 -0.968264, 3.901359 m wide
+  stop on road2:3 at 14.795592 -2.199861 2.7905 going -0.241972 0.062562 -0.968264, 3.901359 m wide
+  painted: 24 vertices, from -2.635621 -1.086093 -11.354138 to 13.048637 -2.179861 3.227068
+  on road2:0: crossing:stop1, velocity -1 at -0.767442 -1.106093 -11.305624
+  on road2:1: crossing:stop2, velocity -1 at 3.010105 -1.106093 -12.249643
+  on road2:2: crossing:stop3, velocity -1 at 11.018046 -2.199861 3.734518
+  on road2:3: crossing:stop4, velocity -1 at 14.795592 -2.199861 2.7905
+  held on: road2:0 road2:1 road2:2 road2:3 road4:1:0
+  closed from: rail7
+despawn at -26.437061 -1.641868 -42.943491, open, 0 rails, cell none, lanes:
+spawn at 22.343033 -0.76445 -15.018615, open, 0 rails, cell none, lanes: road4:2:0
+crosswalk at 38.003346 -1.217479 -55.769773, open, 0 rails, cell none, lanes:
+run 18
+crossing: crossing at 22.184993 -0.85233 -49.308992, open, 2 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail3 rail7
+despawn at -32.356043 -1.845867 7.013679, open, 0 rails, cell none, lanes:
+spawn at 2.096694 0.263372 -3.939048, open, 0 rails, cell none, lanes:
+crosswalk at -11.612065 -0.66804 42.053574, open, 0 rails, cell none, lanes:
+run 19
+crossing: crossing at 24.643186 0.013137 10.821988, open, 4 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail0 rail2 rail3 rail5
+despawn at 35.065395 -1.171029 -27.668857, open, 0 rails, cell none, lanes: road1:0
+spawn at -28.827334 -0.389701 38.539384, open, 0 rails, cell none, lanes:
+crosswalk at 53.507659 -0.589111 2.078214, open, 0 rails, cell none, lanes:
+run 20
+crossing: crossing at 48.102876 1.031189 -11.995224, open, 3 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rail1 rail2 rail4
+despawn at -18.192965 -2.088526 30.732088, open, 0 rails, cell none, lanes:
+spawn at 47.793877 1.574063 -58.759324, open, 0 rails, cell none, lanes:
+crosswalk at -26.412821 0.848215 19.282202, open, 0 rails, cell none, lanes:

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 // TODO: sun and moon share code as celestial bodies, we could make a base class out of it
 
@@ -12,7 +12,7 @@ public:
 // methods:
     void init();
     void update( bool const Includephase = false );
-	void render();
+	void render() const;
 	// returns vector pointing at the sun
 	glm::vec3 getDirection() const;
 	// returns current elevation above horizon
@@ -96,7 +96,7 @@ protected:
         int    minute{ -1 };// calculation will be obtained from the local clock
         int    second{ -1 };
         double utime;		// universal (Greenwich) standard time
-		double timezone;	// time zone, east (west negative). USA:  Mountain = -7, Central = -6, etc.
+		double timeZone;	// time zone, east (west negative). USA:  Mountain = -7, Central = -6, etc.
 		double gmst;		// Greenwich mean sidereal time, hours
 		double lmst;		// local mean sidereal time, degrees
 		double temp;		// ambient dry-bulb temperature, degrees C, used for refraction correction

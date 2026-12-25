@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <limits>
 
 namespace scene {
@@ -22,7 +21,7 @@ namespace {
 // a record: the model and the skin (2 x uint32), the location from the middle of the tile (3 x int32 micrometres), the angles and
 // the scale (6 x float32), the ranges (2 x float32) and the flags (uint8), little-endian
 constexpr std::size_t record_size { 4 + 4 + 12 + 12 + 12 + 4 + 4 + 1 };
-constexpr std::uint8_t flag_transition { 1 };
+constexpr std::byte flag_transition { 1 };
 
 void put_u32( std::vector<std::byte> &Output, std::uint32_t const Value ) {
     for( auto shift = 0; shift < 32; shift += 8 ) {
@@ -70,7 +69,7 @@ std::vector<chunk_instance> decode( std::vector<std::byte> const &Records, world
         instance.scale = { get_float( data + 32 ), get_float( data + 36 ), get_float( data + 40 ) };
         instance.range_max = get_float( data + 44 );
         instance.range_min = get_float( data + 48 );
-        instance.transition = ( std::to_integer<std::uint8_t>( data[ 52 ] ) & flag_transition ) != 0;
+        instance.transition = ( data[ 52 ] & flag_transition ) != std::byte { 0 };
     }
     return result;
 }
@@ -129,7 +128,7 @@ bool chunk_store::add( chunk_instance const &Instance ) {
     put_float( records, Instance.scale.z );
     put_float( records, Instance.range_max );
     put_float( records, Instance.range_min );
-    records.push_back( static_cast<std::byte>( Instance.transition ? flag_transition : 0 ) );
+    records.push_back( Instance.transition ? flag_transition : std::byte { 0 } );
     ++target.count;
     ++m_instances;
     return true;
@@ -171,7 +170,7 @@ std::string chunk_store::spill( std::filesystem::path const &File ) {
     return {};
 }
 
-std::vector<chunk_instance> chunk_store::instances_of( std::size_t const Chunk ) const {
+std::vector<chunk_instance> chunk_store::instances_of( std::size_t const Chunk ) {
 
     auto const &source { m_chunks[ Chunk ] };
     if( false == spilled() ) { return decode( source.records, source.tile ); }

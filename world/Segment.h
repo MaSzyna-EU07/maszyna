@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <vector>
 #include "world/Knots.h"
+#include "world/TrackReading.h"
 
 struct map_colored_paths {
 	std::vector<gfx::geometrybank_handle> switches;
@@ -85,6 +86,8 @@ struct segment_data {
     segment_data() = default;
 // methods
     void deserialize( cParser &Input, glm::dvec3 const &Offset );
+    // the path read (track_reading::ReadPath()), its ends moved by Offset and put onto the body of world.planet
+    void place( track_reading::Path const &Path, glm::dvec3 const &Offset );
     void translate( glm::dvec3 const &Offset );
     // maps the ends of the path and of its pieces with Point and their control vectors with Vector
     template <typename Pointmap, typename Vectormap>
@@ -162,7 +165,7 @@ public:
 
     explicit TSegment(TTrack *owner);
     bool Init(glm::dvec3 NewPoint1, glm::dvec3 NewPoint2, double fNewStep, double fNewRoll1 = 0, double fNewRoll2 = 0);
-	bool Init(glm::dvec3 &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 &NewPoint2, double fNewStep, double fNewRoll1 = 0, double fNewRoll2 = 0, bool bIsCurve = true);
+	bool Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 const &NewPoint2, double fNewStep, double fNewRoll1 = 0, double fNewRoll2 = 0, bool bIsCurve = true);
     bool InitChain(std::vector<std::shared_ptr<TSegment>> Pieces);
     inline
     std::size_t
@@ -193,10 +196,6 @@ public:
             return world_geometry::view_vector( CPointOut ); };
 	glm::dvec3
         FastGetDirection(double const fDistance, double const fOffset) const;
-/*
-    Math3D::vector3
-        GetPoint(double const fDistance) const;
-*/
 
 	/// <summary>
 	/// ustalenie pozycji osi na torze, przechyłki, pochylenia i kierunku jazdy
@@ -230,10 +229,6 @@ public:
     // second derivative of the displacement along the path; times speed squared: acceleration of an axle
     glm::dvec3
         uneven_bend( double const Distance ) const;
-    // the curvature the buckle of the track adds to the path at the distance, 1/m, positive bending towards its right; averaged over Base
-    // around it, as a bogie or a body takes it
-    double
-        buckle_bend( double const Distance, double const Base = 0.0 ) const;
     // the unit vector across the path at the distance, towards its right
     glm::dvec3
         across_at( double const Distance ) const;
@@ -274,10 +269,6 @@ public:
     void
         set_baked_roll( std::optional<float> const Roll ) {
             m_baked_roll = Roll; }
-/*
-    void
-        Render();
-*/
     inline
     double
         GetLength() const {
