@@ -45,6 +45,13 @@ TEST_CASE("origin: the place of an include given once more within it is told fro
 	CHECK_FALSE(scene::gives_origin_again({0.0, 0.0, 0.0}, scratchpad));
 	CHECK_FALSE(scene::gives_origin_again({0.0, 0.0, -80.0}, scratchpad));
 
+	// an include within the origin of another: its own place, added to the other's
+	scratchpad.location.offset.push({110.0, 5.0, 230.0});
+	CHECK(scene::gives_origin_again({10.0, 0.0, 30.0}, scratchpad));
+	CHECK_FALSE(scene::gives_origin_again({110.0, 5.0, 230.0}, scratchpad));
+	scratchpad.location.offset.pop();
+	scratchpad.location.offset.pop();
+
 	// at the origin of the scenery there's nothing to tell them by, and nothing wrong
 	scratchpad.location.offset.push({0.0, 0.0, 0.0});
 	CHECK_FALSE(scene::gives_origin_again({0.0, 0.0, 0.0}, scratchpad));

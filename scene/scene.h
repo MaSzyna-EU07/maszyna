@@ -197,14 +197,18 @@ inline glm::dvec3 origin_transform( glm::dvec3 Location, scratch_data const &Scr
     return Location;
 }
 
-// whether a point read in an include is the place of the include given once more, where one relative to it belongs. it's told in
-// an include which isn't itself within the origin of another: there the offset is the sum of the two
+// whether a point read in an include is the place of the include given once more, where one relative to it belongs
 inline bool gives_origin_again( glm::dvec3 const &Location, scratch_data const &Scratchpad ) {
 
-    auto const &offset { Scratchpad.location.offset };
-    return false == offset.empty()
-        && glm::length( Location ) > 0.01
-        && glm::distance( Location, offset.top() ) < 0.01;
+    auto offset { Scratchpad.location.offset };
+    if( offset.empty() || glm::length( Location ) < 0.01 ) { return false; }
+    // the origins add up in the stack: the include's own is what the last one added
+    auto origin { offset.top() };
+    offset.pop();
+    if( false == offset.empty() ) {
+        origin -= offset.top();
+    }
+    return glm::distance( Location, origin ) < 0.01;
 }
 
 struct terrain_source;
