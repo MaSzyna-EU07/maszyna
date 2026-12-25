@@ -14,6 +14,7 @@
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 
 #include <array>
 #include <format>
@@ -290,6 +291,48 @@ TEST_CASE("model instance: a lamp of a number outside of the lights is neither s
 	CHECK(node.lsLights.back() == 3.f);
 	node.LightSet(0, 2.f);
 	CHECK(node.lsLights.front() == 2.f);
+}
+
+TEST_CASE("model instance: a lamp lit when it gets dark is drawn whole, with its parts, whatever faded it before")
+{
+	test::Model model{"lamp", {"Light_On00", "Light_Off00"}};
+	auto node{instance()};
+	cParser parser{"lamp none lights endmodel"};
+	node.Load(&parser);
+	auto const *lit{model.part("Light_On00")};
+	auto const *dark{model.part("Light_Off00")};
+	auto const luminance{Global.fLuminance};
+	auto const overcast{Global.Overcast};
+	simulation::Time.data() = {};
+	simulation::Time.data().wHour = 22;
+	Global.Overcast = 0.f;
+	for (auto const mode : {3.f, 4.f}) // by the light outside, and the same but off late at night
+	{
+		CAPTURE(mode);
+		node.lsLights[0] = mode;
+		// switched off before, all the way: nothing moves the opacity in these modes
+		node.m_lightopacities[0] = 0.f;
+		// another instance of the model left its own light half faded
+		model.part("Light_On00")->fVisible = 0.5f;
+		model.part("Light_Off00")->fVisible = 0.5f;
+		Global.fLuminance = 0.1f;
+		test::takeJournal();
+		node.RaPrepare();
+		CHECK(lit->iVisible);
+		CHECK(lit->fVisible == 1.f);
+		CHECK_FALSE(dark->iVisible);
+		CHECK(contains(test::takeJournal(), "Light_On00 at level 1 children true"));
+		// and the dark part by day
+		Global.fLuminance = 0.9f;
+		node.RaPrepare();
+		CHECK_FALSE(lit->iVisible);
+		CHECK(dark->iVisible);
+		CHECK(dark->fVisible == 1.f);
+		CHECK(contains(test::takeJournal(), "Light_Off00 at level 1 children true"));
+	}
+	Global.fLuminance = luminance;
+	Global.Overcast = overcast;
+	simulation::Time.data() = {};
 }
 
 TEST_CASE("model instance: the lamps at random")

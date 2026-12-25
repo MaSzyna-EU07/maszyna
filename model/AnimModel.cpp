@@ -803,15 +803,9 @@ void TAnimModel::prepareLight( int const Light ) const {
             auto const simulationhour { simulation::Time.data().wHour };
             state = darkEnough( lsLights[ Light ], ls_Home ) && ( simulationhour < 1 || simulationhour >= 5 );
         }
-        // crude as hell but for test will do :x
-        if( lit != nullptr ) {
-            lit->iVisible = state;
-            // TODO: set visibility for the entire submodel's children as well
-            lit->fVisible = m_lightopacities[ Light ];
-        }
-        if( dark != nullptr ) {
-            dark->iVisible = !state;
-        }
+        // whole, with the parts of the light: the submodels are shared, and another instance may have left them faded. the opacity
+        // isn't used, as these modes don't move it and it stays where the mode before left it, at none after a light switched off
+        showFaded( lit, dark, state ? 1.f : 0.f );
     }
     // potentially modify freespot colors
     if( lit != nullptr ) {

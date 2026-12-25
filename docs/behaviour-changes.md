@@ -912,6 +912,9 @@ existing data.
   occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
   `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
   parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
+- **A light of a model lit by the time of the day (states 3 and 4) is drawn whole** (eu07/maszyna#602). It could stay
+  dark after an event had switched it off before, and the submodels below it kept the brightness of another instance of
+  the same model. Notices: players at dusk and at night, near lamps and houses with such lights. Needs: nothing.
 - **A light set lights the scene only from the lamps that are lit** (#748). A side lamp of a light set lights for its
   own headlight or high beam. This fixes a regression of the lights overhaul of January 2025 (69e29bf83): since then
   every light set with any lamp on lit from the left, the upper and the right position. Now a set with only the upper
