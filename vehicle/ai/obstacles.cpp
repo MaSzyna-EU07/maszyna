@@ -84,8 +84,9 @@ nextTrackBackward( TTrack *track, double &direction ) {
 
 basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack const *Track, TDynamicObject const *Vehicle, int const Eventdirection, VehicleEnd const End)
 { // sprawdzanie eventu w torze, czy jest sygnałowym - skanowanie do tyłu
-    // NOTE: this method returns only one event which meets the conditions, due to limitations in the caller
-    // TBD, TODO: clean up the caller and return all suitable events, as in theory things will go awry if the track has more than one signal
+    // of several signals of the track the nearest is the one which counts, whatever the order of the events of the track (eu07/maszyna#587)
+    basic_event *nearest { nullptr };
+    auto nearestdistance { std::numeric_limits<double>::max() };
     auto const dir{ Vehicle->VectorFront() * (double)Vehicle->DirectionGet() };
     auto const pos{ End == VehicleEnd::front ? Vehicle->RearPosition() : Vehicle->HeadPosition() };
     auto const &eventsequence { ( fDirection * Eventdirection > 0 ? Track->m_events2 : Track->m_events1 ) };
@@ -97,13 +98,14 @@ basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack con
             auto const sl{ event->input_location() }; // położenie komórki pamięci
             auto const sem{ sl - pos }; // wektor do komórki pamięci od końca składu
             auto const isahead { world_geometry::plan_dot( dir, sem ) > 0 };
-            if( End == VehicleEnd::front ? isahead : !isahead ) {
-                // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
-                return event;
+            // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
+            if( auto const distance { glm::length2( sem ) }; ( End == VehicleEnd::front ? isahead : !isahead ) && distance < nearestdistance ) {
+                nearest = event;
+                nearestdistance = distance;
             }
         }
     }
-    return nullptr;
+    return nearest;
 };
 
 TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection, VehicleEnd const End, bool const Untiloccupied )

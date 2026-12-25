@@ -587,7 +587,7 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 	}
 }
 
-// locates nearest vehicle belonging to the consist
+// locates nearest vehicle belonging to the consist, or to no train at all
 TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos) const
 {
 	if (!freefly)
@@ -597,7 +597,6 @@ TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos
 	auto *vehicle{DynamicObject->ABuScanNearestObject(pos, DynamicObject->GetTrack(), 1, 1500, couplerindex)};
 	if (vehicle == nullptr)
 		vehicle = DynamicObject->ABuScanNearestObject(pos, DynamicObject->GetTrack(), -1, 1500, couplerindex);
-	// TBD, TODO: perform owner test for the located vehicle
 	return vehicle;
 }
 
