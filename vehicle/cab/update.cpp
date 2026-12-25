@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Train.h"
+#include "input/heldcontrols.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/genset.h"
@@ -651,40 +652,41 @@ void TTrain::returnMasterController(double const Deltatime)
 	}
 }
 
-// the controls held by their commands: pressed or repeated, until the command is let go
+// the controls held by their commands: pressed or repeated, until the command is let go. a notch of the mouse wheel has
+// no release: the control it moved is let go with it, its time counting from the notch
 void TTrain::noteHeldControls(command_data const &Command)
 {
-	auto const held{Command.action != GLFW_RELEASE};
-	switch (Command.command)
+	auto const note{[&Command](bool &isHeld, physics::springs::Release &release) {
+		switch (input::HoldOf(Command.action, Command.param2))
+		{
+			using enum input::Hold;
+		case held:
+			isHeld = true;
+			break;
+		case letGo:
+			isHeld = false;
+			break;
+		case notch:
+			if (false == isHeld)
+			{
+				release.LetGo();
+			}
+			break;
+		}
+	}};
+	switch (input::HeldControlOf(Command.command))
 	{
-		using enum user_command;
-	case mastercontrollerincrease:
-	case mastercontrollerincreasefast:
-	case mastercontrollerdecrease:
-	case mastercontrollerdecreasefast:
-	case mastercontrollerset:
-		masterControllerHeld = held;
+		using enum input::HeldControl;
+	case masterController:
+		note(masterControllerHeld, masterControllerRelease);
 		break;
-	case trainbrakeincrease:
-	case trainbrakedecrease:
-	case trainbrakeset:
-	case trainbrakecharging:
-	case trainbrakerelease:
-	case trainbrakefirstservice:
-	case trainbrakeservice:
-	case trainbrakefullservice:
-	case trainbrakehandleoff:
-	case trainbrakeemergency:
-		trainBrakeHeld = held;
+	case trainBrake:
+		note(trainBrakeHeld, trainBrakeRelease);
 		break;
-	case independentbrakeincrease:
-	case independentbrakeincreasefast:
-	case independentbrakedecrease:
-	case independentbrakedecreasefast:
-	case independentbrakeset:
-		independentBrakeHeld = held;
+	case independentBrake:
+		note(independentBrakeHeld, independentBrakeRelease);
 		break;
-	default:
+	case none:
 		break;
 	}
 }

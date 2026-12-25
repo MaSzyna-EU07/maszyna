@@ -59,3 +59,9 @@ void physics::springs::Release::Update(bool const isHeld, double const dt)
 	since = isHeld ? 0.0 : since + dt;
 	held = isHeld;
 }
+
+void physics::springs::Release::LetGo()
+{
+	since = 0.0;
+	held = false;
+}

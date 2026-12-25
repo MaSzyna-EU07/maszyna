@@ -1050,8 +1050,9 @@ void physics::Vehicle::dieselCircuitEffortInputs(DieselElectricMainCircuit::Inpu
 	inputs.heightAboveSea = 0.0;
 	inputs.compressorWorking = air.compressor.IsRunning();
 	inputs.engineLoadOff = loadShed;
-	inputs.edPriorityButton = std::ranges::any_of(std::array<int, 3>{0, 1, 2}, [this](int const button) {
-		return brakes.universalButtonPressed[button] && (brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDPriority) != 0 && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
+	// the button on the head of that handle, with it
+	inputs.edPriorityButton = std::ranges::any_of(std::array<int, 3>{0, 1, 2}, [this, &desk](int const button) {
+		return desk.brakes.universalButtonPressed[button] && (desk.brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDPriority) != 0 && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
 	});
 	inputs.engineWaterTemperature = diesel.heat.Twy;
 	if (cooling != nullptr)
@@ -1578,7 +1579,9 @@ bool physics::Vehicle::dizel_Update(double dt)
 		}
 	}
 
-	diesel.spinningUp = diesel.spinningUp && lineBreaker.IsClosed() && enrot < 0.95 * (EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0);
+	// up to the idling revolutions of the drive: those of the main circuit where it sets them, the first row of DElist being
+	// empty then
+	diesel.spinningUp = diesel.spinningUp && lineBreaker.IsClosed() && enrot < 0.95 * Drive().AiIdleRevolutions(*this);
 
 	if (true == lineBreaker.IsClosed() && false == FuelPump.is_active)
 	{

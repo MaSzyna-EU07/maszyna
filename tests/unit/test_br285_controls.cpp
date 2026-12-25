@@ -9,6 +9,7 @@
 
 #include "doctest.h"
 #include "br285.h"
+#include "input/heldcontrols.h"
 #include "consist.h"
 #include "dieselelectric.h"
 #include "drive.h"
@@ -297,6 +298,50 @@ TEST_CASE("springs: the time a control has been let go") {
 	release.Update(true, 0.1);
 	release.Update(false, 0.4);
 	CHECK_FALSE(release.Due());
+}
+
+TEST_CASE("springs: a notch of the mouse wheel moves a control and lets it go at once") {
+	// the wheel posts a press and never a release (drivermouse_input::scroll()): taken as held, the control would
+	// stay where the notch put it, the BR 285's controller at T+ with the effort rising to the whole
+	using enum user_command;
+	SUBCASE("the press of a notch says so to the commands of the three controls, and to no other") {
+		for (auto const command : {mastercontrollerincrease, mastercontrollerincreasefast, mastercontrollerdecrease, mastercontrollerdecreasefast, mastercontrollerset}) {
+			CHECK(input::HeldControlOf(command) == input::HeldControl::masterController);
+			CHECK(input::NotchParam2(command) == input::pressWithoutRelease);
+		}
+		for (auto const command : {trainbrakeincrease, trainbrakedecrease, trainbrakeset, trainbrakecharging, trainbrakerelease, trainbrakefirstservice, trainbrakeservice,
+		                           trainbrakefullservice, trainbrakehandleoff, trainbrakeemergency}) {
+			CHECK(input::HeldControlOf(command) == input::HeldControl::trainBrake);
+			CHECK(input::NotchParam2(command) == input::pressWithoutRelease);
+		}
+		for (auto const command : {independentbrakeincrease, independentbrakeincreasefast, independentbrakedecrease, independentbrakedecreasefast, independentbrakeset}) {
+			CHECK(input::HeldControlOf(command) == input::HeldControl::independentBrake);
+			CHECK(input::NotchParam2(command) == input::pressWithoutRelease);
+		}
+		// lightsset and etcsdmi read their param2
+		for (auto const command : {none, secondcontrollerincrease, jointcontrollerset, dynamicbrakecontrollerincrease, lightsset, etcsdmi}) {
+			CHECK(input::HeldControlOf(command) == input::HeldControl::none);
+			CHECK(input::NotchParam2(command) == 0.0);
+		}
+	}
+	SUBCASE("a key holds its control from the press to the release, a notch doesn't") {
+		CHECK(input::HoldOf(GLFW_PRESS, 0.0) == input::Hold::held);
+		CHECK(input::HoldOf(GLFW_REPEAT, 0.0) == input::Hold::held);
+		CHECK(input::HoldOf(GLFW_RELEASE, 0.0) == input::Hold::letGo);
+		CHECK(input::HoldOf(GLFW_PRESS, input::pressWithoutRelease) == input::Hold::notch);
+		CHECK(input::HoldOf(GLFW_RELEASE, input::pressWithoutRelease) == input::Hold::letGo);
+	}
+	SUBCASE("the time of the control counts from the notch, however long it was left before") {
+		physics::springs::Release release;
+		release.Update(false, 10.0);
+		REQUIRE(release.Due());
+		release.LetGo();
+		CHECK_FALSE(release.Due());
+		release.Update(false, 0.3);
+		CHECK_FALSE(release.Due());
+		release.Update(false, 0.3);
+		CHECK(release.Due());
+	}
 }
 
 TEST_CASE("br285: traction interlocks") {
@@ -950,21 +995,46 @@ TEST_CASE("br285: the second unit in multiple traction goes by the brake handle 
 	REQUIRE(train[1]->brakes.HandlePosition() > train[1]->brakes.driverValve->GetPos(bh_RP) + 0.5);
 	CHECK_FALSE(train[0]->TractionHeldByBrakeHandle());
 	CHECK_FALSE(train[1]->TractionHeldByBrakeHandle());
-	full_effort(driven);
-	run(20.0, 10.0);
-	CHECK(train[0]->Ft() > 100000.0);
-	CHECK(train[1]->Ft() == doctest::Approx(train[0]->Ft()).epsilon(0.01));
-	// the handle of the driven unit set off running holds both, until it is back and the controller at 0
-	driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_NP));
-	run(20.0, 1.0);
-	CHECK(train[0]->TractionHeldByBrakeHandle());
-	CHECK(train[1]->TractionHeldByBrakeHandle());
-	driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_RP));
-	run(20.0, 1.0);
-	CHECK(train[0]->TractionHeldByBrakeHandle());
-	CHECK(train[1]->TractionHeldByBrakeHandle());
-	no_effort(driven.controlling);
-	run(20.0, 2.0);
-	CHECK_FALSE(train[0]->TractionHeldByBrakeHandle());
-	CHECK_FALSE(train[1]->TractionHeldByBrakeHandle());
+	SUBCASE("the handle set off running holds both, until it is back and the controller at 0") {
+		full_effort(driven);
+		run(20.0, 10.0);
+		CHECK(train[0]->Ft() > 100000.0);
+		CHECK(train[1]->Ft() == doctest::Approx(train[0]->Ft()).epsilon(0.01));
+		driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_NP));
+		run(20.0, 1.0);
+		CHECK(train[0]->TractionHeldByBrakeHandle());
+		CHECK(train[1]->TractionHeldByBrakeHandle());
+		driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_RP));
+		run(20.0, 1.0);
+		CHECK(train[0]->TractionHeldByBrakeHandle());
+		CHECK(train[1]->TractionHeldByBrakeHandle());
+		no_effort(driven.controlling);
+		run(20.0, 2.0);
+		CHECK_FALSE(train[0]->TractionHeldByBrakeHandle());
+		CHECK_FALSE(train[1]->TractionHeldByBrakeHandle());
+	}
+	SUBCASE("the button on the head of that handle turns the precedence of the dynamic brake off in both, and on again") {
+		REQUIRE(driven.cab.brakes.config.universalButtonActions[0] == TUniversalBrake::ub_EDPriority);
+		auto const press{[&] {
+			driven.cab.UniversalBrakeButton(0, 1);
+			run(60.0, test::heldStep);
+			driven.cab.UniversalBrakeButton(0, 0);
+			run(60.0, test::heldStep);
+		}};
+		run(60.0, 1.0);
+		press();
+		CHECK(circuit_of(train[0]).Controller().IsEDPriorityOff());
+		CHECK(circuit_of(train[1]).Controller().IsEDPriorityOff());
+		// the train brake then is the friction brake's in both: no force of the motors, the cylinders filled
+		driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_FB));
+		run(60.0, 15.0);
+		for (std::size_t unit = 0; unit < 2; ++unit) {
+			CAPTURE(unit);
+			CHECK(std::abs(train[unit]->Ft()) < 500.0);
+			CHECK(train[unit]->brakes.cylinderPressure > 2.0);
+		}
+		press();
+		CHECK_FALSE(circuit_of(train[0]).Controller().IsEDPriorityOff());
+		CHECK_FALSE(circuit_of(train[1]).Controller().IsEDPriorityOff());
+	}
 }

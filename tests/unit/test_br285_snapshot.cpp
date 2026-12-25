@@ -538,3 +538,29 @@ TEST_CASE("br285: the AI waits for the idling revolutions its circuit sets, ever
 		CHECK(wagon->Drive().AiIdleRevolutions(wagon.physics()) == 0.0);
 	}
 }
+
+TEST_CASE("br285: the engine counts as starting until it is near the idling revolutions of its circuit") {
+	// the smoke and the exhaust of a start go by this (smoke::engine_load(), TDynamicObject::ExhaustScales()); taken
+	// against the empty first row of DElist it ended in the step it began
+	air_temperature const air{20.f};
+	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(loco->DElist[0].RPM == 0.0);
+	auto const idle{loco->Drive().AiIdleRevolutions(loco.physics())};
+	REQUIRE(idle == doctest::Approx(10.0));
+	// a round of the driver's actions and a second of running at a time, as test::start_up() goes
+	auto starting{0};
+	auto seconds{0};
+	for (; seconds < 120 && loco->enrot < 0.95 * idle; ++seconds) {
+		test::start_up(driven, test::heldTrack, 1.0);
+		if (loco->diesel.spinningUp) {
+			++starting;
+			CHECK(loco->enrot < idle);
+		}
+	}
+	REQUIRE(loco->enrot >= 0.95 * idle);
+	MESSAGE(std::format("idling after {} s, of them {} s counted as starting", seconds, starting));
+	CHECK(starting > 0);
+	test::start_up(driven, test::heldTrack, 1.0);
+	CHECK_FALSE(loco->diesel.spinningUp);
+}

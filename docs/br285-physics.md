@@ -97,7 +97,8 @@ What the shared code has for it, and why each is there:
 4. The cab and its handles. The TRAXX's cab is one for the E186, the EU47 and the BR 285 (the operating manual of the
    E186 D-A-PL, the same desk), and the cab code (`vehicle/cab`) is one for every vehicle, so its handles are made the
    TRAXX's by keys any of those may take: `UCList: ReturnPositions` and `Cntrl. BrakeHandleSprings,
-   LocBrakeHandleSprings` (controls which spring back when let go, `springreturn.*`), `Cntrl. BrakeHandleFirstStage`
+   LocBrakeHandleSprings` (controls which spring back when let go, `springreturn.*`, and what holds them,
+   `input/heldcontrols.h`), `Cntrl. BrakeHandleFirstStage`
    (the first stage of the `MHZ_6P` at B+), `Cntrl. LocalBrakeTraxxRate` and the watch over the independent brake
    (`LocalBrakeTraxxSpeed, LocalBrakeTraxxTime, LocalBrakeTraxxDistance, LocalBrakeTraxxWarning, LocalBrakeTraxxAck`,
    `independentwatch.*`), `UCList: LocalBrakeED` and the action `ub_EDPriority` of the universal brake buttons. The
@@ -124,7 +125,8 @@ T+ spring back to their const when let go (`ReturnPositions=Yes`, `physics/compo
 goes up and down by 0.25 a second (none to full in 4 s, S1 4-7). Under 0 it is the dynamic brake. The handle of the
 train brake springs back from >5 bar to 5 bar and from B- and B+ to const (`Cntrl. BrakeHandleSprings=Yes`), the handle
 of the independent brake has five positions, released, less, const, more and applied, less and more springing back to
-const (`LocBrakeHandleSprings=Yes`; table 3-11). The button on the head of the controller, which the TRAXX needs
+const (`LocBrakeHandleSprings=Yes`; table 3-11). A notch of the mouse wheel moves a control and lets it go at once
+(`input/heldcontrols.h`): from Tconst it gives T+ for 0.5 s, about an eighth of the effort. The button on the head of the controller, which the TRAXX needs
 pressed to go from 0 into traction and to raise the force, is taken as always pressed. The button on the head of the
 brake handle (`Brake: UBB1=32`, `ub_EDPriority`) turns the precedence of the dynamic brake over the train brake off,
 the controller at 0, and on again: off, the friction brake takes the whole train brake.
@@ -162,7 +164,9 @@ No tractive force (the dynamic brake stays):
   locomotive may pull against its brake still releasing to start on a gradient. The AI starts uphill that way: it
   releases the train brake first, keeps the controller at 0 until the interlock lets go, and then puts the power on
   (`TController::control_uphill_start()`). In multiple traction (S2 1-64: up to four) the handle is that of the unit
-  with the master desk (`physics::Vehicle::vehicleOfControlDesk()`), for every unit coupled for control;
+  with the master desk (`physics::Vehicle::vehicleOfControlDesk()`), for every unit coupled for control, and so is
+  the button on its head, which turns the precedence of the dynamic brake off and on in all of them (Z: the papers
+  don't say how the button goes over the control line);
 - with the spring brake applied (the existing cut-off of the drive), and driven over 5 km/h with it applied the
   locomotive brakes by itself (`Cntrl. SpringBrakeDriveEmergencyVel=5`, S1 9-4).
 
@@ -315,7 +319,8 @@ the force at full effort at the speed (of the dynamic brake while it brakes), `_
 `_ihv` what the DC link takes [A] (with them `eimp_t_itothv`) and `_uhv` its voltage [V]; `_vm` stays 0, no voltage of
 the motors being modelled. A screen which reads those keys of a vehicle with induction motors reads them of the BR 285
 too; the `traxx_renderer` script its `.mmd` names is in the SVN, not checked here. The smoke of the engine goes up to
-1800 rpm, and the AI takes the engine as started over 0.8 of its 600 rpm of idling.
+1800 rpm, the AI takes the engine as started over 0.8 of its 600 rpm of idling, and the smoke and the exhaust are
+those of a start until 0.95 of them.
 
 ## The new sections and keys
 

@@ -126,3 +126,22 @@ TEST_CASE("mouse in the cab: a controller can be dragged after a click too quick
 	mouse.release();
 	CHECK(mouse.input.command() == user_command::none);
 }
+
+TEST_CASE("mouse in the cab: a notch of the wheel is a press no release follows, and tells the master controller so")
+{
+	// a control which springs back when let go goes by this (TTrain::noteHeldControls()); the commands don't read their param2
+	MouseInCab mouse{""};
+	auto const ctrl{Global.ctrlState};
+	auto const shift{Global.shiftState};
+	Global.ctrlState = false;
+	Global.shiftState = false;
+	mouse.input.scroll(0.0, 1.0);
+	CHECK(test::takeJournal() == "  mastercontrollerincrease 0 1 action 1 to 0\n");
+	mouse.input.scroll(0.0, -1.0);
+	CHECK(test::takeJournal() == "  mastercontrollerdecrease 0 1 action 1 to 0\n");
+	Global.shiftState = true;
+	mouse.input.scroll(0.0, 1.0);
+	CHECK(test::takeJournal() == "  mastercontrollerincreasefast 0 1 action 1 to 0\n");
+	Global.ctrlState = ctrl;
+	Global.shiftState = shift;
+}

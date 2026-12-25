@@ -38,6 +38,8 @@ class Release
   public:
 	// the control held at the step or not
 	void Update(bool isHeld, double dt);
+	// the control moved and let go at once, as by a notch of the mouse wheel: the time counts from now
+	void LetGo();
 	// let go long enough to spring back
 	bool Due() const { return false == held && since >= returnDelay; }
 

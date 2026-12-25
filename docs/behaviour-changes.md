@@ -416,7 +416,12 @@ existing data.
   released, less, const, more and applied (0, 1/4, 1/2, 3/4, 1), a press of a key moving it to the next one, and less
   and more go back to const. A control goes back 0.5 s after no command of its own holds it (a key, the mouse, a
   lever set by a command), so pressing a key twice within it passes over a position which springs back; never while
-  the AI drives. The BR 285 has all three, after the operating manual of the E186 D-A-PL (tables 3-10 and 3-11, the
+  the AI drives. A notch of the mouse wheel is a press which no release follows: it moves such a control and lets it
+  go at once, so the control goes back 0.5 s after the notch. The press of a notch carries 1 as its second parameter
+  for the commands of the master controller, of the train brake and of the independent brake, none of which reads it;
+  for every other command it stays 0. Nothing else changes with the wheel: the master controllers of the ET40, of the
+  EP05 and of the vehicles with a camshaft, which step back by themselves once a key is let go, still don't after the
+  wheel. The BR 285 has all three, after the operating manual of the E186 D-A-PL (tables 3-10 and 3-11, the
   same TRAXX cab): its master controller has eight positions now (`MCPN=7`), EB+, EBconst, EB-, 0, T-, Tconst, T+ and
   Tmax, where it had EBmax, EBconst, EB-, 0, T-, Tconst and Tmax all held where left; EB+, EB-, T- and T+ spring back to
   their const, so the effort moves only while the driver holds them, and there is no EBmax, which the TRAXX doesn't
@@ -1162,7 +1167,9 @@ existing data.
   works; the spring brake by the existing cut-off of the drive. Rolling against the reverser has no interlock: the
   papers give none, and the motors give back only what the braking resistors take (assumed). In multiple traction a
   unit coupled for control goes by the brake handle of the unit with the master desk, not by its own, which stays at
-  the lap with no driver and would hold its traction for good; the handle set off running holds every unit. Shared code: the circuit
+  the lap with no driver and would hold its traction for good; the handle set off running holds every unit, and the
+  button on its head turns the precedence of the dynamic brake off and on in every unit (assumed: the papers don't say
+  how the button goes over the control line). Shared code: the circuit
   of a diesel-electric is given the pressure of the main reservoir, the temperature of the water of the engine and
   whether the handle of the train brake is at running or at the filling stroke
   (`DieselElectricMainCircuit::Inputs`, read only by the BR 285's), and may ask for the emergency application
@@ -1324,7 +1331,10 @@ existing data.
   position as before but for a circuit which sets the revolutions itself (the BR 285's, 1800 rpm, with no `WWList`);
   the AI takes such a vehicle's engine as started over 0.8 of the idling revolutions its drive gives
   (`TractionDrive::AiIdleRevolutions()`): those of the load line (600 rpm), where it took the empty first position's 0;
-  every other vehicle's as before (a diesel engine its `nmin`, any other the first row of `DElist`). The smoke of an
+  every other vehicle's as before (a diesel engine its `nmin`, any other the first row of `DElist`). An engine counts
+  as starting (`diesel.spinningUp`, by which the smoke and the exhaust of a start go) until 0.95 of the same
+  revolutions: the BR 285's until 570 rpm, where against the empty first position it stopped counting in the step it
+  began; every other vehicle's until the revolutions it did before. The smoke of an
   engine under load goes with the square root of the size of the motors' current (`|Im|`), so it goes on while the
   motors brake: with `Im` under 0 (the BR 285 braking with its motors, and any diesel-electric whose DC link feeds its
   braking resistors) the root was not a number, and the engine of such a vehicle stopped smoking from the first step
