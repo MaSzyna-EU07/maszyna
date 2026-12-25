@@ -22,7 +22,11 @@ namespace track_blend {
 
 namespace {
 
-blending const *current { nullptr };
+blending const *&current() {
+
+    static blending const *weighed_now { nullptr };
+    return weighed_now;
+}
 
 int end_count( TTrack const &Track ) {
 
@@ -241,19 +245,19 @@ joined_ballast ballast_at( TTrack const &Track, int const End ) {
 }
 
 weighing::weighing( blending const *Blending ) :
-    m_previous { current } {
+    m_previous { current() } {
 
-    current = ( Blending != nullptr && Blending->any() ? Blending : nullptr );
+    current() = ( Blending != nullptr && Blending->any() ? Blending : nullptr );
 }
 
 weighing::~weighing() {
 
-    current = m_previous;
+    current() = m_previous;
 }
 
 blending const *weighed() {
 
-    return current;
+    return current();
 }
 
 } // namespace track_blend
