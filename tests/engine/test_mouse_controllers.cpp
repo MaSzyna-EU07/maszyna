@@ -11,7 +11,10 @@
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <array>
+#include <memory>
+#include <new>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -125,4 +128,20 @@ TEST_CASE("mouse in the cab: a controller can be dragged after a click too quick
 	CHECK(mouse.input.command() == user_command::mastercontrollerset);
 	mouse.release();
 	CHECK(mouse.input.command() == user_command::none);
+}
+
+TEST_CASE("mouse in the cab: no button is pressed before the first one is")
+{
+	// the memory the game gives it holds what was there before, here a 1 (GLFW_PRESS) everywhere
+	std::allocator<drivermouse_input> memory;
+	auto *const place{memory.allocate(1)};
+	std::fill_n(reinterpret_cast<int *>(place), sizeof(drivermouse_input) / sizeof(int), GLFW_PRESS);
+	auto *const input{::new (static_cast<void *>(place)) drivermouse_input};
+	for (auto button{0}; button <= GLFW_MOUSE_BUTTON_LAST; ++button)
+	{
+		CAPTURE(button);
+		CHECK(input->button(button) == GLFW_RELEASE);
+	}
+	std::destroy_at(input);
+	memory.deallocate(place, 1);
 }
