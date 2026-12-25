@@ -42,16 +42,24 @@ private:
         user_command binding; // associated command
     };
 
+    struct axis_binding {
+        input_type type{ input_type::threestate };
+        user_command command1{ user_command::none };
+        user_command command2{ user_command::none }; // of the value types: index of the param
+        float sensitivity{ 1.f }; // multiplier of what the axis does past the dead zone
+    };
+
     struct input_axis {
         float state; // last polled state
         float accumulator; // multipurpose helper variable
-        std::unordered_map< int, std::tuple< input_type, user_command, user_command > > bindings; // associated commands for respective modes
+        std::unordered_map< int, axis_binding > bindings; // associated commands for respective modes
     };
 
     using inputbutton_sequence = std::vector<input_button>;
     using inputaxis_sequence = std::vector<input_axis>;
 // methods
     bool recall_bindings();
+    void recallDeadzone( cParser &Entry );
     void bind( std::vector< std::reference_wrapper<user_command> > const &Targets, cParser &Input, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
     void recallBinding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator );
     void bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
@@ -68,7 +76,8 @@ private:
     inputaxis_sequence m_inputaxes;
     int m_deviceid{ -1 };
     int m_mode{ -1 }; // currently active control mode
-    float m_deadzone{ 0.15f }; // TODO: allow to configure this
+    static constexpr float DefaultDeadzone{ 0.15f };
+    float m_deadzone{ DefaultDeadzone }; // part of the way of an axis which does nothing; "deadzone" in the bindings file
 //    double m_modeaccumulator{ 0.0 }; // used to throttle command input rate for vehicle controls
     std::unordered_map< user_command, std::tuple<double, double> > m_lastcommandparams; // cached parameters for last issued command of given type
 };

@@ -170,6 +170,59 @@ TEST_CASE("gamepad: the commands of an axis of three states come in the order of
 	CHECK(test::takeJournal() == "  mastercontrollerdecrease 0 0 action 0 to 0\n  mastercontrollerincrease 0 0 action 0 to 0\n");
 }
 
+TEST_CASE("gamepad: the dead zone and the sensitivity of the controls are set in the bindings file")
+{
+	// a frame of 0.19 s charges an axis held to its end with 2.85 commands
+	Gamepad pad{"deadzone 0.4\n"
+	            "axis0 sensitivity 2 3state mastercontrollerincrease mastercontrollerdecrease mode1 3state trainbrakeincrease trainbrakedecrease\n"
+	            "axis1 sensitivity 0.5 value movehorizontal x\n"
+	            "button1 mode 1\n"};
+	test::clock().frame = 0.19;
+	auto &axes{test::joystick().axes};
+	auto const sent{[](std::string_view const Text, std::string_view const Command) {
+		int count{0};
+		for (auto place{Text.find(Command)}; place != std::string_view::npos; place = Text.find(Command, place + 1))
+		{
+			++count;
+		}
+		return count;
+	}};
+	test::takeJournal();
+	// within the dead zone set wider
+	axes[0] = 0.35f;
+	pad.input.poll();
+	CHECK(sent(test::takeJournal(), "mastercontrollerincrease 0 0 action 1") == 0);
+	axes[0] = 1.f;
+	pad.input.poll();
+	CHECK(sent(test::takeJournal(), "mastercontrollerincrease 0 0 action 1") == 5); // twice as many: 5.7
+	axes[0] = 0.f;
+	pad.input.poll();
+	// the other control mode has a sensitivity of its own
+	test::joystick().buttons[1] = GLFW_PRESS;
+	axes[0] = 1.f;
+	test::takeJournal();
+	pad.input.poll();
+	CHECK(sent(test::takeJournal(), "trainbrakeincrease 0 0 action 1") == 2);
+	test::joystick().buttons[1] = GLFW_RELEASE;
+	axes[0] = 0.f;
+	pad.input.poll();
+	test::takeJournal();
+	axes[1] = 1.f;
+	pad.input.poll();
+	CHECK(sent(test::takeJournal(), "movehorizontal 0.5 0 action 1") == 1);
+}
+
+TEST_CASE("gamepad: a dead zone or a sensitivity out of range is told and not taken")
+{
+	Gamepad pad{"deadzone 1\naxis0 sensitivity 0 value movehorizontal x\n"};
+	CHECK(test::takeJournal() == "  log: Connected gamepad: pad\n"
+	                             "  log: Gamepad dead zone has to be a number from 0 to 0.9\n"
+	                             "  log: Gamepad binding for axis0 specified sensitivity which isn't a number above 0, up to 100\n");
+	test::joystick().axes[0] = 1.f;
+	pad.input.poll();
+	CHECK(test::takeJournal() == "  movehorizontal 1 0 action 1 to 0\n");
+}
+
 TEST_CASE("gamepad: pulled out, it keeps the state it had")
 {
 	Gamepad pad{"axis0 value mastercontrollerset x\nbutton0 sandboxactivate\n"};
