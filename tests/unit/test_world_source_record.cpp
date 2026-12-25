@@ -403,6 +403,23 @@ TEST_CASE("a comment glued to the end word of an event or a memory cell stays af
 	CHECK(words_of(again) == words_of(text));
 }
 
+TEST_CASE("a census put back keeps its notes, and the words left out and replaced") {
+	std::string const text{"event mac_wyjazdA_tor3_wruchu multiple 0.0 none mac_wyjazdA_tor3 condition porpbaility 0.9 randomdelay 15 endevent\n"};
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source_record::MakeRecords(true);
+	static_cast<void>(world_source_record::Pieces(text, "scenery/calkowo_v2/v2_eventy.scm"));
+	world_source_record::MakeRecords(false);
+	auto const taken{world_source_record::TakeCensus()};
+	REQUIRE(taken.notes.size() == 2);
+	// counted apart and put back, as the compile does around the stored scenario and the templates
+	world_source_record::AddToCensus(taken);
+	auto const back{world_source_record::TakeCensus()};
+	CHECK(back.notes == taken.notes);
+	CHECK(back.dropped == 2);
+	CHECK(back.replaced == taken.replaced);
+}
+
 TEST_CASE("the census names each word a record leaves out, and each statement kept as text, with its statement and its file") {
 	// calkowo_v2, v2_eventy.scm: the game logs the two words it passes over in the condition, which a binary scenery no longer holds
 	std::string const text{"event mac_wyjazdA_tor3_wruchu multiple 0.0 none mac_wyjazdA_tor3 condition porpbaility 0.9 randomdelay 15 endevent\n"

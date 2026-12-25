@@ -204,6 +204,18 @@ TEST_CASE("an include of a template read from its definition reads the instance 
 	CHECK_FALSE(world_source_prefab_records::InstanceText("tpl/cell.inc", {"a"}).has_value());
 }
 
+TEST_CASE("the census of the templates names the words their records leave out, and the census of the writes keeps its own") {
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
+	auto definition{definitionOf("event (p1)_go multiple 0.0 none (p1) condition porpbaility 0.9 randomdelay 15 endevent\n")};
+	REQUIRE(world_source_prefab_records::ToRecords(definition));
+	auto const census{world_source_prefab_records::TakeTemplateCensus()};
+	CHECK(census.records.dropped == 2);
+	CHECK(census.records.notes.size() == 2);
+	CHECK(world_source_record::TakeCensus().notes.empty());
+}
+
 TEST_CASE("a definition whose statements are all records is stored as them, without the text of its template, and read back") {
 	world_source_checks::Register();
 	std::string const cells{"// a cell and its log\n"

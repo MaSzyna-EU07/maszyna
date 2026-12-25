@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -238,8 +239,6 @@ std::size_t headWords(std::vector<std::string> const &words) {
 	return std::min<std::size_t>(2, words.size());
 }
 
-// the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
-// word between two vertices as end), each as written with what its record writes; Written the words as written, Read and Made the
 // a text of parameters of a template put together with words, as the statement has it (-9876000006 for -(p6), its sentinels as a
 // definition of a prefab is read into records) and as its record writes it (-(p6)): that text, which the parser reads only once it is
 // put together; none for any other word
@@ -254,6 +253,8 @@ std::optional<std::string> parameterText(std::string_view const word) {
 	return std::nullopt;
 }
 
+// the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
+// word between two vertices as end), each as written with what its record writes; Written the words as written, Read and Made the
 // tokens of the statement and of its record. a number is the same number in its record, if written otherwise (5.08626e-006), and a parameter of a
 // template, as a sentinel, is written as (pN) by its record, which reads to the same once it is put in
 // * and none, and an empty word, are the usual way to write nothing where a number goes, not a mistake: not noted. only a word read
@@ -1668,6 +1669,9 @@ void AddToCensus(Census const &taken) {
 	for (auto const &[kind, count] : taken.untyped)
 		census().untyped[kind] += count;
 	census().moved += taken.moved;
+	std::ranges::copy(taken.notes, std::back_inserter(census().notes));
+	census().dropped += taken.dropped;
+	census().replaced += taken.replaced;
 }
 
 } // namespace world_source_record
