@@ -1,10 +1,13 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <memory>
+#include <span>
 
 #include "object.h"
 #include "fence.h"
+#include "utilities/bytes.h"
 
 namespace gl
 {
@@ -22,9 +25,14 @@ namespace gl
 		// queues a copy of size bytes of Source, from Offset
 		void push(GLuint Source, GLintptr Offset = 0);
 		// writes the newest copy which the gpu has finished to Data and returns true; false if none was finished since the last call
-		bool pop(void *Data);
+		template <typename T> bool pop(T *Data)
+		{
+			return pop_bytes(writable_bytes_of(Data, static_cast<std::size_t>(m_size)));
+		}
 
 	  private:
+		bool pop_bytes(std::span<std::byte> Data);
+
 		static constexpr size_t SLOTS = 4;
 		struct slot
 		{

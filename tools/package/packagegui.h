@@ -12,24 +12,33 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "tools/package/packagedocument.h"
 #include "tools/package/packageeventview.h"
+#include "tools/package/packagelook.h"
 #include "tools/package/packageprefabview.h"
+#include "tools/package/packageprofileview.h"
 #include "tools/package/packagerecordview.h"
+#include "tools/package/packagestructureview.h"
+#include "tools/package/packageui.h"
 
-// the window of eu07-package, drawn with Dear ImGui over the whole viewport: the tree of the file on the left, the text of what is
-// selected in it on the right, with a search; the texts the document lets edit are edited there and saved with Ctrl+S. it draws only
-// (no window of the system, no renderer), so a test draws it without a screen
+// the window of eu07-package, drawn with Dear ImGui over the whole viewport in the look of the scenery editor: a menu, a capsule with the
+// views, the saving and the name of the file, the islands of the view shown, a line of the status. a package opens with its objects; the
+// last view, and the one of any other file, is the tree of the file on the left and the text of what is selected in it on the right, with
+// a search; the texts the document lets edit are edited there and saved with Ctrl+S. it draws only (no window of the system, no renderer), so a test draws it without a screen
 namespace package_tool {
 
 class Window {
 public:
 	// opens the file; the reason in the status line when it can't be
 	void Open(std::filesystem::path const &path);
+	// how the window looks, before its first frame; the palette and the language are chosen in its menus later
+	void SetLook(Look const &look) { m_look = look; }
+	Settings const &ChosenSettings() const { return m_look.settings; }
 	// one frame of the window
 	void Draw();
 	// opens the file another file was dropped on the window for: asks first when the file open has edits not saved
@@ -37,6 +46,12 @@ public:
 	// whether the window may close now: with edits not saved it asks first, and says so later through CloseConfirmed()
 	bool RequestClose();
 	bool CloseConfirmed() const { return m_closeConfirmed; }
+	// everything typed and not saved, applied or not, written as text into a new file beside the document (<file>.unsaved.txt), or into
+	// the other folder, one of the user's own, where it can't be written there; its path, none where there is nothing or no place for
+	// it. for the program ending on an exception: it throws nothing
+	std::optional<std::filesystem::path> Rescue(std::filesystem::path const &otherFolder) const;
+	// writes the package as text files, as the menu does
+	void Export() { exportText(); }
 
 	Document const &CurrentDocument() const { return m_document; }
 	bool HasDocument() const { return m_opened; }
@@ -46,12 +61,17 @@ public:
 	void Select(std::size_t node);
 	// the first node whose label holds the text, the number of the nodes if none does
 	std::size_t FindNode(std::string_view label) const;
+	// saves the package in the newest version, the question about it answered with yes, or left open
+	void SaveNewest(bool accepted);
 	// looks for the text in the text shown, and goes to its first place
 	void Search(std::string_view text);
-	// begins editing the node selected, if it can be edited
+	// begins editing the node selected, if it can be edited; and its text as if it was typed so
 	void BeginEdit();
-	// the text of the node being edited replaced, as typed into the editor
 	void EditText(std::string_view text);
+	// the tree of the file and its text, which a package opens without: its objects come first
+	void ShowContents();
+	// goes to the next part of the file, after the one shown, which has the text looked for; false if none has
+	bool SearchEverywhere();
 	// the view of the events of a package in place of the tree and the text
 	void ShowEvents(bool show);
 	EventView &Events() { return m_eventView; }
@@ -60,26 +80,58 @@ public:
 	RecordView &Records() { return m_recordView; }
 	void ShowPrefabs(bool show);
 	PrefabView &Prefabs() { return m_prefabView; }
+	// the view of a profile of the rails, in place of its text
+	ProfileView &Profile() { return m_profileView; }
+	// the contents of a package which keeps records, in place of its text
+	StructureView &Structure() { return m_structureView; }
 	// the statement in the view of the events applied to the event selected (or added)
 	void ApplyEvent();
 	// what an action of the view of the events did, for the status line
 	void Report(std::optional<ViewStatus> const &status);
 
 private:
-	void drawToolbar();
-	void drawTree();
-	void drawTextPane();
+	// what the window shows: a view of the package, or the tree of the file and the text of what is selected in it. in the order of the
+	// capsule
+	enum class View { records, events, prefabs, text };
+	struct ViewInfo;
+	static std::span<ViewInfo const> views();
+
+	void drawMenu();
+	void drawViewMenu();
+	void drawPaletteMenu();
+	void drawLanguageMenu();
+	void drawCapsule(Area const &area);
+	void drawCapsuleViews(float height);
+	void drawCapsuleActions(float height);
+	void drawFileName(float height) const;
+	void drawView(Area const &area);
+	bool profileShown() const;
+	void drawTree(Area const &area);
+	void drawTextPane(Area const &area);
+	void drawSearch();
 	void drawTextLines();
-	float paneHeight() const;
 	void drawEditor();
-	// the text of the editor given to the document, the status saying whether it is taken
 	void takeEdit();
-	void drawStatus() const;
+	void drawStatus(Area const &area) const;
 	void drawCloseQuestion();
+	// the question ahead of a save which changes the version of the format
+	void drawFormatQuestion();
+	// another view, once the changes of the one shown are applied or dropped
+	void requestView(View view);
+	void drawLeaveQuestion();
+	// what the save changed on the way to the records, once after it
+	void drawSaveNotes();
+	void saveNewest();
+	// whether the text edited may be left: not while the document can't take it, which the status then says
+	bool editorDone();
+	std::string unsavedText() const;
+	void exportText();
+	void savedAnew();
 	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on
 	void answerQuestion(bool goOn);
 	void shortcuts();
 	void save();
+	void revert();
 	void refreshText();
 	void refreshVisible();
 	void findMatches();
@@ -109,25 +161,31 @@ private:
 	long long m_scrollToLine{-1};
 	bool m_focusSearch{false};
 	bool m_scrollTreeToSelected{false};
-	// where the panes end on the screen, above the status line
-	float m_panesBottom{0.f};
+	// the part of the width the tree has
+	float m_treeShare{.3f};
 
-	// what the window shows: the tree and the text, or a view of the package
-	enum class View { text, events, records, prefabs };
+	Look m_look;
+
 	void showView(View view);
-	// another view asked for while a form isn't applied: the question whether to drop it
-	void requestView(View view);
-	void drawViewQuestion();
 	// the view whose edit isn't applied, empty if none is
 	std::string pendingView() const;
+	// why the file can't be saved now, in the language shown; empty if it can
+	std::string saveBlocked() const;
+	// why the text of the node can't be edited, empty if it can
+	std::string editBlocked(Node const &node) const;
 	View m_view{View::text};
 	EventView m_eventView;
 	RecordView m_recordView;
 	PrefabView m_prefabView;
+	ProfileView m_profileView;
+	StructureView m_structureView;
 
 	bool m_askClose{false};
-	std::optional<View> m_askedView;
-	bool m_askView{false};
+	// a save of a package of an older version asks first; answered, it goes on
+	bool m_askFormat{false};
+	bool m_formatAccepted{false};
+	bool m_showNotes{false};
+	LeaveQuestion m_leave;
 	// the file to open once the question about the edits not saved is answered
 	std::optional<std::filesystem::path> m_pendingOpen;
 	bool m_closeConfirmed{false};

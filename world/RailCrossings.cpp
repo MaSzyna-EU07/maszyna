@@ -230,7 +230,7 @@ gauge_line const &rail_line( TTrack const &Track, int const Path, int const Side
     return *line;
 }
 
-track_rails::check_rail_set const &rail_checks( TTrack &Track ) {
+track_rails::check_rail_set const &rail_checks( TTrack const &Track ) {
 
     auto &checks { memo_of( Track ).checks };
     if( false == checks.has_value() ) {

@@ -76,28 +76,80 @@ class Summary:
             self.warnings[line] = self.warnings.get(line, 0) + 1
 
     def report(self, limit, failed=False, log_lines=()):
-        if failed and not self.errors and not any("FAILED" in t or "didn't run" in t for t in self.tests):
+        tests_failed = any("FAILED" in t or "didn't run" in t for t in self.tests)
+        if failed and not self.errors and not tests_failed:
             print("FAILED, and no error line recognised; the end of the log:")
             for line in list(log_lines)[-30:]:
                 print("  " + clean(line))
-        if self.errors:
-            print(f"ERRORS ({len(self.errors)}):")
-            for line in self.errors[:limit]:
-                print("  " + line)
-            if len(self.errors) > limit:
-                print(f"  ... {len(self.errors) - limit} more in the log")
-        if self.warnings:
-            print(f"WARNINGS ({len(self.warnings)} different):")
-            for line, count in list(self.warnings.items())[:limit]:
-                print("  " + line + (f"  (x{count})" if count > 1 else ""))
-            if len(self.warnings) > limit:
-                print(f"  ... {len(self.warnings) - limit} more in the log")
-        if self.test_details and any("FAILED" in t or "didn't run" in t for t in self.tests):
+        self._report_errors(limit)
+        self._report_warnings(limit)
+        if self.test_details and tests_failed:
             print("FAILED TESTS:")
             for line in self.test_details[: limit * 3]:
                 print("  " + line)
         for line in self.tests:
             print(line)
+
+    def _report_errors(self, limit):
+        if not self.errors:
+            return
+        print(f"ERRORS ({len(self.errors)}):")
+        for line in self.errors[:limit]:
+            print("  " + line)
+        if len(self.errors) > limit:
+            print(f"  ... {len(self.errors) - limit} more in the log")
+
+    def _report_warnings(self, limit):
+        if not self.warnings:
+            return
+        print(f"WARNINGS ({len(self.warnings)} different):")
+        for line, count in list(self.warnings.items())[:limit]:
+            print("  " + line + (f"  (x{count})" if count > 1 else ""))
+        if len(self.warnings) > limit:
+            print(f"  ... {len(self.warnings) - limit} more in the log")
+
+
+def sum_up_log(args):
+    """The summary of a log written before; the exit code."""
+    summary = Summary()
+    # Sonar S8707: a false positive, the log the user names, read by a tool they run
+    lines = Path(args.from_log).read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR
+    for line in lines:
+        summary.take(line)
+    summary.report(args.limit)
+    return 1 if summary.errors else 0
+
+
+def configured_build(given):
+    """The build folder given, checked to build this checkout, and the generator it is configured with."""
+    build_dir = Path(given)
+    if not build_dir.is_absolute():
+        build_dir = REPO / build_dir
+    cache = read_cache(build_dir)
+    if cache is None:
+        sys.exit(f"{short(build_dir)} isn't configured (no CMakeCache.txt): configure it with cmake first")
+    # an absolute EU07_BUILD_DIR would build the sources of another checkout from a worktree, and report them as these
+    sources = Path(cache.get("CMAKE_HOME_DIRECTORY", "")).resolve()
+    if sources != REPO:
+        sys.exit(f"{build_dir} builds {sources}, not this checkout ({REPO}): give a build folder of this checkout "
+                 "(EU07_BUILD_DIR relative, such as build)")
+    return build_dir, cache.get("CMAKE_GENERATOR", "")
+
+
+def build_command(args, build_dir, generator):
+    """The command of the build and its environment."""
+    command = [find_cmake(), "--build", str(build_dir), "--config", args.config]
+    for target in args.target or []:
+        command += ["--target", target]
+    env = dict(os.environ)
+    if generator.startswith("Visual Studio"):
+        # one project at a time, the files of a project in parallel (the projects have /MP without a number, which
+        # CL_MPCount fills): as many compilers as jobs, not jobs squared. English messages, plain ASCII in the pipe
+        env["VSLANG"] = "1033"
+        command += ["--", "-m:1", f"-p:CL_MPCount={args.jobs}", "-nologo", "-v:minimal"]
+    else:
+        command += ["--parallel", str(args.jobs)]
+    return command, env
 
 
 def main():
@@ -111,40 +163,13 @@ def main():
     parser.add_argument("--limit", type=int, default=40, help="the most errors and warnings listed")
     args = parser.parse_args()
 
-    summary = Summary()
     if args.from_log:
-        # Sonar S8707: a false positive, the log the user names, read by a tool they run
-        lines = Path(args.from_log).read_text(encoding="utf-8", errors="replace").splitlines()  # NOSONAR
-        for line in lines:
-            summary.take(line)
-        summary.report(args.limit)
-        return 1 if summary.errors else 0
+        return sum_up_log(args)
 
-    build_dir = Path(args.build_dir)
-    if not build_dir.is_absolute():
-        build_dir = REPO / build_dir
-    cache = read_cache(build_dir)
-    if cache is None:
-        sys.exit(f"{short(build_dir)} isn't configured (no CMakeCache.txt): configure it with cmake first")
-    # an absolute EU07_BUILD_DIR would build the sources of another checkout from a worktree, and report them as these
-    sources = Path(cache.get("CMAKE_HOME_DIRECTORY", "")).resolve()
-    if sources != REPO:
-        sys.exit(f"{build_dir} builds {sources}, not this checkout ({REPO}): give a build folder of this checkout "
-                 "(EU07_BUILD_DIR relative, such as build)")
-    generator = cache.get("CMAKE_GENERATOR", "")
+    build_dir, generator = configured_build(args.build_dir)
+    command, env = build_command(args, build_dir, generator)
 
-    command = [find_cmake(), "--build", str(build_dir), "--config", args.config]
-    for target in args.target or []:
-        command += ["--target", target]
-    env = dict(os.environ)
-    if generator.startswith("Visual Studio"):
-        # one project at a time, the files of a project in parallel (the projects have /MP without a number, which
-        # CL_MPCount fills): as many compilers as jobs, not jobs squared. English messages, plain ASCII in the pipe
-        env["VSLANG"] = "1033"
-        command += ["--", "-m:1", f"-p:CL_MPCount={args.jobs}", "-nologo", "-v:minimal"]
-    else:
-        command += ["--parallel", str(args.jobs)]
-
+    summary = Summary()
     log_path = Path(args.log) if args.log else build_dir / "agent-build.log"
     started = time.monotonic()
     tail = deque(maxlen=30)

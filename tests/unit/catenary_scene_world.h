@@ -1,6 +1,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
+
+class TAnimModel;
 
 // the world around the scene of the catenary (world/catenary_scene.cpp) in the tests: the models it puts into the scenery, the spans
 // it makes of its chains and the solids it hangs on them, kept so that a test can put all of it down as text
@@ -24,5 +27,7 @@ class session {
 std::string dump(bool Full);
 // the scene as its queries tell it (catenary_scene.h): the state of every suspension, chain, anchor, gantry, earthing, disconnector
 std::string describe();
+// the models of the world, in the order they were asked for; those of a scene cleared since are among them till the session ends
+std::vector<TAnimModel const *> models();
 
 } // namespace test::catenary_world

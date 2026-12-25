@@ -3,11 +3,14 @@
 #include <libserialport.h>
 #include "input/command.h"
 #include "utilities/stringhash.h"
+#include "utilities/uartconfig.h"
+#include <array>
+#include <span>
+#include <unordered_map>
 class cParser;
 class TTrain;
-#include <unordered_map>
 
-extern const char* const uart_baudrates_list[];
+extern const std::array<const char*, 15> uart_baudrates_list;
 extern const size_t uart_baudrates_list_num;
 
 class uart_status {
@@ -32,46 +35,7 @@ class uart_input
 {
 public:
 // types
-    struct conf_t {
-        bool enable = false;
-        std::string port;
-        int baud;
-        float updatetime;
-
-        float mainbrakemin = 0.0f;
-        float mainbrakemax = 65535.0f;
-        float localbrakemin = 0.0f;
-        float localbrakemax = 65535.0f;
-        float tankmax = 10.0f;
-        float tankuart = 65535.0f;
-        float pipemax = 10.0f;
-        float pipeuart = 65535.0f;
-        float brakemax = 10.0f;
-        float brakeuart = 65535.0f;
-        float pantographmax = 10.0f;
-        float pantographuart = 65535.0f;
-        float hvmax = 100000.0f;
-        float hvuart = 65535.0f;
-        float currentmax = 10000.0f;
-        float currentuart = 65535.0f;
-        float lvmax = 150.0f;
-        float lvuart = 65535.0f;
-		float tachoscale = 1.0f;
-		float dynamicbrakemin = 0.0f;
-		float dynamicbrakemax = 255.0f;
-
-        bool mainenable = true;
-        bool scndenable = true;
-        bool trainenable = true;
-        bool localenable = true;
-        bool radiovolumeenable = false;
-        bool radiochannelenable = false;
-		bool dynamicenable = false;
-
-        bool debug = false;
-
-		bool mainpercentage = false;
-    };
+    using conf_t = uart_config;
 
 // methods
     uart_input();
@@ -100,6 +64,9 @@ private:
     // takes the binding from the entry, if it holds one
     void add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types );
     bool setup_port();
+    void close_port();
+    // writes the bytes, waiting no longer than they take at the speed of the port and a while more. returns: how many went, or a negative sp_return
+    int write( std::span<std::uint8_t const> Bytes );
     void find_ports();
     // the parts of poll()
     void applySelection( uart_status &Status );
@@ -113,13 +80,16 @@ private:
     sp_port *port = nullptr;
     inputpin_sequence m_inputbindings;
     command_relay relay;
-    std::array<std::uint8_t, 16> old_packet; // TBD, TODO: replace with vector of configurable size?
+    std::array<std::uint8_t, 16> old_packet; // the data of the last packet, 16 bytes fixed by the protocol
     std::chrono::time_point<std::chrono::high_resolution_clock> last_update;
     std::chrono::time_point<std::chrono::high_resolution_clock> last_setup;
     std::chrono::time_point<std::chrono::high_resolution_clock> last_port_find;
     conf_t conf;
 	bool data_pending = false;
     bool error_notified = false;
+    bool output_stalled = false; // the device didn't take what was sent to it: it's tried again after output_wait
+    float output_wait { 0.f }; // seconds, doubled with each try in vain, as a try holds the game up
+    std::chrono::time_point<std::chrono::high_resolution_clock> last_stall;
     std::uint8_t m_trainstatecab { 0 }; // helper, keeps track of last active cab. 0: front cab, 1: rear cab
 };
 

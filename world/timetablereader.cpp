@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/timetablereader.h"
 
 #include <charconv>
+#include <sstream>
 #include <string_view>
 #include <system_error>
 
@@ -376,6 +377,12 @@ int read_timetable(std::istream &fin, timetable_data &Data) {
 	Data.StationCount = 0;
 	Data.TimeTable.fill(TMTableEntry{});
 	return TimetableReader{fin, Data}.Read();
+}
+
+int read_timetable_text(std::string_view const text, timetable_data &data) {
+	std::istringstream input{std::string{text}};
+	auto const conversionError{read_timetable(input, data)};
+	return conversionError == 0 && data.StationCount == 0 ? timetable_no_stations : conversionError;
 }
 
 } // namespace Mtable

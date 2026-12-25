@@ -115,7 +115,7 @@ TEST_CASE("the numbers of the vertices are kept by the digits of their shortest 
 	using world_source_scenery::ShapeType;
 	auto record{record_of(ShapeType(), "node -1 0 s triangles t 0 0 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 end 0 0 1 0 0 0 0 0 endtri")};
 	auto &numbers{record.values[5].numbers};
-	std::vector<double> const values{-0.0, 0.1 + 0.2, 1e-300, -123456.789, 9073.36, std::numeric_limits<double>::max(), std::numeric_limits<double>::denorm_min(), 1.0 / 3.0};
+	std::vector const values{-0.0, 0.1 + 0.2, 1e-300, -123456.789, 9073.36, std::numeric_limits<double>::max(), std::numeric_limits<double>::denorm_min(), 1.0 / 3.0};
 	for (std::size_t index = 0; index < values.size(); ++index)
 		numbers[index] = values[index];
 	auto const read{written_and_read(record)};
@@ -340,7 +340,7 @@ TEST_CASE("a stored file saved by the scenery editor is in the newest version wh
 	static_cast<void>(world_source_record::TakeCensus());
 }
 
-TEST_CASE("a statement of a template whose parameter the game would read as another word stays text in its stored file") {
+TEST_CASE("a statement of a template whose parameter the game would read as another word is no record of its words, and its stored file keeps the parameters") {
 	test::scratch_folder const folder{"world_source_scenery_stored_template"};
 	world_source_checks::Register();
 	// as ss5zpcpby.inc: the place of the memory cell is the parameters, which the include puts in; a name holding one is a record
@@ -355,7 +355,8 @@ TEST_CASE("a statement of a template whose parameter the game would read as anot
 	REQUIRE(world_source::StoreFile(stored, "ss5.inc", memcell + named, counts, world_source::StoredRecords::made).empty());
 	std::string back;
 	REQUIRE(world_source::ReadStoredFile(stored, back));
-	CHECK(back.starts_with(memcell));
+	// of version 8, the parameters slots of its record (test_world_source.cpp)
+	CHECK(back.find("memcell (p2) (p3) (p4) SetVelocity") != std::string::npos);
 	static_cast<void>(world_source_record::TakeCensus());
 }
 
@@ -520,15 +521,21 @@ TEST_CASE("a number of a template put together of a parameter and words (-(p6)) 
 	auto const sentinels{[](std::string text) {
 		for (std::uint32_t number = 1; number < 10; ++number) {
 			auto const name{std::format("(p{})", number)};
-			for (auto place{text.find(name)}; place != std::string::npos; place = text.find(name, place))
+			auto place{text.find(name)};
+			while (place != std::string::npos) {
 				text.replace(place, name.size(), SentinelWord(number));
+				place = text.find(name, place);
+			}
 		}
 		return text;
 	}};
 	// the parameters put in as the parser puts them in, as text
 	auto const filled{[](std::string text, std::string_view const value) {
-		for (auto place{text.find("(p6)")}; place != std::string::npos; place = text.find("(p6)", place))
+		auto place{text.find("(p6)")};
+		while (place != std::string::npos) {
 			text.replace(place, 4, value);
+			place = text.find("(p6)", place);
+		}
 		return text;
 	}};
 	std::string const model{"node -1 0 none model -(p6) 0 0 90 linia61/barierki_13m_s.t3d none endmodel"};

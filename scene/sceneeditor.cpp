@@ -47,8 +47,8 @@ basic_editor::translate( scene::basic_node *Node, glm::dvec3 const &Location, bo
     }
     else {
         // translate entire group
-        // TODO: contextual switch between group and item translation
-        // TODO: translation of affected/relevant events
+        // GE#618: contextual switch between group and item translation
+        // GE#601: translation of affected/relevant events
         auto &nodegroup { scene::Groups.group( Node->group() ).nodes };
         std::ranges::for_each(
             nodegroup, [&]( auto *node ) {
@@ -68,8 +68,8 @@ basic_editor::translate( scene::basic_node *Node, float const Offset ) {
     }
     else {
         // translate entire group
-        // TODO: contextual switch between group and item translation
-        // TODO: translation of affected/relevant events
+        // GE#618: contextual switch between group and item translation
+        // GE#601: translation of affected/relevant events
         auto &nodegroup { scene::Groups.group( Node->group() ).nodes };
         std::ranges::for_each(
             nodegroup, [&]( auto *node ) {
@@ -160,15 +160,13 @@ basic_editor::rotate( scene::basic_node *Node, glm::vec3 const &Angle, float con
 
     glm::vec3 rotation{Angle.x, Angle.y, Angle.z};
 
-    // quantize resulting angle if requested and type of the node allows it
-    // TBD, TODO: angle quantization for types other than instanced models
+    // quantize resulting angle if requested; only the instanced models have an angle of their own
     if( Quantization > 0.f
      && typeid(*Node) == typeid(TAnimModel) ) {
 
         auto const initialangle { static_cast<TAnimModel *>( Node )->Angles() };
         rotation += initialangle;
 
-        // TBD, TODO: adjustable quantization step
         rotation.y = quantize( rotation.y, Quantization );
 
         rotation -= initialangle;
@@ -179,8 +177,8 @@ basic_editor::rotate( scene::basic_node *Node, glm::vec3 const &Angle, float con
     }
     else {
         // rotate entire group
-        // TODO: contextual switch between group and item rotation
-        // TODO: translation of affected/relevant events
+        // GE#618: contextual switch between group and item rotation
+        // GE#601: translation of affected/relevant events
         auto const &rotationcenter { Node->location() };
         auto const &nodegroup { scene::Groups.group( Node->group() ).nodes };
         std::ranges::for_each(

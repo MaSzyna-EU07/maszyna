@@ -159,6 +159,8 @@ struct railhead
 	float dirt{0.f};
 	float ice{0.f};
 	float leaves{0.f};
+
+	bool operator==(railhead const &) const = default;
 };
 
 // the adhesion of a rail, a share of the dry clean one: Rail what lies on it in the open (nothing in a tunnel), Snow the snow on the

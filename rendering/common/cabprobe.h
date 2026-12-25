@@ -110,11 +110,11 @@ class cab_probe
 	virtual void gpu_begin() = 0;
 	virtual void gpu_end() = 0;
 
-	int m_size{0};
-
   private:
 	void allocate(int const Size);
 	void release();
+
+	int m_size{0};
 
 	int m_level{-1};
 	bool m_valid{false};

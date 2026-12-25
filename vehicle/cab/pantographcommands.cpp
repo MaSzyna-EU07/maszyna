@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -235,7 +234,7 @@ void TTrain::OnCommand_pantographlowerall(TTrain *Train, command_data const &Com
 
 	if (Train->ggPantAllDownButton.SubModel == nullptr)
 	{
-		// TODO: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
+		// GE#625: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
 		if (Command.action == GLFW_PRESS)
 		{
 			WriteLog("Lower All Pantographs switch is missing, or wasn't defined");
