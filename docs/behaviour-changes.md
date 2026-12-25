@@ -173,6 +173,11 @@ existing data.
   leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
   a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
   missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
+- **A train held by its brake down a gradient no longer slows to a crawl before a speed limit** (#263). The demand on the
+  train brake grows as the point ahead comes near, by up to ten times in the last 10 m, also for a train already below the
+  speed asked for there; the AI then braked far too hard. Now it grows only for a train faster than that. An ET41 with
+  25 loaded coal wagons, 20 per mille down into a limit of 20 km/h, came to a stand; now its lowest speed is 13.9 km/h. Coming up to a
+  stop is as before. Notices: running times on gradients with speed limits can get shorter. Needs: nothing.
 - **Passengers get off at the last stop they can use, not at a technical one after it** (#1187, eu07/maszyna#600). With a
   timetable ending with technical stops (`pt`) everybody stayed on at the last passenger station and got off at the
   technical one. In the same way the first passenger stop is the first one which isn't technical: nobody gets off there
@@ -181,6 +186,10 @@ existing data.
   at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
   the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
   a depot by its timetable. Needs: nothing.
+- **One coach without the heating line no longer leaves the whole train cold** (eu07/maszyna#590). With one engine the
+  AI switched the heating on only if the line went through to the last vehicle. Now it's enough that it gets to a vehicle
+  with heaters. Notices: passenger trains with a vehicle at the end, or a part of the train, coupled without the heating.
+  Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **The SHP magnet acts on the vehicle driven from** (eu07/maszyna#592, #1179). In a train pushed by its locomotive the
@@ -347,6 +356,11 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
+- **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
+  version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
+  the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames; its own log has only
+  `net: peer dropped`. Notices: players of networked sessions, and authors of programs which connect to `network.server`.
+  Needs: a build with the same version on every machine.
 - **The last day of a month is that day** (#1145). A day of the year set by `movelight` or in the time panel gave day 0 of
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.

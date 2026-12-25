@@ -175,6 +175,12 @@ class scene_walk
 	// the view, not cut off by its far plane
 	void renderFarTerrain(scene::basic_region const &Region, float const Range);
 	void Render(TAnimModel *Instance);
+	// the steps of Render(TAnimModel *): the square of the distance the instance is drawn at in the pass, scaled as the pass does it,
+	// or none past the range of the reflections; whether it's drawn at that distance, neither out of range nor too small; the draw of
+	// its model at the place, angles and scale of the instance
+	std::optional<double> instanceSquareDistance(TAnimModel const &Instance) const;
+	bool instanceInRange(TAnimModel *Instance, double const distancesquared) const;
+	void drawInstanceModel(TAnimModel const *Instance, float const distancesquared);
 	// batched render path for many TAnimModel instances that share the same TModel3d.
 	// Caller guarantees every instance was instanceable when bucketed (no per-instance lights,
 	// no submodel animation, same replacable skins); the records of the instances tell which
@@ -232,6 +238,9 @@ class scene_walk
 	// draws what Render_Timbers() gathered in the pass since the last time
 	void Flush_Timbers();
 	bool Render_cab(TDynamicObject const *Dynamic, float const Lightlevel, bool const Alpha = false);
+	// the model of the cab with the light of the colour pass, and its opaque or translucent parts alone
+	void renderCabColour(TDynamicObject const *Dynamic, float const Lightlevel, bool const Alpha);
+	void renderCabParts(TDynamicObject const *Dynamic, bool const Alpha);
 	bool Render_interior(bool const Alpha = false);
 	bool Render_lowpoly(TDynamicObject *Dynamic, float const Squaredistance, bool const Setup, bool const Alpha = false);
 	bool Render_coupler_adapter(TDynamicObject *Dynamic, float const Squaredistance, VehicleEnd const End, bool const Alpha = false);
@@ -699,6 +708,14 @@ class scene_walk
 	std::vector<std::uint32_t> m_indirectorder;
 	std::vector<indirect_draw> m_indirectdrawsordered;
 	std::vector<gl::instance_draw_command> m_indirectcommandsordered;
+	// the steps of Order_Indirect_Draws(): the variant of the textures of the material a draw takes, a number for the state of each of
+	// the draws (returns how many there are), the draws of each entry made into a queue, a queue put behind those waiting for the state
+	// of its next draw, and the draws taken off the queues state by state
+	std::uint32_t indirectTextureVariant(indirect_draw const &Draw) const;
+	std::uint32_t numberIndirectStates(std::size_t const Count);
+	void queueIndirectDraws(std::size_t const Count);
+	void enqueueIndirect(std::uint32_t const Queue);
+	void takeIndirectQueues();
 	// a vehicle drawn in the colour pass of this frame moved (motion blur)
 	bool m_vehiclesmoving{false};
 	// the velocities point to the last frame (the temporal anti-aliasing, gfx::temporal_aa) instead of the next one (the motion
