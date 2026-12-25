@@ -281,6 +281,8 @@ private:
 	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
 	std::string changedOnDisk() const;
 	void noteRepointed() const;
+	// the definitions the package names noted again, whatever was read since it was opened
+	void noteOwn() const;
 	std::filesystem::path fileBackup() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
@@ -289,6 +291,8 @@ private:
 	// of a stored file: the version its writes make it again in (PiecedWrites), and why one isn't written as it was opened
 	int storedWrites() const;
 	std::string storedNotWritten() const;
+	// the definitions the instance records of the stored file name noted again, whatever was read since it was opened
+	void noteStored() const;
 	std::string saveStored();
 	std::string saveIndex();
 	std::string saveRailProfile();
@@ -386,6 +390,8 @@ private:
 	mutable std::optional<RecordIndex> m_records; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the instances of the templates of the runs as edited, made when asked after an edit
 	mutable std::optional<PrefabIndex> m_prefabs; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
+	// the definitions the instance records of the package named as it was opened, by their templates
+	std::map<std::string, std::uint64_t, std::less<>> m_definitions;
 	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
 	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;
 };
