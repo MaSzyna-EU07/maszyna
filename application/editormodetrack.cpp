@@ -1746,7 +1746,7 @@ void editor_mode::path_events_changed(TTrack *track, editor_track::state const &
 }
 
 // an event of the list of the path; true when it was taken off
-bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before)
+bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const Bare, bool const editable_events, editor_track::state const &before)
 {
 	auto &events{editor_track::events(*track, list)};
 	auto const &[eventName, event]{events[i]};
@@ -1773,7 +1773,8 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 	// an undo can put another event in the row being renamed
 	if (m_track_event_edit_list == list && m_track_event_edit_index == i && eventName != m_track_event_edit_name)
 		m_track_event_edit_list = -1;
-	if (m_track_event_edit_list == list && m_track_event_edit_index == i)
+	// the menu and the window show the same events: the field, and the keys, belong to the one which started the rename
+	if (m_track_event_edit_list == list && m_track_event_edit_index == i && m_track_event_edit_bare == Bare)
 	{
 		// renamed in place: Enter keeps the new name, Esc leaves the old one
 		ImGui::SetNextItemWidth(-1.0f);
@@ -1791,7 +1792,7 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 			m_track_event_edit_list = -1;
 			// the loader reads the names of events in lower case
 			auto const newName{ToLower(m_track_event_edit.data())};
-			if (eventName != m_track_event_edit.data())
+			if (eventName != newName)
 			{
 				if (false == valid_event_name(newName))
 					ui()->set_status(STR_C("An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"), true);
@@ -1817,6 +1818,7 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 		else
 		{
 			m_track_event_edit_list = list;
+			m_track_event_edit_bare = Bare;
 			m_track_event_edit_index = i;
 			m_track_event_edit_name = eventName;
 			m_track_event_edit_focus = true;
@@ -1864,7 +1866,7 @@ void editor_mode::render_path_events(TTrack &Track, bool const Bare)
 	{
 		auto const &events{editor_track::events(*track, list)};
 		for (std::size_t i = 0; i < events.size(); ++i)
-			if (render_path_event(track, list, i, editable_events, before))
+			if (render_path_event(track, list, i, Bare, editable_events, before))
 				break;
 	}
 	ImGui::PushItemWidth(100.0f);

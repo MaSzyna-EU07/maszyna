@@ -5599,7 +5599,7 @@ void editor_mode::render_view_menu()
         ImGui::EndMenu();
     }
     render_map_menu();
-    if (described_menu("Environment", STR_C("The weather and the time of day of the editor, and the windows of the settings of the renderer.")))
+    if (described_menu("Weather and renderer", STR_C("The weather and the time of day of the editor, and the windows of the settings of the renderer.")))
     {
         command_menu_item(weather_time);
         // the windows of the renderer settings (headlights, light clusters, sun shadows, weather, particles, sky and exposure, instance

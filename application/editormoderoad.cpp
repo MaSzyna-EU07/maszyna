@@ -3348,6 +3348,11 @@ void editor_mode::render_road_context()
 {
 	auto &tool{m_roadtool};
 	auto &context{m_road_context};
+	// what the actions of the menu say is in the options of the tool, which can be closed: the status bar says it too
+	auto const report{[this, before = tool.status]() {
+		if (m_roadtool.status != before)
+			ui()->set_status(m_roadtool.status, false);
+	}};
 	if (context.pending)
 	{
 		context.pending = false;
@@ -3368,7 +3373,10 @@ void editor_mode::render_road_context()
 		}
 	}
 	if (false == ImGui::BeginPopup("##roadcontext"))
+	{
+		report();
 		return;
+	}
 	auto *road{tool.selected};
 	if (road == nullptr || false == tool.window)
 	{
@@ -3384,15 +3392,21 @@ void editor_mode::render_road_context()
 	// the properties of the piece clicked, to be taken over by another one
 	if (ImGui::MenuItem(STR_C("Take the properties")))
 		m_road_style = layout;
-	item_tooltip("Remembers the lanes, the surface, the kerbs, the banks and the rest of the layout of this piece, not its course");
+	item_tooltip("Remembers the lanes, the surface, the kerbs and the rest of the layout of this piece, not its course nor its banks");
 	if (ImGui::MenuItem(STR_C("Paste the properties"), nullptr, false, editable && m_road_style.has_value()))
 	{
 		auto style{*m_road_style};
 		style.axis = layout.axis;
 		style.taper = layout.taper;
 		style.roundabout = layout.roundabout; // its part in the traffic, not its layout
+		// shaped to the course and the ground where each piece lies
+		style.median.width = layout.median.width;
+		style.median.round = layout.median.round;
+		style.banks = layout.banks;
+		style.missing = layout.missing;
 		tool.settings = style;
 		road_apply();
+		tool.varied = tool.settings.changing();
 	}
 	item_tooltip("Gives the piece clicked the remembered layout, and the pieces of its road with it when the changes go to the whole road");
 	ImGui::Separator();
@@ -3441,7 +3455,7 @@ void editor_mode::render_road_context()
 		road_split();
 	}
 	if (ui::command_menu_item(editor_commands::command::roads_profile, true))
-		road_profile_window_toggle();
+		road_profile_window_open();
 	if (ImGui::MenuItem(STR_C("Terrain to the road")))
 		road_lead_selected(); // this road only, also with all the roads chosen in the window
 	item_tooltip("The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside");
@@ -3464,6 +3478,7 @@ void editor_mode::render_road_context()
 	ImGui::Separator();
 	if (ImGui::MenuItem(STR_C("Delete"), "Del", false, editable))
 		road_delete();
+	report();
 	ImGui::EndPopup();
 }
 

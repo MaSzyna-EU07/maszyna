@@ -1937,6 +1937,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::array<char, 128> m_track_event_edit{};
 	std::string m_track_event_edit_name; // as it was when the rename started
 	bool m_track_event_edit_focus{false};
+	bool m_track_event_edit_bare{false}; // started in the menu of the right click, not in the window
 	int m_track_event_list{0};
 	std::string m_track_events_missing;
 	void render_path_events(TTrack &Track, bool const Bare = false);
@@ -4256,7 +4257,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_path_snapping(bool const geometry);
 	void render_path_geometry(TTrack *track, bool const geometry);
 	void path_events_changed(TTrack *track, editor_track::state const &before);
-	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before);
+	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const Bare, bool const editable_events, editor_track::state const &before);
 	struct turnout_view;
 	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
 	void render_standing_drive(TTrack &Switch, switch_drive const &drive);

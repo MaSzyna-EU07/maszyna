@@ -14257,13 +14257,13 @@ msgid "A large area: the download takes long and needs a lot of disk space. It g
 msgstr "Duży obszar: pobieranie potrwa długo i zajmie dużo miejsca na dysku. Idzie w tle, w tym czasie można pracować w edytorze."
 
 msgid "It can be changed later in the editor: View > Map and underlay > Orthophoto settings... > Download area"
-msgstr "Zasięg można później zmienić w edytorze: Mapa > Ustawienia ortofotomapy... > Obszar pobierania"
+msgstr "Zasięg można później zmienić w edytorze: Widok > Mapa i podkład > Ustawienia ortofotomapy... > Obszar pobierania"
 
 msgid "Draw the range again"
 msgstr "Narysuj zasięg od nowa"
 
 msgid "The range is the download area in View > Map and underlay > Orthophoto settings...; drawn again it can take this place in"
-msgstr "Zasięg to obszar pobierania w Mapa > Ustawienia ortofotomapy...; narysowany od nowa może objąć to miejsce"
+msgstr "Zasięg to obszar pobierania w Widok > Mapa i podkład > Ustawienia ortofotomapy...; narysowany od nowa może objąć to miejsce"
 
 msgid "None: the photos are downloaded around the camera, wherever it goes"
 msgstr "Brak: zdjęcia są pobierane wokół kamery, gdziekolwiek się znajdzie"
@@ -14538,8 +14538,8 @@ msgstr "Nazwy torów spoza ASCII..."
 msgid "The tracks whose names have Polish letters or other characters outside of ASCII, and what an ASCII name would collide with; nothing is changed"
 msgstr "Tory, których nazwy mają polskie litery lub inne znaki spoza ASCII, i z czym zderzyłaby się nazwa w ASCII; nic nie jest zmieniane"
 
-msgid "%zu track names have characters outside of ASCII; they work as they are, the list is in Tools"
-msgstr "%zu nazw torów ma znaki spoza ASCII; działają tak jak są, lista jest w menu Narzędzia"
+msgid "%zu track names have characters outside of ASCII; they work as they are, the list is in View > Show"
+msgstr "%zu nazw torów ma znaki spoza ASCII; działają tak jak są, lista jest w menu Widok > Pokaż"
 
 msgid "Track names outside of ASCII"
 msgstr "Nazwy torów spoza ASCII"
@@ -18428,7 +18428,7 @@ msgstr "Ortofoto: cały widok jest już pokazany (%s)"
 
 # the descriptions shown after the cursor rests on an entry of the main menu for 3 s
 msgid "Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In View > Interface > Windows it adds the ImGui Demo and the Headlight config."
-msgstr "Włącza albo wyłącza tryb debugowania symulatora. Okna i log pokazują więcej, działają polecenia debugowania, np. skok w czasie. W menu Okna dochodzą ImGui Demo i Headlight config."
+msgstr "Włącza albo wyłącza tryb debugowania symulatora. Okna i log pokazują więcej, działają polecenia debugowania, np. skok w czasie. W Widok > Interfejs > Okna dochodzą ImGui Demo i Headlight config."
 
 msgid "Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."
 msgstr "Pyta, czy zamknąć symulator: Y albo Tak zamyka, N, Nie albo ponowne F10 zamyka pytanie."
@@ -27195,8 +27195,8 @@ msgstr "Teren do drogi"
 msgid "Build from here"
 msgstr "Buduj stąd"
 
-msgid "Remembers the lanes, the surface, the kerbs, the banks and the rest of the layout of this piece, not its course"
-msgstr "Zapamiętuje pasy, nawierzchnię, krawężniki, skarpy i resztę układu tego kawałka, bez jego przebiegu"
+msgid "Remembers the lanes, the surface, the kerbs and the rest of the layout of this piece, not its course nor its banks"
+msgstr "Zapamiętuje pasy, nawierzchnię, krawężniki i resztę układu tego kawałka, bez jego przebiegu i skarp"
 
 msgid "Gives the piece clicked the remembered layout, and the pieces of its road with it when the changes go to the whole road"
 msgstr "Nadaje klikniętemu kawałkowi zapamiętany układ, a razem z nim kawałkom jego drogi, gdy zmiany idą do całej drogi"
@@ -33825,7 +33825,10 @@ msgctxt "eu07-package"
 msgid "the condition, which the old builds read; this one passes over it"
 msgstr "warunek, który czytały stare wersje; ta go pomija"
 
-# eu07-package: end
-
 msgid "The name is too long to be changed here"
 msgstr "Nazwa jest za długa, by ją tu zmienić"
+
+msgid "Weather and renderer"
+msgstr "Pogoda i renderer"
+
+# eu07-package: end
