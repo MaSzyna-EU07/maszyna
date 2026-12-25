@@ -208,31 +208,32 @@ void TAnimContainer::PrepareModel()
             pSubModel->SetTranslate(vTranslation);
         if (iAnim & 4) // zmieniona pozycja względem początkowej
         {
-            if (fAngleSpeed > 0.0f)
-            {
-                if (fAngleCurrent >= 1.0f)
-                { // interpolacja zakończona, ustawienie na pozycję końcową
-                    qCurrent = qDesired;
-                    fAngleSpeed = 0.0; // wyłączenie przeliczania wektora
-                    if( evDone ) {
-                        // wykonanie eventu informującego o zakończeniu
-                        simulation::Events.AddToQuery( evDone, nullptr );
-                    }
-                }
-                else
-                { // obliczanie pozycji pośredniej
-                    // normalizacja jest wymagana do interpolacji w następnej animacji
-                    qCurrent = Normalize(
-                        Slerp(qStart, qDesired, fAngleCurrent)); // interpolacja sferyczna kąta
-                    // qCurrent=Slerp(qStart,qDesired,fAngleCurrent); //interpolacja sferyczna kąta
-                    if (qCurrent.w ==
-                        1.0) // rozpoznać brak obrotu i wyłączyć w iAnim w takim przypadku
-                        iAnim &= ~4; // kąty są zerowe
-                }
+            if (fAngleSpeed > 0.0f && fAngleCurrent >= 1.0f)
+                finish_quaternion();
+            else if (fAngleSpeed > 0.0f)
+            { // obliczanie pozycji pośredniej
+                // normalizacja jest wymagana do interpolacji w następnej animacji
+                qCurrent = Normalize(
+                    Slerp(qStart, qDesired, fAngleCurrent)); // interpolacja sferyczna kąta
+                // qCurrent=Slerp(qStart,qDesired,fAngleCurrent); //interpolacja sferyczna kąta
+                if (qCurrent.w ==
+                    1.0) // rozpoznać brak obrotu i wyłączyć w iAnim w takim przypadku
+                    iAnim &= ~4; // kąty są zerowe
             }
             mAnim->Quaternion(&qCurrent); // wypełnienie macierzy (wymaga normalizacji?)
             pSubModel->mAnimMatrix = mAnim; // użyczenie do submodelu (na czas renderowania!)
         }
+    }
+}
+
+// interpolacja zakończona, ustawienie na pozycję końcową
+void TAnimContainer::finish_quaternion()
+{
+    qCurrent = qDesired;
+    fAngleSpeed = 0.0; // wyłączenie przeliczania wektora
+    if( evDone ) {
+        // wykonanie eventu informującego o zakończeniu
+        simulation::Events.AddToQuery( evDone, nullptr );
     }
 }
 
