@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "widgets/vehicleparams.h"
 #include "utilities/Globals.h"
+#include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "application/driveruipanels.h"
 #include "vehicle/Driver.h"
@@ -89,7 +90,7 @@ int activeCab(physics::Vehicle const &Physics, TDynamicObject const &Vehicle)
 
 } // namespace
 
-ui::vehicleparams_panel::vehicleparams_panel(const std::string &vehicle) : ui_panel(std::string(STR("Vehicle parameters")) + ": " + vehicle, false), m_vehicle_name(vehicle)
+ui::vehicleparams_panel::vehicleparams_panel(const std::string &vehicle) : ui_panel(std::string(STR("Vehicle parameters")) + ": " + data_name_to_utf8(vehicle), false), m_vehicle_name(vehicle)
 {
 	vehicle_mini = GfxRenderer->Fetch_Texture("vehicle_mini");
 }

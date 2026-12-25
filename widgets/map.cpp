@@ -461,6 +461,7 @@ void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm
 		std::string label = vehicle->Mechanik->TrainName();
 		if (label.empty() || label == "none")
 			label = ToUpper(vehicle->name());
+		label = data_name_to_utf8(label);
 
 		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(world_geometry::plan_point(vehicle->GetPosition())), 1.0f);
 		if (glm::abs(ndc_pos.x) > 1.0f || glm::abs(ndc_pos.z) > 1.0f)
@@ -723,7 +724,7 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> const &obj)
 		for (auto &model : sem->models)
 		{
 			ImGui::PushID(model);
-			ImGui::TextUnformatted(model->name().c_str());
+			ImGui::TextUnformatted(data_name_to_utf8(model->name()).c_str());
 
 			drawLampButtons(model);
 
@@ -732,7 +733,7 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> const &obj)
 	}
 	else if (auto sw = std::dynamic_pointer_cast<map::map_object>(obj))
 	{
-		ImGui::TextUnformatted(sw->name.c_str());
+		ImGui::TextUnformatted(data_name_to_utf8(sw->name).c_str());
 	}
 
 	ImGui::EndTooltip();
@@ -744,7 +745,7 @@ void ui::disambiguation_popup::render_content()
 {
 	for (auto const &[distance, object] : m_list)
 	{
-		if (ImGui::Button(object->name.c_str()))
+		if (ImGui::Button(data_name_to_utf8(object->name).c_str()))
 		{
 			ImGui::CloseCurrentPopup();
 
@@ -760,7 +761,7 @@ void ui::semaphore_window::render_content()
 	for (auto &model : m_sem->models)
 	{
 		ImGui::PushID(model);
-		ImGui::TextUnformatted(model->name().c_str());
+		ImGui::TextUnformatted(data_name_to_utf8(model->name()).c_str());
 
 		for (int i = 0; i < iMaxNumLights; i++)
 		{
@@ -809,7 +810,7 @@ void ui::semaphore_window::render_content()
 
 		displayname[1] = static_cast<char>(std::toupper(displayname[1]));
 
-		if (ImGui::Button(displayname.c_str()))
+		if (ImGui::Button(data_name_to_utf8(displayname).c_str()))
 		{
 			m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &item->name());
 		}
@@ -820,7 +821,7 @@ ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launc
 
 void ui::launcher_window::render_content()
 {
-	ImGui::TextUnformatted(m_switch->name.c_str());
+	ImGui::TextUnformatted(data_name_to_utf8(m_switch->name).c_str());
 
 	const std::string &open_label =
 	        m_switch->type == map::launcher::type_e::track_switch
@@ -857,7 +858,7 @@ void ui::track_switch_window::render_content()
 {
     auto &highlight = dynamic_cast<map_panel&>(m_parent).highlighted_switches;
 
-    ImGui::TextUnformatted(m_switch->name.c_str());
+    ImGui::TextUnformatted(data_name_to_utf8(m_switch->name).c_str());
 
     highlight.clear();
 
