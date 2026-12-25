@@ -360,6 +360,11 @@ existing data.
   lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
   cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
   Needs: nothing.
+- **A Python screen whose script fails before its first image stays the grey of a screen without one**
+  (fix/python-screen-without-image). An empty image was uploaded for it: with OpenGL the screen went black, with Vulkan the
+  log got an error with every try of the script. The log also names the error of the script alone now, without a
+  `SystemError` about `getCommands` after it, and what is touched on the screen meanwhile waits for the script to work again.
+  Notices: authors of screens. Needs: nothing.
 - **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
   SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
   lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go

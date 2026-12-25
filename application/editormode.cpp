@@ -6570,6 +6570,21 @@ int editor_mode::array_count(double const Step) const
     return static_cast<int>(std::min<double>(array_tool::limit, std::floor(std::max(0.0f, settings.length) / Step + 1e-6) + 1.0));
 }
 
+namespace
+{
+
+// the copies put this much over the ground found under them, the model itself first on the lists of the ground; the rest stays
+void array_over_ground(std::vector<std::pair<glm::dvec3, glm::vec3>> &Places, std::vector<double> const &Heights, std::vector<char> const &Found, double const Clearance)
+{
+    for (std::size_t idx = 0; idx < Places.size(); ++idx)
+    {
+        if (Found[idx + 1])
+            Places[idx].first.y = Heights[idx + 1] + Clearance;
+    }
+}
+
+} // namespace
+
 std::vector<std::pair<glm::dvec3, glm::vec3>> editor_mode::array_placements(TAnimModel &Base)
 {
     // a model this large counts as ground itself, and would be put on top of its own copies
@@ -6617,12 +6632,7 @@ std::vector<std::pair<glm::dvec3, glm::vec3>> editor_mode::array_placements(TAni
         auto const heights = ground_heights(points, true, &found);
         if (found[0])
         {
-            auto const clearance = points[0].y - heights[0];
-            for (std::size_t idx = 0; idx < places.size(); ++idx)
-            {
-                if (found[idx + 1])
-                    places[idx].first.y = heights[idx + 1] + clearance;
-            }
+            array_over_ground(places, heights, found, points[0].y - heights[0]);
         }
     }
     return places;

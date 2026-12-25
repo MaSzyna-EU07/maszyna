@@ -449,6 +449,12 @@ session::~session() {
 	CatenaryFittings.point = nullptr;
 }
 
+std::vector<TAnimModel const *> models() {
+	std::vector<TAnimModel const *> result;
+	std::ranges::transform(kept().models, std::back_inserter(result), [](placed_model const &item) { return item.model.get(); });
+	return result;
+}
+
 std::string dump(bool const Full) {
 	std::string out;
 	for (auto const &placed : kept().models) {
