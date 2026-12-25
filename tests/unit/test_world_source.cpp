@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "letgo.h"
 #include "scratch.h"
 #include "environment/georeference.h"
 #include "utilities/Globals.h"
@@ -2437,43 +2438,55 @@ TEST_CASE("the editor refuses a save it couldn't take back, a file of the packag
 	static_cast<void>(world_source_record::TakeCensus());
 }
 
-TEST_CASE("the editor saves into a package whose files are held a moment by another program, and takes back a save they stay held for") {
+// a scenario in the newest version, which a save keeps it in, writing only the files of the regions it changes, with an edit to save
+struct held_scenario {
 	test::scratch_folder const folder{"world_source_editor_held"};
-	static_cast<void>(migrate(folder));
-	world_source_checks::Register();
-	// in the newest version, which a save keeps them in, writing only the files of the regions it changes
-	raise_packages(folder);
 	world_source_editor::MapStore maps;
-	maps.Open(folder.path(), scenario_text(folder));
-	auto const a{*maps.Text("map/a.scm")};
-	auto const b{*maps.Text("map/b.scm")};
-	auto const edited{replaced(a, "Wire_2 model 1 2 3", "Wire_2 model 4 2 3")};
+	std::string b;
+	std::string edited;
 
+	held_scenario() {
+		static_cast<void>(migrate(folder));
+		world_source_checks::Register();
+		raise_packages(folder);
+		maps.Open(folder.path(), scenario_text(folder));
+		b = *maps.Text("map/b.scm");
+		edited = replaced(*maps.Text("map/a.scm"), "Wire_2 model 1 2 3", "Wire_2 model 4 2 3");
+	}
+	std::string save(std::vector<std::string> &Written) { return maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, Written); }
+};
+
+TEST_CASE("the editor saves into a package whose files are held a moment by another program, and takes back a save they stay held for") {
 	SUBCASE("held a moment, the save waits for them") {
-		auto const held{holdRegions(folder)};
-		REQUIRE_FALSE(held.empty());
-		std::jthread const letGo{[&held] {
-			std::this_thread::sleep_for(std::chrono::milliseconds{200});
-			release(held);
-		}};
-		std::vector<std::string> written;
-		CHECK(maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, written).empty());
-		CHECK(written.size() == 1);
-		CHECK(*maps.Text("map/a.scm") == edited);
+		test::until_let_go_in_time([] {
+			held_scenario scenario;
+			auto const held{holdRegions(scenario.folder)};
+			REQUIRE_FALSE(held.empty());
+			test::let_go_later letGo{[&held] { release(held); }};
+			std::vector<std::string> written;
+			auto const failure{scenario.save(written)};
+			if (!letGo.in_time())
+				return false;
+			CHECK(failure.empty());
+			CHECK(written.size() == 1);
+			CHECK(*scenario.maps.Text("map/a.scm") == scenario.edited);
+			return true;
+		});
 	}
 	SUBCASE("held through the save and its take-back, every file of the packages is as it was, and the save gives up in bounded time") {
-		auto const before{files_of(folder.path("source"))};
-		auto const held{holdRegions(folder)};
+		held_scenario scenario;
+		auto const before{files_of(scenario.folder.path("source"))};
+		auto const held{holdRegions(scenario.folder)};
 		REQUIRE_FALSE(held.empty());
 		std::vector<std::string> written;
 		auto const start{std::chrono::steady_clock::now()};
-		auto const failure{maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, written)};
+		auto const failure{scenario.save(written)};
 		auto const took{std::chrono::steady_clock::now() - start};
 		release(held);
 		CHECK_FALSE(failure.empty());
 		// a second for the write, another for the take-back
 		CHECK(took < std::chrono::seconds{5});
-		auto after{files_of(folder.path("source"))};
+		auto after{files_of(scenario.folder.path("source"))};
 		// but the copy of the package file the editor makes beside it once
 		std::erase_if(after, [&before](auto const &file) { return false == before.contains(file.first) && file.first.ends_with(".eu07.bak"); });
 		CHECK(after == before);
