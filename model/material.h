@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "interfaces/IMaterial.h"
 #include "utilities/Classes.h"
+#include "utilities/transparenthash.h"
 #include "model/Texture.h"
 #include "rendering/common/shadersource.h"
 #include "gl/ubo.h"
@@ -83,7 +84,7 @@ struct opengl_material : public IMaterial {
 	  }
 	// members
     struct path_data {
-        std::unordered_map<std::string, int> index_map;
+        std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> index_map;
         std::vector<std::string> data;
     };
     static path_data paths;
@@ -134,8 +135,8 @@ private:
             glm::vec4 data;
             int priority;
         };
-        std::unordered_map<std::string, tex_def> tex_mapping;
-        std::unordered_map<std::string, param_def> param_mapping;
+        std::unordered_map<std::string, tex_def, transparent_string_hash, std::equal_to<>> tex_mapping;
+        std::unordered_map<std::string, param_def, transparent_string_hash, std::equal_to<>> param_mapping;
     };
     std::unique_ptr<parse_info_s> parse_info;
 };
@@ -149,7 +150,7 @@ public:
         create( std::string const &Filename, bool const Loadnow );
     // material described by provided text (the content of a .mat file), not kept in a file. returns: handle to the material or null_handle
     material_handle
-        create_from_text( std::string const &Name, std::string const &Definition );
+        create_from_text( std::string_view const Name, std::string const &Definition );
     // copy of provided material with its specular highlights and reflections damped. returns: handle to the copy, made once per material
     material_handle
         create_matte( material_handle const Material );
@@ -162,7 +163,8 @@ public:
     material_handle
         create_blend( material_handle const Material, std::array<material_handle, 3> const &Others );
     // whether the material can be blended so: a diffuse texture lit as mat_default, or with a normal map (and a specgloss map)
-    // lit as normalmap, sunlessnormalmap or shadowlessnormalmap (and their _specgloss), or parallax; not tinted. the blending materials take the
+    // lit as normalmap, sunlessnormalmap or shadowlessnormalmap (and their _specgloss), or parallax, or pbr_parallax without an
+    // emissive texture; not tinted. the blending materials take the
     // textures of another season or weather with the materials they blend
     bool
         blendable( material_handle const Material );
@@ -183,28 +185,28 @@ public:
 private:
 // types
     using material_sequence = std::vector<opengl_material>;
-    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
-    struct name_hash {
-        using is_transparent = void;
-        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
-    };
-    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
     // a blending material: the material of the track, those it blends into at the ends
     using blend_key = std::tuple<material_handle, material_handle, material_handle, material_handle>;
 // methods:
-    // checks whether specified texture is in the texture bank. returns texture id, or npos.
+    // checks whether specified material is in the material bank, asked for with these traits. returns its handle, or null_handle.
     material_handle
-        find_in_databank( std::string const &Materialname ) const;
+        find_in_databank( std::string const &Materialname, std::string_view const Traits ) const;
     // the matte and tinted copies of the materials changed with the weather or the season made again from them, under their handles
     void
         update_variants( bool const Weather );
     // how the material is lit, of the materials a track blends: 0 as mat_default, 1 normalmap, 2 sunlessnormalmap,
-    // 3 shadowlessnormalmap, 4 more for their _specgloss, 9 parallax; -1 where it can't be blended
+    // 3 shadowlessnormalmap, 4 more for their _specgloss, 9 parallax, 16 pbr_parallax; -1 where it can't be blended
     int
         blend_lighting( material_handle const Material );
     // the blending material made of the current textures of the materials. returns: false when they can't be blended
     bool
         build_blend( blend_key const &Key, opengl_material &Blend );
+    // the shader, the textures and the parameters of the blending material of a pbr_parallax one
+    void
+        fill_pbr_blend( opengl_material &Blend, material_handle const Material, std::array<material_handle, 3> const &Others );
+    // the texture of the material by its name in the shader, null where it can't be blended or has none
+    texture_handle
+        blend_texture( material_handle const Material, char const *Name );
     // the blending materials made again in their places, after the materials changed their textures
     void
         rebuild_blends();
@@ -216,7 +218,7 @@ private:
 	private:
 	  // members:
     material_sequence m_materials;
-    index_map m_materialmappings;
+    resource_index m_materialmappings;
     std::unordered_map<material_handle, material_handle> m_mattes;
     std::map<std::tuple<material_handle, float, float, float>, material_handle> m_tints;
     std::map<blend_key, material_handle> m_blends;

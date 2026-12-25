@@ -36,7 +36,7 @@ class test_server : public network::server {
 	void receive(std::shared_ptr<network::connection> const &Peer, network::message const &Message) { handle_message(Peer, Message); }
 };
 
-network::client_hello hello(std::int32_t const Version = 2) {
+network::client_hello hello(std::int32_t const Version = 3) {
 	network::client_hello message;
 	message.version = Version;
 	return message;
@@ -129,15 +129,18 @@ TEST_CASE("network server: a command with a parameter which isn't a finite numbe
 TEST_CASE("network server: a peer refused is heard no more") {
 	ready_to_load const ready;
 	test_server server;
-	auto const peer{std::make_shared<test_connection>()};
 
-	// another version of the protocol
-	server.receive(peer, hello(1));
-	CHECK(peer->state == network::connection::DEAD);
-	CHECK(peer->sent.empty());
-	server.receive(peer, commands());
-	CHECK(server.pop_commands().empty());
-	CHECK_FALSE(peer->accepted());
+	// another version of the protocol: that of the builds before the commands got other numbers, and a newer one
+	for (auto const version : {2, 4}) {
+		CAPTURE(version);
+		auto const peer{std::make_shared<test_connection>()};
+		server.receive(peer, hello(version));
+		CHECK(peer->state == network::connection::DEAD);
+		CHECK(peer->sent.empty());
+		server.receive(peer, commands());
+		CHECK(server.pop_commands().empty());
+		CHECK_FALSE(peer->accepted());
+	}
 }
 
 TEST_CASE("network server: a hello again drops the client") {

@@ -217,7 +217,7 @@ void TGauge::Load( cParser &Parser, TDynamicObject const *Owner, double const mu
     }
     else {
         // new, block type config
-        // TODO: rework the base part into yaml-compatible flow style mapping
+        // GE#687: rework the base part into yaml-compatible flow style mapping
         config.submodelname = Parser.getToken<std::string>( false );
         read_motion( Parser, config );
         // new, variable length section
@@ -452,7 +452,7 @@ float TGauge::GetDesiredValue() const {
 
 void TGauge::Update( bool const Power ) {
     // update value
-    // TODO: remove passing manually power state when LD is in place
+    // GE#611: remove passing manually power state when LD is in place
     if( m_value != m_targetvalue ) {
         auto dt = static_cast<float>(Timer::GetDeltaTime());
         if( m_friction > 0 && dt < 0.5 * m_friction ) {

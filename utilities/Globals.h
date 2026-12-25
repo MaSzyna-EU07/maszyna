@@ -15,9 +15,14 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
 #include "physics/weatherphysics.h"
+#include <array>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <optional>
+#include <ostream>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef WITH_UART
@@ -54,7 +59,7 @@ struct global_settings {
 	/// <summary>
 	/// Mapa z watkami w formacie <std::string nazwa, std::thread watek>
 	/// </summary>
-	std::map<std::string, std::thread> threads = {};
+	std::map<std::string, std::thread, std::less<>> threads = {};
     bool shiftState{ false }; //m7todo: brzydko
     bool ctrlState{ false };
     bool altState{ false };
@@ -86,7 +91,7 @@ struct global_settings {
 	int trainThreads{0};
     double fLuminance{ 1.0 }; // jasność światła do automatycznego zapalania // TODO: Why double?
     double fTimeAngleDeg{ 0.0 }; // godzina w postaci kąta
-    float fClockAngleDeg[ 6 ]; // kąty obrotu cylindrów dla zegara cyfrowego
+    std::array<float, 6> fClockAngleDeg; // kąty obrotu cylindrów dla zegara cyfrowego
     std::string LastGLError;
     float ZoomFactor{ 1.f }; // determines current camera zoom level. TODO: move it to the renderer
     bool CabWindowOpen{ false }; // controls sound attenuation between cab and outside
@@ -165,6 +170,9 @@ struct global_settings {
     // parser reads, and whether the files of the assets exist, by one listing of their folders. no: every file is read and looked
     // for on the disk each time, as before. test runs keep what they read either way
     bool file_loadcache{ true };
+    // file.openahead: threads open the files the last load of the scenario opened as the next load of it begins
+    // (utilities/filesopenedahead.h), so that the first opening of each, which costs several milliseconds, isn't paid on the loading thread
+    bool file_open_ahead{ true };
     // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
     // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
@@ -409,7 +417,8 @@ struct global_settings {
     struct shadowtune_t {
         unsigned int map_size{ 2048 };
         float range{ 250.f };
-    } shadowtune;
+    };
+    shadowtune_t shadowtune;
     struct reflectiontune_t {
         // how often the environment map (the sky and the clouds around the camera, the reflection of what the screen space
         // reflections and the ray tracing don't find) is drawn anew
@@ -418,7 +427,8 @@ struct global_settings {
         int fidelity{ 2 };
         float range_instances{ 750.f };
         float range_vehicles{ 250.f };
-    } reflectiontune;
+    };
+    reflectiontune_t reflectiontune;
     float AnisotropicFiltering{ 8.f }; // requested level of anisotropic filtering. TODO: move it to renderer object
     float FieldOfView{ 45.f }; // vertical field of view for the camera. TODO: move it to the renderer
     bool EditorOrtho{ false };
@@ -528,30 +538,23 @@ struct global_settings {
     double fBrakeStep { 1.0 }; // krok zmiany hamulca innych niż FV4a dla klawiszy [Num3] i [Num9]
     double brake_speed { 3.0 }; // prędkość przesuwu hamulca dla FV4a
     // parametry kalibracyjne wejść z pulpitu
-    double fCalibrateIn[ 6 ][ 6 ] = {
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 } };
+    std::array<std::array<double, 6>, 6> fCalibrateIn {};
     // parametry kalibracyjne wyjść dla pulpitu
-    double fCalibrateOut[ 7 ][ 6 ] = {
+    std::array<std::array<double, 6>, 7> fCalibrateOut { {
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
-        { 0, 1, 0, 0, 0, 0 } };
+        { 0, 1, 0, 0, 0, 0 } } };
     // wartości maksymalne wyjść dla pulpitu
-    double fCalibrateOutMax[ 7 ] = {
-        0, 0, 0, 0, 0, 0, 0 };
+    std::array<double, 7> fCalibrateOutMax {};
     int iCalibrateOutDebugInfo{ -1 }; // numer wyjścia kalibrowanego dla którego wyświetlać informacje podczas kalibracji
-    int iPoKeysPWM[ 7 ] = { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
+    std::array<int, 7> iPoKeysPWM { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
 #ifdef WITH_UART
     uart_config uart_conf;
-    std::map<std::string, bool *> uartfeatures_map = {
+    std::map<std::string, bool *, std::less<>> uartfeatures_map = {
         {"main", &uart_conf.mainenable},
         {"scnd", &uart_conf.scndenable},
         {"train", &uart_conf.trainenable},
@@ -741,6 +744,10 @@ struct global_settings {
     // no, a tree whose model isn't in models/treegenx/ is left out rather than drawn as its quads. the scenario's own binary terrain
     // file (.sbt) is neither read nor written while it's on
     bool treegenx_classic = false;
+    // treegenx.classicmodels: the classic trees placed as model nodes (tree.t3d, tree_small.t3d with the texture of a tree) are drawn
+    // as trees of TreeGenX too, apart from treegenx.classic as a scenery may have several times more of them. a scenery opened for
+    // editing keeps their models, so that saving a changed one doesn't turn it into another tree
+    bool treegenxClassicModels = false;
     // treegenx.shadowlod: the shadows of the trees of TreeGenX near by are cast by their second level of detail rather than the
     // nearest (trees::shadow_square_distance()): softer, of far fewer triangles. off, by the level the colour pass draws
     bool treegenx_shadowlod = false;
@@ -993,8 +1000,8 @@ struct global_settings {
     // the light of the sun coming in through the windows of the low poly interiors of the vehicles and of the cab without its probe,
     // bounced around them, as a share of the light of the sun on a surface facing it; 0 for none
     float gfx_interior_bounce { 0.1f };
-    // the water of the scenery (the materials of the water shader, opengl 4.6 and vulkan, shaders/*/water_surface.glsl): rippled by
-    // layers of its normal map, reflecting the scene and the sky with the fresnel of water, seen through as deep as it is and fading
+    // the water of the scenery (the materials of the water shader, opengl 4.6 and vulkan, water_surface.glsl in shaders/ogl46 and
+    // shaders/vk14): rippled by layers of its normal map, reflecting the scene and the sky with the fresnel of water, seen through as deep as it is and fading
     // out at the shore. off: the water drawn as before
     bool gfx_water_realistic { false };
     // the fog over the water of the scenery (water_fog): the map of the water around the camera is kept for the renderers
@@ -1190,23 +1197,23 @@ struct global_settings {
     float m_skyhuecorrection{ 0.5f };
 
 	// methods
-	void LoadIniFile( std::string asFileName );
+	void LoadIniFile( std::string const &asFileName );
 	void FinalizeConfig();
 	// the keys of eu07.ini. Source: where they come from, eu07.ini or a config block of a scenery, which doesn't change
 	// the settings only eu07.ini sets (utilities/inionlysettings.h)
 	void ConfigParse(cParser &parser, config_source Source = config_source::ini);
-	bool ConfigParseGeneral(cParser& Parser, const std::string& token);
-	bool ConfigParseAudio(cParser& Parser, const std::string& token);
-	bool ConfigParseAudioDevice(cParser& Parser, const std::string& token);
-	bool ConfigParseGraphics(cParser& Parser, const std::string& token);
-	bool ConfigParseInput(cParser& Parser, const std::string& token);
-	bool ConfigParseSimulation(cParser& Parser, const std::string& token);
-	bool ConfigParseUI(cParser& Parser, const std::string& token);
-	bool ConfigParsePython(cParser& Parser, const std::string& token);
+	bool ConfigParseGeneral(cParser& Parser, std::string_view token);
+	bool ConfigParseAudio(cParser& Parser, std::string_view token);
+	bool ConfigParseAudioDevice(cParser& Parser, std::string_view token);
+	bool ConfigParseGraphics(cParser& Parser, std::string_view token);
+	bool ConfigParseInput(cParser& Parser, std::string_view token);
+	bool ConfigParseSimulation(cParser& Parser, std::string_view token);
+	bool ConfigParseUI(cParser& Parser, std::string_view token);
+	bool ConfigParsePython(cParser& Parser, std::string_view token);
 	bool ConfigParseScriptScreens(cParser& Parser, std::string_view token);
-	bool ConfigParseNetwork(cParser& Parser, const std::string& token);
-	bool ConfigParseHardware(cParser& Parser, const std::string& token);
-	bool ConfigParseDebug(cParser& Parser, const std::string& token);
+	bool ConfigParseNetwork(cParser& Parser, std::string_view token);
+	bool ConfigParseHardware(cParser& Parser, std::string_view token);
+	bool ConfigParseDebug(cParser& Parser, std::string_view token);
 	bool ConfigParseTest(cParser& Parser, std::string_view Token);
 	bool ConfigParse_gfx( cParser &parser, std::string_view const Token );
 	// sky light and exposure switches of the opengl 4.6 renderer (gfx.ambient.*, gfx.envmap.ggx, gfx.atmosphere*, gfx.postfx.autoexposure*, gfx.postfx.bloom*, gfx.postfx.whitebalance*, gfx.postfx.ao*)
@@ -1219,30 +1226,31 @@ struct global_settings {
         export_as_text( std::ostream &Output ) const;
     template <typename Type_>
     void
-        export_as_text( std::ostream &Output, std::string const Key, Type_ const &Value ) const;
+        export_as_text( std::ostream &Output, std::string_view const Key, Type_ const &Value ) const;
 };
 
 template <typename Type_>
 void
-global_settings::export_as_text( std::ostream &Output, std::string const Key, Type_ const &Value ) const {
+global_settings::export_as_text( std::ostream &Output, std::string_view const Key, Type_ const &Value ) const {
 
     Output << Key << " " << Value << "\n";
 }
 
 template <>
 void
-global_settings::export_as_text( std::ostream &Output, std::string const Key, std::string const &Value ) const;
+global_settings::export_as_text( std::ostream &Output, std::string_view const Key, std::string const &Value ) const;
 
 template <>
 void
-global_settings::export_as_text( std::ostream &Output, std::string const Key, bool const &Value ) const;
+global_settings::export_as_text( std::ostream &Output, std::string_view const Key, bool const &Value ) const;
 
 // the models of physics.collisions by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
 // monitor
 inline global_settings::collision_model collision_model_of( std::string_view const Name ) {
-    if( Name == "old" ) { return global_settings::collision_model::old; }
-    if( Name == "monitor" ) { return global_settings::collision_model::monitor; }
-    return global_settings::collision_model::physical;
+    using enum global_settings::collision_model;
+    if( Name == "old" ) { return old; }
+    if( Name == "monitor" ) { return monitor; }
+    return physical;
 }
 inline std::string_view name_of( global_settings::collision_model const Model ) {
     switch( Model ) {
@@ -1254,9 +1262,10 @@ inline std::string_view name_of( global_settings::collision_model const Model ) 
 // the modes of physics.bufferstops by their names in eu07.ini: auto, off (or no), marked (the default, also for a name it
 // doesn't know)
 inline global_settings::bufferstop_mode bufferstop_mode_of( std::string_view const Name ) {
-    if( Name == "auto" ) { return global_settings::bufferstop_mode::automatic; }
-    if( Name == "off" || Name == "no" ) { return global_settings::bufferstop_mode::off; }
-    return global_settings::bufferstop_mode::marked;
+    using enum global_settings::bufferstop_mode;
+    if( Name == "auto" ) { return automatic; }
+    if( Name == "off" || Name == "no" ) { return off; }
+    return marked;
 }
 inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
     switch( Mode ) {
@@ -1268,16 +1277,18 @@ inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
 // the models of physics.derailment by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
 // off or no, monitor
 inline global_settings::derailment_model derailment_model_of(std::string_view const Name) {
-    if( Name == "old" ) { return global_settings::derailment_model::old; }
-    if( Name == "off" || Name == "no" ) { return global_settings::derailment_model::off; }
-    if( Name == "monitor" ) { return global_settings::derailment_model::monitor; }
-    return global_settings::derailment_model::physical;
+    using enum global_settings::derailment_model;
+    if( Name == "old" ) { return old; }
+    if( Name == "off" || Name == "no" ) { return off; }
+    if( Name == "monitor" ) { return monitor; }
+    return physical;
 }
 inline std::string_view name_of( global_settings::derailment_model const Model ) {
+    using enum global_settings::derailment_model;
     switch( Model ) {
-        case global_settings::derailment_model::old: { return "old"; }
-        case global_settings::derailment_model::off: { return "off"; }
-        case global_settings::derailment_model::monitor: { return "monitor"; }
+        case old: { return "old"; }
+        case off: { return "off"; }
+        case monitor: { return "monitor"; }
         default: { return "new"; }
     }
 }

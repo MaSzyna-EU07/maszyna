@@ -29,6 +29,6 @@ namespace network
 
 		void create_server(const std::string &backend, const std::string &conf);
 		void connect(const std::string &backend, const std::string &conf);
-		void update();
+		void update() const;
 	};
 }

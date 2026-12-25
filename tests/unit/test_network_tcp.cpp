@@ -145,7 +145,7 @@ class raw_peer {
 	bool m_closed{false};
 };
 
-network::client_hello hello(std::int32_t const Version = 2) {
+network::client_hello hello(std::int32_t const Version = 3) {
 	network::client_hello message;
 	message.version = Version;
 	return message;
@@ -251,7 +251,7 @@ TEST_CASE("network tcp: the connection of a peer refused is closed") {
 	auto &session{game_session::get()};
 	SUBCASE("another version of the protocol") {
 		raw_peer peer(session.endpoint);
-		peer.send(hello(1));
+		peer.send(hello(2));
 		CHECK(session.until([&] { return peer.closed(); }));
 	}
 	SUBCASE("a hello again") {

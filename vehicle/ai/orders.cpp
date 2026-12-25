@@ -106,7 +106,7 @@ std::string TController::OrderCurrent() const
             if( iVehicleCount > 1 ) {
                 std::snprintf(
                     orderbuffer.data(), orderbuffer.size(),
-				    STR_C("the engine plus %d next vehicles"), // TODO: implement plural forms
+				    STR_C("the engine plus %d next vehicles"), // GE#658: implement plural forms
                     count );
             }
             // a copy, the buffer gets overwritten below
@@ -920,7 +920,7 @@ bool TController::IsOccupiedByAnotherConsist( TTrack const *Track, double const 
 void
 TController::UpdateChangeDirection() {
     using enum DriverOrder;
-    // TODO: rework into driver mode independent routine
+    // GE#624: rework into driver mode independent routine
     if( false == OrderCurrentGet().HasAll(changeDirection) ) { return; }
 
     if( true == aiControlled && occupied->Vel < EU07_AI_NOMOVEMENT ) {
@@ -952,7 +952,7 @@ void
 TController::UpdateLooseShunt() {
     using enum VehicleEnd;
     // when loose shunting try to detect situations where engaged brakes in a consist to be pushed prevent movement
-    // TODO: run also for potential settings-based virtual assistant
+    // GE#624: run also for potential settings-based virtual assistant
     auto const autobrakerelease { ( true == aiControlled ) };
 
     if( autobrakerelease
@@ -968,7 +968,7 @@ TController::UpdateLooseShunt() {
                 vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
             }
             // NOTE: we trust the consist to be arranged in a valid chain
-            // TBD, TODO: traversal direction validation?
+            // TBD, GE#665: traversal direction validation?
             vehicle = direction == front ? vehicle->Prev() : vehicle->Next();
         }
     }

@@ -44,8 +44,7 @@ std::pair<std::size_t, std::size_t> lineOf(std::string_view const text, std::siz
 		++stop;
 	if (stop < text.size() && text[stop] == '\n')
 		++stop;
-	auto const ownLine{(start == 0 || text[start - 1] == '\n') && (stop == text.size() || text[stop - 1] == '\n')};
-	if (ownLine) {
+	if (auto const ownLine{(start == 0 || text[start - 1] == '\n') && (stop == text.size() || text[stop - 1] == '\n')}; ownLine) {
 		begin = start;
 		end = stop;
 	}
@@ -109,8 +108,11 @@ std::size_t deletionBegin(std::string_view const text, std::size_t const begin, 
 // transformation of the run as its other statements are (putvalues adds the origin to its place)
 std::size_t insertionPoint(std::string_view const text) {
 	auto end{text.size()};
-	while (auto const begin{closingLine(text, end)})
+	auto begin{closingLine(text, end)};
+	while (begin.has_value()) {
 		end = *begin;
+		begin = closingLine(text, end);
+	}
 	return end;
 }
 

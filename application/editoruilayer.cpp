@@ -452,7 +452,7 @@ void editor_ui::before_frame()
 
 std::string editor_ui::docks_report()
 {
-	auto const dock = [](char const *Name) -> unsigned int {
+	auto const dock = [](char const *Name) {
 		auto const *window{ImGui::FindWindowByName(Name)};
 		return window != nullptr ? window->DockId : 0u;
 	};
@@ -688,6 +688,14 @@ unsigned int editor_ui::m_dockspace{0};
 namespace
 {
 
+// of the tab of a hidden window
+ImGuiCol autohide_tab_color(bool const Shown, bool const Hovered)
+{
+	if (Shown)
+		return ImGuiCol_TabSelected;
+	return Hovered ? ImGuiCol_TabHovered : ImGuiCol_Tab;
+}
+
 // imgui math operators aren't defined here, imgui.h is included before imgui_internal.h asks for them
 ImVec2 vec_add(ImVec2 const A, ImVec2 const B)
 {
@@ -834,14 +842,16 @@ void editor_ui::autohide_pin(std::size_t const Group) const
 		std::vector<ImGuiDockNode *> leaves;
 		autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
 		ImGuiDockNode const *neighbour{nullptr};
-		for (auto *leaf : leaves)
+		for (auto const *leaf : leaves)
 			if (autohide_edge(leaf, central) == group.edge)
 				neighbour = leaf;
 		ImGuiID rest{0};
 		if (neighbour != nullptr)
 		{
 			auto const vertical{autohide_vertical(group.edge)};
-			auto const direction{vertical ? (group.first ? ImGuiDir_Up : ImGuiDir_Down) : (group.first ? ImGuiDir_Left : ImGuiDir_Right)};
+			auto const before{vertical ? ImGuiDir_Up : ImGuiDir_Left};
+			auto const after{vertical ? ImGuiDir_Down : ImGuiDir_Right};
+			auto const direction{group.first ? before : after};
 			target = ImGui::DockBuilderSplitNode(neighbour->ID, direction, std::clamp(group.share, 0.15f, 0.85f), nullptr, &rest);
 		}
 		else
@@ -907,7 +917,7 @@ void editor_ui::autohide_begin()
 
 	// the shown window goes back when the cursor has been away from it for a while, or at once on a click elsewhere;
 	// it stays while it's in use: a button held, a field being typed in, a popup open, a drag
-	if (auto *shown{m_autohideshown != 0 ? ImGui::FindWindowByID(m_autohideshown) : nullptr}; shown != nullptr && false == m_autohideappear)
+	if (auto const *shown{m_autohideshown != 0 ? ImGui::FindWindowByID(m_autohideshown) : nullptr}; shown != nullptr && false == m_autohideappear)
 	{
 		auto const &io{ImGui::GetIO()};
 		auto area{shown->Rect()};
@@ -997,12 +1007,11 @@ void editor_ui::autohide_strips()
 		auto const vertical{autohide_vertical(edge)};
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-		auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))};
-		if (ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
+		if (auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))}; ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
 		{
 			auto *list{ImGui::GetWindowDrawList()};
 			auto position{vec_add(ImGui::GetCursorScreenPos(), vertical ? ImVec2(0.0f, 4.0f) : ImVec2(4.0f, 0.0f))};
-			for (auto *window : windows)
+			for (auto const *window : windows)
 			{
 				auto const *end{ImGui::FindRenderedTextEnd(window->Name)};
 				auto const text{ImGui::CalcTextSize(window->Name, end)};
@@ -1013,7 +1022,7 @@ void editor_ui::autohide_strips()
 				ImGui::PopID();
 				auto const over{ImGui::IsItemHovered()};
 				auto const id{window->ID};
-				auto const color{m_autohideshown == id ? ImGuiCol_TabSelected : over ? ImGuiCol_TabHovered : ImGuiCol_Tab};
+				auto const color{autohide_tab_color(m_autohideshown == id, over)};
 				list->AddRectFilled(position, vec_add(position, size), ImGui::GetColorU32(color), style.TabRounding);
 				if (vertical)
 					autohide_vertical_text(list, vec_add(position, ImVec2((thickness - ImGui::GetFontSize()) * 0.5f, padding)), ImGui::GetColorU32(ImGuiCol_Text), window->Name, end);
@@ -1136,7 +1145,7 @@ void editor_ui::register_settings()
 		else if (std::sscanf(Line, "First=%d", &edge) == 1)
 			group.first = edge != 0;
 		else if (std::sscanf(Line, "Share=%d", &edge) == 1)
-			group.share = edge / 1000.0f;
+			group.share = static_cast<float>(edge) / 1000.0f;
 		else if (std::sscanf(Line, "Depth=%d", &edge) == 1)
 			group.depth = edge;
 		else if (std::sscanf(Line, "Window=0x%X", &id) == 1)
@@ -1255,26 +1264,23 @@ void editor_ui::render_()
 	render_scene();
 	m_modelpanel.update(m_node, m_workspace == workspace::models);
 	// status bar: the outcome of the last operation, and the selected node
-	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags))
+	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags) && ImGui::BeginMenuBar())
 	{
-		if (ImGui::BeginMenuBar())
+		if (false == m_layerspanel.status.empty())
 		{
-			if (false == m_layerspanel.status.empty())
-			{
-				if (m_layerspanel.status_error)
-					ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_layerspanel.status.c_str());
-				else
-					ImGui::TextUnformatted(m_layerspanel.status.c_str());
-			}
-			if (m_node != nullptr)
-			{
-				auto const name{m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name()};
-				auto const label{std::string{STR_C("Selected:")} + " " + name};
-				ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(label.c_str()).x - ImGui::GetStyle().ItemSpacing.x * 2.0f));
-				ImGui::TextUnformatted(label.c_str());
-			}
-			ImGui::EndMenuBar();
+			if (m_layerspanel.status_error)
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_layerspanel.status.c_str());
+			else
+				ImGui::TextUnformatted(m_layerspanel.status.c_str());
 		}
+		if (m_node != nullptr)
+		{
+			auto const name{m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name()};
+			auto const label{std::string{STR_C("Selected:")} + " " + name};
+			ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(label.c_str()).x - ImGui::GetStyle().ItemSpacing.x * 2.0f));
+			ImGui::TextUnformatted(label.c_str());
+		}
+		ImGui::EndMenuBar();
 	}
 	ImGui::End();
 	// strips of the unpinned docks, inside the toolbar and the status bar; the pins over the tab bars drawn by now
@@ -1359,15 +1365,13 @@ void editor_ui::render_tool_options()
 		return;
 	}
 	// a change of the mode brings the window forward, in case it shares its dock with another one
-	auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)};
-	if (shown != m_toolmode)
+	if (auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)}; shown != m_toolmode)
 	{
 		m_toolmode = shown;
 		if (false == island)
 			ImGui::SetNextWindowFocus();
 	}
-	auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Tool options")) + "###tooloptions").c_str(), island ? nullptr : &m_tooloptionsopen, flags))
+	if (auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Tool options")) + "###tooloptions").c_str(), island ? nullptr : &m_tooloptionsopen, flags))
 	{
 		if (island)
 			island_shadow();
@@ -1422,11 +1426,8 @@ void editor_ui::render_tool_options()
 		auto const gizmoopen{gizmoshown && ImGui::CollapsingHeader(STR_C("Gizmo"))};
 		if (gizmoshown)
 			item_tooltip("The top view and the gizmo: whether it moves, turns or scales the selection, its axes and the snap");
-		if (gizmoopen)
-		{
-			if (m_gizmooptions)
-				m_gizmooptions();
-		}
+		if (gizmoopen && m_gizmooptions)
+			m_gizmooptions();
 		// the island is as high as its content, in the next frame
 		if (island)
 			m_toolheight = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y;
@@ -1459,8 +1460,7 @@ void editor_ui::render_inspector()
 		return;
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(420, 480), ImGuiCond_FirstUseEver);
-	auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Inspector")) + "###inspector").c_str(), island ? nullptr : &m_inspectoropen, flags))
+	if (auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Inspector")) + "###inspector").c_str(), island ? nullptr : &m_inspectoropen, flags))
 	{
 		if (island)
 		{
@@ -1496,11 +1496,8 @@ void editor_ui::render_inspector()
 		}
 		auto const arrayopen{ImGui::CollapsingHeader(STR_C("Array"))};
 		item_tooltip("Copies of the selected model set out in a row: their count or length, the distance and the turn between them");
-		if (arrayopen)
-		{
-			if (m_arrayoptions)
-				m_arrayoptions();
-		}
+		if (arrayopen && m_arrayoptions)
+			m_arrayoptions();
 		if (m_bendexpand)
 		{
 			ImGui::SetNextItemOpen(true);
@@ -1508,11 +1505,8 @@ void editor_ui::render_inspector()
 		}
 		auto const bendopen{ImGui::CollapsingHeader(STR_C("Bend along the track"))};
 		item_tooltip("Models bent along the curve of the selected track, such as platforms, fences or walls, and copied along it");
-		if (bendopen)
-		{
-			if (m_bendoptions)
-				m_bendoptions();
-		}
+		if (bendopen && m_bendoptions)
+			m_bendoptions();
 	}
 	ImGui::End();
 }
@@ -1568,8 +1562,7 @@ void editor_ui::render_scene()
 		place_island(island::drawer);
 	else
 		ImGui::SetNextWindowSize(ImVec2S(400, 420), ImGuiCond_FirstUseEver);
-	auto const flags{island ? island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Scene")) + "###scenetree").c_str(), island ? nullptr : &m_sceneopen, flags))
+	if (auto const flags{island ? island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Scene")) + "###scenetree").c_str(), island ? nullptr : &m_sceneopen, flags))
 	{
 		if (island)
 		{
@@ -1615,8 +1608,7 @@ void editor_ui::render_scene()
 					while (layerend < m_sceneentries.size() && m_sceneentries[layerend].layer == layer)
 						++layerend;
 					auto const layername{scene::Layers.valid(layer) ? scene::Layers.layer(layer).name : std::string{STR_C("(no layer)")}};
-					auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)};
-					if (ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+					if (auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)}; ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
 					{
 						auto groupstart{layerstart};
 						while (groupstart < layerend)
@@ -1961,9 +1953,8 @@ void editor_ui::set_notice(std::string const &Notice)
 {
 	if (Notice.empty() || ImGui::GetCurrentContext() == nullptr)
 		return;
-	auto &status{m_layerspanel.status};
 	// the status of the operation it follows, told a moment ago, stays above it
-	if (ImGui::GetTime() - m_statustime < 1.0 && false == status.empty())
+	if (auto &status{m_layerspanel.status}; ImGui::GetTime() - m_statustime < 1.0 && false == status.empty())
 		status += "\n" + Notice;
 	else
 	{
