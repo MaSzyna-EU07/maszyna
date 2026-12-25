@@ -1473,8 +1473,9 @@ private:
         auto const last { Text.rfind( '.' ) };
         auto const pointat { m_points.find( Text.substr( 0, last ) ) };
         if( pointat == m_points.end() ) { return false; }
-        if( Text.substr( last + 1 ) == "y" ) { Result = pointat->second.y; return true; }
-        if( Text.substr( last + 1 ) == "z" ) { Result = pointat->second.z; return true; }
+        auto const axis { std::string_view { Text }.substr( last + 1 ) };
+        if( axis == "y" ) { Result = pointat->second.y; return true; }
+        if( axis == "z" ) { Result = pointat->second.z; return true; }
         return false;
     }
     // wartość jednego składnika wyrażenia

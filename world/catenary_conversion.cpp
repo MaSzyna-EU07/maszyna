@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/catenary_conversion.h"
 
+#include "utilities/transparenthash.h"
 #include "world/catenary_cantilever.h"
 
 #include <algorithm>
@@ -21,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <iterator>
 #include <numbers>
+#include <numeric>
 #include <ranges>
 #include <regex>
 #include <set>
@@ -415,7 +417,7 @@ class Problems {
 
   private:
 	std::vector<std::pair<std::string, int>> m_items;
-	std::unordered_map<std::string, std::size_t> m_index;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> m_index;
 };
 
 class Scenery {
@@ -509,8 +511,9 @@ std::size_t Scenery::step(Walk &State, std::size_t const Index)
 	if (word == "origin" && Index + 3 < count)
 	{
 		auto const &top{State.offsets.back()};
-		State.offsets.push_back(Point{top[0] + number(tokens[Index + 1].text).value_or(0.0), top[1] + number(tokens[Index + 2].text).value_or(0.0),
-		    top[2] + number(tokens[Index + 3].text).value_or(0.0)});
+		Point const moved{top[0] + number(tokens[Index + 1].text).value_or(0.0), top[1] + number(tokens[Index + 2].text).value_or(0.0),
+		    top[2] + number(tokens[Index + 3].text).value_or(0.0)};
+		State.offsets.push_back(moved);
 		return Index + 4;
 	}
 	if (word == "endorigin")
@@ -1124,7 +1127,8 @@ Path Converter::walk(Key const &Start, std::size_t const First, std::unordered_s
 	result.joints.push_back(Start);
 	auto key{Start};
 	auto span{First};
-	while (true)
+	auto goesOn{true};
+	while (goesOn)
 	{
 		Seen.insert(span);
 		result.spans.push_back(span);
@@ -1132,12 +1136,10 @@ Path Converter::walk(Key const &Start, std::size_t const First, std::unordered_s
 		key = a == key ? b : a;
 		result.joints.push_back(key);
 		auto const &meeting{joints.at(key)};
-		if (meeting.size() != 2 || key == Start)
-			break;
 		auto const next{std::ranges::find_if(meeting, [span](auto const &Item) { return Item.first != span; })};
-		if (next == meeting.end() || Seen.contains(next->first))
-			break;
-		span = next->first;
+		goesOn = meeting.size() == 2 && key != Start && next != meeting.end() && false == Seen.contains(next->first);
+		if (goesOn)
+			span = next->first;
 	}
 	return result;
 }
@@ -1261,9 +1263,9 @@ std::string Converter::makeAnchor(Path const &Chain, Key const &Joint, std::size
 		doubt(item.pole, std::format("chain longer than its tension section can be (distance to the fixed point set to {:.0f} m)", kMaxTension));
 		Distance = kMaxTension;
 	}
-	anchors.push_back(AnchorEntry{std::format("node 1000 0 {} anchor device 0461 network {} pole {} {} toward {} distance {:.1f} endanchor", name,
-	                                  Network, pole, pointText(Point{x, railhead, z}), pointText(toward), Distance),
-	    item.pole, name, Point{x, railhead, z}});
+	anchors.emplace_back(std::format("node 1000 0 {} anchor device 0461 network {} pole {} {} toward {} distance {:.1f} endanchor", name, Network, pole,
+	                         pointText(Point{x, railhead, z}), pointText(toward), Distance),
+	    item.pole, name, Point{x, railhead, z});
 	convertedIncludes.insert(item.pole);
 	return name;
 }
@@ -1488,8 +1490,7 @@ std::optional<std::pair<int, int>> Converter::cardFor(std::size_t const Pole, Su
 	if (choice == nullptr || choice->card <= 0)
 		return pick(Made.curve, Made.toward, Made.execution, Made.reach);
 	std::pair const card{choice->card, choice->execution > 0 ? choice->execution : Made.execution};
-	auto const scheme{std::ranges::find_if(c.schemes, [&card](Scheme const &S) { return S.card == card.first && S.execution == card.second; })};
-	if (scheme == c.schemes.end())
+	if (auto const scheme{std::ranges::find_if(c.schemes, [&card](Scheme const &S) { return S.card == card.first && S.execution == card.second; })}; scheme == c.schemes.end())
 		doubt(Pole, std::format("card chosen by hand not in the catalogue: {} / {}", card.first, card.second));
 	else if (false == (scheme->reachMin <= Made.reach && Made.reach < scheme->reachMax))
 		doubt(Pole, std::format("card chosen by hand for A = {:.2f} m outside its band {:.2f} - {:.2f} m", Made.reach, scheme->reachMin, scheme->reachMax));
@@ -2053,7 +2054,7 @@ FileReader FolderReader(std::string const &Folder)
 {
 	// the names compared and given back as UTF-8: a name the code page can't hold doesn't throw
 	return [root = std::filesystem::path{Folder}](std::string const &Relative) -> std::optional<SceneryFile> {
-		auto const utf8{[](std::u8string const &Text) { return std::string{Text.begin(), Text.end()}; }};
+		auto const utf8{[](std::u8string_view const Text) { return std::string{Text.begin(), Text.end()}; }};
 		auto path{root / Relative};
 		if (std::error_code error; false == std::filesystem::exists(path, error))
 		{

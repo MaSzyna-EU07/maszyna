@@ -734,6 +734,38 @@ void signWords(Key const &key, std::span<Field const> const members, Value const
 	}
 }
 
+// the mast of a gantry with its values, or the tip of a semi-gantry
+void mastWords(Value const &value, std::vector<std::string> &words) {
+	for (auto const &group : value.groups) {
+		words.emplace_back(group[0].present ? "mast" : "tip");
+		if (group[0].present)
+			words.push_back(world_source_record::Word(group[0].items.front()));
+		for (std::size_t member = 1; member < mast_members.size(); ++member)
+			words.push_back(world_source_record::Word(group[member].items.front()));
+	}
+}
+
+// the heights of the ground of both sides, each after their number
+void groundWords(Key const &key, Value const &value, std::vector<std::string> &words) {
+	if (false == value.present)
+		return;
+	words.emplace_back(key.word);
+	for (auto const &side : value.groups.front()) {
+		words.push_back(world_source_record::Word(static_cast<std::int64_t>(side.items.size())));
+		for (auto const &height : side.items)
+			words.push_back(world_source_record::Word(height));
+	}
+}
+
+// the names of a list after its key
+void nameWords(Key const &key, Value const &value, std::vector<std::string> &words) {
+	if (false == value.present)
+		return;
+	words.emplace_back(key.word);
+	for (auto const &item : value.items)
+		words.push_back(world_source_record::Word(item));
+}
+
 void keyWords(Key const &key, Field const &field, Value const &value, std::vector<std::string> &words) {
 	switch (key.shape) {
 	case Shape::flag:
@@ -765,34 +797,17 @@ void keyWords(Key const &key, Field const &field, Value const &value, std::vecto
 		}
 		return;
 	case Shape::names:
-		if (value.present) {
-			words.emplace_back(key.word);
-			for (auto const &item : value.items)
-				words.push_back(world_source_record::Word(item));
-		}
+		nameWords(key, value, words);
 		return;
 	case Shape::tagged:
 		for (auto const &group : value.groups)
 			taggedWords(key, field, group, words);
 		return;
 	case Shape::mast:
-		for (auto const &group : value.groups) {
-			words.emplace_back(group[0].present ? "mast" : "tip");
-			if (group[0].present)
-				words.push_back(world_source_record::Word(group[0].items.front()));
-			for (std::size_t member = 1; member < mast_members.size(); ++member)
-				words.push_back(world_source_record::Word(group[member].items.front()));
-		}
+		mastWords(value, words);
 		return;
 	case Shape::ground:
-		if (value.present) {
-			words.emplace_back(key.word);
-			for (auto const &side : value.groups.front()) {
-				words.push_back(world_source_record::Word(static_cast<std::int64_t>(side.items.size())));
-				for (auto const &height : side.items)
-					words.push_back(world_source_record::Word(height));
-			}
-		}
+		groundWords(key, value, words);
 		return;
 	case Shape::sign:
 		if (value.present)

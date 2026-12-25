@@ -297,7 +297,7 @@ void read_pole_number( Reader &Context, pole_number &Number ) {
     std::vector<std::string> list;
     for( int k = 0; k < 2; ++k ) { list.push_back( Context.one() ); }
     if( auto &reader { Context.reader }; reader.index < reader.count && reader.tokens[ reader.index ] == "manual" ) { list.push_back( reader.tokens[ reader.index++ ] ); }
-    if( false == parse_pole_number( list, Number ) ) { Context.fail( "\"number\" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally \"manual\"" ); }
+    if( false == parse_pole_number( list, Number ) ) { Context.fail( R"("number" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally "manual")" ); }
 }
 
 // bramka: słowa kluczowe z wartościami do endgantry
@@ -939,13 +939,15 @@ void suspension_sign2( suspension_reader &Suspension ) {
     auto good_sign { kind != nullptr && list.size() <= 3 };
     entry.sign2_skin = 1;
     entry.sign2_above = false;
-    for( std::size_t k = 1; good_sign && k < list.size(); ++k ) {
+    std::size_t k { 1 };
+    while( good_sign && k < list.size() ) {
         if( list[ k ] == "above" && false == entry.sign2_above ) { entry.sign2_above = true; }
         else if( k == 1 && list[ k ].size() == 1 && list[ k ][ 0 ] >= '1' && list[ k ][ 0 ] - '0' <= sign_skins( *kind ) ) { entry.sign2_skin = list[ k ][ 0 ] - '0'; }
         else { good_sign = false; }
+        ++k;
     }
     if( good_sign ) { entry.sign2 = list[ 0 ]; }
-    else { Suspension.reader.report( entry.name, "\"sign2\" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant and \"above\"" ); entry.sign2.clear(); Suspension.good = false; }
+    else { Suspension.reader.report( entry.name, R"("sign2" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant and "above")" ); entry.sign2.clear(); Suspension.good = false; }
 }
 
 void suspension_arrester_lead_at( suspension_reader &Suspension ) {
@@ -1034,7 +1036,7 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
     { "pole_lift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.pole_lift, []( double const Value ) { return std::abs( Value ) <= kPoleLiftMax; }, "\"pole_lift\" needs one number of metres, up to 3: the pole raised (+) or lowered (-) against the rail head", 0.0 ); } },
     { "foundation", suspension_foundation },
     { "foundation_lift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.foundation_lift, []( double const Value ) { return std::abs( Value ) <= kPoleLiftMax; }, "\"foundation_lift\" needs one number of metres, up to 3: the cast foundation raised (+) or lowered (-) against the pole", 0.0 ); } },
-    { "number", []( suspension_reader &Suspension ) { if( false == parse_pole_number( Suspension.list, Suspension.entry.number ) ) { Suspension.fail( "\"number\" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally \"manual\"" ); } } },
+    { "number", []( suspension_reader &Suspension ) { if( false == parse_pole_number( Suspension.list, Suspension.entry.number ) ) { Suspension.fail( R"("number" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally "manual")" ); } } },
     { "guy", suspension_guy },
     { "pull_from", []( suspension_reader &Suspension ) { suspension_name( Suspension, Suspension.entry.pull_from, "\"pull_from\" needs exactly one name: the pull-off on the next track this one goes on from" ); } },
     { "stay_shift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.stay_shift, []( double const Value ) { return std::abs( Value ) <= 2.5 + 1e-9; }, "\"stay_shift\" needs one number from -2.5 to 2.5: the top mount moved up (+) or down (-), metres", 0.0 ); } },

@@ -871,22 +871,19 @@ struct clamp_taking {
     y_chain y_chain_from( glm::dvec3 const &End ) const {
         y_chain chain;
         chain.target = End;
-        while( chain.elements.size() < 64 ) {
-            auto const next { next_y( chain.elements, chain.target ) };
-            if( next == geometry.elements.size() ) { break; }
+        auto next { next_y( chain.elements, chain.target ) };
+        while( next != geometry.elements.size() ) {
             auto const &element { geometry.elements[ next ] };
             auto const tofirst { same_point( element.from, chain.target ) };
             if( chain.elements.empty() ) { chain.towardclamp = false == tofirst; }
             auto const other { tofirst ? element.to : element.from };
             glm::dvec3 const point { other.x, other.y, other.z };
             auto const reach { std::hypot( point.x - End.x, point.z - End.z ) };
-            if( reach > 4.0 ) { break; }
+            if( reach > 4.0 ) { return chain; }
             chain.elements.push_back( next );
             chain.target = point;
-            if( ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5 ) {
-                chain.found = true;
-                break;
-            }
+            chain.found = ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5;
+            next = chain.found || chain.elements.size() >= 64 ? geometry.elements.size() : next_y( chain.elements, chain.target );
         }
         return chain;
     }
@@ -1186,12 +1183,14 @@ private:
     std::vector<std::size_t> connected( std::size_t const Start, std::vector<bool> &Used ) const {
         std::vector part { Start };
         Used[ Start ] = true;
-        for( std::size_t k = 0; k < part.size(); ++k ) {
+        std::size_t k { 0 };
+        while( k < part.size() ) { // grows as it goes
             for( std::size_t j = 0; j < others.size(); ++j ) {
                 if( Used[ j ] || false == joined( others[ part[ k ] ], others[ j ] ) ) { continue; }
                 Used[ j ] = true;
                 part.push_back( j );
             }
+            ++k;
         }
         return part;
     }
