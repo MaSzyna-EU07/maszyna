@@ -61,6 +61,7 @@ config fails
   log: Uart binding for input pin 47 didn't specify associated command(s)
   port COM3 opened
   error: uart: cannot set config
+  port COM3 closed
   = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
 again
   = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
@@ -82,6 +83,7 @@ flush fails
   port COM3 opened
   port COM3 at 115200
   error: uart: cannot flush
+  port COM3 closed
   = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
 again
   = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0

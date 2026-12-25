@@ -912,35 +912,77 @@ std::size_t trim(std::vector<TTrack *> const &Removed)
 	return cut;
 }
 
+namespace
+{
+
+// the search for the design tracks have moved off the furthest
+struct DepartureSearch
+{
+	double departure{0.0};
+	int furthest{-1};
+	std::map<std::size_t, std::vector<std::pair<double, double>>> gaps; // the stretches of the records no track lies along, found once each
+
+	void check(glm::dvec2 const &Point);
+	bool inGap(std::size_t const Index, double const Chainage);
+};
+
+bool DepartureSearch::inGap(std::size_t const Index, double const Chainage)
+{
+	auto known{gaps.find(Index)};
+	if (known == gaps.end())
+		known = gaps.try_emplace(Index, bare(Index)).first;
+	return std::ranges::any_of(known->second, [Chainage](auto const &Gap) { return Chainage >= Gap.first - tolerance && Chainage <= Gap.second + tolerance; });
+}
+
+void DepartureSearch::check(glm::dvec2 const &Point)
+{
+	double constexpr reach{5.0};
+	for (std::size_t r = 0; r < g_records.size(); ++r)
+	{
+		auto const found{project(r, Point, reach)};
+		if (false == found.has_value() || found->offset <= tolerance + g_records[r].fit || found->offset <= departure)
+			continue;
+		if (false == inGap(r, found->chainage))
+			continue;
+		departure = found->offset;
+		furthest = found->record;
+	}
+}
+
+} // namespace
+
 int departed(std::vector<TTrack *> const &Tracks, double &Departure)
 {
 	load();
 	Departure = 0.0;
-	double const reach{5.0};
-	int result{-1};
-	std::map<std::size_t, std::vector<std::pair<double, double>>> gaps;
+	DepartureSearch search;
 	for (auto *track : Tracks)
 	{
 		if (track == nullptr || track->m_paths.empty() || on_track(*track).has_value())
 			continue;
 		geometry::bezier const curve{track->m_paths.front()};
 		for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
-			for (std::size_t r = 0; r < g_records.size(); ++r)
-			{
-				auto const found{project(r, plan_of(curve.point(t)), reach)};
-				if (false == found.has_value() || found->offset <= tolerance + g_records[r].fit || found->offset <= Departure)
-					continue;
-				auto known{gaps.find(r)};
-				if (known == gaps.end())
-					known = gaps.try_emplace(r, bare(r)).first;
-				if (std::ranges::none_of(known->second, [&](auto const &Gap) { return found->chainage >= Gap.first - tolerance && found->chainage <= Gap.second + tolerance; }))
-					continue;
-				Departure = found->offset;
-				result = found->record;
-			}
+			search.check(plan_of(curve.point(t)));
 	}
-	return result;
+	Departure = search.departure;
+	return search.furthest;
 }
+
+namespace
+{
+
+// how far the point lies off the design, from the nearest sample of it where it lies beside none of its elements
+double offsetFrom(record const &Entry, glm::dvec2 const &Point)
+{
+	auto const found{project(Entry, 0, Point, 1000.0)};
+	auto offset{found.has_value() ? found->offset : std::numeric_limits<double>::max()};
+	if (false == found.has_value())
+		for (auto const &sample : Entry.samples)
+			offset = std::min(offset, glm::distance(sample, Point));
+	return offset;
+}
+
+} // namespace
 
 double deviation(alignment::result const &Result, std::vector<TTrack *> const &Tracks, TTrack *&Worst)
 {
@@ -957,12 +999,7 @@ double deviation(alignment::result const &Result, std::vector<TTrack *> const &T
 		auto const allowance{approximation(curve)};
 		for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
 		{
-			auto const point{plan_of(curve.point(t))};
-			auto const found{project(entry, 0, point, 1000.0)};
-			auto offset{found.has_value() ? found->offset : std::numeric_limits<double>::max()};
-			if (false == found.has_value())
-				for (auto const &sample : entry.samples)
-					offset = std::min(offset, glm::distance(sample, point));
+			auto offset{offsetFrom(entry, plan_of(curve.point(t)))};
 			if (t == 0.25 || t == 0.75)
 				offset = std::max(0.0, offset - allowance);
 			if (offset > largest)

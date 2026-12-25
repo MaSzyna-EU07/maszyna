@@ -122,7 +122,7 @@ bool TController::TableSwitchThrownUnder( TTrack const *Track ) const
 }
 
 // finds point of specified track nearest to specified event. returns: distance to that point from the specified end of the track
-// TODO: move this to file with all generic routines, too easy to forget it's here and it may come useful
+// GE#665: move this to file with all generic routines, too easy to forget it's here and it may come useful
 double
 ProjectEventOnTrack( basic_event const *Event, TTrack const *Track, double const Direction ) {
 

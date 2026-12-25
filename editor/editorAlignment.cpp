@@ -3035,6 +3035,35 @@ vertex traced_shape(design const &Design, vertex const &Base, std::vector<double
 	return shape;
 }
 
+// the departures of the points from the curve of the vertex as the design tried has it
+bool trialResiduals(design const &Trial, std::size_t const Vertex, std::vector<glm::dvec2> const &Points, std::vector<double> &Residuals)
+{
+	auto const result{compute(Trial)};
+	if (false == result.valid)
+		return false;
+	auto from{std::numeric_limits<double>::max()};
+	auto to{std::numeric_limits<double>::lowest()};
+	for (auto const &e : result.elements)
+	{
+		if (e.vertex != static_cast<int>(Vertex))
+			continue;
+		from = std::min(from, e.chainage);
+		to = std::max(to, e.chainage + e.length);
+	}
+	if (from > to)
+		return false;
+	auto const line{sample_plan(result, from - 1.0, to + 1.0, std::clamp((to - from) / 300.0, 0.25, 2.0))};
+	Residuals.clear();
+	for (auto const &point : Points)
+	{
+		// a point clicked by mistake far off pulls the curve less than the square of its departure would
+		auto const offset{project_on(line, point).offset};
+		auto const departure{std::abs(offset)};
+		Residuals.push_back(departure <= kTraceRobust ? offset : std::copysign(std::sqrt(2.0 * kTraceRobust * departure - kTraceRobust * kTraceRobust), offset));
+	}
+	return true;
+}
+
 // the departures of the points from the curve of the vertex shaped by the parameters, as traced_shape takes them
 residuals_of trace_residuals(design const &Design, std::size_t const Vertex, std::vector<glm::dvec2> const &Points, int const Count, bool const Between)
 {
@@ -3045,30 +3074,7 @@ residuals_of trace_residuals(design const &Design, std::size_t const Vertex, std
 		// a compound curve alone made straight away
 		if (Count >= 2 && trial.vertices.size() == 1)
 			return compound_residuals(trial, Points, Residuals);
-		auto const result{compute(trial)};
-		if (false == result.valid)
-			return false;
-		auto from{std::numeric_limits<double>::max()};
-		auto to{std::numeric_limits<double>::lowest()};
-		for (auto const &e : result.elements)
-		{
-			if (e.vertex != static_cast<int>(Vertex))
-				continue;
-			from = std::min(from, e.chainage);
-			to = std::max(to, e.chainage + e.length);
-		}
-		if (from > to)
-			return false;
-		auto const line{sample_plan(result, from - 1.0, to + 1.0, std::clamp((to - from) / 300.0, 0.25, 2.0))};
-		Residuals.clear();
-		for (auto const &point : Points)
-		{
-			// a point clicked by mistake far off pulls the curve less than the square of its departure would
-			auto const offset{project_on(line, point).offset};
-			auto const departure{std::abs(offset)};
-			Residuals.push_back(departure <= kTraceRobust ? offset : std::copysign(std::sqrt(2.0 * kTraceRobust * departure - kTraceRobust * kTraceRobust), offset));
-		}
-		return true;
+		return trialResiduals(trial, Vertex, Points, Residuals);
 	};
 }
 
