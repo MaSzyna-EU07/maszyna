@@ -255,13 +255,14 @@ TextCensus CountText(fs::path const &folder) {
 	TextCensus census;
 	std::error_code error;
 	fs::recursive_directory_iterator entry{folder, fs::directory_options::skip_permission_denied, error};
-	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
-		if (false == entry->is_regular_file(error))
-			continue;
-		auto extension{PathText(entry->path().extension())};
-		std::ranges::transform(extension, extension.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
-		if (std::ranges::find(statementKinds, extension) != statementKinds.end())
-			countFile(entry->path(), census[extension]);
+	while (false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}) {
+		if (entry->is_regular_file(error)) {
+			auto extension{PathText(entry->path().extension())};
+			std::ranges::transform(extension, extension.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
+			if (std::ranges::find(statementKinds, extension) != statementKinds.end())
+				countFile(entry->path(), census[extension]);
+		}
+		entry.increment(error);
 	}
 	return census;
 }

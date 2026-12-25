@@ -189,7 +189,7 @@ TEST_CASE("ini only settings: a scenery's config block doesn't name the files of
 	settings->MultipleLogs = false;
 	ini_only_settings const ini{*settings};
 	// "config fmradio.stations \\host\share\list.txt sceneryfile ../../x multiplelogs yes endconfig" in the .scn
-	settings->fmradio_stations = "\\\\host\\share\\list.txt";
+	settings->fmradio_stations = R"(\\host\share\list.txt)";
 	settings->SceneryFile = "../../x";
 	settings->MultipleLogs = true;
 	auto const changed{ini.restore(*settings)};

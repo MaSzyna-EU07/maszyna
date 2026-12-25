@@ -107,7 +107,7 @@ class local_lights
 		return m_cablampon ? m_cablampvehicle : nullptr;
 	}
 	// the box of the cab model Cab (model space): its middle and half its size; false when the model has no geometry
-	bool cab_bounds(TModel3d *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent);
+	bool cab_bounds(TModel3d const *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent);
 	// counts of the last pass which wrote the lights to the light buffer: placed, and left out for the lack of room
 	void placed(std::uint32_t const Placed, std::uint32_t const Dropped)
 	{
@@ -163,7 +163,7 @@ class local_lights
 	// the parts of gather_vehicle(): the light points of the models of the vehicle, and its lit compartments
 	void gather_vehicle_points(TDynamicObject *Vehicle, glm::dvec3 const &Camera, float const Brightness);
 	void gather_compartments(TDynamicObject const *Vehicle, gfx::geometrybank_manager const &Geometry, float const Brightness);
-	void add_compartment(TDynamicObject const *Vehicle, TSubModel *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry);
+	void add_compartment(TDynamicObject const *Vehicle, TSubModel const *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry);
 	void gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Freespotbrightness, float const Compartmentbrightness);
 	void gather_cab_lights(gfx::geometrybank_manager const &Geometry);
 	// the flashlight of the player, when it's on (Global.flashlight), added by gather()
