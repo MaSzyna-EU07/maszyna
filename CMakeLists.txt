@@ -1171,6 +1171,7 @@ set(CORE_SOURCES
 "simulation/simulationsnapshotcab.cpp"
 "simulation/simulationsnapshotmodel.cpp"
 "simulation/simulationsnapshotmover.cpp"
+"simulation/simulationsnapshotscenario.cpp"
 "simulation/simulationsnapshotweather.cpp"
 "vehicle/aipower.cpp"
 "vehicle/carfollowing.cpp"

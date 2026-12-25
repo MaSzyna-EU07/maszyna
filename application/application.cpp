@@ -1812,6 +1812,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.SceneryFile.clear();
 
 	simulation::snapshot::request(snapshotcommandline);
+	// the scenario as it was, with the trainsets chosen then; one given with -s stays
+	simulation::snapshot::put_back_requested_scenario(sceneryfromcommandline || Global.editor_session);
 	// the scenery of a snapshot loads the way it did when the snapshot was taken only with the seed it had then
 	if (auto const seed{simulation::snapshot::requested_seed()}; seed.has_value() && false == seedfromcommandline)
 	{

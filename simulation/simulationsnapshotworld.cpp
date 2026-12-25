@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationsnapshotcab.h"
 #include "simulation/simulationsnapshotmodel.h"
+#include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
@@ -1659,7 +1660,7 @@ void apply_regions(document const &Document, apply_summary &Summary)
 // was then, which the snapshot isn't put over unless that's forced
 bool check_scenery(record const &Header, bool const Force, apply_summary &Summary)
 {
-	if (auto const scenery{Header.text("scenery")}; scenery != Global.SceneryFile)
+	if (auto const scenery{Header.text("scenery")}; false == same_scenario(scenery, Global.SceneryFile))
 		Summary.notes.emplace_back(std::format(R"(the snapshot was taken in scenery "{}", this one is "{}")", scenery, Global.SceneryFile));
 	if (auto const seed{Header.value("seed", Global.random_seed)}; seed != Global.random_seed)
 	{
@@ -1776,6 +1777,8 @@ document capture()
 {
 	document result;
 	capture_header(result);
+	if (auto const &scenario{loaded_scenario()}; false == scenario.text.empty())
+		set_scenario(result, scenario);
 	capture_time(result);
 	capture_weather(result);
 	capture_memcells(result);
@@ -1946,6 +1949,35 @@ void cab_made(TTrain &Cab)
 	player.reset();
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));
+}
+
+void put_back_requested_scenario(bool const Named)
+{
+	auto const *pending{accepted_pending()};
+	auto const scenario{pending != nullptr ? read_scenario(*pending) : std::nullopt};
+	for (auto const &refusal : take_refusals())
+		ErrorLog(std::format("snapshot: {}", refusal));
+	// without a scenery the launcher opens, and nothing would load the snapshot and tell what's wrong with it
+	if (auto const &schedule{requested()}; pending == nullptr && schedule.pending.has_value() && Global.SceneryFile.empty())
+	{
+		for (auto const &problem : schedule.pending->problems)
+			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, problem));
+	}
+	if (false == scenario.has_value())
+		return;
+	if (Named)
+	{
+		// the file asked for is the one which loads
+		auto const file{Global.SceneryFile};
+		scenario_loading();
+		if (false == same_scenario(file, scenario->file) || loaded_scenario().text != scenario->text)
+			return;
+		Global.trainset_overrides.clear();
+		Global.trainset_overrides.insert(scenario->trainsets.begin(), scenario->trainsets.end());
+		return;
+	}
+	if (auto const error{put_back_scenario(*scenario)}; false == error.empty())
+		ErrorLog(std::format("snapshot: the scenario couldn't be put back: {}", error));
 }
 
 std::optional<std::uint32_t> requested_seed()

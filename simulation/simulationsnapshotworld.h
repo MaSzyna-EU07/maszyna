@@ -56,6 +56,10 @@ std::string save_now();
 // the snapshots asked for on the command line (parse_command_line()): one to load when the simulation starts, and the
 // ones to write when its time comes
 void request(command_line const &Requests);
+// has the scenario of the snapshot to be loaded, if there's one and it keeps it, load with the trainsets it was taken with. Named: the
+// file given on the command line stays, and the trainsets are put back only if it's the same scenario, not changed since; otherwise the
+// scenario is the one of the snapshot, whatever became of its file (put_back_scenario())
+void put_back_requested_scenario(bool Named);
 // the seed the snapshot to be loaded was taken with, if there's one to load and it tells: the scenery loads the same
 // way again only with the seed it was loaded with then
 std::optional<std::uint32_t> requested_seed();

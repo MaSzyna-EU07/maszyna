@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtestrules.h"
 #include "simulation/memoryreport.h"
@@ -136,6 +137,8 @@ bool scenarioloader_mode::update() {
 				return true;
 			}
 		}
+		// for the snapshots taken in this run
+		simulation::snapshot::scenario_loading();
 		timestart = std::chrono::system_clock::now();
 		try {
 			state = simulation::State.deserialize_begin(Global.SceneryFile);

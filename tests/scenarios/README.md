@@ -351,7 +351,7 @@ are doing, what the drivers are up to. Loading one means loading its scenery the
 state over it before the first frame, so a run can go on from the middle of a scenario:
 
 ```
-eu07 -s <scenery.scn> [--snapshot-at <seconds> <file>]... [--load-snapshot <file> [--load-snapshot-force]]
+eu07 [-s <scenery.scn>] [--snapshot-at <seconds> <file>]... [--load-snapshot <file> [--load-snapshot-force]]
 ```
 
 - `--snapshot-at <seconds> <file>` writes a snapshot once the simulation has run that long and goes on. The
@@ -368,6 +368,10 @@ eu07 -s <scenery.scn> [--snapshot-at <seconds> <file>]... [--load-snapshot <file
   fewer entries than its header counts), or one taken in a scenery which isn't the same as this one (see
   below), isn't loaded: the scenery starts as it is, the log says why, and a test run ends with the error code.
   `--load-snapshot-force` loads what can be read of it all the same.
+  Without `-s` the scenario is the one of the snapshot, which keeps its text (`scenario`) and the trainsets chosen in the
+  launcher (`trainset`, by the lines they stand in for): from its file if that is still the same, or else from the copy
+  `$<scenario>.scn`, written with the text of the snapshot. With `-s` the file named loads as it is, with those trainsets if
+  its text is that of the snapshot. `--test` needs `-s`.
 - Both work with and without `--test`. In the game the `snapshotsave` command ([Ctrl]+[Shift]+[F9], or
   whatever `eu07_input-keyboard.ini` binds it to) writes one to `<scenery>_<date>_<time>.snapshot` in the
   folder `snapshotsdir` of `eu07.ini` names (`snapshots` in the game folder if it names none), with `_2`,

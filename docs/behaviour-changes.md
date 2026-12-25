@@ -580,6 +580,13 @@ existing data.
   lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
   station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
   camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps the scenario and the trainsets it was started with.** Without `-s`,
+  `--load-snapshot` loads that scenario, with the trainsets chosen in the launcher of the game. When the file of the
+  scenario isn't what it was, which is so for each copy `$<scenario>.scn` after another start from Starter.exe or
+  StarterNG, the text of the snapshot is written to that copy and loaded; the scenario itself is never written. Before,
+  such a snapshot was refused, as the vehicles were other ones. With `-s` the file named loads, as before. A snapshot
+  takes up more room by the size of the scenario, some 100 kB at most. Notices: players who load snapshots.
+  Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after

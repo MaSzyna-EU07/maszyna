@@ -89,6 +89,8 @@ std::string_view heading(std::string_view const Type)
 {
 	using entry = std::pair<std::string_view, std::string_view>;
 	static constexpr std::array headings{
+	    entry{"scenario", "the scenario, line by line"},
+	    entry{"trainset", "trainsets chosen in the launcher, by the lines of the scenario they stand in for"},
 	    entry{"time", "date and time of the simulation"},
 	    entry{"weather", "weather"},
 	    entry{"weatherstate", "weather changed since the start: the described sky and its change going on, the snow, the rails, the ice on the water"},
