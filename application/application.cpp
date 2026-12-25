@@ -349,6 +349,66 @@ void ask_crash_report_before_gfx()
 #endif
 }
 
+// the texts of the window with the questions about the crash of the last run
+struct crash_texts
+{
+	char const *title;
+	char const *question;
+	char const *provider; // the name of the service follows
+	char const *accept;
+	char const *automatic;
+	char const *hint;
+	char const *reject;
+};
+
+constexpr crash_texts crash_texts_pl{
+    "Raportowanie błędów",
+    "Podczas ostatniego uruchomienia symulatora wystąpił błąd.\nWysłać raport o błędzie do deweloperów?\n",
+    "Usługa udostępniana przez ",
+    "Tak",
+    "W przyszłości przesyłaj raporty o błędach automatycznie",
+    "W celu wyłączenia tej funkcji będzie trzeba skasować plik crashdumps/autoupload_enabled.conf",
+    "Nie"};
+
+constexpr crash_texts crash_texts_en{
+    "Crash reporting",
+    "Crash occurred during last launch of the simulator.\nSend crash report to developers?\n",
+    "Service provided by ",
+    "Yes",
+    "In future send crash reports automatically",
+    "To disable this feature remove file crashdumps/autoupload_enabled.conf",
+    "No"};
+
+// the questions about the crash of the last run, a frame of their ui
+void render_crash_questions(bool &accepted, bool &automatic, bool &rejected)
+{
+	auto const &texts{Global.asLang == "pl" ? crash_texts_pl : crash_texts_en};
+
+	ui_layer::begin_ui_frame_internal();
+
+	ImGui::Begin(texts.title, nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
+	ImGui::TextUnformatted(texts.question);
+	ImGui::TextUnformatted((texts.provider + crashreport_get_provider() + "\n").c_str());
+	accepted = ImGui::Button(texts.accept, ImVec2S(60, 0));
+	ImGui::SameLine();
+	ImGui::Checkbox(texts.automatic, &automatic);
+
+	ImGui::SameLine();
+	ImGui::TextDisabled("(?)");
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::BeginTooltip();
+		ImGui::TextUnformatted(texts.hint);
+		ImGui::EndTooltip();
+	}
+
+	ImGui::NewLine();
+	rejected = ImGui::Button(texts.reject, ImVec2S(60, 0));
+	ImGui::End();
+
+	ui_layer::render_internal();
+}
+
 } // namespace
 
 // public:
@@ -367,56 +427,7 @@ int eu07_application::run_crashgui()
 
 	// the questions are the ui of the frames the renderer draws (render_ui()), whichever api it is: the window has no opengl
 	// context with vulkan
-	m_crashui = [&y, &autoup, &n]() {
-		ui_layer::begin_ui_frame_internal();
-
-		if (Global.asLang == "pl")
-		{
-			ImGui::Begin("Raportowanie błędów", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
-			ImGui::TextUnformatted("Podczas ostatniego uruchomienia symulatora wystąpił błąd.\nWysłać raport o błędzie do deweloperów?\n");
-			ImGui::TextUnformatted(("Usługa udostępniana przez " + crashreport_get_provider() + "\n").c_str());
-			y = ImGui::Button("Tak", ImVec2S(60, 0));
-			ImGui::SameLine();
-			ImGui::Checkbox("W przyszłości przesyłaj raporty o błędach automatycznie", &autoup);
-
-			ImGui::SameLine();
-			ImGui::TextDisabled("(?)");
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::BeginTooltip();
-				ImGui::TextUnformatted("W celu wyłączenia tej funkcji będzie trzeba skasować plik crashdumps/autoupload_enabled.conf");
-				ImGui::EndTooltip();
-			}
-
-			ImGui::NewLine();
-			n = ImGui::Button("Nie", ImVec2S(60, 0));
-			ImGui::End();
-		}
-		else
-		{
-			ImGui::Begin("Crash reporting", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
-			ImGui::TextUnformatted("Crash occurred during last launch of the simulator.\nSend crash report to developers?\n");
-			ImGui::TextUnformatted(("Service provided by " + crashreport_get_provider() + "\n").c_str());
-			y = ImGui::Button("Yes", ImVec2S(60, 0));
-			ImGui::SameLine();
-			ImGui::Checkbox("In future send crash reports automatically", &autoup);
-
-			ImGui::SameLine();
-			ImGui::TextDisabled("(?)");
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::BeginTooltip();
-				ImGui::TextUnformatted("To disable this feature remove file crashdumps/autoupload_enabled.conf");
-				ImGui::EndTooltip();
-			}
-
-			ImGui::NewLine();
-			n = ImGui::Button("No", ImVec2S(60, 0));
-			ImGui::End();
-		}
-
-		ui_layer::render_internal();
-	};
+	m_crashui = [&y, &autoup, &n]() { render_crash_questions(y, autoup, n); };
 
 	while (!glfwWindowShouldClose(m_windows.front()))
 	{
@@ -974,18 +985,12 @@ int eu07_application::run()
 				}
 			}
 
-			if (!loop_remaining)
+			if (is_client())
 			{
-				// loop break forced by counter
-				auto received = static_cast<float>(m_network->client->get_frame_counter());
-				auto awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
-
-				// TODO: don't meddle with mode progresbar
-				m_modes[m_modestack.top()]->set_progress(100.0f * (received - awaiting) / received);
-			}
-			else
-			{
-				m_modes[m_modestack.top()]->set_progress(0.0f, 0.0f);
+				auto const received{static_cast<std::size_t>(m_network->client->get_frame_counter())};
+				auto const waiting{static_cast<std::size_t>(m_network->client->get_awaiting_frames())};
+				// the loop broken by its counter, with the frames of the server still coming one after another
+				m_catchup.update(received - waiting, waiting, loop_remaining == 0);
 			}
 		}
 		else
@@ -1654,11 +1659,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
 	if (fs::path const iniPath = user_config_path("eu07.ini"); (false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
 	{
-		Global.LoadIniFile(iniPath.string());
+		Global.ini_main = iniPath.string();
+		Global.LoadIniFile(Global.ini_main);
 	}
 	else
 	{
-		Global.LoadIniFile("eu07.ini");
+		Global.LoadIniFile(Global.ini_main);
 	}
 	if (Global.debug_memorystats)
 	{
@@ -2325,10 +2331,10 @@ bool eu07_application::init_network()
 	else
 	{
 		// we're simulation master
-		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
 		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
-		// clock, which around midnight isn't the one of UTC
+		// clock, which around midnight isn't the one of UTC. a client of a network game gets this reading and takes it as it
+		// is, whatever its own time zone, as the clock of the scenery has to be the same on every machine (eu07/maszyna#713)
 		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}

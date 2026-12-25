@@ -125,6 +125,7 @@ namespace Timer {
 
 subsystem_stopwatches subsystem; // NOSONAR(cpp:S5421) the engine's extern global, utilities/Timer.h
 double GetTime() { return test::clock().now; }
+double GetRenderTime() { return test::clock().drawnnow; }
 double GetDeltaTime() { return test::clock().frame; }
 double GetDeltaRenderTime() { return test::clock().drawn; }
 

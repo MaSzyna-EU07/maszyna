@@ -485,7 +485,7 @@ void TDynamicObject::UpdateDoorWing( TAnim const *pAnim, door_wings::wing_spec c
 void TDynamicObject::bind_door_animation( TAnim &Animation ) {
 
     if( auto const *spec { door_wings::find( m_doorwings, Animation.iNumber ) } ) {
-        Animation.yUpdate = [ this, spec = *spec ]( TAnim *pAnim ) { UpdateDoorWing( pAnim, spec ); };
+        Animation.yUpdate = [ this, spec = *spec ]( TAnim const *pAnim ) { UpdateDoorWing( pAnim, spec ); };
         return;
     }
     switch( physics->Doors.type ) { // od razu zapinamy potrzebny typ animacji

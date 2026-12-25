@@ -38,6 +38,11 @@ void copyOpaqueRow(std::uint8_t const *Source, char *Target, std::size_t const W
 
 } // namespace
 
+bool IsImage(int const Width, int const Height, std::size_t const Bytes)
+{
+	return Width > 0 && Height > 0 && Bytes >= static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * pixelSize;
+}
+
 std::uint8_t const *FindPixels(ArrowSchema const &Schema, ArrowArray const &Array, int const Width, int const Height)
 {
 	// a list of 4 (+w:4) unsigned bytes (C) for each pixel

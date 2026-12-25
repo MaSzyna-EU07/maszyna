@@ -1651,6 +1651,23 @@ schedule &requested()
 	return instance;
 }
 
+// with no vehicle of the player to wait for the simulation is ready as soon as the snapshot is loaded
+void start_ready()
+{
+	// the cells the scripts read the weather and the time from are made by the first, not yet ready, pass.
+	// the run the snapshot comes from made them in its first frame; made here, the numbers their making
+	// draws at random don't count
+	auto const engine{Global.random_engine}; // NOSONAR: a copy of the simulation's reproducible engine, which nothing secure uses
+	State.update_scripting_interface();
+	if (false == Global.test.enabled)
+	{
+		// being ready, the scene is drawn before its first update: it needs the light of the saved time by then
+		Environment.update();
+	}
+	Global.random_engine = engine;
+	is_ready = true;
+}
+
 } // namespace
 
 std::string track_reference(TTrack const *Track)
@@ -1941,15 +1958,7 @@ void start()
 			// the simulation goes on, it doesn't start: with nobody to wait for in a cab the drivers and the scenery
 			// take the first frame as any other, the way they took it in the run the snapshot comes from
 			if (Global.local_start_vehicle == "ghostview")
-			{
-				// the cells the scripts read the weather and the time from are made by the first, not yet ready, pass.
-				// the run the snapshot comes from made them in its first frame; made here, the numbers their making
-				// draws at random don't count
-				auto const engine{Global.random_engine}; // NOSONAR: a copy of the simulation's reproducible engine, which nothing secure uses
-				State.update_scripting_interface();
-				Global.random_engine = engine;
-				is_ready = true;
-			}
+				start_ready();
 			WriteLog(std::format("snapshot: \"{}\" loaded, the simulation goes on from {:.2f} s: {} entries put in place, {} left out", schedule.requests.load,
 			                     Timer::GetTime(), summary.entries, summary.skipped));
 		}

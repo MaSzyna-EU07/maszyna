@@ -8,7 +8,7 @@ Lua describes the logic of a scenery, and the classic events stay as a compatibi
 - LuaJIT (Lua 5.1), the `WITH_LUA` option, on by default. A scenery loads a script with the `lua` directive in `.scn`
   (`state_serializer::deserialize_lua`).
 - The `eu07.events` API (`scripting/lua.cpp`): creating, finding and triggering events, the occupancy of tracks and isolated sections,
-  reading and writing memcells, `dynobj_putvalues`, `random` and the log. An event of type `lua` calls a Lua function.
+  reading and writing memcells, `dynobj_putvalues`, `dynobj_settimetable`, `random` and the log. An event of type `lua` calls a Lua function.
 - Scenery scripts have the full standard library (`luaL_openlibs`), `io` and `os` included. Screen scripts
   (`scripting/luaprogram.cpp`) already run in a sandbox, with an instruction limit.
 - Objects reach Lua as raw pointers (`lightuserdata`).

@@ -74,8 +74,7 @@ bool TDynamicObject::destination_data::deserialize_mapping( cParser &Input ) {
         script = Input.getToken<std::string>();
     }
     else if( key == "update:" ) {
-        auto const value { Input.getToken<std::string>() };
-        // GE#638: implement
+        Input.getToken<std::string>(); // no such setting, its value is passed over
     }
     else if( key == "instance:" ) {
         instancing = Input.getToken<std::string>();

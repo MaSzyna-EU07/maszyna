@@ -254,6 +254,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     Relation2 = "";
     RelationLabel1 = "";
     RelationLabel2 = "";
+    sourceText.clear();
     for (auto &tableline : TimeTable)
     {
         tableline = TMTableLine();
@@ -392,8 +393,26 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     {
         conversionerror = loadTimetable( *this, scnpath, vmax );
     }
+    sourceText.clear();
+    return finishLoading( conversionerror, iPlus );
+}
+
+int TTrainParameters::LoadTTtext(std::string_view const text, int const shift)
+{
+    timetable_data data;
+    data.TrainName = TrainName;
+    auto const conversionError{read_timetable_text(text, data)};
+    takeTimetable(*this, data);
+    sourceText = text;
+    sourceShift = shift;
+    finishLoading(conversionError, shift);
+    return conversionError;
+}
+
+bool TTrainParameters::finishLoading(int const conversionError, int const shift)
+{
     // jeśli nazwa pierwszego zgodna z relacją (bez względu na wielkość liter)
-    if (conversionerror == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
+    if (conversionError == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
     { // to mamy zatrzymanie na pierwszym, a nie przelot
         TimeTable[1].Ah = TimeTable[1].Dh;
         TimeTable[1].Am = TimeTable[1].Dm;
@@ -401,7 +420,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     //
     load_sounds();
     // potentially offset table times
-    if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + iPlus }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
+    if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + shift }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
     {
         if( card ) {
             card = timetable::MovedInTime( *card, timeoffset );
@@ -424,7 +443,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
             }
         }
     }
-    return conversionerror == 0;
+    return conversionError == 0;
 }
 
 void

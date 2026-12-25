@@ -123,13 +123,13 @@ class SignalEvent : public basic_event
   public:
 	SignalEvent(std::string Signal, std::string Alias);
 
-	void init() override {}
+	void init() override {} // the signal is looked up when the event runs
 
   private:
 	std::string type() const override { return "signal"; }
-	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override {}
+	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override {} // made by the signals, not read from a file
 	void run_() override;
-	void export_as_text_(std::ostream &Output) const override {}
+	void export_as_text_(std::ostream &Output) const override {} // written with its signal
 
 	std::string m_signal;
 	std::string m_alias;

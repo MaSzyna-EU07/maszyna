@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/timetableservice.h"
 #include "world/mtable.h"
 #include "world/stationnames.h"
+#include "world/roadturn.h"
 #include "vehicle/DynObj.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
@@ -207,13 +208,10 @@ updateTrackPoint( TSpeedPos &point ) {
     }
     else {
         // roads and others
-        if( point.crossRoute != 0 && point.crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
-            // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
-            // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
-            // GE#637: uzależnić prędkość od promienia;
-            // albo niech będzie ograniczona w skrzyżowaniu (velocity z ujemną wartością)
-            point.fVelNext = 30.0;
-        }
+        // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
+        // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
+        // the route as the top 4 bits read without the sign: -1 counts as turning
+        point.fVelNext = road_turn::Limit( point.fVelNext, point.crossRoute, point.trTrack->CrossingWay( point.crossRoute ) );
     }
     return false;
 }

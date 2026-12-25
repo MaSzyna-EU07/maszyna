@@ -2220,7 +2220,6 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
         }
         // obliczamy wyraz wolny równania płaszczyzny (to miejsce nie jest odpowienie)
         // podstawiamy równanie parametryczne drutu do równania płaszczyzny pantografu
-        // TODO: investigate this routine with reardriver/negative speed, does it picks the right wire?
         auto const fRaParam =
             -( glm::dot( Pantograph.hvPowerWire->pPoint1, vFront ) - glm::dot( pant0, vFront ) )
              / glm::dot( Pantograph.hvPowerWire->vParametric, vFront );

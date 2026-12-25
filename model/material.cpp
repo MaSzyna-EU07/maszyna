@@ -167,50 +167,157 @@ void opengl_material::build_texture_variants( std::vector<variant_binding> const
     }
 }
 
+void opengl_material::bind_textures( bool const Loadnow ) {
+
+    // texture bindings which come with a pool of alternatives, gathered while resolving regular bindings
+    std::vector<variant_binding> variantbindings;
+
+    for( auto const &[ bindingkey, binding ] : parse_info->tex_mapping )
+    {
+        auto const slot { texture_slot( bindingkey ) };
+        if( slot < 0 ) { continue; }
+
+        textures[ slot ] = GfxRenderer->Fetch_Texture( binding.name, Loadnow );
+        if( binding.variants.size() > 1 ) {
+            variantbindings.emplace_back( static_cast<std::size_t>( slot ), &( binding.variants ) );
+        }
+    }
+
+    build_texture_variants( variantbindings, Loadnow );
+}
+
+// the shader of a material which doesn't name one, by the textures it has
+void opengl_material::assume_shader() {
+
+// TODO: add error severity to logging, re-enable these errors as low severity messages
+    if (textures[0] == null_handle)
+    {
+//        log_error("shader not specified, assuming \"default_0\"");
+        shader = GfxRenderer->Fetch_Shader("default_0");
+    }
+    else if (textures[1] == null_handle)
+    {
+//        log_error("shader not specified, assuming \"default_1\"");
+        shader = GfxRenderer->Fetch_Shader("default_1");
+    }
+    else if (textures[2] == null_handle)
+    {
+//        log_error("shader not specified, assuming \"default_2\"");
+        shader = GfxRenderer->Fetch_Shader("default_2");
+    }
+}
+
+// Binding: the number of the parameter, or the name the shader has for it, as _name:
+void opengl_material::assign_param( std::string const &Binding, glm::vec4 const &Value ) {
+
+    if (Binding.size() > 1 && Binding[0] != '_')
+    {
+        size_t num = std::stoi(Binding) - 1;
+        if (num < gl::MAX_PARAMS) {
+            params[num] = Value;
+        }
+        else {
+            log_error(std::format("invalid param binding: {}", num));
+            is_good = false;
+        }
+        return;
+    }
+    if (Binding.size() <= 2)
+    {
+        log_error("unrecognized param binding: " + Binding);
+        is_good = false;
+        return;
+    }
+    auto const key { Binding.substr( 1, Binding.size() - 2 ) };
+    auto const lookup { shader->param_conf.find( key ) };
+    if (lookup == shader->param_conf.end())
+    {
+        log_error("unknown param binding: " + key);
+        is_good = false;
+        return;
+    }
+    auto const &entry { lookup->second };
+    for (size_t i = 0; i < entry.size; i++)
+        params[entry.location][static_cast<glm::length_t>(entry.offset + i)] = Value[static_cast<glm::length_t>(i)];
+}
+
+void opengl_material::default_param( std::string const &Name, gfx::shader_param_entry const &Entry ) {
+
+    if (false == std::isnan(params[Entry.location][static_cast<glm::length_t>(Entry.offset)]))
+        return;
+
+    float value = std::numeric_limits<float>::quiet_NaN();
+    if (Entry.defaultparam == gfx::shader_param_default::one)
+        value = 1.0f;
+    else if (Entry.defaultparam == gfx::shader_param_default::zero)
+        value = 0.0f;
+    else if (Entry.defaultparam == gfx::shader_param_default::required)
+        log_error("unspecified required param: " + Name);
+    else if (Entry.defaultparam != gfx::shader_param_default::nan)
+    {
+        params_state.push_back(Entry);
+        return;
+    }
+
+    for (size_t i = 0; i < Entry.size; i++)
+        params[Entry.location][static_cast<glm::length_t>(Entry.offset + i)] = value;
+}
+
+void opengl_material::check_texture( std::string const &Name, gfx::shader_texture_entry const &Entry ) {
+
+    if( ( textures[ Entry.id ] == null_handle ) && ( Entry.fallback != gfx::shader_texture_default::none ) ) {
+        // a texture the shader can do without: its unit shows a single texel, in the sets of the variants too
+        auto const fallback { default_texture( Entry.fallback ) };
+        if( fallback != null_handle ) {
+            textures[ Entry.id ] = fallback;
+            for( auto &variant : texture_variants ) {
+                if( variant[ Entry.id ] == null_handle ) { variant[ Entry.id ] = fallback; }
+            }
+            return;
+        }
+    }
+    texture_handle handle = textures[Entry.id];
+    // NOTE: texture validation at this stage relies on forced texture load behaviour during its create() call
+    // TODO: move texture id validation to later stage if/when deferred texture loading is implemented
+    if( handle
+     && GfxRenderer->Texture(handle).get_id() > 0 ) {
+        GfxRenderer->Texture(handle).set_components_hint((GLint)Entry.components);
+    }
+    else {
+        log_error("missing texture: " + Name);
+        is_good = false;
+    }
+}
+
+// basic texture validation for legacy branch
+void opengl_material::check_legacy_textures() {
+
+    for( auto texturehandle : textures ) {
+        if( texturehandle == null_handle ) {
+            break;
+        }
+        if( GfxRenderer->Texture( texturehandle ).get_id() <= 0 ) {
+            is_good = false;
+        }
+    }
+}
+
 void opengl_material::finalize(bool Loadnow)
 {
     is_good = true;
+    // TBD, TODO: move material validation to renderer, to eliminate branching?
+    auto const legacy { ( Global.GfxRenderer != "default" ) && ( Global.GfxRenderer != "vulkan" ) };
 
     if (parse_info)
     {
-        // texture bindings which come with a pool of alternatives, gathered while resolving regular bindings
-        std::vector<variant_binding> variantbindings;
-
-        for( auto const &[ bindingkey, binding ] : parse_info->tex_mapping )
-        {
-            auto const slot { texture_slot( bindingkey ) };
-            if( slot < 0 ) { continue; }
-
-            textures[ slot ] = GfxRenderer->Fetch_Texture( binding.name, Loadnow );
-            if( binding.variants.size() > 1 ) {
-                variantbindings.emplace_back( static_cast<std::size_t>( slot ), &( binding.variants ) );
-            }
-        }
-
-        build_texture_variants( variantbindings, Loadnow );
+        bind_textures( Loadnow );
 
         if (!shader)
         {
-// TODO: add error severity to logging, re-enable these errors as low severity messages
-            if (textures[0] == null_handle)
-            {
-//                log_error("shader not specified, assuming \"default_0\"");
-                shader = GfxRenderer->Fetch_Shader("default_0");
-            }
-            else if (textures[1] == null_handle)
-            {
-//                log_error("shader not specified, assuming \"default_1\"");
-                shader = GfxRenderer->Fetch_Shader("default_1");
-            }
-            else if (textures[2] == null_handle)
-            {
-//                log_error("shader not specified, assuming \"default_2\"");
-                shader = GfxRenderer->Fetch_Shader("default_2");
-            }
+            assume_shader();
         }
 
-        // TBD, TODO: move material validation to renderer, to eliminate branching?
-        if( ( Global.GfxRenderer == "default" ) || ( Global.GfxRenderer == "vulkan" ) ) {
+        if( false == legacy ) {
 
             if( !shader ) {
                 is_good = false;
@@ -219,54 +326,14 @@ void opengl_material::finalize(bool Loadnow)
 
             for (auto const &[binding, definition] : parse_info->param_mapping)
             {
-                std::string key = binding;
-                glm::vec4 value = definition.data;
-
-                if (key.size() > 1 && key[0] != '_')
-                {
-                    size_t num = std::stoi(key) - 1;
-                    if (num < gl::MAX_PARAMS) {
-                        params[num] = value;
-                    }
-                    else {
-                        log_error(std::format("invalid param binding: {}", num));
-                        is_good = false;
-                    }
-                }
-                else if (key.size() > 2)
-                {
-                    key.erase(0, 1);
-                    key.pop_back();
-                    if (shader->param_conf.contains(key))
-                    {
-                        gfx::shader_param_entry entry = shader->param_conf[key];
-                        for (size_t i = 0; i < entry.size; i++)
-                            params[entry.location][static_cast<glm::length_t>(entry.offset + i)] = value[static_cast<glm::length_t>(i)];
-                    }
-                    else {
-                        log_error("unknown param binding: " + key);
-                        is_good = false;
-                    }
-                }
-                else {
-                    log_error("unrecognized param binding: " + key);
-                    is_good = false;
-                }
+                assign_param( binding, definition.data );
             }
         }
         parse_info.reset();
     }
 
-    if( ( Global.GfxRenderer != "default" ) && ( Global.GfxRenderer != "vulkan" ) ) {
-        // basic texture validation for legacy branch
-        for( auto texturehandle : textures ) {
-            if( texturehandle == null_handle ) {
-                break;
-            }
-            if( GfxRenderer->Texture( texturehandle ).get_id() <= 0 ) {
-                is_good = false;
-            }
-        }
+    if( legacy ) {
+        check_legacy_textures();
         return;
     }
 
@@ -277,50 +344,12 @@ void opengl_material::finalize(bool Loadnow)
 
     for (auto const &[paramname, entry] : shader->param_conf)
     {
-        if (std::isnan(params[entry.location][static_cast<glm::length_t>(entry.offset)]))
-        {
-            float value = std::numeric_limits<float>::quiet_NaN();
-            if (entry.defaultparam == gfx::shader_param_default::one)
-                value = 1.0f;
-            else if (entry.defaultparam == gfx::shader_param_default::zero)
-                value = 0.0f;
-            else if (entry.defaultparam == gfx::shader_param_default::required)
-                log_error("unspecified required param: " + paramname);
-            else if (entry.defaultparam != gfx::shader_param_default::nan)
-            {
-                params_state.push_back(entry);
-                continue;
-            }
-
-            for (size_t i = 0; i < entry.size; i++)
-                params[entry.location][static_cast<glm::length_t>(entry.offset + i)] = value;
-        }
+        default_param( paramname, entry );
     }
 
     for (auto const &[texturename, entry] : shader->texture_conf)
     {
-        if( ( textures[ entry.id ] == null_handle ) && ( entry.fallback != gfx::shader_texture_default::none ) ) {
-            // a texture the shader can do without: its unit shows a single texel, in the sets of the variants too
-            auto const fallback { default_texture( entry.fallback ) };
-            if( fallback != null_handle ) {
-                textures[ entry.id ] = fallback;
-                for( auto &variant : texture_variants ) {
-                    if( variant[ entry.id ] == null_handle ) { variant[ entry.id ] = fallback; }
-                }
-                continue;
-            }
-        }
-        texture_handle handle = textures[entry.id];
-        // NOTE: texture validation at this stage relies on forced texture load behaviour during its create() call
-        // TODO: move texture id validation to later stage if/when deferred texture loading is implemented
-        if( handle
-         && GfxRenderer->Texture(handle).get_id() > 0 ) {
-            GfxRenderer->Texture(handle).set_components_hint((GLint)entry.components);
-        }
-        else {
-            log_error("missing texture: " + texturename);
-            is_good = false;
-        }
+        check_texture( texturename, entry );
     }
 }
 
@@ -412,134 +441,149 @@ void opengl_material::deserialize_texture_mapping( cParser &Input, std::string c
     }
 }
 
+// reads what's in a block, its opening bracket included. all work is done in the header of the loop
+void
+opengl_material::deserialize_block( cParser &Input, int const Priority, bool const Loadnow ) {
+
+    // skip the opening bracket
+    static_cast<void>( Input.getToken<std::string>( true, "\n\r\t ;" ) );
+    auto more { true };
+    while( more ) {
+        more = deserialize_mapping( Input, Priority, Loadnow );
+    }
+}
+
+// unrecognized or ignored token, which can come with attribute block and potential further nesting
+void
+opengl_material::discard_value( cParser &Input, bool const Loadnow ) {
+
+    if( auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) }; value != "{" ) { return; }
+    // go through the block and discard the content
+    auto more { true };
+    while( more ) {
+        more = deserialize_mapping( Input, -1, Loadnow );
+    }
+}
+
+void
+opengl_material::deserialize_param( cParser &Input, std::string const &Key, int const Priority ) {
+
+    std::string value = Input.getToken<std::string>( true, "\n\r\t;" );
+    std::istringstream stream(value);
+    glm::vec4 data;
+    stream >> data.r;
+    stream >> data.g;
+    stream >> data.b;
+    stream >> data.a;
+
+    auto const [ it, inserted ] { parse_info->param_mapping.try_emplace( Key, parse_info_s::param_def{ data, Priority } ) };
+    if( ( false == inserted ) && ( Priority > it->second.priority ) ) {
+        it->second = parse_info_s::param_def{ data, Priority };
+    }
+}
+
+void
+opengl_material::deserialize_shader( cParser &Input, int const Priority ) {
+
+    try
+    {
+        std::string value = deserialize_random_set( Input );
+        shader = GfxRenderer->Fetch_Shader(value);
+        m_shader_priority = Priority;
+    }
+    catch (gfx::shader_exception const &e)
+    {
+        log_error("invalid shader: " + std::string(e.what()));
+    }
+}
+
+void
+opengl_material::deserialize_attribute( cParser &Input, std::string const &Key, int const Priority, bool const Loadnow ) {
+
+    if (Key.starts_with("texture")) {
+        deserialize_texture_mapping( Input, Key.substr( 7 ), Priority );
+    }
+    else if (Key.starts_with("param")) {
+        deserialize_param( Input, Key.substr( 5 ), Priority );
+    }
+    else if (Key == "shader:" &&
+            (!shader || Priority > m_shader_priority))
+    {
+        deserialize_shader( Input, Priority );
+    }
+    else if (Key == "opacity:" &&
+            Priority > m_opacity_priority)
+    {
+        std::string value = deserialize_random_set( Input );
+        opacity = std::stof(value); //m7t: handle exception
+        m_opacity_priority = Priority;
+    }
+    else if (Key == "selfillum:" &&
+            Priority > m_selfillum_priority)
+    {
+        std::string value = deserialize_random_set( Input );
+        selfillum = std::stof(value); //m7t: handle exception
+        m_selfillum_priority = Priority;
+    }
+    else if (Key == "glossiness:" &&
+            Priority > m_glossiness_priority)
+    {
+        std::string value = deserialize_random_set( Input );
+        glossiness = std::stof(value); //m7t: handle exception
+        m_glossiness_priority = Priority;
+    }
+    else if (Key == "shadow_rank:")
+    {
+        auto const value { deserialize_random_set( Input ) };
+        shadow_rank = static_cast<int>(std::stof(value)); //m7t: handle exception
+    }
+    else if( Key == "size:" ) {
+        Input.getTokens( 2 );
+        Input
+            >> size.x
+            >> size.y;
+    }
+    else {
+        discard_value( Input, Loadnow );
+    }
+}
+
 bool
 opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool const Loadnow ) {
 
     // NOTE: comma can be part of legacy file names, so we don't treat it as a separator here
-    auto key { Input.getToken<std::string>( true, "\n\r\t  ;[]" ) };
+    auto const key { Input.getToken<std::string>( true, "\n\r\t  ;[]" ) };
     // key can be an actual key or block end
     if( true == key.empty() || key == "}" ) { return false; }
 
-    if( Priority != -1 ) {
-        // regular attribute processing mode
+    if( Priority == -1 ) {
+        // discard mode; ignores all retrieved tokens
+        // ignored tokens can come with their own blocks, ignore these recursively
+        discard_value( Input, Loadnow );
+        return true;
+    }
 
-        // mark potential material change
-        update_on_weather_change |= is_weather( key );
-        update_on_season_change  |= is_season( key );
+    // regular attribute processing mode
 
-        // without the winter textures (seasons.wintertextures no) the snow lies as the weather has it, not as a texture of the
-        // snowfall: a snow: block is skipped like any other which doesn't apply
-        // nor in the summer of the editor
-        auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == Global.EditorSummerShown() ) || ( key != "snow:" ) ) };
-        if( weatherapplies ) {
-            // weather textures override generic (pri 0) and seasonal (pri 1) textures
-            // seasonal weather textures (pri 1+2=3) override generic weather (pri 2) textures
-            // skip the opening bracket
-            auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) };
-            while( true == deserialize_mapping( Input, Priority + 2, Loadnow ) ) {
-                // all work is done in the header
-            }
-        }
-        else if( key == Global.SeasonShown() ) {
-            // seasonal textures override generic textures
-            // skip the opening bracket
-            auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) };
-            while( true == deserialize_mapping( Input, Priority + 1, Loadnow ) ) {
-                // all work is done in the header
-            }
-        }
+    // mark potential material change
+    update_on_weather_change |= is_weather( key );
+    update_on_season_change  |= is_season( key );
 
-        else if (key.compare(0, 7, "texture") == 0) {
-            key.erase(0, 7);
-            deserialize_texture_mapping( Input, key, Priority );
-        }
-        else if (key.compare(0, 5, "param") == 0) {
-            key.erase(0, 5);
-
-            std::string value = Input.getToken<std::string>( true, "\n\r\t;" );
-            std::istringstream stream(value);
-            glm::vec4 data;
-            stream >> data.r;
-            stream >> data.g;
-            stream >> data.b;
-            stream >> data.a;
-
-            auto it = parse_info->param_mapping.find(key);
-            if (it == parse_info->param_mapping.end())
-                parse_info->param_mapping.try_emplace(key, parse_info_s::param_def{ data, Priority });
-            else if (Priority > it->second.priority)
-            {
-                parse_info->param_mapping.erase(it);
-                parse_info->param_mapping.try_emplace(key, parse_info_s::param_def{ data, Priority });
-            }
-        }
-        else if (key == "shader:" &&
-                (!shader || Priority > m_shader_priority))
-        {
-            try
-            {
-                std::string value = deserialize_random_set( Input );
-                shader = GfxRenderer->Fetch_Shader(value);
-                m_shader_priority = Priority;
-            }
-            catch (gfx::shader_exception const &e)
-            {
-                log_error("invalid shader: " + std::string(e.what()));
-            }
-        }
-        else if (key == "opacity:" &&
-                Priority > m_opacity_priority)
-        {
-            std::string value = deserialize_random_set( Input );
-            opacity = std::stof(value); //m7t: handle exception
-            m_opacity_priority = Priority;
-        }
-        else if (key == "selfillum:" &&
-                Priority > m_selfillum_priority)
-        {
-            std::string value = deserialize_random_set( Input );
-            selfillum = std::stof(value); //m7t: handle exception
-            m_selfillum_priority = Priority;
-        }
-        else if (key == "glossiness:" &&
-                Priority > m_glossiness_priority)
-        {
-            std::string value = deserialize_random_set( Input );
-            glossiness = std::stof(value); //m7t: handle exception
-            m_glossiness_priority = Priority;
-        }
-        else if (key == "shadow_rank:")
-        {
-            auto const value { deserialize_random_set( Input ) };
-            shadow_rank = static_cast<int>(std::stof(value)); //m7t: handle exception
-        }
-        else if( key == "size:" ) {
-            Input.getTokens( 2 );
-            Input
-                >> size.x
-                >> size.y;
-        }
-        else {
-            auto const value = Input.getToken<std::string>( true, "\n\r\t ;" );
-            if( value == "{" ) {
-                // unrecognized or ignored token, but comes with attribute block and potential further nesting
-                // go through it and discard the content
-                while( true == deserialize_mapping( Input, -1, Loadnow ) ) {
-                    // all work is done in the header
-                }
-            }
-        }
+    // without the winter textures (seasons.wintertextures no) the snow lies as the weather has it, not as a texture of the
+    // snowfall: a snow: block is skipped like any other which doesn't apply
+    // nor in the summer of the editor
+    auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == Global.EditorSummerShown() ) || ( key != "snow:" ) ) };
+    if( weatherapplies ) {
+        // weather textures override generic (pri 0) and seasonal (pri 1) textures
+        // seasonal weather textures (pri 1+2=3) override generic weather (pri 2) textures
+        deserialize_block( Input, Priority + 2, Loadnow );
+    }
+    else if( key == Global.SeasonShown() ) {
+        // seasonal textures override generic textures
+        deserialize_block( Input, Priority + 1, Loadnow );
     }
     else {
-        // discard mode; ignores all retrieved tokens
-        auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) };
-        if( value == "{" ) {
-            // ignored tokens can come with their own blocks, ignore these recursively
-            // go through it and discard the content
-            while( true == deserialize_mapping( Input, -1, Loadnow ) ) {
-                // all work is done in the header
-            }
-        }
+        deserialize_attribute( Input, key, Priority, Loadnow );
     }
 
     return true; // return value marks a key: value pair was extracted, nothing about whether it's recognized
@@ -902,6 +946,86 @@ has_texture( opengl_material const &Material, char const *Name ) {
     return found != conf.end() && Material.textures[ found->second.id ] != null_handle;
 }
 
+// the lighting of the material if its shader is one of those given, with Extra added; -1 otherwise
+int
+lit_as( opengl_material const &Material, std::array<char const *, 3> const &Shaders, int const Extra ) {
+
+    auto lighting { -1 };
+    for( int index = 0; index < 3; ++index ) {
+        if( Material.shader == GfxRenderer->Fetch_Shader( Shaders[ index ] ) ) {
+            lighting = index + 1 + Extra;
+        }
+    }
+    return lighting;
+}
+
+// the lighting the blending shaders have for the shader of the material and its textures; -1 for none
+int
+lighting_of( opengl_material const &Material ) {
+
+    auto const &conf { Material.shader->texture_conf };
+    if( conf.size() == 1 ) {
+        return 0;
+    }
+    if( conf.size() == 2 && has_texture( Material, "normalmap" ) ) {
+        auto const lighting { lit_as( Material, blend_normal_shaders, 0 ) };
+        return Material.shader == GfxRenderer->Fetch_Shader( "parallax" ) ? 1 + blend_parallax : lighting;
+    }
+    if( conf.size() == 3 && has_texture( Material, "normalmap" ) && has_texture( Material, "specgloss" ) ) {
+        return lit_as( Material, blend_specgloss_shaders, blend_specgloss );
+    }
+    if( conf.size() == 5 && has_texture( Material, "normalmap" ) && has_texture( Material, "orm" ) && has_texture( Material, "heightmap" ) && has_texture( Material, "emissive" )
+     && Material.shader == GfxRenderer->Fetch_Shader( "pbr_parallax" )
+     // no room for the light it emits
+     && Material.textures[ conf.find( "emissive" )->second.id ] == default_texture( gfx::shader_texture_default::black ) ) {
+        return blend_pbr;
+    }
+    return -1;
+}
+
+// the lighting the material can be blended with; -1 when it can't be
+int
+blended_lighting( opengl_material const &Material ) {
+
+    try {
+        auto const lighting { lighting_of( Material ) };
+        if( lighting < 0 ) { return -1; }
+        // the parameters of the material go to the blending one as they are, so they have to be in the same places in both
+        auto const blend { GfxRenderer->Fetch_Shader( blend_shader( lighting ) ) };
+        auto const fits { std::ranges::all_of(
+            Material.shader->param_conf,
+            [&blend]( auto const &Entry ) {
+                auto const found { blend->param_conf.find( Entry.first ) };
+                return found != blend->param_conf.end()
+                    && found->second.location == Entry.second.location
+                    && found->second.offset == Entry.second.offset
+                    && found->second.size == Entry.second.size; } ) };
+        return fits ? lighting : -1;
+    }
+    catch( gfx::shader_exception const &e ) {
+        ErrorLog( "invalid shader: " + std::string( e.what() ) );
+    }
+    return -1;
+}
+
+// logs which of the conditions of the blending the material fails
+void
+log_unblended( opengl_material const &Material ) {
+
+    std::string textures;
+    if( Material.shader ) {
+        for( auto const &[ texturename, entry ] : Material.shader->texture_conf ) {
+            textures += ( textures.empty() ? "" : ", " ) + texturename;
+        }
+    }
+    WriteLog(
+        "track blend: material \"" + Material.name + "\" isn't blended:"
+        + ( Material.is_good ? "" : " not good;" )
+        + ( Material.shader ? " shader \"" + GfxRenderer->Shader_Name( Material.shader ) + "\" with the textures " + textures + ";" : " no shader;" )
+        + ( Material.texture_variants.empty() ? "" : " texture variants;" )
+        + ( Material.params[ 2 ].w < 0.f ? " tinted;" : "" ) );
+}
+
 } // namespace
 
 int
@@ -915,69 +1039,17 @@ material_manager::blend_lighting( material_handle const Material ) {
     }
     auto result { -1 };
     auto const &material { m_materials[ Material ] };
-    auto const &conf { material.shader ? material.shader->texture_conf : decltype( material.shader->texture_conf ) {} };
     if( material.is_good
      && material.shader
      && material.texture_variants.empty()
      // a tint takes the parameters the blending shader keeps its lighting in
      && false == ( material.params[ 2 ].w < 0.f )
      && has_texture( material, "diffuse" ) ) {
-        try {
-            auto lighting { -1 };
-            auto const lit_as = [&material, &lighting]( std::array<char const *, 3> const &Shaders, int const Extra ) {
-                for( int index = 0; index < 3; ++index ) {
-                    if( material.shader == GfxRenderer->Fetch_Shader( Shaders[ index ] ) ) {
-                        lighting = index + 1 + Extra;
-                    }
-                } };
-            if( conf.size() == 1 ) {
-                lighting = 0;
-            }
-            else if( conf.size() == 2 && has_texture( material, "normalmap" ) ) {
-                lit_as( blend_normal_shaders, 0 );
-                if( material.shader == GfxRenderer->Fetch_Shader( "parallax" ) ) {
-                    lighting = 1 + blend_parallax;
-                }
-            }
-            else if( conf.size() == 3 && has_texture( material, "normalmap" ) && has_texture( material, "specgloss" ) ) {
-                lit_as( blend_specgloss_shaders, blend_specgloss );
-            }
-            else if( conf.size() == 5 && has_texture( material, "normalmap" ) && has_texture( material, "orm" ) && has_texture( material, "heightmap" ) && has_texture( material, "emissive" )
-                  && material.shader == GfxRenderer->Fetch_Shader( "pbr_parallax" )
-                  // no room for the light it emits
-                  && material.textures[ conf.find( "emissive" )->second.id ] == default_texture( gfx::shader_texture_default::black ) ) {
-                lighting = blend_pbr;
-            }
-            if( lighting >= 0 ) {
-                // the parameters of the material go to the blending one as they are, so they have to be in the same places in both
-                auto const blend { GfxRenderer->Fetch_Shader( blend_shader( lighting ) ) };
-                auto const fits { std::ranges::all_of(
-                    material.shader->param_conf,
-                    [&blend]( auto const &Entry ) {
-                        auto const found { blend->param_conf.find( Entry.first ) };
-                        return found != blend->param_conf.end()
-                            && found->second.location == Entry.second.location
-                            && found->second.offset == Entry.second.offset
-                            && found->second.size == Entry.second.size; } ) };
-                result = ( fits ? lighting : -1 );
-            }
-        }
-        catch( gfx::shader_exception const &e ) {
-            ErrorLog( "invalid shader: " + std::string( e.what() ) );
-        }
+        result = blended_lighting( material );
     }
     if( result < 0 ) {
-        // once for each material a track would blend, which of the conditions it fails
-        std::string textures;
-        for( auto const &[ texturename, entry ] : conf ) {
-            textures += ( textures.empty() ? "" : ", " ) + texturename;
-        }
-        WriteLog(
-            "track blend: material \"" + material.name + "\" isn't blended:"
-            + ( material.is_good ? "" : " not good;" )
-            + ( material.shader ? " shader \"" + GfxRenderer->Shader_Name( material.shader ) + "\" with the textures " + textures + ";" : " no shader;" )
-            + ( material.texture_variants.empty() ? "" : " texture variants;" )
-            + ( material.params[ 2 ].w < 0.f ? " tinted;" : "" ) );
+        // once for each material a track would blend
+        log_unblended( material );
     }
     m_blendables.emplace( Material, result );
     return result;

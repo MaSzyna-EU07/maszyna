@@ -236,6 +236,23 @@ TEST_CASE("timetable: a timetable longer than the table is an error") {
 	CHECK(data.StationCount == Mtable::MaxTTableSize);
 }
 
+TEST_CASE("timetable: a timetable given as text reads as its file, and one without a station is an error") {
+	auto const text{timetable_with("", "R2,H", "po", "R3")};
+	Mtable::timetable_data data;
+	data.TrainName = "file";
+	CHECK(Mtable::read_timetable_text(text, data) == 0);
+	CHECK(contents(data) == contents(read(text).data));
+	// the reader of the files takes an empty one, or one which starts with an empty line, for no timetable, without an error
+	for (std::string const &none : {std::string{}, "\n" + text}) {
+		CAPTURE(none);
+		CHECK(read(none).error == 0);
+		CHECK(Mtable::read_timetable_text(none, data) == Mtable::timetable_no_stations);
+		CHECK(data.StationCount == 0);
+	}
+	// the other errors are those of the reader
+	CHECK(Mtable::read_timetable_text(text.substr(0, text.find("Srodkowa")), data) == Mtable::timetable_truncated);
+}
+
 TEST_CASE("timetable: the reader starts from an empty table, whatever the data held before") {
 	auto const text{timetable_with("", "R2,H", "po", "R3")};
 	auto const [error, fresh]{read(text)};

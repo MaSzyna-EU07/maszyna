@@ -218,7 +218,8 @@ std::optional<ViewStatus> ProfileView::Draw(Document &document, Node const &node
 Area ProfileView::DrawOverText(std::string_view const text, Area const &area) {
 	auto const [outline, rest]{SplitRows("##profilesplit", area, m_outlineShare, Scaled(160.f))};
 	auto const read{ReadProfileLines(text)};
-	drawOutline(read.points, read.fault.empty() ? std::nullopt : std::optional{std::min(read.point, read.points.empty() ? 0 : read.points.size() - 1)}, outline);
+	auto const last{read.points.empty() ? 0 : read.points.size() - 1};
+	drawOutline(read.points, read.fault.empty() ? std::nullopt : std::optional{std::min(read.point, last)}, outline);
 	return rest;
 }
 
@@ -257,7 +258,7 @@ std::optional<ViewStatus> ProfileView::drawTable(Document &document, Node const 
 			// after the point chosen, or at the end, where that point is
 			auto const last{numbers.size() / numbersOfPoint};
 			auto const from{std::min(m_table.selected.value_or(last), last == 0 ? 0 : last - 1)};
-			std::vector<double> point(numbersOfPoint, 0.);
+			std::vector point(numbersOfPoint, 0.);
 			if (last > 0)
 				std::copy_n(numbers.begin() + static_cast<std::ptrdiff_t>(from * numbersOfPoint), numbersOfPoint, point.begin());
 			auto const place{last == 0 ? 0 : from + 1};
