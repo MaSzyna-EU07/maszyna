@@ -57,9 +57,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 
 // Ra: taki zapis funkcjonuje lepiej, ale może nie jest optymalny
-#define vWorldFront glm::vec3(0, 0, 1)
-#define vWorldUp glm::vec3(0, 1, 0)
-#define vWorldLeft glm::cross(vWorldUp, vWorldFront)
 
 // the full turn [rad]
 constexpr double two_pi { 2.0 * std::numbers::pi };
