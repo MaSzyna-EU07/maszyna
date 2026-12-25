@@ -36,6 +36,9 @@ existing data.
 - **`physicslog.trains yes`** (#385, with #443, new): `.dat` logs of the drivers of rail vehicles only (no passengers,
   no road vehicles). **`blackbox yes|no`** (#385, with #443, new): the black box on its own; with no entry it goes with
   `physicslog` (or `physicslog.trains`) as before.
+- **Events which do nothing are told in the log** (eu07/maszyna#597, eu07/maszyna#598): the text of a `message` event as
+  it runs, and an `animation` event of the `digital` type, in `errors.txt` too, as the scenery is read. Neither is
+  supported, and both passed in silence. Notices: scenery authors. Needs: nothing.
 - **A failed start ends with exit code 1 and the reason in the log** (#425); a closing from the player's side still
   ends with 0. The crash dump written by the Windows crash handler is small by default (stacks and data segments,
   tens of MB instead of the whole memory); `crashdump.full yes` brings back the full one.
