@@ -100,6 +100,18 @@ existing data.
   on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
   the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
   time, as before. Needs: nothing.
+- **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
+  default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
+  cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the
+  start of the program where the scenario is given with `-s`. A cold start pays the first opening of each file (several
+  milliseconds) on those threads rather than in the load. Notices: a faster cold load from the second load of a scenario
+  on, a new line in the log with the counts, and the lists in the cache folder. `file.openahead no` neither notes nor
+  opens anything, as before. Needs: nothing.
+- **Classic trees placed as models as trees of TreeGenX, `treegenx.classicmodels`** (off by default). `treegenx.classic` turns
+  only the trees of `tree.inc`, `treesmall.inc` and `treebig.inc`; with this key the nodes of `tree.t3d` and `tree_small.t3d`
+  with the texture of a tree are drawn as TreeGenX trees too, as tall as they were. Grass and other plants on these models
+  stay as they are, and so does everything in a scenery opened for editing. Notices: whoever turns it on; a scenery with
+  hundreds of thousands of such trees takes more memory and GPU time. Needs: `treegenx.classicmodels yes` in eu07.ini.
 
 ## AI
 
@@ -147,7 +159,10 @@ existing data.
 - **Shunting, locomotives with an independent brake worked by time brake sooner for a stop** (after #409). With
   `LocBrakeHandle=Knorr` in the .fiz (ET21, SM03, EU04, EP01, SM40 and the like) the cylinder fills seconds after the handle
   is moved. At 10 km/h or less the AI braked only some 11 m before a signal at stop and could run past it; it now starts
-  sooner by the distance run in 4 s, 11 m at 10 km/h. Notices: these locomotives stop before the signal in shunting.
+  sooner by the distance run while it fills: 4 s for the ET21 (11 m at 10 km/h), longer the lower the pressure the cylinder
+  gets, 5.4 s for the EU04 and EP01. Only where the driver brakes with the independent brake (#1222): a train with wagons,
+  or two EU04 coupled by control, is braked with the train brake as before. Notices: these locomotives stop before the
+  signal in shunting.
   Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
 - **A banking AI driver stops before a signal at stop or a vehicle in the way** (eu07/maszyna#589, #1178). The order `Bank`
   had no distances of its own and kept those of the order before it, after coupling -1 m and 0 m: an EU07 pushing three
@@ -165,6 +180,11 @@ existing data.
   leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
   a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
   missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
+- **A train held by its brake down a gradient no longer slows to a crawl before a speed limit** (#263). The demand on the
+  train brake grows as the point ahead comes near, by up to ten times in the last 10 m, also for a train already below the
+  speed asked for there; the AI then braked far too hard. Now it grows only for a train faster than that. An ET41 with
+  25 loaded coal wagons, 20 per mille down into a limit of 20 km/h, came to a stand; now its lowest speed is 13.9 km/h. Coming up to a
+  stop is as before. Notices: running times on gradients with speed limits can get shorter. Needs: nothing.
 - **Passengers get off at the last stop they can use, not at a technical one after it** (#1187, eu07/maszyna#600). With a
   timetable ending with technical stops (`pt`) everybody stayed on at the last passenger station and got off at the
   technical one. In the same way the first passenger stop is the first one which isn't technical: nobody gets off there
@@ -173,6 +193,10 @@ existing data.
   at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
   the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
   a depot by its timetable. Needs: nothing.
+- **One coach without the heating line no longer leaves the whole train cold** (eu07/maszyna#590). With one engine the
+  AI switched the heating on only if the line went through to the last vehicle. Now it's enough that it gets to a vehicle
+  with heaters. Notices: passenger trains with a vehicle at the end, or a part of the train, coupled without the heating.
+  Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **The SHP magnet acts on the vehicle driven from** (eu07/maszyna#592, #1179). In a train pushed by its locomotive the
@@ -233,6 +257,8 @@ existing data.
   signal at stop. Now the driver of such a train keeps the brake on once less than 6 bar are left (5.3 bar with the
   electro-pneumatic brake) and the train comes to a stand, to go on when the engine runs again. In G the brake is not let
   off on the last 100 m before a stop either, where it was put on again too late, and no high pressure filling is begun.
+  A rail vehicle with a hand brake alone (`BrakeSystem=Individual`, as `dl2.fiz` and `asf.fiz`) has no air to save and lets
+  its brake off as before.
   With the engine running, a train on the move no longer has its brake let off for less than 5 bar in the main reservoir.
   Notices: trains without the voltage for more than some minutes on a gradient, which now stop on the way, and heavy ones
   braking to a stop without it, which may stand some 40 m before the signal until the voltage is back. Needs: nothing.
@@ -339,6 +365,11 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
+- **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
+  version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
+  the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames; its own log has only
+  `net: peer dropped`. Notices: players of networked sessions, and authors of programs which connect to `network.server`.
+  Needs: a build with the same version on every machine.
 - **The last day of a month is that day** (#1145). A day of the year set by `movelight` or in the time panel gave day 0 of
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
@@ -348,6 +379,11 @@ existing data.
   the key of `tempomattoggle` works both ways as before. Notices: players in the 36WEa, the only vehicles with that button.
   In a network game every machine needs a build with the command: an older server disconnects the player who presses the
   button, and an older client loses its connection when the command reaches it. Needs: nothing.
+- **A screen of the cab can send every command which has a name**. `aidriverenable`, `modernlightdimmerdecrease`,
+  `modernlightdimmerincrease` and `trainsetmove` were missing among the names the screens (Python, Lua, WebAssembly) and
+  the diagnostic channel know, and only the error log told of it. `none` isn't among them any more, because it is no
+  command. Notices: authors of screens.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -484,9 +520,18 @@ existing data.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
+- **The map, the vehicle list and the vehicle panel show the letters of the names** (of tracks, signals, vehicles and
+  trains); each such letter was a question mark or another sign there. Needs: nothing.
 - **Timetable service flags** (#398): the header row `[ Flagi AI | ... ]` and station entries such as
   `kierownik=nie` change how the AI serves the train; a timetable without them drives as before. Old builds skip the
   header row.
+- **The place of a `putvalues` event turns and scales with its include** (eu07/maszyna#599), as the nodes do. Before,
+  only the origin moved it, so in a turned include a place other than `0 0 0` ended up elsewhere, and the AI saw the
+  signal or the sign there. Notices: authors of turned or scaled includes with such events. An include which made up for
+  it by giving the turned place needs the place as it is before the turn. Nine includes of the game (`pkp/w28.inc` and
+  those of level crossings, `pkp/przejazd53n2t.inc` among them) give the place of the include once more after its
+  `origin`, instead of `0 0 0`. Their events stay where they were, far from where they belong, and the error log names
+  the files, with the number of the events of each.
 - **New putvalues commands** for sceneries: `Crew:<vehicle> <cab> <flags>` puts an AI driver in a vehicle or takes
   it off (#422); `SignalAreaEnd` (#305, above); the parameter `H` after the coupling of a vehicle prepares it for
   hauling dead in a train, the "pullee mode" (#419).

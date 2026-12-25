@@ -119,7 +119,6 @@ struct texture_source : public ITexture {
     int maxsize { 0 };
     int max_size() const;
 
-public:
 // methods
     void make_request();
     void load_DDS();
@@ -153,11 +152,11 @@ public:
     // thread which read it checked that; unknown otherwise
     std::optional<bool> data_alphakept;
     resource_state data_state{ resource_state::none }; // current state of texture data
-    unsigned int data_width{ 0 },
-        data_height{ 0 },
-        data_mapcount{ 0 };
-    GLint data_format{ 0 },
-        data_components{ 0 };
+    unsigned int data_width{ 0 };
+    unsigned int data_height{ 0 };
+    unsigned int data_mapcount{ 0 };
+    GLint data_format{ 0 };
+    GLint data_components{ 0 };
     GLint data_type = GL_UNSIGNED_BYTE;
     // the compressed formats the files give, with the bytes of their blocks of 4x4 texels
     static std::unordered_map<GLint, int> precompressed_formats;
@@ -233,7 +232,6 @@ struct opengl_texture : public texture_source {
     std::mutex m_threaduploadmutex;
     std::optional<texture_thread_upload> m_threadupload; // guarded by m_threaduploadmutex
 
-public:
 // methods
     void set_filtering() const;
 
@@ -388,8 +386,8 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
 
     Colortype_ accumulator;
     Colortype_ color;
-    for( std::size_t row = 0; row < Height; row += 2, sampler += Width ) { // column movement advances us down another row
-        for( std::size_t column = 0; column < Width; column += 2, sampler += 2 ) {
+    for( std::size_t row = 0; row < Height; row += 2 ) {
+        for( std::size_t column = 0; column < Width; column += 2 ) {
             // summing the four texels before the division won't work with byte data, so each one is divided by 4 first;
             // this drops colour resolution to 6 bits, a per-component sum would keep the full 8 bits
             accumulator = *sampler;
@@ -406,7 +404,9 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
             color += accumulator;
 
             *destination++ = color;
+            sampler += 2;
         }
+        sampler += Width; // column movement advances us down another row
     }
 }
 

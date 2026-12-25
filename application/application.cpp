@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
 #include "application/uilayer.h"
+#include "utilities/filesopenedahead.h"
 #include "utilities/Logs.h"
 #include "utilities/logfiles.h"
 #include "world/SleeperWorker.h"
@@ -590,6 +591,13 @@ int eu07_application::init(int Argc, char *Argv[])
 		ErrorLog("Failed to initialize settings! Maybe you're missing eu07.ini file?");
 		return result;
 	}
+	// the files the last load of the scenario given on the command line opened are opened from now on, while the window, the
+	// renderer and the sound start (file.openahead). not for the editor nor the model view, nor without a scenario (the launcher)
+	if (Global.file_open_ahead && false == Global.SceneryFile.empty() && false == Global.editor_session)
+	{
+		if (auto const list{files_opened_ahead::ListFile(Global.SceneryFile)}; false == list.empty())
+			files_opened_ahead::OpenAhead(list);
+	}
 	// fpslimit is known now
 	begin_timer_period();
 	// the crashes the simulator can't report itself go to eu07_wer.dll, unless crashdump.wer says no; not for a test run,
@@ -680,7 +688,9 @@ int eu07_application::init(int Argc, char *Argv[])
 	}
 	mark_gfx_start(false);
 	// run crashgui as early as possible: it's drawn by the renderer
-	if (crashreport_is_pending() && false == Global.test.enabled && (result = run_crashgui()) != 0)
+	if (crashreport_is_pending() && false == Global.test.enabled)
+		result = run_crashgui();
+	if (result != 0)
 	{
 		// above 0 the player closed the window, which is no error
 		if (result < 0)
@@ -1154,6 +1164,8 @@ void eu07_application::exit()
 	// the python workers detach their GL context on the way out, so they have to be done before the windows they use are destroyed
 	m_taskqueue.exit();
 	m_screenqueue.exit();
+	step("the sound");
+	audio::renderer.Shutdown();
 	step("the windows");
 	for (auto *window : m_windows)
 	{

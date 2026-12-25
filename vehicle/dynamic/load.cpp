@@ -178,7 +178,7 @@ closeDoorsAfterExchange( physics::Vehicle &vehicle ) {
 // update state of load exchange operation
 void TDynamicObject::update_exchange( double const Deltatime ) {
 
-    // TODO: move offset calculation after initial check, when the loading system is all unified
+    // GE#684: move offset calculation after initial check, when the loading system is all unified
     update_load_offset();
 
     if( m_exchange.unload_count < 0.01 && m_exchange.load_count < 0.01 ) { return; }
@@ -225,7 +225,7 @@ void TDynamicObject::LoadUpdate() {
         // bieżąca ścieżka do tekstur to dynamic/...
         Global.asCurrentTexturePath = asBaseDir;
         mdLoad = LoadMMediaFile_mdload( physics->LoadType.name );
-        // TODO: discern from vehicle component which merely uses vehicle directory and has no animations, so it can be initialized outright
+        // GE#684: discern from vehicle component which merely uses vehicle directory and has no animations, so it can be initialized outright
         // and actual vehicles which get their initialization after their animations are set up
         if( mdLoad != nullptr ) {
             mdLoad->Init();
@@ -248,7 +248,7 @@ TDynamicObject::update_load_sections() {
 
         if( section.load != nullptr ) {
             // create entry for each load model chunk assigned to the section
-            // TBD, TODO: store also pointer to chunk submodel and control its visibility more directly, instead of per-section visibility flag?
+            // TBD, GE#684: store also pointer to chunk submodel and control its visibility more directly, instead of per-section visibility flag?
             auto loadchunkcount { section.load->count_children() };
             while( loadchunkcount-- ) {
                 SectionLoadOrder.push_back( &section );
