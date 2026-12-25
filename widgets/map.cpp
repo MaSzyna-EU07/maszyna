@@ -686,6 +686,34 @@ void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_obje
 	}
 }
 
+namespace
+{
+
+// the lamps of a signal which are lit, as buttons in their colours
+void drawLampButtons(TAnimModel *Model)
+{
+	for (int i = 0; i < iMaxNumLights; i++)
+	{
+		update_lamps(Model);
+		auto state = Model->LightGet(i);
+		if (!state)
+			continue;
+
+		glm::vec3 current_color = std::get<2>(*state).value_or(glm::vec3(0.5f)) * std::get<1>(*state);
+		if (std::get<0>(*state) < 0.0f)
+			continue;
+
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
+
+		std::string res = std::format("  ##{}", i);
+		ImGui::Button(res.c_str());
+
+		ImGui::PopStyleColor();
+	}
+}
+
+} // namespace
+
 void ui::handle_map_object_hover(std::shared_ptr<map::map_object> const &obj)
 {
 	ImGui::BeginTooltip();
@@ -697,24 +725,7 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> const &obj)
 			ImGui::PushID(model);
 			ImGui::TextUnformatted(model->name().c_str());
 
-			for (int i = 0; i < iMaxNumLights; i++)
-			{
-				update_lamps(model);
-				auto state = model->LightGet(i);
-				if (!state)
-					continue;
-
-				glm::vec3 current_color = std::get<2>(*state).value_or(glm::vec3(0.5f)) * std::get<1>(*state);
-				if (std::get<0>(*state) < 0.0f)
-					continue;
-
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
-
-				std::string res = std::format("  ##{}", i);
-				ImGui::Button(res.c_str());
-
-				ImGui::PopStyleColor();
-			}
+			drawLampButtons(model);
 
 			ImGui::PopID();
 		}
@@ -948,6 +959,28 @@ void ui::obstacle_remove_window::render_content()
 ui::vehicle_click_window::vehicle_click_window(ui_panel &panel, std::shared_ptr<map::vehicle> obstacle)
     : popup(panel), m_vehicle(std::move(obstacle)) { }
 
+namespace
+{
+
+// the list of the commands to choose from, the one chosen goes into the buffer
+void drawCommandCombo(std::array<char, 128> &Buffer)
+{
+	static std::vector<std::string> possible_commands =
+	    {"CabSignal","Overhead","Emergency_brake","Timetable:","SetVelocity","SetProximityVelocity","ShuntVelocity",
+	    "Wait_for_orders","Prepare_engine","Change_direction","Obey_train","Bank","Shunt","Loose_shunt",
+	    "Jump_to_first_order","Jump_to_order","Warning_signal","Radio_channel","SetLights","SetSignal"};
+
+	if (ImGui::BeginCombo("##cmd_select", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_HeightLarge))
+	{
+		for (auto const &command : possible_commands)
+			if (ImGui::Selectable(command.c_str(), false))
+				memcpy(Buffer.data(), command.c_str(), command.size() + 1);
+		ImGui::EndCombo();
+	}
+}
+
+} // namespace
+
 void ui::vehicle_click_window::render_content()
 {
 	ImGui::TextUnformatted(STR_C("Light signal:"));
@@ -976,19 +1009,8 @@ void ui::vehicle_click_window::render_content()
 		ImGui::TextUnformatted(STR_C("Send command:"));
 		ImGui::InputText(STR_C("Command"), command_buf.data(), command_buf.size());
 
-		static std::vector<std::string> possible_commands =
-		    {"CabSignal","Overhead","Emergency_brake","Timetable:","SetVelocity","SetProximityVelocity","ShuntVelocity",
-		    "Wait_for_orders","Prepare_engine","Change_direction","Obey_train","Bank","Shunt","Loose_shunt",
-		    "Jump_to_first_order","Jump_to_order","Warning_signal","Radio_channel","SetLights","SetSignal"};
-
 		ImGui::SameLine();
-		if (ImGui::BeginCombo("##cmd_select", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_HeightLarge))
-		{
-			for (auto const &command : possible_commands)
-				if (ImGui::Selectable(command.c_str(), false))
-					memcpy(command_buf.data(), command.c_str(), command.size() + 1);
-			ImGui::EndCombo();
-		}
+		drawCommandCombo(command_buf);
 
 		ImGui::InputInt(STR_C("Param 1"), &command_param1);
 		ImGui::InputInt(STR_C("Param 2"), &command_param2);
