@@ -888,6 +888,17 @@ existing data.
   (`.png` and the like) or is missing. A file named `.png`, `.jpg` or `.bmp` must hold one of these three: a Photoshop file
   (psd), a Radiance one (hdr) or a pnm renamed to it is reported as a bad texture. Notices: authors of add-ons outside the
   game's data, which has none of these. Needs: textures saved as `.ktx2`, `.dds` or a real `.png`.
+- **Fixed: a hole where the ballast of two joined tracks lies at different heights** (feat/ballast-joints): another shift
+  of the ballast in `sleepermodel`, a switch (whose ballast takes no shift) next to a track with one, another rail profile,
+  or tracks of other measures joined end to end. The ballast of each goes half of the way over a ramp of 30 degrees, so the
+  two meet at the joint; a step of 8 cm takes 7 cm on each side. Ballast which met before is as it was. Notices: everyone,
+  at such joints, e.g. at the ends of the switches of `td.scn`. Needs: nothing.
+- **The ballast of the `pbr_parallax` materials can be blended** (feat/ballast-joints) by `blendballast` and `blend` of the
+  track, which left it sharp before. Where a track is joined to one other `pbr_parallax` material, all of its textures are
+  blended in; to several, or to a ballast of the older shaders, their colours alone, over the relief of the track. The
+  textures blended in are laid at the `size` of the track they are drawn on, so between materials of different sizes, or
+  between an older ballast and a pbr one, the joint still shows. A ballast with an emissive texture isn't blended. Notices: scenery authors who set the blending lengths. Needs: the lengths in the
+  scenery, at both sides of the joint; nothing blends without them, as before.
 
 ## Editor
 
