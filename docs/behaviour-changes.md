@@ -290,6 +290,10 @@ existing data.
   straight to full application or release. Hardware levers that set the position directly are unchanged. None of
   these vehicles has a joint controller; if one is added, its normal independent-brake steps get the detent too.
   Needs: nothing.
+- **A quick click on a controller or a brake handle no longer leaves it following the mouse** (fix/controller-click-drag).
+  With the button let go before the simulator found the control under the cursor (a frame or two), the handle was taken all
+  the same and went after the mouse with no button held, until the next click. Such a click does nothing now; dragging
+  with the button held is unchanged. Notices: drivers using the mouse, most at a low frame rate. Needs: nothing.
 - **Commands of one server frame are no longer lost in multiplayer** (#929). A second command message of the same
   frame from a client for the same vehicle was dropped whole, so a key pressed and let go within one frame reached the
   server as pressed only. The commands are now added together. Notices: players of networked sessions. Needs: nothing.

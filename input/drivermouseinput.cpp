@@ -545,7 +545,11 @@ drivermouse_input::button( int const Button, int const Action ) {
 					    case secondcontrollerset:
 					    case trainbrakeset:
 					    case independentbrakeset: {
-						    m_slider.bind( mousecommand );
+						    // the button let go before the control was found under the cursor: nothing to drag, else the control would follow
+						    // the mouse with no button held until the next click
+						    if( pickwaiting ) {
+							    m_slider.bind( mousecommand );
+						    }
 							mousecommand = none;
 							return;
 					    }
