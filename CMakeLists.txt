@@ -1168,6 +1168,7 @@ set(CORE_SOURCES
 # which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
 "simulation/includedsbt.cpp"
 "simulation/simulationsnapshot.cpp"
+"simulation/simulationsnapshotcab.cpp"
 "simulation/simulationsnapshotmodel.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "simulation/simulationsnapshotweather.cpp"

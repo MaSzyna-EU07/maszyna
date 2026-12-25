@@ -573,6 +573,10 @@ existing data.
   and the snow which fell in the run was gone after `--load-snapshot`. With a weather chosen by the player (`weather.mode`)
   all of it is kept. The water and the ice on the brakes still aren't. Older snapshots load as before. Notices: players
   and testers who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps the lights and the radio of the cab the player is in**: the lamp of the cab, the
+  lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
+  station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
+  camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after

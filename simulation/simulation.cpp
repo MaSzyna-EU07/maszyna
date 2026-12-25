@@ -503,6 +503,7 @@ void state_manager::process_commands() {
 			train = new TTrain();
 			if (train->Init(targetvehicle)) {
 				simulation::Trains.insert(train);
+				snapshot::cab_made(*train);
 			}
 			else {
 				delete train;

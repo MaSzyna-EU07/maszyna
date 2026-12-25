@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotcab.h"
 #include "simulation/simulationsnapshotmodel.h"
 #include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationtest.h"
@@ -1559,7 +1560,14 @@ void capture_player(document &Document)
 	auto const *vehicle{Train->Dynamic()};
 	// by its name, which is what the simulator is started in a vehicle with. the cab the player is in is the one the
 	// vehicle has occupied, which its entry keeps (caboccupied); a file written before has it here too, as cab, unread
-	Document.add("player", vehicle->name());
+	set_cab(Document.add("player", vehicle->name()), Train->CabState());
+}
+
+// the player of the snapshot loaded, until the cab of their vehicle is made (cab_made())
+std::optional<record> &awaited_player()
+{
+	static std::optional<record> instance;
+	return instance;
 }
 
 // with world.regions: the regions let go of, each with what it keeps of its objects and the launches of its events kept until it loads
@@ -1866,6 +1874,9 @@ apply_summary apply(document const &Document, bool const Force)
 	// with world.regions, a snapshot of a session loaded by regions: the regions it had let go of go again
 	if (header->has("regions") && State.late_regions().has_value())
 		apply_regions(Document, summary);
+	awaited_player().reset();
+	if (auto const players{Document.of("player")}; false == players.empty())
+		awaited_player() = *players.front();
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
 	// the values of the file which weren't taken
@@ -1924,6 +1935,17 @@ document const *accepted_pending()
 {
 	auto const &schedule{requested()};
 	return schedule.pending.has_value() && accepted(*schedule.pending, schedule.requests.force) ? &*schedule.pending : nullptr;
+}
+
+void cab_made(TTrain &Cab)
+{
+	auto &player{awaited_player()};
+	if (false == player.has_value() || Cab.name() != player->name)
+		return;
+	Cab.CabState(read_cab(*player, Cab.CabState()));
+	player.reset();
+	for (auto const &refusal : take_refusals())
+		ErrorLog(std::format("snapshot: {}", refusal));
 }
 
 std::optional<std::uint32_t> requested_seed()

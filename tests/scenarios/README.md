@@ -402,7 +402,8 @@ the signals, how many axles each isolated section counts, a derailment (what der
 derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
 thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
 behind it, and a vehicle or a coupling running forked on the two ways). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
-snapshot cases below. What isn't kept: sounds, the water and the ice
+snapshot cases below. What isn't kept: sounds, the view of the camera and
+the distance counter of the cab, the water and the ice
 on the brakes (`physics.weather`), the fog over the water, the turntables with their models, the animation clips and channels of
 models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
 of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;

@@ -110,7 +110,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"visibility", "models, tracks and wires shown or hidden by events"},
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
-	    entry{"player", "the vehicle of the player"},
+	    entry{"player", "the vehicle of the player, the lights and the radio of its cab"},
 	};
 	auto const lookup{std::ranges::find(headings, Type, &entry::first)};
 	return lookup != headings.end() ? lookup->second : std::string_view{};
