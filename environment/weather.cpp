@@ -1245,6 +1245,7 @@ float fog_range_from_visibility(float const Visibility, float const Overcast)
 
 void world_weather::reset()
 {
+	m_start = kept{};
 	m_scenery.reset();
 	m_scenerytokens.clear();
 	m_surfacewind = glm::vec2{0.f};
@@ -1381,6 +1382,7 @@ void world_weather::init()
 	apply_ice();
 	// and the fog the air of the start makes over the water
 	settle_water_fog();
+	m_start = state();
 	WriteLog("Weather: " + to_metar(m_current) + (m_scenery ? " (described)" : " (from the overcast and the fog range)"));
 }
 
@@ -1534,6 +1536,57 @@ weather_conditions mix_conditions(weather_conditions const &From, weather_condit
 }
 
 } // namespace
+
+world_weather::kept world_weather::state() const
+{
+	kept now;
+	now.sky.described_clouds = m_described_clouds;
+	now.sky.described_fog = m_described_fog;
+	now.sky.from = m_from;
+	now.sky.target = m_target;
+	now.sky.transition = m_transition;
+	now.sky.transition_time = m_transition_time;
+	now.sky.live_applied = m_liveapplied;
+	now.sky.cloud_offset = m_cloud_offset;
+	now.sky.time = m_time;
+	if (m_ground_set)
+		now.sky.ground = m_ground;
+	now.snow = m_snow.state();
+	now.rails = m_rails.state();
+	now.ice = m_water.state();
+	return now;
+}
+
+void world_weather::restore(weather_progress const &Progress)
+{
+	m_described_clouds = Progress.described_clouds;
+	m_described_fog = Progress.described_fog;
+	m_from = Progress.from;
+	m_target = Progress.target;
+	m_transition = Progress.transition;
+	m_transition_time = Progress.transition_time;
+	m_current = m_transition > 0.0 ? mix_conditions(m_from, m_target, static_cast<float>(std::clamp(m_transition_time / m_transition, 0.0, 1.0))) : m_target;
+	// the overcast and the fog range of the snapshot are of this weather: nothing else set them (update())
+	m_known_overcast = Global.Overcast;
+	m_known_fogend = Global.fFogEnd;
+	// the next live report changes the weather as any but the first, and leaves the snow and the ice as they are
+	m_liveapplied = Progress.live_applied;
+	m_cloud_offset = Progress.cloud_offset;
+	m_time = Progress.time;
+	if (Progress.ground.has_value())
+	{
+		m_ground = *Progress.ground;
+		m_ground_set = true;
+	}
+}
+
+void world_weather::restore(water_ice::surfaces const &Ice)
+{
+	m_water.state(Ice);
+	// the ice of this day, not to be worked out anew for the date of the snapshot being another than that of the scenery
+	m_wateryearday = simulation::Time.year_day();
+	settle_water_fog();
+}
 
 void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 {

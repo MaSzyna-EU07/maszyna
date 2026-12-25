@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationsnapshotmodel.h"
+#include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
@@ -303,6 +304,18 @@ void capture_weather(document &Document)
 	for (auto const value : Environment.wind_state())
 		wind.emplace_back(value);
 	entry.set("wind", numbers_text(wind));
+
+	auto const &weather{Environment.weather()};
+	auto const now{weather.state()};
+	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != global_settings::weather_mode::scenery, Global.physics_weather.enabled)};
+	if (sky)
+		set_sky(Document.add("weatherstate", "sky"), now.sky);
+	if (snow)
+		set_snow(Document.add("weatherstate", "snow"), now.snow);
+	if (rails)
+		set_rails(Document.add("weatherstate", "rails"), now.rails);
+	if (ice)
+		set_ice(Document.add("weatherstate", "ice"), now.ice);
 }
 
 void apply_weather(record const &Entry)
@@ -324,6 +337,55 @@ void apply_weather(record const &Entry)
 		else
 			Entry.refuse("wind", "a number of it isn't finite");
 	}
+}
+
+bool apply_weather_state(record const &Entry)
+{
+	auto &weather{Environment.weather()};
+	// the snow and the rails go by the wind of the frame before
+	auto const wind{Environment.wind_state()};
+	weather.surface_wind({wind[5], wind[7]});
+	if (Entry.name == "sky")
+	{
+		weather.restore(read_sky(Entry));
+		// what falls may be of the description
+		Environment.compute_weather();
+	}
+	else if (Entry.name == "snow")
+		weather.snow().state(read_snow(Entry));
+	else if (Entry.name == "rails")
+		weather.rails().state() = read_rails(Entry).value_or(weather.rails().state());
+	else if (Entry.name == "ice")
+	{
+		if (auto const ice{read_ice(Entry)}; ice.has_value())
+			weather.restore(*ice);
+	}
+	else
+		return false;
+	return true;
+}
+
+// what the vehicles left on the tracks, only with physics.snow and physics.weather
+void capture_passages(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{}))
+			continue;
+		set_passages(Document.add("trackweather", track_reference(track)), track->snow_passages(), track->wheel_passages());
+	}
+}
+
+bool apply_passages(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	if (track == nullptr)
+		return false;
+	if (auto const snow{read_track_snow(Entry)}; snow.has_value())
+		track->snow_passages(*snow);
+	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
+		track->wheel_passages(*wheels);
+	return true;
 }
 
 // the sources of the traction power: the voltage an event may have set, the load of the step before, the fuses
@@ -1711,6 +1773,7 @@ document capture()
 	capture_memcells(result);
 	capture_signals(result);
 	capture_tracks(result);
+	capture_passages(result);
 	capture_buffer_stops(result);
 	capture_crossings(result);
 	capture_made_tracks(result);
@@ -1765,9 +1828,11 @@ apply_summary apply(document const &Document, bool const Force)
 		apply_weather(Entry);
 		return true;
 	});
+	apply_each(Document, "weatherstate", summary, apply_weather_state);
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
 	apply_each(Document, "track", summary, apply_track);
+	apply_each(Document, "trackweather", summary, apply_passages);
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);

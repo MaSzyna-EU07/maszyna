@@ -567,6 +567,12 @@ existing data.
   all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
   The format of the snapshots is of version 2. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
+  precipitation with the change under way, the snow, the state of the rails, the ice on the water and the tracks the trains
+  cleared of the snow. Before, only the overcast, the range of the fog, the temperature and the wind of the moment were kept,
+  and the snow which fell in the run was gone after `--load-snapshot`. With a weather chosen by the player (`weather.mode`)
+  all of it is kept. The water and the ice on the brakes still aren't. Older snapshots load as before. Notices: players
+  and testers who load snapshots. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after

@@ -91,10 +91,12 @@ std::string_view heading(std::string_view const Type)
 	static constexpr std::array headings{
 	    entry{"time", "date and time of the simulation"},
 	    entry{"weather", "weather"},
+	    entry{"weatherstate", "weather changed since the start: the described sky and its change going on, the snow, the rails, the ice on the water"},
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
 	    entry{"switch", "switches: the path set, the damage of a run through"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
+	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
