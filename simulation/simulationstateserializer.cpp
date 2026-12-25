@@ -615,6 +615,60 @@ groups_text( std::vector<std::vector<std::uint64_t>> const &Groups ) {
     return std::format( "{} groups, the largest of {} regions", Groups.size(), largest );
 }
 
+// the region of the statement of the event, 0 for none
+std::uint64_t
+event_region( deserializer_state const &Loading, basic_event const *Event ) {
+
+    if( Event == nullptr ) {
+        return 0;
+    }
+    auto const &statements { Loading.statements.statements };
+    auto const lookup { Loading.eventstatements.find( Event->name() ) };
+    return ( lookup == Loading.eventstatements.end() || lookup->second >= statements.size() ? 0 : statements[ lookup->second ].region );
+}
+
+// binds the region of the track to those of its events and of its friction cell, and of the events and the memory cells of its isolated
+// sections
+void
+bind_track_references( deserializer_state &Loading, TTrack const &Track ) {
+
+    auto const region { node_region( Loading, &Track ) };
+    for( auto const *sequence : { &Track.m_events0, &Track.m_events1, &Track.m_events2, &Track.m_events0all, &Track.m_events1all, &Track.m_events2all } ) {
+        for( auto const &[ eventname, event ] : *sequence ) {
+            bind_noted( Loading, region, event_region( Loading, event ), "the events of a track", Track.name() );
+        }
+    }
+    bind_noted( Loading, region, node_region( Loading, Track.m_friction.second ), "the friction cell of a track", Track.name() );
+    for( auto const *isolated : Track.Isolated ) {
+        for( auto const *event : { isolated->evBusy, isolated->evFree, isolated->evInc, isolated->evDec } ) {
+            bind_noted( Loading, region, event_region( Loading, event ), "an isolated section", isolated->asName );
+        }
+        if( isolated->pMemCell != nullptr && isolated->pMemCell->is_exportable ) {
+            bind_noted( Loading, region, node_region( Loading, isolated->pMemCell ), "an isolated section", isolated->asName );
+        }
+    }
+}
+
+// places the isolated ... endisolated statements in the region of their tracks. returns: the number of them
+std::size_t
+place_isolated( deserializer_state &Loading ) {
+
+    auto &table { Loading.statements };
+    std::size_t placed { 0 };
+    for( auto const &[ index, regions ] : Loading.isolatedstatements ) {
+        if( index >= table.statements.size() || table.statements[ index ].region != 0 ) {
+            continue;
+        }
+        auto const first { std::ranges::min( regions ) };
+        for( auto const region : regions ) {
+            bind_noted( Loading, first, region, "an isolated statement", "" );
+        }
+        table.statements[ index ].region = first;
+        ++placed;
+    }
+    return placed;
+}
+
 // binds the region of each node to the regions of what it refers to by name and binds when it is initialized: the events and the
 // friction cell of the tracks, the events and the memory cells of their isolated sections, the events and the cells of the event
 // launchers, the tracks and the events of the memory cells. a load by regions then makes them together. the isolated ... endisolated
@@ -623,62 +677,24 @@ groups_text( std::vector<std::vector<std::uint64_t>> const &Groups ) {
 std::size_t
 bind_references( deserializer_state &Loading ) {
 
-    auto &table { Loading.statements };
-    auto const region_at = [ &Loading ]( scene::basic_node const *Node ) {
-        return node_region( Loading, Node ); };
-    auto const region_of_event = [ &Loading, &table ]( basic_event const *Event ) -> std::uint64_t {
-        if( Event == nullptr ) {
-            return 0;
-        }
-        auto const lookup { Loading.eventstatements.find( Event->name() ) };
-        return ( lookup == Loading.eventstatements.end() || lookup->second >= table.statements.size() ? 0 : table.statements[ lookup->second ].region ); };
-    auto const bind = [ &Loading ]( std::uint64_t const First, std::uint64_t const Other, std::string_view const Reason, std::string_view const Name ) {
-        bind_noted( Loading, First, Other, Reason, Name ); };
-
     for( auto const *track : simulation::Paths.sequence() ) {
-        auto const region { region_at( track ) };
-        for( auto const *sequence : { &track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all } ) {
-            for( auto const &[ eventname, event ] : *sequence ) {
-                bind( region, region_of_event( event ), "the events of a track", track->name() );
-            }
-        }
-        bind( region, region_at( track->m_friction.second ), "the friction cell of a track", track->name() );
-        for( auto const *isolated : track->Isolated ) {
-            for( auto const *event : { isolated->evBusy, isolated->evFree, isolated->evInc, isolated->evDec } ) {
-                bind( region, region_of_event( event ), "an isolated section", isolated->asName );
-            }
-            if( isolated->pMemCell != nullptr && isolated->pMemCell->is_exportable ) {
-                bind( region, region_at( isolated->pMemCell ), "an isolated section", isolated->asName );
-            }
-        }
+        bind_track_references( Loading, *track );
     }
     for( auto const *launcher : simulation::Events.launchers() ) {
         if( launches_package_wide( *launcher ) ) {
             continue;
         }
-        auto const region { region_at( launcher ) };
-        bind( region, region_of_event( launcher->Event1 ), "an event launcher", launcher->name() );
-        bind( region, region_of_event( launcher->Event2 ), "an event launcher", launcher->name() );
-        bind( region, region_at( launcher->MemCell ), "an event launcher", launcher->name() );
+        auto const region { node_region( Loading, launcher ) };
+        bind_noted( Loading, region, event_region( Loading, launcher->Event1 ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->Event2 ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, node_region( Loading, launcher->MemCell ), "an event launcher", launcher->name() );
     }
     for( auto const *cell : simulation::Memory.sequence() ) {
-        auto const region { region_at( cell ) };
-        bind( region, region_at( cell->Track ), "a memory cell", cell->name() );
-        bind( region, region_of_event( cell->sent_event() ), "a memory cell", cell->name() );
+        auto const region { node_region( Loading, cell ) };
+        bind_noted( Loading, region, node_region( Loading, cell->Track ), "a memory cell", cell->name() );
+        bind_noted( Loading, region, event_region( Loading, cell->sent_event() ), "a memory cell", cell->name() );
     }
-    std::size_t placed { 0 };
-    for( auto const &[ index, regions ] : Loading.isolatedstatements ) {
-        if( index >= table.statements.size() || table.statements[ index ].region != 0 ) {
-            continue;
-        }
-        auto const first { std::ranges::min( regions ) };
-        for( auto const region : regions ) {
-            bind( first, region, "an isolated statement", "" );
-        }
-        table.statements[ index ].region = first;
-        ++placed;
-    }
-    return placed;
+    return place_isolated( Loading );
 }
 
 // the folder of the cache file, which holds the folder of the shared segments
@@ -1690,6 +1706,40 @@ packages_state( std::string const &Scenariofile, bool const Standalone ) {
     return state;
 }
 
+// the logic cache looked for: of which scenario file, in which file, and how the load goes with the shapes and the binary terrain file
+struct sought_cache {
+    std::string const &scenariofile;
+    std::string const &file;
+    bool terrainblocks { false };
+    bool classicterrain { false };
+};
+
+// reads the logic cache made with the settings, which change to those of the cache read where world.terrain gave way to an included SBT
+// file, and with world.terrain the cache of the shapes made with it. returns: why it can't be used, empty when it's current
+std::string
+read_logic_cache( sought_cache const &Cache, world_logic_cache::load_settings &Settings, std::vector<world_logic_cache::segment> &Segments, world_logic_cache::statement_table &Table, std::shared_ptr<scene::shape_blocks::Reader> &Shapes ) {
+
+    auto reason { world_logic_cache::read_split( Cache.file, cache_folder( Cache.file ), state_serializer::logic_cache_engine(), Settings, Segments, Table, Global.world_binary_standalone ) };
+    if( ( false == reason.empty() ) && ( true == Cache.terrainblocks ) ) {
+        // recorded where world.terrain gave way to an included SBT file (include_binary_terrain()): no cache of the shapes goes with it,
+        // and the load went on as without the key, with the default binary terrain file where there is one
+        auto sbtsettings { Settings };
+        sbtsettings.includedSbt = true;
+        sbtsettings.binary_terrain = Cache.classicterrain;
+        if( world_logic_cache::read_split( Cache.file, cache_folder( Cache.file ), state_serializer::logic_cache_engine(), sbtsettings, Segments, Table, Global.world_binary_standalone ).empty() ) {
+            Settings = std::move( sbtsettings );
+            reason.clear();
+        }
+    }
+    else if( ( true == reason.empty() ) && ( true == Cache.terrainblocks ) ) {
+        // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
+        if( auto const shapesreason { openShapeCache( Cache.scenariofile, false == Settings.trainset_overrides.empty(), shapeCacheEngine( state_serializer::logic_cache_engine() ), logicSource( Cache.file ), Shapes ) }; false == shapesreason.empty() ) {
+            reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
+        }
+    }
+    return reason;
+}
+
 } // namespace
 
 // the state of a scenery load: from the files, or with world.binary from the tape of the logic cache while it's current, recording
@@ -1723,24 +1773,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         WriteLog( "Logic cache built: the scenery is read from its files and recorded (--build-caches)" );
     }
     else {
-        reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table, Global.world_binary_standalone );
-        if( ( false == reason.empty() ) && ( true == Terrainblocks ) ) {
-            // recorded where world.terrain gave way to an included SBT file (include_binary_terrain()): no cache of the shapes goes with it,
-            // and the load went on as without the key, with the default binary terrain file where there is one
-            auto sbtsettings { settings };
-            sbtsettings.includedSbt = true;
-            sbtsettings.binary_terrain = Classicterrain;
-            if( world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), sbtsettings, segments, table, Global.world_binary_standalone ).empty() ) {
-                settings = std::move( sbtsettings );
-                reason.clear();
-            }
-        }
-        else if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
-            // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
-            if( auto const shapesreason { openShapeCache( Scenariofile, false == settings.trainset_overrides.empty(), shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
-                reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
-            }
-        }
+        reason = read_logic_cache( { Scenariofile, cachefile, Terrainblocks, Classicterrain }, settings, segments, table, shapes );
     }
     if( false == Global.test.build_caches && true == reason.empty() ) {
         WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({}); read and checked in {:.2f} s", cachefile, segments_text( segments ),
@@ -1870,6 +1903,23 @@ prepare_shapes( deserializer_state &State, bool const Onplanet, bool const Class
 	}
 }
 
+// starts reading what the load of the scenario needs ahead of it
+void
+read_ahead( std::string const &Scenariofile ) {
+
+    // the files the last load of the scenario opened, opened ahead of this one; noted from here on, so that the list has the scenario file
+    // and what the threads of the text models read too
+    if( true == Global.file_open_ahead ) {
+        if( auto const list { files_opened_ahead::ListFile( Scenariofile ) }; false == list.empty() ) {
+            files_opened_ahead::Begin( list );
+        }
+    }
+    // the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
+    if( Global.modelsAsyncLoad ) {
+        text_models_ahead::Start( Scenariofile );
+    }
+}
+
 } // namespace
 
 std::shared_ptr<deserializer_state>
@@ -1949,17 +1999,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
         openMapStore( Scenariofile );
     }
-	// the files the last load of the scenario opened, opened ahead of this one; noted from here on, so that the list has the scenario file
-	// and what the threads of the text models read too
-	if( true == Global.file_open_ahead ) {
-		if( auto const list { files_opened_ahead::ListFile( Scenariofile ) }; false == list.empty() ) {
-			files_opened_ahead::Begin( list );
-		}
-	}
-	// the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
-	if( Global.modelsAsyncLoad ) {
-		text_models_ahead::Start( Scenariofile );
-	}
+    read_ahead( Scenariofile );
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain, worldsource ) };
     if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
         // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the load goes as
@@ -5362,6 +5402,69 @@ clear_first_event( scene::scratch_data::trainset_data &Trainset, TTrack const &P
     }
 }
 
+// the entry of a vehicle as it's read, up to the load
+struct vehicle_words {
+    std::string datafolder;
+    std::string skinfile;
+    std::string mmdfile;
+    std::string pathname;
+    double offset { 0.0 };
+    std::string drivertype;
+    float velocity { 0.f };
+    int coupling { 0 };
+    std::string params; // of the coupling
+    int loadcount { 0 };
+    std::string loadtype;
+    bool ended { false }; // the end of the entry, read already in place of the type of the load: the input isn't skipped to the next one
+};
+
+// reads the entry of a vehicle, what the trainset gives for all of its vehicles taken from it
+vehicle_words
+vehicle_words_of( cParser &Input, scene::scratch_data::trainset_data const &Trainset ) {
+
+    vehicle_words words;
+    // basic attributes
+    words.datafolder = Input.getToken<std::string>();
+    words.skinfile = Input.getToken<std::string>();
+    words.mmdfile = Input.getToken<std::string>();
+    replace_slashes( words.datafolder );
+    replace_slashes( words.skinfile );
+    replace_slashes( words.mmdfile );
+    words.pathname = Trainset.is_open ? Trainset.track : Input.getToken<std::string>();
+    words.offset = Input.getToken<double>( false );
+    words.drivertype = Input.getToken<std::string>();
+    auto const couplingdata { Trainset.is_open ? Input.getToken<std::string>() : std::string { "3" } };
+    words.velocity = Trainset.is_open ? Trainset.velocity : Input.getToken<float>( false );
+    // extract coupling type and optional parameters
+    words.coupling = coupling_type( couplingdata, words.offset );
+    if( auto const parameters { couplingdata.find( '.' ) }; parameters != std::string::npos ) {
+        words.params = couplingdata.substr( parameters + 1 );
+    }
+    // load amount and type
+    words.loadcount = Input.getToken<int>( false );
+    if( words.loadcount != 0 ) {
+        words.loadtype = Input.getToken<std::string>();
+    }
+    if( words.loadtype == "enddynamic" ) {
+        // idiotoodporność: ładunek bez podanego typu nie liczy się jako ładunek
+        words.loadcount = 0;
+        words.loadtype.clear();
+        words.ended = true;
+    }
+    return words;
+}
+
+// the coupling of the vehicle, made permanent for the couplers which specify it in their definitions
+int
+permanent_coupling( vehicle_words const &Words, TDynamicObject const &Vehicle ) {
+
+    if( Words.coupling != 0
+     && Vehicle.physics->Couplers[ Words.offset == -1.0 ? VehicleEnd::front : VehicleEnd::rear ].AllowedFlag & Coupling::permanent ) {
+        return ( CouplingSet::FromBits( Words.coupling ) | Coupling::permanent ).Bits();
+    }
+    return Words.coupling;
+}
+
 } // namespace
 
 // the checker of the records of its statement reads the same tokens: readVehicleWords() in world/worldsourcechecks.cpp
@@ -5373,41 +5476,13 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         Scratchpad.trainset = scene::scratch_data::trainset_data();
     }
     auto const inputline { Input.Line() }; // cache in case of errors
-    // basic attributes
-    auto datafolder { Input.getToken<std::string>() };
-    auto skinfile { Input.getToken<std::string>() };
-    auto mmdfile { Input.getToken<std::string>() };
+    auto const words { vehicle_words_of( Input, Scratchpad.trainset ) };
 
-	replace_slashes(datafolder);
-	replace_slashes(skinfile);
-	replace_slashes(mmdfile);
-
-    auto const pathname = Scratchpad.trainset.is_open ? Scratchpad.trainset.track : Input.getToken<std::string>();
-    auto const offset { Input.getToken<double>( false ) };
-    auto const drivertype { Input.getToken<std::string>() };
-    auto const couplingdata = Scratchpad.trainset.is_open ? Input.getToken<std::string>() : "3";
-    auto const velocity = Scratchpad.trainset.is_open ? Scratchpad.trainset.velocity : Input.getToken<float>(false);
-    // extract coupling type and optional parameters
-    auto const couplingdatawithparams = couplingdata.find( '.' );
-    auto coupling { coupling_type( couplingdata, offset ) };
-    auto const params = couplingdatawithparams != std::string::npos ? couplingdata.substr(couplingdatawithparams + 1) : "";
-    // load amount and type
-    auto loadcount { Input.getToken<int>( false ) };
-    auto loadtype = loadcount ? Input.getToken<std::string>() : "";
-    // the end of the entry, read already in place of the type of the load: the input isn't skipped to the next one
-    auto ended { false };
-    if( loadtype == "enddynamic" ) {
-        // idiotoodporność: ładunek bez podanego typu nie liczy się jako ładunek
-        loadcount = 0;
-        loadtype = "";
-        ended = true;
-    }
-
-    auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( pathname );
+    auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( words.pathname );
     if( path == nullptr ) {
 
-        ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in file "{}" (line {}))", Nodedata.name, pathname, Input.Name(), inputline));
-        if( false == ended ) {
+        ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in file "{}" (line {}))", Nodedata.name, words.pathname, Input.Name(), inputline));
+        if( false == words.ended ) {
             skip_until( Input, "enddynamic" );
         }
         return nullptr;
@@ -5419,7 +5494,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         if( true == Scratchpad.trainset.is_open ) {
             ++Scratchpad.trainset.skipped;
         }
-        if( false == ended ) {
+        if( false == words.ended ) {
             skip_until( Input, "enddynamic" );
         }
         return nullptr;
@@ -5427,62 +5502,55 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
 
     auto const reversedset { Scratchpad.trainset.is_open && Scratchpad.trainset.reversed };
     if( false == reversedset ) {
-        clear_first_event( Scratchpad.trainset, *path, velocity );
+        clear_first_event( Scratchpad.trainset, *path, words.velocity );
     }
 
     auto *vehicle = new TDynamicObject();
 
-    auto const gap { offset == -1.0 ? 0.0 : offset };
-    auto const turned { ( offset == -1.0 ) != reversedset };
-    auto const expected { reversedset ? vehicle_length( datafolder, mmdfile ) : 0.0 };
+    auto const gap { words.offset == -1.0 ? 0.0 : words.offset };
+    auto const turned { ( words.offset == -1.0 ) != reversedset };
+    auto const expected { reversedset ? vehicle_length( words.datafolder, words.mmdfile ) : 0.0 };
     auto const length =
         vehicle->Init(
             Nodedata.name,
-            datafolder, skinfile, mmdfile,
+            words.datafolder, words.skinfile, words.mmdfile,
             path,
             reversedset ? Scratchpad.trainset.offset + gap + expected : Scratchpad.trainset.offset - gap,
-            drivertype,
-            velocity,
+            words.drivertype,
+            words.velocity,
             Scratchpad.trainset.name,
-            static_cast<float>( loadcount ), loadtype,
+            static_cast<float>( words.loadcount ), words.loadtype,
             turned,
-            params );
+            words.params );
 
-    if( length != 0.0 && reversedset ) {
-        if( std::abs( length - expected ) > 0.01 ) {
-            vehicle->place_on_track( path, Scratchpad.trainset.offset + gap + length, turned );
-        }
-        Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset + length );
-    }
-    if( length != 0.0 ) { // zero oznacza błąd
-        // przesunięcie dla kolejnego, minus bo idziemy w stronę punktu 1
-        if( false == reversedset ) {
-            Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset - length );
-        }
-        // automatically establish permanent connections for couplers which specify them in their definitions
-        if( coupling != 0
-         && vehicle->physics->Couplers[offset == -1.0 ? VehicleEnd::front : VehicleEnd::rear].AllowedFlag & Coupling::permanent ) {
-            coupling = ( CouplingSet::FromBits( coupling ) | Coupling::permanent ).Bits();
-        }
-        if( true == Scratchpad.trainset.is_open ) {
-            Scratchpad.trainset.vehicles.emplace_back( vehicle );
-            Scratchpad.trainset.couplings.emplace_back( coupling );
-        }
-    }
-    else {
+    if( length == 0.0 ) { // zero oznacza błąd
         if( vehicle->MyTrack != nullptr ) {
             // rare failure case where vehicle with length of 0 is added to the track,
             // treated as error code and consequently deleted, but still remains on the track
             vehicle->MyTrack->RemoveDynamicObject( vehicle );
         }
         delete vehicle;
-        if( false == ended ) {
+        if( false == words.ended ) {
             skip_until( Input, "enddynamic" );
         }
         return nullptr;
     }
+    if( reversedset ) {
+        if( std::abs( length - expected ) > 0.01 ) {
+            vehicle->place_on_track( path, Scratchpad.trainset.offset + gap + length, turned );
+        }
+        Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset + length );
+    }
+    else {
+        // przesunięcie dla kolejnego, minus bo idziemy w stronę punktu 1
+        Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset - length );
+    }
+    if( true == Scratchpad.trainset.is_open ) {
+        Scratchpad.trainset.vehicles.emplace_back( vehicle );
+        Scratchpad.trainset.couplings.emplace_back( permanent_coupling( words, *vehicle ) );
+    }
 
-    if( auto const destination { ended ? std::string { "enddynamic" } : Input.getToken<std::string>() }; destination != "enddynamic" ) {
+    if( auto const destination { words.ended ? std::string { "enddynamic" } : Input.getToken<std::string>() }; destination != "enddynamic" ) {
         // optional vehicle destination parameter
         vehicle->asDestination = Input.getToken<std::string>();
         skip_until( Input, "enddynamic" );
