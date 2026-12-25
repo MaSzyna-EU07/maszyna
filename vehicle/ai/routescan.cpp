@@ -454,6 +454,8 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     if (int(state.lastDirection) * sSpeedTable[iLast].LegacyFlagsValue() < 0) {
         state.lastDirection = -state.lastDirection;
     }
+    // read with the track, before the route was picked, it's the length of the way the last vehicle took
+    state.trackLength = TableTrackLength( state.track );
 }
 
 double TController::curveSpeedLimit( TTrack const &Track ) const {
