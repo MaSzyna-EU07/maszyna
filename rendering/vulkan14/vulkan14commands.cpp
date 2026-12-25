@@ -443,15 +443,15 @@ std::size_t command_stream::add(call_type const Type, std::size_t const Size)
 	return call;
 }
 
-std::size_t command_stream::append(void const *Data, std::size_t const Bytes)
+std::size_t command_stream::append(std::span<std::byte const> const Data)
 {
-	if ((Data == nullptr) || (Bytes == 0))
+	if (Data.empty())
 	{
 		return no_data;
 	}
 	auto const offset{m_data.size()};
-	m_data.resize(offset + ((Bytes + 7) & ~static_cast<std::size_t>(7)));
-	std::memcpy(m_data.data() + offset, Data, Bytes);
+	m_data.resize(offset + ((Data.size() + 7) & ~static_cast<std::size_t>(7)));
+	std::memcpy(m_data.data() + offset, Data.data(), Data.size());
 	return offset;
 }
 
@@ -844,11 +844,11 @@ void command_stream::fill_buffer(VkBuffer const Buffer, VkDeviceSize const Offse
 	work();
 }
 
-void command_stream::update_buffer(VkBuffer const Buffer, VkDeviceSize const Offset, VkDeviceSize const Size, void const *Data)
+void command_stream::update_buffer(VkBuffer const Buffer, VkDeviceSize const Offset, std::span<std::byte const> const Data)
 {
 	auto const call{add(call_update_buffer, sizeof(update_call))};
-	auto const data{append(Data, static_cast<std::size_t>(Size))};
-	payload<update_call>(call) = update_call{Buffer, Offset, Size, data};
+	auto const data{append(Data)};
+	payload<update_call>(call) = update_call{Buffer, Offset, Data.size(), data};
 	close(call);
 	work();
 }
