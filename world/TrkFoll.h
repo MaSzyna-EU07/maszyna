@@ -58,7 +58,7 @@ public:
         return fCurrentDistance; };
     inline glm::dvec3 UnevenBend() const {
         return pCurrentSegment ? pCurrentSegment->uneven_bend( fCurrentDistance ) : glm::dvec3 { 0.0 }; };
-    // TTrack::rail_phase of the point Offset ahead of the axle along the vehicle
+    // TTrack::joint_phase of the point Offset ahead of the axle along the vehicle
     double RailPhase( double const Offset ) const;
     // TTrack::buckle_curvature at the axle, averaged over Base around it
     double BuckleCurvature( double const Base ) const;

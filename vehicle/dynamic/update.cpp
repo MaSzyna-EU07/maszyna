@@ -706,9 +706,11 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
                      && physics->Vel > 0.1 ) {
                         // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
                         auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
+                        // louder over a wider gap between the rails under the axle
+                        auto const gapvolume { axle.atjoints ? ( axle.offset >= 0.0 ? Axle0 : Axle1 ).GetTrack()->joint_clatter() : 1.0 };
                         axle.clatter
                             .pitch( static_cast<float>( frequency ) )
-                            .gain( static_cast<float>( volume ) )
+                            .gain( static_cast<float>( volume * gapvolume ) )
                             .play();
                         applyJointJolt( axleindex );
                     }

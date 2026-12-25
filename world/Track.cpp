@@ -1526,6 +1526,8 @@ void for_each_railed_path( TTrack const &Track, Lay_ const &Lay ) {
 void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
 
     m_drawnrun = {};
+    m_joints.clear();
+    GeometryJoints.clear();
 
     track_rails::forget();
     auto const erase = [ this ]( gfx::geometry_handle const &Chunk ) {
@@ -1574,7 +1576,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     share_joints();
     m_sleepers3d.active = track_sleepers::lays( *this );
-    if( rail_phase( 0.0 ) >= 0.0 ) {
+    if( joint_phase( 0.0 ) >= 0.0 ) {
         m_drawnrun = m_railrun;
     }
     // bake per-instance sleeper transforms now that the owning cell has assigned m_origin.
@@ -1681,6 +1683,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                         else {
                             Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
                         }
+                        cut_rail_joints( vertices, nnumPts, texturelength, eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0, side );
                         if( open ) {
                             cut_faces( vertices, nnumPts, trPrev == nullptr, trNext == nullptr, GeometryCut1 );
                         }

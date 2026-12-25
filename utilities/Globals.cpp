@@ -2772,6 +2772,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> gfx_particles_soft;
         gfx_particles_soft = std::clamp(gfx_particles_soft, 0.f, 4.f);
     }
+    else if (Token == "gfx.railjoints")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_rail_joints;
+    }
     else if (Token == "gfx.catenary.snow")
     {
         Parser.getTokens(1);
@@ -3861,6 +3866,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
     export_as_text( Output, "gfx.catenary.snow", gfx_catenary_snow );
+    export_as_text( Output, "gfx.railjoints", gfx_rail_joints );
     export_as_text( Output, "gfx.catenary.far_supports", gfx_catenary_far_supports );
     export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
     export_as_text( Output, "gfx.catenary.pole_numbers", CatenarySettings.pole_numbers );

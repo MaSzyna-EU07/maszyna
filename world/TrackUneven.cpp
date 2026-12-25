@@ -308,16 +308,41 @@ double TTrack::rail_phase( double const Distance ) {
     if( joint_depth() <= 0.0 || fSoundDistance <= 2.0 * track_uneven::dip_reach ) {
         return -1.0;
     }
+    return run_phase( Distance );
+}
+
+double TTrack::run_phase( double const Distance ) {
+
     if( m_railrun.stamp != s_layoutstamp && false == left_unsettled() ) {
         settle_rail_run();
     }
     return track_uneven::rail_phase( m_railrun.origin + m_railrun.way * Distance, fSoundDistance );
 }
 
+double TTrack::joint_phase( double const Distance ) {
+
+    if( auto const phase { rail_phase( Distance ) }; phase >= 0.0 ) {
+        return phase;
+    }
+    return has_rail_joints() ? run_phase( Distance ) : -1.0;
+}
+
+bool TTrack::same_rail_run( TTrack const &Other ) const {
+
+    if( Other.fSoundDistance != fSoundDistance ) {
+        return false;
+    }
+    // the joints that dip run on by themselves, as they do without the joints drawn
+    if( joint_depth() > 0.0 || Other.joint_depth() > 0.0 ) {
+        return joint_depth() > 0.0 && Other.joint_depth() > 0.0;
+    }
+    return has_rail_joints() && Other.has_rail_joints();
+}
+
 bool TTrack::rail_joints_moved() {
 
     return m_drawnrun.stamp != -1
-        && rail_phase( 0.0 ) >= 0.0
+        && joint_phase( 0.0 ) >= 0.0
         && ( m_railrun.origin != m_drawnrun.origin || m_railrun.way != m_drawnrun.way );
 }
 
@@ -345,7 +370,7 @@ void TTrack::settle_rail_run() {
     // the next track of the run past an end of a track, and which of its ends is joined there
     auto const onward = []( TTrack const &Track, int const End, int &Joined ) -> TTrack * {
         auto *other { End == 0 ? Track.trPrev : Track.trNext };
-        if( other == nullptr || other == &Track || other->joint_depth() <= 0.0 || other->fSoundDistance != Track.fSoundDistance ) {
+        if( other == nullptr || other == &Track || false == Track.same_rail_run( *other ) ) {
             return nullptr;
         }
         Joined = ( End == 0 ? Track.iPrevDirection : Track.iNextDirection ) & 1;
