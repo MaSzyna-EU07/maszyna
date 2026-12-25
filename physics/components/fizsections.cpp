@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -2055,19 +2056,28 @@ TPowerSource physics::Vehicle::LoadFIZ_SourceDecode(std::string const &Source) c
 	return lookup != powersources.end() ? lookup->second : NotDefined;
 }
 
+namespace
+{
+// the kinds of drive by the words of the .fiz. DumbDE is an older word for DieselElectric, whose own word comes first
+constexpr std::array<std::pair<std::string_view, TEngineType>, 9> engineTypes{{{"ElectricSeriesMotor", TEngineType::ElectricSeriesMotor},
+                                                                               {"DieselEngine", TEngineType::DieselEngine},
+                                                                               {"SteamEngine", TEngineType::SteamEngine},
+                                                                               {"WheelsDriven", TEngineType::WheelsDriven},
+                                                                               {"Dumb", TEngineType::Dumb},
+                                                                               {"DieselElectric", TEngineType::DieselElectric},
+                                                                               {"DumbDE", TEngineType::DieselElectric},
+                                                                               {"ElectricInductionMotor", TEngineType::ElectricInductionMotor},
+                                                                               {"Main", TEngineType::Main}}};
+} // namespace
+
 TEngineType physics::Vehicle::LoadFIZ_EngineDecode(std::string const &Engine) const
 {
-	using enum TEngineType;
+	auto const lookup{std::ranges::find(engineTypes, std::string_view{Engine}, &std::pair<std::string_view, TEngineType>::first)};
+	return lookup != engineTypes.end() ? lookup->second : TEngineType::None;
+}
 
-	std::map<std::string, TEngineType, std::less<>> enginetypes{{"ElectricSeriesMotor", ElectricSeriesMotor},
-	                                               {"DieselEngine", DieselEngine},
-	                                               {"SteamEngine", SteamEngine},
-	                                               {"WheelsDriven", WheelsDriven},
-	                                               {"Dumb", Dumb},
-	                                               {"DieselElectric", DieselElectric},
-	                                               {"DumbDE", DieselElectric},
-	                                               {"ElectricInductionMotor", ElectricInductionMotor},
-	                                               {"Main", Main}};
-	auto lookup = enginetypes.find(Engine);
-	return lookup != enginetypes.end() ? lookup->second : None;
+std::string_view EngineTypeName(TEngineType const type)
+{
+	auto const lookup{std::ranges::find(engineTypes, type, &std::pair<std::string_view, TEngineType>::second)};
+	return lookup != engineTypes.end() ? lookup->first : "None";
 }

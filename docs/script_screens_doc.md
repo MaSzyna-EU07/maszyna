@@ -277,13 +277,15 @@ tell which way a vehicle standing within one circuit faces. It gives `nil` at th
 pieces of track without another circuit.
 
 A script reads the consist of a vehicle with `eu07.events.dynobj_getcoupler(vehicle, end)`: for the end `0` (front) or `1`
-(rear) it gives the vehicle touching that end, the end of that vehicle facing it, and what the coupling joins, as the bits
+(rear) it gives the vehicle coupled to that end, the end of that vehicle facing it, and what the coupling joins, as the bits
 of the couplings of the scenery (`1` coupler, `2` brake pipe, `4` control, `8` high voltage, `16` gangway, `32` main
-reservoir pipe, `64` heating, `128` permanent, `256` 24 V, `512` 110 V, `1024` 3x400 V; `0` for vehicles which only
-touch), or `nil` when nothing touches it. Going from coupler to coupler gives the vehicles of the consist in their order.
+reservoir pipe, `64` heating, `128` permanent, `256` 24 V, `512` 110 V, `1024` 3x400 V), or `nil` when nothing is coupled
+to it: vehicles which only touch aren't coupled, nor are those whose coupling broke. Going from coupler to coupler gives the
+vehicles of the consist in their order.
 `dynobj_getlength(vehicle)` gives the length of the vehicle in metres, over the buffers with the adapters of its
 couplers, and `dynobj_getenginetype(vehicle)` the kind of its drive by the word of the `.fiz` (`ElectricSeriesMotor`,
-`DieselEngine`... and `None` for a vehicle without one).
+`DieselEngine`... and `None` for a vehicle without one; `DieselElectric` also for the older word `DumbDE`). The kind of drive
+alone doesn't tell whether the vehicle needs the overhead line: one fed from a battery or a cable has an electric motor too.
 
 `eu07.events.isolated_getlength(name)` gives the length of the isolated circuit of that name in metres: the sum of the lengths of
 the pieces of track in it, e.g. to tell whether a train fits on a station track. It gives `nil` when no track is in that circuit.

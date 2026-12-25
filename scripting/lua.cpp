@@ -458,46 +458,13 @@ int lua::scriptapi_dynobj_getnextisolated(lua_State *L)
 	return 1;
 }
 
-namespace
-{
-
-// the kind of drive by the word of the .fiz (physics::Vehicle::LoadFIZ_EngineDecode()), "None" for a vehicle without one
-std::string_view engineTypeName(TEngineType const type)
-{
-	using enum TEngineType;
-	switch (type)
-	{
-	case Dumb:
-		return "Dumb";
-	case WheelsDriven:
-		return "WheelsDriven";
-	case ElectricSeriesMotor:
-		return "ElectricSeriesMotor";
-	case ElectricInductionMotor:
-		return "ElectricInductionMotor";
-	case DieselEngine:
-		return "DieselEngine";
-	case SteamEngine:
-		return "SteamEngine";
-	case DieselElectric:
-		return "DieselElectric";
-	case Main:
-		return "Main";
-	default:
-		return "None";
-	}
-}
-
-} // namespace
-
 // the length of the vehicle in metres, as the simulator counts it: over the buffers, with the adapters of its couplers
 int lua::scriptapi_dynobj_getlength(lua_State *L)
 {
 	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
 	if (!dyn)
 		return 0;
-	auto const &vehicle{*dyn->physics};
-	lua_pushnumber(L, vehicle.Dim.L + vehicle.Couplers[VehicleEnd::front].adapter_length + vehicle.Couplers[VehicleEnd::rear].adapter_length);
+	lua_pushnumber(L, dyn->GetLength() + dyn->CouplerAdapterLength(VehicleEnd::front) + dyn->CouplerAdapterLength(VehicleEnd::rear));
 	return 1;
 }
 
@@ -507,14 +474,14 @@ int lua::scriptapi_dynobj_getenginetype(lua_State *L)
 	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
 	if (!dyn)
 		return 0;
-	auto const name{engineTypeName(dyn->physics->EngineType)};
+	auto const name{EngineTypeName(dyn->physics->EngineType)};
 	lua_pushlstring(L, name.data(), name.size());
 	return 1;
 }
 
-// what stands at the end of the vehicle (0 front, 1 rear): dynobj_getcoupler(vehicle, end) gives the vehicle touching it, the end
-// of that vehicle facing this one, and what the coupling joins (the bits of the couplings of the scenery, 0 for vehicles which
-// only touch). nil when nothing touches that end
+// what is coupled to the end of the vehicle (0 front, 1 rear): dynobj_getcoupler(vehicle, end) gives the vehicle coupled to it, the
+// end of that vehicle facing this one, and what the coupling joins (the bits of the couplings of the scenery). nil when nothing is
+// coupled to that end, also after the coupling broke: the broken coupler still points at the vehicle torn off, with nothing joined
 int lua::scriptapi_dynobj_getcoupler(lua_State *L)
 {
 	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
@@ -525,7 +492,7 @@ int lua::scriptapi_dynobj_getcoupler(lua_State *L)
 	auto const vehicleEnd{EndOf(static_cast<int>(end))};
 	auto const &coupler{dyn->physics->Couplers[vehicleEnd]};
 	auto *other{dyn->physics->Neighbours[vehicleEnd].vehicle};
-	if (coupler.Connected == nullptr || other == nullptr || other->physics != coupler.Connected)
+	if (coupler.Connected == nullptr || coupler.CouplingFlag.Empty() || other == nullptr || other->physics != coupler.Connected)
 		return 0;
 	lua_sandbox::push_handle(L, lua_sandbox::handle_kind::vehicle, other);
 	lua_pushinteger(L, coupler.ConnectedNr);
