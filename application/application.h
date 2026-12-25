@@ -110,6 +110,8 @@ public:
         hold_quit();
     bool
         is_client() const;
+	// whether the server of the network game keeps refusing this client
+	bool is_refused() const;
 
 private:
 // types
