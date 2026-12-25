@@ -3576,7 +3576,7 @@ class ProfileLayer
 		{
 			auto const &end{joint.track->m_paths[joint.path].points[joint.atend ? segment_data::point::end : segment_data::point::start]};
 			auto const nearest{nearestEnd(*joint.neighbour, end)};
-			if (nearest.distance > kSamePoint || std::abs(nearest.gap) <= 0.001)
+			if (nearest.point == nullptr || nearest.distance > kSamePoint || std::abs(nearest.gap) <= 0.001)
 				continue;
 			std::string reason;
 			bool const closed{joint.neighbour->eType == tt_Normal && editor_track::can_edit_geometry(*joint.neighbour, reason)};

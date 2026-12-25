@@ -1273,8 +1273,7 @@ bool readRoadSurface(RoadReading &reading, std::string_view const token)
 	}
 	if (token == "surfacetype")
 	{
-		auto const type{input.getToken<std::string>()};
-		if (false == road_surface::from_name(type, state.surfacetype))
+		if (auto const type{input.getToken<std::string>()}; false == road_surface::from_name(type, state.surfacetype))
 		{
 			ErrorLog("Bad road: unknown surface type \"" + type + "\" defined for " + reading.label + ", paved is used instead");
 		}
@@ -4710,7 +4709,7 @@ void addStretchLining(Stretch const &stretch, std::vector<world_vertex> &output,
 	for (std::size_t band = 0; band + 1 < lining.profile.size(); ++band)
 	{
 		auto const corner = [side, sign](edge_point const &Point) {
-			return [sign, &Point, side](StretchSection const &Section) {
+			return [sign, Point, side](StretchSection const &Section) {
 				auto const fraction{side == 0 ? Section.fraction : 1.0 - Section.fraction};
 				auto const edge{side == 0 ? Section.offsets.right : Section.offsets.left};
 				return section_corner{edge + sign * (Point.offset + Point.grow * fraction), Point.height + Point.sink * fraction, Point.texture};

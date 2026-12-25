@@ -632,23 +632,24 @@ void send_ai_command(command_data const &Command) {
 
 // the commands to a single vehicle, named by the payload
 void vehicle_command(command_data const &Command) {
+	using enum user_command;
 	auto *vehicle{Vehicles.find(Command.payload)};
 	if (vehicle == nullptr) {
 		return;
 	}
 	switch (Command.command) {
-	case user_command::repaircoupler: {
+	case repaircoupler: {
 		using enum VehicleEnd;
 		vehicle->physics->repair_coupler(EndOf(command_integer(Command.param1).value_or(0)) == rear ? rear : front);
 		break;
 	}
-	case user_command::fillcompressor:
+	case fillcompressor:
 		vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		break;
-	case user_command::dynamicmove:
+	case dynamicmove:
 		vehicle->move_set(Command.param1);
 		break;
-	case user_command::pullalarmchain:
+	case pullalarmchain:
 		vehicle->physics->AlarmChainSwitch(true);
 		break;
 	default:
@@ -658,16 +659,17 @@ void vehicle_command(command_data const &Command) {
 
 // the commands to the weather and the time
 void environment_command(command_data const &Command) {
+	using enum user_command;
 	switch (Command.command) {
-	case user_command::setdatetime:
+	case setdatetime:
 		set_datetime(Command);
 		break;
-	case user_command::setweather:
+	case setweather:
 		Global.fFogEnd = static_cast<float>(Command.param1);
 		Global.Overcast = static_cast<float>(Command.param2);
 		Environment.compute_weather();
 		break;
-	case user_command::settemperature:
+	case settemperature:
 		Global.AirTemperature = static_cast<float>(Command.param1);
 		Global.Overcast = static_cast<float>(Command.param2);
 		Environment.compute_weather();
@@ -694,56 +696,57 @@ void debug_command(command_data const &Command) {
 
 // carries out a command given by a key pressed or held, or by another machine
 void run_command(command_data const &Command) {
+	using enum user_command;
 	switch (Command.command) {
-	case user_command::focuspauseset:
+	case focuspauseset:
 		if( Command.param1 == 1.0 )
 			Global.iPause &= ~4; // odpauzowanie, gdy jest na pierwszym planie
 		else
 			Global.iPause |= 4; // włączenie pauzy, gdy nieaktywy
 		break;
-	case user_command::entervehicle:
+	case entervehicle:
 		enter_vehicle(Command);
 		break;
-	case user_command::queueevent:
+	case queueevent:
 		queue_event(Command);
 		break;
-	case user_command::setlight:
+	case setlight:
 		set_light(Command);
 		break;
-	case user_command::setdatetime:
-	case user_command::setweather:
-	case user_command::settemperature:
+	case setdatetime:
+	case setweather:
+	case settemperature:
 		environment_command(Command);
 		break;
-	case user_command::insertmodel:
+	case insertmodel:
 		insert_model(Command);
 		break;
-	case user_command::deletemodel:
+	case deletemodel:
 		remove_model(Command);
 		break;
-	case user_command::globalradiostop:
+	case globalradiostop:
 		Region->RadioStop( Command.location );
 		break;
-	case user_command::resetconsist:
+	case resetconsist:
 		reset_consist(Command);
 		break;
-	case user_command::repaircoupler:
-	case user_command::fillcompressor:
-	case user_command::dynamicmove:
-	case user_command::pullalarmchain:
+	case repaircoupler:
+	case fillcompressor:
+	case dynamicmove:
+	case pullalarmchain:
 		vehicle_command(Command);
 		break;
-	case user_command::consistteleport:
+	case consistteleport:
 		teleport_consist(Command);
 		break;
-	case user_command::sendaicommand:
+	case sendaicommand:
 		send_ai_command(Command);
 		break;
-	case user_command::snapshotsave:
+	case snapshotsave:
 		if (Command.action == GLFW_PRESS)
 			snapshot::save_now();
 		break;
-	case user_command::quitsimulation:
+	case quitsimulation:
 		// TBD: allow clients to go into offline mode?
 		Application.queue_quit(true);
 		break;

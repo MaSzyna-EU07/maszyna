@@ -952,13 +952,10 @@ void simulation::deer_herd::update(double const Deltatime)
 	if ((Global.deer_interval > 0.0) && (m_travelled >= Global.deer_interval))
 	{
 		m_travelled = 0.0;
-		if (LocalRandom(0.0, 1.0) < Global.deer_chance)
+		if (LocalRandom(0.0, 1.0) < Global.deer_chance && false == spawn_any(*vehicle))
 		{
-			if (false == spawn_any(*vehicle))
-			{
-				// no ground to run over, a switch or a platform there: soon again
-				m_travelled = std::max(0.0, Global.deer_interval - Retrydistance);
-			}
+			// no ground to run over, a switch or a platform there: soon again
+			m_travelled = std::max(0.0, Global.deer_interval - Retrydistance);
 		}
 	}
 	auto const train{vehicle->GetPosition()};

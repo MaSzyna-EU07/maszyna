@@ -1042,6 +1042,16 @@ class Generalizer
 		}
 	}
 
+	// the runs below the one given pushed apart from it; whether any has moved
+	bool pushBelow(std::size_t const Run)
+	{
+		auto changed{false};
+		for (auto const other : below[Run])
+			if (pushApart(result.runs[Run], result.runs[other]))
+				changed = true;
+		return changed;
+	}
+
 	// the rows: by the offsets, then pushed apart away from the axis where a track lies beside another on the same row or beyond
 	void placeRuns()
 	{
@@ -1052,9 +1062,7 @@ class Generalizer
 		{
 			auto changed{false};
 			for (std::size_t a = 0; a < runs.size(); ++a)
-				for (auto const b : below[a])
-					if (pushApart(runs[a], runs[b]))
-						changed = true;
+				changed = pushBelow(a) || changed;
 			if (false == changed)
 				break;
 		}
@@ -2075,8 +2083,7 @@ class SignalPlacer
 		auto const joint{end_of(**outside, 0, jointEnd(station, Line, outside))};
 		found.offset = project(station, joint).y;
 		found.start = project(station, joint).x < middle;
-		auto const along{walkOut(*outside, joint, found.placed)};
-		if (found.placed.track == nullptr && false == found.placed.run.empty() && along > 30.0)
+		if (auto const along{walkOut(*outside, joint, found.placed)}; found.placed.track == nullptr && false == found.placed.run.empty() && along > 30.0)
 			placeByEdge(found.placed);
 		if (found.placed.track != nullptr)
 			entries.push_back(std::move(found));

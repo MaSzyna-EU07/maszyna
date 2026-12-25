@@ -2511,7 +2511,8 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		if (error)
 			return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
 	}
-	if (makeFolders(folder, Package, error); error)
+	makeFolders(folder, Package, error);
+	if (error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
 	std::set<std::filesystem::path> files;
 	if (false == binary && false == put_file(folder / stands_for_file, {standsFor}, files, counts))
