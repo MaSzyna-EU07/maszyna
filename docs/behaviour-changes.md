@@ -100,6 +100,11 @@ existing data.
   on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
   the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
   time, as before. Needs: nothing.
+- **Classic trees placed as models as trees of TreeGenX, `treegenx.classicmodels`** (off by default). `treegenx.classic` turns
+  only the trees of `tree.inc`, `treesmall.inc` and `treebig.inc`; with this key the nodes of `tree.t3d` and `tree_small.t3d`
+  with the texture of a tree are drawn as TreeGenX trees too, as tall as they were. Grass and other plants on these models
+  stay as they are, and so does everything in a scenery opened for editing. Notices: whoever turns it on; a scenery with
+  hundreds of thousands of such trees takes more memory and GPU time. Needs: `treegenx.classicmodels yes` in eu07.ini.
 
 ## AI
 
@@ -351,6 +356,11 @@ existing data.
   the key of `tempomattoggle` works both ways as before. Notices: players in the 36WEa, the only vehicles with that button.
   In a network game every machine needs a build with the command: an older server disconnects the player who presses the
   button, and an older client loses its connection when the command reaches it. Needs: nothing.
+- **A screen of the cab can send every command which has a name**. `aidriverenable`, `modernlightdimmerdecrease`,
+  `modernlightdimmerincrease` and `trainsetmove` were missing among the names the screens (Python, Lua, WebAssembly) and
+  the diagnostic channel know, and only the error log told of it. `none` isn't among them any more, because it is no
+  command. Notices: authors of screens.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -487,6 +497,8 @@ existing data.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
+- **The map, the vehicle list and the vehicle panel show the letters of the names** (of tracks, signals, vehicles and
+  trains); each such letter was a question mark or another sign there. Needs: nothing.
 - **Timetable service flags** (#398): the header row `[ Flagi AI | ... ]` and station entries such as
   `kierownik=nie` change how the AI serves the train; a timetable without them drives as before. Old builds skip the
   header row.

@@ -741,6 +741,10 @@ struct global_settings {
     // no, a tree whose model isn't in models/treegenx/ is left out rather than drawn as its quads. the scenario's own binary terrain
     // file (.sbt) is neither read nor written while it's on
     bool treegenx_classic = false;
+    // treegenx.classicmodels: the classic trees placed as model nodes (tree.t3d, tree_small.t3d with the texture of a tree) are drawn
+    // as trees of TreeGenX too, apart from treegenx.classic as a scenery may have several times more of them. a scenery opened for
+    // editing keeps their models, so that saving a changed one doesn't turn it into another tree
+    bool treegenxClassicModels = false;
     // treegenx.shadowlod: the shadows of the trees of TreeGenX near by are cast by their second level of detail rather than the
     // nearest (trees::shadow_square_distance()): softer, of far fewer triangles. off, by the level the colour pass draws
     bool treegenx_shadowlod = false;
