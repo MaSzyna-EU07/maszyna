@@ -1028,8 +1028,9 @@ void terrain_streamer::walk_chunks(std::vector<chunk_key> const &Centres, int co
 				break;
 			if (m_loading.size() >= max_loading)
 			{
+				// nor is there room for the chunks around the other centres
 				m_settled = false;
-				break;
+				return;
 			}
 			auto const distance{std::sqrt(static_cast<double>(offsetX * offsetX + offsetZ * offsetZ))};
 			ask_chunk({centreX + offsetX, centreZ + offsetZ}, distance);

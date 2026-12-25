@@ -271,6 +271,48 @@ struct pairing
 	std::vector<double> across; // to the sample beside, along the normal of the sample
 };
 
+// the squares of the plan with the samples in them
+using SampleGrid = std::map<std::pair<long, long>, std::vector<std::size_t>>;
+
+std::pair<long, long> cellOf(glm::dvec3 const &Point)
+{
+	return std::make_pair(static_cast<long>(std::floor(Point.x / kCell)), static_cast<long>(std::floor(Point.z / kCell)));
+}
+
+// the sample of the track beside found for a sample of the line, -1 for none
+struct BesideSample
+{
+	int index{-1};
+	double across{0.0};
+	double along{std::numeric_limits<double>::max()};
+};
+
+// takes the one of the samples of a square which is the nearest along the line, if nearer than the one found so far
+void searchCell(std::vector<std::size_t> const &Cell, std::vector<editor_track::route_sample> const &Partner, editor_track::route_sample const &Sample, BesideSample &Best)
+{
+	glm::dvec2 const normal{-Sample.direction.y, Sample.direction.x};
+	for (auto const j : Cell)
+	{
+		auto const offset{plan_of(Partner[j].position) - plan_of(Sample.position)};
+		auto const across{glm::dot(offset, normal)};
+		auto const along{glm::dot(offset, Sample.direction)};
+		if (std::abs(across) < kBetweenLow || std::abs(across) > kBetweenHigh || std::abs(along) >= kStep * 1.5 || std::abs(glm::dot(Sample.direction, Partner[j].direction)) <= 0.97 || std::abs(along) >= Best.along)
+			continue;
+		Best = {static_cast<int>(j), across, std::abs(along)};
+	}
+}
+
+BesideSample sampleBeside(SampleGrid const &Grid, std::vector<editor_track::route_sample> const &Partner, editor_track::route_sample const &Sample)
+{
+	BesideSample best;
+	auto const [cx, cz]{cellOf(Sample.position)};
+	for (auto x = cx - 1; x <= cx + 1; ++x)
+		for (auto z = cz - 1; z <= cz + 1; ++z)
+			if (auto const found{Grid.find({x, z})}; found != Grid.end())
+				searchCell(found->second, Partner, Sample, best);
+	return best;
+}
+
 pairing pair_with(std::vector<editor_track::route_sample> const &Samples, TTrack &Beside, std::vector<std::size_t> const &Vias)
 {
 	pairing result;
@@ -280,34 +322,14 @@ pairing pair_with(std::vector<editor_track::route_sample> const &Samples, TTrack
 	through(result.route, Vias);
 	result.partner = editor_track::sample_route(result.route, kStep);
 	auto const &partner{result.partner};
-	auto const cell = [](glm::dvec3 const &Point) { return std::make_pair(static_cast<long>(std::floor(Point.x / kCell)), static_cast<long>(std::floor(Point.z / kCell))); };
-	std::map<std::pair<long, long>, std::vector<std::size_t>> grid;
+	SampleGrid grid;
 	for (std::size_t j = 0; j < partner.size(); ++j)
-		grid[cell(partner[j].position)].push_back(j);
+		grid[cellOf(partner[j].position)].push_back(j);
 	for (std::size_t i = 0; i < Samples.size(); ++i)
 	{
-		auto const &sample{Samples[i]};
-		glm::dvec2 const normal{-sample.direction.y, sample.direction.x};
-		auto const [cx, cz]{cell(sample.position)};
-		auto best{std::numeric_limits<double>::max()};
-		for (auto x = cx - 1; x <= cx + 1; ++x)
-			for (auto z = cz - 1; z <= cz + 1; ++z)
-			{
-				auto const found{grid.find({x, z})};
-				if (found == grid.end())
-					continue;
-				for (auto const j : found->second)
-				{
-					auto const offset{plan_of(partner[j].position) - plan_of(sample.position)};
-					auto const across{glm::dot(offset, normal)};
-					auto const along{glm::dot(offset, sample.direction)};
-					if (std::abs(across) < kBetweenLow || std::abs(across) > kBetweenHigh || std::abs(along) >= kStep * 1.5 || std::abs(glm::dot(sample.direction, partner[j].direction)) <= 0.97 || std::abs(along) >= best)
-						continue;
-					best = std::abs(along);
-					result.match[i] = static_cast<int>(j);
-					result.across[i] = across;
-				}
-			}
+		auto const beside{sampleBeside(grid, partner, Samples[i])};
+		result.match[i] = beside.index;
+		result.across[i] = beside.across;
 	}
 	return result;
 }

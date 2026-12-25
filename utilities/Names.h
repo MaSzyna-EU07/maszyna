@@ -204,7 +204,7 @@ public:
 			return;
 
 		m_items[lookup->second] = nullptr;
-		// TBD, TODO: remove from m_items?
+		// TBD, GE#708: remove from m_items?
 
 		m_itemmap.erase(lookup);
 	}

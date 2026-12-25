@@ -15,7 +15,7 @@ TTranscripts::AddLine( std::string_view txt, float show, float hide, bool it ) {
 
     if( show == hide ) { return; } // komentarz jest ignorowany
 
-    // TODO: replace the timeangledeg mess with regular time points math
+    // GE#718: replace the timeangledeg mess with regular time points math
     show = static_cast<float>(Global.fTimeAngleDeg + show / 240.0); // jeśli doba to 360, to 1s będzie równe 1/240
     hide = static_cast<float>(Global.fTimeAngleDeg + hide / 240.0);
 
@@ -68,6 +68,16 @@ TTranscripts::Update() {
 
     if( Global.fTimeAngleDeg < fRefreshTime ) { return; } // nie czas jeszcze na zmiany
 
+    TakeToCurrentDay();
+    // remove expired lines, wherever they are: with sounds overlapping a later line can end before an earlier one
+    std::erase_if( aLines, []( TTranscript const &line ) { return line.fHide < Global.fTimeAngleDeg; } );
+    UpdateRefreshTime();
+}
+
+// the times of the lines added before midnight count from the start of the day which came since
+void
+TTranscripts::TakeToCurrentDay() {
+
     for( auto &line : aLines ) {
         // HACK: detect day change
         if( line.fHide - Global.fTimeAngleDeg > 180 ) {
@@ -75,15 +85,14 @@ TTranscripts::Update() {
             line.fHide -= 360;
         }
     }
-    // remove expired lines, wherever they are: with sounds overlapping a later line can end before an earlier one
-    std::erase_if( aLines, []( TTranscript const &line ) { return line.fHide < Global.fTimeAngleDeg; } );
-    UpdateRefreshTime();
 }
 
 // the next refresh comes with the end of the line which ends first
 void
 TTranscripts::UpdateRefreshTime() {
 
+    // a line added after midnight, ahead of the refresh, is compared with those of the day before
+    TakeToCurrentDay();
     fRefreshTime = 360.0f;
     for( auto const &line : aLines ) {
         fRefreshTime = std::min( fRefreshTime, line.fHide );

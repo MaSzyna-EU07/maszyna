@@ -569,7 +569,13 @@ by #409). They stop after 145 m and 141 m.
 `et21_td_shunt_slow_red_signal` and `sm03_td_shunt_slow_red_signal` come up to it at 10 km/h, from 51 m and
 91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
-cylinder fills, and stops after 49 m and 90 m. From 20 km/h and more these locomotives still run past it.
+cylinder fills, and stops after 49 m and 90 m. `eu04_td_shunt_slow_red_signal` is the same from 91 m with an EU04, whose
+cylinder gets 2.8 bar at most and fills slower than the 4 s allowed for an ET21: it stood 1 m past the signal, now the
+time goes with the pressure and it stops after 87 m. From 20 km/h and more these locomotives still run past the signal
+here, as the AI takes some 10 s from the start to get ready; coming up to it over 500 m they stop before it from up to
+40 km/h.
+`sm03_coal_td_shunt_slow_red_signal` has five loaded coal wagons behind the SM03, a train the AI brakes with the train
+brake: it has to stop once, without the longer range, which made it stop after 72 m and creep on.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the
@@ -846,6 +852,10 @@ brake of the Vectron switched on), and `event0` of the track gives the driver `O
 starts up, charges the brake pipe and leaves on time (the stop after 209 s and 1393 m); without the `H`
 the pipe stays below 1 bar and the case ends as a standstill after 300 s.
 
+`eu07_td_two_signals_behind` (fragment `td_signals_behind.scn`, eu07/maszyna#587): a shunting EU07 runs past two shunting
+signals of the opposite direction on one track, the nearer at proceed, the farther at stop and first in the events of the
+track, to a signal at stop. It has to change direction and back; it used to stand there for good.
+
 `eu07_td_leaked_pipe_start` and `sm42_td_leaked_pipe_start` (fragment `td_leaked_pipe.scn`) are an EU07 and an SM42,
 both with the FV4a handle and the LSt valve, with three coaches, standing cold as in `td_cold_timetable.scn`, but the
 order to run as a train comes only at 10:44 (`vars.order_time`), 10 minutes in. Until then nothing feeds the brake
@@ -1003,7 +1013,7 @@ A case with a `snapshot` section checks the simulation snapshots (above) on its 
 physicslog:
 
 ```json
-"snapshot": { "at": 90, "until": 240, "tolerances": { "position": 1.0, "speed": 1.0 } }
+"snapshot": { "at": 90, "until": 240 }
 ```
 
 The runner starts the simulator twice: from the start to `until` seconds, taking snapshots at `at` and at
@@ -1014,8 +1024,8 @@ four files stay in `out/<case>/` (`first`, `reference`, `resaved`, `continued`),
 - `snapshot_round_trip`: the snapshot saved right after loading holds, key for key, the text of the one
   loaded (`round_trip_differences` allows a number of keys to differ),
 - `snapshot_continues`: at `until` the run loaded from the snapshot has every vehicle within
-  `tolerances.position` metres and `tolerances.speed` km/h of the run which went on (defaults 1 and 1;
-  `pipe` and `cylinder` in bar, default 0.1), on the same tracks, coupled the same way, with the same
+  `tolerances.position` metres and `tolerances.speed` km/h of the run which went on (defaults 0.01 and 0.01;
+  `pipe` and `cylinder` in bar, default 0.001; a case with wider ones says why in its description), on the same tracks, coupled the same way, with the same
   memory cells, switches and counts of the isolated sections and the drivers at the same order and timetable
   position. The line of the check gives the measured differences either way.
 
