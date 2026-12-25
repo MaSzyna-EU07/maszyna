@@ -1056,8 +1056,9 @@ existing data.
   of type M ends a tension section. A conductor is drawn through the strings of such a tower, without jumpers. Every span over
   100 m, of the lines already in the sceneries too, is drawn with more points and from farther: its range was counted from its
   middle, so a long one went out of sight beside its pole. The conductors of the high voltage lines aren't listed on the
-  pages nN and SN. Notices: who builds sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it and leave
-  the tower out. Needs: `data/powerline_catalog.txt` of this version.
+  pages nN and SN. Whether a lattice tower bears the conductors isn't checked, as the sources don't give what it bears.
+  Notices: who builds sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it
+  and leave the tower out. Needs: `data/powerline_catalog.txt` of this version.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two

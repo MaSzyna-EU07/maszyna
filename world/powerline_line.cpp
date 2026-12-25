@@ -39,6 +39,10 @@ double constexpr shortestSpan{0.1};
 std::string const endKeyword{"endpowerline"};
 
 // how far apart two points are on the level
+// SpanSamples() (metres)
+double constexpr plainSpan{100.0};
+double constexpr longestDrawn{1000.0};
+
 double levelLength(glm::dvec3 const &Start, glm::dvec3 const &End)
 {
 	return glm::length(glm::dvec2{End.x - Start.x, End.z - Start.z});
@@ -302,6 +306,16 @@ std::vector<double> SpanStresses(LineDefinition const &Line, double const Temper
 		first = i + 1;
 	}
 	return stresses;
+}
+
+int SpanSamples(double const Length, int const Plain)
+{
+	return static_cast<int>(std::ceil(Plain * std::clamp(Length, plainSpan, longestDrawn) / plainSpan));
+}
+
+double SpanReach(double const Length)
+{
+	return 0.5 * (std::max(plainSpan, Length) - plainSpan);
 }
 
 std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start, glm::dvec3 const &End, double const Stress, int const Sides, int const Samples)

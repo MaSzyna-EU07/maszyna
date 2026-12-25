@@ -281,7 +281,18 @@ template <typename Read> void readWindow(Read &Entry, LatticePole &Into)
 bool phasesFitBeam(LatticePole const &Pole)
 {
 	auto const level{std::ranges::all_of(Pole.phases, [](LatticePoint const &Phase) { return Phase.up == 0.0; })};
-	return level && std::ranges::any_of(Pole.phases, [&Pole](LatticePoint const &Phase) { return std::abs(Phase.across) > 2.0 * Pole.armDepth; });
+	auto const reach{std::abs(std::ranges::max(Pole.phases, {}, [](LatticePoint const &Phase) { return std::abs(Phase.across); }).across)};
+	return level && reach > 2.0 * Pole.armDepth && 0.5 * std::max(Pole.window.headOuter, Pole.window.elbowWidth) <= reach;
+}
+
+// m, no tower nor part of one is larger: a size over it is one written in another unit, which would take bars without end
+double constexpr mostTower{500.0};
+
+bool sizesOfTower(LatticePole const &Pole)
+{
+	auto const fits = [](LatticePoint const &Point) { return std::abs(Point.across) <= mostTower && Point.up <= mostTower; };
+	return std::ranges::max({Pole.hang, Pole.base, Pole.waist, Pole.top, Pole.armDepth, Pole.insulator, Pole.spacing}) <= mostTower && std::ranges::all_of(Pole.phases, fits) &&
+	       std::ranges::all_of(Pole.earth, fits);
 }
 
 // the axis a model of its own is hung by, as fit_axis= writes it
@@ -783,9 +794,14 @@ void Catalog::addLattice(Line &Entry)
 		Entry.error(std::format("pole_lattice {}: the bundle is 1 to 3 conductors, the span isn't below 0", pole.info.code));
 		return;
 	}
+	if (false == sizesOfTower(pole))
+	{
+		Entry.error(std::format("pole_lattice {}: a size over {} m", pole.info.code, mostTower));
+		return;
+	}
 	if (pole.shape == LatticeShape::portal && false == phasesFitBeam(pole))
 	{
-		Entry.error(std::format("pole_lattice {}: the phases of a portal hang from its beam, all at its height, the outer ones past twice its depth", pole.info.code));
+		Entry.error(std::format("pole_lattice {}: the phases of a portal hang from its beam, all at its height, the outer ones past twice its depth and not inside its window", pole.info.code));
 		return;
 	}
 	if (pole.insulator >= pole.hang || pole.waist > pole.base)

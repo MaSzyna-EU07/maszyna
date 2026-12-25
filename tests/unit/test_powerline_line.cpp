@@ -102,6 +102,20 @@ TEST_CASE("power line entry: an anchor point is read and written back, after its
 	CHECK(powerline::LineText(line, glm::dvec3{0.0}) == entry);
 }
 
+TEST_CASE("power line spans: one over 100 m is drawn with more points and from farther, a shorter one as before")
+{
+	for (auto const length : {0.0, 50.0, 100.0})
+	{
+		CHECK(powerline::SpanSamples(length, 24) == 24);
+		CHECK(powerline::SpanReach(length) == 0.0);
+	}
+	CHECK(powerline::SpanSamples(450.0, 24) == 108);
+	CHECK(powerline::SpanReach(450.0) == doctest::Approx(175.0));
+	// no more points past 1000 m, but seen from its ends still
+	CHECK(powerline::SpanSamples(5000.0, 24) == 240);
+	CHECK(powerline::SpanReach(5000.0) == doctest::Approx(2450.0));
+}
+
 TEST_CASE("power line spans: one stress in a tension section, that of its ruling span")
 {
 	powerline::LineDefinition line;

@@ -82,6 +82,12 @@ std::vector<double> SpanStresses(LineDefinition const &Line, double Temperature)
 // can't be solved
 std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start, glm::dvec3 const &End, double Stress, int Sides, int Samples);
 
+// a span longer than 100 m (one of a high voltage line) is drawn with as many times more points as it's longer than that, up to
+// 1000 m (a line may be written with its poles kilometres apart). Plain: the points of a span up to 100 m
+int SpanSamples(double Length, int Plain);
+// m, and from as much farther from its middle, where the distance to it is counted from, as its ends are than those of 100 m
+double SpanReach(double Length);
+
 // whether the segments A-B and C-D cross in plan (x and z), their ends included; running alongside isn't crossing
 bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D);
 

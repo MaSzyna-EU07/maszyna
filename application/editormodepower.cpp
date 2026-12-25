@@ -861,8 +861,14 @@ void power_editor::run_to(powerpole_node &Pole)
 {
 	if (false == m_run_poles.empty() && m_run_poles.back() == &Pole)
 		return;
+	auto replaced{false};
 	if (m_run_poles.empty())
+	{
+		auto const chosen{std::pair{m_choice.conductor, m_choice.earth_wire}};
+		auto const same_page{m_page == page::high};
 		take_page_of(Pole);
+		replaced = same_page && m_page == page::high && chosen != std::pair{m_choice.conductor, m_choice.earth_wire};
+	}
 	if (chosen_conductor() == nullptr)
 	{
 		status(STR("The catalogue has no conductors"), true);
@@ -888,7 +894,7 @@ void power_editor::run_to(powerpole_node &Pole)
 	{
 		std::string text{STR("The conductor starts at this pole: click the next one")};
 		if (tower_of(Pole.Definition().spec) != nullptr)
-			text += ". " + format(STR_C("Conductors: %s, earth wires: %s"), chosen_conductor()->info.code.c_str(), chosen_conductor(true)->info.code.c_str());
+			text += ". " + format(replaced ? STR_C("Those of this tower instead of the ones chosen: %s, earth wires: %s") : STR_C("Conductors: %s, earth wires: %s"), chosen_conductor()->info.code.c_str(), chosen_conductor(true)->info.code.c_str());
 		status(text);
 		return;
 	}
@@ -1853,7 +1859,10 @@ void power_editor::render_wire_options()
 		if (m_page != page::high)
 			listed.flip();
 		code_combo("##powerconductor", codes_of(catalogue.Conductors()), m_choice.conductor, listed, weak);
-		item_tooltip("The conductor of the catalogue: AsXSn, the insulated bundle of the low voltage lines (cores x section in mm2), or AFL, the bare steel-aluminium conductor. In red: the pole above can't start or end a line of it");
+		if (m_page == page::high)
+			item_tooltip("The conductor of the phases: AFL, the bare steel-aluminium one. Whether the tower bears it isn't checked, the sources of the catalogue don't give what the towers bear");
+		else
+			item_tooltip("The conductor of the catalogue: AsXSn, the insulated bundle of the low voltage lines (cores x section in mm2), or AFL, the bare steel-aluminium conductor. In red: the pole above can't start or end a line of it");
 		if (auto const *wire{chosen_conductor()}; wire != nullptr)
 		{
 			field_row("Diameter##powerdiameter");

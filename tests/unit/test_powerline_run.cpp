@@ -7,6 +7,7 @@
 #include "world/powerline_run.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -106,6 +107,12 @@ TEST_CASE("power line run: the height over the ground by the voltage, the kind o
 	CHECK(powerline::GroundClearance(catalogue, bare, catalogue.FindLattice("H52-P-26,5")) == doctest::Approx(6.47));
 	CHECK(powerline::GroundClearance(catalogue, bare, catalogue.FindLattice("Y52-P-29")) == doctest::Approx(7.67));
 	CHECK(powerline::GroundClearance({}, bare, nullptr) == doctest::Approx(5.0));
+	// without the heights of the catalogue the rule they follow, to the centimetre they're rounded up to
+	for (auto const *code : {"B2-P-14", "H52-P-26,5", "Y52-P-29"})
+	{
+		auto const *const tower{catalogue.FindLattice(code)};
+		CHECK(std::abs(powerline::GroundClearance({}, bare, tower) - powerline::GroundClearance(catalogue, bare, tower)) < 0.01);
+	}
 }
 
 TEST_CASE("power line run: a suspension tower is told of at the ends and the turns of a line, where there are tension towers")

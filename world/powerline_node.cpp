@@ -19,7 +19,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_pole.h"
 
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <sstream>
 
@@ -37,11 +36,6 @@ double constexpr farRange{1500.0};
 // points of the catenary along a span
 int constexpr nearSamples{24};
 int constexpr farSamples{8};
-// a span longer than this (one of a high voltage line) has as many points more as it's longer, and is drawn from as much
-// farther from its middle, where the distance to it is counted from, as its ends are
-double constexpr plainSpan{100.0};
-// and no more points past this length: a line written with its poles kilometres apart
-double constexpr longestDrawn{1000.0};
 // time between two looks at the loaded chunks of the terrain
 auto constexpr terrainLook{std::chrono::seconds{1}};
 
@@ -148,14 +142,13 @@ void powerline_node::showSpan(std::size_t const Index, double const Stress)
 		place.frame = placement->frame(place.local);
 		place.placed = true;
 	}
-	auto const length{std::max(plainSpan, glm::distance(start.position, end.position))};
-	auto const samples = [length](int const Plain) { return static_cast<int>(std::ceil(Plain * std::min(longestDrawn, length) / plainSpan)); };
-	auto const reach{0.5 * (length - plainSpan)};
-	if (auto const nearTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, nearSides, samples(nearSamples))}; false == nearTube.empty())
+	auto const length{glm::distance(start.position, end.position)};
+	auto const reach{powerline::SpanReach(length)};
+	if (auto const nearTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, nearSides, powerline::SpanSamples(length, nearSamples))}; false == nearTube.empty())
 	{
 		shapes.emplace_back(tubeShape(nearTube, place, paint, 0.0, nearRange + reach));
 	}
-	if (auto const farTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, farSides, samples(farSamples))}; false == farTube.empty())
+	if (auto const farTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, farSides, powerline::SpanSamples(length, farSamples))}; false == farTube.empty())
 	{
 		shapes.emplace_back(tubeShape(farTube, place, paint, nearRange + reach, farRange + reach));
 	}

@@ -264,6 +264,11 @@ TEST_CASE("power line catalogue: a broken line of a tower is reported and left o
 	CHECK(errors(portal("-7:0/0:0/7:0")) == 0);
 	CHECK(errors(portal("-7:0/0:3/7:0")) == 1);
 	CHECK(errors(portal("-1:0/0:0/1:0")) == 1);
+	// nor is its window (6 m) wider than the beam
+	CHECK(errors(portal("-2.9:0/0:0/2.9:0")) == 1);
+	// a size in millimetres
+	CHECK(errors(mastLine("hang", "14000")) == 1);
+	CHECK(errors(mastLine("phases", "-3000:0/3000:0/3000:3600")) == 1);
 }
 
 TEST_CASE("power line catalogue: a tower naming a conductor that isn't there is reported")

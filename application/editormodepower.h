@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// The power lines of the editor (energetyka, Ctrl+Shift+F7): its state and workings. The editor (editormode.h) holds it behind a
+// The power lines of the editor (energetyka, F8): its state and workings. The editor (editormode.h) holds it behind a
 // pointer and calls it through a few fixed hooks, as it does the catenary, so a change here rebuilds only
 // editormodepower.cpp. The tool is a friend of editor_mode and reaches the editor through `e`.
 // The field of work has a page for each voltage, whose poles and conductors are those of the catalogue
@@ -182,7 +182,6 @@ struct power_editor
 	//   powerdump                 the entry of the selected pole in the log
 	// false when the command isn't one of them
 	bool selftest(std::string const &Command, std::istringstream &Words);
-
 
   private:
 	mutable std::string m_status; // the last status told, for the self-test. NOSONAR: told and read on the UI thread only

@@ -114,6 +114,8 @@ double GroundClearance(Catalog const &Catalogue, Conductor const &Wire, LatticeP
 {
 	if (Tower != nullptr)
 	{
+		// a voltage the catalogue has no height for: 5 m and the voltage (kV) / 150, the rule of PN-E-05100-1 its heights for
+		// 110, 220 and 400 kV follow
 		return Catalogue.ClearanceHeight(std::format("ground_{}", Tower->voltage)).value_or(defaultClearance + Tower->voltage / 150.0);
 	}
 	auto const low{Catalogue.ClearanceHeight("ground_lv").value_or(defaultClearance)};

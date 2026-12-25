@@ -25323,19 +25323,25 @@ msgid "Deleted; Ctrl+Z brings it back"
 msgstr "Usunięto; Ctrl+Z przywraca"
 
 msgid "SN: select"
-msgstr "SN: zaznaczanie"
+msgstr "SN: wybór"
 
 msgid "SN: the next pole"
 msgstr "SN: następny słup"
 
 msgid "WN: select"
-msgstr "WN: zaznaczanie"
+msgstr "WN: wybór"
 
 msgid "The line goes over the catenary: the distance between their wires isn't checked"
 msgstr "Linia przechodzi nad siecią trakcyjną: odległość między ich przewodami nie jest sprawdzana"
 
 msgid "The last tower only holds the conductors up: a line ends at a tension tower (type M)"
 msgstr "Ostatni słup tylko podtrzymuje przewody: linia kończy się na słupie mocnym (typ M)"
+
+msgid "Those of this tower instead of the ones chosen: %s, earth wires: %s"
+msgstr "Zamiast wybranych przewody tego słupa: %s, odgromowe: %s"
+
+msgid "The conductor of the phases: AFL, the bare steel-aluminium one. Whether the tower bears it isn't checked, the sources of the catalogue don't give what the towers bear"
+msgstr "Przewód fazowy: AFL, goły stalowo-aluminiowy. Edytor nie sprawdza, czy słup go utrzyma, bo źródła katalogu nie podają wytrzymałości słupów kratowych"
 
 msgid "Conductors: %s, earth wires: %s"
 msgstr "Przewody: %s, odgromowe: %s"
@@ -25358,17 +25364,20 @@ msgstr "SN: przewód"
 msgid "WN: the conductors"
 msgstr "WN: przewody"
 
-msgid "Tower"
-msgstr "Słup kratowy"
+msgid "Tower##powertowercode"
+msgstr "Słup kratowy##powertowercode"
 
-msgid "Voltage"
-msgstr "Napięcie"
+msgid "Voltage##powertowervoltage"
+msgstr "Napięcie##powertowervoltage"
 
-msgid "Designed span"
-msgstr "Przęsło nominalne"
+msgid "Height##powertowerheight"
+msgstr "Wysokość##powertowerheight"
 
-msgid "Earth wire"
-msgstr "Przewód odgromowy"
+msgid "Designed span##powertowerspan"
+msgstr "Przęsło nominalne##powertowerspan"
+
+msgid "Earth wire##powerearthwire"
+msgstr "Przewód odgromowy##powerearthwire"
 
 msgid "The conductor over the phases, on the top of the towers, which takes the lightning"
 msgstr "Przewód nad fazami, na szczycie słupów, który przejmuje pioruny"
