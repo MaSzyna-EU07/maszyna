@@ -213,8 +213,7 @@ bool readVehicleWords(cParser &parser, bool const inTrainset) {
 		static_cast<void>(parser.getToken<std::string>());
 	else
 		static_cast<void>(parser.getToken<float>(false));
-	auto const loadcount{parser.getToken<int>(false)};
-	if (loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
+	if (auto const loadcount{parser.getToken<int>(false)}; loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
 		return true;
 	if (parser.getToken<std::string>() == "enddynamic")
 		return true;
@@ -243,12 +242,13 @@ bool readTrainset(cParser &parser) {
 	double offset{0.};
 	float velocity{0.f};
 	parser >> name >> track >> offset >> velocity;
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "endtrainset")
 			return atEnd(parser);
-		auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"};
-		if (false == read)
+		if (auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"}; false == read)
 			return false;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -336,8 +336,7 @@ struct ModelOptions {
 // which Load() calls too)
 bool readModel(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"model"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"model"}))
 		return false;
 	glm::dvec3 location;
 	glm::vec3 rotation;
@@ -351,13 +350,11 @@ bool readModel(cParser &parser) {
 // (scene::node_words, which import_from() calls too)
 bool readShape(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
 		return false;
-	auto token{parser.getToken<std::string>()};
-	if (token == "material") {
+	if (auto token{parser.getToken<std::string>()}; token == "material") {
 		glm::vec4 colour;
-		scene::node_words::ReadMaterial(parser, token, [&colour](std::string const &word) {
+		scene::node_words::ReadMaterial(parser, token, [&colour](std::string_view const word) {
 			return word == "ambient:" || word == "diffuse:" || word == "specular:" ? &colour : nullptr;
 		});
 	}
@@ -368,8 +365,7 @@ bool readShape(cParser &parser) {
 // (scene::node_words, which import_from() calls too)
 bool readLines(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
 		return false;
 	glm::vec4 colour;
 	float width{0.f};
@@ -381,8 +377,7 @@ bool readLines(cParser &parser) {
 // (a block or a random set of files isn't checked), and the words up to endsound
 bool readSound(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"sound"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"sound"}))
 		return false;
 	glm::dvec3 location;
 	parser.getTokens(3);
@@ -405,8 +400,7 @@ bool readSound(cParser &parser) {
 // word of its own
 bool readLauncher(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"eventlauncher"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"eventlauncher"}))
 		return false;
 	glm::dvec3 location;
 	parser.getTokens(3);
@@ -477,8 +471,8 @@ bool readCatenary(cParser &parser) {
 	scene::node_data nodedata;
 	parser.getTokens(4);
 	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
-	constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
-	if (std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
+	if (constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
+	    std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
 		return false;
 	auto const closing{std::format("end{}", nodedata.type)};
 	for (auto token{parser.getToken<std::string>(false)}; false == token.empty(); token = parser.getToken<std::string>(false)) {

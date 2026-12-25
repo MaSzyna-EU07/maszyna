@@ -27,8 +27,7 @@ bool deviceName(std::string_view part) {
 	part = part.substr(0, part.find_last_not_of(' ') + 1);
 	std::string name{part};
 	std::ranges::transform(name, name.begin(), [](char const letter) { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter; });
-	static constexpr std::array<std::string_view, 6> devices{"con", "prn", "aux", "nul", "conin$", "conout$"};
-	if (std::ranges::find(devices, name) != devices.end())
+	if (constexpr std::array<std::string_view, 6> devices{"con", "prn", "aux", "nul", "conin$", "conout$"}; std::ranges::find(devices, name) != devices.end())
 		return true;
 	return name.size() == 4 && (name.starts_with("com") || name.starts_with("lpt")) && name.back() >= '0' && name.back() <= '9';
 }
@@ -80,8 +79,7 @@ bool Local(std::string_view name) {
 	if (name.empty() || OnNetwork(name))
 		return false;
 	// the drive; what goes on after it from its root, or from the folder the program has on it, holds no other
-	auto const letter{static_cast<char>(name.front() | 0x20)};
-	if (name.size() > 2 && letter >= 'a' && letter <= 'z' && name[1] == ':')
+	if (auto const letter{static_cast<char>(name.front() | 0x20)}; name.size() > 2 && letter >= 'a' && letter <= 'z' && name[1] == ':')
 		name.remove_prefix(2);
 	if (OnNetwork(name))
 		return false;

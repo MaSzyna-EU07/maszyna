@@ -26,9 +26,9 @@ size_t utf8_char_count(const std::string& str)
 	size_t count = 0;
 	for (size_t i = 0; i < str.length(); )
 	{
-		if (unsigned char c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
+		if (auto const c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
 		{
-			// 1-byte character (ASCII)
+			// ASCII, one byte
 			i += 1;
 		}
 		else if ((c & 0xE0) == 0xC0)
@@ -66,6 +66,90 @@ scenarioloader_ui::scenarioloader_ui()
 }
 
 
+namespace {
+
+// byte position corresponding to character count
+size_t byte_pos_for_char_count(std::string const &Text, size_t const Characters)
+{
+	size_t byte_pos = 0;
+	size_t current_chars = 0;
+	for (size_t pos = 0; pos < Text.length() && current_chars < Characters; )
+	{
+		if (auto const c = static_cast<unsigned char>(Text[pos]); (c & 0x80) == 0x00)
+		{
+			pos += 1;
+		}
+		else if ((c & 0xE0) == 0xC0)
+		{
+			pos += 2;
+		}
+		else if ((c & 0xF0) == 0xE0)
+		{
+			pos += 3;
+		}
+		else if ((c & 0xF8) == 0xF0)
+		{
+			pos += 4;
+		}
+		else
+		{
+			pos += 1;
+		}
+		current_chars++;
+		byte_pos = pos;
+	}
+	return byte_pos;
+}
+
+// UTF-8 safe find space within character limit
+size_t space_before_char_count(std::string const &Text, size_t const Characters)
+{
+	size_t const byte_limit = byte_pos_for_char_count(Text, Characters);
+	size_t const search_limit = std::min(Text.length(), byte_limit);
+
+	// Search backwards for a space that's not in the middle of a UTF-8 sequence
+	for (auto idx = static_cast<int>(search_limit); idx >= 0; idx--) {
+		// Check if this position is a valid place to split (not in middle of UTF-8 char)
+		// A UTF-8 continuation byte has the form 10xxxxxx (0x80-0xBF)
+		if (idx > 0 && (static_cast<unsigned char>(Text[idx - 1]) & 0xC0) != 0x80 && Text[idx - 1] == ' ') {
+			// The character before it is a space
+			return idx - 1;  // Position of the space
+		}
+	}
+	return std::string::npos;  // No suitable space found
+}
+
+// divides the text into lines of so many characters at most, at the spaces where it can
+std::vector<std::string> wrap_text(std::string Text, size_t const Characters)
+{
+	std::vector<std::string> lines;
+	// Use character count for proper UTF-8 text wrapping
+	while (utf8_char_count(Text) > Characters)
+	{
+		size_t split_pos = space_before_char_count(Text, Characters);
+		if (split_pos == std::string::npos)
+		{
+			// No space found, split at max character count
+			split_pos = byte_pos_for_char_count(Text, Characters);
+		}
+		lines.push_back(Text.substr(0, split_pos));
+		Text = Text.substr(split_pos);
+		// Skip leading whitespace in the next line
+		while (!Text.empty() && Text[0] == ' ')
+		{
+			Text = Text.substr(1);
+		}
+	}
+
+	// if the text is not empty add this as last line
+	if (!Text.empty())
+		lines.push_back(Text);
+
+	return lines;
+}
+
+} // namespace
+
 std::vector<std::string> scenarioloader_ui::get_random_trivia()
 {
 	WriteLog("Loading random trivia...");
@@ -90,7 +174,7 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 	// select random
 	int i = RandomInt(0, static_cast<int>(triviaData.size()) - 1);
-	std::string triviaStr = triviaData[i]["text"];
+	std::string const triviaStr = triviaData[i]["text"];
 	std::string background = triviaData[i]["background"];
 	if (triviaData[i].contains("scenery"))
 		sceneryName = triviaData[i]["scenery"];
@@ -103,79 +187,7 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 		max_line_length = 60;  // Reduced for Chinese
 	}
 
-	// Find byte position corresponding to character count
-	auto get_byte_pos_for_char_count = [&](const std::string& str, size_t char_count) -> size_t {
-		size_t byte_pos = 0;
-		size_t current_chars = 0;
-		for (size_t i = 0; i < str.length() && current_chars < char_count; )
-		{
-			auto c = static_cast<unsigned char>(str[i]);
-			if ((c & 0x80) == 0x00)
-			{
-				i += 1;
-			}
-			else if ((c & 0xE0) == 0xC0)
-			{
-				i += 2;
-			}
-			else if ((c & 0xF0) == 0xE0)
-			{
-				i += 3;
-			}
-			else if ((c & 0xF8) == 0xF0)
-			{
-				i += 4;
-			}
-			else
-			{
-				i += 1;
-			}
-			current_chars++;
-			byte_pos = i;
-		}
-		return byte_pos;
-	};
-
-	// UTF-8 safe find space within character limit
-	auto find_space_before_char_count = [&](const std::string& str, size_t max_chars) -> size_t {
-		size_t byte_limit = get_byte_pos_for_char_count(str, max_chars);
-		size_t search_limit = std::min(str.length(), byte_limit);
-
-		// Search backwards for a space that's not in the middle of a UTF-8 sequence
-		for (int idx = static_cast<int>(search_limit); idx >= 0; idx--) {
-			// Check if this position is a valid place to split (not in middle of UTF-8 char)
-			// A UTF-8 continuation byte has the form 10xxxxxx (0x80-0xBF)
-			if (idx == 0 || (static_cast<unsigned char>(str[idx - 1]) & 0xC0) != 0x80) {
-				// This is the start of a character (or beginning of string), check if it's a space
-				if (idx > 0 && str[idx - 1] == ' ') {
-					return idx - 1;  // Position of the space
-				}
-			}
-		}
-		return std::string::npos;  // No suitable space found
-	};
-
-	// Use character count for proper UTF-8 text wrapping
-	while (utf8_char_count(triviaStr) > static_cast<size_t>(max_line_length))
-	{
-		size_t split_pos = find_space_before_char_count(triviaStr, static_cast<size_t>(max_line_length));
-		if (split_pos == std::string::npos)
-		{
-			// No space found, split at max character count
-			split_pos = get_byte_pos_for_char_count(triviaStr, static_cast<size_t>(max_line_length));
-		}
-		trivia.push_back(triviaStr.substr(0, split_pos));
-		triviaStr = triviaStr.substr(split_pos);
-		// Skip leading whitespace in the next line
-		while (!triviaStr.empty() && triviaStr[0] == ' ')
-		{
-			triviaStr = triviaStr.substr(1);
-		}
-	}
-
-	// if triviaStr is not empty add this as last line
-	if (!triviaStr.empty())
-		trivia.push_back(triviaStr);
+	trivia = wrap_text(triviaStr, static_cast<size_t>(max_line_length));
 
 	// now override background if trivia is set
 	if (!trivia.empty())
@@ -188,15 +200,15 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 void scenarioloader_ui::render_()
 {
-	// For some reason, ImGui windows have some padding. Offset it.
-	// TODO: Find out a way to exactly adjust the position.
-	constexpr int padding = 12;
 	ImVec2 screen_size(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y));
-	ImGui::SetNextWindowPos(ImVec2(-padding, -padding));
-	ImGui::SetNextWindowSize(ImVec2(static_cast<float>(Global.window_size.x + padding * 2), static_cast<float>(Global.window_size.y + padding * 2)));
-	// it reaches past the edges of the main window, which would make it a window of its own with the panels able to leave the main one
+	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+	ImGui::SetNextWindowSize(screen_size);
+	// kept in the main window, with the panels able to leave it as well
 	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
+	// with a border the picture would be clipped short of the edges of the screen
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 	ImGui::Begin("Neo Loading Screen", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground);
+	ImGui::PopStyleVar();
 	ImDrawList* draw_list = ImGui::GetWindowDrawList();
 	ImGui::PushFont(font_loading);
 	ImGui::SetWindowFontScale(1);
@@ -214,7 +226,7 @@ void scenarioloader_ui::render_()
 
 	// Loading icon
 	deferred_image *img = &m_loading_wheel_frames[38];
-	const auto loading_tex = img->get();
+	img->get(); // loads the texture on first use, its size is known from then on
 	const auto loading_size = glm::vec2(img->size()) * glm::vec2(scale);
 
 	ImVec2 icon_pos(margin_left_icon, screen_size.y - margin_bottom_loading - loading_size.y);
@@ -229,12 +241,11 @@ void scenarioloader_ui::render_()
 	                icon_center_y - text_size.y * 0.5f);
 
 	// Draw
-	//draw_list->AddImage(reinterpret_cast<ImTextureID>(loading_tex), icon_pos, ImVec2(icon_pos.x + loading_size.x, icon_pos.y + loading_size.y), ImVec2(0, 0), ImVec2(1, 1));
 	draw_list->AddText(text_pos, IM_COL32_WHITE, m_progresstext.c_str());
 
 	// Trivia 
 	// draw only if we have any trivia loaded
-	if (m_trivia.size() > 0)
+	if (!m_trivia.empty())
 	{
 		const float margin_right = 80.0f * scale;
 		const float margin_bottom = 80.0f * scale;
@@ -274,8 +285,8 @@ void scenarioloader_ui::render_()
 		{
 			const std::string &line = m_trivia[i];
 			ImVec2 lineSize = ImGui::CalcTextSize(line.c_str());
-			ImVec2 text_pos(block_left + (max_width - lineSize.x) * 0.5f, block_top + header_size.y + header_gap + static_cast<float>(i) * line_spacing);
-			draw_list->AddText(text_pos, IM_COL32_WHITE, line.c_str());
+			ImVec2 line_pos(block_left + (max_width - lineSize.x) * 0.5f, block_top + header_size.y + header_gap + static_cast<float>(i) * line_spacing);
+			draw_list->AddText(line_pos, IM_COL32_WHITE, line.c_str());
 		}
 	}
 
@@ -284,8 +295,8 @@ void scenarioloader_ui::render_()
 	if (!sceneryName.empty())
 	{
 		ImVec2 nameSize = ImGui::CalcTextSize(sceneryName.c_str());
-		auto text_pos = ImVec2(screen_size.x - 16 * scale - nameSize.x, 16 * scale);
-		draw_list->AddText(text_pos, IM_COL32_WHITE, sceneryName.c_str());
+		auto name_pos = ImVec2(screen_size.x - 16 * scale - nameSize.x, 16 * scale);
+		draw_list->AddText(name_pos, IM_COL32_WHITE, sceneryName.c_str());
 	}
 
 	render_notice(draw_list, scale, font_scale_mult);
@@ -328,7 +339,7 @@ void scenarioloader_ui::generate_gradient_tex()
 			image_data[(y * image_width + x) * 4] = 0;
 			image_data[(y * image_width + x) * 4 + 1] = 0;
 			image_data[(y * image_width + x) * 4 + 2] = 0;
-			image_data[(y * image_width + x) * 4 + 3] = std::clamp(static_cast<int>(pow(static_cast<float>(y) / 1023.f, 0.7) * 255), 0, 255);
+			image_data[(y * image_width + x) * 4 + 3] = static_cast<char>(std::clamp(static_cast<int>(pow(static_cast<float>(y) / 1023.f, 0.7) * 255), 0, 255));
 		}
 
 	// an image of the user interface: the values as they are (not srgb), the nearest texel

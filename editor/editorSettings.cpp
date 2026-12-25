@@ -86,15 +86,19 @@ std::string encoded(std::string const &Text)
 std::string decoded(std::string const &Text)
 {
 	std::string out;
-	for (std::size_t i = 0; i < Text.size(); ++i)
+	std::size_t i{0};
+	while (i < Text.size())
 	{
 		if (Text[i] == '%' && i + 2 < Text.size() && std::isxdigit(static_cast<unsigned char>(Text[i + 1])) && std::isxdigit(static_cast<unsigned char>(Text[i + 2])))
 		{
 			out += static_cast<char>(std::strtoul(Text.substr(i + 1, 2).c_str(), nullptr, 16));
-			i += 2;
+			i += 3;
 		}
 		else
+		{
 			out += Text[i];
+			++i;
+		}
 	}
 	return out;
 }
@@ -312,6 +316,12 @@ bool editorSettings::readTools(std::string_view const Key, std::string const &Va
 		m_terrain_buried_ask = (Value == "1");
 	else if (Key == "track_tools_all")
 		m_track_tools_more = (Value == "1");
+	else if (Key == "turn_step")
+	{
+		auto step{m_turn_step};
+		parse(Value, step);
+		turn_step(step);
+	}
 	else if (Key == "terrain_while_laying")
 		m_terrain_while_laying = (Value == "1");
 	else if (Key == "catenary_view")
@@ -329,6 +339,8 @@ bool editorSettings::readTopView(std::string_view const Key, std::string const &
 		m_top_tracks = Value == "1" ? 0 : 1;
 	else if (Key == "top_tracks")
 		m_top_tracks = std::clamp(std::atoi(Value.c_str()), 0, 2);
+	else if (Key == "context_card")
+		m_context_card = Value == "1";
 	else if (Key == "top_rails")
 		m_top_rails = static_cast<std::uint32_t>(std::strtoul(Value.c_str(), nullptr, 16)) | 0xff000000u;
 	// under a key of its own since the laying goes from point to point unless told otherwise: the fitted heights chosen
@@ -376,11 +388,15 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 	}
 }
 
+void editorSettings::turn_step(float const Degrees)
+{
+	m_turn_step = std::clamp(Degrees, 0.0f, 180.0f);
+}
+
 bool editorSettings::load()
 {
 	const fs::path path = settings_path();
-	std::error_code ec;
-	if (!fs::exists(path, ec))
+	if (std::error_code ec; !fs::exists(path, ec))
 		return false;
 
 	std::ifstream stream(path);
@@ -409,17 +425,19 @@ void editorSettings::writeTools(std::ostream &Stream) const
 	Stream << "terrain_offer " << (m_terrain_offer ? 1 : 0) << "\n";
 	Stream << "terrain_buried_ask " << (m_terrain_buried_ask ? 1 : 0) << "\n";
 	Stream << "track_tools_all " << (m_track_tools_more ? 1 : 0) << "\n";
+	Stream << "turn_step " << m_turn_step << "\n";
 	if (false == m_catenary_view.empty())
 		Stream << "catenary_view " << m_catenary_view << "\n";
 	Stream << "nmt_shallower " << m_nmt_shallower << "\n";
-	for (auto const &brush : m_terrain_brushes)
-		Stream << "terrain_brush_" << brush.first << " " << brush.second.first << ";" << brush.second.second << "\n";
+	for (auto const &[tool, brush] : m_terrain_brushes)
+		Stream << "terrain_brush_" << tool << " " << brush.first << ";" << brush.second << "\n";
 	Stream << "terrain_while_laying " << (m_terrain_while_laying ? 1 : 0) << "\n";
 }
 
 void editorSettings::writeTopView(std::ostream &Stream) const
 {
 	Stream << "top_tracks " << m_top_tracks << "\n";
+	Stream << "context_card " << (m_context_card ? 1 : 0) << "\n";
 	Stream << std::format("top_rails {:x}\n", m_top_rails & 0xffffffu);
 	Stream << "laying_heights " << heightsName(m_heights) << "\n";
 	for (auto const &layer : m_wms_layers)
@@ -429,21 +447,21 @@ void editorSettings::writeTopView(std::ostream &Stream) const
 // the entries kept per scenery
 void editorSettings::writeSceneries(std::ostream &Stream) const
 {
-	for (auto const &origin : m_orthophoto_origins)
-		Stream << origin.first << " " << origin.second.first << ";" << origin.second.second << "\n";
-	for (auto const &offset : m_terrain_model_offsets)
-		Stream << offset.first << " " << offset.second.first << ";" << (offset.second.second ? 1 : 0) << "\n";
-	for (auto const &entry : m_sheets)
+	for (auto const &[scenery, origin] : m_orthophoto_origins)
+		Stream << scenery << " " << origin.first << ";" << origin.second << "\n";
+	for (auto const &[scenery, offset] : m_terrain_model_offsets)
+		Stream << scenery << " " << offset.first << ";" << (offset.second ? 1 : 0) << "\n";
+	for (auto const &[scenery, sheet] : m_sheets)
 	{
-		auto folder = entry.second.folder;
+		auto folder = sheet.folder;
 		std::ranges::replace(folder, ' ', '|');
-		Stream << entry.first << " " << (entry.second.on ? 1 : 0) << ";" << entry.second.correction << ";" << folder << "\n";
+		Stream << scenery << " " << (sheet.on ? 1 : 0) << ";" << sheet.correction << ";" << folder << "\n";
 	}
-	for (auto const &entry : m_catenary_files)
+	for (auto const &[scenery, catenary] : m_catenary_files)
 	{
-		auto file = entry.second;
+		auto file = catenary;
 		std::ranges::replace(file, ' ', '|');
-		Stream << entry.first << " " << file << "\n";
+		Stream << scenery << " " << file << "\n";
 	}
 	for (auto const &rule : m_catenary_muted)
 		Stream << "catenary_muted " << rule << "\n";
@@ -537,7 +555,7 @@ std::string editorSettings::catenary_file(std::string const &Scenery) const
 	return lookup == m_catenary_files.end() ? std::string{} : lookup->second;
 }
 
-void editorSettings::catenary_file(std::string const &Scenery, std::string const &File)
+void editorSettings::catenary_file(std::string const &Scenery, std::string_view const File)
 {
 	auto key = catenary_prefix + Scenery;
 	for (char &c : key)

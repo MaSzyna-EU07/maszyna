@@ -1021,8 +1021,11 @@ TEST_CASE("a record deleted takes its statement whole, and leaves whole the comm
 			// the same but for the blank lines
 			auto const packed{[](std::string whole) {
 				std::erase(whole, '\r');
-				for (auto at{whole.find("\n\n")}; at != std::string::npos; at = whole.find("\n\n"))
+				auto at{whole.find("\n\n")};
+				while (at != std::string::npos) {
 					whole.erase(at, 1);
+					at = whole.find("\n\n");
+				}
 				if (whole.starts_with('\n'))
 					whole.erase(0, 1);
 				return whole;
@@ -1055,6 +1058,7 @@ TEST_CASE("a definition is stored only as the game reads its records: the commen
 		auto body{original};
 		second(body).lead = lead;
 		REQUIRE(package_tool::StoreDefinition(scenery, body, name) == "");
+		// stored as records (version 8), read back as the load reads them
 		CHECK(recordCount(world_source_prefab_records::BodyOf(storedDefinition(scenery, name))) == 2);
 	}
 	auto const stored{std::distance(fs::directory_iterator{scenery / "source" / "prefabs"}, fs::directory_iterator{})};
@@ -1165,6 +1169,7 @@ TEST_CASE("a Polish letter typed into a definition is written as its package has
 				continue;
 			++found;
 			CHECK(definition.declared.front().fallback == std::optional{written});
+			// stored as records (version 8): the text of its records is that of the template
 			CHECK(world_source_prefab_records::TextOf(definition) == bytes);
 			auto shown{world_source_prefab_records::BodyOf(definition)};
 			static_cast<void>(package_tool::ShowBody(shown));

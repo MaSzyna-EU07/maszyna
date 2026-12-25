@@ -85,7 +85,7 @@ std::string shapeMaker( std::string const &Text ) {
 }
 
 // the reason the edit refuses the re-stamp; empty when it doesn't
-std::string editRefusal( SaveEdit const &Edit, TemplateReader const &ReadTemplate ) {
+std::string editRefusal( SaveEdit const &Edit, TemplateReader const ReadTemplate ) {
 
     switch( Edit.kind ) {
         case SaveEditKind::shape: {
@@ -129,7 +129,7 @@ struct Stamp {
 };
 
 // the engine and the source hash of the cache file; nothing when it isn't a cache file of the world format this game reads
-std::optional<Stamp> stampOf( std::string const &File ) {
+std::optional<Stamp> stampOf( std::filesystem::path const &File ) {
 
     std::ifstream input( File, std::ios::binary );
     HeaderBytes header {};
@@ -142,7 +142,7 @@ std::optional<Stamp> stampOf( std::string const &File ) {
 }
 
 // the source hash of the cache file; nothing when it isn't a cache file of the world format this game reads
-std::optional<std::uint64_t> sourceOf( std::string const &File ) {
+std::optional<std::uint64_t> sourceOf( std::filesystem::path const &File ) {
 
     auto const stamp { stampOf( File ) };
     if( false == stamp.has_value() ) { return std::nullopt; }
@@ -150,7 +150,7 @@ std::optional<std::uint64_t> sourceOf( std::string const &File ) {
 }
 
 // writes the source hash into the file where it lies. returns: whether the file took it
-bool writeInPlace( std::string const &File, std::uint64_t const Source ) {
+bool writeInPlace( std::filesystem::path const &File, std::uint64_t const Source ) {
 
     std::fstream file( File, std::ios::in | std::ios::out | std::ios::binary );
     if( false == file.is_open() ) { return false; }
@@ -165,11 +165,11 @@ bool writeInPlace( std::string const &File, std::uint64_t const Source ) {
 
 // copies the file to the output with the source hash in place of the one it holds. the file is closed again when it returns, before the
 // copy replaces it
-void copyStamped( std::string const &File, std::ostream &Output, std::uint64_t const Source ) {
+void copyStamped( std::filesystem::path const &File, std::ostream &Output, std::uint64_t const Source ) {
 
     std::ifstream input( File, std::ios::binary );
     if( false == input.is_open() ) {
-        throw std::ios_base::failure( std::format( "\"{}\" can't be read", File ) );
+        throw std::ios_base::failure( std::format( "\"{}\" can't be read", File.string() ) );
     }
     auto const stamp { stampBytes( Source ) };
     std::vector<char> buffer( 1 << 20 );
@@ -186,20 +186,20 @@ void copyStamped( std::string const &File, std::ostream &Output, std::uint64_t c
         position += count;
     }
     if( false == input.eof() ) {
-        throw std::ios_base::failure( std::format( "\"{}\" can't be read", File ) );
+        throw std::ios_base::failure( std::format( "\"{}\" can't be read", File.string() ) );
     }
 }
 
 // writes a copy of the file with the source hash, which then replaces the file. returns: the empty string on success, the reason of
 // the failure otherwise
-std::string writeCopy( std::string const &File, std::uint64_t const Source ) {
+std::string writeCopy( std::filesystem::path const &File, std::uint64_t const Source ) {
 
-    return region_file::write_through_temporary( File, [ &File, Source ]( std::ostream &Output ) { copyStamped( File, Output, Source ); } );
+    return region_file::write_through_temporary( File.string(), [ &File, Source ]( std::ostream &Output ) { copyStamped( File, Output, Source ); } );
 }
 
 } // namespace
 
-std::string Refusal( std::span<SaveEdit const> const Edits, TemplateReader const &ReadTemplate ) {
+std::string Refusal( std::span<SaveEdit const> const Edits, TemplateReader const ReadTemplate ) {
 
     if( true == Edits.empty() ) { return "the save listed no edits"; }
     for( auto const &edit : Edits ) {
@@ -208,7 +208,7 @@ std::string Refusal( std::span<SaveEdit const> const Edits, TemplateReader const
     return {};
 }
 
-Result Restamp( std::string const &File, std::uint64_t const Engine, std::uint64_t const Oldsource, std::uint64_t const Newsource ) {
+Result Restamp( std::filesystem::path const &File, std::uint64_t const Engine, std::uint64_t const Oldsource, std::uint64_t const Newsource ) {
     using enum scene::cache_stamp::Outcome;
 
     std::error_code error;
@@ -240,7 +240,7 @@ TiedResult RestampTied( TiedFiles const &Files, std::uint64_t const Oldsource, s
     return result;
 }
 
-AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const> const Edits, TemplateReader const &ReadTemplate ) {
+AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const> const Edits, TemplateReader const ReadTemplate ) {
 
     AfterPatch result;
     if( false == Caches.shapes ) { return result; }

@@ -83,6 +83,9 @@ struct Field {
 	Field const *members{nullptr};
 	std::size_t memberCount{0};
 	std::string_view help{};
+	// the layout of its type (Type::version) the field came in with: a record of an older layout doesn't hold it and is read without it
+	// (ReadValues()). a field added later is optional, so that such a record makes the statement it made before
+	std::uint32_t since{1};
 
 	std::span<Field const> Group() const { return {members, memberCount}; }
 };
@@ -169,6 +172,8 @@ struct Type {
 	// its words are split at the white space alone, not at ';' too: a section the game reads past, whose ';' belong to the author's prose
 	// (its checker reads the words so too)
 	bool wholeWords{false};
+	// the oldest layout this build reads: the values of an older one don't mean the same any more
+	std::uint32_t oldest{1};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
@@ -182,6 +187,12 @@ constexpr Field MakeField(std::string_view const name, FieldKind const kind, std
 	return made;
 }
 constexpr Field Optional(Field made) {
+	made.optional = true;
+	return made;
+}
+// a field added in the layout of its type (Type::version) given (Field::since), optional
+constexpr Field Since(Field made, std::uint32_t const layout) {
+	made.since = layout;
 	made.optional = true;
 	return made;
 }
@@ -235,6 +246,9 @@ std::span<Type const *const> Types();
 Type const *FindType(std::uint32_t tag);
 // the form of the record, nullptr if its type or form isn't known
 Form const *FormOf(Record const &record);
+// the values of the fields of a record of the layout given from their bytes (what Write() puts after the lead): a field of a later layout
+// (Field::since) isn't in the bytes and is left absent. false if the bytes don't hold the fields, or hold more
+bool ReadValues(std::string_view bytes, std::span<Field const> fields, std::uint32_t layout, std::vector<Value> &values);
 
 // the game's own reading of a statement of a type: reads one statement from the parser as the loader does, from its first word on;
 // false if it doesn't end where the statement ends (a value missing, the end word taken for it). set by the game and by the tools which
@@ -355,7 +369,7 @@ enum class TextStart : std::uint8_t { part, file };
 // a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. the words no statement begins with,
 // which the loader passes over (state_serializer::deserialize_statement()), alone on their line go into a comment ahead of the record
 // after them, "// " put ahead of the first: only where the text holds the whole line (its start, and its line end or the end of the
-// file), no word of them holds a line end and no /* follows on the line; otherwise they stay text. counted into the census
+// file), no word of them holds a line end and no block comment follows on the line; otherwise they stay text. counted into the census
 std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {}, TextEnd end = TextEnd::part, TextStart start = TextStart::part);
 // the same of a text read as it is (the words passed over left as text), with where each piece is in the text (Places, one a piece, in
 // their order): of a record from the start of its lead to past

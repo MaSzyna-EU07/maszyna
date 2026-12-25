@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 
 #include <chrono>
+#include <cstddef>
+#include <iterator>
 #include <system_error>
 #include <optional>
 
@@ -193,9 +195,11 @@ int stol_def(const std::string &str, const int &DefaultValue);
 std::string ToLower(std::string const &text);
 std::string ToUpper(std::string const &text);
 
-// replaces polish letters with basic ascii
+// replaces the polish letters of windows-1250 with basic ascii, everything else stays: the letters of other languages and
+// the control characters too. the names of the stations are compared by it
 void win1250_to_ascii(std::string &Input);
-// TODO: unify with win1250_to_ascii()
+// the same table for the whole upper half of the code page, the signs and the letters of other languages included.
+// control characters become spaces and, when asked, underscores too
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces = false);
 
 // windows-1250 (ansi) text as utf-8: every character of the code page, the five bytes it has none for as question marks
@@ -266,18 +270,26 @@ template <typename Type_> bool extract_value(Type_ &Variable, std::string const 
 template <> bool extract_value(bool &Variable, std::string const &Key, std::string const &Input, std::string const &Default);
 
 bool FileExists(std::string const &Filename);
-// what the scenery loading of a test run reads of the disk, kept until the loading ends: the files the parser reads (the
-// templates, the .fiz and .mmd files of the vehicles, read again for each use) and whether the files looked for exist (the sounds
-// of each vehicle looked for in its folder, then among the common ones, in five formats). nothing writes the files a test run
-// reads while it loads, and opening a file took ~1 ms here; outside a test run the editor and the conversion of the models do
+// what the scenery loading reads of the disk, kept until the loading ends: the files the parser reads (the templates, the .fiz and
+// .mmd files of the vehicles, read again for each use) and whether the files looked for exist (the sounds of each vehicle looked
+// for in its folder, then among the common ones, in five formats). opening a file took ~1 ms here. not in the editor, which writes
+// the files of the scenery. what the load writes itself (the trees of TreeGenX, the power lines, the converted models) is neither
+// kept nor answered for, so the load sees it as soon as it's there
 namespace load_cache {
+// whether a scenery load keeps what it reads: a test run's always, as it did; one in play outside the editor with file.loadcache
+bool ForLoad();
 // starts keeping (true) or forgets all and stops (false)
 void enable(bool Enable);
 bool enabled();
 // the content of the file, if it was read
 std::shared_ptr<std::string const> file(std::string const &Name);
-void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content);
-// whether the file exists, if it was looked for
+// keeps a copy of the content of a file read, if it's at most kept_file_size long. most files read again (the templates, the .fiz and
+// .mmd of the vehicles) stay well below it, under 0.4 MiB; the files of a map and of its terrain run to hundreds of MB, and kept to the
+// end of the load they would hold the memory, while the few of them read twice are read from the disk again in the same time
+void keep_file(std::string const &Name, std::string const &Content);
+inline constexpr std::size_t kept_file_size{1024 * 1024};
+// whether a file of the assets (dynamic/, sounds/, models/, textures/) exists, if it was looked for; on Windows answered by one
+// listing of its folder, made the first time a file of it is asked for and kept as long as the rest. nothing for the other files
 std::optional<bool> exists(std::string const &Name);
 void keep_exists(std::string const &Name, bool Exists);
 } // namespace load_cache
@@ -322,6 +334,23 @@ std::string FileStemOnDisk(std::string const &Folder, std::string const &Name, s
 // the first name with one of the extensions which has a file in any case, in the order given; given back as named here, the file
 // is opened by FileOnDisk()
 std::pair<std::string, std::string> FileExists(std::vector<std::string> const &Names, std::vector<std::string> const &Extensions);
+
+// true for a path made of a name the data gives (a scenery, a vehicle, a model: a model, a texture, a sound, an include) which
+// stays in the folder of the simulator: relative, with '/' or '\' between the folders, without a leading separator (the root of
+// the drive, or a share of the network as \\host\share), without a colon (a drive, a stream of the file, a scheme), without a
+// NUL, and with no more steps up ("..") than the folders before them: "models/../dynamic/pkp/x" is the data's, "../x" isn't.
+// a path which isn't is never looked for on the disk
+bool data_path_safe(std::string_view Path);
+// the same for a Name the data gives looked for in a Folder the code gives ("scenery/", the folder of a file being read): the
+// name may start with a separator, and step up as far as the folder goes
+bool data_path_safe(std::string_view Folder, std::string_view Name);
+// FileExists() for the paths made of names the data gives: a path data_path_safe() rejects is not looked for. when it rejects
+// them all, the first is written to the log once, unless it's a name of a texture with its traits ("kolo:st") or of one made by a
+// script ("make:..."), which the lookups of the materials are given too and which no file has
+std::pair<std::string, std::string> DataFileExists(std::vector<std::string> const &Names, std::vector<std::string> const &Extensions);
+// data_path_safe(), with a path it rejects written to the log once
+bool DataPathAllowed(std::string_view Path);
+bool DataPathAllowed(std::string_view Folder, std::string_view Name);
 
 // returns time of last modification for specified file
 std::time_t last_modified(std::string const &Filename);
@@ -452,7 +481,7 @@ template <typename VecType_> bool degenerate(VecType_ const &Vertex1, VecType_ c
 }
 
 // calculates bounding box for provided set of points
-template <class Iterator_, class VecType_> void bounding_box(VecType_ &Mincorner, VecType_ &Maxcorner, Iterator_ First, Iterator_ Last)
+template <std::input_iterator Iterator_, class VecType_> void bounding_box(VecType_ &Mincorner, VecType_ &Maxcorner, Iterator_ First, Iterator_ Last)
 {
 
 	Mincorner = VecType_(std::numeric_limits<typename VecType_::value_type>::max());

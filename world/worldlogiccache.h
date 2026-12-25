@@ -96,7 +96,6 @@ struct region_binding {
 	std::uint64_t first{0};
 	std::uint64_t second{0};
 
-	friend bool operator==(region_binding const &, region_binding const &) = default;
 	friend auto operator<=>(region_binding const &, region_binding const &) = default;
 };
 
@@ -406,7 +405,7 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings);
 
 // FNV-1a, 64 bits
-std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
+std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ULL);
 // the hash with a number added, its bytes little-endian
 std::uint64_t mix(std::uint64_t Hash, std::uint64_t Value);
 // a hash of the bytes quick enough for the gigabytes of the tape of a large scenery, 8 of them at a time. each step is a bijection

@@ -329,7 +329,8 @@ std::optional<std::uint64_t> notedDefinition(std::string const &file) {
 
 // the writes of a package of version 6 or 7 make its instance records and its records again, as the load which wrote it made them:
 // of the templates whose definitions the records of the package named (world_source_prefab::Noted()), and of the statements of the
-// types of records where the package has records. a package of an older version is written as it was
+// types of records where the package has records. a package of an older version is written as it was. the same for a stored file of
+// version 8 (Document::m_storedVersion); one older is written as it was, without them
 class PiecedWrites {
 public:
 	explicit PiecedWrites(int const version) {
@@ -465,9 +466,11 @@ fs::path FreePath(fs::path const &base, std::string_view const suffix) {
 	std::error_code error;
 	auto path{base};
 	path += suffix;
-	for (auto number = 2; fs::exists(path, error); ++number) {
+	auto number{2};
+	while (fs::exists(path, error)) {
 		path = base;
 		path += std::format("-{}{}", number, suffix);
+		++number;
 	}
 	return path;
 }
@@ -603,6 +606,10 @@ std::string Document::openBinary(std::string const &bytes) {
 	if (type == world_source_binary::file_type) {
 		m_kind = FileKind::stored;
 		m_fileBytes = bytes;
+		if (std::string fields; false == world_source_binary::Unpack(bytes, world_source_binary::file_type, fields, &m_storedVersion).empty())
+			m_storedVersion = 0;
+		// the definitions its instance records name, not those of a package read before
+		world_source_prefab::Forget();
 		if (auto const failure{world_source::UnpackStoredFile(bytes, m_storedName, m_bytes, &m_storedRecords)}; false == failure.empty()) {
 			m_problem = std::format("the stored file can't be read: {}", failure);
 			m_readOnly = m_problem;
@@ -624,11 +631,12 @@ std::string Document::openBinary(std::string const &bytes) {
 		world_source::write_counts counts;
 		auto const copy{temporary.Path() / "stored.eu07"};
 		std::string written;
+		PiecedWrites const pieced{storedWrites()};
 		// one which keeps records is of the newest version though it may hold none (a file whose every statement has a fault)
 		auto const records{m_storedRecords == world_source::StoredRecords::made ? world_source::StoredRecords::newest : m_storedRecords};
 		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts, records)}; false == failure.empty() || false == readBytes(copy, written)
 		    || false == sameContent(bytes, written, world_source_binary::file_type))
-			m_readOnly = "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
+			m_readOnly = storedNotWritten();
 		return {};
 	}
 	if (type == world_source_prefab::definition_type) {
@@ -1020,8 +1028,7 @@ Document::Contents Document::Count() const {
 
 std::string Document::StoredRegion(std::size_t const region, world_source::StoredRegion &result) const {
 	std::string bytes;
-	auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}};
-	if (false == readBytes(file, bytes))
+	if (auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}}; false == readBytes(file, bytes))
 		return std::format("\"{}\" can't be read", PathText(file));
 	return world_source::ReadStoredRegion(bytes, result);
 }
@@ -1266,6 +1273,31 @@ std::string Document::restoredAfter(std::string const &failure, std::vector<std:
 	return std::format("{}; the files can't all be put back{} (the first copies of this session are beside the file)", failure, unrestored);
 }
 
+int Document::storedWrites() const {
+	return m_storedVersion >= world_source_binary::prefab_record_version ? static_cast<int>(m_storedVersion) : 0;
+}
+
+void Document::noteStored() const {
+	if (storedWrites() == 0)
+		return;
+	world_source_prefab::Forget();
+	std::string name;
+	std::string bytes;
+	static_cast<void>(world_source::UnpackStoredFile(m_fileBytes, name, bytes));
+}
+
+std::string Document::storedNotWritten() const {
+	// a template of version 8 which includes another: its body is made with the definition of that one, which only a record read names
+	if (m_storedVersion >= world_source_binary::prefab_record_version && m_bytes.find("(p") != std::string::npos) {
+		world_source_prefab::Definition definition;
+		if (auto const failure{world_source_prefab::MakeDefinition(world_source::LfLineEnds(m_bytes), &notedDefinition, definition)}; false == failure.empty())
+			return std::format("the stored file is a template whose definition can't be made without those of the templates it includes, which "
+			                   "no record read names ({}), so a save couldn't write it as the compile did",
+			                   failure);
+	}
+	return "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
+}
+
 std::string Document::saveStored() {
 	if (auto const failure{backUpOnce(m_path, fileBackup(), m_fileBytes)}; false == failure.empty())
 		return failure;
@@ -1273,6 +1305,8 @@ std::string Document::saveStored() {
 	auto const statements{HoldsStatements(m_storedName) && false == world_source_record::Lowered(m_storedName).ends_with(".inc")};
 	auto const records{statements ? world_source::StoredRecords::newest : m_storedRecords};
 	world_source::write_counts counts;
+	noteStored();
+	PiecedWrites const pieced{storedWrites()};
 	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, records)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
 	return {};
@@ -1289,7 +1323,7 @@ std::string wordsOf(Script const &script, ScriptPart const &part) {
 }
 
 // what a file has records of: a map of everything; a stored file has none of an include, which stays a text there, and a stored
-// template none of a statement with a parameter, which only the definitions of the prefabs have
+// template of a version before 8 none of a statement with a parameter
 enum class RecordsOf { map, storedFile, storedTemplate };
 
 bool staysText(Script const &script, ScriptPart const &part, RecordsOf const records) {
@@ -1334,9 +1368,16 @@ std::vector<world_source_record::Piece> storedPieces(std::string const &bytes, s
 }
 
 // the statements which stay text in a stored file: those of its pieces, and the words which begin none (a keyword mistyped), which the
-// pieces have as a comment (world_source_record::RecordPieces()) and the game would read no more
-std::vector<std::string> storedTexts(std::string const &bytes, std::string const &name) {
-	auto texts{textsOf(storedPieces(bytes, name), recordsOf(name))};
+// pieces have as a comment (world_source_record::RecordPieces()) and the game would read no more. of a template of version 8 (Slots) those
+// of the body of its definition, whose records have the parameters too
+std::vector<std::string> storedTexts(std::string const &bytes, std::string const &name, bool const slots) {
+	std::vector<std::string> texts;
+	if (world_source_prefab::Definition definition; slots && isTemplate(name) && world_source_prefab::MakeDefinition(world_source::LfLineEnds(bytes), &notedDefinition, definition).empty()) {
+		texts = textsOf(world_source_prefab_records::MakeBody(definition).pieces, RecordsOf::storedFile);
+		static_cast<void>(world_source_record::TakeCensus());
+	}
+	else
+		texts = textsOf(storedPieces(bytes, name), recordsOf(name));
 	Script script;
 	script.SetText(bytes);
 	for (auto const &part : script.Parts()) {
@@ -1356,8 +1397,10 @@ std::vector<std::string> const &Document::originalTexts() const {
 	if (m_originalTexts.has_value())
 		return *m_originalTexts;
 	std::vector<std::string> texts;
-	if (m_kind == FileKind::stored)
-		texts = storedTexts(m_bytes, m_storedName);
+	if (m_kind == FileKind::stored) {
+		noteStored();
+		texts = storedTexts(m_bytes, m_storedName, storedWrites() != 0);
+	}
 	else if (m_kind == FileKind::package) {
 		// of a package of texts those of the runs edited alone: the others would all have to be read for them
 		for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
@@ -1379,8 +1422,10 @@ bool Document::WasText(std::string_view const statement) const {
 
 std::vector<std::string> Document::NewTexts() const {
 	std::vector<std::string> texts;
-	if (m_kind == FileKind::stored && m_fileEdit.has_value() && HoldsStatements(m_storedName))
-		texts = storedTexts(*m_fileEdit, m_storedName);
+	if (m_kind == FileKind::stored && m_fileEdit.has_value() && HoldsStatements(m_storedName)) {
+		noteStored();
+		texts = storedTexts(*m_fileEdit, m_storedName, storedWrites() != 0);
+	}
 	else if (m_kind == FileKind::package) {
 		for (auto const &[index, text] : m_runEdits)
 			std::ranges::move(textsOf(HoldsRecords() ? runPieces(index) : piecesOf(text, m_package.runs[index].layer), RecordsOf::map), std::back_inserter(texts));

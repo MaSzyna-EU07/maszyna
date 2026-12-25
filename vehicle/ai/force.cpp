@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/enginelessbraking.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -72,6 +73,7 @@ TController::control_tractive_and_braking_force() {
     control_relays();
     control_motor_connectors();
     control_motor_current();
+    control_overspeed_relay();
 
     // if the radio-stop was issued don't waste effort trying to fight it
     if( true == occupied->RadioStopFlag() // radio-stop
@@ -159,6 +161,28 @@ void TController::control_motor_current() {
     if( mvControlling->MainCtrlPowerPos() > 1 ) {
         mvControlling->DecMainCtrl( 1 );
     }
+}
+
+// what the speed leaves of the controller on a diesel-electric with an overspeed relay on its excitation
+ai_notching::step TController::overspeed_relay_advice() const {
+
+    if( mvControlling->EngineType != TEngineType::DieselElectric ) { return ai_notching::step::up; }
+    return ai_notching::by_speed( mvControlling->Vel, AbsAccS, mvControlling->ExcitationGuard().config.overspeed );
+}
+
+// near the speed of that relay the driver takes the controller back a position at a time, down to 0 if it takes that
+void TController::control_overspeed_relay() {
+
+    if( false == aiControlled ) { return; }
+    if( overspeed_relay_advice() != ai_notching::step::down ) { return; }
+    if( mvControlling->IsMainCtrlNoPowerPos() ) { return; }
+    if( ElapsedTime < overspeedStepBackTime ) {
+        // the time went back, as after a snapshot is loaded
+        overspeedStepBackTime = -1.0;
+    }
+    if( overspeedStepBackTime >= 0.0 && ElapsedTime - overspeedStepBackTime < ai_notching::overspeed_back_interval ) { return; }
+    mvControlling->DecMainCtrl( 1 );
+    overspeedStepBackTime = ElapsedTime;
 }
 
 void TController::control_tractive_force() {
@@ -442,6 +466,20 @@ TController::uphill_brake_committed( double const Velocity ) const {
      && ( Velocity / 3.6 / -fAccGravity < vehicle_ai::brake_response_horizon( occupied, BrakeSystem, -1.0, fBrake_a0[ 0 ] ) ) );
 }
 
+bool
+TController::keepsBrake() const {
+
+    return is_train()
+        && ( false == iEngineActive )
+        && engineless_braking::KeepsBrake( {
+            .main_reservoir = std::max( occupied->air.MainReservoirPressure(), mvControlling->air.MainReservoirPressure() ),
+            .worked_by_air = occupied->brakes.config.kind != TBrakeSystem::Individual,
+            .electro_pneumatic = BrakeSystem == TBrakeSystem::ElectroPneumatic,
+            .slow_brake = occupied->brakes.delaySetting <= bdelay_G,
+            .stop_ahead = VelNext == 0.0,
+            .distance = ActualProximityDist } );
+}
+
 // the braking force of a multiple unit braking with its electro-pneumatic brake
 void TController::controlBrakingForceMultipleUnit( double const velocity, double const accDesiredResultant ) {
     // właściwie, to warunek powinien być na działający EP
@@ -461,7 +499,8 @@ void TController::controlBrakingForceMultipleUnit( double const velocity, double
         cue_action( driver_hint::brakingforceincrease );
     }
     else if( OrderCurrentGet() != DriverOrder::disconnect ) { // przy odłączaniu nie zwalniamy tu hamulca
-        if( AbsAccS < accDesiredResultant - 0.05 ) {
+        if( ( AbsAccS < accDesiredResultant - 0.05 )
+         && ( false == keepsBrake() ) ) {
             // jeśli opóźnienie większe od wymaganego (z histerezą) luzowanie, gdy za dużo
             // TBD: check if the condition isn't redundant with the DecBrake() code
             if( BrakeCtrlPosition >= 0 && VelDesired > 0.0 ) {
@@ -506,6 +545,7 @@ void TController::controlBrakingForceIncrease( double const accDesiredResultant,
 
 // the train brake released, when the train slows down more than asked for
 void TController::controlBrakingForceDecrease( double const accDesiredResultant ) {
+    if( keepsBrake() ) { return; }
     if ( (accDesiredResultant < fAccGravity - 0.05
           || AccDesired >= EU07_AI_NOACCELERATION) // no braking asked for, yet the train is slowing down more than that
         && accDesiredResultant - fBrake_a1[0] * 0.51 - AbsAccS > 0.05 && OrderCurrentGet() != DriverOrder::disconnect && VelDesired > 0.0
@@ -589,7 +629,8 @@ void TController::control_braking_force() {
     // jeśli przyspieszamy, to nie hamujemy
     if( AccDesired > 0.0 && OrderCurrentGet() != DriverOrder::disconnect // przy odłączaniu nie zwalniamy tu hamulca
 	    && false == drivingFlags.press
-	    && false == slippingbackuphill ) {
+	    && false == slippingbackuphill
+	    && false == keepsBrake() ) {
 		cue_action(driver_hint::brakingforcesetzero);
 	}
 
@@ -680,7 +721,10 @@ void TController::control_releaser() {
      && ( occupied->Vel < EU07_AI_NOMOVEMENT )
      && ( ( occupied->brakes.pipeLock.unlockHandlePosition == -3 ) || ( BrakeCtrlPosition <= 0.0 ) );
     auto const wanted { brake_releaser::decide( state ) };
-    auto const actuate { wanted.actuate };
+    // the locomotive brake kept with the brake of the train
+    auto const actuate {
+        wanted.actuate
+     && ( false == keepsBrake() ) };
     auto isbrakehandleinrightposition { true };
 
     // some vehicles require brake handle to be moved to specific position to fill up the brake pipe
@@ -730,6 +774,7 @@ void TController::control_main_pipe() {
         if( auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) }; (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
 		    ( occupied->brakes.equivalentPipePressure < 4.5 || departblocked ) // don't charge with a risk of overcharging the main pipe
 		    && occupied->air.MainReservoirPressure() >= 7.5 // don't charge without sufficient pressure in the tank
+		    && iEngineActive // nor with no compressor to give the air back
 		    && BrakeChargingCooldown >= 0.0 // don't charge while cooldown is active
 		    && (ActualProximityDist > 100.0 // don't charge if we're about to be braking soon
 		        || min_speed(occupied->Vel, VelNext) >= occupied->Vel) ) {
@@ -741,7 +786,9 @@ void TController::control_main_pipe() {
 
         update_brake_charging();
 
-        if( ( occupied->air.MainReservoirPressure() < 5.0
+        // a train on the move keeps its brake with the tank low, too: let off here each time, it never got past the first step
+        if( ( ( occupied->air.MainReservoirPressure() < 5.0
+             && ( BrakeCtrlPosition < gbh_RP || occupied->Vel < EU07_AI_NOMOVEMENT ) )
            || ( BrakeCtrlPosition < gbh_RP
              && ( occupied->brakes.equivalentPipePressure > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() ) ) )
          // the light application a charging train stands on stays, as in DecBrake()

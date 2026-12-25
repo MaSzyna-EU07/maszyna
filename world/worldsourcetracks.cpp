@@ -253,8 +253,7 @@ std::string readAttribute(Words &words, std::size_t const attribute, Group &grou
 	std::string word;
 	for (auto const digit : attribute_takes[attribute]) {
 		auto const member{static_cast<std::size_t>(hexDigit(digit))};
-		auto const &field{attribute_members[member]};
-		if (field.kind != FieldKind::group) {
+		if (auto const &field{attribute_members[member]}; field.kind != FieldKind::group) {
 			if (false == words.Take(word))
 				return missing;
 			group[member] = valueOf(field, word);
@@ -337,6 +336,13 @@ std::string readTrack(std::vector<std::string> const &words, Record &record, std
 	return droppedParameter(words, dropped);
 }
 
+// the words of a list of pieces, their number first
+void pieceWords(std::vector<Group> const &pieces, std::vector<std::string> &words) {
+	words.push_back(world_source_record::Word(static_cast<std::int64_t>(pieces.size())));
+	for (auto const &piece : pieces)
+		groupWords(piece, words);
+}
+
 std::vector<std::string> trackWords(Record const &record) {
 	auto const &values{record.values};
 	auto const &fields{track_forms[record.form].fields};
@@ -359,9 +365,7 @@ std::vector<std::string> trackWords(Record const &record) {
 			auto const member{static_cast<std::size_t>(hexDigit(digit))};
 			auto const &value{group[member]};
 			if (attribute_members[member].kind == FieldKind::group) {
-				words.push_back(world_source_record::Word(static_cast<std::int64_t>(value.groups.size())));
-				for (auto const &piece : value.groups)
-					groupWords(piece, words);
+				pieceWords(value.groups, words);
 				continue;
 			}
 			words.push_back(value.present ? wordOf(value) : std::string{"none"});

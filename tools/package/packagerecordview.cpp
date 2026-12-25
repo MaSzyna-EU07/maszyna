@@ -246,8 +246,8 @@ bool drawSlotChoice(FormLayout const &layout, Field const &field, Scalar &value)
 	for (auto const *const name : names)
 		widest = std::max(widest, ImGui::CalcTextSize(Text(name)).x);
 	ImGui::SetNextItemWidth(widest + 2.f * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight());
-	auto const open{ImGui::BeginCombo("##slot", Text(names[static_cast<std::size_t>(mode)]), layout.cell ? ImGuiComboFlags_NoPreview : ImGuiComboFlags_None)};
-	if (false == open) {
+	if (auto const open{ImGui::BeginCombo("##slot", Text(names[static_cast<std::size_t>(mode)]), layout.cell ? ImGuiComboFlags_NoPreview : ImGuiComboFlags_None)};
+	    false == open) {
 		Describe("What this field takes", "A value: the same wherever the template is used. A parameter: given anew at each use, as (p1). A text with a parameter: both together, as (p1)_warning.");
 		return false;
 	}
@@ -297,7 +297,12 @@ bool isNumber(Field const &field) {
 
 bool drawPlain(FormLayout const &layout, Field const &field, Scalar &value) {
 	// a number needs no more than its digits, its unit is beside it; a word has the width of the column
-	ImGui::SetNextItemWidth(isNumber(field) ? std::min(layout.ValueWidth(), Scaled(170.f)) : std::min(layout.ValueWidth(), field.kind == FieldKind::choice ? Scaled(300.f) : layout.ValueWidth()));
+	auto width{layout.ValueWidth()};
+	if (isNumber(field))
+		width = std::min(width, Scaled(170.f));
+	else if (field.kind == FieldKind::choice)
+		width = std::min(width, Scaled(300.f));
+	ImGui::SetNextItemWidth(width);
 	switch (field.kind) {
 	case FieldKind::text:
 	case FieldKind::name: {
@@ -371,7 +376,7 @@ bool drawParameterChoice(FormLayout const &layout, std::uint32_t &chosen) {
 }
 
 // a slot holding a parameter or a text of parameters
-bool drawSlot(FormLayout const &layout, Field const &field, Scalar &value) {
+bool drawSlot(FormLayout const &layout, Scalar &value) {
 	auto changed{false};
 	ImGui::PushStyleColor(ImGuiCol_Text, SlotColour());
 	if (auto *const parameter{std::get_if<world_source_record::Parameter>(&value)}; parameter != nullptr) {
@@ -399,7 +404,7 @@ bool drawScalar(FormLayout const &layout, Field const &field, Scalar &value) {
 		changed = drawSlotChoice(layout, field, value);
 		ImGui::SameLine();
 	}
-	changed = (slotMode(value) == SlotMode::value ? drawPlain(layout, field, value) : drawSlot(layout, field, value)) || changed;
+	changed = (slotMode(value) == SlotMode::value ? drawPlain(layout, field, value) : drawSlot(layout, value)) || changed;
 	if (isNumber(field))
 		drawUnit(layout, field);
 	return changed;
@@ -569,8 +574,8 @@ bool drawShortGroups(FormLayout const &layout, Field const &field, Value &value)
 	// under its label, over the width of the form: the names in it are long
 	else
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + layout.indent);
-	auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
-	if (false == value.groups.empty() && ImGui::BeginTable("short", static_cast<int>(members.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings, ImVec2{std::max(width, 1.f), 0.f})) {
+	if (auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
+	    false == value.groups.empty() && ImGui::BeginTable("short", static_cast<int>(members.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings, ImVec2{std::max(width, 1.f), 0.f})) {
 		ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00").x);
 		for (auto const &member : members)
 			setupColumn(member);
@@ -723,9 +728,12 @@ bool isWide(Field const &field) {
 std::vector<std::size_t> toldMembers(Field const &field) {
 	std::vector<std::size_t> told;
 	auto const members{field.Group()};
-	for (std::size_t member = 0; member < members.size() && told.size() < 6; ++member) {
+	using enum FieldKind;
+	for (std::size_t member = 0; member < members.size(); ++member) {
+		if (told.size() >= 6)
+			break;
 		auto const kind{members[member].kind};
-		if ((kind == FieldKind::text || kind == FieldKind::name || kind == FieldKind::choice) && false == members[member].list && false == isComment(members[member]))
+		if ((kind == text || kind == name || kind == choice) && false == members[member].list && false == isComment(members[member]))
 			told.push_back(member);
 	}
 	return told;
@@ -743,8 +751,8 @@ std::string toldValue(Field const &field, Value const &value) {
 void drawWideTable(FormLayout const &layout, Field const &field, Value const &value, int &chosen, std::optional<std::size_t> &removed) {
 	auto const told{toldMembers(field)};
 	auto const members{field.Group()};
-	auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
-	if (false == ImGui::BeginTable("wide", static_cast<int>(told.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_Resizable, ImVec2{std::max(width, 1.f), 0.f}))
+	if (auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
+	    false == ImGui::BeginTable("wide", static_cast<int>(told.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_Resizable, ImVec2{std::max(width, 1.f), 0.f}))
 		return;
 	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("000").x);
 	for (auto const member : told)
@@ -1365,8 +1373,8 @@ void RecordView::drawList(Document const &document, Area const &area) {
 		m_shown = std::move(both);
 	}
 	BeginIsland("recordlist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	constexpr std::array<char const *, 1> labels{"Add an object"};
-	HeadingWithButtons(Text("Objects"), CountText(m_shown.size(), records.size()), {}, labels, [this, &labels, &document]() {
+	static constexpr std::array<char const *, 1> labels{"Add an object"};
+	HeadingWithButtons(Text("Objects"), CountText(m_shown.size(), records.size()), {}, labels, [this, &document]() {
 		auto const readOnly{false == document.ReadOnly().empty()};
 		ImGui::BeginDisabled(readOnly);
 		if (PlainButton(labels.front()))
@@ -1605,7 +1613,7 @@ std::vector<Row> RecordView::namedRows(Document const &document) const {
 		row.text = name;
 		row.detail = kind.empty() ? Text(std::string{refers}) : Message(kind);
 		auto const start{std::format("\"{}\"", name)};
-		if (auto const unknown{std::ranges::find_if(m_unknown, [&start](std::string const &each) { return each.starts_with(start); })}; unknown != m_unknown.end()) {
+		if (auto const unknown{std::ranges::find_if(m_unknown, [&start](std::string_view const each) { return each.starts_with(start); })}; unknown != m_unknown.end()) {
 			row.colour = WarningColour();
 			row.tooltip = Message(*unknown);
 		}

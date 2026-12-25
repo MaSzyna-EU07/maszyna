@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -77,7 +78,7 @@ class editor_nmt
 	// PUWG 2000: where they lie they're taken instead of the service, the rest of the squares come from it. Correction, m:
 	// added to their heights, as between Kronsztadt 86 and EVRF2007. an empty folder: the service only. the squares in the
 	// memory are dropped when it changes, so they're read anew
-	void local(std::string const &Folder, double const Correction);
+	void local(std::string_view Folder, double const Correction);
 	// what was found in the folder, for the window
 	std::string local_status() const;
 

@@ -503,13 +503,14 @@ double physics::Vehicle::dieselGeneratorLoad()
 }
 
 // the engine held at the revolutions of no power whatever the controller: by the pressure switch of the brake pipe (unless
-// it takes only the excitation), by its temperatures, or by the main circuit. this differs from excitationHeld of the
-// circuit's inputs on purpose: that one takes the excitation, this one idles the engine. made one, the ST44 (whose
-// PressureSwitchExcitation=Yes and OilExcitationPressure take only the excitation) would pull at full excitation with
-// the brake pipe empty or the oil pressure low
+// it takes only the excitation), by its temperatures, by the security system braking (SecurityEngineIdle), or by the main
+// circuit. this differs from excitationHeld of the circuit's inputs on purpose: that one takes the excitation, this one idles
+// the engine. made one, the ST44 (whose PressureSwitchExcitation=Yes and OilExcitationPressure take only the excitation)
+// would pull at full excitation with the brake pipe empty or the oil pressure low
 bool physics::Vehicle::dieselEngineHeldIdle() const
 {
-	return (protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed || (dieselMainCircuit && dieselMainCircuit->IsEngineHeldIdling());
+	return (protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed || excitationProtection.IsEngineIdled() ||
+	       (dieselMainCircuit && dieselMainCircuit->IsEngineHeldIdling());
 }
 
 // the position of the controller a governor with steps of the fill goes by: 0 with the engine held idling, and no higher
@@ -679,6 +680,17 @@ void physics::Vehicle::dieselControlFieldShunting(double const tmpV, double cons
 		// the shunting relays set the field shunting (fieldshunting::control::automatic)
 		ShuntFieldRelaysCheck(tmpV, PosRatio, tmp, dt);
 	}
+	else if (fieldShuntButton.Enabled() && shuntRelay.config.currentBlock > 0.0)
+	{
+		// the driver's button: the current relay of the shunting, picked up, opens the contactors the button closed, and
+		// the field is full again
+		shuntRelay.UpdateCurrent(std::abs(Im) / std::max(1, nPoweredAxles));
+		if (shuntRelay.IsBlocked())
+		{
+			scndCtrlPos = 0;
+		}
+		shuntResistanceRelay.Reset();
+	}
 	else
 	{
 		// the driver sets it: nothing left waiting from the relays
@@ -708,6 +720,8 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	               (false == shuntRelay.IsExcitationMin() || dieselGenerator.config.loadRegulatorTime > 0.0),
 	    .towardsMinimum = shuntRelay.IsExcitationMin(),
 	    .emergency = motorDisconnector.IsOn(),
+	    .shunted = scndCtrlPos > 0,
+	    .fieldShare = dieselGenerator.FieldShare(scndCtrlPos),
 	    .atSetSpeed = engineRpm >= positionRpm - DieselGenerator::raiseSpeedBand,
 	    .speedShortfall = dieselGovernor.IsEngaged() ? 60.0 * dieselGovernor.SetRevolutions() - engineRpm : 0.0,
 	    .setPower = DElist[mainCtrlPos].GenPower,
@@ -808,7 +822,7 @@ std::span<double const> physics::Vehicle::circuitForceShares() const
 void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 {
 	auto &circuit{*dieselMainCircuit.Get()};
-	std::array<double, std::extent_v<TDESchemeTable>> positionRevolutions{};
+	std::array<double, std::tuple_size_v<TDESchemeTable>> positionRevolutions{};
 	auto const positions{static_cast<std::size_t>(std::clamp(MainCtrlPosNo, 0, static_cast<int>(positionRevolutions.size()) - 1)) + 1};
 	std::ranges::transform(std::span{DElist}.first(positions), positionRevolutions.begin(), &TDEScheme::RPM);
 	DieselElectricMainCircuit::Inputs inputs{

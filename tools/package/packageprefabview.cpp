@@ -79,8 +79,7 @@ std::string valuesText(std::vector<std::string> const &values) {
 std::string titleOf(Document const &document, InstanceEntry const &entry) {
 	if (entry.parameters.empty())
 		return Text("(no values)");
-	auto const &first{entry.parameters.front()};
-	if (first != "none" && std::ranges::any_of(first, [](unsigned char const letter) { return std::isalpha(letter) != 0; }))
+	if (auto const &first{entry.parameters.front()}; first != "none" && std::ranges::any_of(first, [](unsigned char const letter) { return std::isalpha(letter) != 0; }))
 		return document.ShownName(first);
 	return document.ShownName(valuesText({entry.parameters.begin(), entry.parameters.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(entry.parameters.size(), 4))}));
 }

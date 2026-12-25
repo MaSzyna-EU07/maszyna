@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "editor/editorFormat.hpp"
 #include "imgui/imgui.h"
+#include "utilities/functionref.h"
 #include "utilities/translation.h"
 
 float constexpr kDragPixels{5.0f};
@@ -344,7 +345,7 @@ inline void metric_tiles(std::initializer_list<metric_tile> Tiles)
 
 // a choice as a tile: a sketch drawn by Sketch into the box on the left (in the colours of the main line and of what it makes),
 // the name beside it; lit while chosen, true when clicked
-inline bool sketch_tile(char const *Id, char const *Label, bool const Chosen, float const Width, std::function<void(ImDrawList &, ImVec2, ImVec2, ImU32, ImU32)> const &Sketch)
+inline bool sketch_tile(char const *Id, char const *Label, bool const Chosen, float const Width, function_ref<void(ImDrawList &, ImVec2, ImVec2, ImU32, ImU32)> const Sketch)
 {
 	auto const font{ImGui::GetFontSize()};
 	auto const height{std::round(font * 2.4f)};

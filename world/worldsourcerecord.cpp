@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -176,6 +177,7 @@ void splitWords(std::string_view const text, std::vector<std::string> &words) {
 }
 
 GameReading readByGame(Checker const checker, std::string const &statement) {
+	using enum parser_tape::entry_kind;
 	GameReading reading;
 	parser_tape::writer tape;
 	{
@@ -185,10 +187,10 @@ GameReading readByGame(Checker const checker, std::string const &statement) {
 		reading.ended = checker(parser);
 	}
 	auto const bytes{tape.finish()};
-	for (parser_tape::reader reader{bytes}; reader.next_kind() != parser_tape::entry_kind::end; reader.pop()) {
-		if (reader.next_kind() == parser_tape::entry_kind::token)
+	for (parser_tape::reader reader{bytes}; reader.next_kind() != end; reader.pop()) {
+		if (reader.next_kind() == token)
 			reading.tokens.emplace_back(reader.next_text());
-		else if (reader.next_kind() == parser_tape::entry_kind::text)
+		else if (reader.next_kind() == text)
 			splitWords(reader.next_text(), reading.texts);
 	}
 	return reading;
@@ -209,8 +211,7 @@ template <typename Number> Number gameNumber(std::string_view const word) {
 bool sameWord(std::string_view const left, std::string_view const right) {
 	if (left == right)
 		return true;
-	double number{0.};
-	if (false == cParser::parseNumber(left, number) || false == cParser::parseNumber(right, number))
+	if (double number{0.}; false == cParser::parseNumber(left, number) || false == cParser::parseNumber(right, number))
 		return false;
 	return std::bit_cast<std::uint64_t>(gameNumber<double>(left)) == std::bit_cast<std::uint64_t>(gameNumber<double>(right))
 	       && std::bit_cast<std::uint32_t>(gameNumber<float>(left)) == std::bit_cast<std::uint32_t>(gameNumber<float>(right))
@@ -238,8 +239,6 @@ std::size_t headWords(std::vector<std::string> const &words) {
 	return std::min<std::size_t>(2, words.size());
 }
 
-// the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
-// word between two vertices as end), each as written with what its record writes; Written the words as written, Read and Made the
 // a text of parameters of a template put together with words, as the statement has it (-9876000006 for -(p6), its sentinels as a
 // definition of a prefab is read into records) and as its record writes it (-(p6)): that text, which the parser reads only once it is
 // put together; none for any other word
@@ -254,6 +253,8 @@ std::optional<std::string> parameterText(std::string_view const word) {
 	return std::nullopt;
 }
 
+// the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
+// word between two vertices as end), each as written with what its record writes; Written the words as written, Read and Made the
 // tokens of the statement and of its record. a number is the same number in its record, if written otherwise (5.08626e-006), and a parameter of a
 // template, as a sentinel, is written as (pN) by its record, which reads to the same once it is put in
 // * and none, and an empty word, are the usual way to write nothing where a number goes, not a mistake: not noted. only a word read
@@ -265,8 +266,7 @@ std::vector<std::pair<std::string, std::string>> readAsOthers(std::vector<std::s
 	for (std::size_t place = 0; place < read.size(); ++place) {
 		double number{0.};
 		auto const word{lowered(written[place])};
-		auto const readAs{PlainNumber(made[place], number) || lowered(made[place]) == "end"};
-		if (false == readAs || word.empty() || word == "*" || word == "none" || sameWord(read[place], made[place]) || PlainNumber(read[place], number)
+		if (auto const readAs{PlainNumber(made[place], number) || lowered(made[place]) == "end"}; false == readAs || word.empty() || word == "*" || word == "none" || sameWord(read[place], made[place]) || PlainNumber(read[place], number)
 		    || SlotOfWord(written[place]).has_value())
 			continue;
 		replaced.emplace_back(written[place], made[place]);
@@ -308,14 +308,14 @@ std::string noteWords(std::vector<std::string> const &passed, std::vector<std::p
 	return {};
 }
 
-// the words of the record, as its statement has them, with the line ends given (each the place of the word it follows) or one space
-// between them; of a type laying out its statements, as it lays them out
 // a word with ';' in it and nothing else the parser splits or reads otherwise (white space, a quote, a comment)
 bool splitAtSemicolonOnly(std::string_view const word) {
 	return word.find(';') != std::string_view::npos && word.find_first_of(" \t\r\n\"") == std::string_view::npos && word.find("//") == std::string_view::npos
 	       && word.find("/*") == std::string_view::npos;
 }
 
+// the words of the record, as its statement has them, with the line ends given (each the place of the word it follows) or one space
+// between them; of a type laying out its statements, as it lays them out
 std::string statementWords(Record const &record, std::span<std::uint32_t const> const lineEnds = {}) {
 	auto const *type{FindType(record.type)};
 	if (type != nullptr && type->LaidOut != nullptr)
@@ -363,15 +363,16 @@ void writeScalar(world_source_binary::FieldWriter &fields, Field const &field, S
 		return;
 	}
 	fields.U8(0);
+	using enum FieldKind;
 	switch (field.kind) {
-	case FieldKind::text:
-	case FieldKind::name:
+	case text:
+	case name:
 		fields.Text(std::holds_alternative<std::string>(value) ? std::get<std::string>(value) : std::string{});
 		break;
-	case FieldKind::real:
+	case real:
 		writeNumber(fields, std::holds_alternative<double>(value) ? std::get<double>(value) : 0.);
 		break;
-	case FieldKind::flag:
+	case flag:
 		fields.U8(std::holds_alternative<std::int64_t>(value) && std::get<std::int64_t>(value) != 0 ? 1 : 0);
 		break;
 	default:
@@ -383,7 +384,7 @@ void writeScalar(world_source_binary::FieldWriter &fields, Field const &field, S
 // a whole number in groups of 7 bits, the lowest first, the high bit of a byte set where another follows
 void writeVarint(world_source_binary::FieldWriter &fields, std::uint64_t value) {
 	while (value >= 0x80) {
-		fields.U8(static_cast<std::uint8_t>(value & 0x7f) | 0x80);
+		fields.U8(static_cast<std::uint8_t>((value & 0x7f) | 0x80));
 		value >>= 7;
 	}
 	fields.U8(static_cast<std::uint8_t>(value));
@@ -391,8 +392,8 @@ void writeVarint(world_source_binary::FieldWriter &fields, std::uint64_t value) 
 std::uint64_t readVarint(world_source_binary::FieldReader &fields) {
 	std::uint64_t value{0};
 	for (auto shift = 0; shift < 64 && false == fields.Failed(); shift += 7) {
-		auto const byte{fields.U8()};
-		value |= static_cast<std::uint64_t>(byte & 0x7f) << shift;
+		std::uint64_t const byte{fields.U8()};
+		value |= (byte & 0x7f) << shift;
 		if ((byte & 0x80) == 0)
 			return value;
 	}
@@ -547,15 +548,16 @@ bool readScalar(world_source_binary::FieldReader &fields, Field const &field, Sc
 	}
 	if (tag != 0)
 		return false;
+	using enum FieldKind;
 	switch (field.kind) {
-	case FieldKind::text:
-	case FieldKind::name:
+	case text:
+	case name:
 		value = std::string{fields.Text()};
 		break;
-	case FieldKind::real:
+	case real:
 		value = readNumber(fields);
 		break;
-	case FieldKind::flag:
+	case flag:
 		value = std::int64_t{fields.U8() != 0 ? 1 : 0};
 		break;
 	default:
@@ -565,7 +567,12 @@ bool readScalar(world_source_binary::FieldReader &fields, Field const &field, Sc
 	return false == fields.Failed();
 }
 
-bool readValue(world_source_binary::FieldReader &fields, Field const &field, Value &value) {
+bool readValue(world_source_binary::FieldReader &fields, Field const &field, std::uint32_t const layout, Value &value) {
+	// not in a record of an older layout
+	if (field.since > layout) {
+		value.present = false;
+		return true;
+	}
 	if (field.optional) {
 		value.present = fields.U8() != 0;
 		if (false == value.present)
@@ -582,7 +589,7 @@ bool readValue(world_source_binary::FieldReader &fields, Field const &field, Val
 		}
 		auto &group{value.groups.emplace_back(field.Group().size())};
 		for (std::size_t member = 0; member < field.Group().size(); ++member) {
-			if (false == readValue(fields, field.Group()[member], group[member]))
+			if (false == readValue(fields, field.Group()[member], layout, group[member]))
 				return false;
 		}
 	}
@@ -602,18 +609,19 @@ bool onlyPassedOver(std::string const &text) {
 }
 
 std::string checkScalar(Field const &field, Scalar const &value) {
+	using enum FieldKind;
 	if (std::holds_alternative<Parameter>(value) || std::holds_alternative<TextTemplate>(value)) {
 		if (false == field.slots)
 			return std::format("the field {} can't hold a parameter", field.name);
 		// a number put together of a parameter and words (-(p6)) is read from its text as the parser reads it
-		if (std::holds_alternative<TextTemplate>(value) && field.kind != FieldKind::text && field.kind != FieldKind::name && field.kind != FieldKind::real
-		    && field.kind != FieldKind::integer)
+		if (std::holds_alternative<TextTemplate>(value) && field.kind != text && field.kind != name && field.kind != real
+		    && field.kind != integer)
 			return std::format("the field {} can't hold a text of parameters", field.name);
 		return {};
 	}
 	switch (field.kind) {
-	case FieldKind::text:
-	case FieldKind::name: {
+	case text:
+	case name: {
 		if (false == std::holds_alternative<std::string>(value))
 			return std::format("the field {} holds a word", field.name);
 		auto const &word{std::get<std::string>(value)};
@@ -625,7 +633,7 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 			return std::format("the field {} can't hold a quote", field.name);
 		return {};
 	}
-	case FieldKind::real: {
+	case real: {
 		if (false == std::holds_alternative<double>(value))
 			return std::format("the field {} holds a number", field.name);
 		auto const number{std::get<double>(value)};
@@ -639,9 +647,9 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 		if (false == std::holds_alternative<std::int64_t>(value))
 			return std::format("the field {} holds a whole number", field.name);
 		auto const number{std::get<std::int64_t>(value)};
-		if (field.kind == FieldKind::choice && (number < 0 || static_cast<std::size_t>(number) >= field.choices.size()))
+		if (field.kind == choice && (number < 0 || static_cast<std::size_t>(number) >= field.choices.size()))
 			return std::format("the field {} holds none of its choices", field.name);
-		if (field.kind == FieldKind::integer && (static_cast<double>(number) < field.least || static_cast<double>(number) > field.most))
+		if (field.kind == integer && (static_cast<double>(number) < field.least || static_cast<double>(number) > field.most))
 			return std::format("the field {} is {}, out of {} to {}", field.name, number, Word(field.least), Word(field.most));
 		return {};
 	}
@@ -693,8 +701,7 @@ std::string checkValue(Field const &field, Value const &value) {
 		return field.optional ? std::string{} : std::format("the field {} has to have a value", field.name);
 	if (field.kind == FieldKind::vertices)
 		return checkVertices(field, value);
-	auto const count{field.kind == FieldKind::group ? value.groups.size() : value.items.size()};
-	if (false == field.list && count != 1)
+	if (auto const count{field.kind == FieldKind::group ? value.groups.size() : value.items.size()}; false == field.list && count != 1)
 		return std::format("the field {} holds one value", field.name);
 	if (field.kind == FieldKind::group) {
 		for (auto const &group : value.groups) {
@@ -857,8 +864,7 @@ bool scanLauncher(Tokens &tokens, Found &found) {
 		if (false == tokens.Next())
 			return false;
 	}
-	auto const second{tokens.Lower()};
-	if (second != "end" && second != "condition" && second != "traintriggered" && false == tokens.Next())
+	if (auto const second{tokens.Lower()}; second != "end" && second != "condition" && second != "traintriggered" && false == tokens.Next())
 		return false;
 	if (tokens.Lower() == "condition") {
 		for (auto word = 0; word < 5; ++word) {
@@ -1059,7 +1065,7 @@ private:
 				m_places->back().second = end;
 			return;
 		}
-		m_pieces.push_back({passage(begin, end), std::nullopt, std::nullopt});
+		m_pieces.emplace_back(passage(begin, end), std::nullopt, std::nullopt);
 		if (m_places != nullptr)
 			m_places->emplace_back(begin, end);
 	}
@@ -1140,10 +1146,10 @@ private:
 		std::vector<std::string> notes;
 		auto const named{dropped.empty() && replaced.empty() ? std::string{} : statementName(statement)};
 		for (auto const &word : dropped)
-			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads to no effect; its record leaves it out, writing it in a comment ahead",
+			notes.push_back(std::format(R"({} in "{}" has the word "{}", which the game reads to no effect; its record leaves it out, writing it in a comment ahead)",
 			                            named, m_file, word));
 		for (auto const &[word, as] : replaced)
-			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads as \"{}\"; its record writes that, with the word in a comment ahead",
+			notes.push_back(std::format(R"({} in "{}" has the word "{}", which the game reads as "{}"; its record writes that, with the word in a comment ahead)",
 			                            named, m_file, word, as));
 		noteDropped(std::move(notes), replaced.size());
 		addText(m_from, m_last);
@@ -1160,6 +1166,17 @@ private:
 void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options = {},
                   std::vector<std::pair<std::size_t, std::size_t>> *const places = nullptr) {
 	PieceScan{text, file, pieces, options, places}.Run();
+}
+
+// the words of a statement of the type, each in the form the game's reading of it is compared in
+std::vector<std::string> canonicalWords(Type const &type, Record const &record, std::vector<std::string> words) {
+	for (std::size_t place = 0; place < words.size(); ++place) {
+		if (auto text{parameterText(words[place])}; text.has_value())
+			words[place] = std::move(*text);
+		else if (type.Canonical != nullptr)
+			words[place] = type.Canonical(record, place, words[place]);
+	}
+	return words;
 }
 
 } // namespace
@@ -1263,7 +1280,7 @@ bool QuotedInside(std::string_view const word) {
 	for (auto const letter : word) {
 		if (letter == '"')
 			inside = !inside;
-		// a separator, or the start of a comment (// or /*), outside the quotes would split the word, or put a comment into the middle of
+		// a separator, or the start of a comment (two slashes, or a slash and an asterisk), outside the quotes would split the word, or put a comment into the middle of
 		// its statement
 		else if (false == inside && (separator(letter) || (previous == '/' && (letter == '/' || letter == '*'))))
 			return false;
@@ -1487,16 +1504,7 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	auto const made{readByGame(checker, statementWords(record))};
 	if (false == made.ended)
 		return "the statement of its fields isn't read to its end";
-	auto canonical{[&type, &record](std::vector<std::string> words) {
-		for (std::size_t place = 0; place < words.size(); ++place) {
-			if (auto text{parameterText(words[place])}; text.has_value())
-				words[place] = std::move(*text);
-			else if (type.Canonical != nullptr)
-				words[place] = type.Canonical(record, place, words[place]);
-		}
-		return words;
-	}};
-	if (false == sameWords(canonical(original.tokens), canonical(made.tokens)) || false == sameWords(original.texts, made.texts))
+	if (false == sameWords(canonicalWords(type, record, original.tokens), canonicalWords(type, record, made.tokens)) || false == sameWords(original.texts, made.texts))
 		return "the statement of its fields reads otherwise";
 	if (moved != nullptr)
 		*moved = laidOut ? 0 : written.comments.size();
@@ -1520,8 +1528,7 @@ std::string CheckFields(Record const &record) {
 
 std::string Check(Record const &record) {
 	auto const *type{FindType(record.type)};
-	auto const *form{FormOf(record)};
-	if (type == nullptr || form == nullptr)
+	if (auto const *form{FormOf(record)}; type == nullptr || form == nullptr)
 		return "a type or a form this build doesn't know";
 	if (auto failure{checkFields(record)}; false == failure.empty())
 		return failure;
@@ -1567,6 +1574,16 @@ void Write(world_source_binary::FieldWriter &fields, Record const &record) {
 	fields.Text(values.Bytes());
 }
 
+bool ReadValues(std::string_view const bytes, std::span<Field const> const fields, std::uint32_t const layout, std::vector<Value> &values) {
+	world_source_binary::FieldReader reader{bytes};
+	values.assign(fields.size(), Value{});
+	for (std::size_t index = 0; index < fields.size(); ++index) {
+		if (false == readValue(reader, fields[index], layout, values[index]))
+			return false;
+	}
+	return reader.Done();
+}
+
 std::string Read(world_source_binary::FieldReader &fields, Record &record) {
 	record = Record{};
 	record.type = fields.U32();
@@ -1581,16 +1598,12 @@ std::string Read(world_source_binary::FieldReader &fields, Record &record) {
 		return std::format("a record of the type {:08x}, which this build doesn't know", record.type);
 	if (version > type->version)
 		return std::format("a record of the type {} of the layout {}, newer than this build reads ({})", type->name, version, type->version);
+	if (version < type->oldest)
+		return std::format("a record of the type {} of the layout {}, older than this build reads ({})", type->name, version, type->oldest);
 	auto const *form{FormOf(record)};
 	if (form == nullptr)
 		return std::format("a record of the type {} of a form this build doesn't know", type->name);
-	world_source_binary::FieldReader reader{values};
-	record.values.resize(form->fields.size());
-	for (std::size_t index = 0; index < form->fields.size(); ++index) {
-		if (false == readValue(reader, form->fields[index], record.values[index]))
-			return std::format("the fields of a record of the type {} are broken", type->name);
-	}
-	if (false == reader.Done())
+	if (false == ReadValues(values, form->fields, version, record.values))
 		return std::format("the fields of a record of the type {} are broken", type->name);
 	// values a writer of this build doesn't make (a file of another tool, or a faulty one): the statement isn't made of them
 	if (auto failure{checkFields(record)}; false == failure.empty())
@@ -1604,7 +1617,7 @@ std::vector<Piece> Pieces(std::string_view const text, std::string_view const fi
 	if (world_source_prefab::Maker() != nullptr)
 		parts = world_source_prefab::Pieces(text);
 	else
-		parts.push_back({std::string{text}, std::nullopt});
+		parts.emplace_back(std::string{text}, std::nullopt);
 	for (auto &part : parts) {
 		if (part.instance.has_value())
 			pieces.push_back({{}, std::move(part.instance), std::nullopt});
@@ -1613,7 +1626,7 @@ std::vector<Piece> Pieces(std::string_view const text, std::string_view const fi
 		else if (false == pieces.empty() && false == pieces.back().record.has_value() && false == pieces.back().instance.has_value())
 			pieces.back().text += part.text;
 		else
-			pieces.push_back({std::move(part.text), std::nullopt, std::nullopt});
+			pieces.emplace_back(std::move(part.text), std::nullopt, std::nullopt);
 	}
 	if (pieces.empty())
 		pieces.emplace_back();
@@ -1667,6 +1680,9 @@ void AddToCensus(Census const &taken) {
 	for (auto const &[kind, count] : taken.untyped)
 		census().untyped[kind] += count;
 	census().moved += taken.moved;
+	std::ranges::copy(taken.notes, std::back_inserter(census().notes));
+	census().dropped += taken.dropped;
+	census().replaced += taken.replaced;
 }
 
 } // namespace world_source_record

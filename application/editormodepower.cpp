@@ -2113,7 +2113,7 @@ bool editor_mode::power_command(editor_commands::command const Id)
 
 int editor_mode::power_page() const
 {
-	return m_power_editor ? static_cast<int>(m_power_editor->m_page) : 0;
+	return m_power_editor ? static_cast<int>(m_power_editor->chosen_page()) : 0;
 }
 
 void editor_mode::power_choose_page(int const Page)
@@ -2123,7 +2123,7 @@ void editor_mode::power_choose_page(int const Page)
 
 int editor_mode::power_tool_index() const
 {
-	return m_power_editor ? static_cast<int>(m_power_editor->m_tool) : static_cast<int>(power_editor::tool::pole);
+	return m_power_editor ? static_cast<int>(m_power_editor->chosen_tool()) : static_cast<int>(power_editor::tool::pole);
 }
 
 void editor_mode::power_choose_tool(int const Tool)

@@ -151,6 +151,27 @@ TEST_CASE("driver crash guard: tabs and line ends of the names don't break the r
 	CHECK(guard.Crashed("program\ta\rb"));
 }
 
+TEST_CASE("driver crash guard: the glasses of the cab are the only shaders of the scene made under it") {
+	CHECK(gfx::IsGuardedFragment("mat_snow_windscreen.frag"));
+	CHECK(gfx::IsGuardedFragment("mat_rain_windscreen.frag"));
+	CHECK(gfx::IsGuardedFragment("mat_bugs_windscreen.frag"));
+	CHECK_FALSE(gfx::IsGuardedFragment("mat_default.frag"));
+	CHECK_FALSE(gfx::IsGuardedFragment("mat_snow_windscreen"));
+	CHECK_FALSE(gfx::IsGuardedFragment(""));
+}
+
+TEST_CASE("driver crash guard: a graphics pipeline the driver crashed on is left out, its other variants are made") {
+	test::scratch_folder const folder{"driver_crash_guard_graphics"};
+	folder.write("driver_crashes.txt", "vulkan nvidia 610.62\tgraphics pipeline mat_snow_windscreen.frag 0123\n");
+	gfx::DriverCrashGuard guard;
+	guard.Init(folder.path(), "vulkan nvidia 610.62");
+	MakeCall call{0, folder.path("driver_crash_attempt.txt")};
+	CHECK(guard.Run("graphics pipeline mat_snow_windscreen.frag 0123", &makeProgram, &call) == gfx::DriverCrashGuard::Outcome::skipped);
+	CHECK(call.calls == 0);
+	CHECK(guard.Run("graphics pipeline mat_snow_windscreen.frag 4567", &makeProgram, &call) == gfx::DriverCrashGuard::Outcome::made);
+	CHECK(call.calls == 1);
+}
+
 #if defined(_MSC_VER)
 TEST_CASE("driver crash guard: a fault of the driver is caught, recorded and the program not made again") {
 	test::scratch_folder const folder{"driver_crash_guard_fault"};

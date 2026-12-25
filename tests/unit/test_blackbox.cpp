@@ -6,6 +6,7 @@
 #include "vehicle/blackboxfile.h"
 
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -34,12 +35,12 @@ public:
 	std::string text() {
 		std::uint32_t length{0};
 		int shift{0};
-		std::uint8_t part;
+		std::byte part;
 		do {
-			part = get<std::uint8_t>();
-			length |= static_cast<std::uint32_t>(part & 0x7f) << shift;
+			part = get<std::byte>();
+			length |= std::to_integer<std::uint32_t>(part & std::byte{0x7f}) << shift;
 			shift += 7;
-		} while ((part & 0x80) != 0);
+		} while ((part & std::byte{0x80}) != std::byte{0});
 		REQUIRE(m_position + length <= m_data.size());
 		std::string value{m_data.substr(m_position, length)};
 		m_position += length;

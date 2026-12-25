@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include <algorithm>
 #include <string>
@@ -203,6 +204,18 @@ TEST_CASE("an include of a template read from its definition reads the instance 
 	CHECK_FALSE(world_source_prefab_records::InstanceText("tpl/cell.inc", {"a"}).has_value());
 }
 
+TEST_CASE("the census of the templates names the words their records leave out, and the census of the writes keeps its own") {
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
+	auto definition{definitionOf("event (p1)_go multiple 0.0 none (p1) condition porpbaility 0.9 randomdelay 15 endevent\n")};
+	REQUIRE(world_source_prefab_records::ToRecords(definition));
+	auto const census{world_source_prefab_records::TakeTemplateCensus()};
+	CHECK(census.records.dropped == 2);
+	CHECK(census.records.notes.size() == 2);
+	CHECK(world_source_record::TakeCensus().notes.empty());
+}
+
 TEST_CASE("a definition whose statements are all records is stored as them, without the text of its template, and read back") {
 	world_source_checks::Register();
 	std::string const cells{"// a cell and its log\n"
@@ -240,6 +253,25 @@ TEST_CASE("a definition whose statements are all records is stored as them, with
 	CHECK_FALSE(world_source_prefab_records::UnpackBody(std::string_view{read.body}.substr(0, read.body.size() - 1), broken).empty());
 }
 
+TEST_CASE("a template read from the definition of records a record names gives the text of its records, to the parser and to Export to .scn alike") {
+	world_source_checks::Register();
+	test::scratch_folder const folder{"world_source_prefab_records_noted"};
+	auto definition{definitionOf("node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n")};
+	REQUIRE(world_source_prefab_records::ToRecords(definition));
+	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
+	static_cast<void>(world_source_record::TakeCensus());
+	auto const name{world_source_prefab::Name(definition)};
+	auto const store{world_source_prefab::StoreName(folder.path(), name)};
+	static_cast<void>(folder.write(store.substr(folder.path().size()), world_source_prefab::Pack(definition)));
+	world_source_prefab::Forget();
+	world_source_prefab::Note("tpl/cell.inc", name);
+	std::string bytes;
+	REQUIRE(world_source_prefab::ReadNoted(folder.path(), folder.path() + "tpl/cell.inc", [](std::string const &Path) { return Path; }, bytes));
+	world_source_prefab::Forget();
+	CHECK_FALSE(bytes.empty());
+	CHECK(bytes == world_source_prefab_records::TextOf(definition));
+}
+
 TEST_CASE("a definition with a statement which stays text keeps the text of its template, of version 6") {
 	world_source_checks::Register();
 	auto definition{definitionOf("event (p2)_show visible 0 (p2) (p1) endevent\nevent (p2)_log logvalues 0 (p2) endevent\n")};
@@ -275,7 +307,7 @@ TEST_CASE("a broken number of a parameter in a template, or one past the limit, 
 	REQUIRE(world_source_prefab::Unpack(world_source_prefab::Pack(stored), world_source_prefab::Name(stored), read).empty());
 	CHECK(read.parameters == world_source_prefab::parameter_limit);
 	// a declared one can only be broken
-	stored.declared.push_back({0xffffffff, "x", ParameterType::any, std::nullopt});
+	stored.declared.emplace_back(0xffffffff, "x", ParameterType::any, std::nullopt);
 	CHECK_FALSE(world_source_prefab::Unpack(world_source_prefab::Pack(stored), world_source_prefab::Name(stored), read).empty());
 }
 

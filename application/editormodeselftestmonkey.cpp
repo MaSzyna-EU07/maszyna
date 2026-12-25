@@ -340,7 +340,7 @@ std::string track_entry(TTrack const &Track)
 std::string track_hash_text()
 {
 	std::vector<std::string> entries;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
@@ -360,9 +360,9 @@ bool finite_point(glm::dvec3 const &Point)
 }
 
 // what's wrong with the track: no path, a point or a roll not finite, the length; nothing when it's fine
-std::string track_fault(TTrack &Track)
+std::string track_fault(TTrack const &Track)
 {
-	auto *track{&Track};
+	auto const *track{&Track};
 	std::string fault;
 	if (track->m_paths.empty())
 		fault = "no path";
@@ -383,7 +383,7 @@ std::string invariants_text(std::size_t const History)
 {
 	std::size_t count{0};
 	std::vector<std::string> bad;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
@@ -401,6 +401,7 @@ std::string invariants_text(std::size_t const History)
 
 editor_mode::selftest_result editor_mode::selftest_monkey(std::string_view const command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	if (command == "monkey")
 	{
 		unsigned int seed{1};
@@ -410,7 +411,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string_view const
 		auto const lines{script.run(steps)};
 		WriteLog(format("SELFTEST monkey %u: %d steps, %zu lines, %zu panels", seed, steps, lines.size(), script.panel_count()));
 		m_selftest.lines.insert(m_selftest.lines.begin() + static_cast<std::ptrdiff_t>(m_selftest.next), lines.begin(), lines.end());
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "monkeyview" || command == "monkeyat")
 	{
@@ -419,16 +420,16 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string_view const
 		std::mt19937 random{seed}; // NOSONAR: seeded on purpose, so that a run of the test can be repeated; nothing secret is drawn
 		auto tracks{monkey_tracks()};
 		if (tracks.empty())
-			return selftest_result::handled;
+			return handled;
 		if (command == "monkeyview")
 		{
 			auto const &track{monkey_view(tracks, random, Camera)};
 			m_focus_active = false;
 			WriteLog("SELFTEST monkeyview " + (track.name().empty() ? std::string{"(noname)"} : track.name()));
-			return selftest_result::handled;
+			return handled;
 		}
 		m_selftest.input.mouse_to(monkey_point(tracks, random));
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "undoall")
 	{
@@ -442,12 +443,12 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string_view const
 				break;
 		}
 		WriteLog(format("SELFTEST undoall: %zu undone, %zu left", count, m_history.size()));
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "trackhash")
 	{
 		WriteLog(track_hash_text());
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "tutorial")
 	{
@@ -455,7 +456,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string_view const
 		words >> page;
 		m_first_steps_open = page >= 0;
 		m_tutorial_page = std::max(0, page);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "badge")
 	{
@@ -463,17 +464,17 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string_view const
 		words >> m_selftest.badge_at.x >> m_selftest.badge_at.y;
 		std::getline(words >> std::ws, gesture);
 		m_selftest.badge = gesture;
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "shortcuts")
 	{
 		m_shortcuts_open = true;
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "invariants")
 	{
 		WriteLog(invariants_text(m_history.size()));
-		return selftest_result::handled;
+		return handled;
 	}
-	return selftest_result::unhandled;
+	return unhandled;
 }

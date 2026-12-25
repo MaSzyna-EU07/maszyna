@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <string_view>
 
+struct editor_model_set;
+
 // include of a scenery template selected in the editor, with the values its directive passes to the template.
 // owned by the editor mode; the node properties let the user change the values
 struct include_selection
@@ -52,6 +54,10 @@ class itemproperties_panel : public ui_panel
 	void render() override;
 	// panel content without the window, also drawn inside the toolset window
 	void render_body();
+	// the most used fields of what the panel is bound to, for the card of the right mouse button: the name, the place, the angles
+	// and the scale of a model, the parameters of an include of a scenery template. the same fields as render_body() draws.
+	// false: nothing drawn, the card has no fields for what is selected
+	bool RenderCardFields();
 
 	// told of each change of the model made here, once for a whole drag of a field, to keep it in the history: the model still has
 	// the place, the angles and the scale it had, Name is the name it had
@@ -67,6 +73,8 @@ class itemproperties_panel : public ui_panel
 	// renders DragFloat3/DragScalarN widgets for position, rotation and scale
 	// of the currently bound TAnimModel; no-op for other node subclasses.
 	void render_transform_editor();
+	// the fields of render_transform_editor() alone, without the header they fold under
+	void renderTransformFields(TAnimModel &Model);
 	// renders the field with the name of the currently bound TAnimModel, which gives the instance another name; no-op for other node subclasses
 	void render_name_editor();
 	// renders widgets for the parameters of the bound include
@@ -76,7 +84,7 @@ class itemproperties_panel : public ui_panel
 	scene::basic_node *m_node{nullptr}; // scene node bound to the panel
 	scene::basic_node *m_namednode{nullptr}; // scene node whose name is held by the edit buffer
 	std::array<char, 128> m_namebuffer{}; // name of the node, as shown and typed in
-	bool m_nameactive{false}; // the name is being typed in
+	ImGuiID nameField{0}; // the field the name is being typed in, of the inspector or of the card; 0: in none
 	std::string m_nameissue; // why the name typed in wasn't taken
 	bool editTold{false}; // the drag or the typing going on in a field of the transform has been told of
 	include_selection *m_include{nullptr}; // include of a scenery template bound to the panel
@@ -192,6 +200,14 @@ class nodebank_panel : public ui_panel
 	// methods:
 	std::string generate_node_label(std::string const &Input) const;
 	void render_sets_window();
+	// the parts of that window: the sets at the left with the button making a new one, the buttons of the set chosen (they return
+	// it, or the copy made of it, or null once it's deleted), then its name, its templates and what's done with them
+	void render_set_list(float const Buttonsheight);
+	editor_model_set const *render_set_buttons(editor_model_set const &Edited);
+	void render_set_name(editor_model_set const &Edited);
+	void render_set_entries(editor_model_set const &Edited, float const Buttonsheight);
+	void render_set_changes(int const Setid);
+	void render_set_group(int const Setid);
 	// finds the preview images of the entries, in the order of the file, as the generator names them
 	void index_previews();
 	// entries of a group as cards with their previews, in rows as many as fit the width
@@ -259,6 +275,10 @@ class layers_panel : public ui_panel
 
   private:
 	// methods
+	void render_layers();
+	void render_buttons();
+	void render_merge_button(bool const Selected, bool const Removed);
+	void render_status() const;
 	void render_list();
 	void render_popups();
 	void report(std::string_view const Status, bool const Error = false);
@@ -283,6 +303,8 @@ class includes_panel : public ui_panel
   private:
 	// methods
 	void open(std::string const &File);
+	bool render_list_filter();
+	void update_listed();
 	void render_list();
 	void render_description();
 	// members
@@ -320,6 +342,8 @@ class memcells_panel : public ui_panel
 
   private:
 	// methods
+	void update_sorted();
+	void update_listed();
 	void render_list();
 	// a row of the list, for the cell
 	void renderListRow(TMemCell *Cell);
