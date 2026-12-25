@@ -867,7 +867,8 @@ struct global_settings {
     std::string gfx_vulkan_device;
     // (vulkan) 0: no validation layer, 1: validation layer, 2: also gpu-assisted validation
     int gfx_vulkan_validation { 0 };
-    // (vulkan) frames recorded while the gpu works on the earlier ones, 2 or 3
+    // (vulkan) frames recorded while the gpu works on the earlier ones, 1 to 3. 1: the cpu waits till the gpu is done with each
+    // frame before it records the next one (slower; for telling whether the gpu working on two frames at once makes a fault)
     int gfx_vulkan_framesinflight { 2 };
     // (vulkan) the command buffers of the frame recorded, submitted and presented by a thread of its own while the simulation goes on
     // with the next frame

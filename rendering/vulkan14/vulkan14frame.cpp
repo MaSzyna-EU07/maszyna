@@ -51,6 +51,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/color.h"
 #include "rendering/common/skincache.h"
 #include "rendering/common/snowwakeview.h"
+#include "rendering/vulkan14/vulkan14weatherdiag.h"
 
 #include <chrono>
 
@@ -2162,6 +2163,12 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 			render_weather_view(OpenGLMatrices.data(GL_PROJECTION), glm::mat4{m_colorpass.pass_camera.modelview()}, m_colorpass.pass_camera.position(), fogtarget, (m_cablamplit && clustered) ? m_cablamps : 0);
 		}
 		m_weatherstate.setup_pass(screenEffectsView(vp), fogtarget);
+		if (vp.main)
+		{
+			auto &diag{vk14::weatherDiag()};
+			++diag.mainpasses;
+			diag.volumeon += (m_weatherstate.block().fog_volume_params.x > 0.5f) ? 1 : 0;
+		}
 		upload_weather_block();
 	}
 
@@ -5462,17 +5469,24 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 		}
 		std::memcpy(lights.data, &light_data, lightsize);
 		m_draw->light_offset = static_cast<std::uint32_t>(lights.offset);
-		commands->fill_buffer(clusters.counters.handle(), 0, VK_WHOLE_SIZE, 0);
 		VkMemoryBarrier2 barrier{};
 		barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-		barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-		barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-		barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
 		VkDependencyInfo dependency{};
 		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
 		dependency.memoryBarrierCount = 1;
 		dependency.pMemoryBarriers = &barrier;
+		// the counters are cleared once what used them before is done: the culling of the pass or of the frame before, and the copy
+		// of them for the debug panel (counters_readback)
+		barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+		barrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+		barrier.dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+		barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+		commands->pipeline_barrier2(&dependency);
+		commands->fill_buffer(clusters.counters.handle(), 0, VK_WHOLE_SIZE, 0);
+		barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+		barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+		barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
 		commands->pipeline_barrier2(&dependency);
 		std::array<VkDescriptorBufferInfo, 6> buffers{{{ctx.ring.handle(), clusters.params_offset, sizeof(gl::cluster_ubs)},
 		                                               {clusters.aabbs.handle(), 0, VK_WHOLE_SIZE},

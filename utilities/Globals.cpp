@@ -2980,7 +2980,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_vulkan_framesinflight;
-        gfx_vulkan_framesinflight = std::clamp(gfx_vulkan_framesinflight, 2, 3);
+        gfx_vulkan_framesinflight = std::clamp(gfx_vulkan_framesinflight, 1, 3);
     }
     else if (Token == "gfx.vulkan.renderthread")
     {

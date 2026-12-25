@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/debugwindows.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/nullrenderer.h"
+#include "rendering/vulkan14/vulkan14weatherdiag.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -1149,7 +1150,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 	}
 
-	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
+	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 1, 3))};
 	auto ok{ctx.instance.create(config, reason)};
 	// the headset takes images only from the gpu its runtime names
 	VkPhysicalDevice const headsetdevice{(ok && vrBackend) ? vrBackend->VulkanDevice(ctx.instance.handle()) : VK_NULL_HANDLE};
@@ -1685,6 +1686,7 @@ void vulkan14_renderer::update_info()
 	}
 	// the statistics of the scene and of the cullings, as the opengl renderer gives them
 	collect_cluster_stats();
+	m_infostats += vk14::weatherDiag().text();
 	m_infostats += "\n" + scene_info() + cull_info();
 }
 
