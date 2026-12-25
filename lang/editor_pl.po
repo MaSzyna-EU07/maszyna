@@ -25256,14 +25256,14 @@ msgstr "Niskie napięcie (0,4 kV): linie z przewodów izolowanych i oświetlenie
 msgid "SN"
 msgstr "SN"
 
-msgid "Medium voltage (15 to 30 kV): no tools yet"
-msgstr "Średnie napięcie (15–30 kV): jeszcze bez narzędzi"
+msgid "Medium voltage (15 to 30 kV): the lines of the bare conductors on crossarms, their poles and conductors"
+msgstr "Średnie napięcie (15–30 kV): linie gołych przewodów na poprzecznikach, ich słupy i przewody"
 
 msgid "WN"
 msgstr "WN"
 
-msgid "High voltage (110 kV and over): no tools yet"
-msgstr "Wysokie napięcie (110 kV i więcej): jeszcze bez narzędzi"
+msgid "High voltage (110 to 400 kV): the lattice towers with their insulators, the conductors of the phases and the earth wires"
+msgstr "Wysokie napięcie (110–400 kV): słupy kratowe z izolatorami, przewody fazowe i odgromowe"
 
 msgid "LMB picks a pole or a line: its settings in the inspector, Del deletes it"
 msgstr "LPM wybiera słup albo linię: ich ustawienia w inspektorze, Del usuwa"
@@ -25277,11 +25277,11 @@ msgstr "Przewód"
 msgid "LMB on the poles one after another hangs the conductor between them"
 msgstr "LPM na kolejnych słupach rozwiesza między nimi przewód"
 
-msgid "The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."
-msgstr "Obszar pracy linii energetycznych, według napięcia: nN – linie niskiego napięcia i oświetlenie uliczne, z ich słupami i przewodami; SN – średnie napięcie; WN – wysokie napięcie."
+msgid "The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting; SN, the medium voltage; WN, the lattice towers of the high voltage. Each with its poles and conductors."
+msgstr "Obszar pracy linii energetycznych (energetyka) według napięcia: nN, linie niskiego napięcia i oświetlenie uliczne; SN, średnie napięcie; WN, słupy kratowe wysokiego napięcia. Każdy ze swoimi słupami i przewodami."
 
-msgid "LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."
-msgstr "LPM na ziemi stawia tam słup linii nN wybrany w opcjach narzędzia; przy prowadzeniu przewodu linia biegnie do niego od słupa postawionego wcześniej."
+msgid "LMB on the ground puts the pole chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."
+msgstr "LPM na ziemi stawia tam słup wybrany w opcjach narzędzia; przy prowadzeniu przewodu linia biegnie do niego od słupa postawionego wcześniej."
 
 msgid "The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."
 msgstr "Między słupami klikanymi po kolei LPM rozwiesza się przewód wybrany w opcjach narzędzia; Enter albo Esc kończy linię."
@@ -25322,17 +25322,44 @@ msgstr "Linia zakończona; następny słup zaczyna nową. Drugi Esc: narzędzie 
 msgid "Deleted; Ctrl+Z brings it back"
 msgstr "Usunięto; Ctrl+Z przywraca"
 
-msgid "SN: medium voltage"
-msgstr "SN: średnie napięcie"
+msgid "SN: select"
+msgstr "SN: zaznaczanie"
 
-msgid "The medium voltage lines (15 to 30 kV) have no tools yet. The poles and the conductors of the catalogue are on the nN page."
-msgstr "Linie średniego napięcia (15–30 kV) nie mają jeszcze narzędzi. Słupy i przewody z katalogu są na stronie nN."
+msgid "SN: the next pole"
+msgstr "SN: następny słup"
 
-msgid "WN: high voltage"
-msgstr "WN: wysokie napięcie"
+msgid "WN: select"
+msgstr "WN: zaznaczanie"
 
-msgid "The high voltage lines (110 kV and over) have no tools yet. The poles and the conductors of the catalogue are on the nN page."
-msgstr "Linie wysokiego napięcia (110 kV i więcej) nie mają jeszcze narzędzi. Słupy i przewody z katalogu są na stronie nN."
+msgid "WN: the next pole"
+msgstr "WN: następny słup"
+
+msgid "SN: the conductor"
+msgstr "SN: przewód"
+
+msgid "WN: the conductors"
+msgstr "WN: przewody"
+
+msgid "Tower"
+msgstr "Słup kratowy"
+
+msgid "Voltage"
+msgstr "Napięcie"
+
+msgid "Designed span"
+msgstr "Przęsło nominalne"
+
+msgid "Earth wire"
+msgstr "Przewód odgromowy"
+
+msgid "The conductor over the phases, on the top of the towers, which takes the lightning"
+msgstr "Przewód nad fazami, na szczycie słupów, który przejmuje pioruny"
+
+msgid "The tower of the catalogue: its series, its type and the height of its lowest arm in m. B2 is a 110 kV line of one circuit, C3 of two, H52 is 220 kV, Y52 and E33 are 400 kV. P, PS, PL and Pm hold the conductors up, M ties them off: at a turn and at the end of a line"
+msgstr "Słup z katalogu: seria, typ i wysokość najniższego poprzecznika w m. B2 to jednotorowa linia 110 kV, C3 dwutorowa, H52 to 220 kV, a Y52 i E33 to 400 kV. P, PS, PL i Pm podtrzymują przewody, M je odciąga: na załomie i na końcu linii"
+
+msgid "These two poles don't carry the same conductors: a line of towers goes on over towers of its voltage, circuits, bundle and earth wires"
+msgstr "Te dwa słupy nie niosą tych samych przewodów: linia na słupach kratowych biegnie dalej tylko po słupach o tym samym napięciu, liczbie torów, wiązce i liczbie przewodów odgromowych"
 
 msgid "The catalogue of the power lines isn't loaded: data/powerline_catalog.txt is needed"
 msgstr "Nie wczytano katalogu linii energetycznych: potrzebny jest data/powerline_catalog.txt"

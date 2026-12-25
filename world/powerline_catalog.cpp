@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <sstream>
 #include <system_error>
 
@@ -146,6 +147,10 @@ std::optional<PoleFamily> familyOf(std::string_view Name)
 	{
 		return steel;
 	}
+	if (Name == "lattice")
+	{
+		return lattice;
+	}
 	return std::nullopt;
 }
 
@@ -215,6 +220,59 @@ template <typename Read> void readTilt(Read &Entry, Luminaire &Into)
 	if ((false == range.has_value() && false == single.has_value()) || Into.tiltFrom < 0.0 || Into.tiltTo > steepestTilt || Into.tiltFrom > Into.tiltTo)
 	{
 		Entry.error(std::format("luminaire {}: tilt is <degrees> or <from>-<to>, from 0 to {}: {}", Into.info.code, steepestTilt, raw));
+	}
+}
+
+// the most phases (two circuits) and earth wires of a lattice tower
+std::size_t constexpr mostPhases{6};
+std::size_t constexpr mostEarthWires{2};
+
+// "<across>:<up>/<across>:<up>...", m: the points of a key of a lattice tower, 1 to Most of them, none below the lowest arm
+// (a line of the catalogue: Read, its type private to the catalogue)
+template <typename Read> std::vector<LatticePoint> readPoints(Read &Entry, std::string_view const Key, std::size_t const Most)
+{
+	std::vector<LatticePoint> points;
+	auto const raw{Entry.text(Key)};
+	if (raw.empty())
+	{
+		return points;
+	}
+	for (auto const part : std::views::split(std::string_view{raw}, '/'))
+	{
+		auto const point{toPair(std::string_view{part.begin(), part.end()}, ':')};
+		if (false == point.has_value() || point->second < 0.0)
+		{
+			Entry.error(std::format("{} {}: {} isn't <across>:<up>/<across>:<up>..., up from 0: {}", Entry.kind, Entry.code, Key, raw));
+			return {};
+		}
+		points.emplace_back(point->first, point->second);
+	}
+	if (points.size() > Most)
+	{
+		Entry.error(std::format("{} {}: {} are {} at most", Entry.kind, Entry.code, Key, Most));
+	}
+	return points;
+}
+
+// the window of a portal, "<waist>/<crotch>/<elbow>/<width at the elbow>/<outer width at the beam>/<inner width at the beam>", m
+template <typename Read> void readWindow(Read &Entry, LatticePole &Into)
+{
+	auto const raw{Entry.text("window")};
+	std::vector<double> values;
+	for (auto const part : std::views::split(std::string_view{raw}, '/'))
+	{
+		values.push_back(toNumber(std::string_view{part.begin(), part.end()}).value_or(0.0));
+	}
+	if (values.size() != 6 || std::ranges::min(values) <= 0.0)
+	{
+		Entry.error(std::format("pole_lattice {}: window is six numbers above 0, a/b/c/d/e/f: {}", Into.info.code, raw));
+		return;
+	}
+	Into.window = {values[0], values[1], values[2], values[3], values[4], values[5]};
+	auto const &window{Into.window};
+	if (window.waist >= window.crotch || window.crotch >= window.elbow || window.elbow >= Into.hang || window.headInner >= window.headOuter)
+	{
+		Entry.error(std::format("pole_lattice {}: the window doesn't fit under the beam", Into.info.code));
 	}
 }
 
@@ -477,7 +535,7 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	}
 	using adder = void (Catalog::*)(Line &);
 	static std::map<std::string, adder, std::less<>> const adders{
-	    {"source", &Catalog::addSource},       {"pole_spun", &Catalog::addSpun},      {"pole_zn", &Catalog::addZn},          {"pole_lighting", &Catalog::addLighting}, {"pole_steel", &Catalog::addSteel}, {"arm", &Catalog::addArm},
+	    {"source", &Catalog::addSource},       {"pole_spun", &Catalog::addSpun},      {"pole_zn", &Catalog::addZn},          {"pole_lighting", &Catalog::addLighting}, {"pole_steel", &Catalog::addSteel}, {"pole_lattice", &Catalog::addLattice}, {"arm", &Catalog::addArm},
 	    {"conductor", &Catalog::addConductor}, {"luminaire", &Catalog::addLuminaire}, {"embedment", &Catalog::addEmbedment}, {"clearance", &Catalog::addClearance},
 	                                                                    {"clamp", &Catalog::addClamp},     {"crossarm", &Catalog::addCrossarm},     {"photometry", &Catalog::addPhotometry}};
 	if (beside && entry.kind != "source" && entry.kind != "luminaire")
@@ -667,6 +725,70 @@ void Catalog::addSteel(Line &Entry)
 	steelList.push_back(std::move(pole));
 }
 
+void Catalog::addLattice(Line &Entry)
+{
+	LatticePole pole;
+	pole.info = Entry.info();
+	pole.voltage = Entry.count("voltage", 1);
+	pole.hang = Entry.positive("hang", 1.0);
+	if (auto const shape{Entry.text("shape")}; shape == "portal")
+	{
+		pole.shape = LatticeShape::portal;
+		readWindow(Entry, pole);
+	}
+	else if (false == shape.empty() && shape != "mast")
+	{
+		Entry.error(std::format("pole_lattice {}: the shape is mast or portal, not {}", pole.info.code, shape));
+	}
+	auto const duty{Entry.text("duty")};
+	pole.tension = duty == "tension";
+	if (false == duty.empty() && false == pole.tension && duty != "suspension")
+	{
+		Entry.error(std::format("pole_lattice {}: the duty is suspension or tension, not {}", pole.info.code, duty));
+	}
+	pole.phases = readPoints(Entry, "phases", mostPhases);
+	pole.earth = readPoints(Entry, "earth", mostEarthWires);
+	pole.base = Entry.positive("base", 1.0);
+	pole.waist = Entry.positive("waist", 1.0);
+	pole.top = Entry.positive("top", 1.0);
+	pole.armDepth = Entry.positive("arm", 1.0);
+	pole.insulator = Entry.positive("insulator", 1.0);
+	pole.bundle = Entry.values.contains("bundle") ? Entry.count("bundle", 1) : 1;
+	if (pole.bundle > 1)
+	{
+		pole.spacing = Entry.positive("spacing", millimetre);
+	}
+	pole.span = Entry.value("span", 1.0, 0.0, false);
+	pole.phaseWire = Entry.text("phase_wire");
+	pole.earthWire = Entry.text("earth_wire");
+	if (Entry.failed)
+	{
+		return;
+	}
+	if (pole.bundle > 3)
+	{
+		Entry.error(std::format("pole_lattice {}: the bundle is 1 to 3 conductors", pole.info.code));
+		return;
+	}
+	if (pole.insulator >= pole.hang || pole.waist > pole.base)
+	{
+		Entry.error(std::format("pole_lattice {}: its strings reach the ground, or its body is narrower at the foot than at the waist", pole.info.code));
+		return;
+	}
+	auto const highest{std::ranges::max(pole.phases, {}, &LatticePoint::up).up + pole.armDepth};
+	if (std::ranges::any_of(pole.earth, [highest](LatticePoint const &Wire) { return Wire.up < highest; }))
+	{
+		Entry.error(std::format("pole_lattice {}: an earth wire is lower than the top of the highest arm", pole.info.code));
+		return;
+	}
+	if (repeated(Entry, latticeList))
+	{
+		return;
+	}
+	namedSources.emplace_back(Entry.number, pole.info.source);
+	latticeList.push_back(std::move(pole));
+}
+
 void Catalog::addArm(Line &Entry)
 {
 	Arm arm;
@@ -813,7 +935,8 @@ void Catalog::addEmbedment(Line &Entry)
 	Embedment embedment;
 	embedment.info = Entry.info();
 	// a steel pole is set as deep as its maker says (pole_steel depth=), so an embedment of its family would be read past
-	if (auto const family{familyOf(embedment.info.code)}; family.has_value() && *family != PoleFamily::steel)
+	// and a lattice tower stands on its foundations
+	if (auto const family{familyOf(embedment.info.code)}; family.has_value() && *family != PoleFamily::steel && *family != PoleFamily::lattice)
 	{
 		embedment.family = *family;
 	}
@@ -962,6 +1085,11 @@ SteelPole const *Catalog::FindSteel(std::string_view Code) const
 LightingPole const *Catalog::FindLighting(std::string_view Code) const
 {
 	return findCode(lightingList, Code);
+}
+
+LatticePole const *Catalog::FindLattice(std::string_view Code) const
+{
+	return findCode(latticeList, Code);
 }
 
 Arm const *Catalog::FindArm(std::string_view Code) const

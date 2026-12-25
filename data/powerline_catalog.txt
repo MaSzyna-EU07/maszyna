@@ -22,6 +22,15 @@
 #                  spacing, mm) or buried (depth m, set in the ground); height (above the ground or the plate) m; top, base
 #                  (diameters), wall mm; mass kg; moment (the allowed bending moment at the foot, optional) kNm; door
 #                  (height x width, bottom above the ground) mm
+#   pole_lattice   voltage kV; shape mast (arms out of a body) or portal (a window under a beam); duty suspension (the
+#                  conductors under the strings) or tension (tied off at the arms); hang (the lowest arm over the ground) m;
+#                  phases (where their strings are fixed), earth (the earth wires) across:up/across:up... m from the axis
+#                  and over the lowest arm; base, waist, top (the sides of the body at the ground, at the lowest arm, at
+#                  the top; of a portal: at the ground, where it parts in two, of the beam along the line) m; arm (its depth
+#                  at the body, or that of the beam) m; window (of a portal: heights of the waist, of its lowest point, of
+#                  its widest place; widths there, outside and inside the legs at the beam) m, a/b/c/d/e/f; insulator (a
+#                  string with its fittings) m; bundle (conductors a phase, 1 to 3), spacing (between them) mm; span (it's
+#                  designed for, optional) m; phase_wire, earth_wire (conductors of the catalogue)
 #   arm            reach (W) cm; tilt degrees (0 to 45); height (H) cm; mass kg; tube (diameter) mm; vertical (straight
 #                  part) mm; bend (radius) mm
 #   conductor      cores; area (one core, aluminium) mm2; diameter mm; mass kg/km; modulus MPa; expansion 1/K;
@@ -66,6 +75,13 @@ source simulator url="https://github.com/MaSzyna-EU07/maszyna" title="A conventi
 source spectrum_streetos url="https://sklep.elektrospark.pl/upload/m/download/18671637/streetos-100w-uliczna-sli027015nw-pw.pdf" title="Spectrum LED: STREETOS 100 W, karta katalogowa"
 source elektromontaz_pc3 url="https://www.elektromontaz.com.pl/storage/file/core_files/2020/7/2/3c71ee6c32ded89180ed8abe580495ff/Katalog_2020A.pdf" title="Elektromontaz Rzeszow: katalog 2020, slupy stalowe okragle S-60...S-120PC-3, strona 32"
 source rms_sso url="https://www.rms.com.pl/obrazki/dokumenty/slupy_oswietleniowe.pdf" title="RMS: slupy oswietleniowe stalowe okragle SSO, tabele i fundamenty FBw/FS"
+source pollub_linie url="https://rock.pollub.pl/server/api/core/bitstreams/466bc54b-7a59-4657-b5cd-b98198962d51/content" title="Politechnika Lubelska: slupy serii B2 i C3 linii 110 kV, tabele 3.7-3.10, rysunki 3.6-3.8"
+source plans_modele url="http://www.plans.com.pl/resources/wyklady/xWyklad_02_Modele_Linii.pdf" title="PLANS: wyklad 2, modele linii, rysunki 2.5 (H52) i 2.7 (Y52)"
+source agh_kk url="https://www.eaiib.agh.edu.pl/wp-content/uploads/2023/11/KK-Rozprawa-DR.pdf" title="AGH: rozprawa doktorska, sylwetki slupow Y25, E33, EJ24, rysunki 3.6-3.8"
+source eltrim_afl6 url="https://www.eltrim.com.pl/assets/pdf/Informacja_AFL_6_we6.pdf" title="Eltrim: przewody AFL-6, karta"
+source eltrim_afl8 url="https://www.eltrim.com.pl/assets/pdf/Informacja_AFL_8_we2.pdf" title="Eltrim: przewody AFL-8, karta"
+source eltrim_kat url="https://www.eltrim.com.pl/assets/katalogi/Katalog-przewody-napowietrzne-2020.pdf" title="Eltrim: katalog przewodow napowietrznych 2020, AFL-1,7"
+source oborniki_spec url="https://bip.oborniki-slaskie.pl/e,pobierz,get.html?id=55763" title="Oborniki Slaskie: specyfikacja przebudowy linii, odleglosci przewodow od ziemi, strona 8"
 
 # Spun prestressed poles of type E: all of them taper 15 mm/m. mark: the colour of the band on the head (the force)
 pole_spun E9/2,5 length=9 force=2.5 break=4.5 top=173 base=308 mass=755 transport_mass=800 mark=bialy src=strunobet_e row=1
@@ -265,6 +281,16 @@ conductor AFL-6_35 kind=bare cores=1 area=40.1 diameter=8.1 mass=140 modulus=810
 conductor AFL-6_50 kind=bare cores=1 area=56.3 diameter=9.6 mass=196 modulus=81000 expansion=0.0000191 stress=90 temperature=-5 load=3 src=bn83_0325_12 check="diameter, mass, area, stress, ice load and material constants to be confirmed"
 conductor AFL-6_70 kind=bare cores=1 area=79.4 diameter=11.3 mass=275 modulus=81000 expansion=0.0000191 stress=90 temperature=-5 load=3 src=bn83_0325_12 check="mass, area, stress, ice load and material constants to be confirmed"
 
+# Bare steel-aluminium conductors of the 110 to 400 kV lines: AFL-6 and AFL-8 for the phases, AFL-1,7 for the earth wires.
+# area: aluminium and steel together, both carry the tension. The stress of the source agh_kk: a tension of a fifth to a
+# quarter of the strength is taken as that of the every day (+10 C, no ice), 90 MPa of the AFL-8 525 as the normal one at -5 C under the
+# normal ice (2.75 + 0.275 d N/m)
+conductor AFL-6_240 kind=bare cores=1 area=276.2 diameter=21.7 mass=974 modulus=74000 expansion=0.0000182 stress=61.5 temperature=10 src=eltrim_afl6 check="stress: 17.0 kN of the EJ24 of agh_kk, its state assumed"
+conductor AFL-8_350 kind=bare cores=1 area=402.9 diameter=26.1 mass=1357 modulus=70000 expansion=0.0000193 stress=56.3 temperature=10 src=eltrim_afl8 check="stress: 22.7 kN of the E33 of agh_kk, its state assumed"
+conductor AFL-8_525 kind=bare cores=1 area=586.9 diameter=31.5 mass=1977 modulus=70000 expansion=0.0000193 stress=90 temperature=-5 load=1.59 src=eltrim_afl8 check="stress: 90 MPa of the Y25 of agh_kk, its state and the ice load assumed"
+conductor AFL-1,7_70 kind=bare cores=1 area=97 diameter=12.8 mass=456 modulus=107500 expansion=0.0000153 stress=134 temperature=10 src=eltrim_kat check="stress: 13.0 kN of the EJ24 of agh_kk, its state assumed"
+conductor AFL-1,7_95 kind=bare cores=1 area=134 diameter=15.0 mass=631 modulus=107500 expansion=0.0000153 stress=102 temperature=10 src=eltrim_kat check="stress: 13.7 kN of the E33 of agh_kk, its state assumed"
+
 # Street luminaires. The bodies are drawn in grey, the bowl lit at night. flux_kind=lamp: the flux of the lamp the
 # luminaire takes (the luminaire gives less by its light output ratio, lor=, taken from the photometry of the same variant
 # where it's found). tilt: the standard tilt of the sheet (the SGS102: 15 degrees post-top and side entry)
@@ -298,6 +324,11 @@ embedment lighting depth=1.6 src=strunobet_eop check="estimated off the EOP draw
 
 # The least height of a conductor in the middle of a span over the ground (nN, N SEP-E-003: 4.5 m and 0.5 m spare)
 clearance ground_lv height=5.0 src=ensto_lsni
+# and of the higher voltages, by the voltage in kV, outside the spans crossing roads, tracks and water (PN-E-05100-1)
+clearance ground_15 height=5.10 src=oborniki_spec
+clearance ground_110 height=5.74 src=oborniki_spec
+clearance ground_220 height=6.47 src=oborniki_spec
+clearance ground_400 height=7.67 src=oborniki_spec
 
 # The clearances the power line tool keeps with the fittings it puts on a pole: the top of an arm with its luminaire this
 # far below the lowest conductor, and nothing a conductor or an arm is fixed with lower than this over the ground
@@ -308,6 +339,54 @@ clearance fittings_ground height=4.0 src=simulator
 # albums give them per pole, which the editor will take once they're copied in
 clamp ABC-bracket drop=0.30 offset=0.12 width=60 height=120 depth=80 src=ensto_lsni check="estimated: a bracket with a suspension clamp of the Ensto system"
 crossarm SN-flat drop=0.25 length=1.90 section=80 positions=-0.80/0.35/0.80 insulator=210 insulator_diameter=120 src=ensto_lsni check="estimated: a flat 15 kV crossarm with pin insulators"
+
+# Lattice towers of the 110 kV lines, one entry a height. B2: one circuit, C3: two circuits. P, PS, PL, Pm: suspension
+# towers, the conductors hanging under the strings; M: tension towers, the conductors tied off at the arms. An angle or the
+# end of a line needs a tension tower
+pole_lattice B2-P-14 voltage=110 shape=mast duty=suspension hang=14 phases=2.8:3.6/3.6:0/-2.8:0 earth=0:6.6 base=2.9 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-P-16,5 voltage=110 shape=mast duty=suspension hang=16.5 phases=2.8:3.6/3.6:0/-2.8:0 earth=0:6.6 base=3.2 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-P-19 voltage=110 shape=mast duty=suspension hang=19 phases=2.8:3.6/3.6:0/-2.8:0 earth=0:6.6 base=3.5 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-P-24 voltage=110 shape=mast duty=suspension hang=24 phases=2.8:3.6/3.6:0/-2.8:0 earth=0:6.6 base=4.1 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-PS-14 voltage=110 shape=mast duty=suspension hang=14 phases=2.8:3.9/3.6:0/-2.8:0 earth=0:6.9 base=2.9 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-PS-16,5 voltage=110 shape=mast duty=suspension hang=16.5 phases=2.8:3.9/3.6:0/-2.8:0 earth=0:6.9 base=3.2 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-PS-19 voltage=110 shape=mast duty=suspension hang=19 phases=2.8:3.9/3.6:0/-2.8:0 earth=0:6.9 base=3.5 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-PS-24 voltage=110 shape=mast duty=suspension hang=24 phases=2.8:3.9/3.6:0/-2.8:0 earth=0:6.9 base=4.1 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-PL-14 voltage=110 shape=mast duty=suspension hang=14 phases=2.5:7.8/2.5:3.9/2.5:0 earth=0:10.8 base=2.9 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-PL-16,5 voltage=110 shape=mast duty=suspension hang=16.5 phases=2.5:7.8/2.5:3.9/2.5:0 earth=0:10.8 base=3.2 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-PL-19 voltage=110 shape=mast duty=suspension hang=19 phases=2.5:7.8/2.5:3.9/2.5:0 earth=0:10.8 base=3.5 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-PL-24 voltage=110 shape=mast duty=suspension hang=24 phases=2.5:7.8/2.5:3.9/2.5:0 earth=0:10.8 base=4.1 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M3-10 voltage=110 shape=mast duty=tension hang=10 phases=0:3.6/3:0/-3:0 earth=0:7.1 base=3.1 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M3-12,5 voltage=110 shape=mast duty=tension hang=12.5 phases=0:3.6/3:0/-3:0 earth=0:7.1 base=3.6 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M3-15 voltage=110 shape=mast duty=tension hang=15 phases=0:3.6/3:0/-3:0 earth=0:7.1 base=4.0 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M3-20 voltage=110 shape=mast duty=tension hang=20 phases=0:3.6/3:0/-3:0 earth=0:7.1 base=5.0 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M6-10 voltage=110 shape=mast duty=tension hang=10 phases=0:3.6/2.5:0/-3.5:0 earth=0:7.1 base=3.1 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M6-12,5 voltage=110 shape=mast duty=tension hang=12.5 phases=0:3.6/2.5:0/-3.5:0 earth=0:7.1 base=3.6 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M6-15 voltage=110 shape=mast duty=tension hang=15 phases=0:3.6/2.5:0/-3.5:0 earth=0:7.1 base=4.0 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M6-20 voltage=110 shape=mast duty=tension hang=20 phases=0:3.6/2.5:0/-3.5:0 earth=0:7.1 base=5.0 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M9-10 voltage=110 shape=mast duty=tension hang=10 phases=0:3.6/1.9:0/-4.3:0 earth=0:7.1 base=3.1 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M9-12,5 voltage=110 shape=mast duty=tension hang=12.5 phases=0:3.6/1.9:0/-4.3:0 earth=0:7.1 base=3.6 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M9-15 voltage=110 shape=mast duty=tension hang=15 phases=0:3.6/1.9:0/-4.3:0 earth=0:7.1 base=4.0 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice B2-M9-20 voltage=110 shape=mast duty=tension hang=20 phases=0:3.6/1.9:0/-4.3:0 earth=0:7.1 base=5.0 waist=1.2 top=1.02 arm=1.0 insulator=1.7 phase_wire=AFL-6_240 earth_wire=AFL-1,7_70 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-P-17 voltage=110 shape=mast duty=suspension hang=17 phases=-3.1:0/-3.9:3.3/-3.1:7.2/3.1:0/3.9:3.3/3.1:7.2 earth=-1.5:9.9/1.5:9.9 base=3.9 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-P-19,5 voltage=110 shape=mast duty=suspension hang=19.5 phases=-3.1:0/-3.9:3.3/-3.1:7.2/3.1:0/3.9:3.3/3.1:7.2 earth=-1.5:9.9/1.5:9.9 base=4.3 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-P-22 voltage=110 shape=mast duty=suspension hang=22 phases=-3.1:0/-3.9:3.3/-3.1:7.2/3.1:0/3.9:3.3/3.1:7.2 earth=-1.5:9.9/1.5:9.9 base=4.7 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-PL-19 voltage=110 shape=mast duty=suspension hang=19 phases=-4:0/-4.9:4/-4:8/4:0/4.9:4/4:8 earth=-1.3:11.2/1.3:11.2 base=4.2 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-PL-21,5 voltage=110 shape=mast duty=suspension hang=21.5 phases=-4:0/-4.9:4/-4:8/4:0/4.9:4/4:8 earth=-1.3:11.2/1.3:11.2 base=4.6 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-PL-24 voltage=110 shape=mast duty=suspension hang=24 phases=-4:0/-4.9:4/-4:8/4:0/4.9:4/4:8 earth=-1.3:11.2/1.3:11.2 base=5.0 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-Pm-17 voltage=110 shape=mast duty=suspension hang=17 phases=-2.57:0/-3.37:4/-2.57:8/2.57:0/3.37:4/2.57:8 earth=-0.97:10.2/0.97:10.2 base=3.9 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-Pm-19,5 voltage=110 shape=mast duty=suspension hang=19.5 phases=-2.57:0/-3.37:4/-2.57:8/2.57:0/3.37:4/2.57:8 earth=-0.97:10.2/0.97:10.2 base=4.3 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-Pm-22 voltage=110 shape=mast duty=suspension hang=22 phases=-2.57:0/-3.37:4/-2.57:8/2.57:0/3.37:4/2.57:8 earth=-0.97:10.2/0.97:10.2 base=4.7 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-M1-10,2 voltage=110 shape=mast duty=tension hang=10.2 phases=-2.7:0/-3.6:3/-2.7:6/2.7:0/3.6:3/2.7:6 earth=-1.6:9.2/1.6:9.2 base=3.2 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-M1-12,7 voltage=110 shape=mast duty=tension hang=12.7 phases=-2.7:0/-3.6:3/-2.7:6/2.7:0/3.6:3/2.7:6 earth=-1.6:9.2/1.6:9.2 base=3.7 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-M1-15,2 voltage=110 shape=mast duty=tension hang=15.2 phases=-2.7:0/-3.6:3/-2.7:6/2.7:0/3.6:3/2.7:6 earth=-1.6:9.2/1.6:9.2 base=4.1 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-M3-10,2 voltage=110 shape=mast duty=tension hang=10.2 phases=-3.4:0/-4.3:3/-2:6.2/3.4:0/4.3:3/2:6.2 earth=-2:9.4/2:9.4 base=3.2 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-M3-12,7 voltage=110 shape=mast duty=tension hang=12.7 phases=-3.4:0/-4.3:3/-2:6.2/3.4:0/4.3:3/2:6.2 earth=-2:9.4/2:9.4 base=3.7 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+pole_lattice C3-M3-15,2 voltage=110 shape=mast duty=tension hang=15.2 phases=-3.4:0/-4.3:3/-2:6.2/3.4:0/4.3:3/2:6.2 earth=-2:9.4/2:9.4 base=4.1 waist=1.25 top=1.06 arm=1.2 insulator=1.7 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=pollub_linie check="widths of the body, depth of the arms and length of the string measured off the drawing and the photo"
+
+# Suspension towers of the 220 and 400 kV lines. Their tension towers aren't here: no source gives their dimensions
+pole_lattice H52-P-26,5 voltage=220 shape=portal duty=suspension hang=26.5 phases=-7.6:0/0:0/7.6:0 earth=-5.6:4.3/5.6:4.3 base=6.7 waist=3.3 top=1.5 arm=1.8 window=15.5/17/22.2/6.5/8.5/5.8 insulator=3 phase_wire=AFL-8_525 earth_wire=AFL-1,7_70 src=plans_modele check="widths, window and depth of the beam measured off the drawing, the beam along the line estimated; the source has an OPGW 90 as the earth wire"
+pole_lattice Y52-P-29 voltage=400 shape=portal duty=suspension hang=29 phases=-10.5:0/0:0/10.5:0 earth=-8.2:3.5/8.2:3.5 base=9.3 waist=4.6 top=2 arm=2 window=16.9/18.6/24.4/9.1/11.9/8.1 insulator=3 bundle=2 spacing=400 span=450 phase_wire=AFL-8_525 earth_wire=AFL-1,7_70 src=plans_modele check="widths, window and depth of the beam measured off the drawing, the beam along the line estimated; the source has an OPGW 120 as the earth wire; span of the Y25 of agh_kk"
+pole_lattice E33-P-36,5 voltage=400 shape=mast duty=suspension hang=36.5 phases=-8.13:0/-7.65:10/-7.37:20/8.13:0/7.65:10/7.37:20 earth=-4.1:25.5/4.1:25.5 base=8.9 waist=3.2 top=1.7 arm=2.5 insulator=5.2 bundle=3 spacing=400 span=450 phase_wire=AFL-8_350 earth_wire=AFL-1,7_95 src=agh_kk check="widths, depth of the arms and length of the string measured off the drawing, spacing of the bundle estimated"
 
 # A light of HotspotPower 100 % is one of 3183 cd: 10 000 lm spread in a cone of 120 degrees. The luminaires get the power of
 # their luminous intensity: their flux spread over their cone

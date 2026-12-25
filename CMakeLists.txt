@@ -1219,6 +1219,7 @@ set(CORE_SOURCES
 "world/powerline_reader.cpp"
 "world/powerline_line.cpp"
 "world/powerline_model.cpp"
+"world/powerline_lattice.cpp"
 "world/powerline_fit.cpp"
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"

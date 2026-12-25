@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/powerline_model.h"
 
+#include "world/powerline_lattice.h"
 #include "world/powerline_profile.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -124,6 +125,9 @@ std::optional<PoleProfile> profileOf(Catalog const &Catalogue, PoleSpec const &S
 		{
 			return PoleProfile::Of(*pole);
 		}
+		break;
+	case PoleFamily::lattice:
+		// no shaft of one section: buildTower()
 		break;
 	}
 	return std::nullopt;
@@ -600,6 +604,35 @@ bool finiteText(BuiltPole &Pole)
 	}
 }
 
+// a lattice tower: it brings its own arms and strings, and stands on its own foundations
+BuiltPole buildTower(Catalog const &Catalogue, PoleSpec const &Spec)
+{
+	BuiltPole pole;
+	auto const *const tower{Catalogue.FindLattice(Spec.code)};
+	if (tower == nullptr)
+	{
+		pole.error = std::format("the pole {} isn't in the catalogue", Spec.code);
+		return pole;
+	}
+	if (Spec.fitting != Fitting::none || false == Spec.lamps.empty() || std::abs(Spec.depth.value_or(0.0)) >= 0.005)
+	{
+		pole.error = std::format("the lattice tower {} takes no fitting, no lamp and no depth: it has its own arms and foundations", Spec.code);
+		return pole;
+	}
+	pole.height = LatticeHeight(*tower);
+	BuildLattice(pole.model, *tower);
+	for (auto const &fixing : LatticeFixings(*tower))
+	{
+		pole.attachments.push_back(fixing.position);
+	}
+	if (false == finiteText(pole))
+	{
+		pole.model = t3d::Model{};
+		pole.attachments.clear();
+	}
+	return pole;
+}
+
 // a word of a name of a file: in lower case, a decimal comma 'p', anything else not a letter or a digit '-'
 std::string fileWord(std::string_view Text)
 {
@@ -781,6 +814,10 @@ PoleSpec Normalized(PoleSpec const &Spec)
 BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked, ModelThere const &LampModels)
 {
 	auto const spec{Normalized(Asked)};
+	if (spec.family == PoleFamily::lattice)
+	{
+		return buildTower(Catalogue, spec);
+	}
 	BuiltPole pole;
 	auto const profile{profileOf(Catalogue, spec)};
 	if (false == profile.has_value())

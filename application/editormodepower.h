@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_line.h"
 #include "world/powerline_poleentry.h"
 
+#include <array>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -47,7 +48,7 @@ struct power_editor
 		medium, // SN
 		high // WN
 	};
-	// what the left button does on the nN page
+	// what the left button does, on each page
 	enum class tool
 	{
 		select,
@@ -81,13 +82,16 @@ struct power_editor
 		float yaw{0.0f}; // degrees
 		bool lean{true}; // set a little off the upright, at random, as no pole is set quite straight
 		float most_lean{1.0f}; // degrees, the most it's off
+		int conductor{0}; // of the conductors of the catalogue; of a tower, that of its phases
+		int earth_wire{0}; // of the conductors of the catalogue: the earth wires of a tower
 	};
 
 	page m_page{page::low};
 	tool m_tool{tool::pole};
-	pole_choice m_choice;
+	pole_choice m_choice; // of the page shown
+	// the choices of the pages, each kept while another one is shown; none until the page is shown first
+	std::array<std::optional<pole_choice>, 3> m_choices;
 	bool m_carry{true}; // the pole tool hangs the conductor on from the pole put down before
-	int m_conductor{0}; // of the conductors of the catalogue
 	// the run being hung: the poles it went through, the lines of its conductors (one a fixing of its first pole)
 	std::vector<powerpole_node *> m_run_poles;
 	std::vector<powerline_node *> m_run;
@@ -172,6 +176,7 @@ struct power_editor
 	//   powerselect <x> <y> <z>   the pole nearest to the point selected
 	//   powerlean <x> <z>         the selected pole leant so
 	//   powerlamp add <arm> <luminaire> | turn <lamp> <deg> | remove <lamp> | aim <lamp>   (lamps from 1)
+	//   powerpage <low|medium|high>   the page of the voltage
 	//   powerdump                 the entry of the selected pole in the log
 	// false when the command isn't one of them
 	bool selftest(std::string const &Command, std::istringstream &Words);
@@ -187,6 +192,14 @@ struct power_editor
 	// the spec of the pole of the options, nullopt when the catalogue has nothing to make it of
 	std::optional<powerline::PoleSpec> chosen_spec() const;
 	powerline::Conductor const *chosen_conductor() const;
+	// the conductor hung from a fixing of a tower: the one of its phases, or the Earth wire
+	powerline::Conductor const *chosen_conductor(bool Earth) const;
+	// what a page starts with
+	static pole_choice first_choice(page Page);
+	// the conductors the tower chosen is made for, by its entry in the catalogue
+	void take_tower_wires();
+	// how high the next pole is drawn over the view (m)
+	double planned_height() const;
 	// whether the pole of the options can be made, checked again when the options change
 	void check_choice();
 	void check_weak_poles(powerline::PoleSpec const &Spec);
@@ -201,6 +214,20 @@ struct power_editor
 	// the pole of the options as it would stand at Foot
 	span_target planned_pole(glm::dvec3 const &Foot) const;
 	static span_target standing_pole(powerpole_node const &Pole);
+	// a conductor of a span: from its fixing on one pole to the one it goes on to at the next
+	struct span_end
+	{
+		glm::dvec3 from{0.0};
+		glm::dvec3 to{0.0};
+		bool earth{false}; // an earth wire
+	};
+	// the conductors of the span between the poles, one a fixing of From: to the fixing nearest to it, between two towers to
+	// the one of the same phase or earth wire. None when the poles don't carry the same conductors
+	static std::vector<span_end> span_ends(span_target const &From, span_target const &To);
+	// where the conductor hung at Point of the first pole goes on to
+	static glm::dvec3 goes_on_to(std::vector<span_end> const &Ends, glm::dvec3 const &Point);
+	// the page the pole belongs to
+	page page_of(powerline::PoleSpec const &Spec) const;
 	// the turn of a pole put down at Foot: along the line from the end of the run, or as the options set it
 	double planned_yaw(glm::dvec3 const &Foot) const;
 	void find_hover();
@@ -211,8 +238,8 @@ struct power_editor
 	powerline_node *create_line(powerline::LineDefinition const &Line);
 	void redefine_pole(powerpole_node &Pole, powerline::PoleEntry const &Entry);
 	void redefine_line(powerline_node &Line, powerline::LineDefinition const &Definition);
-	// the lines naming the pole follow it: their points written where its fixings are now
-	void lines_follow(powerpole_node const &Pole);
+	// the lines naming the pole follow it: their points written where its fixings are now, which were Before
+	void lines_follow(powerpole_node const &Pole, std::vector<glm::dvec3> const &Before);
 	void place_pole(glm::dvec3 const &Foot);
 	// the lean of the next pole, at random within the options, or none
 	void draw_lean();
@@ -230,6 +257,8 @@ struct power_editor
 	std::optional<double> free_heading(powerpole_node const &Pole, powerline::LampSpec Lamp) const;
 	// the run goes on to the pole: the conductors are hung on it from the pole before
 	void run_to(powerpole_node &Pole);
+	// a run starting at a tower takes the conductors of a tower, one starting at another pole doesn't: the page of the pole
+	void take_page_of(powerpole_node const &Pole);
 	// the pole of the run put down by the tool turned along the line, between the poles before and after it
 	void turn_along(std::size_t Index);
 	void select(powerpole_node *Pole, powerline_node *Line);
@@ -237,8 +266,14 @@ struct power_editor
 	void remove_line(powerline_node &Line);
 	void status(std::string const &Text, bool Error = false) const;
 
-	void render_low_page();
+	void render_page();
 	void render_pole_options();
+	void render_tower_options();
+	// the rows of the turn and of the lean, in the table of the options
+	void render_turn_options();
+	void render_lean_options();
+	// what's wrong with the pole of the options, and the switch of the conductor carried on
+	void render_pole_check();
 	void render_wire_options();
 	void render_pole_selection(powerpole_node &Pole);
 	void render_lean(powerpole_node &Pole);

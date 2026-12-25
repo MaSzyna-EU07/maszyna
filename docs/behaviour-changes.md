@@ -1048,6 +1048,13 @@ existing data.
 
 ## Editor
 
+- **The editor: the power lines (F8) have the pages SN and WN.** WN puts down the lattice towers of the 110, 220 and 400 kV
+  lines (series B2, C3, H52, Y52, E33) with simplified strings of insulators, and hangs their phases, bundles and earth wires
+  with the sag worked out as for the nN lines. SN puts down the concrete poles with a crossarm and the bare conductors.
+  A bare conductor is now checked for 5.10 m over the ground instead of 5.00 m, and may cross the catenary: only the insulated
+  low voltage bundles are refused there. The conductors of the high voltage lines aren't listed on the pages nN and SN. Notices:
+  who builds sceneries. A `powerpole` of the family `lattice` isn't read by the releases before this one: they log it and leave
+  the tower out. Needs: `data/powerline_catalog.txt` of this version.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two

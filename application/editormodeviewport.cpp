@@ -254,14 +254,12 @@ void editor_mode::render_viewport_overlays()
 
 void editor_mode::power_tools(std::vector<tool_button> &Buttons)
 {
-	// the pages by the voltage, then the tools of the page
+	// the pages by the voltage, then the tools, the same on each
 	auto const page{power_page()};
 	Buttons.emplace_back(icon::power_low, STR_C("nN"), nullptr, STR_C("Low voltage (0.4 kV): the lines of the insulated bundles and the street lighting, their poles and conductors"), page == 0,
 	                     [this]() { power_choose_page(0); });
-	Buttons.emplace_back(icon::power_medium, STR_C("SN"), nullptr, STR_C("Medium voltage (15 to 30 kV): no tools yet"), page == 1, [this]() { power_choose_page(1); });
-	Buttons.emplace_back(icon::power_high, STR_C("WN"), nullptr, STR_C("High voltage (110 kV and over): no tools yet"), page == 2, [this]() { power_choose_page(2); });
-	if (page != 0)
-		return;
+	Buttons.emplace_back(icon::power_medium, STR_C("SN"), nullptr, STR_C("Medium voltage (15 to 30 kV): the lines of the bare conductors on crossarms, their poles and conductors"), page == 1, [this]() { power_choose_page(1); });
+	Buttons.emplace_back(icon::power_high, STR_C("WN"), nullptr, STR_C("High voltage (110 to 400 kV): the lattice towers with their insulators, the conductors of the phases and the earth wires"), page == 2, [this]() { power_choose_page(2); });
 	auto const tool{power_tool_index()};
 	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB picks a pole or a line: its settings in the inspector, Del deletes it"), tool == 0, [this]() { power_choose_tool(0); }, true);
 	Buttons.emplace_back(icon::power_pole, STR_C("Pole"), editor_commands::key_text(editor_commands::command::power_pole), STR_C("LMB on the ground puts a pole down; with the conductor carried on, the line runs on to it"), tool == 1,
