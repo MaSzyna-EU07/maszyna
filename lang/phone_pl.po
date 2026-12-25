@@ -83,3 +83,18 @@ msgstr "min"
 
 msgid "Connection lost"
 msgstr "Utracono połączenie"
+
+msgid "Keep screen on"
+msgstr "Nie wygaszaj"
+
+msgid "On an iPhone: Share, then Add to Home Screen, to open this without the bars of the browser."
+msgstr "Na iPhonie: Udostępnij, potem Do ekranu początkowego, a strona otworzy się bez pasków przeglądarki."
+
+msgid "Scan the QR code shown by the simulator again."
+msgstr "Zeskanuj jeszcze raz kod QR pokazany przez symulator."
+
+msgid "Three devices already watch this. Pick another screen or wait."
+msgstr "Trzy urządzenia już to oglądają. Wybierz inny ekran albo poczekaj."
+
+msgid "Scan the code: the address alone lets no device in."
+msgstr "Zeskanuj kod: sam adres nie wpuści urządzenia."

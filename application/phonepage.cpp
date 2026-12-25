@@ -9,6 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/phonepage.h"
+#include "application/phoneawake.h"
+#include "naclscript.h"
+
+#include <nlohmann/json.hpp>
 
 namespace
 {
@@ -19,6 +23,10 @@ constexpr char const *pageHead{R"page(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- added to the home screen it opens without the bars of the browser, the only full screen an iPhone has -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MaSzyna">
@@ -66,12 +74,26 @@ body.paper td.num { font-family:inherit; text-align:center; font-size:17px; }
 body.paper small { color:var(--soft); font-weight:400; }
 body.paper td.stop { font-weight:700; }
 body.paper button { border-radius:0; font-family:inherit; }
-/* a screen of the cab: nothing but the picture, on black */
+/* a screen of the cab: one thin strip of choices, the rest is the picture, on black */
 body.screen { --paper:#000; --ink:#ebebe6; --soft:#9a9a95; --line:#3a3d44; --now:#2c323d; }
 body.screen #relation, body.screen #train { display:none; }
-body.screen #top { justify-content:flex-end; }
-#picture { display:block; width:100%; max-height:calc(100vh - 130px); object-fit:contain; }
-#screens { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+body.screen header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:4px 8px; }
+body.screen #top { order:2; margin-left:auto; }
+body.screen #clock { font-size:18px; }
+body.screen nav, body.screen #pages { margin:0; }
+body.screen #screens { order:3; flex-basis:100%; }
+#hint { margin:4px 0 0; font-size:13px; color:var(--soft); flex-basis:100%; order:4; }
+#screens { display:flex; gap:6px; overflow-x:auto; white-space:nowrap; scrollbar-width:none; }
+#screens button { flex:none; }
+#screens button::first-letter { text-transform:uppercase; }
+#picture { display:block; width:100%; height:calc(100vh - 92px); height:calc(100dvh - 92px); object-fit:contain; touch-action:pan-y; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+/* after a tap: the picture alone */
+body.screen.solo header { display:none; }
+body.screen.solo #picture { position:fixed; inset:0; width:100%; height:100vh; height:100dvh; }
+@media (orientation:landscape) and (max-height:600px) {
+  body.screen #screens { order:1; flex-basis:auto; flex:1; min-width:0; }
+  #picture { height:calc(100vh - 46px); height:calc(100dvh - 46px); }
+}
 </style>
 </head>
 <body class="night">
@@ -82,7 +104,8 @@ body.screen #top { justify-content:flex-end; }
 <div id="status" hidden><div id="gem"></div><div><div id="next"></div><div id="due"></div></div></div>
 <nav id="pages"><button id="tabTimetable"></button><button id="tabScreen"></button></nav>
 <div id="screens" hidden></div>
-<nav><button id="live"></button><button id="paper"></button><button id="night" class="on"></button><button id="follow" class="on"></button><button id="full" hidden></button></nav>
+<nav><button id="live"></button><button id="paper"></button><button id="night" class="on"></button><button id="follow" class="on"></button><button id="full"></button><button id="awake"></button></nav>
+<p id="hint" hidden></p>
 </header>
 <main id="main"></main>
 )page"};
@@ -201,8 +224,8 @@ function renderScreen() {
   const list = byId("screens");
   list.replaceChildren();
   screens.forEach((name, number) => {
-    const button = list.appendChild(element("button", (number + 1) + ". " + name, number === screen ? "on" : ""));
-    button.onclick = () => { screen = number; remember(); connect(); render(); };
+    const button = list.appendChild(element("button", name, number === screen ? "on" : ""));
+    button.onclick = () => choosePicture(number);
   });
   byId("main").replaceChildren();
   if (!screens[screen]) {
@@ -211,26 +234,64 @@ function renderScreen() {
   }
   const picture = byId("main").appendChild(element("img"));
   picture.id = "picture";
+  if (videoOnly) makeMirror();
   picture.alt = screens[screen];
+  // without it a mouse or a pen drags the image away instead of swiping
+  picture.draggable = false;
   loading = false;
   newest = "";
+  // a tap shows the picture alone and brings the rest back, a swipe goes to the next one
+  let from = null;
+  picture.onpointerdown = event => { from = [event.clientX, event.clientY]; };
+  picture.onpointerup = event => {
+    if (!from) return;
+    const across = event.clientX - from[0], down = event.clientY - from[1];
+    from = null;
+    if (Math.abs(across) < 10 && Math.abs(down) < 10) document.body.classList.toggle("solo");
+    else if (Math.abs(across) > 50 && Math.abs(across) > Math.abs(down))
+      choosePicture((screen + (across < 0 ? 1 : screens.length - 1)) % screens.length);
+  };
+  const chosen = byId("screens").children[screen];
+  if (chosen) byId("screens").scrollLeft = chosen.offsetLeft - byId("screens").offsetLeft - 40;
+}
+
+function choosePicture(number) {
+  screen = number;
+  remember();
+  connect();
+  render();
 }
 
 // one image is loaded at a time: over a slow network a newer one would cancel it, and none would ever show
 let loading = false, newest = "";
 
+let shownUrl = "";
+
 function loadNewest() {
   const picture = byId("picture");
   if (!picture || loading || !newest) return;
   loading = true;
-  picture.onload = picture.onerror = () => { loading = false; loadNewest(); };
-  picture.src = newest;
+  const done = () => { loading = false; loadNewest(); };
+  const address = newest;
   newest = "";
+  fetch(address).then(response => response.ok ? response.arrayBuffer() : null).then(received => {
+    const bytes = received && unseal(new Uint8Array(received));
+    if (!bytes) { done(); return; }
+    const made = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+    picture.onload = () => {
+      if (shownUrl) URL.revokeObjectURL(shownUrl);
+      shownUrl = made;
+      drawMirror();
+      done();
+    };
+    picture.onerror = () => { URL.revokeObjectURL(made); done(); };
+    picture.src = made;
+  }).catch(done);
 }
 
 function showFrame(frame) {
   if (frame.id !== screen) return;
-  newest = "/screen/" + frame.id + ".jpg?v=" + frame.v;
+  newest = "/screen/" + frame.id + ".jpg?v=" + frame.v + "&t=" + token;
   loadNewest();
 }
 
@@ -242,6 +303,7 @@ function render() {
   document.documentElement.lang = labels.lang;
   const screenPage = page === "screen";
   document.body.classList.toggle("screen", screenPage);
+  if (!screenPage) document.body.classList.remove("solo");
   document.body.classList.toggle("paper", !screenPage && !live);
   document.body.classList.toggle("night", !screenPage && live && night);
   byId("tabTimetable").textContent = labels.title;
@@ -250,7 +312,8 @@ function render() {
   byId("tabScreen").classList.toggle("on", screenPage);
   byId("screens").hidden = !screenPage;
   byId("full").textContent = labels.fullscreen;
-  byId("offline").textContent = labels.offline;
+  byId("awake").textContent = labels.awake;
+  byId("offline").textContent = full || labels.offline;
   byId("live").hidden = byId("paper").hidden = screenPage;
   byId("train").textContent = [data.category, data.train === "none" ? "" : data.train].join(" ").trim() || labels.title;
   byId("relation").textContent = data.relation || "";
@@ -335,29 +398,151 @@ byId("live").onclick = () => choose("live");
 byId("paper").onclick = () => choose("paper");
 byId("night").onclick = event => { night = !night; event.target.classList.toggle("on", night); render(); };
 byId("follow").onclick = event => { follow = event.target.classList.toggle("on"); shown = 0; showState(state); };
-if (document.documentElement.requestFullscreen) {
-  byId("full").hidden = false;
-  byId("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+// an iPhone gives the whole screen to a video alone, as for any film. there the monitor looked at is drawn on a canvas
+// and played as a live video, kept ready so that the touch of the button can open it at once
+// the secret of this run, from the address of the QR code; every request carries it
+const token = new URLSearchParams(location.search).get("t") || "";
+let full = "";
+
+// the key of this run, after the '#' of the address of the QR code; a browser keeps that part to itself
+const keyText = new URLSearchParams(location.hash.slice(1)).get("k") || "";
+const key = /^[0-9a-f]{64}$/.test(keyText) ? Uint8Array.from(keyText.match(/../g), pair => parseInt(pair, 16)) : null;
+
+// what the server sealed: 24 bytes of nonce, then the box. null when it isn't for this key
+function unseal(sealed) {
+  return key && sealed.length > 24 ? nacl.secretbox.open(sealed.subarray(24), sealed.subarray(0, 24), key) : null;
 }
 
+// the data of an event of the stream, null when it can't be read
+function read(event) {
+  const bytes = unseal(Uint8Array.from(atob(event.data), c => c.charCodeAt(0)));
+  if (!bytes) { byId("offline").textContent = scanAgain; byId("offline").hidden = false; return null; }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+const videoOnly = !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen &&
+  "webkitEnterFullscreen" in HTMLVideoElement.prototype;
+let mirror = null;
+
+function drawMirror() {
+  const picture = byId("picture");
+  if (!mirror || !picture || !picture.naturalWidth) return;
+  const canvas = mirror.canvas;
+  if (canvas.width !== picture.naturalWidth || canvas.height !== picture.naturalHeight) {
+    canvas.width = picture.naturalWidth;
+    canvas.height = picture.naturalHeight;
+  }
+  canvas.getContext("2d").drawImage(picture, 0, 0);
+}
+
+function makeMirror() {
+  if (mirror) return;
+  const canvas = document.createElement("canvas"), video = document.createElement("video");
+  canvas.getContext("2d");
+  video.muted = true;
+  video.setAttribute("playsinline", "");
+  // on the page but out of sight: a video which isn't there can't be opened
+  video.style.cssText = canvas.style.cssText = "position:fixed; left:0; bottom:0; width:2px; height:2px; opacity:0.01; pointer-events:none";
+  document.body.append(canvas, video);
+  video.srcObject = canvas.captureStream();
+  // leaving the player pauses the video
+  video.addEventListener("webkitendfullscreen", () => video.play().catch(() => {}));
+  mirror = { canvas, video };
+  // a stream has frames only while the canvas is drawn on
+  setInterval(drawMirror, 200);
+  video.play().catch(() => {});
+}
+
+// the bars of the browser stay otherwise; they go when the page is opened from the home screen
+byId("full").onclick = () => {
+  if (videoOnly && page === "screen" && mirror && byId("picture")) {
+    drawMirror();
+    mirror.video.play().catch(() => {});
+    mirror.video.webkitEnterFullscreen();
+    return;
+  }
+  const root = document.documentElement;
+  const enter = root.requestFullscreen || root.webkitRequestFullscreen;
+  const leave = document.exitFullscreen || document.webkitExitFullscreen;
+  if (document.fullscreenElement || document.webkitFullscreenElement) { leave.call(document); return; }
+  if (page === "screen") document.body.classList.add("solo");
+  if (enter) enter.call(root);
+  else if (!navigator.standalone && data) {
+    // shown where it can be read: the picture alone hides it
+    document.body.classList.remove("solo");
+    byId("hint").textContent = data.labels.install;
+    byId("hint").hidden = !byId("hint").hidden;
+  }
+};
+
+// the screen kept on: the wake lock of the browser where it gives one (https and localhost only), a looping video otherwise.
+// either starts only from a touch
+let awake = true, lock = null, clip = null;
+try { awake = localStorage.getItem("awake") !== "no"; } catch (error) { /* private browsing */ }
+
+function keepAwake() {
+  byId("awake").classList.toggle("on", awake);
+  if (!awake) {
+    if (lock) lock.release();
+    lock = null;
+    if (clip) clip.pause();
+    return;
+  }
+  if (navigator.wakeLock) {
+    if (!lock) navigator.wakeLock.request("screen").then(made => {
+      lock = made;
+      made.addEventListener("release", () => lock = null);
+    }).catch(() => {});
+    return;
+  }
+  if (!clip) {
+    clip = document.createElement("video");
+    clip.setAttribute("playsinline", "");
+    clip.src = "data:video/mp4;base64," + awakeClip;
+    // jumping back before the end: a video which loops by itself may not count
+    clip.ontimeupdate = () => { if (clip.currentTime > 0.6) clip.currentTime = Math.random() * 0.2; };
+    clip.onended = () => clip.play().catch(() => {});
+  }
+  clip.play().catch(() => {});
+}
+
+byId("awake").onclick = event => {
+  event.stopPropagation();
+  awake = !awake;
+  try { localStorage.setItem("awake", awake ? "yes" : "no"); } catch (error) { /* private browsing */ }
+  keepAwake();
+};
+byId("awake").classList.toggle("on", awake);
+document.addEventListener("click", keepAwake);
+document.addEventListener("pointerup", keepAwake);
+
 // the stream of changes, with the images of the screen being looked at
+function showOffline(lost) {
+  byId("offline").hidden = !lost;
+  byId("offline").textContent = full || (data ? data.labels.offline : "");
+}
+
 function connect() {
   if (stream) stream.close();
-  stream = new EventSource(page === "screen" ? "/events?screen=" + screen : "/events");
-  stream.addEventListener("timetable", event => showTimetable(JSON.parse(event.data)));
-  stream.addEventListener("state", event => showState(JSON.parse(event.data)));
+  full = "";
+  stream = new EventSource("/events?t=" + token + (page === "screen" ? "&screen=" + screen : ""));
+  // three devices already watch this one: said instead of a lost connection, and asked again after a while
+  stream.addEventListener("full", event => { full = read(event) || ""; if (full) showOffline(true); });
+  stream.addEventListener("timetable", event => { const data = read(event); if (data) showTimetable(data); });
+  stream.addEventListener("state", event => { const data = read(event); if (data) showState(data); });
   stream.addEventListener("screens", event => {
-    const received = JSON.parse(event.data);
+    const received = read(event);
+    if (!received) return;
     const changed = JSON.stringify(received) !== JSON.stringify(screens);
     screens = received;
     if (changed && page === "screen") render();
   });
-  stream.addEventListener("frame", event => showFrame(JSON.parse(event.data)));
-  stream.onopen = () => byId("offline").hidden = true;
-  stream.onerror = () => byId("offline").hidden = false;
+  stream.addEventListener("frame", event => { const data = read(event); if (data) showFrame(data); });
+  stream.addEventListener("state", () => { full = ""; showOffline(false); });
+  stream.onerror = () => showOffline(true);
 }
 
-function open(chosen) {
+function openPage(chosen) {
   page = chosen;
   remember();
   window.scrollTo(0, 0);
@@ -365,8 +550,8 @@ function open(chosen) {
   render();
 }
 
-byId("tabTimetable").onclick = () => open("timetable");
-byId("tabScreen").onclick = () => open("screen");
+byId("tabTimetable").onclick = () => openPage("timetable");
+byId("tabScreen").onclick = () => openPage("screen");
 connect();
 </script>
 </body>
@@ -375,7 +560,19 @@ connect();
 
 } // namespace
 
-std::string PhonePage()
+std::string PhonePage(std::string const &scanAgain)
 {
-	return std::string{pageHead} + pageScript;
+	std::string page{pageHead};
+	page += "<script>const awakeClip = \"";
+	for (auto const part : awakeClip)
+		page += part;
+	page += "\";</script>\n<script>";
+	for (auto const part : naclScript)
+		page += part;
+	// a '<' as \u003c, so that no translation can end the script
+	auto text{nlohmann::json(scanAgain).dump()};
+	for (auto at{text.find('<')}; at != std::string::npos; at = text.find('<'))
+		text.replace(at, 1, "\\u003c");
+	page += "</script>\n<script>const scanAgain = " + text + ";</script>\n";
+	return page + pageScript;
 }

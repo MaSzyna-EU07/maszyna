@@ -10,14 +10,18 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/screensnapshot.h"
 
+#include "model/Model3d.h"
+#include "rendering/renderer.h"
 #include "scripting/PyInt.h"
 #include "scripting/scriptscreens.h"
 #include "simulation/simulation.h"
+#include "utilities/Logs.h"
 #include "stb/stb_image_write.h"
 
 #include <nlohmann/json.hpp>
 
 #include <cstring>
+#include <format>
 #include <mutex>
 
 namespace
@@ -43,32 +47,87 @@ bool copyPython(python_rt &target, std::uint64_t &serial, ScreenImage &image)
 	return true;
 }
 
+// the triangles of the meshes of the model which show the material
+std::vector<screen_islands::Triangle> trianglesOf(TModel3d const &model, material_handle const material)
+{
+	std::vector<screen_islands::Triangle> triangles;
+	std::vector<TSubModel const *> pending{model.Root};
+	while (false == pending.empty())
+	{
+		auto const *submodel{pending.back()};
+		pending.pop_back();
+		if (submodel == nullptr)
+			continue;
+		pending.push_back(submodel->Next);
+		pending.push_back(submodel->Child);
+		auto const handle{submodel->m_geometry.handle};
+		if (submodel->GetMaterial() != material || (handle.bank == 0 && handle.chunk == 0))
+			continue;
+		auto const &vertices{GfxRenderer->Vertices(handle)};
+		auto const &indices{GfxRenderer->Indices(handle)};
+		auto const count{indices.empty() ? vertices.size() : indices.size()};
+		for (std::size_t corner = 0; corner + 2 < count; corner += 3)
+		{
+			screen_islands::Triangle triangle;
+			for (std::size_t i = 0; i < 3; ++i)
+				triangle[i] = vertices[indices.empty() ? corner + i : indices[corner + i]].texture;
+			triangles.push_back(triangle);
+		}
+	}
+	return triangles;
+}
+
+// the monitors of one screen; the whole image when its meshes don't tell them apart
+void addMonitors(std::vector<screen_snapshot::Monitor> &monitors, TTrain::shared_screen const &screen)
+{
+	auto parts{screen.material > 0 ? screen_islands::Find(trianglesOf(*screen.model, screen.material)) : std::vector<screen_islands::Part>{}};
+	if (parts.empty())
+		parts.emplace_back();
+	for (std::size_t i = 0; i < parts.size(); ++i)
+		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen, parts[i]);
+}
+
 } // namespace
 
 namespace screen_snapshot
 {
 
-std::vector<TTrain::shared_screen> Screens()
+std::vector<Monitor> const &Monitors::Current()
 {
 	auto const *train{simulation::Train};
-	return train != nullptr ? train->shared_screens() : std::vector<TTrain::shared_screen>{};
+	auto const screens{train != nullptr ? train->shared_screens() : std::vector<TTrain::shared_screen>{}};
+	std::vector<std::pair<void const *, void const *>> now;
+	for (auto const &screen : screens)
+		now.emplace_back(screen.python ? static_cast<void const *>(screen.python.get()) : screen.script.get(), screen.model);
+	if (now != seen)
+	{
+		seen = std::move(now);
+		monitors.clear();
+		for (auto const &screen : screens)
+			addMonitors(monitors, screen);
+		for (auto const &monitor : monitors)
+			WriteLog(std::format("phone screens: \"{}\" at {:.3f} {:.3f} {:.3f} {:.3f}", monitor.name, monitor.part.left, monitor.part.top, monitor.part.right, monitor.part.bottom));
+	}
+	return monitors;
 }
 
-std::string List(std::vector<TTrain::shared_screen> const &screens)
+std::string List(std::vector<Monitor> const &monitors)
 {
 	auto names{nlohmann::json::array()};
-	for (auto const &screen : screens)
-		names.push_back(screen.name);
+	for (auto const &monitor : monitors)
+		names.push_back(monitor.name);
 	return names.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
-bool Copy(TTrain::shared_screen const &screen, std::uint64_t &serial, ScreenImage &image)
+bool Copy(Monitor const &monitor, std::uint64_t &serial, ScreenImage &image)
 {
-	if (screen.python != nullptr)
-		return copyPython(*screen.python, serial, image);
-	if (screen.script != nullptr)
-		return script_screens::copy_image(*screen.script, serial, image.pixels, image.width, image.height);
-	return false;
+	auto const &screen{monitor.source};
+	ScreenImage whole;
+	auto const copied{screen.python != nullptr ? copyPython(*screen.python, serial, whole)
+	                                           : screen.script != nullptr && script_screens::copy_image(*screen.script, serial, whole.pixels, whole.width, whole.height)};
+	if (copied)
+		image = screen_islands::Crop(whole, monitor.part);
+	return copied;
 }
 
 std::string Jpeg(ScreenImage const &image)

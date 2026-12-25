@@ -158,6 +158,9 @@ class TTrain {
 		std::string name;
 		std::shared_ptr<python_rt> python;
 		std::shared_ptr<script_screen> script;
+		// the model of the cab and the material on it which shows the image
+		TModel3d const *model{nullptr};
+		int material{0};
 	};
 
     // a screen of the cab drawn by a script (luascreen:, wasmscreen: in the .mmd)

@@ -27,8 +27,18 @@ struct ScreenImage
 // the timetable and the screens of the cab shown to phones and tablets of the local network: a small http server on a thread of its own. it only reads:
 // GET of the page (/, /rozklad and /ekran), of the timetable (/api/timetable.json), of the image of a screen
 // (/screen/<number>.jpg) and of the stream of changes (/events, with ?screen=<number> for the images of one screen too).
+// given a token, every request has to carry it as t=<token>.
 // whatever else is asked for gets 404, and a peer outside the local network is dropped. no file of the machine is reachable.
 // the game gives it texts to serve; the thread of the server never reads the game
+// what a device has to know to get anything: both are shown with the QR code
+struct PhoneSecrets
+{
+	// carried by every request
+	std::string token;
+	// 32 bytes: the data and the images are encrypted with it, the page itself is not
+	std::string key;
+};
+
 class PhoneServer
 {
   public:
@@ -36,9 +46,11 @@ class PhoneServer
 	using Encoder = std::function<std::string(ScreenImage const &)>;
 	// screens a device can watch, numbered from 0
 	static int constexpr mostScreens{64};
+	// devices which watch one screen, or the timetable, at once
+	static int constexpr mostPerScreen{3};
 	// listens on the first free port of port .. port + attempts - 1 (port 0: one picked by the system). throws, with the
 	// reason of every port, when none can be had. localOnly: on 127.0.0.1 alone, out of sight of the network (the tests)
-	PhoneServer(std::uint16_t port, int attempts, std::string page, bool localOnly = false, Encoder encoder = {});
+	PhoneServer(std::uint16_t port, int attempts, std::string page, bool localOnly = false, Encoder encoder = {}, PhoneSecrets secrets = {});
 	~PhoneServer();
 	PhoneServer(PhoneServer const &) = delete;
 	PhoneServer &operator=(PhoneServer const &) = delete;
@@ -54,6 +66,8 @@ class PhoneServer
 	void PublishScreens(std::string json);
 	// a new image of the screen of this number
 	void PublishFrame(int screen, ScreenImage image);
+	// what a device refused for lack of room is told, as a json string of one line
+	void PublishFullNote(std::string json);
 	// false while the image given last for this screen still waits to be encoded: a newer one would only pile up
 	bool Ready(int screen) const;
 	// which screens some device watches now, a bit for each number

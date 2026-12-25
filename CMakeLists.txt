@@ -537,8 +537,11 @@ set(SOURCES
 "application/lanaddresses.cpp"
 "application/phonepanel.cpp"
 "application/screensnapshot.cpp"
+"application/screenislands.cpp"
 "application/phonepage.cpp"
 "application/phoneserver.cpp"
+"application/phonecrypto.cpp"
+"third_party/tweetnacl/tweetnacl.c"
 "application/timetablesnapshot.cpp"
 "third_party/qrcodegen/qrcodegen.cpp"
 "input/editormouseinput.cpp"
@@ -1336,6 +1339,30 @@ set_target_properties(eu07_core PROPERTIES
 	FOLDER "libraries")
 
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
+
+# the script of TweetNaCl goes into the page of the phone view (application/phonepage.cpp), in pieces short enough for
+# string literals
+set(EU07_NACL_SCRIPT "${CMAKE_SOURCE_DIR}/third_party/tweetnacl/nacl-fast.min.js")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EU07_NACL_SCRIPT}")
+file(READ "${EU07_NACL_SCRIPT}" nacl_text)
+string(LENGTH "${nacl_text}" nacl_length)
+set(nacl_pieces "")
+set(nacl_at 0)
+while(nacl_at LESS nacl_length)
+	string(SUBSTRING "${nacl_text}" ${nacl_at} 8000 nacl_piece)
+	string(APPEND nacl_pieces "    std::string_view{R\"naclj(${nacl_piece})naclj\"},\n")
+	math(EXPR nacl_at "${nacl_at} + 8000")
+endwhile()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/naclscript.h" CONTENT "// made from third_party/tweetnacl/nacl-fast.min.js
+#pragma once
+
+#include <array>
+#include <string_view>
+
+inline constexpr std::array naclScript{
+@nacl_pieces@};
+" @ONLY)
+target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(${PROJECT_NAME} eu07_core)
 if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
@@ -1435,6 +1462,7 @@ set(EU07_THIRD_PARTY_SOURCES
 	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
 	"${CMAKE_SOURCE_DIR}/stb/stb_image.c"
 	"${CMAKE_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.cpp"
+	"${CMAKE_SOURCE_DIR}/third_party/tweetnacl/tweetnacl.c"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_demo.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_opengl3.cpp" "${CMAKE_SOURCE_DIR}/imgui/ImGuizmo.cpp")
@@ -1451,7 +1479,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 		target_precompile_headers(eu07_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
 		set_source_files_properties("/glad/src/glad.c" "ref/zstd/zstd.c" "stb/stb_image.c"
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
-			"third_party/qrcodegen/qrcodegen.cpp"
+			"third_party/qrcodegen/qrcodegen.cpp" "third_party/tweetnacl/tweetnacl.c"
 			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
 			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"
 			PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)

@@ -12,6 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/lanaddresses.h"
 #include "application/uilayer.h"
 
+#include "application/phoneserver.h"
+#include "application/screensnapshot.h"
+
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -56,6 +59,9 @@ class PhonePanel : public ui_panel
 	bool showScreen{false};
 	int chosenScreen{0};
 	std::vector<std::string> screenNames;
+	// the secrets of this run of the server, parts of the address of the QR code
+	PhoneSecrets secrets;
+	screen_snapshot::Monitors monitors;
 	// the screens watched at the last look, and the image of each sent last
 	std::uint64_t watched{0};
 	std::array<std::uint64_t, 64> sent{};

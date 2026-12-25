@@ -9,7 +9,10 @@ internet. The server only shows: nothing sent to it changes anything in the game
 - The server goes on until the simulator leaves the driver ui or closes, the window closed or not.
 - Only peers with private, link-local or loopback IPv4 addresses are answered. Plain http: for a home network.
 - Addresses answered: `/` and `/rozklad` (the page), `/api/timetable.json`, `/events`. Everything else is 404.
-- A phone browser lets no http page keep the screen on: set a longer screen timeout on the phone.
+- "Keep screen on" (on by default, from the first touch) plays a second of silent black video in a loop: an http page has
+  no other way. On an iPhone it may pause music playing on the phone.
+- "Full screen": an iPhone gives the whole screen to a video only, so a monitor opens as a live video in the player
+  of the phone. For the timetable, add the page to the home screen there.
 
 The code: `application/phoneserver.*` (server), `lanaddresses.*` (addresses), `timetablesnapshot.*` (data),
 `phonepage.*` (page), `phonepanel.*` (window), `third_party/qrcodegen` (QR code).
@@ -27,8 +30,21 @@ The code: `application/phoneserver.*` (server), `lanaddresses.*` (addresses), `t
 The page has two tabs: the timetable and the screens. Each device picks its own screen among those the occupied cab has
 (python and script screens with a target), and several devices can watch different ones at once. The QR code of the window
 points at the tab, and the screen, chosen in the window. At most 5 images a second, only of the screens somebody watches,
-as JPEG. A screen is the whole texture its script draws, which for some vehicles holds more than one display.
-View only: touching the picture does nothing yet.
+as JPEG. A script may draw several monitors on one texture: the meshes of the cab say which part each shows, and the
+phone gets each monitor as a choice of its own. A tap on the picture shows it alone, a swipe goes to the next one.
+View only.
+
+## Who gets in
+
+- The address of the QR code carries a token, new at every start of the server; without it the answer is 403. An old
+  bookmark or home screen icon stops working after a restart: scan the code again.
+- At most 3 devices watch one screen, or the timetable, at once. The next one is told so and gets in when one leaves.
+- At most 48 streams and 12 connections of one address, so that pages and images can always be fetched.
+- The data and the images are encrypted (TweetNaCl, XSalsa20-Poly1305) with a key of 32 bytes, new at every start. It
+  stands after the `#` of the address of the QR code, which a browser never sends. Who listens to the network sees the
+  token and the page, not the timetable or the screens.
+- It does not protect against someone who can change the traffic: the page comes over http and could be swapped for one
+  which hands the key over.
 
 ## Language
 

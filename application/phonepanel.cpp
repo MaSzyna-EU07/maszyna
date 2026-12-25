@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/phonepanel.h"
 
+#include "application/phonecrypto.h"
 #include "application/phonepage.h"
 #include "application/phoneserver.h"
 #include "application/screensnapshot.h"
@@ -25,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <nlohmann/json.hpp>
+
 #include <format>
 
 namespace
@@ -35,6 +38,7 @@ int constexpr portAttempts{10};
 auto constexpr publishTime{std::chrono::milliseconds(500)};
 // at most 5 images of a screen a second
 auto constexpr screenTime{std::chrono::milliseconds(200)};
+
 auto constexpr listTime{std::chrono::seconds(5)};
 // with no device after this long the window says what usually stands in the way
 auto constexpr hintTime{std::chrono::seconds(20)};
@@ -96,7 +100,10 @@ void PhonePanel::start()
 	try
 	{
 		auto const port{static_cast<std::uint16_t>(std::clamp(Global.remoteTimetablePort, 1, 0xFFFF))};
-		server = std::make_unique<PhoneServer>(port, portAttempts, PhonePage(), false, screen_snapshot::Jpeg);
+		// new at every start: only who sees the screen of the computer gets in, and reads what is sent
+		secrets = {phone_crypto::Hex(phone_crypto::Random(8)), phone_crypto::Random(phone_crypto::keyBytes)};
+		server = std::make_unique<PhoneServer>(port, portAttempts, PhonePage(STR("Scan the QR code shown by the simulator again.")), false, screen_snapshot::Jpeg, secrets);
+		server->PublishFullNote(nlohmann::json(STR("Three devices already watch this. Pick another screen or wait.")).dump());
 		for (auto const &reason : server->Rejected())
 			WriteLog(std::format("phone timetable: can't listen on {}", reason));
 		WriteLog(std::format("phone timetable: listening on port {}", server->Port()));
@@ -121,7 +128,7 @@ void PhonePanel::publish()
 void PhonePanel::publishScreens()
 {
 	drawn = std::chrono::steady_clock::now();
-	auto const screens{screen_snapshot::Screens()};
+	auto const &screens{monitors.Current()};
 	std::vector<std::string> names;
 	for (auto const &screen : screens)
 		names.push_back(screen.name);
@@ -209,7 +216,7 @@ void PhonePanel::renderScreenChoice()
 	}
 	chosenScreen = std::clamp(chosenScreen, 0, static_cast<int>(screenNames.size()) - 1);
 	auto const label = [this](int const number) { return std::format("{}. {}", number + 1, screenNames[number]); };
-	if (ImGui::BeginCombo(STR_C("Screen"), label(chosenScreen).c_str()))
+	if (ImGui::BeginCombo("##screen", label(chosenScreen).c_str()))
 	{
 		for (auto number{0}; number < static_cast<int>(screenNames.size()); ++number)
 			if (ImGui::Selectable(label(number).c_str(), number == chosenScreen))
@@ -228,13 +235,18 @@ void PhonePanel::renderAddress()
 				chosen = index;
 		ImGui::EndCombo();
 	}
-	auto url{std::format("http://{}:{}/", addresses[chosen].ip, server->Port())};
-	url += showScreen ? std::format("ekran?n={}", chosenScreen + 1) : "rozklad";
+	auto const address{std::format("http://{}:{}/{}", addresses[chosen].ip, server->Port(), showScreen ? "ekran" : "rozklad")};
+	// the token and the key are only in the code and in what is copied, not written out: a screenshot or a stream of the
+	// game mustn't be enough to read them off. after the '#' goes what the browser keeps to itself
+	auto url{address};
+	url += showScreen ? std::format("?n={}&t={}", chosenScreen + 1, secrets.token) : std::format("?t={}", secrets.token);
+	url += "#k=" + phone_crypto::Hex(secrets.key);
 	drawCode(url);
-	ImGui::TextUnformatted(url.c_str());
+	ImGui::TextUnformatted(address.c_str());
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Copy")))
 		ImGui::SetClipboardText(url.c_str());
+	ImGui::TextUnformatted(STR_C("Scan the code: the address alone lets no device in."));
 }
 
 void PhonePanel::renderStatus() const

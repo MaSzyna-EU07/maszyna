@@ -125,6 +125,8 @@ json labels()
 	        {"night", STR("Night mode")},
 	        {"follow", STR("Follow")},
 	        {"fullscreen", STR("Full screen")},
+	        {"awake", STR("Keep screen on")},
+	        {"install", STR("On an iPhone: Share, then Add to Home Screen, to open this without the bars of the browser.")},
 	        {"next", STR("Next station")},
 	        {"here", STR("At the station")},
 	        {"ontime", STR("on time, still")},

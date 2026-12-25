@@ -170,19 +170,20 @@ void TTrain::load_script_screen(cParser &Parser, script_language const Language)
 
 std::vector<TTrain::shared_screen> TTrain::shared_screens() const
 {
-	// "screen_1 (mfd)": the submodel it is on and the script which draws it
-	auto const nameOf = [](std::string const &target, std::string const &script)
-	{
-		auto const stem{std::filesystem::path{script}.stem().string()};
-		return target == "none" ? stem : std::format("{} ({})", target, stem);
-	};
+	auto *const model{DynamicObject->mdKabina ? DynamicObject->mdKabina : DynamicObject->mdLowPolyInt};
 	std::vector<shared_screen> result;
+	// named after the submodel it is on
+	auto const add = [&result, model](std::string const &target, std::shared_ptr<python_rt> const &python, std::shared_ptr<script_screen> const &script)
+	{
+		if (target == "none" || model == nullptr)
+			return;
+		if (auto const *submodel{model->GetFromName(target)}; submodel != nullptr)
+			result.emplace_back(target, python, script, model, submodel->GetMaterial());
+	};
 	for (auto const &screen : m_screens)
-		if (screen.target != "none")
-			result.emplace_back(nameOf(screen.target, screen.script), screen.rt, nullptr);
+		add(screen.target, screen.rt, nullptr);
 	for (auto const &entry : m_scriptscreens)
-		if (entry.config.target != "none")
-			result.emplace_back(nameOf(entry.config.target, entry.config.script), nullptr, entry.screen);
+		add(entry.config.target, nullptr, entry.screen);
 	return result;
 }
 

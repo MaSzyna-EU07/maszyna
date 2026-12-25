@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "application/lanaddresses.h"
+#include "application/phonecrypto.h"
 #include "application/timetabledelay.h"
 #include "application/phoneserver.h"
 
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <thread>
 
 // the timetable served to phones (application/phoneserver.h): the few addresses it answers, the stream of changes, the
@@ -147,4 +149,68 @@ TEST_CASE("phone server: a device gets the images of the screen it watches, and 
 	// another cab: the images of the one before are gone
 	server.PublishScreens(R"(["c"])");
 	CHECK(ask(server.Port(), "GET /screen/1.jpg HTTP/1.1").starts_with("HTTP/1.1 404"));
+}
+
+TEST_CASE("phone server: a request without the token of the run is refused")
+{
+	PhoneServer server{0, 1, "the page", true, {}, {"secret", ""}};
+	CHECK(ask(server.Port(), "GET / HTTP/1.1").starts_with("HTTP/1.1 403"));
+	CHECK(ask(server.Port(), "GET /?t=secre HTTP/1.1").starts_with("HTTP/1.1 403"));
+	CHECK(ask(server.Port(), "GET /events?screen=0 HTTP/1.1").starts_with("HTTP/1.1 403"));
+	CHECK(ask(server.Port(), "GET /ekran?n=2&t=secret HTTP/1.1").ends_with("the page"));
+}
+
+TEST_CASE("phone server: three watch one screen, the fourth is told it is full")
+{
+	PhoneServer server{0, 1, "the page", true};
+	asio::io_context context;
+	std::vector<asio::ip::tcp::socket> watching;
+	auto const watch = [&](std::string const &target) {
+		auto socket{connectTo(context, server.Port())};
+		asio::write(socket, asio::buffer("GET " + target + " HTTP/1.1\r\n\r\n"));
+		std::string received;
+		asio::read_until(socket, asio::dynamic_buffer(received), "event: ");
+		auto const refused{received.find("event: full") != std::string::npos || received.ends_with("retry: 5000\n\n")};
+		watching.push_back(std::move(socket));
+		return refused;
+	};
+	for (auto i{0}; i < 3; ++i)
+		CHECK_FALSE(watch("/events?screen=1"));
+	CHECK(watch("/events?screen=1"));
+	// another screen and the timetable have their own places, and pages are still served
+	CHECK_FALSE(watch("/events?screen=0"));
+	CHECK_FALSE(watch("/events"));
+	CHECK(ask(server.Port(), "GET / HTTP/1.1").ends_with("the page"));
+}
+
+TEST_CASE("phone crypto: what is sealed opens with its key alone")
+{
+	auto const key{phone_crypto::Random(phone_crypto::keyBytes)};
+	auto const sealed{phone_crypto::Seal("IC 11012", key, 1)};
+	CHECK(sealed.find("11012") == std::string::npos);
+	CHECK(phone_crypto::Open(sealed, key) == std::string{"IC 11012"});
+	CHECK_FALSE(phone_crypto::Open(sealed, phone_crypto::Random(phone_crypto::keyBytes)).has_value());
+	auto changed{sealed};
+	changed.back() = static_cast<char>(changed.back() ^ 1);
+	CHECK_FALSE(phone_crypto::Open(changed, key).has_value());
+	CHECK(phone_crypto::Base64("Ma") == "TWE=");
+	CHECK(phone_crypto::Base64("Man!") == "TWFuIQ==");
+}
+
+TEST_CASE("phone server: with a key the data and the images leave sealed")
+{
+	auto const key{phone_crypto::Random(phone_crypto::keyBytes)};
+	PhoneServer server{0, 1, "the page", true, [](ScreenImage const &) { return std::string{"picture of the cab"}; }, {"", key}};
+	asio::io_context context;
+	auto socket{connectTo(context, server.Port())};
+	asio::write(socket, asio::buffer(std::string{"GET /events?screen=0 HTTP/1.1\r\n\r\n"}));
+	CHECK(waitForDevices(server, 1));
+	server.PublishTimetable(R"({"train":"11012"})");
+	server.PublishFrame(0, {1, 1, {0, 0, 0, 0}});
+	std::string received;
+	asio::read_until(socket, asio::dynamic_buffer(received), "event: frame\ndata: ");
+	CHECK(received.find("11012") == std::string::npos);
+	auto const image{ask(server.Port(), "GET /screen/0.jpg HTTP/1.1")};
+	CHECK(image.find("picture") == std::string::npos);
+	CHECK(phone_crypto::Open(image.substr(image.find("\r\n\r\n") + 4), key) == std::string{"picture of the cab"});
 }
