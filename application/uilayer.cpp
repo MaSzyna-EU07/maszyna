@@ -441,7 +441,7 @@ bool ui_layer::on_key(int const Key, int const Action)
 			return true;
 		}
 
-		if (Key == GLFW_KEY_F10)
+		if (Key == GLFW_KEY_F10 && f10_asks_to_quit())
 		{
 			m_quit_active = !m_quit_active;
 			return true;
