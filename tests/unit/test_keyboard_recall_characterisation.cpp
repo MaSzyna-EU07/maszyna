@@ -76,8 +76,8 @@ struct ScratchFile
 	std::filesystem::path const path;
 };
 
-int constexpr kShift{static_cast<int>(keyboard_input::keymodifier::shift)};
-int constexpr kControl{static_cast<int>(keyboard_input::keymodifier::control)};
+int constexpr kShift{keyboard_input::keymodifier::shift};
+int constexpr kControl{keyboard_input::keymodifier::control};
 
 std::string name_of(std::size_t const Command)
 {

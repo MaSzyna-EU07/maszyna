@@ -1052,22 +1052,24 @@ TEST_CASE("driver hints: the independent brake is waited for with an emergency p
 
 TEST_CASE("driver hints: a coupling adapter is waited for at the end it was asked for") {
 	using enum driver_hint;
+	using enum TCouplerType;
+	using enum VehicleEnd;
 	settingsKept const settings;
 	bench panel{trainSetups().front()};
 	auto &couplers{panel.object(0)->physics->Couplers};
 	panel.base(false); // screw couplers at both ends
 	panel.cue(couplingadapterattach, 1.f);
 	REQUIRE(panel.waiting() == 1);
-	couplers[VehicleEnd::front].CouplerType = TCouplerType::Automatic;
+	couplers[front].CouplerType = Automatic;
 	panel.update();
 	CHECK(panel.waiting() == 1);
-	couplers[VehicleEnd::rear].CouplerType = TCouplerType::Automatic;
+	couplers[rear].CouplerType = Automatic;
 	panel.update();
 	CHECK(panel.waiting() == 0);
-	couplers[VehicleEnd::rear].adapter_type = TCouplerType::Automatic;
+	couplers[rear].adapter_type = Automatic;
 	panel.cue(couplingadapterremove, 1.f);
 	REQUIRE(panel.waiting() == 1);
-	couplers[VehicleEnd::rear].adapter_type = TCouplerType::NoCoupler;
+	couplers[rear].adapter_type = NoCoupler;
 	panel.update();
 	CHECK(panel.waiting() == 0);
 }

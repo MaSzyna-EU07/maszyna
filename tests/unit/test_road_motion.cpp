@@ -71,7 +71,11 @@ driven drive(road_motion::Limits const &Limits, double const Allowed, double con
 		}
 		result.slowest = std::min(result.slowest, Speed);
 		result.fastest = std::max(result.fastest, Speed);
-		auto const now{acceleration > 1.0e-9 ? 1 : acceleration < -1.0e-9 ? -1 : 0};
+		int now{0};
+		if (acceleration > 1.0e-9)
+			now = 1;
+		else if (acceleration < -1.0e-9)
+			now = -1;
 		if (now != 0) {
 			result.swings += (sign != 0 && now != sign) ? 1 : 0;
 			sign = now;

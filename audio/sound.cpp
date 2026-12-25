@@ -85,7 +85,6 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
             }
             //  ...and on the other end from the threshold point back into the range of previous chunk
             m_soundchunks.front().second.fadein = static_cast<float>(std::max( 0, m_soundchunks.front().second.threshold ));
-//            m_soundchunks.front().second.fadein = m_soundchunks.front().second.threshold;
             for( std::size_t idx = 1; idx < m_soundchunks.size(); ++idx ) {
                 auto const previouschunkwidth { m_soundchunks[ idx ].second.threshold - m_soundchunks[ idx - 1 ].second.threshold };
                 m_soundchunks[ idx ].second.fadein = static_cast<float>(m_soundchunks[ idx ].second.threshold) - 0.01f * static_cast<float>(m_crossfaderange) * static_cast<float>(previouschunkwidth);
@@ -621,7 +620,7 @@ sound_source::play_combined() {
         if( soundpoint >= chunkdata.fadeout ) { continue; }
         
         if( chunkbuffer.buffer == null_handle || ( (m_flags & (sound_flags::exclusive | sound_flags::looping)) != 0
-           && chunkbuffer.playing > 0 ) ) {
+           && chunkbuffer.playing.value() > 0 ) ) {
             // combined sounds only play looped, single copy of each activated chunk
             continue;
         }
@@ -641,7 +640,7 @@ sound_source::play_combined() {
                 // beginning requested, not playing; queue beginning and chunk
                 // beginning not requested, not playing; queue chunk
                 // otherwise skip, one instance is already in the audio queue
-                if( sound( sound_id::begin ).playing == 0 ) {
+                if( sound( sound_id::begin ).playing.value() == 0 ) {
                     if( true == m_playbeginning ) {
                         std::vector<sound_handle> sounds{ sound_id::begin, sound_id::chunk | idx };
                         insert( std::begin( sounds ), std::end( sounds ) );
@@ -707,7 +706,7 @@ sound_source::stop_definition( bool const Skipend ) {
     if( false == Skipend
      && sound(sound_id::end).buffer != null_handle
 	    /*     && ( sound( sound_id::end ).buffer != sound( sound_id::main ).buffer ) */ // end == main can happen in malformed legacy cases
-     && sound(sound_id::end).playing < 2 ) { // allows potential single extra instance to account for longer overlapping sounds
+     && sound(sound_id::end).playing.value() < 2 ) { // allows potential single extra instance to account for longer overlapping sounds
         // spawn potentially defined sound end sample, if the emitter is currently active
         insert( sound_id::end );
     }
@@ -842,11 +841,6 @@ sound_source::update_basic( audio::openal_source &Source ) {
         else {
             // the emitter is either all done or was terminated early
             update_counter( finished_sound( Source ), -1 );
-            /*
-            for( auto &soundchunk : m_soundchunks ) {
-                soundchunk.first.playing = 0;
-            }
-            */
         }
     }
 }
@@ -1112,12 +1106,12 @@ sound_source::is_playing( bool const /*Includesoundends*/ ) const {
 bool
 sound_source::is_definition_playing() const {
 
-    auto isplaying { sound(sound_id::begin).playing > 0 || sound(sound_id::main).playing > 0 };
+    auto isplaying { sound(sound_id::begin).playing.value() > 0 || sound(sound_id::main).playing.value() > 0 };
     if( false == isplaying
      && false == m_soundchunks.empty() ) {
         // for emitters with sample tables check also if any of the chunks is active
         for( auto const &[chunkbuffer, chunkdata] : m_soundchunks ) {
-            if( chunkbuffer.playing > 0 ) {
+            if( chunkbuffer.playing.value() > 0 ) {
                 isplaying = true;
                 break; // one will do
             }
@@ -1201,13 +1195,13 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
     sound( Sound ).playing += Value;
     if( Value > 0 // a sound which starts, not one of two which ends
      && m_properties.gain > 0.f
-     && sound(Sound).playing == 1 ) {
+     && sound(Sound).playing.value() == 1 ) {
         auto const &buffer { audio::renderer.buffer( sound( Sound ).buffer ) };
         if( false == buffer.caption.empty() ) {
             ui::Transcripts.Add( buffer.caption );
         }
     }
-    if( sound( Sound ).playing < 0 ) {
+    if( sound( Sound ).playing.value() < 0 ) {
         // below zero an emitter gave back a count it didn't hold. the ways found to get here are closed: a sample table
         // whose bookend and chunk were both done within one update took the count off the chunk (finished_sound()),
         // a sound without a buffer kept in the emitter's sequence moved the count to the wrong sound (insert()), and an
