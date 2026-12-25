@@ -197,7 +197,9 @@ inline glm::dvec3 origin_transform( glm::dvec3 Location, scratch_data const &Scr
     return Location;
 }
 
-// whether a point read in an include is the place of the include given once more, where one relative to it belongs
+// whether a point read in an include is the place of the include given once more, where one relative to it belongs.
+// a run of a package of the world source has the origins around it as one, their sum (run_opening(), world/worldsource.cpp): an
+// include within the origin of another of the same map isn't told there, and its event goes elsewhere than from the text files
 inline bool gives_origin_again( glm::dvec3 const &Location, scratch_data const &Scratchpad ) {
 
     auto offset { Scratchpad.location.offset };
