@@ -643,6 +643,7 @@ set(SOURCES
 "stb/stb_image.c"
 
 "launcher/launchermode.cpp"
+"launcher/saved_games.cpp"
 "launcher/scenery_list.cpp"
 "launcher/launcheruilayer.cpp"
 "launcher/vehicle_picker.cpp"
@@ -1169,6 +1170,7 @@ set(CORE_SOURCES
 "simulation/includedsbt.cpp"
 "simulation/simulationsnapshot.cpp"
 "simulation/simulationsnapshotcab.cpp"
+"simulation/simulationsnapshotlist.cpp"
 "simulation/simulationsnapshotmodel.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "simulation/simulationsnapshotscenario.cpp"

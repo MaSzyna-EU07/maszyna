@@ -462,24 +462,53 @@ std::string to_text(document const &Document)
 	return output.str();
 }
 
+namespace {
+
+// reads the next entry of the file into the document. returns: false at the end of the file
+bool read_entry(cParser &Input, document &Document)
+{
+	auto type{next_token(Input)};
+	if (type.empty())
+		return false;
+	auto name{next_token(Input)};
+	if (name.empty())
+	{
+		Document.problems.emplace_back(std::format("the file ends after \"{}\"", type));
+		return false;
+	}
+	auto &entry{Document.records.emplace_back(type, decode(name))};
+	if (auto problem{read_fields(Input, entry)}; false == problem.empty())
+		Document.problems.emplace_back(std::move(problem));
+	return true;
+}
+
+std::optional<std::string> text_of_file(std::string const &File)
+{
+	std::ifstream input(File, std::ios::binary);
+	if (false == input.is_open())
+		return std::nullopt;
+	std::ostringstream text;
+	text << input.rdbuf();
+	return text.str();
+}
+
+document not_opened(std::string const &File)
+{
+	document result;
+	result.problems.emplace_back(std::format("file \"{}\" can't be opened", File));
+	return result;
+}
+
+} // namespace
+
 document read(cParser &Input)
 {
 	// a value can be any word, "include" among them
 	Input.expandIncludes = false;
 	document result;
-	auto type{next_token(Input)};
-	while (false == type.empty())
+	while (read_entry(Input, result))
 	{
-		auto name{next_token(Input)};
-		if (name.empty())
-		{
-			result.problems.emplace_back(std::format("the file ends after \"{}\"", type));
-			break;
-		}
-		auto &entry{result.records.emplace_back(type, decode(name))};
-		if (auto problem{read_fields(Input, entry)}; false == problem.empty())
-			result.problems.emplace_back(std::move(problem));
-		type = next_token(Input);
+		// entry by entry
 	}
 	auto const *header{result.header()};
 	if (header == nullptr)
@@ -561,16 +590,24 @@ std::string write_file(std::string const &File, document const &Document)
 
 document load(std::string const &File)
 {
-	std::ifstream input(File, std::ios::binary);
-	if (false == input.is_open())
-	{
-		document result;
-		result.problems.emplace_back(std::format("file \"{}\" can't be opened", File));
-		return result;
-	}
-	std::ostringstream text;
-	text << input.rdbuf();
-	return parse(text.str());
+	auto const text{text_of_file(File)};
+	return text.has_value() ? parse(*text) : not_opened(File);
+}
+
+document load_until(std::string const &File, std::span<std::string_view const> const Types)
+{
+	auto const text{text_of_file(File)};
+	if (false == text.has_value())
+		return not_opened(File);
+	cParser input(*text, cParser::buffer_TEXT);
+	input.expandIncludes = false;
+	document result;
+	std::vector<std::string_view> missing{Types.begin(), Types.end()};
+	while (false == missing.empty() && result.problems.empty() && read_entry(input, result))
+		std::erase(missing, std::string_view{result.records.back().type});
+	if (result.header() == nullptr)
+		result.problems.emplace_back("the file doesn't start with a \"snapshot\" entry");
+	return result;
 }
 
 std::string reference(std::string_view const Name, std::size_t const Index, bool const Foundbyname)

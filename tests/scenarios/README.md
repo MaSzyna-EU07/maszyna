@@ -372,7 +372,9 @@ eu07 [-s <scenery.scn>] [--snapshot-at <seconds> <file>]... [--load-snapshot <fi
   launcher (`trainset`, by the lines they stand in for): from its file if that is still the same, or else from the copy
   `$<scenario>.scn`, written with the text of the snapshot. With `-s` the file named loads as it is, with those trainsets if
   its text is that of the snapshot. `--test` needs `-s`.
-- Both work with and without `--test`. In the game the `snapshotsave` command ([Ctrl]+[Shift]+[F9], or
+- `--saved-games` opens the launcher of the game with the list of the snapshots in `snapshotsdir`, which loads or deletes
+  one. It acts only when no scenery is given.
+- The first two work with and without `--test`. In the game the `snapshotsave` command ([Ctrl]+[Shift]+[F9], or
   whatever `eu07_input-keyboard.ini` binds it to) writes one to `<scenery>_<date>_<time>.snapshot` in the
   folder `snapshotsdir` of `eu07.ini` names (`snapshots` in the game folder if it names none), with `_2`,
   `_3`... added when that file is there already, and says on the screen where it went.

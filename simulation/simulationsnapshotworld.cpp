@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationsnapshotcab.h"
+#include "simulation/simulationsnapshotlist.h"
 #include "simulation/simulationsnapshotmodel.h"
 #include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
@@ -1714,6 +1715,8 @@ struct schedule {
 	command_line requests;
 	std::optional<document> pending; // the one to load, read ahead for its header
 	std::size_t written{0}; // how many of the saves are done
+	bool player{false}; // the one to load was picked by the player in the launcher (request_saved_game())
+	bool refused{false}; // and it wasn't put over its scenery, which the player is to be told
 };
 
 schedule &requested()
@@ -1780,6 +1783,8 @@ document capture()
 	if (auto const &scenario{loaded_scenario()}; false == scenario.text.empty())
 		set_scenario(result, scenario);
 	capture_time(result);
+	// what the list of the saved games reads ends here (read_saved_game())
+	capture_player(result);
 	capture_weather(result);
 	capture_memcells(result);
 	capture_signals(result);
@@ -1797,7 +1802,6 @@ document capture()
 	capture_vehicles(result);
 	capture_isolated(result);
 	capture_drivers(result);
-	capture_player(result);
 	// with world.regions: what the regions not loaded keep, for the regions loaded aren't all of the logic
 	if (State.late_regions().has_value())
 		capture_regions(result);
@@ -1909,7 +1913,7 @@ std::string save_now()
 		scenery.erase(extension);
 	std::ranges::replace_if(scenery, [](char const Character) { return Character == '/' || Character == '\\' || Character == ':'; }, '_');
 	// the folder eu07.ini names; the game folder may be one the game can't write to
-	auto const folder{Global.snapshot_dir.empty() ? std::string{"snapshots"} : Global.snapshot_dir};
+	auto const folder{saved_games_folder()};
 	std::error_code error;
 	std::filesystem::create_directories(folder, error);
 	// two saves in the same second of the simulation (while it's paused, say) don't write over each other
@@ -1925,6 +1929,7 @@ void request(command_line const &Requests)
 {
 	auto &schedule{requested()};
 	schedule.requests = Requests;
+	schedule.player = false;
 	// the earliest first
 	std::ranges::stable_sort(schedule.requests.saves, {}, &command_line::save_request::time);
 	schedule.written = 0;
@@ -1949,6 +1954,89 @@ void cab_made(TTrain &Cab)
 	player.reset();
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));
+}
+
+namespace {
+
+// the pause of the player (command pausetoggle), global_settings::iPause
+constexpr int player_pause{2};
+
+// the settings the scenario of the snapshot is to load with. returns: what went wrong, empty if nothing did
+std::string take_settings(document const &Document)
+{
+	if (auto const scenario{read_scenario(Document)}; scenario.has_value())
+	{
+		if (auto error{put_back_scenario(*scenario)}; false == error.empty())
+			return error;
+	}
+	else
+	{
+		// a snapshot written before it kept the scenario has its name only
+		auto const file{Document.header()->text("scenery")};
+		if (false == ToLower(file).ends_with(".scn") || false == data_path_safe(file))
+			return "it doesn't say which scenario it was taken in";
+		Global.SceneryFile = file;
+		Global.trainset_overrides.clear();
+	}
+	if (std::uint32_t seed{0}; Document.header()->get("seed", seed))
+	{
+		Global.random_seed = seed;
+		Global.random_seed_given = true;
+	}
+	// nothing was drawn for the scenario yet, so it loads with the numbers it had then
+	Global.random_engine.seed(Global.random_seed);
+	auto const players{Document.of("player")};
+	Global.local_start_vehicle = players.empty() ? std::string{"ghostview"} : ToLower(players.front()->name);
+	return {};
+}
+
+} // namespace
+
+bool request_saved_game(std::string const &File)
+{
+	auto &schedule{requested()};
+	auto requests{schedule.requests};
+	requests.load = File;
+	requests.force = false;
+	request(requests);
+	auto problems{schedule.pending->problems};
+	if (auto const *pending{accepted_pending()}; pending != nullptr)
+	{
+		if (auto error{take_settings(*pending)}; false == error.empty())
+			problems.emplace_back(std::move(error));
+	}
+	for (auto &refusal : take_refusals())
+		ErrorLog(std::format("snapshot: {}", refusal));
+	schedule.player = problems.empty();
+	if (schedule.player)
+		return true;
+	for (auto const &problem : problems)
+		ErrorLog(std::format("snapshot: \"{}\": {}", File, problem));
+	schedule.requests.load.clear();
+	schedule.pending.reset();
+	return false;
+}
+
+void forget_saved_game()
+{
+	auto &schedule{requested()};
+	if (false == schedule.player)
+		return;
+	schedule.player = false;
+	schedule.requests.load.clear();
+	schedule.pending.reset();
+	Global.trainset_overrides.clear();
+}
+
+bool saved_game_refused()
+{
+	return requested().refused;
+}
+
+void refusal_answered()
+{
+	requested().refused = false;
+	Global.iPause &= ~player_pause;
 }
 
 void put_back_requested_scenario(bool const Named)
@@ -2050,6 +2138,11 @@ void start()
 		for (auto const &remark : summary.remarks)
 			WriteLog(std::format("snapshot: {}", remark));
 		loaded = (false == summary.refused);
+		if (false == loaded && schedule.player)
+		{
+			schedule.refused = true;
+			Global.iPause |= player_pause;
+		}
 		if (false == loaded && Global.test.enabled)
 		{
 			// a test run from a snapshot is no test without it

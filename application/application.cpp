@@ -1620,8 +1620,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
 	Global.test.reuse_segments = testcommandline.reuse_segments;
 	Global.test.world_source_only = testcommandline.world_source_only;
-	if (Global.test.build_caches)
-		Global.test.arguments.assign(Argv + 1, Argv + Argc);
+	Global.test.arguments.assign(Argv + 1, Argv + Argc);
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1749,6 +1748,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with their values
 			i += simulation::snapshot::option_value_count(token);
 		}
+		else if (token == "--saved-games")
+		{
+			Global.launcher_saved_games = true;
+		}
 		else if (token == "-crashtest")
 		{
 			// a crash made on purpose, to try the crash report on a build as people get it: -crashtest <kind> [startup|afterload]
@@ -1795,6 +1798,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-vr]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
+			          << " [--saved-games]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
 			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
@@ -1808,7 +1812,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.vr = true;
 		Global.FinalizeConfig();
 	}
-	if (editwithoutscenery && false == sceneryfromcommandline)
+	// the list of the saved games is in the launcher, which a scenery named in eu07.ini would load instead of
+	if ((editwithoutscenery || Global.launcher_saved_games) && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();
 
 	simulation::snapshot::request(snapshotcommandline);

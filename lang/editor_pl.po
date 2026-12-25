@@ -27162,6 +27162,65 @@ msgstr "Problemy przy wczytywaniu (%zu)"
 msgid "The model %s couldn't be read"
 msgstr "Nie udało się wczytać modelu %s"
 
+# launcher: the list of the saved games
+
+msgid "Saved games"
+msgstr "Zapisane gry"
+
+msgid " in the game, saved "
+msgstr " w grze, zapisano "
+
+msgid "The scenery has changed since it was saved"
+msgstr "Sceneria zmieniła się od czasu zapisu"
+
+msgid "The files of this scenery aren't there"
+msgstr "Nie ma plików tej scenerii"
+
+msgid "There are no saved games yet. The keys Ctrl+Shift+F9 save the game while you drive."
+msgstr "Nie ma jeszcze zapisów. W czasie jazdy zapis robi się klawiszami Ctrl+Shift+F9."
+
+msgid "Scenario file"
+msgstr "Scenariusz"
+
+msgid "Vehicle of the player"
+msgstr "Pojazd gracza"
+
+msgid "Time in the game"
+msgstr "Godzina w grze"
+
+msgid "Time driven"
+msgstr "Czas jazdy"
+
+msgid "Saved on"
+msgstr "Zapisano"
+
+msgid "Delete the saved game?"
+msgstr "Usunąć zapis?"
+
+msgid "Only the file of this saved game is deleted. It can't be brought back."
+msgstr "Zostanie usunięty tylko plik tego zapisu. Nie da się go odzyskać."
+
+msgid "Delete the saved game"
+msgstr "Usuń zapis"
+
+msgid "The saved game can't be loaded"
+msgstr "Nie można wczytać zapisu"
+
+msgid "The scenery has changed since this game was saved, so it can't be loaded."
+msgstr "Sceneria zmieniła się od czasu tego zapisu i nie można go wczytać."
+
+msgid "Start the scenario from the beginning"
+msgstr "Zacznij scenariusz od początku"
+
+msgid "Back to the list"
+msgstr "Wróć do listy"
+
+msgid "This saved game can't be loaded. The file errors.txt tells why."
+msgstr "Tego zapisu nie można wczytać. Przyczyna jest w pliku errors.txt."
+
+msgid "This saved game can't be deleted. The file errors.txt tells why."
+msgstr "Tego zapisu nie można usunąć. Przyczyna jest w pliku errors.txt."
+
 msgid "Asks whether to quit the simulator: Y or Yes quits, N or No leaves the question."
 msgstr "Pyta, czy zamknąć symulator: Y albo Tak zamyka, N albo Nie zamyka pytanie."
 

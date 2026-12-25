@@ -580,6 +580,12 @@ existing data.
   lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
   station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
   camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
+- **The launcher of the game has a list of the saved games** ("Saved games", beside the list of the scenarios): the
+  snapshots written with [Ctrl]+[Shift]+[F9], the newest first, with the vehicle, the time in the game and the date. One is
+  loaded with its scenario, trainsets and seed, or deleted, after a question, its own file only. The list tells of a
+  scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
+  so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
+  `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
 - **A snapshot of the simulation keeps the scenario and the trainsets it was started with.** Without `-s`,
   `--load-snapshot` loads that scenario, with the trainsets chosen in the launcher of the game. When the file of the
   scenario isn't what it was, which is so for each copy `$<scenario>.scn` after another start from Starter.exe or

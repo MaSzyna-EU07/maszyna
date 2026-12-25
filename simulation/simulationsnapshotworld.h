@@ -56,6 +56,15 @@ std::string save_now();
 // the snapshots asked for on the command line (parse_command_line()): one to load when the simulation starts, and the
 // ones to write when its time comes
 void request(command_line const &Requests);
+// has a saved game loaded from the launcher, the way --load-snapshot does it: its scenario with its trainsets, its seed and its
+// vehicle go to the settings, and the scenario is to load next. returns: false if it can't be, which errors.txt has the reasons of
+bool request_saved_game(std::string const &File);
+// called when the launcher is back, as the scenario of the saved game couldn't be loaded: another one doesn't get its state nor its trainsets
+void forget_saved_game();
+// whether the saved game asked for with request_saved_game() wasn't put over its scenery, which isn't what it was: the simulation
+// stands at the start of the scenario, paused until the player says what to do (refusal_answered())
+bool saved_game_refused();
+void refusal_answered();
 // has the scenario of the snapshot to be loaded, if there's one and it keeps it, load with the trainsets it was taken with. Named: the
 // file given on the command line stays, and the trainsets are put back only if it's the same scenario, not changed since; otherwise the
 // scenario is the one of the snapshot, whatever became of its file (put_back_scenario())
