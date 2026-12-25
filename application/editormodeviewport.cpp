@@ -57,7 +57,11 @@ float scale()
 	return std::max(1.0f, Global.ui_scale);
 }
 
-bool terrain_tools_more{false};
+bool &terrain_tools_more()
+{
+	static bool more{false};
+	return more;
+}
 
 // side of a button, the icon with some room around it
 float button_side()
@@ -435,9 +439,9 @@ void editor_mode::terrainTools(std::vector<tool_button> &Buttons)
 	Buttons.emplace_back(icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
 	                   [this, orthophoto]() { choose_orthophoto(false == orthophoto); }, true);
 	auto const advanced{m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::restore || orthophoto_settings_open()};
-	Buttons.emplace_back(icon::more, terrain_tools_more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more,
-	                   []() { terrain_tools_more = false == terrain_tools_more; }, true);
-	if (false == terrain_tools_more && false == advanced)
+	Buttons.emplace_back(icon::more, terrain_tools_more() ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more(),
+	                   []() { terrain_tools_more() = false == terrain_tools_more(); }, true);
+	if (false == terrain_tools_more() && false == advanced)
 		return;
 	Buttons.emplace_back(icon::count, STR_C("Point spacing"), nullptr, STR_C("LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away; the tool options convert the point spacing of the selected"),
 	                   chosen(terrain_tool::spacing), choose(terrain_tool::spacing), true);

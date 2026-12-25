@@ -1767,7 +1767,30 @@ void editor_ui::render_menu_contents()
 	render_window_buttons();
 }
 
-void editor_ui::render_window_buttons()
+namespace
+{
+// the mark on a button of the window. 0: minimise, 1: the whole screen or back, 2: close
+void window_mark(ImDrawList &List, int const Which, ImVec2 const Middle, float const R, ImU32 const Ink)
+{
+	if (Which == 0)
+		List.AddLine(ImVec2(Middle.x - R, Middle.y + R * 0.6f), ImVec2(Middle.x + R, Middle.y + R * 0.6f), Ink, 1.4f);
+	else if (Which == 1 && Application.window_fullscreen())
+	{
+		// back to the window: two squares one over the other
+		List.AddRect(ImVec2(Middle.x - R, Middle.y - R * 0.4f), ImVec2(Middle.x + R * 0.4f, Middle.y + R), Ink, 0.0f, 0, 1.3f);
+		List.AddRect(ImVec2(Middle.x - R * 0.4f, Middle.y - R), ImVec2(Middle.x + R, Middle.y + R * 0.4f), Ink, 0.0f, 0, 1.3f);
+	}
+	else if (Which == 1)
+		List.AddRect(ImVec2(Middle.x - R, Middle.y - R), ImVec2(Middle.x + R, Middle.y + R), Ink, 0.0f, 0, 1.3f);
+	else
+	{
+		List.AddLine(ImVec2(Middle.x - R, Middle.y - R), ImVec2(Middle.x + R, Middle.y + R), Ink, 1.4f);
+		List.AddLine(ImVec2(Middle.x - R, Middle.y + R), ImVec2(Middle.x + R, Middle.y - R), Ink, 1.4f);
+	}
+}
+} // namespace
+
+void editor_ui::render_window_buttons() const
 {
 	auto const &style{ImGui::GetStyle()};
 	auto const side{ImGui::GetFrameHeight()};
@@ -1790,23 +1813,7 @@ void editor_ui::render_window_buttons()
 			ImGui::SetTooltip("%s", Tip);
 		auto const min{ImGui::GetItemRectMin()};
 		auto const max{ImGui::GetItemRectMax()};
-		auto const mid{ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f)};
-		auto const r{side * 0.2f};
-		if (Which == 0)
-			list->AddLine(ImVec2(mid.x - r, mid.y + r * 0.6f), ImVec2(mid.x + r, mid.y + r * 0.6f), ink, 1.4f);
-		else if (Which == 1 && Application.window_fullscreen())
-		{
-			// back to the window: two squares one over the other
-			list->AddRect(ImVec2(mid.x - r, mid.y - r * 0.4f), ImVec2(mid.x + r * 0.4f, mid.y + r), ink, 0.0f, 0, 1.3f);
-			list->AddRect(ImVec2(mid.x - r * 0.4f, mid.y - r), ImVec2(mid.x + r, mid.y + r * 0.4f), ink, 0.0f, 0, 1.3f);
-		}
-		else if (Which == 1)
-			list->AddRect(ImVec2(mid.x - r, mid.y - r), ImVec2(mid.x + r, mid.y + r), ink, 0.0f, 0, 1.3f);
-		else
-		{
-			list->AddLine(ImVec2(mid.x - r, mid.y - r), ImVec2(mid.x + r, mid.y + r), ink, 1.4f);
-			list->AddLine(ImVec2(mid.x - r, mid.y + r), ImVec2(mid.x + r, mid.y - r), ink, 1.4f);
-		}
+		window_mark(*list, Which, ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f), side * 0.2f, ink);
 		return clicked;
 	};
 	if (button(0, "##windowminimise", STR_C("Minimise the window")))

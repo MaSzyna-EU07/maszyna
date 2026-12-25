@@ -121,7 +121,11 @@ class live_nodes
 	std::array<std::size_t, 4> m_sizes{};
 	bool m_valid{false};
 };
-live_nodes Live;
+live_nodes &live()
+{
+	static live_nodes nodes;
+	return nodes;
+}
 
 bool alive(infra::binding const &Binding)
 {
@@ -132,7 +136,7 @@ bool alive(infra::binding const &Binding)
 		auto const &included{scene::Layers.instance(Binding.include)};
 		return false == included.removed && false == included.dead;
 	}
-	return Live.alive(Binding.node);
+	return live().alive(Binding.node);
 }
 
 // placement parameters of an include
@@ -861,7 +865,7 @@ void editor_mode::infra_load()
 
 void editor_mode::infra_forget(scene::basic_node const *Node)
 {
-	Live.forget(Node);
+	live().forget(Node);
 	auto const held = [Node](infra::binding const &Binding) { return Binding.type != infra::kind::include && Binding.node == Node; };
 	std::erase_if(m_bindings, held);
 	std::erase_if(m_infra_buffer, [&held](infra::object_state const &State) { return held(State.saved); });
@@ -876,7 +880,7 @@ void editor_mode::infra_store()
 		return;
 	// the nodes of the scene are gathered only for bindings to check: in a big scenery that takes a tenth of a second
 	if (false == m_bindings.empty())
-		Live.refresh();
+		live().refresh();
 	std::erase_if(m_bindings, [](infra::binding const &Binding) { return false == alive(Binding); });
 
 	std::map<scene::layer_handle, std::vector<std::string>> lines;
@@ -1220,7 +1224,7 @@ void editor_mode::infra_recognize()
 		if (false == track->name().empty() && track->name() != "none")
 			paths.names.insert(track->name());
 	}
-	Live.refresh();
+	live().refresh();
 	event_links const links;
 	infra_recognition recognition{*this, state, static_cast<double>(state.corridor)};
 	recognition.add_models(paths, links);
@@ -1237,7 +1241,7 @@ void editor_mode::infra_bind_chosen()
 {
 	auto &state{m_infra};
 	auto count{0};
-	Live.refresh();
+	live().refresh();
 	for (auto &candidate : state.candidates)
 	{
 		if (false == candidate.chosen || candidate.bound || false == alive(candidate.binding))
@@ -1296,7 +1300,7 @@ infra::object_state editor_mode::infra_state_of(infra::binding const &Binding) c
 
 void editor_mode::infra_restore_state(infra::object_state const &State)
 {
-	Live.refresh();
+	live().refresh();
 	if (false == alive(State.saved))
 		return;
 	if (auto *binding{infra_find(State.saved)})
@@ -1604,7 +1608,7 @@ void editor_mode::track_captured(TTrack const &Track)
 	infra_adopt(const_cast<TTrack &>(Track));
 	if (m_bindings.empty())
 		return;
-	Live.refresh();
+	live().refresh();
 	std::vector<std::size_t> gone;
 	for (std::size_t index = 0; index < m_bindings.size(); ++index)
 	{
@@ -1763,7 +1767,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	infra_load();
 	if (m_bindings.empty())
 		return;
-	Live.refresh();
+	live().refresh();
 	// paths which took over may have been committed before the old ones were retired
 	taking_over over{Tracks};
 	std::vector<scene::instance_handle> dropped;
@@ -1909,7 +1913,7 @@ void editor_mode::render_infra_body()
 {
 	auto &state{m_infra};
 	infra_load();
-	Live.refresh();
+	live().refresh();
 
 	if (auto follow{state.follow}; ImGui::Checkbox(STR_C("Bound objects follow the changes of the track"), &follow))
 	{
@@ -2351,7 +2355,7 @@ void editor_mode::draw_infra_overlay() const
 	auto const &state{m_infra};
 	if (false == state.open || false == state.show)
 		return;
-	Live.refresh();
+	live().refresh();
 	infra_sketch const sketch{state};
 	for (auto const &binding : m_bindings)
 		if (false == binding.adopted)

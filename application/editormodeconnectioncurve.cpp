@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/Track.h"
+#include "utilities/functionref.h"
 
 #include <algorithm>
 
@@ -1163,7 +1164,7 @@ bool route_has_track(editor_track::route const &Route, TTrack const *const Track
 }
 
 // the design of the other line changed by as much, with a point at each break
-std::vector<profile::pvi> crossover_design(profile::line const &Designed, std::vector<double> const &Breaks, std::function<double(double)> const &Change)
+std::vector<profile::pvi> crossover_design(profile::line const &Designed, std::vector<double> const &Breaks, function_ref<double(double)> const Change)
 {
 	std::vector<profile::pvi> points;
 	for (auto point : Designed.points)
@@ -1283,6 +1284,9 @@ bool editor_mode::lay_crossover(int const Shape, glm::dvec3 const &Press, glm::d
 	struct forget_names
 	{
 		std::vector<std::string> &names;
+		explicit forget_names(std::vector<std::string> &Names) : names(Names) {}
+		forget_names(forget_names const &) = delete;
+		forget_names &operator=(forget_names const &) = delete;
 		~forget_names() { names.clear(); }
 	};
 	forget_names const forget{tool.keep_names};
