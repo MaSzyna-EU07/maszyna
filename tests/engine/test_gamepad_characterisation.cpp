@@ -8,6 +8,7 @@
 #include "kept_text.h"
 
 #include "input/gamepadinput.h"
+#include "utilities/utilities.h"
 
 #include <array>
 #include <format>
@@ -170,16 +171,60 @@ TEST_CASE("gamepad: the commands of an axis of three states come in the order of
 	CHECK(test::takeJournal() == "  mastercontrollerdecrease 0 0 action 0 to 0\n  mastercontrollerincrease 0 0 action 0 to 0\n");
 }
 
-TEST_CASE("gamepad: pulled out, it keeps the state it had")
+TEST_CASE("gamepad: pulled out, what was held is let go and the levers stay")
 {
-	Gamepad pad{"axis0 value mastercontrollerset x\nbutton0 sandboxactivate\n"};
-	test::joystick().axes[0] = 0.6f;
+	Gamepad pad{"axis0 value mastercontrollerset x\naxis1 3state trainbrakeincrease trainbrakedecrease\naxis2 value movehorizontal x\nbutton0 command sandboxactivate\n"};
+	test::joystick().axes = {0.6f, 1.f, 0.7f, 0.f};
 	test::joystick().buttons[0] = GLFW_PRESS;
-	std::string text{pad.poll("plugged in")};
+	auto const held{pad.poll("plugged in")};
+	CAPTURE(held);
+	CHECK(contains(held, "sandboxactivate 0 0 action 1"));
+	CHECK(contains(held, "mastercontrollerset "));
+	CHECK_FALSE(contains(held, "movehorizontal 0 0"));
 	test::joystick().axes.clear();
 	test::joystick().buttons.clear();
-	text += pad.poll("pulled out");
-	test::checkKept("gamepad_pulled_out", text);
+	auto const out{pad.poll("pulled out")};
+	CAPTURE(out);
+	CHECK(contains(out, "sandboxactivate 0 0 action 0"));
+	CHECK(contains(out, "trainbrakeincrease 0 0 action 0"));
+	CHECK(contains(out, "movehorizontal 0 0 action 1"));
+	CHECK_FALSE(contains(out, "mastercontrollerset"));
+	// a while later nothing is held any more
+	auto const later{pad.poll("later")};
+	CAPTURE(later);
+	CHECK_FALSE(contains(later, "action 2"));
+	CHECK_FALSE(contains(later, "trainbrakeincrease 0 0 action 1"));
+	CHECK_FALSE(contains(later, "mastercontrollerset"));
+	// and it's read again once it's back
+	test::joystick().axes = {0.6f, 0.f, 0.f, 0.f};
+	test::joystick().buttons.assign(6, GLFW_RELEASE);
+	auto const back{pad.poll("back")};
+	CAPTURE(back);
+	CHECK(contains(back, "mastercontrollerset "));
+}
+
+TEST_CASE("gamepad: what a gamepad plugged in in place of the first one lacks is let go")
+{
+	Gamepad pad{"axis1 value mastercontrollerset x\nbutton2 command sandboxactivate\nbutton0 command hornlowactivate\n", 2, 3};
+	test::joystick().axes[1] = 0.6f;
+	test::joystick().buttons[2] = GLFW_PRESS;
+	auto const first{pad.poll("the first one")};
+	CAPTURE(first);
+	CHECK(contains(first, "sandboxactivate 0 0 action 1"));
+	CHECK_FALSE(contains(first, "mastercontrollerset 0.5 0"));
+	// the vectors keep what was past their new ends in their memory, as the one glfw gives might
+	test::joystick().axes.resize(1);
+	test::joystick().buttons.resize(1);
+	auto const swapped{pad.poll("the other one")};
+	CAPTURE(swapped);
+	CHECK(contains(swapped, "sandboxactivate 0 0 action 0"));
+	CHECK_FALSE(contains(swapped, "mastercontrollerset")); // the lever stays where it was, the middle of its range is no rest
+	// and it goes on with the buttons it has
+	test::joystick().buttons[0] = GLFW_PRESS;
+	auto const pressed{pad.poll("a button")};
+	CAPTURE(pressed);
+	CHECK(contains(pressed, "hornlowactivate 0 0 action 1"));
+	CHECK_FALSE(contains(pressed, "sandboxactivate"));
 }
 
 TEST_CASE("gamepad: settings put together at random")

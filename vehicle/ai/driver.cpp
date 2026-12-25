@@ -273,7 +273,10 @@ double TController::BrakeAccFactor() const
 
     if( fAccThreshold != 0.0
      && AccDesired < 0.0
-     && ( ActualProximityDist > fMinProximityDist
+     && ( ( ActualProximityDist > fMinProximityDist
+         // a train already below the speed asked for at the point ahead has nothing left to lose before it: the
+         // factor grows without bound as the point comes near, and a train held on a descent was braked far too hard
+         && occupied->Vel > VelNext )
        || occupied->Vel > VelDesired + fVelPlus ) ) {
         Factor += fBrakeReaction * (/*occupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * occupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
     }
