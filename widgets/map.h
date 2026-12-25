@@ -29,6 +29,8 @@ class semaphore_window : public popup
 	std::shared_ptr<map::semaphore> m_sem;
 	[[no_unique_address]] command_relay m_relay;
 
+	void render_lamp(TAnimModel &model, int Lamp);
+
   public:
 	semaphore_window(ui_panel &panel, std::shared_ptr<map::semaphore> sem);
 

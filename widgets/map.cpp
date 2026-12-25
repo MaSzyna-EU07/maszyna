@@ -792,30 +792,7 @@ void ui::semaphore_window::render_content()
             if (auto const *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
                 gl->Update_AnimModel(model);
 #endif
-			auto state = model->LightGet(i);
-			if (!state)
-				continue;
-
-			glm::vec3 lamp_color = std::get<2>(*state).value_or(glm::vec3(0.5f));
-			glm::vec3 current_color = lamp_color * std::get<1>(*state);
-			float level = std::get<0>(*state);
-
-			if (level < 0.0f)
-				continue;
-
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lamp_color.x, lamp_color.y, lamp_color.z, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
-
-			if (std::string res = std::format("  ##{}", i); ImGui::Button(res.c_str()))
-			{
-				level += 1.0f;
-				if (level >= 3.0f)
-					level = 0.0f;
-
-				m_relay.post(user_command::setlight, (double)i, level, GLFW_PRESS, 0, glm::vec3(0.0f), &model->name());
-			}
-
-			ImGui::PopStyleColor(2);
+			render_lamp(*model, i);
 		}
 
 		ImGui::PopID();
@@ -837,6 +814,35 @@ void ui::semaphore_window::render_content()
 			m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &item->name());
 		}
 	}
+}
+
+// the button of a lamp of the signal, in the color it shines with: a click changes its state
+void ui::semaphore_window::render_lamp(TAnimModel &model, int const Lamp)
+{
+	auto state = model.LightGet(Lamp);
+	if (!state)
+		return;
+
+	glm::vec3 lamp_color = std::get<2>(*state).value_or(glm::vec3(0.5f));
+	glm::vec3 current_color = lamp_color * std::get<1>(*state);
+	float level = std::get<0>(*state);
+
+	if (level < 0.0f)
+		return;
+
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lamp_color.x, lamp_color.y, lamp_color.z, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
+
+	if (std::string res = std::format("  ##{}", Lamp); ImGui::Button(res.c_str()))
+	{
+		level += 1.0f;
+		if (level >= 3.0f)
+			level = 0.0f;
+
+		m_relay.post(user_command::setlight, (double)Lamp, level, GLFW_PRESS, 0, glm::vec3(0.0f), &model.name());
+	}
+
+	ImGui::PopStyleColor(2);
 }
 
 ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launcher> sw) : popup(panel), m_switch(std::move(sw)) {}
@@ -890,12 +896,10 @@ void ui::track_switch_window::render_content()
         if (m_switch->action[i]) {
             if (ImGui::Button(names[i].c_str()))
                 m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->action[i]->name());
-            if (ImGui::IsItemHovered()) {
-                for (size_t j = 0; j < 4; j++) {
-                    if ((names[i][0] - 'a') != j && (names[i][1] - 'a') != j)
-                        continue;
+            for (size_t j = 0; ImGui::IsItemHovered() && j < 4; j++) {
+                // the two tracks the path goes between
+                if ((names[i][0] - 'a') == j || (names[i][1] - 'a') == j)
                     highlight.push_back(std::make_pair(m_switch->track[j], m_switch->preview[i][j] == '1' ? 1 : 0));
-                }
             }
             ImGui::SameLine();
         }
