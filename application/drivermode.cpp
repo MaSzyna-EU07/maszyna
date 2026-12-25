@@ -482,8 +482,8 @@ void driver_mode::enter()
 	}
 	else if (Global.local_start_vehicle != "ghostview")
 	{
-		Global.local_start_vehicle = "ghostview";
 		Error("Bad scenario: failed to locate player train, \"" + Global.local_start_vehicle + "\"");
+		Global.local_start_vehicle = "ghostview";
 	}
 
 	{ // eventy aktywowane z klawiatury tylko dla jednego użytkownika

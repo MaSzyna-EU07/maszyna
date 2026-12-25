@@ -410,56 +410,78 @@ Masks::CabMasks &Masks::add(TDynamicObject const &vehicle, void const *model)
 	return added;
 }
 
-bool Masks::Update(TDynamicObject const *vehicle)
+bool Masks::collectHeld() const
 {
-	if (false == bool(materialAccess))
-		return false;
-	auto const *model{(vehicle != nullptr) ? static_cast<void const *>(vehicle->mdKabina) : nullptr};
 	bool changed{false};
-	// the masks worked out meanwhile go into their textures, of the cabs not seen too
 	for (auto const &held : cabs)
 	{
 		if (collect(*held) && (held.get() == seenCab))
 			changed = true;
 	}
+	return changed;
+}
+
+bool Masks::hideSeen()
+{
+	auto const hidden{(seenCab != nullptr) && hide(*seenCab)};
+	seenCab = nullptr;
+	return hidden;
+}
+
+bool Masks::recall(TDynamicObject const &vehicle, void const *model)
+{
+	// the masks of another vehicle forgotten
+	std::erase_if(cabs, [this, &vehicle](std::unique_ptr<CabMasks> const &held) {
+		if (held->vehicle == &vehicle)
+			return false;
+		forget(*held);
+		return true;
+	});
+	auto const found{std::ranges::find_if(cabs, [&vehicle, model](auto const &held) { return (held->vehicle == &vehicle) && (held->model == model); })};
+	if (found == cabs.end())
+		return false;
+	// a kept cab, the last seen at the end
+	std::rotate(found, found + 1, cabs.end());
+	seenCab = cabs.back().get();
+	return true;
+}
+
+bool Masks::refresh(CabMasks &seen, TDynamicObject const &vehicle) const
+{
+	bool changed{false};
+	// the weather changed the materials of the cab or their shaders (a glass with a mask of the wipers only in the rain, one in
+	// another unit): the glasses found again, of a cab with the rubbers of its blades
+	if (std::ranges::any_of(seen.rubbers, [](Shape const &rubber) { return rubber.valid; }) && LooksChanged(seen.looks, shaders()))
+		changed = rebuild(seen, vehicle);
+	// the channels follow other wipers (another cab taken, or one activated): the rubbers of those, or the textures of the masks
+	if (auto const channels{channelsOf(vehicle)}; channels != seen.channels)
+		changed = prepare(seen, vehicle, channels) || changed;
+	return changed;
+}
+
+bool Masks::Update(TDynamicObject const *vehicle)
+{
+	if (false == bool(materialAccess))
+		return false;
+	auto const *model{(vehicle != nullptr) ? static_cast<void const *>(vehicle->mdKabina) : nullptr};
+	// the masks worked out meanwhile go into their textures, of the cabs not seen too
+	auto changed{collectHeld()};
 	if ((vehicle == nullptr) || (model == nullptr))
 	{
 		// the cab not seen (the outside view): its masks stay worked out, the materials have their textures back
-		if (seenCab != nullptr)
-			changed = hide(*seenCab) || changed;
-		seenCab = nullptr;
-		return changed;
+		return hideSeen() || changed;
 	}
 	if ((seenCab == nullptr) || (seenCab->vehicle != vehicle) || (seenCab->model != model))
 	{
-		if (seenCab != nullptr)
-			changed = hide(*seenCab) || changed;
-		seenCab = nullptr;
-		// the masks of another vehicle forgotten
-		std::erase_if(cabs, [this, vehicle](std::unique_ptr<CabMasks> const &held) {
-			if (held->vehicle == vehicle)
-				return false;
-			forget(*held);
-			return true;
-		});
-		auto const found{std::ranges::find_if(cabs, [vehicle, model](auto const &held) { return (held->vehicle == vehicle) && (held->model == model); })};
-		if (found == cabs.end())
+		changed = hideSeen() || changed;
+		if (false == recall(*vehicle, model))
 		{
 			seenCab = &add(*vehicle, model);
 			return changed;
 		}
-		// a kept cab, the last seen at the end
-		std::rotate(found, found + 1, cabs.end());
-		seenCab = cabs.back().get();
 	}
 	auto &seen{*seenCab};
-	// the weather changed the materials of the cab or their shaders (a glass with a mask of the wipers only in the rain, one in
-	// another unit): the glasses found again, of a cab with the rubbers of its blades
-	if (std::ranges::any_of(seen.rubbers, [](Shape const &rubber) { return rubber.valid; }) && LooksChanged(seen.looks, shaders()))
-		changed = rebuild(seen, *vehicle) || changed;
-	// the channels follow other wipers (another cab taken, or one activated): the rubbers of those, or the textures of the masks
-	if (auto const channels{channelsOf(*vehicle)}; channels != seen.channels)
-		changed = prepare(seen, *vehicle, channels) || changed;
+	changed = refresh(seen, *vehicle) || changed;
 	if (seen.glasses.empty())
 		return changed;
 	// the mask worked out given to the glasses, following the materials the cab has now

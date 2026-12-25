@@ -952,9 +952,11 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string_view const 
 		glm::dvec3 offset{0.0};
 		words >> kind >> offset.x >> offset.z;
 		auto const &records{alignment_store::records()};
-		TTrack *chosen{nullptr};
+		TTrack *chosen{kind == "selected" ? selected_track() : nullptr};
 		for (auto *track : simulation::Paths.sequence())
 		{
+			if (kind == "selected")
+				break;
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
 				continue;
 			auto const found{alignment_store::on_track(*track)};

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "utilities/enumset.h"
 
@@ -806,6 +807,8 @@ enum class TEngineType
 	DieselElectric,
 	Main
 };
+/// <summary>The word of the .fiz for the given kind of drive, "None" for a vehicle without one.</summary>
+std::string_view EngineTypeName(TEngineType type);
 /// <summary>Form of energy supplied by the power source.</summary>
 enum class TPowerType
 {

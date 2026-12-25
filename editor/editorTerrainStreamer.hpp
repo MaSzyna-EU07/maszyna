@@ -220,6 +220,8 @@ class terrain_streamer
 	bool remove_modifier(std::string const &Name);
 	// many at once, as the formations of tracks gone: each chunk they reach is led anew once; returns how many
 	std::size_t remove_modifiers(std::vector<std::string> const &Names);
+	// from the old names to the new ones; the ground stays as it is
+	void rename_modifiers(std::map<std::string, std::string, std::less<>> const &Names);
 	// the ground takes the shape the modifier gives it for good, and the modifier is removed: from then on the
 	// terrain there is shaped by hand like anywhere else
 	bool bake_modifier(std::string const &Name);

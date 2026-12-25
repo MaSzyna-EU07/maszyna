@@ -270,6 +270,21 @@ TEST_CASE("timetable: the entry whose flags hold at the stop and on the way") {
 	CHECK(timetable::run_flags_entry(5, 3) == 3);
 }
 
+TEST_CASE("timetable: the station after the current one, within the table") {
+	CHECK(timetable::next_station_entry(1, 3) == 2);
+	CHECK(timetable::next_station_entry(2, 3) == 3);
+	// the last station has none after it, and neither has a train past it or without a timetable
+	CHECK_FALSE(timetable::next_station_entry(3, 3).has_value());
+	CHECK_FALSE(timetable::next_station_entry(4, 3).has_value());
+	CHECK_FALSE(timetable::next_station_entry(0, 0).has_value());
+	// a full table: the entry after its last station would be past its end
+	Mtable::timetable_data const data;
+	for (auto station{0}; station <= Mtable::MaxTTableSize; ++station) {
+		CAPTURE(station);
+		CHECK(timetable::next_station_entry(station, Mtable::MaxTTableSize).value_or(0) < static_cast<int>(data.TimeTable.size()));
+	}
+}
+
 TEST_CASE("timetable: the AI opens the doors from the cab as the vehicle and the timetable say") {
 	using enum control_t;
 	test::vehicle unit{test::definition::load("wagon")};

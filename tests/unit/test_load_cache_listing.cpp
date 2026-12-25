@@ -87,6 +87,7 @@ constexpr std::array known_writers{
     writer{"utilities/crashdump_wer.cpp", "the crash dumps"},
     writer{"utilities/crashdump_writer.cpp", "the crash dumps"},
     writer{"utilities/crashreporter.cpp", "the crash reports"},
+    writer{"utilities/filesopenedahead.cpp", "the lists of the files a load opened, filesahead/ in the cache of the profile"},
     writer{"utilities/physicslog.cpp", "the physics logs, physicslog/"},
     writer{"utilities/sessionstate.cpp", "the state of the session, in the profile"},
     writer{"utilities/translation.cpp", "nothing: reads the translations through an fstream"},

@@ -24,6 +24,8 @@ class scenarioloader_mode : public application_mode {
 
 	// the geometry of the streamed models around the start loaded before the simulation starts. returns: whether it's done
 	bool geometry_ready();
+	// shows on the loading screen that the server of the network game keeps refusing this client, or hides it
+	void show_refusal() const;
 
 public:
 // constructors

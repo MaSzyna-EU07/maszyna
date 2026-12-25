@@ -57,7 +57,7 @@ void network::server_manager::create_server(const std::string &backend, const st
 
 network::manager::manager() = default;
 
-void network::manager::update()
+void network::manager::update() const
 {
 	for (auto const &[backendname, backendinstance] : backend_list())
 		backendinstance->update();

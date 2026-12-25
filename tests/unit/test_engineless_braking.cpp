@@ -37,6 +37,11 @@ TEST_CASE("engineless braking: the brake is not let off with the last of the air
 	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 5.4, .electro_pneumatic = true, .distance = 1000.0}));
 }
 
+TEST_CASE("engineless braking: a brake not worked by air is let off whatever is in the main reservoir") {
+	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 0.0, .worked_by_air = false, .distance = 1000.0}));
+	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 0.0, .worked_by_air = false, .slow_brake = true, .stop_ahead = true, .distance = 90.0}));
+}
+
 TEST_CASE("engineless braking: a slow brake is not let off right before a stop") {
 	CHECK(engineless_braking::KeepsBrake({.main_reservoir = 8.0, .slow_brake = true, .stop_ahead = true, .distance = 90.0}));
 	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 8.0, .slow_brake = true, .stop_ahead = true, .distance = 110.0}));

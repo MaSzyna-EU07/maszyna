@@ -36,6 +36,9 @@ existing data.
 - **`physicslog.trains yes`** (#385, with #443, new): `.dat` logs of the drivers of rail vehicles only (no passengers,
   no road vehicles). **`blackbox yes|no`** (#385, with #443, new): the black box on its own; with no entry it goes with
   `physicslog` (or `physicslog.trains`) as before.
+- **Events which do nothing are told in the log** (eu07/maszyna#597, eu07/maszyna#598): the text of a `message` event as
+  it runs, and an `animation` event of the `digital` type, in `errors.txt` too, as the scenery is read. Neither is
+  supported, and both passed in silence. Notices: scenery authors. Needs: nothing.
 - **A failed start ends with exit code 1 and the reason in the log** (#425); a closing from the player's side still
   ends with 0. The crash dump written by the Windows crash handler is small by default (stacks and data segments,
   tens of MB instead of the whole memory); `crashdump.full yes` brings back the full one.
@@ -100,6 +103,13 @@ existing data.
   on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
   the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
   time, as before. Needs: nothing.
+- **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
+  default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
+  cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the
+  start of the program where the scenario is given with `-s`. A cold start pays the first opening of each file (several
+  milliseconds) on those threads rather than in the load. Notices: a faster cold load from the second load of a scenario
+  on, a new line in the log with the counts, and the lists in the cache folder. `file.openahead no` neither notes nor
+  opens anything, as before. Needs: nothing.
 - **Classic trees placed as models as trees of TreeGenX, `treegenx.classicmodels`** (off by default). `treegenx.classic` turns
   only the trees of `tree.inc`, `treesmall.inc` and `treebig.inc`; with this key the nodes of `tree.t3d` and `tree_small.t3d`
   with the texture of a tree are drawn as TreeGenX trees too, as tall as they were. Grass and other plants on these models
@@ -214,6 +224,15 @@ existing data.
   same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
   `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
   `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
+- **The order `Bank` makes a second driver push the train of the first** (eu07/maszyna#49, #1225). A driver coupled to a
+  train with the brake pipe, in which another driver leads, used to fall asleep on that order. Now he cuts out his brake
+  valve and works the power alone: he pushes once the leader pulls, no harder than his part of the power of the two and
+  than half the strength of the buffers, eases off near the speed allowed, and takes the power off as the leader does or
+  brakes. `Shunt 0 0` lets him uncouple once the train stands. A leader driven by the player is followed in the same way. In a
+  scenery the order for him goes by `eventall0`, `eventall1` or `eventall2` of a track: `event0` to `event2` are set off by
+  the leader alone.
+  Notices: sceneries which give `Bank` or `Loose_shunt -3` to a driver in the train of another; none of the 6283 scenery
+  files looked through on 2026-12-24 does. Needs: nothing.
 - **Road vehicles of the AI keep their distance to the one ahead** (#963). The rules of the AI made for trains let a car go
   at 40 km/h within 100 m of a slower one and brake from 50 m short of it whatever the speeds, and the driver of a car
   standing behind one that set off looked around once in 2 s: cars ran into the ones ahead, which the road collisions of
@@ -250,6 +269,8 @@ existing data.
   signal at stop. Now the driver of such a train keeps the brake on once less than 6 bar are left (5.3 bar with the
   electro-pneumatic brake) and the train comes to a stand, to go on when the engine runs again. In G the brake is not let
   off on the last 100 m before a stop either, where it was put on again too late, and no high pressure filling is begun.
+  A rail vehicle with a hand brake alone (`BrakeSystem=Individual`, as `dl2.fiz` and `asf.fiz`) has no air to save and lets
+  its brake off as before.
   With the engine running, a train on the move no longer has its brake let off for less than 5 bar in the main reservoir.
   Notices: trains without the voltage for more than some minutes on a gradient, which now stop on the way, and heavy ones
   braking to a stop without it, which may stand some 40 m before the signal until the voltage is back. Needs: nothing.
@@ -356,6 +377,16 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
+- **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
+  version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
+  the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
+  Notices: players of networked sessions, and authors of programs which connect to `network.server`.
+  Needs: a build with the same version on every machine.
+- **A player the server refuses is told so.** After three connections in a row which the server ended without an answer, the
+  loading screen says that the server refuses the connection and to check that both games are of the same version; the log has
+  one line. The game goes on trying, and the text goes once the server answers or is no longer there. Waiting for a server
+  which isn't there yet shows nothing, as before. Builds from before this change don't show it. Notices: players who join a
+  networked session. Needs: nothing.
 - **The last day of a month is that day** (#1145). A day of the year set by `movelight` or in the time panel gave day 0 of
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
@@ -511,6 +542,13 @@ existing data.
 - **Timetable service flags** (#398): the header row `[ Flagi AI | ... ]` and station entries such as
   `kierownik=nie` change how the AI serves the train; a timetable without them drives as before. Old builds skip the
   header row.
+- **The place of a `putvalues` event turns and scales with its include** (eu07/maszyna#599), as the nodes do. Before,
+  only the origin moved it, so in a turned include a place other than `0 0 0` ended up elsewhere, and the AI saw the
+  signal or the sign there. Notices: authors of turned or scaled includes with such events. An include which made up for
+  it by giving the turned place needs the place as it is before the turn. Nine includes of the game (`pkp/w28.inc` and
+  those of level crossings, `pkp/przejazd53n2t.inc` among them) give the place of the include once more after its
+  `origin`, instead of `0 0 0`. Their events stay where they were, far from where they belong, and the error log names
+  the files, with the number of the events of each.
 - **New putvalues commands** for sceneries: `Crew:<vehicle> <cab> <flags>` puts an AI driver in a vehicle or takes
   it off (#422); `SignalAreaEnd` (#305, above); the parameter `H` after the coupling of a vehicle prepares it for
   hauling dead in a train, the "pullee mode" (#419).
@@ -575,6 +613,12 @@ existing data.
   the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. With `world.regions.release no`, or
   on a scenery that runs scripts, a region a snapshot had let go of now stays loaded when the snapshot is put over the scenery,
   and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
+- **A snapshot of the simulation keeps what the events changed of the models** (Ctrl+Shift+F9, `--snapshot-at`). After
+  `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
+  launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
+  all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
+  The format of the snapshots is of version 2. Older ones load as before, with a line in the log, and one of a newer version
+  is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
@@ -868,6 +912,9 @@ existing data.
   occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
   `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
   parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
+- **A light of a model lit by the time of the day (states 3 and 4) is drawn whole** (eu07/maszyna#602). It could stay
+  dark after an event had switched it off before, and the submodels below it kept the brightness of another instance of
+  the same model. Notices: players at dusk and at night, near lamps and houses with such lights. Needs: nothing.
 - **A light set lights the scene only from the lamps that are lit** (#748). A side lamp of a light set lights for its
   own headlight or high beam. This fixes a regression of the lights overhaul of January 2025 (69e29bf83): since then
   every light set with any lamp on lit from the left, the upper and the right position. Now a set with only the upper
@@ -906,6 +953,8 @@ existing data.
   the view nor the vehicle of the player moved since it was drawn: in the editor and at a standstill. On a moving train
   every cascade is drawn every frame, as before. `gfx.shadow.cascade.interval 1` draws every cascade every frame always.
   Notices: a passing train seen from a still view casts its far shadows at half the frame rate. Needs: nothing.
+- **With `gfx.precipitation.gpu no` the rain which turns to snow looks like snow at once** (eu07/maszyna#604), and the
+  other way round. The texture was changed only with the clouds. Notices: players with that setting. Needs: nothing.
 - **OpenGL: the clouds are marched in a quarter of their pixels a frame** (#914), as the Vulkan renderer already did
   (`gfx.clouds.interleave`, now read by both renderers; `no` gives the old clouds). Notices: the same grain of the far
   clouds as in Vulkan, settling over 4 frames after a jump of the camera. Needs: nothing.
@@ -939,6 +988,9 @@ existing data.
   Read as the scenery loads. Models without phases keep their range.
 - **`gfx.catenary.pole_numbers`** (#1050, new, `yes` by default): the number plates of the supports with a `number` in their
   entry; no existing scenery has any.
+- **A texture used with other traits (`name:st`) is a texture of its own** (eu07/maszyna#605). Whoever asked for it first
+  decided for all how its edges are treated. A file used both ways is now loaded twice. Notices: data makers whose
+  texture is used with traits in one place and without them in another. Needs: nothing.
 - **Greyscale TGA textures load** (issue #960). A `.tga` of image type 3, or 11 with run length encoding, with 8 bits a
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
@@ -1006,6 +1058,13 @@ existing data.
   stopped short, often about a metre out of the edge, depending on how the edge lay on the 2 m grid of the terrain and on
   the natural shape of the slope. Notices: scenery authors, when they cut the track bed along the formation modifiers.
   Needs: nothing; pieces cut before keep their width until the track bed is cut again.
+- **The formation of a track with no name follows it** in the editor. The formations drawn to the terrain model are
+  found by the names of the tracks, and of a track with no name (`none`) by where it lies, so when it was moved,
+  removed or given another grade line the embankment or the cutting stayed where it was, and a second one could be made
+  beside it. It goes along or goes away now, as with a named track. The pieces a track is split into and a switch put into
+  it take over its formation, also of a named track, where only the first piece kept it. Notices: scenery authors with
+  "the terrain follows the tracks" on. Needs: nothing; what was left behind before goes when the terrain is shaped to all
+  the tracks.
 - **The surface of a junction goes along its main road** (#994). Without `texangle` the image of a junction's surface
   was laid along the axes of the world; now it goes the way it goes on the main road through the junction (of the two
   arms nearest to one straight road, the pair with the right of way first, otherwise the widest arm), carried on from
