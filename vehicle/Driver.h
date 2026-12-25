@@ -677,6 +677,10 @@ private:
 public:
     void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = TStopReason::stopComm );
     bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = TStopReason::stopComm );
+    // a new timetable read from its text, as the command Timetable gives one from a file: speed and shift are the two values
+    // of the command. the driver keeps their direction. returns: why the text can't be read, the driver then keeps the
+    // timetable they had; empty when it's taken
+    std::string PutTimetableText( std::string_view text, double speed, int shift );
     // defines assignment data
     inline auto assignment() -> std::string & { return m_assignment; }
     inline auto assignment() const -> std::string const & { return m_assignment; }
@@ -698,6 +702,9 @@ private:
     // the parts of PutCommand() and OrdersInit()
     void startTimetable( std::string &newCommand );
     void putCommandTimetable( std::string &newCommand, double const newValue1, double const newValue2, glm::dvec3 const *newLocation );
+    // the parts of a new timetable which don't depend on where it comes from, see putCommandTimetable()
+    void clearTimetableState();
+    void setDestinationSigns( std::string const &destination );
     void putCommandSetVelocity( double const newValue1, double const newValue2, glm::dvec3 const *newLocation, TStopReason const reason );
     void putCommandShuntVelocity( double const newValue1, double const newValue2, glm::dvec3 const *newLocation, TStopReason const reason );
     void putCommandWaitForOrders( double const newValue1 );
