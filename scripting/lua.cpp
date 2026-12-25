@@ -9,12 +9,13 @@
 #include "scripting/luasandbox.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
+#include "vehicle/cabdefinitions.h"
 #include "world/Track.h"
 
 #include <algorithm>
+#include <map>
 #include <unordered_set>
 
-#include "vehicle/cabdefinitions.h"
 lua::lua()
 {
     state = luaL_newstate();
@@ -455,6 +456,23 @@ int lua::scriptapi_dynobj_getnextisolated(lua_State *L)
 	return 1;
 }
 
+namespace
+{
+
+// the cabs the .mmd of the vehicle defines. a script may ask for every vehicle of a train time and again, so the file is read
+// once for a type of vehicle; the scripts run on the main thread only, so it needs no lock
+cab_definitions::Definitions const &cabsOf(TDynamicObject const &vehicle)
+{
+	static std::map<std::string, cab_definitions::Definitions, std::less<>> known;
+	auto const file{vehicle.physics->TypeName + ".mmd"};
+	auto const [entry, added]{known.try_emplace(vehicle.asBaseDir + file)};
+	if (added)
+		entry->second = cab_definitions::Find(file, vehicle.asBaseDir);
+	return entry->second;
+}
+
+} // namespace
+
 // the driver's cabs of the vehicle, as its .mmd defines them (cab1definition:, cab2definition:): dynobj_getcabs(vehicle) gives
 // whether it has one at its front end and at its rear end, and the end of the cab its driver sits in (0 front, 1 rear), nil
 // for a vehicle without a driver or a driver in no end cab
@@ -463,7 +481,7 @@ int lua::scriptapi_dynobj_getcabs(lua_State *L)
 	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
 	if (!dyn)
 		return 0;
-	auto const cabs{cab_definitions::Find(dyn->physics->TypeName + ".mmd", dyn->asBaseDir)};
+	auto const &cabs{cabsOf(*dyn)};
 	lua_pushboolean(L, cabs.Has(1));
 	lua_pushboolean(L, cabs.Has(-1));
 	auto const occupied{dyn->Mechanik ? dyn->physics->CabOccupied() : 0};

@@ -278,7 +278,9 @@ pieces of track without another circuit.
 
 `eu07.events.dynobj_getcabs(vehicle)` tells the driver's cabs of a vehicle, as its `.mmd` defines them
 (`cab1definition:`, `cab2definition:`): whether it has one at its front end and at its rear end, and the end of the cab its
-driver sits in, `0` front or `1` rear, or `nil` for a vehicle without a driver.
+driver sits in, `0` front or `1` rear, or `nil` for a vehicle without a driver and for a driver in the middle cab. These are the
+cabs modelled for the player, not the directions the vehicle can be driven in: a single-desk locomotive may define its one cab
+only, and the AI still drives it both ways.
 
 `eu07.events.isolated_getlength(name)` gives the length of the isolated circuit of that name in metres: the sum of the lengths of
 the pieces of track in it, e.g. to tell whether a train fits on a station track. It gives `nil` when no track is in that circuit.
