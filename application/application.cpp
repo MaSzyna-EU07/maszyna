@@ -1665,11 +1665,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
 	if (fs::path const iniPath = user_config_path("eu07.ini"); (false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
 	{
-		Global.LoadIniFile(iniPath.string());
+		Global.ini_main = iniPath.string();
+		Global.LoadIniFile(Global.ini_main);
 	}
 	else
 	{
-		Global.LoadIniFile("eu07.ini");
+		Global.LoadIniFile(Global.ini_main);
 	}
 	if (Global.debug_memorystats)
 	{
