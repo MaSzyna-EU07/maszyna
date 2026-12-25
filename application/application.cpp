@@ -680,7 +680,9 @@ int eu07_application::init(int Argc, char *Argv[])
 	}
 	mark_gfx_start(false);
 	// run crashgui as early as possible: it's drawn by the renderer
-	if (crashreport_is_pending() && false == Global.test.enabled && (result = run_crashgui()) != 0)
+	if (crashreport_is_pending() && false == Global.test.enabled)
+		result = run_crashgui();
+	if (result != 0)
 	{
 		// above 0 the player closed the window, which is no error
 		if (result < 0)
