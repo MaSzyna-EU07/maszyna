@@ -44,7 +44,8 @@ namespace simulation::snapshot {
 // used for what is known, as unknown entries and keys are skipped.
 // 2: what the events changed of the models, and what they showed or hid
 // 3: the weather changed since the start, the lights and the radio of the cab, the couplers broken
-inline constexpr int format_version{3};
+// 4: the scenario with its trainsets
+inline constexpr int format_version{4};
 
 // writes a number so that reading it back gives the very same value
 std::string number_text(double Value);
