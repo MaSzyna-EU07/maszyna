@@ -154,7 +154,7 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 	for (std::string word; stream >> word;)
 	{
 		auto const parts{gesture_parts(word)};
-		if (bool const all{std::ranges::all_of(parts, [](std::string const &Part) { return false == gesture_mouse_part(Part).empty() || gesture_is_key(Part); })}; false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::other && false == key(parts[0]) && mouse(parts[0]).empty()))
+		if (bool const all{std::ranges::all_of(parts, [](std::string const &Part) { return false == gesture_mouse_part(Part).empty() || gesture_is_key(Part); })}; false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::other && false == gesture_is_key(parts[0]) && gesture_mouse_part(parts[0]).empty()))
 		{
 			text += (text.empty() ? "" : " ") + word;
 			continue;
