@@ -252,7 +252,7 @@ TEST_CASE("a package of records (version 7) is edited and saved with its records
 	std::vector<std::string> warnings;
 	REQUIRE(document.EditRecord(recordNamed(document, "cell_a"), cell, warnings) == "");
 	REQUIRE(document.Save() == "");
-	CHECK(regionVersion(path) == static_cast<char>(world_source_record::record_version));
+	CHECK(regionVersion(path) == static_cast<char>(world_source_binary::NewestVersion(world_source_binary::region_type)));
 	world_source::package read;
 	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
 	CHECK(read.runs[1].text.starts_with("node -1 0 cell_a memcell 10 0 20 text 7.25 2 none endmemcell\n"));
@@ -1058,7 +1058,8 @@ TEST_CASE("a definition is stored only as the game reads its records: the commen
 		auto body{original};
 		second(body).lead = lead;
 		REQUIRE(package_tool::StoreDefinition(scenery, body, name) == "");
-		CHECK(recordCount(world_source_prefab_records::MakeBody(storedDefinition(scenery, name))) == 2);
+		// stored as records (version 8), read back as the load reads them
+		CHECK(recordCount(world_source_prefab_records::BodyOf(storedDefinition(scenery, name))) == 2);
 	}
 	auto const stored{std::distance(fs::directory_iterator{scenery / "source" / "prefabs"}, fs::directory_iterator{})};
 	auto const refused{[&scenery, &name](world_source_prefab_records::Body const &body) { return false == package_tool::StoreDefinition(scenery, body, name).empty(); }};
@@ -1168,8 +1169,9 @@ TEST_CASE("a Polish letter typed into a definition is written as its package has
 				continue;
 			++found;
 			CHECK(definition.declared.front().fallback == std::optional{written});
-			CHECK(definition.bytes == bytes);
-			auto shown{world_source_prefab_records::MakeBody(definition)};
+			// stored as records (version 8): the text of its records is that of the template
+			CHECK(world_source_prefab_records::TextOf(definition) == bytes);
+			auto shown{world_source_prefab_records::BodyOf(definition)};
 			static_cast<void>(package_tool::ShowBody(shown));
 			CHECK(shown.parameters.front().name == typed);
 			CHECK(shown.parameters.front().fallback == std::optional{typed});

@@ -1083,6 +1083,19 @@ openMapStore( std::string const &Scenariofile ) {
     scene::Layers.UseStore( std::move( maps ) );
 }
 
+// the templates whose definitions this load made of records alone (version 8), and those nested in a definition, with the templates
+// whose definitions include them
+struct made_templates {
+    std::set<std::string> records;
+    std::map<std::string, std::set<std::string>> nested;
+};
+made_templates &
+record_templates() {
+
+    static made_templates made;
+    return made;
+}
+
 // the definition of the prefab of the template the directive names (world_source_prefab::MakeDefinitions()), made of its file, or of
 // what stands for it where it isn't there, and written into the store of the prefabs unless it holds it already (a template the records
 // of the packages read name keeps that definition: world_source_prefab::Made()). none if the template can't be read (an error in the
@@ -1099,8 +1112,19 @@ make_prefab_definition( std::string const &File ) {
         return std::nullopt;
     }
     world_source_prefab::Definition definition;
-    if( false == world_source_prefab::MakeDefinition( std::move( bytes ), &world_source_prefab::Made, definition ).empty() ) { return std::nullopt; }
+    if( false == world_source_prefab::MakeDefinition( bytes, &world_source_prefab::Made, definition ).empty() ) {
+        // its instances stay directives, its text is read: the templates it includes are read from their files
+        world_source_prefab::CountTextUses( bytes );
+        return std::nullopt;
+    }
     auto const hash { world_source_prefab::Name( definition ) };
+    // its body as records, without the text, where no statement of it stays text (world.prefab.records)
+    if( true == Global.world_prefab_records && true == world_source_prefab_records::ToRecords( definition ) ) {
+        record_templates().records.insert( world_source_prefab::TextUseName( File ) );
+    }
+    for( auto const &nested : definition.nested ) {
+        record_templates().nested[ world_source_prefab::TextUseName( nested.file ) ].insert( world_source_prefab::TextUseName( File ) );
+    }
     auto const packed { world_source_prefab::Pack( definition ) };
     world_source::write_counts counts;
     if( true == packed.empty() ) { return std::nullopt; }
@@ -1113,15 +1137,17 @@ make_prefab_definition( std::string const &File ) {
 
 // the census of the prefabs the packages written hold (docs/world-format-eu07.md, section 13, "Prefabs in the packages")
 void
-log_prefab_census() {
+log_prefab_census( world_source_prefab::Census const &census ) {
 
-    auto const census { world_source_prefab::TakeCensus() };
     if( census.instances == 0 && census.kept.empty() ) { return; }
     std::size_t sets { 0 };
     for( auto const &[ definition, parameters ] : census.parameterSets ) {
         sets += parameters.size();
     }
     WriteLog( std::format( "World source: the prefabs: {} instance records of {} templates, {} sets of the values of their parameters", census.instances, census.uses.size(), sets ) );
+    if( census.numbers + census.texts > 0 ) {
+        WriteLog( std::format( "World source: the prefabs: the values of the parameters of the instance records: {} numbers, {} texts", census.numbers, census.texts ) );
+    }
     for( auto const &[ reason, count ] : census.kept ) {
         WriteLog( std::format( "World source: the prefabs: {} include directives stay text: {}", count, reason ) );
     }
@@ -1130,9 +1156,8 @@ log_prefab_census() {
 // the census of the records the packages written hold (or, What, the stored files), and of the statements which stay text, by their
 // reasons and kinds: what is still to become records (docs/world-format-eu07.md, section 13, "Records")
 void
-log_record_census( std::string_view const What = "the records" ) {
+log_record_census( std::string_view const What, world_source_record::Census const &census ) {
 
-    auto const census { world_source_record::TakeCensus() };
     for( auto const &[ type, count ] : census.records ) {
         WriteLog( std::format( "World source: {}: {} of the type {}", What, count, type ) );
     }
@@ -1154,6 +1179,23 @@ log_record_census( std::string_view const What = "the records" ) {
     for( auto const &note : census.notes ) {
         WriteLog( std::format( "World source: {}: {}", What, note ) );
     }
+}
+
+void
+log_record_census( std::string_view const What = "the records" ) {
+
+    log_record_census( What, world_source_record::TakeCensus() );
+}
+
+// the census of the definitions of the prefabs made records (world_source_prefab_records::ToRecords()): how many are records, how many
+// keep their text, and the records of the templates with what of them stays text
+void
+log_template_census() {
+
+    auto const census { world_source_prefab_records::TakeTemplateCensus() };
+    if( census.definitions.records == 0 && census.definitions.text == 0 ) { return; }
+    WriteLog( std::format( "World source: the definitions of the prefabs: {} of records, {} keep the text of their templates, a statement of them staying text", census.definitions.records, census.definitions.text ) );
+    log_record_census( "the records of the templates", census.records );
 }
 
 // the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
@@ -1345,6 +1387,52 @@ writeRailProfiles() {
     WriteLog( std::format( "World source: the profiles of the rails stored: {} written, {} as they were", counts.written, counts.kept ) );
 }
 
+// the templates of records alone leave the files (Files: named as the tape names them, or relative to the folder of the sceneries):
+// the definition is the whole of each, and the parser reads its text from it (read_stored_file()). not one which an include directive
+// staying text names, nor where one names a template the census can't tell, nor one read by a package taken over, whose directives
+// this load didn't see; nor one nested in a definition where a template including it stays, whose text reads its directive as text
+// (reading a definition notes those nested in it). Their stored files go with -prune-stored-files, as no index lists them
+std::size_t
+dropRecordTemplates( std::vector<std::string> &Files, world_source_prefab::Census const &Census, std::vector<world_source::package> const &Packages ) {
+
+    auto const &made { record_templates() };
+    if( true == Census.unnamedTextUse || true == made.records.empty() ) { return 0; }
+    auto const relative = []( std::string_view const File ) {
+        return world_source_prefab::TextUseName( File.starts_with( Global.asCurrentSceneryPath ) ? File.substr( Global.asCurrentSceneryPath.size() ) : File );
+    };
+    std::set<std::string> kept;
+    for( auto const &package : Packages ) {
+        if( false == package.taken ) { continue; }
+        for( auto const &file : package.files ) {
+            kept.insert( relative( file ) );
+        }
+    }
+    std::set<std::string> leaving;
+    std::ranges::copy_if( made.records, std::inserter( leaving, leaving.end() ), [ &Census, &kept ]( std::string const &Name ) {
+        return false == Census.textUses.contains( Name ) && false == kept.contains( Name ); } );
+    // a nested one stays with any template including it that stays, until none more does
+    auto const staysNested { [ &made, &leaving ]( std::string const &Name ) {
+        auto const found { made.nested.find( Name ) };
+        return found != made.nested.end() && std::ranges::any_of( found->second, [ &leaving ]( std::string const &Outer ) { return false == leaving.contains( Outer ); } ); } };
+    while( std::erase_if( leaving, staysNested ) > 0 ) {}
+    return std::erase_if( Files, [ &leaving, &relative ]( std::string const &File ) { return leaving.contains( relative( File ) ); } );
+}
+
+// the templates the stored files name in their include directives, which stay text there, into the text uses of the census; not those
+// of the templates of records alone, which go if nothing else reads them, and whose directives the definitions hold (dropRecordTemplates())
+void
+countStoredTextUses( std::vector<std::string> const &Files, world_source_prefab::Census &Census ) {
+
+    auto const &made { record_templates() };
+    for( auto const &file : Files ) {
+        auto const name { file.starts_with( Global.asCurrentSceneryPath ) ? file.substr( Global.asCurrentSceneryPath.size() ) : file };
+        if( true == made.records.contains( world_source_prefab::TextUseName( name ) ) ) { continue; }
+        if( std::string bytes; true == read_scenery_file( file, bytes ) ) {
+            world_source_prefab::CountTextUses( bytes, Census );
+        }
+    }
+}
+
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
 // scenario file; each with its statements as records, where the writes make them (the files of the maps, the templates, the catenary
 // and the terrain files alike). a file that isn't there keeps the stored file it has
@@ -1486,19 +1574,37 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     }
     std::vector<std::string> stored;
     std::optional<std::vector<std::string>> listed;
+    // the stored scenario ahead of the stored files: its include directives of templates become instance records, whose definitions
+    // this makes, so that those templates leave the stored files as the others do. its records are counted with the packages' at the end
+    std::optional<world_source_record::Census> scenarioRecords;
+    if( true == Global.world_binary_standalone ) {
+        auto const packages { world_source_record::TakeCensus() };
+        writeStoredScenario( Loading, result.packages );
+        scenarioRecords = world_source_record::TakeCensus();
+        world_source_record::AddToCensus( packages );
+    }
+    auto prefabs { world_source_prefab::TakeCensus() };
     if( true == Global.world_binary_standalone ) {
         stored = storedSources( std::move( result.readAsFiles ) );
+        countStoredTextUses( stored, prefabs );
+        if( auto const dropped { dropRecordTemplates( stored, prefabs, result.packages ) }; dropped > 0 ) {
+            WriteLog( std::format( "World source: {} templates of records alone, which their definitions hold whole, aren't stored as files", dropped ) );
+        }
         listed = storedListing( stored, result.packages );
+        static_cast<void>( dropRecordTemplates( *listed, prefabs, result.packages ) );
     }
     writeScenarioIndex( Loading, result.packages, std::move( listed ) );
     if( true == Global.world_binary_standalone ) {
         writeStoredFiles( stored );
         writeRailProfiles();
         log_record_census( "the records of the stored files" );
-        writeStoredScenario( Loading, result.packages );
+    }
+    if( true == scenarioRecords.has_value() ) {
+        world_source_record::AddToCensus( *scenarioRecords );
     }
     // the census of the packages and the stored scenario together
-    log_prefab_census();
+    log_prefab_census( prefabs );
+    log_template_census();
     log_record_census();
 }
 
@@ -1877,6 +1983,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // directives of the templates as instance records of their prefabs (version 6). the records of the packages read are noted from here
     // on, the editor's map store's too, for the parser to read their templates from their definitions
     world_source_prefab::MakeDefinitions( true == Global.world_binary_standalone ? &make_prefab_definition : nullptr );
+    record_templates() = {};
     world_source_prefab::Forget();
     world_source_prefab_records::ForgetRead();
     // and the statements of the types of records as records (version 7), checked by the game's own reading of them

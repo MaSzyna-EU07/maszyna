@@ -284,10 +284,33 @@ class TTrain {
     // sets cabin controls based on current state of the vehicle
     // NOTE: we can get rid of this function once we have per-cab persistent state
     void set_cab_controls( int const Cab );
+    // the parts of set_cab_controls(), in their order
+    void setLineBreakerControls();
+    void setPantographControls();
+    void setDriveControls();
+    void setLightControls( int const Cab );
+    void setDoorControls();
+    void setHeatingAndBrakeControls();
+    void setWiperControls();
+    void setPumpControls();
+    void setMotorFanControls();
+    void setInverterControls();
     // sets the cab interior light as the selected light preset says, if it says anything (eu07/maszyna#529)
     void set_cab_light_from_lights_preset();
     // initializes a gauge matching provided label. returns: true if the label was found, false otherwise
     bool initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    // the parts of initialize_gauge(), each with its own labels
+    bool initializeMappedGauge(cParser &Parser, std::string const &Label);
+    bool initializeStateGauge(cParser &Parser, std::string const &Label);
+    bool initializeBoolGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeIntGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFmRadioGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDedicatedGauge(cParser &Parser, std::string const &Label);
+    bool initializeTachometer(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFloatGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializePressureGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDoubleGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeSpecialGauge(cParser &Parser, std::string const &Label, int const Cabindex);
     // initializes a button matching provided label. returns: true if the label was found, false otherwise
     bool initialize_button(cParser &Parser, std::string const &Label, int const Cabindex);
     // helper, returns true for EMU with oerlikon brake
@@ -1061,6 +1084,14 @@ public: // reszta może by?publiczna
 private:
     // drops the cab loaded so far: its model, its controls and its screens
     void clearCab();
+    // the parts of InitializeCab(): the definition of the cab in the .mmd and what follows from it
+    void loadDriverPlace(cParser &parser, std::string &token, int const cabindex);
+    void loadCabKeyword(cParser &parser, std::string &token, int const cabindex);
+    void loadCabModel(cParser &parser, std::string &token, int const cabindex);
+    void loadPythonScreen(cParser &parser);
+    void loadFmRadioSpeaker(cParser &parser);
+    void setScreenUpdateTimes();
+    void placeCabSounds(int const cabindex);
     void moveIndependentBrake(float steps, bool increase, bool pressed);
     knorr_brake::KeyDetent knorrBrakeKeyDetent;
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
