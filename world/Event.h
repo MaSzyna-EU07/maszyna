@@ -141,7 +141,7 @@ public:
     scene::group_handle group() const;
 	std::string const &name() const { return m_name; }
 // members
-    basic_event *m_next { nullptr }; // następny w kolejce // TODO: replace with event list in the manager
+    basic_event *m_next { nullptr }; // następny w kolejce // GE#674: replace with event list in the manager
     basic_event *m_sibling { nullptr }; // kolejny event z tą samą nazwą - od wersji 378
     std::string m_name;
     bool m_ignored { false }; // replacement for tp_ignored
@@ -805,7 +805,7 @@ public:
         restart_draws() {
             m_drawframe = 0; }
     // adds provided event to the collection. returns: true on success
-    // TBD, TODO: return handle to the event
+    // TBD, GE#674: return handle to the event
     bool
         insert( basic_event *Event );
     inline

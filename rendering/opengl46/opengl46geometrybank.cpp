@@ -270,7 +270,7 @@ void opengl46_vaogeometrybank::setup_buffer()
     // ...and geometry buffer
 	m_vertexbuffer.emplace();
     // NOTE: we're using static_draw since it's generally true for all we have implemented at the moment
-    // TODO: allow to specify usage hint at the object creation, and pass it here
+    // GE#702: allow to specify usage hint at the object creation, and pass it here
 	auto const vertex_size { vertex_stride() + ( has_userdata ? sizeof( gfx::vertex_userdata ) : 0 ) };
     m_vertexbuffer->allocate( gl::buffer::targets::ARRAY_BUFFER, static_cast<int>(vertexcount * vertex_size), GL_STATIC_DRAW );
     if( ::glGetError() == GL_OUT_OF_MEMORY ) {

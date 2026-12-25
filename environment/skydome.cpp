@@ -273,7 +273,7 @@ void CSkyDome::RebuildColors() {
         color = glm::mix( color, skytonecolor, shiftfactor * Global.m_skyhuecorrection );
 
         // crude correction for the times where the model breaks (late night)
-        // TODO: use proper night sky calculation for these times instead
+        // GE#657: use proper night sky calculation for these times instead
         if( color.x <= 0.05f
          && color.y <= 0.05f ) {
             // darken the sky as the sun goes deeper below the horizon

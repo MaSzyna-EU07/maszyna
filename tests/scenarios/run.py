@@ -1536,7 +1536,9 @@ def exclusive_case(case: dict) -> bool:
 # ---------------------------------------------------------------- snapshot cases
 
 # how far the simulation continued from a snapshot may be from the one which ran on, by default; a case sets its own
-SNAPSHOT_TOLERANCES = {"position": 1.0, "speed": 1.0, "pipe": 0.1, "cylinder": 0.1}
+# the loaded run is to go on as the one which ran on did: what differs is something the snapshot doesn't keep. a metre let
+# the setting of the motor overload relay go missing unseen
+SNAPSHOT_TOLERANCES = {"position": 0.01, "speed": 0.01, "pipe": 0.001, "cylinder": 0.001}
 
 
 def check_snapshot_round_trip(first: Path, resaved: Path, allow: int = 0):

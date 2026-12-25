@@ -135,7 +135,7 @@ TBrakeSystem TController::consist_brake_system() const {
         while( true == isepcapable
             && vehicle != nullptr ) {
             // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
-            // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
+            // GE#665: add easier ways to access front/rear coupler taking into account vehicle's direction
             isepcapable = (vehicle->physics->Couplers[front].Connected == nullptr ||
 			               (vehicle->physics->Couplers[front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[front].Connected->Power > -1)) &&
 			              (vehicle->physics->Couplers[rear].Connected == nullptr ||

@@ -2,7 +2,7 @@
 
 #include "utilities/winheaders.h"
 
-// TODO: sun and moon share code as celestial bodies, we could make a base class out of it
+// GE#712: sun and moon share code as celestial bodies, we could make a base class out of it
 
 class cMoon {
 
