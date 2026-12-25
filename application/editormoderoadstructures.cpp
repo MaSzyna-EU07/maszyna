@@ -34,7 +34,9 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <tuple>
@@ -195,7 +197,7 @@ std::string road_key(road_node const &Road)
 }
 
 // the modifiers the roads shape the terrain with: each road's own, and the parts of it (" #n")
-std::vector<std::string> modifiers_of(std::vector<road_node *> const &Pieces, std::vector<heightmap::modifier> const &Modifiers)
+std::vector<std::string> modifiers_of(std::span<road_node *const> const Pieces, std::vector<heightmap::modifier> const &Modifiers)
 {
 	std::vector<std::string> names;
 	for (auto const *road : Pieces)
@@ -290,8 +292,12 @@ void open_ways_out(std::vector<char> &Under, std::vector<char> const &Holed, std
 		// and never under the top of the embankment: a stretch from a structure's opening going on under the track is the
 		// structure itself (its other opening missed between two points of the road, a short wing on a skew one)
 		auto crosses{false};
-		for (auto k = i; k < j && false == crosses; ++k)
+		auto k{i};
+		while (k < j && false == crosses)
+		{
 			crosses = under_formation(Formations, State.point(k / static_cast<double>(steps)), true);
+			++k;
+		}
 		if (before != after && false == crosses)
 			std::fill(Under.begin() + i, Under.begin() + j, 0);
 		i = j;
@@ -470,7 +476,10 @@ std::vector<std::size_t> side_by_side(std::vector<track_crossing> const &Crossin
 {
 	std::vector members{First};
 	Taken[First] = true;
-	for (std::size_t m = 0; m < members.size(); ++m)
+	// the ones found on the way are looked around too
+	std::size_t m{0};
+	while (m < members.size())
+	{
 		for (std::size_t j = 0; j < Crossings.size(); ++j)
 		{
 			if (Taken[j])
@@ -486,6 +495,8 @@ std::vector<std::size_t> side_by_side(std::vector<track_crossing> const &Crossin
 				Taken[j] = true;
 			}
 		}
+		++m;
+	}
 	return members;
 }
 
@@ -510,8 +521,7 @@ track_crossing merged_group(std::vector<track_crossing> const &Crossings, std::v
 	}
 	// the middle on the road: the road crosses the line half way between the outer axes there
 	auto const middle{0.5 * (low + high)};
-	auto const way{glm::dot(merged.road, across)};
-	if (std::abs(way) > 1e-6)
+	if (auto const way{glm::dot(merged.road, across)}; std::abs(way) > 1e-6)
 	{
 		auto const along{middle / way};
 		merged.at += glm::dvec3{merged.road.x, merged.grade, merged.road.y} * along;
@@ -589,13 +599,13 @@ void add_stretch_crossings(std::vector<track_crossing> &Result, road_node::state
 			crossing.width = State.span(glm::mix(T0, T1, u)) + 2.0 * Beside;
 			crossing.name = modifier.name;
 			// the same crossing seen from two pieces, or two segments meeting at it
-			if (std::none_of(Result.begin(), Result.end(), [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
+			if (std::ranges::none_of(Result, [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
 				Result.push_back(crossing);
 		}
 	}
 }
 
-std::vector<track_crossing> crossings_of(std::vector<road_node *> const &Pieces, std::vector<heightmap::modifier> const &Modifiers)
+std::vector<track_crossing> crossings_of(std::span<road_node *const> const Pieces, std::vector<heightmap::modifier> const &Modifiers)
 {
 	std::vector<track_crossing> result;
 	for (auto const *road : Pieces)
@@ -653,7 +663,7 @@ structure_names names_of(road_node const &Road)
 
 // the piece of a road its structures are named by: the same whichever piece of it is shown in the profile window, as they're
 // built for the whole road (the review of #721)
-road_node const &namedPiece(std::vector<road_node *> const &pieces, road_node const &shown)
+road_node const &namedPiece(std::span<road_node *const> const pieces, road_node const &shown)
 {
 	road_node const *named{&shown};
 	auto key{road_key(shown)};
@@ -1029,8 +1039,7 @@ heightmap::layer_def dominant_layer(std::vector<heightmap::layer_def> const &Pal
 	if (Chunk == nullptr)
 		return layer;
 	auto const &data{Chunk->data()};
-	auto const index{data.layers[data.dominant_slot()]};
-	if (index != heightmap::no_layer && index < Palette.size())
+	if (auto const index{data.layers[data.dominant_slot()]}; index != heightmap::no_layer && index < Palette.size())
 		layer = Palette[index];
 	return layer;
 }
@@ -1119,8 +1128,7 @@ void editor_mode::ground_of_structure(crossing::result &Made)
 	for (auto const &outline : Made.holes)
 		for (auto const &cell : m_streamer.cells_under(outline))
 		{
-			auto const key{std::make_tuple(cell.chunk.first, cell.chunk.second, std::llround(cell.low.x * 100.0), std::llround(cell.low.y * 100.0))};
-			if (false == seen.insert(key).second)
+			if (auto const key{std::make_tuple(cell.chunk.first, cell.chunk.second, std::llround(cell.low.x * 100.0), std::llround(cell.low.y * 100.0))}; false == seen.insert(key).second)
 				continue;
 			auto const layer{dominant_layer(palette, m_streamer.chunk(cell.chunk))};
 			by_material[layer.material].emplace_back(cell.low, cell.size, cell.heights);
@@ -1177,6 +1185,25 @@ void editor_mode::raise_terrain(std::vector<glm::dvec2> const &Outline, double c
 	});
 }
 
+namespace
+{
+
+// the texture in the file, from the folder of the textures on, if one of the words is in its name
+std::optional<std::string> texture_named(std::filesystem::directory_entry const &Entry, std::vector<char const *> const &Words, std::error_code &error)
+{
+	if (false == Entry.is_regular_file(error))
+		return std::nullopt;
+	if (auto const extension{Entry.path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".mat")
+		return std::nullopt;
+	auto lower{Entry.path().stem().string()};
+	std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+	if (std::ranges::none_of(Words, [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
+		return std::nullopt;
+	return std::filesystem::relative(Entry.path(), "textures", error).replace_extension().generic_string();
+}
+
+} // namespace
+
 void editor_mode::structure_textures_search(bool const Earth)
 {
 	auto &tool{m_roadtool};
@@ -1186,23 +1213,13 @@ void editor_mode::structure_textures_search(bool const Earth)
 	std::vector<char const *> const earths{"ziemi", "ziemia", "zwir", "żwir", "kamien", "kamień", "grunt", "gravel", "soil", "dirt", "earth", "stone", "tluczen", "tłucz", "piach", "piasek", "sand"};
 	auto const &words{Earth ? earths : walls};
 	std::error_code error;
-	for (std::filesystem::recursive_directory_iterator it{"textures", std::filesystem::directory_options::skip_permission_denied, error}, end; it != end; it.increment(error))
+	std::filesystem::recursive_directory_iterator it{"textures", std::filesystem::directory_options::skip_permission_denied, error};
+	std::filesystem::recursive_directory_iterator const end;
+	while (it != end && false == static_cast<bool>(error) && found.size() < 400)
 	{
-		if (error)
-			break;
-		if (false == it->is_regular_file(error))
-			continue;
-		if (auto const extension{it->path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".mat")
-			continue;
-		auto name{it->path().stem().string()};
-		std::string lower{name};
-		std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-		if (std::ranges::none_of(words, [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
-			continue;
-		if (auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()}; std::ranges::find(found, relative) == found.end())
-			found.push_back(relative);
-		if (found.size() >= 400)
-			break;
+		if (auto const texture{texture_named(*it, words, error)}; texture.has_value() && std::ranges::find(found, *texture) == found.end())
+			found.push_back(*texture);
+		it.increment(error);
 	}
 	std::ranges::sort(found);
 	tool.status = format(Earth ? STR_C("Textures of earth found: %zu") : STR_C("Textures of walls found: %zu"), found.size());

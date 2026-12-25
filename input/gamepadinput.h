@@ -46,6 +46,7 @@ private:
         float state; // last polled state
         float accumulator; // multipurpose helper variable
         std::unordered_map< int, std::tuple< input_type, user_command, user_command > > bindings; // associated commands for respective modes
+        bool missing { false }; // the gamepad plugged in now, if any, has no such axis
     };
 
     using inputbutton_sequence = std::vector<input_button>;
@@ -56,6 +57,7 @@ private:
     void recallBinding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator );
     void bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
     void bindButton( input_button &Button, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
+    void clearAccumulators();
     void on_button( int const Button, int const Action );
     void process_axes();
     void pushForward( input_axis &Axis, user_command const Forward, user_command const Back, double const Deltatime ) const;

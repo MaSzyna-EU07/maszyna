@@ -118,6 +118,10 @@ with it already (it's kept as the settings files say, and the log says so). With
   files (`.txtf`, `.btf`, `.sbt`), the 3D terrain models, the `triangles` and `lines` of the scenery
   and the `heightmap_terrain` are left out, and the geometry cache of the scenery (`<scenery>.sbt`)
   is neither read nor written,
+- **the road vehicles are left out**, those of the scenery and those of its spawn points: their roads don't join
+  the rails, and they only take time. The log says how many (`test: 32 road vehicles left out (test.roadtraffic)`).
+  `test.roadtraffic yes` in `eu07.ini` or a `-ini` file, or in the `ini` of a case, keeps them. The vehicle under
+  test (`test.vehicle`) is always kept,
 - the script screens of the vehicles (`luascreens`, `wasm`) are off, and the interface has the font
   of imgui instead of those of the game (rasterizing their chinese glyphs took a second).
 
@@ -126,7 +130,15 @@ the physicslogs of the cases on td.scn come out byte for byte the same with `--t
 without it, but for the ones a derailed train leaves the track in. What is lost: a vehicle derailed
 with `physics.derailment new` that leaves the track has no ground but the level of the top of the
 ballast (it moves over the terrain the scenery's triangles make otherwise). The cases which need the
-terrain are marked `needs_models`. The terrain includes are left out unread, so their nodes take no
+terrain, the models of the scenery or the sounds are marked `needs_models`.
+
+**A comparison without the assets says nothing of the cars.** Two builds that give the same missions with
+`--no-assets` were compared on the rail vehicles only, so a change in code that runs for road vehicles too (the
+speed, the brakes, the scan of the route, the collisions) needs `test.roadtraffic yes` in the `ini` of the cases,
+or a run with the assets. A case that puts a car of its own on a road needs the key as well: without it a check of
+what must not happen passes with nothing on the road.
+
+The terrain includes are left out unread, so their nodes take no
 random numbers: on a scenery with them a run with `--test-no-assets` draws other random numbers than
 one without (as a run with the `.sbt` of the scenery does), and the instances with names in them
 (the game's have names the editor gave them, `editor_...`) are gone for the events.
@@ -442,8 +454,9 @@ Python 3.10+, no extra packages. Options:
   (`vehicle` given) removes every physicslog written in the game dir meanwhile, so with `-j N`
   it runs alone, after the others.
 - `--no-assets` runs the simulator with `--test-no-assets` (see
-  [Without the assets](#without-the-assets)). With no cases named, the cases marked
-  `needs_models` are skipped (and listed); a case named on the command line always runs.
+  [Without the assets](#without-the-assets)), so with no road vehicles unless the case asks for them.
+  The cases marked `needs_models` are skipped, named on the command line or not: the summary has them as
+  `SKIP` with the reason, and they don't fail the run.
 - `--seed N` (a number or a word) runs the cases with another seed of the simulator's random
   numbers (`randomseed`) than the fixed one of the test mode, for a bug that shows up only
   sometimes: run the case with a few seeds. A seed repeats a run only in the test mode, see
@@ -472,7 +485,7 @@ one seed then drift apart, the more so on a busy machine.
   case's `ini` list. In the test mode it takes the place of the 0.03 s step. Whether a watched
   run with it repeats byte for byte hasn't been checked.
 
-Exit code is 0 when every case passed, or failed as its `xfail` mark says it does (`XFAIL` in
+Exit code is 0 when every case passed, was skipped, or failed as its `xfail` mark says it does (`XFAIL` in
 the summary); a case marked `xfail` that passes (`XPASS`) fails the run, so that the mark gets
 removed. Logs of each run (`log.txt`, `errors.txt`,
 `stdout.txt`, the physicslogs of the vehicle and of other trains of the case, the black box as
@@ -528,7 +541,7 @@ to `logs/`.
 | `replace` | literal replacements in the text of the base scenery, a list of `[old, new]`, e.g. to put another locomotive on a mission; an `old` the scenery doesn't have is an error |
 | `physicslog` | `false` turns the physicslogs (and the black box) off for the run: on a scenery with dozens of AI trains each of them would write 3-4 kB per second of simulation into the game dir. Such a case has the result of the test mode and the log checks only (default `true`) |
 | `slow` | `true` marks a case that takes many minutes: skipped unless named or run with `--slow` |
-| `needs_models` | marks a case that can't pass without the models and the terrain, with the reason as its text, e.g. `"the derailed train slides down the embankment of the fragment's triangles"`: skipped with `--no-assets` unless named |
+| `needs_models` | marks a case that can't pass without the models, the terrain or the sounds, with the reason as its text, e.g. `"the derailed train slides down the embankment of the fragment's triangles"`: skipped with `--no-assets`, with the reason in the summary |
 | `xfail` | marks a case that fails because of a known, reported bug, with the reference and the reason as its text, e.g. `"eu07/maszyna#524: the AI never couples"`. Its failure is reported as `XFAIL` and doesn't fail the run; when it passes (`XPASS`) the run fails until the mark is removed |
 | `time` | replace the scenery start time, `HH:MM` |
 | `track_friction` | set the friction of every track of the base scenery (default in the sceneries is 0.15), e.g. for slippery rail |
@@ -569,7 +582,13 @@ by #409). They stop after 145 m and 141 m.
 `et21_td_shunt_slow_red_signal` and `sm03_td_shunt_slow_red_signal` come up to it at 10 km/h, from 51 m and
 91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
-cylinder fills, and stops after 49 m and 90 m. From 20 km/h and more these locomotives still run past it.
+cylinder fills, and stops after 49 m and 90 m. `eu04_td_shunt_slow_red_signal` is the same from 91 m with an EU04, whose
+cylinder gets 2.8 bar at most and fills slower than the 4 s allowed for an ET21: it stood 1 m past the signal, now the
+time goes with the pressure and it stops after 87 m. From 20 km/h and more these locomotives still run past the signal
+here, as the AI takes some 10 s from the start to get ready; coming up to it over 500 m they stop before it from up to
+40 km/h.
+`sm03_coal_td_shunt_slow_red_signal` has five loaded coal wagons behind the SM03, a train the AI brakes with the train
+brake: it has to stop once, without the longer range, which made it stop after 72 m and creep on.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the
@@ -755,6 +774,10 @@ a defect of the data, as `physics.trackcheck` finds on some tracks of the bundle
 (`eu07_td_overspeed_bad_limit_fast`), and so it does at 140 km/h with `physics.derailment.trustlimits no`
 (`eu07_td_overspeed_bad_limit_untrusted`).
 
+`eu07_td_push_shp_magnet` (fragment `td_shp_magnet.scn`, eu07/maszyna#592): an EU07 pushes three coaches over an SHP magnet
+on the open line, no signal in sight. The cab signal has to come on as the locomotive gets to the magnet, after 283 m; before,
+it did as the first coach got there, after 206 m.
+
 `eu07_td_cold_connect` (fragment `td_cold_connect.scn`) has an EU07 with a hand brake
 (`4E-ZEZ_GREY`; the plain `4e` has none) standing cold on track 1 of Stacja1 (trainset velocity 0,
 so it starts with the hand brake on) and two coaches standing 45 m ahead of it. Its driver sleeps
@@ -842,6 +865,10 @@ brake of the Vectron switched on), and `event0` of the track gives the driver `O
 starts up, charges the brake pipe and leaves on time (the stop after 209 s and 1393 m); without the `H`
 the pipe stays below 1 bar and the case ends as a standstill after 300 s.
 
+`eu07_td_two_signals_behind` (fragment `td_signals_behind.scn`, eu07/maszyna#587): a shunting EU07 runs past two shunting
+signals of the opposite direction on one track, the nearer at proceed, the farther at stop and first in the events of the
+track, to a signal at stop. It has to change direction and back; it used to stand there for good.
+
 `eu07_td_leaked_pipe_start` and `sm42_td_leaked_pipe_start` (fragment `td_leaked_pipe.scn`) are an EU07 and an SM42,
 both with the FV4a handle and the LSt valve, with three coaches, standing cold as in `td_cold_timetable.scn`, but the
 order to run as a train comes only at 10:44 (`vars.order_time`), 10 minutes in. Until then nothing feeds the brake
@@ -850,6 +877,10 @@ reservoir (`lock_old` in `MainValveSupply`). The AI lifts that with the brake re
 is under 3 bar (`brake_releaser::decide`): both charge the pipe, leave (20 km/h after 661 s and 655 s) and stop at
 Przystanek after 1392 m. `test.standstill 900` keeps the standing from ending the test, and the cases end at 820 s,
 after the stop and before the next leg.
+
+`eu07_coaches_td_bank_standing_wagons` (fragment `td_bank_standing_wagons.scn`, eu07/maszyna#589): an EU07 couples to three
+coaches and pushes them on under `Bank` to two wagons standing on the line. It stops 44 m in front of them, after 886 m; with the
+distances left of the coupling it ran into them, after 928 m.
 
 `eu07_td_reinspect_brakes_after_coupling` (fragment `td_reinspect_brakes.scn`, eu07/maszyna#350 and #282) is about the
 wagon inspector of the AI (`TController::AutoRewident()`) on a train formed by coupling. An EU07 stands cold on the line
@@ -991,7 +1022,7 @@ A case with a `snapshot` section checks the simulation snapshots (above) on its 
 physicslog:
 
 ```json
-"snapshot": { "at": 90, "until": 240, "tolerances": { "position": 1.0, "speed": 1.0 } }
+"snapshot": { "at": 90, "until": 240 }
 ```
 
 The runner starts the simulator twice: from the start to `until` seconds, taking snapshots at `at` and at
@@ -1002,8 +1033,8 @@ four files stay in `out/<case>/` (`first`, `reference`, `resaved`, `continued`),
 - `snapshot_round_trip`: the snapshot saved right after loading holds, key for key, the text of the one
   loaded (`round_trip_differences` allows a number of keys to differ),
 - `snapshot_continues`: at `until` the run loaded from the snapshot has every vehicle within
-  `tolerances.position` metres and `tolerances.speed` km/h of the run which went on (defaults 1 and 1;
-  `pipe` and `cylinder` in bar, default 0.1), on the same tracks, coupled the same way, with the same
+  `tolerances.position` metres and `tolerances.speed` km/h of the run which went on (defaults 0.01 and 0.01;
+  `pipe` and `cylinder` in bar, default 0.001; a case with wider ones says why in its description), on the same tracks, coupled the same way, with the same
   memory cells, switches and counts of the isolated sections and the drivers at the same order and timetable
   position. The line of the check gives the measured differences either way.
 
@@ -1096,6 +1127,8 @@ the row instead, logged by builds from this branch on.
 - `distance` `min`, `max`: total distance travelled. The physicslog has no position, so the
   distance comes from integrating the vehicle speed (the wheel speed would count the slip of the
   wheels as way); on td.scn every vehicle's first stop after Stacja1 came out at 1400 m (+-4), and the red signal stop at 140 m.
+- `security_light` `min_distance` `max_distance` `after`: the light of the security system comes on first between the two
+  distances run, e.g. over an SHP magnet; not counting the first `after` metres (default 20), where the system tests itself.
 - `slips` `within`: the lead vehicle's wheels slip or lock at some point (within `within`
   seconds if given), so a slippery rail case does what it's meant to.
 - `slip_clears` `moving_speed`, `stop_speed`, `within` (*vehicle speed*): once stopped after

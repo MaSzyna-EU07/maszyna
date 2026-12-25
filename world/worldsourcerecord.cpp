@@ -1583,6 +1583,8 @@ std::string Read(world_source_binary::FieldReader &fields, Record &record) {
 		return std::format("a record of the type {:08x}, which this build doesn't know", record.type);
 	if (version > type->version)
 		return std::format("a record of the type {} of the layout {}, newer than this build reads ({})", type->name, version, type->version);
+	if (version < type->oldest)
+		return std::format("a record of the type {} of the layout {}, older than this build reads ({})", type->name, version, type->oldest);
 	auto const *form{FormOf(record)};
 	if (form == nullptr)
 		return std::format("a record of the type {} of a form this build doesn't know", type->name);
