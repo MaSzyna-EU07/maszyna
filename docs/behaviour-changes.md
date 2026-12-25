@@ -36,6 +36,9 @@ existing data.
 - **`physicslog.trains yes`** (#385, with #443, new): `.dat` logs of the drivers of rail vehicles only (no passengers,
   no road vehicles). **`blackbox yes|no`** (#385, with #443, new): the black box on its own; with no entry it goes with
   `physicslog` (or `physicslog.trains`) as before.
+- **Events which do nothing are told in the log** (eu07/maszyna#597, eu07/maszyna#598): the text of a `message` event as
+  it runs, and an `animation` event of the `digital` type, in `errors.txt` too, as the scenery is read. Neither is
+  supported, and both passed in silence. Notices: scenery authors. Needs: nothing.
 - **A failed start ends with exit code 1 and the reason in the log** (#425); a closing from the player's side still
   ends with 0. The crash dump written by the Windows crash handler is small by default (stacks and data segments,
   tens of MB instead of the whole memory); `crashdump.full yes` brings back the full one.
@@ -100,6 +103,18 @@ existing data.
   on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
   the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
   time, as before. Needs: nothing.
+- **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
+  default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
+  cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the
+  start of the program where the scenario is given with `-s`. A cold start pays the first opening of each file (several
+  milliseconds) on those threads rather than in the load. Notices: a faster cold load from the second load of a scenario
+  on, a new line in the log with the counts, and the lists in the cache folder. `file.openahead no` neither notes nor
+  opens anything, as before. Needs: nothing.
+- **Classic trees placed as models as trees of TreeGenX, `treegenx.classicmodels`** (off by default). `treegenx.classic` turns
+  only the trees of `tree.inc`, `treesmall.inc` and `treebig.inc`; with this key the nodes of `tree.t3d` and `tree_small.t3d`
+  with the texture of a tree are drawn as TreeGenX trees too, as tall as they were. Grass and other plants on these models
+  stay as they are, and so does everything in a scenery opened for editing. Notices: whoever turns it on; a scenery with
+  hundreds of thousands of such trees takes more memory and GPU time. Needs: `treegenx.classicmodels yes` in eu07.ini.
 
 ## AI
 
@@ -168,6 +183,11 @@ existing data.
   leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
   a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
   missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
+- **A train held by its brake down a gradient no longer slows to a crawl before a speed limit** (#263). The demand on the
+  train brake grows as the point ahead comes near, by up to ten times in the last 10 m, also for a train already below the
+  speed asked for there; the AI then braked far too hard. Now it grows only for a train faster than that. An ET41 with
+  25 loaded coal wagons, 20 per mille down into a limit of 20 km/h, came to a stand; now its lowest speed is 13.9 km/h. Coming up to a
+  stop is as before. Notices: running times on gradients with speed limits can get shorter. Needs: nothing.
 - **Passengers get off at the last stop they can use, not at a technical one after it** (#1187, eu07/maszyna#600). With a
   timetable ending with technical stops (`pt`) everybody stayed on at the last passenger station and got off at the
   technical one. In the same way the first passenger stop is the first one which isn't technical: nobody gets off there
@@ -176,12 +196,24 @@ existing data.
   at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
   the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
   a depot by its timetable. Needs: nothing.
+- **The pressure switch of the pantographs of a multiple unit switches the heating off too** (eu07/maszyna#620), not only the
+  converter. It comes back on its own once the pantographs have 4.6 bar again, its switch isn't moved. It's the heating of the
+  car with the pantographs; cars fed through the train line keep theirs. Notices: players of electric multiple units low on
+  air. Needs: nothing.
+- **One coach without the heating line no longer leaves the whole train cold** (eu07/maszyna#590). With one engine the
+  AI switched the heating on only if the line went through to the last vehicle. Now it's enough that it gets to a vehicle
+  with heaters. Notices: passenger trains with a vehicle at the end, or a part of the train, coupled without the heating.
+  Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **The SHP magnet acts on the vehicle driven from** (eu07/maszyna#592, #1179). In a train pushed by its locomotive the
   cab signal came on as the first vehicle got to the magnet, by the place of the magnet in that vehicle: with three
   coaches ahead, 75 m too early. Now it comes on as the occupied vehicle gets there. Notices: trains pushed or driven from
   a vehicle other than the first, for the player as well as the AI. Needs: nothing.
+- **A reduced speed of a signal written as a statement ends past its switches**: the AI keeps to S6 to S13 until the whole
+  train has left the switches between the signal and the next one, and to Sz of an entry signal up to the next signal. Where
+  a W5 board stands past the switches, the reduced speed ended there before too. Notices: only sceneries with
+  `node ... signal`; the other signals are read as before. `ai.signalscope no` in eu07.ini turns it off (default yes).
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
@@ -200,6 +232,15 @@ existing data.
   same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
   `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
   `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
+- **The order `Bank` makes a second driver push the train of the first** (eu07/maszyna#49, #1225). A driver coupled to a
+  train with the brake pipe, in which another driver leads, used to fall asleep on that order. Now he cuts out his brake
+  valve and works the power alone: he pushes once the leader pulls, no harder than his part of the power of the two and
+  than half the strength of the buffers, eases off near the speed allowed, and takes the power off as the leader does or
+  brakes. `Shunt 0 0` lets him uncouple once the train stands. A leader driven by the player is followed in the same way. In a
+  scenery the order for him goes by `eventall0`, `eventall1` or `eventall2` of a track: `event0` to `event2` are set off by
+  the leader alone.
+  Notices: sceneries which give `Bank` or `Loose_shunt -3` to a driver in the train of another; none of the 6283 scenery
+  files looked through on 2026-12-24 does. Needs: nothing.
 - **Road vehicles of the AI keep their distance to the one ahead** (#963). The rules of the AI made for trains let a car go
   at 40 km/h within 100 m of a slower one and brake from 50 m short of it whatever the speeds, and the driver of a car
   standing behind one that set off looked around once in 2 s: cars ran into the ones ahead, which the road collisions of
@@ -221,6 +262,11 @@ existing data.
   (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
   Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
   person an event waits for may come a little later. Needs: nothing.
+- **The AI turns at crossroads at the speed the curve allows** (eu07/maszyna#637, #1254). A car turning at crossroads went at
+  30 km/h whatever the radius, over a lower limit of the crossroads and over a stop there as well. Now it goes at the speed
+  which gives 2.5 m/s² to the side on the mean radius of its way, between 10 and 30 km/h (18 km/h at 10 m, 25 km/h at 20 m),
+  and no faster than the limit of the crossroads. Straight on is as before. Notices: road traffic turns more slowly, so it
+  meets elsewhere than before, and a car an event waits for may come a little later. Needs: nothing.
 - **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
   the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead.
   Human drivers and vehicles standing are left as they were; for trains see the next entry. Notices: road traffic with
@@ -241,6 +287,8 @@ existing data.
   signal at stop. Now the driver of such a train keeps the brake on once less than 6 bar are left (5.3 bar with the
   electro-pneumatic brake) and the train comes to a stand, to go on when the engine runs again. In G the brake is not let
   off on the last 100 m before a stop either, where it was put on again too late, and no high pressure filling is begun.
+  A rail vehicle with a hand brake alone (`BrakeSystem=Individual`, as `dl2.fiz` and `asf.fiz`) has no air to save and lets
+  its brake off as before.
   With the engine running, a train on the move no longer has its brake let off for less than 5 bar in the main reservoir.
   Notices: trains without the voltage for more than some minutes on a gradient, which now stop on the way, and heavy ones
   braking to a stop without it, which may stand some 40 m before the signal until the voltage is back. Needs: nothing.
@@ -309,11 +357,22 @@ existing data.
   stops the cab's `main_*` from touching the other vehicles. According to the data owners no cab in the SVN has
   `mainb_*`/`mainc_*` yet (not checked here); without them and without `JointEngineStart=No` nothing changes
   (default `Yes`). New commands `linebreakertoggleb/c`, `linebreakeropenb/c`, `linebreakercloseb/c`, no default keys.
+- **The keys which run the events `keyctrl00`-`keyctrl09` of a scenery can be changed** (eu07/maszyna#622). They are commands now,
+  `eventkey0`-`eventkey9`, on Shift with the digits as before; other keys are given in `eu07_input-keyboard.ini`, and a gamepad or
+  a desk can have them too. A key the player's file gives to another command stays with that command. Ctrl+Shift with a digit
+  no longer runs the event. In a network game the same is sent as before, so the version of the protocol stays. Notices:
+  players of sceneries with such events. Needs: nothing.
 - **The brake commands given beside the train, in the free camera, leave the other trains alone.** They went to the first
   vehicle within 10 m of the camera, so also to one of a train standing next to that of the player. The vehicles in charge of
   another driver are passed over now; the wagons nobody is in charge of, as those uncoupled, stay in reach. The coupling
   commands are as before. Notices: players who worked the brakes of a train driven by the AI or by another player this way.
   Needs: nothing.
+- **The outside camera that goes with a vehicle stays out of its body** (#1270). In the first three views of Shift+F4 (the front
+  of the train, its rear, the bogie) the camera moved with the keys could go through the walls. It now stops 0.2 m from the
+  box of the vehicle (its width, height and length of the .fiz) and slides along it, so it can't be taken inside a coach or
+  under the vehicle in these views. The free camera (F4, and the fourth view of Shift+F4) has no such bounds and still goes
+  under a vehicle or into it, but it stays where it is when the train moves off. In the debug mode there are no bounds in the
+  three views either. Notices: players who looked into or under a moving train this way. Needs: nothing.
 - **On a PoKeys desk the analog brake handles follow only calibrated axes** (#747). With `feedbackmode 4` the driver's
   brake valve follows analog axis 0 only when that axis is calibrated (`calibratein`/`calibrate5din` with a linear
   term other than 0), and the local brake follows axis 1 only when axis 1 is; the master controller (axis 2) already
@@ -324,6 +383,11 @@ existing data.
   lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
   cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
   Needs: nothing.
+- **A Python screen whose script fails before its first image stays the grey of a screen without one**
+  (fix/python-screen-without-image). An empty image was uploaded for it: with OpenGL the screen went black, with Vulkan the
+  log got an error with every try of the script. The log also names the error of the script alone now, without a
+  `SystemError` about `getCommands` after it, and what is touched on the screen meanwhile waits for the script to work again.
+  Notices: authors of screens. Needs: nothing.
 - **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
   SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
   lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go
@@ -347,6 +411,19 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
+- **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
+  version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
+  the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
+  Notices: players of networked sessions, and authors of programs which connect to `network.server`.
+  Needs: a build with the same version on every machine.
+- **A player the server refuses is told so.** After three connections in a row which the server ended without an answer, the
+  loading screen says that the server refuses the connection and to check that both games are of the same version; the log has
+  one line. The game goes on trying, and the text goes once the server answers or is no longer there. Waiting for a server
+  which isn't there yet shows nothing, as before. Builds from before this change don't show it. Notices: players who join a
+  networked session. Needs: nothing.
+- **A player who joins a networked session under way sees how far the game is with catching up** (eu07/maszyna#704): a bar at
+  the top of the screen, while the game goes through what happened before. It was counted before, but shown nowhere. Notices:
+  players who join a networked session. Needs: nothing.
 - **The last day of a month is that day** (#1145). A day of the year set by `movelight` or in the time panel gave day 0 of
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
@@ -356,6 +433,11 @@ existing data.
   the key of `tempomattoggle` works both ways as before. Notices: players in the 36WEa, the only vehicles with that button.
   In a network game every machine needs a build with the command: an older server disconnects the player who presses the
   button, and an older client loses its connection when the command reaches it. Needs: nothing.
+- **A screen of the cab can send every command which has a name**. `aidriverenable`, `modernlightdimmerdecrease`,
+  `modernlightdimmerincrease` and `trainsetmove` were missing among the names the screens (Python, Lua, WebAssembly) and
+  the diagnostic channel know, and only the error log told of it. `none` isn't among them any more, because it is no
+  command. Notices: authors of screens.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -427,6 +509,9 @@ existing data.
   turns the stops off. Any other free end keeps the derailment off the end of the track, and so does every end with
   `physics.collisions old`; `monitor` keeps it too and logs what the stop would have done. Notices: none until a
   scenery marks its ends or `auto` is set. Needs: the attribute in the sceneries (SVN), or `auto`.
+- **The first image after a snapshot is loaded without a vehicle of the player is lit right**: it was drawn before the light
+  of the day was worked out, black and white, for a moment. Notices: players who load snapshots to watch the scenery.
+  Needs: nothing.
 - **A snapshot of the simulation keeps the setting of the motor overload relay**: the switch of the high or the low threshold,
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
@@ -492,9 +577,18 @@ existing data.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
+- **The map, the vehicle list and the vehicle panel show the letters of the names** (of tracks, signals, vehicles and
+  trains); each such letter was a question mark or another sign there. Needs: nothing.
 - **Timetable service flags** (#398): the header row `[ Flagi AI | ... ]` and station entries such as
   `kierownik=nie` change how the AI serves the train; a timetable without them drives as before. Old builds skip the
   header row.
+- **The place of a `putvalues` event turns and scales with its include** (eu07/maszyna#599), as the nodes do. Before,
+  only the origin moved it, so in a turned include a place other than `0 0 0` ended up elsewhere, and the AI saw the
+  signal or the sign there. Notices: authors of turned or scaled includes with such events. An include which made up for
+  it by giving the turned place needs the place as it is before the turn. Nine includes of the game (`pkp/w28.inc` and
+  those of level crossings, `pkp/przejazd53n2t.inc` among them) give the place of the include once more after its
+  `origin`, instead of `0 0 0`. Their events stay where they were, far from where they belong, and the error log names
+  the files, with the number of the events of each.
 - **New putvalues commands** for sceneries: `Crew:<vehicle> <cab> <flags>` puts an AI driver in a vehicle or takes
   it off (#422); `SignalAreaEnd` (#305, above); the parameter `H` after the coupling of a vehicle prepares it for
   hauling dead in a train, the "pullee mode" (#419).
@@ -559,6 +653,12 @@ existing data.
   the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. With `world.regions.release no`, or
   on a scenery that runs scripts, a region a snapshot had let go of now stays loaded when the snapshot is put over the scenery,
   and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
+- **A snapshot of the simulation keeps what the events changed of the models** (Ctrl+Shift+F9, `--snapshot-at`). After
+  `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
+  launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
+  all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
+  The format of the snapshots is of version 2. Older ones load as before, with a line in the log, and one of a newer version
+  is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
@@ -817,6 +917,12 @@ existing data.
 
 ## Sound
 
+- **The output device can be chosen in a run** (#73). The menu at the top of the window has a new entry, Windows > Sound, with the devices of
+  the system and "System default", which follows the default output of the system. The sound moves at once, and the choice
+  is kept in `eu07.ini` (`sound.openal.renderer`; the default takes the key out), the rest of the file staying as it is.
+  A device which doesn't play leaves the sound where it was. Notices: whoever has headphones and speakers. Needs: OpenAL
+  Soft 1.22 or newer to change the device in a run; with an older library the choice works from the next start.
+
 - **The rails sing as a train comes** (#584, #655, #661, #685, #786 and the change that took it away from the train), on
   by default. A listener by the track hears the rail next to them ring with the trains coming or going along it, a heavy or
   fast train from about 2 km on a welded rail, much nearer on a jointed one. Near the train the singing is lost in its
@@ -852,12 +958,19 @@ existing data.
   occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
   `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
   parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
+- **A light of a model lit by the time of the day (states 3 and 4) is drawn whole** (eu07/maszyna#602). It could stay
+  dark after an event had switched it off before, and the submodels below it kept the brightness of another instance of
+  the same model. Notices: players at dusk and at night, near lamps and houses with such lights. Needs: nothing.
 - **A light set lights the scene only from the lamps that are lit** (#748). A side lamp of a light set lights for its
   own headlight or high beam. This fixes a regression of the lights overhaul of January 2025 (69e29bf83): since then
   every light set with any lamp on lit from the left, the upper and the right position. Now a set with only the upper
   headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
   night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
 
+- **Lights which blink go by the clock, not by the frames their model was drawn in** (eu07/maszyna#616). The lights of a level
+  crossing are switched on together and stay together; before, those out of sight stood still and came back out of step.
+  Lights blinking since the scenery was loaded, as the green of the automatic block signals, start each at another moment of
+  the period instead of all at once. Notices: players, by the look only. Needs: nothing.
 - **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
   flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
   `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead
@@ -890,6 +1003,8 @@ existing data.
   the view nor the vehicle of the player moved since it was drawn: in the editor and at a standstill. On a moving train
   every cascade is drawn every frame, as before. `gfx.shadow.cascade.interval 1` draws every cascade every frame always.
   Notices: a passing train seen from a still view casts its far shadows at half the frame rate. Needs: nothing.
+- **With `gfx.precipitation.gpu no` the rain which turns to snow looks like snow at once** (eu07/maszyna#604), and the
+  other way round. The texture was changed only with the clouds. Notices: players with that setting. Needs: nothing.
 - **OpenGL: the clouds are marched in a quarter of their pixels a frame** (#914), as the Vulkan renderer already did
   (`gfx.clouds.interleave`, now read by both renderers; `no` gives the old clouds). Notices: the same grain of the far
   clouds as in Vulkan, settling over 4 frames after a jump of the camera. Needs: nothing.
@@ -923,6 +1038,9 @@ existing data.
   Read as the scenery loads. Models without phases keep their range.
 - **`gfx.catenary.pole_numbers`** (#1050, new, `yes` by default): the number plates of the supports with a `number` in their
   entry; no existing scenery has any.
+- **A texture used with other traits (`name:st`) is a texture of its own** (eu07/maszyna#605). Whoever asked for it first
+  decided for all how its edges are treated. A file used both ways is now loaded twice. Notices: data makers whose
+  texture is used with traits in one place and without them in another. Needs: nothing.
 - **Greyscale TGA textures load** (issue #960). A `.tga` of image type 3, or 11 with run length encoding, with 8 bits a
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
@@ -943,6 +1061,11 @@ existing data.
   textures blended in are laid at the `size` of the track they are drawn on, so between materials of different sizes, or
   between an older ballast and a pbr one, the joint still shows. A ballast with an emissive texture isn't blended. Notices: scenery authors who set the blending lengths. Needs: the lengths in the
   scenery, at both sides of the joint; nothing blends without them, as before.
+- **Vulkan: a glass of the cab the driver crashes on is left out** (fix/vulkan-guard-windscreen-pipelines): the NVIDIA driver
+  610.62 took the simulator down as it compiled the glass with the snow (`mat_snow_windscreen`). On Windows the fault is caught
+  now and the session goes on without that glass: no snow, water, insects or reflections on it, the view through it stays clear.
+  `errors.txt` tells of it, `driver_crashes.txt` in the cache of the renderer lists it, and another version of the driver is tried
+  again. Notices: players whose game ended as the cab was drawn first. Needs: nothing.
 
 ## Editor
 
@@ -953,6 +1076,12 @@ existing data.
   of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
   closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
   everyone who uses the editor (the keys moved). Needs: nothing.
+- **The keys which fly the camera of the editor can be changed in `eu07_input-editor.ini`** (eu07/maszyna#622). The file goes in
+  the folder of the player's settings, or in that of the game, and has the form of `eu07_input-keyboard.ini`: a command and
+  its key in each line, for `moveforward`, `moveback`, `moveleft`, `moveright`, `moveup` and `movedown`. What it leaves out
+  goes by the scheme chosen in the settings of the editor. F1-F12, Esc, Tab, Enter, Backspace and Delete can't be used, and
+  Shift and Ctrl are left out of the keys, as they speed the camera up. The other keys of the editor, and those of the ride
+  along a track, are as before. Notices: nobody without the file. Needs: nothing.
 - **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).
   The commands, their keys and the fields of work they act in are listed in `editor/editorCommands.cpp`, and the
   editor's window of the shortcuts and the launcher's shortcuts panel list them from there. Among others: the gizmo
@@ -990,6 +1119,13 @@ existing data.
   stopped short, often about a metre out of the edge, depending on how the edge lay on the 2 m grid of the terrain and on
   the natural shape of the slope. Notices: scenery authors, when they cut the track bed along the formation modifiers.
   Needs: nothing; pieces cut before keep their width until the track bed is cut again.
+- **The formation of a track with no name follows it** in the editor. The formations drawn to the terrain model are
+  found by the names of the tracks, and of a track with no name (`none`) by where it lies, so when it was moved,
+  removed or given another grade line the embankment or the cutting stayed where it was, and a second one could be made
+  beside it. It goes along or goes away now, as with a named track. The pieces a track is split into and a switch put into
+  it take over its formation, also of a named track, where only the first piece kept it. Notices: scenery authors with
+  "the terrain follows the tracks" on. Needs: nothing; what was left behind before goes when the terrain is shaped to all
+  the tracks.
 - **The surface of a junction goes along its main road** (#994). Without `texangle` the image of a junction's surface
   was laid along the axes of the world; now it goes the way it goes on the main road through the junction (of the two
   arms nearest to one straight road, the pair with the right of way first, otherwise the widest arm), carried on from

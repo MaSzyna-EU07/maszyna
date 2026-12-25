@@ -1473,8 +1473,9 @@ private:
         auto const last { Text.rfind( '.' ) };
         auto const pointat { m_points.find( Text.substr( 0, last ) ) };
         if( pointat == m_points.end() ) { return false; }
-        if( Text.substr( last + 1 ) == "y" ) { Result = pointat->second.y; return true; }
-        if( Text.substr( last + 1 ) == "z" ) { Result = pointat->second.z; return true; }
+        auto const axis { std::string_view { Text }.substr( last + 1 ) };
+        if( axis == "y" ) { Result = pointat->second.y; return true; }
+        if( axis == "z" ) { Result = pointat->second.z; return true; }
         return false;
     }
     // wartość jednego składnika wyrażenia
@@ -2979,9 +2980,17 @@ cantilever_scene_part cantilever_to_scene( cantilever_placement const &Placement
 }
 
 namespace {
-bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
-    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result );
+// a cantilever to be solved on its pole
+struct pole_task {
+    cantilever_catalog const &catalog;
+    cantilever_scheme const &scheme;
+    cantilever_pole const &pole;
+    double distance;
+    double railhead;
+    cantilever_umbrella const &umbrella;
+};
+bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
+    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_result &Result );
 }
 
 bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
@@ -3061,20 +3070,19 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
         scheme.mount_strut += Raise - Scheme.tube_prefer;
         std::map<std::string, cantilever_point, std::less<>> points;
         if( registration != nullptr && Raise != 0.0 ) { points[ "registration" ] = { registration->clamp, registration->tube + Raise }; }
-        return solve_on_pole_once( Catalog, scheme, Pole, Distance, RailHead, Messenger, Overrides, points, Umbrella, Attempt ); } );
+        return solve_on_pole_once( { Catalog, scheme, Pole, Distance, RailHead, Umbrella }, Messenger, Overrides, points, Attempt ); } );
 }
 
 namespace {
 // składanie wysięgnika na słupie: słup z mocowaniami na wysokościach ze schematu i wysięgnik między nimi
 class pole_assembly {
 public:
-    pole_assembly( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole, double const Distance, double const RailHead,
-        cantilever_umbrella const &Umbrella, cantilever_result &Result )
-        : m_catalog( Catalog ), m_scheme( Scheme ), m_pole( Pole ), m_distance( Distance ), m_railhead( RailHead ), m_umbrella( Umbrella ), m_result( Result ),
-          m_label( std::format( R"({}-{} on pole "{}")", Scheme.card, Scheme.execution, Pole.name ) ),
-          m_steadyonly( !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) ),
-          m_polex( Umbrella.spread ? Umbrella.console_x : 0.0 ),
-          m_leanangle( ( Umbrella.spread || false == Umbrella.shared.empty() ? 0.0 : Umbrella.lean ) * std::numbers::pi / 180.0 ),
+    pole_assembly( pole_task const &Task, cantilever_result &Result )
+        : m_catalog( Task.catalog ), m_scheme( Task.scheme ), m_pole( Task.pole ), m_distance( Task.distance ), m_railhead( Task.railhead ), m_umbrella( Task.umbrella ), m_result( Result ),
+          m_label( std::format( R"({}-{} on pole "{}")", Task.scheme.card, Task.scheme.execution, Task.pole.name ) ),
+          m_steadyonly( !Task.scheme.roles.contains( "strut" ) && !Task.scheme.roles.contains( "stay" ) ),
+          m_polex( Task.umbrella.spread ? Task.umbrella.console_x : 0.0 ),
+          m_leanangle( ( Task.umbrella.spread || false == Task.umbrella.shared.empty() ? 0.0 : Task.umbrella.lean ) * std::numbers::pi / 180.0 ),
           m_leancos( std::cos( m_leanangle ) ), m_leansin( std::sin( m_leanangle ) ) {}
 
     bool run( cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, std::map<std::string, cantilever_point, std::less<>> const &Points ) {
@@ -3379,12 +3387,11 @@ private:
     bool m_solved { false };
 };
 
-bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
-    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
+bool solve_on_pole_once( pole_task const &Task, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
+    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_result &Result ) {
 
     Result = cantilever_result();
-    pole_assembly assembly { Catalog, Scheme, Pole, Distance, RailHead, Umbrella, Result };
+    pole_assembly assembly { Task, Result };
     return assembly.run( Messenger, Overrides, Points );
 }
 } // namespace
@@ -3394,8 +3401,7 @@ bool gantry_mast::fits_beam( std::string_view const Beam ) const {
     std::string_view rest { beams };
     while( false == rest.empty() ) {
         auto const comma { rest.find( ',' ) };
-        auto const prefix { rest.substr( 0, comma ) };
-        if( false == prefix.empty() && Beam.starts_with( prefix ) ) { return true; }
+        if( auto const prefix { rest.substr( 0, comma ) }; false == prefix.empty() && Beam.starts_with( prefix ) ) { return true; }
         if( comma == std::string_view::npos ) { break; }
         rest.remove_prefix( comma + 1 );
     }

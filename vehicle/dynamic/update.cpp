@@ -877,7 +877,6 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
             }
             else if (p->hvPowerWire) {
                 auto const lastvoltage { physics->pantographCircuit.FrontVoltage() };
-                // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
                     // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
                     physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
@@ -929,7 +928,6 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
             }
             else if (p->hvPowerWire) {
                 auto const lastvoltage { physics->pantographCircuit.RearVoltage() };
-                // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
                     // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
                     physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));

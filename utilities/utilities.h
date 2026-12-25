@@ -195,9 +195,11 @@ int stol_def(const std::string &str, const int &DefaultValue);
 std::string ToLower(std::string const &text);
 std::string ToUpper(std::string const &text);
 
-// replaces polish letters with basic ascii
+// replaces the polish letters of windows-1250 with basic ascii, everything else stays: the letters of other languages and
+// the control characters too. the names of the stations are compared by it
 void win1250_to_ascii(std::string &Input);
-// TODO: unify with win1250_to_ascii()
+// the same table for the whole upper half of the code page, the signs and the letters of other languages included.
+// control characters become spaces and, when asked, underscores too
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces = false);
 
 // windows-1250 (ansi) text as utf-8: every character of the code page, the five bytes it has none for as question marks

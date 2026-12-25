@@ -2,9 +2,7 @@
 #include "widgets/trainingcard.h"
 #include "simulation/simulation.h"
 #include "utilities/utilities.h"
-#include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
-#include "vehicle/Train.h"
+#include "widgets/trainingdistance.h"
 
 #ifdef __linux__
 #include <unistd.h>
@@ -90,7 +88,7 @@ void trainingcard_panel::save_thread_func()
 	state.store(EndRecording(recording_timestamp));
 }
 
-void trainingcard_panel::render_contents()
+void trainingcard_panel::renderSavePopup()
 {
 	if (ImGui::BeginPopupModal("Zapisywanie danych"))
 	{
@@ -122,6 +120,11 @@ void trainingcard_panel::render_contents()
 
 		ImGui::EndPopup();
 	}
+}
+
+void trainingcard_panel::render_contents()
+{
+	renderSavePopup();
 
 	if (start_time_wall.has_value())
 	{
@@ -178,8 +181,7 @@ void trainingcard_panel::render_contents()
 		if (ImGui::Button("Zakończ szkolenie"))
 		{
 			state.store(2);
-			if (simulation::Trains.sequence().size() > 0)
-				distance = static_cast<float>(simulation::Trains.sequence()[0]->Dynamic()->physics->DistCounter());
+			distance = training_distance(simulation::Train);
 
 			if (save_thread.joinable())
 				save_thread.join();

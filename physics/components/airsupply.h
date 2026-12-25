@@ -103,6 +103,8 @@ class AirCompressor
 
 	// a compressor of no output doesn't count
 	bool IsFitted() const { return config.speed != 0.0; }
+	// it runs on the low voltage a converter gives, its own or that of another unit, not on the main circuit or off the engine
+	bool NeedsConverter() const { return config.supply != CompressorSupply::mainCircuit && config.supply != CompressorSupply::engine; }
 	bool IsRunning() const { return running; }
 	void Stop() { running = false; }
 
@@ -177,7 +179,7 @@ class AirCompressor
 		updateAllowance(Inputs);
 
 		// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
-		auto const power{config.supply == CompressorSupply::mainCircuit || config.supply == CompressorSupply::engine ? Inputs.mainCircuitPowered : Inputs.lowVoltage110v};
+		auto const power{NeedsConverter() ? Inputs.lowVoltage110v : Inputs.mainCircuitPowered};
 		powerTime = power ? powerTime + dt : 0.0;
 		auto const ready{power && powerTime >= config.startDelay};
 		// TBD: split CompressorAllow into separate enable/disable flags, inherit compressor from basic_device
@@ -192,7 +194,7 @@ class AirCompressor
 		               && (pressuretoohigh || governorLock); // lock if pressure goes above maximum threshold
 		// for these multi-unit engines compressors turn off whenever any of them was affected by the governor
 		// NOTE: this is crude implementation, limited only to adjacent vehicles
-		// TODO: re-implement when a more elegant/flexible system is in place
+		// GE#596: re-implement when a more elegant/flexible system is in place
 		auto const locked{governorLock || Inputs.coupledGovernorLock};
 
 		auto const wasrunning{running};

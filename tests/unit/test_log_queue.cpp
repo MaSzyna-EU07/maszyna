@@ -16,8 +16,12 @@
 
 namespace {
 
-std::size_t noted_lines{0};
-void count_noted(char const *, std::size_t) { ++noted_lines; } // called under the lock of the queue
+std::size_t &noted_lines()
+{
+	static std::size_t count{0};
+	return count;
+}
+void count_noted(char const *, std::size_t) { ++noted_lines(); } // called under the lock of the queue
 
 // "<thread> <number>"
 std::pair<int, int> line_origin(std::string const &Line)
@@ -56,7 +60,7 @@ TEST_CASE("log queue: the lines logged by many threads at once all come out, tho
 	constexpr int threads{8};
 	constexpr int lines_per_thread{20000};
 	log_queue queue;
-	noted_lines = 0;
+	noted_lines() = 0;
 
 	// what the log service took; checked once every thread has ended, as a failed REQUIRE in a thread would end the run
 	std::vector<log_queue::lines> taken;
@@ -113,7 +117,7 @@ TEST_CASE("log queue: the lines logged by many threads at once all come out, tho
 			errors_seen[thread].push_back(number);
 		}
 	}
-	CHECK(noted_lines == std::size_t{threads} * lines_per_thread);
+	CHECK(noted_lines() == std::size_t{threads} * lines_per_thread);
 	for (int thread = 0; thread < threads; ++thread)
 	{
 		CAPTURE(thread);

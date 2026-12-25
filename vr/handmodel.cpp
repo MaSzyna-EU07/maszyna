@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <numbers>
 #include <string>
 
@@ -62,7 +63,7 @@ hand_model::hand_model() : model{std::make_unique<TModel3d>()}
         gfx::index_array indices;
         auto const length{glm::distance(rest[From], rest[To])};
         makeCapsule(Radius, length, vertices, indices);
-        auto *part{model->AppendChildFromGeometry("__bone" + std::to_string(bones.size()), "__root", vertices, indices)};
+        auto *part{model->AppendChildFromGeometry(std::format("__bone{}", bones.size()), "__root", vertices, indices)};
         // the leather of a glove
         part->f4Diffuse = glm::vec4{0.52f, 0.40f, 0.27f, 1.f};
         bones.emplace_back(From, To, part, length);

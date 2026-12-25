@@ -245,7 +245,7 @@ void EventView::drawKindFilter(Document const &document) {
 		Describe("The kind shown", "Shows the events of one kind, such as those which change a signal, or all of them.");
 		return;
 	}
-	std::map<std::string, std::size_t> kinds;
+	std::map<std::string, std::size_t, std::less<>> kinds;
 	for (std::size_t event = 0; event < m_records.size(); ++event)
 		++kinds[kindOf(document, event)];
 	if (ImGui::Selectable(Text("all kinds"), m_kind.empty()))
@@ -260,8 +260,8 @@ void EventView::drawKindFilter(Document const &document) {
 void EventView::drawList(Document const &document, Area const &area) {
 	filter(document);
 	BeginIsland("eventlist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	constexpr std::array<char const *, 1> labels{"Add an event"};
-	HeadingWithButtons(Text("Events"), CountText(m_shown.size(), document.Events().Events().size()), {}, labels, [this, &labels, &document]() {
+	static constexpr std::array<char const *, 1> labels{"Add an event"};
+	HeadingWithButtons(Text("Events"), CountText(m_shown.size(), document.Events().Events().size()), {}, labels, [this, &document]() {
 		auto const readOnly{false == document.ReadOnly().empty()};
 		ImGui::BeginDisabled(readOnly);
 		if (PlainButton(labels.front()))

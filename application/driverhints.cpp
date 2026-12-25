@@ -109,6 +109,7 @@ struct ConsistState {
     bool isBraked;
     bool isCharged;
     bool isAnyLineBreakerOpen;
+    bool isAnyLineBreakerClosed;
     bool isAnyConverterEnabled;
     bool isAnyConverterExplicitlyEnabled;
     bool isHeatingTemperatureTooLow;
@@ -160,7 +161,7 @@ enum class HintGroup {
 
 // the hints a cue takes back, a few at most
 struct HintList {
-    std::array<driver_hint, 4> hints{};
+    std::array<driver_hint, 5> hints{};
     std::size_t count{ 0 };
 
     constexpr std::span<driver_hint const> get() const { return std::span{ hints }.first( count ); }
@@ -665,8 +666,7 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = linebreakeropen,
       .act = []( CueContext const &cue, float ) { cue.occupied->MainSwitch( false ); },
       .takesBack = listOf( linebreakerclose ),
-      // TBD, TODO: replace with consist-wide flag set true if any line breaker is closed?
-      .isMet = []( CueContext const &cue, float ) { return cue.controlling->lineBreaker.IsClosed() == false; } },
+      .isMet = []( CueContext const &cue, float ) { return cue.consist.isAnyLineBreakerClosed == false; } },
     // compressor
     { .hint = compressoron,
       .act = []( CueContext const &cue, float ) { cue.occupied->CompressorSwitch( true ); },
@@ -730,8 +730,7 @@ constexpr auto cues { std::to_array<HintCue>( {
       .act = []( CueContext const &cue, float ) { cue.incSpeed(); },
       .takesBackGroup = HintGroup::masterController,
       // clear potentially remaining braking hints
-      // TODO: add other brake application hints, refactor into a method
-      .takesBack = listOf( brakingforceincrease, independentbrakeapply ),
+      .takesBack = listOf( brakingforceincrease, trainbrakeapply, independentbrakeapply, manualbrakon, springbrakeon ),
       .isMet = isTractiveForceSufficient },
     { .hint = bufferscompress,
       .act = []( CueContext const &cue, float ) {
@@ -887,7 +886,6 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = hornoff,
       .act = []( CueContext const &cue, float ) { cue.occupied->SetWarningSignal(0); } },
     // door locks
-    // TODO: remove other door lock hints
     { .hint = consistdoorlockson,
       .act = []( CueContext const &cue, float ) { cue.occupied->LockDoors( true ); },
       .isMet = []( CueContext const &cue, float ) { return cue.occupied->Doors.has_lock == false || cue.occupied->Doors.lock_enabled == true; } },
@@ -1040,7 +1038,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         return CueContext {
             *this, operations, pVehicle, occupied, mvControlling, pantographUnit,
             BrakeCtrlPosition, fBrakeTime, BrakeSystem, ForcePNBrake,
-            Ready, { IsConsistBraked, IsConsistCharged, IsAnyLineBreakerOpen, IsAnyConverterEnabled, IsAnyConverterExplicitlyEnabled, IsHeatingTemperatureTooLow, ConsistShade },
+            Ready, { IsConsistBraked, IsConsistCharged, IsAnyLineBreakerOpen, IsAnyLineBreakerClosed, IsAnyConverterEnabled, IsAnyConverterExplicitlyEnabled, IsHeatingTemperatureTooLow, ConsistShade },
             iDirectionOrder, ExchangeTime, AccDesired, AbsAccS, fWarningDuration }; } };
 
     if( cue->act != nullptr

@@ -1714,7 +1714,7 @@ bool editor_mode::insert_double_slip(editor_track::straight const &Line, glm::dv
 		take_cut_back(states, created, removed);
 		return false;
 	}
-	auto &styled{style != nullptr ? *style : *Line.tracks.front()};
+	auto const &styled{style != nullptr ? *style : *Line.tracks.front()};
 	// a single slip joins the pair of the tracks on the side of the click
 	auto const nearer{glm::distance((plan_of(pointA) + plan_of(pointD)) * 0.5, plan_of(Point)) <= glm::distance((plan_of(pointC) + plan_of(pointB)) * 0.5, plan_of(Point))};
 	auto const parts{Shape.type == "Rkp" && false == nearer ? build_double_slip(pointC, pointD, pointA, pointB, crossing, heightfirst(alongfirst), direction, first, angle, curve, styled, Shape.type)
@@ -1956,7 +1956,7 @@ bool editor_mode::replace_double_slip(TTrack const &Part, editor_track::switch_t
 	for (auto *track : parts)
 		editor_track::retire(*track);
 	removed.insert(removed.end(), parts.begin(), parts.end());
-	TTrack *style{a.outer != nullptr && a.outer->eType == tt_Normal ? a.outer : switches[0]};
+	TTrack const *style{a.outer != nullptr && a.outer->eType == tt_Normal ? a.outer : switches[0]};
 	std::array<glm::dvec3, 4> points;
 	for (int i = 0; i < 4; ++i)
 		slip.lay_end(*order[i], half, *style, points[i]);
@@ -2832,7 +2832,7 @@ void editor_mode::insert_curved_slip(int const Direction, int const Side)
 	std::vector<TTrack *> created;
 	std::vector<TTrack *> removed;
 	std::vector<TTrack *> candidates{tool.frame_tracks};
-	auto &style{*tool.frame_tracks.front()};
+	auto const &style{*tool.frame_tracks.front()};
 	// the curve taken out up to the joints of the template, the straights of both tracks laid out there
 	cut_curve(candidates, tool.frame, sample_at(tool.frame, plan.middle - plan.reach).position, sample_at(tool.frame, plan.middle + plan.reach).position, states, created, removed);
 	auto const parts{build_double_slip(plan.points[0], plan.points[1], plan.points[2], plan.points[3], plan.crossing, 0.0, plan.first, plan.second, plan.angle, plan.curve, style, shape.type,

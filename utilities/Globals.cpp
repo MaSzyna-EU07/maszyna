@@ -1362,6 +1362,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
+    if (token == "file.openahead")
+    {
+        ParseOne(Parser, file_open_ahead, 1, false);
+        return true;
+    }
+
     if (token == "world.binary")
     {
         ParseOne(Parser, world_binary, 1, false);
@@ -1515,6 +1521,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
     if (token == "hiddenevents")
     {
         ParseOne(Parser, iHiddenEvents, 1, false);
+        return true;
+    }
+
+    if (token == "ai.signalscope")
+    {
+        ParseOne(Parser, AISignalScope, 1, false);
         return true;
     }
 
@@ -2625,6 +2637,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_classic;
     }
+    else if (Token == "treegenx.classicmodels")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenxClassicModels;
+    }
     else if (Token == "treegenx.shadowlod")
     {
         Parser.getTokens(1);
@@ -3553,6 +3570,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "scenario.weather.temperature", AirTemperature );
     export_as_text( Output, "physics.trackbuckling", std::string{ trackBucklingName( track_buckling ) } );
     export_as_text( Output, "ai.trainman", AITrainman );
+    export_as_text( Output, "ai.signalscope", AISignalScope );
     export_as_text( Output, "driverfigure.followsdirection", DriverFigureFollowsDirection );
     export_as_text( Output, "controlcoupling.enginecheck", control_coupling_engine_check );
     std::string couplerphysics { coupler_physics ? "yes" : "no" };
@@ -3617,6 +3635,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "file.loadcache", file_loadcache );
+    export_as_text( Output, "file.openahead", file_open_ahead );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.prefab.records", world_prefab_records );
@@ -3820,6 +3839,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "treegenx.classic", treegenx_classic );
+    export_as_text( Output, "treegenx.classicmodels", treegenxClassicModels );
     export_as_text( Output, "treegenx.shadowlod", treegenx_shadowlod );
     export_as_text( Output, "treegenx.lodfade", treegenx_lodfade );
     export_as_text( Output, "gfx.wind.gusts", gfxWindGusts );

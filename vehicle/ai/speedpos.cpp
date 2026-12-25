@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
+#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -30,10 +31,12 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/timetableservice.h"
 #include "world/mtable.h"
 #include "world/stationnames.h"
+#include "world/roadturn.h"
 #include "vehicle/DynObj.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/RoadOrder.h"
+#include "simulation/signals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "simulation/simulationtime.h"
@@ -66,9 +69,23 @@ void TSpeedPos::Clear()
     fDist = 0.0;
     bSeenAhead = false;
     curveLimit = -1.0;
+    speedEnd = signal_scope::SpeedEnd::unknown;
     vPos = glm::dvec3(0, 0, 0);
     trTrack = nullptr; // brak wskaźnika
 };
+
+namespace {
+
+// where the speed the signal of the event gives ends
+signal_scope::SpeedEnd
+speedEndOf( basic_event const &Event ) {
+    auto const *cell { Global.AISignalScope ? Event.input_cell() : nullptr };
+    if( cell == nullptr ) { return signal_scope::SpeedEnd::unknown; }
+    auto const told { simulation::Signals.ToldBy( cell->name(), { cell->Text(), cell->Value1(), cell->Value2() } ) };
+    return told.has_value() ? signal_scope::EndOf( told->indication, told->head ) : signal_scope::SpeedEnd::unknown;
+}
+
+} // namespace
 
 void TSpeedPos::CommandCheck()
 { // sprawdzenie typu komendy w evencie i określenie prędkości
@@ -88,6 +105,7 @@ void TSpeedPos::CommandCheck()
     // the point of a PointVelocity limit is taken anew from the current command
     flags = flags.Without(pointSpeed);
     fPointDist = 0.0;
+    speedEnd = signal_scope::SpeedEnd::unknown;
     switch (command)
     {
     case TCommandType::cm_ShuntVelocity:
@@ -102,6 +120,7 @@ void TSpeedPos::CommandCheck()
         // SetVelocity -1 100 -> można jechać, przy następnym ograniczenie (SBL)
         // SetVelocity 40 -1  -> PutValues: jechać 40 aż do minięcia (koniec ograniczenia(
         fVelNext = value1;
+        speedEnd = speedEndOf( *evEvent );
         flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock);
         flags |= signal;// nie manewrowa, nie przystanek, nie zatrzymać na SBL, ale semafor
         if (value1 == 0.0 && value2 != 0.0) // jeśli pierwsza zerowa
@@ -207,13 +226,10 @@ updateTrackPoint( TSpeedPos &point ) {
     }
     else {
         // roads and others
-        if( point.crossRoute != 0 && point.crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
-            // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
-            // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
-            // TODO: uzależnić prędkość od promienia;
-            // albo niech będzie ograniczona w skrzyżowaniu (velocity z ujemną wartością)
-            point.fVelNext = 30.0;
-        }
+        // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
+        // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
+        // the route as the top 4 bits read without the sign: -1 counts as turning
+        point.fVelNext = road_turn::Limit( point.fVelNext, point.crossRoute, point.trTrack->CrossingWay( point.crossRoute ) );
     }
     return false;
 }
@@ -321,7 +337,7 @@ bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, Driver
 void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 { // zapamiętanie zmiany prędkości w torze
     fDist = dist; // odległość do początku toru
-    trTrack = track; // TODO: (t) może być NULL i nie odczytamy końca poprzedniego :/
+    trTrack = track; // GE#637: (t) może być NULL i nie odczytamy końca poprzedniego :/
     curveLimit = -1.0;
     if (trTrack)
     {

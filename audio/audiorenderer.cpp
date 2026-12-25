@@ -10,10 +10,12 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "audio/audiorenderer.h"
 
+#include "audio/outputchoice.h"
 #include "audio/sound.h"
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
 #include "utilities/Logs.h"
+#include "utilities/inifile.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
@@ -73,23 +75,6 @@ std::optional<ALCint> switch_value( std::string_view const Name ) {
     if( Name == "on" ) { return ALC_TRUE; }
     if( Name == "off" ) { return ALC_FALSE; }
     return std::nullopt;
-}
-
-// returns: given device name read as code page 1250 text and turned into utf-8, or nothing if data_text_to_utf8() takes
-// it for utf-8 already (plain ascii included): such a name is meant as utf-8, and read as 1250 it would only be garbled.
-// a 1250 name which happens to be valid utf-8 too (two capital letters with marks in a row) still gets the 1250 reading
-std::optional<std::string> win1250_reading( std::string const &Name ) {
-
-    if( auto utf8 { data_text_to_utf8( Name ) }; utf8 != Name ) { return utf8; }
-    return std::nullopt;
-}
-
-// returns: name of an output device without the prefix OpenAL Soft may put before the names of the devices it lists on
-// Windows. it opens a device named either way, so the name in eu07.ini can come with it or without
-std::string_view bare_output_name( std::string_view const Name ) {
-
-    constexpr std::string_view prefix { "OpenAL Soft on " };
-    return Name.starts_with( prefix ) ? Name.substr( prefix.size() ) : Name;
 }
 
 // opens the output device of sound.openal.renderer. the library names devices in UTF-8, but the starter writes eu07.ini
@@ -399,16 +384,28 @@ openal_source::clear() {
 
 openal_renderer::~openal_renderer() {
 
+    Shutdown();
+}
+
+void openal_renderer::Shutdown() {
+
+    if( ( m_context == nullptr ) && ( m_device == nullptr ) ) { return; }
+
     if( m_alcEventCallbackSOFT != nullptr ) { m_alcEventCallbackSOFT( nullptr, nullptr ); } // stop callbacks before teardown
 
     if( m_context != nullptr ) { m_fmradio.release(); } // the receiver owns implementation-side resources, which have to go before the context does
 
-    if( m_lowpassfilter != 0 ) { m_alDeleteFilters( 1, &m_lowpassfilter ); }
+    if( m_lowpassfilter != 0 ) {
+        m_alDeleteFilters( 1, &m_lowpassfilter );
+        m_lowpassfilter = 0;
+    }
 
     ::alcMakeContextCurrent( nullptr );
 
     if( m_context != nullptr ) { ::alcDestroyContext( m_context ); }
     if( m_device != nullptr )  { ::alcCloseDevice( m_device ); }
+    m_context = nullptr;
+    m_device = nullptr;
 }
 
 // invoked by OpenAL (possibly on an internal thread) on device events; only notes what happened,
@@ -458,26 +455,13 @@ openal_renderer::reopen_output_on( ALCchar const *Devicename ) {
     return reopened && output_connected();
 }
 
-// returns: the name under which the library lists the device set in eu07.ini, or nothing if it isn't listed. the name
-// is matched as written and read as code page 1250 text (the starter writes eu07.ini in it), with or without the prefix
-// of the library. every attempt to open a device stops the playback for a moment, even one that fails, so a device that
+// returns: the name under which the library lists the device set in eu07.ini, or nothing if it isn't listed. every attempt to open a device stops the playback for a moment, even one that fails, so a device that
 // isn't there isn't tried
 std::optional<std::string>
 openal_renderer::find_preferred_output() const {
 
     if( Global.AudioRenderer.empty() ) { return std::nullopt; }
-    auto const devices { output_devices() };
-    auto const listed = [&devices]( std::string_view const Name ) -> std::optional<std::string> {
-        auto const match { std::ranges::find_if( devices, [Name]( std::string_view const Device ) {
-            return bare_output_name( Device ) == bare_output_name( Name ); } ) };
-        if( match == std::end( devices ) ) { return std::nullopt; }
-        return *match;
-    };
-    if( auto name { listed( Global.AudioRenderer ) } ) { return name; }
-    if( auto const utf8name { win1250_reading( Global.AudioRenderer ) } ) {
-        return listed( *utf8name );
-    }
-    return std::nullopt;
+    return listed_output( output_devices(), Global.AudioRenderer );
 }
 
 // opens the output anew: the device set in eu07.ini if there is one and it works, the default one of the system otherwise
@@ -633,6 +617,47 @@ openal_renderer::erase( sound_source const *Controller ) {
     }
 }
 
+namespace {
+
+// name of the error of the library, for the log
+std::string al_error_name( ALenum const Error ) {
+
+    switch( Error ) {
+        case AL_INVALID_NAME: { return "AL_INVALID_NAME"; }
+        case AL_INVALID_ENUM: { return "AL_INVALID_ENUM"; }
+        case AL_INVALID_VALUE: { return "AL_INVALID_VALUE"; }
+        case AL_INVALID_OPERATION: { return "AL_INVALID_OPERATION"; }
+        case AL_OUT_OF_MEMORY: { return "AL_OUT_OF_MEMORY"; }
+        default: { return "unknown"; }
+    }
+}
+
+} // namespace
+
+// updates the active emitters, and puts away the ones which are done
+void
+openal_renderer::update_sources( double const Deltatime ) {
+
+    auto source { std::begin( m_sources ) };
+    while( source != std::end( m_sources ) ) {
+        // update each source
+        source->update( Deltatime, m_listenervelocity );
+        // if after the update the source isn't playing, put it away on the spare stack, it's done
+        if( false == source->is_playing ) {
+            source->clear();
+            if( source->id != audio::null_resource ) {
+                // keep around functional sources, but no point in doing it with the above-the-limit ones
+                m_sourcespares.push( source->id );
+            }
+            source = m_sources.erase( source );
+        }
+        else {
+            // otherwise proceed through the list normally
+            ++source;
+        }
+    }
+}
+
 // updates state of all active emitters
 void
 openal_renderer::update( double const Deltatime ) {
@@ -650,21 +675,7 @@ openal_renderer::update( double const Deltatime ) {
     ALenum err = alGetError();
     if (err != AL_NO_ERROR)
     {
-        std::string errname;
-        if (err == AL_INVALID_NAME)
-            errname = "AL_INVALID_NAME";
-        else if (err == AL_INVALID_ENUM)
-            errname = "AL_INVALID_ENUM";
-        else if (err == AL_INVALID_VALUE)
-            errname = "AL_INVALID_VALUE";
-        else if (err == AL_INVALID_OPERATION)
-            errname = "AL_INVALID_OPERATION";
-        else if (err == AL_OUT_OF_MEMORY)
-            errname = "AL_OUT_OF_MEMORY";
-        else
-            errname = "unknown";
-
-        ErrorLog("sound: al error: " + errname);
+        ErrorLog("sound: al error: " + al_error_name(err));
     }
 
     if (Deltatime == 0.0)
@@ -726,25 +737,7 @@ openal_renderer::update( double const Deltatime ) {
         ::alListenerfv( AL_VELOCITY, reinterpret_cast<ALfloat const *>( glm::value_ptr( m_listenervelocity ) ) );
     }
 
-    // update active emitters
-    auto source { std::begin( m_sources ) };
-    while( source != std::end( m_sources ) ) {
-        // update each source
-        source->update( Deltatime, m_listenervelocity );
-        // if after the update the source isn't playing, put it away on the spare stack, it's done
-        if( false == source->is_playing ) {
-            source->clear();
-            if( source->id != audio::null_resource ) {
-                // keep around functional sources, but no point in doing it with the above-the-limit ones
-                m_sourcespares.push( source->id );
-            }
-            source = m_sources.erase( source );
-        }
-        else {
-            // otherwise proceed through the list normally
-            ++source;
-        }
-    }
+    update_sources( Deltatime );
 
     // update streamed sound
     m_fmradio.update( Deltatime, cached_camerapos );
@@ -1159,6 +1152,27 @@ openal_renderer::device_status() const {
         status += ", EFX";
     }
     return status;
+}
+
+// moves the sound to the output device the player chose, and has eu07.ini keep it. Name is UTF-8 as output_devices() gives
+// it, empty for the default output of the system. a device which doesn't play leaves the sound where it was
+bool
+openal_renderer::choose_output( std::string const &Name ) {
+
+    auto const previous { Global.AudioRenderer };
+    Global.AudioRenderer = Name;
+    if( can_switch_output() && ( false == apply_device_settings() || m_output.fallback() ) ) {
+        ErrorLog( std::format( "sound: the audio device \"{}\" doesn't play, staying on the one used before", Name ) );
+        Global.AudioRenderer = previous;
+        apply_device_settings();
+        return false;
+    }
+    if( Global.test.enabled ) { return true; } // a test leaves the settings of the player alone
+    if( false == ini_file::save_setting( Global.ini_main, "sound.openal.renderer",
+            Global.AudioRenderer.empty() ? std::nullopt : std::optional { Global.AudioRenderer } ) ) {
+        ErrorLog( std::format( "sound: the choice of the audio device couldn't be saved in \"{}\", it lasts until the end of this run", Global.ini_main ) );
+    }
+    return true;
 }
 
 // applies changed device options without a restart: reopens the device, or resets it with an older library
