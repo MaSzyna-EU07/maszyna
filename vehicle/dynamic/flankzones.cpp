@@ -121,13 +121,17 @@ walked walk(TTrack const &Switch, int const Path)
 		sample(*segment, direction > 0.0, done, result);
 		done += segment->GetLength();
 		auto const *next{track->Connected(direction > 0.0 ? 1 : -1, direction, track->eType == tt_Switch ? path : -1)};
-		if (next == nullptr || next->eType == tt_Cross || (next->iCategoryFlag & 1) == 0)
+		if (next != nullptr && next->eType != tt_Cross && (next->iCategoryFlag & 1) != 0)
 		{
-			break;
+			auto const end{direction > 0.0 ? 0 : 1};
+			path = next->eType == tt_Switch ? way_onto(*next, track, end) : 0;
+			track = next;
 		}
-		auto const end{direction > 0.0 ? 0 : 1};
-		path = next->eType == tt_Switch ? way_onto(*next, track, end) : 0;
-		track = next;
+		else
+		{
+			// the way ends here
+			track = nullptr;
+		}
 		++guard;
 	}
 	return result;

@@ -30,7 +30,7 @@ void screenshot_manager::screenshot_save_thread( std::unique_ptr<char[]> img, in
     int stride = -w * 3;
 
 	std::array<char, 64> datetime{};
-	std::tm const tm_info = local_tm(std::time(nullptr));
+	std::tm const tm_info = local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 	strftime(datetime.data(), datetime.size(), "%Y-%m-%d_%H-%M-%S", &tm_info);
 
 	// tells apart the screenshots of one second; set on every system (macOS defines no __unix__)
