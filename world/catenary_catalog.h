@@ -7,10 +7,10 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Sieć trakcyjna: opisany katalog konstrukcji dla edytora (data/traction_catalog.txt, plik pisany ręcznie).
-// Karty wysięgników z traction_cantilevers.txt i słupy z traction_supports.txt pogrupowane w kategorie, grupy i rodziny
-// z opisami po ludzku, żeby wstawiający wiedział, co wstawia. Z rodziny i odległości od słupa (pasmo A) wybierana jest karta.
-// Kod niezależny od reszty symulatora (C++17, tylko biblioteka standardowa).
+// Catenary: the described catalogue of the structures for the editor (data/traction_catalog.txt, a file written by hand).
+// The cards of the cantilevers of traction_cantilevers.txt and the masts of traction_supports.txt in categories, groups and families
+// with plain descriptions, so that whoever puts them knows what it is. The card is chosen from the family and the distance from the mast (range A).
+// The code doesn't depend on the rest of the simulator (C++17, the standard library only).
 #pragma once
 #include <map>
 #include <string>
@@ -25,50 +25,50 @@ struct cantilever_scheme;
 struct catalog_category {
     std::string id;
     std::string title;
-    std::string text;                   // opis (linie "text")
+    std::string text;                   // description (lines "text")
 };
 
-// grupa: to, co wybiera użytkownik (np. "rurowe przechylne, tom 3"); rodzina w grupie dobiera się sama z położenia
+// group: what the user chooses (e.g. "tubular tilting, volume 3"); the family in the group is chosen by itself from the position
 struct catalog_group {
     std::string id;
     std::string category;
     std::string title;
     std::string text;
-    bool execution_user { true };       // wykonanie wybiera użytkownik (false: z pasma A, jak w teownikach)
-    double stagger { -1.0 };            // odsuw przewodów nowych słupów tej grupy (m, "stagger <m>"; Jan 2026-10-30: zerowe 120x - 0); ujemny - z panelu / zygzaka
-    std::vector<std::pair<int, std::string>> executions; // opisy wykonań (exec <n> : <opis>)
+    bool execution_user { true };       // the version is chosen by the user (false: by the range A, as with tee sections)
+    double stagger { -1.0 };            // stagger of the wires of new masts of this group (m, "stagger <m>"; Jan, 2026-10-30: the zero ones 120x - 0); negative - of the panel / zigzag
+    std::vector<std::pair<int, std::string>> executions; // descriptions of the versions (exec <n> : <description>)
 };
 
-// rodzina: karty o jednym przeznaczeniu (np. prosta, odsuw do słupa)
+// family: cards for the same use (e.g. straight track, stagger towards the mast)
 struct catalog_family {
     std::string id;
     std::string group;
     std::string title;
     std::string text;
-    std::string image;                  // obrazek (ścieżka tekstury względem katalogu symulatora); pusty = brak
-    std::vector<int> cards;             // karty w kolejności doboru
-    int curve { -1 };                   // 1 łuk, 0 prosta, -1 bez znaczenia
-    int toward { -1 };                  // 1 odsuw do słupa, 0 od słupa, -1 bez znaczenia, 2 z numeru karty (nieparzysta = do słupa)
-    double stagger { -1.0 };            // odsuw przewodów nowych słupów tej rodziny (m, "stagger <m>"; Jan 2026-10-30: 0120, 0160, 070x, 079x - 0); ujemny - z grupy
+    std::string image;                  // picture (path of the texture relative to the folder of the simulator); empty = none
+    std::vector<int> cards;             // cards in the order of the choice
+    int curve { -1 };                   // 1 curve, 0 straight, -1 doesn't matter
+    int toward { -1 };                  // 1 stagger towards the mast, 0 away from the mast, -1 doesn't matter, 2 by the number of the card (odd = towards the mast)
+    double stagger { -1.0 };            // stagger of the wires of new masts of this family (m, "stagger <m>"; Jan, 2026-10-30: 0120, 0160, 070x, 079x - 0); negative - of the group
     bool fits( bool Curve, bool Toward, int Card ) const;
 };
 
-// grupa słupów (np. "kratowe 161x na fundamentach palowych")
+// group of masts (e.g. "lattice 161x on pile foundations")
 struct catalog_polegroup {
     std::string id;
     std::string title;
     std::string text;
-    std::string foundation;             // piles, cast; puste = nieokreślone
-    std::string site;                   // line (szlak), station (równia stacyjna), platform (peron); puste = nieokreślone
-    bool no_switch { false };           // słupy tej grupy nie stoją przy rozjazdach (edytor zgłasza błąd)
+    std::string foundation;             // piles, cast; empty = not stated
+    std::string site;                   // line (open line), station (level of a station), platform (platform); empty = not stated
+    bool no_switch { false };           // masts of this group don't stand at switches (the editor reports an error)
     std::vector<std::string> poles;
 };
 
 class structure_catalog {
 public:
-    // wczytuje plik; zwraca false, gdy pliku nie da się otworzyć. błędy w treści trafiają do Errors
+    // loads a file; returns false when it can't be opened. errors in its content go to Errors
     bool load( std::string const &Filename, std::vector<std::string> &Errors );
-    // rozbiera treść podaną jako linie (bez znaków końca linii)
+    // reads the content given as lines (without the line ends)
     void parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors );
 
     std::vector<catalog_category> const &categories() const { return m_categories; }
@@ -77,14 +77,14 @@ public:
     std::vector<catalog_polegroup> const &polegroups() const { return m_polegroups; }
     catalog_group const *group( std::string_view Id ) const;
     catalog_family const *family( std::string_view Id ) const;
-    // rodzina, do której należy karta; nullptr gdy żadna
+    // the family the card belongs to; nullptr when there is none
     catalog_family const *family_of( int Card ) const;
-    // grupa słupów, do której należy słup; nullptr gdy żadna
+    // the group of masts the mast belongs to; nullptr when there is none
     catalog_polegroup const *polegroup_of( std::string const &Pole ) const;
-    // ile przewodów jezdnych trzyma zestaw ramion (wpis "arms <n> <części>"); 0 - nieopisany
+    // how many contact wires a set of arms holds (entry "arms <n> <parts>"); 0 - not described
     int arms_contacts( std::string const &Part ) const;
-    // ile przewodów jezdnych trzyma karta-wykonanie (po jej zestawie ramion, rola "arms"); 0 - nie wiadomo (bez ramion
-    // albo zestaw nieopisany): pasuje do każdej sieci
+    // how many contact wires a card in a version holds (by its set of arms, the role "arms"); 0 - unknown (without arms
+    // or the set isn't described): fits every catenary
     int contacts_of( cantilever_scheme const &Scheme ) const;
     bool empty() const { return m_groups.empty(); }
 
@@ -93,21 +93,21 @@ private:
     std::vector<catalog_group> m_groups;
     std::vector<catalog_family> m_families;
     std::vector<catalog_polegroup> m_polegroups;
-    std::map<std::string, int, std::less<>> m_arms;  // zestaw ramion -> liczba przewodów jezdnych
+    std::map<std::string, int, std::less<>> m_arms;  // set of arms -> number of the contact wires
 };
 
-// wynik doboru karty
+// result of the choice of a card
 struct catalog_pick {
     catalog_family const *family { nullptr };
     cantilever_scheme const *scheme { nullptr };
-    bool execution_changed { false };   // wybranego wykonania nie ma dla tego A - wzięte inne
-    std::string problem;                // dlaczego nie ma karty; puste gdy jest
+    bool execution_changed { false };   // the chosen version doesn't exist for this A - another one taken
+    std::string problem;                // why there is no card; empty when there is one
 };
 
-// dobór karty z grupy: rodzina pasująca do łuku i odsuwu (albo Family, gdy niepusta), w niej pierwsza karta, której pasmo A
-// obejmuje Reach - wykonanie Execution, gdy wykonanie wybiera użytkownik (a gdy takiego nie ma, inne z tym pasmem),
-// w przeciwnym razie dowolne z tym pasmem. Card > 0: tylko ta karta.
-// Contacts > 0: liczba przewodów jezdnych sieci - wykonania z ramionami na inną liczbę są pomijane (Jan 2026-11-07)
+// choice of a card of a group: the family which fits the curve and the stagger (or Family, when not empty), in it the first card whose range A
+// covers Reach - in the version Execution, when the user chooses the version (and when there is none, another one with this range),
+// otherwise any one with this range. Card > 0: only this card.
+// Contacts > 0: number of the contact wires of the catenary - versions with arms for another number are left out (Jan, 2026-11-07)
 catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, std::string const &Group, std::string const &Family,
     int Card, bool Curve, bool Toward, int Execution, double Reach, int Contacts = 0 );
 

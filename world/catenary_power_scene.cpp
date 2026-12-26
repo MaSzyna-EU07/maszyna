@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Sieć trakcyjna: przęsła nowej sieci i zasilacze scenerii jako obwód prądu stałego. Opis w world/catenary_power_scene.h
+// Catenary: the spans of the new catenary and the power supplies of the scenery as a direct current circuit. Described in world/catenary_power_scene.h
 
 #include "stdafx.h"
 
@@ -46,17 +46,17 @@ template <typename Type> using name_map = std::unordered_map<std::string, Type, 
 
 struct power_state {
     catenary_power::mapping map;
-    std::unordered_map<TTraction const *, std::size_t> spans;  // przęsło w obwodzie -> numer przęsła w map
-    // tryb uproszczony (użytkownik 2026-11-30): przęsła łańcuchów bez prawdziwego zasilacza (żadna podstacja / kabina nowej sieci ani
-    // zasilacz wpisany w scenerię), niepołączone z takimi; mają napięcie nominalne łańcucha (0 - tor bez prądu), odłączniki nic nie robią
+    std::unordered_map<TTraction const *, std::size_t> spans;  // span in the circuit -> number of the span in map
+    // simple mode (user 2026-11-30): spans of chains without a real power supply (no substation / cabin of the new catenary nor
+    // a power supply written in the scenery), not connected with such ones; they have the nominal voltage of the chain (0 - a track without current), disconnectors do nothing
     std::unordered_set<TTraction const *> basic;
-    name_map<int> sources;              // nazwa zasilacza -> źródło obwodu
-    std::vector<double> pending;                               // pobór zgłoszony od ostatniego kroku, wg gałęzi
-    std::vector<double> pending_b;                             // jego część przypadająca na koniec b gałęzi
+    name_map<int> sources;              // name of a power supply -> source of the circuit
+    std::vector<double> pending;                               // load reported since the last step, by branches
+    std::vector<double> pending_b;                             // its part which falls to the end b of the branch
     bool dirty { true };
-    std::size_t disconnectors { 0 };                           // licznik zmian odłączników (catenary_disconnector_generation)
+    std::size_t disconnectors { 0 };                           // counter of the changes of the disconnectors (catenary_disconnector_generation)
     std::size_t spancount { 0 };
-    std::size_t tractioncount { 0 };                           // przęsła scenerii razem ze starymi drutami
+    std::size_t tractioncount { 0 };                           // spans of the scenery along with the old wires
     std::size_t sourcecount { 0 };
 };
 
@@ -66,13 +66,13 @@ State() {
     return instance;
 }
 
-// opór przęsła na metr: przewody jezdne i liny nośne równolegle (z typu sieci), bez typu - z wpisu przęsła
+// resistance of a span per metre: contact and messenger wires in parallel (of the type of the catenary), without a type - of the entry of the span
 double span_resistivity( TTraction const &Span ) {
     auto const &config { catenary_power::current_settings() };
     if( auto const symbol { catenary_span_symbol( Span ) }; false == symbol.empty() ) {
         if( auto const *definition { catenary::types().find( symbol ) }; definition != nullptr ) {
             auto const aluminium { Span.Material == 2 };
-            // przekroje w mm², opór właściwy w Ω·mm²/m
+            // sections in mm², resistivity in Ω·mm²/m
             auto const contact { definition->type.contact_count * definition->contact_wire.area * 1.0e6 / ( aluminium ? config.aluminium : config.copper_contact ) };
             auto const messenger { definition->type.messenger_count * definition->messenger_wire.area * 1.0e6 / ( aluminium ? config.aluminium : config.copper_rope ) };
             if( contact + messenger > 0.0 ) { return 1.0 / ( contact + messenger ); }
@@ -87,7 +87,7 @@ void copy_point( glm::dvec3 const &Point, std::array<double, 3> &Target ) {
     Target[ 2 ] = Point.z;
 }
 
-// podstacja albo kabina nowej sieci o tej nazwie (pierwsza z plików sieci)
+// substation or cabin of the new catenary of this name (the first one of the files of the catenary)
 bool substation_named( std::string_view const Name, catenary::substation const *&Station ) {
     for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
         if( auto const *item { catenary_substation_get( index ) }; item != nullptr && item->name == Name ) {
@@ -98,7 +98,7 @@ bool substation_named( std::string_view const Name, catenary::substation const *
     return false;
 }
 
-// zasilacz obwodu z podstacji nowej sieci: prostownik bez własnego wyłącznika (chronią odpływy), kabina - szyna bez źródła
+// power supply of the circuit from a substation of the new catenary: a rectifier without a breaker of its own (the outlets protect it), a cabin - a busbar without a source
 bool substation_input( std::string const &Name, catenary_power::source_input &Item ) {
     catenary::substation const *station { nullptr };
     if( false == substation_named( Name, station ) ) { return false; }
@@ -122,14 +122,14 @@ bool substation_input( std::string const &Name, catenary_power::source_input &It
     return true;
 }
 
-// zasilacz, który naprawdę jest: podstacja albo kabina nowej sieci, albo zasilacz wpisany w scenerię (nie dorobiony przez symulator)
+// power supply which really exists: a substation or a cabin of the new catenary, or one written in the scenery (not made up by the simulator)
 bool real_source( std::string const &Name ) {
     if( catenary::substation const *station { nullptr }; substation_named( Name, station ) ) { return true; }
     auto const *source { simulation::Powergrid.find( Name ) };
     return source != nullptr && false == source->IsAutogenerated;
 }
 
-// łańcuchy połączone ze sobą i grupy, które mają zasilacz. Numer spoza łańcuchów jest pomijany
+// chains connected with each other and the groups which have a power supply. A number outside the chains is left out
 class chain_groups {
 public:
     explicit chain_groups( int const Count ) : count { Count }, root( static_cast<std::size_t>( Count ) ), live( static_cast<std::size_t>( Count ), 0 ) {
@@ -155,8 +155,8 @@ private:
     std::vector<char> live;
 };
 
-// przęsła trybu uproszczonego: łańcuchy połączone ze sobą (odłącznikiem w dowolnym stanie, łącznikiem, zwartym przęsłem naprężenia)
-// są razem; grupa bez prawdziwego zasilacza (także przez odłącznik z kablem odpływu) - uproszczona. Przęsło spoza łańcucha - wg nazwy
+// spans of the simple mode: chains connected with each other (with a disconnector in any state, a link, a short-circuited overlap)
+// go together; a group without a real power supply (through a disconnector with a cable of an outlet too) - a simple one. A span outside a chain - by its name
 void mark_basic( std::vector<TTraction *> const &Spans, std::vector<catenary_power::span_input> const &Inputs,
                  std::vector<catenary_power::link_input> const &Links, name_map<std::vector<catenary_power::feed_input>> const &Feeds ) {
     State().basic.clear();
@@ -179,18 +179,18 @@ void mark_basic( std::vector<TTraction *> const &Spans, std::vector<catenary_pow
     }
 }
 
-// numery przęseł albo ich łańcuchów
+// numbers of spans or of their chains
 using span_numbers = std::unordered_map<TTraction const *, int>;
 using feed_map = name_map<std::vector<catenary_power::feed_input>>;
-using outlet_map = name_map<std::pair<std::string, int>>;    // odłącznik -> (podstacja, odpływ)
+using outlet_map = name_map<std::pair<std::string, int>>;    // disconnector -> (substation, outlet)
 
-// numer przęsła; -1, gdy go nie ma
+// number of a span; -1 when there is none
 int number_of( span_numbers const &Numbers, TTraction const *Span ) {
     auto const found { Numbers.find( Span ) };
     return found != Numbers.end() ? found->second : -1;
 }
 
-// przęsła sieci w scenerii i liczby, po których poznaje się zmianę
+// spans of the catenary in the scenery and the numbers by which a change is recognised
 std::vector<TTraction *> collect_spans() {
     std::vector<TTraction *> spans;
     for( auto *span : simulation::Traction.sequence() ) {
@@ -202,7 +202,7 @@ std::vector<TTraction *> collect_spans() {
     return spans;
 }
 
-// przęsło jako gałąź obwodu
+// span as a branch of the circuit
 catenary_power::span_input span_branch( TTraction const &span, span_numbers const &index, span_numbers const &owners ) {
     catenary_power::span_input input;
     input.power = span.asPowerSupplyName;
@@ -215,15 +215,15 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
             input.nextend[ end ] = span.iNext[ end ];
         }
     }
-    // bieżnia wspólna: lista zapętlona; licznik na wypadek listy, która nie wraca do tego przęsła
+    // common running: a circular list; the counter is for a list which doesn't come back to this span
     auto const *other { span.hvParallel };
     for( int step = 0; other != nullptr && other != &span && step < 16; ++step, other = other->hvParallel ) {
-        // przęsło naprężenia łańcuchów: tylko zwarte (łącznik 0640), izolowane - bez połączenia
+        // overlap of chains: only a short-circuited one (link 0640), an insulated one - no connection
         if( auto const otherchain { number_of( owners, other ) }; input.chain >= 0 && otherchain >= 0 && false == catenary_spans_shorted( input.chain, &span, otherchain, other ) ) { continue; }
         if( auto const found { index.find( other ) }; found != index.end() ) { input.parallel.push_back( found->second ); }
     }
     input.resistivity = span_resistivity( span );
-    // izolator sekcyjny w środku przęsła: przerwa w przewodach jezdnych jako część długości (w planie)
+    // section insulator in the middle of a span: the gap in the contact wires as a part of the length (in the plan)
     double from;
     double to;
     if( auto const plan { std::hypot( span.SceneryPoint( 1 ).x - span.SceneryPoint( 0 ).x, span.SceneryPoint( 1 ).z - span.SceneryPoint( 0 ).z ) }; plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
@@ -233,7 +233,7 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
     return input;
 }
 
-// odpływy podstacji z odłącznikami; zasilacze, których używają, dopisane do Used
+// outlets of the substations with disconnectors; the power supplies they use are added to Used
 outlet_map collect_outlets( name_map<bool> &used ) {
     outlet_map outletof;
     for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
@@ -249,9 +249,9 @@ outlet_map collect_outlets( name_map<bool> &used ) {
     return outletof;
 }
 
-// zasilacz wpisany w scenerię
+// power supply written in the scenery
 bool scenery_input( std::string const &name, catenary_power::source_input &item ) {
-    // dorobiony przez symulator dla nazwy bez zasilacza: łańcuchy z nią są w trybie uproszczonym, nie zasila obwodu
+    // made up by the simulator for a name without a power supply: the chains with it are in the simple mode, it doesn't supply the circuit
     auto const *source { simulation::Powergrid.find( name ) };
     if( source == nullptr || source->IsAutogenerated ) { return false; }
     item.parameters.name = name;
@@ -267,8 +267,8 @@ bool scenery_input( std::string const &name, catenary_power::source_input &item 
     return true;
 }
 
-// zasilacze, do których odwołują się przęsła nowej sieci: podstacje i kabiny nowej sieci (wpis "substation"), a bez nich - stare
-// wpisy "tractionpowersource" (stare scenerie)
+// power supplies which the spans of the new catenary refer to: substations and cabins of the new catenary (entry "substation"), and without them - the old
+// entries "tractionpowersource" (old sceneries)
 std::vector<catenary_power::source_input> collect_sources( name_map<bool> const &Used ) {
     std::vector<catenary_power::source_input> sources;
     for( auto const &[ name, flag ] : Used ) {
@@ -281,7 +281,7 @@ std::vector<catenary_power::source_input> collect_sources( name_map<bool> const 
     return sources;
 }
 
-// odłącznik z kablem zasilacza - przyłącze zasilacza przęsła po stronie "od"
+// disconnector with a cable of a power supply - connection of the power supply of the span on the side "from"
 void add_feed( std::size_t const item, catenary::disconnector const &data, span_numbers const &index, outlet_map const &outletof, feed_map &feeds ) {
     TTraction *from { nullptr };
     int fromend { 0 };
@@ -291,13 +291,13 @@ void add_feed( std::size_t const item, catenary::disconnector const &data, span_
     }
     auto const found { index.find( from ) };
     if( found == index.end() ) { return; }
-    // odpływ podstacji, który go wskazuje; bez niego - zasilacz przęsła, wprost z szyny
+    // outlet of a substation which names it; without one - the power supply of the span, right from the busbar
     auto const outlet { outletof.find( data.name ) };
     auto const &owner { outlet != outletof.end() ? outlet->second.first : from->asPowerSupplyName };
     feeds[ owner ].push_back( catenary_power::feed_input { found->second, fromend, data.state, outlet != outletof.end() ? outlet->second.second : -1 } );
 }
 
-// odłącznik między dwoma punktami łańcuchów jako końcami przęseł
+// disconnector between two points of chains as the ends of spans
 void add_disconnector( std::size_t const item, catenary::disconnector const &data, span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
     TTraction *from { nullptr };
     TTraction *to { nullptr };
@@ -325,7 +325,7 @@ void add_disconnector( std::size_t const item, catenary::disconnector const &dat
     links.push_back( link );
 }
 
-// łączniki 0642 / 0648 (z innym łańcuchem) i 0650 / 0652 (przez linię 3 kV): zawsze zamknięte
+// links 0642 / 0648 (with another chain) and 0650 / 0652 (through a 3 kV line): always closed
 void add_connections( span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
     for( auto const &connection : catenary_connection_links() ) {
         auto const a { index.find( connection.a ) };
@@ -341,7 +341,7 @@ void add_connections( span_numbers const &index, std::vector<catenary_power::lin
     }
 }
 
-// obwód policzony: numery przęseł i zasilaczy, zerowy pobór. Zwraca liczbę przęseł w obwodzie
+// the circuit is computed: numbers of the spans and of the power supplies, zero load. Returns the number of the spans in the circuit
 std::size_t keep_numbers( std::vector<TTraction *> const &spans ) {
     std::size_t kept { 0 };
     for( std::size_t item = 0; item < spans.size(); ++item ) {
@@ -362,18 +362,18 @@ void rebuild() {
     auto const spans { collect_spans() };
     span_numbers index;
     for( std::size_t item = 0; item < spans.size(); ++item ) { index.emplace( spans[ item ], static_cast<int>( item ) ); }
-    // łańcuchy przęseł: końce łączą się w obrębie łańcucha, z innymi - łącznikami, odłącznikami i zwartym przęsłem naprężenia
+    // chains of the spans: ends are joined within a chain, with other ones - by links, disconnectors and a short-circuited overlap
     span_numbers owners;
     catenary_span_chains( owners );
     std::vector<catenary_power::span_input> inputs;
     inputs.reserve( spans.size() );
     for( auto const *span : spans ) { inputs.push_back( span_branch( *span, index, owners ) ); }
-    // Odpływ podstacji wchodzi w sieć przez odłącznik z kablem zasilacza, który wskazuje
+    // An outlet of a substation enters the catenary through the disconnector with a cable of a power supply which it names
     name_map<bool> used;
     for( auto const &input : inputs ) { used.try_emplace( input.power, true ); }
     auto const outletof { collect_outlets( used ) };
     auto sources { collect_sources( used ) };
-    // odłączniki: punkty łańcuchów jako końce przęseł; z kablem zasilacza - przyłącze zasilacza przęsła po stronie "od"
+    // disconnectors: points of the chains as the ends of spans; with a cable of a power supply - connection of the power supply of the span on the side "from"
     std::vector<catenary_power::link_input> links;
     feed_map feeds;
     State().disconnectors = catenary_disconnector_generation();
@@ -398,11 +398,11 @@ void rebuild() {
     }
 }
 
-// zmiana parametrów zasilacza (edytor): przebudowa, bo zmienia się rozkład obwodu
+// change of the parameters of a power supply (editor): the circuit is rebuilt, as its solution changes
 bool sources_changed() {
     for( auto const &item : State().map.network.sources() ) {
         if( item.earth ) { continue; }
-        // podstacje nowej sieci: zmiana podbija licznik odłączników (przebudowa i tak)
+        // substations of the new catenary: a change raises the counter of the disconnectors (rebuilt anyway)
         if( catenary::substation const *station { nullptr }; substation_named( item.name, station ) ) { continue; }
         auto const *source { simulation::Powergrid.find( item.name ) };
         if( source == nullptr
@@ -420,14 +420,14 @@ bool sources_changed() {
 
 void catenary_power_changed() {
     State().dirty = true;
-    // przęsła mogły zniknąć: żadnych wskaźników do nich do przebudowy
+    // the spans may have disappeared: no pointers to them until it is rebuilt
     State().spans.clear();
     State().basic.clear();
 }
 
 namespace {
 
-// obwód przebudowany, gdy coś się zmieniło (zgłoszone albo widoczne po liczbie przęseł, zasilaczy, stanie odłączników)
+// circuit rebuilt when something changed (reported or seen in the number of the spans, of the power supplies, the state of the disconnectors)
 void refresh() {
     if( State().dirty
      || State().disconnectors != catenary_disconnector_generation()
@@ -436,9 +436,9 @@ void refresh() {
         rebuild();
     }
     else {
-        // sceneria bez nowej sieci i bez nowych przęseł od ostatniego razu: nie ma czego liczyć
+        // scenery without the new catenary and without new spans since the last time: there is nothing to compute
         if( State().spancount == 0 && State().tractioncount == simulation::Traction.sequence().size() ) { return; }
-        // przęsła dodane albo usunięte bez zgłoszenia: liczba się nie zgadza
+        // spans added or removed without a report: the number doesn't agree
         std::size_t count { 0 };
         for( auto const *span : simulation::Traction.sequence() ) {
             if( span != nullptr && span->m_catenary ) { ++count; }
@@ -458,7 +458,7 @@ void catenary_power_update( double const Dt ) {
     circuit.clear_loads();
     for( std::size_t item = 0; item < State().pending.size(); ++item ) {
         if( State().pending[ item ] == 0.0 ) { continue; }
-        // pobór w miejscu wynikającym z części na koniec b (kilka pojazdów na gałęzi - średnie miejsce)
+        // load at the place by its part which falls to the end b (several vehicles on a branch - the mean place)
         circuit.add_load( static_cast<int>( item ), State().pending[ item ], State().pending_b[ item ] / State().pending[ item ] );
     }
     std::ranges::fill( State().pending, 0.0 );
@@ -477,7 +477,7 @@ bool catenary_power_voltage( TTraction const &Span, double const Current, double
     int branch { -1 };
     double position { 0.5 };
     if( false == State().map.locate( found->second, Along < 0.0 ? 0.5 : Along, branch, position ) ) {
-        // część przęsła za izolatorem bez zasilacza (np. sekcja bez zasilania)
+        // part of a span behind an insulator without a power supply (e.g. a section without supply)
         Voltage = 0.0;
         return true;
     }
@@ -513,7 +513,7 @@ int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, 
     if( found == State().spans.end() ) { return -1; }
     auto &circuit { State().map.network };
     circuit.prepare();
-    // miejsce na przęśle: rzut punktu na odcinek od końca 0 do końca 1
+    // place on the span: the point projected onto the section from the end 0 to the end 1
     auto const chord { Span.pPoint2 - Span.pPoint1 };
     auto const length { glm::dot( chord, chord ) };
     auto const along { length > 1e-6 ? std::clamp( glm::dot( Point - Span.pPoint1, chord ) / length, 0.0, 1.0 ) : 0.5 };
@@ -522,8 +522,8 @@ int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, 
      || branch >= static_cast<int>( circuit.branches().size() ) ) { return -1; }
     auto const node { circuit.branches()[ branch ].a };
     Earthed = circuit.island_earthed( node );
-    // numer od zasilacza wyspy, nie od kolejności wysp (użytkownik 2026-12-13: odpięty odłącznikiem tor przestawiał kolory połowy
-    // scenerii): FNV-1a jego nazwy
+    // number from the power supply of the island, not from the order of the islands (user 2026-12-13: a track disconnected with a disconnector changed the colours of half
+    // of the scenery): FNV-1a of its name
     auto const feed { circuit.island_feed( node ) };
     if( feed.empty() ) { return -1; }
     std::uint32_t hash { 2166136261u };

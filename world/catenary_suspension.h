@@ -203,7 +203,7 @@ struct sign_kind {
     char const *name;
     char const *model;
     std::array<char const *, 3> skins;
-    double romb;        // m, wysokość rombu z modelu (zero modelu w dolnym rogu): we1 - we4 0,693, we8 - we9 0,762
+    double romb;        // m, height of the diamond of the model (the zero of the model in its lower corner): we1 - we4 0.693, we8 - we9 0.762
     double height;      // m, height of the whole board - with the plate over the diamond (b, c)
     double back;        // m, the back of the board behind the zero of the model (facing the other way)
 };

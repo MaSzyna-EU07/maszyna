@@ -1,8 +1,8 @@
 #pragma once
 
-// Cyfry pisma kolejowego BN-67/9310-03 do tablic numerowych konstrukcji wsporczych (BN-69/9317-75): kontury z pliku pisma
-// od Jana (Corel 9, 2026-12-17), krzywe spłaszczone i uproszczone do 0,4% wysokości, pocięte na trójkąty. Kolejne trójki punktów
-// (x, y), przeciwnie do ruchu wskazówek zegara; jednostka - wysokość cyfry, zero w lewym dolnym rogu. Dane wygenerowane z konturów
+// Digits of the railway typeface BN-67/9310-03 for the number plates of supports (BN-69/9317-75): outlines from the file of the typeface
+// by Jan (Corel 9, 2026-12-17), curves flattened and simplified to 0.4% of the height, cut into triangles. Consecutive threes of points
+// (x, y), anticlockwise; the unit - the height of a digit, zero in the lower left corner. The data are generated from the outlines
 
 #include <array>
 #include <span>
@@ -22,7 +22,7 @@ inline constexpr std::array<float, 426> kDigit9Triangles { 0.1433f, 0.2678f, 0.1
 
 inline constexpr std::array<float, 10> kDigitWidths { 0.6000f, 0.2800f, 0.6000f, 0.6000f, 0.6000f, 0.6000f, 0.6000f, 0.6004f, 0.6000f, 0.6000f };
 
-// trójkąty cyfry Digit (0-9)
+// triangles of the digit Digit (0-9)
 inline std::span<float const> digit_triangles( int const Digit ) {
     switch( Digit ) {
         case 0: return kDigit0Triangles;
