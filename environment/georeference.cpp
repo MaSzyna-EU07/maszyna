@@ -184,23 +184,35 @@ world_geometry::SceneryGeoreference georeference::MainFileGeoreference(std::stri
 
 std::optional<glm::dvec2> georeference::scenery_origin()
 {
+	// the files are read once for a scenery
 	static std::string scenery;
-	static std::optional<glm::dvec2> origin;
-	if (scenery == Global.SceneryFile)
-		return origin;
-	scenery = Global.SceneryFile;
-	origin.reset();
-	// the place the editor keeps for the scenery wins, as it does in the editor
-	auto name{scenery};
-	if (auto const slash = name.find_last_of("/\\"); slash != std::string::npos)
-		name = name.substr(slash + 1);
-	if (auto const dot = name.find_last_of('.'); dot != std::string::npos)
-		name = name.substr(0, dot);
+	static std::string name;
+	static std::optional<glm::dvec2> filesorigin;
+	static bool filesread{false};
+	if (scenery != Global.SceneryFile)
+	{
+		scenery = Global.SceneryFile;
+		filesread = false;
+		name = scenery;
+		if (auto const slash = name.find_last_of("/\\"); slash != std::string::npos)
+			name = name.substr(slash + 1);
+		if (auto const dot = name.find_last_of('.'); dot != std::string::npos)
+			name = name.substr(0, dot);
+	}
+	std::optional<glm::dvec2> origin;
+	// the place the editor keeps for the scenery wins, as it does in the editor; asked each time, as it's set and corrected there
 	double north{0.0};
 	if (double east{0.0}; (false == name.empty()) && std::as_const(EditorSettings).orthophoto_origin(name, north, east))
 		origin = glm::dvec2{north, east};
 	else
-		origin = origin_of_files();
+	{
+		if (false == filesread)
+		{
+			filesorigin = origin_of_files();
+			filesread = true;
+		}
+		origin = filesorigin;
+	}
 	// only a place in Poland: the PUWG 1992 doesn't reach further
 	if (origin && (false == editor_geo::in_poland(glm::dvec2{origin->y, origin->x})))
 		origin.reset();

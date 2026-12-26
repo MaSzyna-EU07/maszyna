@@ -1067,7 +1067,6 @@ void hekto_tool::draw_overlay() const
 bool fouling_tool::fouling_switches(TTrack *const Selected, std::vector<TTrack *> &Switches)
 {
 	auto &tool{m_fouling};
-	glm::dvec3 const camera{Global.pCamera.Pos};
 	if (tool.scope == 0)
 	{
 		if (Selected == nullptr || Selected->eType != tt_Switch)
@@ -1081,7 +1080,7 @@ bool fouling_tool::fouling_switches(TTrack *const Selected, std::vector<TTrack *
 	{
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && track->eType == tt_Switch && false == track->m_editorremoved && (track->iCategoryFlag & 15) == kRailCategory && track->m_paths.size() >= 2 &&
-			    (tool.scope == 2 || glm::distance(track->location(), camera) <= tool.reach))
+			    (tool.scope == 2 || glm::distance(track->location(), tool.centre) <= tool.reach))
 				Switches.push_back(track);
 	}
 	return true;
@@ -1157,15 +1156,52 @@ void fouling_tool::fouling_match_markers()
 	}
 }
 
+void fouling_tool::fouling_follow_camera()
+{
+	auto &tool{m_fouling};
+	if (tool.scope != 1)
+	{
+		tool.flown.reset();
+		return;
+	}
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	auto moved{glm::distance(tool.centre, camera)};
+	if (tool.flown.has_value())
+	{
+		// on its way there it only comes nearer
+		auto const distance{glm::distance(*tool.flown, camera)};
+		tool.nearest = std::min(tool.nearest, distance);
+		moved = distance - tool.nearest;
+	}
+	// others are checked once it has moved a good part of the reach
+	if (moved <= 0.1 * tool.reach)
+		return;
+	tool.flown.reset();
+	tool.dirty = true;
+}
+
+void fouling_tool::fouling_fly_to(glm::dvec3 const &Place)
+{
+	auto &tool{m_fouling};
+	auto const look{glm::normalize(glm::dvec3{-1.0, -0.8, -1.0})};
+	constexpr double away{25.0};
+	m_view.fly_to(Place, look, away);
+	tool.flown = Place - look * away;
+	tool.nearest = glm::distance(*tool.flown, glm::dvec3{Global.pCamera.Pos});
+}
+
 void fouling_tool::fouling_update()
 {
 	auto &tool{m_fouling};
 	auto *selected{m_selection.selected_track()};
 	if (tool.scope == 0 && selected != tool.selected)
 		tool.dirty = true;
+	fouling_follow_camera();
 	if (false == tool.dirty && tool.history == m_history.history_revision())
 		return;
 	tool.dirty = false;
+	if (false == tool.flown.has_value())
+		tool.centre = Global.pCamera.Pos;
 	tool.history = m_history.history_revision();
 	tool.selected = selected;
 	tool.points.clear();
@@ -1318,7 +1354,6 @@ void fouling_tool::render_fouling_list(std::ptrdiff_t const Pending)
 	// each one: a click flies there, the button fixes it alone; in the view a click on its point does the same
 	ImGui::TextDisabled("%s", STR_C("Click the green or red point in the view: that one only"));
 	ImGui::BeginChild("##foulinglist", ImVec2(0.0f, static_cast<float>(std::min(8, static_cast<int>(Pending))) * ImGui::GetFrameHeightWithSpacing() + 6.0f), true);
-	auto const look{glm::normalize(glm::dvec3{-1.0, -0.8, -1.0})};
 	for (int i = 0; i < static_cast<int>(tool.points.size()); ++i)
 	{
 		auto const &point{tool.points[i]};
@@ -1330,7 +1365,7 @@ void fouling_tool::render_fouling_list(std::ptrdiff_t const Pending)
 		item_tooltip("Places the W17 marker of this fouling point alone");
 		ImGui::SameLine();
 		if (ImGui::Selectable(format(STR_C("%s: no W17"), point.track->name().c_str()).c_str()))
-			m_view.fly_to(point.position, look, 25.0);
+			fouling_fly_to(point.position);
 		item_tooltip("Flies the camera to this fouling point");
 		ImGui::PopID();
 	}
@@ -1345,7 +1380,7 @@ void fouling_tool::render_fouling_list(std::ptrdiff_t const Pending)
 		item_tooltip("Moves this marker alone onto its fouling point");
 		ImGui::SameLine();
 		if (ImGui::Selectable(format(STR_C("%s: W17 %.1f m off, %+.2f m high"), tool.points[found.point].track->name().c_str(), found.error, found.height_error).c_str()))
-			m_view.fly_to(found.marker.location, look, 25.0);
+			fouling_fly_to(found.marker.location);
 		item_tooltip("Flies the camera to this marker");
 		ImGui::PopID();
 	}
