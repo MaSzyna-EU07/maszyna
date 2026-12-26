@@ -6,7 +6,7 @@
 // AutoSand of the .fiz: whether slipping wheels of an induction motor drive get sand by themselves
 
 using test::definition;
-using test::held_locomotive;
+using test::HeldLocomotive;
 
 namespace {
 
@@ -19,7 +19,7 @@ struct slip {
 	bool slipped{false};
 	bool sanded{false};
 };
-slip slipping(held_locomotive &Rig) {
+slip slipping(HeldLocomotive &Rig) {
 	slip result;
 	Rig.full_power();
 	for (int step = 0; step < 2000; ++step) {
@@ -33,12 +33,12 @@ slip slipping(held_locomotive &Rig) {
 } // namespace
 
 TEST_CASE("sand: slipping wheels get it by themselves, unless the vehicle has AutoSand=No") {
-	held_locomotive plain{locomotive()};
+	HeldLocomotive plain{locomotive()};
 	auto const byitself{slipping(plain)};
 	REQUIRE(byitself.slipped);
 	CHECK(byitself.sanded);
 
-	held_locomotive bare{locomotive().set("Param", "AutoSand", "No")};
+	HeldLocomotive bare{locomotive().set("Param", "AutoSand", "No")};
 	auto const without{slipping(bare)};
 	REQUIRE(without.slipped);
 	CHECK_FALSE(without.sanded);

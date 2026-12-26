@@ -9,7 +9,7 @@
 // the brake: 200 kN and 3000 kW
 
 using test::definition;
-using test::held_locomotive;
+using test::HeldLocomotive;
 
 namespace {
 
@@ -26,7 +26,7 @@ nlohmann::ordered_json rows(std::vector<std::pair<double, double>> const &Points
 }
 
 // the force at the full lever at the speed [kN]
-double braking(held_locomotive &Rig, double const Speed) {
+double braking(HeldLocomotive &Rig, double const Speed) {
 	Rig.lever(1.0);
 	Rig.hold(Speed, 8.0);
 	return -Rig.force();
@@ -39,7 +39,7 @@ struct train_braking {
 };
 train_braking service_braking(definition const &Definition, int const Inverters) {
 	test::reseed_random();
-	held_locomotive rig{Definition};
+	HeldLocomotive rig{Definition};
 	rig.keep_inverters(Inverters);
 	auto &cab{rig.cab()};
 	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
@@ -71,7 +71,7 @@ TEST_CASE("electrodynamic brake: with inverters out") {
 		if (*loss != 0) {
 			definition.set("Engine", "EDInverterLoss", loss);
 		}
-		held_locomotive rig{definition};
+		HeldLocomotive rig{definition};
 		auto const proportional{std::string_view{loss} == "Proportional"};
 		// under the limit of the power, 54 km/h, and over it
 		for (auto const speed : {40.0, 90.0}) {
@@ -106,7 +106,7 @@ TEST_CASE("electrodynamic brake: the air makes up for the inverters out") {
 
 TEST_CASE("electrodynamic brake: the curve of the force by the speed") {
 	auto curved{locomotive().set("EDFList", "Size", 3).set("EDFList", "rows", rows({{20, 150}, {60, 150}, {120, 60}}))};
-	held_locomotive rig{curved};
+	HeldLocomotive rig{curved};
 	struct point {
 		double speed;
 		double force;
@@ -126,7 +126,7 @@ TEST_CASE("electrodynamic brake: the curve of the force by the speed") {
 
 TEST_CASE("electrodynamic brake: the force and the power of the drive still limit it under the curve") {
 	auto curved{locomotive().set("EDFList", "Size", 1).set("EDFList", "rows", rows({{0, 1000}}))};
-	held_locomotive rig{curved};
+	HeldLocomotive rig{curved};
 	CHECK(braking(rig, 30.0) == doctest::Approx(200.0).epsilon(0.001));
 	CHECK(braking(rig, 90.0) == doctest::Approx(120.0).epsilon(0.001));
 }
@@ -150,7 +150,7 @@ TEST_CASE("electrodynamic brake: rows of the curves which can't be ones are left
 
 TEST_CASE("electrodynamic brake: the limit switched by the driver") {
 	auto limited{locomotive().set("Engine", "EDLimitPN", 102).set("Engine", "EDInverterLoss", "Proportional").set("Brake", "UBB3", 64)};
-	held_locomotive rig{limited};
+	HeldLocomotive rig{limited};
 	auto &cab{rig.cab()};
 	CHECK(braking(rig, 40.0) == doctest::Approx(200.0).epsilon(0.001));
 	rig.press(2);
@@ -179,7 +179,7 @@ TEST_CASE("electrodynamic brake: the limit switched by the driver") {
 }
 
 TEST_CASE("electrodynamic brake: a button of the limit does nothing on a vehicle without one") {
-	held_locomotive rig{locomotive().set("Brake", "UBB3", 64)};
+	HeldLocomotive rig{locomotive().set("Brake", "UBB3", 64)};
 	rig.press(2);
 	CHECK_FALSE(rig.cab().inductionMotor.brakingLimited);
 	CHECK(braking(rig, 40.0) == doctest::Approx(200.0).epsilon(0.001));
@@ -193,7 +193,7 @@ TEST_CASE("electrodynamic brake: off in an emergency braking") {
 		if (off) {
 			definition.set("Engine", "EDEmergencyOff", 3.0);
 		}
-		held_locomotive rig{definition};
+		HeldLocomotive rig{definition};
 		auto &cab{rig.cab()};
 		// a full service braking leaves over 3 bar in the pipe, so the motors brake
 		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
@@ -221,8 +221,8 @@ TEST_CASE("induction motor drive: the power by the voltage of the line") {
 	// Imax out of the way, so that the table alone sets the power, but for the last vehicle
 	auto const base{locomotive().set("Engine", "Imax", 5000).set("Power", "MinV", 1500)};
 	auto tabled{definition{base}.set("PvsU", "Size", 5).set("PvsU", "rows", rows({{2000, 0}, {2700, 0.9}, {3000, 1}, {3600, 1}, {4000, 0.5}}))};
-	held_locomotive plain{base};
-	held_locomotive rig{tabled};
+	HeldLocomotive plain{base};
+	HeldLocomotive rig{tabled};
 	plain.full_power();
 	rig.full_power();
 	struct point {
@@ -257,8 +257,8 @@ TEST_CASE("induction motor drive: the power by the voltage of the line") {
 	rig.hold(90.0, 10.0, 2700.0);
 	CHECK(rig.force() == doctest::Approx(plain.force()));
 	// the current of the motors still limits the power under the table
-	held_locomotive weak{definition{tabled}.set("Engine", "Imax", 1000)};
-	held_locomotive weakplain{definition{base}.set("Engine", "Imax", 1000)};
+	HeldLocomotive weak{definition{tabled}.set("Engine", "Imax", 1000)};
+	HeldLocomotive weakplain{definition{base}.set("Engine", "Imax", 1000)};
 	weak.full_power();
 	weakplain.full_power();
 	weak.hold(90.0, 10.0);

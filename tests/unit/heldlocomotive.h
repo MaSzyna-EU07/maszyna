@@ -4,6 +4,7 @@
 #include <functional>
 
 #include "doctest.h"
+#include "dieselelectric.h"
 #include "drive.h"
 #include "vehicle.h"
 
@@ -12,15 +13,11 @@
 namespace test {
 
 // a locomotive with an induction motor drive under the catenary, ready to run, its speed held as on a roller rig
-class held_locomotive {
+class HeldLocomotive {
 public:
-	explicit held_locomotive(definition const &Definition) :
+	explicit HeldLocomotive(definition const &Definition) :
 	    loco{Definition, 0.0, "test", 1} {
-		REQUIRE(start_up(driving(loco), {0.15, 0.0, catenary_3kv}));
-		release_brakes(cab());
-		for (int i = 0; i < 3 && cab().DirActive <= 0; ++i) {
-			cab().DirectionForward();
-		}
+		MakeReady(driving(loco), {0.15, 0.0, catenary_3kv});
 		// the train brake releases in half a minute, and the motors brake until it has
 		hold(0.0, 60.0);
 		REQUIRE(cab().brakes.cylinderPressure < 0.1);
@@ -28,28 +25,25 @@ public:
 	physics::Vehicle &cab() { return loco.physics(); }
 	// runs for Seconds at the speed [km/h] with the voltage of the line [V], each step told to Each
 	void hold(double const Speed, double const Seconds, double const Voltage = catenary_3kv, std::function<void()> const &Each = {}) {
-		constexpr double dt{0.01};
-		auto const steps{std::lround(Seconds / dt)};
-		for (auto step = 0L; step < steps; ++step) {
-			if (step % 100 == 0) {
-				attend();
-			}
-			cab().SetSpeedForTest(Speed);
-			loco.step({0.15, 0.0, Voltage}, dt);
-			if (Each) {
-				Each();
-			}
-		}
+		HoldSpeed(
+		    driving(loco), Speed, Seconds,
+		    [this, &Each](double) {
+			    acknowledge_cabsignal();
+			    if (Each) {
+				    Each();
+			    }
+		    },
+		    {0.15, 0.0, Voltage});
 	}
 	// left to itself on a slope for Seconds
 	void roll(double const Gradient, double const Seconds) {
-		constexpr double dt{0.01};
-		auto const steps{std::lround(Seconds / dt)};
+		auto const steps{std::lround(Seconds / heldStep)};
 		for (auto step = 0L; step < steps; ++step) {
-			if (step % 100 == 0) {
-				attend();
+			acknowledge_cabsignal();
+			if (cab().SecuritySystem.is_blinking()) {
+				cab().SecuritySystemReset();
 			}
-			loco.step({0.15, Gradient, catenary_3kv}, dt);
+			loco.step({0.15, Gradient, catenary_3kv}, heldStep);
 		}
 	}
 	// the lever of the electrodynamic brake
@@ -82,12 +76,9 @@ public:
 	vehicle loco;
 
 private:
-	void attend() {
+	void acknowledge_cabsignal() {
 		if (cab().SecuritySystem.is_cabsignal_blinking() && cab().SecuritySystem.has_separate_acknowledge()) {
 			cab().SecuritySystem.cabsignal_reset();
-		}
-		if (cab().SecuritySystem.is_blinking()) {
-			cab().SecuritySystemReset();
 		}
 	}
 };

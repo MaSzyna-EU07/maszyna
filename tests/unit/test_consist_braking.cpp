@@ -17,9 +17,14 @@ namespace {
 
 // a three-car Elf ready to run, standing with its brakes released, driven from the front cab of the head car
 struct elf {
-	elf() {
-		for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
-			unit.add(definition::fiz(car), unit.size() == 0 ? 1 : 0);
+	// Engine: more keys of the Engine: line of each car
+	explicit elf(std::vector<std::pair<char const *, nlohmann::ordered_json>> const &Engine = {}) {
+		for (auto const *path : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
+			auto car{definition::fiz(path)};
+			for (auto const &[key, value] : Engine) {
+				car.set("Engine", key, value);
+			}
+			unit.add(car, unit.size() == 0 ? 1 : 0);
 		}
 		ready = test::start_up(test::driving(unit), line);
 		for (int i = 0; i < 3 && cab().DirActive <= 0; ++i) {
@@ -55,6 +60,7 @@ struct elf {
 constexpr std::size_t mass{0}; // [t]
 constexpr std::size_t deceleration{1}; // the most of the service braking [m/s2]
 constexpr std::size_t demand{2}; // [kN]
+constexpr std::size_t electrodynamic{4}; // the most of the ED brakes [kN]
 constexpr std::size_t saturated{7}; // the vehicles taking no more of the EP force
 
 // where the electropneumatic brakes of the cars stand at full braking at a standstill, with the most each takes set to the
@@ -77,6 +83,37 @@ struct limited_braking {
 	std::vector<double> positions;
 	double over{0.0};
 };
+
+// full braking at 60 km/h
+struct running_braking {
+	explicit running_braking(elf &Unit) {
+		Unit.cab().SetMainCtrlPos(0);
+		for (int step = 0; step < 1500; ++step) {
+			for (auto *car : Unit.cars) {
+				car->SetSpeedForTest(60.0);
+			}
+			Unit.step(0.005);
+		}
+		most = Unit.blending.Figures()[electrodynamic];
+		for (auto *car : Unit.cars) {
+			motors -= car->Ft() * 0.001;
+			cylinders += car->brakes.cylinderPressure;
+		}
+	}
+	double most{0.0}; // of the ED brakes, as the blending counts it [kN]
+	double motors{0.0}; // what they give [kN]
+	double cylinders{0.0}; // the sum of the pressures [bar]
+};
+
+// the inverters past the first half of each car switched off
+void halve_inverters(elf &Unit) {
+	for (auto *car : Unit.cars) {
+		auto const count{car->inductionMotor.inverterCount};
+		for (auto index = 0; index < count; ++index) {
+			car->SwitchInverter(static_cast<std::size_t>(index), 2 * index < count);
+		}
+	}
+}
 
 } // namespace
 
@@ -159,4 +196,58 @@ TEST_CASE("consist braking: the cars taking the force of another one go no furth
 	CHECK(low.positions[0] == doctest::Approx(0.184425));
 	CHECK(low.positions[1] == doctest::Approx(0.166916));
 	CHECK(low.positions[2] == doctest::Approx(0.184425));
+}
+
+TEST_CASE("consist braking: half of the inverters out, the others brake with EDInverterLoss and the air makes up for the rest") {
+	elf whole{{{"InvNo", 2}}};
+	elf cut{{{"InvNo", 2}}};
+	elf halved{{{"InvNo", 2}, {"EDInverterLoss", "Proportional"}}};
+	REQUIRE(whole.ready);
+	REQUIRE(cut.ready);
+	REQUIRE(halved.ready);
+	halve_inverters(cut);
+	halve_inverters(halved);
+	running_braking const all{whole};
+	running_braking const none{cut};
+	running_braking const half{halved};
+	REQUIRE(all.motors > 50.0);
+	CHECK(none.most == 0.0);
+	CHECK(none.motors == doctest::Approx(0.0));
+	CHECK(half.most == doctest::Approx(0.5 * all.most));
+	CHECK(half.motors == doctest::Approx(0.5 * all.motors).epsilon(0.05));
+	CHECK(half.cylinders > all.cylinders);
+	CHECK(half.cylinders < none.cylinders);
+}
+
+TEST_CASE("consist braking: the driver's limit cuts the ED brakes and the air makes up for it") {
+	elf plain;
+	elf limited{{{"EDLimitPN", 20}}};
+	REQUIRE(plain.ready);
+	REQUIRE(limited.ready);
+	for (auto *car : limited.cars) {
+		car->inductionMotor.ToggleBrakingLimit();
+	}
+	running_braking const all{plain};
+	running_braking const cut{limited};
+	CHECK(cut.motors > 0.0);
+	CHECK(cut.motors < 20.5 * 3.0);
+	CHECK(cut.motors < all.motors);
+	CHECK(cut.cylinders > all.cylinders);
+}
+
+TEST_CASE("consist braking: an emergency braking goes by the air alone with EDEmergencyOff") {
+	for (auto const threshold : {0.0, 3.0}) {
+		CAPTURE(threshold);
+		elf unit{{{"EDEmergencyOff", threshold}}};
+		REQUIRE(unit.ready);
+		unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+		auto const before{unit.blending.Figures()[electrodynamic]};
+		CHECK(before > 0.0);
+		for (auto *car : unit.cars) {
+			car->brakePipe.SetPressure(2.0);
+		}
+		REQUIRE(unit.cab().brakePipe.Pressure() < 3.0);
+		unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+		CHECK(unit.blending.Figures()[electrodynamic] == (threshold > 0.0 ? 0.0 : before));
+	}
 }
