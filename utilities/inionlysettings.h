@@ -52,16 +52,25 @@ class ini_only_settings
 #ifdef WITH_UART
 	uart_config m_uart;
 #endif
-	int m_feedback_mode;
-	int m_feedback_port;
+	struct feedback
+	{
+		int mode;
+		int port;
+	};
+	feedback m_feedback;
 	int m_remote_timetable_port;
 	bool m_python_enabled;
 	bool m_luascreens_enabled;
 	bool m_lua_fulllibraries;
 	bool m_wasm_enabled;
 	int m_odometer_expiry;
-	bool m_test_no_assets;
-	bool m_test_road_traffic;
+	// what a test run loads
+	struct test_loading
+	{
+		bool no_assets;
+		bool road_traffic;
+	};
+	test_loading m_test;
 	std::string m_fmradio_stations;
 	std::string m_scenery_file;
 	bool m_multiple_logs;
