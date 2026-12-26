@@ -5782,6 +5782,8 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
 
 	std::ofstream ctrfile { absfilename + ".ctr" };
+	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
+	ctrfile.precision( std::numeric_limits<double>::digits10 );
 	// mem cells
 	ctrfile << "// memory cells\n";
 	for( auto const *memorycell : Memory.sequence() ) {
