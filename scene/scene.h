@@ -358,6 +358,10 @@ public:
     // sets center point of the cell
     void
         center( glm::dvec3 Center );
+    // the paths of the cell
+    std::vector<TTrack *> const &
+        paths() const {
+            return m_paths; }
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
