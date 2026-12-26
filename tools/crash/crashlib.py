@@ -165,7 +165,8 @@ DUMP_NAMES = {"full": "crash.dmp", "upload": "crash.upload.dmp"}
 
 def open_report(source: Path, dump: str | None = None) -> Report:
     """The report of a folder, a crash.json, or a .zip of a report (unpacked into a temporary folder). dump picks the
-    dump to walk ("full" crash.dmp, "upload" crash.upload.dmp, the one people send); by default the first there is."""
+    dump to walk ("full" crash.dmp, "upload" crash.upload.dmp, the one people send); by default the first there is.
+    ValueError when it can't be read as a report."""
     source = inside(source)
     if source.is_file() and source.suffix.lower() == ".zip":
         source = _unpacked(source)
@@ -175,6 +176,8 @@ def open_report(source: Path, dump: str | None = None) -> Report:
     if not json_path.is_file():
         json_path = source / "report.json"
     data = json.loads(json_path.read_text(encoding="utf-8")) if json_path.is_file() else {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{json_path}: not a report")
     if dump is not None:
         chosen = source / DUMP_NAMES[dump]
         return Report(source, data, chosen if chosen.is_file() else None)

@@ -108,6 +108,8 @@ class CollectTest(unittest.TestCase):
             damaged = bytearray((folder / "reports/b.zip").read_bytes())
             damaged[45:55] = b"\xff" * 10
             (folder / "reports/b.zip").write_bytes(damaged)
+            (folder / "reports/bb").mkdir()
+            (folder / "reports/bb/crash.json").write_text("[]")
             with zipfile.ZipFile(folder / "reports/c.zip", "w") as package:
                 package.writestr("crash.json", json.dumps({"crash_id": report(1, None, "x")["crash_id"]}))
             self.assertEqual([item.get("crash_id") for item in self.collect()], [report(1, None, "x")["crash_id"]])
