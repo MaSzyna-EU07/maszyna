@@ -805,7 +805,7 @@ glm::vec4 screen_white_balance()
 }
 
 // the semaphores of the images of the windows, those of the frames generated included
-void add_window_semaphores(std::vector<vk14::swapchain *> const &windows, std::uint32_t const slot, std::vector<VkSemaphoreSubmitInfo> &waits, std::vector<VkSemaphoreSubmitInfo> &signals)
+void add_window_semaphores(std::span<vk14::swapchain *const> const windows, std::uint32_t const slot, std::vector<VkSemaphoreSubmitInfo> &waits, std::vector<VkSemaphoreSubmitInfo> &signals)
 {
 	for (auto const *window : windows)
 	{
@@ -2135,7 +2135,7 @@ void vulkan14_renderer::set_glass_weather()
 // the maps the colour pass of the view reads: the shadows of the sun and of the lamps, the reflections and the probe of the cab
 void vulkan14_renderer::render_view_maps(viewport_config &vp)
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	if (vp.main)
 	{
 		// the shadow maps of the lamps made since the last frame, before the passes read them
@@ -2205,7 +2205,7 @@ glm::mat4 vulkan14_renderer::world_future(bool const taa, glm::vec3 const &freec
 // the clouds of the view and the fog volume, which take the lights of the clusters and the shadow map of the pass
 void vulkan14_renderer::render_view_weather(viewport_config const &vp, bool const clustered)
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	auto const fogtarget{glm::ivec2{vp.width, vp.height}};
 	// the occlusion of the sky by the scenery, seen from the camera of the view
 	scene.skyocclusion.setup_scene(scene_ubs, m_colorpass.pass_camera.position());
@@ -2231,7 +2231,7 @@ void vulkan14_renderer::render_view_weather(viewport_config const &vp, bool cons
 // the depth of the opaque scene before its colour, and what is made of it. true: the colour pass keeps it
 bool vulkan14_renderer::prepare_scene_depth(std::size_t const Index, glm::mat4 const &future, bool const taa, bool const raytracing)
 {
-	auto &vp{m_viewports[Index]};
+	auto const &vp{m_viewports[Index]};
 	// the depth of the whole opaque scene before its colour, which the contact shadows need
 	m_indirectcolourpending = false;
 	sceneRecorded = false;
@@ -2356,7 +2356,7 @@ void vulkan14_renderer::forget_view_depth()
 // the sky of the view, then the matrices and the probe of the cab for what is drawn over it
 void vulkan14_renderer::render_view_sky(viewport_config const &vp)
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	walk_blending(true);
 	if (vp.eye())
 	{
@@ -2391,7 +2391,7 @@ void vulkan14_renderer::render_view_sky(viewport_config const &vp)
 // they don't find, or go on their own without them
 void vulkan14_renderer::begin_reflections(std::size_t const Index)
 {
-	auto &vp{m_viewports[Index]};
+	auto const &vp{m_viewports[Index]};
 	auto const &targets{m_context->scene.targets[Index]};
 	m_ssrframe = (ssr_wanted(vp) || raytracing_wanted(vp)) && targets.ssr_history;
 	if (m_ssrframe)

@@ -126,7 +126,7 @@ sound_source::arrange_chunks( int const Chunkrange ) {
     m_soundchunks.back().second.fadeout = static_cast<float>(std::max( Chunkrange, m_soundchunks.back().second.threshold ));
 //    m_soundchunks.back().second.fadeout = m_soundchunks.back().second.threshold;
     // test if the chunk table contains any actual samples while at it
-    for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
+    for( auto const &[chunkbuffer, chunkdata] : m_soundchunks ) {
         if( chunkbuffer.buffer != null_handle ) {
             m_soundchunksempty = false;
             break;

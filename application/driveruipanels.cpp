@@ -983,6 +983,7 @@ debug_panel::add_vehicle_state( std::vector<text_line> &Output ) {
 void
 debug_panel::add_vehicle_devices( std::vector<text_line> &Output ) {
 
+    using enum VehicleEnd;
     auto const &physics { *m_input.physics };
     auto const isdieselenginepowered { physics.EngineType == TEngineType::DieselElectric || physics.EngineType == TEngineType::DieselEngine };
 
@@ -997,11 +998,11 @@ debug_panel::add_vehicle_devices( std::vector<text_line> &Output ) {
         physics.lowVoltage.IsBatteryOn() ? 'B' : '.',
         physics.pantographAir.valve.is_active ? '+' : '.',
         state_mark( {
-            { physics.pantographs[VehicleEnd::rear].valve.is_active, 'O' },
-            { physics.pantographs[VehicleEnd::rear].valve.is_enabled, 'o' } } ),
+            { physics.pantographs[rear].valve.is_active, 'O' },
+            { physics.pantographs[rear].valve.is_enabled, 'o' } } ),
         state_mark( {
-            { physics.pantographs[VehicleEnd::front].valve.is_active, 'P' },
-            { physics.pantographs[VehicleEnd::front].valve.is_enabled, 'p' } } ),
+            { physics.pantographs[front].valve.is_active, 'P' },
+            { physics.pantographs[front].valve.is_enabled, 'p' } } ),
         state_mark( {
             { physics.pantographAir.IsPressureLockActive(), '!' },
             { physics.pantographAir.IsPressureSwitchPrimed(), '*' } } ),
@@ -1044,21 +1045,21 @@ debug_panel::add_vehicle_devices( std::vector<text_line> &Output ) {
         std::string( isdieselenginepowered ? STR(" oil pressure: ") + to_string( physics.OilPump.pressure, 2 )  : "" ).c_str(),
         // power transfers
         // 3000v
-        physics.Couplers[ VehicleEnd::front ].power_high.voltage,
-        physics.Couplers[ VehicleEnd::front ].power_high.current,
-        std::string( physics.Couplers[ VehicleEnd::front ].power_high.is_local ? ":" : ":=" ).c_str(),
+        physics.Couplers[ front ].power_high.voltage,
+        physics.Couplers[ front ].power_high.current,
+        std::string( physics.Couplers[ front ].power_high.is_local ? ":" : ":=" ).c_str(),
         physics.EngineVoltage,
-        std::string( physics.Couplers[ VehicleEnd::rear ].power_high.is_local ? ":" : "=:" ).c_str(),
-        physics.Couplers[ VehicleEnd::rear ].power_high.voltage,
-        physics.Couplers[ VehicleEnd::rear ].power_high.current,
+        std::string( physics.Couplers[ rear ].power_high.is_local ? ":" : "=:" ).c_str(),
+        physics.Couplers[ rear ].power_high.voltage,
+        physics.Couplers[ rear ].power_high.current,
         // 110v
-        physics.Couplers[ VehicleEnd::front ].power_110v.voltage,
-        physics.Couplers[ VehicleEnd::front ].power_110v.current,
-        std::string( physics.Couplers[ VehicleEnd::front ].power_110v.is_local ? ":" : ":=" ).c_str(),
+        physics.Couplers[ front ].power_110v.voltage,
+        physics.Couplers[ front ].power_110v.current,
+        std::string( physics.Couplers[ front ].power_110v.is_local ? ":" : ":=" ).c_str(),
         physics.PowerCircuits[ 1 ].first,
-        std::string( physics.Couplers[ VehicleEnd::rear ].power_110v.is_local ? ":" : "=:" ).c_str(),
-        physics.Couplers[ VehicleEnd::rear ].power_110v.voltage,
-        physics.Couplers[ VehicleEnd::rear ].power_110v.current );
+        std::string( physics.Couplers[ rear ].power_110v.is_local ? ":" : "=:" ).c_str(),
+        physics.Couplers[ rear ].power_110v.voltage,
+        physics.Couplers[ rear ].power_110v.current );
 
     Output.emplace_back( m_buffer.data(), Global.UITextColor );
 }

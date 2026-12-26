@@ -817,7 +817,7 @@ void ui::semaphore_window::render_content()
 }
 
 // the button of a lamp of the signal, in the color it shines with: a click changes its state
-void ui::semaphore_window::render_lamp(TAnimModel &model, int const Lamp)
+void ui::semaphore_window::render_lamp(TAnimModel &model, int const Lamp) const
 {
 	auto state = model.LightGet(Lamp);
 	if (!state)
