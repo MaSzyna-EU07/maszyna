@@ -68,14 +68,14 @@ double GetRenderTime() {
 }
 
 double GetDeltaTime()
-{ // czas symulacji (stoi gdy pauza)
+{ // time of the simulation (stands still during a pause)
 	if (clocks().overridedelta != -1.0f)
 		return clocks().overridedelta;
     return clocks().delta;
 }
 
 double GetDeltaRenderTime()
-{ // czas renderowania (do poruszania się)
+{ // time of the rendering (for moving around)
     return clocks().renderdelta;
 }
 
@@ -154,7 +154,7 @@ void UpdateTimers(bool pause)
 			state.simulation += GetDeltaTime();
     }
     else
-        state.delta = 0.0; // wszystko stoi, bo czas nie płynie
+        state.delta = 0.0; // everything stands still, as the time doesn't pass
 
     oldCount = state.count;
     // Keep track of the time lapse and frame count
@@ -165,7 +165,7 @@ void UpdateTimers(bool pause)
 #elif _WIN32
     double fTime = ::GetTickCount() * 0.001f; // Get current time in seconds
 #endif
-    ++state.frames; // licznik ramek
+    ++state.frames; // counter of frames
     // update the frame rate once per second
     if (fTime - state.fpstime > 1.0f)
     {
