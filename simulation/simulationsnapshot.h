@@ -43,7 +43,9 @@ namespace simulation::snapshot {
 // version and older ones. a newer one holds a state this reader would leave out without a word, so it's refused; forced, it's
 // used for what is known, as unknown entries and keys are skipped.
 // 2: what the events changed of the models, and what they showed or hid
-inline constexpr int format_version{2};
+// 3: the weather changed since the start, the lights and the radio of the cab, the couplers broken
+// 4: the scenario with its trainsets
+inline constexpr int format_version{4};
 
 // writes a number so that reading it back gives the very same value
 std::string number_text(double Value);
@@ -150,6 +152,9 @@ bool accepted(document const &Document, bool Force);
 // returns: what went wrong, empty if nothing did
 std::string open_temporary(std::string const &File, std::ofstream &Output);
 std::string put_in_place(std::string const &File, std::ofstream &Output);
+// the entries of the file up to the one which makes it the types given, all of the file if some of them isn't in it: what a list of
+// snapshots shows is at the start of them (capture()), and the rest is long. an entry which can't be read ends it, told in problems
+document load_until(std::string const &File, std::span<std::string_view const> Types);
 // writes the text Writer gives to the file, whole or not at all: to "<file>.tmp" first, which takes the place of the
 // file only once it's all written. a write which fails leaves the file as it was, and no .tmp behind.
 // returns: what went wrong, empty if nothing did

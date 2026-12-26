@@ -125,8 +125,8 @@ void catenary_scene_file_layer( std::string const &File, std::size_t Layer );
 // jest zakładany. Apply == false: tylko liczy, co poszłoby. Ten sam plik albo zły numer - nic
 // plik, do którego edytor wstawia teraz nowe słupy (pokazuje go panel warstw); panel może poprosić o inny - edytor odbiera prośbę raz
 std::string const &catenary_scene_target();
-void catenary_scene_target( std::string const &File );
-void catenary_scene_target_request( std::string const &File );
+void catenary_scene_target( std::string_view File );
+void catenary_scene_target_request( std::string_view File );
 std::string catenary_scene_target_take();
 struct catenary_move_result {
     std::size_t suspensions { 0 };

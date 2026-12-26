@@ -403,7 +403,7 @@ class sky_occlusion
 	scene::basic_region const *m_region{nullptr};
 
 	// shared with the thread, under m_mutex
-	std::mutex m_mutex;
+	mutable std::mutex m_mutex;
 	std::condition_variable m_wake;
 	bool m_quit{false};
 	std::deque<raster_job> m_jobs;

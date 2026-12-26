@@ -36,20 +36,22 @@ inline constexpr std::uint32_t scenario_type{world_cache::four_cc('E', 'S', 'S',
 // the index of a scenario for the starters (world/scenarioindex.h), its fields with a layout version of their own
 inline constexpr std::uint32_t index_type{world_cache::four_cc('E', 'S', 'I', 'X')};
 // the versions of the package, after those of the text (3 and 4): 5, its first binary form, 6, which adds the instance records of
-// the prefabs to the files of its regions and the definitions of the prefabs (world/worldsourceprefab.h), and 7, which adds the
-// records of the statements (world/worldsourcerecord.h). a file is written in the first version which holds what it holds, so a
-// package without records is of version 5 or 6, byte for byte as before. a reader reads every version from 5 up to its own, and
-// refuses a newer one
+// the prefabs to the files of its regions and the definitions of the prefabs (world/worldsourceprefab.h), 7, which adds the records
+// of the statements (world/worldsourcerecord.h), and 8, a definition of a prefab whose body is records with slots, without the text
+// of its template. a file is written in the first version which holds what it holds, so a package without records is of version 5 or
+// 6, byte for byte as before. a reader reads every version from 5 up to its own, and refuses a newer one
 inline constexpr std::uint32_t first_version{5};
 inline constexpr std::uint32_t prefab_version{6};
 inline constexpr std::uint32_t record_version{7};
-inline constexpr std::uint32_t version{record_version};
+inline constexpr std::uint32_t prefab_record_version{8};
+inline constexpr std::uint32_t version{prefab_record_version};
 // the newest version this build writes a file of the kind (its four letters) in, where it holds what that version brought: a package,
-// a region, a stored scenario and a stored file (records) 7, a definition of a prefab 6, the others, which no version changed, 5
+// a region, a definition of a prefab, a stored scenario and a stored file 8 (typed values of instances, definitions and templates as
+// records with slots), the others, which no version changed, 5
 constexpr std::uint32_t NewestVersion(std::uint32_t const type) {
-	if (type == package_type || type == region_type || type == scenario_type || type == file_type)
-		return record_version;
-	return type == world_cache::four_cc('E', 'S', 'P', 'F') ? prefab_version : first_version;
+	if (type == package_type || type == region_type || type == scenario_type || type == file_type || type == world_cache::four_cc('E', 'S', 'P', 'F'))
+		return prefab_record_version;
+	return first_version;
 }
 inline constexpr std::size_t header_size{24};
 

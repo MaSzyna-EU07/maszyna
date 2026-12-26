@@ -219,9 +219,7 @@ bool coupled(TDynamicObject const *From, TDynamicObject const *To) {
 		auto const *vehicle{From};
 		auto side{start};
 		// going on away from the first vehicle: through the coupler opposite the one each was reached by
-		for (int step = 0; step < 1000; ++step) {
-			if (vehicle == nullptr)
-				break;
+		for (int step = 0; step < 1000 && vehicle != nullptr; ++step) {
 			auto const *physics{vehicle->physics};
 			auto const &neighbour{physics->Neighbours[side]};
 			if (physics->Couplers[side].CouplingFlag.Empty() || neighbour.vehicle == nullptr)
@@ -244,6 +242,13 @@ blackbox::vehicle_state state_of(TDynamicObject const &Vehicle, std::uint32_t co
 	state.speed_kmh = static_cast<float>(Vehicle.physics->V() * 3.6);
 	state.driving = driver_of(Vehicle);
 	return state;
+}
+
+// adds where the stop points among the events of an end of a track are and which way the trains they are for go
+void add_stop_points(TSegment const &segment, TTrack::event_sequence const &events, bool const forward, std::vector<std::pair<glm::dvec3, float>> &headings) {
+	for (auto const &[name, event] : events)
+		if (event != nullptr && event->input_command() == TCommandType::cm_PassengerStopPoint)
+			headings.emplace_back(event->input_location(), heading_along(segment, event->input_location(), forward));
 }
 
 } // namespace
@@ -347,9 +352,7 @@ std::vector<std::pair<glm::dvec3, float>> blackbox_recorder::stop_point_headings
 		if (track->Segment == nullptr || track->m_editorremoved)
 			continue;
 		for (auto const forward : {true, false})
-			for (auto const &[name, event] : (forward ? track->m_events2 : track->m_events1))
-				if (event != nullptr && event->input_command() == TCommandType::cm_PassengerStopPoint)
-					headings.emplace_back(event->input_location(), heading_along(*track->Segment, event->input_location(), forward));
+			add_stop_points(*track->Segment, forward ? track->m_events2 : track->m_events1, forward, headings);
 	}
 	return headings;
 }

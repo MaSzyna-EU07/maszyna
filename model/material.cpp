@@ -265,16 +265,14 @@ void opengl_material::default_param( std::string const &Name, gfx::shader_param_
 
 void opengl_material::check_texture( std::string const &Name, gfx::shader_texture_entry const &Entry ) {
 
-    if( ( textures[ Entry.id ] == null_handle ) && ( Entry.fallback != gfx::shader_texture_default::none ) ) {
-        // a texture the shader can do without: its unit shows a single texel, in the sets of the variants too
-        auto const fallback { default_texture( Entry.fallback ) };
-        if( fallback != null_handle ) {
-            textures[ Entry.id ] = fallback;
-            for( auto &variant : texture_variants ) {
-                if( variant[ Entry.id ] == null_handle ) { variant[ Entry.id ] = fallback; }
-            }
-            return;
+    // a texture the shader can do without: its unit shows a single texel, in the sets of the variants too
+    auto const replaced { ( textures[ Entry.id ] == null_handle ) && ( Entry.fallback != gfx::shader_texture_default::none ) };
+    if( texture_handle const fallback { replaced ? default_texture( Entry.fallback ) : null_handle }; fallback != null_handle ) {
+        textures[ Entry.id ] = fallback;
+        for( auto &variant : texture_variants ) {
+            if( variant[ Entry.id ] == null_handle ) { variant[ Entry.id ] = fallback; }
         }
+        return;
     }
     texture_handle handle = textures[Entry.id];
     // NOTE: texture validation at this stage relies on forced texture load behaviour during its create() call

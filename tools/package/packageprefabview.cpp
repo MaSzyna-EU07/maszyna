@@ -157,7 +157,7 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 	auto const &info{document.Prefabs().Template(entry.file)};
 	if (false == info.definition.has_value())
 		return;
-	m_instanceBody = world_source_prefab_records::MakeBody(*info.definition);
+	m_instanceBody = world_source_prefab_records::BodyOf(*info.definition);
 	static_cast<void>(ShowBody(*m_instanceBody));
 	if (m_values.size() < info.parameters.size())
 		m_values.resize(info.parameters.size());
@@ -292,7 +292,7 @@ void PrefabView::openTemplate(std::string file, Document const *document) {
 	if (m_template.empty() || document == nullptr)
 		return;
 	if (auto const &info{document->Prefabs().Template(m_template)}; info.definition.has_value()) {
-		m_originalBody = world_source_prefab_records::MakeBody(*info.definition);
+		m_originalBody = world_source_prefab_records::BodyOf(*info.definition);
 		// a template of ASCII takes the encoding of its package, as its runs do
 		m_cp1250 = ShowBody(m_originalBody) || document->TextIsCp1250(info.definition->bytes);
 		m_body = m_originalBody;

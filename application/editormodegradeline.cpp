@@ -91,12 +91,11 @@ void editor_mode::grade_lines_load()
 			std::string hand;
 			int number{0};
 			line >> keyword >> name >> number;
-			if (keyword == "gradeline" && false == line.fail())
-			{
-				state.grade_lines[name] = number;
-				if (line >> hand && hand == "hand")
-					state.grade_lines_hand.insert(name);
-			}
+			if (keyword != "gradeline" || line.fail())
+				continue;
+			state.grade_lines[name] = number;
+			if (line >> hand && hand == "hand")
+				state.grade_lines_hand.insert(name);
 		}
 }
 

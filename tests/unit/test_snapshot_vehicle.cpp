@@ -799,6 +799,38 @@ TEST_CASE("snapshot: a vehicle on the rails has no derailment in its entry")
 	CHECK(saved.has("derailmentdistance"));
 }
 
+TEST_CASE("snapshot: a broken coupler comes back broken, and can be repaired")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	// nothing broken: nothing of it in the entry
+	CHECK_FALSE(state_of(first.physics()).has("couplersbroken"));
+
+	first->damage_coupler(VehicleEnd::rear);
+	REQUIRE(first->Couplers[VehicleEnd::rear].broken);
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(snapshot::text_numbers(saved.text("couplersbroken")) == std::vector<double>{0.0, 1.0});
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK_FALSE(second->Couplers[VehicleEnd::front].broken);
+	CHECK(second->Couplers[VehicleEnd::rear].broken);
+	CHECK(second->DamageFlag.HasAll(VehicleDamage::coupling));
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	// the repair takes the damage off the vehicle
+	CHECK(second->repair_coupler(VehicleEnd::rear));
+	CHECK_FALSE(second->Couplers[VehicleEnd::rear].broken);
+	CHECK_FALSE(second->DamageFlag.HasAll(VehicleDamage::coupling));
+
+	// a list which isn't one of two couplers leaves them as they are
+	auto edited{saved};
+	edited.set("couplersbroken", "1");
+	vehicle third{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(third.physics(), edited);
+	CHECK_FALSE(third->Couplers[VehicleEnd::front].broken);
+	CHECK_FALSE(third->Couplers[VehicleEnd::rear].broken);
+}
+
 TEST_CASE("snapshot: the brakes a vehicle fell asleep with come back")
 {
 	vehicle first{definition::fiz("4e_v1/4e")};

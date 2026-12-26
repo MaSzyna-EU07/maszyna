@@ -337,8 +337,10 @@ TEST_CASE("uart: a pin no packet has isn't bound, and a command there isn't is n
 TEST_CASE("uart: a lever and a meter with no range set, and a value below the meter, give numbers in their ranges")
 {
 	auto configuration{someConfiguration()};
-	configuration.mainbrakemin = configuration.mainbrakemax = 0.f;
-	configuration.localbrakemin = configuration.localbrakemax = 100.f;
+	configuration.mainbrakemin = 0.f;
+	configuration.mainbrakemax = 0.f;
+	configuration.localbrakemin = 100.f;
+	configuration.localbrakemax = 100.f;
 	configuration.pipemax = 0.f;
 	Uart uart{configuration};
 	test::trainState().hv_current = {-310.f, 0.f, 0.f};

@@ -117,6 +117,7 @@ struct global_settings {
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
     // eu07 -model: the file of the model shown alone in the editor, whole, with / between the folders
     std::string model_view;
+    bool launcher_saved_games{ false }; // --saved-games: the launcher opens with the list of the saved games
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
     bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
@@ -156,7 +157,8 @@ struct global_settings {
         bool reuse_segments{ false };
         // --world-source-only: with --build-caches, the pass of a run with world.terrain which writes the packages of the source only
         bool world_source_only{ false };
-        // the command line of a run of --build-caches (after the program), which its pass writing the packages is started with
+        // the command line (after the program), which the pass of --build-caches writing the packages is started with, and the game which
+        // goes back to the list of the saved games
         std::vector<std::string> arguments;
     };
     test_settings test;
@@ -389,6 +391,7 @@ struct global_settings {
     int iHiddenEvents{ 1 }; // czy łączyć eventy z torami poprzez nazwę toru
     bool AITrainman{ true }; // virtual assistant performing consist coupling/decoupling and other maintenance tasks
     bool DriverFigureFollowsDirection{ true }; // driverfigure.followsdirection: the player's lowpoly driver figure in a single desk vehicle faces the selected direction, no: the occupied cab as before eu07/maszyna#535
+    bool AISignalScope{ true }; // ai.signalscope: the AI keeps to the speed of a signal written as a statement as far as its aspect says, no: as to any other signal
     bool AIBrakeSettingCw1{ true }; // ai.brakesetting.cw1: the AI wagon inspector sets the brakes (G/P/R/Mg) by the instruction Cw-1, no: as before eu07/maszyna#350
     // ui
     int PythonScreenUpdateRate{ 200 }; // delay between python-based screen updates, in milliseconds
@@ -534,6 +537,7 @@ struct global_settings {
     float fMouseYScale{ 0.2f };
     int iFeedbackMode{ 1 }; // tryb pracy informacji zwrotnej
     int iFeedbackPort{ 0 }; // dodatkowy adres dla informacji zwrotnych
+    int remoteTimetablePort{ 7424 }; // port of the timetable served to phones and tablets ("Phone / tablet" window); taken ones are skipped upwards
     bool InputGamepad{ true }; // whether gamepad support is enabled
     bool InputMouse{ true }; // whether control pick mode can be activated
     bool ConsistViews{ true }; // whether [Shift]+[F4] goes on to the orbit, shunting, coupling and trackside views of the train (eu07/maszyna#551)

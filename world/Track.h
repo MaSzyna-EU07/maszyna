@@ -30,9 +30,11 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackBlend.h"
 #include "world/TrackBuckle.h"
 #include "world/TrackUneven.h"
+#include "world/trackpassages.h"
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
+#include "world/roadturn.h"
 #include "world/switchfork.h"
 #include "world/switchspeed.h"
 
@@ -41,6 +43,10 @@ class basic_cell;
 }
 namespace bufferstop {
 struct installation;
+}
+namespace track_reading {
+struct Attribute;
+struct Statement;
 }
 
 enum TTrackType {
@@ -449,6 +455,8 @@ public:
     double VelocityGet() const;
     // the tightest radius of the curve of the track in the plan [m], as physics.trackcheck takes it; 0 for a straight one
     double TightestRadius() const;
+    // the way through crossroads by the segment of the number CrossSegment() gave, its sign the direction; none for a segment they don't have
+    road_turn::Way CrossingWay( int Route ) const;
     // the speed limit as the track keeps it, which VelocityGet() doesn't give for a damaged track, and setting it
     // past what VelocitySet() makes of it on a switch: for a simulation snapshot, which puts back what it read
     double velocity_limit() const {
@@ -467,6 +475,15 @@ public:
     void wheels_passed( double const Distance );
     // seconds since wheels last went over the place at Distance, negative when none did since the start
     double since_wheels( double const Distance ) const;
+    // what the passages left on the track, for a simulation snapshot
+    track_snow const &snow_passages() const {
+        return m_snow; }
+    void snow_passages( track_snow const &Snow ) {
+        m_snow = Snow; }
+    track_wheels const &wheel_passages() const {
+        return m_wheels; }
+    void wheel_passages( track_wheels const &Wheels ) {
+        m_wheels = Wheels; }
     // a switch has two paths, any other track the one
     int path_count() const;
     TSegment *path_segment( int const Path ) const;
@@ -556,25 +573,8 @@ private:
 // types
     using profiles_array = std::vector<gfx::vertex_array>;
     using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
-    // the snow on the track (snow_at()): the snow brought (snow_cover::brought()) when the track was last cleared all along, and
-    // when the passage going on cleared the stretch from..to of it; that passage goes on while vehicles keep going over it
-    struct snow_state {
-        double before { 0.0 };
-        double now { 0.0 };
-        double from { 1.0 };
-        double to { 0.0 };
-        double touched { -1.0e9 }; // s of the time of the simulation
-    };
-    snow_state m_snow;
-    // the wheels over the track (since_wheels()): when they last went all along it, and when the passage going on went over the
-    // stretch from..to of it, s of the time of the simulation (negative: never)
-    struct wheels_state {
-        double whole { -1.0 };
-        double from { 1.0 };
-        double to { 0.0 };
-        double touched { -1.0 };
-    };
-    wheels_state m_wheels;
+    track_snow m_snow;
+    track_wheels m_wheels;
 // methods
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
@@ -584,8 +584,30 @@ private:
     void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
+    // the parts of Load(): the kind of the track, its materials and its attributes by what they're of
+    void loadKind( track_reading::Statement const &statement );
+    void loadMaterials( track_reading::Statement const &statement );
+    void loadStraightVelocity( track_reading::Attribute const &attribute );
+    bool loadRunningAttribute( track_reading::Attribute const &attribute );
+    bool loadSwitchAttribute( track_reading::Attribute const &attribute ) const;
+    bool loadRailAttribute( track_reading::Attribute const &attribute );
+    bool loadMakeupAttribute( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
+    void loadBlend( track_reading::Attribute const &attribute );
+    void loadSleeperModel( track_reading::Attribute const &attribute );
+    void loadPieces( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
+    // init_segments() for a plain track or a turntable, and for a switch or a crossroads
+    void initPlainSegment();
+    void initSwitchSegments( bool const initial );
     // the keyword the track is written with, by its type and for a plain one by what runs on it
     char const *type_keyword() const;
+    // Switch() for a switch, for a turntable: State 0 locks it and joins the tracks it stands at, 1 releases it to turn
+    void throw_switch( int const Path, float const Speed, float const Delay );
+    void set_turntable( int const State );
+    // RaAnimate() for a switch and for a turntable, returns: whether the animation goes on
+    bool animate_switch();
+    bool animate_turntable();
+    // lays the blades of the switch again, where they moved over to
+    void relay_blades() const;
     // locates specified profile in the profile database, potentially loading it from a file
     static std::pair<std::string, int> fetch_track_rail_profile( std::string const &Profile );
     // loads content of specified file and converts it into a vertex array: the profile of the name: its text, or where that isn't there its file of the binary form (world/RailProfileFile.h)
@@ -701,6 +723,26 @@ private:
     int blade_side( int const Path ) const;
     material_handle shared_tread( int const Path, TTrack const &Other, int const Otherpath ) const;
     void loft_blade( int const Path, gfx::vertex_array const &Rail, gfx::vertex_array const &Blade, float const Texturelength, gfx::vertex_array &Vertices ) const;
+    // the meshes of create_geometry(), by what runs on the track and by their parts
+    struct GeometryJob;
+    struct RailJob;
+    void createTrackGeometry( GeometryJob const &job );
+    void keepRailLayout( track_rails::rail_layout const &layout );
+    void createBallastGeometry( GeometryJob const &job );
+    void createPlainRails( RailJob const &rails );
+    void createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices );
+    void createSwitchRails( RailJob const &rails );
+    void createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
+    void createWholeRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
+    void createJointRail( GeometryJob const &job, int const path, gfx::vertex_array const &rail, float const texturelength, gfx::vertex_array &vertices );
+    void loftStrip( GeometryJob const &job, gfx::vertex_array const &profile, float const texturelength, geometryhandle_sequence &geometry ) const;
+    void createRoadGeometry( GeometryJob const &job );
+    void createCrossroadsGeometry( GeometryJob const &job );
+    // points: where the edge of the surface goes on being written to, null where it's known
+    void createCrossroadsVerges( GeometryJob const &job, gfx::vertex_array const &road, glm::vec3 *&points );
+    void loftCrossroadsVerge( GeometryJob const &job, int const index, gfx::vertex_array const &profile, float const texturelength, glm::vec3 *&points );
+    void createCrossroadsSurface( GeometryJob const &job, glm::dvec3 const &oxz, double const sina0, double const cosa0, int const pointcount );
+    void createRiverGeometry( GeometryJob const &job );
 // members
     static profiles_array m_profiles; // shared database of path element profiles
     static profiles_map m_profilesmap;

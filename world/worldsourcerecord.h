@@ -83,6 +83,9 @@ struct Field {
 	Field const *members{nullptr};
 	std::size_t memberCount{0};
 	std::string_view help{};
+	// the layout of its type (Type::version) the field came in with: a record of an older layout doesn't hold it and is read without it
+	// (ReadValues()). a field added later is optional, so that such a record makes the statement it made before
+	std::uint32_t since{1};
 
 	std::span<Field const> Group() const { return {members, memberCount}; }
 };
@@ -187,6 +190,12 @@ constexpr Field Optional(Field made) {
 	made.optional = true;
 	return made;
 }
+// a field added in the layout of its type (Type::version) given (Field::since), optional
+constexpr Field Since(Field made, std::uint32_t const layout) {
+	made.since = layout;
+	made.optional = true;
+	return made;
+}
 constexpr Field Listed(Field made) {
 	made.list = true;
 	return made;
@@ -224,6 +233,9 @@ Value TextValue(std::string word);
 Value RealValue(double number);
 Value WholeValue(std::int64_t number);
 Value AbsentValue();
+// a number word as the game reads it into a double (Whole: into an integer), or a text of parameters of a template put together with
+// words (-(p6), its sentinels as a definition of a prefab is read into records) as that text, which is read once it is put together
+Value NumberValue(std::string_view word, bool whole = false);
 // a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
 // which the game reads in a way of its own (a stream, atof()) and the types leave as text, and for a number past the range of the doubles
 // or a denormal one (ReadReal())
@@ -234,6 +246,9 @@ std::span<Type const *const> Types();
 Type const *FindType(std::uint32_t tag);
 // the form of the record, nullptr if its type or form isn't known
 Form const *FormOf(Record const &record);
+// the values of the fields of a record of the layout given from their bytes (what Write() puts after the lead): a field of a later layout
+// (Field::since) isn't in the bytes and is left absent. false if the bytes don't hold the fields, or hold more
+bool ReadValues(std::string_view bytes, std::span<Field const> fields, std::uint32_t layout, std::vector<Value> &values);
 
 // the game's own reading of a statement of a type: reads one statement from the parser as the loader does, from its first word on;
 // false if it doesn't end where the statement ends (a value missing, the end word taken for it). set by the game and by the tools which
@@ -380,5 +395,8 @@ struct Census {
 	std::size_t replaced{0};
 };
 Census TakeCensus();
+// a census taken counted again, to that since: what is made apart (the templates, world_source_prefab_records::ToRecords()) is counted
+// apart without losing what was counted before
+void AddToCensus(Census const &taken);
 
 } // namespace world_source_record

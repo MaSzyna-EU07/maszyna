@@ -18616,6 +18616,9 @@ msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dł
 msgid "The server refuses the connection. Check that both games are of the same version."
 msgstr "Serwer odrzuca połączenie. Sprawdź, czy obie gry mają tę samą wersję."
 
+msgid "Catching up with the server"
+msgstr "Doganianie serwera"
+
 msgid "Weather physics"
 msgstr "Fizyka pogody"
 
@@ -27174,6 +27177,65 @@ msgstr "Problemy przy wczytywaniu (%zu)"
 msgid "The model %s couldn't be read"
 msgstr "Nie udało się wczytać modelu %s"
 
+# launcher: the list of the saved games
+
+msgid "Saved games"
+msgstr "Zapisane gry"
+
+msgid " in the game, saved "
+msgstr " w grze, zapisano "
+
+msgid "The scenery has changed since it was saved"
+msgstr "Sceneria zmieniła się od czasu zapisu"
+
+msgid "The files of this scenery aren't there"
+msgstr "Nie ma plików tej scenerii"
+
+msgid "There are no saved games yet. The keys Ctrl+Shift+F9 save the game while you drive."
+msgstr "Nie ma jeszcze zapisów. W czasie jazdy zapis robi się klawiszami Ctrl+Shift+F9."
+
+msgid "Scenario file"
+msgstr "Scenariusz"
+
+msgid "Vehicle of the player"
+msgstr "Pojazd gracza"
+
+msgid "Time in the game"
+msgstr "Godzina w grze"
+
+msgid "Time driven"
+msgstr "Czas jazdy"
+
+msgid "Saved on"
+msgstr "Zapisano"
+
+msgid "Delete the saved game?"
+msgstr "Usunąć zapis?"
+
+msgid "Only the file of this saved game is deleted. It can't be brought back."
+msgstr "Zostanie usunięty tylko plik tego zapisu. Nie da się go odzyskać."
+
+msgid "Delete the saved game"
+msgstr "Usuń zapis"
+
+msgid "The saved game can't be loaded"
+msgstr "Nie można wczytać zapisu"
+
+msgid "The scenery has changed since this game was saved, so it can't be loaded."
+msgstr "Sceneria zmieniła się od czasu tego zapisu i nie można go wczytać."
+
+msgid "Start the scenario from the beginning"
+msgstr "Zacznij scenariusz od początku"
+
+msgid "Back to the list"
+msgstr "Wróć do listy"
+
+msgid "This saved game can't be loaded. The file errors.txt tells why."
+msgstr "Tego zapisu nie można wczytać. Przyczyna jest w pliku errors.txt."
+
+msgid "This saved game can't be deleted. The file errors.txt tells why."
+msgstr "Tego zapisu nie można usunąć. Przyczyna jest w pliku errors.txt."
+
 # the Sound entry of the menu Windows
 
 msgid "Sound"
@@ -27203,6 +27265,11 @@ msgstr "Wróć do okna"
 msgid "Close the simulator"
 msgstr "Zamknij symulator"
 
+# the hints of the driver
+
+msgid "Release the brakes of the vehicles to push"
+msgstr "Odluźnij pojazdy, które mają być popychane"
+
 # the orders of the driver
 
 msgid "the engine plus the next vehicle"
@@ -27210,6 +27277,14 @@ msgid_plural "the engine plus %d next vehicles"
 msgstr[0] "pojazd prowadzący plus kolejny"
 msgstr[1] "pojazd prowadzący plus %d kolejne"
 msgstr[2] "pojazd prowadzący plus %d kolejnych"
+
+# a broken coupler in the driving aid and in the debug panel
+
+msgid "Repair coupler"
+msgstr "Napraw sprzęg"
+
+msgid "Coupler broken (repair it in the driving aid, F1)"
+msgstr "Sprzęg zerwany (napraw go w oknie Pomocnik, F1)"
 
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
@@ -28198,6 +28273,10 @@ msgstr "nie da się utworzyć folderu tymczasowego, potrzebnego do sprawdzenia, 
 msgctxt "eu07-package"
 msgid "the stored file isn't as the writer of this build writes it, so a save would change more than the edit"
 msgstr "ta wersja programu zapisuje ten plik inaczej, więc zapis zmieniłby więcej niż to, co poprawiasz"
+
+msgctxt "eu07-package"
+msgid "the stored file is a template whose definition can't be made without those of the templates it includes, which no record read names ({}), so a save couldn't write it as the compile did"
+msgstr "ten plik to szablon, którego definicji nie da się zbudować bez definicji szablonów, które dołącza, a nie wskazuje ich żaden wczytany rekord ({}), więc zapis nie zapisałby go tak jak kompilacja"
 
 msgctxt "eu07-package"
 msgid "a file of the binary form of a kind this tool doesn't show"

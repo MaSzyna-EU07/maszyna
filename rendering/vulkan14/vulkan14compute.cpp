@@ -317,43 +317,43 @@ void compute_kernel::destroy(VkDevice Device)
 	m_pipeline = VK_NULL_HANDLE;
 }
 
-void compute_kernel::bind(command_stream *Commands, descriptor const *Descriptors, void const *Constants, std::uint32_t const Size) const
+void compute_kernel::bind(command_stream *Commands, descriptor const *Descriptors, std::span<std::byte const> const Constants) const
 {
 	Commands->bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
 	if ((m_count > 0) && (Descriptors != nullptr))
 	{
 		m_set.push(Commands, m_layout, Descriptors);
 	}
-	if ((Size > 0) && (Constants != nullptr))
+	if (false == Constants.empty())
 	{
 		VkPushConstantsInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
 		info.layout = m_layout;
 		info.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 		info.offset = 0;
-		info.size = Size;
-		info.pValues = Constants;
+		info.size = static_cast<std::uint32_t>(Constants.size());
+		info.pValues = Constants.data();
 		Commands->push_constants2(&info);
 	}
 }
 
-void compute_kernel::dispatch(command_stream *Commands, descriptor const *Descriptors, void const *Constants, std::uint32_t const Size, std::uint32_t const X, std::uint32_t const Y, std::uint32_t const Z) const
+void compute_kernel::dispatch(command_stream *Commands, descriptor const *Descriptors, std::span<std::byte const> const Constants, std::uint32_t const X, std::uint32_t const Y, std::uint32_t const Z) const
 {
 	if ((m_pipeline == VK_NULL_HANDLE) || (X == 0) || (Y == 0) || (Z == 0))
 	{
 		return;
 	}
-	bind(Commands, Descriptors, Constants, Size);
+	bind(Commands, Descriptors, Constants);
 	Commands->dispatch(X, Y, Z);
 }
 
-void compute_kernel::dispatch_indirect(command_stream *Commands, descriptor const *Descriptors, void const *Constants, std::uint32_t const Size, VkBuffer Buffer, VkDeviceSize const Offset) const
+void compute_kernel::dispatch_indirect(command_stream *Commands, descriptor const *Descriptors, std::span<std::byte const> const Constants, VkBuffer Buffer, VkDeviceSize const Offset) const
 {
 	if (m_pipeline == VK_NULL_HANDLE)
 	{
 		return;
 	}
-	bind(Commands, Descriptors, Constants, Size);
+	bind(Commands, Descriptors, Constants);
 	Commands->dispatch_indirect(Buffer, Offset);
 }
 
@@ -383,12 +383,12 @@ void compute_barrier(command_stream *Commands)
 }
 
 // the buffer written with the commands of the frame, between its reads by the shaders of the frames before and after
-void update_buffer(command_stream *Commands, buffer const &Target, void const *Data, VkDeviceSize const Size, VkDeviceSize const Offset)
+void update_buffer(command_stream *Commands, buffer const &Target, std::span<std::byte const> const Data, VkDeviceSize const Offset)
 {
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT,
 	               VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 	// an update of a buffer runs in the stage of the clears, not in that of the copies
-	Commands->update_buffer(Target.handle(), Offset, Size, Data);
+	Commands->update_buffer(Target.handle(), Offset, Data);
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 }
 
@@ -440,7 +440,7 @@ void readback_ring::push(command_stream *Commands, std::uint32_t const Slot, std
 	slot.pending = true;
 }
 
-bool readback_ring::pop(std::uint64_t const Completed, void *Data, VkDeviceSize const Size)
+bool readback_ring::pop(std::uint64_t const Completed, std::span<std::byte> const Data)
 {
 	slot const *newest{nullptr};
 	for (auto const &slot : m_slots)
@@ -461,9 +461,9 @@ bool readback_ring::pop(std::uint64_t const Completed, void *Data, VkDeviceSize 
 			slot.pending = false;
 		}
 	}
-	auto const size{std::min(Size, m_size)};
+	auto const size{std::min<VkDeviceSize>(Data.size(), m_size)};
 	newest->data.invalidate(0, size);
-	std::memcpy(Data, newest->data.mapped(), static_cast<std::size_t>(size));
+	std::memcpy(Data.data(), newest->data.mapped(), static_cast<std::size_t>(size));
 	m_popped = newest->value;
 	m_poppedslot = static_cast<std::uint32_t>(newest - m_slots.data());
 	return true;

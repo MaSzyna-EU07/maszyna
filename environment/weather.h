@@ -154,6 +154,23 @@ std::vector<cloud_layer> clouds_from_overcast(float Overcast);
 float visibility_from_fog_range(float Fogend, float Overcast);
 float fog_range_from_visibility(float Visibility, float Overcast);
 
+// the clouds, the fog and the air of world_weather with the change they are in, for a simulation snapshot
+struct weather_progress
+{
+	bool described_clouds{false};
+	bool described_fog{false};
+	weather_conditions from; // what the change in progress started at
+	weather_conditions target;
+	double transition{0.0}; // length of the change in progress, seconds; 0: none
+	double transition_time{0.0}; // how far it got
+	bool live_applied{false}; // a report of the live weather was taken in
+	// where the wind carried the clouds and how long they changed their shapes, and the height they're counted from: these go on
+	// all the time, whatever the weather does
+	glm::dvec2 cloud_offset{0.0};
+	double time{0.0};
+	std::optional<float> ground;
+};
+
 // the weather of the simulation. the scenery may describe it (the weather section); otherwise, and whenever something sets the
 // old overcast and fog range (atmo, the sliders, the scripting interface, the setweather command of the network), the clouds and
 // the visibility are made from those. while the weather is described, the overcast and fog range are worked out from it, so the
@@ -173,6 +190,25 @@ class world_weather
 	void apply(weather_conditions const &Conditions, float const Transition, bool const Quiet = false);
 	// changes the weather after a report or a weather section text, as the scripting interface gives it. false when it says nothing
 	bool apply_text(std::string_view Text, float const Transition);
+
+	// what the weather left by the start of the simulation, or by now
+	struct kept
+	{
+		weather_progress sky;
+		snow_cover_state snow;
+		weather_physics::railhead rails;
+		water_ice::surfaces ice;
+	};
+	kept state() const;
+	// as init() left it: a simulation snapshot keeps what changed since
+	kept const &start_state() const
+	{
+		return m_start;
+	}
+	// puts back the clouds, the fog and the air of a snapshot, once the overcast, the fog range and the temperature of it are set
+	void restore(weather_progress const &Progress);
+	// puts back the ice on the water of a snapshot, once the date of it is set
+	void restore(water_ice::surfaces const &Ice);
 
 	// the weather as it is now (in the middle of a change, a mix of the old and the new one)
 	weather_conditions const &conditions() const
@@ -311,6 +347,7 @@ class world_weather
 	// the air temperature of the time of the day, where the weather gives its range, and the weather name after what falls now
 	void update_air();
 
+	kept m_start; // see start_state()
 	std::optional<weather_conditions> m_scenery; // read from the scenery
 	std::optional<float> m_elevation; // ground reference the scenery gives
 	weather_conditions m_from; // weather a change started at

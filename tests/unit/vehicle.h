@@ -7,6 +7,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -165,7 +166,7 @@ public:
 
 	// called after each finding of the neighbours, which it may change: stands in for the ends of vehicles off the track
 	// meeting where they are (TDynamicObject::update_neighbours() with physics.derailment new), not along the track
-	std::function<void()> neighbours_found;
+	void on_neighbours_found(std::function<void()> Change) { m_neighbours_found = std::move(Change); }
 
 private:
 	struct placement {
@@ -179,6 +180,7 @@ private:
 	void find_neighbours();
 
 	std::array<placement, 2> m_vehicles;
+	std::function<void()> m_neighbours_found;
 };
 
 } // namespace test

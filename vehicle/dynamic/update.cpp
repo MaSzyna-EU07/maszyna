@@ -765,6 +765,21 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
     }
 }
 
+namespace {
+
+// whether the pantograph of the given index has its strip at the wire
+bool touches_wire( TAnimPant const &pantograph, physics::Vehicle const &vehicle, int const index ) {
+
+    if( Global.bLiveTraction == false ) {
+        return pantograph.PantWys >= 1.2;
+    }
+    return pantograph.hvPowerWire != nullptr
+        && true == vehicle.pantographs[PantographEnd( index )].is_active
+        && pantograph.PantTraction - pantograph.PantWys < 0.01; // tolerancja niedolegania
+}
+
+} // namespace
+
 // the pantographs, or the valve gear of a steam engine, and the supply of a vehicle that fakes it
 void TDynamicObject::updateCurrentCollectors( double const dt1 )
 {
@@ -780,17 +795,8 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         auto activepantographs { 0 };
         for( int idx = 0; idx < iAnimType[ ANIM_PANTS ]; ++idx ) {
             auto const *pantograph { pants[ idx ].fParamPants };
-            if( Global.bLiveTraction == false ) {
-                if( pantograph->PantWys >= 1.2 ) {
-                    ++activepantographs;
-                }
-            }
-            else {
-                if( pantograph->hvPowerWire != nullptr
-                 && true == physics->pantographs[PantographEnd( idx )].is_active
-                 && pantograph->PantTraction - pantograph->PantWys < 0.01 ) { // tolerancja niedolegania
-                    ++activepantographs;
-                }
+            if( touches_wire( *pantograph, *physics, idx ) ) {
+                ++activepantographs;
             }
         }
         auto const fPantCurrent { fCurrent / std::max( 1, activepantographs ) };
@@ -1093,6 +1099,22 @@ bool TDynamicObject::pantographArmsDriven() const
         && ( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() );
 }
 
+namespace {
+
+// the sounds of the pantographs dropping in the half of the vehicle, chosen by the offset along the vehicle
+template <typename Sounds, typename Half>
+void play_pantograph_drops( Sounds &sounds, Half const inHalf ) {
+
+    for( auto &pantograph : sounds ) {
+        if( inHalf( pantograph.sPantDown.offset().z ) ) {
+            // limit to pantographs located in the given half of the vehicle
+            pantograph.sPantDown.play( sound_flags::exclusive );
+        }
+    }
+}
+
+} // namespace
+
 // the sound of the pantographs dropping, at the end whose pantograph went down
 void TDynamicObject::playPantographDropSounds()
 {
@@ -1105,12 +1127,7 @@ void TDynamicObject::playPantographDropSounds()
         }
         else {
             // pantograph dropping
-            for( auto &pantograph : m_pantographsounds ) {
-                if( pantograph.sPantDown.offset().z > 0 ) {
-                    // limit to pantographs located in the front half of the vehicle
-                    pantograph.sPantDown.play( sound_flags::exclusive );
-                }
-            }
+            play_pantograph_drops( m_pantographsounds, []( float const offset ) { return offset > 0; } );
         }
         m_pantographsoundstate[ front ] = physics->pantographs[ front ].is_active;
     }
@@ -1121,12 +1138,7 @@ void TDynamicObject::playPantographDropSounds()
         }
         else {
             // pantograph dropping
-            for( auto &pantograph : m_pantographsounds ) {
-                if( pantograph.sPantDown.offset().z < 0 ) {
-                    // limit to pantographs located in the front half of the vehicle
-                    pantograph.sPantDown.play( sound_flags::exclusive );
-                }
-            }
+            play_pantograph_drops( m_pantographsounds, []( float const offset ) { return offset < 0; } );
         }
         m_pantographsoundstate[ rear ] = physics->pantographs[ rear ].is_active;
     }

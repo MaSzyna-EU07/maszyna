@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorFormat.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <iterator>
 #include <map>
@@ -1753,7 +1754,7 @@ class node_layers::save_state::FileWriter
 	// without the copy nothing is replaced
 	bool backupGround()
 	{
-		auto const now{std::time(nullptr)};
+		auto const now{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())};
 		std::tm const local{local_tm(now)};
 		auto const stamp{std::format("{:04}{:02}{:02}-{:02}{:02}{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec)};
 		for (auto const output : written)

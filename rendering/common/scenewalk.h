@@ -45,6 +45,7 @@ class TSubModel;
 class TTraction;
 class TMemCell;
 struct material_data;
+struct catenary_solid;
 struct lighting_data;
 
 namespace gfx
@@ -169,7 +170,19 @@ class scene_walk
 	// the walk
 	void Render(scene::basic_region *Region);
 	void Render(section_sequence::iterator First, section_sequence::iterator Last);
+	// the large shapes of a section drawn, and its visible cells put in the queue
+	void renderSectionShapes(scene::basic_section const &Section);
+	void queueCells(scene::basic_section &Section);
 	void Render(cell_sequence::iterator First, cell_sequence::iterator Last);
+	// the parts of a cell: what lies in the banks of the section (the tracks alone with Tracksonly), then what has its own buffers: the
+	// opaque models and vehicles, what the reflections show of them, and the models as they're picked
+	void renderCellBanks(scene::basic_cell const &Cell, bool const Tracksonly);
+	void renderCellModels(scene::basic_cell const &Cell);
+	void renderCellVehicles(scene::basic_cell const &Cell);
+	void renderCellReflections(scene::basic_cell const &Cell);
+	void renderCellPicking(scene::basic_cell const &Cell);
+	// draws the instances gathered from the cells of the pass
+	void flushInstances();
 	void Render(scene::shape_node const &Shape, bool const Ignorerange);
 	// the far terrain (gfx.terrain.far, scene/farterrain.h) beyond the grid of the sections drawn within Range, seen by the side planes of
 	// the view, not cut off by its far plane
@@ -181,6 +194,8 @@ class scene_walk
 	std::optional<double> instanceSquareDistance(TAnimModel const &Instance) const;
 	bool instanceInRange(TAnimModel *Instance, double const distancesquared) const;
 	void drawInstanceModel(TAnimModel const *Instance, float const distancesquared);
+	// the place, the axes, the angles and the scale of the instance put on the matrix stack
+	void placeInstance(TAnimModel const &Instance) const;
 	// batched render path for many TAnimModel instances that share the same TModel3d.
 	// Caller guarantees every instance was instanceable when bucketed (no per-instance lights,
 	// no submodel animation, same replacable skins); the records of the instances tell which
@@ -204,6 +219,9 @@ class scene_walk
 	// adds the bucketed instances of a scene cell to the frame-level buckets drawn by Render_Instanced(),
 	// less the ones their records show to be out of sight in the current render pass
 	void Queue_Instances(scene::basic_cell const *Cell);
+	struct queue_limits;
+	void refreshBucketRecords(scene::basic_cell::instance_bucket_key const &Key, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin);
+	bool recordOutOfSight(scene::basic_cell::instance_record const &Record, scene::basic_cell::instance_bucket_cache const &Cache, queue_limits const &Limits) const;
 	// makes the records of the instances held by a bucket of a scene cell, with locations relative to Origin
 	void Update_Instance_Records(TModel3d const *Model, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin);
 	// the opaque instances of a scene cell which aren't drawn with the others of their model, made anew with the instance records
@@ -219,6 +237,11 @@ class scene_walk
 	// the sphere around the locations of the visible instances of a bucket, with a margin for the precision of the records
 	static scene::bounding_area Bucket_Area(scene::basic_cell::instance_bucket const &Bucket);
 	bool Render(TDynamicObject *Dynamic);
+	// the square of the distance the vehicle is drawn at in the pass, none past the range of the reflections; Originoffset: the vehicle
+	// from the camera. then its models in the colour passes and in the shadows
+	std::optional<float> vehicleSquareDistance(TDynamicObject const &Dynamic, glm::dvec3 const &Originoffset) const;
+	void renderVehicleColour(TDynamicObject *Dynamic, float const Squaredistance);
+	void renderVehicleShadow(TDynamicObject *Dynamic, float const Squaredistance);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	// the models of the vr backend (the controllers): placed around the head, in the axes of the camera rather than the world
@@ -233,6 +256,20 @@ class scene_walk
 	bool Lod_Fade(TSubModel const *Submodel);
 	lod_fade_walk m_lodfade;
 	void Render(TSubModel *Submodel);
+	// the matrix of the submodel put on the stack, returns whether an animation has a part in it
+	bool placeSubmodel(TSubModel *Submodel);
+	void bindSubmodelMaterial(TSubModel *Submodel);
+	// the draw of the submodel alone, without the ones under it: an opaque one in each of the passes, a translucent one, points of
+	// colour, a free spotlight with its glare and its point (Lightcenter: in the space of the camera, Pointlight: seen all around)
+	void drawOpaque(TSubModel *Submodel);
+	void drawOpaqueColour(TSubModel *Submodel);
+	void drawShadowCaster(TSubModel *Submodel);
+	void drawPickedControl(TSubModel *Submodel);
+	void drawStars(TSubModel *Submodel);
+	void drawTranslucent(TSubModel *Submodel);
+	void drawFreeSpotlight(TSubModel *Submodel);
+	void drawLightGlare(TSubModel *Submodel, glm::vec4 const &Lightcenter, bool const Pointlight);
+	void drawLightPoint(TSubModel *Submodel, glm::vec4 const &Lightcenter, bool const Pointlight);
 	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
 	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
 	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
@@ -269,8 +306,13 @@ class scene_walk
 	void Render(TMemCell *Memcell);
 	void Render_Alpha(scene::basic_region *Region);
 	void Render_Alpha(cell_sequence::reverse_iterator First, cell_sequence::reverse_iterator Last);
+	void renderCellTranslucentShapes(scene::basic_cell const &Cell);
+	void renderCellTranslucentNodes(scene::basic_cell const &Cell); // the models and vehicles
+	void renderCellWires(scene::basic_cell const &Cell);
 	void Render_Alpha(TAnimModel *Instance);
 	void Render_Alpha(TTraction *Traction);
+	// the wires, ropes and fittings of a span near the camera, drawn as solids
+	void drawSpanSolids(TTraction &Traction, catenary_solid const &Solid);
 	void Render_Alpha(scene::lines_node const &Lines);
 	bool Render_Alpha(TDynamicObject *Dynamic);
 	// the flashes of the arcs at the pantographs of a vehicle (physics.weather.arcs), where gfx::local_lights puts their light
