@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Train.h"
 #include "vehicle/horn.h"
+#include "vehicle/instrumentlight.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/genset.h"
 #include "vehicle/holdcoillever.h"
@@ -358,22 +359,6 @@ bool instrumentLightPower(TTrain const &train)
 	default:
 		return false;
 	}
-}
-
-// whether the lights of the instruments are switched on
-bool instrumentLightActive(TTrain const &train)
-{
-	auto const *occupied{train.Occupied()};
-	auto const type{train.InstrumentLightType};
-	if (type == 3)
-	{
-		return true; // TODO: link the light state with the state of the master key
-	}
-	if (type == 4)
-	{
-		return occupied->LitLights()[VehicleEnd::front] != 0 || occupied->LitLights()[VehicleEnd::rear] != 0;
-	}
-	return train.InstrumentLightActive;
 }
 
 #ifdef _WIN32
@@ -1589,7 +1574,7 @@ void TTrain::updateHeatingAndInstrumentLights()
 
 	// lights
 	auto const lightpower{instrumentLightPower(*this)};
-	InstrumentLightActive = instrumentLightActive(*this);
+	InstrumentLightActive = instrument_light::IsSwitchedOn(InstrumentLightType, *Occupied(), InstrumentLightActive);
 	btInstrumentLight.Turn(InstrumentLightActive && lightpower);
 	btDashboardLight.Turn(DashboardLightActive && lightpower);
 	btTimetableLight.Turn(TimetableLightActive && lightpower);
