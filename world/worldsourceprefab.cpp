@@ -352,6 +352,12 @@ struct noted_files {
 	std::map<std::string, std::vector<std::uint64_t>, std::less<>> definitions;
 	std::set<std::string, std::less<>> logged;
 };
+// the definitions Noted() gives alone on this thread (OnlyDefinitions), none for those noted
+std::map<std::string, std::uint64_t, std::less<>> const *&only_definitions() {
+	thread_local std::map<std::string, std::uint64_t, std::less<>> const *definitions{nullptr};
+	return definitions;
+}
+
 std::mutex &noted_lock() {
 	static std::mutex lock;
 	return lock;
@@ -779,7 +785,18 @@ void Forget() {
 	noted() = {};
 }
 
+OnlyDefinitions::OnlyDefinitions(std::map<std::string, std::uint64_t, std::less<>> definitions)
+    : m_definitions{std::move(definitions)}, m_before{std::exchange(only_definitions(), &m_definitions)} {}
+
+OnlyDefinitions::~OnlyDefinitions() {
+	only_definitions() = m_before;
+}
+
 std::optional<std::uint64_t> Noted(std::string const &file) {
+	if (auto const *const only{only_definitions()}; only != nullptr) {
+		auto const own{only->find(noted_name(file))};
+		return own == only->end() ? std::nullopt : std::optional{own->second};
+	}
 	std::scoped_lock const lock{noted_lock()};
 	auto const found{noted().definitions.find(noted_name(file))};
 	if (found == noted().definitions.end())

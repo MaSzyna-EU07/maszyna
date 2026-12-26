@@ -363,8 +363,11 @@ private:
 	void noteRepointed() const;
 	// the templates the definition open includes, whatever was opened and forgotten meanwhile: before one is made of its edit
 	void noteNested() const;
-	// the definitions the package names noted again, whatever was read since it was opened
-	void noteOwn() const;
+	// the definitions the package names, those its instances were pointed to among them, whatever was read since it was opened
+	std::map<std::string, std::uint64_t, std::less<>> ownDefinitions() const;
+	void keepDefinition(world_source_record::Piece const &piece);
+	// those of a package of version 6, which has instance records and no other ones: its runs are kept as texts
+	std::string readDefinitions();
 	std::filesystem::path fileBackup() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
@@ -487,7 +490,7 @@ private:
 	mutable std::optional<RecordIndex> m_records; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the instances of the templates of the runs as edited, made when asked after an edit
 	mutable std::optional<PrefabIndex> m_prefabs; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
-	// the definitions the instance records of the package named as it was opened, by their templates
+	// the definitions the instance records of the package named as it was opened, by the NotedName() of their templates
 	std::map<std::string, std::uint64_t, std::less<>> m_definitions;
 	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
 	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;

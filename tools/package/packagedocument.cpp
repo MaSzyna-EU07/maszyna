@@ -760,6 +760,13 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 		return {};
 	}
 	groupRegions(folder);
+	if (m_packageFile.version >= static_cast<int>(world_source_binary::prefab_version) && false == HoldsRecords()) {
+		if (auto const failure{readDefinitions()}; false == failure.empty()) {
+			m_problem = std::format("the package can't be read whole: {}", failure);
+			m_readOnly = m_problem;
+			return {};
+		}
+	}
 	auto const selectedName{selected.empty() ? std::string{} : std::format("{}/{}", PathText(selected.parent_path().filename()), PathText(selected.filename()))};
 	for (std::size_t region = 0; region < m_regions.size(); ++region) {
 		if (m_regions[region].name == selectedName) {
@@ -929,7 +936,7 @@ std::string Document::Edit(Node const &node, std::string_view const text) {
 	m_refusedEdits.erase({node.type, node.index});
 	if (node.type == NodeType::run) {
 		if (HoldsRecords()) {
-			noteOwn();
+			world_source_prefab::OnlyDefinitions const own{ownDefinitions()};
 			setPieces(node.index, piecesOf(bytes, m_package.runs[node.index].layer));
 		}
 		else
@@ -1052,11 +1059,25 @@ std::string Document::StoredRegion(std::size_t const region, world_source::Store
 	return world_source::ReadStoredRegion(bytes, result);
 }
 
+void Document::keepDefinition(world_source_record::Piece const &piece) {
+	if (piece.instance.has_value())
+		m_definitions.try_emplace(world_source_prefab::NotedName(piece.instance->file), piece.instance->definition);
+}
+
+std::string Document::readDefinitions() {
+	for (std::size_t region = 0; region < m_regions.size(); ++region) {
+		world_source::StoredRegion stored;
+		if (auto const failure{StoredRegion(region, stored)}; false == failure.empty())
+			return failure;
+		for (auto const &run : stored.runs)
+			std::ranges::for_each(run.pieces, [this](auto const &piece) { keepDefinition(piece.piece); });
+	}
+	return {};
+}
+
 void Document::takePieces(world_source::StoredRunPieces &run, std::vector<world_source_record::Piece> &pieces) {
 	for (auto &piece : run.pieces) {
-		// the definition it names, of those noteOwn() notes
-		if (piece.piece.instance.has_value())
-			m_definitions.try_emplace(piece.piece.instance->file, piece.piece.instance->definition);
+		keepDefinition(piece.piece);
 		// a text which holds statements of types of records, of an earlier version or an older build: as the save writes it
 		if (piece.piece.record.has_value() || piece.piece.instance.has_value() || false == GameReads(piece.piece.text)) {
 			pieces.push_back(std::move(piece.piece));
@@ -1176,31 +1197,15 @@ void Document::noteNested() const {
 		world_source_prefab::Note(nested.file, nested.definition);
 }
 
-void Document::noteOwn() const {
-	// noted still, and first: left as they are, as a thread of the window reading other packages would note its own in between
-	auto const noted{[](std::pair<std::string const, std::uint64_t> const &each) { return world_source_prefab::Noted(each.first) == each.second; }};
-	if (std::ranges::all_of(m_definitions, noted) && std::ranges::all_of(m_repointed, [](auto const &each) { return world_source_prefab::Noted(each.first).has_value(); }))
-		return;
-	world_source_prefab::Forget();
-	for (auto const &[file, definition] : m_definitions)
-		world_source_prefab::Note(file, definition);
-	noteRepointed();
+std::map<std::string, std::uint64_t, std::less<>> Document::ownDefinitions() const {
+	auto definitions{m_definitions};
+	for (auto const &[file, definition] : m_repointed)
+		definitions.try_emplace(world_source_prefab::NotedName(file), definition);
+	return definitions;
 }
 
 std::string Document::StoreDefinition(world_source_prefab_records::Body const &body, std::uint64_t &name) const {
-	// those of other packages gone too, which noteOwn() leaves where this one's are noted first
-	if (HoldsRecords()) {
-		world_source_prefab::Forget();
-		noteOwn();
-	}
-	else if (m_kind == FileKind::package) {
-		// one of an older version keeps no records whose definitions could be kept: read again
-		world_source_prefab::Forget();
-		world_source::package read;
-		if (auto const failure{world_source::ReadPackage(native(m_folder), read)}; false == failure.empty())
-			return std::format("the package can't be read again before the save: {}", failure);
-		noteRepointed();
-	}
+	world_source_prefab::OnlyDefinitions const own{ownDefinitions()};
 	return package_tool::StoreDefinition(SceneryFolder(), body, name);
 }
 

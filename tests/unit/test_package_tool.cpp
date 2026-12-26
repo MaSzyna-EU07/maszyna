@@ -379,6 +379,11 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	editAndSave("// after a file naming another definition\n");
 	CHECK(definitionNamed() == maker("tpl/pole.inc"));
 	CHECK(document.Count().instances == 1);
+	// noted beside its own, as by a thread reading other packages: an include of a template this package doesn't name takes none of them
+	world_source_prefab::Note("tpl/other.inc", 0x1234);
+	editAndSave("include tpl/other.inc o end\n");
+	CHECK(definitionNamed() == maker("tpl/pole.inc"));
+	CHECK(document.Count().instances == 1);
 	package_tool::Document alone;
 	REQUIRE(alone.Open(regionFile) == "");
 	CHECK(alone.Cat().find(directive) != std::string::npos);

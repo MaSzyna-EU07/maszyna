@@ -395,7 +395,16 @@ TEST_CASE("an edited definition of a template is stored under its own name, and 
 	// by what is noted now it would be taken
 	REQUIRE(package_tool::StoreDefinition(scenery, including("include tpl/other.inc other_y end\n"), nested) == "");
 	CHECK(document.StoreDefinition(including("include tpl/other.inc other_y end\n"), nested) == refused);
-	CHECK(document.StoreDefinition(including("include tpl/cell.inc cell_z hello end\n"), nested) == "");
+	// by its own definitions, not by forgetting the others: a thread reading packages may note them at any moment of the save
+	CHECK(world_source_prefab::Noted("tpl/other.inc") == 0x1234);
+	world_source_prefab::Forget();
+	world_source_prefab::Note("tpl/cell.inc", 0x5678);
+	REQUIRE(document.StoreDefinition(including("include tpl/cell.inc cell_z hello end\n"), nested) == "");
+	std::ifstream nestedInput{fs::path{world_source_prefab::StoreName((scenery / "").generic_string(), nested)}, std::ios::binary};
+	std::string const nestedPacked{std::istreambuf_iterator<char>{nestedInput}, std::istreambuf_iterator<char>{}};
+	REQUIRE(world_source_prefab::Unpack(nestedPacked, nested, stored) == "");
+	REQUIRE(stored.nested.size() == 1);
+	CHECK(stored.nested.front().definition == info.name);
 
 	REQUIRE(document.RepointInstance(1, name) == "");
 	// the save reads the package again first (forgetting what was noted): the definition pointed to stays named
