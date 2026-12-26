@@ -343,7 +343,7 @@ keyboard_input::key( int const Key, int const Action ) {
     // store key state
     input::keys[ Key ] = static_cast<char>( Action );
 
-    if( true == is_movement_key( Key ) ) {
+    if( true == movement_key( Key, Action ) ) {
         // if the received key was one of movement keys, it's been handled and we don't need to bother further
         return true;
     }
@@ -393,17 +393,14 @@ keyboard_input::bind() {
         m_bindings[ std::get<int>(setupbinding) ] = setupcommand;
     }
 
-    // cache movement key bindings. the camera is moved by the state of the bare keys (poll()), Shift and Ctrl change its speed: the
-    // modifiers a movement was bound with aren't part of its key
-    auto const movementkey { [ this ]( user_command const Command ) {
-        auto const key { binding( Command ) };
-        return key == -1 ? -1 : key & ~( keymodifier::shift | keymodifier::control ); } };
-    m_bindingscache.forward = movementkey( moveforward );
-    m_bindingscache.back = movementkey( moveback );
-    m_bindingscache.left = movementkey( moveleft );
-    m_bindingscache.right = movementkey( moveright );
-    m_bindingscache.up = movementkey( moveup );
-    m_bindingscache.down = movementkey( movedown );
+    // cache movement key bindings
+    m_bindingscache.forward = binding( moveforward );
+    m_bindingscache.back = binding( moveback );
+    m_bindingscache.left = binding( moveleft );
+    m_bindingscache.right = binding( moveright );
+    m_bindingscache.up = binding( moveup );
+    m_bindingscache.down = binding( movedown );
+    m_movementsheld.clear();
 }
 
 int
@@ -417,20 +414,66 @@ keyboard_input::binding( user_command const Command ) const {
     return -1;
 }
 
+int
+keyboard_input::movement_binding( int const Key ) const {
+
+    auto const ismovement { [ this ]( int const Binding ) {
+        return Binding == m_bindingscache.forward || Binding == m_bindingscache.back || Binding == m_bindingscache.left || Binding == m_bindingscache.right || Binding == m_bindingscache.up || Binding == m_bindingscache.down; } };
+
+    auto const modified {
+        Key
+        | ( input::key_shift ? keymodifier::shift : 0 )
+        | ( input::key_ctrl ? keymodifier::control : 0 ) };
+    if( ismovement( modified ) ) { return modified; }
+    // a command of its own bound with these modifiers doesn't take the key away from the movement bound without any
+    return ismovement( Key ) ? Key : -1;
+}
+
 bool
-keyboard_input::is_movement_key( int const Key ) const {
+keyboard_input::movement_key( int const Key, int const Action ) {
 
-    bool const ismovementkey =
-        Key == m_bindingscache.forward || Key == m_bindingscache.back || Key == m_bindingscache.left || Key == m_bindingscache.right || Key == m_bindingscache.up || Key == m_bindingscache.down;
+    if( Action == GLFW_PRESS ) {
+        // a new press, also of a key whose release never came
+        m_movementsheld.erase( Key );
+    }
+    else if( auto const held { m_movementsheld.find( Key ) }; held != m_movementsheld.end() ) {
+        // until it's let go it stays the movement it was pressed as, whatever happens to the modifiers meanwhile
+        if( Action == GLFW_RELEASE ) {
+            m_movementsheld.erase( held );
+        }
+        return true;
+    }
+    else if( m_modsforkeys.contains( Key ) ) {
+        // pressed as a command already: it stays one
+        return false;
+    }
+    auto const binding { movement_binding( Key ) };
+    if( binding == -1 ) { return false; }
+    if( Action != GLFW_RELEASE ) {
+        m_movementsheld[ Key ] = binding;
+    }
+    return true;
+}
 
-    return ismovementkey;
+bool
+keyboard_input::is_movement_held( int const Binding ) const {
+    // a movement left without a key has -1 here, one bound to none has 0
+    if( Binding <= 0 ) { return false; }
+
+    auto const key { Binding & ~( keymodifier::shift | keymodifier::control ) };
+    if( input::keys[ key ] == GLFW_RELEASE ) { return false; }
+
+    if( auto const held { m_movementsheld.find( key ) }; held != m_movementsheld.end() ) {
+        return held->second == Binding;
+    }
+    // held since before this keyboard was in use
+    return key == Binding && false == m_modsforkeys.contains( key );
 }
 
 void
 keyboard_input::poll() {
 
-    // a movement left without a key has -1 here
-    auto const isheld { []( int const Key ) { return Key > 0 && input::keys[ Key ] != GLFW_RELEASE; } };
+    auto const isheld { [ this ]( int const Binding ) { return is_movement_held( Binding ); } };
 
     glm::vec2 const movementhorizontal {
         // x-axis
