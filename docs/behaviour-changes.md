@@ -448,6 +448,10 @@ existing data.
   the diagnostic channel know, and only the error log told of it. `none` isn't among them any more, because it is no
   command. Notices: authors of screens.
   Needs: nothing.
+- **The mode buttons of a gamepad choose the mode of their number.** `button4 mode 1` in `eu07_input-gamepad.ini` chose
+  mode 4, the number of the button, so a mode could only sit on the button of its own number. Notices: a file written around
+  it, with the axes given the number of the button. A mode button let go before the stick also lets go of the horn or of the
+  brake the stick held, which went on.
 
 ## Physics and scenery
 

@@ -101,6 +101,9 @@ protected:
         yield_default( user_command const Command );
     void
         bind();
+    // the camera is moved by the movement of the Binding: its key is held, and was pressed with the modifiers it's bound with
+    bool
+        is_movement_held( int const Binding ) const;
 
 // members
 	bindingsetup_sequence m_bindingsetups;
@@ -122,8 +125,13 @@ private:
     };
 
 // methods
+    // the movement the key pressed with the modifiers held stands for, as it's bound: the one bound with these modifiers, else the
+    // one bound without any, which Shift and Ctrl only make faster. returns: -1 if there's none
+    int
+        movement_binding( int const Key ) const;
+    // a movement key is taken before the commands. returns: false if it isn't one, with the modifiers held
     bool
-        is_movement_key( int const Key ) const;
+        movement_key( int const Key, int const Action );
 
 // members
     user_command m_command { user_command::none }; // last, if any, issued command
@@ -131,6 +139,7 @@ private:
     std::unordered_map<int, int> m_modsforkeys; // modifiers that were used with the active keys
     [[no_unique_address]] command_relay m_relay;
     bindings_cache m_bindingscache;
+    std::unordered_map<int, int> m_movementsheld; // the keys pressed as a movement, with the binding of each until it's let go
     glm::vec2 m_movementhorizontal { 0.f };
     float m_movementvertical { 0.f };
 };

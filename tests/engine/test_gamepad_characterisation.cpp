@@ -280,6 +280,34 @@ TEST_CASE("gamepad: what a gamepad plugged in in place of the first one lacks is
 	CHECK_FALSE(contains(pressed, "sandboxactivate"));
 }
 
+TEST_CASE("gamepad: a mode button let go before the stick lets go of what the stick held")
+{
+	Gamepad pad{"axis0 value movehorizontal x mode0 3state hornhighactivate hornlowactivate\nbutton0 mode 0\n"};
+	test::clock().frame = 0.2;
+	test::joystick().buttons[0] = GLFW_PRESS;
+	test::joystick().axes[0] = -1.f;
+	auto const held{pad.poll("the horn")};
+	CAPTURE(held);
+	CHECK(contains(held, "hornlowactivate 0 0 action 1"));
+	test::joystick().buttons[0] = GLFW_RELEASE;
+	auto const letGo{pad.poll("the mode let go")};
+	CAPTURE(letGo);
+	CHECK(contains(letGo, "hornlowactivate 0 0 action 0"));
+	CHECK_FALSE(contains(letGo, "hornhighactivate"));
+}
+
+TEST_CASE("gamepad: a button chooses the mode of its number in the settings")
+{
+	Gamepad pad{"axis0 value movehorizontal x mode1 3state trainbrakeincrease trainbrakedecrease mode4 3state sandboxactivate none\nbutton4 mode 1\n"};
+	test::clock().frame = 0.2;
+	test::joystick().buttons[4] = GLFW_PRESS;
+	test::joystick().axes[0] = 1.f;
+	auto const held{pad.poll("button 4")};
+	CAPTURE(held);
+	CHECK(contains(held, "trainbrakeincrease 0 0 action 1"));
+	CHECK_FALSE(contains(held, "sandboxactivate"));
+}
+
 TEST_CASE("gamepad: settings put together at random")
 {
 	std::mt19937 random{20261222}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret

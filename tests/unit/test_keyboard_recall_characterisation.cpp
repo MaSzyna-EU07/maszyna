@@ -55,6 +55,21 @@ class RecallKeyboard : public driverkeyboard_input
 	}
 };
 
+// the keyboard with its bindings in use, as the driver mode has it
+class BoundKeyboard : public driverkeyboard_input
+{
+  public:
+	explicit BoundKeyboard(std::string const &path)
+	{
+		default_bindings();
+		recall_bindings(path);
+		bind();
+	}
+
+	// the camera is moved by the movement
+	bool moves(user_command const Movement) const { return is_movement_held(binding(Movement)); }
+};
+
 struct ScratchFile
 {
 	explicit ScratchFile(std::string_view const name) : path(test::scratch_path(name))
@@ -194,4 +209,59 @@ TEST_CASE("keyboard bindings: files drawn from the words of an entry are read as
 	}
 	CHECK(refused == 0);
 	CHECK(hash == 17235684289747150433ULL);
+}
+
+TEST_CASE("keyboard: a movement bound with a modifier leaves the key to the other commands of it")
+{
+	using enum user_command;
+	ScratchFile const file{"keyboard_movement_modifier.ini"};
+	file.write("moveforward shift w\nwaterpumptoggle w\nwaterpumpbreakertoggle ctrl w\n");
+	BoundKeyboard keyboard{file.path.string()};
+
+	keyboard.key(GLFW_KEY_W, GLFW_PRESS);
+	CHECK(keyboard.command() == waterpumptoggle);
+	CHECK_FALSE(keyboard.moves(moveforward));
+	keyboard.key(GLFW_KEY_W, GLFW_RELEASE);
+
+	keyboard.key(GLFW_KEY_LEFT_CONTROL, GLFW_PRESS);
+	keyboard.key(GLFW_KEY_W, GLFW_PRESS);
+	CHECK(keyboard.command() == waterpumpbreakertoggle);
+	CHECK_FALSE(keyboard.moves(moveforward));
+	keyboard.key(GLFW_KEY_W, GLFW_RELEASE);
+	keyboard.key(GLFW_KEY_LEFT_CONTROL, GLFW_RELEASE);
+
+	keyboard.key(GLFW_KEY_LEFT_SHIFT, GLFW_PRESS);
+	CHECK(keyboard.key(GLFW_KEY_W, GLFW_PRESS));
+	CHECK(keyboard.command() == none);
+	CHECK(keyboard.moves(moveforward));
+	// held on without Shift it stays the movement
+	keyboard.key(GLFW_KEY_LEFT_SHIFT, GLFW_RELEASE);
+	CHECK(keyboard.key(GLFW_KEY_W, GLFW_REPEAT));
+	CHECK(keyboard.command() == none);
+	CHECK(keyboard.moves(moveforward));
+	CHECK(keyboard.key(GLFW_KEY_W, GLFW_RELEASE));
+	CHECK_FALSE(keyboard.moves(moveforward));
+}
+
+TEST_CASE("keyboard: a movement bound without a modifier works with Shift and Ctrl held as well")
+{
+	using enum user_command;
+	ScratchFile const file{"keyboard_movement_bare.ini"};
+	file.write("moveforward w\nmoveback shift w\n");
+	BoundKeyboard keyboard{file.path.string()};
+
+	keyboard.key(GLFW_KEY_LEFT_CONTROL, GLFW_PRESS);
+	CHECK(keyboard.key(GLFW_KEY_W, GLFW_PRESS));
+	CHECK(keyboard.moves(moveforward));
+	CHECK_FALSE(keyboard.moves(moveback));
+	keyboard.key(GLFW_KEY_W, GLFW_RELEASE);
+	keyboard.key(GLFW_KEY_LEFT_CONTROL, GLFW_RELEASE);
+
+	// unless another movement is bound with them
+	keyboard.key(GLFW_KEY_LEFT_SHIFT, GLFW_PRESS);
+	CHECK(keyboard.key(GLFW_KEY_W, GLFW_PRESS));
+	CHECK(keyboard.moves(moveback));
+	CHECK_FALSE(keyboard.moves(moveforward));
+	keyboard.key(GLFW_KEY_W, GLFW_RELEASE);
+	keyboard.key(GLFW_KEY_LEFT_SHIFT, GLFW_RELEASE);
 }
