@@ -178,6 +178,24 @@ TEST_CASE( "weather: parse_metar reads generated reports as it did" ) {
     CHECK( hash == 52668170486986410ULL );
 }
 
+TEST_CASE( "weather: the hail of a report doesn't make a storm a snowfall" ) {
+    auto const falling = []( std::string const &Report ) {
+        weather_conditions now;
+        CAPTURE( Report );
+        REQUIRE( parse_metar( Report, now ) );
+        CHECK( now.precipitation_intensity > 0.f );
+        return now.precipitation;
+    };
+    CHECK( falling( "24015KT 3000 +TSRAGR BKN030CB 24/18" ) == precipitation_type::rain );
+    CHECK( falling( "24015KT 3000 TSGRRA BKN030CB 24/18" ) == precipitation_type::rain );
+    CHECK( falling( "24015KT 3000 SHGS RA BKN030CB 12/08" ) == precipitation_type::rain );
+    // alone: by the temperature
+    CHECK( falling( "24015KT 3000 TSGR BKN030CB 24/18" ) == precipitation_type::automatic );
+    CHECK( falling( "24015KT 3000 PL BKN030 M02/M03" ) == precipitation_type::automatic );
+    CHECK( falling( "24015KT 3000 SNPL BKN030 M02/M03" ) == precipitation_type::snow );
+    CHECK( falling( "24015KT 3000 GSSN BKN030 M02/M03" ) == precipitation_type::snow );
+}
+
 TEST_CASE( "weather: a text of a weather section or a report is applied as it was" ) {
     std::mt19937 generator { 20261220u }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
     auto const pick = [ &generator ]( std::size_t const Bound ) { return static_cast<std::size_t>( generator() % static_cast<unsigned>( Bound ) ); };
