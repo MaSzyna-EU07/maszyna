@@ -961,6 +961,9 @@ TController::UpdateChangeDirection() {
         // which would normally overwrite the old limit, so we reset signal value manually here
         VelSignal = -1;
         VelSignalNext = -1;
+        // the same with the vehicle ahead: until the next scan it is the one now left behind, and with it for an obstacle
+        // the driver would take the new way for closed, too, and turn back at once (check_route_behind())
+        Obstacle = neighbour_data();
         PrepareEngine();
         JumpToNextOrder(); // następnie robimy, co jest do zrobienia (Shunt albo Obey_train)
         if( OrderCurrentGet() & (shunt | looseShunt | connect) && false == drivingFlags.stopHere ) {

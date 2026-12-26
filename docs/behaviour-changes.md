@@ -143,6 +143,12 @@ existing data.
   stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
   at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,
   or a signal ahead lets it go. Notices: scripts; an event of a scenery never sends `ShuntVelocity`. Needs: nothing.
+- **A shunting driver whom the signal ahead lets go doesn't turn round for one behind them** (#1336). With a farther
+  signal at stop, the AI took its way ahead for closed and turned to a signal behind it which let it go; there it found
+  the same the other way, and turned there and back every 4 s for good, e.g. told to couple to vehicles past a shunting
+  signal. It now goes on up to that farther signal. Where vehicles just past the signal ahead leave it no way to go, it
+  turns round as before, and no longer turns back at once for the vehicles now behind it. Notices: engines shunting
+  between two signals which both let them go. Needs: nothing.
 - **The AI's wagon inspector sets G/P/R by Cw-1 par. 18-19 and cuts out the brake of wagons without G in a G train**
   (#282 and its review commits). A cut-out skipped on the run is done once the train stands. `ai.brakesetting.cw1 no`
   in eu07.ini restores the earlier behaviour (default yes). Notices: another brake setting of formed freight and
