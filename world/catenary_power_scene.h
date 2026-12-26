@@ -7,16 +7,16 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Sieć trakcyjna: przęsła nowej sieci (łańcuchy, TTraction z m_catenary) i zasilacze scenerii jako obwód prądu stałego
-// (world/catenary_power.h). Stara sieć (node traction poza łańcuchem) liczy się dalej po staremu.
-// Zasady przyłączenia (etap B planu, tests/catenary/ZASILANIE.md):
-// - przęsła połączone końcami (hvNext) to jeden węzeł, jeśli mają ten sam zasilacz albo jedno z nich ma nazwę sekcji (kabina
-//   sekcyjna, wpis "section") - jak w starej sieci; różne zasilacze = przerwa (izolator sekcyjny, izolowane przęsło naprężenia);
-// - przęsła bieżni wspólnej (przęsło naprężenia) z tym samym zasilaczem połączone końcami leżącymi obok siebie (łączniki 0640);
-// - zasilacz przyłączony kablem do najbliższego końca przęsła ze swoją nazwą w każdej części sieci, kabina sekcyjna (wpis
-//   "section") to szyna zbiorcza bez źródła, przyłączona tak samo - łączy sieci obu torów;
-// - części sieci bez żadnego zasilacza zostają po staremu (napięcie z wpisu przęsła), żeby nie wyłączyć prądu w sceneriach,
-//   w których nazwa zasilacza nie ma swojego wpisu.
+// Catenary: the spans of the new catenary (chains, TTraction with m_catenary) and the power supplies of the scenery as a direct current circuit
+// (world/catenary_power.h). The old catenary (node traction outside a chain) is still computed in the old way.
+// Rules of the connections (stage B of the plan, tests/catenary/ZASILANIE.md):
+// - spans joined by their ends (hvNext) are a single node if they have the same power supply or one of them has the name of a section (section
+// cabin, entry "section") - as in the old catenary; different power supplies = a gap (section insulator, insulated overlap);
+// - spans of a common running (overlap) with the same power supply are joined by those of their ends which lie next to each other (links 0640);
+// - a power supply is connected with a cable to the nearest end of a span with its name in each part of the catenary, a section cabin (entry
+// "section") is a busbar without a source, connected in the same way - it joins the catenaries of both tracks;
+// - parts of the catenary without any power supply remain in the old way (the voltage of the entry of the span), so that the current isn't turned off in sceneries
+// where the name of a power supply has no entry.
 #pragma once
 
 #include <string>
@@ -24,43 +24,43 @@ http://mozilla.org/MPL/2.0/.
 
 class TTraction;
 
-// coś się zmieniło w sieci albo w zasilaczach: obwód do przebudowania przed następnym krokiem
+// something changed in the catenary or in the power supplies: the circuit has to be rebuilt before the next step
 void catenary_power_changed();
-// krok obwodu: rozwiązanie z poborem pojazdów zgłoszonym od poprzedniego kroku, wyłączniki szybkie
+// step of the circuit: solution with the load of the vehicles reported since the previous step, high-speed circuit breakers
 void catenary_power_update( double Dt );
-// napięcie dla pantografu na przęśle (pobór Current [A] zgłaszany do następnego kroku); false - przęsło nie jest w obwodzie
-// (stara sieć albo część bez zasilacza) i liczy się po staremu
-// Along: miejsce pantografu na przęśle (0 - pPoint1, 1 - pPoint2); <0 - nieznane (środek przęsła)
+// voltage for a pantograph on a span (the load Current [A] is reported for the next step); false - the span isn't in the circuit
+// (old catenary or a part without a power supply) and is computed in the old way
+// Along: place of the pantograph on the span (0 - pPoint1, 1 - pPoint2); <0 - unknown (middle of the span)
 bool catenary_power_voltage( TTraction const &Span, double Current, double Along, double &Voltage );
 
-// stan zasilacza w obwodzie (do panelu i podglądu); false, gdy zasilacz nie jest w obwodzie nowej sieci
+// state of a power supply in the circuit (for the panel and the preview); false when the power supply isn't in the circuit of the new catenary
 struct catenary_power_feeder {
     double current { 0.0 };        // A
-    double voltage { 0.0 };        // V na szynie zasilacza
+    double voltage { 0.0 };        // V on the busbar of the power supply
     bool tripped { false };
     bool locked { false };
     bool conducting { true };
-    double timer { 0.0 };          // s, od wyłączenia (przy otwartym wyłączniku)
-    int trips { 0 };               // wyłączenia z rzędu
+    double timer { 0.0 };          // s, since the trip (with the breaker open)
+    int trips { 0 };               // consecutive trips
 };
 bool catenary_power_feeder_state( std::string const &Name, catenary_power_feeder &State );
-// podgląd obwodów w edytorze (użytkownik 2026-11-30): część obwodu (wyspa), do której należy przęsło w miejscu Point (rzut na
-// przęsło; przęsło z izolatorem sekcyjnym ma dwie). Numer to skrót nazwy zasilacza części (circuit::island_feed): nie zmienia się,
-// gdy obwód dzieli się gdzie indziej, ale nie znaczy sam przez się "połączone": dwie części zasilane z jednej podstacji (np. z
-// obu stron, z otwartym odłącznikiem sekcyjnym między nimi) łączy jej szyna, więc mają ten sam numer, choć wzdłuż toru są
-// rozcięte. -1 - bez zasilacza (odpięte, za otwartym odłącznikiem, poza obwodem). Earthed: w tej części jest zwarcie z szynami
-// (odłącznik uszyniony)
+// preview of the circuits in the editor (user 2026-11-30): the part of the circuit (island) which the span belongs to at the place Point (projected onto
+// the span; a span with a section insulator has two). The number is a hash of the name of the power supply of the part (circuit::island_feed): it doesn't change
+// when the circuit is divided elsewhere, but by itself it doesn't mean "connected": two parts supplied from a single substation (e.g. from
+// both sides, with an open section disconnector between them) are joined by its busbar, so they have the same number, although along the track they are
+// cut apart. -1 - without a power supply (disconnected, behind an open disconnector, outside the circuit). Earthed: there is a short to the rails in this part
+// (an earthed disconnector)
 int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, bool &Earthed );
-// tryb uproszczony (użytkownik 2026-11-30): przęsło łańcucha bez podstacji / kabiny i bez zasilacza scenerii, niepołączone z takimi -
-// ma napięcie nominalne łańcucha, bez obwodu (odłączniki, izolatory i wyłączniki nic nie robią)
+// simple mode (user 2026-11-30): a span of a chain without a substation / cabin and without a power supply of the scenery, not connected with such ones -
+// it has the nominal voltage of the chain, without a circuit (disconnectors, insulators and breakers do nothing)
 bool catenary_power_basic( TTraction const &Span );
-// stan odpływu podstacji / kabiny nowej sieci (wyłącznik "podstacja.odpływ"); false - nie ma go w obwodzie
+// state of an outlet of a substation / cabin of the new catenary (breaker "substation.outlet"); false - it isn't in the circuit
 struct catenary_power_outlet {
-    double current { 0.0 };        // A, od szyny do sieci
+    double current { 0.0 };        // A, from the busbar to the catenary
     bool tripped { false };
-    bool locked { false };         // blokada po wyczerpaniu ponownych załączeń
-    bool shorted { false };        // ostatnia próba linii: zwarcie
-    double timer { 0.0 };          // s, od wyłączenia
+    bool locked { false };         // locked after the last reclosing
+    bool shorted { false };        // last test of the line: a short
+    double timer { 0.0 };          // s, since the trip
     int trips { 0 };
 };
 bool catenary_power_outlet_state( std::string_view Name, catenary_power_outlet &Outlet );

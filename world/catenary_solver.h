@@ -1,7 +1,7 @@
-// Solver geometrii przęsła sieci trakcyjnej (lina nośna, podwieszenie Y, wieszaki).
-// Kod samodzielny: C++17, bez zależności od symulatora. Jednostki SI (m, kg, N).
-// Model: lina jako cięgno bez sztywności, obciążone ciężarem własnym i siłami od wieszaków;
-// przewód jezdny poziomy, jego ciężar rozłożony na wieszaki po połowie odcinków sąsiednich.
+// Solver of the geometry of a span of the catenary (messenger wire, Y suspension, droppers).
+// Self-contained code: C++17, without dependencies on the simulator. SI units (m, kg, N).
+// Model: the messenger wire as a rope without stiffness, loaded with its own weight and the forces of the droppers;
+// contact wire horizontal, its weight divided among the droppers by halves of the neighbouring sections.
 #pragma once
 #include <string>
 #include <utility>
@@ -11,92 +11,92 @@ namespace catenary {
 
 constexpr double gravity = 9.80665;
 
-// opis typu sieci (jeden wpis katalogu typów)
+// description of a type of the catenary (one entry of the catalogue of the types)
 struct network_type {
-    std::string symbol;                 // np. "YwsC120-2C"
-    int         code { 0 };             // kod sieci wg karty 0002
-    int         contact_count { 2 };    // liczba przewodów jezdnych
-    double      contact_mass { 0.890 }; // kg/m jednego przewodu jezdnego
-    double      contact_tension { 0.0 }; // N, naciąg łączny przewodów jezdnych; 0 = nieznany
-    int         messenger_count { 1 };  // liczba lin nośnych
-    double      messenger_mass { 1.060 };   // kg/m jednej liny
-    double      messenger_tension { 0.0 };  // N, naciąg łączny lin nośnych
-    double      y_tension { 0.0 };      // N, naciąg linki Y (dla sieci z dwiema linami: naciąg dolnej liny)
-    double      y_mass { 0.0 };         // kg/m linki Y
-    double      structure_height { 1.70 };  // m, wysokość konstrukcyjna przy podwieszeniu
-    double      hanger_mass { 0.0 };    // kg, masa wieszaka z uchwytami
-    double      messenger_stack { 0.0 };// m, odstęp pionowy lin przy dwóch linach (wieszaki wiszą na dolnej)
-    double      y_junction_drop { 0.0 };// m, o ile zacisk linki Y (dolnej liny) leży poniżej górnej liny nośnej
-    double      y_hanger_drop { 0.0 };  // m, korekta długości wieszaków linki Y (dopasowana do tablic, nie z katalogu)
-    // długość podwieszenia Y zależna od rozpiętości: pary (minimalna rozpiętość, Ly), malejąco wg rozpiętości
+    std::string symbol;                 // e.g. "YwsC120-2C"
+    int         code { 0 };             // code of the catenary by the card 0002
+    int         contact_count { 2 };    // number of the contact wires
+    double      contact_mass { 0.890 }; // kg/m of one contact wire
+    double      contact_tension { 0.0 }; // N, total tension of the contact wires; 0 = unknown
+    int         messenger_count { 1 };  // number of the messenger wires
+    double      messenger_mass { 1.060 };   // kg/m of one messenger wire
+    double      messenger_tension { 0.0 };  // N, total tension of the messenger wires
+    double      y_tension { 0.0 };      // N, tension of the Y rope (for a catenary with two messenger wires: tension of the lower one)
+    double      y_mass { 0.0 };         // kg/m of the Y rope
+    double      structure_height { 1.70 };  // m, system height at the suspension
+    double      hanger_mass { 0.0 };    // kg, mass of a dropper with its clamps
+    double      messenger_stack { 0.0 };// m, vertical distance of the messenger wires when there are two (the droppers hang on the lower one)
+    double      y_junction_drop { 0.0 };// m, how much the clamp of the Y rope (of the lower messenger wire) lies below the upper messenger wire
+    double      y_hanger_drop { 0.0 };  // m, correction of the length of the droppers of the Y rope (fitted to the tables, not from the catalogue)
+    // length of the Y suspension by the length of the span: pairs (least length of the span, Ly), with the length of the span falling
     std::vector<std::pair<double, double>> y_length_by_span;
 
     double y_length( double Span ) const;
-    // długość Y przy podwieszeniu o wysokości konstrukcyjnej Height: poniżej kLowHeight najkrótsza z tablicy typu (karta 23-0587
-    // wyk. 7 przy linie 120), nie dłuższa niż wg rozpiętości (użytkownik 2026-12-13: przy hk poniżej 1 m Y wg katalogu, nie pełny)
+    // length of Y at a suspension of the system height Height: below kLowHeight the shortest one of the table of the type (card 23-0587
+    // version 7 with the wire 120), not longer than by the length of the span (user 2026-12-13: with hk below 1 m Y by the catalogue, not a full one)
     double y_length( double Span, double Height ) const;
 };
 
-// wysokość konstrukcyjna, poniżej której Y przy podwieszeniu jest najkrótszy z tablicy typu
+// system height below which Y at the suspension is the shortest one of the table of the type
 constexpr double kLowHeight = 1.0;
 
 struct span_input {
-    double              length { 0.0 };         // m, rozpiętość przęsła
-    std::vector<double> hanger_gaps;            // m, odstępy: oś podwieszenia–1, 1–2, …, ostatni–oś podwieszenia
-    double              height_start { -1.0 };  // m, wysokość liny nad przewodem przy pierwszym podwieszeniu (<0: z typu)
-    double              height_end { -1.0 };    // m, to samo przy drugim podwieszeniu
-    bool                y_at_start { true };    // czy przy pierwszym podwieszeniu jest linka Y (gdy typ ją przewiduje)
-    bool                y_at_end { true };      // to samo przy drugim podwieszeniu
-    double              y_length_start { -1.0 }; // m, Ly przy pierwszym podwieszeniu (<0: z typu wg rozpiętości)
-    double              y_length_end { -1.0 };   // m, to samo przy drugim podwieszeniu
+    double              length { 0.0 };         // m, length of the span
+    std::vector<double> hanger_gaps;            // m, distances: axis of the suspension–1, 1–2, …, last–axis of the suspension
+    double              height_start { -1.0 };  // m, height of the messenger over the contact wire at the first suspension (<0: of the type)
+    double              height_end { -1.0 };    // m, the same at the second suspension
+    bool                y_at_start { true };    // whether there is a Y rope at the first suspension (when the type provides it)
+    bool                y_at_end { true };      // the same at the second suspension
+    double              y_length_start { -1.0 }; // m, Ly at the first suspension (<0: of the type by the length of the span)
+    double              y_length_end { -1.0 };   // m, the same at the second suspension
 };
 
 struct hanger {
-    double x { 0.0 };       // m od pierwszego podwieszenia
-    double length { 0.0 };  // m, od przewodu jezdnego do liny, na której wisi
-    bool   on_y { false };  // wisi na lince Y
+    double x { 0.0 };       // m from the first suspension
+    double length { 0.0 };  // m, from the contact wire to the rope it hangs on
+    bool   on_y { false };  // hangs on the Y rope
 };
 
-struct point2 { double x; double y; };  // x wzdłuż przęsła, y nad przewodem jezdnym
+struct point2 { double x; double y; };  // x along the span, y over the contact wire
 
-// połowa linki Y po jednej stronie podwieszenia: dane potrzebne do policzenia całej linki razem z sąsiednim przęsłem
+// half of the Y rope on one side of a suspension: data needed to compute the whole rope along with the neighbouring span
 struct y_half {
-    double reach { 0.0 };       // m, odległość zacisku na linie nośnej od osi podwieszenia; 0 = brak linki Y
-    double junction { 0.0 };    // m, wysokość zacisku nad przewodem jezdnym
-    std::vector<std::pair<double, double>> loads;   // wieszaki: odległość od osi podwieszenia [m], siła [N]
+    double reach { 0.0 };       // m, distance of the clamp on the messenger wire from the axis of the suspension; 0 = no Y rope
+    double junction { 0.0 };    // m, height of the clamp over the contact wire
+    std::vector<std::pair<double, double>> loads;   // droppers: distance from the axis of the suspension [m], force [N]
 };
 
 struct span_result {
     std::vector<hanger> hangers;
-    std::vector<point2> messenger;      // górna lina nośna, od podwieszenia do podwieszenia
-    std::vector<point2> y_start;        // linka Y przy pierwszym podwieszeniu (od osi podwieszenia do zacisku)
-    std::vector<point2> y_end;          // linka Y przy drugim podwieszeniu (od zacisku do osi podwieszenia)
-    double              y_length { 0.0 };   // użyta długość Ly
-    double              sag { 0.0 };        // największe obniżenie liny względem cięciwy
-    y_half              y_half_start;       // połowy linki Y przy obu podwieszeniach
+    std::vector<point2> messenger;      // upper messenger wire, from suspension to suspension
+    std::vector<point2> y_start;        // Y rope at the first suspension (from the axis of the suspension to the clamp)
+    std::vector<point2> y_end;          // Y rope at the second suspension (from the clamp to the axis of the suspension)
+    double              y_length { 0.0 };   // the length Ly used
+    double              sag { 0.0 };        // greatest sag of the messenger wire relative to its chord
+    y_half              y_half_start;       // halves of the Y rope at both suspensions
     y_half              y_half_end;
-    // przewód jezdny względem prostej łączącej jego końce (y <= 0), liczony tylko w przęśle bez wieszaków; pusty = prosty
+    // contact wire relative to the straight line between its ends (y <= 0), computed only in a span without droppers; empty = straight
     std::vector<point2> contact;
 };
 
-// liczy geometrię przęsła. Rzuca std::invalid_argument przy sprzecznych danych
-// Linka Y przy każdym podwieszeniu jest tu liczona tak, jakby sąsiednie przęsło było lustrzanym odbiciem
+// computes the geometry of a span. Throws std::invalid_argument when the data contradict each other
+// The Y rope at each suspension is computed here as if the neighbouring span was a mirror image
 span_result solve_span( network_type const &Type, span_input const &Input, double Samplestep = 1.0 );
 
-// przęsło bez wieszaków (odcinek do kotwienia albo urządzenia naprężającego): liny wiszą tylko pod własnym ciężarem.
-// Heightstart, Heightend: wysokość liny nad przewodem jezdnym na końcach
+// span without droppers (section to an anchoring or a tensioning device): the wires hang only under their own weight.
+// Heightstart, Heightend: height of the messenger over the contact wire at the ends
 span_result solve_free_span( network_type const &Type, double Length, double Heightstart, double Heightend, double Samplestep = 2.0 );
 
-// przelicza linkę Y przy jednym podwieszeniu jako jedno cięgno od zacisku w tym przęśle do zacisku w sąsiednim
-// (linka przechodzi swobodnie pod podwieszeniem). Poprawia przebieg linki i długości jej wieszaków w Span.
-// Obie strony liczone z tych samych danych dają tę samą wysokość w osi podwieszenia, więc połówki się spotykają.
-// Atend: podwieszenie na końcu przęsła; Neighbour: połowa linki z sąsiedniego przęsła przy tym samym podwieszeniu
+// computes the Y rope at one suspension as a single rope from the clamp in this span to the clamp in the neighbouring one
+// (the rope passes freely under the suspension). Corrects the course of the rope and the lengths of its droppers in Span.
+// Both sides computed from the same data give the same height on the axis of the suspension, so the halves meet.
+// Atend: suspension at the end of the span; Neighbour: half of the rope of the neighbouring span at the same suspension
 void join_y( network_type const &Type, span_result &Span, double Length, bool Atend, y_half const &Neighbour );
 
-// środek V kotwienia środkowego (metry od podwieszenia środkowego) w przęśle długości Length z wieszakami w Hangers (metry od niego):
-// uchwyty V - dwa uchwyty równoległe na linie nośnej o Arm przed i za środkiem i 6410 na przewodzie w środku - nie siadają na
-// wieszakach (Jan 2026-12-05): co najmniej kVeeHangerGap od każdego, środek najbliżej połowy przęsła, ramię nie bliżej podwieszenia
-// środkowego niż Near i 0,5 m od drugiego. Bez takiego miejsca - tam, gdzie uchwyty najdalej od wieszaków
+// middle of the V of a midpoint anchoring (metres from the middle suspension) in a span of the length Length with droppers at Hangers (metres from it):
+// the clamps of the V - two parallel ones on the messenger wire by Arm before and beyond the middle and 6410 on the contact wire in the middle - don't sit on
+// droppers (Jan, 2026-12-05): at least kVeeHangerGap from each, the middle nearest to the middle of the span, an arm not nearer to the middle
+// suspension than Near and 0.5 m to the other one. Without such a place - where the clamps are the furthest from the droppers
 inline constexpr double kVeeHangerGap { 0.25 };
 double vee_center( std::vector<double> const &Hangers, double Length, double Arm, double Near );
 

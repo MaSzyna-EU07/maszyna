@@ -352,7 +352,7 @@ class AirSupply
 	// the step of the reservoir and its compressor: the leaks, then the compressor, which fills it
 	CompressorStep Update(CompressorInputs const &Inputs, double const dt)
 	{
-		compressedVolume = std::max(0.0, compressedVolume - dt * config.leakRate * 0.1); // nieszczelności: 0.001=1l/s
+		compressedVolume = std::max(0.0, compressedVolume - dt * config.leakRate * 0.1); // leaks: 0.001=1l/s
 		mainReservoirPressure = compressedVolume / config.mainReservoirVolume;
 		return compressor.Update(Inputs, compressedVolume, mainReservoirPressure, dt);
 	}

@@ -269,7 +269,6 @@ public:
         material_handle destination_off { null_handle }; // blank destination sign
         std::string background; // potential default background texture override
         std::string script; // potential python script used to generate texture data
-        int update_rate { 0 }; // -1: per stop, 0: none, >0: fps // TBD, TODO: implement?
         std::string instancing; // potential method to generate more than one texture per timetable
         std::string parameters; // potential extra parameters supplied by mmd file
         script_screens::screen_config lua; // potential Lua sign (luadestinationsign:), used in place of the python one while the Lua screens are on
@@ -319,7 +318,7 @@ public:
 private:
     int iAnimations { 0 }; // liczba obiektów animujących
     std::vector<TAnim> pAnimations;
-    TSubModel ** pAnimated { nullptr }; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
+    std::vector<TSubModel *> pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     std::array<double, 3> dWheelAngle; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
     void UpdateAxle(TAnim *pAnim); // animacja osi
     void UpdateDoorTranslate(TAnim const *pAnim) const; // animacja drzwi - przesuw
@@ -858,7 +857,7 @@ private:
     // calculates time needed to complete current load change, using previously specified platforms
     float LoadExchangeTime() const;
     // calculates current load exchange factor, where 1 = nominal rate, higher = faster
-    float LoadExchangeSpeed() const; // TODO: make private when cleaning up
+    float LoadExchangeSpeed() const;
     void LoadUpdate();
     void update_load_sections();
     void update_load_visibility();

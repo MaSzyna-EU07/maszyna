@@ -78,7 +78,8 @@ TEST_CASE("loads: the steps of loading and unloading") {
 		wagon->CommandIn.Value1 = 4.0; // asked to unload
 		wagon->LastLoadChangeTime = 2.0; // at 1 a second
 		CHECK_FALSE(wagon->LoadingDone(-1.0, "coal"));
-		CHECK(wagon->LoadStatus() == 2);
+		// as at a platform (UnloadStep()), which the sounds go by
+		CHECK(wagon->LoadStatus() == 1);
 		CHECK(wagon->LoadAmount() == doctest::Approx(8.0));
 		CHECK(wagon->LastLoadChangeTime == doctest::Approx(0.0));
 		// nothing done since the last step
@@ -97,7 +98,8 @@ TEST_CASE("loads: the steps of loading and unloading") {
 		wagon->CommandIn.Value1 = 5.0;
 		wagon->LastLoadChangeTime = 2.0;
 		CHECK_FALSE(wagon->LoadingDone(1.0, "coal"));
-		CHECK(wagon->LoadStatus() == 1);
+		// as at a platform (LoadStep()), which the sounds go by
+		CHECK(wagon->LoadStatus() == 2);
 		CHECK(wagon->LoadAmount() == doctest::Approx(12.0));
 		wagon->LastLoadChangeTime = 3.0;
 		CHECK(wagon->LoadingDone(1.0, "coal"));
@@ -113,4 +115,31 @@ TEST_CASE("loads: the steps of loading and unloading") {
 		CHECK_FALSE(wagon->LoadingDone(-1.0, "coal"));
 		CHECK(wagon->LoadAmount() == doctest::Approx(capacity - 2.0));
 	}
+}
+
+TEST_CASE("loads: a vehicle which leaves before the end of the loading by a command is no longer loading") {
+	// the sound of the loading and the doors which close after a while (doors.cpp) go by the state of the load
+	for (auto const *command : {"Load=coal", "UnLoad=coal"}) {
+		CAPTURE(command);
+		vehicle wagon{definition::fiz("3wl_v2/3wl")};
+		REQUIRE(wagon->AssignLoad("coal", 10.f));
+		wagon->PutCommand(command, 1000.0, 0, wagon->Loc());
+		wagon.run(1.0);
+		REQUIRE((wagon->LoadStatus() & (1 | 2)) != 0);
+		wagon->SetSpeedForTest(20.0);
+		wagon.run(0.1);
+		REQUIRE(wagon->Vel > 0.1);
+		CHECK(wagon->LoadStatus() == 0);
+	}
+}
+
+TEST_CASE("loads: a command waiting for its place leaves the exchange of the passengers alone") {
+	vehicle wagon{definition::fiz("3wl_v2/3wl")};
+	REQUIRE(wagon->AssignLoad("coal", 10.f));
+	wagon->PutCommand("Load=coal", 5.0, 5.0, TLocation{100.0, 0.0, 0.0});
+	wagon->UnloadStep(1.f);
+	auto const status{wagon->LoadStatus()};
+	REQUIRE(status != 0);
+	wagon.run(0.1);
+	CHECK(wagon->LoadStatus() == status);
 }

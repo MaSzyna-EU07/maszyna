@@ -71,16 +71,16 @@ class TimetableReader {
 	int Read() {
 		std::string lines;
 		while (fin.good() && !(conversionError != 0 || endTable)) {
-			std::getline(fin, lines); /*wczytanie linii*/
-			if (contains(lines, "___________________")) /*linia pozioma górna*/
+			std::getline(fin, lines); /*reads a line*/
+			if (contains(lines, "___________________")) /*upper horizontal line*/
 			{
 				skipTrainNumberLabel();
 			}
 			else if (lines == "") {
 				break;
 			}
-			fin >> s; /*nazwa pociągu*/
-			data.TrainName = s; // nadanie nazwy z pliku TXT (bez ścieżki do pliku)
+			fin >> s; /*name of the train*/
+			data.TrainName = s; // the name from the TXT file (without the path of the file)
 			readTrainRows();
 			readHeader();
 			readStations();
@@ -110,23 +110,23 @@ class TimetableReader {
 			fin >> s;
 	}
 
-	// zapisywanie prędkości maksymalnej do wcześniejszych odcinków
+	// writes the maximum speed to the earlier sections
 	void updateVelocity(double const velocity) {
 		int i = data.StationCount;
 		while (i >= 0 && data.TimeTable[i].vmax == -1) {
-			data.TimeTable[i].vmax = static_cast<float>(velocity); // prędkość dojazdu do przystanku i
-			--i; // ewentualnie do poprzedniego też
+			data.TimeTable[i].vmax = static_cast<float>(velocity); // speed of the approach to the stop i
+			--i; // and to the one before it if needed
 		}
 	}
 
 	// the label of the first row of the header, after the top line of the box
 	void skipTrainNumberLabel() {
 		fin >> s;
-		if (s == "[") /*lewy pion*/
+		if (s == "[") /*left vertical line*/
 		{
 			fin >> s;
 			if (s == "Rodzaj") /*"Rodzaj i numer pociagu"*/
-				readUntil("|"); /*środkowy pion*/
+				readUntil("|"); /*middle vertical line*/
 		}
 	}
 
@@ -161,9 +161,9 @@ class TimetableReader {
 		}
 	}
 
-	/*czytaj naglowek*/
+	/*reads the header*/
 	void readHeader() {
-		readUntil("["); /*pierwsza linia z relacją*/
+		readUntil("["); /*first line with the relation*/
 		while (fin >> s) {
 			if (s != "|")
 				break;
@@ -175,7 +175,7 @@ class TimetableReader {
 		}
 		else
 			conversionError = -5;
-		readUntil("Relacja"); /*druga linia z relacją*/
+		readUntil("Relacja"); /*second line with the relation*/
 		readUntil("|");
 		if (fin >> data.RelationLabel2) {
 			data.Relation2 = timetable::station_ascii(data.RelationLabel2);
@@ -197,7 +197,7 @@ class TimetableReader {
 
 	// the column of the line speed in a row of a station: the speed, the mark of its change, or nothing
 	void readLineSpeed() {
-		if (contains(s, "|_____|")) /*zmiana predkosci szlakowej*/
+		if (contains(s, "|_____|")) /*change of the line speed*/
 			updateVelocity(vActual);
 		else {
 			fin >> s;
@@ -231,12 +231,12 @@ class TimetableReader {
 		fin >> s;
 		if (s != "|") {
 			if (contains(s, hrsd)) {
-				record.Ah = atoi(s.substr(0, s.find(hrsd)).c_str()); // godzina przyjazdu
-				record.Am = static_cast<float>(atof(s.substr(s.find(hrsd) + 1, s.length()).c_str())); // minuta przyjazdu
+				record.Ah = atoi(s.substr(0, s.find(hrsd)).c_str()); // hour of the arrival
+				record.Am = static_cast<float>(atof(s.substr(s.find(hrsd) + 1, s.length()).c_str())); // minute of the arrival
 			}
 			else {
-				record.Ah = previous.Ah; // godzina z poprzedniej pozycji
-				record.Am = static_cast<float>(atof(s.c_str())); // bo tylko minuty podane
+				record.Ah = previous.Ah; // hour of the previous entry
+				record.Am = static_cast<float>(atof(s.c_str())); // because only the minutes are given
 			}
 		}
 		do {
@@ -267,7 +267,7 @@ class TimetableReader {
 		readUntil("[");
 		fin >> s;
 		if (false == contains(s, "|")) {
-			/*tu s moze byc miejscem zmiany predkosci szlakowej*/
+			/*s may be a place where the line speed changes here*/
 			fin >> s;
 		}
 		readLineSpeed();
@@ -276,17 +276,17 @@ class TimetableReader {
 		fin >> s;
 		if (s != "|") {
 			if (contains(s, hrsd)) {
-				record.Dh = atoi(s.substr(0, s.find(hrsd)).c_str()); // godzina odjazdu
-				record.Dm = static_cast<float>(atof(s.substr(s.find(hrsd) + 1, s.length()).c_str())); // minuta odjazdu
+				record.Dh = atoi(s.substr(0, s.find(hrsd)).c_str()); // hour of the departure
+				record.Dm = static_cast<float>(atof(s.substr(s.find(hrsd) + 1, s.length()).c_str())); // minute of the departure
 			}
 			else {
-				record.Dh = previous.Dh; // godzina z poprzedniej pozycji
-				record.Dm = static_cast<float>(atof(s.c_str())); // bo tylko minuty podane
+				record.Dh = previous.Dh; // hour of the previous entry
+				record.Dm = static_cast<float>(atof(s.c_str())); // because only the minutes are given
 			}
 		}
 		else {
-			record.Dh = record.Ah; // odjazd o tej samej, co przyjazd (dla ostatniego też)
-			record.Dm = record.Am; // bo są używane do wyliczenia opóźnienia po dojechaniu
+			record.Dh = record.Ah; // departure at the time of the arrival (for the last one too)
+			record.Dm = record.Am; // because they are used to compute the delay after the arrival
 		}
 		do {
 			fin >> s;
@@ -301,7 +301,7 @@ class TimetableReader {
 		if (false == contains(s, "_|_"))
 			fin >> s;
 		if (false == contains(s, "|")) {
-			/*tu s moze byc miejscem zmiany predkosci szlakowej*/
+			/*s may be a place where the line speed changes here*/
 			fin >> s;
 		}
 		readLineSpeed();

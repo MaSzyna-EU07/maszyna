@@ -7,10 +7,10 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Sieć trakcyjna: szablony przęseł naprężenia (karty Katalogu ESN tom 1: 0060, 0062, 0068, 0078; Kolprojekt 2010: 0060-36/37),
-// plik data/traction_overlaps.txt. Edytor stawia z nich całe przęsło naprężenia: słupy w odległościach z karty, na każdym role obu
-// sieci (sieć A dochodzi do przęsła i kończy się kotwieniem, sieć B zaczyna się kotwieniem i idzie dalej).
-// Kod niezależny od reszty symulatora (C++17, tylko biblioteka standardowa).
+// Catenary: templates of overlaps (cards of the ESN Catalogue volume 1: 0060, 0062, 0068, 0078; Kolprojekt 2010: 0060-36/37),
+// file data/traction_overlaps.txt. The editor puts whole overlaps with them: masts at the distances of the card, on each of them the roles of both
+// catenaries (the catenary A comes to the overlap and ends with an anchoring, the catenary B begins with an anchoring and goes on).
+// The code doesn't depend on the rest of the simulator (C++17, the standard library only).
 #pragma once
 #include <array>
 #include <string>
@@ -18,40 +18,40 @@ http://mozilla.org/MPL/2.0/.
 
 namespace catenary {
 
-// rola sieci na słupie przęsła naprężenia
+// role of a catenary on a mast of an overlap
 enum class overlap_role { none, anchor, work, lift };
 
 struct overlap_pole {
-    std::string name;                   // K1, P1, A0... (z karty)
-    double distance { 0.0 };            // m, od poprzedniego słupa wzdłuż toru
-    std::array<overlap_role, 2> net { overlap_role::none, overlap_role::none };  // sieć A, sieć B
-    bool same { false };                // na tej samej konstrukcji co poprzedni (wysięgniki rozstawione na konsoli 4890)
+    std::string name;                   // K1, P1, A0... (of the card)
+    double distance { 0.0 };            // m, from the previous mast along the track
+    std::array<overlap_role, 2> net { overlap_role::none, overlap_role::none };  // catenary A, catenary B
+    bool same { false };                // on the same support as the previous one (cantilevers spread on the bracket 4890)
 };
 
 struct overlap_card {
-    std::string name;                   // numer karty, np. 33-0060-3
+    std::string name;                   // number of the card, e.g. 33-0060-3
     std::string title;
-    std::vector<int> networks;          // kody typów sieci (traction_code), dla których jest karta
-    bool curve { false };               // na łuku (0078)
-    double stagger { 0.20 };            // z: odsuw każdej sieci od osi toru na słupach krzyżowych
-    double lift { 0.15 };               // poderwanie przewodu schodzącego do kotwienia
-    double common { 0.0 };              // wspólna bieżnia c (opis)
-    double height { 1.70 };             // hk sieci pracującej
-    double anchor_rope { 6.70 };        // kotwienie liny i przewodów nad główką szyny
+    std::vector<int> networks;          // codes of the types of the catenary (traction_code) the card is for
+    bool curve { false };               // on a curve (0078)
+    double stagger { 0.20 };            // z: stagger of each catenary from the axis of the track on crossing masts
+    double lift { 0.15 };               // lift of the wire which goes down to the anchoring
+    double common { 0.0 };              // common running c (description)
+    double height { 1.70 };             // hk of the working catenary
+    double anchor_rope { 6.70 };        // anchoring of the messenger and the contact wires over the rail head
     double anchor_wire { 6.70 };
     std::vector<overlap_pole> poles;
-    // pierwszy słup, na którym pracuje albo jest poderwana któraś sieć (tam klika użytkownik); poles.size() gdy żadnego
+    // the first mast on which either catenary works or is lifted (the user clicks there); poles.size() when there is none
     std::size_t first_crossing() const;
-    // odległość wzdłuż toru od pierwszego słupa krzyżowego do słupa Index (ujemna przed nim)
+    // distance along the track from the first crossing mast to the mast Index (negative before it)
     double offset( std::size_t Index ) const;
-    // długość całego przęsła (od kotwowego do kotwowego)
+    // length of the whole overlap (from anchor mast to anchor mast)
     double length() const;
     bool fits( int Network ) const;
 };
 
-// czyta plik szablonów podany liniami (komentarze // zdejmuje sam). Błędne wpisy pomijane, opis trafia do Errors
+// reads the file of the templates given as lines (takes the comments // off by itself). Wrong entries are left out, a description goes to Errors
 void parse_overlaps( std::vector<std::string> const &Lines, std::string const &Source, std::vector<overlap_card> &Output, std::vector<std::string> &Errors );
-// wczytuje plik; false, gdy nie da się go otworzyć
+// loads a file; false when it can't be opened
 bool load_overlaps( std::string const &Filename, std::vector<overlap_card> &Output, std::vector<std::string> &Errors );
 
 } // namespace catenary

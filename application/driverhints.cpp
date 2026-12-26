@@ -831,7 +831,7 @@ constexpr auto cues { std::to_array<HintCue>( {
       .takesBackGroup = HintGroup::trainBrake,
       .isMet = []( CueContext const &cue, float ) { return cue.isReady && cue.driver.BrakesReleaseLevel() < 0.4 && isHandleAt( cue, bh_RP ); } },
     // NOTE: this action doesn't have human component
-    // TBD, TODO: provide one?
+    // TBD, GE#629: provide one?
     { .hint = brakingforcelap,
       .act = []( CueContext const &cue, float ) { cue.lapBrake(); },
       .takesBackGroup = HintGroup::trainBrake },

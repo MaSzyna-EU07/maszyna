@@ -1,5 +1,5 @@
 #pragma once
-           /*wspolczynnik tarcia roznych materialow*/
+           /*friction coefficients of various materials*/
 
 /*
 This Source Code Form is subject to the
@@ -18,20 +18,10 @@ http://mozilla.org/MPL/2.0/.
 
 /*
 (C) youBy
-Co brakuje:
-- hamulce tarczowe
-- kompozyty
-*/
-/*
-Zrobione:
-1) zadeklarowane niektore typy
-2) wzor jubaja na tarcie wstawek Bg i Bgu z zeliwa P10
-3) hamulec tarczowy marki 152A ;)
 */
 
 
 
-//uses hamulce;
  
 
 class TFricMat

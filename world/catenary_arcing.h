@@ -7,12 +7,12 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Sieć trakcyjna: iskrzenie pantografu. Gdy ślizg traci styk z przewodem pod prądem, powstaje łuk: jasny, niebieskawy błysk
-// w miejscu styku i iskry (krople stopionej miedzi), które lecą z prędkością pojazdu, hamują w powietrzu i spadają.
-// Najczęściej przy oblodzonym przewodzie (szadź, marznąca mgła i mżawka, temperatura kilka stopni poniżej zera), tym częściej,
-// im większy prąd i prędkość; zawsze przy oderwaniu ślizgu pod obciążeniem (opuszczenie pantografu, koniec przewodu) i przy
-// przejeździe na przęsło innej sekcji zasilania (izolator sekcyjny, izolowane przęsło naprężenia).
-// Moduł liczy tylko stan (łuki, iskry); rysują go renderery (światło łuku w lokalnych światłach, iskry jako smugi).
+// Catenary: arcing of the pantograph. When the strip loses contact with a live wire an arc appears: a bright, bluish flash
+// at the point of contact and sparks (drops of molten copper) which fly at the speed of the vehicle, slow down in the air and fall.
+// Most often with an iced wire (rime, freezing fog and drizzle, a few degrees below zero), the more often
+// the greater the current and the speed; always when the strip breaks away under load (pantograph lowered, end of the wire) and when
+// it passes onto a span of another supply section (section insulator, insulated overlap).
+// The module computes only the state (arcs, sparks); the renderers draw it (the light of an arc among the local lights, sparks as streaks).
 #pragma once
 
 #include <array>
@@ -24,103 +24,103 @@ class TTraction;
 
 namespace catenary_arcing {
 
-// łuk w tej chwili: punkt styku, jasność 0-1 (z migotaniem), kolor (liniowy, bez jasności)
+// arc at the moment: point of contact, brightness 0-1 (with its flicker), colour (linear, without the brightness)
 struct arc {
     glm::dvec3 position { 0.0 };
     glm::vec3 color { 0.55f, 0.65f, 1.f };
     float intensity { 0.f };
 };
 
-// iskra: kropla rozżarzonej miedzi
+// spark: a drop of glowing copper
 struct spark {
     glm::dvec3 position { 0.0 };
-    glm::dvec3 previous { 0.0 };    // położenie w poprzednim kroku: smuga od niego do position
+    glm::dvec3 previous { 0.0 };    // position at the previous step: a streak from it to position
     glm::vec3 velocity { 0.f };     // m/s
     float age { 0.f };              // s
     float life { 0.5f };            // s
-    float heat { 1.f };             // 1 biało-żółta, 0 wygasła (czerwona)
+    float heat { 1.f };             // 1 white-yellow, 0 burnt out (red)
 };
 
-// liczby iskrzenia: domyślne wpisane w symulator, nadpisywane plikiem data/traction_arcing.txt (czytany raz, przy pierwszym użyciu;
-// brak pliku albo wpisu - domyślne). Opis kluczy w pliku
+// numbers of the arcing: the defaults are written in the simulator, overridden with the file data/traction_arcing.txt (read once, when first used;
+// without the file or an entry - the defaults). The keys are described in the file
 struct settings {
-    // oblodzenie z pogody
-    float icing_start { 1.f };              // °C, od tej temperatury w dół
-    float icing_peak { -3.f };              // °C, najwięcej
-    float icing_cold_span { 20.f };         // o tyle stopni poniżej szczytu oblodzenie spada do icing_cold_floor
+    // icing by the weather
+    float icing_start { 1.f };              // °C, from this temperature down
+    float icing_peak { -3.f };              // °C, the most
+    float icing_cold_span { 20.f };         // this many degrees below the peak the icing falls to icing_cold_floor
     float icing_cold_floor { 0.25f };
-    std::array<float, 2> icing_fog { 2000.f, 300.f }; // widzialność (m), od której mgła się liczy, i przy której liczy się w pełni
-    float icing_dry { 0.25f };              // wilgoć bez mgły i opadów (0-1)
-    std::array<float, 2> icing_spread { 0.4f, 1.6f }; // mnożnik oblodzenia przęseł, od - do (każde przęsło stałe)
-    // łuki od lodu
-    float ice_rate { 10.f };                // łuków na sekundę przy pełnym oblodzeniu, prędkości ice_speed i prądzie ice_current
+    std::array<float, 2> icing_fog { 2000.f, 300.f }; // visibility (m) from which fog counts, and at which it counts fully
+    float icing_dry { 0.25f };              // moisture without fog and precipitation (0-1)
+    std::array<float, 2> icing_spread { 0.4f, 1.6f }; // factor of the icing of the spans, from - to (constant for each span)
+    // arcs from ice
+    float ice_rate { 10.f };                // arcs per second with full icing, the speed ice_speed and the current ice_current
     float ice_speed { 25.f };               // m/s
     float ice_current { 1000.f };           // A
-    float ice_min_speed { 1.f };            // m/s, wolniej nie iskrzy
+    float ice_min_speed { 1.f };            // m/s, doesn't arc when slower
     std::array<float, 2> ice_duration { 0.02f, 0.12f }; // s
-    // ciągły słaby łuk przy mocnym oblodzeniu (Jan 2026-10-30: „napierdala ciągiem z dodatkowymi pierdolnięciami”): od oblodzenia
-    // sustain_from w górę ślizg jedzie po lodzie w ciągłym łuku, na pełnym oblodzeniu o jasności sustain_level; iskier na sekundę
+    // continuous weak arc with strong icing (Jan, 2026-10-30: it goes on continuously with additional bangs): from the icing
+    // sustain_from up the strip runs on ice in a continuous arc, with full icing of the brightness sustain_level; sparks per second
     float sustain_from { 0.45f };
     float sustain_level { 0.3f };
     float sustain_sparks { 60.f };
-    // przejście sekcji
-    float section_current { 20.f };         // A, mniej - nic
-    float section_reference { 1500.f };     // A, pełna siła
+    // passing between sections
+    float section_current { 20.f };         // A, less - nothing
+    float section_reference { 1500.f };     // A, full strength
     std::array<float, 2> section_duration { 0.05f, 0.15f };
-    // oderwanie pod obciążeniem
+    // breaking away under load
     float release_current { 15.f };
     float release_reference { 800.f };
-    std::array<float, 2> release_duration { 0.12f, 0.35f }; // stała + przyrost przy pełnej sile
-    // pierwsze dotknięcie
-    float touch_base { 0.08f };             // samo dotknięcie (odgromnik, woltomierz)
-    float touch_filter { 0.35f };           // pojazd z falownikami (filtr wejściowy)
-    float touch_ice { 0.45f };              // przy pełnym oblodzeniu
-    float touch_current { 1500.f };         // A, prąd przy dotknięciu dodaje do 0,4
+    std::array<float, 2> release_duration { 0.12f, 0.35f }; // constant + increase at full strength
+    // first touch
+    float touch_base { 0.08f };             // the touch itself (arrester, voltmeter)
+    float touch_filter { 0.35f };           // vehicle with inverters (input filter)
+    float touch_ice { 0.45f };              // with full icing
+    float touch_current { 1500.f };         // A, the current at the touch adds up to 0.4
     std::array<float, 2> touch_duration { 0.03f, 0.06f };
-    // łuk: kolory (liniowe), migotanie, światło
+    // arc: colours (linear), flicker, light
     std::array<glm::vec3, 2> arc_color { glm::vec3 { 0.25f, 0.4f, 1.f }, glm::vec3 { 0.5f, 0.62f, 1.f } };
-    float arc_flicker { 0.35f };            // najmniejsza jasność w migotaniu
-    float arc_light { 10.f };               // jasność światła (razy gfx.lights.freespot.intensity)
+    float arc_flicker { 0.35f };            // least brightness in the flicker
+    float arc_light { 10.f };               // brightness of the light (times gfx.lights.freespot.intensity)
     float arc_light_range { 40.f };         // m
-    std::array<float, 2> arc_core_size { 0.05f, 0.25f }; // m, rdzeń łuku: stała + przyrost przy pełnej sile
-    // iskry
-    std::array<float, 2> sparks_rate { 40.f, 400.f }; // na sekundę: stała + przyrost przy pełnej sile
-    std::array<float, 2> sparks_spray { 2.f, 8.f };   // m/s rozprysku
-    std::array<float, 2> sparks_carry { 0.6f, 1.f };  // część prędkości pojazdu
-    std::array<float, 3> sparks_life { 0.2f, 0.5f, 0.7f }; // s: najkrócej, najdłużej + przyrost przy pełnej sile
+    std::array<float, 2> arc_core_size { 0.05f, 0.25f }; // m, core of the arc: constant + increase at full strength
+    // sparks
+    std::array<float, 2> sparks_rate { 40.f, 400.f }; // per second: constant + increase at full strength
+    std::array<float, 2> sparks_spray { 2.f, 8.f };   // m/s of the spread
+    std::array<float, 2> sparks_carry { 0.6f, 1.f };  // part of the speed of the vehicle
+    std::array<float, 3> sparks_life { 0.2f, 0.5f, 0.7f }; // s: the shortest, the longest + increase at full strength
     float sparks_drag { 3.5f };             // 1/s
     float sparks_max { 1500.f };
-    // kolory smug (renderer): iskry od gorących do gasnących i rdzeń łuku; rgb jasność (ponad 1 - jaśniej niż biel), alfa
+    // colours of the streaks (renderer): sparks from the hot ones to those burning out and the core of the arc; rgb brightness (over 1 - brighter than white), alpha
     std::array<glm::vec4, 4> spark_color { glm::vec4 { 1.9f, 1.8f, 1.6f, 0.9f }, glm::vec4 { 1.7f, 1.2f, 0.6f, 0.85f }, glm::vec4 { 1.4f, 0.7f, 0.25f, 0.75f }, glm::vec4 { 1.0f, 0.35f, 0.1f, 0.6f } };
     glm::vec4 core_color { 1.1f, 1.5f, 2.8f, 0.9f };
 };
 settings const &parameters();
 
-// oblodzenie przewodów 0-1 z pogody: temperatura (szadź od ok. +1 °C w dół, najwięcej ok. -3 °C, mniej przy silnym mrozie),
-// mgła i opady (wilgoć, marznąca mżawka); przy podanym lodzie na drutach (wire_ice) - z niego
+// icing of the wires 0-1 by the weather: temperature (rime from about +1 °C down, the most at about -3 °C, less in hard frost),
+// fog and precipitation (moisture, freezing drizzle); with the ice on the wires given (wire_ice) - by it
 float icing();
-// lód na drutach z pogody symulatora (physics.weather), m szklanki zrywającej styk; poniżej zera - nieznany, icing() zgaduje z pogody
+// ice on the wires of the weather of the simulator (physics.weather), m of glaze which breaks the contact; below zero - unknown, icing() guesses by the weather
 void wire_ice( double Thickness );
 
-// pantograf w styku z przewodem (wołane co krok pojazdu). Key - pantograf (wskaźnik jego danych); Point - punkt styku
-// we współrzędnych scenerii; Velocity - prędkość pojazdu (m/s, świat); Current - prąd przez pantograf (A); Span - przęsło
-// pod ślizgiem. Zwraca siłę łuku, który się w tym kroku zaczął (0 - żaden): dla dźwięku
+// pantograph in contact with the wire (called each step of the vehicle). Key - the pantograph (pointer to its data); Point - point of contact
+// in the coordinates of the scenery; Velocity - speed of the vehicle (m/s, world); Current - current through the pantograph (A); Span - span
+// under the strip. Returns the strength of an arc which began at this step (0 - none): for the sound
 float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Velocity, double Current, TTraction const *Span, double Dt );
-// pierwsze dotknięcie przewodu (podniesienie pantografu): krótki błysk siły Strength 0-1 (ładowanie filtra wejściowego, lód
-// na przewodzie albo na ślizgu). Zwraca siłę (0 - żaden)
+// first touch of the wire (pantograph raised): a short flash of the strength Strength 0-1 (charging of the input filter, ice
+// on the wire or on the strip). Returns the strength (0 - none)
 float touch( void const *Key, glm::dvec3 const &Point, double Strength );
-// siła błysku przy dotknięciu z ustawień: Filter - pojazd z falownikami, Current - prąd w chwili dotknięcia
+// strength of the flash at a touch by the settings: Filter - vehicle with inverters, Current - current at the moment of the touch
 double touch_strength( bool Filter, double Current );
-// ślizg stracił przewód (opuszczony, koniec przęsła, za wysoko): łuk, gdy płynął prąd. Zwraca jego siłę (0 - żaden)
+// the strip lost the wire (lowered, end of a span, too high): an arc when a current flowed. Returns its strength (0 - none)
 float release( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Velocity, double Current );
 
-// krok czasu: łuki gasną, iskry lecą
+// step of time: arcs go out, sparks fly
 void update( double Dt );
 std::vector<arc> const &arcs();
 std::vector<spark> const &sparks();
-// zmienia się po każdym update (renderer wie, że ma przepisać smugi)
+// changes after each update (the renderer knows it has to copy the streaks)
 std::size_t revision();
-// nowa sceneria
+// new scenery
 void clear();
 
 } // namespace catenary_arcing

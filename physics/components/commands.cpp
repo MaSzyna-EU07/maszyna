@@ -740,10 +740,22 @@ void RunDamageCommand(physics::Vehicle &Vehicle, double const CValue1, double co
 
 } // namespace
 
+// the load can't be exchanged for now: the time of a step counts anew
+void physics::Vehicle::HoldLoadExchange()
+{
+	LastLoadChangeTime = 0.0;
+	if (Vel >= 0.1)
+	{
+		// left before the end: the exchange under way stops. a standing vehicle may be exchanging passengers
+		// (TDynamicObject::update_exchange()) with the command still waiting
+		loadStatus = 0;
+	}
+}
+
 // RunCommand() for the load and the damage; returns whether the command is one of them
 // naladunek/rozladunek
-// TODO: have these commands leverage load exchange system instead
-// TODO: CValue1 defines amount to load/unload
+// GE#639: have these commands leverage load exchange system instead
+// GE#639: CValue1 defines amount to load/unload
 bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view const Argument, bool &OK)
 {
 	if (Command == VehicleCommand::load)
@@ -764,7 +776,7 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 		else
 		{
 			// no loading can be done if conditions aren't met
-			LastLoadChangeTime = 0.0;
+			HoldLoadExchange();
 		}
 	}
 	else if (Command == VehicleCommand::unload)
@@ -780,7 +792,7 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 		else
 		{
 			// no loading can be done if conditions aren't met
-			LastLoadChangeTime = 0.0;
+			HoldLoadExchange();
 		}
 	}
 	else if (Command == VehicleCommand::setDamage)

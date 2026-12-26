@@ -35,7 +35,7 @@ namespace
 // DoubleTr, which bit 2 turns round
 void presetPantographs(physics::Vehicle &vehicle, float const amount)
 {
-	// wartość niby "pantstate" - nazwa dla formalności, ważna jest ilość
+	// kind of "pantstate" - the name is a formality, the amount matters
 	auto const pantographsetup{static_cast<int>(amount)};
 	if (pantographsetup & 1 << 2)
 	{
@@ -128,14 +128,14 @@ void physics::Vehicle::LoadStep(float const Amount)
 
 // *************************************************************************************************
 // Q: 20160713
-// Test zakończenia załadunku / rozładunku
+// test of the end of loading / unloading
 // *************************************************************************************************
 bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadname)
 {
 
 	if (LSpeed == 0.0)
 	{
-		// zerowa prędkość zmiany, to koniec
+		// the exchange speed is zero, so it is done
 		loadStatus = 4;
 		return true;
 	}
@@ -149,44 +149,44 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 		return loadStatus >= 4;
 	}
 
-	// test zakończenia załadunku/rozładunku
+	// test of the end of loading/unloading
 	// load exchange speed is reduced if the wagon is overloaded
 	auto const loadchange{static_cast<float>(std::abs(LSpeed * LastLoadChangeTime) * (loadAmount > maxLoad ? 0.5 : 1.0))};
 
 	if (LSpeed < 0)
 	{
-		// gdy rozładunek
-		loadStatus = 2; // trwa rozładunek (włączenie naliczania czasu)
-		if (loadchange > 0) // jeśli coś przeładowano
+		// unloading
+		loadStatus = 1; // unloading in progress (turns on the count of time), as in UnloadStep()
+		if (loadchange > 0) // if anything has been moved
 		{
-			LastLoadChangeTime = 0; // naliczony czas został zużyty
-			loadAmount -= loadchange; // zmniejszenie ilości ładunku
-			CommandIn.Value1 -= loadchange; // zmniejszenie ilości do rozładowania
+			LastLoadChangeTime = 0; // the counted time has been used
+			loadAmount -= loadchange; // less load
+			CommandIn.Value1 -= loadchange; // less left to unload
 			if (loadAmount <= 0 || CommandIn.Value1 <= 0)
 			{
-				// pusto lub rozładowano żądaną ilość
-				loadStatus = 4; // skończony rozładunek
-				loadAmount = safe_clamp(loadAmount, 0.f, maxLoad); // ładunek nie może być ujemny
+				// empty, or the requested amount has been unloaded
+				loadStatus = 4; // unloading done
+				loadAmount = safe_clamp(loadAmount, 0.f, maxLoad); // the load can't be negative
 			}
 			if (loadAmount == 0.f)
 			{
-				AssignLoad(""); // jak nic nie ma, to nie ma też nazwy
+				AssignLoad(""); // when there is nothing, there is no name either
 			}
 			ComputeMass();
 		}
 	}
 	else if (LSpeed > 0)
 	{
-		// gdy załadunek
-		loadStatus = 1; // trwa załadunek (włączenie naliczania czasu)
-		if (loadchange > 0) // jeśli coś przeładowano
+		// loading
+		loadStatus = 2; // loading in progress (turns on the count of time), as in LoadStep()
+		if (loadchange > 0) // if anything has been moved
 		{
-			LastLoadChangeTime = 0; // naliczony czas został zużyty
-			loadAmount += loadchange; // zwiększenie ładunku
+			LastLoadChangeTime = 0; // the counted time has been used
+			loadAmount += loadchange; // more load
 			CommandIn.Value1 -= loadchange;
 			if (loadAmount >= maxLoad * (1.0 + OverLoadFactor) || CommandIn.Value1 <= 0)
 			{
-				loadStatus = 4; // skończony załadunek
+				loadStatus = 4; // loading done
 				loadAmount = std::min<float>(static_cast<float>(maxLoad * (1.0 + OverLoadFactor)), loadAmount);
 			}
 			ComputeMass();
@@ -226,7 +226,7 @@ bool physics::Vehicle::PermitDoorStep(bool const State, range_t const Notify)
 	Doors.step_enabled = State;
 	if (Notify != range_t::local)
 	{
-		// wysłanie wyłączenia do pozostałych?
+		// send the switching off to the others?
 		SendCtrlToNext(VehicleCommand::doorStep, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
@@ -275,14 +275,14 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 	Doors.remote_only = State;
 	if (Notify != range_t::local)
 	{
-		// wysłanie wyłączenia do pozostałych?
+		// send the switching off to the others?
 		SendCtrlToNext(VehicleCommand::doorMode, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	if (true == State)
 	{
-		// when door are put in remote control mode they're automatically open
-		// TBD, GE#613: make it dependent on config switch?
+		// when door are put in remote control mode they're automatically open, on both sides, as in the EN57AL and its family,
+		// the only vehicles with the switch (doormode_sw:)
 		OperateDoors(VehicleSide::left, true);
 		OperateDoors(VehicleSide::right, true);
 	}
@@ -340,7 +340,7 @@ bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 	Doors.lock_enabled = State;
 	if (Notify != range_t::local)
 	{
-		// wysłanie wyłączenia do pozostałych?
+		// send the switching off to the others?
 		SendCtrlToNext(VehicleCommand::doorLock, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
@@ -361,7 +361,7 @@ bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 	departureSignalOn = State;
 	if (Notify != range_t::local)
 	{
-		// wysłanie wyłączenia do pozostałych?
+		// send the switching off to the others?
 		SendCtrlToNext(VehicleCommand::departureSignal, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
@@ -450,7 +450,7 @@ void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime
 		return;
 	} // HACK: crude way to distinguish vehicles with actual doors
 
-	// NBMX Obsluga drzwi, MC: zuniwersalnione
+	// NBMX handling of the doors, MC: made universal
 	auto const localopencontrol{false == remote_only && (open_control == passenger || open_control == mixed)};
 	auto const remoteopencontrol{open_control == driver || open_control == conductor || open_control == mixed};
 	auto const localclosecontrol{false == remote_only && (close_control == passenger || close_control == mixed)};

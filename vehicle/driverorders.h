@@ -16,20 +16,20 @@ http://mozilla.org/MPL/2.0/.
 
 enum class DriverOrder : unsigned
 {
-	waitForOrders = 0, // czekanie na dostarczenie następnych rozkazów
-	// operacje tymczasowe
-	prepareEngine = 1 << 0, // włączenie silnika
-	releaseEngine = 1 << 1, // wyłączenie silnika
-	changeDirection = 1 << 2, // zmiana kierunku (bez skanowania sygnalizacji)
-	connect = 1 << 3, // podłączanie wagonów (z częściowym skanowaniem sygnalizacji)
-	disconnect = 1 << 4, // odłączanie wagonów (bez skanowania sygnalizacji)
-	// jazda
-	shunt = 1 << 5, // tryb manewrowy
+	waitForOrders = 0, // waiting for the next orders
+	// temporary operations
+	prepareEngine = 1 << 0, // turning the engine on
+	releaseEngine = 1 << 1, // turning the engine off
+	changeDirection = 1 << 2, // change of direction (without scanning the signals)
+	connect = 1 << 3, // coupling of coaches (with partial scanning of the signals)
+	disconnect = 1 << 4, // uncoupling of coaches (without scanning the signals)
+	// driving
+	shunt = 1 << 5, // shunting mode
 	looseShunt = 1 << 6, // coupling-free shunting mode
-	obeyTrain = 1 << 7, // tryb pociągowy
+	obeyTrain = 1 << 7, // train mode
 	bank = 1 << 8, // assist mode
 	// others
-	jumpToFirstOrder = 1 << 9, // zapętlenie do pierwszej pozycji
+	jumpToFirstOrder = 1 << 9, // loop back to the first order
 };
 template <> struct IsEnumSetKind<DriverOrder> : std::true_type
 {

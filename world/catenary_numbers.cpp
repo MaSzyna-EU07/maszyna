@@ -9,7 +9,7 @@ namespace catenary {
 
 namespace {
 
-// szerokość wiersza cyfr Text w wysokości cyfry
+// width of the row of digits Text in heights of a digit
 double row_width( std::string const &Text ) {
     double width { 0.0 };
     for( auto const character : Text ) {
@@ -27,7 +27,7 @@ struct row_layout {
     double height;
     std::vector<solid_vertex> &output;
 
-    // wiersz cyfr Text wyśrodkowany w poziomie, środek wysokości cyfr Middle metrów nad środkiem tablicy
+    // row of digits Text centred horizontally, the middle of the height of the digits Middle metres over the middle of the plate
     void place( std::string const &Text, double const Middle ) const {
         auto x { -0.5 * row_width( Text ) * height };
         auto const bottom { Middle - 0.5 * height };
@@ -64,7 +64,7 @@ void build_number_plate( pole_number const &Number, number_plate_frame const &Fr
     auto const topleft { Frame.center - halfwidth + halfheight };
     add_triangle( Plate, bottomleft, bottomright, topright, Frame.normal );
     add_triangle( Plate, bottomleft, topright, topleft, Frame.normal );
-    // wiersze na środkach połówek tablicy (rys. 1 normy)
+    // rows at the middles of the halves of the plate (fig. 1 of the standard)
     row_layout const rows { Frame, number_digit_height( Number ), Digits };
     rows.place( std::to_string( Number.km ), 0.25 * kNumberPlateHeight );
     rows.place( std::to_string( Number.sequence ), -0.25 * kNumberPlateHeight );

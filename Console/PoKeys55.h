@@ -11,18 +11,18 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 //---------------------------------------------------------------------------
 class TPoKeys55
-{ // komunikacja z PoKeys bez określania przeznaczenia pinów
-    unsigned char cRequest; // numer żądania do sprawdzania odpowiedzi
+{ // communication with PoKeys, without assigning a purpose to the pins
+    unsigned char cRequest; // number of the request, to check the response with
     unsigned char OutputBuffer[65]; // Allocate a memory buffer equal to our endpoint size + 1
     unsigned char InputBuffer[65]; // Allocate a memory buffer equal to our endpoint size + 1
-    int iPWM[8]; // 0-5:wyjścia PWM,6:analogowe,7:częstotliwośc PWM
+    int iPWM[8]; // 0-5: PWM outputs, 6: analog output, 7: PWM period
 	int iPWMbits;
     int iLastCommand;
-    int iFaza;
-    int iRepeats; // liczba powtórzeń
-    bool bNoError; // zerowany po przepełnieniu licznika powtórzeń, ustawiany po udanej operacji
+    int iPhase;
+    int iRepeats; // number of repeats
+    bool bNoError; // cleared when the counter of repeats overflows, set after a successful operation
   public:
-    float fAnalog[7]; // wejścia analogowe, stan <0.0,1.0>
+    float fAnalog[7]; // analog inputs, state <0.0,1.0>
     int iInputs[8];
     TPoKeys55();
     ~TPoKeys55();

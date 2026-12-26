@@ -17,7 +17,7 @@ struct command_data;
 
 class TCamera {
 
-  public: // McZapkie: potrzebuje do kiwania na boki
+  public: // McZapkie: needed for swaying to the sides
 	void Init(glm::dvec3 const &Location, glm::dvec3 const &Angle, TDynamicObject *Owner);
     void Reset();
     void OnCursorMove(double const x, double const y);
@@ -27,8 +27,8 @@ class TCamera {
     void RaLook();
 
     glm::vec3 Angle; // pitch, yaw, roll
-	glm::dvec3 Pos; // współrzędne obserwatora
-	glm::dvec3 LookAt; // Idealnie gdyby był to znormalizowany kierunek, ale obecnie są to współrzędne punktu, na który ma patrzeć
+	glm::dvec3 Pos; // position of the observer
+	glm::dvec3 LookAt; // ideally it would be a normalised direction, but for now it is the position of the point to look at
 	glm::vec3 vUp;
 	glm::dvec3 Velocity;
 

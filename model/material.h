@@ -201,7 +201,7 @@ public:
     std::size_t
         size() const { return m_materials.size(); }
     // material updates executed when environment changes
-    // TODO: registerable callbacks in environment manager
+    // GE#692: registerable callbacks in environment manager
     void
         on_weather_change();
     void

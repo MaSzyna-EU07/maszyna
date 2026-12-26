@@ -15,12 +15,12 @@ http://mozilla.org/MPL/2.0/.
 
 namespace multiplayer {
 
-std::optional<DaneRozkaz> ReadCommandFrame(std::span<char const> const Message)
+std::optional<MessageFrame> ReadCommandFrame(std::span<char const> const Message)
 {
 	if (Message.size() < commandHeaderSize)
 		return std::nullopt;
 
-	DaneRozkaz frame{};
+	MessageFrame frame{};
 	std::memcpy(&frame, Message.data(), std::min(Message.size(), sizeof(frame)));
 	return frame;
 }
