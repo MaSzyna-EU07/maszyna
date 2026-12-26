@@ -1842,7 +1842,7 @@ void eu07m_model_panel::render_header()
 	{
 		open(target{});
 	}
-	if (m_source == nullptr)
+	if ((m_source == nullptr) || ((m_target.vehicle == nullptr) && (m_target.instance == nullptr)))
 	{
 		ImGui::TextWrapped("%s", STR_C("No model to edit. Click a model in the scenery, or pick a vehicle in the list below."));
 		return;
@@ -3359,7 +3359,7 @@ void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward
 void eu07m_model_panel::push_change(snapshot Snapshot)
 {
 	// changed anew after taking back steps the file has: there is no way to them any more
-	if (savedStep && (*savedStep > m_undo.size()))
+	if (savedStep.has_value() && (*savedStep > m_undo.size()))
 	{
 		savedStep.reset();
 	}
@@ -3367,7 +3367,7 @@ void eu07m_model_panel::push_change(snapshot Snapshot)
 	if (m_undo.size() > undo_depth)
 	{
 		m_undo.erase(m_undo.begin());
-		if (savedStep)
+		if (savedStep.has_value())
 		{
 			savedStep = (*savedStep > 0) ? std::optional{*savedStep - 1} : std::nullopt;
 		}
