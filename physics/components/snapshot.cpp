@@ -48,18 +48,30 @@ void capture_handle(snap::record &Entry, std::string_view const Name, TDriverHan
 	for (auto const *pressure : Handle.pressures())
 		values.emplace_back(*pressure);
 	Entry.set(Name, snap::numbers_text(values));
+	if (auto const release{Handle.release_state()}; false == release.empty())
+	{
+		values.clear();
+		for (auto const *value : release)
+			values.emplace_back(*value);
+		Entry.set(std::format("{}release", Name), snap::numbers_text(values));
+	}
 	Entry.set(std::format("{}time", Name), (Handle.Time ? 1 : 0) | (Handle.TimeEP ? 2 : 0));
+}
+
+// the numbers of the entry put where the valve keeps them; those of another kind of valve mean nothing to this one
+void apply_numbers(snap::record const &Entry, std::string_view const Key, std::vector<double *> const &Places)
+{
+	if (auto const values{snap::text_numbers(Entry.text(Key))}; values.size() == Places.size())
+	{
+		for (std::size_t index{0}; index < values.size(); ++index)
+			*Places[index] = values[index];
+	}
 }
 
 void apply_handle(snap::record const &Entry, std::string_view const Name, TDriverHandle &Handle)
 {
-	auto const pressures{Handle.pressures()};
-	// the pressures of another kind of valve mean nothing to this one
-	if (auto const values{snap::text_numbers(Entry.text(Name))}; values.size() == pressures.size())
-	{
-		for (std::size_t index{0}; index < values.size(); ++index)
-			*pressures[index] = values[index];
-	}
+	apply_numbers(Entry, Name, Handle.pressures());
+	apply_numbers(Entry, std::format("{}release", Name), Handle.release_state());
 	if (auto time{0}; Entry.get(std::format("{}time", Name), time))
 	{
 		Handle.Time = (time & 1) != 0;

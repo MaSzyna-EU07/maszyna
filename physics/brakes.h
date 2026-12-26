@@ -1196,6 +1196,11 @@ class TDriverHandle
 	/// For a snapshot of the simulation, which reads them and puts them back.
 	/// </summary>
 	virtual std::vector<double *> pressures();
+	/// <summary>
+	/// What the valve keeps of the release SetRelease() gives it, empty without one. Apart from pressures(), so that a
+	/// snapshot from before the vehicle had it still fits them.
+	/// </summary>
+	virtual std::vector<double *> release_state() { return {}; }
 	/// <summary>Returns the control-reservoir / equalising pressure displayed on the cab gauge.</summary>
 	virtual double GetCP();
 	/// <summary>Returns the EP brake intensity reported by the handle (0 by default).</summary>
@@ -1392,10 +1397,12 @@ class TMHZ_K5P : public TDriverHandle
 {
 
   private:
-	/// <summary>Lets the overcharge of a release after a braking into the time reservoir.</summary>
+	/// <summary>Lets the overcharge of a release after a braking in, and out again.</summary>
 	void ChargeAfterBraking(bool Releasing, double dt);
 	/// <summary>The overcharge let in by itself after a braking [bar], 0 for none (OMPAuto).</summary>
 	double ReleaseOvercharge = 0.0;
+	/// <summary>The overcharge let in by itself, apart from TP, which the button and the wave fill [bar].</summary>
+	double ReleaseCharge = 0.0;
 	/// <summary>1 from a braking until its release has let the overcharge in, else 0; a number, for the snapshot.</summary>
 	double ReleaseOverchargeDue = 0.0;
 	/// <summary>How fast the pressure set rises in a release [bar/s], 0 for by the difference of the pressures (BPFillRate).</summary>
@@ -1441,6 +1448,8 @@ class TMHZ_K5P : public TDriverHandle
 	double GetRP() override;
 	/// <summary>Configures handle parameters (auto/manual overcharge, over-pressure, filling-stroke factor, overcharge dynamics).</summary>
 	void SetParams(bool AO, bool MO, double, double, double OMP, double OPD) override;
+	/// <summary>The overcharge let in by itself and whether it's due, with OMPAuto only.</summary>
+	std::vector<double *> release_state() override;
 	/// <summary>Sets the overcharge let in after a braking and the rate of the release (OMPAuto, BPFillRate).</summary>
 	bool SetRelease(double Overcharge, double FillRate) override;
 

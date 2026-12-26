@@ -109,16 +109,36 @@ TEST_CASE("K5P release: the overcharge after a braking") {
 }
 
 TEST_CASE("K5P release: the overcharge falls after a release quicker than it comes in") {
-	// the pressure is up in 5 s and the overcharge in 7 s
+	// the pressure is up in 5 s, then the overcharge in 7 s
 	handle handle{0.2, 0.28};
 	to_full_braking(handle);
-	handle.run(release, 10.0);
+	handle.run(release, 4.0);
+	CHECK(handle.overcharge() == 0.0);
+	handle.run(release, 9.0);
 	auto const at{handle.overcharge()};
 	CHECK(at == doctest::Approx(0.2).epsilon(0.05));
 	handle.run(release, 50.0);
 	CHECK(handle.overcharge() == doctest::Approx(at - 0.1).epsilon(0.02));
 	handle.run(release, 60.0);
 	CHECK(handle.overcharge() == doctest::Approx(0.0).epsilon(0.001));
+}
+
+TEST_CASE("K5P release: a braking after a short release ends at the pressure it does without the overcharge") {
+	handle plain{0.0, 0.28};
+	handle handle{0.2, 0.28};
+	to_full_braking(plain);
+	to_full_braking(handle);
+	// short of 4.9 bar, and with some of the overcharge in
+	for (auto const seconds : {3.0, 3.0, 8.0, 12.0}) {
+		CAPTURE(seconds);
+		plain.run(release, seconds);
+		handle.run(release, seconds);
+		plain.run(brake, 30.0);
+		handle.run(brake, 30.0);
+		CHECK(handle.overcharge() == 0.0);
+		CHECK(handle.valve.GetCP() == plain.valve.GetCP());
+		CHECK(handle.pipe == doctest::Approx(plain.pipe).epsilon(0.001));
+	}
 }
 
 TEST_CASE("K5P release: the button still gives the whole overcharge") {
@@ -144,25 +164,40 @@ TEST_CASE("K5P release: the overcharge comes within the pressure of the wave") {
 	}
 }
 
-TEST_CASE("K5P release: a snapshot keeps the overcharge due, and a handle without it has the pressures it had") {
-	TMHZ_K5P plain;
-	CHECK(plain.pressures().size() == 4);
-	handle first{0.2, 0.0};
-	to_full_braking(first);
-	auto const saved{first.valve.pressures()};
-	REQUIRE(saved.size() == 5);
-	handle second{0.2, 0.0};
-	auto const restored{second.valve.pressures()};
-	for (std::size_t index = 0; index < saved.size(); ++index) {
-		*restored[index] = *saved[index];
-	}
-	second.pipe = first.pipe;
-	first.run(hold, 1.0);
-	second.run(hold, 1.0);
-	first.run(release, 10.0);
-	second.run(release, 10.0);
-	CHECK(first.overcharge() > 0.15);
-	CHECK(second.overcharge() == first.overcharge());
+TEST_CASE("K5P release: a snapshot keeps the overcharge, and one from before the vehicle had it still fits") {
+	using test::definition;
+	auto const e6act{definition::fiz("e6act_v2/e6acta")};
+	auto const overcharged{definition{e6act}.set("Cntrl", "OMPAuto", 0.2)};
+	auto const state{[](test::vehicle &Vehicle) {
+		auto &valve{*Vehicle->brakes.driverValve};
+		std::vector<double> values;
+		for (auto const &places : {valve.pressures(), valve.release_state()}) {
+			for (auto const *place : places) {
+				values.emplace_back(*place);
+			}
+		}
+		return values;
+	}};
+	test::vehicle first{overcharged, 0.0, "test", 1};
+	REQUIRE(state(first).size() == 6);
+	auto &valve{*first->brakes.driverValve};
+	auto const pressures{valve.pressures()};
+	*pressures[0] = 4.95;
+	*pressures[1] = 0.3;
+	*pressures[3] = 0.4;
+	auto const automatic{valve.release_state()};
+	*automatic[0] = 0.125;
+	*automatic[1] = 1.0;
+	test::vehicle second{overcharged, 0.0, "test", 1};
+	simulation::snapshot::apply_mover(second.physics(), test::SnapshotOf(first.physics()));
+	CHECK(state(second) == std::vector{4.95, 0.3, 0.0, 0.4, 0.125, 1.0});
+
+	test::vehicle old{e6act, 0.0, "test", 1};
+	REQUIRE(state(old).size() == 4);
+	CHECK_FALSE(test::SnapshotOf(old.physics()).has("handlerelease"));
+	*old->brakes.driverValve->pressures()[0] = 3.75;
+	simulation::snapshot::apply_mover(second.physics(), test::SnapshotOf(old.physics()));
+	CHECK(second->brakes.driverValve->GetCP() == 3.75);
 }
 
 TEST_CASE("K5P release: the keys of the .fiz, only for this handle") {
@@ -170,7 +205,7 @@ TEST_CASE("K5P release: the keys of the .fiz, only for this handle") {
 	test::log_capture log;
 	auto e6act{definition::fiz("e6act_v2/e6acta").set("Cntrl", "OMPAuto", 0.2).set("Cntrl", "BPFillRate", 0.28)};
 	test::vehicle loco{e6act};
-	CHECK(loco->brakes.driverValve->pressures().size() == 5);
+	CHECK(loco->brakes.driverValve->release_state().size() == 2);
 	CHECK_FALSE(test::Logged(log, "OMPAuto and BPFillRate ignored"));
 	test::vehicle other{definition::fiz("4e_v1/4e").set("Cntrl", "OMPAuto", 0.2)};
 	CHECK(test::Logged(log, "OMPAuto and BPFillRate ignored"));
