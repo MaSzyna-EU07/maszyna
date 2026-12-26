@@ -306,10 +306,11 @@ and when the water around changed. The **Weather** window shows the water found 
 The `__simulation.metar` memory cell holds a report of the weather the simulation goes to. Setting its text (with an
 `updatevalues` event, or from a script) changes the weather: the text is a report, or entries of the weather section
 (`visibility 800 groundfog 60 300 clouds stratus ovc 150 400`); its value 1 is the time of the change in seconds. A text
-of an event can't hold spaces: commas, semicolons or underscores separate the words as well
-(`clouds,cumulonimbus,bkn,900`, `24015G25KT_4000_TSRA_BKN030CB`). The change goes smoothly: the layers of the same genera
-change their sizes and heights, different ones fade out and in. A change of the old overcast or fog range takes over the
-clouds or the fog at once, as it always did.
+of an event holds spaces only in quotes (`"clouds cumulonimbus bkn 900"`); without them the words are separated with commas
+(`clouds,cumulonimbus,bkn,900`), those of a report with underscores too (`24015G25KT_4000_TSRA_BKN030CB`). The entries of
+the section don't take underscores, and a semicolon without quotes ends the text of the event. The change goes smoothly:
+the layers of the same genera change their sizes and heights, different ones fade out and in. A change of the old overcast
+or fog range takes over the clouds or the fog at once, as it always did.
 
 The weather can also be changed in the editor (**Weather and time**, *Clouds, fog and weather report*) and in the
 **Weather** debug window of the renderer. These change the weather of this computer only; they are not sent over the

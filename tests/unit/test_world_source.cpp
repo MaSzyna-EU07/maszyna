@@ -94,7 +94,7 @@ world_source::statement_surroundings surroundings_of(std::vector<std::string> co
 // the folder of the sceneries while it lives, as the game has it: the includes of the terrain files are named from there
 class sceneries_in {
 public:
-	explicit sceneries_in(std::string const &Folder) { Global.asCurrentSceneryPath = Folder; }
+	explicit sceneries_in(std::string_view const Folder) { Global.asCurrentSceneryPath = Folder; }
 	~sceneries_in() { Global.asCurrentSceneryPath = m_before; }
 	sceneries_in(sceneries_in const &) = delete;
 	sceneries_in &operator=(sceneries_in const &) = delete;
