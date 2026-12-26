@@ -216,7 +216,10 @@ bool physics::Vehicle::RunRelaysCommand(VehicleCommand const Command, double CVa
 	}
 	else if (Command == VehicleCommand::minCurrentSwitch)
 	{
-		OK = MinCurrentSwitch(CValue1 == 1);
+		// done also where the vehicle has the setting already or has no such switch: a command left waiting would set it
+		// back in every step
+		MinCurrentSwitch(CValue1 == 1);
+		OK = true;
 	}
 	/*test komend oddzialywujacych na tabor*/
 	else

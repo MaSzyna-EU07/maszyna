@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include "physics/components/internal.h"
 #include "physics/components/drive.h"
+#include "physics/components/inverterfrequency.h"
 
 
 double TableInterpolation(std::map<double, double> &Map, double Parameter)
@@ -1328,7 +1329,7 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 		Vadd = std::max(Vadd * (1.0 - 0.2 * dt), 0.007 * (std::abs(EngineVoltage) - (EnginePowerSource.CollectorParameters.MaxV - 100)));
 	Itot = inductionMotor.state.lineCurrent * (0.01 + std::min(0.99, 0.99 - Vadd));
 
-	EnginePower = abs(inductionMotor.state.torqueCurrent * inductionMotor.state.voltage * nPoweredAxles) / 1000;
+	EnginePower = abs(inductionMotor.state.torqueCurrent * inductionMotor.state.voltage * nPoweredAxles * inductionMotor.inverterRatio) / 1000;
 	// power inverters
 	UpdateInverterFrequency();
 
@@ -1377,13 +1378,7 @@ void physics::Vehicle::UpdateInverterFrequency()
 
 	if (auto const listSize = useFFEDList ? FFEDListSize : FFListSize; listSize > 0 && std::abs(inductionMotor.state.fieldCurrent) > 1.0 && tmpV > 0.0001)
 	{
-
-		int i = 0;
-		while (i < listSize - 1 && list[i + 1].v < tmpV)
-		{
-			++i;
-		}
-		inductionMotor.inverterFrequency = (tmpV - list[i].v) / std::max(1.0, list[i + 1].v - list[i].v) * (list[i + 1].freq - list[i].freq) + list[i].freq;
+		inductionMotor.inverterFrequency = inverter_frequency(list, listSize, tmpV);
 	}
 	else
 	{

@@ -515,6 +515,29 @@ TEST_CASE("commands: travel along the train, turned round for a vehicle facing b
 	}
 }
 
+TEST_CASE("commands: the current of the automatic start doesn't wait in a vehicle which has it set already") {
+	vehicle locomotive{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	REQUIRE(locomotive->IminHi > locomotive->IminLo);
+	REQUIRE(locomotive->Imin() == locomotive->IminLo);
+	locomotive->MinCurrentSwitch(true);
+	REQUIRE(locomotive->Imin() == locomotive->IminHi);
+
+	CHECK(locomotive->SetInternalCommand(VehicleCommand::minCurrentSwitch, 1, 1, Coupling::control));
+	CHECK(locomotive->RunInternalCommand());
+	CHECK(locomotive->CommandIn.Command == VehicleCommand::none);
+	// the switch of its own cab holds, the command doesn't set the high current back
+	locomotive->MinCurrentSwitch(false);
+	locomotive.run(0.1);
+	CHECK(locomotive->Imin() == locomotive->IminLo);
+}
+
+TEST_CASE("commands: the current of the automatic start doesn't wait in a vehicle without the switch") {
+	vehicle wagon{definition::fiz("3wl_v2/3wl")};
+	wagon->SetInternalCommand(VehicleCommand::minCurrentSwitch, 1, 1, Coupling::control);
+	CHECK(wagon->RunInternalCommand());
+	CHECK(wagon->CommandIn.Command == VehicleCommand::none);
+}
+
 TEST_CASE("commands: don't pass a coupling without the control cable") {
 	using Coupling::coupler;
 	using Coupling::brakeHose;

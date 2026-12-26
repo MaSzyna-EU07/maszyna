@@ -91,3 +91,22 @@ TEST_CASE("lights programmer: a vehicle coupled at both ends stays dark") {
 		}
 	}
 }
+
+TEST_CASE("lights programmer: the dimmer switched off darkens the end of the active cab only") {
+	using enum VehicleEnd;
+	auto off{lights_programmer::ends_off({false, false}, true, front)};
+	CHECK(off[front]);
+	CHECK_FALSE(off[rear]);
+	// the driver leaves the cab with the dimmer off: nothing changes until another cab is active
+	off = lights_programmer::ends_off(off, true, std::nullopt);
+	CHECK(off[front]);
+	CHECK_FALSE(off[rear]);
+	// in the other cab, the end left behind has its lamps back, for the red markers
+	off = lights_programmer::ends_off(off, true, rear);
+	CHECK_FALSE(off[front]);
+	CHECK(off[rear]);
+	// also with the dimmer moved out of its off position by then
+	off = lights_programmer::ends_off({true, false}, false, rear);
+	CHECK_FALSE(off[front]);
+	CHECK_FALSE(off[rear]);
+}
