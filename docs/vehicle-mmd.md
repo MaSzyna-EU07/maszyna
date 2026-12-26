@@ -850,7 +850,7 @@ The light of the instruments has five keys for one lamp. They differ in where th
 | `i-instrumentlight:` | the battery or the converter | `instrumentlight_sw:` |
 | `i-instrumentlight_m:` | the line breaker closed | `instrumentlight_sw:` |
 | `i-instrumentlight_c:` | the converter | `instrumentlight_sw:` |
-| `i-instrumentlight_a:` | the battery or the converter | always on |
+| `i-instrumentlight_a:` | the battery or the converter | on in the cab the train is driven from |
 | `i-instrumentlight_l:` | the battery or the converter | on with any light of the vehicle |
 
 ### Second unit
