@@ -472,7 +472,9 @@ bool move_player(TTrain &Senderlocaltrain, TDynamicObject *Targetvehicle) {
 void make_train(TDynamicObject *Targetvehicle) {
 	auto train{std::make_unique<TTrain>()};
 	if (train->Init(Targetvehicle)) {
+		auto &cab{*train};
 		Trains.insert(train.release());
+		snapshot::cab_made(cab);
 		return;
 	}
 	train.reset();

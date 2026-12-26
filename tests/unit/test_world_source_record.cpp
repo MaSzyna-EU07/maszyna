@@ -11,6 +11,7 @@
 #include "world_source_records.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <filesystem>
@@ -20,6 +21,7 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -617,4 +619,70 @@ TEST_CASE("every word the loader begins a statement with is one the scan knows, 
 	CHECK(world_source_record::LoaderReads("include"));
 	CHECK(world_source_record::LoaderReads("cond"));
 	CHECK_FALSE(world_source_record::LoaderReads("endevent"));
+}
+
+namespace {
+
+// whether the fields (of a group too) came in with a layout of the type no later than its own, those added later optional
+bool layoutsHold(std::span<world_source_record::Field const> const fields, std::uint32_t const version) {
+	return std::ranges::all_of(fields, [version](world_source_record::Field const &field) {
+		return field.since >= 1 && field.since <= version && (field.since == 1 || field.optional) && layoutsHold(field.Group(), version);
+	});
+}
+
+} // namespace
+
+TEST_CASE("a record of an older layout of its type is read without the fields added later") {
+	using namespace world_source_record;
+	// a type of two layouts: the second added a count, and a mark to the members of its group
+	static constexpr std::array members{MakeField("word", FieldKind::text, "a word"), Since(MakeField("mark", FieldKind::flag, "a mark"), 2)};
+	static constexpr std::array fields{MakeField("name", FieldKind::text, "a name"), Since(MakeField("count", FieldKind::integer, "a count"), 2),
+		                                   Listed(Grouping("pairs", members, "pairs"))};
+	world_source_binary::FieldWriter older;
+	older.U8(0);
+	older.Text("a");
+	older.U32(1);
+	older.U8(0);
+	older.Text("b");
+	auto const olderBytes{older.Bytes()};
+	world_source_binary::FieldWriter newer;
+	newer.U8(0);
+	newer.Text("a");
+	newer.U8(1);
+	newer.U8(0);
+	newer.U64(5);
+	newer.U32(1);
+	newer.U8(0);
+	newer.Text("b");
+	newer.U8(1);
+	newer.U8(0);
+	newer.U8(1);
+	auto const newerBytes{newer.Bytes()};
+
+	std::vector<Value> values;
+	REQUIRE(ReadValues(olderBytes, fields, 1, values));
+	REQUIRE(values.size() == 3);
+	CHECK(std::get<std::string>(values[0].items.at(0)) == "a");
+	CHECK_FALSE(values[1].present);
+	REQUIRE(values[2].groups.size() == 1);
+	CHECK(std::get<std::string>(values[2].groups[0][0].items.at(0)) == "b");
+	CHECK_FALSE(values[2].groups[0][1].present);
+
+	REQUIRE(ReadValues(newerBytes, fields, 2, values));
+	REQUIRE(values[1].present);
+	CHECK(std::get<std::int64_t>(values[1].items.at(0)) == 5);
+	REQUIRE(values[2].groups[0][1].present);
+	CHECK(std::get<std::int64_t>(values[2].groups[0][1].items.at(0)) == 1);
+
+	// the bytes of one layout aren't read as the other
+	CHECK_FALSE(ReadValues(olderBytes, fields, 2, values));
+	CHECK_FALSE(ReadValues(newerBytes, fields, 1, values));
+}
+
+TEST_CASE("the fields of every type came in with a layout no later than its own, those added later optional") {
+	for (auto const *type : world_source_record::Types()) {
+		INFO(type->name);
+		for (auto const &form : type->forms)
+			CHECK(layoutsHold(form.fields, type->version));
+	}
 }

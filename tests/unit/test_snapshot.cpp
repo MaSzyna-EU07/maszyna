@@ -878,7 +878,7 @@ TEST_CASE("snapshot: a damaged file isn't put over the scenery unless that's for
 	}
 	SUBCASE("a file of a newer version is used only when it's forced, for what it holds that's known")
 	{
-		auto const read{snapshot::parse("snapshot " + std::to_string(snapshot::format_version + 1) + " endsnapshot memcell a text x endmemcell")};
+		auto const read{snapshot::parse(std::format("snapshot {} endsnapshot memcell a text x endmemcell", snapshot::format_version + 1))};
 		CHECK_FALSE(snapshot::accepted(read, false));
 		CHECK(snapshot::accepted(read, true));
 		CHECK(read.find("memcell", "a") != nullptr);

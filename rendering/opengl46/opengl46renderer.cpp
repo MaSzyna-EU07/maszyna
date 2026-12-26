@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/memoryreport.h"
+#include "rendering/opengl46/opengl46loading.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/debugwindows.h"
 #include "rendering/common/castersides.h"
@@ -424,7 +425,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 	if (!init_viewport(default_viewport))
 		return false;
-	glfwMakeContextCurrent(m_window);
+	gl46::MakeContextCurrent(m_window);
 
 	if (Global.gfx_shadowmap_enabled)
 	{
@@ -552,13 +553,13 @@ namespace
 // ones of the last context taken for those of this one the binds would be left out, and the first draw in it would read from nowhere
 void switchContext(GLFWwindow *Window)
 {
-    if (glfwGetCurrentContext() == Window)
+    if (gl46::IsCurrent(Window))
         return;
     gl::vao::unbind();
     gl::program::unbind();
     gl::buffer::unbind();
     gl::framebuffer::unbind();
-    glfwMakeContextCurrent(Window);
+    gl46::MakeContextCurrent(Window);
     opengl_texture::reset_unit_cache();
 }
 } // namespace
@@ -929,12 +930,22 @@ bool opengl46_renderer::Render()
     return true; // for now always succeed
 }
 
+std::unique_ptr<gfx::loading_canvas> opengl46_renderer::Lend_Window()
+{
+	return gl46::LendWindow(m_window);
+}
+
+void opengl46_renderer::Make_Current(GLFWwindow *Window)
+{
+	gl46::MakeContextCurrent(Window);
+}
+
 void opengl46_renderer::SwapBuffers()
 {
 	Timer::subsystem.gfx_swap.start();
 
 	for (auto const &viewport : m_viewports) {
-        if (viewport->window && viewport->real_window)
+        if (viewport->window && viewport->real_window && false == gl46::IsLent(viewport->window))
 			glfwSwapBuffers(viewport->window);
 	}
 
@@ -6913,7 +6924,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		return false;
 	}
 
-	glfwMakeContextCurrent(m_window);
+	gl46::MakeContextCurrent(m_window);
 	opengl_texture::reset_unit_cache();
 	gfx::opengl46_vaogeometrybank::reset();
 	m_previewing = true;

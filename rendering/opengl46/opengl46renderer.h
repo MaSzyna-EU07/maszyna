@@ -83,6 +83,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
         Render() override;
     void
         SwapBuffers() override;
+    std::unique_ptr<gfx::loading_canvas> Lend_Window() override;
+    void Make_Current( GLFWwindow *Window ) override;
     inline
     float
         Framerate() override { return m_framerate; }

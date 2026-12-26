@@ -24,16 +24,24 @@ namespace
 gfx::vertex_userdata const no_userdata{glm::vec4{0.f, 0.f, 0.f, 1.f}};
 
 // the numbers the data of the banks get, unique across the banks (a bank made where another one was gets a new one)
-std::atomic<std::uint64_t> g_generation{0};
+std::uint64_t next_generation()
+{
+	static std::atomic<std::uint64_t> generation{0};
+	return ++generation;
+}
 
 // set when a variant of a program for the compact layout didn't compile (compact_layout_failed())
-std::atomic<bool> g_compactfailed{false};
+std::atomic<bool> &compact_failed()
+{
+	static std::atomic<bool> failed{false};
+	return failed;
+}
 
 } // namespace
 
 void compact_layout_failed(std::string_view const Program, std::string_view const Reason)
 {
-	if (false == g_compactfailed.exchange(true))
+	if (false == compact_failed().exchange(true))
 	{
 		log_error(std::format("the compact vertex variant of \"{}\" {}; EU07M models are drawn from basic_vertex from now on", Program, Reason));
 	}
@@ -41,7 +49,7 @@ void compact_layout_failed(std::string_view const Program, std::string_view cons
 
 bool compact_layout_usable()
 {
-	return false == g_compactfailed.load();
+	return false == compact_failed().load();
 }
 
 VkPrimitiveTopology topology_of(unsigned int const Type)
@@ -201,7 +209,7 @@ bool vulkan14_geometrybank::build()
 		}
 		place.indexcount = static_cast<std::uint32_t>(indices.size()) - place.indexfirst;
 		place.dirty = false;
-		place.generation = ++g_generation;
+		place.generation = next_generation();
 	}
 	m_layoutdirty = false;
 	m_chunksdirty = false;
@@ -287,7 +295,7 @@ void vulkan14_geometrybank::update()
 			continue;
 		}
 		place.dirty = false;
-		place.generation = ++g_generation;
+		place.generation = next_generation();
 		auto const &chunk{m_chunks[i]};
 		gpu_vertices(chunk, vertices, userdata);
 		vertexparts.emplace_back(place.vertexfirst * sizeof(gfx::basic_vertex), place.vertexcount * sizeof(gfx::basic_vertex));

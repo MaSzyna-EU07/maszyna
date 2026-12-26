@@ -1938,8 +1938,7 @@ std::string sky_occlusion::info() const
 	double workertime;
 	std::uint32_t done;
 	{
-		auto &mutex{const_cast<std::mutex &>(m_mutex)};
-		std::scoped_lock lock{mutex};
+		std::scoped_lock const lock{m_mutex};
 		workertime = m_workertime;
 		done = m_workertiles_done;
 	}

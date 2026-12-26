@@ -103,6 +103,12 @@ existing data.
   on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
   the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
   time, as before. Needs: nothing.
+- **The timetable and the screens of the cab on a phone or a tablet** (feat/phone-timetable). A new window of the driver mode,
+  "Mode windows" > "Phone / tablet", shows a QR code; a phone in the same local network opens it in its browser, sees the timetable
+  or a screen of the cab, and a tap there is a click on the screen. Opening the window starts a small server on port 7424
+  (`remotetimetable.port` in eu07.ini), which goes on until the simulator closes; with the window never opened nothing
+  listens. See `docs/phone-timetable.md`. Notices: whoever opens the window; the firewall may ask. Needs:
+  `lang/phone_pl.po` in the `lang` folder of the game for the Polish texts, English without it.
 - **The files the last load of a scenario opened are opened ahead of its next load, `file.openahead`** (#1206; on by
   default). A load that ends whole writes the files it opened into `filesahead/<scenario>-<hash>.txt` in the user's
   cache folder; the next load of that scenario has 8 threads open them in that order, without reading them, from the
@@ -250,6 +256,11 @@ existing data.
   of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
   queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
   6000 s run went from 9 to none. Needs: nothing.
+- **The AI driver of a car finds a signal past crossroads where it is** (eu07/maszyna#588). When the event reading it is
+  on the road before the crossroads, the distance was counted to the crossroads only: a car stopped 50 m short, before them.
+  Now the way across and along the road the signal lies by is added. The way across is taken straight, and the signal counts,
+  as before, for a car which will turn into another road, too. A signal less than 3 m past the end of the road the car comes by
+  is taken for one before the crossroads. Needs: nothing.
 - **The AI drives a road vehicle no harder than 3 m/s²** (#1040). The traction of a road vehicle the AI drives is held to
   3 m/s² times the mass of the vehicle, about 0 to 50 km/h in 5 s. Before, the AI had all the force of the `.fiz`, for many
   of them far more than tyres can take: 16.7 m/s² for `passat.fiz`, 9.7 for the Defender, 6 to 7 for `a4`, `golf`, `ka` and
@@ -511,6 +522,9 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps which couplers broke.** Before, a vehicle loaded had the damage and yet the driving aid
+  (F1) didn't offer the repair which takes it off, and an automatic coupler torn off caught again. Snapshots taken before load
+  as they did. Notices: players who load snapshots. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
@@ -652,8 +666,18 @@ existing data.
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
   all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
-  The format of the snapshots is of version 2. Older ones load as before, with a line in the log, and one of a newer version
+  The format of the snapshots is of version 3. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
+  precipitation with the change under way, the snow, the state of the rails, the ice on the water and the tracks the trains
+  cleared of the snow. Before, only the overcast, the range of the fog, the temperature and the wind of the moment were kept,
+  and the snow which fell in the run was gone after `--load-snapshot`. With a weather chosen by the player (`weather.mode`)
+  all of it is kept. The water and the ice on the brakes still aren't. Older snapshots load as before. Notices: players
+  and testers who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps the lights and the radio of the cab the player is in**: the lamp of the cab, the
+  lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
+  station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
+  camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
@@ -933,6 +957,20 @@ existing data.
 
 ## Rendering
 
+- **The loading screen turns its wheel all the time and stays from the start to the first picture of the simulation.** The
+  wheel of `textures/ui/loading_wheel` turns, where its place was left empty before. The window is black rather than white
+  until the renderer is ready, and the loading screen is there before the scenario is opened. It's drawn by a thread of
+  its own, which the renderer (OpenGL or Vulkan, on Windows and on Linux) lends the window to: it goes on while the main
+  thread links the shaders or includes a large file. On macOS, with a headset, and where the window can't be lent, the
+  main thread draws it between the long steps of the loading, as well as it can. Windows no longer lays its pale picture
+  of a program not responding over the game, from the first loading to the end of the program. At the end the loading
+  screen stays until the simulation is drawn from the cab, where the screen went black before, and fades into it. That
+  includes the first frames of the simulation, slow while the textures are made (long with the `.tga` ones compressed on
+  the way): it goes once eight frames in a row take under 0.15 s, or after 200 of them. The time of the simulation stands
+  still until it's gone, except in the client of a network game, so the vigilance device no longer brakes the train before
+  the cab is seen. One bar covers the whole loading; it used to start anew for the graphics and for the surroundings of
+  the start. The log has a line with the number of the frames of the loading screen and the longest of them. Notices:
+  every player. Needs: nothing.
 - **macOS: the system's full screen, the resolution as the size drawn at, and `gfx.retina`** (#889). `fullscreen yes`
   (and `fullscreenwindowed yes`) now hands the window to the system's full screen, a Space of its own, as Game Mode
   needs; the display mode of the screen isn't changed any more. In full screen `width` / `height` are the size the
