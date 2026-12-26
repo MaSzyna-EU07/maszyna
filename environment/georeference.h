@@ -43,7 +43,8 @@ world_geometry::SceneryGeoreference ParseGeoreference(std::string const &Line);
 world_geometry::SceneryGeoreference MainFileGeoreference(std::string const &Scenariofile);
 
 // a file of the scenery folder (Name, relative to it) to read whatever the case of its name, or the text of its stored file where it
-// isn't there: a scenario stored only (world_source::StoreScenario()), or a file read from its stored file. empty if neither is there
+// isn't there: a scenario stored only (world_source::StoreScenario()), or a file read from its stored file. empty if neither is there, or
+// if DataPathAllowed() doesn't take the name
 std::unique_ptr<std::istream> SceneryStream(std::filesystem::path const &Name);
 
 // degrees (latitude, longitude) of a World point of a scenery of the Origin (north, east)

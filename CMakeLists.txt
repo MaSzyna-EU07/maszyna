@@ -662,6 +662,7 @@ set(SOURCES
 
 "launcher/launchermode.cpp"
 "launcher/saved_games.cpp"
+"launcher/scenery_link.cpp"
 "launcher/scenery_list.cpp"
 "launcher/launcheruilayer.cpp"
 "launcher/vehicle_picker.cpp"

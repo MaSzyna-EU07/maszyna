@@ -66,7 +66,6 @@ private:
 	void add_replace_entry(const trainset_desc &trainset) const;
 	void draw_summary_tooltip(const dynamic_desc &dyn_desc) const;
 
-	void open_link(const std::string &link) const;
 	void draw_trainset(trainset_desc &trainset);
 	void draw_droptarget(trainset_desc &trainset, int position);
 	void drop_new_vehicle(trainset_desc &trainset, int position, skin_set const *Skin);

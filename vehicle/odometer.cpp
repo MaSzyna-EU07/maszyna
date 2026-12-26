@@ -306,7 +306,8 @@ std::optional<double> read_legacy_file(std::filesystem::path const &Path) {
 
 std::optional<double> legacy_state(std::filesystem::path const &Vehicledirectory, std::string const &Vehicle,
                                    std::filesystem::path const &Scriptsdirectory) {
-	if (Vehicle.empty())
+	// a part of the name of a file, not a path
+	if (Vehicle.empty() || Vehicle.find_first_of(std::string_view{"/\\:\0", 4}) != std::string::npos)
 		return std::nullopt;
 	// the renderers of the units drop the letter of the car, the file is the unit's (see the header)
 	if (Vehicle.size() > 1) {

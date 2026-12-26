@@ -37,10 +37,10 @@ std::string lowered(std::string Text)
 	return Text;
 }
 
-// a file of the scenery folder by its name, whatever the case of its letters
-std::filesystem::path scenery_file(std::filesystem::path const &Name)
+// a file by its path, whatever the case of the letters of its name
+std::filesystem::path scenery_file(std::filesystem::path const &Path)
 {
-	std::filesystem::path path{std::filesystem::path{Global.asCurrentSceneryPath} / Name};
+	std::filesystem::path path{Path};
 	std::error_code error;
 	if (std::filesystem::exists(path, error))
 		return path;
@@ -82,10 +82,15 @@ constexpr int marked_lines{200};
 
 std::unique_ptr<std::istream> georeference::SceneryStream(std::filesystem::path const &Name)
 {
-	if (auto file{std::make_unique<std::ifstream>(scenery_file(Name))}; file->is_open())
-		return file;
 	std::string text;
-	if (auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, (std::filesystem::path{Global.asCurrentSceneryPath} / Name).generic_string())}; false == stored.empty())
+	// the name may be one an include of the scenery gives: looked for as the parser looks for it, after the folder of the scenery
+	auto const name{Name.generic_string()};
+	if (name.empty() || false == DataPathAllowed(Global.asCurrentSceneryPath, name))
+		return std::make_unique<std::istringstream>(text);
+	auto const path{Global.asCurrentSceneryPath + name};
+	if (auto file{std::make_unique<std::ifstream>(scenery_file(path))}; file->is_open())
+		return file;
+	if (auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, std::filesystem::path{path}.generic_string())}; false == stored.empty())
 		world_source::ReadStoredFile(FileOnDisk(stored), text);
 	return std::make_unique<std::istringstream>(std::move(text));
 }
