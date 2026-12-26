@@ -248,14 +248,15 @@ TEST_CASE("what was found at a level crossing holds for a second, also put back 
 		return closed;
 	}};
 	CrossingLook ongoing;
-	for (auto now{299.75}; now < 315.0; now += 0.5)
-		look(ongoing, now);
+	for (auto step{0}; step <= 30; ++step)
+		look(ongoing, 299.75 + 0.5 * step);
 	REQUIRE(ongoing.CheckedAt() == doctest::Approx(314.75));
 	CrossingLook loaded;
 	loaded.Store(ongoing.CheckedAt(), false);
 	CrossingLook anew;
 	auto apart{0};
-	for (auto now{315.25}; now < 320.0; now += 0.5) {
+	for (auto step{0}; step < 10; ++step) {
+		auto const now{315.25 + 0.5 * step};
 		CAPTURE(now);
 		auto const found{look(ongoing, now)};
 		CHECK(look(loaded, now) == found);
