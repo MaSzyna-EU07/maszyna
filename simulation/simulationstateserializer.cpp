@@ -5337,7 +5337,8 @@ state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scra
 			include_binary_terrain(file, Scratchpad, Input != nullptr && Input->replaying());
 		}
 	}
-	if (false == includes.empty())
+	// only the text has includes to read (Input), a record of the world source has none: its terrain files are .sbt ones or left out
+	if (Input != nullptr && false == includes.empty())
 	{
 		Input->injectString(includes);
 	}
