@@ -432,35 +432,32 @@ template <typename Function_> NativeSymbol native(char const *Name, Function_ *F
 	return NativeSymbol{Name, reinterpret_cast<void *>(Function), Signature, nullptr};
 }
 
-// the pages of the memory the module exports it starts with
-std::uint32_t initial_memory(wasm_module_t const Module)
+// the pages of the memory the instance starts with. asked of the instance, not of the module: the runtime makes one large page of the
+// memory of a module which never grows it, so the number of its pages says nothing
+std::uint64_t initial_memory(wasm_module_inst_t const Instance)
 {
-	std::uint32_t pages{0};
-	for (std::int32_t index = 0; index < wasm_runtime_get_export_count(Module); ++index)
+	auto *const memory{wasm_runtime_get_default_memory(Instance)};
+	if (memory == nullptr)
 	{
-		wasm_export_t exported{};
-		wasm_runtime_get_export_type(Module, index, &exported);
-		if (exported.kind == WASM_IMPORT_EXPORT_KIND_MEMORY && exported.u.memory_type != nullptr)
-		{
-			pages = std::max(pages, wasm_memory_type_get_init_page_count(exported.u.memory_type));
-		}
+		return 0;
 	}
-	return pages;
+	auto const size{wasm_memory_get_cur_page_count(memory) * wasm_memory_get_bytes_per_page(memory)};
+	return (size + memory_page - 1) / memory_page;
 }
 
 bool wasm_program::instantiate(wasm_module_t const Module)
 {
 	std::array<char, 256> error{};
-	if (auto const pages{initial_memory(Module)}; pages > max_memory_pages)
-	{
-		ErrorLog(std::format("WASM screen \"{}\": the module asks for {} pages of memory, over the limit of {}", script, pages, max_memory_pages));
-		return false;
-	}
 	InstantiationArgs const arguments{stack_size, 0, max_memory_pages};
 	instance = wasm_runtime_instantiate_ex(Module, &arguments, error.data(), static_cast<std::uint32_t>(error.size()));
 	if (instance == nullptr)
 	{
 		ErrorLog(std::format("WASM screen \"{}\": instantiation failed: {}", script, error.data()));
+		return false;
+	}
+	if (auto const pages{initial_memory(instance)}; pages > max_memory_pages)
+	{
+		ErrorLog(std::format("WASM screen \"{}\": the module asks for {} pages of memory, over the limit of {}", script, pages, max_memory_pages));
 		return false;
 	}
 	wasm_runtime_set_custom_data(instance, this);
