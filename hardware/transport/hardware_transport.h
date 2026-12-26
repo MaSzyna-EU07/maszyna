@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 // transport abstraction of the hardware protocol
 // the upper layers only ever see a byte stream, which is what lets the same protocol run over
 // serial, tcp or rs-485 without changing message semantics
-// every method is called from the hardware worker thread only
+// every method is called from the worker thread of its link only
 
 namespace hardware
 {
@@ -31,10 +31,13 @@ public:
 	// tries to establish the link, returns true on success
 	virtual bool connect() = 0;
 	virtual void disconnect() = 0;
-	// non-blocking read, returns the number of bytes placed in the buffer or -1 on error
+	// reads what has already arrived, returns the number of bytes placed in the buffer or -1 when the link is lost
 	virtual int read( std::uint8_t *Buffer, std::size_t const Size ) = 0;
-	// non-blocking write, returns the number of bytes accepted or -1 on error
+	// hands the bytes over to the device, may wait for it for a moment
+	// returns the number of bytes accepted or -1 when the link is lost
 	virtual int write( std::uint8_t const *Data, std::size_t const Size ) = 0;
+	// how fast the bytes leave for the device, 0 when the link has no speed of its own to keep to
+	virtual double bytes_per_second() const = 0;
 
 	// human readable transport type, i.e. "Serial"
 	virtual std::string kind() const = 0;

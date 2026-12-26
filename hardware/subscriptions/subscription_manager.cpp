@@ -13,6 +13,15 @@ http://mozilla.org/MPL/2.0/.
 namespace hardware
 {
 
+namespace
+{
+
+// a value sent on a change only is repeated after this long. the updates aren't acknowledged, so without it a lamp
+// whose update got lost on the line would show the wrong thing until the next change
+constexpr double refresh_interval = 2.0;
+
+} // anonymous namespace
+
 error_code subscription_manager::subscribe( std::uint16_t const Handle, std::size_t const SymbolIndex, std::size_t const StateIndex, subscription_mode const Mode, std::uint16_t const PeriodMilliseconds, float const Deadband )
 {
 	if( ( Mode != subscription_mode::periodic ) && ( Mode != subscription_mode::on_change ) && ( Mode != subscription_mode::periodic_or_change ) )
@@ -80,7 +89,7 @@ void subscription_manager::collect( double const Deltatime, state_snapshot const
 
 		auto const value = states[ entry.state_index ].getter( Snapshot );
 
-		bool const periodic = ( ( entry.mode != subscription_mode::on_change ) && ( entry.timer >= entry.period ) );
+		bool const periodic = ( entry.timer >= ( entry.mode != subscription_mode::on_change ? entry.period : refresh_interval ) );
 		bool changed = false;
 		if( entry.mode != subscription_mode::periodic )
 		{

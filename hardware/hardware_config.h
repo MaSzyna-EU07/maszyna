@@ -29,8 +29,7 @@ struct serial_link_config
 
 struct config
 {
-	// v2 is active when at least one link is configured; uart v1 keeps working independently
-	bool enable = false;
+	// v2 opens the ports listed here and those added from the debug panel; uart v1 keeps working independently
 	std::vector<serial_link_config> serial_links;
 
 	std::size_t frame_size = protocol_frame_size_default;

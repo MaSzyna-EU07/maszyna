@@ -2,7 +2,11 @@
 
 #include <zmq_addon.hpp>
 #include "input/command.h"
-#include "hardware/registry/state_registry.h"
+
+// NOTE: declared only. Globals.h includes this header, and the registry needs the train, which needs Globals.h
+namespace hardware {
+struct state_descriptor;
+}
 
 class zmq_input
 {

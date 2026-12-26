@@ -113,6 +113,8 @@ sp_return sp_set_config_flowcontrol(sp_port_config *, sp_flowcontrol) { return S
 sp_return sp_set_config_bits(sp_port_config *, int) { return SP_OK; }
 sp_return sp_set_config_stopbits(sp_port_config *, int) { return SP_OK; }
 sp_return sp_set_config_parity(sp_port_config *, sp_parity) { return SP_OK; }
+sp_return sp_set_config_rts(sp_port_config *, sp_rts) { return SP_OK; }
+sp_return sp_set_config_dtr(sp_port_config *, sp_dtr) { return SP_OK; }
 sp_return sp_set_config(sp_port *port, sp_port_config const *config)
 {
 	test::note(std::format("port {} at {}", port->name, config->baud));
@@ -120,6 +122,8 @@ sp_return sp_set_config(sp_port *port, sp_port_config const *config)
 }
 sp_return sp_flush(sp_port *, sp_buffer) { return outcome("flush"); }
 sp_return sp_drain(sp_port *) { return SP_OK; }
+char *sp_last_error_message() { return nullptr; }
+void sp_free_error_message(char *) { /* none is ever given */ }
 
 sp_return sp_input_waiting(sp_port *)
 {

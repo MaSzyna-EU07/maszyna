@@ -136,6 +136,7 @@ state_registry::state_registry()
 	// simulation clock, available regardless of the occupied vehicle
 	add( "time_month_of_era", value_type::uint32, "", {}, {}, []( state_snapshot const &s ) { return make_global_value( value_type::uint32, s.time_month_of_era ); } );
 	add( "time_minute_of_month", value_type::uint32, "", {}, {}, []( state_snapshot const &s ) { return make_global_value( value_type::uint32, s.time_minute_of_month ); } );
+	add( "time_millisecond_of_minute", value_type::uint32, "", {}, {}, []( state_snapshot const &s ) { return make_global_value( value_type::uint32, s.time_millisecond_of_minute ); } );
 	add( "time_millisecond_of_day", value_type::uint32, "", {}, {}, []( state_snapshot const &s ) { return make_global_value( value_type::uint32, s.time_millisecond_of_day ); } );
 }
 
@@ -144,7 +145,8 @@ void state_registry::capture( state_snapshot &Snapshot )
 	SYSTEMTIME const time = simulation::Time.data();
 	Snapshot.time_month_of_era = ( time.wYear - 1 ) * 12 + time.wMonth - 1;
 	Snapshot.time_minute_of_month = ( time.wDay - 1 ) * 1440 + time.wHour * 60 + time.wMinute;
-	Snapshot.time_millisecond_of_day = time.wSecond * 1000 + time.wMilliseconds;
+	Snapshot.time_millisecond_of_minute = time.wSecond * 1000 + time.wMilliseconds;
+	Snapshot.time_millisecond_of_day = ( time.wHour * 60 + time.wMinute ) * 60000.0 + Snapshot.time_millisecond_of_minute;
 
 	auto const *train = simulation::Train;
 	if( train == nullptr )

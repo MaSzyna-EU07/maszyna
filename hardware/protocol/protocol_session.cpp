@@ -26,8 +26,18 @@ namespace
 
 // how many transaction results are remembered for duplicate detection
 constexpr std::size_t transaction_cache_size = 128;
+// the answers to RESOLVE_SYMBOLS and SUBSCRIBE: transaction and count, then this much for each symbol
+constexpr std::size_t resolved_header_size = 5;
+constexpr std::size_t resolved_symbol_size = 5;
+constexpr std::size_t subscribed_symbol_size = 4;
 // upper bound on session handles, one per resolved symbol
 constexpr std::size_t handles_max = 1024;
+// transaction results which may be different when the same request is repeated a moment later
+bool transient( error_code const Error )
+{
+	return ( Error == error_code::not_ready ) || ( Error == error_code::rate_limited ) || ( Error == error_code::busy );
+}
+
 // round trip time is measured this often
 constexpr double ping_interval = 5.0;
 
@@ -106,7 +116,6 @@ void protocol_session::reset()
 {
 	m_state = session_state::waiting_for_hello;
 	m_sessionid = 0;
-	m_sequence = 0;
 	m_lastreceivedsequence = 0;
 	m_sequenceseen = false;
 	m_outgoingtransaction = 0;
@@ -121,16 +130,12 @@ void protocol_session::reset()
 	m_firmwareversion.clear();
 	m_hardwareversion.clear();
 
-	m_handles.clear();
-	m_handlelookup.clear();
-	m_subscriptions.clear();
-	m_controlsequence.clear();
-	m_transactions.clear();
-	m_transactionorder.clear();
+	clear_session();
 
 	m_uptime = 0.0;
 	m_lastreceived = 0.0;
 	m_heartbeattimer = 0.0;
+	m_collecttimer = 0.0;
 	m_pingtimer = 0.0;
 	m_pingpending = false;
 	m_ratewindow = 0.0;
@@ -147,6 +152,36 @@ void protocol_session::reset()
 	m_diagnostic = diagnostic_report {};
 	m_prompt = diagnostic_prompt {};
 	m_log.clear();
+}
+
+void protocol_session::clear_session()
+{
+	release_held_commands();
+	m_handles.clear();
+	m_handlelookup.clear();
+	m_subscriptions.clear();
+	m_controlsequence.clear();
+	m_deferredcontrols.clear();
+	m_transactions.clear();
+	m_transactionorder.clear();
+}
+
+void protocol_session::release_held_commands()
+{
+	for( auto const &held : m_heldcommands )
+	{
+		m_relay.post( held.command, 0.0, 0.0, GLFW_RELEASE, held.recipient );
+	}
+	m_heldcommands.clear();
+}
+
+void protocol_session::farewell()
+{
+	if( m_sessionid != 0 )
+	{
+		// the answer to a packet of a session which doesn't exist, which every device has to understand anyway
+		send_nack( 0, message_type::heartbeat, error_code::invalid_session );
+	}
 }
 
 link_state protocol_session::link_condition() const
@@ -179,7 +214,6 @@ void protocol_session::send( message_type const Type, std::uint8_t const Flags, 
 	header.flags = Flags;
 	header.type = Type;
 	header.session_id = m_sessionid;
-	header.sequence = m_sequence++;
 	header.timestamp_ms = static_cast<std::uint32_t>( m_uptime * 1000.0 );
 	header.payload_length = static_cast<std::uint16_t>( Payload.size() );
 
@@ -265,12 +299,13 @@ bool protocol_session::consume_command_budget()
 	return true;
 }
 
-bool protocol_session::remember_transaction( std::uint32_t const Transaction, transaction_result const &Result )
+void protocol_session::remember_transaction( std::uint32_t const Transaction, transaction_result const &Result )
 {
-	if( Transaction == 0 )
+	// transaction id zero means the device doesn't care about duplicate protection, and a request refused only for
+	// the moment has to get its chance when it's repeated
+	if( ( Transaction == 0 ) || ( true == transient( Result.error ) ) )
 	{
-		// transaction id zero means the device doesn't care about duplicate protection
-		return false;
+		return;
 	}
 	m_transactions[ Transaction ] = Result;
 	m_transactionorder.emplace_back( Transaction );
@@ -279,7 +314,6 @@ bool protocol_session::remember_transaction( std::uint32_t const Transaction, tr
 		m_transactions.erase( m_transactionorder.front() );
 		m_transactionorder.pop_front();
 	}
-	return true;
 }
 
 protocol_session::transaction_result const *protocol_session::recall_transaction( std::uint32_t const Transaction ) const
@@ -503,12 +537,7 @@ void protocol_session::handle_hello( decoded_packet const &Packet )
 	if( false == rehandshake )
 	{
 		// a genuinely new session invalidates whatever the previous one held
-		m_handles.clear();
-		m_handlelookup.clear();
-		m_subscriptions.clear();
-		m_controlsequence.clear();
-		m_transactions.clear();
-		m_transactionorder.clear();
+		clear_session();
 	}
 
 	m_peermajor = major;
@@ -543,7 +572,8 @@ void protocol_session::handle_hello( decoded_packet const &Packet )
 	writer.write_uint32( m_sessionid );
 	writer.write_uint16( static_cast<std::uint16_t>( m_framesize ) );
 	writer.write_uint16( static_cast<std::uint16_t>( m_config.heartbeat_interval_ms ) );
-	writer.write_string( Global.asVersion );
+	// informational, so it gives way to the size of the frame: a device with a small buffer drops a longer one
+	writer.write_string( Global.asVersion.substr( 0, payload_limit() - writer.size() - 1 ) );
 	send( message_type::welcome, packetflag_response, writer );
 
 	if( false == rehandshake )
@@ -599,6 +629,12 @@ void protocol_session::handle_resolve_symbols( decoded_packet const &Packet )
 	if( ( false == reader.ok() ) || ( count > protocol_symbols_per_message_max ) )
 	{
 		send_nack( transaction, message_type::resolve_symbols, error_code::invalid_field );
+		return;
+	}
+	if( resolved_header_size + count * resolved_symbol_size > payload_limit() )
+	{
+		// the device couldn't receive the answer, it has to ask for fewer at a time
+		send_nack( transaction, message_type::resolve_symbols, error_code::invalid_length );
 		return;
 	}
 
@@ -670,7 +706,9 @@ void protocol_session::handle_query_symbol( decoded_packet const &Packet )
 	writer.write_uint8( static_cast<std::uint8_t>( ( symbol.minimum ? 0x01 : 0x00 ) | ( symbol.maximum ? 0x02 : 0x00 ) ) );
 	writer.write_float32( static_cast<float>( symbol.minimum.value_or( 0.0 ) ) );
 	writer.write_float32( static_cast<float>( symbol.maximum.value_or( 0.0 ) ) );
-	writer.write_string( symbol.name );
+	// the device knows the name, it asked for the symbol by it; cut, if the frame has no room for all of it
+	auto const room = payload_limit() - writer.size() - 2 - symbol.unit.size();
+	writer.write_string( symbol.name.substr( 0, room ) );
 	writer.write_string( symbol.unit );
 	send( message_type::symbol_info, packetflag_response, writer );
 }
@@ -684,6 +722,11 @@ void protocol_session::handle_subscribe( decoded_packet const &Packet )
 	if( ( false == reader.ok() ) || ( count > protocol_symbols_per_message_max ) )
 	{
 		send_nack( transaction, message_type::subscribe, error_code::invalid_field );
+		return;
+	}
+	if( resolved_header_size + count * subscribed_symbol_size > payload_limit() )
+	{
+		send_nack( transaction, message_type::subscribe, error_code::invalid_length );
 		return;
 	}
 
@@ -882,7 +925,6 @@ void protocol_session::handle_control_set( decoded_packet const &Packet )
 			return;
 		}
 	}
-	m_controlsequence[ handle ] = sequence;
 
 	auto const symbolindex = symbol_of_handle( handle );
 	if( symbolindex == symbol_registry::npos )
@@ -919,13 +961,23 @@ void protocol_session::handle_control_set( decoded_packet const &Packet )
 		return;
 	}
 
+	m_controlsequence[ handle ] = sequence;
+	deferred_control const control { symbolindex, value, static_cast<std::uint16_t>( entity ) };
+
 	if( false == consume_command_budget() )
 	{
+		// a device sends its lever only when it moves, so the position it stopped at can't be dropped
 		++m_diagnostics.rate_limited;
+		m_deferredcontrols[ handle ] = control;
 		return;
 	}
+	m_deferredcontrols.erase( handle );
+	apply_control( control );
+}
 
-	auto const result = execute_command( symbolindex, command_action::press, value, 0.0, static_cast<std::uint16_t>( entity ) );
+void protocol_session::apply_control( deferred_control const &Control )
+{
+	auto const result = execute_command( Control.symbol_index, command_action::press, Control.value, 0.0, Control.recipient );
 	if( result == error_code::none )
 	{
 		++m_diagnostics.controls_applied;
@@ -933,6 +985,16 @@ void protocol_session::handle_control_set( decoded_packet const &Packet )
 	else
 	{
 		send_nack( 0, message_type::control_set, result );
+	}
+}
+
+void protocol_session::apply_deferred_controls()
+{
+	while( ( false == m_deferredcontrols.empty() ) && ( true == consume_command_budget() ) )
+	{
+		auto const control = m_deferredcontrols.begin()->second;
+		m_deferredcontrols.erase( m_deferredcontrols.begin() );
+		apply_control( control );
 	}
 }
 
@@ -959,6 +1021,16 @@ error_code protocol_session::execute_command( std::size_t const SymbolIndex, com
 		auto const positions = train->Occupied()->MainCtrlPosNo;
 		parameter = ( percentage > 0.01 ? 1.0 + ( positions - 1 ) * percentage : 0.0 );
 		train->Occupied()->SetEimicAnalog( percentage );
+	}
+
+	// the levers have no release, anything else pressed stays so until the device lets go
+	if( held_command const held { descriptor.command, Recipient }; ( false == descriptor.continuous ) && ( Action != command_action::repeat ) )
+	{
+		std::erase( m_heldcommands, held );
+		if( Action == command_action::press )
+		{
+			m_heldcommands.emplace_back( held );
+		}
 	}
 
 	m_relay.post( descriptor.command, parameter, Parameter2, glfw_action( Action ), Recipient );
@@ -1180,7 +1252,7 @@ void protocol_session::send_state_update( std::vector<state_item> const &Items, 
 		return;
 	}
 
-	std::size_t const budget = ( m_framesize > protocol_header_size + protocol_crc_size ? m_framesize - protocol_header_size - protocol_crc_size : 64 );
+	std::size_t const budget = payload_limit();
 	std::uint8_t const flags = ( Snapshot ? packetflag_snapshot : packetflag_none );
 
 	payload_writer writer;
@@ -1241,6 +1313,7 @@ void protocol_session::update( double const Deltatime, state_snapshot const &Sna
 		m_framebudget = m_config.max_frames_per_second;
 		m_payloadbudget = m_config.max_payload_bytes_per_second;
 		m_commandbudget = m_config.max_commands_per_second;
+		apply_deferred_controls();
 	}
 
 	if( m_state == session_state::waiting_for_hello )
@@ -1299,8 +1372,14 @@ void protocol_session::update( double const Deltatime, state_snapshot const &Sna
 		m_pingtimer = 0.0;
 	}
 
+	m_collecttimer += Deltatime;
+	if( true == m_output.congested() )
+	{
+		return;
+	}
 	std::vector<state_item> items;
-	m_subscriptions.collect( Deltatime, Snapshot, false, items );
+	m_subscriptions.collect( m_collecttimer, Snapshot, false, items );
+	m_collecttimer = 0.0;
 	send_state_update( items, false );
 }
 

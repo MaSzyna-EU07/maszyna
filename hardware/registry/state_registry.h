@@ -41,6 +41,7 @@ struct state_snapshot
 	std::uint32_t context_id = 0;
 	double time_month_of_era = 0.0;
 	double time_minute_of_month = 0.0;
+	double time_millisecond_of_minute = 0.0;
 	double time_millisecond_of_day = 0.0;
 };
 

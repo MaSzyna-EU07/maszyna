@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "input/zmq_input.h"
+#include "hardware/registry/state_registry.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "simulation/simulation.h"
@@ -71,7 +72,8 @@ void zmq_input::poll()
             for (size_t i = 3; i < multipart.size(); i++) {
                 std::string chan_name((char*)multipart[i].data(), multipart[i].size());
 
-                auto const *descriptor = hardware::state_registry::instance().find(chan_name);
+                // the zmq interface has always given the milliseconds of the minute under this name
+                auto const *descriptor = hardware::state_registry::instance().find(chan_name == "time_millisecond_of_day" ? "time_millisecond_of_minute" : chan_name);
                 if (descriptor != nullptr)
                     peer_it->second.sopi_list.push_back(descriptor);
             }

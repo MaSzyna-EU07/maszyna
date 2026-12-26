@@ -2121,7 +2121,6 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
         if (false == link.port.empty())
         {
             hardware_conf.serial_links.emplace_back(link);
-            hardware_conf.enable = true;
         }
         return true;
     }
@@ -2148,10 +2147,10 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
 
     if (token == "uart2ratelimit")
     {
-        Parser.getTokens(3);
-        Parser >> hardware_conf.max_frames_per_second
-               >> hardware_conf.max_payload_bytes_per_second
-               >> hardware_conf.max_commands_per_second;
+        // a limit below 1 would refuse every frame, the greeting of the device included
+        ParseOneClamped(Parser, hardware_conf.max_frames_per_second, 1, 1000000);
+        ParseOneClamped(Parser, hardware_conf.max_payload_bytes_per_second, 1024, 1000000000);
+        ParseOneClamped(Parser, hardware_conf.max_commands_per_second, 1, 1000000);
         return true;
     }
 
@@ -3866,6 +3865,25 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "uartdebug", uart_conf.debug );
     export_as_text( Output, "uartmainpercentage", uart_conf.mainpercentage );
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    if( false == hardware_conf.serial_links.empty() ) {
+        for( auto const &link : hardware_conf.serial_links ) {
+            Output << "uart2 " << link.port << " " << link.baud << "\n";
+        }
+        export_as_text( Output, "uart2framesize", hardware_conf.frame_size );
+        export_as_text( Output, "uart2heartbeat", hardware_conf.heartbeat_interval_ms );
+        export_as_text( Output, "uart2timeout", hardware_conf.heartbeat_timeout_count );
+        Output
+            << "uart2ratelimit "
+            << hardware_conf.max_frames_per_second << " "
+            << hardware_conf.max_payload_bytes_per_second << " "
+            << hardware_conf.max_commands_per_second << "\n";
+        export_as_text( Output, "uart2pollinterval", hardware_conf.poll_interval_ms );
+        export_as_text( Output, "uart2reconnect", hardware_conf.reconnect_interval );
+        export_as_text( Output, "uart2debug", hardware_conf.debug );
+        export_as_text( Output, "uart2debugframes", hardware_conf.debug_frames );
+    }
 #endif
 #ifdef WITH_ZMQ
     export_as_text( Output, "zmq.address", zmq_address );
