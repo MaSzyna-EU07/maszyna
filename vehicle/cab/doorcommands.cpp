@@ -503,7 +503,7 @@ void TTrain::OnCommand_dooropenall(TTrain *Train, command_data const &Command)
 
 	if (Train->ggDoorAllOnButton.SubModel == nullptr)
 	{
-		// TODO: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
+		// GE#625: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
 		if (Command.action == GLFW_PRESS)
 		{
 			WriteLog("Open All Doors switch is missing, or wasn't defined");
@@ -537,7 +537,7 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 
 	if (Train->ggDoorAllOffButton.SubModel == nullptr)
 	{
-		// TODO: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
+		// GE#625: expand definition of cab controls so we can know if the control is present without testing for presence of 3d switch
 		if (Command.action == GLFW_PRESS)
 		{
 			WriteLog("Close All Doors switch is missing, or wasn't defined");
@@ -584,7 +584,7 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_doorsteptoggle(TTrain *Train, command_data const &Command)
 {
-	// TODO: move logic/visualization code to the gauge, on_command() should return hint whether it should invoke a reaction
+	// GE#626: move logic/visualization code to the gauge, on_command() should return hint whether it should invoke a reaction
 	if (Command.action == GLFW_PRESS)
 	{
 		// effect
