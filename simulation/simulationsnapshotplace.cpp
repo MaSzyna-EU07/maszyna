@@ -27,10 +27,8 @@ bool close(std::vector<double> const &First, std::vector<double> const &Second)
 // the numbers of the key. returns: none if there are none, or one of them isn't finite
 std::optional<std::vector<double>> finite_numbers(record const &Entry, std::string_view const Key)
 {
-	auto const text{Entry.text(Key)};
-	auto numbers{text_numbers(text)};
-	// one which can't be read is left out, and those after it would be other ones
-	if (std::cmp_not_equal(numbers.size(), std::ranges::count(text, ',') + 1) || false == std::ranges::all_of(numbers, [](double const Number) { return std::isfinite(Number); }))
+	auto numbers{text_numbers(Entry.text(Key))};
+	if (numbers.empty())
 	{
 		Entry.refuse(Key, "it isn't a list of numbers");
 		return std::nullopt;

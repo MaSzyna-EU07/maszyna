@@ -693,6 +693,11 @@ existing data.
   log says why. **A track moved under a train now refuses the snapshot** also when nothing else has changed; before, the train
   was put on the moved track. Snapshots taken before, and those taken with `world.regions yes`, are still refused after any
   such change. Notices: players who load saved games, authors of sceneries. Needs: nothing.
+- **A damaged saved game is read more carefully.** A number of a snapshot which isn't finite isn't taken, nor is a list with one in
+  it: what it stands for stays as the scenery has it, and the log names the value. A vehicle whose saved place isn't made of
+  numbers stays where the scenery put it, a region of the logic with numbers its things can't have is left out, a timetable is
+  looked for in the folder of the game only, for the sceneries too, and a file above 128 MB isn't read. Files the game wrote
+  load as before. Notices: players who load saved games. Needs: nothing.
 - **A snapshot of the simulation keeps where the things without a name stand** which it names by their places in the
   scenery ("#12"): tracks, models, wires, power sources and launchers. A model added to a scenery or taken out of it
   doesn't refuse a snapshot, but moved those places, and the lights, the moved parts or the hiding of one model could go

@@ -55,7 +55,7 @@ void apply_handle(snap::record const &Entry, std::string_view const Name, TDrive
 {
 	auto const pressures{Handle.pressures()};
 	// the pressures of another kind of valve mean nothing to this one
-	if (auto const values{snap::text_numbers(Entry.text(Name))}; values.size() == pressures.size())
+	if (auto const values{Entry.numbers(Name)}; values.size() == pressures.size())
 	{
 		for (std::size_t index{0}; index < values.size(); ++index)
 			*pressures[index] = values[index];
@@ -619,7 +619,7 @@ struct physics::Vehicle::snapshot_members
 	{
 		auto &circuit{*V.dieselMainCircuit.Get()};
 		auto const key{circuit.RecordName()};
-		auto const numbers{snap::text_numbers(Entry.text(key))};
+		auto const numbers{Entry.numbers(key)};
 		auto const own{circuit.NumbersOf(numbers)};
 		if (own.count == 0)
 		{
@@ -676,11 +676,11 @@ struct physics::Vehicle::snapshot_members
 
 	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
 	{
-		if (auto const values{snap::text_numbers(Entry.text("governor"))}; values.size() == 5 && V.dieselGovernor.config.enabled)
+		if (auto const values{Entry.numbers("governor")}; values.size() == 5 && V.dieselGovernor.config.enabled)
 		{
 			V.dieselGovernor.Restore({values[0] != 0.0, values[1], values[2], values[3], values[4]});
 		}
-		if (auto const values{snap::text_numbers(Entry.text("generator"))}; (values.size() == 7 || values.size() == 8) && V.dieselGenerator.HasTables())
+		if (auto const values{Entry.numbers("generator")}; (values.size() == 7 || values.size() == 8) && V.dieselGenerator.HasTables())
 		{
 			// -1, no position yet; the eighth number, the table of DEGenUIShunt, only of a generator with them
 			if (auto const position{snap::whole_number(values[4], -1, static_cast<int>(DieselGenerator::positions) - 1)}; position.has_value())
@@ -688,14 +688,14 @@ struct physics::Vehicle::snapshot_members
 			else
 				Entry.refuse("generator", "its position isn't one of the controller");
 		}
-		if (auto const values{snap::text_numbers(Entry.text("shuntrelay"))}; values.size() == 3)
+		if (auto const values{Entry.numbers("shuntrelay")}; values.size() == 3)
 		{
 			if (auto const pending{snap::whole_number(values[1], -1, 1)}; pending.has_value())
 				V.shuntRelay.Restore({values[0] != 0.0, *pending, values[2]});
 			else
 				Entry.refuse("shuntrelay", "its change waiting isn't -1, 0 or 1");
 		}
-		if (auto const values{snap::text_numbers(Entry.text("motordisconnector"))}; values.size() == 2 && V.motorDisconnector.IsAvailable())
+		if (auto const values{Entry.numbers("motordisconnector")}; values.size() == 2 && V.motorDisconnector.IsAvailable())
 		{
 			// the disconnector as it was, with the powered axles and the rows of the positions it gives; the powered axles
 			// with all the motors are the vehicle's own
@@ -703,11 +703,11 @@ struct physics::Vehicle::snapshot_members
 			V.nPoweredAxles = V.motorDisconnector.PoweredAxles();
 			V.PutDEListRows();
 		}
-		if (auto const values{snap::text_numbers(Entry.text("overspeedtripped"))}; values.size() == 1 && V.excitationProtection.config.overspeed > 0.0)
+		if (auto const values{Entry.numbers("overspeedtripped")}; values.size() == 1 && V.excitationProtection.config.overspeed > 0.0)
 		{
 			V.excitationProtection.RestoreOverspeedTripped(values[0] != 0.0);
 		}
-		if (auto const values{snap::text_numbers(Entry.text("wheelsetslip"))}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
+		if (auto const values{Entry.numbers("wheelsetslip")}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
 		{
 			V.wheelsetAdhesion.RestoreSlips(values);
 		}
@@ -726,16 +726,16 @@ struct physics::Vehicle::snapshot_members
 			V.loadShed = values[1] != 0.0;
 			V.engineOverspeed = values[2] != 0.0;
 		}
-		if (auto const values{snap::text_numbers(Entry.text("shuntresistance"))}; values.size() == 1 && V.shuntResistanceRelay.Enabled())
+		if (auto const values{Entry.numbers("shuntresistance")}; values.size() == 1 && V.shuntResistanceRelay.Enabled())
 		{
 			V.shuntResistanceRelay.Restore(values[0]);
 		}
-		if (auto const values{snap::text_numbers(Entry.text("cooling"))}; values.size() == 10 && V.dieselCooling.config.enabled)
+		if (auto const values{Entry.numbers("cooling")}; values.size() == 10 && V.dieselCooling.config.enabled)
 		{
 			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0});
 			V.coolingSwitches = {values[6] != 0.0, values[7] != 0.0, values[8] != 0.0, values[9] != 0.0};
 		}
-		if (auto const values{snap::text_numbers(Entry.text("cranking"))}; values.size() == 1 && V.engineGuard.starterFluxA > 0.0)
+		if (auto const values{Entry.numbers("cranking")}; values.size() == 1 && V.engineGuard.starterFluxA > 0.0)
 		{
 			V.crankingTime = std::max(values[0], 0.0);
 		}
@@ -779,7 +779,7 @@ struct physics::Vehicle::snapshot_members
 
 	static void apply_power(Vehicle &V, snap::record const &Entry)
 	{
-		if (auto const circuits{snap::text_numbers(Entry.text("circuits"))}; circuits.size() == 2 * V.PowerCircuits.size())
+		if (auto const circuits{Entry.numbers("circuits")}; circuits.size() == 2 * V.PowerCircuits.size())
 		{
 			for (std::size_t index{0}; index < V.PowerCircuits.size(); ++index)
 				V.PowerCircuits[index] = {circuits[2 * index], circuits[2 * index + 1]};
@@ -787,7 +787,7 @@ struct physics::Vehicle::snapshot_members
 		for (auto side{0}; side < 2; ++side)
 		{
 			auto &joint{V.Couplers[side]};
-			auto const values{snap::text_numbers(Entry.text(indexed("couplerpower", side, "")))};
+			auto const values{Entry.numbers(indexed("couplerpower", side, ""))};
 			if (values.size() != 12)
 				continue;
 			std::size_t index{0};
@@ -803,12 +803,12 @@ struct physics::Vehicle::snapshot_members
 		if (Entry.has("security"))
 		{
 			// the last one is the cab it watches
-			if (auto const state{snap::text_numbers(Entry.text("security"))}; false == state.empty() && snap::whole_number(state.back(), -1, 1).has_value())
+			if (auto const state{Entry.numbers("security")}; false == state.empty() && snap::whole_number(state.back(), -1, 1).has_value())
 				V.SecuritySystem.state(state);
 			else
 				Entry.refuse("security", "its cab isn't -1, 0 or 1");
 		}
-		if (auto const drive{snap::text_numbers(Entry.text("eimv"))}; drive.size() == induction_motor_figures(V.inductionMotor.state).size())
+		if (auto const drive{Entry.numbers("eimv")}; drive.size() == induction_motor_figures(V.inductionMotor.state).size())
 		{
 			auto const figures{induction_motor_figures(V.inductionMotor.state)};
 			for (std::size_t index{0}; index < figures.size(); ++index)
@@ -1085,7 +1085,7 @@ struct physics::Vehicle::snapshot_members
 		if (auto status{0}; Entry.get("brakestatus", status))
 			Valve.SetBrakeStatus(status);
 		// of the same kind of valve only: another kind has other latches
-		if (auto const latches{snap::text_numbers(Entry.text("brakelatches"))}; latches.size() == Valve.latches().size())
+		if (auto const latches{Entry.numbers("brakelatches")}; latches.size() == Valve.latches().size())
 			Valve.latches(latches);
 		if (auto releaser{false}; Entry.get("releaser", releaser) && releaser != Valve.Releaser())
 			Valve.Releaser(releaser ? 1 : 0);
@@ -1195,7 +1195,7 @@ struct physics::Vehicle::snapshot_members
 
 	static void apply_running(Vehicle &V, snap::record const &Entry)
 	{
-		if (auto const numbers{snap::text_numbers(Entry.text("runningshape"))}; numbers.size() == 7)
+		if (auto const numbers{Entry.numbers("runningshape")}; numbers.size() == 7)
 		{
 			auto &shape{V.RunningShape};
 			shape.R = numbers[0];
@@ -1206,7 +1206,7 @@ struct physics::Vehicle::snapshot_members
 			shape.uneven_cross = numbers[5];
 			shape.buckle_curvature = numbers[6];
 		}
-		if (auto const numbers{snap::text_numbers(Entry.text("runningtrack"))}; numbers.size() == 6)
+		if (auto const numbers{Entry.numbers("runningtrack")}; numbers.size() == 6)
 		{
 			constexpr auto lowest{std::numeric_limits<int>::min()};
 			constexpr auto highest{std::numeric_limits<int>::max()};
@@ -1226,9 +1226,9 @@ struct physics::Vehicle::snapshot_members
 			else
 				Entry.refuse("runningtrack", "its flags aren't whole numbers");
 		}
-		if (auto const numbers{snap::text_numbers(Entry.text("loc"))}; numbers.size() == 3)
+		if (auto const numbers{Entry.numbers("loc")}; numbers.size() == 3)
 			V.location = {numbers[0], numbers[1], numbers[2]};
-		if (auto const numbers{snap::text_numbers(Entry.text("runningtraction"))}; numbers.size() == 4)
+		if (auto const numbers{Entry.numbers("runningtraction")}; numbers.size() == 4)
 		{
 			auto &traction{V.RunningTraction};
 			traction.TractionVoltage = numbers[0];
@@ -1280,7 +1280,7 @@ struct physics::Vehicle::snapshot_members
 
 	static void apply_asleep(Vehicle &V, snap::record const &Entry)
 	{
-		auto const numbers{snap::text_numbers(Entry.text("sleepbrakes"))};
+		auto const numbers{Entry.numbers("sleepbrakes")};
 		if (numbers.size() != 4)
 			return;
 		auto const manual{snap::whole_number(numbers[2], 0, ManualBrakePosNo)};
@@ -1317,14 +1317,14 @@ struct physics::Vehicle::snapshot_members
 
 	static void apply_couplers(Vehicle &V, snap::record const &Entry)
 	{
-		if (auto const broken{snap::text_numbers(Entry.text("couplersbroken"))}; broken.size() == 2)
+		if (auto const broken{Entry.numbers("couplersbroken")}; broken.size() == 2)
 		{
 			V.Couplers[0].broken = broken[0] != 0.0;
 			V.Couplers[1].broken = broken[1] != 0.0;
 		}
 		for (auto side{0}; side < 2; ++side)
 		{
-			auto const values{snap::text_numbers(Entry.text(indexed("couplerstate", side, "")))};
+			auto const values{Entry.numbers(indexed("couplerstate", side, ""))};
 			if (values.size() != 17)
 				continue;
 			auto const stop{snap::whole_number(values[15], std::numeric_limits<int>::min(), std::numeric_limits<int>::max())};

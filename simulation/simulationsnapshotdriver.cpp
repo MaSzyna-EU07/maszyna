@@ -97,7 +97,7 @@ void save_point(snapshot::record &Entry, std::string const &Key, TSpeedPos const
 // returns: false if the entry has no such point, or it's of another make
 bool load_point(snapshot::record const &Entry, std::string const &Key, TSpeedPos &Point)
 {
-	auto const numbers{snapshot::text_numbers(Entry.text(Key))};
+	auto const numbers{Entry.numbers(Key)};
 	if (numbers.size() != 10)
 		return false;
 	// the flags of a point are bits of a whole number
@@ -490,7 +490,7 @@ bool TController::snapshot_load_table(simulation::snapshot::record const &Entry)
 	for (std::size_t index{0}; index < limits; ++index)
 	{
 		auto const key{std::format("l{}", index)};
-		auto const numbers{snapshot::text_numbers(Entry.text(key))};
+		auto const numbers{Entry.numbers(key)};
 		auto const *source{load_event(Entry, key + "event")};
 		if (numbers.size() != 8 || source == nullptr)
 			continue;
@@ -503,7 +503,7 @@ bool TController::snapshot_load_table(simulation::snapshot::record const &Entry)
 		limit.end = numbers[6];
 		limit.endknown = numbers[7] != 0.0;
 	}
-	if (auto const position{snapshot::text_numbers(Entry.text("limitsposition"))}; position.size() == 4)
+	if (auto const position{Entry.numbers("limitsposition")}; position.size() == 4)
 	{
 		m_pointlimitsvehicle = snapshot::find_vehicle(Entry.text("limitsvehicle"));
 		m_pointlimitsposition = {position[0], position[1], position[2]};
@@ -591,9 +591,9 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	members::levels(*this, converted, load);
 	members::put(*this, converted);
 	Entry.get("exchangetime", ExchangeTime);
-	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea0"))}; numbers.size() == std::size(fBrake_a0))
+	if (auto const numbers{Entry.numbers("brakea0")}; numbers.size() == std::size(fBrake_a0))
 		std::ranges::copy(numbers, fBrake_a0.begin());
-	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea1"))}; numbers.size() == std::size(fBrake_a1))
+	if (auto const numbers{Entry.numbers("brakea1")}; numbers.size() == std::size(fBrake_a1))
 		std::ranges::copy(numbers, fBrake_a1.begin());
 	Entry.get("brakesystem", BrakeSystem, TBrakeSystem::Individual, TBrakeSystem::ElectroPneumatic);
 	Entry.get("doorclosure", DoorClosure, door_closure_t::none, door_closure_t::open);

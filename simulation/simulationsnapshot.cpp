@@ -141,6 +141,13 @@ void write_record(std::ostream &Output, record const &Record)
 	Output << line << ' ' << terminator << '\n';
 }
 
+// a value of the file in what's told of it: a damaged file can have anything in a value, a whole other file too
+std::string shortened(std::string_view const Text)
+{
+	constexpr std::size_t length{40};
+	return Text.size() <= length ? std::string(Text) : std::string(Text.substr(0, length)) + "...";
+}
+
 // reads the keys and values of an entry, up to its end. returns: what went wrong, if anything
 std::string read_fields(cParser &Input, record &Record)
 {
@@ -151,10 +158,10 @@ std::string read_fields(cParser &Input, record &Record)
 		if (key == terminator)
 			return {};
 		if (key.empty())
-			return std::format("entry \"{} {}\" isn't closed with {}", Record.type, Record.name, terminator);
+			return std::format("entry \"{} {}\" isn't closed with {}", shortened(Record.type), shortened(Record.name), shortened(terminator));
 		auto const value{next_token(Input)};
 		if (value.empty() || value == terminator)
-			return std::format("entry \"{} {}\" has key {} without a value", Record.type, Record.name, key);
+			return std::format("entry \"{} {}\" has key {} without a value", shortened(Record.type), shortened(Record.name), shortened(key));
 		Record.fields.emplace_back(std::move(key), decode(value));
 	}
 }
@@ -255,13 +262,6 @@ refusal_list &refusals()
 	return list;
 }
 
-// a value of the file in what's told of it: a damaged file can have anything in a value, a whole other file too
-std::string shortened(std::string_view const Text)
-{
-	constexpr std::size_t length{40};
-	return Text.size() <= length ? std::string(Text) : std::string(Text.substr(0, length)) + "...";
-}
-
 } // namespace
 
 std::string number_text(double const Value)
@@ -343,8 +343,11 @@ std::vector<double> text_numbers(std::string_view Text)
 	while (false == Text.empty())
 	{
 		auto const comma{Text.find(',')};
-		if (auto const number{text_number(Text.substr(0, comma))}; number.has_value())
-			numbers.emplace_back(*number);
+		auto const number{text_number(Text.substr(0, comma))};
+		// without the one which can't be used those after it would be other ones
+		if (false == number.has_value() || false == std::isfinite(*number))
+			return {};
+		numbers.emplace_back(*number);
 		Text.remove_prefix(comma == std::string_view::npos ? Text.size() : comma + 1);
 	}
 	return numbers;
@@ -360,6 +363,17 @@ std::string record::text(std::string_view const Key, std::string_view const Fall
 {
 	auto const *value{find(Key)};
 	return value != nullptr ? *value : std::string(Fallback);
+}
+
+std::vector<double> record::numbers(std::string_view const Key) const
+{
+	auto const *value{find(Key)};
+	if (value == nullptr || value->empty())
+		return {};
+	auto numbers{text_numbers(*value)};
+	if (numbers.empty())
+		refuse(Key, "it isn't a list of finite numbers");
+	return numbers;
 }
 
 void record::refuse(std::string_view const Key, std::string_view const Why) const
@@ -473,7 +487,7 @@ bool read_entry(cParser &Input, document &Document)
 	auto name{next_token(Input)};
 	if (name.empty())
 	{
-		Document.problems.emplace_back(std::format("the file ends after \"{}\"", type));
+		Document.problems.emplace_back(std::format("the file ends after \"{}\"", shortened(type)));
 		return false;
 	}
 	auto &entry{Document.records.emplace_back(type, decode(name))};
@@ -482,8 +496,16 @@ bool read_entry(cParser &Input, document &Document)
 	return true;
 }
 
-std::optional<std::string> text_of_file(std::string const &File)
+// the text of the file, or what keeps it from being read, in Problem
+std::optional<std::string> text_of_file(std::string const &File, std::string &Problem)
 {
+	Problem = std::format("file \"{}\" can't be opened", File);
+	std::error_code error;
+	if (auto const size{std::filesystem::file_size(File, error)}; false == static_cast<bool>(error) && size > largest_file)
+	{
+		Problem = std::format("file \"{}\" has {} bytes, more than any the game writes", File, size);
+		return std::nullopt;
+	}
 	std::ifstream input(File, std::ios::binary);
 	if (false == input.is_open())
 		return std::nullopt;
@@ -492,10 +514,10 @@ std::optional<std::string> text_of_file(std::string const &File)
 	return text.str();
 }
 
-document not_opened(std::string const &File)
+document not_read(std::string Problem)
 {
 	document result;
-	result.problems.emplace_back(std::format("file \"{}\" can't be opened", File));
+	result.problems.emplace_back(std::move(Problem));
 	return result;
 }
 
@@ -590,15 +612,17 @@ std::string write_file(std::string const &File, document const &Document)
 
 document load(std::string const &File)
 {
-	auto const text{text_of_file(File)};
-	return text.has_value() ? parse(*text) : not_opened(File);
+	std::string problem;
+	auto const text{text_of_file(File, problem)};
+	return text.has_value() ? parse(*text) : not_read(std::move(problem));
 }
 
 document load_until(std::string const &File, std::span<std::string_view const> const Types)
 {
-	auto const text{text_of_file(File)};
+	std::string problem;
+	auto const text{text_of_file(File, problem)};
 	if (false == text.has_value())
-		return not_opened(File);
+		return not_read(std::move(problem));
 	cParser input(*text, cParser::buffer_TEXT);
 	input.expandIncludes = false;
 	document result;
@@ -765,13 +789,13 @@ std::vector<coupling_link> read_couplings(std::vector<record const *> const &Ent
 
 bool placed_where_saved(record const &Entry, double const X, double const Y, double const Z)
 {
-	auto const x{text_number(Entry.text("x"))};
-	auto const y{text_number(Entry.text("y"))};
-	auto const z{text_number(Entry.text("z"))};
-	if (false == x.has_value() || false == y.has_value() || false == z.has_value() || false == std::isfinite(*x + *y + *z))
+	if (false == Entry.has("x") || false == Entry.has("y") || false == Entry.has("z"))
 		return true;
+	glm::dvec3 saved{0.0};
+	if (false == Entry.get("x", saved.x) || false == Entry.get("y", saved.y) || false == Entry.get("z", saved.z))
+		return false;
 	// written so that a vehicle put at a place which isn't a number is off
-	return std::hypot(X - *x, Y - *y, Z - *z) <= misplaced_distance;
+	return std::hypot(X - saved.x, Y - saved.y, Z - saved.z) <= misplaced_distance;
 }
 
 std::string fingerprint_changes(record const &Saved, record const &Now)
@@ -850,16 +874,27 @@ std::optional<std::vector<double>> counted_numbers(record const &Entry, std::str
 	return numbers;
 }
 
+// whether a light, an angle or a shift of a part of a model is one a model can have
+bool measures_of_model(double const Value)
+{
+	constexpr double most{1e9};
+	return std::abs(Value) <= most;
+}
+
 std::optional<region_release::region_state::track> read_track(record const &Entry, std::size_t const Index)
 {
 	auto const numbers{counted_numbers(Entry, std::format("track{}", Index), 7)};
 	if (false == numbers.has_value())
 		return std::nullopt;
 	auto const &value{*numbers};
+	auto const switchstate{whole_number(value[0], -1, 1)};
+	auto const damage{whole_number(value[2], std::numeric_limits<int>::min(), std::numeric_limits<int>::max())};
+	if (false == switchstate.has_value() || false == damage.has_value())
+		return std::nullopt;
 	region_release::region_state::track track;
-	track.switchstate = static_cast<int>(value[0]);
+	track.switchstate = *switchstate;
 	track.velocity = value[1];
-	track.damage = static_cast<int>(value[2]);
+	track.damage = *damage;
 	track.runthrough = value[3] != 0.0;
 	track.refusaltold = value[4] != 0.0;
 	track.splittold = value[5] != 0.0;
@@ -910,7 +945,10 @@ std::optional<region_release::region_state::pose> read_pose(record const &Entry,
 	if (false == numbers.has_value())
 		return std::nullopt;
 	auto const &value{*numbers};
-	return region_release::region_state::pose{Entry.text(std::format("model{}pose{}part", Index, Pose)), static_cast<int>(value[0]),
+	auto const kinds{whole_number(value[0], 0, 3)};
+	if (false == kinds.has_value() || false == std::ranges::all_of(value, measures_of_model))
+		return std::nullopt;
+	return region_release::region_state::pose{Entry.text(std::format("model{}pose{}part", Index, Pose)), *kinds,
 	                                           glm::vec3{static_cast<float>(value[1]), static_cast<float>(value[2]), static_cast<float>(value[3])},
 	                                           glm::dvec3{value[4], value[5], value[6]}};
 }
@@ -921,7 +959,7 @@ std::optional<region_release::region_state::model> read_model(record const &Entr
 	auto const lit{text_flags(Entry.text(std::format("model{}lit", Index)))};
 	auto const lights{text_numbers(Entry.text(std::format("model{}lights", Index)))};
 	auto const poses{read_count(Entry, std::format("model{}poses", Index))};
-	if (false == Entry.has(std::format("model{}", Index)) || false == lit.has_value() || lit->size() != lights.size() || false == poses.has_value())
+	if (false == Entry.has(std::format("model{}", Index)) || false == lit.has_value() || lit->size() != lights.size() || false == poses.has_value() || false == std::ranges::all_of(lights, measures_of_model))
 		return std::nullopt;
 	model.visible = Entry.value(std::format("model{}", Index), 1) != 0;
 	for (std::size_t light = 0; light < lights.size(); ++light)
@@ -1212,11 +1250,9 @@ std::vector<flank_contact> read_flank_contacts(record const &Entry)
 			Entry.refuse(key, "a flank contact without the other vehicle");
 			continue;
 		}
-		// each of the six has to be a number, finite and not below 0: text_numbers() leaves out what isn't a number
-		auto const state{Entry.text(statekey)};
-		auto const numbers{text_numbers(state)};
-		if (auto const parts{state.empty() ? std::size_t{0} : static_cast<std::size_t>(std::ranges::count(state, ',')) + 1}; parts != numbers.size() || numbers.size() != 6 ||
-		    false == std::ranges::all_of(numbers, [](double const Number) { return std::isfinite(Number) && Number >= 0.0; }))
+		// each of the six has to be a number, finite (text_numbers()) and not below 0
+		auto const numbers{text_numbers(Entry.text(statekey))};
+		if (numbers.size() != 6 || false == std::ranges::all_of(numbers, [](double const Number) { return Number >= 0.0; }))
 		{
 			Entry.refuse(statekey, "the state of a flank contact has to be six numbers, finite and not below 0");
 			continue;

@@ -401,7 +401,7 @@ void apply_weather(record const &Entry)
 	Entry.get("temperature", Global.AirTemperature, -100.f, 100.f);
 	Environment.compute_weather();
 	auto state{Environment.wind_state()};
-	if (auto const wind{text_numbers(Entry.text("wind"))}; wind.size() == state.size())
+	if (auto const wind{Entry.numbers("wind")}; wind.size() == state.size())
 	{
 		if (std::ranges::all_of(wind, [](double const Value) { return std::isfinite(Value) && std::abs(Value) < 1e9; }))
 		{
@@ -599,7 +599,7 @@ bool apply_power(document const &Document, record const &Entry)
 	auto *source{find_or_where(Document, "sourceplace", Powergrid, Entry.name)};
 	if (source == nullptr)
 		return false;
-	auto const state{text_numbers(Entry.text("state"))};
+	auto const state{Entry.numbers("state")};
 	// the last one counts the times the fuse blew
 	if (false == state.empty() && false == whole_number(state.back(), 0, std::numeric_limits<int>::max()).has_value())
 	{
@@ -723,7 +723,7 @@ bool apply_signal(record const &Entry)
 	if (auto speed{0}; Entry.get("shunting", speed, 0, fastest))
 		asked.shuntingSpeed = speed;
 	asked.dark = Entry.value("dark", false);
-	for (auto const light : text_numbers(Entry.text("lights")))
+	for (auto const light : Entry.numbers("lights"))
 		asked.lights.push_back(whole_number(light, -1, 100).value_or(0));
 	std::optional<double> until;
 	if (auto left{0.0}; Entry.get("substitute", left, -longest_wait, longest_wait))
@@ -1771,7 +1771,9 @@ void apply_isolated_cells(std::span<TIsolated *const> const Sections)
 	{
 		if (section->pMemCell == nullptr)
 			continue;
-		auto const value{static_cast<int>(section->pMemCell->Value2())};
+		// a cell can hold any number, more than a whole one has room for too
+		auto const held{section->pMemCell->Value2()};
+		auto const value{std::abs(held) < static_cast<double>(std::numeric_limits<int>::max()) ? static_cast<int>(held) : 0};
 		auto const busy{section->axles() > 0};
 		if (busy != ((value & 1) != 0))
 			section->pMemCell->UpdateValues("", 0, busy ? value | 1 : value & ~0xFF, basic_event::flags::value2);

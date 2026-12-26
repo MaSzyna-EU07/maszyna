@@ -52,9 +52,11 @@ inline constexpr int format_version{5};
 std::string number_text(double Value);
 // a single precision value takes fewer digits to come back the same
 std::string number_text(float Value);
-// reads a number written by number_text(), or any other the standard reads. returns: empty if the text isn't a number
+// reads a number written by number_text(), or any other the standard reads, not a number and the infinities among them: a value
+// of an entry isn't taken from these (record::get(), text_numbers()). returns: empty if the text isn't a number
 std::optional<double> text_number(std::string_view Text);
-// a few numbers as one value, with commas between them, and back; what isn't a number is left out
+// a few numbers as one value, with commas between them, and back; a list with something else in it than finite numbers is refused
+// whole, and comes back empty
 std::string numbers_text(std::span<double const> Numbers);
 std::vector<double> text_numbers(std::string_view Text);
 // a number of the file as a whole number between Min and Max. returns: empty if it isn't one (not finite, a fraction,
@@ -96,6 +98,8 @@ public:
 	// the value of the key between Min and Max, or Fallback
 	template <typename Type_> Type_ value(std::string_view Key, Type_ Fallback, Type_ Min, Type_ Max) const;
 	std::string text(std::string_view Key, std::string_view Fallback = {}) const;
+	// the numbers of the key (text_numbers()): empty without it, and one with something else in it than finite numbers is refused whole
+	std::vector<double> numbers(std::string_view Key) const;
 	// tells of a value of the entry the reader didn't take, and why (refuse())
 	void refuse(std::string_view Key, std::string_view Why) const;
 
@@ -144,7 +148,8 @@ std::string to_text(document const &Document);
 // reads the entries until the input ends
 document read(cParser &Input);
 document parse(std::string const &Text);
-// reads the file; a file which can't be opened gives a document with that as its problem
+// reads the file; a file which can't be opened, or is larger than any the game writes, gives a document with that as its problem
+inline constexpr std::uintmax_t largest_file{128U * 1024U * 1024U};
 document load(std::string const &File);
 // whether the document is to be put over the scenery: it has to start with a header, and to have no problems unless
 // Force says to use what could be read of it all the same (--load-snapshot-force)
@@ -235,7 +240,7 @@ std::vector<coupling_link> read_couplings(std::vector<record const *> const &Ent
 // it. further off, the track the entry names is another one now: the scenery changed since the snapshot was taken
 inline constexpr double misplaced_distance{1.0};
 // whether the vehicle, put at X Y Z, is where the entry has it. an entry without its place in the world can't tell, and
-// is taken at its word
+// is taken at its word; one with a place which isn't made of finite numbers isn't
 bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
@@ -410,11 +415,11 @@ template <typename Type_> bool text_value(std::string const &Text, Type_ &Target
 		}
 		else
 		{
-			// not a number and the infinities are values like any other, a finite number too big for the type isn't: one
-			// which rounds past its largest value
+			// a measure is finite: neither not a number nor an infinity, which would go on into everything reckoned from it,
+			// nor a number too big for the type, one which rounds past its largest value
 			auto const top{static_cast<double>(std::numeric_limits<type>::max())};
 			if (auto const step{top - static_cast<double>(std::nextafter(std::numeric_limits<type>::max(), type{0}))};
-			    std::isfinite(*number) && std::abs(*number) >= top + step / 2)
+			    false == std::isfinite(*number) || std::abs(*number) >= top + step / 2)
 				return false;
 			Target = static_cast<type>(*number);
 		}
@@ -470,14 +475,6 @@ template <typename Type_> bool record::get_clamped(std::string_view const Key, T
 	auto value{Target};
 	if (false == get(Key, value))
 		return false;
-	if constexpr (std::is_floating_point_v<Type_>)
-	{
-		if (std::isnan(value))
-		{
-			refuse(Key, "it's not a number");
-			return false;
-		}
-	}
 	if (value < Min || value > Max)
 	{
 		auto const clamped{value < Min ? Min : Max};

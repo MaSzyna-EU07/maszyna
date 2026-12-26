@@ -323,7 +323,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	Entry.get("exchangeplatforms", exchange.platforms);
 	Entry.get("exchangetime", exchange.time);
 	Entry.get("raillength", dRailLength, -1.0, 1e6);
-	if (auto const joints{snapshot::text_numbers(Entry.text("railjoints"))}; joints.size() == 2 * m_axlesounds.size())
+	if (auto const joints{Entry.numbers("railjoints")}; joints.size() == 2 * m_axlesounds.size())
 	{
 		for (std::size_t index{0}; index < m_axlesounds.size(); ++index)
 		{
@@ -332,7 +332,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 		}
 	}
 	Entry.get("sectionlights", SectionLightsActive);
-	if (auto const levels{snapshot::text_numbers(Entry.text("sectionlightlevels"))}; levels.size() == Sections.size())
+	if (auto const levels{Entry.numbers("sectionlightlevels")}; levels.size() == Sections.size())
 	{
 		for (std::size_t index{0}; index < levels.size(); ++index)
 			Sections[index].light_level = static_cast<float>(levels[index]);
@@ -359,7 +359,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 		Entry.get("offtracktime", m_offtracktotal);
 		Entry.get("offtracklog", m_offtracklogdue);
 		Entry.get("offtrackaxles", m_offtrackaxles);
-		if (auto const from{snapshot::text_numbers(Entry.text("offtrackfrom"))}; from.size() == 3)
+		if (auto const from{Entry.numbers("offtrackfrom")}; from.size() == 3)
 			m_offtrackfrom = {from[0], from[1], from[2]};
 		else
 			m_offtrackfrom = physics->OffTrack.current().position;
@@ -466,7 +466,7 @@ bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
 		// a vehicle off the track: its axles go along the track beside it, its body is where its motion on the ground has it
 		if (Entry.has("offtrack"))
 		{
-			if (physics->OffTrack.state(snapshot::text_numbers(Entry.text("offtrack"))) && physics->OffTrack.active())
+			if (physics->OffTrack.state(Entry.numbers("offtrack")) && physics->OffTrack.active())
 				place_off_track();
 			else
 				Entry.refuse("offtrack", "it isn't the motion of a vehicle off the track");
