@@ -460,10 +460,14 @@ bool olderResonator(TTrack &Track)
 	return false;
 }
 
-bool shpPointOn(TTrack const &Track)
+// a point of the SHP on the track, which the trains running to the signal read within the reach before it
+bool shpPointBefore(TTrack &Track, standing_signal const &Signal, double const Reach)
 {
 	auto const *points{simulation::TrackPoints.On(&Track)};
-	return points != nullptr && std::ranges::any_of(*points, [](TrackPoint const *Point) { return Point->Definition().system == physics::AtpSystem::shp; });
+	return points != nullptr && std::ranges::any_of(*points, [&Track, &Signal, Reach](TrackPoint const *Point) {
+		       return Point->Definition().system == physics::AtpSystem::shp &&
+		              std::ranges::any_of(waysOf(Point->Definition().facing), [&](int const Way) { return distanceTo({&Track, -1, Point->Offset(), Way}, Signal, Reach).has_value(); });
+	       });
 }
 
 char const *facingLabel(TrackPointFacing const Facing)
@@ -1265,7 +1269,7 @@ AtpTool::Placing AtpTool::placeAtSignal(standing_signal const &signal, TrackPoin
 	{
 		return Placing::blocked;
 	}
-	if (shp && std::ranges::any_of(passed, [](TTrack *Track) { return olderResonator(*Track) || shpPointOn(*Track); }))
+	if (shp && std::ranges::any_of(passed, [this, &signal](TTrack *Track) { return olderResonator(*Track) || shpPointBefore(*Track, signal, approach + kShiftReach); }))
 	{
 		return Placing::older;
 	}
