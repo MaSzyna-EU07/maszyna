@@ -357,8 +357,8 @@ class TTrain {
     // update function subroutines
     void update_sounds( double const Deltatime );
     void updateIndependentBrakeSounds( double const Deltatime );
-    void updateFv4aSounds();
-    void updateDriverValveSounds();
+    void updateFv4aSounds(double Deltatime);
+    void updateDriverValveSounds(double Deltatime);
     void updateBlocksSound();
     void updateSpeedSounds();
     void updateRainSound();

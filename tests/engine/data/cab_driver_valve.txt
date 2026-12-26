@@ -173,11 +173,11 @@ again
 valve
   local release gain 0.96
   local engage gain 0.96
-  release stopped false
-  fill stopped false
-  emergency stopped false
-  control stopped false
-  timed stopped false
+  release gain 0.032253
+  fill gain 0.149737
+  emergency gain 0.030327
+  control gain 0.030327
+  timed gain 0.030327
   blocks stopped false
   clock played 3
   slip stopped false
@@ -193,11 +193,11 @@ valve
 again
   local release gain 0.955
   local engage gain 0.955
-  release stopped false
-  fill stopped false
-  emergency stopped false
-  control stopped false
-  timed stopped false
+  release gain 0.019563
+  fill gain 0.09082
+  emergency gain 0.018394
+  control gain 0.018394
+  timed gain 0.018394
   blocks stopped false
   clock played 3
   slip stopped false
@@ -385,11 +385,11 @@ again
 valve
   local release gain 0.96
   local engage gain 0.96
-  release stopped false
-  fill stopped false
-  emergency stopped false
-  control stopped false
-  timed stopped false
+  release gain 0.032253
+  fill gain 0.149737
+  emergency gain 0.030327
+  control gain 0.030327
+  timed gain 0.030327
   blocks stopped false
   clock played 3
   slip stopped false
@@ -405,11 +405,11 @@ valve
 again
   local release gain 0.955
   local engage gain 0.955
-  release stopped false
-  fill stopped false
-  emergency stopped false
-  control stopped false
-  timed stopped false
+  release gain 0.019563
+  fill gain 0.09082
+  emergency gain 0.018394
+  control gain 0.018394
+  timed gain 0.018394
   blocks stopped false
   clock played 3
   slip stopped false

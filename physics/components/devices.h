@@ -52,6 +52,8 @@ struct cooling_fan : public basic_device
 	// ld outputs
 	float revolutions{0.f}; // current fan rpm
 	float stop_timer{0.f}; // current time, when shut off condition is active
+	// whether it's heard to work: with a recording of the stop only till it's switched off, as that has the slowing down in it
+	bool is_heard(bool const HasStopRecording) const { return revolutions > 1.f && (is_active || false == HasStopRecording); }
 };
 
 // basic approximation of a fuel pump
