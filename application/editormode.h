@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodesrk.h"
 #include "application/editormodeatp.h"
 #include "application/editormodekm.h"
+#include "application/editormodephotos.h"
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
 #include "application/editorsourcecompile.h"
@@ -5097,7 +5098,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	AtpTool m_atp{*this, *this, *this};
 	track_ride m_ride;
 	minimap_tool m_minimap{*this, *this, m_ride};
-	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap};
+	FieldPhotosTool::Host field_photos_host();
+	FieldPhotosTool m_photos{field_photos_host()};
+	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap, &m_photos};
 
 	void infra_rebase();
 	void render_infra_search();

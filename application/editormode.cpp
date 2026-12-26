@@ -1987,6 +1987,8 @@ bool editor_mode::update()
     m_gauge.update();
     m_gauge.render_windows();
     m_minimap.render_windows();
+    m_photos.update();
+    m_photos.render_windows();
     render_track_names_window();
     render_orthophoto_window();
 
@@ -5184,6 +5186,26 @@ void editor_mode::read_georeference(std::vector<std::string> &Files, std::size_t
     }
 }
 
+FieldPhotosTool::Host editor_mode::field_photos_host()
+{
+    return {.cameraPosition = [] { return Camera.Pos; },
+            .cameraAngle = [] { return Camera.Angle; },
+            .placeCamera = [this](glm::dvec3 const &Position, glm::vec3 const &Angle) {
+                if (Global.EditorOrtho)
+                    toggle_ortho();
+                m_ride.leave();
+                m_focus_active = false;
+                Camera.Pos = Position;
+                Camera.Angle = Angle;
+                Camera.Velocity = glm::dvec3{0.0};
+                Global.pCamera = Camera;
+            },
+            .groundHeight = [this](glm::dvec2 const &Plan) {
+                double height{0.0};
+                return m_streamer.height_at(Plan.x, Plan.y, height) ? height : ground_at({Plan.x, Camera.Pos.y, Plan.y}).y;
+            }};
+}
+
 void editor_mode::render_map_menu()
 {
     auto const menu{ImGui::BeginMenu(STR_C("Map"))};
@@ -5199,6 +5221,14 @@ void editor_mode::render_map_menu()
     command_menu_item(orthophoto);
     command_menu_item(orthophoto_first);
     command_menu_item(orthophoto_settings);
+    ImGui::Separator();
+    if (ImGui::BeginMenu(STR_C("GeoTools")))
+    {
+        if (ImGui::MenuItem(STR_C("Field photos..."), nullptr, m_photos.Open()))
+            m_photos.SetOpen(false == m_photos.Open());
+        ui::rest_description(STR_C("The photos taken with a phone along the line, as pins where they were taken. A photo opens in a small window, with the camera standing in the same place and looking the same way."));
+        ImGui::EndMenu();
+    }
     ImGui::EndMenu();
 }
 
@@ -9137,6 +9167,7 @@ void editor_mode::enter()
 void editor_mode::exit()
 {
     Global.editor_open = false;
+    m_photos.RestoreView();
     // a pantograph held down by the model panel would cut the power of the vehicle driven next, one held up would rise without air
     ui()->model_panel().release_holds();
     // the cab drawn for the editor is drawn as it was before

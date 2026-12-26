@@ -126,6 +126,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorPowerData.cpp"
 	# and the towns and villages of Poland found by name (test_places.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
+	# and the photos taken in the field: their EXIF, the file they are kept in (test_field_photos.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorFieldPhotos.cpp"
 	# and the server of the diagnostic channel, the lines of the tools on this machine
 	"${CMAKE_SOURCE_DIR}/application/diagnosticserver.cpp"
 	# the timetable served to phones, and the addresses it is found at (test_phone_server.cpp)

@@ -22009,6 +22009,122 @@ msgstr "Idź do..."
 msgid "A window which takes the camera to a point clicked on the map of Poland, to a town or village found by name, or to a place of the camera kept next to the scenery."
 msgstr "Okno, które przenosi kamerę do punktu klikniętego na mapie Polski, do miasta lub wsi znalezionej po nazwie albo do miejsca kamery zapisanego obok scenerii."
 
+# the photos taken in the field (GeoTools, Field photos)
+
+msgid "Field photos###fieldphotos"
+msgstr "Zdjęcia z terenu###fieldphotos"
+
+msgid "GeoTools"
+msgstr "GeoToolsy"
+
+msgid "Field photos..."
+msgstr "Zdjęcia z terenu..."
+
+msgid "The photos taken with a phone along the line, as pins where they were taken. A photo opens in a small window, with the camera standing in the same place and looking the same way."
+msgstr "Zdjęcia zrobione telefonem przy linii, jako pinezki tam, gdzie powstały. Zdjęcie otwiera się w małym oknie, a kamera staje w tym samym miejscu i patrzy w tę samą stronę."
+
+msgid "The folder can't be opened"
+msgstr "Nie można otworzyć folderu"
+
+msgid "Photos in the folder: %zu, new ones: %zu"
+msgstr "Zdjęcia w folderze: %zu, nowe: %zu"
+
+msgid "Not read: %zu (HEIC, or broken). Set the phone to save photos as JPEG"
+msgstr "Niewczytane: %zu (HEIC albo uszkodzone). Ustaw w telefonie zapis zdjęć jako JPEG"
+
+msgid "The file of the photos kept next to the scenery (.zdjecia) can't be read. It's left as it is: mend it or move it away, then open the scenery again"
+msgstr "Nie można odczytać pliku zdjęć zapisanego obok scenerii (.zdjecia). Zostaje bez zmian: popraw go albo przenieś i otwórz scenerię ponownie"
+
+msgid "The origin of the scenery in PUWG 1992 isn't known, so the photos can't be put on it. It's set in Terrain, Terrain model, Location"
+msgstr "Nie znam punktu odniesienia scenerii w PUWG 1992, więc nie postawię na niej zdjęć. Ustawia się go w Teren, Prawdziwy teren z map, Położenie"
+
+msgid "The photos can't be written next to the scenery: the corrections are lost once the editor is left"
+msgstr "Nie można zapisać zdjęć obok scenerii: poprawki przepadną po wyjściu z edytora"
+
+msgid "Folder with the photos..."
+msgstr "Folder ze zdjęciami..."
+
+msgid "Choose the folder..."
+msgstr "Wybierz folder..."
+
+msgid "Read the photos"
+msgstr "Wczytaj zdjęcia"
+
+msgid "Reads where each photo was taken and which way it looks. The photos stay where they are; a folder read again adds the new ones and keeps the corrections"
+msgstr "Odczytuje, gdzie powstało każde zdjęcie i w którą stronę patrzy. Zdjęcia zostają na swoim miejscu; ponowne wczytanie folderu dodaje nowe i zachowuje poprawki"
+
+msgid "Reading the photos..."
+msgstr "Wczytywanie zdjęć..."
+
+msgid "no place"
+msgstr "bez pozycji"
+
+msgid "corrected"
+msgstr "poprawione"
+
+msgid "no direction"
+msgstr "bez kierunku"
+
+msgid "Look from here##photo"
+msgstr "Spójrz stąd##photo"
+
+msgid "Look from here##photopanel"
+msgstr "Spójrz stąd##photopanel"
+
+msgid "The camera stands where the photo was taken and looks the same way"
+msgstr "Kamera staje tam, gdzie powstało zdjęcie, i patrzy w tę samą stronę"
+
+msgid "Set from the camera"
+msgstr "Ustaw z kamery"
+
+msgid "Move the camera until the view is like the photo, then press it: the photo takes the place, the direction and the height of the camera"
+msgstr "Ustaw kamerę tak, żeby widok zgadzał się ze zdjęciem, i naciśnij: zdjęcie przejmie pozycję, kierunek i wysokość kamery"
+
+msgid "m to the east##photo"
+msgstr "m na wschód##photo"
+
+msgid "m to the north##photo"
+msgstr "m na północ##photo"
+
+msgid "degrees, the direction##photo"
+msgstr "stopni, kierunek##photo"
+
+msgid "degrees up or down##photo"
+msgstr "stopni w górę lub w dół##photo"
+
+msgid "m over the ground##photo"
+msgstr "m nad terenem##photo"
+
+msgid "The photo doesn't tell where it was taken: stand there with the camera and press Set from the camera"
+msgstr "Zdjęcie nie ma zapisanej pozycji: stań tam kamerą i naciśnij Ustaw z kamery"
+
+msgid "Back to what the phone wrote"
+msgstr "Wróć do zapisu z telefonu"
+
+msgid "Take off the list"
+msgstr "Usuń z listy"
+
+msgid "The photo itself isn't deleted; it comes back once its folder is read again, without its corrections"
+msgstr "Samo zdjęcie nie jest kasowane; po ponownym wczytaniu folderu wróci, ale bez poprawek"
+
+msgid "Opening the photo..."
+msgstr "Otwieranie zdjęcia..."
+
+msgid "The photo can't be opened: it was moved, deleted or is broken. If its folder was moved, read the folder at its new place"
+msgstr "Nie można otworzyć zdjęcia: zostało przeniesione, skasowane albo jest uszkodzone. Jeśli przeniesiono folder, wczytaj go w nowym miejscu"
+
+msgid "over the view: %.0f%%"
+msgstr "nałożenie na widok: %.0f%%"
+
+msgid "The photo seen through over the 3D view, to set the camera by it"
+msgstr "Półprzezroczyste zdjęcie na widoku 3D, do ustawiania według niego kamery"
+
+msgid "Click: the photo; double click: look from here; drag: move it"
+msgstr "Kliknięcie: zdjęcie; podwójne kliknięcie: spójrz stąd; przeciągnięcie: przesuń"
+
+msgid "Drag: turn the photo"
+msgstr "Przeciągnij: obróć zdjęcie"
+
 # the new scenery wizard: a town or a village found by name
 
 msgid "or find a town or village by name"

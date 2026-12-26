@@ -1107,6 +1107,12 @@ existing data.
 
 ## Editor
 
+- **Field photos on the scenery** (new window: Map, GeoTools, Field photos). A folder of photos from a phone is read, and
+  each photo becomes a small camera where its EXIF says it was taken, looking the way it was taken. A click shows it in a small
+  window, a double click puts the camera there with the field of view of the photo. The place, the direction, the tilt and
+  the height over the ground can be corrected. Kept next to the scenery in `<scenery>.zdjecia`; the photos are only read,
+  and nothing goes into the scenery files. Needs: a scenery with its origin in PUWG 1992, photos in JPEG. A direction told
+  from the magnetic north is turned by an approximate declination for Poland, good to about a degree.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two
