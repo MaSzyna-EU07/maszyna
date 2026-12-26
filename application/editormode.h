@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodephotos.h"
 #include "editor/editorMapCatalogue.hpp"
 #include "application/editormodefrommap.h"
+#include "editor/editorWaterPlan.hpp"
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
 #include "application/editorsourcecompile.h"
@@ -1629,6 +1630,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// Lowest: a service not shown yet goes under the others rather than over them
 	void turn_map_layers(char const *Url, char const *Title, std::string_view Layers, bool On, bool Lowest);
 	std::string fill_from_map(MapImport::Greenery const &Order);
+	std::size_t water_from_map(MapImport::Water const &Order);
+	// the stretches of a stream there is ground but no water on yet, joined to the water there is
+	void plan_stream(MapImport::Water::Shape const &Of, std::vector<water_plan::Plan> &Out);
+	std::optional<water_plan::Plan> plan_pond(MapImport::Water::Shape const &Of);
+	// the step of the ground under the plan, the chunks of a coarser one than Most made finer first (0: left)
+	double ground_under(water_plan::Plan const &Of, float Most);
 	std::string tracks_from_map(std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within);
 	// the WMS layers as the settings have them, laid out by the origin and on the ground of the orthophoto, around the camera
 	void update_wms_layers();

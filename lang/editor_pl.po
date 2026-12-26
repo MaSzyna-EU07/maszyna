@@ -22215,6 +22215,60 @@ msgstr "Szkółki i plantacje"
 msgid "m between the rows"
 msgstr "m między rzędami"
 
+msgid "Ponds and lakes: %zu, %.2f ha"
+msgstr "Stawy i jeziora: %zu, %.2f ha"
+
+msgid "m deep##ponds"
+msgstr "m głębokości##ponds"
+
+msgid "Make the ponds"
+msgstr "Zrób stawy"
+
+msgid "Each pond the area reaches is made whole, also where it goes on past the area. Its level is taken from the heightmap and a bed is dug under it"
+msgstr "Każdy staw, którego sięga obszar, powstaje w całości, także poza obszarem. Poziom wody bierze się z heightmapy, a pod wodą kopane jest dno"
+
+msgid "Rivers and streams: %.2f km"
+msgstr "Rzeki i strumienie: %.2f km"
+
+msgid "m wide at least"
+msgstr "m szerokości co najmniej"
+
+msgid "The narrower ones are left out: the ditches are mostly 1 m wide, less than the ground can be shaped to"
+msgstr "Węższe są pomijane: rowy mają przeważnie 1 m, a tak wąsko terenu nie da się ukształtować"
+
+msgid "m deep##streams"
+msgstr "m głębokości##streams"
+
+msgid "Make the rivers and the streams"
+msgstr "Zrób rzeki i strumienie"
+
+msgid "The water goes down with the ground, in a bed dug along the axis. Under the tracks and the roads the ground is left, so the water goes under them. Make the ponds first, the streams are led into them"
+msgstr "Woda opada razem z terenem, w korycie wykopanym wzdłuż osi. Pod torami i drogami teren zostaje, więc woda przechodzi pod nimi. Najpierw zrób stawy, bo strumienie są do nich doprowadzane"
+
+msgid "Finer ground under the water (2 m)"
+msgstr "Gęstszy teren pod wodą (2 m)"
+
+msgid "The chunks with a coarser grid get one of 2 m where there's water. Without it a stream on a 5 m grid gets a bed 8 m wide and ragged banks"
+msgstr "Chunki z rzadszą siatką dostają tam, gdzie jest woda, siatkę 2 m. Bez tego strumień na siatce 5 m ma koryto szerokie na 8 m i poszarpane brzegi"
+
+msgid "It's kept in the terrain, which other sceneries may use too"
+msgstr "Woda zapisuje się w terenie, z którego mogą korzystać też inne scenerie"
+
+msgid "No water made: it's there already, or the terrain has no ground there"
+msgstr "Nie powstała żadna woda: już tam jest albo teren nie ma tam gruntu"
+
+msgid "Waters made: %zu. They're listed in Terrain, Water"
+msgstr "Zrobiono wód: %zu. Ich lista jest w Teren, Woda"
+
+msgid "Water##frommap"
+msgstr "Woda##frommap"
+
+msgid "stream"
+msgstr "strumień"
+
+msgid "pond"
+msgstr "staw"
+
 msgid "no set chosen"
 msgstr "nie wybrano puli"
 

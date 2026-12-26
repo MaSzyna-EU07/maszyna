@@ -1148,6 +1148,11 @@ void readWater(YAML::Node const &entry, std::vector<water_body> &waters)
 		for (auto const &point : outline)
 			if (point.IsSequence() && point.size() >= 2)
 				water.outline.emplace_back(point[0].as<double>(), point[1].as<double>());
+	if (auto const levels{entry["levels"]}; levels && levels.IsSequence())
+		for (auto const &height : levels)
+			water.levels.push_back(height.as<double>());
+	if (2 * water.levels.size() != water.outline.size())
+		water.levels.clear();
 	if (water.outline.size() >= 3)
 		waters.push_back(std::move(water));
 }
@@ -1307,6 +1312,8 @@ void writeWater(YAML::Emitter &out, water_body const &water)
 	for (auto const &point : water.outline)
 		out << YAML::Flow << YAML::BeginSeq << point.x << point.y << YAML::EndSeq;
 	out << YAML::EndSeq;
+	if (false == water.levels.empty())
+		out << YAML::Key << "levels" << YAML::Value << YAML::Flow << water.levels;
 	out << YAML::EndMap;
 }
 
@@ -2102,6 +2109,27 @@ std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
 	}
 	for (std::size_t i = 1; i + 1 < ring.size(); ++i)
 		result.insert(result.end(), {ring[0], ring[i], ring[i + 1]});
+	return result;
+}
+
+std::vector<std::uint32_t> water_triangles(water_body const &Water)
+{
+	if (Water.levels.empty())
+		return triangulate(Water.outline);
+	// from pair to pair of the banks
+	std::vector<std::uint32_t> result;
+	auto const last{static_cast<std::uint32_t>(Water.outline.size() - 1)};
+	auto const add = [&Water, &result](std::uint32_t const A, std::uint32_t const B, std::uint32_t const C) {
+		if (cross(Water.outline[A], Water.outline[B], Water.outline[C]) >= 0.0)
+			result.insert(result.end(), {A, B, C});
+		else
+			result.insert(result.end(), {A, C, B});
+	};
+	for (std::uint32_t i = 1; i < Water.levels.size(); ++i)
+	{
+		add(i - 1, i, last - i);
+		add(i - 1, last - i, last - i + 1);
+	}
 	return result;
 }
 

@@ -164,7 +164,15 @@ struct water_body
 	std::string material; // empty: the default water material
 	float size{0.f}; // metres the texture repeats at; 0: the size given by the material, or 8 m
 	std::vector<glm::dvec2> outline; // x, z
+	// of a stream, whose surface goes down: the outline is one bank and then the other the way back, and these are the levels of the
+	// pairs of its points across the stream, the first and the last, the second and the last but one...; empty: level all over
+	std::vector<double> levels;
+
+	// height of the surface at the point of the outline
+	double level_at(std::size_t const Index) const { return levels.empty() ? level : levels[std::min(Index, outline.size() - 1 - Index)]; }
 };
+// triangles (indices of the points of the outline, three to a triangle, as triangulate() turns them) covering the water
+std::vector<std::uint32_t> water_triangles(water_body const &Water);
 
 // piece of the ground cut out of the terrain and drawn on its own with a material of its own (a yard, a platform of beaten earth, a
 // field of other crops): the terrain is cut away within the outline, the heights it had there are kept on a grid of the piece, so it

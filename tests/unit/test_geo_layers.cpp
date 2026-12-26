@@ -8,8 +8,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,6 +21,7 @@
 #include "editor/editorRailData.hpp"
 #include "editor/editorRailSource.hpp"
 #include "editor/editorRoadData.hpp"
+#include "editor/editorWaterPlan.hpp"
 
 namespace
 {
@@ -388,4 +391,79 @@ TEST_CASE("geo data: areas with holes as one outline keep their size and what's 
 	CHECK(inside({32.0, 2.0}));
 	CHECK_FALSE(inside({20.0, 3.0}));
 	CHECK(geo_data::OneOutline({}).empty());
+}
+
+TEST_CASE("water from the map: the level of a pond is near the lowest ground, that of a stream only goes down")
+{
+	CHECK(water_plan::PondLevel({5.0, 5.1, 9.0, 4.0, 5.0, 5.0, 5.2, 7.0, 5.0, 5.0}) == doctest::Approx(5.0));
+	auto const levels{water_plan::StreamLevels({10.0, 9.0, 9.5, 8.0, 7.0, 8.5}, std::nullopt, 7.5)};
+	REQUIRE(levels.size() == 6);
+	CHECK(levels.front() == doctest::Approx(9.8));
+	CHECK(levels[2] == doctest::Approx(8.8));
+	CHECK(levels[4] == doctest::Approx(7.5));
+	CHECK(levels.back() == doctest::Approx(7.5));
+	CHECK(std::ranges::is_sorted(levels, std::ranges::greater{}));
+	// drawn the other way it goes down the other way
+	CHECK(std::ranges::is_sorted(water_plan::StreamLevels({7.0, 9.0, 8.0, 10.0}, std::nullopt, std::nullopt)));
+	CHECK(water_plan::StreamLevels({}, 1.0, 2.0).empty());
+	CHECK(water_plan::Sampled({{0.0, 0.0}, {12.0, 0.0}, {12.0, 0.0}, {12.0, 3.0}}, 5.0).size() == 5);
+}
+
+TEST_CASE("water from the map: a stream has a bed under its water and banks over it")
+{
+	water_plan::Plan const plan{.line = {{0.0, 0.0}, {50.0, 0.0}, {100.0, 0.0}}, .levels = {10.0, 9.0, 8.0}, .half = 3.0, .depth = 1.0, .grid = 2.0};
+	float height{10.0f};
+	CHECK(plan.Dig({25.0, 0.0}, height));
+	CHECK(height == doctest::Approx(8.5));
+	height = 12.0f;
+	CHECK(plan.Dig({50.0, 4.0}, height));
+	CHECK(height == doctest::Approx(10.05));
+	height = 5.0f;
+	CHECK_FALSE(plan.Dig({50.0, 0.0}, height));
+	CHECK_FALSE(plan.Raise({50.0, 0.0}, height));
+	CHECK(plan.Raise({50.0, 5.0}, height));
+	CHECK(height == doctest::Approx(9.05));
+	height = 5.0f;
+	CHECK_FALSE(plan.Raise({50.0, 7.0}, height));
+	auto const body{plan.Body()};
+	REQUIRE(body.outline.size() == 6);
+	REQUIRE(body.levels.size() == 3);
+	CHECK(body.level == doctest::Approx(8.0));
+	CHECK(body.level_at(0) == doctest::Approx(10.0));
+	CHECK(body.level_at(5) == doctest::Approx(10.0));
+	CHECK(body.level_at(3) == doctest::Approx(8.0));
+	CHECK(water_plan::LevelAt({body}, {49.0, 1.0}).value_or(0.0) == doctest::Approx(9.0));
+	CHECK_FALSE(water_plan::LevelAt({body}, {49.0, 9.0}).has_value());
+	// where the next stretch of it begins
+	CHECK(water_plan::LevelAt({body}, {-0.2, 0.0}).value_or(0.0) == doctest::Approx(10.0));
+	CHECK(water_plan::LevelAt({body}, {100.2, 0.0}).value_or(0.0) == doctest::Approx(8.0));
+	CHECK_FALSE(water_plan::LevelAt({body}, {102.0, 0.0}).has_value());
+	// the triangles cover the water and are all turned the same way
+	auto const triangles{heightmap::water_triangles(body)};
+	double area{0.0};
+	for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
+	{
+		auto const a{body.outline[triangles[i + 1]] - body.outline[triangles[i]]};
+		auto const b{body.outline[triangles[i + 2]] - body.outline[triangles[i]]};
+		CHECK(a.x * b.y - a.y * b.x > 0.0);
+		area += 0.5 * (a.x * b.y - a.y * b.x);
+	}
+	CHECK(area == doctest::Approx(100.0 * 2.0 * (3.0 + 1.5)));
+}
+
+TEST_CASE("water from the map: a pond is dug from its shore down, no deeper than told")
+{
+	water_plan::Plan const plan{.line = {{0.0, 0.0}, {40.0, 0.0}, {40.0, 40.0}, {0.0, 40.0}}, .levels = {10.0}, .depth = 1.5, .grid = 2.0};
+	float height{10.0f};
+	CHECK(plan.Dig({0.5, 20.0}, height));
+	CHECK(height == doctest::Approx(9.9));
+	CHECK(plan.Dig({20.0, 20.0}, height));
+	CHECK(height == doctest::Approx(8.5));
+	height = 12.0f;
+	CHECK_FALSE(plan.Dig({-1.0, 20.0}, height));
+	height = 9.0f;
+	CHECK(plan.Raise({-1.0, 20.0}, height));
+	CHECK(height == doctest::Approx(10.05));
+	CHECK(plan.Body().levels.empty());
+	CHECK(plan.Body().level == doctest::Approx(10.0));
 }

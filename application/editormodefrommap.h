@@ -49,6 +49,19 @@ class MapImport final : public editor_tool
 		float spacing{0.0f};
 		float clearance{0.0f}; // m from the axes of the tracks and the edges of the roads
 	};
+	// ponds or streams to be made bodies of water of the terrain
+	struct Water
+	{
+		struct Shape
+		{
+			std::vector<glm::dvec2> line; // x and z of the world: the shore of a pond, the axis of a stream
+			double width{0.0}; // of a stream; 0: a pond
+			std::string name; // empty: it has none
+		};
+		std::vector<Shape> shapes;
+		float depth{1.0f};
+		float grid{0.0f}; // m, the coarsest ground left under the water; 0: as it is
+	};
 	// what the tool asks of the editor
 	struct Host
 	{
@@ -64,6 +77,7 @@ class MapImport final : public editor_tool
 		std::function<std::size_t(model_set_ref const &Set)> modelsOf;
 		std::function<void()> openSets;
 		std::function<std::string(Greenery const &Order)> fill; // returns what was done
+		std::function<std::size_t(Water const &Order)> makeWater; // returns how many were made
 		std::function<std::string(std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within)> layTracks;
 	};
 
@@ -119,6 +133,8 @@ class MapImport final : public editor_tool
 		std::vector<geo_data::Feature> roadways;
 		GreeneryOf greenery;
 		std::vector<geo_data::Feature> tracks;
+		std::vector<Features> ponds; // as the greenery, but whole
+		std::vector<Features> streams;
 		std::string error;
 	};
 	enum class Form // what the map has of a kind, which is how it's planted
@@ -175,6 +191,7 @@ class MapImport final : public editor_tool
 	bool readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out);
 	bool findCounties(std::vector<glm::dvec2> const &Places, std::vector<std::string> &Out, std::string &Error);
 	bool fetchCounty(std::string const &Teryt, std::string &Error);
+	bool readWaters(std::string const &County, std::vector<geo_data::Box> const &Boxes, Reading &Out) const;
 	void takeRoads(std::vector<geo_data::Feature> const &Roadways);
 
 	void startLaying();
@@ -185,22 +202,27 @@ class MapImport final : public editor_tool
 	void finishLaying();
 	void fillWith(Pool const &Of);
 	void plantNext();
+	void makeWaters(bool Streams);
+	void makeNextWater();
+	bool streamWanted(geo_data::Feature const &Stream) const;
 	Greenery orderFor(Features const &Parts) const; // of the planting on, for a part of it
 	double sizeOfAll(Pool const &Of) const; // hectares, kilometres of lines or the number of points
 	double modelsFor(Pool const &Of) const;
 
 	void drawRoads(screen_projection const &Projection) const;
 	void drawGreenery(screen_projection const &Projection) const;
+	void drawWaters(screen_projection const &Projection) const;
 	void drawLine(screen_projection const &Projection, std::vector<glm::dvec2> const &Points, unsigned int Colour, float Thickness) const;
 	std::size_t roadAt(glm::dvec2 const &Plan) const;
 	bool busy() const { return m_reading.valid() || working(); }
-	bool working() const { return m_laying.has_value() || m_planting.has_value(); }
+	bool working() const { return m_laying.has_value() || m_planting.has_value() || false == m_watering.empty(); }
 
 	void renderArea();
 	void renderReading();
 	void renderRoads();
 	void renderGreenery();
 	void renderPool(Pool &Of);
+	void renderWaters();
 	void renderTracks();
 	void renderRemarks();
 	void loadPools();
@@ -229,10 +251,18 @@ class MapImport final : public editor_tool
 	std::vector<Group> m_groups;
 	GreeneryOf m_greenery;
 	std::vector<geo_data::Feature> m_tracks;
+	std::vector<Features> m_ponds;
+	std::vector<Features> m_streams;
 
 	std::vector<Pool> m_pools;
 	std::optional<Laying> m_laying;
 	std::optional<Planting> m_planting;
+	std::deque<Water> m_watering; // the waters being made, those of a chunk a frame
+	std::size_t m_watered{0};
+	float m_pondDepth{1.5f};
+	float m_streamDepth{0.7f};
+	float m_leastStream{2.0f}; // m, the narrower ones are left out
+	bool m_finerGround{true};
 	std::vector<Remark> m_remarks;
 	std::string m_status;
 };

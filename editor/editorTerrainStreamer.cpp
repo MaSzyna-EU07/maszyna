@@ -3175,7 +3175,7 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 {
 	if (Body.outline.size() < 3)
 		return;
-	auto const indices{heightmap::triangulate(Body.outline)};
+	auto const indices{heightmap::water_triangles(Body)};
 	if (indices.empty())
 		return;
 	glm::dvec2 centroid{0.0};
@@ -3205,28 +3205,30 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 	gfx::vertex_array vertices;
 	vertices.reserve(indices.size());
 	double reach{0.0};
+	auto highest{Body.level};
 	// the outline is turned counterclockwise in the plan, the triangles go the other way round to face up
 	for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
 		for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})
 		{
 			auto const &point{Body.outline[index]};
 			gfx::basic_vertex vertex;
-			vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, Body.level, point.y}) - origin);
+			vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, Body.level_at(index), point.y}) - origin);
 			vertex.normal = piece.direction(glm::vec3{0.f, 1.f, 0.f});
 			vertex.texture = {static_cast<float>((point.x - centroid.x) / repeat), static_cast<float>((centroid.y - point.y) / repeat)};
 			vertex.tangent = glm::vec4{piece.direction(glm::vec3{1.f, 0.f, 0.f}), 1.f};
 			vertices.push_back(vertex);
 			reach = std::max(reach, glm::length(point - centroid));
+			highest = std::max(highest, Body.level_at(index));
 		}
 	water_shape entry;
 	entry.geometry = water_geometry(std::move(vertices));
 	if (entry.geometry.chunk == 0)
 		return;
 	// two bounding vertices give the shape its area, the triangles are in the geometry
-	auto const [lowest, highest]{piece.box(glm::dvec3{centroid.x - reach, Body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, Body.level, centroid.y + reach})};
+	auto const [low, high]{piece.box(glm::dvec3{centroid.x - reach, Body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, highest, centroid.y + reach})};
 	std::vector<world_vertex> bounds(2);
-	bounds[0].position = lowest;
-	bounds[1].position = highest;
+	bounds[0].position = low;
+	bounds[1].position = high;
 	scene::shape_node shape;
 	shape.make_terrain(material, std::move(bounds), origin);
 	shape.geometry(entry.geometry);

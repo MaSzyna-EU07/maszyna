@@ -121,6 +121,7 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the objects of the topographic database: the GML of a layer, its file of tiles, the cutting to a rectangle (test_geo_data.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoData.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoLines.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorWaterPlan.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRailSource.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadData.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadNetwork.cpp"

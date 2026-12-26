@@ -15,23 +15,30 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
+#include "editor/editorGeometry.hpp"
 #include "editor/editorMapCatalogue.hpp"
 #include "editor/editorRailSource.hpp"
 #include "editor/editorSettings.hpp"
+#include "editor/editorTrackPoints.hpp"
 #include "environment/georeference.h"
 #include "scene/scenelayers.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "rendering/renderer.h"
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <set>
+#include <utility>
 
 void editor_mode::choose_geotools_page(geotools_page const Page)
 {
@@ -205,6 +212,7 @@ MapImport::Host editor_mode::map_import_host()
 	host.modelsOf = [this](model_set_ref const &Set) { return ui()->nodebank().set_entries(Set).size(); };
 	host.openSets = [this] { run_command(editor_commands::command::model_sets); };
 	host.fill = [this](MapImport::Greenery const &Order) { return fill_from_map(Order); };
+	host.makeWater = [this](MapImport::Water const &Order) { return water_from_map(Order); };
 	host.layTracks = [this](std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within) { return tracks_from_map(Tracks, Within); };
 	return host;
 }
@@ -259,6 +267,196 @@ std::string editor_mode::fill_from_map(MapImport::Greenery const &Order)
 	push_fill_step(id, std::nullopt, std::move(area), {});
 	WriteLog("Editor: from the map - " + status);
 	return status;
+}
+
+std::optional<water_plan::Plan> editor_mode::plan_pond(MapImport::Water::Shape const &Of)
+{
+	water_plan::Plan plan{.line = Of.line};
+	if (plan.line.size() > 1 && glm::distance(plan.line.front(), plan.line.back()) < 0.01)
+		plan.line.pop_back();
+	if (plan.line.size() < 3)
+		return std::nullopt;
+	if (std::ranges::any_of(m_streamer.water(), [&plan](heightmap::water_body const &Body) { return Body.outline.size() == plan.line.size() && glm::distance(Body.outline.front(), plan.line.front()) < 0.1; }))
+		return std::nullopt; // made before
+	auto low{plan.line.front()};
+	auto high{low};
+	std::vector<double> ground;
+	auto const take = [this, &ground](glm::dvec2 const &Place) {
+		if (double height{0.0}; m_streamer.height_at(Place.x, Place.y, height, true))
+			ground.push_back(height);
+	};
+	for (auto const &point : plan.line)
+	{
+		low = glm::min(low, point);
+		high = glm::max(high, point);
+		take(point);
+	}
+	auto const step{std::max(2.0, std::max(high.x - low.x, high.y - low.y) / 50.0)};
+	for (auto x{low.x}; x <= high.x; x += step) // NOSONAR: a double, the places needn't be exact
+		for (auto z{low.y}; z <= high.y; z += step) // NOSONAR: as above
+			if (geometry::point_in_polygon(plan.line, {x, z}))
+				take({x, z});
+	if (ground.empty())
+		return std::nullopt;
+	plan.levels = {water_plan::PondLevel(std::move(ground))};
+	return plan;
+}
+
+void editor_mode::plan_stream(MapImport::Water::Shape const &Of, std::vector<water_plan::Plan> &Out)
+{
+	auto const places{water_plan::Sampled(Of.line, water_plan::sampleStep)};
+	// the ground of a stream is the lowest near its axis, which the map and the terrain don't put in the very same place
+	auto const lowest = [this](glm::dvec2 const &Place) {
+		std::optional<double> found;
+		for (int i = 0; i <= 8; ++i)
+		{
+			auto const angle{glm::radians(45.0 * i)};
+			auto const at{i == 8 ? Place : Place + 4.0 * glm::dvec2{std::cos(angle), std::sin(angle)}};
+			if (double height{0.0}; m_streamer.height_at(at.x, at.y, height, true))
+				found = std::min(height, found.value_or(height));
+		}
+		return found;
+	};
+	water_plan::Plan plan;
+	std::vector<double> ground;
+	std::optional<double> first;
+	auto const finish = [&Of, &Out, &plan, &ground, &first](std::optional<double> const Last) {
+		if (plan.line.size() > 1)
+		{
+			plan.levels = water_plan::StreamLevels(ground, first, Last);
+			plan.half = 0.5 * Of.width;
+			Out.push_back(plan);
+		}
+		plan.line.clear();
+		ground.clear();
+		first.reset();
+	};
+	auto const add = [&plan, &ground](glm::dvec2 const &Place, double const Height) {
+		plan.line.push_back(Place);
+		ground.push_back(Height);
+	};
+	std::optional<std::pair<glm::dvec2, double>> water; // the place before, where there's water already
+	for (auto const &place : places)
+	{
+		auto const height{lowest(place)};
+		auto const level{water_plan::LevelAt(m_streamer.water(), place)};
+		if (false == height.has_value())
+		{
+			finish(std::nullopt);
+			water.reset();
+			continue;
+		}
+		if (level.has_value())
+		{
+			if (false == plan.line.empty())
+				add(place, *height);
+			finish(level);
+			water = {place, *level};
+			continue;
+		}
+		if (plan.line.empty() && water.has_value())
+		{
+			add(water->first, *height);
+			first = water->second;
+		}
+		add(place, *height);
+		water.reset();
+	}
+	finish(std::nullopt);
+}
+
+double editor_mode::ground_under(water_plan::Plan const &Of, float const Most)
+{
+	std::set<heightmap::chunk_key> chunks;
+	auto const reach{Of.Reach()};
+	for (auto const &point : water_plan::Sampled(Of.line, 0.5 * heightmap::chunk_size))
+		for (auto const &corner : {glm::dvec2{-reach, -reach}, glm::dvec2{-reach, reach}, glm::dvec2{reach, -reach}, glm::dvec2{reach, reach}})
+			chunks.insert(heightmap::chunk_at(point.x + corner.x, point.y + corner.y));
+	auto coarsest{1.0};
+	for (auto const &key : chunks)
+	{
+		auto const *chunk{m_streamer.chunk(key, true)};
+		if (chunk == nullptr)
+			continue;
+		if (Most > 0.0f && chunk->data().spacing() > Most + 0.01)
+			m_streamer.spacing(key.first, key.second, Most);
+		coarsest = std::max(coarsest, m_streamer.chunk(key)->data().spacing());
+	}
+	return coarsest;
+}
+
+// the bodies of water of the terrain, listed and changed with the ones drawn by hand. The ground is led under the formations of the
+// tracks, which keep their shape, and left as it is by the tracks and the roads
+std::size_t editor_mode::water_from_map(MapImport::Water const &Order)
+{
+	std::vector<water_plan::Plan> plans;
+	std::vector<std::string> names;
+	for (auto const &shape : Order.shapes)
+	{
+		if (shape.width > 0.0)
+			plan_stream(shape, plans);
+		else if (auto pond{plan_pond(shape)}; pond.has_value())
+			plans.push_back(std::move(*pond));
+		names.resize(plans.size(), shape.name);
+	}
+	if (plans.empty())
+		return 0;
+	track_points rails;
+	track_points roads;
+	rails.gather(1, 4.0);
+	roads.gather(2, 4.0);
+	auto const dry{m_streamer.water()}; // the water there was, whose ground isn't raised
+	auto water{dry};
+	auto coarsest{1.0};
+	for (auto &plan : plans)
+	{
+		plan.depth = Order.depth;
+		coarsest = std::max(coarsest, ground_under(plan, Order.grid));
+	}
+	for (auto &plan : plans)
+	{
+		plan.grid = coarsest;
+		// no narrower than the ground can be shaped to
+		if (plan.Stream())
+			plan.half = std::max(plan.half, 0.75 * coarsest);
+	}
+	auto const touchup{m_streamer.touch_up()};
+	m_streamer.touch_up(false);
+	auto const lead = [this, &rails, &roads, coarsest](water_plan::Plan const &Plan, auto const &Shape) {
+		auto low{Plan.line.front()};
+		auto high{low};
+		for (auto const &point : Plan.line)
+		{
+			low = glm::min(low, point);
+			high = glm::max(high, point);
+		}
+		double constexpr fromRails{4.0}; // m from the axis of a track
+		double constexpr fromRoads{1.5}; // m from the edge of a road
+		m_streamer.reshape(low - Plan.Reach(), high + Plan.Reach(), [&Shape, &rails, &roads, coarsest](double const X, double const Z, float &Height) {
+			auto const free{rails.distance(X, Z, fromRails + coarsest) >= fromRails + coarsest && roads.distance(X, Z, fromRoads + coarsest) >= fromRoads + coarsest};
+			return free && Shape(glm::dvec2{X, Z}, Height);
+		});
+	};
+	// all the banks before any bed, so that none closes the mouth of another
+	for (auto const &plan : plans)
+		lead(plan, [&plan, &dry](glm::dvec2 const &Place, float &Height) { return false == water_plan::LevelAt(dry, Place).has_value() && plan.Raise(Place, Height); });
+	for (auto const &plan : plans)
+		lead(plan, [&plan](glm::dvec2 const &Place, float &Height) { return plan.Dig(Place, Height); });
+	m_streamer.touch_up(touchup);
+	// the terrain names a material by default which not every installation has
+	auto const missing{GfxRenderer->Fetch_Material(m_streamer.manifest().water_material) == null_handle};
+	for (std::size_t i = 0; i < plans.size(); ++i)
+	{
+		auto body{plans[i].Body()};
+		auto const *kind{plans[i].Stream() ? STR_C("stream") : STR_C("pond")};
+		body.name = names[i].empty() ? format("%s %zu", kind, water.size() + 1) : names[i];
+		if (missing)
+			body.material = "@water06";
+		m_streamer.grass(body.outline, 0, true);
+		water.push_back(std::move(body));
+	}
+	m_streamer.water(std::move(water));
+	return plans.size();
 }
 
 // the tracks go to the folder of the maps of the lines, where the window which designs them takes them from

@@ -428,6 +428,7 @@ set(SOURCES
 "editor/editorRailDesign.cpp"
 "editor/editorGeoData.cpp"
 "editor/editorGeoLines.cpp"
+"editor/editorWaterPlan.cpp"
 "editor/editorRailSource.cpp"
 "editor/editorRoadData.cpp"
 "editor/editorRoadNetwork.cpp"

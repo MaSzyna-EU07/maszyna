@@ -48,6 +48,8 @@ double constexpr orchardMargin{1000.0}; // m round what's read the orchards are 
 double constexpr hectare{10000.0};
 double constexpr kilometre{1000.0};
 float constexpr leastStep{0.3f}; // m between the models of a row or a clump
+double constexpr pondMargin{2000.0}; // m round what's read the ponds are looked at in, to be made whole
+float constexpr groundUnderWater{2.0f}; // m, the step of the ground made finer under the water
 float constexpr mostAtPoint{100.0f}; // models of a clump
 
 // marked for the translations and looked up where it's shown
@@ -124,6 +126,17 @@ double turnOf(geo_data::Feature const &Orchard)
 	double turn{0.0};
 	std::from_chars(text.data(), text.data() + text.size(), turn);
 	return turn;
+}
+
+// m, of a stream: as the database gives it, or a guess by its kind
+double widthOf(geo_data::Feature const &Stream)
+{
+	auto const text{geo_data::DetailOf(Stream, "szerokosc")};
+	double width{0.0};
+	std::from_chars(text.data(), text.data() + text.size(), width);
+	if (width > 0.0)
+		return width;
+	return Stream.kind == "rzeka" ? 5.0 : 1.5;
 }
 
 // m2, the outer ring less the holes
@@ -352,7 +365,48 @@ bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, 
 	};
 	return each("SKJZ_L", wide, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.roadways, std::move(Found)); }) &&
 	       each("SKTR_L", exact, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.tracks, std::move(Found)); }) && each("PTLZ_A", exact, green) && each("PTRK_A", exact, green) &&
-	       each("OIPR_L", exact, named) && each("OIPR_P", exact, named) && each("PTUT_A", round, orchards);
+	       each("OIPR_L", exact, named) && each("OIPR_P", exact, named) && each("PTUT_A", round, orchards) && readWaters(County, exact, Out);
+}
+
+bool MapImport::readWaters(std::string const &County, std::vector<geo_data::Box> const &Boxes, Reading &Out) const
+{
+	Out.ponds.resize(Boxes.size());
+	Out.streams.resize(Boxes.size());
+	std::error_code error;
+	auto wide{Boxes.front()};
+	for (auto const &box : Boxes)
+	{
+		wide.low = glm::min(wide.low, box.low);
+		wide.high = glm::max(wide.high, box.high);
+	}
+	wide.low -= pondMargin;
+	wide.high += pondMargin;
+	if (auto const path{geo_data::LayerPath(mapFolder(), County, "PTWP_A")}; std::filesystem::exists(path, error))
+	{
+		Features ponds;
+		// the rivers are among the areas too, but they come by their axes, which go down with the water
+		if (false == geo_data::Query(path, "woda stoj\xC4\x85" "ca", wide, ponds, Out.error))
+			return false;
+		for (auto &pond : ponds)
+			if (auto const box{std::ranges::find_if(Boxes, [&pond](geo_data::Box const &Of) { return false == geo_data::Cut(pond, geo_data::Shape::area, Of).empty(); })}; box != Boxes.end())
+				Out.ponds[static_cast<std::size_t>(box - Boxes.begin())].push_back(std::move(pond));
+	}
+	for (auto const code : {"SWRS_L", "SWRM_L"})
+	{
+		auto const path{geo_data::LayerPath(mapFolder(), County, code)};
+		if (false == std::filesystem::exists(path, error))
+			continue;
+		geo_data::Contents contents;
+		if (false == geo_data::ReadContents(path, contents, Out.error))
+			return false;
+		for (auto const &kind : contents.kinds | std::views::keys)
+			for (std::size_t index = 0; index < Boxes.size() && false == m_stop; ++index)
+				if (false == geo_data::Query(path, kind, Boxes[index], Out.streams[index], Out.error))
+					return false;
+	}
+	for (auto &streams : Out.streams)
+		std::erase_if(streams, [](geo_data::Feature const &Stream) { return geo_data::DetailOf(Stream, "polozenie").starts_with("pod "); });
+	return true;
 }
 
 MapImport::Reading MapImport::read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
@@ -430,6 +484,8 @@ void MapImport::finishReading()
 	}
 	m_greenery = std::move(made.greenery);
 	m_tracks = std::move(made.tracks);
+	m_ponds = std::move(made.ponds);
+	m_streams = std::move(made.streams);
 	takeRoads(made.roadways);
 	WriteLog(std::format("Editor: the map read: {} roads, {} kinds of greenery, {} tracks {}", m_roads.size(), m_greenery.size(), m_tracks.size(), m_error));
 }
@@ -480,6 +536,11 @@ void MapImport::update()
 	if (m_planting.has_value())
 	{
 		plantNext();
+		return;
+	}
+	if (false == m_watering.empty())
+	{
+		makeNextWater();
 		return;
 	}
 	if (false == m_shown || false == m_asked || m_reading.valid() || m_scope == Scope::whole || m_corner.has_value())
@@ -550,6 +611,18 @@ void MapImport::drawGreenery(screen_projection const &Projection) const
 				outline(part);
 }
 
+void MapImport::drawWaters(screen_projection const &Projection) const
+{
+	auto const draw = [this, &Projection](geo_data::Feature const &Of) {
+		std::vector<glm::dvec2> points;
+		for (auto const &point : Of.parts.front())
+			points.push_back(swapped(point, m_origin));
+		drawLine(Projection, points, IM_COL32(80, 170, 255, 230), 2.0f);
+	};
+	std::ranges::for_each(m_ponds | std::views::join, draw);
+	std::ranges::for_each(m_streams | std::views::join | std::views::filter([this](geo_data::Feature const &Stream) { return streamWanted(Stream); }), draw);
+}
+
 void MapImport::render_windows()
 {
 	if (false == m_shown || false == georeference::scenery_origin().has_value())
@@ -570,6 +643,7 @@ void MapImport::render_windows()
 	if (false == m_ready)
 		return;
 	drawGreenery(projection);
+	drawWaters(projection);
 	drawRoads(projection);
 }
 
@@ -626,6 +700,7 @@ void MapImport::Render()
 	ImGui::BeginDisabled(false == m_ready || m_reading.valid());
 	renderRoads();
 	renderGreenery();
+	renderWaters();
 	renderTracks();
 	ImGui::EndDisabled();
 	ImGui::EndDisabled();
@@ -901,6 +976,84 @@ MapImport::Greenery MapImport::orderFor(Features const &Parts) const
 	return order;
 }
 
+// ---- the waters
+
+bool MapImport::streamWanted(geo_data::Feature const &Stream) const
+{
+	return widthOf(Stream) >= m_leastStream;
+}
+
+void MapImport::renderWaters()
+{
+	if (false == ImGui::CollapsingHeader(STR_C("Water##frommap"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+	auto const number = [](char const *Label, float &Value, float const Least, float const Most) {
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+		if (ImGui::InputFloat(Label, &Value, 0.0f, 0.0f, "%.1f"))
+			Value = std::clamp(Value, Least, Most);
+	};
+	std::size_t ponds{0};
+	double area{0.0};
+	for (auto const &pond : m_ponds | std::views::join)
+	{
+		++ponds;
+		area += sizeOf(pond) / hectare;
+	}
+	double length{0.0};
+	for (auto const &stream : m_streams | std::views::join)
+		if (streamWanted(stream))
+			length += lengthOf(stream.parts.front()) / kilometre;
+	ImGui::Text(STR_C("Ponds and lakes: %zu, %.2f ha"), ponds, area);
+	number(STR_C("m deep##ponds"), m_pondDepth, 0.2f, 20.0f);
+	ImGui::BeginDisabled(ponds == 0);
+	if (ImGui::Button(STR_C("Make the ponds")))
+		makeWaters(false);
+	ImGui::EndDisabled();
+	item_tooltip("Each pond the area reaches is made whole, also where it goes on past the area. Its level is taken from the heightmap and a bed is dug under it");
+	ImGui::Text(STR_C("Rivers and streams: %.2f km"), length);
+	number(STR_C("m wide at least"), m_leastStream, 0.0f, 100.0f);
+	item_tooltip("The narrower ones are left out: the ditches are mostly 1 m wide, less than the ground can be shaped to");
+	number(STR_C("m deep##streams"), m_streamDepth, 0.2f, 20.0f);
+	ImGui::BeginDisabled(length <= 0.0);
+	if (ImGui::Button(STR_C("Make the rivers and the streams")))
+		makeWaters(true);
+	ImGui::EndDisabled();
+	item_tooltip("The water goes down with the ground, in a bed dug along the axis. Under the tracks and the roads the ground is left, so the water goes under them. Make the ponds first, the streams are led into them");
+	ImGui::Checkbox(STR_C("Finer ground under the water (2 m)"), &m_finerGround);
+	item_tooltip("The chunks with a coarser grid get one of 2 m where there's water. Without it a stream on a 5 m grid gets a bed 8 m wide and ragged banks");
+	ImGui::TextDisabled("%s", STR_C("It's kept in the terrain, which other sceneries may use too"));
+}
+
+void MapImport::makeWaters(bool const Streams)
+{
+	m_watered = 0;
+	for (auto const &batch : Streams ? m_streams : m_ponds)
+	{
+		Water order{.depth = Streams ? m_streamDepth : m_pondDepth, .grid = m_finerGround ? groundUnderWater : 0.0f};
+		for (auto const &feature : batch)
+		{
+			if (Streams && false == streamWanted(feature))
+				continue;
+			Water::Shape shape{.width = Streams ? widthOf(feature) : 0.0, .name = std::string{geo_data::DetailOf(feature, "nazwa")}};
+			for (auto const &point : feature.parts.front())
+				shape.line.push_back(swapped(point, m_origin));
+			order.shapes.push_back(std::move(shape));
+		}
+		if (false == order.shapes.empty())
+			m_watering.push_back(std::move(order));
+	}
+}
+
+void MapImport::makeNextWater()
+{
+	m_watered += m_editor.makeWater(m_watering.front());
+	m_watering.pop_front();
+	if (false == m_watering.empty())
+		return;
+	m_status = m_watered == 0 ? STR("No water made: it's there already, or the terrain has no ground there") : format(STR_C("Waters made: %zu. They're listed in Terrain, Water"), m_watered);
+	WriteLog("Editor: from the map - " + m_status);
+}
+
 void MapImport::renderTracks()
 {
 	if (false == ImGui::CollapsingHeader(STR_C("Tracks##frommap"), ImGuiTreeNodeFlags_DefaultOpen))
@@ -1074,6 +1227,12 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 		if (auto const pool{std::ranges::find(m_pools, std::string_view{kind}, [](Pool const &Of) { return std::string_view{Of.kind}; })}; pool != m_pools.end())
 			fillWith(*pool);
 	}
+	else if (what == "water" && m_ready)
+	{
+		std::string kind;
+		Words >> kind;
+		makeWaters(kind == "streams");
+	}
 	else if (what == "tracks" && m_ready)
 		m_status = m_editor.layTracks(m_tracks, boxOf(m_readFor, m_origin, 0.0));
 	else if (what == "wait" && busy())
@@ -1083,6 +1242,7 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 	{
 		for (auto const &pool : m_pools)
 			WriteLog(std::format("SELFTEST frommap {} {:.2f}, {} models", pool.kind, sizeOfAll(pool), m_editor.modelsOf(pool.models)));
+		WriteLog(std::format("SELFTEST frommap ponds {} streams {}", std::ranges::distance(m_ponds | std::views::join), std::ranges::count_if(m_streams | std::views::join, [this](geo_data::Feature const &Stream) { return streamWanted(Stream); })));
 		for (auto const &remark : m_remarks)
 			WriteLog(std::format("SELFTEST frommap remark {:.1f} {:.1f} {}", remark.at.x, remark.at.y, remark.text));
 	}
