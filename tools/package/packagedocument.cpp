@@ -680,19 +680,7 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 		m_readOnly = m_problem;
 		return {};
 	}
-	auto const binary{m_package.binary};
-	std::map<std::pair<bool, std::uint64_t>, std::size_t> places;
-	for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
-		auto const &part{m_package.runs[index]};
-		auto const [place, added]{places.try_emplace({part.surroundings, part.region}, m_regions.size())};
-		if (added) {
-			auto const name{part.surroundings ? world_source::surroundings_file_name(part.region, binary) : world_source::region_file_name(part.region, binary)};
-			m_regions.emplace_back(name, part.surroundings, part.region, std::vector<std::size_t>{}, std::nullopt);
-			if (std::string head; binary && readBytes(folder / name, head))
-				m_regions.back().binary = ReadBinaryHeader(head);
-		}
-		m_regions[place->second].runs.push_back(index);
-	}
+	groupRegions(folder);
 	auto const selectedName{selected.empty() ? std::string{} : std::format("{}/{}", PathText(selected.parent_path().filename()), PathText(selected.filename()))};
 	for (std::size_t region = 0; region < m_regions.size(); ++region) {
 		if (m_regions[region].name == selectedName) {
@@ -708,22 +696,42 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	// a package of an older version is written whole anyway, in the newest one
 	if (Outdated())
 		return {};
+	if (auto reason{writtenOtherwise(folder, bytes)}; false == reason.empty())
+		m_readOnly = std::move(reason);
+	return {};
+}
+
+void Document::groupRegions(fs::path const &folder) {
+	auto const binary{m_package.binary};
+	std::map<std::pair<bool, std::uint64_t>, std::size_t> places;
+	for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
+		auto const &part{m_package.runs[index]};
+		auto const [place, added]{places.try_emplace({part.surroundings, part.region}, m_regions.size())};
+		if (added) {
+			auto const name{part.surroundings ? world_source::surroundings_file_name(part.region, binary) : world_source::region_file_name(part.region, binary)};
+			m_regions.emplace_back(name, part.surroundings, part.region, std::vector<std::size_t>{}, std::nullopt);
+			if (std::string head; binary && readBytes(folder / name, head))
+				m_regions.back().binary = ReadBinaryHeader(head);
+		}
+		m_regions[place->second].runs.push_back(index);
+	}
+}
+
+std::string Document::writtenOtherwise(fs::path const &folder, std::string const &bytes) {
 	// the writer of this build writes the package file of the package as it is, so that a save changes only what was edited
 	TemporaryFolder temporary;
-	if (temporary.Path().empty()) {
-		m_readOnly = "no temporary folder can be made, which the check that this build writes the package the same needs";
-		return {};
-	}
+	if (temporary.Path().empty())
+		return "no temporary folder can be made, which the check that this build writes the package the same needs";
 	std::error_code error;
 	fs::copy_file(folder / packageFileName, temporary.Path() / packageFileName, error);
-	if (false == binary && !error)
+	if (false == m_package.binary && !error)
 		fs::copy_file(folder / standsForFileName, temporary.Path() / standsForFileName, error);
 	std::set<std::pair<bool, std::uint64_t>> const none;
 	PiecedWrites const pieced{m_packageFile.version};
 	m_package.newest = true;
 	if (std::string written; error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
 	    || false == samePackageFile(bytes, written))
-		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
+		return "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
 	return {};
 }
 
@@ -959,6 +967,18 @@ std::string Document::StoredRegion(std::size_t const region, world_source::Store
 	return world_source::ReadStoredRegion(bytes, result);
 }
 
+void Document::takePieces(world_source::StoredRunPieces &run, std::vector<world_source_record::Piece> &pieces) {
+	for (auto &piece : run.pieces) {
+		// a text which holds statements of types of records, of an earlier version or an older build: as the save writes it
+		if (piece.piece.record.has_value() || piece.piece.instance.has_value() || false == GameReads(piece.piece.text)) {
+			pieces.push_back(std::move(piece.piece));
+			continue;
+		}
+		auto made{piecesOf(piece.piece.text, run.layer, &m_made)};
+		std::ranges::move(made, std::back_inserter(pieces));
+	}
+}
+
 std::string Document::readPieces() {
 	if (m_kind != FileKind::package || false == HoldsRecords())
 		return {};
@@ -972,16 +992,7 @@ std::string Document::readPieces() {
 		for (auto &run : stored.runs) {
 			if (run.index >= m_package.runs.size())
 				return std::format("the run {} is missing", run.index);
-			auto &pieces{m_package.runs[run.index].pieces};
-			for (auto &piece : run.pieces) {
-				// a text which holds statements of types of records, of an earlier version or an older build: as the save writes it
-				if (piece.piece.record.has_value() || piece.piece.instance.has_value() || false == GameReads(piece.piece.text)) {
-					pieces.push_back(std::move(piece.piece));
-					continue;
-				}
-				auto made{piecesOf(piece.piece.text, run.layer, &m_made)};
-				std::ranges::move(made, std::back_inserter(pieces));
-			}
+			takePieces(run, m_package.runs[run.index].pieces);
 		}
 	}
 	for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
@@ -1124,6 +1135,18 @@ std::string Document::saveFile() {
 	}
 }
 
+std::vector<std::pair<fs::path, std::optional<std::string>>> Document::replacedFiles(bool const whole, std::set<std::pair<bool, std::uint64_t>> const &regions) const {
+	std::vector<std::pair<fs::path, std::optional<std::string>>> replaced{{m_folder / packageFileName, bytesIfThere(m_folder / packageFileName)}};
+	if (whole && fs::exists(m_folder / standsForFileName))
+		replaced.emplace_back(m_folder / standsForFileName, bytesIfThere(m_folder / standsForFileName));
+	for (auto const &entry : m_regions) {
+		auto const older{false == entry.binary.has_value() || entry.binary->version < world_source_binary::NewestVersion(world_source_binary::region_type)};
+		if (older || whole || regions.contains({entry.surroundings, entry.region}))
+			replaced.emplace_back(m_folder / fs::path{entry.name}, bytesIfThere(m_folder / fs::path{entry.name}));
+	}
+	return replaced;
+}
+
 std::string Document::savePackage() {
 	if (auto const failure{checkRunEdits()}; false == failure.empty())
 		return failure;
@@ -1144,14 +1167,7 @@ std::string Document::savePackage() {
 	edited.key = 0;
 	// the bytes of the files the write replaces, takes away or makes, to put back if it fails; the first of them in this session kept
 	// beside the folder
-	std::vector<std::pair<fs::path, std::optional<std::string>>> replaced{{m_folder / packageFileName, bytesIfThere(m_folder / packageFileName)}};
-	if (whole && fs::exists(m_folder / standsForFileName))
-		replaced.emplace_back(m_folder / standsForFileName, bytesIfThere(m_folder / standsForFileName));
-	for (auto const &entry : m_regions) {
-		auto const older{false == entry.binary.has_value() || entry.binary->version < world_source_binary::NewestVersion(world_source_binary::region_type)};
-		if (older || whole || regions.contains({entry.surroundings, entry.region}))
-			replaced.emplace_back(m_folder / fs::path{entry.name}, bytesIfThere(m_folder / fs::path{entry.name}));
-	}
+	auto replaced{replacedFiles(whole, regions)};
 	// a package of an older version goes into a folder of its own, which no later save writes over: older builds read that one alone
 	auto backups{m_folder};
 	if (whole)

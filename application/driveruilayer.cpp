@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Globals.h"
 #include "application/application.h"
+#include "launcher/saved_games.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "utilities/translation.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
@@ -136,6 +138,9 @@ bool driver_ui::on_key(int const Key, int const Action)
 {
 	if (ui_layer::on_key(Key, Action))
 		return true;
+	// the window of the saved game has to be answered first
+	if (simulation::snapshot::saved_game_refused())
+		return true;
 
 	switch (Key)
 	{
@@ -244,7 +249,8 @@ void driver_ui::update()
 {
 
 	auto const pausemask{1 | 2};
-	auto ispaused{false == DebugModeFlag && (Global.iPause & pausemask) != 0};
+	// a saved game which couldn't be loaded waits for the player whatever the debug mode
+	auto ispaused{(false == DebugModeFlag && (Global.iPause & pausemask) != 0) || simulation::snapshot::saved_game_refused()};
 	if (ispaused != m_paused && false == Global.ControlPicking)
 	{
 		set_cursor(ispaused);
@@ -279,6 +285,13 @@ void driver_ui::render_()
 	}
 	else if (!rec_name)
 		m_cameraviewpanel.set_state(false);
+
+	if (simulation::snapshot::saved_game_refused())
+	{
+		// in place of the window of the pause
+		ui::draw_refused_saved_game();
+		return;
+	}
 
 	// pause/quit modal
 	auto const popupheader{STR_C("Simulation Paused")};

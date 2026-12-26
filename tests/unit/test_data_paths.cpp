@@ -35,7 +35,7 @@ struct current_folder {
 };
 
 std::size_t logged(std::vector<std::string> const &Lines, std::string const &Text) {
-	return static_cast<std::size_t>(std::ranges::count_if(Lines, [&](std::string const &Line) { return Line.find(Text) != std::string::npos; }));
+	return static_cast<std::size_t>(std::ranges::count_if(Lines, [&](std::string_view const Line) { return Line.find(Text) != std::string_view::npos; }));
 }
 
 std::string rest(cParser &Parser) {
@@ -210,7 +210,7 @@ TEST_CASE("data paths: a text with no folder includes from the folder of the sim
 	// a text the data gives, as the skin of an event with a memory cell: no share of the network, no root of the drive. ("//" would
 	// begin a comment)
 	test::log_capture const log;
-	cParser parser("a include \\\\eu07-unit-test.invalid\\share\\y.inc end include /eu07_unit_test_root.inc end b", cParser::buffer_TEXT);
+	cParser parser(R"(a include \\eu07-unit-test.invalid\share\y.inc end include /eu07_unit_test_root.inc end b)", cParser::buffer_TEXT);
 	CHECK(rest(parser) == "a|b");
 	CHECK(logged(log.lines(), "\"//eu07-unit-test.invalid/share/y.inc\" leads outside") == 1);
 	CHECK(logged(log.lines(), "\"/eu07_unit_test_root.inc\" leads outside") == 1);

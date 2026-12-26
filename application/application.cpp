@@ -108,6 +108,18 @@ void default_texture_streaming()
 }
 
 #ifdef _WIN32
+// a window nothing was drawn in yet shows white, and the first frame comes only once the renderer, the sound and the data are ready
+void paintWindowBlack(HWND const window)
+{
+	auto *const context{::GetDC(window)};
+	if (context == nullptr)
+		return;
+	RECT area{};
+	::GetClientRect(window, &area);
+	::FillRect(context, &area, static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH)));
+	::ReleaseDC(window, context);
+}
+
 // windows wakes a sleeping thread of a process which didn't ask for a finer timer in steps of up to ~15.6 ms.
 // the wait of fpslimit sleeps, so a 10 ms frame slot of fpslimit 100 ended ~15.6 ms later, the pacer made it up
 // with no wait in the next frame, and the frames came in turns long and short: with vsync on, shown for one or
@@ -1234,7 +1246,10 @@ void eu07_application::render_ui()
 		return;
 	}
 
-	m_modes[m_modestack.top()]->render_ui();
+	auto const &shown{shownMode()};
+	if (auto const &loader{m_modes[mode::scenarioloader]}; loader != nullptr && &shown != loader.get() && simulation::is_ready)
+		static_cast<scenarioloader_mode const &>(*loader).fade_out();
+	shown.render_ui();
 }
 
 void eu07_application::begin_ui_frame()
@@ -1247,7 +1262,40 @@ void eu07_application::begin_ui_frame()
 		return;
 	}
 
-	m_modes[m_modestack.top()]->begin_ui_frame();
+	shownMode().begin_ui_frame();
+}
+
+application_mode const &eu07_application::shownMode() const
+{
+	// the first frames of the driver mode bring the player into the vehicle and its cab, and the renderer draws nothing but black
+	// until that's done: the loading screen stays over them
+	auto const &loader{m_modes[mode::scenarioloader]};
+	auto const active{m_modestack.top()};
+	if ((active == mode::driver || active == mode::editor) && false == simulation::is_ready && loader != nullptr)
+		return *loader;
+	return *m_modes[active];
+}
+
+void eu07_application::KeepLoadingScreen()
+{
+	if (Global.test.enabled || m_modestack.empty() || m_modestack.top() != mode::scenarioloader)
+		return;
+	if (std::chrono::steady_clock::now() - m_loadingframe < std::chrono::milliseconds{100})
+		return;
+	if (static_cast<scenarioloader_mode const &>(*m_modes[mode::scenarioloader]).keep_screen())
+	{
+		glfwPollEvents();
+		m_loadingframe = std::chrono::steady_clock::now();
+		return;
+	}
+	// the rest of the frame of the main loop the loading runs in, then the start of the next one, which the main loop goes on with
+	if (false == GfxRenderer->Render())
+		return;
+	GfxRenderer->SwapBuffers();
+	GfxRenderer->Frame_Start();
+	glfwPollEvents();
+	begin_ui_frame();
+	m_loadingframe = std::chrono::steady_clock::now();
 }
 
 bool eu07_application::pop_mode()
@@ -1662,8 +1710,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
 	Global.test.reuse_segments = testcommandline.reuse_segments;
 	Global.test.world_source_only = testcommandline.world_source_only;
-	if (Global.test.build_caches)
-		Global.test.arguments.assign(Argv + 1, Argv + Argc);
+	Global.test.arguments.assign(Argv + 1, Argv + Argc);
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1792,6 +1839,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with their values
 			i += simulation::snapshot::option_value_count(token);
 		}
+		else if (token == "--saved-games")
+		{
+			Global.launcher_saved_games = true;
+		}
 		else if (token == "-crashtest")
 		{
 			// a crash made on purpose, to try the crash report on a build as people get it: -crashtest <kind> [startup|afterload]
@@ -1838,6 +1889,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-vr]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
+			          << " [--saved-games]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
 			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
@@ -1851,10 +1903,13 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.vr = true;
 		Global.FinalizeConfig();
 	}
-	if (editwithoutscenery && false == sceneryfromcommandline)
+	// the list of the saved games is in the launcher, which a scenery named in eu07.ini would load instead of
+	if ((editwithoutscenery || Global.launcher_saved_games) && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();
 
 	simulation::snapshot::request(snapshotcommandline);
+	// the scenario as it was, with the trainsets chosen then; one given with -s stays
+	simulation::snapshot::put_back_requested_scenario(sceneryfromcommandline || Global.editor_session);
 	// the scenery of a snapshot loads the way it did when the snapshot was taken only with the seed it had then
 	if (auto const seed{simulation::snapshot::requested_seed()}; seed.has_value() && false == seedfromcommandline)
 	{
@@ -2177,6 +2232,7 @@ int eu07_application::create_main_window()
 #ifdef _WIN32
 	// setup wrapper for base glfw window proc, to handle copydata messages
 	Hwnd = glfwGetWin32Window(mainwindow);
+	paintWindowBlack(Hwnd);
 	// commands sent by other programs are input from outside, which a test doesn't take
 	if (false == Global.test.enabled)
 		BaseWindowProc = (WNDPROC)::SetWindowLongPtr(Hwnd, GWLP_WNDPROC, (LONG_PTR)WndProc);

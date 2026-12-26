@@ -2061,7 +2061,7 @@ transcripts_panel::update() {
 	text_lines.clear();
 
 	for( auto const &transcript : ui::Transcripts.aLines ) {
-		if( Global.fTimeAngleDeg + ( transcript.fShow - Global.fTimeAngleDeg > 180 ? 360 : 0 ) < transcript.fShow ) { continue; }
+		if( Timer::GetTime() < transcript.fShow ) { continue; }
 		std::string text = transcript.asText;
 		std::ranges::replace(text, '|', ' ');
 		text_lines.emplace_back( text, colors::white );
