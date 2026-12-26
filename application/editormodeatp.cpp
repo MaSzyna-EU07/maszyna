@@ -773,6 +773,9 @@ void AtpTool::AfterHistory()
 	if (selected != nullptr && selected->m_editorremoved)
 		selected = nullptr;
 	select(selected);
+	// the points came back, went or changed: the problems listed are those of now
+	if (checkedAll)
+		checkAll();
 }
 
 void AtpTool::refuse(std::string Text)
