@@ -41,9 +41,9 @@ LRESULT APIENTRY WndProc( HWND hWnd, // handle for this window
     switch( uMsg ) // check for windows messages
     {
         case WM_COPYDATA: {
-            // obsługa danych przesłanych przez program sterujący
+            // data sent by the controlling program
             pDane = (PCOPYDATASTRUCT)lParam;
-            if( pDane->dwData == MAKE_ID4('E', 'U', '0', '7') // sygnatura danych
+            if( pDane->dwData == MAKE_ID4('E', 'U', '0', '7') // signature of the data
              && pDane->lpData != nullptr )
                 multiplayer::OnCommandGet( { static_cast<char const *>( pDane->lpData ), pDane->cbData } );
             break;

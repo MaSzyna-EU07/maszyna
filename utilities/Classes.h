@@ -11,24 +11,24 @@ http://mozilla.org/MPL/2.0/.
 
 #include "interfaces/ITexture.h" // null_handle, for the handles below
 //---------------------------------------------------------------------------
-// Ra: zestaw klas do robienia wskaźników, aby uporządkować nagłówki
+// a set of classes to make pointers of, to keep the headers in order
 //---------------------------------------------------------------------------
 class opengl46_renderer;
-class TTrack; // odcinek trajektorii
+class TTrack; // section of a trajectory
 class basic_event;
-class TTrain; // pojazd sterowany
-class TDynamicObject; // pojazd w scenerii
+class TTrain; // controlled vehicle
+class TDynamicObject; // vehicle in the scenery
 struct material_data;
-class TAnimModel; // opakowanie egzemplarz modelu
-class TAnimContainer; // fragment opakowania egzemplarza modelu
-class TModel3d; //siatka modelu wspólna dla egzemplarzy
-class TSubModel; // fragment modelu (tu do wyświetlania terenu)
-class TMemCell; // komórka pamięci
+class TAnimModel; // wrapper of an instance of a model
+class TAnimContainer; // part of the wrapper of an instance of a model
+class TModel3d; // mesh of a model, shared by its instances
+class TSubModel; // part of a model (here for drawing the terrain)
+class TMemCell; // memory cell
 class cParser;
 class sound_source;
 class TEventLauncher;
-class TTraction; // drut
-class TTractionPowerSource; // zasilanie drutów
+class TTraction; // wire
+class TTractionPowerSource; // power supply of the wires
 class TCamera;
 class scenario_time;
 namespace physics { class Vehicle; }
@@ -43,13 +43,13 @@ class vehicle_table;
 class train_table;
 struct light_array;
 class particle_manager;
-class road_node; // kawałek drogi, z którego powstają pasy ruchu
+class road_node; // piece of a road, from which the lanes are made
 class road_table;
-class sweep_node; // model ułożony wzdłuż krzywej: wygięty albo powtarzany
+class sweep_node; // model laid along a curve: bent or repeated
 class sweep_table;
 class junction_node;
 class junction_table;
-class roadpoint_node; // przejazd kolejowy albo miejsce, w którym pojazdy drogowe się pojawiają lub znikają
+class roadpoint_node; // railway crossing or a place where road vehicles appear or vanish
 class roadpoint_table;
 class TrackPoint; // a point of the train protection on a track: an SHP resonator, a balise
 class TrackPointTable;
@@ -76,21 +76,21 @@ using instance_handle = std::uint32_t;
 
 namespace Mtable
 {
-class TTrainParameters; // rozkład jazdy
+class TTrainParameters; // timetable
 };
 
-class TController; // obiekt sterujący pociągiem (AI)
+class TController; // object which controls a train (AI)
 
 enum class TCommandType
-{ // binarne odpowiedniki komend w komórce pamięci
-    cm_Unknown, // ciąg nierozpoznany (nie jest komendą)
-    cm_Ready, // W4 zezwala na odjazd, ale semafor może zatrzymać
-    cm_SetVelocity, // prędkość pociągowa zadawana na semaforze
-    cm_RoadVelocity, // prędkość drogowa
-    cm_SectionVelocity, //ograniczenie prędkości na odcinku
-    cm_ShuntVelocity, // prędkość manewrowa na semaforze
-    cm_SetProximityVelocity, // informacja wstępna o ograniczeniu
-    cm_PointVelocity, // ograniczenie dla czoła w punkcie podaną odległość za komórką, odczytane przy jej minięciu
+{ // binary equivalents of the commands in a memory cell
+    cm_Unknown, // unrecognised string (not a command)
+    cm_Ready, // W4 permits the departure, but the signal may still stop the train
+    cm_SetVelocity, // train speed given at a signal
+    cm_RoadVelocity, // road speed
+    cm_SectionVelocity, // speed limit on a section
+    cm_ShuntVelocity, // shunting speed at a signal
+    cm_SetProximityVelocity, // early information on a limit
+    cm_PointVelocity, // limit for the head at a point the given distance behind the cell, read when it is passed
     cm_ChangeDirection,
     cm_PassengerStopPoint,
     cm_OutsideStation,
@@ -98,7 +98,7 @@ enum class TCommandType
     cm_EmergencyBrake,
     cm_SecuritySystemMagnet,
     cm_SignalAreaEnd, // end of the interlocking area of the signal passed last
-    cm_Command // komenda pobierana z komórki
+    cm_Command // command taken from the cell
 };
 
 using material_handle = int;
