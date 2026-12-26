@@ -626,6 +626,7 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 		SetFlag(soundFlag, sound::relay);
 	}
 
+	Genset.auxiliary_load = GensetAuxiliaryPower();
 	// TODO: gather and move current calculations to dedicated method
 	TotalCurrent = 0;
 

@@ -946,6 +946,15 @@ existing data.
   place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
   `world.planet.ecef` places the scenery as it did.
   Needs: nothing.
+- **The heating loads the genset of a dual-mode vehicle** (feat/gama-physics). With the traction selector on the genset
+  (`GensetPower`) the power of the heating, its own and that of the coaches on the high voltage line, and what a powered
+  car fed through that line takes, is given first: the traction has `GensetPmaxRatio` of what is left. The genset burns
+  fuel for it, sounds and smokes by it, and speeds up from idle when it doesn't give enough there. Before, it was counted
+  nowhere, so a train was heated for free. The compressor, the fans and the converter load it no more than before (through
+  `GensetPmaxRatio`), as the simulator knows no power of theirs; the last car of the high voltage line isn't counted, as
+  it isn't on the catenary; more taken than the genset gives is cut in its output, not
+  shown as a falling voltage. Notices: vehicles with `GensetPower` running on the genset with the heating on; the others, and
+  these on the catenary or with the heating off, run as before. Needs: nothing.
 - **A lines node without `endline`, or a material of a triangles node without `endmaterial`, ends where the text
   ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now

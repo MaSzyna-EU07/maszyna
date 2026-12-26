@@ -708,7 +708,15 @@ void gensetStartStop(physics::genset_device &genset, bool const requested, doubl
 	}
 }
 
-// the revolutions of the genset by the given traction demand (0-1)
+// the share of the climb from idle to full revolutions the genset needs for what is taken of it beside the traction; none
+// as long as its idle revolutions give that much
+double gensetAuxiliaryDemand(physics::genset_device const &genset)
+{
+	auto const idleshare{genset.revolutions_idle / genset.revolutions_max};
+	return idleshare < 1.0 ? std::clamp((genset.auxiliary_load / genset.power - idleshare) / (1.0 - idleshare), 0.0, 1.0) : 0.0;
+}
+
+// the revolutions of the genset by the given demand (0-1)
 void gensetRevolutions(physics::genset_device &genset, bool const wasactive, double const demand, double const deltatime)
 {
 	if (genset.is_cranking)
@@ -733,15 +741,15 @@ void gensetRevolutions(physics::genset_device &genset, bool const wasactive, dou
 	}
 }
 
-// the voltage of the genset, the power it gives of what the traction takes of it [kW], and the fuel it burns for that.
+// the voltage of the genset, the power it gives of what the traction and the rest take of it [kW], and the fuel it burns for that.
 // Returns whether its tank ran dry in the step
 bool gensetOutput(physics::genset_device &genset, bool const feedstraction, double const tractionpower, double const deltatime)
 {
 	// no excitation while cranking; running or coasting down, regulated from idle up, proportional below it
 	genset.voltage = genset.is_cranking ? 0.0 : genset.voltage_nominal * std::clamp(genset.revolutions / genset.revolutions_idle, 0.0, 1.0);
-	// what it gives: the traction of its own vehicle on the genset (by the current of the step before), at most its
-	// power at the present revolutions. what the cars it feeds through the high voltage line take isn't counted
-	genset.output = feedstraction && genset.is_active ? std::clamp(tractionpower, 0.0, genset.available_power()) : 0.0;
+	// what it gives, by the currents of the step before: the traction of its own vehicle, and what is taken of its voltage
+	// beside it (GensetAuxiliaryPower()); at most its power at the present revolutions
+	genset.output = genset.is_active ? std::clamp((feedstraction ? tractionpower : 0.0) + genset.auxiliary_load, 0.0, genset.available_power()) : 0.0;
 	// the fuel: by what it gives, and at least what it burns idling
 	genset.fuel_flow = genset.is_active ? genset.fuel_rate * std::max(genset.output, gensetIdleFuelShare * genset.available_power()) / gensetFuelDensity : 0.0;
 	auto const burnt{genset.fuel_flow * deltatime / 3600.0};
@@ -789,7 +797,8 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	// revolutions: the start brings them up to idle in start_time; running they follow the traction demand, stopped
 	// they coast down to 0, both with the time constant spinup_time
 	auto const feedstraction{GensetSelected() && lineBreaker.IsClosed()};
-	auto const demand{feedstraction ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
+	auto const tractiondemand{feedstraction ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
+	auto const demand{std::min(1.0, tractiondemand + gensetAuxiliaryDemand(genset))};
 	gensetRevolutions(genset, wasactive, demand, Deltatime);
 	if (gensetOutput(genset, feedstraction, 0.001 * EngineVoltage * Itot, Deltatime))
 	{
@@ -1112,7 +1121,19 @@ double physics::Vehicle::TractionSupplyMinVoltage() const
 // no limit otherwise
 double physics::Vehicle::GensetTractionPowerLimit() const
 {
-	return GensetSelected() ? Genset.available_power() * Genset.traction_share : std::numeric_limits<double>::max();
+	return GensetSelected() ? Genset.traction_power() : std::numeric_limits<double>::max();
+}
+
+// what is taken of the voltage of the genset beside the traction of its vehicle [kW]: the heating, and what the cars fed
+// through the high voltage line take. by the current of the step before, so it's asked for before that is counted anew. a
+// heating fed straight from the pantographs takes nothing of it
+double physics::Vehicle::GensetAuxiliaryPower() const
+{
+	if (false == Genset.fitted() || false == GensetSelected())
+	{
+		return 0.0;
+	}
+	return std::max(0.0, 0.001 * Genset.voltage * (TotalCurrent - CatenaryCurrent()));
 }
 
 // the current the vehicle draws through its pantographs [A], if they touch the wire: the traction's (none while
