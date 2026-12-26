@@ -85,6 +85,17 @@ TEST_CASE("atp: a track point with all its properties, written and read back the
 	CHECK(moved.position == glm::dvec3{0.0, 1.0, 2.0});
 }
 
+TEST_CASE("atp: a value with a semicolon is read back whole, as is what stands after it") {
+	TrackPointDefinition point;
+	point.position = {1.0, 2.0, 3.0};
+	point.data = {{"text", "Tor;zamkniety"}, {"more", "a; b"}, {"speed", "40"}};
+	point.event = "p_any";
+	std::vector<std::string> problems;
+	auto const again{read_point(TrackPointText(point), problems)};
+	CHECK(problems.empty());
+	CHECK(again == point);
+}
+
 TEST_CASE("atp: a key or a value cleared in the editor, or a model without a file, isn't written: the entries after it read as they were") {
 	TrackPointDefinition point;
 	point.position = {1.0, 2.0, 3.0};

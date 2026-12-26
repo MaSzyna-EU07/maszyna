@@ -904,7 +904,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     if( auto const i { m_name.find("@") }; i != std::string::npos && i < m_name.length() )
     {
         Isolated.push_back(TIsolated::Find(m_name.substr(i + 1, m_name.length())));
-        m_name = m_name.substr(0, i - 1); // usunięcie z nazwy
+        m_name = m_name.substr(0, i); // usunięcie z nazwy
     }
 
     if( CurrentSegment() == nullptr ) {
@@ -2922,6 +2922,11 @@ void export_events( std::ostream &output, TTrack const &track ) {
 
     for( auto &[keyword, sequence] : eventsequences ) {
         for( auto &[eventname, event] : *sequence ) {
+            if( eventname.empty() && event != nullptr && event->m_name == track.name() + ':' + keyword ) {
+                // bound by the name of the track (TTrack::AssignEvents()), and it will be again when the scenery is read:
+                // written out it'd be bound twice
+                continue;
+            }
             // NOTE: actual event name can be potentially different from its cached name, if it was renamed in the editor
             // therefore on export we pull the name from the event itself, if the binding isn't broken
             output

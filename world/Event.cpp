@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Event.h"
+#include "world/eventtext.h"
 #include "world/worldimport.h"
 
 #include "simulation/simulation.h"
@@ -326,16 +327,7 @@ basic_event::export_as_text( std::ostream &Output ) const {
     // type-specific attributes
     export_as_text_( Output );
 
-    if( m_delayrandom != 0.0 ) {
-        Output
-            << "randomdelay "
-            << m_delayrandom << ' ';
-    }
-    if( false == std::isnan( m_delayrandom ) ) {
-        Output
-            << "departuredelay "
-            << m_delaydeparture << ' ';
-    }
+    event_text::write_delays( Output, m_delayrandom, m_delaydeparture );
     // footer
     Output
         << "endevent"
@@ -1181,7 +1173,8 @@ whois_event::run_() {
 void
 whois_event::export_as_text_( std::ostream &Output ) const {
 
-    Output << ( m_input.flags & ( flags::text | flags::value1 | flags::value2 ) ) << ' ';
+    // the parts of the cell to write along with the question
+    Output << m_input.flags << ' ';
 }
 
 
@@ -2171,14 +2164,7 @@ switch_event::run_() {
 void
 switch_event::export_as_text_( std::ostream &Output ) const {
 
-    Output << m_switchstate << ' ';
-    if( m_switchmoverate < 0.f
-     || m_switchmovedelay < 0.f ) {
-        Output << m_switchmoverate << ' ';
-    }
-    if( m_switchmovedelay < 0.f ) {
-        Output << m_switchmovedelay << ' ';
-    }
+    event_text::write_switch( Output, m_switchstate, m_switchmoverate, m_switchmovedelay );
 }
 
 

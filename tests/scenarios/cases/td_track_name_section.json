@@ -1,0 +1,17 @@
+{
+  "description": "A track named with its isolated section after an @: an EU07 is put on it by the name before the @. The name used to lose its last letter, so there was no such track to put it on.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_track_name_section.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 5,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "placed on nonexistent path"
+    }
+  ]
+}

@@ -365,6 +365,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     sm_autumn_variant = nullptr;
     iNumLights = 0;
     m_skinschanged = {};
+    m_missingmodel.clear();
     if( true == Global.test.skip_assets() && false == ter ) {
         // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
         // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
@@ -376,6 +377,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     }
     if (!Init( name, texture ))
     {
+        m_missingmodel = name;
         report_unread_model( name, ter );
     }
     else
@@ -1241,7 +1243,10 @@ TAnimModel::surroundings() const {
 std::string
 TAnimModel::exportedModel() const {
 
-    if( pModel == nullptr ) { return "none"; }
+    if( pModel == nullptr ) {
+        // a model which couldn't be read goes out as it came in, so the scenery finds it once its file is there
+        return m_missingmodel.empty() ? "none" : m_missingmodel;
+    }
     // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
     if( auto const variant { treegenx::variant_of( ToLower( pModel->NameGet() ) ) }; false == variant.empty() ) {
         return variant + ".t3d";

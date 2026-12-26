@@ -3517,8 +3517,13 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Sc
     int into = -1; // do której definicji kamery wstawić
     std::string token;
     do { // opcjonalna siódma liczba określa numer kamery, a kiedyś były tylko 3
+        token.clear();
         Input.getTokens();
         Input >> token;
+        if( token.empty() || token == "endcamera" ) {
+            // the end of the definition, which is no number, or of the file
+            break;
+        }
         switch( ++i ) { // kiedyś camera miało tylko 3 współrzędne
             case 0: { xyz.x = atof( token.c_str() ); break; }
             case 1: { xyz.y = atof( token.c_str() ); break; }
@@ -3529,7 +3534,10 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Sc
             case 6: { into = atoi( token.c_str() ); break; } // takie sobie, bo można wpisać -1
             default: { break; }
         }
-    } while( token.compare( "endcamera" ) != 0 );
+    } while( true );
+    if( token.empty() ) {
+        ErrorLog( "Bad scenario: the definition of a camera isn't closed with \"endcamera\", in file \"" + Input.Name() + "\"" );
+    }
     if( into < 0 )
         into = ++Global.iCameraLast;
     if( into < 10 ) { // przepisanie do odpowiedniego miejsca w tabelce
@@ -5782,6 +5790,8 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
 
 	std::ofstream ctrfile { absfilename + ".ctr" };
+	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
+	ctrfile.precision( std::numeric_limits<double>::digits10 );
 	// mem cells
 	ctrfile << "// memory cells\n";
 	for( auto const *memorycell : Memory.sequence() ) {

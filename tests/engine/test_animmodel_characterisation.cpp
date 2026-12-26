@@ -557,6 +557,21 @@ TEST_CASE("model instance: the definitions written")
 	test::checkKept("model_written", text);
 }
 
+TEST_CASE("model instance: a model which couldn't be read is written by the name of its definition")
+{
+	auto node{instance()};
+	CHECK(exported(node).find(" none none ") != std::string::npos);
+	cParser missing{"houses/missing.t3d none endmodel"};
+	node.Load(&missing);
+	CHECK(exported(node).find(" houses/missing.t3d none ") != std::string::npos);
+	// and not once the instance is given a model there is
+	test::Model const lamp{"lamp", lamps};
+	cParser found{"lamp none endmodel"};
+	node.Load(&found);
+	CHECK(exported(node).find(" lamp.t3d none ") != std::string::npos);
+	test::takeJournal();
+}
+
 TEST_CASE("model instance: a part given the motion of another goes on as that one, to the event at its end")
 {
 	test::Model model{"gate", {"arm"}};
