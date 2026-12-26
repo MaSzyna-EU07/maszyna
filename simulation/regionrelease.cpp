@@ -240,6 +240,19 @@ std::string refusal_of_events(object_sets const &Sets)
 	return {};
 }
 
+// a model outside the region with a part which sets off an event of the region at the end of its animation (<model>.<part>:done)
+std::string refusal_of_outside_models(object_sets const &Sets)
+{
+	for (auto const *model : Instances.sequence())
+	{
+		if (model == nullptr || Sets.models.contains(model))
+			continue;
+		if (std::ranges::any_of(model->Animations(), [&Sets](auto const &Part) { return Sets.events.contains(Part->Event()); }))
+			return std::format("the model \"{}\" outside it sets off its event at the end of an animation", model->name());
+	}
+	return {};
+}
+
 // what a track outside the region does to the objects in it: sets off its events, crosses its tracks, or moves with its track or model
 std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Track)
 {
@@ -451,6 +464,8 @@ std::string refusal(region_objects const &Objects)
 	if (auto reason{refusal_of_vehicles(sets)}; false == reason.empty())
 		return reason;
 	if (auto reason{refusal_of_events(sets)}; false == reason.empty())
+		return reason;
+	if (auto reason{refusal_of_outside_models(sets)}; false == reason.empty())
 		return reason;
 	return refusal_of_tracks(sets, Objects);
 }
