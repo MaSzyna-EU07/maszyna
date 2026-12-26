@@ -12,6 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/winheaders.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace Timer {
 
 subsystem_stopwatches subsystem;
@@ -27,6 +30,7 @@ struct clock_state {
 	double render{0.0};
 	double sound{0.0};
 	std::uint64_t count{0}; // the counter of the system at the frame
+	double leftout{0.0}; // the real time since then which doesn't count, see leave_out()
 	// the frame rate, updated once per second
 	double fps{0.0};
 	double fpstime{0.0};
@@ -132,7 +136,7 @@ void UpdateTimers(bool pause)
 	state.count = (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec;
 	fr = 1000000000;
 #endif
-    state.renderdelta = double(state.count - oldCount) / double(fr);
+    state.renderdelta = std::max(0.0, double(state.count - oldCount) / double(fr) - std::exchange(state.leftout, 0.0));
     auto const fixedstep{fixed_step()};
     if (fixedstep > 0.0)
     {
@@ -191,7 +195,12 @@ double GetSinceUpdate()
 	now = static_cast<std::uint64_t>(ts.tv_sec) * 1000000000 + static_cast<std::uint64_t>(ts.tv_nsec);
 	frequency = 1000000000;
 #endif
-	return (now > framecount ? static_cast<double>(now - framecount) / static_cast<double>(frequency) : 0.0);
+	return (now > framecount ? std::max(0.0, static_cast<double>(now - framecount) / static_cast<double>(frequency) - clocks().leftout) : 0.0);
+}
+
+void leave_out(double const Seconds)
+{
+	clocks().leftout += std::max(0.0, Seconds);
 }
 
 }; // namespace timer

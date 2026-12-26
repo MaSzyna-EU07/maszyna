@@ -2658,6 +2658,8 @@ void save_in_background(std::string const &File)
 			give_up_claim(File);
 		tell({File, std::format("the simulation couldn't be taken for \"{}\": {}", File, Error.what())});
 	}
+	// the picture stood for it, and so did the simulation: the train goes on from where it was
+	Timer::leave_out(milliseconds_since(start) / 1000.0);
 }
 
 // to the next of the files of the games saved by themselves; other games run from this folder may be writing all of them
