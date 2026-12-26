@@ -725,6 +725,9 @@ public:
     // loads anew. the tracks are the caller's to delete. returns: them
     std::vector<TTrack *>
         release( std::unordered_set<TTrack const *> const &Released );
+    // no turntable turns with the model any more, which is about to be destroyed (one deleted in the editor)
+    void
+        forget( TAnimModel const *Model ) const;
     // world.regions: binds the isolated section with its events and its memory cell again, once the region of the logic which held
     // them loaded anew
     static
