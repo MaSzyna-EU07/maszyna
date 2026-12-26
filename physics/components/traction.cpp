@@ -1220,7 +1220,7 @@ void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 }
 
 // the share of the electrodynamic brake (negative), and the distributor told how much of the air to let out; none
-// when the air brake cuts the electrodynamic one off, or an inverter is out
+// when the air brake cuts the electrodynamic one off, or an inverter is out and the vehicle doesn't brake with the others
 double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, double const edBCP)
 {
 	double PosRatio;
@@ -1239,7 +1239,7 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 		PosRatio *= 0.9;
 	brakes.distributor->SetED(std::max(0.0, std::min(PosRatio, 1.0))); // ustalenie stopnia zmniejszenia ciśnienia
 	// ustalanie siły hamowania ED
-	if (brakes.distributor->GetEDBCP() > 0.25 && inductionMotor.braking.cylinderPressureGain < 0.001 || ActiveInverters < inductionMotor.inverterCount) // jeśli PN wyłącza ED
+	if (brakes.distributor->GetEDBCP() > 0.25 && inductionMotor.braking.cylinderPressureGain < 0.001 || (ActiveInverters < inductionMotor.inverterCount && inductionMotor.BrakingShare() == 0.0)) // jeśli PN wyłącza ED
 	{
 		PosRatio = 0;
 		inductionMotor.state.forceDemand = 0;
@@ -1352,7 +1352,12 @@ void physics::Vehicle::InductionMotorForceLimits()
 			pr = -log(1 - 4 * pr) / log(5);
 		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
 		if (inductionMotor.inverterRatio < 1.0)
-			inductionMotor.state.fullForce = 0;
+		{
+			// state.force stays the one of all the motors, InductionMotorDrive() takes the working ones of it
+			inductionMotor.state.fullForce *= inductionMotor.BrakingShare();
+			if (inductionMotor.braking.inverterLoss == InverterLossBraking::proportional)
+				inductionMotor.state.maxForce *= inductionMotor.inverterRatio;
+		}
 		//*std::min(1,(Vel-inductionMotor.braking.offSpeed)/(inductionMotor.braking.fullSpeed-inductionMotor.braking.offSpeed))
 	}
 	else

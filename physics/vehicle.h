@@ -2360,6 +2360,7 @@ class Vehicle
 	void LoadFIZ_EngineDiesel(std::string const &Input);
 	void LoadFIZ_EngineDieselElectric(std::string const &Input);
 	void LoadFIZ_EngineInductionMotor(std::string const &Input);
+	void LoadFIZ_EngineInductionBraking(std::string const &Input);
 	void LoadFIZ_EngineDieselShared(std::string const &Input);
 	void LoadFIZ_Switches(std::string const &Input);
 	void LoadFIZ_MotorParamTable(std::string const &Input);

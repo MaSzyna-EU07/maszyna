@@ -60,6 +60,13 @@ struct InductionMotorTraction
 	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
 };
 
+// what the electrodynamic brake does with some of the inverters out (EDInverterLoss of the .fiz)
+enum class InverterLossBraking
+{
+	cutOff, // Off, the default: one inverter out takes the electrodynamic brake off the whole vehicle
+	proportional, // Proportional: the inverters still working brake, each with its share of the force and of the power
+};
+
 // the electrodynamic brake of the drive (the p_ entries of eimc before)
 struct InductionMotorBraking
 {
@@ -69,6 +76,7 @@ struct InductionMotorBraking
 	double fullSpeed = 0.0; // Vh1: above this speed the electrodynamic brake gives all it can; between the two it fades [km/h]
 	double cylinderPressureGain = 0.0; // abed: the share of the brake cylinder pressure the electrodynamic brake takes; 0: the air brake cuts it off
 	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
+	InverterLossBraking inverterLoss = InverterLossBraking::cutOff; // EDInverterLoss
 };
 
 // the values of the model of the drive in the step (eimv before)
@@ -121,6 +129,13 @@ struct InductionMotor
 	double forceShare = 0; /*realizowany procent dostepnej sily rozruchu/hamowania*/
 	double inverterFrequency{0.0}; // current frequency of power inverters
 	std::vector<Inverter> inverters; // all inverters
+
+	// the share of the electrodynamic brake the working inverters give: all of it with every one of them, and with some out
+	// theirs, or none, by the vehicle (EDInverterLoss)
+	double BrakingShare() const
+	{
+		return inverterRatio == 1.0 || braking.inverterLoss == InverterLossBraking::proportional ? inverterRatio : 0.0;
+	}
 
 	// the definition and the state with their labels, for the debug panel
 	Listing ConfigListing() const

@@ -1622,6 +1622,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.traction.maxCurrent, "Imax", Input, "");
 	extract_value(inductionMotor.braking.cylinderPressureGain, "abed", Input, "");
 	extract_value(inductionMotor.braking.maxEpDeceleration, "edep", Input, "");
+	LoadFIZ_EngineInductionBraking(Input);
 	extract_value(inductionMotor.logForce, "eimclf", Input, "");
 	extract_value(inductionMotor.inverterCount, "InvNo", Input, "");
 	extract_value(inductionMotor.inverterControlCouplings, "InvCtrCplFlag", Input, "");
@@ -1634,6 +1635,20 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 		inductionMotor.inverterCount = 1;
 	}
 	inductionMotor.inverters.resize(inductionMotor.inverterCount);
+}
+
+// Engine: how the electrodynamic brake of an induction motor drive gives way: with inverters out
+void physics::Vehicle::LoadFIZ_EngineInductionBraking(std::string const &Input)
+{
+	auto &braking{inductionMotor.braking};
+	if (auto const loss{ToLower(extract_value("EDInverterLoss", Input))}; loss == "proportional")
+	{
+		braking.inverterLoss = InverterLossBraking::proportional;
+	}
+	else if (false == loss.empty() && loss != "off")
+	{
+		WriteLog(std::format("EDInverterLoss={} ignored: it has to be Off or Proportional, Off kept", loss));
+	}
 }
 
 // Engine: what both kinds of diesels have, their heat among it
