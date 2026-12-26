@@ -28,25 +28,25 @@ namespace {
 
 struct point_load { double x; double force; };
 
-// cięgno o odcinkowo stałym naciągu poziomym, obciążone ciężarem ciągłym (odcinkowo stałym) i siłami skupionymi.
-// wysokości obu końców są dane; reakcja na początku wynika z warunku na różnicę wysokości.
+// rope with a horizontal tension constant by sections, loaded with a continuous load (constant by sections) and concentrated forces.
+// the heights of both ends are given; the reaction at the start comes from the condition on the difference of the heights.
 class cable {
 public:
     cable( double Length, double Ystart, double Yend ) : m_length( Length ), m_ystart( Ystart ), m_yend( Yend ) {}
-    // strefy muszą pokrywać całą długość bez przerw, w kolejności rosnącego x
+    // the zones have to cover the whole length without gaps, with x rising
     void add_zone( double X0, double X1, double Tension, double Weight ) { m_zones.emplace_back( X0, X1, Tension, Weight ); }
     void add_load( double X, double Force ) { m_loads.push_back( { X, Force } ); }
     void solve() {
         std::ranges::sort( m_loads, []( point_load const &L, point_load const &R ) { return L.x < R.x; } );
-        // punkty podziału: granice stref i siły skupione
+        // points of division: limits of the zones and concentrated forces
         m_nodes.clear();
         m_nodes.push_back( 0.0 );
         for( auto const &zone : m_zones ) { m_nodes.push_back( zone.x1 ); }
         for( auto const &load : m_loads ) { m_nodes.push_back( load.x ); }
         std::ranges::sort( m_nodes );
         m_nodes.erase( std::ranges::unique( m_nodes, []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ).begin(), m_nodes.end() );
-        // y(L) - y(0) = suma po odcinkach całki (R - W(x)) / H ; W(x) = obciążenie na lewo od x
-        // na odcinku bez sił skupionych: W(x) = W0 + w (x - x0)  ->  całka = [ (R - W0) d - w d^2 / 2 ] / H
+        // y(L) - y(0) = sum over the sections of the integral of (R - W(x)) / H ; W(x) = the load to the left of x
+        // on a section without concentrated forces: W(x) = W0 + w (x - x0)  ->  integral = [ (R - W0) d - w d^2 / 2 ] / H
         double sumcoefficient { 0.0 };
         double sumconstant { 0.0 };
         double loadleft { 0.0 };
@@ -64,7 +64,7 @@ public:
             m_segments.emplace_back( x0, x1, zone.tension, zone.weight, loadleft );
             loadleft += zone.weight * d;
         }
-        // dodatnie y w górę, lina opada gdy R - W > 0, stąd znak minus
+        // positive y is up, the rope falls when R - W > 0, hence the minus sign
         m_reaction = ( ( m_ystart - m_yend ) - sumconstant ) / sumcoefficient;
         double y { m_ystart };
         for( auto &segment : m_segments ) {
@@ -116,10 +116,10 @@ private:
     double m_reaction { 0.0 };
 };
 
-// odstęp dwóch liczb mniejszy niż Limit
+// distance of two numbers less than Limit
 auto closer_than( double const Limit ) { return [ Limit ]( double L, double R ) { return std::abs( L - R ) < Limit; }; }
 
-// liczy przęsło z wieszakami; dane sprawdzone przez solve_span
+// computes a span with droppers; the data checked by solve_span
 class span_solver {
 public:
     span_solver( network_type const &Type, span_input const &Input )
@@ -146,14 +146,14 @@ private:
     bool on_y_end( double X ) const { return reachend > 0.0 && X > length - reachend + 1e-9; }
 
     void place_hangers() {
-        // położenia wieszaków
+        // positions of the droppers
         double x { 0.0 };
         for( std::size_t index = 0; index + 1 < input.hanger_gaps.size(); ++index ) {
             x += input.hanger_gaps[ index ];
             positions.push_back( x );
         }
         auto const count { positions.size() };
-        // obciążenie każdego wieszaka: przewód jezdny po połowie sąsiednich odcinków plus masa wieszaka
+        // load of each dropper: the contact wire by halves of the neighbouring sections plus the mass of the dropper
         auto const contactweight { type.contact_mass * type.contact_count * gravity };
         loads.resize( count );
         for( std::size_t index = 0; index < count; ++index ) {
@@ -162,18 +162,18 @@ private:
             loads[ index ] = contactweight * ( right - left ) + type.hanger_mass * gravity;
         }
     }
-    // strefa podwieszenia Y po obu stronach przęsła
+    // zone of the Y suspension on both sides of the span
     void find_y_reach() {
         auto const typical { type.y_length( length ) };
         reachstart = 0.5 * y_length_at( input.y_at_start, input.y_length_start, typical );
         reachend = 0.5 * y_length_at( input.y_at_end, input.y_length_end, typical );
     }
-    // Ly przy podwieszeniu: podana przy nim albo z typu wg rozpiętości; 0 gdy Y nie ma
+    // Ly at a suspension: the one given for it or of the type by the length of the span; 0 when there is no Y
     double y_length_at( bool const Yat, double const Own, double const Typical ) const {
         auto const ylength { Own >= 0.0 ? Own : Typical };
         return ( Yat && ylength < length && type.y_tension > 0.0 ) ? ylength : 0.0;
     }
-    // górna lina nośna
+    // upper messenger wire
     void load_messenger() {
         auto const fullweight { type.messenger_mass * gravity * type.messenger_count };
         if( reachstart > 0.0 || reachend > 0.0 ) { load_y_zones( fullweight ); }
@@ -183,9 +183,9 @@ private:
             messenger.add_load( positions[ index ], loads[ index ] );
         }
     }
-    // w strefie Y górna lina niesie naciąg pomniejszony o naciąg linki Y, a przy dwóch linach tylko własny ciężar
+    // in the zone of Y the upper messenger wire carries its tension less the tension of the Y rope, and with two messenger wires only its own weight
     void load_y_zones( double const fullweight ) {
-        // siła pionowa przekazywana przez koniec linki Y na linę nośną (połowa linki po jednej stronie podwieszenia)
+        // vertical force which the end of the Y rope passes to the messenger wire (half of the rope on one side of the suspension)
         double ystartforce { 0.0 };
         double yendforce { 0.0 };
         for( std::size_t index = 0; index < positions.size(); ++index ) {
@@ -205,15 +205,15 @@ private:
         if( hasystart ) { messenger.add_load( reachstart, ystartforce ); }
         if( hasyend ) { messenger.add_load( length - reachend, yendforce ); }
     }
-    // linka Y: liczona od osi podwieszenia (tam styczna pozioma – założenie symetrii z sąsiednim przęsłem) do zacisku
+    // Y rope: computed from the axis of the suspension (a horizontal tangent there – the assumption of symmetry with the neighbouring span) to the clamp
     std::vector<point2> solve_y( bool const Atend ) const {
         std::vector<point2> points;
         auto const reach { Atend ? reachend : reachstart };
         if( reach <= 0.0 ) { return points; }
         auto const yloads { y_loads( Atend ) };
-        // zacisk może leżeć poniżej górnej liny, np. gdy dolna lina jest do niej przypięta od spodu
+        // the clamp may lie below the upper messenger wire, e.g. when the lower one is fastened to it from below
         auto const junction { messenger.height( Atend ? length - reach : reach ) - type.y_junction_drop };
-        // nachylenie w punkcie s: ( ciężar linki na odcinku 0..s + wieszaki na 0..s ) / naciąg ; wysokość liczona wstecz od zacisku
+        // slope at the point s: ( weight of the rope on the section 0..s + droppers on 0..s ) / tension ; the height computed back from the clamp
         std::vector stations { 0.0, reach };
         for( auto const &load : yloads ) { stations.push_back( load.x ); }
         std::ranges::sort(stations );
@@ -224,7 +224,7 @@ private:
             auto const s0 { stations[ index - 1 ] };
             auto const s1 { stations[ index ] };
             auto const carried { carried_at( yloads, s0 ) };
-            // całka od s0 do s1 z ( yweight * s + carried ) / T
+            // integral from s0 to s1 of ( yweight * s + carried ) / T
             auto const rise { ( 0.5 * yweight * ( s1 * s1 - s0 * s0 ) + carried * ( s1 - s0 ) ) / type.y_tension };
             heights[ index - 1 ] = heights[ index ] - rise;
         }
@@ -234,7 +234,7 @@ private:
         if( Atend ) { std::ranges::reverse( points ); }
         return points;
     }
-    // wieszaki na lince Y; współrzędna s: odległość od osi podwieszenia w głąb przęsła
+    // droppers on the Y rope; the coordinate s: distance from the axis of the suspension into the span
     std::vector<point_load> y_loads( bool const Atend ) const {
         std::vector<point_load> yloads;
         for( std::size_t index = 0; index < positions.size(); ++index ) {
@@ -244,7 +244,7 @@ private:
         std::ranges::sort( yloads, []( point_load const &L, point_load const &R ) { return L.x < R.x; } );
         return yloads;
     }
-    // ciężar wieszaków od osi podwieszenia do s
+    // weight of the droppers from the axis of the suspension to s
     static double carried_at( std::vector<point_load> const &Loads, double const S ) {
         double carried { 0.0 };
         for( auto const &load : Loads ) {
@@ -252,7 +252,7 @@ private:
         }
         return carried;
     }
-    // połowy linki Y do ewentualnego przeliczenia razem z sąsiednimi przęsłami
+    // halves of the Y rope to be computed along with the neighbouring spans if needed
     void keep_y_halves() {
         result.y_half_start.reach = reachstart;
         result.y_half_end.reach = reachend;
@@ -270,7 +270,7 @@ private:
         }
         return 0.0;
     }
-    // wieszaki
+    // droppers
     void cut_hangers() {
         for( auto const x : positions ) {
             hanger item;
@@ -281,7 +281,7 @@ private:
             result.hangers.push_back( item );
         }
     }
-    // przebieg liny do rysowania: węzły obciążeń i punkty pośrednie co Samplestep
+    // course of the messenger wire for drawing: the nodes of the loads and points between them every Samplestep
     void sample_messenger( double const Samplestep ) {
         auto nodes { messenger.nodes() };
         auto const step { std::max( 0.1, Samplestep ) };
@@ -303,9 +303,9 @@ private:
     double const heightstart;
     double const heightend;
     double const yweight { type.y_mass * gravity };
-    std::vector<double> positions;      // położenia wieszaków
-    std::vector<double> loads;          // i ich obciążenia
-    double reachstart { 0.0 };          // połowa Ly przy początku przęsła; 0 gdy Y nie ma
+    std::vector<double> positions;      // positions of the droppers
+    std::vector<double> loads;          // and their loads
+    double reachstart { 0.0 };          // half of Ly at the start of the span; 0 when there is no Y
     double reachend { 0.0 };
     cable messenger;
     span_result result;
@@ -338,7 +338,7 @@ span_result solve_free_span( network_type const &Type, double const Length, doub
         result.messenger.push_back( { x, y } );
         result.sag = std::max( result.sag, Heightstart + ( Heightend - Heightstart ) * x / Length - y );
     }
-    // bez wieszaków przewód jezdny też wisi pod własnym ciężarem
+    // without droppers the contact wire hangs under its own weight too
     if( Type.contact_tension > 0.0 ) {
         cable contact { Length, 0.0, 0.0 };
         contact.add_zone( 0.0, Length, Type.contact_tension, Type.contact_mass * gravity * Type.contact_count );
@@ -355,14 +355,14 @@ void join_y( network_type const &Type, span_result &Span, double const Length, b
 
     auto const &mine { Atend ? Span.y_half_end : Span.y_half_start };
     if( mine.reach <= 0.0 || Neighbour.reach <= 0.0 || Type.y_tension <= 0.0 ) { return; }
-    // współrzędna u: od zacisku w tym przęśle (0), przez oś podwieszenia (mine.reach), do zacisku w sąsiednim
+    // coordinate u: from the clamp in this span (0), through the axis of the suspension (mine.reach), to the clamp in the neighbouring one
     auto const total { mine.reach + Neighbour.reach };
     cable rope { total, mine.junction, Neighbour.junction };
     rope.add_zone( 0.0, total, Type.y_tension, Type.y_mass * gravity );
     for( auto const &[ loadOffset, loadForce ] : mine.loads ) { rope.add_load( mine.reach - loadOffset, loadForce ); }
     for( auto const &[ loadOffset, loadForce ] : Neighbour.loads ) { rope.add_load( mine.reach + loadOffset, loadForce ); }
     rope.solve();
-    // punkty linki w tym przęśle: oś podwieszenia, wieszaki, zacisk
+    // points of the rope in this span: the axis of the suspension, the droppers, the clamp
     std::vector stations { 0.0, mine.reach };
     for( auto const &[ loadOffset, loadForce ] : mine.loads ) { stations.push_back( loadOffset ); }
     std::ranges::sort( stations );

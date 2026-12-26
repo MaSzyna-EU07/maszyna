@@ -41,7 +41,7 @@ struct network_definition {
 // catalogue of the types of the catenary. The files are read when first used; each error is reported only once
 class type_registry {
 public:
-    // katalog z plikami traction_<symbol>.txt i traction_tables.txt
+    // catalogue with the files traction_<symbol>.txt and traction_tables.txt
     void directory( std::string_view Path );
     // receiver of the messages on errors in the data
     std::function<void( std::string const & )> on_error;

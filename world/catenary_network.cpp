@@ -720,7 +720,7 @@ void add_profile( std::vector<solid_vertex> &Output, vec3 const &From, vec3 cons
     vec3 v { vec3 { 0.0, 1.0, 0.0 } - axis * axis.y };
     if( norm( v ) < 0.2 ) { add_prism( Output, From, To, Radius, 6, CapFrom, CapTo ); return; }
     v = v * ( 1.0 / norm( v ) );
-    auto const u { cross( v, axis ) };  // cross( axis, u ) == v, jak w add_prism
+    auto const u { cross( v, axis ) };  // cross( axis, u ) == v, as in add_prism
     auto const unit = []( vec3 const &Vector ) { auto const n { norm( Vector ) }; return n > 1e-12 ? Vector * ( 1.0 / n ) : Vector; };
     for( auto const &edge : Edges ) {
         auto const p0 { u * edge.u0 + v * edge.v0 };
