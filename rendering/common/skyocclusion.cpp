@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "scene/scene.h"
 #include "utilities/Globals.h"
+#include "utilities/functionref.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "utilities/Timer.h"
@@ -438,7 +439,7 @@ void fade_out(float const Weight, glm::vec4 &Heights, glm::vec4 &Value)
 
 // a point of the world in the map of the sky occlusion, or the other way round (sky_occlusion::to_map(), from_map()): the identity
 // on the plane, the local axes at the camera on a curved body
-using map_conversion = std::function<glm::dvec3(glm::dvec3 const &)>;
+using map_conversion = function_ref<glm::dvec3(glm::dvec3 const &)>;
 
 // the tracks of the cell not in Paths yet added to it
 void add_paths(scene::basic_cell const &Cell, std::vector<TTrack const *> &Paths)
@@ -451,7 +452,7 @@ void add_paths(scene::basic_cell const &Cell, std::vector<TTrack const *> &Paths
 }
 
 // the tracks of the cells over a square of Tilesize at Corner and Reach around it, each once; Corner in the map
-std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 const &Corner, double const Tilesize, double const Reach, map_conversion const &ToMap, map_conversion const &FromMap)
+std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 const &Corner, double const Tilesize, double const Reach, map_conversion const ToMap, map_conversion const FromMap)
 {
 	glm::dvec2 const low{Corner - glm::dvec2{Reach}};
 	glm::dvec2 const high{Corner + glm::dvec2{Tilesize + Reach}};
@@ -476,7 +477,7 @@ std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 c
 // the part of the signature of a tile made of the tracks and the roads the snow on them is worked out of (gather_tracks()): each
 // with its ends and its length, so one the editor removes, lays or moves changes it, and the tile is gathered again without the
 // track it no longer has
-std::uint64_t tracks_signature(scene::basic_region *Region, glm::dvec2 const &Corner, double const Tilesize, map_conversion const &ToMap, map_conversion const &FromMap)
+std::uint64_t tracks_signature(scene::basic_region *Region, glm::dvec2 const &Corner, double const Tilesize, map_conversion const ToMap, map_conversion const FromMap)
 {
 	std::uint64_t hash{0x7a5cu};
 	for (auto const *path : paths_near(Region, Corner, Tilesize, TRACK_REACH, ToMap, FromMap))
@@ -497,7 +498,7 @@ std::uint64_t tracks_signature(scene::basic_region *Region, glm::dvec2 const &Co
 
 // the points every Step m along a path within the square of Tilesize at Corner and Reach around it, in the map, x and z relative to
 // the corner
-void along_path(TTrack const &Path, double const Step, glm::dvec2 const &Corner, double const Tilesize, double const Reach, map_conversion const &ToMap, std::function<void(glm::dvec3 const &, double)> const &Point)
+void along_path(TTrack const &Path, double const Step, glm::dvec2 const &Corner, double const Tilesize, double const Reach, map_conversion const ToMap, function_ref<void(glm::dvec3 const &, double)> const Point)
 {
 	glm::dvec2 const low{Corner - glm::dvec2{Reach}};
 	glm::dvec2 const high{Corner + glm::dvec2{Tilesize + Reach}};
@@ -1144,8 +1145,8 @@ std::uint64_t sky_occlusion::signature(scene::basic_region *Region, glm::ivec2 c
 	// the tracks the snow on them is kept for
 	if (m_snowsurface)
 	{
-		map_conversion const tomap{[this](glm::dvec3 const &World) { return to_map(World); }};
-		map_conversion const frommap{[this](glm::dvec3 const &Map) { return from_map(Map); }};
+		auto const tomap{[this](glm::dvec3 const &World) { return to_map(World); }};
+		auto const frommap{[this](glm::dvec3 const &Map) { return from_map(Map); }};
 		hash = hash_mix(hash, tracks_signature(Region, corner, tilesize, tomap, frommap));
 	}
 	return hash;
@@ -1471,8 +1472,8 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	auto const reach{static_cast<double>(TUNNEL_MASK_REACH)};
 	glm::dvec2 const corner{Tile.x * tilesize, Tile.y * tilesize};
-	map_conversion const tomap{[this](glm::dvec3 const &World) { return to_map(World); }};
-	map_conversion const frommap{[this](glm::dvec3 const &Map) { return from_map(Map); }};
+	auto const tomap{[this](glm::dvec3 const &World) { return to_map(World); }};
+	auto const frommap{[this](glm::dvec3 const &Map) { return from_map(Map); }};
 	for (auto const *path : paths_near(Region, corner, tilesize, reach, tomap, frommap))
 	{
 		if (path->eEnvironment != e_tunnel)
@@ -1486,8 +1487,8 @@ void sky_occlusion::gather_tracks(scene::basic_region *Region, glm::ivec2 const 
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	auto const reach{TRACK_REACH};
 	glm::dvec2 const corner{Tile.x * tilesize, Tile.y * tilesize};
-	map_conversion const tomap{[this](glm::dvec3 const &World) { return to_map(World); }};
-	map_conversion const frommap{[this](glm::dvec3 const &Map) { return from_map(Map); }};
+	auto const tomap{[this](glm::dvec3 const &World) { return to_map(World); }};
+	auto const frommap{[this](glm::dvec3 const &Map) { return from_map(Map); }};
 	for (auto const *path : paths_near(Region, corner, tilesize, reach, tomap, frommap))
 	{
 		if ((path->iCategoryFlag & 3) == 0)

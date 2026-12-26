@@ -10,9 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "imgui/imgui.h"
+#include "utilities/functionref.h"
 
 #include <cstdint>
-#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,12 +48,12 @@ class LoadingScene
 		std::vector<LoadingPicture> wheel; // its frames, for one turn
 	};
 	// makes an image of the renderer drawing the scene. srgb: of colours, as a texture; of plain values otherwise. returns: its id
-	using ImageMaker = std::function<std::uint64_t(LoadingPicture const &picture, bool srgb)>;
+	using ImageMaker = function_ref<std::uint64_t(LoadingPicture const &picture, bool srgb)>;
 
 	LoadingScene() = default;
 	explicit LoadingScene(Contents shown) : contents{std::move(shown)} {}
 
-	void MakeImages(ImageMaker const &maker);
+	void MakeImages(ImageMaker maker);
 	// the window of imgui the scene is measured in, as large as the screen; ImGui::End() closes it
 	static void OpenWindow(ImVec2 size);
 	// draws into the list, within the window opened above

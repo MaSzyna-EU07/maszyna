@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "utilities/Classes.h"
+#include "utilities/functionref.h"
 #include "model/material.h"
 #include "model/vertex.h"
 #include "rendering/geometrybank.h"
@@ -194,7 +195,7 @@ public:
     // the triangles keyOf gives a key for, moved out of the shape into shapes of their own, one a key, of the same look and range;
     // the shape keeps the rest. nothing moves out of a shape made already, nor of one whose vertices carry data of their own
     std::vector<shape_node>
-        SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf );
+        SplitOff( function_ref<std::optional<std::int64_t>( world_vertex const *triangle )> keyOf );
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }

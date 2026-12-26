@@ -601,7 +601,7 @@ middleOfVertices( std::vector<world_vertex> const &vertices ) {
 } // namespace
 
 std::vector<shape_node>
-shape_node::SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf ) {
+shape_node::SplitOff( function_ref<std::optional<std::int64_t>( world_vertex const *triangle )> const keyOf ) {
 
     std::vector<shape_node> parts;
     if( ( m_data.geometry != null_handle ) || ( false == m_data.userdata.empty() ) ) { return parts; }
