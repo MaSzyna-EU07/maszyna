@@ -252,6 +252,9 @@ public:
 	// the instances pointed to it all at once: the index of the prefabs, which every edit of a run drops, is made anew once. nothing
 	// changes where one of them can't be
 	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition);
+	// a template edited stored as a definition of its own (package_tool::StoreDefinition()), the templates it includes by the definitions
+	// this package names, not by those of another one read since
+	std::string StoreDefinition(world_source_prefab_records::Body const &body, std::uint64_t &name) const;
 	// whether a text typed into one of the bytes is written in Windows-1250, as an edit of a run is
 	bool TextIsCp1250(std::string_view bytes) const { return isCp1250(bytes); }
 	// the folder of the sceneries the package is in, empty for none
@@ -285,6 +288,8 @@ private:
 	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
 	std::string changedOnDisk() const;
 	void noteRepointed() const;
+	// the definitions the package names noted again, whatever was read since it was opened
+	void noteOwn() const;
 	std::filesystem::path fileBackup() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
@@ -296,6 +301,8 @@ private:
 	// of a stored file: the version its writes make it again in (PiecedWrites), and why one isn't written as it was opened
 	int storedWrites() const;
 	std::string storedNotWritten() const;
+	// the definitions the instance records of the stored file name noted again, whatever was read since it was opened
+	void noteStored() const;
 	std::string saveStored();
 	std::string saveIndex();
 	std::string saveRailProfile();
@@ -395,6 +402,8 @@ private:
 	mutable std::optional<RecordIndex> m_records; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the instances of the templates of the runs as edited, made when asked after an edit
 	mutable std::optional<PrefabIndex> m_prefabs; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
+	// the definitions the instance records of the package named as it was opened, by their templates
+	std::map<std::string, std::uint64_t, std::less<>> m_definitions;
 	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
 	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;
 };

@@ -694,6 +694,45 @@ TEST_CASE("parser: the includes kept in a text substituted for a file are rewrit
 	CHECK(rest(parser) == "model|one");
 }
 
+TEST_CASE("parser: a line of the text of a package is placed in the file of its run and the text of its region file") {
+	test::scratch_folder const folder{"parser_place"};
+	folder.write("tree.inc", "leaf\nbad\n");
+	folder.write("main.scn", "first\ninclude map.scm end\nlast\n");
+	cParser parser("main.scn", cParser::buffer_FILE, folder.path());
+	parser.substituteIncludes([](std::string const &, std::string_view const Text) -> std::optional<include_substitute> {
+		include_substitute substitute;
+		substitute.length = Text.find("last");
+		substitute.text = "a\nb\nc\ninclude tree.inc end\nd\n";
+		substitute.name = "source/map.eu07";
+		substitute.places.emplace_back(1, "scenery/a.scm", "logic/0000000000000007.eu07", 2);
+		substitute.places.emplace_back(3, "scenery/b.scm", "logic/0000000000000009.eu07", 5);
+		return substitute;
+	});
+	// a text file: its name and the line, as the log has always had them
+	CHECK(parser.getToken<std::string>() == "first");
+	CHECK(parser.Place(1) == std::format(R"(file "{}" (line 1))", parser.Name()));
+	CHECK(parser.getToken<std::string>() == "a");
+	auto const package{parser.Name()};
+	CHECK(package.ends_with("source/map.eu07"));
+	CHECK(parser.Place(1) == std::format(R"(file "scenery/a.scm" in "{}/logic/0000000000000007.eu07" (line 2))", package));
+	CHECK(parser.Place(2) == std::format(R"(file "scenery/a.scm" in "{}/logic/0000000000000007.eu07" (line 3))", package));
+	CHECK(parser.Place(3) == std::format(R"(file "scenery/b.scm" in "{}/logic/0000000000000009.eu07" (line 5))", package));
+	CHECK(parser.Place(4) == std::format(R"(file "scenery/b.scm" in "{}/logic/0000000000000009.eu07" (line 6))", package));
+	// before the first run: the line of the text
+	CHECK(parser.Place(0) == std::format(R"(file "{}" (line 0))", package));
+	// a file the text includes (a template): its own place, then that of the include in the text of the package
+	auto token{parser.getToken<std::string>()};
+	while (token != "leaf" && false == token.empty())
+		token = parser.getToken<std::string>();
+	auto const tree{parser.Name()};
+	CHECK(tree.ends_with("tree.inc"));
+	CHECK(parser.Place(2) == std::format(R"(file "{}" (line 2), included from file "scenery/b.scm" in "{}/logic/0000000000000009.eu07" (line 6))", tree, package));
+	CHECK(parser.getToken<std::string>() == "bad");
+	CHECK(parser.getToken<std::string>() == "d");
+	CHECK(parser.getToken<std::string>() == "last");
+	CHECK(parser.Place(3) == std::format(R"(file "{}" (line 3))", parser.Name()));
+}
+
 TEST_CASE("parser: an included file includes others, named from the folder of the first file, not from its own") {
 	test::scratch_folder const folder{"parser_nested"};
 	folder.write("outer.inc", "o1 include sub/inner.inc (p1) end o2");

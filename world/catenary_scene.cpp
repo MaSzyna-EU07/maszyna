@@ -12218,7 +12218,7 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
     while( true ) {
         auto token { Input.getToken<std::string>( false ) };
         if( token.empty() ) {
-            ErrorLog( std::format( R"fmt(Bad scenario: {} "{}" without "{}" in file "{}" (line {}))fmt", Type, Name, closing, Input.Name(), line ) );
+            ErrorLog( std::format( R"fmt(Bad scenario: {} "{}" without "{}" in {})fmt", Type, Name, closing, Input.Place(line)) );
             return;
         }
         auto lower { token };
@@ -12271,7 +12271,7 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
 
     auto const skin { Input.getToken<std::string>( false ) };
     if( skin.empty() ) {
-        ErrorLog( std::format( R"(Bad scenario: "skin" without a texture name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
+        ErrorLog( std::format( R"(Bad scenario: "skin" without a texture name in {})", Input.Place(Input.Line())) );
         return;
     }
     if( false == Global.bLoadTraction ) { return; }
@@ -12477,7 +12477,7 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
     // nazwa pliku z zachowaniem wielkości liter, potem reszta dyrektywy do endcatenary
     auto const filename { Input.getToken<std::string>( false ) };
     if( filename.empty() || filename == "endcatenary" ) {
-        ErrorLog( std::format( R"(Bad scenario: "catenary" without a file name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
+        ErrorLog( std::format( R"(Bad scenario: "catenary" without a file name in {})", Input.Place(Input.Line())) );
         return;
     }
     {

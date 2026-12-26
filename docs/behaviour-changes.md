@@ -711,7 +711,7 @@ existing data.
   less refused it. A snapshot now also keeps where each track it names stands and which events it names, and what it needs is
   looked for in the scenery: a track where it stood (within 1 cm, of the same kind and length, a switch with both its ways),
   the vehicles and the events by their names. When all of it is there, the game goes on, and what is new in the scenery is as
-  at its start; a window tells the player who loaded it from the list. When a track isn't there or two stand in its place, a
+  at its start, but new events which run by themselves at the start (`onstart`, a negative delay) don't run; a window tells the player who loaded it from the list. When a track isn't there or two stand in its place, a
   vehicle or an event is gone, a vehicle is of another type now, or a new vehicle stands where a train of the saved game does, it is refused as before and the
   log says why. **A track moved under a train now refuses the snapshot** also when nothing else has changed; before, the train
   was put on the moved track. Snapshots taken before, and those taken with `world.regions yes`, are still refused after any

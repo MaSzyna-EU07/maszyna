@@ -475,7 +475,8 @@ std::string_view track_kind(TTrack const &Track)
 	}
 }
 
-// both ways of a switch and all of a crossing of roads, whichever is taken now. a turntable by its middle, however it's turned
+// both ways of a switch and all of a crossing of roads, whichever is taken now. a turntable by its middle, however it's turned,
+// and a traverser by where its middle is before it's shifted
 thing_place place_of(TTrack const &Track)
 {
 	// a rail, a road or a river
@@ -496,7 +497,8 @@ thing_place place_of(TTrack const &Track)
 	}
 	else if (Track.eType == tt_Table && Track.Segment != nullptr)
 	{
-		add_point(place, 0.5 * (glm::dvec3{Track.Segment->FastGetPoint_0()} + glm::dvec3{Track.Segment->FastGetPoint_1()}));
+		auto const shift{Track.SwitchExtension != nullptr ? Track.SwitchExtension->vTrans : glm::dvec3{0.0}};
+		add_point(place, 0.5 * (glm::dvec3{Track.Segment->FastGetPoint_0()} + glm::dvec3{Track.Segment->FastGetPoint_1()}) - shift);
 		place.sizes.emplace_back(Track.Segment->GetLength());
 	}
 	else if (Track.Segment != nullptr)
@@ -2079,6 +2081,23 @@ private:
 			m_reasons.emplace_back(std::format("{} tracks stand where the track {} stood", match.count, Name));
 	}
 
+	// what the track of the reference is joined to at its end 0 or 1. a switch has other ends on each of its ways, and the scenery has
+	// just been loaded: they're taken for the way the snapshot has it thrown to, which it is before anything is put on it
+	TTrack const *joined_to(std::string const &Name, TTrack const &Track, int const End)
+	{
+		if (Track.eType != tt_Switch || Track.SwitchExtension == nullptr)
+			return End == 0 ? Track.trPrev : Track.trNext;
+		if (false == m_switches.has_value())
+		{
+			m_switches.emplace();
+			for (auto const *entry : m_document.of("switch"))
+				m_switches->try_emplace(entry->name, entry->value("state", 0, 0, 1));
+		}
+		auto const thrown{m_switches->find(Name)};
+		auto const way{static_cast<std::size_t>(thrown != m_switches->end() ? thrown->second : Track.GetSwitchState() & 1)};
+		return End == 0 ? Track.SwitchExtension->pPrevs[way] : Track.SwitchExtension->pNexts[way];
+	}
+
 	// a track made on the run needs the end of the track it was made at
 	void match_made_tracks()
 	{
@@ -2087,7 +2106,7 @@ private:
 			auto const track{m_scenery.tracks.find(entry->name)};
 			if (track == m_scenery.tracks.end())
 				continue;
-			auto const *next{entry->value("end", 0, 0, 1) == 0 ? track->second->trPrev : track->second->trNext};
+			auto const *next{joined_to(entry->name, *track->second, entry->value("end", 0, 0, 1))};
 			if (next != nullptr && false == made_on_the_run(*next))
 				m_reasons.emplace_back(std::format("the track {} goes on where it ended", entry->name));
 		}
@@ -2112,7 +2131,7 @@ private:
 				auto const track{m_scenery.tracks.find(entry->text(key))};
 				if (track == m_scenery.tracks.end())
 					continue;
-				for (auto const *beside : std::array<TTrack const *, 3>{track->second, track->second->trPrev, track->second->trNext})
+				for (auto const *beside : std::array<TTrack const *, 3>{track->second, joined_to(track->first, *track->second, 0), joined_to(track->first, *track->second, 1)})
 					taken.emplace(beside);
 			}
 		}
@@ -2138,6 +2157,7 @@ private:
 	}
 
 	document const &m_document;
+	std::optional<std::map<std::string, int, std::less<>>> m_switches; // the ways the snapshot has the switches at
 	bool m_same;
 	bool m_moved{false};
 	changed_scenery m_scenery;

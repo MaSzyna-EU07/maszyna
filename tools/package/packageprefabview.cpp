@@ -334,7 +334,7 @@ std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
 	if (m_cp1250 && false == Cp1250Body(body))
 		return ViewStatus{"The template can't be saved: it is of Windows-1250, which has no character you typed.", true};
 	std::uint64_t name{0};
-	if (auto const failure{StoreDefinition(document.SceneryFolder(), body, name)}; false == failure.empty())
+	if (auto const failure{document.StoreDefinition(body, name)}; false == failure.empty())
 		return ViewStatus{std::format("The template can't be saved: {}", failure), true};
 	m_saved = name;
 	// what is edited from now on is a change of the one saved
