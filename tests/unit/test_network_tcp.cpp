@@ -70,7 +70,7 @@ class game_session {
 	}
 
 	// whether the client gets the frames of the server
-	bool gets_frames(network::client const &Client) {
+	bool gets_frames(network::client const &Client) const {
 		auto const before{Client.get_frame_counter()};
 		return until([this, &Client, before] {
 			push_frame();
