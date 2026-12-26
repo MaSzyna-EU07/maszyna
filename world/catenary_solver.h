@@ -83,6 +83,14 @@ struct span_result {
 // Linka Y przy każdym podwieszeniu jest tu liczona tak, jakby sąsiednie przęsło było lustrzanym odbiciem
 span_result solve_span( network_type const &Type, span_input const &Input, double Samplestep = 1.0 );
 
+// najkrótszy wieszak przy niskiej wysokości konstrukcyjnej (Jan 2026-12-26, z terenu: przy hk 0,6 m zostaje w środku ok. połowa):
+// połowa niższej wysokości konstrukcyjnej przęsła, nie więcej niż kShortestHanger
+constexpr double kShortestHanger = 0.3;
+
+// jak solve_span, ale lina, która zwisałaby niżej niż najkrótszy wieszak, jest napięta mocniej: ten sam łuk, płytszy
+// (ZAŁOŻENIE - przewód jezdny zostaje prosty; w rzeczywistości część jego ciężaru niesie jego własny naciąg)
+span_result SolveSpanAbove( network_type const &Type, span_input const &Input, double Samplestep = 1.0 );
+
 // przęsło bez wieszaków (odcinek do kotwienia albo urządzenia naprężającego): liny wiszą tylko pod własnym ciężarem.
 // Heightstart, Heightend: wysokość liny nad przewodem jezdnym na końcach
 span_result solve_free_span( network_type const &Type, double Length, double Heightstart, double Heightend, double Samplestep = 2.0 );
