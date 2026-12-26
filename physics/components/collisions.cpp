@@ -1102,13 +1102,16 @@ void physics::Vehicle::rerail()
 void physics::Vehicle::repair_damage()
 {
 	DamageFlag = {};
-	equipmentFaults = {};
+	// with what they did to the delays and the compressor, not the flags alone
+	SetEquipmentFaults({});
 	wheelFlat = 0.0;
 	brakes.alarmChain = false;
-	// the crushed ends rebuilt
+	// the crushed ends rebuilt, and the couplers torn apart good for coupling again
 	for (auto &coupler : Couplers)
 	{
 		restore_end(coupler);
+		coupler.broken = false;
+		coupler.stretch_duration = 0.f;
 	}
 	rerail();
 }

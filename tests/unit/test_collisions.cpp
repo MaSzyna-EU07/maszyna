@@ -822,6 +822,21 @@ TEST_CASE("collisions: the repair of a coupler torn off by the crush rebuilds it
 	CHECK_FALSE(wagon->DamageFlag.HasAll(VehicleDamage::coupling));
 }
 
+TEST_CASE("collisions: a repaired vehicle has its torn couplers good again") {
+	vehicle wagon{definition::fiz("430w_v2/430w")};
+	for (auto &coupler : wagon->Couplers) {
+		coupler.broken = true;
+		coupler.stretch_duration = 1.5f;
+	}
+	wagon->DamageFlag.Set(VehicleDamage::coupling);
+	wagon->repair_damage();
+	CHECK(wagon->DamageFlag.Empty());
+	for (auto const &coupler : wagon->Couplers) {
+		CHECK_FALSE(coupler.broken);
+		CHECK(coupler.stretch_duration == 0.f);
+	}
+}
+
 TEST_CASE("collisions: SetDamage taking the derailment off clears the collision's") {
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
 	wagon->derail_in_collision(COLLISION_PUSHED_OFF, "test");

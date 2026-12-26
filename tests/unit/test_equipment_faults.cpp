@@ -54,3 +54,18 @@ TEST_CASE("equipment faults: the fault of the camshaft holds the steps of the co
 	CHECK(loco->CtrlDelay == doctest::Approx(delay));
 	CHECK(loco->CtrlDownDelay == doctest::Approx(downdelay));
 }
+
+TEST_CASE("equipment faults: the repair of the vehicle takes off what they did, not the flags alone") {
+	test::vehicle loco{test::definition::fiz("4e_v1/4e")};
+	auto const startdelay{loco->InitialCtrlDelay()};
+	auto const delay{loco->CtrlDelay};
+	auto const downdelay{loco->CtrlDownDelay};
+	auto const maxpressure{loco->air.compressor.config.maxPressure};
+	loco->SetEquipmentFaults(EquipmentFault::control | EquipmentFault::camshaft | EquipmentFault::compressor);
+	loco->repair_damage();
+	CHECK(loco->equipmentFaults.Empty());
+	CHECK(loco->InitialCtrlDelay() == doctest::Approx(startdelay));
+	CHECK(loco->CtrlDelay == doctest::Approx(delay));
+	CHECK(loco->CtrlDownDelay == doctest::Approx(downdelay));
+	CHECK(loco->air.compressor.config.maxPressure == doctest::Approx(maxpressure));
+}
