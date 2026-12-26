@@ -91,3 +91,12 @@ TEST_CASE("terrain description: a damaged one changes nothing") {
 	CHECK_FALSE(error.empty());
 	CHECK(read.layers.size() == 1);
 }
+
+TEST_CASE("terrain description: a new file of patches doesn't take the name of one there") {
+	TerrainFolder const folder{"unused"};
+	CHECK(heightmap::UnusedPatchesFile(folder.file("")) == "patches.txt");
+	std::ofstream{folder.file("patches.txt")} << "kept";
+	CHECK(heightmap::UnusedPatchesFile(folder.file("")) == "patches_2.txt");
+	std::ofstream{folder.file("patches_2.txt")} << "kept";
+	CHECK(heightmap::UnusedPatchesFile(folder.file("")) == "patches_3.txt");
+}

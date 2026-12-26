@@ -4252,7 +4252,7 @@ void editor_mode::tell_saved(save_pass const &Pass, scene::save_result const &re
 {
     WriteLog("Editor: " + result.message, logtype::generic);
     if (result.success && false == Pass.terrainrefused.empty())
-        ui()->set_status(format(STR_C("The scenery is saved, the changes of its terrain aren't: %s. Move the file away to have the terrain written anew"), Pass.terrainrefused.c_str()), true);
+        ui()->set_status(format(STR_C("The scenery is saved, the changes of its terrain aren't: %s. Repair the file and load the scenery again. With the file moved away the terrain is saved anew, without the layers, waters, embankments and grass described in it"), Pass.terrainrefused.c_str()), true);
     else
         ui()->set_status(result.message, false == result.success);
 }

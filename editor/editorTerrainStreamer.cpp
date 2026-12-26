@@ -2793,8 +2793,17 @@ bool terrain_streamer::save(std::string *Error)
 	{
 		if (save_refused())
 			return fail("the description \"" + manifestpath + "\" couldn't be read when the scenery was loaded (" + m_manifesterror + "), so it isn't written over");
+		// the description moved away may have named patches.txt, which is still here: the new one doesn't take its place
+		auto const kept{false == m_manifesterror.empty() && m_manifest.patches_file.empty() && std::filesystem::exists(FileOnDisk(m_directory + "patches.txt"), ec)};
+		if (kept)
+			m_manifest.patches_file = heightmap::UnusedPatchesFile(m_directory);
 		if (std::string error; false == heightmap::save_manifest(manifestpath, m_manifest, &error))
+		{
+			// what's written of it so far isn't taken for a file of the terrain at the next save
+			if (kept)
+				m_manifest.patches_file.clear();
 			return fail(error);
+		}
 		m_manifestchanged = false;
 		m_manifesterror.clear();
 	}

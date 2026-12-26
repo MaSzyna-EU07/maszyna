@@ -1392,6 +1392,15 @@ bool failWith(std::string *Error, std::string const &Message)
 
 } // namespace
 
+std::string UnusedPatchesFile(std::filesystem::path const &Folder)
+{
+	std::string name{"patches.txt"};
+	std::error_code ec;
+	for (int number = 2; std::filesystem::exists(Folder / name, ec); ++number)
+		name = std::format("patches_{}.txt", number);
+	return name;
+}
+
 bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, std::string *Error)
 {
 	YAML::Emitter out;
