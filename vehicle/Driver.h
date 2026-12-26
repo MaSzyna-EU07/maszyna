@@ -70,6 +70,7 @@ struct DrivingFlags
     bool stopPointFound{ false }; // stop point detected ahead
     bool guardOpenDoor{ false }; // time for opening a door before departure
     bool departureWarned{ false }; // driver has already warned about the doors being closed (only for manual warning - i.e. EN57-ish)
+    bool shuntHold{ false }; // told to stand while shunting (ShuntVelocity 0): stops and stands until told, or let by a signal, to go
     bool signalPc6{ false }; // the map asked to show the Pc6 signal (SetSignal); nothing reads it yet
     bool signalA1{ false }; // the map asked to show the A1 signal (SetSignal); nothing reads it yet
 

@@ -164,6 +164,15 @@ def timetable_name(case_name: str) -> str:
     return f"autotest_{case_name}"
 
 
+def script_name(case_name: str) -> str:
+    """The case's own Lua script as the lua directive names it: {{script}} in the fragment."""
+    return f"autotest_{case_name}.lua"
+
+
+def script_path(game_dir: Path, case_name: str) -> Path:
+    return game_dir / "scenery" / script_name(case_name)
+
+
 def timetable_path(game_dir: Path, case_name: str) -> Path:
     return game_dir / "scenery" / f"{timetable_name(case_name)}.txt"
 
@@ -281,8 +290,9 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
     # vars first: {{vehicle}} and {{timetable}} inside a var's value get filled in the second pass
     variants = {f"variant_{v['name']}": variant_name(case_name, v["name"]) for v in case.get("vehicle_variants", [])}
     variants.update(file_variant_vars(case, case_name))
-    fragment = fill_vars(fragment, case.get("vars", {}), keep={"vehicle", "timetable", *variants})
-    fragment = fill_vars(fragment, {"vehicle": vehicle, "timetable": timetable_name(case_name), **variants})
+    fragment = fill_vars(fragment, case.get("vars", {}), keep={"vehicle", "timetable", "script", *variants})
+    fragment = fill_vars(fragment, {"vehicle": vehicle, "timetable": timetable_name(case_name),
+                                    "script": script_name(case_name), **variants})
     # FirstInit binds event launchers to their events and links the tracks. so launchers and
     # events of the case go in before it (read after it they never fire), trainsets after it
     # (placed before it they stand on unlinked track and derail at once)
@@ -306,6 +316,9 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
     # a timetable of the case's own, for a train whose timetable the sceneries of the game have none like
     if "timetable" in case:
         shutil.copyfile(CASES_DIR / case["timetable"], timetable_path(game_dir, case_name))
+    # a script of the case's own, for what only a script does, as the orders of a dispatcher
+    if "script" in case:
+        shutil.copyfile(CASES_DIR / case["script"], script_path(game_dir, case_name))
     # the simulator caches the scenery's static geometry in <name>.sbt and reads it instead of
     # the terrain in the .scn (tracks, events and trainsets always come from the .scn), so
     # drop the cache once the base scenery, or the fragment of the case (its own terrain), has changed
@@ -1621,11 +1634,14 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
     at, until = float(spec["at"]), float(spec["until"])
     vehicle = case.get("vehicle", f"autotest_{name}")
     scenery = build_scenery(case, game_dir, name, vehicle)
-    ini = out / "autotest.ini"
     # nothing but the snapshots is written: no physicslogs, no models converted in the game dir
     settings = ["convertmodels 0", *case.get("ini", []), *([f"randomseed {seed}"] if seed else [])]
-    ini.write_text(TEST_INI.format(timespeed=1.0, physicslog="no") + "".join(line + "\n" for line in settings),
-                   encoding="ascii")
+    inis = []
+    # the settings of one of the runs only, for a game saved with other ones than it's loaded with
+    for file, own in (("autotest.ini", spec.get("ini", [])), ("autotest_load.ini", spec.get("load_ini", []))):
+        inis.append(out / file)
+        inis[-1].write_text(TEST_INI.format(timespeed=1.0, physicslog="no")
+                            + "".join(line + "\n" for line in (*settings, *own)), encoding="ascii")
     physicslog = game_dir / "physicslog" / f"{vehicle}.dat"
     files = {key: out / f"{key}.snapshot" for key in ("first", "reference", "resaved", "continued")}
     runs = (
@@ -1643,8 +1659,8 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
             change_scenery(name, game_dir / "scenery" / scenery, spec.get("changes", []), vehicle)
             if refused:
                 expect = "error"
-        result = run_simulator(exe, game_dir, scenery, ini, physicslog, duration, float(case.get("timeout", 600)),
-                               False, say, expect_rows=False, extra_args=extra)
+        result = run_simulator(exe, game_dir, scenery, inis[index - 1], physicslog, duration,
+                               float(case.get("timeout", 600)), False, say, expect_rows=False, extra_args=extra)
         for kind, path in result.logs.items():
             shutil.move(path, out / f"{kind}_{index}.txt")
         if result.blackbox:
@@ -1745,6 +1761,7 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
     finally:
         # the case's own files go from the game dir also when the run is broken off (ctrl+c)
         timetable_path(game_dir, name).unlink(missing_ok=True)
+        script_path(game_dir, name).unlink(missing_ok=True)
         remove_vehicle_variants(case, game_dir, name)
         remove_file_variants(case, game_dir, name)
     # a case that asked for no geometry cache (file.binary.terrain no) leaves none of an earlier run behind

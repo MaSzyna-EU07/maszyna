@@ -1,0 +1,19 @@
+{
+  "description": "Simulation snapshot on td.scn: an EU07 which an event gave the timetable td/rozklad, two minutes later than the file has it. The snapshot is taken at 90 s, while the train waits for its departure at 10:37; loaded, the driver has to have the same timetable, read again from the folder of the scenery and moved by the same time. Compared at 420 s, on the run after the departure, with the run that went on.",
+  "base_scenery": "td.scn",
+  "time": "10:32",
+  "fragment": "td_timetable_given.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+    "route_time": "1034",
+    "shift": "2"
+  },
+  "track_events": {
+    "tdo_n1734": "event0 autotest_wake"
+  },
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": { "at": 90, "until": 420 },
+  "timeout": 900
+}

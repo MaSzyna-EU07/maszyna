@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotwriter.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
+#include "simulation/yearday.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
@@ -322,6 +323,8 @@ void capture_header(document &Document)
 	auto &header{Document.add("snapshot", std::to_string(format_version))};
 	header.set("scenery", Global.SceneryFile);
 	header.set("seed", Global.random_seed);
+	// the hours the timetables and the launchers of the scenery were moved by, as it loaded
+	header.set("timeoffset", Global.ScenarioTimeOffset);
 	header.set("timer", Timer::GetTime());
 	// how many models came into the scenery. it isn't a part of the fingerprint: a model more or less doesn't refuse the snapshot, it
 	// says whether the places of the models without a name are what they were (model_finder)
@@ -353,7 +356,7 @@ bool apply_time(record const &Entry)
 	if (constexpr std::array<WORD, 13> days{0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 	    false == Entry.get("day", time.wDay, WORD{1}, days[time.wMonth]) && Entry.has("day"))
 		return false;
-	if (time.wMonth == 2 && time.wDay == 29 && false == ((time.wYear % 4 == 0 && time.wYear % 100 != 0) || time.wYear % 400 == 0))
+	if (time.wMonth == 2 && time.wDay == 29 && false == calendar::leap_year(time.wYear))
 	{
 		Entry.refuse("day", "the year isn't a leap one");
 		return false;
@@ -366,6 +369,7 @@ bool apply_time(record const &Entry)
 	    (false == Entry.get("milliseconds", milliseconds, 0.0, 999.999999) && Entry.has("milliseconds")))
 		return false;
 	Time.restore(time, milliseconds);
+	Environment.take_time_zone();
 	// the season goes by the date, and the weather by the season
 	Environment.compute_season(Time.year_day());
 	return true;
@@ -375,6 +379,8 @@ void capture_weather(document &Document)
 {
 	auto &entry{Document.add("weather", "now")};
 	entry.set("overcast", Global.Overcast).set("fog", Global.fFogEnd).set("temperature", Global.AirTemperature);
+	// the grip of the whole scenery, which an event can change (friction_event)
+	entry.set("friction", Global.fFriction);
 	// the wind: it changes now and then, by numbers drawn at random
 	std::vector<double> wind;
 	for (auto const value : Environment.wind_state())
@@ -401,6 +407,7 @@ void apply_weather(record const &Entry)
 	Entry.get("overcast", Global.Overcast, 0.f, 10.f);
 	Entry.get("fog", Global.fFogEnd, 0.f, big);
 	Entry.get("temperature", Global.AirTemperature, -100.f, 100.f);
+	Entry.get("friction", Global.fFriction, 0.f, 100.f);
 	Environment.compute_weather();
 	auto state{Environment.wind_state()};
 	if (auto const wind{Entry.numbers("wind")}; wind.size() == state.size())
@@ -465,7 +472,8 @@ std::string_view track_kind(TTrack const &Track)
 	}
 }
 
-// both ways of a switch and all of a crossing of roads, whichever is taken now. a turntable by its middle, however it's turned
+// both ways of a switch and all of a crossing of roads, whichever is taken now. a turntable by its middle, however it's turned,
+// and a traverser by where its middle is before it's shifted
 thing_place place_of(TTrack const &Track)
 {
 	// a rail, a road or a river
@@ -486,7 +494,8 @@ thing_place place_of(TTrack const &Track)
 	}
 	else if (Track.eType == tt_Table && Track.Segment != nullptr)
 	{
-		add_point(place, 0.5 * (glm::dvec3{Track.Segment->FastGetPoint_0()} + glm::dvec3{Track.Segment->FastGetPoint_1()}));
+		auto const shift{Track.SwitchExtension != nullptr ? Track.SwitchExtension->vTrans : glm::dvec3{0.0}};
+		add_point(place, 0.5 * (glm::dvec3{Track.Segment->FastGetPoint_0()} + glm::dvec3{Track.Segment->FastGetPoint_1()}) - shift);
 		place.sizes.emplace_back(Track.Segment->GetLength());
 	}
 	else if (Track.Segment != nullptr)
@@ -1758,7 +1767,8 @@ std::vector<TIsolated *> apply_isolated(document const &Document, section_counts
 	if (false == moved.empty() && false == changed().has_value())
 		Summary.notes.emplace_back(std::format("{} isolated sections count the axles of vehicles left where the scenery put them instead of where the snapshot has them; the first one {}",
 		                                       moved.size(), moved.front()->asName));
-	// not a fault as such: the vehicles a consist leaves behind as it goes through a portal stay counted where they were
+	// not a fault as such: in a snapshot of an older build the vehicles a consist left behind as it went through a portal
+	// are still counted where they were, and so are the cars of a road spawn point which wait off the road, on its lane
 	if (differing != 0)
 		Summary.remarks.emplace_back(std::format("{} isolated sections counted other axles with the vehicles placed than the snapshot has, set to its counts; the first one {}",
 		                                       differing, example));
@@ -2068,6 +2078,23 @@ private:
 			m_reasons.emplace_back(std::format("{} tracks stand where the track {} stood", match.count, Name));
 	}
 
+	// what the track of the reference is joined to at its end 0 or 1. a switch has other ends on each of its ways, and the scenery has
+	// just been loaded: they're taken for the way the snapshot has it thrown to, which it is before anything is put on it
+	TTrack const *joined_to(std::string const &Name, TTrack const &Track, int const End)
+	{
+		if (Track.eType != tt_Switch || Track.SwitchExtension == nullptr)
+			return End == 0 ? Track.trPrev : Track.trNext;
+		if (false == m_switches.has_value())
+		{
+			m_switches.emplace();
+			for (auto const *entry : m_document.of("switch"))
+				m_switches->try_emplace(entry->name, entry->value("state", 0, 0, 1));
+		}
+		auto const thrown{m_switches->find(Name)};
+		auto const way{static_cast<std::size_t>(thrown != m_switches->end() ? thrown->second : Track.GetSwitchState() & 1)};
+		return End == 0 ? Track.SwitchExtension->pPrevs[way] : Track.SwitchExtension->pNexts[way];
+	}
+
 	// a track made on the run needs the end of the track it was made at
 	void match_made_tracks()
 	{
@@ -2076,7 +2103,7 @@ private:
 			auto const track{m_scenery.tracks.find(entry->name)};
 			if (track == m_scenery.tracks.end())
 				continue;
-			auto const *next{entry->value("end", 0, 0, 1) == 0 ? track->second->trPrev : track->second->trNext};
+			auto const *next{joined_to(entry->name, *track->second, entry->value("end", 0, 0, 1))};
 			if (next != nullptr && false == made_on_the_run(*next))
 				m_reasons.emplace_back(std::format("the track {} goes on where it ended", entry->name));
 		}
@@ -2101,7 +2128,7 @@ private:
 				auto const track{m_scenery.tracks.find(entry->text(key))};
 				if (track == m_scenery.tracks.end())
 					continue;
-				for (auto const *beside : std::array<TTrack const *, 3>{track->second, track->second->trPrev, track->second->trNext})
+				for (auto const *beside : std::array<TTrack const *, 3>{track->second, joined_to(track->first, *track->second, 0), joined_to(track->first, *track->second, 1)})
 					taken.emplace(beside);
 			}
 		}
@@ -2127,6 +2154,7 @@ private:
 	}
 
 	document const &m_document;
+	std::optional<std::map<std::string, int, std::less<>>> m_switches; // the ways the snapshot has the switches at
 	bool m_same;
 	bool m_moved{false};
 	changed_scenery m_scenery;
@@ -2249,6 +2277,7 @@ struct schedule {
 	bool player{false}; // the one to load was picked by the player in the launcher (request_saved_game())
 	bool refused{false}; // and it wasn't put over its scenery, which the player is to be told
 	bool changed{false}; // and it was, though the scenery has changed, which they're to be told too
+	std::optional<float> movelight; // the day of the year of the settings, while the scenery loads with the one of the snapshot
 };
 
 schedule &requested()
@@ -2598,6 +2627,23 @@ namespace {
 // the pause of the player (command pausetoggle), global_settings::iPause
 constexpr int player_pause{2};
 
+// has the scenery load with the day of the year of the snapshot rather than the one of the settings: the trees made for a season
+// (TreeGenX) take it as they load, long before the clock is put back. a day the scenery sets itself still goes first
+void take_date(document const &Document)
+{
+	auto const times{Document.of("time")};
+	if (times.empty())
+		return;
+	auto const month{times.front()->value("month", 0, 1, 12)};
+	auto const day{times.front()->value("day", 0, 1, 31)};
+	if (month == 0 || day == 0)
+		return;
+	if (auto &kept{requested().movelight}; false == kept.has_value())
+		kept = Global.fMoveLight;
+	Global.fMoveLight = static_cast<float>(calendar::day_of_date({day, month}, calendar::leap_year(times.front()->value("year", 1, 1, 9999))));
+	Environment.compute_season(static_cast<int>(Global.fMoveLight));
+}
+
 // the settings the scenario of the snapshot is to load with. returns: what went wrong, empty if nothing did
 std::string take_settings(document const &Document)
 {
@@ -2622,6 +2668,7 @@ std::string take_settings(document const &Document)
 	}
 	// nothing was drawn for the scenario yet, so it loads with the numbers it had then
 	Global.random_engine.seed(Global.random_seed);
+	take_date(Document);
 	auto const players{Document.of("player")};
 	Global.local_start_vehicle = players.empty() ? std::string{"ghostview"} : ToLower(players.front()->name);
 	return {};
@@ -2663,6 +2710,12 @@ void forget_saved_game()
 	schedule.requests.load.clear();
 	schedule.pending.reset();
 	Global.trainset_overrides.clear();
+	if (schedule.movelight.has_value())
+	{
+		Global.fMoveLight = *schedule.movelight;
+		schedule.movelight.reset();
+		Environment.compute_season(static_cast<int>(Global.fMoveLight));
+	}
 }
 
 bool saved_game_refused()
@@ -2686,6 +2739,8 @@ void put_back_requested_scenario(bool const Named)
 {
 	auto const *pending{accepted_pending()};
 	auto const scenario{pending != nullptr ? read_scenario(*pending) : std::nullopt};
+	if (pending != nullptr)
+		take_date(*pending);
 	for (auto const &refusal : take_refusals())
 		ErrorLog(std::format("snapshot: {}", refusal));
 	// without a scenery the launcher opens, and nothing would load the snapshot and tell what's wrong with it
@@ -2717,6 +2772,17 @@ std::optional<std::uint32_t> requested_seed()
 	auto const *header{pending != nullptr ? pending->header() : nullptr};
 	if (std::uint32_t seed{0}; header != nullptr && header->get("seed", seed))
 		return seed;
+	return std::nullopt;
+}
+
+std::optional<float> requested_time_offset()
+{
+	// more hours than any scenario is moved by: the clock and the timetables take what is left of whole days
+	constexpr auto most{1000.f};
+	auto const *pending{accepted_pending()};
+	auto const *header{pending != nullptr ? pending->header() : nullptr};
+	if (auto offset{0.f}; header != nullptr && header->get("timeoffset", offset, -most, most))
+		return offset;
 	return std::nullopt;
 }
 
