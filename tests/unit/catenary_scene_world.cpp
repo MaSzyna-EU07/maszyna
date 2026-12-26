@@ -542,7 +542,7 @@ std::string describeAnchors() {
 		if (auto const *result{catenary_anchor_result(index)}; result != nullptr) {
 			out += std::format("  grounded {} shortening {} warnings {}\n", result->grounded, text(result->shortening), listOf(result->warnings));
 		}
-		if (double shape[4][3]; catenary_anchor_shape(index, shape)) { // NOSONAR(cpp:S5945) the query takes such an array
+		if (catenary_anchor_outline shape{}; catenary_anchor_shape(index, shape)) {
 			for (auto const &point : shape) {
 				out += std::format("  shape {}\n", text(glm::dvec3{point[0], point[1], point[2]}));
 			}
