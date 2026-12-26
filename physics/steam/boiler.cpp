@@ -114,11 +114,6 @@ void boiler::set_ambient(ambient_parameters const &Ambient)
 	m_parameters.ambient = Ambient;
 }
 
-double boiler::carbon_air() const
-{
-	return m_air_need;
-}
-
 double boiler::heat_capacity_superheater() const
 {
 	return m_parameters.superheater.pipe_mass * m_parameters.superheater.pipe_heat;
@@ -299,8 +294,7 @@ flue_run run_flues(boiler_parameters const &Boiler, superheater_parameters const
 		auto const given{capacity * (run.temperature - next)};
 		auto const mean{0.5 * (run.temperature + next)};
 		auto const towall{wallconductance * (mean - Wall)};
-		auto const tometal{metalconductance * (mean - MetalTemperature)};
-		if (std::abs(towall + tometal) > 1.0e-9)
+		if (auto const tometal{metalconductance * (mean - MetalTemperature)}; std::abs(towall + tometal) > 1.0e-9)
 		{
 			run.heat_to_water += given * towall / (towall + tometal);
 			run.heat_to_superheater += given * tometal / (towall + tometal);

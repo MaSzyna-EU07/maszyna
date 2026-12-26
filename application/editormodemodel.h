@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 // and the lines; editormodemodelturnout.cpp, the turnouts; editormodemodeledit.cpp, the grade line, the curves and the parallel track.
 
 #include "application/editormode.h"
+#include "editor/project/projectPackages.hpp"
 #include "editor/project/projectSession.hpp"
 #include "editor/project/scenarioIndexCache.hpp"
 
@@ -50,6 +51,7 @@ struct model_question
 struct editor_model
 {
 	project::session session;
+	std::optional<project::document> before_save; // the project before the save under way, taken back where it fails
 	bool tried{false}; // the setting taken for the scenery opened, the project opened if it's on, or failed to
 	// the setting as it was when the scenery was opened, kept for the session: turned on later, an edit made the old way before was
 	// written back as the file had it; turned off before a save, the scenery was saved without its project. A change of it takes
@@ -57,7 +59,7 @@ struct editor_model
 	bool on{false};
 	std::string error;
 	std::unordered_map<scene::basic_node const *, editor_mode::managed_track> tracks;
-	project::index_cache index;
+	project::index_cache index{[](std::filesystem::path const &Folder, std::string const &Map) { return project::index_scenarios(Folder, Map, project::scenarios_of_packages()); }};
 	std::filesystem::path store; // the file the index is kept in between the sessions, none for the self-tests
 	model_question question;
 	// the line the route design is open on, its vertices as the model has them

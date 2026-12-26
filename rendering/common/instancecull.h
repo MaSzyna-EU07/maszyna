@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -17,9 +18,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "gl/ubo.h"
+#include "rendering/frustum.h"
 #include "scene/scene.h"
 
-class cFrustum;
 class TAnimModel;
 
 namespace gfx
@@ -66,7 +67,9 @@ class instance_cull
 		float drawrange{0.f}; // squared draw range
 		float zoom{1.f};
 		bool lightpoints{false}; // instances of models with light points are kept however small in the view (scene_walk::Keeps_Light_Points())
+		float castersize{0.f}; // a shadow pass leaves out the instances of a smaller radius (scene_walk::Shadow_Caster_Radius())
 		bool drawing{false}; // the instances are drawn from the result (Global.gfx_gpucull 1), not compared
+		bool lodfade{false}; // the trees of TreeGenX cross fade their levels of detail (treegenx.lodfade, the colour pass)
 	};
 	// a group of instances (model and skins) of the pass, for the renderer to make the draw commands of
 	struct draw_group
@@ -79,6 +82,9 @@ class instance_cull
 		std::uint32_t entryfirst;
 		float distancemin; // squared distances (scaled as the culling does) the instances of the group can be at
 		float distancemax;
+		// a tree crossfading its levels (pass_setup::lodfade): its entries from entryfirst + lodcount + 1 on are those of the
+		// instances drawn again by the level starting at the bound of their band (gl::instance_cull_group::lodfade)
+		bool lodfade;
 	};
 	// copies of the commands in the command buffer
 	enum class command_set : std::uint32_t
@@ -199,7 +205,7 @@ class instance_cull
 	// sends records to their place in the record buffer
 	virtual void send_records(std::uint32_t const First, scene::basic_cell::instance_record const *Records, std::uint32_t const Count) = 0;
 	// the buffer is started over without growing: the records go to the places of the buffer from its start again
-	virtual void restart_records() {}
+	virtual void restart_records() { /* nothing to do where the records sent before stay in place */ }
 	// the counters of the pass (INSTANCE_COUNTER_HEADER + READBACK_ENTRIES words) go back to the cpu, and the oldest of them which
 	// arrived: false when none did
 	virtual void push_counts() = 0;
@@ -208,7 +214,9 @@ class instance_cull
 	// the start of the dispatch of the first phase: false when there's nothing to cull
 	bool dispatch_begin();
 	// planes of the frustum of the pass moved to its camera, in double precision: the cpu tests world coordinates
-	void frustum_planes(glm::vec4 (&Planes)[6]) const;
+	void frustum_planes(std::array<glm::vec4, 6> &Planes) const;
+	// the sides of the frustum (cFrustum::sides()) the same way, the ones it hasn't left as planes which leave nothing out
+	void frustum_sides(std::array<glm::vec4, cFrustum::max_sides> &Sides) const;
 	// the end of the dispatch of the first phase
 	void dispatch_end();
 	// the buckets of the pass placed again where the record buffer was started over by another pass since they were placed, and the
@@ -221,6 +229,27 @@ class instance_cull
 		m_records = Shared.m_records;
 	}
 
+	// what the backends send of the pass being dispatched
+	pass_setup const &setup() const { return m_setup; }
+	std::vector<gl::instance_cull_job> const &jobs() const { return m_joblist; }
+	std::vector<gl::instance_cull_group> const &groups() const { return m_grouplist; }
+	std::uint32_t candidates() const { return m_candidates; }
+	std::uint32_t outputs() const { return m_outputs; }
+	std::uint32_t entries() const { return m_entries; }
+	// the dispatch tests occlusion, in two phases or in one
+	bool occlusion() const { return m_occlusion; }
+	void set_phases(bool const Occlusion, bool const Twophase)
+	{
+		m_occlusion = Occlusion;
+		m_twophase = Twophase;
+	}
+	// the commands filled in for the pass
+	std::uint32_t command_count() const { return m_commandcount; }
+	void set_command_count(std::uint32_t const Count) { m_commandcount = Count; }
+	// the counts of the cpu of a frame, waiting for those of the gpu
+	void keep_counts(unsigned int const Frame, std::vector<std::uint32_t> const &Counts, std::uint64_t const Total) { m_cpupasses.emplace_back(Frame, Counts, Total); }
+
+  private:
 	struct group_data
 	{
 		std::uint32_t index;
@@ -228,6 +257,7 @@ class instance_cull
 		std::uint32_t entrycount;
 		float distancemin;
 		float distancemax;
+		bool lodfade;
 	};
 	// counts of the cpu of a pass, waiting for those of the gpu
 	struct cpu_pass
@@ -256,7 +286,7 @@ class instance_cull
 	// finds a place for the records of a bucket in the record buffer and sends them
 	void place(scene::basic_cell::instance_bucket const &Bucket);
 
-	std::shared_ptr<record_state> m_records;
+	std::shared_ptr<record_state> m_records{std::make_shared<record_state>()};
 
 	bool m_inpass{false};
 	bool m_ran{false};
@@ -269,6 +299,8 @@ class instance_cull
 	group_map m_groupmap;
 	group_map m_sleepergroupmap; // groups of the sleepers
 	std::uint32_t m_candidates{0};
+	// the matrices the culling can write at most: a candidate once, a tree crossfading its levels twice
+	std::uint32_t m_outputs{0};
 	std::uint32_t m_entries{0};
 	// tracks with sleepers and their sleepers queued in the pass, and in the last pass, for the panel
 	std::uint32_t m_sleepertracks{0};

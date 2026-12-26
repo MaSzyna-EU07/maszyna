@@ -11,10 +11,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationsnapshot.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
 class TDynamicObject;
+class TTrain;
 class TTrack;
 class basic_event;
 namespace bufferstop {
@@ -54,15 +56,44 @@ std::string save_now();
 // the snapshots asked for on the command line (parse_command_line()): one to load when the simulation starts, and the
 // ones to write when its time comes
 void request(command_line const &Requests);
+// has a saved game loaded from the launcher, the way --load-snapshot does it: its scenario with its trainsets, its seed and its
+// vehicle go to the settings, and the scenario is to load next. returns: false if it can't be, which errors.txt has the reasons of
+bool request_saved_game(std::string const &File);
+// called when the launcher is back, as the scenario of the saved game couldn't be loaded: another one doesn't get its state nor its trainsets
+void forget_saved_game();
+// whether the saved game asked for with request_saved_game() wasn't put over its scenery, which isn't what it was: the simulation
+// stands at the start of the scenario, paused until the player says what to do (refusal_answered())
+bool saved_game_refused();
+void refusal_answered();
+// has the scenario of the snapshot to be loaded, if there's one and it keeps it, load with the trainsets it was taken with. Named: the
+// file given on the command line stays, and the trainsets are put back only if it's the same scenario, not changed since; otherwise the
+// scenario is the one of the snapshot, whatever became of its file (put_back_scenario())
+void put_back_requested_scenario(bool Named);
 // the seed the snapshot to be loaded was taken with, if there's one to load and it tells: the scenery loads the same
 // way again only with the seed it was loaded with then
 std::optional<std::uint32_t> requested_seed();
 // the vehicle the player was in when the snapshot to be loaded was taken, if it tells
 std::string requested_player_vehicle();
+// whether the snapshot to be loaded was taken in a session which loaded the logic of the scenery whole, so this one has to as well
+// (world.regions): its header names no regions. false when there's no snapshot to load
+bool requested_whole_logic();
+// the groups of regions of the logic the session the snapshot to be loaded was taken in loaded after its start, in the order it
+// loaded them (world.regions, region_groups_text()); none when there's no snapshot to load or it was taken in a session loaded whole
+std::vector<std::vector<std::uint64_t>> requested_region_groups();
 // called when the simulation is about to start: loads the snapshot asked for
 void start();
+// called when the cab of a vehicle the player enters was made: the first one of the vehicle they were in when the snapshot loaded was
+// taken gets its lights and its radio as they were. they enter it in the first frame, after the snapshot is put over the scenery
+void cab_made(TTrain &Cab);
 // called at the end of each frame of the simulation: writes the snapshots due
 void update();
+// with physics.fixedstep: while held, update() writes nothing, for the frames of the simulation of a drawn frame but its end
+void hold(bool On);
+// with physics.fixedstep: the time of the drawn frames not yet run in frames of the simulation at the end of the drawn frame just
+// run, which the snapshots taken now keep (frame_leftover())
+void frame_leftover_now(double Leftover);
+// the leftover the snapshot loaded at the start kept, once, for the first drawn frame after it; none without one
+std::optional<double> take_loaded_frame_leftover();
 
 // names of the things of the scenery, as the entries of a snapshot give them (reference())
 std::string track_reference(TTrack const *Track);

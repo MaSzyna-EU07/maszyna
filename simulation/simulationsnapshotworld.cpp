@@ -15,6 +15,11 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotcab.h"
+#include "simulation/simulationsnapshotlist.h"
+#include "simulation/simulationsnapshotmodel.h"
+#include "simulation/simulationsnapshotscenario.h"
+#include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
@@ -24,16 +29,22 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/dynamic/flankzones.h"
+#include "vehicle/Train.h"
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "simulation/signals.h"
 #include "world/Track.h"
+#include "world/Traction.h"
 #include "world/TractionPower.h"
+#include "rendering/renderer.h"
 
 #include <algorithm>
+#include <charconv>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <span>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -54,6 +65,19 @@ constexpr double big_velocity{1e6};
 // the most events sharing a name a snapshot looks among, the most seconds an event waits in the queue
 constexpr int most_siblings{100000};
 constexpr double longest_wait{1e9};
+
+// with physics.fixedstep: the frames of the simulation and the drawn frames, for the snapshots (hold(), frame_leftover_now())
+struct frames {
+	bool held{false}; // between the frames of the simulation of one drawn frame
+	double leftover{0.0}; // at the end of the drawn frame just run
+	std::optional<double> loaded; // of the snapshot loaded at the start, not yet taken by the first drawn frame
+};
+
+frames &framing()
+{
+	static frames instance;
+	return instance;
+}
 
 // the place of each thing of a table, to name the ones without a name of their own
 template <typename Item_> class table_index {
@@ -100,6 +124,18 @@ template <typename Table_, typename Item_> std::string reference_in(Table_ const
 	return reference(Item->name(), place, Table.find(Item->name()) == Item);
 }
 
+// as reference_in(), with the place the thing has among all of its table in the order they came in (table_births): its place in the
+// table while nothing is let go of (world.regions), which is how a session putting the snapshot over its scenery has it then
+template <typename Table_, typename Item_> std::string born_reference_in(Table_ const &Table, table_index<Item_> &Index, Item_ const *Item)
+{
+	if (Item == nullptr)
+		return {};
+	auto const place{Index.of(Table.sequence(), Item)};
+	if (place >= Table.sequence().size())
+		return {};
+	return reference(Item->name(), static_cast<std::size_t>(Table.birth(place) - 1), Table.find(Item->name()) == Item);
+}
+
 table_index<TTrack> &track_index()
 {
 	static table_index<TTrack> index;
@@ -124,6 +160,12 @@ table_index<TAnimModel> &model_index()
 	return index;
 }
 
+table_index<TTraction> &traction_index()
+{
+	static table_index<TTraction> index;
+	return index;
+}
+
 // a track the simulation made on the run, where a track of the scenery ends: the loop a road vehicle turns back on,
 // the track a train runs off the rails along (TTrack::NullCreate())
 bool made_on_the_run(TTrack const &Track)
@@ -131,9 +173,53 @@ bool made_on_the_run(TTrack const &Track)
 	return (Track.iCategoryFlag & 0x80) != 0;
 }
 
+// what a scenery loaded by regions (world.regions) is made of: the things of its tables counted with those of the regions let go of,
+// and their names with their births summed (region_release::region_tally), so that a session which has those regions loaded, as one
+// putting the snapshot over its scenery has, comes out the same
+void capture_region_fingerprint(record &Header)
+{
+	region_release::region_tally tally;
+	auto const &tracks{Paths.sequence()};
+	for (std::size_t index{0}; index < tracks.size(); ++index)
+	{
+		if (tracks[index] != nullptr)
+			tally.add_track(*tracks[index], Paths.birth(index));
+	}
+	auto const &cells{Memory.sequence()};
+	for (std::size_t index{0}; index < cells.size(); ++index)
+	{
+		if (cells[index] != nullptr)
+			tally.add_cell(*cells[index], Memory.birth(index));
+	}
+	auto const &events{Events.sequence()};
+	for (std::size_t index{0}; index < events.size(); ++index)
+	{
+		if (events[index] != nullptr)
+			tally.add_event(*events[index], Events.birth(index));
+	}
+	tally.launchers = static_cast<std::uint64_t>(std::ranges::count_if(Events.launchers(), [](TEventLauncher const *Launcher) { return Launcher != nullptr; }));
+	for (auto const &[region, released] : State.released_regions())
+		tally.add(released.tally);
+	name_hash vehicles;
+	for (auto const *vehicle : Vehicles.sequence())
+		vehicles.add(vehicle != nullptr ? vehicle->name() : std::string{});
+	Header.set("tracks", tally.tracks);
+	Header.set("switches", tally.switches);
+	Header.set("memcells", tally.cells);
+	Header.set("events", tally.events);
+	Header.set("launchers", tally.launchers);
+	Header.set("vehicles", Vehicles.sequence().size());
+	Header.set("names", std::format("{:016x}", vehicles.value() ^ tally.names));
+}
+
 // what the scenery is made of, by which a snapshot tells whether it's put over the scenery it was taken in
 void capture_fingerprint(record &Header)
 {
+	if (State.late_regions().has_value())
+	{
+		capture_region_fingerprint(Header);
+		return;
+	}
 	name_hash names;
 	auto switches{0};
 	auto tracks{0};
@@ -168,7 +254,11 @@ void capture_header(document &Document)
 	header.set("scenery", Global.SceneryFile);
 	header.set("seed", Global.random_seed);
 	header.set("timer", Timer::GetTime());
+	set_frame_leftover(header, framing().leftover);
 	capture_fingerprint(header);
+	// with world.regions: the regions loaded after the start, which a session putting the snapshot over its scenery loads first
+	if (auto const &late{State.late_regions()}; late.has_value())
+		header.set("regions", region_groups_text(*late));
 }
 
 void capture_time(document &Document)
@@ -217,6 +307,18 @@ void capture_weather(document &Document)
 	for (auto const value : Environment.wind_state())
 		wind.emplace_back(value);
 	entry.set("wind", numbers_text(wind));
+
+	auto const &weather{Environment.weather()};
+	auto const now{weather.state()};
+	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != global_settings::weather_mode::scenery, Global.physics_weather.enabled)};
+	if (sky)
+		set_sky(Document.add("weatherstate", "sky"), now.sky);
+	if (snow)
+		set_snow(Document.add("weatherstate", "snow"), now.snow);
+	if (rails)
+		set_rails(Document.add("weatherstate", "rails"), now.rails);
+	if (ice)
+		set_ice(Document.add("weatherstate", "ice"), now.ice);
 }
 
 void apply_weather(record const &Entry)
@@ -238,6 +340,55 @@ void apply_weather(record const &Entry)
 		else
 			Entry.refuse("wind", "a number of it isn't finite");
 	}
+}
+
+bool apply_weather_state(record const &Entry)
+{
+	auto &weather{Environment.weather()};
+	// the snow and the rails go by the wind of the frame before
+	auto const wind{Environment.wind_state()};
+	weather.surface_wind({wind[5], wind[7]});
+	if (Entry.name == "sky")
+	{
+		weather.restore(read_sky(Entry));
+		// what falls may be of the description
+		Environment.compute_weather();
+	}
+	else if (Entry.name == "snow")
+		weather.snow().state(read_snow(Entry));
+	else if (Entry.name == "rails")
+		weather.rails().state() = read_rails(Entry).value_or(weather.rails().state());
+	else if (Entry.name == "ice")
+	{
+		if (auto const ice{read_ice(Entry)}; ice.has_value())
+			weather.restore(*ice);
+	}
+	else
+		return false;
+	return true;
+}
+
+// what the vehicles left on the tracks, only with physics.snow and physics.weather
+void capture_passages(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{}))
+			continue;
+		set_passages(Document.add("trackweather", track_reference(track)), track->snow_passages(), track->wheel_passages());
+	}
+}
+
+bool apply_passages(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	if (track == nullptr)
+		return false;
+	if (auto const snow{read_track_snow(Entry)}; snow.has_value())
+		track->snow_passages(*snow);
+	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
+		track->wheel_passages(*wheels);
+	return true;
 }
 
 // the sources of the traction power: the voltage an event may have set, the load of the step before, the fuses
@@ -312,7 +463,7 @@ void capture_memcells(document &Document)
 		auto const *cell{cells[index]};
 		if (cell == nullptr || cell->name().starts_with(scripting_cells))
 			continue;
-		auto &entry{Document.add("memcell", reference(cell->name(), index, Memory.find(cell->name()) == cell))};
+		auto &entry{Document.add("memcell", reference(cell->name(), static_cast<std::size_t>(Memory.birth(index) - 1), Memory.find(cell->name()) == cell))};
 		entry.set("text", cell->Text()).set("value1", cell->Value1()).set("value2", cell->Value2());
 		if (false == cell->StopCommand())
 		{
@@ -334,11 +485,69 @@ bool apply_memcell(record const &Entry)
 	return true;
 }
 
+// what is asked of each signal of the scenery (simulation/signals.h); what it shows follows from it
+void capture_signals(document &Document)
+{
+	for (auto const name : Signals.Names())
+	{
+		auto const &state{*Signals.Find(name)};
+		auto const &asked{state.asked};
+		auto &entry{Document.add("signal", name)};
+		entry.set("intent", static_cast<int>(asked.intent.kind));
+		if (asked.intent.speed.kmh.has_value())
+			entry.set("speed", *asked.intent.speed.kmh);
+		if (asked.intent.leftTrack)
+			entry.set("lefttrack", true);
+		if (asked.intent.absolute)
+			entry.set("absolute", true);
+		if (asked.intent.hump.has_value())
+			entry.set("hump", static_cast<int>(*asked.intent.hump));
+		if (asked.aspect.has_value())
+			entry.set("aspect", asked.aspect->name);
+		if (asked.shuntingSpeed.has_value())
+			entry.set("shunting", *asked.shuntingSpeed);
+		if (asked.dark)
+			entry.set("dark", true);
+		if (false == asked.lights.empty())
+			entry.set("lights", numbers_text(std::vector<double>(asked.lights.begin(), asked.lights.end())));
+		if (state.substituteUntil.has_value())
+			entry.set("substitute", *state.substituteUntil - Timer::GetTime());
+	}
+}
+
+bool apply_signal(record const &Entry)
+{
+	auto constexpr fastest{1000};
+	signalling::SignalRequest asked;
+	if (auto kind{0}; Entry.get("intent", kind, 0, static_cast<int>(signalling::IntentKind::shunting)))
+		asked.intent.kind = static_cast<signalling::IntentKind>(kind);
+	if (auto speed{0}; Entry.get("speed", speed, 0, fastest))
+		asked.intent.speed = signalling::SpeedLimit::Of(speed);
+	asked.intent.leftTrack = Entry.value("lefttrack", false);
+	asked.intent.absolute = Entry.value("absolute", false);
+	if (auto hump{0}; Entry.get("hump", hump, 0, static_cast<int>(signalling::Hump::closeUp)))
+		asked.intent.hump = static_cast<signalling::Hump>(hump);
+	if (Entry.has("aspect"))
+	{
+		asked.aspect = signalling::Aspect{Entry.text("aspect")};
+		asked.aspect->leftTrack = asked.intent.leftTrack;
+	}
+	if (auto speed{0}; Entry.get("shunting", speed, 0, fastest))
+		asked.shuntingSpeed = speed;
+	asked.dark = Entry.value("dark", false);
+	for (auto const light : text_numbers(Entry.text("lights")))
+		asked.lights.push_back(whole_number(light, -1, 100).value_or(0));
+	std::optional<double> until;
+	if (auto left{0.0}; Entry.get("substitute", left, -longest_wait, longest_wait))
+		until = Timer::GetTime() + left;
+	return Signals.Restore(Entry.name, asked, until);
+}
+
 void capture_tracks(document &Document)
 {
 	// what an event can change of a track: bit 0x100 of iAction marks the damage, 0x200 the speed limit
 	constexpr int changedbyevents{0x100 | 0x200};
-	for (auto *track : Paths.sequence())
+	for (auto const *track : Paths.sequence())
 	{
 		if (track == nullptr || track->eType != tt_Switch)
 			continue;
@@ -532,13 +741,15 @@ void capture_launchers(document &Document)
 		if (launcher != nullptr)
 			++named[launcher->name()];
 	}
+	auto const places{Events.launcher_places()};
 	for (std::size_t index{0}; index < launchers.size(); ++index)
 	{
 		auto const *launcher{launchers[index]};
 		// a launcher which hasn't counted any time yet is as the scenery makes it
 		if (launcher == nullptr || launcher->timer() == 0.0)
 			continue;
-		Document.add("launcher", reference(launcher->name(), index, named[launcher->name()] == 1 && launcher->name() != "none")).set("timer", launcher->timer());
+		Document.add("launcher", reference(launcher->name(), places[index], named[launcher->name()] == 1 && launcher->name() != "none"))
+		    .set("timer", launcher->timer());
 	}
 }
 
@@ -578,7 +789,7 @@ void capture_lights(document &Document)
 {
 	for (auto *model : switched_models())
 	{
-		auto const name{reference_in(Instances, model_index(), static_cast<TAnimModel const *>(model))};
+		auto const name{born_reference_in(Instances, model_index(), static_cast<TAnimModel const *>(model))};
 		if (name.empty())
 			continue;
 		record entry{"model", name};
@@ -605,6 +816,138 @@ bool apply_lights(record const &Entry)
 	return true;
 }
 
+// the models of the turntables, which their tracks go by
+std::unordered_set<TAnimModel const *> turntable_models()
+{
+	std::unordered_set<TAnimModel const *> models;
+	for (auto const *track : Paths.sequence())
+	{
+		if (track != nullptr && track->eType == tt_Table && track->SwitchExtension != nullptr && track->SwitchExtension->pModel != nullptr)
+			models.emplace(track->SwitchExtension->pModel);
+	}
+	return models;
+}
+
+// the skins of the model changed by the events, by the names of their materials
+void keep_skins(TAnimModel const &Model, model_state &Kept)
+{
+	for (std::size_t skin{0}; skin < Kept.skins.size(); ++skin)
+	{
+		auto const index{static_cast<int>(skin) + 1};
+		if (false == Model.SkinChanged(index))
+			continue;
+		auto const handle{Model.Material()->replacable_skins[index]};
+		auto const *material{handle != null_handle && GfxRenderer != nullptr ? GfxRenderer->Material(handle) : nullptr};
+		auto name{material != nullptr ? material->GetName() : std::string{}};
+		// one which can't be named can't be put back either
+		if (handle == null_handle || false == name.empty())
+			Kept.skins[skin] = std::move(name);
+	}
+}
+
+// the parts of the model which aren't at rest, or are on their way
+void keep_parts(TAnimModel const &Model, model_state &Kept)
+{
+	for (auto const &part : Model.Animations())
+	{
+		if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
+			Kept.parts.emplace_back(part->NameGet(), part->Motion());
+	}
+}
+
+// the models whose parts the events of the scenery animate or whose skins they change (barriers, semaphores), as they are now. a part
+// at rest is as the scenery makes it. a turntable isn't among them: its track is connected by its angle, and isn't kept
+void capture_models(document &Document)
+{
+	auto const turntables{turntable_models()};
+	for (auto const *model : Instances.sequence())
+	{
+		if (model == nullptr)
+			continue;
+		model_state state;
+		if (false == turntables.contains(model))
+			keep_parts(*model, state);
+		keep_skins(*model, state);
+		if (state.empty())
+			continue;
+		if (auto const name{born_reference_in(Instances, model_index(), model)}; false == name.empty())
+			set_model_state(Document.add("modelstate", name), state);
+	}
+}
+
+bool apply_model(record const &Entry)
+{
+	auto *model{find_in(Instances, Entry.name)};
+	if (model == nullptr)
+		return false;
+	auto const state{read_model_state(Entry)};
+	for (auto const &part : state.parts)
+	{
+		if (auto const target{model->GetContainer(part.name)}; target != nullptr)
+			target->Motion(part.motion);
+		else
+			Entry.refuse(part.name, "the model has no such part");
+	}
+	for (std::size_t skin{0}; skin < state.skins.size(); ++skin)
+	{
+		auto const &name{state.skins[skin]};
+		if (false == name.has_value())
+			continue;
+		auto const material{name->empty() || GfxRenderer == nullptr ? null_handle : GfxRenderer->Fetch_Material(*name)};
+		if (material == null_handle && false == name->empty())
+			Entry.refuse(std::format("skin{}", skin + 1), "there's no such material");
+		else
+			model->SkinSet(static_cast<int>(skin) + 1, material);
+	}
+	return true;
+}
+
+// what kind of thing of the scenery an event of visibility hides, and its reference: an empty one for anything else
+std::pair<std::string_view, std::string> hideable_reference(scene::basic_node const *Node)
+{
+	if (auto const *model{dynamic_cast<TAnimModel const *>(Node)}; model != nullptr)
+		return {"model", born_reference_in(Instances, model_index(), model)};
+	if (auto const *track{dynamic_cast<TTrack const *>(Node)}; track != nullptr)
+		return {"track", track_reference(track)};
+	if (auto const *wire{dynamic_cast<TTraction const *>(Node)}; wire != nullptr)
+		return {"traction", born_reference_in(Traction, traction_index(), wire)};
+	return {};
+}
+
+// the models, tracks and wires the events of the scenery hid or showed. one hidden with its layer by the editor isn't among them
+void capture_visibility(document &Document)
+{
+	std::unordered_set<scene::basic_node const *> seen;
+	for (auto const *scenery_event : Events.sequence())
+	{
+		if (dynamic_cast<visible_event const *>(scenery_event) == nullptr)
+			continue;
+		for (auto const *node : scenery_event->target_nodes())
+		{
+			if ((node->visible() && false == node->m_shownbyevent) || node->m_layerhidden || false == seen.emplace(node).second)
+				continue;
+			if (auto const [kind, name]{hideable_reference(node)}; false == name.empty())
+				Document.add("visibility", name).set("kind", kind).set("visible", node->visible());
+		}
+	}
+}
+
+bool apply_visibility(record const &Entry)
+{
+	scene::basic_node *node{nullptr};
+	if (auto const kind{Entry.text("kind")}; kind == "model")
+		node = find_in(Instances, Entry.name);
+	else if (kind == "track")
+		node = find_track(Entry.name);
+	else if (kind == "traction")
+		node = find_in(Traction, Entry.name);
+	if (node == nullptr)
+		return false;
+	node->visible(Entry.value("visible", 0) != 0);
+	node->m_shownbyevent = node->visible();
+	return true;
+}
+
 // the flank contacts going on (vehicle/dynamic/flankzones.h), by the first vehicle of each pair, the one earlier in the table
 std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_contacts()
 {
@@ -614,8 +957,8 @@ std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_con
 		return result;
 	for (auto const &[pair, contact] : state->contacts)
 	{
-		result[pair.first].push_back(
-		    {vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2});
+		result[pair.first].emplace_back(
+		    vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2);
 	}
 	return result;
 }
@@ -895,24 +1238,29 @@ vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
 // the flank contacts going on when the snapshot was taken, after the vehicles are in place: the pairs in them aren't told of
 // as meeting anew, and the climbing of their wheels goes on. a contact of a vehicle Left as the scenery made it, or of one
 // the scenery hasn't, is dropped: their bodies aren't where the snapshot has them
-void apply_flank_contacts(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+using saved_contacts = std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>>;
+
+// a contact as it was when the snapshot was taken. inorder: the vehicle of the entry comes first in the table; the names are left empty
+void restore_contact(flank_zones::contact &contact, flank_contact const &kept, bool const inorder)
 {
-	std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>> saved;
-	for (auto const *entry : Document.of("vehicle"))
-	{
-		if (auto contacts{read_flank_contacts(*entry)}; false == contacts.empty())
-			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
-	}
-	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
-	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
-		return;
+	contact = {};
+	contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
+	contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+	contact.depth = kept.depth;
+	contact.force = kept.force;
+	contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
+	contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
+}
+
+// puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
+int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
+{
 	auto &contacts{Vehicles.flank_state().contacts};
-	contacts.clear();
 	std::unordered_map<TDynamicObject const *, std::size_t> places;
 	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
 		places.emplace(Vehicles.sequence()[place], place);
 	auto dropped{0};
-	for (auto const &[vehicle, list] : saved)
+	for (auto const &[vehicle, list] : Saved)
 	{
 		for (auto const &kept : list)
 		{
@@ -927,16 +1275,27 @@ void apply_flank_contacts(document const &Document, vehicle_set const &Left, app
 			auto *first{inorder ? vehicle : other};
 			auto *second{inorder ? other : vehicle};
 			auto &contact{contacts[{first, second}]};
-			contact = {};
-			contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
-			contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+			restore_contact(contact, kept, inorder);
 			contact.names = std::format("{} and {}", first->physics->Name, second->physics->Name);
-			contact.depth = kept.depth;
-			contact.force = kept.force;
-			contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
-			contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
 		}
 	}
+	return dropped;
+}
+
+void apply_flank_contacts(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+{
+	saved_contacts saved;
+	for (auto const *entry : Document.of("vehicle"))
+	{
+		if (auto contacts{read_flank_contacts(*entry)}; false == contacts.empty())
+			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
+	}
+	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
+	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
+		return;
+	auto &contacts{Vehicles.flank_state().contacts};
+	contacts.clear();
+	auto const dropped{restore_flank_contacts(saved, Left)};
 	if (false == contacts.empty())
 		Summary.remarks.emplace_back(std::format("flank contacts: {} going on", contacts.size()));
 	if (dropped != 0)
@@ -1064,7 +1423,8 @@ std::vector<TIsolated *> apply_isolated(document const &Document, section_counts
 	if (false == moved.empty())
 		Summary.notes.emplace_back(std::format("{} isolated sections count the axles of vehicles left where the scenery put them instead of where the snapshot has them; the first one {}",
 		                                       moved.size(), moved.front()->asName));
-	// not a fault as such: the vehicles a consist leaves behind as it goes through a portal stay counted where they were
+	// not a fault as such: in a snapshot of an older build the vehicles a consist left behind as it went through a portal
+	// are still counted where they were, and so are the cars of a road spawn point which wait off the road, on its lane
 	if (differing != 0)
 		Summary.remarks.emplace_back(std::format("{} isolated sections counted other axles with the vehicles placed than the snapshot has, set to its counts; the first one {}",
 		                                       differing, example));
@@ -1073,7 +1433,7 @@ std::vector<TIsolated *> apply_isolated(document const &Document, section_counts
 
 // the cells of the sections whose counts the left vehicles changed say whether they're taken by the count, not by the
 // snapshot: as TIsolated::Modify() writes them, the lowest bits of the second value
-void apply_isolated_cells(std::vector<TIsolated *> const &Sections)
+void apply_isolated_cells(std::span<TIsolated *const> const Sections)
 {
 	for (auto const *section : Sections)
 	{
@@ -1108,17 +1468,11 @@ TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicOb
 }
 
 // the drivers of the snapshot, in the vehicles it has them in. the vehicles Left keep the drivers the scenery gave them
-void apply_drivers(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+// the drivers of the snapshot, one by one, in the vehicles Taken; returns the number of those which had no vehicle or no driver to become
+int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken)
 {
-	auto const entries{Document.of("driver")};
-	if (entries.empty())
-		return;
-	// the vehicles the snapshot has drivers in
-	std::unordered_set<TDynamicObject const *> taken;
-	for (auto const *entry : entries)
-		taken.emplace(find_vehicle(entry->name));
 	auto missing{0};
-	for (auto const *entry : entries)
+	for (auto const *entry : Entries)
 	{
 		auto *vehicle{find_vehicle(entry->name)};
 		if (Left.contains(vehicle))
@@ -1134,7 +1488,7 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 		}
 		if (vehicle->Mechanik == nullptr)
 		{
-			if (auto *spare{spare_driver(vehicle, taken)}; spare != nullptr)
+			if (auto *spare{spare_driver(vehicle, Taken)}; spare != nullptr)
 				spare->MoveTo(vehicle);
 		}
 		if (vehicle->Mechanik == nullptr)
@@ -1146,16 +1500,19 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 		vehicle->Mechanik->snapshot_load(*entry, [&Left](TDynamicObject const *Vehicle) { return Left.contains(Vehicle); });
 		++Summary.entries;
 	}
-	if (missing != 0)
-		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
-	// the drivers of the scenery the snapshot has no word of, in vehicles it does know, were gone when it was taken
+	return missing;
+}
+
+// the drivers of the scenery the snapshot has no word of, in vehicles it does know, were gone when it was taken
+std::unordered_set<TController const *> delete_forgotten_drivers(document const &Document, vehicle_set const &Left, std::unordered_set<TDynamicObject const *> const &Taken)
+{
 	std::unordered_set<TDynamicObject const *> known;
 	for (auto const *entry : Document.of("vehicle"))
 		known.emplace(find_vehicle(entry->name));
 	std::unordered_set<TController const *> deleted;
 	for (auto *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr || vehicle->Mechanik == nullptr || taken.contains(vehicle) || false == known.contains(vehicle) || Left.contains(vehicle))
+		if (vehicle == nullptr || vehicle->Mechanik == nullptr || Taken.contains(vehicle) || false == known.contains(vehicle) || Left.contains(vehicle))
 			continue;
 		if (vehicle->Mechanik->AIControllFlag())
 		{
@@ -1163,6 +1520,21 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 			SafeDelete(vehicle->Mechanik);
 		}
 	}
+	return deleted;
+}
+
+void apply_drivers(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+{
+	auto const entries{Document.of("driver")};
+	if (entries.empty())
+		return;
+	// the vehicles the snapshot has drivers in
+	std::unordered_set<TDynamicObject const *> taken;
+	for (auto const *entry : entries)
+		taken.emplace(find_vehicle(entry->name));
+	if (auto const missing{load_driver_entries(entries, Left, Summary, taken)}; missing != 0)
+		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
+	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew
 	// (apply_owners()), but no vehicle is left pointing at a driver who's no more
 	for (auto *vehicle : Vehicles.sequence())
@@ -1201,20 +1573,117 @@ void capture_player(document &Document)
 	auto const *vehicle{Train->Dynamic()};
 	// by its name, which is what the simulator is started in a vehicle with. the cab the player is in is the one the
 	// vehicle has occupied, which its entry keeps (caboccupied); a file written before has it here too, as cab, unread
-	Document.add("player", vehicle->name());
+	set_cab(Document.add("player", vehicle->name()), Train->CabState());
+}
+
+// the player of the snapshot loaded, until the cab of their vehicle is made (cab_made())
+std::optional<record> &awaited_player()
+{
+	static std::optional<record> instance;
+	return instance;
+}
+
+// with world.regions: the regions let go of, each with what it keeps of its objects and the launches of its events kept until it loads
+// again ("released"), and the regions not loaded yet with the launches kept for them ("deferred"). a session putting the snapshot over
+// its scenery has the regions let go of loaded, and lets go of them again (apply_regions())
+void capture_regions(document &Document)
+{
+	auto const &launches{Events.deferred_launches()};
+	auto const add_launches = [&launches](record &Entry, std::uint64_t const LogicRegion) {
+		auto const lookup{launches.find(LogicRegion)};
+		auto const count{lookup != launches.end() ? lookup->second.size() : 0};
+		Entry.set("launches", count);
+		for (std::size_t index{0}; index < count; ++index)
+		{
+			Entry.set(std::format("launch{}", index), lookup->second[index].first);
+			Entry.set(std::format("launch{}owner", index), lookup->second[index].second);
+		}
+	};
+	auto const skinname = [](int const Handle) {
+		auto const *material{Handle != null_handle && GfxRenderer != nullptr ? GfxRenderer->Material(Handle) : nullptr};
+		return material != nullptr ? material->GetName() : std::string{};
+	};
+	auto const &released{State.released_regions()};
+	for (auto const &[region, kept] : released)
+	{
+		auto &entry{Document.add("released", std::format("{:x}", region))};
+		write_region_state(entry, kept.state, skinname);
+		add_launches(entry, region);
+	}
+	for (auto const &[region, list] : launches)
+	{
+		if (false == released.contains(region) && false == list.empty())
+			add_launches(Document.add("deferred", std::format("{:x}", region)), region);
+	}
+}
+
+// the region of an entry of capture_regions(), by its name
+std::optional<std::uint64_t> entry_region(record const &Entry)
+{
+	std::uint64_t region{0};
+	auto const *first{Entry.name.data()};
+	auto const *last{first + Entry.name.size()};
+	if (auto const [end, error]{std::from_chars(first, last, region, 16)}; error != std::errc{} || end != last || region == 0)
+		return std::nullopt;
+	return region;
+}
+
+// the launches kept for the region of the entry, as capture_regions() wrote them
+bool apply_launches(record const &Entry, std::uint64_t const LogicRegion)
+{
+	auto const count{read_count(Entry, "launches")};
+	if (false == count.has_value())
+		return false;
+	for (std::size_t index{0}; index < *count; ++index)
+		Events.keep_launch(LogicRegion, Entry.text(std::format("launch{}", index)), Entry.text(std::format("launch{}owner", index)));
+	return true;
+}
+
+// puts back the regions let go of and the launches kept for the regions (capture_regions()), once the rest is in place: the queue of
+// events is the snapshot's then, and the vehicles are where they were, so what the regions let go of point at is as it was
+void apply_regions(document const &Document, apply_summary &Summary)
+{
+	Events.clear_deferred_launches();
+	auto const skinhandle = [](std::string const &Name) { return GfxRenderer != nullptr ? GfxRenderer->Fetch_Material(Name) : null_handle; };
+	std::map<std::uint64_t, region_release::region_state> states;
+	for (auto const *entry : Document.of("released"))
+	{
+		auto const region{entry_region(*entry)};
+		auto state{region.has_value() ? read_region_state(*entry, skinhandle) : std::nullopt};
+		if (false == state.has_value() || false == apply_launches(*entry, *region))
+		{
+			++Summary.skipped;
+			continue;
+		}
+		states.try_emplace(*region, std::move(*state));
+		++Summary.entries;
+	}
+	for (auto const *entry : Document.of("deferred"))
+	{
+		if (auto const region{entry_region(*entry)}; region.has_value() && apply_launches(*entry, *region))
+			++Summary.entries;
+		else
+			++Summary.skipped;
+	}
+	State.release_restored(std::move(states));
 }
 
 // tells whether the snapshot was taken in the scenery it's being put over. returns: false if the scenery isn't what it
 // was then, which the snapshot isn't put over unless that's forced
 bool check_scenery(record const &Header, bool const Force, apply_summary &Summary)
 {
-	if (auto const scenery{Header.text("scenery")}; scenery != Global.SceneryFile)
+	if (auto const scenery{Header.text("scenery")}; false == same_scenario(scenery, Global.SceneryFile))
 		Summary.notes.emplace_back(std::format(R"(the snapshot was taken in scenery "{}", this one is "{}")", scenery, Global.SceneryFile));
 	if (auto const seed{Header.value("seed", Global.random_seed)}; seed != Global.random_seed)
 	{
 		Summary.notes.emplace_back(
 		    std::format("the snapshot was taken with random seed {}, the scenery was loaded with {}: what it draws at random while it loads may differ", seed,
 		                Global.random_seed));
+	}
+	if (Header.has("regions") != State.late_regions().has_value())
+	{
+		Summary.notes.emplace_back(std::format("the snapshot was taken in a session which loaded the logic of the scenery {}, this one loaded it {} (world.regions)",
+		                                       Header.has("regions") ? "by regions" : "whole", State.late_regions().has_value() ? "by regions" : "whole"));
 	}
 	record now;
 	capture_fingerprint(now);
@@ -1257,6 +1726,8 @@ struct schedule {
 	command_line requests;
 	std::optional<document> pending; // the one to load, read ahead for its header
 	std::size_t written{0}; // how many of the saves are done
+	bool player{false}; // the one to load was picked by the player in the launcher (request_saved_game())
+	bool refused{false}; // and it wasn't put over its scenery, which the player is to be told
 };
 
 schedule &requested()
@@ -1265,11 +1736,28 @@ schedule &requested()
 	return instance;
 }
 
+// with no vehicle of the player to wait for the simulation is ready as soon as the snapshot is loaded
+void start_ready()
+{
+	// the cells the scripts read the weather and the time from are made by the first, not yet ready, pass.
+	// the run the snapshot comes from made them in its first frame; made here, the numbers their making
+	// draws at random don't count
+	auto const engine{Global.random_engine}; // NOSONAR: a copy of the simulation's reproducible engine, which nothing secure uses
+	State.update_scripting_interface();
+	if (false == Global.test.enabled)
+	{
+		// being ready, the scene is drawn before its first update: it needs the light of the saved time by then
+		Environment.update();
+	}
+	Global.random_engine = engine;
+	is_ready = true;
+}
+
 } // namespace
 
 std::string track_reference(TTrack const *Track)
 {
-	return reference_in(Paths, track_index(), Track);
+	return born_reference_in(Paths, track_index(), Track);
 }
 
 TTrack *find_track(std::string const &Reference)
@@ -1320,10 +1808,16 @@ document capture()
 {
 	document result;
 	capture_header(result);
+	if (auto const &scenario{loaded_scenario()}; false == scenario.text.empty())
+		set_scenario(result, scenario);
 	capture_time(result);
+	// what the list of the saved games reads ends here (read_saved_game())
+	capture_player(result);
 	capture_weather(result);
 	capture_memcells(result);
+	capture_signals(result);
 	capture_tracks(result);
+	capture_passages(result);
 	capture_buffer_stops(result);
 	capture_crossings(result);
 	capture_made_tracks(result);
@@ -1331,10 +1825,14 @@ document capture()
 	capture_events(result);
 	capture_launchers(result);
 	capture_lights(result);
+	capture_models(result);
+	capture_visibility(result);
 	capture_vehicles(result);
 	capture_isolated(result);
 	capture_drivers(result);
-	capture_player(result);
+	// with world.regions: what the regions not loaded keep, for the regions loaded aren't all of the logic
+	if (State.late_regions().has_value())
+		capture_regions(result);
 	// the long one last, out of the way of whoever reads the file
 	capture_random(result);
 	// a file cut short between two entries is told by this
@@ -1364,14 +1862,20 @@ apply_summary apply(document const &Document, bool const Force)
 
 	if (auto timer{0.0}; header->get("timer", timer, 0.0, longest_wait))
 		Timer::set_time(timer);
+	// with physics.fixedstep the first drawn frame runs the frames of the simulation from where the snapshot's run left them;
+	// until then it's the leftover of the simulation, for a snapshot taken right away
+	framing().leftover = frame_leftover(*header);
+	framing().loaded = framing().leftover;
 	apply_each(Document, "time", summary, apply_time);
 	apply_each(Document, "weather", summary, [](record const &Entry) {
 		apply_weather(Entry);
 		return true;
 	});
+	apply_each(Document, "weatherstate", summary, apply_weather_state);
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
 	apply_each(Document, "track", summary, apply_track);
+	apply_each(Document, "trackweather", summary, apply_passages);
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
@@ -1382,12 +1886,18 @@ apply_summary apply(document const &Document, bool const Force)
 	auto const moved{apply_isolated(Document, left_axles(Document, left), summary)};
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
+	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
+	simulation::Particles.snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
+	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
+	apply_each(Document, "signal", summary, apply_signal);
 	apply_each(Document, "memcell", summary, apply_memcell);
 	apply_isolated_cells(moved);
 	auto const launchers{Events.launchers()};
 	apply_each(Document, "launcher", summary, [&launchers](record const &Entry) { return apply_launcher(Entry, launchers); });
 	apply_each(Document, "model", summary, apply_lights);
+	apply_each(Document, "modelstate", summary, apply_model);
+	apply_each(Document, "visibility", summary, apply_visibility);
 
 	Events.suspend(false);
 	// the queue of the scenery just loaded gives way to the saved one
@@ -1396,6 +1906,12 @@ apply_summary apply(document const &Document, bool const Force)
 		Events.clear_queue();
 		apply_each(Document, "event", summary, apply_event);
 	}
+	// with world.regions, a snapshot of a session loaded by regions: the regions it had let go of go again
+	if (header->has("regions") && State.late_regions().has_value())
+		apply_regions(Document, summary);
+	awaited_player().reset();
+	if (auto const players{Document.of("player")}; false == players.empty())
+		awaited_player() = *players.front();
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
 	// the values of the file which weren't taken
@@ -1425,7 +1941,7 @@ std::string save_now()
 		scenery.erase(extension);
 	std::ranges::replace_if(scenery, [](char const Character) { return Character == '/' || Character == '\\' || Character == ':'; }, '_');
 	// the folder eu07.ini names; the game folder may be one the game can't write to
-	auto const folder{Global.snapshot_dir.empty() ? std::string{"snapshots"} : Global.snapshot_dir};
+	auto const folder{saved_games_folder()};
 	std::error_code error;
 	std::filesystem::create_directories(folder, error);
 	// two saves in the same second of the simulation (while it's paused, say) don't write over each other
@@ -1441,6 +1957,7 @@ void request(command_line const &Requests)
 {
 	auto &schedule{requested()};
 	schedule.requests = Requests;
+	schedule.player = false;
 	// the earliest first
 	std::ranges::stable_sort(schedule.requests.saves, {}, &command_line::save_request::time);
 	schedule.written = 0;
@@ -1454,6 +1971,129 @@ document const *accepted_pending()
 {
 	auto const &schedule{requested()};
 	return schedule.pending.has_value() && accepted(*schedule.pending, schedule.requests.force) ? &*schedule.pending : nullptr;
+}
+
+void cab_made(TTrain &Cab)
+{
+	auto &player{awaited_player()};
+	if (false == player.has_value() || Cab.name() != player->name)
+		return;
+	Cab.CabState(read_cab(*player, Cab.CabState()));
+	player.reset();
+	for (auto const &refusal : take_refusals())
+		ErrorLog(std::format("snapshot: {}", refusal));
+}
+
+namespace {
+
+// the pause of the player (command pausetoggle), global_settings::iPause
+constexpr int player_pause{2};
+
+// the settings the scenario of the snapshot is to load with. returns: what went wrong, empty if nothing did
+std::string take_settings(document const &Document)
+{
+	if (auto const scenario{read_scenario(Document)}; scenario.has_value())
+	{
+		if (auto error{put_back_scenario(*scenario)}; false == error.empty())
+			return error;
+	}
+	else
+	{
+		// a snapshot written before it kept the scenario has its name only
+		auto const file{Document.header()->text("scenery")};
+		if (false == ToLower(file).ends_with(".scn") || false == data_path_safe(file))
+			return "it doesn't say which scenario it was taken in";
+		Global.SceneryFile = file;
+		Global.trainset_overrides.clear();
+	}
+	if (std::uint32_t seed{0}; Document.header()->get("seed", seed))
+	{
+		Global.random_seed = seed;
+		Global.random_seed_given = true;
+	}
+	// nothing was drawn for the scenario yet, so it loads with the numbers it had then
+	Global.random_engine.seed(Global.random_seed);
+	auto const players{Document.of("player")};
+	Global.local_start_vehicle = players.empty() ? std::string{"ghostview"} : ToLower(players.front()->name);
+	return {};
+}
+
+} // namespace
+
+bool request_saved_game(std::string const &File)
+{
+	auto &schedule{requested()};
+	auto requests{schedule.requests};
+	requests.load = File;
+	requests.force = false;
+	request(requests);
+	auto problems{schedule.pending->problems};
+	if (auto const *pending{accepted_pending()}; pending != nullptr)
+	{
+		if (auto error{take_settings(*pending)}; false == error.empty())
+			problems.emplace_back(std::move(error));
+	}
+	for (auto &refusal : take_refusals())
+		ErrorLog(std::format("snapshot: {}", refusal));
+	schedule.player = problems.empty();
+	if (schedule.player)
+		return true;
+	for (auto const &problem : problems)
+		ErrorLog(std::format("snapshot: \"{}\": {}", File, problem));
+	schedule.requests.load.clear();
+	schedule.pending.reset();
+	return false;
+}
+
+void forget_saved_game()
+{
+	auto &schedule{requested()};
+	if (false == schedule.player)
+		return;
+	schedule.player = false;
+	schedule.requests.load.clear();
+	schedule.pending.reset();
+	Global.trainset_overrides.clear();
+}
+
+bool saved_game_refused()
+{
+	return requested().refused;
+}
+
+void refusal_answered()
+{
+	requested().refused = false;
+	Global.iPause &= ~player_pause;
+}
+
+void put_back_requested_scenario(bool const Named)
+{
+	auto const *pending{accepted_pending()};
+	auto const scenario{pending != nullptr ? read_scenario(*pending) : std::nullopt};
+	for (auto const &refusal : take_refusals())
+		ErrorLog(std::format("snapshot: {}", refusal));
+	// without a scenery the launcher opens, and nothing would load the snapshot and tell what's wrong with it
+	if (auto const &schedule{requested()}; pending == nullptr && schedule.pending.has_value() && Global.SceneryFile.empty())
+	{
+		for (auto const &problem : schedule.pending->problems)
+			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, problem));
+	}
+	if (false == scenario.has_value())
+		return;
+	if (Named)
+	{
+		// the file asked for is the one which loads
+		auto const file{Global.SceneryFile};
+		scenario_loading();
+		if (false == same_scenario(file, scenario->file) || loaded_scenario().text != scenario->text)
+			return;
+		Global.trainset_overrides.clear();
+		Global.trainset_overrides.insert(scenario->trainsets.begin(), scenario->trainsets.end());
+		return;
+	}
+	if (auto const error{put_back_scenario(*scenario)}; false == error.empty())
+		ErrorLog(std::format("snapshot: the scenario couldn't be put back: {}", error));
 }
 
 std::optional<std::uint32_t> requested_seed()
@@ -1474,6 +2114,28 @@ std::string requested_player_vehicle()
 	return players.empty() ? std::string{} : players.front()->name;
 }
 
+bool requested_whole_logic()
+{
+	auto const *pending{accepted_pending()};
+	auto const *header{pending != nullptr ? pending->header() : nullptr};
+	return header != nullptr && false == header->has("regions");
+}
+
+std::vector<std::vector<std::uint64_t>> requested_region_groups()
+{
+	auto const *pending{accepted_pending()};
+	auto const *header{pending != nullptr ? pending->header() : nullptr};
+	if (header == nullptr || false == header->has("regions"))
+		return {};
+	auto groups{region_groups(header->text("regions"))};
+	if (false == groups.has_value())
+	{
+		ErrorLog(std::format("snapshot: \"{}\": the regions of its header can't be read, the regions it was taken with aren't loaded", requested().requests.load));
+		return {};
+	}
+	return std::move(*groups);
+}
+
 void start()
 {
 	auto &schedule{requested()};
@@ -1485,7 +2147,7 @@ void start()
 		for (auto const &problem : document.problems)
 			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, problem));
 		for (auto const &warning : document.warnings)
-			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, warning));
+			WriteLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, warning));
 		// a damaged file would put back part of the world, and leave the rest as the scenery makes it
 		apply_summary summary;
 		if (accepted(document, schedule.requests.force))
@@ -1497,13 +2159,18 @@ void start()
 		else
 		{
 			summary.refused = true;
-			summary.notes.emplace_back(std::format("\"{}\" isn't loaded: it's damaged (--load-snapshot-force loads what can be read of it)", schedule.requests.load));
+			summary.notes.emplace_back(std::format("\"{}\" isn't loaded, for the reasons above (--load-snapshot-force loads what can be read of it)", schedule.requests.load));
 		}
 		for (auto const &note : summary.notes)
 			ErrorLog(std::format("snapshot: {}", note));
 		for (auto const &remark : summary.remarks)
 			WriteLog(std::format("snapshot: {}", remark));
 		loaded = (false == summary.refused);
+		if (false == loaded && schedule.player)
+		{
+			schedule.refused = true;
+			Global.iPause |= player_pause;
+		}
 		if (false == loaded && Global.test.enabled)
 		{
 			// a test run from a snapshot is no test without it
@@ -1514,15 +2181,7 @@ void start()
 			// the simulation goes on, it doesn't start: with nobody to wait for in a cab the drivers and the scenery
 			// take the first frame as any other, the way they took it in the run the snapshot comes from
 			if (Global.local_start_vehicle == "ghostview")
-			{
-				// the cells the scripts read the weather and the time from are made by the first, not yet ready, pass.
-				// the run the snapshot comes from made them in its first frame; made here, the numbers their making
-				// draws at random don't count
-				auto const engine{Global.random_engine}; // NOSONAR: a copy of the simulation's reproducible engine, which nothing secure uses
-				State.update_scripting_interface();
-				Global.random_engine = engine;
-				is_ready = true;
-			}
+				start_ready();
 			WriteLog(std::format("snapshot: \"{}\" loaded, the simulation goes on from {:.2f} s: {} entries put in place, {} left out", schedule.requests.load,
 			                     Timer::GetTime(), summary.entries, summary.skipped));
 		}
@@ -1539,6 +2198,8 @@ void start()
 
 void update()
 {
+	if (framing().held)
+		return;
 	auto &schedule{requested()};
 	auto const &saves{schedule.requests.saves};
 	// a frame is never short of the time asked for by the rounding of its steps alone
@@ -1548,6 +2209,21 @@ void update()
 		save(saves[schedule.written].file);
 		++schedule.written;
 	}
+}
+
+void hold(bool const On)
+{
+	framing().held = On;
+}
+
+void frame_leftover_now(double const Leftover)
+{
+	framing().leftover = Leftover;
+}
+
+std::optional<double> take_loaded_frame_leftover()
+{
+	return std::exchange(framing().loaded, std::nullopt);
 }
 
 } // namespace simulation::snapshot

@@ -1,0 +1,132 @@
+==== traction and launchers
+-- save: moved
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 1, q1
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 1 changed nodes not saved, their files are included with parameters or more than once: q1
+  file root.scn, before the save 698 bytes
+  file sub.scm, before the save 193 bytes
+  edit root.scn [0, 110) node of "t1" 0 "node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0.500 5.250 0.125 0.500 5.250 60.125 0.500 6.250 0.125 0.500 6.250 60.125 1.000 5.999 2 0 vis parallel none endtraction"
+  edit root.scn [111, 221) node of "t2" 0 "node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0.500 5.250 0.125 0.500 5.250 60.125 0.500 6.250 0.125 0.500 6.250 60.125 1.000 0 2 0 vis parallel none endtraction"
+  edit root.scn [333, 444) node - 0 ""
+  edit root.scn [444, 497) node of "l1" 0 "node -1 0 l1 eventlauncher 1.500 2.250 3.125 10 none 0 event1 end"
+  edit root.scn [552, 606) node - 0 ""
+  edit root.scn [631, 655) include - 0 ""
+  edit sub.scm [28, 138) node of "s1" 0 "node -1 0 s1 traction pwr 3000 100 0.1 cu 10 0 0.500 5.250 0.125 0.500 5.250 60.125 0.500 6.250 0.125 0.500 6.250 60.125 1.000 5.999 2 0 vis parallel none endtraction"
+  edit sub.scm [139, 192) node of "s2" 0 "node -1 0 s2 eventlauncher 0.875 2.250 3.500 10 none 0 event1 end"
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0.500 5.250 0.125 0.500 5.250 60.125 0.500 6.250 0.125 0.500 6.250 60.125 1.000 5.999 2 0 vis parallel none endtraction$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0.500 5.250 0.125 0.500 5.250 60.125 0.500 6.250 0.125 0.500 6.250 60.125 1.000 0 2 0 vis parallel none endtraction$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 l1 eventlauncher 1.500 2.250 3.125 10 none 0 event1 end$
+    node -1 0 l2 eventlauncher 1 2 3 10 none 0 event1 end$
+    include params.scm 1 end$
+    include part.inc 1 end$
+    include sub.scm end$
+    <end>
+  root.scn.bak
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 0 2 0 vis parallel none endtraction$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 t4 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 l1 eventlauncher 1 2 3 10 none 0 event1 end$
+    node -1 0 l2 eventlauncher 1 2 3 10 none 0 event1 end$
+    node -1 0 l3 eventlauncher 1 2 3 10 none 0 event1 end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    include sub.scm end$
+    <end>
+  sub.scm
+    origin 10 0 0$
+    rotate 0 90 0$
+    node -1 0 s1 traction pwr 3000 100 0.1 cu 10 0 0.500 5.250 0.125 0.500 5.250 60.125 0.500 6.250 0.125 0.500 6.250 60.125 1.000 5.999 2 0 vis parallel none endtraction$
+    node -1 0 s2 eventlauncher 0.875 2.250 3.500 10 none 0 event1 end$
+    <end>
+  sub.scm.bak
+    origin 10 0 0$
+    rotate 0 90 0$
+    node -1 0 s1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 s2 eventlauncher 1 2 3 10 none 0 event1 end$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 3 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  layer 4 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 15 good, 0 bad
+  still changed: "q1" "d1" "i1" "d2" "i2"
+-- save: only what can't be saved left
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 1, q1
+  log: Scenery save: 1 changed nodes not saved, their files are included with parameters or more than once: q1
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 3 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  layer 4 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 15 good, 0 bad
+  still changed: "q1" "d1" "i1" "d2" "i2"
+-- save: five nodes which can't be saved
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 5, q1, q2, q3, q4, q5
+  log: Scenery save: 5 changed nodes not saved, their files are included with parameters or more than once: q1, q2, q3, q4, q5
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 3 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  layer 4 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 15 good, 0 bad
+  still changed: "q1" "d1" "i1" "q2" "q3" "q4" "q5" "d2" "i2"
+-- save: six nodes which can't be saved, and one which can
+  saved: Saved: root.scn. Changed nodes left unsaved (their files are included with parameters or more than once): 6, q1, q2, q3, q4, q5, ...
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: 6 changed nodes not saved, their files are included with parameters or more than once: q1, q2, q3, q4, q5, ...
+  file root.scn, before the save 629 bytes
+  edit root.scn [0, 166) node of "t1" 0 "node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 1.500 5.250 0.125 1.500 5.250 60.125 1.500 6.250 0.125 1.500 6.250 60.125 1.000 5.999 2 0 vis parallel none endtraction"
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 1.500 5.250 0.125 1.500 5.250 60.125 1.500 6.250 0.125 1.500 6.250 60.125 1.000 5.999 2 0 vis parallel none endtraction$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0.500 5.250 0.125 0.500 5.250 60.125 0.500 6.250 0.125 0.500 6.250 60.125 1.000 0 2 0 vis parallel none endtraction$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 l1 eventlauncher 1.500 2.250 3.125 10 none 0 event1 end$
+    node -1 0 l2 eventlauncher 1 2 3 10 none 0 event1 end$
+    include params.scm 1 end$
+    include part.inc 1 end$
+    include sub.scm end$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 3 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  layer 4 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 15 good, 0 bad
+  still changed: "q1" "d1" "i1" "q2" "q3" "q4" "q5" "q6" "d2" "i2"

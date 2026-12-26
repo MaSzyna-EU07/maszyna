@@ -1,0 +1,36 @@
+name: Crash
+description: The simulator crashed, froze at the start, or closed by itself
+labels: ["crash"]
+body:
+  - type: input
+    id: crash_id
+    attributes:
+      label: Crash id
+      description: The id StarterNG shows after the crash (MSZ-XXXXX-XXXXX); it is also in the name of the folder crashdumps/crash_..._MSZ-... of the installation.
+      placeholder: MSZ-7K3FQ-9QX2M
+    validations:
+      required: false
+  - type: dropdown
+    id: sent
+    attributes:
+      label: Was the report sent from the starter?
+      options:
+        - "Yes"
+        - "No, the folder is attached below"
+        - "No report was made"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you were doing
+      description: The scenery, the vehicle, and what happened just before. Whether the safe mode starts when the normal start doesn't.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: The report folder
+      description: When the report wasn't sent, a .zip of crashdumps/crash_..._MSZ-... (drag it here).
+    validations:
+      required: false

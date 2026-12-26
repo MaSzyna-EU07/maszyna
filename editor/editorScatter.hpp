@@ -4,6 +4,7 @@
 
 #include <random>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -100,6 +101,47 @@ std::vector<line_place> along(std::vector<glm::dvec3> const &Points, line_settin
 
 // the share of its size a model gets at the place Side of the band (0 on the line, 1 at the edge)
 float side_scale(line_settings const &Settings, double Side);
+
+// a band painted along a path (the 3D grass of the terrain): the full Amount within Width of the path, down to nothing over
+// Feather beyond it
+struct band_settings
+{
+	double width{1.0}; // m each side of the path
+	double feather{1.0}; // m beyond the width the paint fades out over; 0: a sharp edge
+	double amount{1.0}; // 0 to 1: how far of the way to the full each place within the width gets
+};
+
+// the piece of the path through Points (x, height, z) nearest to At in the plan (x, z), the first of those as near, and the distance
+// to it; a single point is a path of one piece, 0
+std::pair<std::size_t, double> nearest_piece(std::vector<glm::dvec3> const &Points, glm::dvec2 const &At);
+
+// the least distance in the plan (x, z) from At to the path through Points (x, height, z)
+double distance_to_path(std::vector<glm::dvec3> const &Points, glm::dvec2 const &At);
+
+// how much of the way a place Distance from the path gets painted, 0 to 1
+double band_amount(band_settings const &Settings, double Distance);
+
+// the rectangle (x, z) the band of the path reaches: low and high corners
+std::pair<glm::dvec2, glm::dvec2> band_bounds(std::vector<glm::dvec3> const &Points, band_settings const &Settings);
+
+// a part of a piece of the path, so the work along a long piece goes with its length, not with the rectangle around it: the
+// rectangle (x, z) the band of the part reaches, low and high corners, and the shares of the piece it takes, From to To (0 to 1)
+struct piece_part
+{
+	glm::dvec2 low{0.0};
+	glm::dvec2 high{0.0};
+	double from{0.0};
+	double to{1.0};
+};
+
+// the piece Piece of the path (from point Piece to the next one) split into parts alike no longer than Longest metres, in order;
+// none for a piece past the end
+std::vector<piece_part> piece_parts(std::vector<glm::dvec3> const &Points, std::size_t Piece, band_settings const &Settings, double Longest);
+
+// how much of the way the place At gets painted by the part Part of the piece Piece of the path: by the band, if the piece is the
+// nearest to it and the foot of the perpendicular from it falls within the part; 0 otherwise. so each place is painted by one part
+// of one piece alone, though the rectangles of the parts overlap
+double part_amount(std::vector<glm::dvec3> const &Points, std::size_t Piece, piece_part const &Part, band_settings const &Settings, glm::dvec2 const &At);
 
 // a setting the same for every model, or drawn for each from a range
 enum class vary

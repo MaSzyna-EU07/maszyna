@@ -19,7 +19,7 @@ struct inline_jolt {
 
 inline_jolt as_it_was(double const Vmax, double const Vel, int const iDamageFlag, bool const Switch, int const axleindex) {
 	double const headroom = safe_clamp(0.0, Vmax, Vmax - (Vel + Vmax * 0.32f));
-	double const jolt = headroom * .05f * (iDamageFlag * 0.25f);
+	double const jolt = headroom * .05f * (static_cast<float>(iDamageFlag) * 0.25f);
 	if (false == Switch)
 		return {safe_clamp(0.0, 4.0, jolt), 0.0};
 	double const accHorizontal = safe_clamp(0.0, 1.0, jolt) * ((axleindex % 2) != 0 ? 1 : -1);

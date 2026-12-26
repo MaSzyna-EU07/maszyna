@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeometry.hpp"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/Track.h"
@@ -25,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -353,6 +355,19 @@ void expect_includes(std::string const &What, std::istringstream &Words)
 		if (names_track(handle, name))
 			++count;
 	expectation(count == wanted, What, std::to_string(count), std::to_string(wanted));
+}
+
+// expect file <name> <present|absent>: a file in the folder of the sceneries
+void expect_file(std::string const &What, std::istringstream &Words)
+{
+	std::string name;
+	std::string wanted;
+	Words >> name >> wanted;
+	if (malformed(What, Words))
+		return;
+	std::error_code error;
+	std::string const got{std::filesystem::exists(FileOnDiskQuiet(Global.asCurrentSceneryPath + name), error) ? "present" : "absent"};
+	expectation(got == wanted, What, got, wanted);
 }
 
 // expect status <text>: the status the switch tool shows in its panel holds the text, the rest of the line
@@ -736,6 +751,8 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 		expect_height(what, kind, words, m_selftest.marks);
 	else if (kind == "includes")
 		expect_includes(what, words);
+	else if (kind == "file")
+		expect_file(what, words);
 	else if (kind == "status")
 		expect_status(what, words, m_switch.status);
 	else if (kind == "findings")

@@ -80,6 +80,7 @@ The expectations (`expect <what> ...`), each logged as `SELFTEST PASS <what>` or
 | `expect height <track> <start\|end> <m> <tolerance>` | the height of the end of the first path |
 | `expect lift <track> <start\|end> <label> <m> <tolerance>` | how far the end is above the height `mark <label> <track> <start\|end>` kept |
 | `expect includes <track> <count>` | the includes whose parameters name the track: the model and the events of a turntable |
+| `expect file <name> <present\|absent>` | a file in the folder of the sceneries: a layer as a text, or `source/files/<name>.eu07` in the binary format |
 | `expect status <text>` | the status of the switch tool, as its panel shows it, holds the text (the rest of the line) |
 | `expect statuslacks <text>` | the status of the switch tool doesn't hold the text |
 | `expect refusal <holds\|lacks> <text>` | what the cursor tells while it's shown (a refusal or a warning) holds the text, or doesn't |
@@ -117,7 +118,7 @@ tool's `parallel <spacing> <side>` lay turnouts, crossovers and lines of the mod
 | --- | --- |
 | `expect managed <track> <line\|none\|any>` | the track is made by the model of the line, or isn't |
 | `expect modellines <count>` | the lines of the model |
-| `expect projectfile <present\|absent>`, `expect projectfile lines <count>` | the project file next to the copy of the scenery, the lines it holds |
+| `expect modelkept <present\|absent>`, `expect modelkept lines <count>` | the model of the tracks in the file they are in, the lines it holds |
 | `expect modelends` | the tracks of each line end at the numbers of its nodes and at each other, to the bit |
 | `expect modelrefused <0\|1>`, `expect modelmessage <holds\|lacks> <text>` | the last command of the model was refused / what it told, its notes of the norms with it |
 | `expect modelvertex <line> <index> <radius\|in\|out\|cant> <value>` | a value of a curve of a line of the model |
@@ -148,7 +149,8 @@ Files `scenery/autotest_editor.<part>.scn` are copied next to the copy of the fi
 the fixture in them made the name of its copy: scenarios of its map, for the scenario index (`autotest_editor.uses.scn`, a trainset on `s1`).
 
 A line `#> reopen` ends a run of the editor there (the part before it saves and ends with `quit`) and starts the editor again
-on the scenery as it was saved, for what has to be checked after a save and a load. A line `#> append <text>` adds the text at the end
+on the scenery as it was saved, for what has to be checked after a save and a load. A line `#> binary` has the
+copy of the scenery in the binary format alone (`eu07-package store`), as the model of the tracks needs it. A line `#> append <text>` adds the text at the end
 of the copy of the fixture before the first run (`m_14_layer_origin`: an origin the editor adds its items under). The editor's own `openscenery` starts a
 new editor without the script, so it isn't for the cases.
 
@@ -220,6 +222,7 @@ and the rest of the editing on the model (E4b), with the setting on:
 | `m_11_vertex_drag` | the vertex of a curve dragged on the map with the mouse: the line as the model would lay it tried while it's dragged, one command let go |
 | `m_12_lay_from_end` | a line laid on from the free end of a line of the model shares its node, the ends to the bit before and after a reopen |
 | `m_13_parallel` | the parallel tool beside a line of the model lays a line of the model, its arc concentric at the spacing, one step |
+| `bl_1_new_layer` | a layer made in a scenery of the binary format: kept in the binary format with its track and the model of it, no text written, read back after opening again and saved a second time |
 | `m_14_layer_origin` | a line of the model saved into a file under an origin and opened again: nothing taken for changed by hand, also after a second save |
 
 and the aerial photo with no fuss (stage 3 of laying the tracks over the aerial photos):

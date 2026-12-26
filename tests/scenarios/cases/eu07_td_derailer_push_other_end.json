@@ -1,0 +1,59 @@
+{
+  "description": "eu07_td_derailer_push from the other end of the derailer (from autotest_wk_b, towards z 700): the first coach derails as its leading bogie gets onto the derailer at z 704, its middle at z 713.75.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_derailer.scn",
+  "vars": {
+    "track": "autotest_wk_b",
+    "offset": "190",
+    "velocity": "15",
+    "wk_length": "4.0",
+    "wk_end": "704.0",
+    "close_delay": "0",
+    "open_delay": "2",
+    "start_events": "autotest_wk_stop",
+    "wk_a_events": "",
+    "signal": "",
+    "standing": [
+      "trainset none tdo_n1734 0.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "consist": [
+      "node -1 0 {{vehicle}}_wk_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_wk_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_wk_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_wk dynamic pkp\\4e_v1 4e-004 4e 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "duration": 60,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "derails_at",
+      "vehicle": "{{vehicle}}_wk_w1",
+      "point": [
+        -150.0,
+        713.8
+      ],
+      "max_distance": 1.0
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_wk\\S* derailed \\(end_of_track\\) on track autotest_wk at 1[45] km/h"
+    },
+    {
+      "type": "leaves_track",
+      "vehicle": "{{vehicle}}_wk_w1",
+      "cause": "end of track",
+      "max_offset": 0.5,
+      "max_distance": 15,
+      "lying": false
+    }
+  ]
+}

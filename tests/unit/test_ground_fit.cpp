@@ -13,7 +13,10 @@
 namespace {
 
 struct ground_of_line {
-	std::vector<double> chainages, heights, tolerances, reaches;
+	std::vector<double> chainages;
+	std::vector<double> heights;
+	std::vector<double> tolerances;
+	std::vector<double> reaches;
 };
 
 ground_of_line read_ground(std::string const &Name) {
@@ -23,7 +26,10 @@ ground_of_line read_ground(std::string const &Name) {
 		if (row.empty() || row.front() == '#')
 			continue;
 		std::istringstream values{row};
-		std::string chainage, height, tolerance, reach;
+		std::string chainage;
+		std::string height;
+		std::string tolerance;
+		std::string reach;
 		values >> chainage >> height >> tolerance >> reach;
 		result.chainages.push_back(std::strtod(chainage.c_str(), nullptr));
 		result.heights.push_back(std::strtod(height.c_str(), nullptr));
@@ -54,7 +60,8 @@ route_dump read_route(std::string const &Name) {
 		values >> kind;
 		auto &context{result.context};
 		if (kind == "S") {
-			double chainage{0.0}, height{0.0};
+			double chainage{0.0};
+			double height{0.0};
 			values >> chainage >> height;
 			result.ground.chainages.push_back(chainage);
 			result.ground.heights.push_back(height);
@@ -89,8 +96,8 @@ profile::line refit(ground_of_line const &Ground, profile::context const &Contex
 	auto context{Context};
 	if (context.length <= 0.0)
 		context.length = Ground.chainages.back();
-	std::vector<double> const tolerances(Ground.chainages.size(), 0.005);
-	std::vector<double> const reaches(Ground.chainages.size(), 100.0);
+	std::vector const tolerances(Ground.chainages.size(), 0.005);
+	std::vector const reaches(Ground.chainages.size(), 100.0);
 	profile::ground_fit options;
 	options.tolerance = 0.01;
 	options.grade_max = 50.0;
@@ -138,10 +145,10 @@ TEST_CASE("ground fit: the same off a loose start") {
 	auto const end{ground.chainages.back()};
 	for (auto &chainage : ground.chainages)
 		chainage = end - chainage;
-	std::reverse(ground.chainages.begin(), ground.chainages.end());
-	std::reverse(ground.heights.begin(), ground.heights.end());
-	std::reverse(ground.tolerances.begin(), ground.tolerances.end());
-	std::reverse(ground.reaches.begin(), ground.reaches.end());
+	std::ranges::reverse(ground.chainages);
+	std::ranges::reverse(ground.heights);
+	std::ranges::reverse(ground.tolerances);
+	std::ranges::reverse(ground.reaches);
 	auto const line{fit(ground)};
 	REQUIRE(line.points.size() >= 2);
 	CHECK(profile::elevation(line, 0.0) > 79.5);

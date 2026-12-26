@@ -64,10 +64,8 @@ TEST_CASE("project session: the map opened gets its project, a command tried cha
 	project::session session;
 	auto const opened{session.open(folder.root(), "mapa.scn")};
 	REQUIRE(opened.done);
-	// nothing to migrate, and the map has its project file all the same: the session writes it as the map is opened
+	// nothing to migrate
 	CHECK_FALSE(opened.migrated);
-	CHECK(std::filesystem::exists(folder.root() / "mapa.eu07proj"));
-	CHECK(session.file() == folder.root() / "mapa.eu07proj");
 	CHECK(session.network().lines().empty());
 
 	// a curve sharper than the norms let a line of 80 km/h have: refused with its reasons, tried or carried out, nothing changed
@@ -187,8 +185,9 @@ TEST_CASE("project session: a save writing one track of a line keeps the records
 	session.record_written(line_id{1}, {{piece.name, piece.text}}, "mapa.scn");
 	CHECK(of_line() == all);
 	std::string error;
-	REQUIRE(session.save(error));
-	auto const opened{session.open(folder.root(), "mapa.scn")};
+	auto const kept{session.bytes(error)};
+	REQUIRE_FALSE(kept.empty());
+	auto const opened{session.open(folder.root(), "mapa.scn", kept)};
 	REQUIRE(opened.done);
 	CHECK(opened.hand_changes.empty());
 	CHECK(of_line() == all);
@@ -197,21 +196,22 @@ TEST_CASE("project session: a save writing one track of a line keeps the records
 TEST_CASE("project session: the tracks written recorded, one changed in the file marks its line, written over only when the author decides") {
 	test::scratch_folder folder{"project_session_hand"};
 	folder.write("mapa.scn", "// a new scenery\n");
+	std::string saved;
+	std::string error;
 	{
 		project::session session;
 		REQUIRE(session.open(folder.root(), "mapa.scn").done);
 		REQUIRE(session.execute(three_curves()).outcome.done);
 		REQUIRE(session.execute(straight(-100.0)).outcome.done);
 		write_tracks(session, folder, "mapa.scn", {line_id{1}, line_id{2}});
-		std::string error;
-		REQUIRE(session.save(error));
+		saved = session.bytes(error);
+		REQUIRE_FALSE(saved.empty());
 		CHECK(session.project().generated.size() > 2);
 	}
-	auto const saved{file_text(folder.root() / "mapa.eu07proj")};
 	project::session session;
 	{
 		// opened again: nothing changed in the file, the network the same to the bit
-		auto const opened{session.open(folder.root(), "mapa.scn")};
+		auto const opened{session.open(folder.root(), "mapa.scn", saved)};
 		REQUIRE(opened.done);
 		CHECK_FALSE(opened.migrated);
 		CHECK(opened.hand_changes.empty());
@@ -236,7 +236,7 @@ TEST_CASE("project session: the tracks written recorded, one changed in the file
 	REQUIRE(at != std::string::npos);
 	text.replace(at, 11, "velocity 60");
 	folder.write("mapa.scn", text);
-	auto const opened{session.open(folder.root(), "mapa.scn")};
+	auto const opened{session.open(folder.root(), "mapa.scn", saved)};
 	REQUIRE(opened.done);
 	REQUIRE(opened.hand_changes.size() == 1);
 	CHECK(opened.hand_changes.front().name == name);
@@ -262,16 +262,21 @@ TEST_CASE("project session: the tracks written recorded, one changed in the file
 	CHECK(session.project().hand_changed.empty());
 	// written with the scenery: recorded again, the file the same as written, nothing changed by hand
 	write_tracks(session, folder, "mapa.scn", {line_id{1}, line_id{2}});
-	std::string error;
-	REQUIRE(session.save(error));
-	CHECK(file_text(folder.root() / "mapa.eu07proj") != saved);
-	REQUIRE(session.open(folder.root(), "mapa.scn").hand_changes.empty());
+	auto const again{session.bytes(error)};
+	REQUIRE_FALSE(again.empty());
+	CHECK(again != saved);
+	// a save which failed: the project back as it was before it
+	auto const before{session.project()};
+	session.mark_hand_changed(line_id{2});
+	session.restore(before);
+	CHECK(session.project().hand_changed.empty());
+	REQUIRE(session.open(folder.root(), "mapa.scn", again).hand_changes.empty());
 	CHECK(session.network().find(line_id{1})->shape.vertices.front().radius == 850.0);
 
 	// a line deleted and saved: its tracks' records go with it, a mark of it too
 	session.mark_hand_changed(line_id{2});
 	REQUIRE(session.execute(layout::delete_line{line_id{2}}, {line_id{2}}).outcome.done);
-	REQUIRE(session.save(error));
+	REQUIRE_FALSE(session.bytes(error).empty());
 	for (auto const &node : session.project().generated) {
 		CHECK(node.line == line_id{1});
 	}

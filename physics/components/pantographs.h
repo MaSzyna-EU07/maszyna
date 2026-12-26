@@ -187,7 +187,7 @@ class PantographAir
 			if (pressure >= 4.8)
 			{
 				// Winger - automatyczne wylaczanie malej sprezarki
-				// TODO: governor lock, disables usage until pressure drop below 3.8 (should really make compressor object we could reuse)
+				// GE#612: governor lock, disables usage until pressure drop below 3.8 (should really make compressor object we could reuse)
 				compressorRunning = false;
 			}
 		}

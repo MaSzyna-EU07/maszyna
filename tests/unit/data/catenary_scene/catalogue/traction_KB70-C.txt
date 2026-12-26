@@ -1,0 +1,14 @@
+{
+traction_code: 0
+symbol: KB70-C
+contact_wire_num: 1
+contact_wire: Djp100
+contact_tension: 953
+catenary_wire_num: 1
+catenary_wire: LB70
+catenary_wire_metal: bronze
+catenary_tension: 1363
+hanger_table: 5
+hanger_mass: 0.3
+height: 1.40
+}

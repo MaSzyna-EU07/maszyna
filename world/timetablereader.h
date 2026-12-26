@@ -11,8 +11,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <istream>
+#include <memory>
 #include <string>
+#include <string_view>
 
+#include "world/timetablecard.h"
 #include "world/timetableflags.h"
 
 // the reader of the timetable files (<train>.txt next to the scenery), without the parts of the engine the timetable
@@ -60,14 +63,23 @@ struct timetable_data {
 	timetable::service_flags Flags; // of the whole train, the row "Flagi" of the header
 	int StationCount{0}; // stations 1..StationCount, entry 0 is the technical one
 	std::array<TMTableEntry, MaxTTableSize + 1> TimeTable;
+	std::shared_ptr<timetable::Card const> card; // the drawing of the timetable, of one read from a json file
 };
 
 // conversion errors of read_timetable, besides the ones it always had (-4: no station row where expected, -5: no
 // first station of the relation)
 int const timetable_truncated{-9}; // the file ends before the bottom line of the table (the reader used to hang)
 int const timetable_too_long{-10}; // more stations than MaxTTableSize (the reader used to write past the table)
+int const timetable_no_stations{-13}; // a text without any station (read_timetable_text); -11 and -12 are those of timetablejson.h
 
 // reads the timetable from Input into Data. returns the conversion error, 0 when read
 int read_timetable(std::istream &Input, timetable_data &Data);
+
+// reads the timetable from the text, in the format of the files. one without a station, such as an empty text, is an error here:
+// a file like that gives the train no timetable, but who gives a text means one. returns the conversion error, 0 when read
+int read_timetable_text(std::string_view text, timetable_data &data);
+
+// sets the radio channel of a station, of the channels its station ware lists. Activechannel is the one used before it
+void read_radio_channel(TMTableEntry &Record, int &Activechannel);
 
 } // namespace Mtable

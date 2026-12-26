@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/project/sceneryText.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <format>
 #include <map>
@@ -21,12 +22,24 @@ namespace project
 
 std::uint64_t checksum(std::string_view const Text)
 {
-	auto const text{scenery_text::joined(scenery_text::split(Text))};
 	std::uint64_t result{14695981039346656037ull};
-	for (auto const c : text)
+	auto const add = [&result](std::string_view const Word) {
+		for (auto const c : Word)
+		{
+			result ^= static_cast<unsigned char>(c);
+			result *= 1099511628211ull;
+		}
+	};
+	for (auto const &token : scenery_text::split(Text))
 	{
-		result ^= static_cast<unsigned char>(c);
-		result *= 1099511628211ull;
+		// a number by its value: the binary format gives 100.040 back as 100.04
+		std::string_view const word{token.text};
+		double number{0.0};
+		if (auto const [end, error]{std::from_chars(word.data(), word.data() + word.size(), number)}; error == std::errc{} && end == word.data() + word.size())
+			add(std::format("{}", number == 0.0 ? 0.0 : number));
+		else
+			add(word);
+		add(" ");
 	}
 	return result;
 }

@@ -458,6 +458,7 @@ TEST_CASE("snapshot: positions of the controllers past the ranges of the vehicle
 	// what an edited file, or one saved with a definition of more positions than the vehicle has now, may hold
 	entry.set("mainctrl", 999).set("mainctrlactual", -4).set("scndctrl", locomotive->ScndCtrlPosNo() + 5).set("scndctrlactual", 1000);
 	entry.set("brakectrl", 99).set("manualbrake", -3).set("lightspos", 500).set("compressorlistpos", 40).set("wiperswitchpos", 16);
+	entry.set("wiperswitchpos2", 40).set("wiperswitchpos3", -1);
 	entry.set("caboccupied", 7).set("diractive", -2).set("dimmer", 1000);
 	snapshot::apply_mover(locomotive.physics(), through_text(entry));
 	CHECK(locomotive->MainCtrlPos() == locomotive->MainCtrlPosNo);
@@ -469,7 +470,9 @@ TEST_CASE("snapshot: positions of the controllers past the ranges of the vehicle
 	CHECK(locomotive->LightsPos() <= 18);
 	CHECK(locomotive->LightsPos() == std::min(locomotive->LightsPosNo, 18));
 	CHECK(locomotive->air.compressor.ListPosition() <= 8);
-	CHECK(locomotive->WiperSwitchPos() == 15);
+	CHECK(locomotive->wipers.SelectorPosition() == 15);
+	CHECK(locomotive->wipers.TakeSnapshot().selectors[1] == 15);
+	CHECK(locomotive->wipers.TakeSnapshot().selectors[2] == 0);
 	CHECK(locomotive->CabOccupied() == 1);
 	CHECK(locomotive->DirActive == -1);
 	CHECK(locomotive->DimmerPosition() == static_cast<int>(locomotive->dimPositions.size()) - 1);
@@ -501,6 +504,78 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	snapshot::apply_mover(second.physics(), saved);
 	CHECK(second->PulleeMode());
 	CHECK(second->brakes.holding.releaseTimer == 1.25);
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+}
+
+TEST_CASE("snapshot: the threshold of the motor overload relay comes back")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	REQUIRE(first->ImaxHi() > first->ImaxLo());
+	auto const low{state_of(first.physics())};
+	CHECK(low.text("overloadrelayhigh") == "0");
+	run_locomotive(first, 5, 2.0);
+	REQUIRE(first->CurrentSwitch(true));
+	drive_on(first, 1.0);
+	REQUIRE(first->IsMotorOverloadRelayHighThresholdOn());
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(saved.text("overloadrelayhigh") == "3");
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->IsMotorOverloadRelayHighThresholdOn());
+	CHECK(second->MotorOverloadRelayHighThreshold());
+	CHECK(second->Imin() == first->Imin());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	// and back to the low one, over a vehicle switched to the high one
+	snapshot::apply_mover(second.physics(), low);
+	CHECK_FALSE(second->MotorOverloadRelayHighThreshold());
+	CHECK_FALSE(second->IsMotorOverloadRelayHighThresholdOn());
+}
+
+TEST_CASE("snapshot: the switches and the cut-off valves of the wipers come back")
+{
+	auto const pneumaticwipers{definition::fiz("4e_v1/4e")
+	                                .set("WiperList", "rows", nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"3", "0.7", "0.0", "0.5"}}))
+	                                .set("WiperList", "Size", 2)
+	                                .set("WiperList", "Drive", "Pneumatic")
+	                                .set("WiperList", "Control", "Single")};
+	vehicle first{pneumaticwipers};
+	first->wipers.StepSelector(1, 1);
+	first->wipers.ToggleCutOff(3);
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(saved.text("wiperswitchpos2") == "1");
+	CHECK(saved.text("wipercutoff4") == "1");
+
+	vehicle second{pneumaticwipers};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->wipers.SelectorPosition(1) == 1);
+	CHECK(second->wipers.SelectorPosition(0) == 0);
+	CHECK(second->wipers.IsCutOff(3));
+	CHECK_FALSE(second->wipers.IsCutOff(0));
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+}
+
+TEST_CASE("snapshot: the settings of the reducers of the wipers come back")
+{
+	auto const reducedwipers{definition::fiz("4e_v1/4e")
+	                              .set("WiperList", "rows", nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"3", "0.7", "0.0", "0.5"}}))
+	                              .set("WiperList", "Size", 2)
+	                              .set("WiperList", "Drive", "Pneumatic")
+	                              .set("WiperList", "MinPress", 1.5)
+	                              .set("WiperList", "ReducerMax", 5.0)};
+	vehicle first{reducedwipers};
+	first->wipers.SetReducer(0, 0.25);
+	first->wipers.SetReducer(1, 0.0);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{reducedwipers};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->wipers.ReducerSetting(0) == doctest::Approx(0.25));
+	CHECK(second->wipers.ReducerSetting(1) == 0.0);
+	CHECK(second->wipers.ReducerSetting(2) == 1.0);
 	auto const restored{state_of(second.physics())};
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }
@@ -578,7 +653,7 @@ TEST_CASE("snapshot: the pressures of the Knorr St113 come back on a fresh vehic
 	REQUIRE(first->brakes.driverValve != nullptr);
 	// the control chamber, the reductor and the EP intensity, none of them what a fresh handle has
 	auto const pressures{first->brakes.driverValve->pressures()};
-	std::vector<double> const values{4.625, 0.125, -1.0};
+	std::vector const values{4.625, 0.125, -1.0};
 	REQUIRE(pressures.size() == values.size());
 	for (std::size_t index{0}; index < values.size(); ++index)
 		*pressures[index] = values[index];
@@ -605,13 +680,13 @@ namespace {
 // the given model of derailment for the test, restored after it
 class derailment_model {
 public:
-	explicit derailment_model(global_settings::derailment_model const Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	explicit derailment_model(global_settings::derailment_model const Model) { Global.derailment = Model; }
 	~derailment_model() { Global.derailment = m_previous; }
 	derailment_model(derailment_model const &) = delete;
 	derailment_model &operator=(derailment_model const &) = delete;
 
 private:
-	global_settings::derailment_model m_previous;
+	global_settings::derailment_model m_previous{Global.derailment};
 };
 
 // the entry without the keys
@@ -697,6 +772,24 @@ TEST_CASE("snapshot: a vehicle derailed in a flank collision comes back derailed
 	CHECK(second->DerailSide() == first->DerailSide());
 }
 
+TEST_CASE("snapshot: a wreck of a road collision comes back a wreck, off its lane on its tyres")
+{
+	derailment_model const physical{global_settings::derailment_model::physical};
+	vehicle first{definition::fiz("4e_v1/4e")};
+	first->WreckOnRoad("a test");
+	REQUIRE(first->DerailedBy() == derailment::reason::road_collision);
+	REQUIRE(first->DerailCause() == derail_motion::cause::road);
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(saved.text("derailedby") == std::to_string(static_cast<int>(derailment::reason::road_collision)));
+	CHECK(saved.text("derailcause") == std::to_string(static_cast<int>(derail_motion::cause::road)));
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->DerailedBy() == derailment::reason::road_collision);
+	CHECK(second->DerailCause() == derail_motion::cause::road);
+	CHECK(second->RoadWreck());
+}
+
 TEST_CASE("snapshot: a vehicle on the rails has no derailment in its entry")
 {
 	vehicle locomotive{definition::fiz("4e_v1/4e")};
@@ -704,6 +797,38 @@ TEST_CASE("snapshot: a vehicle on the rails has no derailment in its entry")
 	CHECK_FALSE(saved.has("derailed"));
 	CHECK_FALSE(saved.has("derailedby"));
 	CHECK(saved.has("derailmentdistance"));
+}
+
+TEST_CASE("snapshot: a broken coupler comes back broken, and can be repaired")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	// nothing broken: nothing of it in the entry
+	CHECK_FALSE(state_of(first.physics()).has("couplersbroken"));
+
+	first->damage_coupler(VehicleEnd::rear);
+	REQUIRE(first->Couplers[VehicleEnd::rear].broken);
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(snapshot::text_numbers(saved.text("couplersbroken")) == std::vector<double>{0.0, 1.0});
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK_FALSE(second->Couplers[VehicleEnd::front].broken);
+	CHECK(second->Couplers[VehicleEnd::rear].broken);
+	CHECK(second->DamageFlag.HasAll(VehicleDamage::coupling));
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	// the repair takes the damage off the vehicle
+	CHECK(second->repair_coupler(VehicleEnd::rear));
+	CHECK_FALSE(second->Couplers[VehicleEnd::rear].broken);
+	CHECK_FALSE(second->DamageFlag.HasAll(VehicleDamage::coupling));
+
+	// a list which isn't one of two couplers leaves them as they are
+	auto edited{saved};
+	edited.set("couplersbroken", "1");
+	vehicle third{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(third.physics(), edited);
+	CHECK_FALSE(third->Couplers[VehicleEnd::front].broken);
+	CHECK_FALSE(third->Couplers[VehicleEnd::rear].broken);
 }
 
 TEST_CASE("snapshot: the brakes a vehicle fell asleep with come back")
@@ -788,8 +913,9 @@ TEST_CASE("snapshot: the motion of a vehicle off the track, put on another one, 
 	SUBCASE("a list of another length, or with a cause out of its range, leaves the motion as it was")
 	{
 		dm::body third;
+		// one number shorter is the list of a build before the road wrecks, taken (test_derail_motion.cpp); two are not
 		auto shorter{saved};
-		shorter.pop_back();
+		shorter.resize(saved.size() - 2);
 		CHECK_FALSE(third.state(shorter));
 		CHECK_FALSE(third.active());
 		auto wrong{saved};

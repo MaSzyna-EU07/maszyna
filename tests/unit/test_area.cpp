@@ -44,7 +44,7 @@ TEST_CASE("download area: a thin band along a line touches the tiles it crosses,
 	auto const found{squares({{10.0, 8.0}, {2000.0, 1998.0}, {2000.0, 2002.0}, {10.0, 12.0}}, 256.0)};
 	for (int i = 0; i < 8; ++i)
 		CHECK(found.count({i, i}) == 1);
-	CHECK(std::none_of(found.begin(), found.end(), [](std::pair<int, int> const &Key) { return std::abs(Key.first - Key.second) > 1; }));
+	CHECK(std::ranges::none_of(found, [](std::pair<int, int> const &Key) { return std::abs(Key.first - Key.second) > 1; }));
 }
 
 TEST_CASE("download area: a polygon inside one tile, or around a corner of four") {
@@ -68,7 +68,7 @@ TEST_CASE("download area: a point inside or outside, a square of no size") {
 TEST_CASE("download area: its size, whichever way round it's drawn") {
 	std::vector<glm::dvec2> square{{0.0, 0.0}, {2000.0, 0.0}, {2000.0, 2000.0}, {0.0, 2000.0}};
 	CHECK(geometry::polygon_area(square) == doctest::Approx(4.0e6));
-	std::reverse(square.begin(), square.end());
+	std::ranges::reverse(square);
 	CHECK(geometry::polygon_area(square) == doctest::Approx(4.0e6));
 	// the L of 300 m, its arms 1000 m long
 	CHECK(geometry::polygon_area({{0.0, 0.0}, {1000.0, 0.0}, {1000.0, 300.0}, {300.0, 300.0}, {300.0, 1000.0}, {0.0, 1000.0}}) == doctest::Approx(510000.0));

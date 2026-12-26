@@ -1,0 +1,58 @@
+==== no region
+allocate 256
+tiles 0/64 ready, 0 queued; gathered 0 (0 again)
+sample 1 1
+==== a region
+tiles 64/64 ready, 0 queued; gathered 64 (0 again)
+sample 0.634277344 0
+==== turned off
+release
+)
+sample 1 1
+==== turned on
+allocate 256
+tiles 64/64 ready, 0 queued; gathered 128 (0 again)
+sample 0.634277344 0
+==== around the tunnels
+release
+allocate 256
+tiles 64/64 ready, 0 queued; gathered 192 (0 again)
+sample 1 1
+==== the snow the renderer doesn't draw
+release
+allocate 256
+tiles 64/64 ready, 0 queued; gathered 256 (0 again)
+sample 0.634277344 0
+==== the snow
+release
+allocate 256
+tiles 64/64 ready, 0 queued; gathered 320 (0 again)
+sample 0.634277344 0
+==== cleared
+release
+allocate 256
+tiles 0/64 ready, 0 queued; gathered 320 (0 again)
+sample 1 1
+==== cleared again
+tiles 0/64 ready, 0 queued; gathered 320 (0 again)
+sample 1 1
+==== seen again
+tiles 64/64 ready, 0 queued; gathered 384 (0 again)
+sample 0.634277344 0
+==== no textures
+release
+allocate 256
+release
+)
+sample 1 1
+==== no textures in the next frames
+)
+sample 1 1
+level 0
+log sky occlusion: 256x256 texels of 1.00 m, tiles of 32 m
+log sky occlusion: 256x256 texels of 1.00 m, tiles of 32 m
+log sky occlusion: 256x256 texels of 1.00 m, tiles of 32 m
+log sky occlusion: 256x256 texels of 1.00 m, tiles of 32 m
+log sky occlusion: 256x256 texels of 1.00 m, tiles of 32 m
+log sky occlusion: 256x256 texels of 1.00 m, tiles of 32 m
+log sky occlusion: the maps can't be made, no occlusion of the sky

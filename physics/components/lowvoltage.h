@@ -139,7 +139,7 @@ class TrainHeating
 
 	bool IsOn() const { return on; }
 	void SetOn(bool const State) { on = State; }
-	// the heating switch. TODO: wrap the heating in a basic device
+	// the heating switch. GE#611: wrap the heating in a basic device
 	bool IsAllowed() const { return allow; }
 	void Allow(bool const State) { allow = State; }
 

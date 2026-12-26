@@ -3,6 +3,7 @@
 #include "rendering/common/texturealpha.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <vector>
 
 // which textures the shadow maps draw without the alpha test: every texel has to pass it, so a block which can decode to a
@@ -26,7 +27,8 @@ std::vector<std::uint8_t> bc7_mode6(unsigned const Alpha0, unsigned const Alpha1
 		{
 			if (((Value >> bit) & 1u) != 0)
 			{
-				block[(Offset + bit) >> 3] |= static_cast<std::uint8_t>(1u << ((Offset + bit) & 7u));
+				auto &packed{block[(Offset + bit) >> 3]};
+				packed = std::to_integer<std::uint8_t>(std::byte{packed} | std::byte{1} << ((Offset + bit) & 7u));
 			}
 		}
 	};
@@ -98,4 +100,16 @@ TEST_CASE("texture alpha: bc7 is checked by its alpha endpoints")
 	CHECK(passes(alpha_layout::bc7, mode1));
 	// the reserved mode decodes to transparent black
 	CHECK_FALSE(passes(alpha_layout::bc7, std::vector<std::uint8_t>(16, 0)));
+}
+
+TEST_CASE("texture alpha: the depth prepass leaves its test out only up to the opacity the kept alpha passes")
+{
+	// the usual opacity of the alpha test, and none
+	CHECK(gfx::PrepassKeepsKeptAlpha(0.5f));
+	CHECK(gfx::PrepassKeepsKeptAlpha(0.f));
+	// the prepass tests the opacity and 1/255: just under 135/255 it still keeps every texel of 136/255 or more, at 136/255 it doesn't
+	CHECK(gfx::PrepassKeepsKeptAlpha(134.5f / 255.f));
+	CHECK_FALSE(gfx::PrepassKeepsKeptAlpha(136.f / 255.f));
+	// the opacity of many skins, whose texels between 136/255 and it the colour pass discards
+	CHECK_FALSE(gfx::PrepassKeepsKeptAlpha(0.92f));
 }

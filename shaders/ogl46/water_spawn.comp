@@ -42,7 +42,7 @@ void main()
 	}
 	// the diameter of the raindrop, mm: above the least landing as a drop of its own they go as Marshall-Palmer (exponential)
 	float diameter = min(water_rain.x - log(max(r.w, 1e-6)) / max(water_rain.y, 0.1), 5.0) * scale;
-	float drop = 0.5236 * diameter * diameter * diameter;
+	float drop = 0.5235988 * diameter * diameter * diameter;
 	// most of it stays where it hit, the rest is thrown around as droplets, forward along the glass
 	float kept = mix(0.55, 0.85, s.x);
 	water_land(slot, seed, frame, uv, drop * kept, s.y);

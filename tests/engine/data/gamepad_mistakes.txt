@@ -1,0 +1,205 @@
+settings
+  log: Connected gamepad: pad
+  log: Gamepad binding for axis0 didn't specify associated command(s)
+  log: Gamepad binding for axis1 didn't specify associated command(s)
+  log: Gamepad binding for axis3 specified unknown command, "nosuchcommand"
+axis 0 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 0 at 0.1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 0 at 0.5
+  none 0.5 0 action 1 to 0
+axis 0 at 1
+  none 0.5 0 action 1 to 0
+axis 0 at 1
+  none 0.5 0 action 1 to 0
+axis 0 at -0.1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 0 at -0.6
+  none 0.5 0 action 1 to 0
+axis 0 at -1
+  none 0.5 0 action 1 to 0
+axis 0 at -1
+  none 0.5 0 action 1 to 0
+axis 0 at 0.7
+  none 0.5 0 action 1 to 0
+axis 0 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 0 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 1 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 1 at 0.1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 1 at 0.5
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.705882 0 action 1 to 0
+axis 1 at 1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 1 0 action 1 to 0
+axis 1 at 1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 1 0 action 1 to 0
+axis 1 at -0.1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 1 at -0.6
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.235294 0 action 1 to 0
+axis 1 at -1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0 0 action 1 to 0
+axis 1 at -1
+  mastercontrollerincrease 0 0 action 0 to 0
+axis 1 at 0.7
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.823529 0 action 1 to 0
+axis 1 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 1 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 2 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 2 at 0.1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 2 at 0.5
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 3.952941 action 1 to 0
+axis 2 at 1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 9.6 action 1 to 0
+axis 2 at 1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 9.6 action 1 to 0
+axis 2 at -0.1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 0 action 1 to 0
+axis 2 at -0.6
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 -5.082353 action 1 to 0
+axis 2 at -1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 -9.6 action 1 to 0
+axis 2 at -1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 -9.6 action 1 to 0
+axis 2 at 0.7
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 6.211765 action 1 to 0
+axis 2 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+  viewturn 0 0 action 1 to 0
+axis 2 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at 0.1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at 0.5
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at 1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at 1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at -0.1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at -0.6
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at -1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at -1
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at 0.7
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+axis 3 at 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+a button pressed
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+held
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+let go
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+a button pressed
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+held
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+let go
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+a button pressed
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+held
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+let go
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+a button pressed
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+held
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+let go
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+a button pressed
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+held
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+let go
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+a button pressed
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+held
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0
+let go
+  mastercontrollerincrease 0 0 action 0 to 0
+  none 0.5 0 action 1 to 0

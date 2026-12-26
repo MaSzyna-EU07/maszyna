@@ -17,7 +17,7 @@ namespace brake_charge {
 
 // [bar] below the working pressure the pipe and the reservoir count as charged: 4.5 of 5.0. the last wagon of a long
 // train stays at about 4.6-4.7 for good, from what leaks along the pipe
-auto const margin{0.5};
+constexpr auto margin{0.5};
 // below this the pipe counts as near empty (after an emergency application): the next start waits for the charge
 // whatever came before. well below what a service application leaves: the AI stops at a station with the handle past
 // the full service position, the pipe at 3.0-3.5 bar, and wagons coupled from cold come with about 3 bar. waiting there

@@ -12,7 +12,7 @@ expect photo on 1
 expect photo chosen 1
 tap f3
 wait 2
-toolbar ~
+toolbar `
 wait 2
 expect photo on 0
 quit
@@ -22,7 +22,7 @@ wait 5
 expect photo on 0
 tap f3
 wait 2
-toolbar ~
+toolbar `
 wait 2
 expect photo on 1
 quit

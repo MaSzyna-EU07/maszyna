@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -41,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "world/Track.h"
 #include "world/station.h"
+#include "world/worldgeometry.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
 #include <format>
@@ -60,31 +60,52 @@ shunt_signal_behind( double const Velocity ) {
     return TCommandType::cm_ShuntVelocity;
 }
 
+// the track the scan backwards goes on to from the given one, none where the tracks end. turns the direction of the scan
+// round where the two tracks are joined the other way
+TTrack *
+nextTrackBackward( TTrack *track, double &direction ) {
+    if (direction > 0)
+    { // jeśli szukanie od Point1 w kierunku Point2
+        if (track->iNextDirection)
+            direction = -direction;
+        track = track->CurrentNext(); // może być NULL
+    }
+    else // if (fDirection<0)
+    { // jeśli szukanie od Point2 w kierunku Point1
+        if (!track->iPrevDirection)
+            direction = -direction;
+        track = track->CurrentPrev(); // może być NULL
+    }
+    return track;
+}
+
 } // namespace
 
 
-basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection, VehicleEnd const End)
+basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack const *Track, TDynamicObject const *Vehicle, int const Eventdirection, VehicleEnd const End)
 { // sprawdzanie eventu w torze, czy jest sygnałowym - skanowanie do tyłu
-    // NOTE: this method returns only one event which meets the conditions, due to limitations in the caller
-    // TBD, TODO: clean up the caller and return all suitable events, as in theory things will go awry if the track has more than one signal
+    // of several signals of the track the nearest is the one which counts, whatever the order of the events of the track (eu07/maszyna#587)
+    basic_event *nearest { nullptr };
+    auto nearestdistance { std::numeric_limits<double>::max() };
     auto const dir{ Vehicle->VectorFront() * (double)Vehicle->DirectionGet() };
     auto const pos{ End == VehicleEnd::front ? Vehicle->RearPosition() : Vehicle->HeadPosition() };
     auto const &eventsequence { ( fDirection * Eventdirection > 0 ? Track->m_events2 : Track->m_events1 ) };
-    for( auto const &event : eventsequence ) {
-        if( event.second != nullptr
-         && event.second->m_passive
-         && typeid(*event.second) == typeid(getvalues_event) ) {
+    for( auto const &[ name, event ] : eventsequence ) {
+        if( event != nullptr
+         && event->m_passive
+         && typeid(*event) == typeid(getvalues_event) ) {
             // since we're checking for events behind us discard the sources in front of the scanning vehicle
-            auto const sl{ event.second->input_location() }; // położenie komórki pamięci
+            auto const sl{ event->input_location() }; // położenie komórki pamięci
             auto const sem{ sl - pos }; // wektor do komórki pamięci od końca składu
-            auto const isahead { dir.x * sem.x + dir.z * sem.z > 0 };
-            if( End == VehicleEnd::front ? isahead : !isahead ) {
-                // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
-                return event.second;
+            auto const isahead { world_geometry::plan_dot( dir, sem ) > 0 };
+            // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
+            if( auto const distance { glm::length2( sem ) }; ( End == VehicleEnd::front ? isahead : !isahead ) && distance < nearestdistance ) {
+                nearest = event;
+                nearestdistance = distance;
             }
         }
     }
-    return nullptr;
+    return nearest;
 };
 
 TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection, VehicleEnd const End, bool const Untiloccupied )
@@ -109,23 +130,12 @@ TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, 
         fDistance = s; // to na tym torze stoimy
         return Track;
     }
-    TTrack *pTrackFrom; // odcinek poprzedni, do znajdywania końca dróg
+    TTrack const *pTrackFrom; // odcinek poprzedni, do znajdywania końca dróg
     while (s < fDistance)
     {
         pTrackFrom = Track; // zapamiętanie aktualnego odcinka
         s += fCurrentDistance; // doliczenie kolejnego odcinka do przeskanowanej długości
-        if (fDirection > 0)
-        { // jeśli szukanie od Point1 w kierunku Point2
-            if (Track->iNextDirection)
-                fDirection = -fDirection;
-            Track = Track->CurrentNext(); // może być NULL
-        }
-        else // if (fDirection<0)
-        { // jeśli szukanie od Point2 w kierunku Point1
-            if (!Track->iPrevDirection)
-                fDirection = -fDirection;
-            Track = Track->CurrentPrev(); // może być NULL
-        }
+        Track = nextTrackBackward( Track, fDirection );
         if (Track == pTrackFrom)
             Track = nullptr; // koniec, tak jak dla torów
 
@@ -157,15 +167,6 @@ TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, 
     return Track;
 }
 
-// sprawdzanie zdarzeń semaforów i ograniczeń szlakowych
-void TController::SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos )
-{ // Ra:przeslanie do AI prędkości
-    // an older version cut the distance by 10 m for a stop and sent the proximity velocity only beyond a rough
-    // braking distance of 0.1 * (V^2 - v^2) + 50 m; closer than that it set floor(0.2 * sqrt(dist) + vel) directly
-    // open: this should become a proper AI reaction to the proximity velocity rather than a command
-    PutCommand( "SetProximityVelocity", dist, vel, pos );
-}
-
 TCommandType TController::BackwardScan( double const Range )
 { // sprawdzanie zdarzeń semaforów z tyłu pojazdu, zwraca komendę
     // dzięki temu będzie można stawać za wskazanym sygnalizatorem, a zwłaszcza jeśli będzie jazda na kozioł
@@ -192,7 +193,7 @@ TCommandType TController::BackwardScan( double const Range )
     basic_event *e = nullptr; // event potencjalnie od semafora
     // opcjonalnie może być skanowanie od "wskaźnika" z przodu, np. W5, Tm=Ms1, koniec toru wg
     // drugiej osi w kierunku ruchu
-    auto const *scantrack{BackwardTraceRoute(scandist, scandir, pVehicles[VehicleEnd::front], e)};
+    BackwardTraceRoute(scandist, scandir, pVehicles[VehicleEnd::front], e);
     auto const dir{(double)startdir *
                    pVehicles[VehicleEnd::front]->VectorFront()}; // wektor w kierunku jazdy/szukania
 
@@ -217,7 +218,7 @@ TCommandType TController::BackwardScan( double const Range )
         // najpierw sprawdzamy, czy semafor czy inny znak został przejechany
         auto const sl{e->input_location()}; // położenie komórki pamięci
         auto const pos{pVehicles[VehicleEnd::rear]->RearPosition()}; // pozycja tyłu
-        if (auto const sem{sl - pos}; dir.x * sem.x + dir.z * sem.z < 0) // wektor do komórki pamięci od końca składu
+        if (auto const sem{sl - pos}; world_geometry::plan_dot(dir, sem) < 0) // wektor do komórki pamięci od końca składu
         {
             // jeśli został minięty
             // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
@@ -283,17 +284,15 @@ std::string TController::NextStop() const
     // dodać godzinę odjazdu
     // the name the way the timetable spells it, in utf-8 as the user interface takes it
     auto nextstop{ TrainParams.station_caption( asNextStop ) };
-    auto const *t{ TrainParams.TimeTable + TrainParams.StationIndex };
+    auto const *t{ TrainParams.TimeTable.data() + TrainParams.StationIndex };
     if( t->Ah >= 0 ) {
         // przyjazd
-        nextstop += "  przyj." + std::to_string( t->Ah ) + ":"
-      + to_minutes_str( t->Am, true, 3 );
+        nextstop += std::format( "  przyj.{}:{}", t->Ah, to_minutes_str( t->Am, true, 3 ) );
 
     }
     if( t->Dh >= 0 ) {
         // jeśli jest godzina odjazdu
-        nextstop += " odj." + std::to_string( t->Dh ) + ":"
-      + to_minutes_str( t->Dm, true, 3 );
+        nextstop += std::format( " odj.{}:{}", t->Dh, to_minutes_str( t->Dm, true, 3 ) );
     }
     return nextstop;
 };
@@ -323,7 +322,7 @@ TController::scan_obstacles( double const Range ) {
     // HACK: vehicle order in the consist is based on intended travel direction
     // if our actual travel direction doesn't match that, we should be scanning from the other end of the consist
     // we cast to int to avoid getting confused by microstutters
-    auto *frontvehicle { pVehicles[ ( static_cast<int>( occupied->V() ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
+    auto const *frontvehicle { pVehicles[ static_cast<int>( occupied->V() ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ] };
 
     int routescandirection;
     // for moving vehicle determine heading from velocity; for standing fall back on the set direction
@@ -345,23 +344,26 @@ TController::scan_obstacles( double const Range ) {
     }
     Obstacle = neighbour_data();
     auto const obstaclescanrange { std::max( is_car() ? 250.0 : 1000.0, Range ) };
-    auto const lookup { frontvehicle->find_vehicle( routescandirection, obstaclescanrange ) };
-
-    if( std::get<bool>( lookup ) == true ) {
+    if( auto const lookup { frontvehicle->find_vehicle( routescandirection, obstaclescanrange ) }; std::get<bool>( lookup ) == true ) {
 
         Obstacle.vehicle = std::get<TDynamicObject *>( lookup );
         Obstacle.vehicle_end = std::get<int>( lookup );
-        Obstacle.distance = std::get<double>( lookup );
+        Obstacle.distance = static_cast<float>( std::get<double>( lookup ) );
 
         if( Obstacle.distance < ( is_car() ? 50 : 100 ) ) {
             // at short distances (re)calculate range between couplers directly
-            Obstacle.distance = physics::Vehicle::CouplerDist( frontvehicle->physics, Obstacle.vehicle->physics );
+            Obstacle.distance = static_cast<float>( physics::Vehicle::CouplerDist( frontvehicle->physics, Obstacle.vehicle->physics ) );
         }
     }
+    // a car waits at a level crossing while a train comes, also where the road tells it nothing of the trains
+    closedCrossing = is_car() ?
+        frontvehicle->FindClosedCrossing( routescandirection, obstaclescanrange ) :
+        std::nullopt;
 }
 
 void
 TController::check_route_ahead( double const Range ) {
+    using enum DriverOrder;
 
     auto const comm { TableUpdate( VelDesired, ActualProximityDist, VelNext, AccDesired ) };
 
@@ -380,14 +382,14 @@ TController::check_route_ahead( double const Range ) {
         break;
     }
     case TCommandType::cm_SetVelocity: { // od wersji 357 semafor nie budzi wyłączonej lokomotywy
-        if( OrderCurrentGet().Without(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank).Empty() && std::fabs(VelSignal) >= 1.0 ) { // jedzie w dowolnym trybie albo Wait_for_orders
+        if( OrderCurrentGet().Without(shunt | looseShunt | obeyTrain | bank).Empty() && std::fabs(VelSignal) >= 1.0 ) { // jedzie w dowolnym trybie albo Wait_for_orders
 			// 0.1 nie wysyła się do samochodow, bo potem nie ruszą
 			PutCommand("SetVelocity", VelSignal, VelNext, nullptr); // komenda robi dodatkowe operacje
 		}
         break;
     }
     case TCommandType::cm_ShuntVelocity: { // od wersji 357 Tm nie budzi wyłączonej lokomotywy
-        if( OrderCurrentGet().Without( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank ).Empty() ) { // jedzie w dowolnym trybie albo Wait_for_orders
+        if( OrderCurrentGet().Without( shunt | looseShunt | obeyTrain | bank ).Empty() ) { // jedzie w dowolnym trybie albo Wait_for_orders
             PutCommand( "ShuntVelocity", VelSignal, VelNext, nullptr );
         }
         else if( false == iCoupler.Empty() ) { // jeśli jedzie w celu połączenia
@@ -396,7 +398,7 @@ TController::check_route_ahead( double const Range ) {
         break;
     }
     case TCommandType::cm_Command: { // komenda z komórki
-        if( OrderCurrentGet().Without(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank).Empty() && occupied->Vel < 0.1 ) {
+        if( OrderCurrentGet().Without(shunt | looseShunt | obeyTrain | bank).Empty() && occupied->Vel < 0.1 ) {
             // jedzie w dowolnym trybie albo Wait_for_orders
 			// dopiero jak stanie
 			eSignNext->send_command(*this);
@@ -411,18 +413,18 @@ TController::check_route_ahead( double const Range ) {
 
 void
 TController::check_route_behind( double const Range ) {
+    using enum DriverOrder;
 
     if( VelNext != 0.0 ) { return; } // not if we can move ahead
     if( drivingFlags.connect ) { return; } // not if we're in middle of coupling operation
 
-    if( OrderCurrentGet().Without( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect ).Empty() ) {
+    if( OrderCurrentGet().Without( shunt | looseShunt | connect ).Empty() ) {
         // jedzie w Shunt albo Connect, albo Wait_for_orders
         // w trybie Connect skanować do tyłu tylko jeśli przed kolejnym sygnałem nie ma taboru do podłączenia
-        auto const couplinginprogress {
-            OrderCurrentGet().HasAll(DriverOrder::connect)
+        if( auto const couplinginprogress {
+            OrderCurrentGet().HasAll(connect)
          && ( Obstacle.distance < std::min(2000.0, FirstSemaphorDist)
-           || drivingFlags.connect ) };
-        if( couplinginprogress ) { return; }
+           || drivingFlags.connect ) }; couplinginprogress ) { return; }
 
         auto const commandbehind { BackwardScan( Range ) };
         if( commandbehind != TCommandType::cm_Unknown ) {
@@ -436,7 +438,7 @@ TController::check_route_behind( double const Range ) {
             }
             iDirectionOrder = -iDirection; // zmiana kierunku jazdy
             // zmiana kierunku bez psucia kolejnych komend
-            OrderCurrentSet( (OrderCurrentGet() | DriverOrder::changeDirection) );
+            OrderCurrentSet( OrderCurrentGet() | changeDirection );
         }
     }
 }

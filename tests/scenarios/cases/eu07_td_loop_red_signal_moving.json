@@ -1,0 +1,27 @@
+{
+  "description": "eu07/maszyna#733, the control case of eu07x2_td_control_coupled_red_signal: one EU07 running at 90 km/h on td's loop towards the entry signal stacja1_p at stop, some 760 m ahead, brakes with its own brake and stops in front of the signal.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_loop_red_signal_moving.scn",
+  "vars": {
+    "velocity": "90",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null"
+  ],
+  "test_config": [
+    "test.timeout 400",
+    "test.standstill 30",
+    "test.pass_on_standstill yes"
+  ],
+  "expect": "pass",
+  "timeout": 600,
+  "checks": [
+    { "type": "brakes", "min_pressure": 1.0, "moving_speed": 20 },
+    { "type": "stops", "moving_speed": 20, "stop_speed": 0.5, "hold": 10, "max_distance": 770 },
+    { "type": "stays_stopped", "moving_speed": 20, "stop_speed": 0.5 }
+  ]
+}

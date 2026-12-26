@@ -1,6 +1,7 @@
 # The assumptions of the project (editor-project-setup.md): a scenery with none asks for them, the defaults meanwhile. Set as the
-# Start of the card sets them, they're written into the scenery as //$j with it and read back the same when it's opened again
+# Start of the card sets them, they're written into the model of its tracks with it, not into its text, and read back the same when it's opened again
 # They're the defaults of the tools: the speed of the laying, the gauge of the norms
+#> binary
 wait 5
 expect setup none
 expect setupmark absent
@@ -12,7 +13,8 @@ expect layspeed 80
 expect norms gauge 1065
 save
 wait 5
-expect setupmark present
+expect modelkept present
+expect setupmark absent
 quit
 #> reopen
 wait 5

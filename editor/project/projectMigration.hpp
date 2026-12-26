@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "editor/project/projectFile.hpp"
+#include "editor/project/sceneryText.hpp"
 #include "scene/scenelayers.h"
 
 #include <filesystem>
@@ -61,16 +62,16 @@ migration migrate(std::vector<marked_file> const &Files, norms::area_map const &
 
 // the files of the map (Map relative to the scenery folder, its includes followed) with their //$ lines and the placement in effect at
 // their includes
-std::vector<marked_file> marked_files(std::filesystem::path const &Folder, std::string const &Map);
+std::vector<marked_file> marked_files(scenery_text::source_folder const &Folder, std::string const &Map);
 
 struct opened
 {
 	read_result project;
-	bool migrated{false}; // there was no project file: it was made of the //$ lines and written; with none of them, nothing is written
+	bool migrated{false}; // there was no model: it was made of the //$ lines
 	std::vector<std::string> notes;
 };
-// the project of the map: its file read, or made of the //$ lines of the files of the map where there's none yet and written next to it;
-// the scenery files aren't written
-opened open_project(std::filesystem::path const &Folder, std::string const &Map, norms::area_map const &Areas = {});
+// the project of the map: the model kept with its tracks (Kept, its bytes), or made of the //$ lines of the files of the map where there's
+// none yet. nothing is written
+opened open_project(scenery_text::source_folder const &Folder, std::string const &Map, std::string_view Kept, norms::area_map const &Areas = {});
 
 } // namespace project

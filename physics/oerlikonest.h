@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INCLUDED_OERLIKON_EST_H
-#define INCLUDED_OERLIKON_EST_H
 /*fizyka hamulcow Oerlikon ESt dla symulatora*/
 
 /*
@@ -170,7 +168,7 @@ class TNESt3 : public TBrake {
 	std::shared_ptr<TPrzekED> PrzekED;
 	std::shared_ptr<TPrzekCiagly> PrzekCiagly;
 	std::shared_ptr<TPrzek_PZZ> PrzekPZZ;
-	double Nozzles[ dMAX ]; // dysze
+	std::array<double, dMAX> Nozzles; // dysze
     double BVM = 0.0; // przelozenie PG-CH
     //        ValveFlag: byte;           //polozenie roznych zaworkow
     bool Zamykajacy = true; // pamiec zaworka zamykajacego
@@ -197,6 +195,7 @@ class TNESt3 : public TBrake {
     double GetPF( double const PP, double const dt, double const Vel ) override; // przeplyw miedzy komora wstepna i PG
     void EStParams(double i_crc) const; // parametry charakterystyczne dla ESt
     double GetCRP() override;
+    bool HasControlReservoir() const override { return true; }
     double GetRapidRatio(double const Vel) const override;
     double CelBCP(double const CVP, double const VVP) const; // docelowe cisnienie w cylindrze
     double GetBrakeRatio(double const Ratio) const override; // udzial cisnienia w cylindrze dla udzialu spadku w PG
@@ -214,5 +213,4 @@ class TNESt3 : public TBrake {
 
 extern double d2A( double const d );
 
-#endif // INCLUDED_OERLIKON_EST_H
 // END

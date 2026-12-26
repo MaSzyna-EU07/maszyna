@@ -25,6 +25,7 @@ struct motion {
 
 	// the event the Change of the mirror position (0: folded, 1: unfolded) since the last update starts, if any
 	event update(double const Change) {
+		using enum event;
 		auto now{0};
 		if (Change > 0.0) {
 			now = 1;
@@ -35,9 +36,9 @@ struct motion {
 		auto const setsoff{now != 0 && now != direction};
 		direction = now;
 		if (false == setsoff) {
-			return event::none;
+			return none;
 		}
-		return now > 0 ? event::unfolding : event::folding;
+		return now > 0 ? unfolding : folding;
 	}
 };
 

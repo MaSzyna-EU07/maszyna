@@ -9,8 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "editor/project/sceneryText.hpp"
+
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -83,7 +86,16 @@ struct scenario_index
 	std::vector<std::string> problems; // includes which can't be read and the like, by scenario
 };
 
+// the scenarios and the files only the packages of the world source hold (projectPackages.hpp); with neither, the files alone
+struct packaged_scenarios
+{
+	// the scenarios stored only, relative to the folder
+	std::function<std::vector<std::string>(std::filesystem::path const &Folder)> stored;
+	// the folder with the files the packages of the scenario hold
+	std::function<scenery_text::source_folder(std::filesystem::path const &Folder, std::string const &Scenario)> of;
+};
+
 // the scenarios of the scenery folder using the map (relative to the folder), what each one names in it
-scenario_index index_scenarios(std::filesystem::path const &Folder, std::string const &Map);
+scenario_index index_scenarios(std::filesystem::path const &Folder, std::string const &Map, packaged_scenarios const &Packaged = {});
 
 } // namespace project

@@ -25,10 +25,10 @@ using sorted_names = std::vector<std::pair<std::string_view, std::size_t>>;
 inline std::vector<std::size_t> places_starting_with(sorted_names const &Sorted, std::string_view const Prefix)
 {
 	std::vector<std::size_t> found;
-	for (auto it{std::lower_bound(Sorted.begin(), Sorted.end(), std::pair<std::string_view, std::size_t>{Prefix, 0})};
+	for (auto it{std::ranges::lower_bound(Sorted, std::pair<std::string_view, std::size_t>{Prefix, 0})};
 	     it != Sorted.end() && it->first.starts_with(Prefix); ++it)
 		found.push_back(it->second);
-	std::sort(found.begin(), found.end());
+	std::ranges::sort(found);
 	return found;
 }
 

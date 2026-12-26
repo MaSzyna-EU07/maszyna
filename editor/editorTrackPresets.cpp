@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <format>
+#include <string_view>
 
 editorTrackPresets EditorTrackPresets;
 
@@ -36,19 +38,19 @@ fs::path presets_path()
 	return p.empty() ? fs::path("eu07_editor_track_presets.txt") : p;
 }
 
-std::string trimmed(std::string Text)
+std::string trimmed(std::string_view const Text)
 {
 	auto const first = Text.find_first_not_of(" \t");
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 		return {};
 	auto const last = Text.find_last_not_of(" \t");
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
 // one value per line in the file
 std::string single_line(std::string Text)
 {
-	std::replace_if(Text.begin(), Text.end(), [](char const Character) { return Character == '\r' || Character == '\n' || Character == '\t'; }, ' ');
+	std::ranges::replace_if(Text, [](char const Character) { return Character == '\r' || Character == '\n' || Character == '\t'; }, ' ');
 	return trimmed(Text);
 }
 
@@ -58,7 +60,7 @@ bool keyword(std::string const &Line, char const *Word, std::string &Rest)
 	auto const length{std::char_traits<char>::length(Word)};
 	if (Line.compare(0, length, Word) != 0 || (Line.size() > length && Line[length] != ' '))
 		return false;
-	Rest = Line.size() > length ? trimmed(Line.substr(length + 1)) : std::string{};
+	Rest = Line.size() > length ? trimmed(std::string_view{Line}.substr(length + 1)) : std::string{};
 	return true;
 }
 } // namespace
@@ -68,8 +70,7 @@ bool editorTrackPresets::load()
 	m_presets.clear();
 
 	const fs::path path = presets_path();
-	std::error_code ec;
-	if (!fs::exists(path, ec))
+	if (std::error_code ec; !fs::exists(path, ec))
 		return false;
 
 	std::ifstream stream(path, std::ios_base::in | std::ios_base::binary);
@@ -117,7 +118,7 @@ bool editorTrackPresets::load()
 			if (split == std::string::npos)
 				current->values.emplace_back(rest, std::string{});
 			else
-				current->values.emplace_back(rest.substr(0, split), trimmed(rest.substr(split + 1)));
+				current->values.emplace_back(rest.substr(0, split), trimmed(std::string_view{rest}.substr(split + 1)));
 		}
 	}
 	return true;
@@ -129,13 +130,7 @@ bool editorTrackPresets::save() const
 	std::error_code ec;
 	fs::create_directories(path.parent_path(), ec);
 
-	std::ofstream stream(path, std::ios_base::out | std::ios_base::trunc | std::ios_base::binary);
-	if (!stream.is_open())
-	{
-		ErrorLog("failed to save editor track presets");
-		return false;
-	}
-
+	std::ostringstream stream;
 	stream << "// MaSzyna editor: user-defined presets of the track properties\n";
 	for (auto const &preset : m_presets)
 	{
@@ -150,19 +145,25 @@ bool editorTrackPresets::save() const
 			stream << "value " << key << ' ' << single_line(value) << "\n";
 		stream << "endpreset\n";
 	}
+	// written whole, or the presets stay as they were
+	if (false == WriteFileWhole(path, stream.view()))
+	{
+		ErrorLog("failed to save editor track presets");
+		return false;
+	}
 	return true;
 }
 
 editor_track_preset const *editorTrackPresets::find(int const Id) const
 {
-	auto const lookup = std::find_if(m_presets.begin(), m_presets.end(), [Id](auto const &Preset) { return Preset.id == Id; });
-	return lookup != m_presets.end() ? &(*lookup) : nullptr;
+	auto const lookup = std::ranges::find_if(m_presets, [Id](auto const &Preset) { return Preset.id == Id; });
+	return lookup != m_presets.end() ? std::to_address(lookup) : nullptr;
 }
 
 editor_track_preset *editorTrackPresets::find_(int const Id)
 {
-	auto const lookup = std::find_if(m_presets.begin(), m_presets.end(), [Id](auto const &Preset) { return Preset.id == Id; });
-	return lookup != m_presets.end() ? &(*lookup) : nullptr;
+	auto const lookup = std::ranges::find_if(m_presets, [Id](auto const &Preset) { return Preset.id == Id; });
+	return lookup != m_presets.end() ? std::to_address(lookup) : nullptr;
 }
 
 int editorTrackPresets::create(std::string const &Name, std::string const &From, std::vector<std::pair<std::string, std::string>> const &Values, std::vector<std::string> const &Groups)
@@ -180,7 +181,7 @@ int editorTrackPresets::create(std::string const &Name, std::string const &From,
 
 void editorTrackPresets::remove(int const Id)
 {
-	auto const lookup = std::find_if(m_presets.begin(), m_presets.end(), [Id](auto const &Preset) { return Preset.id == Id; });
+	auto const lookup = std::ranges::find_if(m_presets, [Id](auto const &Preset) { return Preset.id == Id; });
 	if (lookup == m_presets.end())
 		return;
 	m_presets.erase(lookup);
@@ -224,10 +225,14 @@ std::string editorTrackPresets::unique_name(std::string const &Base, int const I
 	if (base.empty())
 		base = "New preset";
 	auto const taken = [&](std::string const &Name) {
-		return std::any_of(m_presets.begin(), m_presets.end(), [&](auto const &Preset) { return Preset.id != IgnoreId && Preset.name == Name; });
+		return std::ranges::any_of(m_presets, [&](auto const &Preset) { return Preset.id != IgnoreId && Preset.name == Name; });
 	};
 	auto name = base;
-	for (int suffix = 2; taken(name); ++suffix)
-		name = base + " " + std::to_string(suffix);
+	int suffix{2};
+	while (taken(name))
+	{
+		name = std::format("{} {}", base, suffix);
+		++suffix;
+	}
 	return name;
 }

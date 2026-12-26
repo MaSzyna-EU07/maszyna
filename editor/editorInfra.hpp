@@ -87,7 +87,8 @@ struct anchor
 	double height{0.0};
 	glm::dvec3 foot{0.0}; // point of the axis the location was measured from
 	// ends and length of the path when the station was measured, to tell whether the path changed since
-	glm::dvec3 start{0.0}, end{0.0};
+	glm::dvec3 start{0.0};
+	glm::dvec3 end{0.0};
 	double length{0.0};
 };
 anchor make_anchor(station const &At, glm::dvec3 const &Point);

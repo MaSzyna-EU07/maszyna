@@ -26,7 +26,7 @@ class road_order : public basic_event
 	{
 		m_passive = true;
 	}
-	void init() override {}
+	void init() override { /* an order of a road has nothing to set up */ }
 	std::string input_text() const override
 	{
 		return "SetVelocity";
@@ -52,9 +52,9 @@ class road_order : public basic_event
 	{
 		return "roadorder";
 	}
-	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override {}
-	void run_() override {}
-	void export_as_text_(std::ostream &Output) const override {}
+	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override { /* the order has no text form of its own to read */ }
+	void run_() override { /* the order has nothing to run: drivers only read it */ }
+	void export_as_text_(std::ostream &Output) const override { /* the order is made by its road point, not saved on its own */ }
 };
 
 //---------------------------------------------------------------------------

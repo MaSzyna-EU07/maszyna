@@ -1,6 +1,7 @@
 # Editing on the model (E4a): a curve of a line of the model changed in the route design goes through the commands of the model. One
 # the norms refuse (a cant of 200 mm) changes nothing, the scene and the model as they were, no step; the reason is told with its value,
 # its limit and its paragraph. One they let through is laid, one step, the line's tracks made anew
+#> binary
 wait 5
 modelediting 1
 layclicks 0 600 800 -300 800 100 1100 400

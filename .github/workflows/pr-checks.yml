@@ -1,0 +1,93 @@
+# .github/workflows/pr-checks.yml
+# UNTRUSTED CONTEXT. Runs on fork pull requests; it checks out nothing, needs no token and must not reference `secrets.*`.
+# The PR title and labels reach the scripts only through environment variables, never through `${{ }}` inside `run:`.
+#
+# Two checks meant to be required by the ruleset of staging and master:
+# - PR title: Conventional Commits. A squash merge takes the PR title as the commit subject, so the title is what lands in
+#   the history; the commits inside the PR are not checked.
+# - PR labels: at least one label of the kind or area lists below. People without triage rights on the repository cannot
+#   label their own PR, so for them a maintainer adds the label during review; the check re-runs on every label change.
+# Skipped, from a branch of this repository: a PR from staging (the release merge into master), and a PR into staging that
+# merges master back (AGENTS.md: after a direct merge into master), from master itself or from a branch whose name starts
+# with merge/master-into-staging (merge/master-into-staging-878 for #909). A skipped job counts as passed for a required check.
+
+name: PR checks
+
+on:
+  pull_request:
+    types: [ opened, edited, reopened, synchronize, labeled, unlabeled ]
+
+permissions: {}
+
+jobs:
+  title:
+    name: PR title (Conventional Commits)
+    if: >-
+      ${{ !(github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.head.ref == 'staging' || (github.event.pull_request.base.ref == 'staging' &&
+      (github.event.pull_request.head.ref == 'master' || startsWith(github.event.pull_request.head.ref, 'merge/master-into-staging'))))) }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          TYPES: feat|fix|test|refactor|perf|docs|build|ci|chore|style|revert
+        run: |
+          pattern="^(${TYPES})(\([a-zA-Z0-9_./, -]+\))?!?: [^ ].*$"
+          if printf '%s' "$TITLE" | grep -qE "$pattern" || printf '%s' "$TITLE" | grep -qE '^Revert ".+"$'; then
+            echo "OK: $TITLE"
+            exit 0
+          fi
+          {
+            echo "### PR title does not follow Conventional Commits"
+            echo
+            echo "Title: \`$TITLE\`"
+            echo
+            echo "Expected \`type(scope): description\`, e.g. \`fix(brakes): keep the pipe pressure after decoupling\`."
+            echo "Types: \`${TYPES//|/\`, \`}\`. The scope is optional; \`!\` after it marks a breaking change."
+            echo "Edit the PR title; the check runs again by itself. The commits inside the PR need no change."
+            echo "A merge of master back into staging is not checked when its branch is \`master\` or starts with \`merge/master-into-staging\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=PR title::'$TITLE' is not 'type(scope): description' (types: ${TYPES//|/, })"
+          exit 1
+
+  labels:
+    name: PR labels
+    if: >-
+      ${{ !(github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.head.ref == 'staging' || (github.event.pull_request.base.ref == 'staging' &&
+      (github.event.pull_request.head.ref == 'master' || startsWith(github.event.pull_request.head.ref, 'merge/master-into-staging'))))) }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Check the labels
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          KIND: bugfix,refactor,technical-debt,documentation,static-analysis,performance,security
+          AREA: physics,physics-engine,graphics-rendering,renderer,sound-engine,input-system,editor,gameplay,build-system
+        run: |
+          has=$(jq -r '.[]' <<< "$LABELS")
+          found=""
+          IFS=',' read -ra wanted <<< "$KIND,$AREA"
+          for label in "${wanted[@]}"; do
+            if grep -qxF -- "$label" <<< "$has"; then found="$found $label"; fi
+          done
+          if [ -n "$found" ]; then
+            echo "OK:$found"
+            exit 0
+          fi
+          {
+            echo "### PR has no kind or area label"
+            echo
+            echo "Labels now: \`$(jq -r 'join(", ")' <<< "$LABELS")\`"
+            echo
+            echo "Add at least one of:"
+            echo "- kind: \`${KIND//,/\`, \`}\`"
+            echo "- area: \`${AREA//,/\`, \`}\`"
+            echo
+            echo "Without triage rights you cannot label your own PR: a maintainer adds the label during review."
+            echo "A merge of master back into staging is not checked when its branch is \`master\` or starts with \`merge/master-into-staging\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=PR labels::no kind or area label (kind: $KIND; area: $AREA)"
+          exit 1

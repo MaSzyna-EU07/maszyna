@@ -5,7 +5,7 @@
 namespace gl
 {
     // cubemap texture rendertarget
-    // todo: integrate with texture system
+    // GE#663: integrate with texture system
     class cubemap : public object
     {
     public:

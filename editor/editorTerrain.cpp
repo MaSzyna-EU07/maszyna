@@ -14,10 +14,15 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
-std::atomic<std::uint64_t> serials{0};
+// the number of the next chunk made, counted from 1
+std::uint64_t nextSerial()
+{
+	static std::atomic<std::uint64_t> serials{0};
+	return ++serials;
+}
 }
 
-editor_terrain::editor_terrain(heightmap::chunk_ptr Data) : m_data(std::move(Data)), m_serial(++serials) {}
+editor_terrain::editor_terrain(heightmap::chunk_ptr Data) : m_data(std::move(Data)), m_serial(nextSerial()) {}
 
 heightmap::chunk_data &editor_terrain::edit(bool const Shape, bool const Paint)
 {

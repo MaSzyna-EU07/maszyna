@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/t3dwriter.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -60,6 +61,12 @@ template <typename Make> std::string partText(std::string_view const Name, Make 
 	{
 		throw std::invalid_argument(std::format(R"(t3d: a value of "{}" isn't finite)", Name));
 	}
+}
+
+// a word of an include line: not empty, no spaces, not the keyword ending it
+bool isWord(std::string const &Text)
+{
+	return false == Text.empty() && Text != "end" && std::ranges::none_of(Text, [](char const Letter) { return std::isspace(static_cast<unsigned char>(Letter)) != 0; });
 }
 
 // a point of the scenery as one of the model: x the other way, the height third
@@ -155,13 +162,31 @@ glm::dmat4 lightTransform(SpotLight const &Light, glm::dvec3 const &Origin)
 	return transform;
 }
 
+// the transform of a part placed by its frame, in the axes of the models
+glm::dmat4 frameTransform(Frame const &Placed, glm::dvec3 const &Origin)
+{
+	auto const x{glm::normalize(modelAxes(Placed.along))};
+	auto z{modelAxes(Placed.up)};
+	z = glm::normalize(z - x * glm::dot(z, x));
+	glm::dmat4 transform{1.0};
+	transform[0] = glm::dvec4{x, 0.0};
+	transform[1] = glm::dvec4{glm::cross(z, x), 0.0};
+	transform[2] = glm::dvec4{z, 0.0};
+	transform[3] = glm::dvec4{modelAxes(Placed.position - Origin), 1.0};
+	return transform;
+}
+
 std::string meshText(MeshPart const &Part, std::string_view Parent, glm::dvec3 const &Origin)
 {
+	if (Part.frame.has_value() && false == Part.points.empty())
+	{
+		throw std::invalid_argument(std::format(R"(t3d: the placed part "{}" holds points of its own)", Part.name));
+	}
 	std::string text{std::format("Parent: {}\nType: Mesh\nName: {}\nAnim: false\n", Parent, Part.name)};
 	text += std::format("Ambient: {0}\nDiffuse: {0}\nSpecular: 0 0 0\nSelfIllum: {1}\n", colourText(Part.colour), selfIllumText(Part.selfIllum));
 	text += std::format("Wire: false\nWireSize: 1\nOpacity: 1\nMap: {}\n", Part.material.empty() ? std::string{"none"} : Part.material);
 	text += std::format("MaxDistance: {}\nMinDistance: {}\n", number(Part.maxDistance), number(Part.minDistance));
-	text += transformText(glm::dmat4{1.0});
+	text += transformText(Part.frame.has_value() ? frameTransform(*Part.frame, Origin) : glm::dmat4{1.0});
 	text += std::format("NumVerts: {}\n", Part.points.size());
 	auto const normals{normalsOf(Part)};
 	for (std::size_t i = 0; i < Part.points.size(); ++i)
@@ -185,8 +210,43 @@ std::string lightText(SpotLight const &Light, glm::dvec3 const &Origin)
 	text += std::format("NearAttenStart: 0\nNearAttenEnd: 0\nUseNearAtten: false\nFarAttenDecayType: 1\nFarDecayRadius: {}\n", number(Light.farDecayRadius));
 	text += std::format("FalloffAngle: {}\nHotspotAngle: {}\nHotspotPower: {}\nLightOnly: false\n", number(Light.falloffAngle), number(Light.hotspotAngle), number(Light.hotspotPower));
 	text += std::format("MaxDistance: {}\nMinDistance: {}\n", number(Light.maxDistance), number(Light.minDistance));
-	text += transformText(lightTransform(Light, Origin));
+	auto transform{lightTransform(Light, Origin)};
+	if (Light.within.has_value())
+	{
+		transform = glm::inverse(frameTransform(*Light.within, Origin)) * transform;
+	}
+	text += transformText(transform);
 	return text;
+}
+
+// v' of v turned the way From turns into To (both unit), about the axis square to them
+glm::dvec3 carried(glm::dvec3 const &Vector, glm::dvec3 const &From, glm::dvec3 const &To)
+{
+	auto axis{glm::cross(From, To)};
+	auto const sine{glm::length(axis)};
+	if (sine < 1e-12)
+	{
+		return Vector;
+	}
+	axis /= sine;
+	auto const cosine{glm::dot(From, To)};
+	return Vector * cosine + glm::cross(axis, Vector) * sine + axis * glm::dot(axis, Vector) * (1.0 - cosine);
+}
+
+// the ring of a tube round Centre: the circle square to Way through the points Across and Other span, moved along Way
+// onto the plane square to Plane (Way itself at an end, halfway between the pieces at a bend)
+std::vector<glm::dvec3> tubeRing(glm::dvec3 const &Centre, glm::dvec3 const &Way, glm::dvec3 const &Across, glm::dvec3 const &Plane, double const Radius, int const Segments)
+{
+	auto const other{glm::cross(Way, Across)};
+	std::vector<glm::dvec3> ring;
+	ring.reserve(static_cast<std::size_t>(Segments));
+	for (int i = 0; i < Segments; ++i)
+	{
+		auto const angle{2.0 * std::numbers::pi * i / Segments};
+		auto const radial{(Across * std::cos(angle) + other * std::sin(angle)) * Radius};
+		ring.push_back(Centre + radial - Way * (glm::dot(radial, Plane) / glm::dot(Way, Plane)));
+	}
+	return ring;
 }
 
 } // namespace
@@ -226,11 +286,27 @@ void Model::Light(SpotLight const &Spot)
 	auto light{Spot};
 	light.name = tokenOf(Spot.name);
 	light.parent = tokenOf(Spot.parent);
-	if (light.name.empty() || false == hasMesh(light.parent))
+	if (light.name.empty() || (false == hasMesh(light.parent) && false == brought(light.parent)))
 	{
 		throw std::invalid_argument(std::format(R"(t3d: the light "{}" needs a name and a mesh made before to be under, not "{}")", light.name, light.parent));
 	}
 	lightList.push_back(std::move(light));
+}
+
+void Model::Include(Inclusion const &Taken)
+{
+	auto taken{Taken};
+	taken.parent = tokenOf(Taken.parent);
+	if (false == isWord(taken.file) || false == hasMesh(taken.parent) || false == std::ranges::all_of(taken.args, isWord))
+	{
+		throw std::invalid_argument(std::format(R"(t3d: the model "{}" taken in needs a file, a mesh made before to be under, not "{}", and words for its parameters)", taken.file, taken.parent));
+	}
+	inclusionList.push_back(std::move(taken));
+}
+
+bool Model::brought(std::string_view Name) const
+{
+	return std::ranges::any_of(inclusionList, [&Name](Inclusion const &Taken) { return std::ranges::find(Taken.parts, Name) != Taken.parts.end(); });
 }
 
 bool Model::hasMesh(std::string_view Name) const
@@ -240,7 +316,8 @@ bool Model::hasMesh(std::string_view Name) const
 
 bool Model::hasChildren(std::string_view Name) const
 {
-	return std::ranges::find(meshList, Name, &MeshPart::parent) != meshList.end() || std::ranges::find(lightList, Name, &SpotLight::parent) != lightList.end();
+	return std::ranges::find(meshList, Name, &MeshPart::parent) != meshList.end() || std::ranges::find(lightList, Name, &SpotLight::parent) != lightList.end()
+	    || std::ranges::find(inclusionList, Name, &Inclusion::parent) != inclusionList.end();
 }
 
 std::size_t Model::Triangles() const
@@ -267,6 +344,15 @@ std::string Model::Text(glm::dvec3 const &Origin) const
 		// (TModel3d::AddTo), so no part is put under another it wasn't made under, which may be left out
 		text += partText(part.name, [&part, &Origin] { return meshText(part, part.parent.empty() ? std::string{"none"} : part.parent, Origin); });
 		text += "\n";
+	}
+	for (auto const &taken : inclusionList)
+	{
+		text += std::format("include {} {}", taken.file, taken.parent);
+		for (auto const &arg : taken.args)
+		{
+			text += " " + arg;
+		}
+		text += " end\n\n";
 	}
 	for (auto const &light : lightList)
 	{
@@ -388,6 +474,88 @@ void Builder::Bar(glm::dvec3 const &From, glm::dvec3 const &To, double const Wid
 	auto const half{side * (0.5 * Width)};
 	auto const high{rise * Height};
 	Solid({From - half, From + half, To + half, To - half, From - half + high, From + half + high, To + half + high, To - half + high});
+}
+
+void Builder::Tube(std::vector<glm::dvec3> const &Axis, double const Radius, int const Segments, double const URepeat, bool const Caps) const
+{
+	// the axis without the pieces of no length
+	std::vector<glm::dvec3> points;
+	for (auto const &point : Axis)
+	{
+		if (points.empty() || glm::distance(points.back(), point) > 1e-6)
+		{
+			points.push_back(point);
+		}
+	}
+	if (points.size() < 2 || Radius <= 0.0)
+	{
+		return;
+	}
+	auto const segments{std::max(3, Segments)};
+	auto const count{points.size()};
+	std::vector<glm::dvec3> ways;
+	for (std::size_t k = 0; k + 1 < count; ++k)
+	{
+		ways.push_back(glm::normalize(points[k + 1] - points[k]));
+	}
+	// the rings at the points, the frame of the circle carried round each bend so the pieces don't twist
+	auto across{glm::normalize(glm::cross(ways.front(), std::abs(ways.front().y) < 0.999 ? up : glm::dvec3{1.0, 0.0, 0.0}))};
+	std::vector<std::vector<glm::dvec3>> rings;
+	std::vector along{0.0};
+	for (std::size_t k = 0; k < count; ++k)
+	{
+		auto const &way{ways[std::min(k, count - 2)]};
+		auto const inner{k > 0 && k + 1 < count};
+		auto const plane{inner ? glm::normalize(ways[k - 1] + ways[k]) : way};
+		auto const &incoming{k > 0 ? ways[k - 1] : way};
+		rings.push_back(tubeRing(points[k], incoming, across, plane, Radius, segments));
+		if (k > 0)
+		{
+			along.push_back(along.back() + glm::distance(points[k - 1], points[k]));
+		}
+		if (inner)
+		{
+			across = glm::normalize(carried(across, ways[k - 1], ways[k]));
+		}
+	}
+	for (std::size_t k = 0; k + 1 < count; ++k)
+	{
+		auto const vBase{static_cast<float>(along[k] / tile)};
+		auto const vTop{static_cast<float>(along[k + 1] / tile)};
+		for (int i = 0; i < segments; ++i)
+		{
+			auto const next{static_cast<std::size_t>((i + 1) % segments)};
+			auto const index{static_cast<std::size_t>(i)};
+			auto const &baseA{rings[k][index]};
+			auto const &baseB{rings[k][next]};
+			auto const &topA{rings[k + 1][index]};
+			auto const &topB{rings[k + 1][next]};
+			auto const normalBaseA{glm::normalize(baseA - points[k])};
+			auto const normalBaseB{glm::normalize(baseB - points[k])};
+			auto const normalTopA{glm::normalize(topA - points[k + 1])};
+			auto const normalTopB{glm::normalize(topB - points[k + 1])};
+			auto const uA{static_cast<float>(URepeat * i / segments)};
+			auto const uB{static_cast<float>(URepeat * (i + 1) / segments)};
+			// counter-clockwise seen from outside, as the side of a frustum
+			vertex(baseA, normalBaseA, {uA, vBase});
+			vertex(baseB, normalBaseB, {uB, vBase});
+			vertex(topB, normalTopB, {uB, vTop});
+			vertex(baseA, normalBaseA, {uA, vBase});
+			vertex(topB, normalTopB, {uB, vTop});
+			vertex(topA, normalTopA, {uA, vTop});
+		}
+	}
+	if (false == Caps)
+	{
+		return;
+	}
+	for (int i = 0; i < segments; ++i)
+	{
+		auto const next{static_cast<std::size_t>((i + 1) % segments)};
+		auto const index{static_cast<std::size_t>(i)};
+		Triangle(points.front(), rings.front()[next], rings.front()[index], -ways.front());
+		Triangle(points.back(), rings.back()[index], rings.back()[next], ways.back());
+	}
 }
 
 void Builder::Frustum(FrustumShape const &Shape) const

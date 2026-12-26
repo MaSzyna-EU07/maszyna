@@ -2,6 +2,7 @@
 # track made by the generator, one step; Ctrl+Z takes it back with its tracks, Ctrl+Y brings it again. Moved along the line, given another
 # type, the other side, or taken out by Del: a command of the model each, one step. One with a cant ramp inside it is refused, the tool
 # telling why, and nothing changes. The empty ground east of k0..k3 (x 800..1300)
+#> binary
 wait 5
 modelediting 1
 layclicks 0 600 800 -300 800 100

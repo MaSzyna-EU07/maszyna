@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Fouling.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 
 namespace
 {
@@ -27,7 +28,8 @@ constexpr double zoneMargin{30.0};
 // [m] between the points of the axis of a way
 constexpr double sampleStep{1.0};
 
-// the axis of a way of a switch from its points on, over the first way of the switches it runs onto from their points
+// the axis of a way of a switch from its points on, over the first way of the switches it runs onto from their points. its points
+// are in the plan (world_geometry::plan_point), as the footprints of the vehicles are: the world itself on the plane
 struct walked
 {
 	std::vector<glm::dvec3> points;
@@ -45,7 +47,7 @@ void sample(TSegment const &Segment, bool const Forward, double const Done, walk
 		glm::dvec3 point;
 		glm::vec3 rotation;
 		Segment.RaPositionGet(Forward ? distance : length - distance, point, rotation);
-		Way.points.push_back(point);
+		Way.points.push_back(world_geometry::plan_point(point));
 		Way.along.push_back(Done + distance);
 		if (distance >= length || Done + distance >= traceLength)
 		{
@@ -108,7 +110,8 @@ walked walk(TTrack const &Switch, int const Path)
 	auto path{Path};
 	auto direction{1.0};
 	auto done{0.0};
-	for (int guard = 0; guard < 64 && track != nullptr && done < traceLength; ++guard)
+	int guard = 0;
+	while (guard < 64 && track != nullptr && done < traceLength)
 	{
 		auto const *segment{track->path_segment(path)};
 		if (segment == nullptr || segment->GetLength() <= 0.0)
@@ -118,13 +121,18 @@ walked walk(TTrack const &Switch, int const Path)
 		sample(*segment, direction > 0.0, done, result);
 		done += segment->GetLength();
 		auto const *next{track->Connected(direction > 0.0 ? 1 : -1, direction, track->eType == tt_Switch ? path : -1)};
-		if (next == nullptr || next->eType == tt_Cross || (next->iCategoryFlag & 1) == 0)
+		if (next != nullptr && next->eType != tt_Cross && (next->iCategoryFlag & 1) != 0)
 		{
-			break;
+			auto const end{direction > 0.0 ? 0 : 1};
+			path = next->eType == tt_Switch ? way_onto(*next, track, end) : 0;
+			track = next;
 		}
-		auto const end{direction > 0.0 ? 0 : 1};
-		path = next->eType == tt_Switch ? way_onto(*next, track, end) : 0;
-		track = next;
+		else
+		{
+			// the way ends here
+			track = nullptr;
+		}
+		++guard;
 	}
 	return result;
 }
@@ -152,6 +160,30 @@ void keep_axis(walked const &Way, double const Fouling, std::vector<glm::dvec3> 
 		if (Way.along[index] >= Fouling)
 		{
 			return;
+		}
+	}
+}
+
+// [m] along a way of a switch to its fouling point: to the place the two ways foul each other at when one was found, else
+// the whole of the way walked
+double foulingAlong(walked const &trace, bool const found, glm::dvec3 const &place)
+{
+	if (found)
+	{
+		return along_to(trace, place);
+	}
+	return trace.along.empty() ? 0.0 : trace.along.back();
+}
+
+// the tracks of the zone of a way of a switch past the switch, up to the given distance from its points: over both ways of
+// a switch of a ladder past this one
+void addZoneTracks(TTrack const *track, int const path, double const reach, std::vector<TTrack const *> &tracks)
+{
+	for (auto const *on : flank::ZoneReach(zone_step{track, path, 1.0}, reach, next_steps, step_length))
+	{
+		if (on != track)
+		{
+			tracks.push_back(on);
 		}
 	}
 }
@@ -201,23 +233,9 @@ void flank_zones::build(path_table const &Paths)
 		for (int path = 0; path < 2; ++path)
 		{
 			auto const &trace{way[path]};
-			if (found)
-			{
-				entry.fouling[path] = along_to(trace, path == 0 ? place.main : place.branch);
-			}
-			else
-			{
-				entry.fouling[path] = trace.along.empty() ? 0.0 : trace.along.back();
-			}
+			entry.fouling[path] = foulingAlong(trace, found, path == 0 ? place.main : place.branch);
 			keep_axis(trace, entry.fouling[path], entry.axes[path]);
-			// over both ways of a switch of a ladder past this one
-			for (auto const *on : flank::ZoneReach(zone_step{track, path, 1.0}, entry.fouling[path] + zoneMargin, next_steps, step_length))
-			{
-				if (on != track)
-				{
-					entry.tracks[path].push_back(on);
-				}
-			}
+			addZoneTracks(track, path, entry.fouling[path] + zoneMargin, entry.tracks[path]);
 		}
 		// a track on both ways (they meet again) is no zone of either: the vehicles on it are in line
 		for (int path = 0; path < 2; ++path)

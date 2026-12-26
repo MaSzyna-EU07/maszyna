@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma	once
 
 #include "model/Texture.h"
+#include "rendering/common/precipitationtexture.h"
 #include "gl/vao.h"
 #include "gl/shader.h"
 
@@ -34,7 +35,7 @@ private:
     std::vector<glm::vec2> m_uvs;
     std::vector<std::uint16_t> m_indices;
     texture_handle m_texture { -1 };
-    float m_overcast { -1.f }; // cached overcast level, difference from current state triggers texture update
+    gfx::precipitation_texture m_choice; // the clouds and the weather m_texture was taken for
     std::optional<gl::buffer> m_vertexbuffer;
     std::optional<gl::buffer> m_uvbuffer;
     std::optional<gl::buffer> m_indexbuffer;

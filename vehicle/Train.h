@@ -11,26 +11,27 @@ http://mozilla.org/MPL/2.0/.
 
 #include <string>
 #include "vehicle/DynObj.h"
-#include "vehicle/Driver.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
+#include "vehicle/cablever.h"
+#include "vehicle/cabstate.h"
+#include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
 #include "audio/sound.h"
 #include "scripting/PyInt.h"
 #include "input/command.h"
+#include "input/knorrbrakedetent.h"
 #include "scripting/pythonscreenviewer.h"
 #include "scripting/scriptscreens.h"
 #include "utilities/dictionary.h"
+#include "utilities/transparenthash.h"
 
 #undef snprintf // pyint.h->python
 
-// typedef enum {st_Off, st_Starting, st_On, st_ShuttingDown} T4State;
 
 const double fCzuwakBlink = 0.15;
 const float fConverterPrzekaznik = 1.5f; // hunter-261211: do przekaznika nadmiarowego przetwornicy
-// 0.33f
-// const double fBuzzerTime= 5.0f;
 const float fHaslerTime = 1.2f;
 
 class TCab {
@@ -41,16 +42,15 @@ public:
     void Update( bool const Power );
     TGauge &Gauge( int n = -1 ); // pobranie adresu obiektu
     TButton &Button( int n = -1 ); // pobranie adresu obiektu
+    // the submodel the lamp of the cab which follows the state shows when lit; none when no lamp follows it
+    TSubModel const *LampFollowing( bool const *State ) const;
+    // the submodels its lamps show when lit
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
 // members
 	glm::vec3 CabPos1{0, 1, 1};
 	glm::vec3 CabPos2{0, 1, -1};
     bool bEnabled { false };
     bool bOccupied { true };
-/*
-    glm::vec3 dimm; // McZapkie-120503: tlumienie swiatla
-    glm::vec3 intlit; // McZapkie-120503: oswietlenie kabiny
-    glm::vec3 intlitlow; // McZapkie-120503: przyciemnione oswietlenie kabiny
-*/
     bool bLight { false }; // hunter-091012: czy swiatlo jest zapalone?
     bool bLightDim { false }; // hunter-091012: czy przyciemnienie kabiny jest zapalone?
     float LightLevel{ 0.f }; // last calculated interior light level
@@ -64,8 +64,12 @@ private:
 class control_mapper {
     using submodelstring_map = std::unordered_map< TSubModel const *, std::string>;
     submodelstring_map m_controlnames;
-    using stringset = std::unordered_set<std::string>;
+    using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
+    std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
+    // the submodels of the control and of its duplicates
+    void
+        insertNames( TGauge const &Gauge, std::string const &Label );
 public:
     void
         clear();
@@ -75,6 +79,9 @@ public:
         find( TSubModel const *Control ) const;
     bool
         contains( std::string const &Control ) const;
+    std::vector<std::pair<std::string, TGauge const *>> const &
+        gauges() const {
+            return m_gauges; }
 };
 
 class TTrain {
@@ -147,6 +154,18 @@ class TTrain {
 
 	using screenentry_sequence = std::vector<screen_entry>;
 
+	// a screen of the cab with an image of its own, python or drawn by a script, for showing it elsewhere
+	struct SharedScreen {
+		std::string name;
+		std::shared_ptr<python_rt> python;
+		std::shared_ptr<script_screen> script;
+		// where the points touched go, as those of a click in the cab; made anew with every load of a cab
+		std::shared_ptr<std::vector<glm::vec2>> touches;
+		// the model of the cab and the material on it which shows the image
+		TModel3d const *model{nullptr};
+		int material{0};
+	};
+
     // a screen of the cab drawn by a script (luascreen:, wasmscreen: in the .mmd)
     struct script_screen_entry {
         script_screens::screen_config config;
@@ -176,10 +195,49 @@ class TTrain {
     // the direction the mouse drags universal control Index in to any position between its ends, none if the control
     // is only set to its ends (MaSzyna-EU07/maszyna#62)
     universal_drag::direction universal_drag_direction( int const Index ) const;
+    // the controls of the cab with their labels, each once: its copies are its mirrors()
+    std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
+        return m_controlmapper.gauges(); }
+    // the levers of the cab a hand can take (vr)
+    std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1
     float universal_position( int const Index ) const;
+    // the direction the mouse drags the handle on the drive of Wiper in (drag: of its wiperNdrive:), none if the handle is
+    // only held; and the position of the wiper the drag starts from, 0 parked .. 1 at the far end
+    universal_drag::direction WiperHandleDragDirection( int const Wiper ) const;
+    float WiperHandlePosition( int const Wiper ) const;
+    // the direction the mouse drags the knob of the reducer of Wiper in (drag: of its wiperNreducer:), none if it is only
+    // turned while held; and its setting, 0 closed .. 1 its full outlet
+    universal_drag::direction WiperReducerDragDirection( int const Wiper ) const;
+    float WiperReducerSetting( int const Wiper ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
+    // the editor, where the train isn't updated (the lights of the model window, the keys of the game in the view of the cab): the
+    // lights of the cab switched as their keys in the game switch them, and the cab shown so at once
+    enum class cab_light : int { cab, cabDimmed, desk, instruments, timetable, compartments };
+    static constexpr std::array<cab_light, 6> cab_lights { cab_light::cab, cab_light::cabDimmed, cab_light::desk, cab_light::instruments, cab_light::timetable, cab_light::compartments };
+    // the command of the key which switches the light in the game
+    static user_command CabLightCommand( cab_light Light );
+    // whether the cab has the switch of the light, and whether it's on
+    bool HasCabLight( cab_light Light ) const;
+    bool CabLightOn( cab_light Light ) const;
+    void ToggleCabLight( cab_light Light );
+    // the lamps and the switches of the cab and its light brought in line with their states, each frame the editor shows the cab: a lamp
+    // shows lit when its switch is on, also in a vehicle whose batteries are off, so that the light sources hung on it can be seen; so
+    // do the lights of the instruments, the desk and the timetable
+    void UpdateCabLightsForEditor();
+    // the submodel of the cab model the lamp of the cab (i-cablight:) shows when it's lit; none when the cab has no such lamp
+    TSubModel const *CabLightSubmodel() const;
+    // the cab taken, by its index (cab_definitions::Index: 0 the engine room, 1 the front cab, 2 the rear one), and those the .mmd
+    // defines
+    int CabIndex() const { return iCabn; }
+    std::array<bool, 3> DefinedCabs() const;
+    // the model and the controls of the cab of the index loaded to be looked at, while the vehicle stays occupied, driven and set as
+    // it was; false when the .mmd defines no such cab or it doesn't load, the cab loaded before staying then
+    bool TakeCab( int Index );
+    // the parts of the cab model its lamps show when lit, the lights of the desk, the instruments and the timetable too (the editor
+    // hangs light sources on them)
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
     // the parts of Update, in the order it calls them (vehicle/cab/update.cpp)
   private:
     void updateLineBreakerState( double const Deltatime );
@@ -205,6 +263,10 @@ class TTrain {
     void updateMasterControllers( bool const lowvoltagepower );
     void updateBrakeControllers();
     void updateCabSwitches( bool const lowvoltagepower );
+    void updateWiperGauges();
+    // the knobs of the reducers of the wipers turned for as long as they are held (wiperNreducerincrease / decrease)
+    void turnWiperReducers(double dt);
+    void stepWiperSwitch(int wiper, int delta);
     void updateHeatingAndInstrumentLights();
     void updateButtons();
     void updateAuxiliaryButtons( bool const lowvoltagepower );
@@ -219,6 +281,9 @@ class TTrain {
     bool LoadMMediaFile(std::string const &asFileName);
     std::shared_ptr<dictionary_source> GetTrainState( dictionary_source const &Extraparameters );
     state_t get_state() const;
+    // the lights and the radio of the cab as the player set them, and set at once, with their controls: for a simulation snapshot
+    cab_state CabState() const;
+    void CabState( cab_state const &State );
 	inline float get_radiovolume() const { return m_radiovolume; }
     // basic_table interface
     inline
@@ -235,10 +300,33 @@ class TTrain {
     // sets cabin controls based on current state of the vehicle
     // NOTE: we can get rid of this function once we have per-cab persistent state
     void set_cab_controls( int const Cab );
+    // the parts of set_cab_controls(), in their order
+    void setLineBreakerControls();
+    void setPantographControls();
+    void setDriveControls();
+    void setLightControls( int const Cab );
+    void setDoorControls();
+    void setHeatingAndBrakeControls();
+    void setWiperControls();
+    void setPumpControls();
+    void setMotorFanControls();
+    void setInverterControls();
     // sets the cab interior light as the selected light preset says, if it says anything (eu07/maszyna#529)
     void set_cab_light_from_lights_preset();
     // initializes a gauge matching provided label. returns: true if the label was found, false otherwise
     bool initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    // the parts of initialize_gauge(), each with its own labels
+    bool initializeMappedGauge(cParser &Parser, std::string const &Label);
+    bool initializeStateGauge(cParser &Parser, std::string const &Label);
+    bool initializeBoolGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeIntGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFmRadioGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDedicatedGauge(cParser &Parser, std::string const &Label);
+    bool initializeTachometer(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFloatGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializePressureGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDoubleGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeSpecialGauge(cParser &Parser, std::string const &Label, int const Cabindex);
     // initializes a button matching provided label. returns: true if the label was found, false otherwise
     bool initialize_button(cParser &Parser, std::string const &Label, int const Cabindex);
     // helper, returns true for EMU with oerlikon brake
@@ -268,10 +356,22 @@ class TTrain {
     void update_remote_linebreakers( double const Deltatime );
     // update function subroutines
     void update_sounds( double const Deltatime );
+    void updateIndependentBrakeSounds( double const Deltatime );
+    void updateFv4aSounds();
+    void updateDriverValveSounds();
+    void updateBlocksSound();
+    void updateSpeedSounds();
+    void updateRainSound();
+    void updateHaslerSound();
+    void updatePoweredSounds();
+    void stopPoweredSounds();
+    void switchAlerterBuzzer( bool const State );
     void update_sounds_runningnoise( sound_source &Sound );
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
     void update_sounds_fmradio( double const Deltatime );
+    // the sounds of the ETCS on board, for the state of its supervision and its messages
+    void updateEtcsSounds();
     inline
     VehicleEnd cab_to_end( int const End ) const {
         return End == 2 ? VehicleEnd::rear : VehicleEnd::front; }
@@ -290,6 +390,14 @@ class TTrain {
 	static void OnCommand_lightsset(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperswitchincrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperownswitchincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperhandle(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperhandleset(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerset(TTrain *Train, command_data const &Command);
     static void OnCommand_aidriverenable( TTrain *Train, command_data const &Command );
     static void OnCommand_aidriverdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_jointcontrollerset( TTrain *Train, command_data const &Command );
@@ -313,6 +421,7 @@ class TTrain {
     static void OnCommand_secondcontrollerset( TTrain *Train, command_data const &Command );
     static void OnCommand_notchingrelaytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_tempomattoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_tempomatdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_mucurrentindicatorothersourceactivate( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincrease( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincreasefast( TTrain *Train, command_data const &Command );
@@ -368,6 +477,8 @@ class TTrain {
     static void OnCommand_reverserbackward( TTrain *Train, command_data const &Command );
     static void OnCommand_alerteracknowledge( TTrain *Train, command_data const &Command );
 	static void OnCommand_cabsignalacknowledge( TTrain *Train, command_data const &Command );
+	// etcsdmi;<request>;<value>: what the DMI of the ETCS hands over (physics::EtcsRequest)
+	static void OnCommand_etcsdmi( TTrain *Train, command_data const &Command );
     static void OnCommand_batterytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_batteryenable( TTrain *Train, command_data const &Command );
     static void OnCommand_batterydisable( TTrain *Train, command_data const &Command );
@@ -450,6 +561,12 @@ class TTrain {
     static void OnCommand_motorconnectorsclose( TTrain *Train, command_data const &Command );
     static void OnCommand_motordisconnect( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdtoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_emergencymotorstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_emergencyexcitationtoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_coolingautomatictoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_watershutterstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_oilshutterstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_radiatorfantoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdsetlow( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdsethigh( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelayreset( TTrain *Train, command_data const &Command );
@@ -641,8 +758,19 @@ public: // reszta może by?publiczna
 	TGauge ggBrakeOperationModeCtrl; //przełącznik trybu pracy PS/PN/EP/MED
 
     TGauge ggWiperSw; // przelacznik wycieraczek
+    std::array<TGauge, physics::Wipers::controlCount> wiperSwitchGauges; // wiperN_sw: the switches of the wipers of their own
+    std::array<TGauge, physics::Wipers::controlCount> wiperCutOffGauges; // wiperNcutoff_sw: the cut-off valves of the wipers
+    std::array<TGauge, physics::Wipers::controlCount> wiperReducerGauges; // wiperNreducer: the knobs of the reducer valves of pneumatic wipers
+    std::array<TGauge, physics::Wipers::controlCount> wiperDriveGauges; // wiperNdrive: the handles on the drives of the wipers
 
     TGauge ggMaxCurrentCtrl;
+    TGauge ggEmergencyMotorsSwitch; // running on part of the motors (PoweredAxlesEmergency)
+    TGauge ggEmergencyExcitationSwitch; // the emergency excitation of the generator (DEExcitation)
+    // the switches of the radiators (CoolingModel=HeatBalance): automatic, water and oil shutters and fan by hand
+    TGauge ggCoolingAutoSwitch;
+    TGauge ggWaterShuttersSwitch;
+    TGauge ggOilShuttersSwitch;
+    TGauge ggRadiatorFanSwitch;
     TGauge ggAutoRelayButton; // przełącznik AutoRelay: rozruch automatyczny, załączenie bocznikowania spalinowozu
 
     TGauge ggMainOffButton;
@@ -762,12 +890,6 @@ public: // reszta może by?publiczna
     TGauge ggDoorStepButton;
 
     // Winger 160204 - obsluga pantografow - ZROBIC
-/*
-    TGauge ggPantFrontButton;
-    TGauge ggPantRearButton;
-    TGauge ggPantFrontButtonOff; // EZT
-    TGauge ggPantRearButtonOff;
-*/
     TGauge ggPantAllDownButton;
     TGauge ggPantSelectedButton;
     TGauge ggPantSelectedDownButton;
@@ -805,7 +927,7 @@ public: // reszta może by?publiczna
     TButton btLampkaPrzetw;
     TButton btLampkaPrzetwOff;
     TButton btLampkaPrzetwAOff; // the converter of this very unit off, where the trainset shares its 110 V (ET42 section fans)
-    TButton btLampkaPrzekRozn; // TODO: implement
+    TButton btLampkaPrzekRozn;
     TButton btLampkaPrzekRoznPom; // TODO: implement
     TButton btLampkaNadmSil;
     TButton btLampkaWylSzybki;
@@ -822,7 +944,7 @@ public: // reszta może by?publiczna
     TButton btLampkaNadmPrzetwB;
     TButton btLampkaPrzetwB;
     TButton btLampkaPrzetwBOff;
-    TButton btLampkaHVoltageB; // TODO: implement
+    TButton btLampkaHVoltageB;
     // KURS90 lampki jazdy bezoporowej dla EU04
     TButton btLampkaBezoporowaB;
     TButton btLampkaBezoporowa;
@@ -882,6 +1004,7 @@ public: // reszta może by?publiczna
 	TButton btLampkaSpringBrakeInactive;
     // overheat indicator lamps
     TButton btLampkaOilOverheat;
+    TButton btLampkaLoadOff; // the load taken off the engine (DEExcitation), steady; blinking, the slip relays picked up
     TButton btLampkaWaterOverheat;
     TButton btLampkaWaterAuxOverheat;
     TButton btLampkaEngineOverheat;
@@ -932,6 +1055,13 @@ public: // reszta może by?publiczna
     std::optional<sound_source> dsbReverserKey;
     std::optional<sound_source> dsbBuzzer;
     std::optional<sound_source> dsbBuzzerShp;
+    // the sounds of the ETCS on board, as its DMI plays them (.mmd: etcsinfo:, etcsoverspeed:, etcswarning:, etcsclick:)
+    std::optional<sound_source> etcsInfoSound; // S_info: a new message, a request of the driver refused
+    std::optional<sound_source> etcsOverspeedSound; // S1: the permitted speed exceeded
+    std::optional<sound_source> etcsWarningSound; // S2: the warning, as long as it lasts
+    std::optional<sound_source> etcsClickSound; // a key of the DMI pressed
+    int etcsInformation{-1}; // the events of the information sound played for, of the ETCS
+    bool etcsOverspeed{false};
     std::optional<sound_source> m_radiostop;
     std::optional<sound_source> dsbSlipAlarm;
     std::optional<sound_source> m_distancecounterclear;
@@ -957,11 +1087,6 @@ public: // reszta może by?publiczna
 	std::vector<std::pair<std::reference_wrapper<std::optional<sound_source>>, glm::vec3>> CabSoundLocations; // list of offsets for manually located sounds;
     float m_lastlocalbrakepressure { -1.f }; // helper, cached level of pressure in local brake cylinder
     float m_localbrakepressurechange { 0.f }; // recent change of pressure in local brake cylinder
-/*
-    int iCabLightFlag; // McZapkie:120503: oswietlenie kabiny (0: wyl, 1: przyciemnione, 2: pelne)
-    bool bCabLight; // hunter-091012: czy swiatlo jest zapalone?
-    bool bCabLightDim; // hunter-091012: czy przyciemnienie kabiny jest zapalone?
-*/
     // McZapkie: opis kabiny - obszar poruszania sie mechanika oraz zajetosc
     std::array<TCab, 3> Cabine; // przedzial maszynowy, kabina 1 (A), kabina 2 (B)
     int iCabn { 0 }; // 0: mid, 1: front, 2: rear
@@ -975,12 +1100,23 @@ public: // reszta może by?publiczna
 private:
     // drops the cab loaded so far: its model, its controls and its screens
     void clearCab();
+    // the parts of InitializeCab(): the definition of the cab in the .mmd and what follows from it
+    void loadDriverPlace(cParser &parser, std::string &token, int const cabindex);
+    void loadCabKeyword(cParser &parser, std::string &token, int const cabindex);
+    void loadCabModel(cParser &parser, std::string &token, int const cabindex);
+    void loadPythonScreen(cParser &parser);
+    void loadFmRadioSpeaker(cParser &parser);
+    void setScreenUpdateTimes();
+    void placeCabSounds(int const cabindex);
+    void moveIndependentBrake(float steps, bool increase, bool pressed);
+    knorr_brake::KeyDetent knorrBrakeKeyDetent;
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
     bool initializeCabOrFallback(int CabNo, std::string const &FileName);
     int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
+    std::array<int, physics::Wipers::controlCount> wiperReducerChanges{}; // the way each knob is turned: 1 open, -1 close, 0 let go
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
-    float fConverterTimer; // hunter-261211: dla przekaznika
+    float fConverterTimer{0.0f}; // how long the converter of the controlled vehicle runs [s], for its overload relay
     float fMainRelayTimer; // hunter-141211: zalaczanie WSa z opoznieniem
 	float fBatteryTimer = {-1.f}; // Hirek: zalaczanie baterii z opoznieniem (tylko gdy zdefiniowano takie zachowanie w fiz)
 	bool allowBatteryToggle = true; // Hirek: zabezpieczenie przed przelaczaniem bateri on/off
@@ -993,26 +1129,26 @@ private:
     float fTachoTimer{ 0.0f };
     float fTachoCount{ 0.0f };
     float fHVoltage{ 0.0f }; // napi?cie dla dynamicznych ga?ek
-    float fHCurrent[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f }; // pr?dy: suma i amperomierze 1,2,3
-    float fEngine[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f }; // obroty te? trzeba pobra?
+    std::array<float, 4> fHCurrent = { 0.0f, 0.0f, 0.0f, 0.0f }; // pr?dy: suma i amperomierze 1,2,3
+    std::array<float, 4> fEngine = { 0.0f, 0.0f, 0.0f, 0.0f }; // obroty te? trzeba pobra?
     int iCarNo;
     int iPowerNo;
     int iUnitNo; // liczba pojazdow, czlonow napednych i jednostek spiętych ze sobą
-    bool bDoors[20][5]; // drzwi dla wszystkich czlonow; left+right, left, right, step_left, step_right
-    int iUnits[20]; // numer jednostki
-    int iDoorNo[20]; // liczba drzwi
-    char cCode[20]; // kod pojazdu
-	bool bSlip[20]; // poślizg kół pojazdu
-    std::string asCarName[20]; // nazwa czlonu
-    bool bMains[8]; // WSy
-    float fCntVol[8]; // napiecie NN
+    std::array<std::array<bool, 5>, 20> bDoors; // drzwi dla wszystkich czlonow; left+right, left, right, step_left, step_right
+    std::array<int, 20> iUnits; // numer jednostki
+    std::array<int, 20> iDoorNo; // liczba drzwi
+    std::array<char, 20> cCode; // kod pojazdu
+	std::array<bool, 20> bSlip; // poślizg kół pojazdu
+    std::array<std::string, 20> asCarName; // nazwa czlonu
+    std::array<bool, 8> bMains; // WSy
+    std::array<float, 8> fCntVol; // napiecie NN
     std::array<ByEnd<bool>, 8> bPants; // podniesienie pantografow
-    bool bFuse[8]; // nadmiarowe
-    bool bBatt[8]; // baterie
-    bool bConv[8]; // przetwornice
-    bool bComp[8][2]; // sprezarki
+    std::array<bool, 8> bFuse; // nadmiarowe
+    std::array<bool, 8> bBatt; // baterie
+    std::array<bool, 8> bConv; // przetwornice
+    std::array<std::array<bool, 2>, 8> bComp; // sprezarki
 	std::vector<std::tuple<bool, bool, int>> bCompressors;
-    bool bHeat[8]; // grzanie
+    std::array<bool, 8> bHeat; // grzanie
     // McZapkie: do syczenia
     float fPPress{0.0f};
     float fNPress{0.0f};
@@ -1031,11 +1167,11 @@ private:
     bool m_dirbackward{ false }; // helper, true if direction set to backward
     bool m_doorpermits{ false }; // helper, true if any door permit is active
     BySide<float> m_doorpermittimers = { -1.f, -1.f };
-	float trainLenghtMeasureTimer = { -1.f };
+	float trainLengthMeasureTimer = { -1.f };
     // ld substitute
     bool m_couplingdisconnect { false };
 	bool m_couplingdisconnectback { false };
-    float m_radiovolume { Global.DefaultRadioVolume };
+    float m_radiovolume { 0.f }; // the constructor takes it from the settings (DefaultRadioVolume)
     // broadcast radio receiver
     bool m_fmradiopresent { false }; // the cab is equipped with the receiver
     audio::fmradio_type m_fmradiotype { audio::fmradio_type::cheap };
@@ -1049,16 +1185,16 @@ private:
     sound_source m_fmradiosound { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // provides location and soundproofing of the receiver
 
   public:
-    float fPress[20][7]; // cisnienia dla wszystkich czlonow
-	bool bBrakes[20][2]; // zalaczenie i dzialanie hamulcow
+    std::array<std::array<float, 7>, 20> fPress; // cisnienia dla wszystkich czlonow
+	std::array<std::array<bool, 2>, 20> bBrakes; // zalaczenie i dzialanie hamulcow
     static std::vector<std::string> const fPress_labels;
-    float fEIMParams[9][10]; // parametry dla silnikow asynchronicznych
-	float fDieselParams[9][10]; // parametry dla silnikow asynchronicznych
+    std::array<std::array<float, 10>, 9> fEIMParams; // parametry dla silnikow asynchronicznych
+	std::array<std::array<float, 10>, 9> fDieselParams; // parametry dla silnikow asynchronicznych
     // plays provided sound from position of the radio
 	bool radio_message_played;
-    void radio_message( sound_source *Message, int const Channel );
-    inline auto RadioChannel() const { return Dynamic()->Mechanik ? Dynamic()->Mechanik->RadioChannel() : 1; }
-    inline void SetRadioChannel( int const Channel ) { Dynamic()->Mechanik->SetRadioChannel( Channel ); }
+    void radio_message( sound_source const *Message, int const Channel );
+    int RadioChannel() const;
+    void SetRadioChannel( int const Channel );
     inline TDynamicObject *Dynamic() { return DynamicObject; };
     inline TDynamicObject const *Dynamic() const { return DynamicObject; };
     inline physics::Vehicle *Controlled() { return controlled; };
@@ -1071,6 +1207,8 @@ private:
 	bool point_inside(glm::dvec3 const Point) const;
 	glm::dvec3 clamp_inside(glm::dvec3 const &Point) const;
     const screenentry_sequence & get_screens();
+	// the screens of the occupied cab which draw something, in the order of the .mmd: the python ones first
+	std::vector<SharedScreen> SharedScreens() const;
 
 	uint16_t id();
 	bool pending_delete = false;

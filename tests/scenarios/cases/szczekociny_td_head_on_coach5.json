@@ -1,0 +1,29 @@
+{
+  "description": "As szczekociny_td_head_on, for TLK coach 5 alone: it stayed on the rails in the accident (PKBWK 1/2013).",
+  "xfail": "TLK coaches 4 and 5 crush each other by some 0.8 m an end while the train behind pushes on, past the structure of a coach (0.8 m), and both leave the rails at 9 km/h between them. Coach 5 stayed on the rails. The threshold of the model is that close; it wasn't fitted to this case again.",
+  "base_scenery": "td.scn",
+  "ini": [
+    "crashdamage yes",
+    "physics.collisions new",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "fragment": "td_head_on_szczekociny.scn",
+  "vars": {
+    "v_tlk": "98",
+    "v_ir": "40"
+  },
+  "expect": "timeout",
+  "duration": 60,
+  "timeout": 300,
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving: autotest_\\S+_tlk_w5 (derailed|pulled off)"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}_tlk_w5"
+    }
+  ]
+}

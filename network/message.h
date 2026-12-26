@@ -7,7 +7,7 @@ namespace network
 {
 struct message
 {
-	enum type_e
+	enum class type_e
 	{
 		CLIENT_HELLO = 0,
 		SERVER_HELLO,
@@ -15,6 +15,7 @@ struct message
 		REQUEST_COMMAND,
 		TYPE_MAX
 	};
+	using enum type_e;
 
 	type_e type;
 
@@ -71,6 +72,7 @@ struct frame_info : public request_command
 	void deserialize(std::istream &stream) override;
 };
 
+// none for a message of an unknown type, cut short or naming what the game doesn't have
 std::shared_ptr<message> deserialize_message(std::istream &stream);
 void serialize_message(const message &msg, std::ostream &stream);
 } // namespace network

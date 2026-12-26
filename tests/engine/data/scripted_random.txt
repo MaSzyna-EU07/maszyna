@@ -1,0 +1,574 @@
+run
+release shift
+  = known true
+  delivered
+  key 340 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+release ctrl
+  = known true
+  delivered
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap enter
+  = known true
+  delivered
+  key 257 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 257 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap ctrl
+  = known true
+  delivered
+  key 341 0 action 1 mods 2
+  interface: ctrl true
+  interface: shift false
+  interface: alt false
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+press alt
+  = known true
+  delivered
+  key 342 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+tap what
+  = known true
+  log: SELFTEST tap: unknown key what
+  delivered
+tap b
+  = known true
+  delivered
+  key 66 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+  key 66 0 action 0 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+tap enter
+  = known true
+  delivered
+  key 257 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+  key 257 0 action 0 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+press alt
+  = known true
+  delivered
+  key 342 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+press del
+  = known true
+  delivered
+  key 261 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+tap b
+  = known true
+  delivered
+  key 66 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+  key 66 0 action 0 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+wheel 1
+  = known true
+  delivered
+  wheel 0 1
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+release ctrl
+  = known true
+  delivered
+  key 341 0 action 0 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+wheel 1
+  = known true
+  delivered
+  wheel 0 1
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+tap what
+  = known true
+  log: SELFTEST tap: unknown key what
+  delivered
+tap b
+  = known true
+  delivered
+  key 66 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+  key 66 0 action 0 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+press alt
+  = known true
+  delivered
+  key 342 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+mouse 1 2
+  = known true
+  log: SELFTEST mouse 1 2
+  delivered
+  interface: cursor at 1 2
+  cursor at 1 2
+mouse 1 2
+  = known true
+  log: SELFTEST mouse 1 2
+  delivered
+  interface: cursor at 1 2
+  cursor at 1 2
+tap enter
+  = known true
+  delivered
+  key 257 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+  key 257 0 action 0 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+softcursor 0
+  = known true
+  delivered
+press shift
+  = known true
+  delivered
+  key 340 0 action 1 mods 5
+  interface: ctrl false
+  interface: shift true
+  interface: alt true
+softcursor 0
+  = known true
+  delivered
+tap enter
+  = known true
+  delivered
+  key 257 0 action 1 mods 5
+  interface: ctrl false
+  interface: shift true
+  interface: alt true
+  key 257 0 action 0 mods 5
+  interface: ctrl false
+  interface: shift true
+  interface: alt true
+press shift
+  = known true
+  delivered
+  key 340 0 action 1 mods 5
+  interface: ctrl false
+  interface: shift true
+  interface: alt true
+run
+tap enter
+  = known true
+  delivered
+  key 257 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 257 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+wheel 1
+  = known true
+  delivered
+  wheel 0 1
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+press del
+  = known true
+  delivered
+  key 261 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+button right press
+  = known true
+  delivered
+  button 1 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+mouse 1 2
+  = known true
+  log: SELFTEST mouse 1 2
+  delivered
+  interface: cursor at 1 2
+  cursor at 1 2
+release shift
+  = known true
+  delivered
+  key 340 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+leave
+  = known true
+  log: SELFTEST leave
+  delivered
+  interface: cursor entered 0
+tap enter
+  = known true
+  delivered
+  key 257 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 257 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap b
+  = known true
+  delivered
+  key 66 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 66 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+release ctrl
+  = known true
+  delivered
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+button left release
+  = known true
+  delivered
+  button 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+mouse 1 2
+  = known true
+  log: SELFTEST mouse 1 2
+  delivered
+  interface: cursor entered 1
+  interface: cursor at 1 2
+  cursor at 1 2
+tap b
+  = known true
+  delivered
+  key 66 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 66 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap b
+  = known true
+  delivered
+  key 66 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 66 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+button left release
+  = known true
+  delivered
+  button 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+button left release
+  = known true
+  delivered
+  button 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+type xyz
+  = known true
+  delivered
+  character 78
+  character 79
+  character 7a
+press alt
+  = known true
+  delivered
+  key 342 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+mouse 1 2
+  = known true
+  log: SELFTEST mouse 1 2
+  delivered
+  interface: cursor at 1 2
+  cursor at 1 2
+type xyz
+  = known true
+  delivered
+  character 78
+  character 79
+  character 7a
+button left release
+  = known true
+  delivered
+  button 0 action 0 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+release alt
+  = known true
+  delivered
+  key 342 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+release shift
+  = known true
+  delivered
+  key 340 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap ctrl
+  = known true
+  delivered
+  key 341 0 action 1 mods 2
+  interface: ctrl true
+  interface: shift false
+  interface: alt false
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+press alt
+  = known true
+  delivered
+  key 342 0 action 1 mods 4
+  interface: ctrl false
+  interface: shift false
+  interface: alt true
+run
+button right press
+  = known true
+  delivered
+  button 1 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+press del
+  = known true
+  delivered
+  key 261 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap enter
+  = known true
+  delivered
+  key 257 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 257 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+press del
+  = known true
+  delivered
+  key 261 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+release shift
+  = known true
+  delivered
+  key 340 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+button right press
+  = known true
+  delivered
+  button 1 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+wheel 1
+  = known true
+  delivered
+  wheel 0 1
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+release ctrl
+  = known true
+  delivered
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap ctrl
+  = known true
+  delivered
+  key 341 0 action 1 mods 2
+  interface: ctrl true
+  interface: shift false
+  interface: alt false
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap ctrl
+  = known true
+  delivered
+  key 341 0 action 1 mods 2
+  interface: ctrl true
+  interface: shift false
+  interface: alt false
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap enter
+  = known true
+  delivered
+  key 257 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 257 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+tap ctrl
+  = known true
+  delivered
+  key 341 0 action 1 mods 2
+  interface: ctrl true
+  interface: shift false
+  interface: alt false
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+release shift
+  = known true
+  delivered
+  key 340 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+release ctrl
+  = known true
+  delivered
+  key 341 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+softcursor 0
+  = known true
+  delivered
+tap b
+  = known true
+  delivered
+  key 66 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 66 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+press shift
+  = known true
+  delivered
+  key 340 0 action 1 mods 1
+  interface: ctrl false
+  interface: shift true
+  interface: alt false
+wheel 1
+  = known true
+  delivered
+  wheel 0 1
+  interface: ctrl false
+  interface: shift true
+  interface: alt false
+press shift
+  = known true
+  delivered
+  key 340 0 action 1 mods 1
+  interface: ctrl false
+  interface: shift true
+  interface: alt false
+button right press
+  = known true
+  delivered
+  button 1 action 1 mods 1
+  interface: ctrl false
+  interface: shift true
+  interface: alt false
+wheel 1
+  = known true
+  delivered
+  wheel 0 1
+  interface: ctrl false
+  interface: shift true
+  interface: alt false
+tap what
+  = known true
+  log: SELFTEST tap: unknown key what
+  delivered
+softcursor 0
+  = known true
+  delivered
+mouse 1 2
+  = known true
+  log: SELFTEST mouse 1 2
+  delivered
+  interface: cursor at 1 2
+  cursor at 1 2
+press ctrl
+  = known true
+  delivered
+  key 341 0 action 1 mods 3
+  interface: ctrl true
+  interface: shift true
+  interface: alt false

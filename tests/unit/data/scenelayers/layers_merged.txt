@@ -1,0 +1,535 @@
+==== into "include sub.scm end$node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$"
+-- save: merged
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 67 bytes
+  edit root.scn [0, 19) include - 0 "node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel"
+  root.scn
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    include sub.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: changed later
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 153 bytes
+  edit root.scn [0, 46) node of "s1" 0 "node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel"
+  root.scn
+    node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+==== into "include sub.scm end^M$node -1 0 m1 model 1 2 3 0 a.t3d none endmodel^M$"
+-- save: merged
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 69 bytes
+  edit root.scn [0, 19) include - 0 "node -1 0 s1 model 1 2 3 0 a.t3d none endmodel^M$node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel"
+  root.scn
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel^M$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel^M$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel^M$
+    <end>
+  root.scn.bak
+    include sub.scm end^M$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel^M$
+    <end>
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: changed later
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 156 bytes
+  edit root.scn [0, 46) node of "s1" 0 "node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel"
+  root.scn
+    node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel^M$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel^M$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel^M$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+==== into "include sub.scm end$node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$"
+-- save: merged
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 67 bytes
+  edit root.scn [0, 19) include - 0 "node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel"
+  root.scn
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    include sub.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: changed later
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 153 bytes
+  edit root.scn [0, 46) node of "s1" 0 "node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel"
+  root.scn
+    node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+==== into "include sub.scm end node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$"
+-- save: merged
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 67 bytes
+  edit root.scn [0, 19) include - 0 "node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$"
+  root.scn
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+     node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    include sub.scm end node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: changed later
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 154 bytes
+  edit root.scn [0, 46) node of "s1" 0 "node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel"
+  root.scn
+    node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+     node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+==== into "node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$include sub.scm end"
+-- save: merged
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 66 bytes
+  edit root.scn [47, 66) include - 0 "node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$"
+  root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include sub.scm end<end>
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+-- save: changed later
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 153 bytes
+  edit root.scn [47, 93) node of "s1" 0 "node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel"
+  root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s1 model 8.000 8.000 8.000 0 a.t3d none endmodel$
+    node -1 0 s2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+==== a file of nothing but a line end
+-- save: merged
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 67 bytes
+  edit root.scn [0, 19) include - 0 ""
+  root.scn
+    $
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    include sub.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== a file of nothing but a line end
+-- save: merged
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 67 bytes
+  edit root.scn [0, 19) include - 0 ""
+  root.scn
+    $
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    include sub.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== into a file beside it
+-- save: merged
+  saved: Saved: root.scn, one.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "one.scm" updated
+  file root.scn, before the save 62 bytes
+  file one.scm, before the save 46 bytes
+  edit root.scn [20, 40) include - 0 ""
+  edit root.scn [40, 62) include - 0 ""
+  edit one.scm [46, 46) include - 0 "$//$p two$node -1 0 b1 model 1 2 3 0 a.t3d none endmodel$include deep.scm end$include lamp.inc 1 end$node -1 0 b2 model 9.000 9.000 9.000 0 a.t3d none endmodel"
+  edit one.scm [46, 46) include - 0 "$//$p three$node -1 0 c1 model 1 2 3 0 a.t3d none endmodel$"
+  edit one.scm [46, 46) node of "n1" 0 "node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  edit one.scm [46, 46) mark - 0 "//$z point 1 2$"
+  deep.scm as it was
+  lamp.inc as it was
+  one.scm
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    //$p two$
+    node -1 0 b1 model 1 2 3 0 a.t3d none endmodel$
+    include deep.scm end$
+    include lamp.inc 1 end$
+    node -1 0 b2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+    //$p three$
+    node -1 0 c1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    //$z point 1 2$
+    <end>
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel<end>
+  root.scn
+    include one.scm end$
+    <end>
+  root.scn.bak
+    include one.scm end$
+    include two.scm end$
+    include three.scm end$
+    <end>
+  three.scm as it was
+  two.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+    marked //$p "two"
+    marked //$p "three"
+    marked //$z "point 1 2"
+  layer 3 two.scm: in 1, dead, merged with 2, anchor 0, size of the file
+  layer 4 deep.scm: in 2, merged with 0, anchor 0, size of the file
+    included in 2 by "include deep.scm end"
+  layer 5 three.scm: in 1, dead, merged with 2, anchor 0, size of the file
+  include 1 of lamp.inc: in 2 at "include lamp.inc 1 end", directive "" read as "include lamp.inc 1 end"
+  sources: 6 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  deep.scm as it was
+  lamp.inc as it was
+  one.scm as it was
+  one.scm.bak as it was
+  root.scn as it was
+  root.scn.bak as it was
+  three.scm as it was
+  two.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+    marked //$p "two"
+    marked //$p "three"
+    marked //$z "point 1 2"
+  layer 3 two.scm: in 1, dead, merged with 2, anchor 0, size of the file
+  layer 4 deep.scm: in 2, merged with 0, anchor 0, size of the file
+    included in 2 by "include deep.scm end"
+  layer 5 three.scm: in 1, dead, merged with 2, anchor 0, size of the file
+  include 1 of lamp.inc: in 2 at "include lamp.inc 1 end", directive "" read as "include lamp.inc 1 end"
+  sources: 6 good, 0 bad
+  still changed:
+-- save: changed later
+  saved: Saved: one.scm, deep.scm
+  log: Scenery save: file "one.scm" updated
+  log: Scenery save: file "deep.scm" updated
+  file one.scm, before the save 340 bytes
+  file deep.scm, before the save 47 bytes
+  edit one.scm [56, 102) node of "b1" 0 "node -1 0 b1 model 8.000 8.000 8.000 0 a.t3d none endmodel"
+  edit deep.scm [0, 46) node of "e1" 0 "node -1 0 e1 model 8.000 8.000 8.000 0 a.t3d none endmodel"
+  deep.scm
+    node -1 0 e1 model 8.000 8.000 8.000 0 a.t3d none endmodel$
+    <end>
+  deep.scm.bak
+    node -1 0 e1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  lamp.inc as it was
+  one.scm
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    //$p two$
+    node -1 0 b1 model 8.000 8.000 8.000 0 a.t3d none endmodel$
+    include deep.scm end$
+    include lamp.inc 1 end$
+    node -1 0 b2 model 9.000 9.000 9.000 0 a.t3d none endmodel$
+    //$p three$
+    node -1 0 c1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    //$z point 1 2$
+    <end>
+  one.scm.bak as it was
+  root.scn as it was
+  root.scn.bak as it was
+  three.scm as it was
+  two.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+    marked //$p "two"
+    marked //$p "three"
+    marked //$z "point 1 2"
+  layer 3 two.scm: in 1, dead, merged with 2, anchor 0, size of the file
+  layer 4 deep.scm: in 2, merged with 0, anchor 0, size of the file
+    included in 2 by "include deep.scm end"
+  layer 5 three.scm: in 1, dead, merged with 2, anchor 0, size of the file
+  include 1 of lamp.inc: in 2 at "include lamp.inc 1 end", directive "" read as "include lamp.inc 1 end"
+  sources: 6 good, 0 bad
+  still changed:
+==== layers created
+-- save: merged
+  saved: Saved: root.scn, newer.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "newer.scm" updated
+  file root.scn, before the save 20 bytes
+  file newer.scm, before the save none
+  edit root.scn [0, 19) include - 0 "node -1 0 a1 model 1 2 3 0 a.t3d none endmodel"
+  edit root.scn [20, 20) include - 0 "include newer.scm end$"
+  edit root.scn [20, 20) node of "n1" 0 "node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  edit newer.scm [0, 0) addition - 0 "// scenery layer created in the editor$"
+  newer.scm
+    // scenery layer created in the editor$
+    <end>
+  one.scm as it was
+  root.scn
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    include newer.scm end$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    <end>
+  root.scn.bak
+    include one.scm end$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 one.scm: in 1, dead, merged with 1, anchor 0, size of the file
+  layer 3 new.scm: in 1, dead, merged with 2, anchor 0, size none
+  layer 4 newer.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include newer.scm end"
+  sources: 2 good, 0 bad
+  still changed:
+==== with what can't be made to its text
+-- save: conflict
+  failed: Scenery not saved: conflicting changes in file "two.scm"
+  log: Scenery not saved: conflicting changes in file "two.scm"
+  one.scm as it was
+  root.scn as it was
+  two.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 3 two.scm: in 1, merged with 2, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  sources: 1 good, 0 bad
+  still changed:
+==== too deep
+-- save: too deep
+  failed: Scenery not saved: layers include each other in a loop
+  log: Scenery not saved: layers include each other in a loop
+  l01.scm as it was
+  l02.scm as it was
+  l03.scm as it was
+  l04.scm as it was
+  l05.scm as it was
+  l06.scm as it was
+  l07.scm as it was
+  l08.scm as it was
+  l09.scm as it was
+  l10.scm as it was
+  l11.scm as it was
+  l12.scm as it was
+  l13.scm as it was
+  l14.scm as it was
+  l15.scm as it was
+  l16.scm as it was
+  l17.scm as it was
+  l18.scm as it was
+  l19.scm as it was
+  l20.scm as it was
+  l21.scm as it was
+  l22.scm as it was
+  l23.scm as it was
+  l24.scm as it was
+  l25.scm as it was
+  l26.scm as it was
+  l27.scm as it was
+  l28.scm as it was
+  l29.scm as it was
+  l30.scm as it was
+  l31.scm as it was
+  l32.scm as it was
+  l33.scm as it was
+  l34.scm as it was
+  root.scn as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 l01.scm: in 1, merged with 1, anchor 0, size of the file
+    included in 1 by "include l01.scm end"
+  layer 3 l02.scm: in 2, merged with 1, anchor 0, size of the file
+    included in 2 by "include l02.scm end"
+  layer 4 l03.scm: in 3, merged with 1, anchor 0, size of the file
+    included in 3 by "include l03.scm end"
+  layer 5 l04.scm: in 4, merged with 1, anchor 0, size of the file
+    included in 4 by "include l04.scm end"
+  layer 6 l05.scm: in 5, merged with 1, anchor 0, size of the file
+    included in 5 by "include l05.scm end"
+  layer 7 l06.scm: in 6, merged with 1, anchor 0, size of the file
+    included in 6 by "include l06.scm end"
+  layer 8 l07.scm: in 7, merged with 1, anchor 0, size of the file
+    included in 7 by "include l07.scm end"
+  layer 9 l08.scm: in 8, merged with 1, anchor 0, size of the file
+    included in 8 by "include l08.scm end"
+  layer 10 l09.scm: in 9, merged with 1, anchor 0, size of the file
+    included in 9 by "include l09.scm end"
+  layer 11 l10.scm: in 10, merged with 1, anchor 0, size of the file
+    included in 10 by "include l10.scm end"
+  layer 12 l11.scm: in 11, merged with 1, anchor 0, size of the file
+    included in 11 by "include l11.scm end"
+  layer 13 l12.scm: in 12, merged with 1, anchor 0, size of the file
+    included in 12 by "include l12.scm end"
+  layer 14 l13.scm: in 13, merged with 1, anchor 0, size of the file
+    included in 13 by "include l13.scm end"
+  layer 15 l14.scm: in 14, merged with 1, anchor 0, size of the file
+    included in 14 by "include l14.scm end"
+  layer 16 l15.scm: in 15, merged with 1, anchor 0, size of the file
+    included in 15 by "include l15.scm end"
+  layer 17 l16.scm: in 16, merged with 1, anchor 0, size of the file
+    included in 16 by "include l16.scm end"
+  layer 18 l17.scm: in 17, merged with 1, anchor 0, size of the file
+    included in 17 by "include l17.scm end"
+  layer 19 l18.scm: in 18, merged with 1, anchor 0, size of the file
+    included in 18 by "include l18.scm end"
+  layer 20 l19.scm: in 19, merged with 1, anchor 0, size of the file
+    included in 19 by "include l19.scm end"
+  layer 21 l20.scm: in 20, merged with 1, anchor 0, size of the file
+    included in 20 by "include l20.scm end"
+  layer 22 l21.scm: in 21, merged with 1, anchor 0, size of the file
+    included in 21 by "include l21.scm end"
+  layer 23 l22.scm: in 22, merged with 1, anchor 0, size of the file
+    included in 22 by "include l22.scm end"
+  layer 24 l23.scm: in 23, merged with 1, anchor 0, size of the file
+    included in 23 by "include l23.scm end"
+  layer 25 l24.scm: in 24, merged with 1, anchor 0, size of the file
+    included in 24 by "include l24.scm end"
+  layer 26 l25.scm: in 25, merged with 1, anchor 0, size of the file
+    included in 25 by "include l25.scm end"
+  layer 27 l26.scm: in 26, merged with 1, anchor 0, size of the file
+    included in 26 by "include l26.scm end"
+  layer 28 l27.scm: in 27, merged with 1, anchor 0, size of the file
+    included in 27 by "include l27.scm end"
+  layer 29 l28.scm: in 28, merged with 1, anchor 0, size of the file
+    included in 28 by "include l28.scm end"
+  layer 30 l29.scm: in 29, merged with 1, anchor 0, size of the file
+    included in 29 by "include l29.scm end"
+  layer 31 l30.scm: in 30, merged with 1, anchor 0, size of the file
+    included in 30 by "include l30.scm end"
+  layer 32 l31.scm: in 31, merged with 1, anchor 0, size of the file
+    included in 31 by "include l31.scm end"
+  layer 33 l32.scm: in 32, merged with 1, anchor 0, size of the file
+    included in 32 by "include l32.scm end"
+  layer 34 l33.scm: in 33, merged with 1, anchor 0, size of the file
+    included in 33 by "include l33.scm end"
+  layer 35 l34.scm: in 34, merged with 1, anchor 0, size of the file
+    included in 34 by "include l34.scm end"
+  sources: 1 good, 0 bad
+  still changed:

@@ -43,6 +43,9 @@ public:
 
 	// distance between the couplers of the vehicle and the one behind it [m], negative when the buffers press
 	double gap(std::size_t Index) const;
+	// moves the vehicle along the track by Metres, forward positive, between two steps: what a frame of the game which
+	// let it run on unchecked leaves, or a vehicle put down elsewhere
+	void shift(std::size_t Index, double Metres);
 
 	// whether the trains of the hose exchange are kept from one step to the next, as the game keeps them (the default), or
 	// worked out again in every step
@@ -50,7 +53,7 @@ public:
 
 private:
 	void update_neighbours();
-	void update_brake_pipes(double Dt) const;
+	void update_brake_pipes(double Dt);
 
 	std::vector<std::unique_ptr<vehicle>> m_vehicles;
 	std::vector<double> m_positions; // of the vehicles' middles along the track
@@ -59,7 +62,7 @@ private:
 	// with that one member set, never constructed, which only the physics ever looks into
 	std::vector<std::vector<std::byte>> m_objects;
 	// the trains of the hoses kept from one step to the next, as vehicle_table::update_brake_pipes() keeps them
-	mutable physics::hose_trains_cache m_hosetrains;
+	physics::hose_trains_cache m_hosetrains;
 	bool m_keephosetrains{true};
 };
 

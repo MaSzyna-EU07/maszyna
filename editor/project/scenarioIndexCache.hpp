@@ -65,7 +65,7 @@ class index_cache
   public:
 	using builder = std::function<scenario_index(std::filesystem::path const &, std::string const &)>;
 	using fingerprinter = std::function<index_fingerprint(std::filesystem::path const &, std::string const &)>;
-	explicit index_cache(builder Build = index_scenarios, fingerprinter Fingerprint = fingerprint_of);
+	explicit index_cache(builder Build = [](std::filesystem::path const &Folder, std::string const &Map) { return index_scenarios(Folder, Map); }, fingerprinter Fingerprint = fingerprint_of);
 	// an index being built is let finish on its own and thrown away: the editor doesn't wait minutes for it to close
 	~index_cache() = default;
 	index_cache(index_cache const &) = delete;

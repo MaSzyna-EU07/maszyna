@@ -1,0 +1,26 @@
+lost after 1 reads
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+there again
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+lost after 4 reads
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+there again
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+lost after 13 reads
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+there again
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+lost after 14 reads
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+there again
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 2 received 0 baud 115200 port COM3 master 0

@@ -109,8 +109,8 @@ void opengl46_hiz::build(GLuint const Source, int const Width, int const Height,
 		auto const targetsize{glm::max(m_size >> level, glm::ivec2{1})};
 		glBindTextureUnit(0, source);
 		glBindImageTexture(0, m_pyramid, level, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
-		glProgramUniform4i(*m_program, 0, sourcesize.x, sourcesize.y, targetsize.x, targetsize.y);
-		glProgramUniform4i(*m_program, 1, sourcelevel, 0, 0, 0);
+		glProgramUniform4i(m_program->Handle(), 0, sourcesize.x, sourcesize.y, targetsize.x, targetsize.y);
+		glProgramUniform4i(m_program->Handle(), 1, sourcelevel, 0, 0, 0);
 		m_program->dispatch((targetsize.x + gl::HIZ_GROUP_SIZE - 1) / gl::HIZ_GROUP_SIZE, (targetsize.y + gl::HIZ_GROUP_SIZE - 1) / gl::HIZ_GROUP_SIZE);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		source = m_pyramid;
@@ -127,11 +127,10 @@ void opengl46_hiz::build(GLuint const Source, int const Width, int const Height,
 std::string opengl46_hiz::info_times(bool const Second)
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 	{
 		text += " occlusion depth: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms";
-		auto const second{m_secondtimer.result()};
-		if (Second && second)
+		if (auto const second{m_secondtimer.result()}; Second && second.has_value())
 			text += " (+" + to_string(static_cast<double>(*second) / 1000000.0, 3) + " ms with the instances drawn first)";
 		text += "\n";
 	}

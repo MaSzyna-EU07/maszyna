@@ -9,12 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/functionref.h"
+
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <semaphore>
@@ -39,10 +41,17 @@ class worker_pool
 
 	// threads a job can get, the calling one included: all the logical cores with Global.performance_multithreading, otherwise one
 	static std::size_t capacity();
+	// threads Work parts are worth, one for each PerThread of them, rounded, one at least: what the work alone asks for, whatever
+	// the machine gives (capacity()). a job whose results depend on how it is split must go by this, not by capacity(), which
+	// differs from machine to machine and with performance.multithreading; run() takes no more threads than there are anyway
+	static constexpr std::size_t worth(std::size_t const Work, std::size_t const PerThread)
+	{
+		return std::max<std::size_t>(1, (Work + PerThread / 2) / PerThread);
+	}
 	// calls Work(index) once for each index below Count, on at most Threads threads (the calling one included, at most capacity()),
 	// and returns when all the calls are done. the calls follow no order. not reentrant: Work can't call run(). an exception
 	// thrown by Work is passed on, once the other calls are done
-	void run(std::size_t const Count, std::size_t const Threads, std::function<void(std::size_t)> const &Work);
+	void run(std::size_t const Count, std::size_t const Threads, function_ref<void(std::size_t)> Work);
 	// threads made so far, the calling one included
 	std::size_t size() const
 	{
@@ -73,12 +82,12 @@ class worker_pool
 	// wakes up to Count sleeping threads while the job of the ticket has seats left
 	void wake(std::uint64_t const Job, std::size_t Count) const;
 	// takes the indices left of the current job
-	void work(std::function<void(std::size_t)> const &Work, std::size_t const Count);
+	void work(function_ref<void(std::size_t)> Work, std::size_t const Count);
 
 	std::vector<std::unique_ptr<thread_data>> m_threads;
 	std::mutex m_mutex; // of m_exception
 	// the current job, set before its ticket is
-	std::function<void(std::size_t)> const *m_work{nullptr};
+	function_ref<void(std::size_t)> const *m_work{nullptr};
 	std::size_t m_count{0};
 	alignas(64) std::atomic<std::uint64_t> m_ticket{0};
 	alignas(64) std::atomic<std::size_t> m_next{0};

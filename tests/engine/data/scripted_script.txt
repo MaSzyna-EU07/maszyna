@@ -1,0 +1,27 @@
+step 1
+  log: SELFTEST: 11
+  log: SELFTEST it  begins
+  key 65 0 action 1 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+  key 65 0 action 0 mods 0
+  interface: ctrl false
+  interface: shift false
+  interface: alt false
+step 4
+  log: SELFTEST unknown command nosuch
+  screenshot, interface false
+step 8
+  log: SELFTEST editor script other.txt
+  log: SELFTEST 
+step 9
+  log: SELFTEST done
+  key 340 0 action 1 mods 1
+  interface: ctrl false
+  interface: shift true
+  interface: alt false
+step 40
+  quit, direct true
+step 41
+  log: SELFTEST never

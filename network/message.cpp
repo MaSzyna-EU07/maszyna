@@ -60,6 +60,8 @@ void network::request_command::deserialize(std::istream &stream)
 	{
 		uint32_t recipient = sn_utils::ld_uint32(stream);
 		uint32_t sequence_size = sn_utils::ld_uint32(stream);
+		if (!stream)
+			return;
 
 		command_queue::commanddata_sequence sequence;
 		for (uint32_t j = 0; j < sequence_size; j++)
@@ -76,6 +78,13 @@ void network::request_command::deserialize(std::istream &stream)
 
 			data.payload = sn_utils::d_str(stream);
 
+			// the counts come from the other machine: a message which ends before them, or names a command the game doesn't
+			// have, is cut off here, and deserialize_message() drops it
+			if (!stream || static_cast<std::uint32_t>(data.command) >= simulation::Commands_descriptions.size())
+			{
+				stream.setstate(std::ios::failbit);
+				return;
+			}
 			sequence.emplace_back(data);
 		}
 
@@ -115,8 +124,13 @@ std::shared_ptr<network::message> network::deserialize_message(std::istream &str
 		msg = std::make_shared<frame_info>();
 	else if (type == message::REQUEST_COMMAND)
 		msg = std::make_shared<request_command>();
+	else
+		return nullptr;
 
 	msg->deserialize(stream);
+	if (!stream)
+		// cut short, or holding what can't be: the sender is either broken or hostile
+		return nullptr;
 
 	return msg;
 }

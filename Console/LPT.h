@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef LPTH
-#define LPTH
+#pragma once
 //---------------------------------------------------------------------------
 
 class TLPT
@@ -20,4 +19,3 @@ class TLPT
     bool Connect(int port);
     void Out(int x);
 };
-#endif

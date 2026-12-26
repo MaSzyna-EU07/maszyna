@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -76,7 +77,7 @@ class opengl46_exposure
 	std::unique_ptr<gl::ssbo> m_exposure_ssbo;
 	// the exposure and luminances, read back for the debug window only
 	gl::readback m_readback{4 * sizeof(float)};
-	float m_readback_data[4]{1.f, 1.f, 1.f, 0.f};
+	std::array<float, 4> m_readback_data{1.f, 1.f, 1.f, 0.f};
 	gl::gpu_timer m_exposure_timer;
 	gl::gpu_timer m_bloom_timer;
 };

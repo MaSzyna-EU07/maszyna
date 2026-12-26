@@ -26,7 +26,7 @@ class garbage_collector {
 
 public:
 // constructor:
-    garbage_collector( Container_ &Container, unsigned int const Secondstolive, std::size_t const Sweepsize, std::string const Resourcename = "resource" ) :
+    garbage_collector( Container_ &Container, unsigned int const Secondstolive, std::size_t const Sweepsize, std::string const &Resourcename = "resource" ) :
         m_unusedresourcetimetolive{ std::chrono::seconds{ Secondstolive } },
         m_unusedresourcesweepsize{ Sweepsize },
         m_resourcename{ Resourcename },
@@ -54,14 +54,9 @@ public:
                     ++releasecount;
                 }
             }
-/*
-            if( releasecount ) {
-                WriteLog( "Resource garbage sweep released " + std::to_string( releasecount ) + " " + ( releasecount == 1 ? m_resourcename : m_resourcename + "s" ) );
-            }
-*/
             m_resourcesweepindex = m_resourcesweepindex + m_unusedresourcesweepsize >= m_container.size() ? 0 : // if the next sweep chunk is beyond actual data, so start anew
 		                                                                                                    m_resourcesweepindex + m_unusedresourcesweepsize;
-    
+
             return releasecount; }
 
     std::chrono::steady_clock::time_point

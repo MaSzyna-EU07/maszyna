@@ -1,5 +1,7 @@
 #pragma	once
 
+#include <array>
+
 // sky gradient based on "A practical analytic model for daylight" 
 // by A. J. Preetham Peter Shirley Brian Smits (University of Utah)
 
@@ -50,20 +52,19 @@ private:
     int const m_tesselation;
     std::vector<glm::vec3> m_vertices;
     std::vector<std::uint16_t> m_indices;
-//    std::vector<float3> m_normals;
     std::vector<glm::vec3> m_colours;
     bool m_dirty { true }; // indicates sync state between simulation and gpu sides
 
-	static float m_distributionluminance[ 5 ][ 2 ];
-    static float m_distributionxcomp[ 5 ][ 2 ];
-    static float m_distributionycomp[ 5 ][ 2 ];
+	static std::array<std::array<float, 2>, 5> m_distributionluminance;
+    static std::array<std::array<float, 2>, 5> m_distributionxcomp;
+    static std::array<std::array<float, 2>, 5> m_distributionycomp;
 
-    static float m_zenithxmatrix[ 3 ][ 4 ];
-    static float m_zenithymatrix[ 3 ][ 4 ];
+    static std::array<std::array<float, 4>, 3> m_zenithxmatrix;
+    static std::array<std::array<float, 4>, 3> m_zenithymatrix;
 	
 	// coloring
-	void GetPerez( float *Perez, float Distribution[ 5 ][ 2 ], const float Turbidity ) const;
-	float GetZenith( float Zenithmatrix[ 3 ][ 4 ], const float Theta, const float Turbidity ) const;		
+	void GetPerez( float *Perez, std::array<std::array<float, 2>, 5> const &Distribution, const float Turbidity ) const;
+	float GetZenith( std::array<std::array<float, 4>, 3> const &Zenithmatrix, const float Theta, const float Turbidity ) const;		
 	float PerezFunctionO1( float const Perezcoeffs[ 5 ], const float Thetasun, const float Zenithval ) const;
 	float PerezFunctionO2( float const Perezcoeffs[ 5 ], const float Icostheta, const float Gamma, const float Cosgamma2, const float Zenithval ) const;
 };

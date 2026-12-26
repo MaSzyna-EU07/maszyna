@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/vulkan14/vulkan14common.h"
+#include "rendering/common/stringmap.h"
 
 #include <atomic>
 #include <deque>
@@ -115,7 +116,7 @@ class allocator
 	// doesn't change what the allocator does, so it's done by the const allocator the buffers and the images are made with
 	mutable std::mutex tallyMutex;
 	mutable std::deque<MemoryTally> tallies;
-	mutable std::unordered_map<std::string, MemoryTally *> tallyGroups;
+	mutable gfx::string_map<MemoryTally *> tallyGroups;
 };
 
 // what the memory of the gpu holds by its device addresses, for the report of a lost device (device::fault_report()): the buffers, all
@@ -165,8 +166,11 @@ class buffer
 	{
 		return m_mapped;
 	}
-	// the device address of the buffer, made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT (the ray tracing)
-	VkDeviceAddress address() const;
+	// the device address of the buffer, made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT (the ray tracing); 0 without it
+	VkDeviceAddress address() const
+	{
+		return m_address;
+	}
 	// makes the writes of the cpu seen by the gpu where the memory isn't coherent
 	void flush(VkDeviceSize Offset, VkDeviceSize Size) const;
 	// makes the writes of the gpu seen by the cpu where the memory isn't coherent (readback memory may be cached)
@@ -182,7 +186,7 @@ class buffer
 	VmaAllocation m_allocation{VK_NULL_HANDLE};
 	VkDeviceSize m_size{0};
 	std::uint8_t *m_mapped{nullptr};
-	mutable VkDeviceAddress m_address{0}; // asked for the first time it's needed
+	VkDeviceAddress m_address{0}; // taken by create() when the usage has VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
 	MemoryCount counted;
 };
 
@@ -209,6 +213,8 @@ struct image_desc
 	VkComponentMapping components{VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY};
 	// used by the queues of the families the allocator shares between (allocator::share_between())
 	bool shared{false};
+	// its metal texture is exported (VK_EXT_metal_objects, metalfx on macOS)
+	bool metal{false};
 };
 
 class image

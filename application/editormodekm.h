@@ -21,8 +21,8 @@ http://mozilla.org/MPL/2.0/.
 class km_tool final : public editor_tool
 {
   public:
-	km_tool(editor_selection &Selection, editor_view &View, editor_history &History, editor_templates &Templates)
-	    : m_selection{Selection}, m_view{View}, m_history{History}, m_templates{Templates}
+	km_tool(editor_view &View, editor_history &History, editor_templates &Templates)
+	    : m_view{View}, m_history{History}, m_templates{Templates}
 	{
 	}
 	void update() override;
@@ -37,7 +37,6 @@ class km_tool final : public editor_tool
 	std::string readout(glm::dvec3 const &Point) const;
 
   private:
-	editor_selection &m_selection;
 	editor_view &m_view;
 	editor_history &m_history;
 	editor_templates &m_templates;
@@ -80,6 +79,11 @@ class km_tool final : public editor_tool
 
 	void refresh();
 	void put();
+	// the commands of selftest()
+	void selftest_pick(std::istringstream &Words);
+	void selftest_set(std::istringstream &Words);
+	void selftest_list();
+	void selftest_at(std::istringstream &Words) const;
 	void remove();
 	// the point of the km picked and the camera over it
 	void show(std::size_t const Index);
@@ -99,4 +103,14 @@ class km_tool final : public editor_tool
 	glm::dvec2 rising() const;
 	// warnings of a jump at the point: Id-1 § 19 wants none on a curve nor at a station
 	std::string jump_warning(glm::dvec3 const &Point) const;
+	struct overlay_view;
+	void draw_overlay_axis(overlay_view const &View, drawn const &Entry) const;
+	void draw_overlay_ticks(overlay_view const &View, drawn const &Entry) const;
+	void draw_overlay_tick_label(overlay_view const &View, tick const &Tick, glm::dvec3 const &Centre, double Reach, bool Whole) const;
+	void draw_overlay_marks(overlay_view const &View) const;
+	void draw_overlay_vias(overlay_view const &View) const;
+	void render_point_fields();
+	void render_route_step();
+	void render_line_points(std::string const &Line, std::vector<kilometrage::mark> const &Marks);
+	void render_line_table(std::string const &Line, kilometrage::axis const &Axis, std::vector<kilometrage::mark> const &Marks);
 };

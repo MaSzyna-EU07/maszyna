@@ -63,7 +63,7 @@ inline constexpr int failed_exit_code{2};
 
 inline std::string one_line(std::string Text)
 {
-	std::replace(Text.begin(), Text.end(), '\n', ';');
+	std::ranges::replace(Text, '\n', ';');
 	return Text;
 }
 

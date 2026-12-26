@@ -9,15 +9,20 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "scene/layerstore.h"
 #include "scene/scenenode.h"
 #include "scene/scenerytext.h"
+#include "utilities/detachedcache.h"
 
 #include <filesystem>
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
+#include <string_view>
+#include <unordered_map>
 
 class TTrack;
 
@@ -142,7 +147,7 @@ struct shape_source
 // of these kinds are taken out of the files of the given layers and the given lines go into them instead, like the new definitions
 struct node_blocks
 {
-	std::set<std::string> kinds; // node types, lower case
+	std::set<std::string, std::less<>> kinds; // node types, lower case
 	std::map<layer_handle, std::vector<std::string>> lines;
 };
 
@@ -151,7 +156,19 @@ struct save_result
 	bool success{false};
 	std::vector<std::string> files; // names of saved files
 	std::vector<std::string> backups; // copies of the files made before they lost their ground
+	// the files of the binary format written which aren't of a package, with their bytes before (LayerStore::Replaced())
+	std::vector<std::pair<std::string, std::optional<std::string>>> stored;
+	// the folders of the packages of the world source written, which hold files of the layers in place of the disk (LayerStore)
+	std::vector<std::string> packages;
+	// the text each of files had before the save, in the order of files; none for a file the save made. for the journal of the
+	// saves the editor keeps beside the scenery
+	std::vector<std::optional<std::string>> previous;
 	std::string message; // summary, or cause of the failure
+	// what the save changed in the saved files, file by file in the order of files: the edits of a file made to its text as it was
+	// give its text as saved (ApplyEdits). empty if they couldn't be worked out
+	std::vector<SaveEdit> edits;
+	// the text of each of the saved files as it was before, in the order of files, empty for a file the save made; empty with edits
+	std::vector<std::string> before;
 };
 
 // holds scenery layers, established during load of scenery opened for editing (-edit)
@@ -171,8 +188,29 @@ class node_layers
 	{
 		return m_stack.empty() ? null_handle : m_stack.back();
 	}
-	// removes all layers; layer handles stored in the nodes aren't touched
+	// removes all layers, and the store of their files; layer handles stored in the nodes aren't touched
 	void clear();
+	// the files of the layers the store holds are read and saved through it rather than on the disk (the maps of a scenery migrated into
+	// the packages of the world source). set ahead of the load, after clear()
+	void UseStore(std::shared_ptr<LayerStore> store)
+	{
+		m_store = std::move(store);
+	}
+	LayerStore *Store() const
+	{
+		return m_store.get();
+	}
+	// the store held on to, for what goes on reading it past a load of another scenery
+	std::shared_ptr<LayerStore const> SharedStore() const
+	{
+		return m_store;
+	}
+	// the text of the file of the layer: from the store, if it holds it, or from the disk. false if it can't be read
+	bool Read(layer_handle Layer, std::string &Text) const;
+	// the store holds the file of the layer
+	bool Stored(layer_handle Layer) const;
+	// the store holds it as a part of something else (LayerStore::Fixed()): it can't be taken out of the scenery nor merged
+	bool Fixed(layer_handle Layer) const;
 	bool empty() const
 	{
 		return m_layers.empty();
@@ -236,7 +274,7 @@ class node_layers
 	{
 		m_templates.emplace(Name);
 	}
-	std::set<std::string> const &templates() const
+	std::set<std::string, std::less<>> const &templates() const
 	{
 		return m_templates;
 	}
@@ -271,7 +309,7 @@ class node_layers
 	}
 	// drops the definitions of the shapes of specified materials from the writable layer files on save; only from specified layers, if given.
 	// returns: amount of the shapes to drop, and of the ones which stay as their files can't be rewritten
-	std::pair<std::size_t, std::size_t> erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Layers = nullptr);
+	std::pair<std::size_t, std::size_t> erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Chosen = nullptr);
 	// indicates the scenario initialization (FirstInit) is being performed. Span: location of the directive.
 	// Infile: the directive comes straight from the layer file being loaded
 	void initialization(source_span const &Span, bool Infile);
@@ -333,12 +371,12 @@ class node_layers
 	void removed(instance_handle Instance, bool Removed);
 	// registers include directive made in the editor, to be written to the file of specified layer on save.
 	// the directive has to be prepared for the placement in effect at the end of that file. returns: handle to the include
-	instance_handle place(layer_handle Layer, std::string const &File, std::string const &Directive);
+	instance_handle place(layer_handle Layer, std::string_view File, std::string_view Directive);
 	// text of the directive of specified include, as changed in the editor or as it stands in the scenery file.
 	// returns: empty text if the directive can't be read
 	std::string directive(instance_handle Instance) const;
 	// replaces the directive of specified include, the scenery file receives it on save. NOTE: the nodes aren't touched
-	bool modify(instance_handle Instance, std::string const &Directive, std::string const &File = {});
+	bool modify(instance_handle Instance, std::string_view Directive, std::string_view File = {});
 	// takes the models specified include was loaded with out of the scene, once the editor shows its own in their place
 	void rebuilt(instance_handle Instance);
 	// true if specified node was replaced by the editor with a node showing the current state of its include
@@ -360,6 +398,10 @@ class node_layers
 	// lines of the track geometry, written as the generator made them): given the track and the offset of the place of the file it goes
 	// to, none for its own export
 	std::function<std::optional<std::string>(TTrack const &Track, glm::dvec3 const &Offset)> path_writer;
+	// called by a save with its texts ready and nothing of the store written yet, with the layers the nodes written anew go into: the
+	// model of the tracks is given to the store there (LayerStore::SetModel()), so that it is written with them or not at all. returns the
+	// reason why nothing can be saved, empty if it can
+	std::function<std::string(std::map<basic_node const *, layer_handle> const &Written)> before_store;
 	// where the node is defined: the file and the placement there, since the load or the last save; nullptr for a node made in the editor
 	// and not saved yet
 	node_source const *source(basic_node const *Node) const
@@ -383,8 +425,14 @@ class node_layers
 	// methods
 	std::string path(layer_handle const Layer) const;
 	void stat(layer_handle const Layer);
+	// the bytes of the span of the layer file, from the store or the disk (Read()); false if the file hasn't them all
+	bool readSpan(layer_handle const Layer, source_span const &Span, std::string &Text) const;
 	// finds the marked lines in the layer file
 	void scan(layer_handle const Layer);
+	// finds them in the text the layer file holds, as the save wrote it
+	void scan(layer_handle const Layer, std::string_view const content);
+	// drops the directives read of the includes in the layer files, which are read again when asked for
+	void forgetDirectives(std::vector<layer_handle> const &layers);
 	bool compose(save_state &State, layer_handle const Layer, composition &Output, int const Depth) const;
 	// members
 	std::vector<basic_layer> m_layers; // layer handle is index in the vector + 1
@@ -396,13 +444,18 @@ class node_layers
 	std::unordered_set<basic_node const *> m_renamed; // nodes given another name since the load or the last save
 	std::vector<shape_source> m_shapes;
 	bool m_shapeserased{false}; // the binary terrain file holds shapes which the save drops
-	std::set<std::string> m_templates; // *.inc templates used by the scenery
+	std::set<std::string, std::less<>> m_templates; // *.inc templates used by the scenery
 	std::vector<include_instance> m_instances; // includes of the templates; instance handle is index in the vector + 1
+	// the directives as read from the scenery files, by the include: the tools of the editor read them over and over, the files change
+	// only when saved
+	// directive() keeps the texts read from the files through a const node_layers; only the thread of the editor gets to them
+	detached_cache<std::unordered_map<instance_handle, std::string>> m_directives;
 	instance_handle m_instance{0}; // helper, include whose template is being loaded
 	bool m_initialized{false}; // helper, the scenario initialization was performed already
 	bool m_terraindirective{false};
 	std::map<layer_handle, std::vector<marked_line>> m_marked;
 	std::map<std::pair<layer_handle, std::string>, std::vector<std::string>> m_marking; // changes awaiting save
+	std::shared_ptr<LayerStore> m_store; // the files of the layers held elsewhere than on the disk, if any
 };
 
 extern node_layers Layers;

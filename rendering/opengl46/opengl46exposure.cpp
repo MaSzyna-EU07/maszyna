@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <format>
 
 namespace
@@ -102,15 +103,14 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 {
 	if (m_average_program == nullptr)
 		return;
-	float data[4];
-	if (m_readback.pop(data))
-		std::copy(std::begin(data), std::end(data), std::begin(m_readback_data));
+	if (std::array<float, 4> data{}; m_readback.pop(data.data()))
+		std::ranges::copy(data, std::begin(m_readback_data));
 
 	m_exposure_timer.begin();
 	m_exposure_ssbo->bind_base();
 	Image.bind(0);
 	auto const histogramrange{gfx::exposure_settings::histogram_range()};
-	glProgramUniform2f(*m_histogram_program, 0, histogramrange.x, histogramrange.y);
+	glProgramUniform2f(m_histogram_program->Handle(), 0, histogramrange.x, histogramrange.y);
 	auto const groupsize{2 * static_cast<int>(gl::EXPOSURE_HISTOGRAM_GROUP_SIZE)};
 	m_histogram_program->dispatch((Image.get_width() + groupsize - 1) / groupsize, (Image.get_height() + groupsize - 1) / groupsize);
 	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
@@ -118,15 +118,15 @@ void opengl46_exposure::measure(opengl_texture &Image, double const Deltatime)
 	auto const averagerange{gfx::exposure_settings::average_range()};
 	auto const adaptation{gfx::exposure_settings::adaptation(Deltatime)};
 	auto const exposurerange{gfx::exposure_settings::exposure_range()};
-	glProgramUniform2f(*m_average_program, 0, averagerange.x, averagerange.y);
-	glProgramUniform4f(*m_average_program, 1, adaptation.x, adaptation.y, adaptation.z, adaptation.w);
-	glProgramUniform2f(*m_average_program, 2, exposurerange.x, exposurerange.y);
+	glProgramUniform2f(m_average_program->Handle(), 0, averagerange.x, averagerange.y);
+	glProgramUniform4f(m_average_program->Handle(), 1, adaptation.x, adaptation.y, adaptation.z, adaptation.w);
+	glProgramUniform2f(m_average_program->Handle(), 2, exposurerange.x, exposurerange.y);
 	m_average_program->dispatch(1);
 	// read by the tonemapping, and copied for the debug window
 	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 	m_exposure_timer.end();
 
-	m_readback.push(*m_exposure_ssbo, offsetof(gl::exposure_data, adapted_luminance));
+	m_readback.push(m_exposure_ssbo->Handle(), offsetof(gl::exposure_data, adapted_luminance));
 	opengl_texture::reset_unit_cache();
 }
 
@@ -168,14 +168,14 @@ glm::vec3 opengl46_exposure::white_balance() const
 std::string opengl46_exposure::info_times()
 {
 	std::string text;
-	if (auto const time = m_exposure_timer.result())
+	if (auto const time = m_exposure_timer.result(); time.has_value())
 		text += " exposure: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_bloom_timer.result())
+	if (auto const time = m_bloom_timer.result(); time.has_value())
 		text += " bloom: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }
 
 void opengl46_exposure::draw_debug_ui() const
 {
-	gfx::exposure_settings::draw_debug_ui(m_readback_data);
+	gfx::exposure_settings::draw_debug_ui(m_readback_data.data());
 }

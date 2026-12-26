@@ -1,0 +1,15 @@
+{
+  "description": "A word where the atmo block of the scenery has its optional overcast (atmo 0 0 0 1000 2000 0 0 0 cloudy endatmo): the scenery loads, the word is logged and the overcast stays as it was, rather than std::stof ending the simulator.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bad_number.scn",
+  "replace": [["atmo 0 0 0 1000 2000 0 0 0 endatmo", "atmo 0 0 0 1000 2000 0 0 0 cloudy endatmo"]],
+  "vars": { "extra": "", "type": "4e" },
+  "ini": ["gfxrenderer null"],
+  "expect": "timeout",
+  "duration": 5,
+  "timeout": 600,
+  "checks": [
+    { "type": "log_contains", "pattern": "Bad data: the overcast of atmo \"cloudy\" in file" }
+  ]
+}

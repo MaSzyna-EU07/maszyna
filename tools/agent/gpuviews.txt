@@ -1,0 +1,82 @@
+# the gpu time of the passes on five fixed views of the start of a scenery, for tools/agent/gpuperf.py
+# the time of the day fixed at 13:00 (the sun shadows drawn); the camera turned from where the scenery starts it
+tutorial -1
+daytime 780
+wait 1500
+perf settle
+cameraturn -3 0
+wait 400
+perf v0_warm
+wait 60
+perf v0
+wait 60
+perf v0
+wait 60
+perf v0
+wait 60
+perf v0
+wait 60
+perf v0
+wait 60
+perf v0
+cameraturn -3 90
+wait 400
+perf v1_warm
+wait 60
+perf v1
+wait 60
+perf v1
+wait 60
+perf v1
+wait 60
+perf v1
+wait 60
+perf v1
+wait 60
+perf v1
+cameraturn -3 180
+wait 400
+perf v2_warm
+wait 60
+perf v2
+wait 60
+perf v2
+wait 60
+perf v2
+wait 60
+perf v2
+wait 60
+perf v2
+wait 60
+perf v2
+cameraturn -3 270
+wait 400
+perf v3_warm
+wait 60
+perf v3
+wait 60
+perf v3
+wait 60
+perf v3
+wait 60
+perf v3
+wait 60
+perf v3
+wait 60
+perf v3
+cameraturn -25 45
+wait 400
+perf v4_warm
+wait 60
+perf v4
+wait 60
+perf v4
+wait 60
+perf v4
+wait 60
+perf v4
+wait 60
+perf v4
+wait 60
+perf v4
+quit

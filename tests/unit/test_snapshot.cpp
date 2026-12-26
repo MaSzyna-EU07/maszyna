@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include "physics/bufferstop.h"
 #include "simulation/simulationsnapshot.h"
@@ -25,7 +26,7 @@ namespace snapshot = simulation::snapshot;
 snapshot::document sample()
 {
 	snapshot::document document;
-	document.add("snapshot", "1").set("scenery", "td.scn").set("seed", 1234567890U).set("tracks", 812);
+	document.add("snapshot", std::to_string(snapshot::format_version)).set("scenery", "td.scn").set("seed", 1234567890U).set("tracks", 812);
 	document.add("time", "now").set("year", 2026).set("month", 11).set("day", 18).set("hour", 10).set("minute", 32).set("second", 15.125);
 	document.add("memcell", "sem_a").set("text", "SetVelocity").set("value1", 40.0).set("value2", -1.0);
 	document.add("memcell", "status").set("text", "").set("value1", 0.1).set("value2", 1e-300);
@@ -227,12 +228,11 @@ TEST_CASE("snapshot: the reader says what's wrong with a damaged file and keeps 
 	}
 	SUBCASE("newer version")
 	{
-		// not a damage: a reader takes what it knows of it
+		// it may hold a state this reader knows nothing of
 		auto const read{snapshot::parse("snapshot 99 endsnapshot")};
 		CHECK(read.version() == 99);
-		CHECK(read.problems.empty());
-		REQUIRE(read.warnings.size() == 1);
-		CHECK(read.warnings[0].find("99") != std::string::npos);
+		REQUIRE(read.problems.size() == 1);
+		CHECK(read.problems[0].find("version 99") != std::string::npos);
 	}
 	SUBCASE("missing file")
 	{
@@ -867,10 +867,21 @@ TEST_CASE("snapshot: a damaged file isn't put over the scenery unless that's for
 		CHECK_FALSE(snapshot::accepted(read, true));
 		CHECK_FALSE(snapshot::accepted(snapshot::load("no/such/file.snapshot"), true));
 	}
-	SUBCASE("a file of a newer version is used for what it holds that's known")
+	SUBCASE("a file of an older version is used")
 	{
-		auto const read{snapshot::parse("snapshot 2 endsnapshot memcell a text x endmemcell")};
+		auto const read{snapshot::parse("snapshot 1 endsnapshot memcell a text x endmemcell")};
+		CHECK(read.problems.empty());
+		REQUIRE(read.warnings.size() == 1);
+		CHECK(read.warnings[0].find("version 1") != std::string::npos);
 		CHECK(snapshot::accepted(read, false));
+		CHECK(snapshot::parse(text).warnings.empty());
+	}
+	SUBCASE("a file of a newer version is used only when it's forced, for what it holds that's known")
+	{
+		auto const read{snapshot::parse(std::format("snapshot {} endsnapshot memcell a text x endmemcell", snapshot::format_version + 1))};
+		CHECK_FALSE(snapshot::accepted(read, false));
+		CHECK(snapshot::accepted(read, true));
+		CHECK(read.find("memcell", "a") != nullptr);
 	}
 	SUBCASE("the switch which forces it, beside the file to load")
 	{
@@ -887,9 +898,8 @@ TEST_CASE("snapshot: a damaged file isn't put over the scenery unless that's for
 
 TEST_CASE("snapshot: a file is written whole or not at all")
 {
-	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "snapshot_write"};
-	std::filesystem::remove_all(folder);
-	std::filesystem::create_directories(folder);
+	test::scratch_folder const scratch{"snapshot_write"};
+	auto const &folder{scratch.root()};
 	auto const file{folder / "state.snapshot"};
 	auto const temporary{folder / "state.snapshot.tmp"};
 	auto const document{sample()};
@@ -927,7 +937,6 @@ TEST_CASE("snapshot: a file is written whole or not at all")
 		CHECK_FALSE(snapshot::write_file((folder / "no" / "such.snapshot").string(), document).empty());
 		CHECK_FALSE(std::filesystem::exists(folder / "no"));
 	}
-	std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("snapshot: a vehicle put further than a metre from the place in the world its entry gives isn't where it was")
@@ -962,6 +971,50 @@ TEST_CASE("snapshot: the fingerprint of a changed scenery says what changed")
 	// a snapshot which doesn't say goes by what it says
 	snapshot::record older{"snapshot", "1"};
 	CHECK(snapshot::fingerprint_changes(older, now).empty());
+}
+
+TEST_CASE("snapshot: the time the frames of the simulation hadn't run yet goes into the header and comes back as it was")
+{
+	snapshot::take_refusals();
+	// physics.fixedstep: a drawn frame of 30 ms leaves 10 ms of every other one to the next one, in frames of 20 ms
+	snapshot::document document;
+	snapshot::set_frame_leftover(document.add("snapshot", "1").set("timer", 60.02), 0.01);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.header() != nullptr);
+	CHECK(snapshot::frame_leftover(*read.header()) == 0.01);
+	// a snapshot taken by a simulator which didn't keep it, or without physics.fixedstep, goes on from a whole frame
+	snapshot::record older{"snapshot", "1"};
+	CHECK(snapshot::frame_leftover(older) == 0.0);
+	CHECK(snapshot::take_refusals().empty());
+	// what can't be one is refused, and the run goes on from a whole frame
+	for (std::string_view const damaged : {"-0.01", "nan", "1e9", "inf", "x"})
+	{
+		snapshot::record header{"snapshot", "1"};
+		header.fields = {{"frameleftover", std::string{damaged}}};
+		CHECK(snapshot::frame_leftover(header) == 0.0);
+		CHECK(snapshot::take_refusals().size() == 1);
+	}
+}
+
+TEST_CASE("snapshot: the regions loaded after the start go into the header and come back in their groups and order")
+{
+	std::vector<std::vector<std::uint64_t>> const groups{{0x2a00000000000001ULL, 0x2a00000000000002ULL}, {0x1f}, {0x2a00000000000003ULL}};
+	auto const text{snapshot::region_groups_text(groups)};
+	CHECK(text == "start|2a00000000000001,2a00000000000002|1f|2a00000000000003");
+	CHECK(snapshot::region_groups(text) == groups);
+	// a session loaded by regions which loaded none later
+	CHECK(snapshot::region_groups_text({}) == "start");
+	REQUIRE(snapshot::region_groups("start").has_value());
+	CHECK(snapshot::region_groups("start")->empty());
+	// the text goes through the file as a plain token
+	snapshot::document document;
+	document.add("snapshot", "1").set("regions", text);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.header() != nullptr);
+	CHECK(read.header()->text("regions") == text);
+	// what isn't such a list
+	for (std::string_view const damaged : {"", "1f", "start|", "start||1f", "start|1f,", "start|,1f", "start|xyz", "start|1f;2a", "begin|1f"})
+		CHECK_FALSE(snapshot::region_groups(damaged).has_value());
 }
 
 TEST_CASE("snapshot: the flank contacts going on come back, a vehicle of an older snapshot is in none")
@@ -1041,9 +1094,8 @@ TEST_CASE("snapshot: the flank contacts going on come back, a vehicle of an olde
 
 TEST_CASE("snapshot: a snapshot saved where one of the same name is takes a name of its own")
 {
-	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "snapshot_names"};
-	std::filesystem::remove_all(folder);
-	std::filesystem::create_directories(folder);
+	test::scratch_folder const scratch{"snapshot_names"};
+	auto const &folder{scratch.root()};
 	auto const file{(folder / "td_2026-11-24_10-32-15.snapshot").generic_string()};
 	CHECK(snapshot::free_file(file) == file);
 	std::ofstream{file} << "snapshot 1 endsnapshot";
@@ -1055,5 +1107,71 @@ TEST_CASE("snapshot: a snapshot saved where one of the same name is takes a name
 	auto const bare{(folder / "state").generic_string()};
 	std::ofstream{bare} << "snapshot 1 endsnapshot";
 	CHECK(snapshot::free_file(bare) == bare + "_2");
-	std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("snapshot: what a region let go of keeps reads back the same through the text of the file")
+{
+	namespace region_release = simulation::region_release;
+	region_release::region_state state;
+	state.tracks.emplace_back( 1, 40.0, 0, true, false, true, true );
+	state.tracks.emplace_back( -1, 0.1, 2, false, false, false, false );
+	state.traction = {true, false, true};
+	state.cells.emplace_back( "SetVelocity 40", 40.0, -1.0, true, true );
+	state.cells.emplace_back( "", 1e-300, 0.1, false, false );
+	region_release::region_state::model model;
+	model.lights = {std::optional<float>{0.25f}, std::nullopt, std::optional<float>{1.0f}};
+	model.poses.emplace_back( "ramie gorne", 1, glm::vec3{0.0f, 45.5f, -0.1f}, glm::dvec3{0.0, 0.0, 0.0} );
+	model.poses.emplace_back( "szlaban", 3, glm::vec3{0.0f, 0.0f, 90.0f}, glm::dvec3{0.125, 1.0 / 3.0, -2.0} );
+	model.skins = {0, 7, 0, 9};
+	model.visible = false;
+	state.models.push_back(model);
+	state.models.emplace_back();
+	state.launchers = {0.0, 12.5};
+	auto const names = [](int const Handle) { return Handle == 0 ? std::string{} : std::format("skins/s{}", Handle); };
+	auto const handles = [](std::string const &Name) { return std::stoi(Name.substr(7)); };
+	snapshot::document document;
+	document.add("snapshot", "1").set("scenery", "country.scn");
+	snapshot::write_region_state(document.add("released", "1f4a"), state, names);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	auto const entries{read.of("released")};
+	REQUIRE(entries.size() == 1);
+	auto const back{snapshot::read_region_state(*entries.front(), handles)};
+	REQUIRE(back.has_value());
+	REQUIRE(back->tracks.size() == 2);
+	CHECK(back->tracks[0].switchstate == 1);
+	CHECK(back->tracks[0].runthrough);
+	CHECK(back->tracks[0].splittold);
+	CHECK(back->tracks[1].switchstate == -1);
+	CHECK(back->tracks[1].velocity == 0.1);
+	CHECK(back->tracks[1].damage == 2);
+	CHECK_FALSE(back->tracks[1].visible);
+	CHECK(back->traction == state.traction);
+	REQUIRE(back->cells.size() == 2);
+	CHECK(back->cells[0].text == "SetVelocity 40");
+	CHECK(back->cells[1].text.empty());
+	CHECK(back->cells[1].value1 == 1e-300);
+	CHECK(back->cells[0].sent);
+	CHECK_FALSE(back->cells[1].visible);
+	REQUIRE(back->models.size() == 2);
+	CHECK(back->models[0].lights == model.lights);
+	REQUIRE(back->models[0].poses.size() == 2);
+	CHECK(back->models[0].poses[0].part == "ramie gorne");
+	CHECK(back->models[0].poses[0].angles == model.poses[0].angles);
+	CHECK(back->models[0].poses[1].kinds == 3);
+	CHECK(back->models[0].poses[1].shift == model.poses[1].shift);
+	CHECK(back->models[0].skins == model.skins);
+	CHECK_FALSE(back->models[0].visible);
+	CHECK(back->models[1].poses.empty());
+	CHECK(back->models[1].visible);
+	CHECK(back->launchers == state.launchers);
+}
+
+TEST_CASE("snapshot: a region let go of whose entry lists less than it counts is refused")
+{
+	snapshot::document document;
+	document.add("released", "2").set("tracks", 1).set("cells", 0).set("models", 0).set("traction", "f").set("launchers", "");
+	(void)snapshot::take_refusals();
+	CHECK_FALSE(snapshot::read_region_state(*document.of("released").front(), [](std::string const &) { return 0; }).has_value());
+	CHECK_FALSE(snapshot::take_refusals().empty());
 }

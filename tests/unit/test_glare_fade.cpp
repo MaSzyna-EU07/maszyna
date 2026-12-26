@@ -4,7 +4,6 @@
 
 #include "rendering/common/glarefade.h"
 
-#include <cmath>
 #include <limits>
 
 // the glare of a light point following how much of its point is seen (gfx.lights.glare.fade)

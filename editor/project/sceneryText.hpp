@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // The text of the scenery files read the way the simulator reads them (cParser, state_serializer), with no scene: the words, the
@@ -81,6 +82,20 @@ struct statement
 	std::string word(std::size_t const Index) const { return Index < words.size() ? lowered(words[Index].text) : std::string{}; }
 };
 
+// the folder of the sceneries the files are read from: a file on the disk first, as the game does, then one only the packages of the
+// world source hold (Stored: its text by its name relative to the folder, none for a file they don't hold)
+struct source_folder
+{
+	std::filesystem::path path;
+	std::function<std::optional<std::string>(std::string const &Name)> stored;
+
+	source_folder() = default;
+	source_folder(std::filesystem::path Path) : path{std::move(Path)} {}
+	source_folder(std::filesystem::path Path, std::function<std::optional<std::string>(std::string const &Name)> Stored) : path{std::move(Path)}, stored{std::move(Stored)} {}
+
+	std::optional<std::string> text(std::string const &Name) const;
+};
+
 struct read_options
 {
 	// the file of the map, relative to the scenery folder: the statements of it and of the files it includes are marked as the map's
@@ -100,7 +115,7 @@ struct scenery
 };
 
 // the scenery from the file Root, relative to the folder, with all its includes
-scenery read(std::filesystem::path const &Folder, std::string const &Root, read_options const &Options = {});
+scenery read(source_folder const &Folder, std::string const &Root, read_options const &Options = {});
 
 // the name of the file as the strings of the game hold it, none where the code page can't (Windows): generic_string() throws there,
 // and the game couldn't open such a file by its name either

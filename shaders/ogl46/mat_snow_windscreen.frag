@@ -86,7 +86,7 @@ void main()
     Tgl *= invmax;
     Bgl *= invmax;
 
-    vec4 tex_color = texture(diffuse, f_coord);   // no discard: clean glass between faint dirt must still get snow and blur
+    vec4 tex_color = surface_texture(diffuse, f_coord);   // no discard: clean glass between faint dirt must still get snow and blur
     // the snow laid together from the sprites (listed by water_snowlayer.comp, a band of its rows every step and wherever a blade
     // goes)
     vec3  snowRGB = vec3(0.0);
@@ -151,7 +151,11 @@ void main()
 
     // most of the glass is clear: the lighting of the 4.6 renderers is skipped there, it would be multiplied by an alpha of ~0
     if (finalA > 0.002)
+    {
+        // the snow lying on the scenery doesn't lie on the glass, which has the snow of its own
+        snow_receiver = false;
         fragcolor = apply_lights(fragcolor, fragnormal, albedo, reflectivity, specularity, shadow_tone);
+    }
 
     // thin snow glows when you look towards the sun / a lamp
     if ((finalA > 0.002) && (snowA > 0.001) && (snow_translucency > 0.0) && (lights_count > 0U))

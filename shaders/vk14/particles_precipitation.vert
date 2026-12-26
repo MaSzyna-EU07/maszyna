@@ -6,7 +6,7 @@
 // thinner than a pixel and a half is drawn that wide and as much fainter, so the distant ones don't flicker
 
 layout(location = 0) in vec4 v_place; // xyz: the head, metres from the camera (world axes), w: width
-layout(location = 1) in vec4 v_shape; // xyz: from the head to the tail
+layout(location = 1) in vec4 v_shape; // xyz: from the head to the tail, w: the number of a flake, 0 for a drop
 layout(location = 2) in vec4 v_color; // rgb: lit colour, a: opacity
 
 layout(location = 3) out vec4 f_pos;
@@ -14,6 +14,7 @@ layout(location = 13) out vec4 f_color;
 // x: across the streak, y: along it from the head, metres; z: its radius, w: its length
 layout(location = 17) out vec4 f_streak;
 layout(location = 16) out float f_soft;
+layout(location = 18) out float f_flake;
 
 layout(location = 4) out vec4 f_clip_pos;
 layout(location = 5) out vec4 f_clip_future_pos;
@@ -58,4 +59,5 @@ void main()
 	f_streak = vec4(across, along, radius, span);
 	f_color = vec4(v_color.rgb, alpha);
 	f_soft = particle_soft.x;
+	f_flake = v_shape.w;
 }

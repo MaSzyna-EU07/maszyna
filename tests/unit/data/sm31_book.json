@@ -1,0 +1,293 @@
+{
+  "_source": "sm31/fizyka (S. Weclewski, Lokomotywy spalinowe serii SM31) - not a game file",
+  "_comment": "converted by 08_wdrozenie_clion/fiz_to_test_json.py from the .fiz of the SM31 physics model",
+  "Param": {
+    "Category": "train",
+    "M": "116400",
+    "Mred": "15300",
+    "Vmax": "80",
+    "PWR": "880",
+    "SandCap": "1500"
+  },
+  "Dimensions": {
+    "L": "17.0",
+    "H": "4.285",
+    "W": "3.156",
+    "Cx": "0.9"
+  },
+  "Wheels": {
+    "D": "1.100",
+    "Tw": "1.435",
+    "AIM": "4340",
+    "Axle": "Co'Co'",
+    "BearingType": "Roll",
+    "Ad": "3.9",
+    "Bd": "8.75",
+    "Rmin": "80"
+  },
+  "Brake": {
+    "BrakeValve": "LSt",
+    "NBpA": "4",
+    "MaxBP": "4.3",
+    "MaxLBP": "4.3",
+    "MaxASBP": "1.3",
+    "BCN": "12",
+    "BCR": "0.1143",
+    "BCD": "0.06",
+    "BCS": "1.5",
+    "BRE": "0.878",
+    "BCM": "5.84",
+    "HiPP": "5.0",
+    "LoPP": "3.5",
+    "Vv": "0.8",
+    "BVV": "130",
+    "MinCP": "7.5",
+    "MaxCP": "8.0",
+    "CompressorSpeed": "0.03",
+    "CompressorPower": "Converter"
+  },
+  "BuffCoupl": {
+    "CType": "Screw",
+    "kB": "9200",
+    "DmaxB": "0.15",
+    "FmaxB": "740",
+    "kC": "4800",
+    "DmaxC": "0.15",
+    "FmaxC": "780",
+    "beta": "0.58",
+    "AllowedFlag": "35"
+  },
+  "Cntrl": {
+    "BrakeSystem": "Pneumatic",
+    "BCPN": "6",
+    "BrakeDelays": "GP",
+    "BrakeHandle": "FV4a",
+    "LocBrakeHandle": "FD1",
+    "LocalBrake": "PneumaticBrake",
+    "ASB": "Manual",
+    "MCPN": "11",
+    "SCPN": "2",
+    "AutoRelay": "Yes",
+    "CoupledCtrl": "No",
+    "ManualBrake": "Yes",
+    "IniCDelay": "0.5",
+    "SCDelay": "0.1",
+    "ConverterStart": "Automatic",
+    "ConverterStartDelay": "7",
+    "rows": [
+      [
+        "-1",
+        "0.54",
+        "-1",
+        "15",
+        "Pneumatic"
+      ],
+      [
+        "0",
+        "0.50",
+        "-1",
+        "9",
+        "Pneumatic"
+      ],
+      [
+        "1",
+        "0.45",
+        "-1",
+        "9",
+        "Pneumatic"
+      ],
+      [
+        "2",
+        "0.42",
+        "-1",
+        "9",
+        "Pneumatic"
+      ],
+      [
+        "3",
+        "0.38",
+        "-1",
+        "9",
+        "Pneumatic"
+      ],
+      [
+        "4",
+        "0.34",
+        "-1",
+        "9",
+        "Pneumatic"
+      ],
+      [
+        "5",
+        "0.29",
+        "-1",
+        "9",
+        "Pneumatic"
+      ],
+      [
+        "6",
+        "0.00",
+        "-1",
+        "15",
+        "Pneumatic"
+      ]
+    ]
+  },
+  "Security": {
+    "AwareSystem": "Active",
+    "AwareDelay": "60",
+    "AwareMinSpeed": "0",
+    "SoundSignalDelay": "2.5",
+    "EmergencyBrakeDelay": "2.5",
+    "MaxHoldTime": "6"
+  },
+  "Engine": {
+    "EngineType": "DieselElectric",
+    "Trans": "16:75",
+    "TransEff": "0.975",
+    "Volt": "750",
+    "WindingRes": "0.0275",
+    "nmax": "36.67",
+    "Ftmax": "419130",
+    "Flat": "0",
+    "Vhyp": "8.0",
+    "Vadd": "0.9",
+    "Cr": "1.139",
+    "RelayType": "1",
+    "AIM": "0.85",
+    "RPMDecRate": "1.0",
+    "WaterAuxCircuit": "Yes",
+    "WaterShutters": "Yes",
+    "WaterAuxShutters": "Yes",
+    "WaterCoolingTemperature": "85",
+    "WaterAuxCoolingTemperature": "65",
+    "WaterMaxTemperature": "92",
+    "WaterAuxMaxTemperature": "72",
+    "WaterMinTemperature": "40",
+    "OilMinTemperature": "20",
+    "OilMaxTemperature": "90",
+    "WaterCoolingFanSpeed": "1.192",
+    "NominalCoolingPower": "880",
+    "HeaterMinTemperature": "47",
+    "HeaterMaxTemperature": "57",
+    "OilMinPressure": "0.15",
+    "OilMaxPressure": "0.6"
+  },
+  "Circuit": {
+    "ImaxLo": "3300",
+    "ImaxHi": "3300"
+  },
+  "Light": {
+    "Light": "Generator",
+    "LGeneratorEngine": "ElectricSeriesMotor",
+    "LMaxVoltage": "110",
+    "LMaxCurrent": "100"
+  },
+  "MotorParamTable": {
+    "rows": [
+      [
+        "0",
+        "16.568",
+        "56.7",
+        "939",
+        "13.678",
+        "30",
+        "0"
+      ],
+      [
+        "1",
+        "15.887",
+        "108.6",
+        "1726",
+        "27.348",
+        "43",
+        "28"
+      ],
+      [
+        "2",
+        "14.592",
+        "147.2",
+        "2149",
+        "40.360",
+        "999",
+        "41"
+      ]
+    ]
+  },
+  "WWList": {
+    "rows": [
+      [
+        "496",
+        "0",
+        "0",
+        "0"
+      ],
+      [
+        "496",
+        "0",
+        "0",
+        "0"
+      ],
+      [
+        "496",
+        "19",
+        "122",
+        "489"
+      ],
+      [
+        "496",
+        "78",
+        "202",
+        "1066"
+      ],
+      [
+        "496",
+        "104",
+        "245",
+        "1455"
+      ],
+      [
+        "568",
+        "188",
+        "348",
+        "1912"
+      ],
+      [
+        "640",
+        "288",
+        "442",
+        "2540"
+      ],
+      [
+        "712",
+        "384",
+        "514",
+        "2932"
+      ],
+      [
+        "784",
+        "473",
+        "589",
+        "3081"
+      ],
+      [
+        "856",
+        "582",
+        "667",
+        "3110"
+      ],
+      [
+        "928",
+        "709",
+        "747",
+        "3132"
+      ],
+      [
+        "1000",
+        "811",
+        "825",
+        "3151"
+      ]
+    ]
+  }
+}

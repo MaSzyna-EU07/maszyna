@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -54,6 +55,6 @@ void forget(std::string const &Id);
 // the name of the model of the area with the number
 std::string model_name(std::string const &Id, std::size_t const Number);
 // whether the model name is one of the models of the area
-bool owns(std::string const &Id, std::string const &Name);
+bool owns(std::string_view Id, std::string_view Name);
 
 } // namespace fill_store

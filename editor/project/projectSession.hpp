@@ -13,17 +13,19 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/layout/layoutGenerator.hpp"
 #include "editor/project/projectFile.hpp"
 #include "editor/project/projectGenerated.hpp"
+#include "editor/project/sceneryText.hpp"
 
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 // The project of the map open in the editor, edited through the commands of the model (editor-tracks-domain.md §3, §4, §9; stage E4):
-// the project file read when the map is opened (made of its //$ lines the first time) and written with the scenery, the model of the
+// the model kept with the tracks read when the map is opened (made of its //$ lines the first time) and written with them, the model of the
 // track geometry its commands edit, and what the editor needs around them: which lines a command lays anew or takes away, so their tracks
 // are made again or go; which lines were changed by hand, so they aren't written over unasked; the steps of the model's history, which
 // the editor's history takes back and brings again by their tokens, one step of the editor a command. No scene: the editor puts the tracks
@@ -41,20 +43,20 @@ class session
 	struct open_result
 	{
 		bool done{false};
-		bool migrated{false}; // there was no project file: made of the //$ lines of the files of the map and written
-		std::string error; // why there's no project: a file of a newer schema, one which can't be read or written
+		bool migrated{false}; // there was no model: made of the //$ lines of the files of the map
+		std::string error; // why there's no project: a model of a newer schema, one which can't be read
 		std::vector<std::string> notes; // of the migration, and the lines the file has which can't be laid as written
 		std::vector<hand_change> hand_changes; // the tracks of the generator changed in the files since they were written
 	};
-	// the project of the map (relative to the folder of the sceneries): its file read, or made of the //$ lines of the map; the tracks the
+	// the project of the map (relative to the folder of the sceneries): the model kept (its bytes, empty for none) read, or made of the //$ lines of the map; the tracks the
 	// generator wrote compared with the files as they are now, the lines of the ones changed outside the editor marked as changed by hand
-	open_result open(std::filesystem::path const &Folder, std::string const &Map, norms::area_map const &Areas = {});
+	open_result open(scenery_text::source_folder const &Folder, std::string const &Map, std::string_view Kept = {}, norms::area_map const &Areas = {});
 	void close();
 	bool is_open() const { return m_open; }
-	std::filesystem::path const &folder() const { return m_folder; }
+	std::filesystem::path const &folder() const { return m_folder.path; }
+	// the text of a file of the scenery, from the disk or from the packages
+	std::optional<std::string> file_text(std::string const &Name) const { return m_folder.text(Name); }
 	std::string const &map() const { return m_map; }
-	// <map>.eu07proj next to the map
-	std::filesystem::path file() const;
 
 	layout::network const &network() const { return m_model.state(); }
 	// the generated tracks, the lines changed by hand, the //$ lines kept; its network is the one at the last open or save, network() is now
@@ -109,11 +111,14 @@ class session
 	void record_written(layout::line_id const Line, std::vector<written_piece> const &Pieces);
 	// the line's tracks were changed by other tools: so marked in the project, not written over unasked from now on
 	void mark_hand_changed(layout::line_id const Line);
-	// the project written next to the map, with the network as it is now and the records of the generated tracks of the lines gone taken out
-	bool save(std::string &Error);
-	// the assumptions of the project (editorProjectSetup.hpp), the line of their record, kept in the project from now on, written with it;
+	// the bytes of the project to be kept with the tracks, with the network as it is now and the records of the generated tracks of the
+	// lines gone taken out; empty with the reason in Error
+	std::string bytes(std::string &Error);
+	// the project as it was before a save which failed (project())
+	void restore(document Project) { m_project = std::move(Project); }
+	// the assumptions of the project (editorProjectSetup.hpp) kept in the project from now on, written with it;
 	// the profile of the scenery the model judges the lines by with them, a change of it not a step of the history
-	void setup(std::string Line, norms::profile_id const Profile);
+	void setup(project_setup::setup const &Setup);
 
   private:
 	struct step
@@ -123,7 +128,7 @@ class session
 		std::set<layout::line_id> hand_after;
 	};
 	bool m_open{false};
-	std::filesystem::path m_folder;
+	scenery_text::source_folder m_folder;
 	std::string m_map;
 	document m_project;
 	layout::model m_model;

@@ -22,7 +22,7 @@ http://mozilla.org/MPL/2.0/.
 // the black box: a binary recording of a whole session, from which another program can replay it on the
 // map of the scenery. the player's train in detail (with what the AI would have done at the time, every
 // command, the autopilot, the signals passed), the other vehicles sparingly, the tracks and the signals
-// with the changes of the switches and the aspects. the layout of the file is described in blackbox_doc.md;
+// with the changes of the switches and the aspects. the layout of the file is described in docs/blackbox_doc.md;
 // this is only the writer, which doesn't know the simulation, so the tests can check what it writes
 namespace blackbox {
 

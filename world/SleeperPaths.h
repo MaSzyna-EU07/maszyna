@@ -9,8 +9,6 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include <algorithm>
-#include <cmath>
 #include <vector>
 
 #include <glm/glm.hpp>

@@ -6,6 +6,9 @@
 // strays into it stops with the name of what it reached, rather than passing on a stand-in which does nothing
 
 #include "stdafx.h"
+#include "scene_renderer.h"
+#include "vehicle.h"
+#include "utilities/Globals.h"
 #include "world/Track.h"
 #include "editor/editorTrack.hpp"
 #include "world/TrackRails.h"
@@ -13,21 +16,27 @@
 #include "world/TrackBlend.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "environment/liveweather.h"
 #include "model/AnimModel.h"
 #include "model/MdlMngr.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Driver.h"
 #include "scene/scene.h"
+#include "scene/scenelayers.h"
+#include "tools/package/packageevents.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationenvironment.h"
 #include "rendering/renderer.h"
 #include "input/messaging.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "utilities/translation.h"
 
 #include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -37,83 +46,18 @@ namespace {
 	std::abort();
 }
 
-// a material known by its name alone
-struct named_material final : IMaterial {
-	explicit named_material(std::string Name) : name{std::move(Name)} {}
-	void finalize(bool) override { /* nothing to load */ }
-	bool update() override { return false; }
-	float get_or_guess_opacity() const override { return 1.f; }
-	bool is_translucent() const override { return false; }
-	glm::vec2 GetSize() const override { return {-1.f, -1.f}; }
-	std::string GetName() const override { return name; }
-	std::optional<float> GetSelfillum() const override { return std::nullopt; }
-	int GetShadowRank() const override { return 0; }
-	texture_handle GetTexture(int) const override { return null_handle; }
-	std::string name;
-};
-
-// a renderer which draws nothing and keeps the materials asked for by their names, as they're given: the game's material
-// manager reads the files and names them after where it found them, which takes a scenery and its textures
-class material_renderer final : public gfx_renderer {
-  public:
-	auto Fetch_Material(std::string const &Filename, bool const) -> material_handle override {
-		for (std::size_t index = 0; index < m_materials.size(); ++index) {
-			if (m_materials[index].name == Filename) {
-				return static_cast<material_handle>(index + 1);
-			}
-		}
-		m_materials.emplace_back(Filename);
-		return static_cast<material_handle>(m_materials.size());
-	}
-	auto Material(material_handle const Material) const -> IMaterial const * override {
-		return Material > 0 && static_cast<std::size_t>(Material) <= m_materials.size() ? &m_materials[Material - 1] : IMaterial::null_material();
-	}
-
-	auto Init(GLFWwindow *) -> bool override { absent("renderer: Init"); }
-	bool AddViewport(global_settings::extraviewport_config const &) override { absent("renderer: AddViewport"); }
-	void Shutdown() override { absent("renderer: Shutdown"); }
-	auto Render() -> bool override { absent("renderer: Render"); }
-	void SwapBuffers() override { absent("renderer: SwapBuffers"); }
-	auto Framerate() -> float override { absent("renderer: Framerate"); }
-	auto Create_Bank() -> gfx::geometrybank_handle override { absent("renderer: Create_Bank"); }
-	auto Insert(gfx::index_array &, gfx::vertex_array &, gfx::userdata_array &, gfx::geometrybank_handle const &, int const) -> gfx::geometry_handle override { absent("renderer: Insert"); }
-	auto Insert(gfx::vertex_array &, gfx::userdata_array &, gfx::geometrybank_handle const &, int const) -> gfx::geometry_handle override { absent("renderer: Insert"); }
-	auto Replace(gfx::vertex_array &, gfx::userdata_array &, gfx::geometry_handle const &, int const, std::size_t const) -> bool override { absent("renderer: Replace"); }
-	auto Append(gfx::vertex_array &, gfx::userdata_array &, gfx::geometry_handle const &, int const) -> bool override { absent("renderer: Append"); }
-	auto Indices(gfx::geometry_handle const &) const -> gfx::index_array const & override { absent("renderer: Indices"); }
-	auto Vertices(gfx::geometry_handle const &) const -> gfx::vertex_array const & override { absent("renderer: Vertices"); }
-	auto UserData(gfx::geometry_handle const &) const -> gfx::userdata_array const & override { absent("renderer: UserData"); }
-	void Bind_Material(material_handle const, TSubModel const *, lighting_data const *) override { absent("renderer: Bind_Material"); }
-	auto Fetch_Shader(std::string const &) -> std::shared_ptr<gfx::shader_program> override { absent("renderer: Fetch_Shader"); }
-	auto Fetch_Texture(std::string const &, bool const, GLint) -> texture_handle override { absent("renderer: Fetch_Texture"); }
-	void Bind_Texture(texture_handle const) override { absent("renderer: Bind_Texture"); }
-	void Bind_Texture(std::size_t const, texture_handle const) override { absent("renderer: Bind_Texture"); }
-	auto Texture(texture_handle const) -> ITexture & override { absent("renderer: Texture"); }
-	auto Texture(texture_handle const) const -> ITexture const & override { absent("renderer: Texture"); }
-	void Pick_Control_Callback(std::function<void(TSubModel const *, const glm::vec2)>) override { absent("renderer: Pick_Control_Callback"); }
-	void Pick_Node_Callback(std::function<void(scene::basic_node *)>) override { absent("renderer: Pick_Node_Callback"); }
-	auto Pick_Control() const -> TSubModel const * override { absent("renderer: Pick_Control"); }
-	auto Pick_Node() const -> scene::basic_node const * override { absent("renderer: Pick_Node"); }
-	auto Mouse_Position() const -> glm::dvec3 override { absent("renderer: Mouse_Position"); }
-	void Update(double const) override { absent("renderer: Update"); }
-	void Update_Pick_Control() override { absent("renderer: Update_Pick_Control"); }
-	void Update_Pick_Node() override { absent("renderer: Update_Pick_Node"); }
-	auto Update_Mouse_Position() -> glm::dvec3 override { absent("renderer: Update_Mouse_Position"); }
-	bool Debug_Ui_State(std::optional<bool>) override { absent("renderer: Debug_Ui_State"); }
-	auto info_times() const -> std::string const & override { absent("renderer: info_times"); }
-	auto info_stats() const -> std::string const & override { absent("renderer: info_stats"); }
-	imgui_renderer *GetImguiRenderer() override { absent("renderer: GetImguiRenderer"); }
-	void MakeScreenshot() override { absent("renderer: MakeScreenshot"); }
-
-  private:
-	std::vector<named_material> m_materials;
-};
-
 } // namespace
 
-// for the tests: puts a renderer in place which keeps the materials by their names and draws nothing (true), or takes it away (false)
+// as vehicle.cpp of the unit tests has it, whose vehicles these tests do without
+void test::reseed_random() {
+	Global.random_engine.seed(1);
+	Global.local_random_engine.seed(1);
+}
+
+// for the tests: puts a renderer in place which keeps the materials by their names, as they're given (the game's material manager
+// reads the files and names them after where it found them), and draws nothing (true), or takes it away (false)
 void unit_tests_material_renderer(bool const Enabled) {
-	GfxRenderer = Enabled ? std::make_unique<material_renderer>() : nullptr;
+	GfxRenderer = Enabled ? std::make_unique<test::scene_renderer>() : nullptr;
 }
 
 // the renderer -----------------------------------------------------------------------------------------------------------
@@ -125,14 +69,27 @@ auto gfx_renderer::Terrain_Material(material_handle const, std::vector<gfx::terr
 	absent("gfx_renderer::Terrain_Material");
 }
 
-// the timer, utilities/Timer.cpp: the rest of it is stood in by engine_stubs.cpp and test_camera.cpp --------------------
+// the translations: the English messages back as they are ----------------------------------------------------------------
+
+locale Translations; // NOSONAR the engine's extern global, utilities/translation.h
+
+const char *locale::lookup_n(const char *singular, const char *plural, long long n) { return n == 1 ? singular : plural; } // NOSONAR signature from utilities/translation.h
+
+// the timer, utilities/Timer.cpp: the rest of it is stood in by engine_stubs.cpp ----------------------------------------
 
 // no time goes by in the tests, as with the timer of the game never updated (the animations of the switches stand)
 double Timer::GetDeltaTime() { // NOSONAR signature from utilities/Timer.h
 	return 0.0;
 }
 
+double Timer::GetTime() { // NOSONAR signature from utilities/Timer.h
+	return 0.0;
+}
+
 // the log --------------------------------------------------------------------------------------------------------------
+
+// what eu07-package's check of an event statement reads of the log (engine_stubs.cpp): the package tool isn't a part of these tests
+void package_tool::NoteLogLine(std::string_view, bool) { /* nobody reads it here */ }
 
 void Error(std::string const &asMessage, bool const) { // NOSONAR signature from utilities/Logs.h
 	ErrorLog(asMessage);
@@ -148,30 +105,50 @@ path_table Paths; // NOSONAR the engine's extern global, simulation/simulation.h
 instance_table Instances; // NOSONAR the engine's extern global, simulation/simulation.h
 scene::basic_region *Region{nullptr}; // NOSONAR the engine's extern global, simulation/simulation.h
 state_manager State; // NOSONAR the engine's extern global, simulation/simulation.h
+world_environment Environment; // NOSONAR the engine's extern global, simulation/simulationenvironment.h
 bool is_ready{false}; // NOSONAR the engine's extern global, simulation/simulation.h
 
-void state_manager::report_run_through(TTrack const &, TDynamicObject const &, double) { absent("state_manager::report_run_through"); }
+void state_manager::report_run_through(TTrack const &, TDynamicObject const &, double) const { absent("state_manager::report_run_through"); }
 
 } // namespace simulation
 
 event_manager::~event_manager() = default; // the tests put no events in it
+
+// the parts of the environment the snow on the tracks lies in: made without a sky, sounds or a fetch of the weather
+CSkyDome::CSkyDome(int const Tesselation) : m_tesselation(Tesselation) {}
+CSkyDome::~CSkyDome() = default;
+basic_precipitation::~basic_precipitation() = default;
+sound_source::sound_source(sound_placement const, float const) {}
+sound_source::~sound_source() = default;
+live_weather::~live_weather() = default;
 
 basic_event *event_manager::FindEvent(std::string const &) { absent("event_manager::FindEvent"); }
 bool event_manager::AddToQuery(basic_event *, TDynamicObject const *, double) { absent("event_manager::AddToQuery"); }
 
 namespace scene {
 
+node_layers Layers; // NOSONAR the engine's extern global, scene/scenelayers.h
+
+// the parser tells of the include directives it goes through; nobody keeps them here
+layer_handle node_layers::open(std::string const &, include_site) { return null_handle; } // NOSONAR signature from scene/scenelayers.h
+layer_handle node_layers::close() { return null_handle; } // NOSONAR signature from scene/scenelayers.h
+void node_layers::instance_begin(std::string const &, source_span const &) { /* nobody keeps them here */ } // NOSONAR signature from scene/scenelayers.h
+
 bool basic_cell::RaTrackAnimAdd(TTrack *) { absent("basic_cell::RaTrackAnimAdd"); }
 void basic_cell::insert(TTrack *) { absent("basic_cell::insert"); }
+void basic_cell::register_end(TTrack *) { absent("basic_cell::register_end"); }
+void basic_cell::unregister_end(TTrack *) { absent("basic_cell::unregister_end"); }
+void basic_section::note_radius(float) { absent("basic_section::note_radius"); }
 basic_cell &basic_section::cell(glm::dvec3 const &, glm::ivec2 const &) { absent("basic_section::cell"); }
-bool basic_region::point_inside(glm::dvec3 const &) { absent("basic_region::point_inside"); }
+bool basic_region::point_inside(glm::dvec3 const &) const { absent("basic_region::point_inside"); }
 basic_section &basic_region::section(glm::dvec3 const &) { absent("basic_region::section"); }
 std::tuple<TTrack *, int> basic_region::find_path(glm::dvec3 const &, TTrack const *) { absent("basic_region::find_path"); }
+void basic_region::note_outside(void const *, std::string const &, glm::dvec3 const &) { absent("basic_region::note_outside"); }
 void basic_region::TrackJoin(TTrack *) { absent("basic_region::TrackJoin"); }
 
 } // namespace scene
 
-void multiplayer::WyslijString(std::string const &, int) { absent("multiplayer::WyslijString"); }
+void multiplayer::WyslijString(std::string_view, int) { absent("multiplayer::WyslijString"); }
 
 // the vehicles and the models ------------------------------------------------------------------------------------------
 
@@ -184,7 +161,7 @@ std::string const &TController::TrainName() const { absent("TController::TrainNa
 bool TController::PutCommand(std::string, double, double, glm::dvec3 const *, TStopReason) { absent("TController::PutCommand"); }
 std::shared_ptr<TAnimContainer> TAnimModel::GetContainer(std::string const &) { absent("TAnimModel::GetContainer"); }
 void TAnimContainer::EventAssign(basic_event *) { absent("TAnimContainer::EventAssign"); }
-TModel3d *TModelsManager::GetModel(std::string const &, bool const, bool const, int) { absent("TModelsManager::GetModel"); }
+TModel3d *TModelsManager::GetModel(std::string const &, bool const, bool const, int, bool const) { absent("TModelsManager::GetModel"); }
 
 // the buckling of the rails by the heat, world/TrackBuckle.cpp: the tests read the tracks with it off (Global.track_buckling)
 
@@ -225,6 +202,7 @@ bool lays(TTrack const &) { absent("track_sleepers::lays"); }
 void unsettle_around(TTrack const &) { absent("track_sleepers::unsettle_around"); }
 double blade_rise(TTrack const &) { absent("track_sleepers::blade_rise"); }
 void forget_rails(TTrack const &) { absent("track_sleepers::forget_rails"); }
+void settle_background() { absent("track_sleepers::settle_background"); }
 
 } // namespace track_sleepers
 
@@ -232,6 +210,7 @@ void forget_rails(TTrack const &) { absent("track_sleepers::forget_rails"); }
 namespace track_blend {
 
 blending setup(TTrack const &, kind const) { absent("track_blend::setup"); }
+joined_ballast ballast_at(TTrack const &, int const) { absent("track_blend::ballast_at"); }
 weighing::weighing(blending const *) {}
 weighing::~weighing() = default;
 

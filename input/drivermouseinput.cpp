@@ -9,20 +9,24 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "input/drivermouseinput.h"
+#ifdef __APPLE__
+#include "input/scrollstep.h"
+#endif
 
 #include "utilities/Globals.h"
 #include "application/application.h"
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
 #include "model/AnimModel.h"
+#include "world/catenary_scene.h"
 #include "rendering/renderer.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "utilities/transparenthash.h"
 
 auto const EU07_CONTROLLER_MOUSESLIDERSIZE{ 0.6 };
 
@@ -32,6 +36,7 @@ mouse_slider::bind( user_command const &Command ) {
     m_command = Command;
     m_universal.reset();
     m_universaldrag.reset();
+    knorrBrakeDetent.reset();
 
     auto const *train { simulation::Train };
     physics::Vehicle const *vehicle { nullptr };
@@ -102,6 +107,9 @@ mouse_slider::bind( user_command const &Command ) {
         case user_command::independentbrakeset: {
             m_valuerange = 1.0;
             m_value = vehicle->brakes.IndependentPosition();
+            if (vehicle->brakes.config.independentValveType == TBrakeHandle::Knorr) {
+                knorrBrakeDetent.emplace(m_value);
+            }
             m_analogue = true;
             m_invertrange = true;
             break;
@@ -145,11 +153,27 @@ mouse_slider::bind_universal( int const Index, universal_drag::direction const D
 }
 
 void
+mouse_slider::BindDrag( user_command const Command, universal_drag::direction const Drag, float const Position ) {
+
+    m_command = Command;
+    m_universal.reset();
+    m_universaldrag.emplace( Drag, Position );
+    m_value = m_universaldrag->position();
+    m_valuerange = 1.0;
+    m_analogue = true;
+    m_invertrange = false;
+    // as for a universal: the cursor is hidden for the drag and put back where it was when the drag ends
+    m_cursorposition = glm::dvec2( Global.cursor_pos );
+    Application.set_cursor( GLFW_CURSOR_DISABLED );
+}
+
+void
 mouse_slider::release() {
 
     m_command = user_command::none;
     m_universal.reset();
     m_universaldrag.reset();
+    knorrBrakeDetent.reset();
     Application.set_cursor_pos( m_cursorposition.x, m_cursorposition.y );
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 }
@@ -176,6 +200,9 @@ mouse_slider::on_move( double const Mousex, double const Mousey ) {
     m_value = m_analogue ? (controledge - mousey) / controlsize : std::floor((controledge - mousey) / stepsize);
     if( m_invertrange ) {
         m_value = ( m_analogue ? 1.0 : m_valuerange ) - m_value; }
+    if (knorrBrakeDetent) {
+        m_value = knorrBrakeDetent->Move(m_value);
+    }
     return true;
 }
 
@@ -188,12 +215,8 @@ drivermouse_input::init() {
     DWORD systemkeyboardspeed;
     ::SystemParametersInfo( SPI_GETKEYBOARDSPEED, 0, &systemkeyboardspeed, 0 );
     m_updaterate = std::lerp( 0.5, 0.04, systemkeyboardspeed / 31.0 );
-    DWORD systemkeyboarddelay;
-    ::SystemParametersInfo( SPI_GETKEYBOARDDELAY, 0, &systemkeyboarddelay, 0 );
-    m_updatedelay = std::lerp( 0.25, 1.0, systemkeyboarddelay / 3.0 );
 #endif
 
-    default_bindings();
     recall_bindings();
 
     return true;
@@ -215,7 +238,7 @@ drivermouse_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -231,34 +254,33 @@ drivermouse_input::recall_bindings() {
         bindingparser >> bindingentry;
         cParser entryparser( bindingentry );
 
-        if( true == entryparser.getTokens( 1, true, "\n\r\t " ) ) {
+        if( false == entryparser.getTokens( 1, true, "\n\r\t " ) ) { continue; }
 
-            std::string bindingpoint {};
-            entryparser >> bindingpoint;
+        std::string bindingpoint {};
+        entryparser >> bindingpoint;
 
-            std::vector< std::reference_wrapper<user_command> > bindingtargets;
+        std::vector< std::reference_wrapper<user_command> > bindingtargets;
 
-            if( bindingpoint == "wheel" ) {
-                bindingtargets.emplace_back( std::ref( m_wheelbindings.up ) );
-                bindingtargets.emplace_back( std::ref( m_wheelbindings.down ) );
+        if( bindingpoint == "wheel" ) {
+            bindingtargets.emplace_back( std::ref( m_wheelbindings.up ) );
+            bindingtargets.emplace_back( std::ref( m_wheelbindings.down ) );
+        }
+        // TODO: binding targets for mouse buttons
+
+        for( auto const &bindingtarget : bindingtargets ) {
+            // grab command(s) associated with the input pin
+            auto const bindingcommandname{ entryparser.getToken<std::string>() };
+            if( true == bindingcommandname.empty() ) {
+                // no tokens left, may as well complain then call it a day
+                WriteLog( "Mouse binding for " + bindingpoint + " didn't specify associated command(s)" );
+                break;
             }
-            // TODO: binding targets for mouse buttons
-
-            for( auto const &bindingtarget : bindingtargets ) {
-                // grab command(s) associated with the input pin
-                auto const bindingcommandname{ entryparser.getToken<std::string>() };
-                if( true == bindingcommandname.empty() ) {
-                    // no tokens left, may as well complain then call it a day
-                    WriteLog( "Mouse binding for " + bindingpoint + " didn't specify associated command(s)" );
-                    break;
-                }
-                auto const commandlookup = nametocommandmap.find( bindingcommandname );
-                if( commandlookup == nametocommandmap.end() ) {
-                    WriteLog( "Mouse binding for " + bindingpoint + " specified unknown command, \"" + bindingcommandname + "\"" );
-                }
-                else {
-                    bindingtarget.get() = commandlookup->second;
-                }
+            auto const commandlookup = nametocommandmap.find( bindingcommandname );
+            if( commandlookup == nametocommandmap.end() ) {
+                WriteLog( "Mouse binding for " + bindingpoint + " specified unknown command, \"" + bindingcommandname + "\"" );
+            }
+            else {
+                bindingtarget.get() = commandlookup->second;
             }
         }
     }
@@ -311,16 +333,26 @@ drivermouse_input::move( double Mousex, double Mousey ) {
 void
 drivermouse_input::scroll( double const /*Xoffset*/, double const Yoffset ) {
 
+#ifdef __APPLE__
+    // a trackpad scrolls by many small steps (GLFW gives a tenth of its precise deltas, ref/glfw/src/cocoa_window.m): one
+    // command per whole notch of them, 0 until then
+    auto const step { input::ScrollStep( scrollGathered, Yoffset, Global.ctrlState ) };
+#else
+    auto const step { Yoffset > 0.0 ? 1 : -1 };
+#endif
     if( Global.ctrlState ) {
         // ctrl + scroll wheel adjusts fov
 		Global.FieldOfView = std::clamp( static_cast<float>( Global.FieldOfView - Yoffset * 20.0 / Timer::subsystem.mainloop_total.average() ), 15.0f, 75.0f );
     }
     else {
+        if( step == 0 ) {
+            return;
+        }
         // scroll adjusts master controller
         // TODO: allow configurable scroll commands
         auto command {
             adjust_command(
-                Yoffset > 0.0 ?
+                step > 0 ?
                     m_wheelbindings.up :
                     m_wheelbindings.down ) };
 
@@ -334,6 +366,27 @@ drivermouse_input::scroll( double const /*Xoffset*/, double const Yoffset ) {
     }
 }
 
+namespace {
+
+// the variant of a command launched with the shift modifier, for those which have a 'fast' one
+user_command
+fastVariant( user_command const Command ) {
+
+    using enum user_command;
+
+    switch( Command ) {
+        case mastercontrollerincrease: return mastercontrollerincreasefast;
+        case mastercontrollerdecrease: return mastercontrollerdecreasefast;
+        case secondcontrollerincrease: return secondcontrollerincreasefast;
+        case secondcontrollerdecrease: return secondcontrollerdecreasefast;
+        case independentbrakeincrease: return independentbrakeincreasefast;
+        case independentbrakedecrease: return independentbrakedecreasefast;
+        default: return Command;
+    }
+}
+
+} // namespace
+
 void
 drivermouse_input::button( int const Button, int const Action ) {
 
@@ -345,152 +398,227 @@ drivermouse_input::button( int const Button, int const Action ) {
     if( false == Global.ControlPicking ) { return; }
 
     if( true == FreeFlyModeFlag ) {
-        // freefly mode
-        // left mouse button launches on_click event associated with to the node
-        if (Button == GLFW_MOUSE_BUTTON_LEFT && Action == GLFW_PRESS) {
-            GfxRenderer->Pick_Node_Callback(
-                [](scene::basic_node const *node) {
-                    if( node == nullptr
-                     || typeid(*node) != typeid(TAnimModel) )
-                        return;
-                    simulation::Region->on_click( static_cast<TAnimModel const *>( node ) ); } );
-        }
-        // right button controls panning
-        if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
-            m_pickmodepanning = Action == GLFW_PRESS;
-        }
+        pressFreeFly( Button, Action );
     }
     else {
         // cab controls mode
         user_command &mousecommand = Button == GLFW_MOUSE_BUTTON_LEFT ? m_mousecommandleft : m_mousecommandright;
 
         if( Action == GLFW_RELEASE ) {
-            if( mousecommand != user_command::none ) {
-                // NOTE: basic keyboard controls don't have any parameters
-                // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-                // TODO: pass correct entity id once the missing systems are in place
-				m_relay.post( mousecommand, 0, 0, Action, 0 );
-                mousecommand = user_command::none;
-            }
-            else {
-                m_pickwaiting = false;
-                if (Button == GLFW_MOUSE_BUTTON_LEFT && m_slider.command() != user_command::none) {
-                    if( auto const universal { m_slider.universal() };
-                        universal && m_slider.is_click() ) {
-                        // a universal control clicked rather than dragged goes to its end, as a click on any universal does
-                        toggle_universal( *universal );
-                    }
-                    else {
-                        m_relay.post( m_slider.command(), 0, 0, Action, 0 );
-                    }
-                    m_slider.release();
-                }
-                // if it's the right mouse button that got released and we had no command active, we were potentially in view panning mode; stop it
-                if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
-                    m_pickmodepanning = false;
-                }
-            }
-            // if we were in varying command repeat rate, we can stop that now. done without any conditions, to catch some unforeseen edge cases
-            m_varyingpollrate = false;
+            releaseControl( Button, Action, mousecommand );
         }
         else {
             // if not release then it's press
             m_pickwaiting = true;
             GfxRenderer->Pick_Control_Callback(
                 [this, Button, Action, &mousecommand](TSubModel const *controlsubmodel, const glm::vec2 pos) {
-                    using enum user_command;
-
-                    bool pickwaiting = m_pickwaiting;
-                    m_pickwaiting = false;
-
-                    // click on python screen
-                    if (Button == GLFW_MOUSE_BUTTON_LEFT
-                            && controlsubmodel && controlsubmodel->screen_touch_list) {
-
-                        controlsubmodel->screen_touch_list->emplace_back(pos);
-                    }
-
-                    auto const [leftbinding, rightbinding]{ bindings( simulation::Train->GetLabel( controlsubmodel ) ) };
-                    // if the recognized element under the cursor has a command associated with the pressed button, notify the recipient
-                    mousecommand = Button == GLFW_MOUSE_BUTTON_LEFT ? leftbinding : rightbinding;
-
-                    if( mousecommand == none ) {
-                        // if we don't have any recognized element under the cursor and the right button was pressed, enter view panning mode
-                        if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
-                            m_pickmodepanning = true;
-                        }
-                        return;
-                    }
-                    // check manually for commands which have 'fast' variants launched with shift modifier
-                    if( Global.shiftState ) {
-                        switch( mousecommand ) {
-                            case mastercontrollerincrease: { mousecommand = mastercontrollerincreasefast; break; }
-                            case mastercontrollerdecrease: { mousecommand = mastercontrollerdecreasefast; break; }
-                            case secondcontrollerincrease: { mousecommand = secondcontrollerincreasefast; break; }
-                            case secondcontrollerdecrease: { mousecommand = secondcontrollerdecreasefast; break; }
-                            case independentbrakeincrease: { mousecommand = independentbrakeincreasefast; break; }
-                            case independentbrakedecrease: { mousecommand = independentbrakedecreasefast; break; }
-                            default: { break; }
-                        }
-                    }
-                    // a universal control with drag: in its definition is dragged to any position between its ends,
-                    // and a click without dragging toggles it as before (MaSzyna-EU07/maszyna#62)
-                    if( Button == GLFW_MOUSE_BUTTON_LEFT ) {
-                        auto const universal { universal_index( mousecommand ) };
-                        auto const drag {
-                            universal ?
-                                simulation::Train->universal_drag_direction( *universal ) :
-                                universal_drag::direction::none };
-                        if( drag != universal_drag::direction::none ) {
-                            mousecommand = none;
-                            if( false == pickwaiting ) {
-                                // the button was let go before the control was found under the cursor: a click
-                                toggle_universal( *universal );
-                                return;
-                            }
-                            m_slider.bind_universal( *universal, drag, simulation::Train->universal_position( *universal ) );
-                            return;
-                        }
-                    }
-
-					switch( mousecommand ) {
-					    case mastercontrollerincrease:
-					    case mastercontrollerdecrease:
-					    case secondcontrollerincrease:
-					    case secondcontrollerdecrease:
-					    case trainbrakeincrease:
-					    case trainbrakedecrease:
-					    case independentbrakeincrease:
-					    case independentbrakedecrease: {
-						    // these commands trigger varying repeat rate mode,
-						    // which scales the rate based on the distance of the cursor from its point when the command was first issued
-						    m_varyingpollrateorigin = m_cursorposition;
-							m_varyingpollrate = true;
-							break;
-					    }
-					    case jointcontrollerset:
-					    case mastercontrollerset:
-					    case secondcontrollerset:
-					    case trainbrakeset:
-					    case independentbrakeset: {
-						    m_slider.bind( mousecommand );
-							mousecommand = none;
-							return;
-					    }
-					    default: {
-						    break;
-					    }
-					}
-					// NOTE: basic keyboard controls don't have any parameters
-					// NOTE: as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-					// TODO: pass correct entity id once the missing systems are in place
-					m_relay.post( mousecommand, 0, 0, Action, 0 );
-					if (!pickwaiting) // already depressed
-						m_relay.post( mousecommand, 0, 0, GLFW_RELEASE, 0 );
-					m_updateaccumulator = -0.25; // prevent potential command repeat right after issuing one
-				} );
+                    pickControl( Button, Action, mousecommand, controlsubmodel, pos ); } );
         }
     }
+}
+
+// freefly mode
+void
+drivermouse_input::pressFreeFly( int const Button, int const Action ) {
+
+    // left mouse button launches on_click event associated with to the node
+    if (Button == GLFW_MOUSE_BUTTON_LEFT && Action == GLFW_PRESS) {
+        GfxRenderer->Pick_Node_Callback(
+            [](scene::basic_node const *node) {
+                if( node == nullptr
+                 || typeid(*node) != typeid(TAnimModel) )
+                    return;
+                // odłącznik sieci trakcyjnej (części z danych sieci): przełączenie do następnego stanu, inaczej event modelu
+                if( catenary_disconnector_click( static_cast<TAnimModel const *>( node ) ) ) { return; }
+                simulation::Region->on_click( static_cast<TAnimModel const *>( node ) ); } );
+    }
+    // right button controls panning
+    if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
+        m_pickmodepanning = Action == GLFW_PRESS;
+    }
+}
+
+void
+drivermouse_input::releaseControl( int const Button, int const Action, user_command &Mousecommand ) {
+
+    if( Mousecommand != user_command::none ) {
+        // NOTE: basic keyboard controls don't have any parameters
+        // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
+        // TODO: pass correct entity id once the missing systems are in place
+		m_relay.post( Mousecommand, 0, 0, Action, 0 );
+        Mousecommand = user_command::none;
+    }
+    else {
+        m_pickwaiting = false;
+        if (Button == GLFW_MOUSE_BUTTON_LEFT && m_slider.command() != user_command::none) {
+            if( auto const universal { m_slider.universal() };
+                universal.has_value() && m_slider.is_click() ) {
+                // a universal control clicked rather than dragged goes to its end, as a click on any universal does
+                toggle_universal( *universal );
+            }
+            else {
+                m_relay.post( m_slider.command(), 0, 0, Action, 0 );
+            }
+            m_slider.release();
+        }
+        // if it's the right mouse button that got released and we had no command active, we were potentially in view panning mode; stop it
+        if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
+            m_pickmodepanning = false;
+        }
+    }
+    // if we were in varying command repeat rate, we can stop that now. done without any conditions, to catch some unforeseen edge cases
+    m_varyingpollrate = false;
+}
+
+void
+drivermouse_input::pickControl( int const Button, int const Action, user_command &Mousecommand, TSubModel const *Control, glm::vec2 const Position ) {
+
+    using enum user_command;
+
+    bool pickwaiting = m_pickwaiting;
+    m_pickwaiting = false;
+
+    // click on python screen
+    if (Button == GLFW_MOUSE_BUTTON_LEFT
+            && Control && Control->screen_touch_list) {
+
+        Control->screen_touch_list->emplace_back(Position);
+    }
+
+    auto const [leftbinding, rightbinding]{ bindings( simulation::Train->GetLabel( Control ) ) };
+    // if the recognized element under the cursor has a command associated with the pressed button, notify the recipient
+    Mousecommand = Button == GLFW_MOUSE_BUTTON_LEFT ? leftbinding : rightbinding;
+
+    if( Mousecommand == none ) {
+        // if we don't have any recognized element under the cursor and the right button was pressed, enter view panning mode
+        if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
+            m_pickmodepanning = true;
+        }
+        return;
+    }
+    // check manually for commands which have 'fast' variants launched with shift modifier
+    if( Global.shiftState ) {
+        Mousecommand = fastVariant( Mousecommand );
+    }
+    if( Button == GLFW_MOUSE_BUTTON_LEFT
+     && ( dragUniversal( Mousecommand, pickwaiting )
+       || dragWiperHandle( Mousecommand, pickwaiting )
+       || dragWiperReducer( Mousecommand, pickwaiting ) ) ) {
+        return;
+    }
+
+	switch( Mousecommand ) {
+	    case mastercontrollerincrease:
+	    case mastercontrollerdecrease:
+	    case secondcontrollerincrease:
+	    case secondcontrollerdecrease:
+	    case trainbrakeincrease:
+	    case trainbrakedecrease:
+	    case independentbrakeincrease:
+	    case independentbrakedecrease: {
+		    // these commands trigger varying repeat rate mode,
+		    // which scales the rate based on the distance of the cursor from its point when the command was first issued
+		    m_varyingpollrateorigin = m_cursorposition;
+			m_varyingpollrate = true;
+			break;
+	    }
+	    case jointcontrollerset:
+	    case mastercontrollerset:
+	    case secondcontrollerset:
+	    case trainbrakeset:
+	    case independentbrakeset: {
+		    // the button let go before the control was found under the cursor: nothing to drag, else the control would follow
+		    // the mouse with no button held until the next click
+		    if( pickwaiting ) {
+			    m_slider.bind( Mousecommand );
+		    }
+			Mousecommand = none;
+			return;
+	    }
+	    default: {
+		    break;
+	    }
+	}
+	// NOTE: basic keyboard controls don't have any parameters
+	// NOTE: as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
+	// TODO: pass correct entity id once the missing systems are in place
+	m_relay.post( Mousecommand, 0, 0, Action, 0 );
+	if (!pickwaiting) // already depressed
+		m_relay.post( Mousecommand, 0, 0, GLFW_RELEASE, 0 );
+	m_updateaccumulator = -0.25; // prevent potential command repeat right after issuing one
+}
+
+// a universal control with drag: in its definition is dragged to any position between its ends,
+// and a click without dragging toggles it as before (MaSzyna-EU07/maszyna#62)
+bool
+drivermouse_input::dragUniversal( user_command &Mousecommand, bool const Pickwaiting ) {
+
+    auto const universal { universal_index( Mousecommand ) };
+    if( auto const drag {
+            universal ?
+                simulation::Train->universal_drag_direction( *universal ) :
+                universal_drag::direction::none };
+        drag != universal_drag::direction::none ) {
+        Mousecommand = user_command::none;
+        if( false == Pickwaiting ) {
+            // the button was let go before the control was found under the cursor: a click
+            toggle_universal( *universal );
+            return true;
+        }
+        m_slider.bind_universal( *universal, drag, simulation::Train->universal_position( *universal ) );
+        return true;
+    }
+    return false;
+}
+
+// the handle on the drive of a wiper with drag: in its definition is dragged to any position of the
+// wiper, and stays there; without it, it is held as before
+bool
+drivermouse_input::dragWiperHandle( user_command &Mousecommand, bool const Pickwaiting ) {
+
+    using enum user_command;
+
+    if( Mousecommand < wiper1handle || Mousecommand > wiper4handle ) { return false; }
+
+    auto const wiper { static_cast<int>( Mousecommand ) - static_cast<int>( wiper1handle ) };
+    if( auto const handledrag { simulation::Train->WiperHandleDragDirection( wiper ) };
+        handledrag != universal_drag::direction::none ) {
+        Mousecommand = none;
+        if( false == Pickwaiting ) {
+            // the button was let go before the handle was found under the cursor: nothing to drag
+            return true;
+        }
+        m_slider.BindDrag(
+            static_cast<user_command>( static_cast<int>( wiper1handleset ) + wiper ),
+            handledrag,
+            simulation::Train->WiperHandlePosition( wiper ) );
+        return true;
+    }
+    return false;
+}
+
+// the knob of the reducer of a wiper with drag: is dragged to any setting, else turned while held
+bool
+drivermouse_input::dragWiperReducer( user_command &Mousecommand, bool const Pickwaiting ) {
+
+    using enum user_command;
+
+    if( Mousecommand < wiper1reducerincrease || Mousecommand > wiper4reducerincrease ) { return false; }
+
+    auto const wiper { static_cast<int>( Mousecommand ) - static_cast<int>( wiper1reducerincrease ) };
+    if( auto const knobdrag { simulation::Train->WiperReducerDragDirection( wiper ) };
+        knobdrag != universal_drag::direction::none ) {
+        Mousecommand = none;
+        if( false == Pickwaiting ) {
+            return true;
+        }
+        m_slider.BindDrag(
+            static_cast<user_command>( static_cast<int>( wiper1reducerset ) + wiper ),
+            knobdrag,
+            simulation::Train->WiperReducerSetting( wiper ) );
+        return true;
+    }
+    return false;
 }
 
 int
@@ -530,27 +658,31 @@ drivermouse_input::poll() {
 user_command
 drivermouse_input::command() const {
 
-    return m_slider.command() != user_command::none ? m_slider.command() : m_mousecommandleft != user_command::none ? m_mousecommandleft : m_mousecommandright;
+    if( m_slider.command() != user_command::none ) {
+        return m_slider.command();
+    }
+    return m_mousecommandleft != user_command::none ? m_mousecommandleft : m_mousecommandright;
 }
 
 // returns pair of bindings associated with specified cab control
 std::pair<user_command, user_command>
-drivermouse_input::bindings( std::string const &Control ) const {
+drivermouse_input::bindings( std::string const &Control ) {
 
-    auto const lookup{ m_buttonbindings.find( Control ) };
+    auto const &table{ default_bindings() };
+    auto const lookup{ table.find( Control ) };
 
-    if( lookup != m_buttonbindings.end() )
+    if( lookup != table.end() )
         return { lookup->second.left, lookup->second.right };
     else {
         return { user_command::none, user_command::none };
     }
 }
 
-void
+drivermouse_input::buttonbindings_map const &
 drivermouse_input::default_bindings() {
     using enum user_command;
     // pierwsza komenda jest od zwiekszania a druga od zmniejszania - ewentualnie kolejno lewy i prawy przycisk
-    m_buttonbindings = {
+    static buttonbindings_map const table {
         { "jointctrl:", {
             jointcontrollerset,
             none } },
@@ -570,7 +702,7 @@ drivermouse_input::default_bindings() {
             tempomattoggle,
             none } },
         { "tempomatoff_sw:", {
-            tempomattoggle,
+            tempomatdisable,
             none } },
         { "dirkey:", {
             reverserincrease,
@@ -617,6 +749,24 @@ drivermouse_input::default_bindings() {
             trainbrakeoperationmodedecrease } },
         { "maxcurrent_sw:", {
             motoroverloadrelaythresholdtoggle,
+            none } },
+        { "emergencymotors_sw:", {
+            emergencymotorstoggle,
+            none } },
+        { "emergencyexcitation_sw:", {
+            emergencyexcitationtoggle,
+            none } },
+        { "coolingauto_sw:", {
+            coolingautomatictoggle,
+            none } },
+        { "watershutters_sw:", {
+            watershutterstoggle,
+            none } },
+        { "oilshutters_sw:", {
+            oilshutterstoggle,
+            none } },
+        { "radiatorfan_sw:", {
+            radiatorfantoggle,
             none } },
         { "autorelay_sw:", {
             notchingrelaytoggle,
@@ -856,8 +1006,8 @@ drivermouse_input::default_bindings() {
             convertertogglelocal,
             none } },
         { "converteroff_sw:", {
-            convertertoggle,
-            none } }, // TODO: dedicated converter shutdown command
+            converterdisable,
+            none } },
         { "main_sw:", {
             linebreakertoggle,
             none } },
@@ -1222,8 +1372,57 @@ drivermouse_input::default_bindings() {
 			wiperswitchincrease,
 			wiperswitchdecrease
          } },
+        { "wiper1_sw:",{
+			wiper1switchincrease,
+			wiper1switchdecrease } },
+        { "wiper1cutoff_sw:",{
+			wiper1cutofftoggle,
+			none } },
+        { "wiper1drive:",{
+			wiper1handle,
+			none } },
+        { "wiper2_sw:",{
+			wiper2switchincrease,
+			wiper2switchdecrease } },
+        { "wiper2cutoff_sw:",{
+			wiper2cutofftoggle,
+			none } },
+        { "wiper2drive:",{
+			wiper2handle,
+			none } },
+        { "wiper3_sw:",{
+			wiper3switchincrease,
+			wiper3switchdecrease } },
+        { "wiper3cutoff_sw:",{
+			wiper3cutofftoggle,
+			none } },
+        { "wiper3drive:",{
+			wiper3handle,
+			none } },
+        { "wiper4_sw:",{
+			wiper4switchincrease,
+			wiper4switchdecrease } },
+        { "wiper4cutoff_sw:",{
+			wiper4cutofftoggle,
+			none } },
+        { "wiper4drive:",{
+			wiper4handle,
+			none } },
+        { "wiper1reducer:",{
+			wiper1reducerincrease,
+			wiper1reducerdecrease } },
+        { "wiper2reducer:",{
+			wiper2reducerincrease,
+			wiper2reducerdecrease } },
+        { "wiper3reducer:",{
+			wiper3reducerincrease,
+			wiper3reducerdecrease } },
+        { "wiper4reducer:",{
+			wiper4reducerincrease,
+			wiper4reducerdecrease } },
 
     };
+    return table;
 }
 
 user_command
@@ -1248,10 +1447,11 @@ drivermouse_input::adjust_command( user_command Command ) const {
 
 std::optional<int>
 drivermouse_input::universal_index( user_command const Command ) {
+    using enum user_command;
 
-    auto const index { static_cast<int>( Command ) - static_cast<int>( user_command::generictoggle0 ) };
+    auto const index { static_cast<int>( Command ) - static_cast<int>( generictoggle0 ) };
     if( index < 0
-     || index > static_cast<int>( user_command::generictoggle29 ) - static_cast<int>( user_command::generictoggle0 ) ) {
+     || index > static_cast<int>( generictoggle29 ) - static_cast<int>( generictoggle0 ) ) {
         return std::nullopt;
     }
     return index;

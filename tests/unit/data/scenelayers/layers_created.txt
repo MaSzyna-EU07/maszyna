@@ -1,0 +1,232 @@
+==== after the included files
+-- save: created
+  saved: Saved: root.scn, sub.scm, first.scm, maps/second.scm, third.scm, fourth.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: file "first.scm" updated
+  log: Scenery save: file "maps/second.scm" updated
+  log: Scenery save: file "third.scm" updated
+  log: Scenery save: file "fourth.scm" updated
+  file root.scn, before the save 80 bytes
+  file sub.scm, before the save 14 bytes
+  file first.scm, before the save none
+  file maps/second.scm, before the save none
+  file third.scm, before the save none
+  file fourth.scm, before the save none
+  edit root.scn [19, 19) include - 0 "^M$include first.scm end"
+  edit sub.scm [14, 14) include - 0 "^M$include third.scm end^M$"
+  edit first.scm [0, 0) addition - 0 "// scenery layer created in the editor^M$"
+  edit first.scm [0, 0) include - 0 "include maps/second.scm end^M$"
+  edit first.scm [0, 0) node of "n1" 0 "node -1 0 n1 model 1.000 2.000 3.000 0 new.t3d none endmodel^M$"
+  edit maps/second.scm [0, 0) addition - 0 "// the second one^M$"
+  edit maps/second.scm [0, 0) node of "n2" 0 "node -1 0 n2 model 4.000 5.000 6.000 0 new.t3d none endmodel^M$"
+  edit third.scm [0, 0) addition - 0 "// scenery layer created in the editor^M$"
+  edit third.scm [0, 0) include - 0 "include fourth.scm end^M$"
+  edit fourth.scm [0, 0) addition - 0 "// scenery layer created in the editor^M$"
+  first.scm
+    // scenery layer created in the editor^M$
+    include maps/second.scm end^M$
+    node -1 0 n1 model 1.000 2.000 3.000 0 new.t3d none endmodel^M$
+    <end>
+  fourth.scm
+    // scenery layer created in the editor^M$
+    <end>
+  maps
+    <folder><end>
+  maps/second.scm
+    // the second one^M$
+    node -1 0 n2 model 4.000 5.000 6.000 0 new.t3d none endmodel^M$
+    <end>
+  root.scn
+    include sub.scm end^M$
+    include first.scm end^M$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel^M$
+    FirstInit^M$
+    <end>
+  root.scn.bak
+    include sub.scm end^M$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel^M$
+    FirstInit^M$
+    <end>
+  sub.scm
+    // no line end^M$
+    include third.scm end^M$
+    <end>
+  sub.scm.bak
+    // no line end<end>
+  third.scm
+    // scenery layer created in the editor^M$
+    include fourth.scm end^M$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  layer 4 maps/second.scm: in 3, merged with 0, anchor 0, size of the file
+    included in 3 by "include maps/second.scm end"
+  layer 5 third.scm: in 2, merged with 0, anchor 0, size of the file
+    included in 2 by "include third.scm end"
+  layer 6 fourth.scm: in 5, merged with 0, anchor 0, size of the file
+    included in 5 by "include fourth.scm end"
+  sources: 3 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  first.scm as it was
+  fourth.scm as it was
+  maps as it was
+  maps/second.scm as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  third.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  layer 4 maps/second.scm: in 3, merged with 0, anchor 0, size of the file
+    included in 3 by "include maps/second.scm end"
+  layer 5 third.scm: in 2, merged with 0, anchor 0, size of the file
+    included in 2 by "include third.scm end"
+  layer 6 fourth.scm: in 5, merged with 0, anchor 0, size of the file
+    included in 5 by "include fourth.scm end"
+  sources: 3 good, 0 bad
+  still changed:
+-- save: changed later
+  saved: Saved: first.scm, maps/second.scm
+  log: Scenery save: file "first.scm" updated
+  log: Scenery save: file "maps/second.scm" updated
+  file first.scm, before the save 131 bytes
+  file maps/second.scm, before the save 81 bytes
+  edit first.scm [69, 129) node of "n1" 0 "node -1 0 n1 model 1.500 2.000 3.000 0 new.t3d none endmodel"
+  edit first.scm [131, 131) node of "n3" 0 "node -1 0 n3 model 7.000 8.000 9.000 0 new.t3d none endmodel^M$"
+  edit maps/second.scm [19, 81) node - 0 ""
+  first.scm
+    // scenery layer created in the editor^M$
+    include maps/second.scm end^M$
+    node -1 0 n1 model 1.500 2.000 3.000 0 new.t3d none endmodel^M$
+    node -1 0 n3 model 7.000 8.000 9.000 0 new.t3d none endmodel^M$
+    <end>
+  fourth.scm as it was
+  maps as it was
+  maps/second.scm
+    // the second one^M$
+    <end>
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  third.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  layer 4 maps/second.scm: in 3, merged with 0, anchor 0, size of the file
+    included in 3 by "include maps/second.scm end"
+  layer 5 third.scm: in 2, merged with 0, anchor 0, size of the file
+    included in 2 by "include third.scm end"
+  layer 6 fourth.scm: in 5, merged with 0, anchor 0, size of the file
+    included in 5 by "include fourth.scm end"
+  sources: 3 good, 0 bad
+  still changed:
+==== with no included file to go after
+-- save: created
+  saved: Saved: root.scn, first.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "first.scm" updated
+  file root.scn, before the save 46 bytes
+  file first.scm, before the save none
+  edit root.scn [46, 46) include - 0 "^M$include first.scm end^M$"
+  edit first.scm [0, 0) addition - 0 "// scenery layer created in the editor^M$"
+  first.scm
+    // scenery layer created in the editor^M$
+    <end>
+  root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel^M$
+    include first.scm end^M$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  sources: 1 good, 0 bad
+  still changed:
+==== ahead of the initialization
+-- save: created
+  saved: Saved: root.scn, first.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "first.scm" updated
+  file root.scn, before the save 59 bytes
+  file first.scm, before the save none
+  edit root.scn [47, 47) include - 0 "include first.scm end$"
+  edit first.scm [0, 0) addition - 0 "// scenery layer created in the editor$"
+  first.scm
+    // scenery layer created in the editor$
+    <end>
+  root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include first.scm end$
+      FirstInit$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+      FirstInit$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  sources: 1 good, 0 bad
+  still changed:
+-- save: a model deleted ahead of it
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 81 bytes
+  edit root.scn [0, 47) node - 0 ""
+  first.scm as it was
+  root.scn
+    include first.scm end$
+      FirstInit$
+    <end>
+  root.scn.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  sources: 0 good, 0 bad
+  still changed:
+==== in a file which is gone
+-- save: no file
+  failed: Scenery not saved: can't read file "sub.scm"
+  log: Scenery not saved: can't read file "sub.scm"
+  root.scn as it was
+  sub.scm is gone
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size another
+    included in 1 by "include sub.scm end"
+  layer 3 first.scm: in 2, created, merged with 0, anchor 0, size none
+  sources: 0 good, 0 bad
+  still changed:
+==== created and dropped
+-- save: nothing left
+  saved: No changes to save
+  root.scn as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 first.scm: in 1, removed, dead, merged with 0, anchor 0, size none
+  sources: 1 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  root.scn as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 first.scm: in 1, removed, dead, merged with 0, anchor 0, size none
+  sources: 1 good, 0 bad
+  still changed:

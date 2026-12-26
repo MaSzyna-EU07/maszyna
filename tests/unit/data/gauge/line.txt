@@ -1,0 +1,1081 @@
+==== lever rot 0.5 0.1 0
+submodels [lever] [lever_on] offset 0.100000001 scale 0.5 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 216.000015
+rotate lever_on ( 0 1 0 ) 216.000015
+then
+rotate lever ( 0 1 0 ) 216.000015
+rotate lever_on ( 0 1 0 ) 216.000015
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 396
+rotate lever_on ( 0 1 0 ) 396
+then
+rotate lever ( 0 1 0 ) 396
+rotate lever_on ( 0 1 0 ) 396
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 935.999939
+rotate lever_on ( 0 1 0 ) 935.999939
+then
+rotate lever ( 0 1 0 ) 935.999939
+rotate lever_on ( 0 1 0 ) 935.999939
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 576
+rotate lever_on ( 0 1 0 ) 576
+then
+rotate lever ( 0 1 0 ) 576
+rotate lever_on ( 0 1 0 ) 576
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+then
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 81
+rotate lever_on ( 0 1 0 ) 81
+then
+rotate lever ( 0 1 0 ) 81
+rotate lever_on ( 0 1 0 ) 81
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) -144
+rotate lever_on ( 0 1 0 ) -144
+then
+rotate lever ( 0 1 0 ) -144
+rotate lever_on ( 0 1 0 ) -144
+animated: [lever_on] [lever]
+hidden: [lever]
+==== Lever ROT 0.5 0.1 0
+submodels [lever] [lever_on] offset 0.100000001 scale 0.5 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 216.000015
+rotate lever_on ( 0 1 0 ) 216.000015
+then
+rotate lever ( 0 1 0 ) 216.000015
+rotate lever_on ( 0 1 0 ) 216.000015
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 396
+rotate lever_on ( 0 1 0 ) 396
+then
+rotate lever ( 0 1 0 ) 396
+rotate lever_on ( 0 1 0 ) 396
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 935.999939
+rotate lever_on ( 0 1 0 ) 935.999939
+then
+rotate lever ( 0 1 0 ) 935.999939
+rotate lever_on ( 0 1 0 ) 935.999939
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 576
+rotate lever_on ( 0 1 0 ) 576
+then
+rotate lever ( 0 1 0 ) 576
+rotate lever_on ( 0 1 0 ) 576
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+then
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 81
+rotate lever_on ( 0 1 0 ) 81
+then
+rotate lever ( 0 1 0 ) 81
+rotate lever_on ( 0 1 0 ) 81
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) -144
+rotate lever_on ( 0 1 0 ) -144
+then
+rotate lever ( 0 1 0 ) -144
+rotate lever_on ( 0 1 0 ) -144
+animated: [lever_on] [lever]
+hidden: [lever]
+==== lever mov 0.25 -0.1 2
+submodels [lever] [lever_on] offset -0.100000001 scale 0.25 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 0.0250000004
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -0.09375 )
+move lever_on ( 0 0 -0.09375 )
+then
+move lever ( 0 0 0.150000006 )
+move lever_on ( 0 0 0.150000006 )
+to 2 sounded 0 at 1.02499998
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 0.15625 )
+move lever_on ( 0 0 0.15625 )
+then
+move lever ( 0 0 0.400000006 )
+move lever_on ( 0 0 0.400000006 )
+to 5 sounded 0 at 2.07500005
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 0.418750018 )
+move lever_on ( 0 0 0.418750018 )
+then
+move lever ( 0 0 1.14999998 )
+move lever_on ( 0 0 1.14999998 )
+to 3 sounded 0 at 4.94999981
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 1.13749993 )
+move lever_on ( 0 0 1.13749993 )
+then
+move lever ( 0 0 0.649999976 )
+move lever_on ( 0 0 0.649999976 )
+to 0 sounded 0 at 2.92499995
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 0.631249964 )
+move lever_on ( 0 0 0.631249964 )
+then
+move lever ( 0 0 -0.100000001 )
+move lever_on ( 0 0 -0.100000001 )
+to 0.25 sounded 0 at 0.00625000009
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -0.098437503 )
+move lever_on ( 0 0 -0.098437503 )
+then
+move lever ( 0 0 -0.0375000015 )
+move lever_on ( 0 0 -0.0375000015 )
+to -1 sounded 0 at 0.21875
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -0.0453125015 )
+move lever_on ( 0 0 -0.0453125015 )
+then
+move lever ( 0 0 -0.349999994 )
+move lever_on ( 0 0 -0.349999994 )
+animated: [lever_on] [lever]
+hidden: [lever]
+==== lever rotvar 0.5 0.1 0 4 0.75
+submodels [lever] [lever_on] offset 0.100000001 scale 0.5 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 238.500015
+rotate lever_on ( 0 1 0 ) 238.500015
+then
+rotate lever ( 0 1 0 ) 238.500015
+rotate lever_on ( 0 1 0 ) 238.500015
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 486
+rotate lever_on ( 0 1 0 ) 486
+then
+rotate lever ( 0 1 0 ) 486
+rotate lever_on ( 0 1 0 ) 486
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 1386
+rotate lever_on ( 0 1 0 ) 1386
+then
+rotate lever ( 0 1 0 ) 1386
+rotate lever_on ( 0 1 0 ) 1386
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 778.499939
+rotate lever_on ( 0 1 0 ) 778.499939
+then
+rotate lever ( 0 1 0 ) 778.499939
+rotate lever_on ( 0 1 0 ) 778.499939
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+then
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 82.40625
+rotate lever_on ( 0 1 0 ) 82.40625
+then
+rotate lever ( 0 1 0 ) 82.40625
+rotate lever_on ( 0 1 0 ) 82.40625
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) -144
+rotate lever_on ( 0 1 0 ) -144
+then
+rotate lever ( 0 1 0 ) -144
+rotate lever_on ( 0 1 0 ) -144
+animated: [lever_on] [lever]
+hidden: [lever]
+==== lever movvar 0.5 0.1 0.2 3 -0.75
+submodels [lever] [lever_on] offset 0.100000001 scale 0.5 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 0.198958337 )
+move lever_on ( 0 0 0.198958337 )
+then
+move lever ( 0 0 0.183333308 )
+move lever_on ( 0 0 0.183333308 )
+to 2 sounded 0 at 1.25
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 0.0739583597 )
+move lever_on ( 0 0 0.0739583597 )
+then
+move lever ( 0 0 -0.566666663 )
+move lever_on ( 0 0 -0.566666663 )
+to 5 sounded 0 at 2.75
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -1.67604172 )
+move lever_on ( 0 0 -1.67604172 )
+then
+move lever ( 0 0 -3.6500001 )
+move lever_on ( 0 0 -3.6500001 )
+to 3 sounded 0 at 4.5
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -3.2750001 )
+move lever_on ( 0 0 -3.2750001 )
+then
+move lever ( 0 0 -2.1500001 )
+move lever_on ( 0 0 -2.1500001 )
+to 0 sounded 0 at 2.25
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -0.884374976 )
+move lever_on ( 0 0 -0.884374976 )
+then
+move lever ( 0 0 0.100000001 )
+move lever_on ( 0 0 0.100000001 )
+to 0.25 sounded 0 at 0.0625
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 0.1296224 )
+move lever_on ( 0 0 0.1296224 )
+then
+move lever ( 0 0 0.198958337 )
+move lever_on ( 0 0 0.198958337 )
+to -1 sounded 0 at -0.0625
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 0.0687500015 )
+move lever_on ( 0 0 0.0687500015 )
+then
+move lever ( 0 0 -0.400000006 )
+move lever_on ( 0 0 -0.400000006 )
+animated: [lever_on] [lever]
+hidden: [lever]
+==== wiper wip 0.125 0 0
+submodels [wiper] none offset 0 scale 0.125 type 1 declared 0 table 0 drag 0 copies
+animated: [wiper]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate wiper ( 0 1 0 ) 45
+rotate arm ( 0 1 0 ) 45
+rotate blade ( 0 1 0 ) 45
+then
+rotate wiper ( 0 1 0 ) 45
+rotate arm ( 0 1 0 ) 45
+rotate blade ( 0 1 0 ) 45
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate wiper ( 0 1 0 ) 90
+rotate arm ( 0 1 0 ) 90
+rotate blade ( 0 1 0 ) 90
+then
+rotate wiper ( 0 1 0 ) 90
+rotate arm ( 0 1 0 ) 90
+rotate blade ( 0 1 0 ) 90
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate wiper ( 0 1 0 ) 225
+rotate arm ( 0 1 0 ) 225
+rotate blade ( 0 1 0 ) 225
+then
+rotate wiper ( 0 1 0 ) 225
+rotate arm ( 0 1 0 ) 225
+rotate blade ( 0 1 0 ) 225
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate wiper ( 0 1 0 ) 135
+rotate arm ( 0 1 0 ) 135
+rotate blade ( 0 1 0 ) 135
+then
+rotate wiper ( 0 1 0 ) 135
+rotate arm ( 0 1 0 ) 135
+rotate blade ( 0 1 0 ) 135
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate wiper ( 0 1 0 ) 0
+rotate arm ( 0 1 0 ) 0
+rotate blade ( 0 1 0 ) 0
+then
+rotate wiper ( 0 1 0 ) 0
+rotate arm ( 0 1 0 ) 0
+rotate blade ( 0 1 0 ) 0
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate wiper ( 0 1 0 ) 11.25
+rotate arm ( 0 1 0 ) 11.25
+rotate blade ( 0 1 0 ) 11.25
+then
+rotate wiper ( 0 1 0 ) 11.25
+rotate arm ( 0 1 0 ) 11.25
+rotate blade ( 0 1 0 ) 11.25
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate wiper ( 0 1 0 ) -45
+rotate arm ( 0 1 0 ) -45
+rotate blade ( 0 1 0 ) -45
+then
+rotate wiper ( 0 1 0 ) -45
+rotate arm ( 0 1 0 ) -45
+rotate blade ( 0 1 0 ) -45
+animated: [wiper]
+hidden:
+==== arm wip 0.125 0 0
+submodels [arm] none offset 0 scale 0.125 type 1 declared 0 table 0 drag 0 copies
+animated: [arm]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 0 0 0 ) owned
+rotate arm ( 0 1 0 ) 45
+rotate blade ( 0 1 0 ) 45
+then
+rotate arm ( 0 1 0 ) 45
+rotate blade ( 0 1 0 ) 45
+to 2 sounded 0 at 2
+play [] flags 0 at ( 0 0 0 ) owned
+rotate arm ( 0 1 0 ) 90
+rotate blade ( 0 1 0 ) 90
+then
+rotate arm ( 0 1 0 ) 90
+rotate blade ( 0 1 0 ) 90
+to 5 sounded 0 at 5
+play [] flags 0 at ( 0 0 0 ) owned
+rotate arm ( 0 1 0 ) 225
+rotate blade ( 0 1 0 ) 225
+then
+rotate arm ( 0 1 0 ) 225
+rotate blade ( 0 1 0 ) 225
+to 3 sounded 0 at 3
+play [] flags 0 at ( 0 0 0 ) owned
+rotate arm ( 0 1 0 ) 135
+rotate blade ( 0 1 0 ) 135
+then
+rotate arm ( 0 1 0 ) 135
+rotate blade ( 0 1 0 ) 135
+to 0 sounded 0 at 0
+play [] flags 0 at ( 0 0 0 ) owned
+rotate arm ( 0 1 0 ) 0
+rotate blade ( 0 1 0 ) 0
+then
+rotate arm ( 0 1 0 ) 0
+rotate blade ( 0 1 0 ) 0
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 0 0 0 ) owned
+rotate arm ( 0 1 0 ) 11.25
+rotate blade ( 0 1 0 ) 11.25
+then
+rotate arm ( 0 1 0 ) 11.25
+rotate blade ( 0 1 0 ) 11.25
+to -1 sounded 0 at -1
+play [] flags 0 at ( 0 0 0 ) owned
+rotate arm ( 0 1 0 ) -45
+rotate blade ( 0 1 0 ) -45
+then
+rotate arm ( 0 1 0 ) -45
+rotate blade ( 0 1 0 ) -45
+animated: [arm]
+hidden:
+==== blade wip 0.125 0 0
+submodels [blade] none offset 0 scale 0.125 type 1 declared 0 table 0 drag 0 copies
+animated: [blade]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 0 0 0 ) owned
+rotate blade ( 0 1 0 ) 45
+then
+rotate blade ( 0 1 0 ) 45
+to 2 sounded 0 at 2
+play [] flags 0 at ( 0 0 0 ) owned
+rotate blade ( 0 1 0 ) 90
+then
+rotate blade ( 0 1 0 ) 90
+to 5 sounded 0 at 5
+play [] flags 0 at ( 0 0 0 ) owned
+rotate blade ( 0 1 0 ) 225
+then
+rotate blade ( 0 1 0 ) 225
+to 3 sounded 0 at 3
+play [] flags 0 at ( 0 0 0 ) owned
+rotate blade ( 0 1 0 ) 135
+then
+rotate blade ( 0 1 0 ) 135
+to 0 sounded 0 at 0
+play [] flags 0 at ( 0 0 0 ) owned
+rotate blade ( 0 1 0 ) 0
+then
+rotate blade ( 0 1 0 ) 0
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 0 0 0 ) owned
+rotate blade ( 0 1 0 ) 11.25
+then
+rotate blade ( 0 1 0 ) 11.25
+to -1 sounded 0 at -1
+play [] flags 0 at ( 0 0 0 ) owned
+rotate blade ( 0 1 0 ) -45
+then
+rotate blade ( 0 1 0 ) -45
+animated: [blade]
+hidden:
+==== digits dgt 1000 7 0
+submodels [digits] [digits_on] offset 7 scale 1000 type 1 declared 0 table 0 drag 0 copies
+animated: [9] [1x] [0] [9] [1x] [0]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+then
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+then
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+then
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+then
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+then
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -0
+rotate 9 ( 0 1 0 ) -0
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -180
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -180
+rotate 9 ( 0 1 0 ) -0
+then
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -180
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -252
+rotate 1x ( 0 1 0 ) -180
+rotate 9 ( 0 1 0 ) -0
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate 0 ( 0 1 0 ) -108
+rotate 1x ( 0 1 0 ) -324
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -108
+rotate 1x ( 0 1 0 ) -324
+rotate 9 ( 0 1 0 ) -0
+then
+rotate 0 ( 0 1 0 ) -108
+rotate 1x ( 0 1 0 ) -324
+rotate 9 ( 0 1 0 ) -0
+rotate 0 ( 0 1 0 ) -108
+rotate 1x ( 0 1 0 ) -324
+rotate 9 ( 0 1 0 ) -0
+animated: [9] [1x] [0] [9] [1x] [0]
+hidden: [digits]
+==== lever odd 1 0 0
+submodels [lever] [lever_on] offset 0 scale 1 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+then
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+then
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+then
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+then
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+then
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+then
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+then
+animated: [lever_on] [lever]
+hidden: [lever]
+==== lamp rot 1 0 0
+submodels [lamp_off] none offset 0 scale 1 type 1 declared 0 table 0 drag 0 copies
+animated: [lamp_off]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lamp_off ( 0 1 0 ) 360
+then
+rotate lamp_off ( 0 1 0 ) 360
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lamp_off ( 0 1 0 ) 720
+then
+rotate lamp_off ( 0 1 0 ) 720
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lamp_off ( 0 1 0 ) 1800
+then
+rotate lamp_off ( 0 1 0 ) 1800
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lamp_off ( 0 1 0 ) 1080
+then
+rotate lamp_off ( 0 1 0 ) 1080
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lamp_off ( 0 1 0 ) 0
+then
+rotate lamp_off ( 0 1 0 ) 0
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lamp_off ( 0 1 0 ) 90
+then
+rotate lamp_off ( 0 1 0 ) 90
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lamp_off ( 0 1 0 ) -360
+then
+rotate lamp_off ( 0 1 0 ) -360
+animated: [lamp_off]
+hidden:
+==== low rot 1 0 0
+submodels [low] [low_on] offset 0 scale 1 type 1 declared 0 table 0 drag 0 copies
+animated: [low_on] [low]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( -4 5 -6 ) owned
+rotate low ( 0 1 0 ) 360
+rotate low_on ( 0 1 0 ) 360
+then
+rotate low ( 0 1 0 ) 360
+rotate low_on ( 0 1 0 ) 360
+to 2 sounded 0 at 2
+play [] flags 0 at ( -4 5 -6 ) owned
+rotate low ( 0 1 0 ) 720
+rotate low_on ( 0 1 0 ) 720
+then
+rotate low ( 0 1 0 ) 720
+rotate low_on ( 0 1 0 ) 720
+to 5 sounded 0 at 5
+play [] flags 0 at ( -4 5 -6 ) owned
+rotate low ( 0 1 0 ) 1800
+rotate low_on ( 0 1 0 ) 1800
+then
+rotate low ( 0 1 0 ) 1800
+rotate low_on ( 0 1 0 ) 1800
+to 3 sounded 0 at 3
+play [] flags 0 at ( -4 5 -6 ) owned
+rotate low ( 0 1 0 ) 1080
+rotate low_on ( 0 1 0 ) 1080
+then
+rotate low ( 0 1 0 ) 1080
+rotate low_on ( 0 1 0 ) 1080
+to 0 sounded 0 at 0
+play [] flags 0 at ( -4 5 -6 ) owned
+rotate low ( 0 1 0 ) 0
+rotate low_on ( 0 1 0 ) 0
+then
+rotate low ( 0 1 0 ) 0
+rotate low_on ( 0 1 0 ) 0
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( -4 5 -6 ) owned
+rotate low ( 0 1 0 ) 90
+rotate low_on ( 0 1 0 ) 90
+then
+rotate low ( 0 1 0 ) 90
+rotate low_on ( 0 1 0 ) 90
+to -1 sounded 0 at -1
+play [] flags 0 at ( -4 5 -6 ) owned
+rotate low ( 0 1 0 ) -360
+rotate low_on ( 0 1 0 ) -360
+then
+rotate low ( 0 1 0 ) -360
+rotate low_on ( 0 1 0 ) -360
+animated: [low_on] [low]
+hidden: [low]
+==== wheel mov 1 0 0
+submodels [wheel] [wheel_on] offset 0 scale 1 type 1 declared 0 table 0 drag 0 copies
+animated: [wheel] [wheel_on]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( -4 5 -6 ) owned
+move wheel ( 0 0 1 )
+move wheel_on ( 0 0 1 )
+then
+move wheel ( 0 0 1 )
+move wheel_on ( 0 0 1 )
+to 2 sounded 0 at 2
+play [] flags 0 at ( -4 5 -6 ) owned
+move wheel ( 0 0 2 )
+move wheel_on ( 0 0 2 )
+then
+move wheel ( 0 0 2 )
+move wheel_on ( 0 0 2 )
+to 5 sounded 0 at 5
+play [] flags 0 at ( -4 5 -6 ) owned
+move wheel ( 0 0 5 )
+move wheel_on ( 0 0 5 )
+then
+move wheel ( 0 0 5 )
+move wheel_on ( 0 0 5 )
+to 3 sounded 0 at 3
+play [] flags 0 at ( -4 5 -6 ) owned
+move wheel ( 0 0 3 )
+move wheel_on ( 0 0 3 )
+then
+move wheel ( 0 0 3 )
+move wheel_on ( 0 0 3 )
+to 0 sounded 0 at 0
+play [] flags 0 at ( -4 5 -6 ) owned
+move wheel ( 0 0 0 )
+move wheel_on ( 0 0 0 )
+then
+move wheel ( 0 0 0 )
+move wheel_on ( 0 0 0 )
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( -4 5 -6 ) owned
+move wheel ( 0 0 0.25 )
+move wheel_on ( 0 0 0.25 )
+then
+move wheel ( 0 0 0.25 )
+move wheel_on ( 0 0 0.25 )
+to -1 sounded 0 at -1
+play [] flags 0 at ( -4 5 -6 ) owned
+move wheel ( 0 0 -1 )
+move wheel_on ( 0 0 -1 )
+then
+move wheel ( 0 0 -1 )
+move wheel_on ( 0 0 -1 )
+animated: [wheel] [wheel_on]
+hidden: [wheel]
+==== both rot 1 0 0
+submodels [both] none offset 0 scale 1 type 1 declared 0 table 0 drag 0 copies
+animated: [both]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate both ( 0 1 0 ) 360
+then
+rotate both ( 0 1 0 ) 360
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate both ( 0 1 0 ) 720
+then
+rotate both ( 0 1 0 ) 720
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate both ( 0 1 0 ) 1800
+then
+rotate both ( 0 1 0 ) 1800
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate both ( 0 1 0 ) 1080
+then
+rotate both ( 0 1 0 ) 1080
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate both ( 0 1 0 ) 0
+then
+rotate both ( 0 1 0 ) 0
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate both ( 0 1 0 ) 90
+then
+rotate both ( 0 1 0 ) 90
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate both ( 0 1 0 ) -360
+then
+rotate both ( 0 1 0 ) -360
+animated: [both]
+hidden:
+==== missing rot 1 0 0
+submodels none none offset 0 scale 1 type 1 declared 0 table 0 drag 0 copies
+animated:
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 0 0 0 ) owned
+then
+to 2 sounded 0 at 2
+play [] flags 0 at ( 0 0 0 ) owned
+then
+to 5 sounded 0 at 5
+play [] flags 0 at ( 0 0 0 ) owned
+then
+to 3 sounded 0 at 3
+play [] flags 0 at ( 0 0 0 ) owned
+then
+to 0 sounded 0 at 0
+play [] flags 0 at ( 0 0 0 ) owned
+then
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 0 0 0 ) owned
+then
+to -1 sounded 0 at -1
+play [] flags 0 at ( 0 0 0 ) owned
+then
+animated:
+hidden:
+log Bad model: failed to locate sub-model "missing" in 3d model(s) of ""
+==== origin rot 1 0 0
+submodels [origin] none offset 0 scale 1 type 1 declared 0 table 0 drag 0 copies
+animated: [origin]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 0 0 0 ) owned
+rotate origin ( 0 1 0 ) 360
+then
+rotate origin ( 0 1 0 ) 360
+to 2 sounded 0 at 2
+play [] flags 0 at ( 0 0 0 ) owned
+rotate origin ( 0 1 0 ) 720
+then
+rotate origin ( 0 1 0 ) 720
+to 5 sounded 0 at 5
+play [] flags 0 at ( 0 0 0 ) owned
+rotate origin ( 0 1 0 ) 1800
+then
+rotate origin ( 0 1 0 ) 1800
+to 3 sounded 0 at 3
+play [] flags 0 at ( 0 0 0 ) owned
+rotate origin ( 0 1 0 ) 1080
+then
+rotate origin ( 0 1 0 ) 1080
+to 0 sounded 0 at 0
+play [] flags 0 at ( 0 0 0 ) owned
+rotate origin ( 0 1 0 ) 0
+then
+rotate origin ( 0 1 0 ) 0
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 0 0 0 ) owned
+rotate origin ( 0 1 0 ) 90
+then
+rotate origin ( 0 1 0 ) 90
+to -1 sounded 0 at -1
+play [] flags 0 at ( 0 0 0 ) owned
+rotate origin ( 0 1 0 ) -360
+then
+rotate origin ( 0 1 0 ) -360
+animated: [origin]
+hidden:
+==== lever rot 0.5 0.1 0 times 0.10000000000000001
+submodels [lever] [lever_on] offset 0.100000001 scale 0.0500000007 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 54.0000038
+rotate lever_on ( 0 1 0 ) 54.0000038
+then
+rotate lever ( 0 1 0 ) 54.0000038
+rotate lever_on ( 0 1 0 ) 54.0000038
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 72
+rotate lever_on ( 0 1 0 ) 72
+then
+rotate lever ( 0 1 0 ) 72
+rotate lever_on ( 0 1 0 ) 72
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 126
+rotate lever_on ( 0 1 0 ) 126
+then
+rotate lever ( 0 1 0 ) 126
+rotate lever_on ( 0 1 0 ) 126
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 90
+rotate lever_on ( 0 1 0 ) 90
+then
+rotate lever ( 0 1 0 ) 90
+rotate lever_on ( 0 1 0 ) 90
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+then
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 40.5
+rotate lever_on ( 0 1 0 ) 40.5
+then
+rotate lever ( 0 1 0 ) 40.5
+rotate lever_on ( 0 1 0 ) 40.5
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 18
+rotate lever_on ( 0 1 0 ) 18
+then
+rotate lever ( 0 1 0 ) 18
+rotate lever_on ( 0 1 0 ) 18
+animated: [lever_on] [lever]
+hidden: [lever]
+==== lever rotvar 0.5 0.1 0 4 0.75 times 0.10000000000000001
+submodels [lever] [lever_on] offset 0.100000001 scale 0.0500000007 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 56.25
+rotate lever_on ( 0 1 0 ) 56.25
+then
+rotate lever ( 0 1 0 ) 56.25
+rotate lever_on ( 0 1 0 ) 56.25
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 81
+rotate lever_on ( 0 1 0 ) 81
+then
+rotate lever ( 0 1 0 ) 81
+rotate lever_on ( 0 1 0 ) 81
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 171
+rotate lever_on ( 0 1 0 ) 171
+then
+rotate lever ( 0 1 0 ) 171
+rotate lever_on ( 0 1 0 ) 171
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 110.25
+rotate lever_on ( 0 1 0 ) 110.25
+then
+rotate lever ( 0 1 0 ) 110.25
+rotate lever_on ( 0 1 0 ) 110.25
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+then
+rotate lever ( 0 1 0 ) 36
+rotate lever_on ( 0 1 0 ) 36
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 40.640625
+rotate lever_on ( 0 1 0 ) 40.640625
+then
+rotate lever ( 0 1 0 ) 40.640625
+rotate lever_on ( 0 1 0 ) 40.640625
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+rotate lever ( 0 1 0 ) 18
+rotate lever_on ( 0 1 0 ) 18
+then
+rotate lever ( 0 1 0 ) 18
+rotate lever_on ( 0 1 0 ) 18
+animated: [lever_on] [lever]
+hidden: [lever]
+==== lever mov 2 0.1 0 times -3
+submodels [lever] [lever_on] offset 0.100000001 scale -6 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever]
+hidden:
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -5.9000001 )
+move lever_on ( 0 0 -5.9000001 )
+then
+move lever ( 0 0 -5.9000001 )
+move lever_on ( 0 0 -5.9000001 )
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -11.8999996 )
+move lever_on ( 0 0 -11.8999996 )
+then
+move lever ( 0 0 -11.8999996 )
+move lever_on ( 0 0 -11.8999996 )
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -29.8999996 )
+move lever_on ( 0 0 -29.8999996 )
+then
+move lever ( 0 0 -29.8999996 )
+move lever_on ( 0 0 -29.8999996 )
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -17.8999996 )
+move lever_on ( 0 0 -17.8999996 )
+then
+move lever ( 0 0 -17.8999996 )
+move lever_on ( 0 0 -17.8999996 )
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 0.100000001 )
+move lever_on ( 0 0 0.100000001 )
+then
+move lever ( 0 0 0.100000001 )
+move lever_on ( 0 0 0.100000001 )
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 -1.39999998 )
+move lever_on ( 0 0 -1.39999998 )
+then
+move lever ( 0 0 -1.39999998 )
+move lever_on ( 0 0 -1.39999998 )
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+move lever ( 0 0 6.0999999 )
+move lever_on ( 0 0 6.0999999 )
+then
+move lever ( 0 0 6.0999999 )
+move lever_on ( 0 0 6.0999999 )
+animated: [lever_on] [lever]
+hidden: [lever]
+==== lever { rot 0.5 0.1 0 scaletable: [ 0 0, 2 1 ] drag: up soundinc: up.ogg type: push }
+==== low mov 2 0 0
+submodels [low] [low_on] offset 0 scale 2 type 1 declared 0 table 0 drag 0 copies
+animated: [lever_on] [lever] [low_on] [low]
+hidden:
+left in the file [0]
+left in the file [next]
+to 1 sounded 0 at 1
+play [] flags 0 at ( 1 2 3 ) owned
+move low ( 0 0 2 )
+move low_on ( 0 0 2 )
+then
+move low ( 0 0 2 )
+move low_on ( 0 0 2 )
+to 2 sounded 0 at 2
+play [] flags 0 at ( 1 2 3 ) owned
+move low ( 0 0 4 )
+move low_on ( 0 0 4 )
+then
+move low ( 0 0 4 )
+move low_on ( 0 0 4 )
+to 5 sounded 0 at 5
+play [] flags 0 at ( 1 2 3 ) owned
+move low ( 0 0 10 )
+move low_on ( 0 0 10 )
+then
+move low ( 0 0 10 )
+move low_on ( 0 0 10 )
+to 3 sounded 0 at 3
+play [] flags 0 at ( 1 2 3 ) owned
+move low ( 0 0 6 )
+move low_on ( 0 0 6 )
+then
+move low ( 0 0 6 )
+move low_on ( 0 0 6 )
+to 0 sounded 0 at 0
+play [] flags 0 at ( 1 2 3 ) owned
+move low ( 0 0 0 )
+move low_on ( 0 0 0 )
+then
+move low ( 0 0 0 )
+move low_on ( 0 0 0 )
+to 0.25 sounded 0 at 0.25
+play [] flags 0 at ( 1 2 3 ) owned
+move low ( 0 0 0.5 )
+move low_on ( 0 0 0.5 )
+then
+move low ( 0 0 0.5 )
+move low_on ( 0 0 0.5 )
+to -1 sounded 0 at -1
+play [] flags 0 at ( 1 2 3 ) owned
+move low ( 0 0 -2 )
+move low_on ( 0 0 -2 )
+then
+move low ( 0 0 -2 )
+move low_on ( 0 0 -2 )
+animated: [lever_on] [lever] [low_on] [low]
+hidden: [low]

@@ -105,16 +105,16 @@ void opengl46_shadow_fit::measure(GLuint const Depth, GLuint const Source, int c
 	auto const groupsy{(static_cast<GLuint>(Height) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
 	glBindTextureUnit(0, depth);
 
-	glProgramUniformMatrix4fv(*m_depthprogram, 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+	glProgramUniformMatrix4fv(m_depthprogram->Handle(), 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
 	m_depthprogram->dispatch(groupsx, groupsy);
 	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 
 	auto const bounds{bounds_params(View)};
 	auto const margins{margin_params()};
-	glProgramUniformMatrix4fv(*m_boundsprogram, 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
-	glProgramUniformMatrix4fv(*m_boundsprogram, 4, 1, GL_FALSE, glm::value_ptr(viewtolight));
-	glProgramUniform4f(*m_boundsprogram, 8, bounds.x, bounds.y, bounds.z, bounds.w);
-	glProgramUniform4f(*m_boundsprogram, 9, margins.x, margins.y, margins.z, margins.w);
+	glProgramUniformMatrix4fv(m_boundsprogram->Handle(), 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+	glProgramUniformMatrix4fv(m_boundsprogram->Handle(), 4, 1, GL_FALSE, glm::value_ptr(viewtolight));
+	glProgramUniform4f(m_boundsprogram->Handle(), 8, bounds.x, bounds.y, bounds.z, bounds.w);
+	glProgramUniform4f(m_boundsprogram->Handle(), 9, margins.x, margins.y, margins.z, margins.w);
 	m_boundsprogram->dispatch(groupsx, groupsy);
 	// for the copy of the read back
 	glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
@@ -124,13 +124,12 @@ void opengl46_shadow_fit::measure(GLuint const Depth, GLuint const Source, int c
 
 	m_timer.end();
 
-	m_readback->push(*m_buffer);
+	m_readback->push(m_buffer->Handle());
 }
 
 opengl46_shadow_fit::result const *opengl46_shadow_fit::latest()
 {
-	gl::shadow_fit_data data;
-	if (m_readback && m_readback->pop(&data))
+	if (gl::shadow_fit_data data; m_readback && m_readback->pop(&data))
 		arrived(data);
 	return gfx::shadow_fit::latest();
 }
@@ -138,7 +137,7 @@ opengl46_shadow_fit::result const *opengl46_shadow_fit::latest()
 std::string opengl46_shadow_fit::info_times()
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 		text += " sun shadows fitted to the depth: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }

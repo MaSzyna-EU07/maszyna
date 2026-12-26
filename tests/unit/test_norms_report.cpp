@@ -21,7 +21,6 @@
 namespace {
 
 using test::read_track;
-using test::track_reading;
 
 std::string const kData{EU07_UNIT_TESTS_DATA "/norms/"};
 
@@ -105,7 +104,7 @@ std::string entry(std::string const &Name, segment_data const &Path) {
 } // namespace
 
 TEST_CASE("norms report: the cant of a curve laid by the editor leans into it, both ways and run both ways, as the samples sign it") {
-	track_reading const reading;
+	test::track_reading const reading;
 	for (auto const side : {1.0, -1.0}) {
 		CAPTURE(side);
 		// a corner of R 400 m with transitions of 60 m and a cant of 80 mm, as in test_cant.cpp
@@ -163,7 +162,7 @@ TEST_CASE("norms report: the cant of a curve laid by the editor leans into it, b
 }
 
 TEST_CASE("norms report: the golden report of the line of data/norms/line.scn against each profile") {
-	track_reading const reading;
+	test::track_reading const reading;
 	auto const tracks{read_tracks(kData + "line.scn")};
 	REQUIRE(tracks.size() == 14);
 	auto const spans{chained(tracks)};

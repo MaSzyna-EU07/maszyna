@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr test::track line{0.15, 0.0, test::catenary_3kv};
+test::track const line{0.15, 0.0, test::catenary_3kv};
 
 // the brake pipe pressure taken for an emergency application in these tests [bar]: below the 2.8 bar the FV4a
 // gives on its last service position, above what is left in the pipe once it's vented

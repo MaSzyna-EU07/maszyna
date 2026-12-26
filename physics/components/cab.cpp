@@ -11,23 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
-#include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
-#include "utilities/Logs.h"
-#include "utilities/Timer.h"
-#include "utilities/parser.h"
-#include "simulation/simulation.h"
-#include "vehicle/fieldshunting.h"
-#include <algorithm>
-#include <charconv>
 #include <cmath>
-#include <format>
-#include <functional>
-#include <limits>
-#include <utility>
-#include <vector>
-#include "physics/components/internal.h"
 
 
 bool physics::Vehicle::DirectionForward()
@@ -116,7 +100,7 @@ bool physics::Vehicle::CabActivisation(bool const Enforce)
 		CabActive = cabOccupied; // sterowanie jest z kabiny z obsadą
 		DirAbsolute = DirActive * CabActive;
 		cabMaster = true;
-		SecuritySystem.set_enabled(true); // activate the alerter TODO: make it part of control based cab selection
+		SecuritySystem.set_enabled(true); // activate the alerter GE#672: make it part of control based cab selection
 		SendCtrlToNext(VehicleCommand::cabActivation, 1, CabActive);
 		SendCtrlToNext(VehicleCommand::direction, DirActive, CabActive);
 		if (InactiveCabFlag & activation::springbrakeoff)
@@ -167,7 +151,7 @@ bool physics::Vehicle::CabDeactivisation(bool const Enforce)
 		DirAbsolute = DirActive * CabActive;
 		cabMaster = false;
 		departureSignalOn = false; // nie buczeć z nieaktywnej kabiny
-		SecuritySystem.set_enabled(false); // deactivate alerter TODO: make it part of control based cab selection
+		SecuritySystem.set_enabled(false); // deactivate alerter GE#672: make it part of control based cab selection
 
 		SendCtrlToNext(VehicleCommand::cabActivation, 0, cabOccupied); // CabActive==0!
 	}

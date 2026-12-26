@@ -276,7 +276,7 @@ legacy_scenery read_legacy(scenery_text::scenery const &Scenery, bool const Map)
 	return result;
 }
 
-legacy_scenery read_legacy(std::filesystem::path const &Folder, std::string const &Root)
+legacy_scenery read_legacy(scenery_text::source_folder const &Folder, std::string const &Root)
 {
 	auto const scenery{scenery_text::read(Folder, Root)};
 	auto result{read_legacy(scenery, false)};

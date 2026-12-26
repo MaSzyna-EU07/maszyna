@@ -22,7 +22,6 @@
 namespace {
 
 using test::read_track;
-using test::track_reading;
 using test::written;
 
 std::string material_name(material_handle const Material) {
@@ -129,7 +128,7 @@ struct round_trip {
 } // namespace
 
 TEST_CASE("track text: each entry of data/tracks/ read and written back comes out the same, and read again gives the same track") {
-	track_reading const reading;
+	test::track_reading const reading;
 	for (auto const *file : {"plain.scn", "switch.scn", "turntable.scn", "pieces.scn", "speeds.scn", "other.scn"}) {
 		for (auto const &text : entries(file)) {
 			CAPTURE(file);
@@ -143,7 +142,7 @@ TEST_CASE("track text: each entry of data/tracks/ read and written back comes ou
 }
 
 TEST_CASE("track text: what the game writes otherwise than it was given, the same from the first save on") {
-	track_reading const reading;
+	test::track_reading const reading;
 	struct normalized {
 		char const *what;
 		std::string given;
@@ -184,7 +183,7 @@ TEST_CASE("track text: what the game writes otherwise than it was given, the sam
 
 // what those tests start from, checked apart from them: under should_fail a missing file or entry would pass for a loss
 TEST_CASE("track text: the entries known to be lost are there, with what they're about, and read") {
-	track_reading const reading;
+	test::track_reading const reading;
 	struct known {
 		char const *name;
 		char const *about;
@@ -199,21 +198,21 @@ TEST_CASE("track text: the entries known to be lost are there, with what they're
 }
 
 TEST_CASE("track text: the angles the ends are cut at are written back (known lost: read and dropped)" * doctest::should_fail()) {
-	track_reading const reading;
+	test::track_reading const reading;
 	round_trip const trip{entry("known_lost.scn", "angles")};
 	CHECK(trip.text.find(" angle1 15 ") != std::string::npos);
 	CHECK(trip.text.find(" angle2 -15 ") != std::string::npos);
 }
 
 TEST_CASE("track text: the fouling points are written back (known lost: read and dropped)" * doctest::should_fail()) {
-	track_reading const reading;
+	test::track_reading const reading;
 	round_trip const trip{entry("known_lost.scn", "fouling")};
 	CHECK(trip.text.find(" fouling1 ukres_a ") != std::string::npos);
 	CHECK(trip.text.find(" fouling2 ukres_b ") != std::string::npos);
 }
 
 TEST_CASE("track text: a name with the isolated circuit after @ keeps its letters (known lost: the one before the @)" * doctest::should_fail()) {
-	track_reading const reading;
+	test::track_reading const reading;
 	round_trip const trip{entry("known_lost.scn", "tor1@iso1")};
 	// the circuit is taken out of the name and written as an attribute, which reads the same
 	REQUIRE(trip.first->Isolated.size() == 1);
@@ -222,7 +221,7 @@ TEST_CASE("track text: a name with the isolated circuit after @ keeps its letter
 }
 
 TEST_CASE("track text: the attributes keep every digit of the floats they're read into (known lost: written to 6 digits)" * doctest::should_fail()) {
-	track_reading const reading;
+	test::track_reading const reading;
 	round_trip const trip{entry("known_lost.scn", "digits")};
 	CHECK(fields(*trip.second) == fields(*trip.first));
 }

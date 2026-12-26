@@ -23,7 +23,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -36,7 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -53,6 +52,8 @@ namespace vehicle_cab
 {
 
 bool is_hold_coil_lever(TGauge const &Button);
+// the state of the ETCS on board for the screens of the cab (etcs_* keys), vehicle/cab/etcsstate.cpp
+void InsertEtcsState(dictionary_source &Dict, physics::Atp const &Atp);
 
 } // namespace vehicle_cab
 

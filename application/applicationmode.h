@@ -55,6 +55,9 @@ public:
     // the frame is about to be drawn, and has been drawn: what the mode sets only for the drawing goes in between
     virtual void begin_render() { /* nothing to set by default */ }
     virtual void end_render() { /* nothing to put back by default */ }
+    // the application is about to close (the window closed, Alt+F4, quit): true keeps it open, the mode has asked the user
+    // whether to close and closes it itself once they confirm
+    virtual bool hold_quit() { return false; }
 
 protected:
 // members

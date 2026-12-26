@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "world/worldgeometry.h"
 
 namespace bufferstops {
 
@@ -43,8 +44,9 @@ glm::dvec3 outward(TTrack const &Track, int const End) {
 	glm::dvec3 inner;
 	glm::vec3 rotation;
 	Track.CurrentSegment()->RaPositionGet(End == 0 ? back : length - back, inner, rotation);
-	auto direction{end_point(Track, End) - inner};
-	direction.y = 0.0;
+	// level: across the vertical of the body at the end, the y of the world only on the plane
+	auto const end{end_point(Track, End)};
+	auto const direction{world_geometry::level_vector(end, end - inner)};
 	auto const size{glm::length(direction)};
 	return size > 1e-6 ? direction / size : glm::dvec3{0.0, 0.0, 1.0};
 }
@@ -97,15 +99,20 @@ template <typename Install_> void install_models(std::vector<free_end> const &En
 		if (false == rule.has_value()) {
 			continue;
 		}
+		// the height along the vertical of the body and the rest in the plan, which are y and x, z of the world on the plane
 		auto const &location{instance->location()};
+		auto const height{world_geometry::height_above_body(location)};
+		auto const model{world_geometry::plan_point(location)};
 		std::optional<std::size_t> nearest;
 		bufferstop::placement placement;
 		for (std::size_t index = 0; index < Ends.size(); ++index) {
 			auto const &end{Ends[index]};
-			if (std::abs(location.y - end.point.y) > model_height_reach) {
+			if (std::abs(height - world_geometry::height_above_body(end.point)) > model_height_reach) {
 				continue;
 			}
-			auto const here{bufferstop::place(end.point.x, end.point.z, end.outward.x, end.outward.z, location.x, location.z)};
+			auto const point{world_geometry::plan_point(end.point)};
+			auto const outward{world_geometry::plan_vector(end.outward)};
+			auto const here{bufferstop::place(point.x, point.z, outward.x, outward.z, model.x, model.z)};
 			if (bufferstop::at_end(here) && (false == nearest.has_value() || here.distance < placement.distance)) {
 				nearest = index;
 				placement = here;
@@ -128,6 +135,32 @@ template <typename Install_> void install_models(std::vector<free_end> const &En
 		stop.setback = bufferstop::model_setback(chosen.placement, chosen.rule);
 		Install(*Ends[index].track, Ends[index].end, stop, std::format("model {} at {:.2f} m", chosen.model, chosen.placement.distance));
 	}
+}
+
+// the stop the scenery marks at an end of a track with its attribute, which install makes a stop of. with automatic
+// a free end without the attribute goes to the ends, for the models
+template <typename Install_> void installMarked(TTrack &track, int const end, bool const automatic, std::vector<free_end> &ends, Install_ const &install) {
+	auto const &attribute{track.m_bufferstopattributes[end]};
+	if (attribute.empty()) {
+		if (automatic && takes_stop(track) && is_free(track, end)) {
+			ends.emplace_back(&track, end, bufferstops::end_point(track, end), bufferstops::outward(track, end));
+		}
+		return;
+	}
+	auto const stop{bufferstop::read_attribute(attribute)};
+	if (false == stop.has_value()) {
+		ErrorLog(std::format(R"(Bad track: bufferstop{} "{}" of track "{}" isn't a buffer stop, ignored)", end + 1, attribute, track.name()));
+		return;
+	}
+	if (stop->type == bufferstop::kind::none) {
+		// opted out of the models
+		return;
+	}
+	if (false == takes_stop(track) || false == is_free(track, end)) {
+		ErrorLog(std::format("Bad track: bufferstop{} of track \"{}\" at a joined end or not on a plain rail track, ignored", end + 1, track.name()));
+		return;
+	}
+	install(track, end, *stop, "the attribute");
 }
 
 } // namespace
@@ -160,27 +193,7 @@ void path_table::InitBufferStops() {
 			continue;
 		}
 		for (int end = 0; end < 2; ++end) {
-			auto const &attribute{track->m_bufferstopattributes[end]};
-			if (attribute.empty()) {
-				if (automatic && takes_stop(*track) && is_free(*track, end)) {
-					ends.push_back({track, end, bufferstops::end_point(*track, end), bufferstops::outward(*track, end)});
-				}
-				continue;
-			}
-			auto const stop{bufferstop::read_attribute(attribute)};
-			if (false == stop.has_value()) {
-				ErrorLog(std::format("Bad track: bufferstop{} \"{}\" of track \"{}\" isn't a buffer stop, ignored", end + 1, attribute, track->name()));
-				continue;
-			}
-			if (stop->type == bufferstop::kind::none) {
-				// opted out of the models
-				continue;
-			}
-			if (false == takes_stop(*track) || false == is_free(*track, end)) {
-				ErrorLog(std::format("Bad track: bufferstop{} of track \"{}\" at a joined end or not on a plain rail track, ignored", end + 1, track->name()));
-				continue;
-			}
-			install(*track, end, *stop, "the attribute");
+			installMarked(*track, end, automatic, ends, install);
 		}
 	}
 	auto const marked{m_bufferstopcount};

@@ -1,0 +1,225 @@
+mount 4610-03 axis -0.1487 0.0243 hinge 4610-00 -0.0798 0.0344 back 4610-20 twin 4640-05 endmount
+mount 4620-03 eye -0.1800 0.0000 rod 4620-00 back 4610-20 twin 4650-05 endmount
+mount 4630-03 eye -0.0970 0.0395 back 4610-20 twin 4660-05 endmount
+mount 4610-04 axis -0.1587 0.0243 hinge 4610-00 -0.0798 0.0344 endmount
+mount 4620-04 eye -0.1800 0.0000 rod 4620-00 endmount
+mount 4630-04 eye -0.1070 0.0395 endmount
+mount 4610-05 axis -0.1487 0.0243 hinge 4610-00 -0.0798 0.0344 back 4610-20 twin 4640-05 endmount
+mount 4620-05 eye -0.1800 0.0000 rod 4620-00 back 4610-20 twin 4650-05 endmount
+mount 4630-05 eye -0.0970 0.0395 back 4610-20 twin 4660-05 endmount
+mount 4610-06 axis -0.1487 0.0243 hinge 4610-00 -0.0798 0.0344 endmount
+mount 4620-06 eye -0.1800 0.0000 rod 4620-00 endmount
+mount 4610-07 axis -0.1487 0.0243 hinge 4610-00 -0.0798 0.0344 back 4610-21 twin 4640-05 endmount
+mount 4620-07 eye -0.1800 0.0000 rod 4620-00 back 4610-21 twin 4650-05 endmount
+mount 4630-07 eye -0.0970 0.0395 back 4610-21 twin 4660-05 endmount
+mount 4610-08 axis -0.1487 0.0243 hinge 4610-00 -0.0798 0.0344 back 4610-21 twin 4640-05 endmount
+mount 4620-08 eye -0.1800 0.0000 rod 4620-00 back 4610-21 twin 4650-05 endmount
+mount 4630-08 eye -0.0970 0.0395 back 4610-21 twin 4660-05 endmount
+mount 4610-10 axis -0.1487 0.0243 hinge 4610-00 -0.0798 0.0344 back 4610-22 twin 4640-10 endmount
+mount 4620-10 eye -0.1800 0.0000 rod 4620-00 back 4610-22 twin 4650-10 endmount
+mount 4630-10 eye -0.0970 0.0395 back 4610-22 twin 4660-10 endmount
+mount 4890-02 console 0.59374 -0.59425 -0.07684 back 4890-05 endmount
+mount 4890-03 console 0.59374 -0.59425 -0.07684 back 4890-05 endmount
+mount 4690-01 console 0.785 -0.785 0.0 endmount
+mount 4690-02 console 0.785 -0.785 0.0 endmount
+mount 4690-03 console 0.785 -0.785 0.0 back 4690-06 endmount
+mount 4690-04 console 0.785 -0.785 0.0 endmount
+mount 4690-05 console 0.785 -0.785 0.0 back 4690-06 endmount
+earthing_line AFL120 diameter 0.0155 mass 0.494 tension 200
+  guide 5180-07 -0.14724 0.0 -0.00227 -0.07392 0.0 -0.03375 -0.04314 0.00006 -0.07688 0.01294 0.00006 -0.18442
+  gantry 6840-01 top 0.90 wire 0.0 0.0 0.131
+  gantry_arm 6132-01 drop 0.0 wire 0.0 -1.1319 0.7776
+  brackets 0403
+  jumper diameter 0.0135 along 0.15 rise 0.25
+  chain anchor 4430-01 0.0747 7150-01 0.8324 4720-01 0.10 4420-01 0.93 5180-07 0.14724
+  chain plain 4430-01 0.0747 4420-01 0.93 5180-07 0.14724
+  chain split 5180-07~ 0.14724 7150-01 0.8324 5180-07 0.14724
+endearthing_line
+earthing_arm 6130 long 6131 back 6130-00 wire 0.0 -0.7962 0.7496 plate 0.09 skin uszynienia skin_default uszynienia_used mount 6130-01 0.223 mount 6130-02 0.243 mount 6130-03 0.263 endearthing_arm
+earthing_arm 6131 back 6130-00 wire 0.0 -1.3151 0.7496 plate 0.09 skin uszynienia skin_default uszynienia_used mount 6131-01 0.223 mount 6131-02 0.243 mount 6131-03 0.263 endearthing_arm
+arrester 7310-01 wire 0.64574 -0.01136 0.36542 wire_end 0.55579 -0.01136 0.36542 earth 0.24166 -0.01136 0.36542 earth_end 0.33162 -0.01136 0.36542 plate 0.10 mount 7310-01 1.0 endarrester
+arrester 7310-05 wire 0.64574 -0.01136 0.36542 wire_end 0.55579 -0.01136 0.36542 earth 0.24166 -0.01136 0.36542 earth_end 0.33162 -0.01136 0.36542 plate 0.10 mount 7310-05 1.0 endarrester
+arrester 7310-06 wire 0.64574 -0.01136 0.36542 wire_end 0.55579 -0.01136 0.36542 earth 0.24166 -0.01136 0.36542 earth_end 0.33162 -0.01136 0.36542 plate 0.10 mount 7310-06 1.0 endarrester
+arrester 7310-07 wire 0.64574 -0.01136 0.36542 wire_end 0.55579 -0.01136 0.36542 earth 0.24166 -0.01136 0.36542 earth_end 0.33162 -0.01136 0.36542 plate 0.10 mount 7310-07 1.0 endarrester
+arrester 7310-08 wire 0.64574 -0.01136 0.36542 wire_end 0.55579 -0.01136 0.36542 earth 0.24166 -0.01136 0.36542 earth_end 0.33162 -0.01136 0.36542 plate 0.10 mount 7310-08 1.0 endarrester
+arrester 7310-03 back 7310-00 back_turn 180 wire 0.64574 -0.01136 0.36542 wire_end 0.55579 -0.01136 0.36542 earth 0.24166 -0.01136 0.36542 earth_end 0.33162 -0.01136 0.36542 plate 0.10 mount 7310-03 1.0 endarrester
+lpn lpn-vp-o-n-01 model siec_trakcyjna/lpn/lpn-vp-o-n-01 strain wire -0.0967 0.5357 0.8032 wire -0.0461 0.1547 1.7942 wire -0.0967 -0.5372 0.8032 wire -0.0967 0.3477 0.8032 wire -0.0461 -0.0282 1.7942 wire -0.0967 -0.3494 0.8032 endlpn
+lpn lpn-vp-p-n-01 model siec_trakcyjna/lpn/lpn-vp-p-n-01 through wire -0.0967 0.5357 0.8032 wire -0.0461 0.0278 1.789 wire -0.0967 -0.5372 0.8032 endlpn
+lpn lpn-vp-p-wo-01 model siec_trakcyjna/lpn/lpn-vp-p-wo-01 through high arrester wire -0.0967 0.5357 1.9504 wire -0.0461 0.0278 2.9358 wire -0.0967 -0.5372 1.946 endlpn
+lpn_mount C180-59 model siec_trakcyjna/lpn/c180-59 width 0.180 spread endlpn_mount
+lpn_mount C200-59 model siec_trakcyjna/lpn/c200-59 width 0.200 spread endlpn_mount
+lpn_mount C210-59 model siec_trakcyjna/lpn/c210-59 width 0.210 spread endlpn_mount
+lpn_mount C220-59 model siec_trakcyjna/lpn/c220-59 width 0.220 spread endlpn_mount
+lpn_mount C240-59 model siec_trakcyjna/lpn/c240-59 width 0.240 spread endlpn_mount
+lpn_mount 4870-lpn model siec_trakcyjna/lpn/4870-lpn gantry -0.11 0 -0.885 endlpn_mount
+earthing_line AFL6-35 lpn description LPN 3 x AFL-6 35 enddescription diameter 0.0080 mass 0.138 tension 100 lpn_through lpn-vp-p-n-01 lpn_strain lpn-vp-o-n-01
+endearthing_line
+earthing_line AFL6-70 lpn description LPN 3 x AFL-6 70 enddescription diameter 0.0113 mass 0.270 tension 150 lpn_through lpn-vp-p-n-01 lpn_strain lpn-vp-o-n-01
+endearthing_line
+earthing_line AFL6-120 lpn description LPN 3 x AFL-6 120 enddescription diameter 0.0156 mass 0.503 tension 250 lpn_through lpn-vp-p-n-01 lpn_strain lpn-vp-o-n-01
+endearthing_line
+earthing_line AFL70 feeder description AFL 70 - przewod wzmacniajacy enddescription diameter 0.0113 mass 0.270 tension 400
+  arms 4910 4920 4930 4940 ESN-2141 ESN-2510 ESN-2635A
+  insulator 0301-05 wire -0.52
+  insulator_new 0301-051 wire -0.64
+  gantry_arm 4950-01 drop 0.0 wire 0.0 -1.12552 0.88067
+  guide 5180-04 -0.14724 0.0 -0.00227 -0.07392 0.0 -0.03375 -0.04314 0.00006 -0.07688 0.01294 0.00006 -0.18442
+  brackets 0403
+  chain anchor 4450-01 0.0747 4710-01 0.075 esn_2025 0.60043 4420-01 0.93 5180-04 0.14724
+endearthing_line
+earthing_line AFL120-wz feeder description AFL 120 - przewod wzmacniajacy enddescription diameter 0.0156 mass 0.503 tension 400
+  arms 4910 4920 4930 4940 ESN-2141 ESN-2510 ESN-2635A
+  insulator 0301-07 wire -0.52
+  insulator_new 0301-071 wire -0.64
+  gantry_arm 4950-01 drop 0.0 wire 0.0 -1.12552 0.88067
+  guide 5180-07 -0.14724 0.0 -0.00227 -0.07392 0.0 -0.03375 -0.04314 0.00006 -0.07688 0.01294 0.00006 -0.18442
+  brackets 0403
+  chain anchor 4450-01 0.0747 4710-01 0.075 esn_2025 0.60043 4420-01 0.93 5180-07 0.14724
+endearthing_line
+earthing_line L185 feeder description L 185 Cu - przewod rozdzielczy 3 kV (0639 wyk. 1) enddescription diameter 0.0176 mass 1.65 tension 400
+  arms 4910 4920 4930 4940 ESN-2141 ESN-2510 ESN-2635A
+  insulator 0301-09 wire -0.56
+  insulator_new 0301-091 wire -0.68
+  gantry_arm 4950-01 drop 0.0 wire 0.0 -1.12552 0.88067
+  guide 5180-07 -0.14724 0.0 -0.00227 -0.07392 0.0 -0.03375 -0.04314 0.00006 -0.07688 0.01294 0.00006 -0.18442
+  brackets 0403
+  chain anchor 4450-01 0.0747 4710-01 0.075 esn_2025 0.60043 4420-01 0.93 5180-07 0.14724
+endearthing_line
+earthing_arm 4910 back 6130-00 wire 0.0 -0.78512 -0.05265 plate 0.09 skin uszynienia skin_default uszynienia_used mount 4910-02 0.223 mount 4910-01 0.263 endearthing_arm
+earthing_arm 4920 back 6130-00 wire 0.0 -1.78474 -0.05211 plate 0.09 skin uszynienia skin_default uszynienia_used mount 4920-02 0.223 mount 4920-01 0.263 endearthing_arm
+earthing_arm 4930 back 6130-00 wire 0.0 -1.33503 0.85265 plate 0.09 skin uszynienia skin_default uszynienia_used mount 4930-02 0.223 mount 4930-01 0.263 endearthing_arm
+earthing_arm 4940 back 6130-00 wire 0.0 -1.63444 0.85265 plate 0.09 skin uszynienia skin_default uszynienia_used mount 4940-02 0.223 mount 4940-01 0.263 endearthing_arm
+earthing_arm ESN-2141 wire 0.0 -0.56326 -0.0526 plate 0.08 skin uszynienia skin_default uszynienia_used profile ESN-2141-12 0.12 profile ESN-2141-14 0.14 profile ESN-2141-16 0.16 profile ESN-2141-18 0.18 profile ESN-2141-20 0.20 endearthing_arm
+earthing_arm ESN-2510 wire 0.0 -1.83554 -0.05211 plate 0.08 skin uszynienia skin_default uszynienia_used profile ESN-2510-12 0.12 profile ESN-2510-14 0.14 profile ESN-2510-16 0.16 profile ESN-2510-18 0.18 endearthing_arm
+earthing_arm ESN-2635A wire 0.0 -0.57826 -0.0526 plate 0.08 skin uszynienia skin_default uszynienia_used mount ESN-2635A 0.40 endearthing_arm
+pole 1701 model siec_trakcyjna/slupy/1701-01 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.0000 length 8.7500 depth 0.1750 0.3850 width 0.2100 mount_max 7.8400 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1701-01 model siec_trakcyjna/slupy/1701-01 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.0000 length 8.7500 depth 0.1750 0.3850 width 0.2100 mount_max 7.8400 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1701-02 model siec_trakcyjna/slupy/1701-02 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.0000 length 8.7500 depth 0.1750 0.3850 width 0.2100 mount_max 7.8400 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1701-03 model siec_trakcyjna/slupy/1701-03 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.0000 length 8.7500 depth 0.1750 0.3850 width 0.2100 mount_max 7.8400 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1701-04 model siec_trakcyjna/slupy/1701-04 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.0000 length 8.7500 depth 0.1750 0.3850 width 0.2100 mount_max 7.8400 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1711-01 model siec_trakcyjna/slupy/1711-01 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.7500 length 9.5000 depth 0.2100 0.4500 width 0.2100 mount_max 8.5900 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1711-02 model siec_trakcyjna/slupy/1711-02 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.7500 length 9.5000 depth 0.2100 0.4500 width 0.2100 mount_max 8.5900 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1711-03 model siec_trakcyjna/slupy/1711-03 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.7500 length 9.5000 depth 0.2100 0.4500 width 0.2100 mount_max 8.5900 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1711-04 model siec_trakcyjna/slupy/1711-04 skin siec_trakcyjna/stz_zk_1 foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.7500 length 9.5000 depth 0.2100 0.4500 width 0.2100 mount_max 8.5900 strut 4610-03 stay 4620-03 steady 4630-03 steady_console 4690-03 feeder arrester 7310-03 arrester_earth endpole
+pole 1665 model siec_trakcyjna/slupy/1665-01 skin siec_trakcyjna/etg_dwuteo_pal foundation siec_trakcyjna/slupy/1492-01 top 8.2000 length 8.2000 depth 0.2000 0.2000 mount_max 8.0500 strut 4610-07 stay 4620-07 steady 4630-07 console 4890-02 earthing 6120-07 earthing_back 6120-08 earthing_arm 6130 feeder arrester 7310-03 endpole
+pole 1665-01 model siec_trakcyjna/slupy/1665-01 skin siec_trakcyjna/etg_dwuteo_pal foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.2000 length 8.2000 depth 0.2000 0.2000 mount_max 8.0500 strut 4610-07 stay 4620-07 steady 4630-07 console 4890-02 earthing 6120-07 earthing_back 6120-08 earthing_arm 6130 feeder arrester 7310-03 endpole
+pole 1666 model siec_trakcyjna/slupy/1666-01 skin siec_trakcyjna/etg_dwuteo_pal foundation siec_trakcyjna/slupy/1492-01 top 7.8000 length 7.8000 depth 0.2000 0.2000 mount_max 7.6500 strut 4610-07 stay 4620-07 steady 4630-07 console 4890-02 earthing 6120-07 earthing_back 6120-08 earthing_arm 6130 feeder arrester 7310-03 endpole
+pole 1666-01 model siec_trakcyjna/slupy/1666-01 skin siec_trakcyjna/etg_dwuteo_pal foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 7.8000 length 7.8000 depth 0.2000 0.2000 mount_max 7.6500 strut 4610-07 stay 4620-07 steady 4630-07 console 4890-02 earthing 6120-07 earthing_back 6120-08 earthing_arm 6130 feeder arrester 7310-03 endpole
+pole 1667 model siec_trakcyjna/slupy/1667-01 skin siec_trakcyjna/etg_dwuteo_pal foundation siec_trakcyjna/slupy/1492-01 top 7.4000 length 7.4000 depth 0.2000 0.2000 mount_max 7.2500 strut 4610-07 stay 4620-07 steady 4630-07 console 4890-02 earthing 6120-07 earthing_back 6120-08 earthing_arm 6130 feeder arrester 7310-03 endpole
+pole 1667-01 model siec_trakcyjna/slupy/1667-01 skin siec_trakcyjna/etg_dwuteo_pal foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 7.4000 length 7.4000 depth 0.2000 0.2000 mount_max 7.2500 strut 4610-07 stay 4620-07 steady 4630-07 console 4890-02 earthing 6120-07 earthing_back 6120-08 earthing_arm 6130 feeder arrester 7310-03 endpole
+pole 1611-11 model siec_trakcyjna/slupy/1611-11 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1491-01 top 8.2180 length 8.2000 depth 0.2000 0.3000 width 0.1200 mount_max 8.0500 strut 4610-10 stay 4620-10 steady 4630-10 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-01 endpole
+pole 1611-12 model siec_trakcyjna/slupy/1611-12 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1492-01 top 8.2180 length 8.2000 depth 0.2300 0.3300 width 0.1400 mount_max 8.0500 strut 4610-10 stay 4620-10 steady 4630-10 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-05 endpole
+pole 1611-13 model siec_trakcyjna/slupy/1611-13 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1492-01 top 8.2180 length 8.2000 depth 0.2300 0.3300 width 0.1600 mount_max 8.0500 strut 4610-08 stay 4620-08 steady 4630-08 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-06 endpole
+pole 1611-14 model siec_trakcyjna/slupy/1611-14 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1493-01 top 8.2180 length 8.2000 depth 0.2300 0.3300 width 0.1800 mount_max 8.0500 strut 4610-08 stay 4620-08 steady 4630-08 console 4890-03 steady_console 4690-02 earthing 6120-02 earthing_arm 6130 feeder arrester 7310-07 endpole
+pole 1611-15 model siec_trakcyjna/slupy/1611-15 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1493-01 top 8.2180 length 8.2000 depth 0.2300 0.3300 width 0.2000 mount_max 8.0500 strut 4610-08 stay 4620-08 steady 4630-08 console 4890-03 steady_console 4690-02 earthing 6120-02 earthing_arm 6130 feeder arrester 7310-08 endpole
+pole 1613-11 model siec_trakcyjna/slupy/1613-11 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1491-01 top 7.8180 length 7.8000 depth 0.2000 0.3000 width 0.1200 mount_max 7.6500 strut 4610-10 stay 4620-10 steady 4630-10 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-01 endpole
+pole 1613-12 model siec_trakcyjna/slupy/1613-12 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1492-01 top 7.8180 length 7.8000 depth 0.2300 0.3300 width 0.1400 mount_max 7.6500 strut 4610-10 stay 4620-10 steady 4630-10 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-05 endpole
+pole 1613-13 model siec_trakcyjna/slupy/1613-13 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1492-01 top 7.8180 length 7.8000 depth 0.2300 0.3300 width 0.1600 mount_max 7.6500 strut 4610-08 stay 4620-08 steady 4630-08 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-06 endpole
+pole 1613-14 model siec_trakcyjna/slupy/1613-14 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1493-01 top 7.8180 length 7.8000 depth 0.2300 0.3300 width 0.1800 mount_max 7.6500 strut 4610-08 stay 4620-08 steady 4630-08 console 4890-03 steady_console 4690-02 earthing 6120-02 earthing_arm 6130 feeder arrester 7310-07 endpole
+pole 1613-15 model siec_trakcyjna/slupy/1613-15 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1493-01 top 7.8180 length 7.8000 depth 0.2300 0.3300 width 0.2000 mount_max 7.6500 strut 4610-08 stay 4620-08 steady 4630-08 console 4890-03 steady_console 4690-02 earthing 6120-02 earthing_arm 6130 feeder arrester 7310-08 endpole
+pole 1614-11 model siec_trakcyjna/slupy/1614-11 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1491-01 top 7.4180 length 7.4000 depth 0.2000 0.3000 width 0.1200 mount_max 7.2500 strut 4610-10 stay 4620-10 steady 4630-10 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-01 endpole
+pole 1614-12 model siec_trakcyjna/slupy/1614-12 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1492-01 top 7.4180 length 7.4000 depth 0.2300 0.3300 width 0.1400 mount_max 7.2500 strut 4610-10 stay 4620-10 steady 4630-10 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-05 endpole
+pole 1614-13 model siec_trakcyjna/slupy/1614-13 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1492-01 top 7.4180 length 7.4000 depth 0.2300 0.3300 width 0.1600 mount_max 7.2500 strut 4610-08 stay 4620-08 steady 4630-08 console 4890-03 steady_console 4690-01 earthing 6120-01 earthing_arm 6130 feeder arrester 7310-06 endpole
+pole 1617-15 model siec_trakcyjna/slupy/1617-15 skin siec_trakcyjna/161x_old_gray foundation siec_trakcyjna/slupy/1311-01 foundation_skin siec_trakcyjna/fundamenty_lane_1 top 8.2000 length 8.2000 depth 0.2300 0.3300 width 0.2000 mount_max 8.0500 strut 4610-08 stay 4620-08 steady 4630-08 console 4890-03 steady_console 4690-02 earthing 6120-02 earthing_arm 6130 feeder arrester 7310-08 endpole
+mast 3031-1 model siec_trakcyjna/slupy/3031-1 width 0.240 length 0.600 height 8.66 mount 7.35 7.75 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3031-2 model siec_trakcyjna/slupy/3031-2 width 0.240 length 0.600 height 8.66 mount 7.35 7.75 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3031-3 model siec_trakcyjna/slupy/3031-3 width 0.240 length 0.600 height 8.66 mount 7.35 7.75 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3031-4 model siec_trakcyjna/slupy/3031-4 width 0.240 length 0.600 height 8.66 mount 7.35 7.75 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3032-1 model siec_trakcyjna/slupy/3032-1 width 0.140 length 0.600 height 8.66 mount 7.35 7.75 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3032-2 model siec_trakcyjna/slupy/3032-2 width 0.140 length 0.600 height 8.66 mount 7.35 7.75 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3032-3 model siec_trakcyjna/slupy/3032-3 width 0.140 length 0.600 height 8.66 mount 7.35 7.75 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3032-4 model siec_trakcyjna/slupy/3032-4 width 0.140 length 0.600 height 8.66 mount 7.35 7.75 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3033-1 model siec_trakcyjna/slupy/3033-1 width 0.240 length 0.600 height 9.46 mount 8.15 8.55 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3033-2 model siec_trakcyjna/slupy/3033-2 width 0.240 length 0.600 height 9.46 mount 8.15 8.55 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3033-3 model siec_trakcyjna/slupy/3033-3 width 0.240 length 0.600 height 9.46 mount 8.15 8.55 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3033-4 model siec_trakcyjna/slupy/3033-4 width 0.240 length 0.600 height 9.46 mount 8.15 8.55 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3034-1 model siec_trakcyjna/slupy/3034-1 width 0.140 length 0.600 height 9.46 mount 8.15 8.55 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3034-2 model siec_trakcyjna/slupy/3034-2 width 0.140 length 0.600 height 9.46 mount 8.15 8.55 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3034-3 model siec_trakcyjna/slupy/3034-3 width 0.140 length 0.600 height 9.46 mount 8.15 8.55 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3034-4 model siec_trakcyjna/slupy/3034-4 width 0.140 length 0.600 height 9.46 mount 8.15 8.55 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3035-1 model siec_trakcyjna/slupy/3035-1 width 0.240 length 0.600 height 6.66 mount 5.35 5.75 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3035-2 model siec_trakcyjna/slupy/3035-2 width 0.240 length 0.600 height 6.66 mount 5.35 5.75 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3035-3 model siec_trakcyjna/slupy/3035-3 width 0.240 length 0.600 height 6.66 mount 5.35 5.75 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3035-4 model siec_trakcyjna/slupy/3035-4 width 0.240 length 0.600 height 6.66 mount 5.35 5.75 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3036-1 model siec_trakcyjna/slupy/3036-1 width 0.140 length 0.600 height 6.66 mount 5.35 5.75 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3036-2 model siec_trakcyjna/slupy/3036-2 width 0.140 length 0.600 height 6.66 mount 5.35 5.75 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3036-3 model siec_trakcyjna/slupy/3036-3 width 0.140 length 0.600 height 6.66 mount 5.35 5.75 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3036-4 model siec_trakcyjna/slupy/3036-4 width 0.140 length 0.600 height 6.66 mount 5.35 5.75 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3037-1 model siec_trakcyjna/slupy/3037-1 width 0.240 length 0.600 height 8.86 mount 7.55 7.95 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3037-2 model siec_trakcyjna/slupy/3037-2 width 0.240 length 0.600 height 8.86 mount 7.55 7.95 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3037-3 model siec_trakcyjna/slupy/3037-3 width 0.240 length 0.600 height 8.86 mount 7.55 7.95 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3037-4 model siec_trakcyjna/slupy/3037-4 width 0.240 length 0.600 height 8.86 mount 7.55 7.95 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3038-1 model siec_trakcyjna/slupy/3038-1 width 0.140 length 0.600 height 8.86 mount 7.55 7.95 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3038-2 model siec_trakcyjna/slupy/3038-2 width 0.140 length 0.600 height 8.86 mount 7.55 7.95 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3038-3 model siec_trakcyjna/slupy/3038-3 width 0.140 length 0.600 height 8.86 mount 7.55 7.95 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3038-4 model siec_trakcyjna/slupy/3038-4 width 0.140 length 0.600 height 8.86 mount 7.55 7.95 offset 0.071 end strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3111 model siec_trakcyjna/slupy/3111 width 0.200 length 0.600 height 9.00 mount 7.65 8.05 offset 0.101 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3112 model siec_trakcyjna/slupy/3112 width 0.200 length 0.600 height 9.00 mount 7.65 8.05 offset 0.101 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3113 model siec_trakcyjna/slupy/3113 width 0.200 length 0.600 height 9.00 mount 7.65 8.05 offset 0.101 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3121 model siec_trakcyjna/slupy/3121 width 0.240 length 0.600 height 9.00 mount 7.65 8.05 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3122 model siec_trakcyjna/slupy/3122 width 0.240 length 0.600 height 9.00 mount 7.65 8.05 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 3123 model siec_trakcyjna/slupy/3123 width 0.240 length 0.600 height 9.00 mount 7.65 8.05 offset 0.121 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+beam E124 model siec_trakcyjna/dzwigary/12.4m span 12.4 drop 4850 endbeam
+beam E133 model siec_trakcyjna/dzwigary/13.3m span 13.3 drop 4850 endbeam
+beam E142 model siec_trakcyjna/dzwigary/14.2m span 14.2 drop 4850 endbeam
+beam 3024 model siec_trakcyjna/dzwigary/3024 span 4.8 drop 4850 single endbeam
+mast new_1901-01 model siec_trakcyjna/slupy/new_1901-01 width 0.400 length 0.600 height 8.66 mount 7.783 7.783 offset 0.160 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast new_1901-02 model siec_trakcyjna/slupy/new_1901-02 width 0.400 length 0.600 height 8.66 mount 7.783 7.783 offset 0.160 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast new_1901-03 model siec_trakcyjna/slupy/new_1901-03 width 0.400 length 0.600 height 8.66 mount 7.783 7.783 offset 0.160 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast new_1901-04 model siec_trakcyjna/slupy/new_1901-04 width 0.400 length 0.600 height 8.66 mount 7.783 7.783 offset 0.160 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 1905-01 model siec_trakcyjna/slupy/1905-01 width 0.400 length 0.600 height 9.50 mount 8.635 8.635 offset 0.160 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 1906-01 model siec_trakcyjna/slupy/1906-01 width 0.400 length 0.600 height 9.00 mount 8.135 8.135 offset 0.160 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast 1907-01 model siec_trakcyjna/slupy/1907-01 width 0.400 length 0.600 height 8.20 mount 7.335 7.335 offset 0.160 through strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast polbramka_1901_7-3m model siec_trakcyjna/polbramki/polbramka_1901-01_7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901_10m model siec_trakcyjna/polbramki/polbramka_1901-01_10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901_2x7-3m model siec_trakcyjna/polbramki/polbramka_1901-01_2x7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901_2x10m model siec_trakcyjna/polbramki/polbramka_1901-01_2x10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-01_7-3m model siec_trakcyjna/polbramki/polbramka_1901-01_7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-01_10m model siec_trakcyjna/polbramki/polbramka_1901-01_10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-01_2x7-3m model siec_trakcyjna/polbramki/polbramka_1901-01_2x7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-01_2x10m model siec_trakcyjna/polbramki/polbramka_1901-01_2x10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-02_7-3m model siec_trakcyjna/polbramki/polbramka_1901-02_7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-02_10m model siec_trakcyjna/polbramki/polbramka_1901-02_10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-02_2x7-3m model siec_trakcyjna/polbramki/polbramka_1901-02_2x7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-02_2x10m model siec_trakcyjna/polbramki/polbramka_1901-02_2x10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-03_7-3m model siec_trakcyjna/polbramki/polbramka_1901-03_7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-03_10m model siec_trakcyjna/polbramki/polbramka_1901-03_10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-03_2x7-3m model siec_trakcyjna/polbramki/polbramka_1901-03_2x7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-03_2x10m model siec_trakcyjna/polbramki/polbramka_1901-03_2x10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-04_7-3m model siec_trakcyjna/polbramki/polbramka_1901-04_7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-04_10m model siec_trakcyjna/polbramki/polbramka_1901-04_10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-04_2x7-3m model siec_trakcyjna/polbramki/polbramka_1901-04_2x7-3m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 7.30 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_1901-04_2x10m model siec_trakcyjna/polbramki/polbramka_1901-04_2x10m width 0.600 length 0.400 height 9.80 mount 7.835 7.835 offset 0.300 semi 10.00 sides 2 turn 180 drop 4840,ESN-544 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+pole 1901-01 model siec_trakcyjna/slupy/1901-01 skin siec_trakcyjna/bramki_new1 turn 90 top 9.8000 length 9.8000 depth 0.3800 0.3800 width 0.5800 mount_max 9.5000 strut 4610-04 stay 4620-04 steady 4630-04 endpole
+pole 1901-02 model siec_trakcyjna/slupy/1901-02 skin siec_trakcyjna/bramki_new1 turn 90 top 9.8000 length 9.8000 depth 0.3800 0.3800 width 0.5800 mount_max 9.5000 strut 4610-04 stay 4620-04 steady 4630-04 endpole
+pole 1901-03 model siec_trakcyjna/slupy/1901-03 skin siec_trakcyjna/bramki_new1 turn 90 top 9.8000 length 9.8000 depth 0.3800 0.3800 width 0.5800 mount_max 9.5000 strut 4610-04 stay 4620-04 steady 4630-04 endpole
+pole 1901-04 model siec_trakcyjna/slupy/1901-04 skin siec_trakcyjna/bramki_new1 turn 90 top 9.8000 length 9.8000 depth 0.3800 0.3800 width 0.5800 mount_max 9.5000 strut 4610-04 stay 4620-04 steady 4630-04 endpole
+mast polbramka_esn540_10-6_6-5m model siec_trakcyjna/polbramki/polbramka_esn540_10-6_6-5m width 0.600 length 0.400 height 8.29 mount 6.567 6.567 offset 0.300 semi 6.50 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_esn540_10-6_8m model siec_trakcyjna/polbramki/polbramka_esn540_10-6_8m width 0.600 length 0.400 height 8.29 mount 6.567 6.567 offset 0.300 semi 8.00 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_esn540_10-6_9-5m model siec_trakcyjna/polbramki/polbramka_esn540_10-6_9-5m width 0.600 length 0.400 height 8.29 mount 6.567 6.567 offset 0.300 semi 9.50 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_esn540_11_6-5m model siec_trakcyjna/polbramki/polbramka_esn540_11_6-5m width 0.600 length 0.400 height 8.69 mount 6.967 6.967 offset 0.300 semi 6.50 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_esn540_11_8m model siec_trakcyjna/polbramki/polbramka_esn540_11_8m width 0.600 length 0.400 height 8.69 mount 6.967 6.967 offset 0.300 semi 8.00 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_esn540_11_9-5m model siec_trakcyjna/polbramki/polbramka_esn540_11_9-5m width 0.600 length 0.400 height 8.69 mount 6.967 6.967 offset 0.300 semi 9.50 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_esn540_11-4_6-5m model siec_trakcyjna/polbramki/polbramka_esn540_11-4_6-5m width 0.600 length 0.400 height 9.09 mount 7.364 7.364 offset 0.300 semi 6.50 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_esn540_11-4_8m model siec_trakcyjna/polbramki/polbramka_esn540_11-4_8m width 0.600 length 0.400 height 9.09 mount 7.364 7.364 offset 0.300 semi 8.00 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast polbramka_esn540_11-4_9-5m model siec_trakcyjna/polbramki/polbramka_esn540_11-4_9-5m width 0.600 length 0.400 height 9.09 mount 7.364 7.364 offset 0.300 semi 9.50 turn 180 drop ESN-544,4840 strut 4610-04 stay 4620-04 steady 4630-04 endmast
+mast ESN541-01-01 model siec_trakcyjna/slupy/ESN541-01-01 width 0.400 length 0.600 height 8.76 mount 7.113 7.113 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-01-02 model siec_trakcyjna/slupy/ESN541-01-02 width 0.400 length 0.600 height 8.76 mount 7.113 7.113 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-01-03 model siec_trakcyjna/slupy/ESN541-01-03 width 0.400 length 0.600 height 8.76 mount 7.113 7.113 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-01-04 model siec_trakcyjna/slupy/ESN541-01-04 width 0.400 length 0.600 height 8.76 mount 7.113 7.113 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-02-01 model siec_trakcyjna/slupy/ESN541-02-01 width 0.400 length 0.600 height 9.16 mount 7.513 7.513 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-02-02 model siec_trakcyjna/slupy/ESN541-02-02 width 0.400 length 0.600 height 9.16 mount 7.513 7.513 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-02-03 model siec_trakcyjna/slupy/ESN541-02-03 width 0.400 length 0.600 height 9.16 mount 7.513 7.513 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-02-04 model siec_trakcyjna/slupy/ESN541-02-04 width 0.400 length 0.600 height 9.16 mount 7.513 7.513 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-03-01 model siec_trakcyjna/slupy/ESN541-03-01 width 0.400 length 0.600 height 9.56 mount 7.910 7.910 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-03-02 model siec_trakcyjna/slupy/ESN541-03-02 width 0.400 length 0.600 height 9.56 mount 7.910 7.910 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-03-03 model siec_trakcyjna/slupy/ESN541-03-03 width 0.400 length 0.600 height 9.56 mount 7.910 7.910 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+mast ESN541-03-04 model siec_trakcyjna/slupy/ESN541-03-04 width 0.400 length 0.600 height 9.56 mount 7.910 7.910 offset 0.316 through turn 180 strut 4610-04 stay 4620-04 steady 4630-04 steady_console 4690-04 endmast
+pole 4840-2 model siec_trakcyjna/zwisy/4840/4840-2 top 0.0000 length 2.2000 depth 0.1200 0.1200 mount_max -0.0010 mount_min -2.2000 turn 90 drop 4840 strut 4610-05 stay 4620-05 steady 4630-05 steady_console 4690-05 endpole
+pole 4840-3 model siec_trakcyjna/zwisy/4840/4840-3 top 0.0000 length 2.5000 depth 0.1200 0.1200 mount_max -0.0010 mount_min -2.5000 turn 90 drop 4840 strut 4610-05 stay 4620-05 steady 4630-05 steady_console 4690-05 endpole
+pole 4840-5 model siec_trakcyjna/zwisy/4840/4840-5 top 0.0000 length 3.2000 depth 0.1200 0.1200 mount_max -0.0010 mount_min -3.2000 turn 90 drop 4840 strut 4610-05 stay 4620-05 steady 4630-05 steady_console 4690-05 endpole
+pole ESN-544-1 model siec_trakcyjna/zwisy/ESN-544/ESN-544-1 top 0.0000 length 1.6500 depth 0.2500 0.2500 mount_max -0.0010 mount_min -1.6500 turn 90 drop ESN-544 strut 4610-05 stay 4620-05 steady 4630-05 steady_console 4690-05 endpole
+pole ESN-544-3 model siec_trakcyjna/zwisy/ESN-544/ESN-544-3 top 0.0000 length 2.3500 depth 0.2500 0.2500 mount_max -0.0010 mount_min -2.3500 turn 90 drop ESN-544 strut 4610-05 stay 4620-05 steady 4630-05 steady_console 4690-05 endpole
+pole 4850-2 model siec_trakcyjna/zwisy/4850/4850-2 top 0.0000 length 2.1000 depth 0.1200 0.1200 mount_max -0.0010 mount_min -2.1000 turn 90 drop 4850 strut 4610-05 stay 4620-05 steady 4630-05 steady_console 4690-05 endpole
+pole 4850-3 model siec_trakcyjna/zwisy/4850/4850-3 top 0.0000 length 2.4000 depth 0.1200 0.1200 mount_max -0.0010 mount_min -2.4000 turn 90 drop 4850 strut 4610-05 stay 4620-05 steady 4630-05 steady_console 4690-05 endpole
+disconnector_unit 7420 base 7420-01 swing -0.19478 0 0.31633 cradle 7420-kolyska push 0.18928 0 0.00162 push_end 0.12545 0 0.14174 insulator 7430-izolator rod 0 0 -0.43376 wire_in 0.27346 0 0.34631 wire_out -0.27435 0 0.34431 enddisconnector_unit

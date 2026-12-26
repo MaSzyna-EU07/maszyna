@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "world/worldgeometry.h"
 #include <array>
 #include <optional>
 #include <utility>
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <vector>
 #include "world/Knots.h"
+#include "world/TrackReading.h"
 
 struct map_colored_paths {
 	std::vector<gfx::geometrybank_handle> switches;
@@ -84,6 +86,8 @@ struct segment_data {
     segment_data() = default;
 // methods
     void deserialize( cParser &Input, glm::dvec3 const &Offset );
+    // the path read (track_reading::ReadPath()), its ends moved by Offset and put onto the body of world.planet
+    void place( track_reading::Path const &Path, glm::dvec3 const &Offset );
     void translate( glm::dvec3 const &Offset );
     // maps the ends of the path and of its pieces with Point and their control vectors with Vector
     template <typename Pointmap, typename Vectormap>
@@ -153,13 +157,15 @@ class TSegment
     // displacement of a point by the unevenness, at a distance along the path, and by the buckle of the track across it, along Across
     // (none along a zero vector)
     glm::dvec3 stray( glm::dvec3 const &Point, track_uneven::amounts const &Amount, double const Distance, glm::dvec3 const &Across ) const;
+    // the unevenness of RaPositionGet() on a curved body: the field in the local axes of the body at the point, up along its vertical
+    void uneven_on_body( double const Distance, double const Gauge, track_uneven::amounts const &Amount, glm::dvec3 &Position, glm::vec3 &Rotation ) const;
 
-public:
     bool bCurve = false;
 
+public:
     explicit TSegment(TTrack *owner);
     bool Init(glm::dvec3 NewPoint1, glm::dvec3 NewPoint2, double fNewStep, double fNewRoll1 = 0, double fNewRoll2 = 0);
-	bool Init(glm::dvec3 &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 &NewPoint2, double fNewStep, double fNewRoll1 = 0, double fNewRoll2 = 0, bool bIsCurve = true);
+	bool Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 const &NewPoint2, double fNewStep, double fNewRoll1 = 0, double fNewRoll2 = 0, bool bIsCurve = true);
     bool InitChain(std::vector<std::shared_ptr<TSegment>> Pieces);
     inline
     std::size_t
@@ -177,23 +183,19 @@ public:
     inline 
     glm::dvec3
         GetDirection1() const {
-            return bCurve ? CPointOut - Point1 : CPointOut; };
+            return world_geometry::view_vector( bCurve ? CPointOut - Point1 : CPointOut ); };
     inline
     glm::dvec3
         GetDirection2() const {
-            return bCurve ? CPointIn - Point2 : CPointIn; };
+            return world_geometry::view_vector( bCurve ? CPointIn - Point2 : CPointIn ); };
 	glm::dvec3
         GetDirection(double const fDistance) const;
     inline
     glm::dvec3
         GetDirection() const {
-            return CPointOut; };
+            return world_geometry::view_vector( CPointOut ); };
 	glm::dvec3
         FastGetDirection(double const fDistance, double const fOffset) const;
-/*
-    Math3D::vector3
-        GetPoint(double const fDistance) const;
-*/
 
 	/// <summary>
 	/// ustalenie pozycji osi na torze, przechyłki, pochylenia i kierunku jazdy
@@ -219,15 +221,14 @@ public:
             return m_setting.designrolls[ End ]; }
     void
         set_joint( int const End, std::optional<std::pair<glm::dvec3, glm::dvec3>> const &Joint, float const Roll ) {
+            // kept in the world: a joint found in a view goes back out of it
             m_setting.joints[ End ] = Joint;
+            if( Joint && world_geometry::current_view() != nullptr ) {
+                m_setting.joints[ End ] = std::make_pair( world_geometry::world_point( Joint->first ), world_geometry::world_vector( Joint->second ) ); }
             ( End == 0 ? fRoll1 : fRoll2 ) = Roll; }
     // second derivative of the displacement along the path; times speed squared: acceleration of an axle
     glm::dvec3
         uneven_bend( double const Distance ) const;
-    // the curvature the buckle of the track adds to the path at the distance, 1/m, positive bending towards its right; averaged over Base
-    // around it, as a bogie or a body takes it
-    double
-        buckle_bend( double const Distance, double const Base = 0.0 ) const;
     // the unit vector across the path at the distance, towards its right
     glm::dvec3
         across_at( double const Distance ) const;
@@ -235,11 +236,11 @@ public:
     inline
     glm::dvec3
         FastGetPoint_0() const {
-            return Point1; };
+            return world_geometry::view_point( Point1 ); };
     inline
     glm::dvec3
         FastGetPoint_1() const {
-            return Point2; };
+            return world_geometry::view_point( Point2 ); };
     inline
     float
         GetRoll(double const Distance) const {
@@ -268,10 +269,6 @@ public:
     void
         set_baked_roll( std::optional<float> const Roll ) {
             m_baked_roll = Roll; }
-/*
-    void
-        Render();
-*/
     inline
     double
         GetLength() const {

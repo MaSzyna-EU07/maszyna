@@ -9,6 +9,7 @@
 #include <numeric>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the khronos texture 2.0 files the game reads: what the header tells, the levels read and unpacked from zstd, and the rows of the
@@ -48,7 +49,7 @@ void put64(std::string &Out, std::uint64_t const Value)
 	put32(Out, static_cast<std::uint32_t>(Value >> 32));
 }
 
-std::string keyValues(std::string const &Orientation)
+std::string keyValues(std::string_view const Orientation)
 {
 	std::string out;
 	if (Orientation.empty())

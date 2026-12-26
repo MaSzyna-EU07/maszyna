@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -25,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/enginelessbraking.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -72,6 +72,8 @@ TController::control_tractive_and_braking_force() {
 
     control_relays();
     control_motor_connectors();
+    control_motor_current();
+    control_overspeed_relay();
 
     // if the radio-stop was issued don't waste effort trying to fight it
     if( true == occupied->RadioStopFlag() // radio-stop
@@ -84,13 +86,7 @@ TController::control_tractive_and_braking_force() {
         return;
     }
 
-    // ensure train brake isn't locked
-    if( BrakeCtrlPosition == gbh_NP ) {
-        cue_action( driver_hint::trainbrakerelease );
-    }
-    control_releaser();
-    control_main_pipe();
-
+    control_brake_pipe();
     control_tractive_force();
     control_braking_force();
 
@@ -115,7 +111,9 @@ void TController::control_field_shunting() {
 
 // ensure relays are active
 void TController::control_relays() {
-    using enum driver_hint;
+    using driver_hint::maincircuitgroundreset;
+    using driver_hint::tractionnmotoroverloadreset;
+    using driver_hint::mastercontrollersetzerospeed;
 
     control_field_shunting();
 
@@ -142,6 +140,51 @@ void TController::control_motor_connectors() {
 	}
 }
 
+// a diesel-electric whose main circuit has overcurrent relays of its own: the driver watches the ammeter, and takes the
+// controller a position back before the current of a group reaches the setting of its relay (ai_notching)
+void TController::control_motor_current() {
+
+    auto share { 0.0 };
+    pVehicle->for_each(
+        Coupling::control,
+        [&share]( TDynamicObject const *Vehicle ) {
+            auto const *circuit { Vehicle->physics->DieselCircuit() };
+            if( circuit == nullptr ) { return; }
+            if( auto const threshold { circuit->OvercurrentThreshold() }; threshold > 0.0 ) {
+                share = std::max( share, std::abs( circuit->GreatestMotorCurrent() ) / threshold );
+            } } );
+    motorAmmeter.update( share, ElapsedTime );
+    if( false == aiControlled ) { return; }
+    if( motorAmmeter.advice() != ai_notching::step::down ) { return; }
+    if( mvControlling->EngineType != TEngineType::DieselElectric ) { return; }
+    // not below the first position: the power stays on, the current of that position is the circuit's own
+    if( mvControlling->MainCtrlPowerPos() > 1 ) {
+        mvControlling->DecMainCtrl( 1 );
+    }
+}
+
+// what the speed leaves of the controller on a diesel-electric with an overspeed relay on its excitation
+ai_notching::step TController::overspeed_relay_advice() const {
+
+    if( mvControlling->EngineType != TEngineType::DieselElectric ) { return ai_notching::step::up; }
+    return ai_notching::by_speed( mvControlling->Vel, AbsAccS, mvControlling->ExcitationGuard().config.overspeed );
+}
+
+// near the speed of that relay the driver takes the controller back a position at a time, down to 0 if it takes that
+void TController::control_overspeed_relay() {
+
+    if( false == aiControlled ) { return; }
+    if( overspeed_relay_advice() != ai_notching::step::down ) { return; }
+    if( mvControlling->IsMainCtrlNoPowerPos() ) { return; }
+    if( ElapsedTime < overspeedStepBackTime ) {
+        // the time went back, as after a snapshot is loaded
+        overspeedStepBackTime = -1.0;
+    }
+    if( overspeedStepBackTime >= 0.0 && ElapsedTime - overspeedStepBackTime < ai_notching::overspeed_back_interval ) { return; }
+    mvControlling->DecMainCtrl( 1 );
+    overspeedStepBackTime = ElapsedTime;
+}
+
 void TController::control_tractive_force() {
 
     control_uphill_start();
@@ -159,9 +202,8 @@ void TController::control_tractive_force() {
 	                    VelDesired :
 	                    VelDesired - fVelMinus) &&
 	    (ActualProximityDist > (is_car() ? fMinProximityDist : // cars are allowed to move within min proximity distance
-	                                       fMaxProximityDist) ? // other vehicle types keep wider margin
-	         true :
-	         velocity + 1.0 < VelNext
+	                                       fMaxProximityDist) // other vehicle types keep wider margin
+	         || velocity + 1.0 < VelNext
 	             // uphill, a train told to hold its speed on the way to a stop needs the power to do it
 	             || VelNext == 0.0 && OrderCurrentGet().HasAny(DriverOrder::obeyTrain) && AccDesired >= 0.0 && fAccGravity < -0.025 && ActualProximityDist > fMinProximityDist) ) {
         // ...jeśli prędkość w kierunku czoła jest mniejsza od dozwolonej o margines...
@@ -174,7 +216,8 @@ void TController::control_tractive_force() {
     if( false == drivingFlags.press ) {
 		double SpeedCtrlMargin = mvControlling->SpeedCtrlUnit.IsActive && VelDesired > 5 ? 3 : 0;
         // jeśli nie dociskanie
-        if( AccDesired <= EU07_AI_NOACCELERATION ) {
+        if( ( AccDesired <= EU07_AI_NOACCELERATION )
+         || occupied->RoadSimple() ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
         else if( velocity > VelDesired + SpeedCtrlMargin
@@ -372,6 +415,10 @@ void TController::increase_tractive_force() {
     if( true == occupied->DepartureSignal() ) {
         cue_action( driver_hint::departuresignaloff );
     }
+    // physics.roadsimple: the light model goes by handRoadDemand(), not by the controllers. they stay at zero, so that the forces
+    // taking the vehicle back start from there (control_tractive_force()), not from the position a driver adding power all the
+    // time it speeds up would have left them at
+    if( occupied->RoadSimple() ) { return; }
 
     cue_action( driver_hint::tractiveforceincrease );
 }
@@ -419,6 +466,153 @@ TController::uphill_brake_committed( double const Velocity ) const {
      && ( Velocity / 3.6 / -fAccGravity < vehicle_ai::brake_response_horizon( occupied, BrakeSystem, -1.0, fBrake_a0[ 0 ] ) ) );
 }
 
+bool
+TController::keepsBrake() const {
+
+    return is_train()
+        && ( false == iEngineActive )
+        && engineless_braking::KeepsBrake( {
+            .main_reservoir = std::max( occupied->air.MainReservoirPressure(), mvControlling->air.MainReservoirPressure() ),
+            .worked_by_air = occupied->brakes.config.kind != TBrakeSystem::Individual,
+            .electro_pneumatic = BrakeSystem == TBrakeSystem::ElectroPneumatic,
+            .slow_brake = occupied->brakes.delaySetting <= bdelay_G,
+            .stop_ahead = VelNext == 0.0,
+            .distance = ActualProximityDist } );
+}
+
+// the braking force of a multiple unit braking with its electro-pneumatic brake
+void TController::controlBrakingForceMultipleUnit( double const velocity, double const accDesiredResultant ) {
+    // właściwie, to warunek powinien być na działający EP
+    // Ra: to dobrze hamuje EP w EZT
+    auto const accthreshold { (
+        fAccGravity < 0.025 ? // HACK: when going downhill be more responsive to desired deceleration
+            fAccThreshold :
+            std::max( -0.2, fAccThreshold ) ) };
+    auto const AccMax{ std::min(fBrake_a0[0] + 12 * fBrake_a1[0], occupied->brakes.blending.maxDeceleration) };
+    auto const accmargin = AccMax > 1.1 * AccDesired && fAccGravity < 0.025 ?
+                        0.05 : 0.0;
+    if( ( AccDesired < accthreshold // jeśli hamować - u góry ustawia się hamowanie na fAccThreshold
+       && ( AbsAccS > accDesiredResultant + accmargin
+         || BrakeCtrlPosition < 0 ) )
+     || ( fAccGravity < -0.05 && velocity < -0.1 && AccDesired < 0.0 ) ) { // also brake if uphill and slipping back
+        // hamować bardziej, gdy aktualne opóźnienie hamowania mniejsze niż (AccDesired)
+        cue_action( driver_hint::brakingforceincrease );
+    }
+    else if( OrderCurrentGet() != DriverOrder::disconnect ) { // przy odłączaniu nie zwalniamy tu hamulca
+        if( ( AbsAccS < accDesiredResultant - 0.05 )
+         && ( false == keepsBrake() ) ) {
+            // jeśli opóźnienie większe od wymaganego (z histerezą) luzowanie, gdy za dużo
+            // TBD: check if the condition isn't redundant with the DecBrake() code
+            if( BrakeCtrlPosition >= 0 && VelDesired > 0.0 ) {
+                // sanity check to prevent unintended brake release on sharp slopes
+                cue_action(driver_hint::brakingforcedecrease);
+            }
+        }
+        else {
+            cue_action( driver_hint::brakingforcelap );
+        }
+    }
+}
+
+// the train brake applied further, when the train falls short of the deceleration asked for
+void TController::controlBrakingForceIncrease( double const accDesiredResultant, bool const slippingBackUphill ) {
+    if( (accDesiredResultant < fAccGravity - 0.1 && AbsAccS > accDesiredResultant + brake_increase_margin() // regular braking
+         || slippingBackUphill) && // also brake if uphill and slipping back
+        (fBrakeTime < 0.0
+         // the size of the brake demand decides whether to skip the reaction time, so the brake-only part
+         // (on a descent a heavy train needs its brake built up at once, the gravity does not help it slow)
+         || AccDesired < fAccGravity - 0.5 || BrakeCtrlPosition <= 0) ) {
+        // u góry ustawia się hamowanie na fAccThreshold
+        // jeśli upłynął czas reakcji hamulca, chyba że nagłe albo luzował
+        // TODO: check whether brake delay variable still has any purpose
+        cue_action(driver_hint::brakingforceincrease,
+                   // Ra: ten czas należy zmniejszyć, jeśli czas dojazdu do zatrzymania jest mniejszy
+                   static_cast<float>((3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[1] : occupied->brakes.config.delays[3]) - 3.0)) * 0.5)); // Ra: tymczasowo, bo przeżyna S1
+    }
+    else if( ( BrakeSystem == TBrakeSystem::Pneumatic )
+          && ( AccDesired < 0.0 )
+          && ( BrakeCtrlPosition > 0.0 )
+          && ( brakingShortfall.value > 0.02 )
+          && ( brakingShortfall.growth >= 2 )
+          && ( fBrakeHeldTime > vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) {
+        // the train has been falling further behind the demand for a while at a handle left alone for longer than
+        // the brake takes to respond: a small step now, while it still is small, rather than the deep one the
+        // margin above would allow only once the train is far behind
+        cue_action( driver_hint::brakingforceincrease );
+        brakingShortfall.growth = 0;
+    }
+}
+
+// the train brake released, when the train slows down more than asked for
+void TController::controlBrakingForceDecrease( double const accDesiredResultant ) {
+    if( keepsBrake() ) { return; }
+    if ( (accDesiredResultant < fAccGravity - 0.05
+          || AccDesired >= EU07_AI_NOACCELERATION) // no braking asked for, yet the train is slowing down more than that
+        && accDesiredResultant - fBrake_a1[0] * 0.51 - AbsAccS > 0.05 && OrderCurrentGet() != DriverOrder::disconnect && VelDesired > 0.0
+        // a human driver standing with the train not charged yet keeps the locomotive brake on, told so by the
+        // waitbrakecharge hint; the ai is held back in DecBrake()
+        && ( aiControlled
+          || ( false == brake_charge::release_waits(
+                  IsConsistCharged,
+                  occupied->Vel < EU07_AI_NOMOVEMENT,
+                  occupied->brakes.HandlePositionSmooth() > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 ) ) ) ) { // the human driver's handle
+        // jak hamuje, to nie tykaj kranu za często
+        // yB: luzuje hamulec dopiero przy różnicy opóźnień rzędu 0.2
+        // przy odłączaniu nie zwalniamy tu hamulca
+        // sanity check to prevent unintended brake release on sharp slopes
+        // TODO: check whether brake delay variable still has any purpose
+        cue_action(driver_hint::brakingforcedecrease,
+                   static_cast<float>((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[0] : occupied->brakes.config.delays[2]) / 3.0 * 0.5)); // Ra: tymczasowo, bo przeżyna S1
+    }
+}
+
+// the locomotive brake of a train coming to a stand, or rolling back, uphill
+void TController::controlUphillIndependentBrake( double const velocity ) {
+    // uphill, the locomotive brake acts at once while the train brake of a long train takes many seconds to apply:
+    // put it on as the train comes to a stand, and at once if the train has started to roll back
+    if( ( occupied->brakes.config.localKind != TLocalBrake::ManualBrake )
+     && ( occupied->brakes.IndependentPosition() < 1.0 )
+     && ( ( uphill_stop_hold() && ( std::abs( velocity ) < 3.0 )
+         // a train that has slowed down short of where it is to stop and is to pull up further does not get it
+         && ( VelDesired <= std::abs( velocity ) + 0.5 )
+         && ( ActualProximityDist - vehicle_ai::uphill_stopping_distance( std::abs( velocity ), fAccGravity ) <= stopping_margin() ) )
+       || ( ( BrakeSystem == TBrakeSystem::Pneumatic ) && ( fAccGravity < EU07_AI_UPHILLGRAVITY ) && ( velocity < -0.1 ) && ( AccDesired <= 0.0 ) ) ) ) {
+        cue_action( driver_hint::independentbrakeapply );
+    }
+}
+
+// the braking force of the other trains
+void TController::controlBrakingForceTrain( double const velocity, double const accDesiredResultant, bool const slippingBackUphill ) {
+    // a stara wersja w miarę dobrze działa na składy wagonowe
+    controlBrakingForceIncrease( accDesiredResultant, slippingBackUphill );
+    controlBrakingForceDecrease( accDesiredResultant );
+    controlUphillIndependentBrake( velocity );
+    // stop-gap measure to ensure cars actually brake to stop even when above calculactions go awry
+    // instead of releasing the brakes and creeping into obstacle at 1-2 km/h
+    if( is_car() && VelDesired == 0.0 && velocity > VelDesired && ActualProximityDist <= fMinProximityDist && occupied->brakes.IndependentPosition() < 0.01 ) {
+        cue_action(driver_hint::brakingforceincrease);
+    }
+}
+
+// the brakes of a train which has stopped
+void TController::releaseBrakesAfterStop() {
+    // odhamowywanie składu po zatrzymaniu i zabezpieczanie lokomotywy
+    if( occupied->Vel < EU07_AI_NOMOVEMENT
+     && ( VelDesired == 0.0
+       || AccDesired <= EU07_AI_NOACCELERATION ) ) {
+        using enum DriverOrder;
+
+        if( false == OrderCurrentGet().HasAny(disconnect | connect | changeDirection) // przy (p)odłączaniu nie zwalniamy tu hamulca
+         && std::abs(fAccGravity) < 0.01 ) { // only do this on flats, on slopes keep applied the train brake
+            apply_independent_brake_only();
+        }
+        // if told to change direction don't confuse human driver with request to leave applied brake in the cab they're about to leave
+        if( OrderCurrentGet().HasAny(changeDirection) ) {
+            cue_action( driver_hint::independentbrakerelease );
+        }
+    }
+}
+
 void TController::control_braking_force() {
 
     // don't touch the brakes when compressing buffers during coupling/uncoupling
@@ -435,7 +629,8 @@ void TController::control_braking_force() {
     // jeśli przyspieszamy, to nie hamujemy
     if( AccDesired > 0.0 && OrderCurrentGet() != DriverOrder::disconnect // przy odłączaniu nie zwalniamy tu hamulca
 	    && false == drivingFlags.press
-	    && false == slippingbackuphill ) {
+	    && false == slippingbackuphill
+	    && false == keepsBrake() ) {
 		cue_action(driver_hint::brakingforcesetzero);
 	}
 
@@ -457,114 +652,25 @@ void TController::control_braking_force() {
     }
 
     if( is_emu() && !ForcePNBrake ) {
-        // właściwie, to warunek powinien być na działający EP
-        // Ra: to dobrze hamuje EP w EZT
-        auto const accthreshold { (
-            fAccGravity < 0.025 ? // HACK: when going downhill be more responsive to desired deceleration
-                fAccThreshold :
-                std::max( -0.2, fAccThreshold ) ) };
-		auto const AccMax{ std::min(fBrake_a0[0] + 12 * fBrake_a1[0], occupied->brakes.blending.maxDeceleration) };
-		auto const accmargin = AccMax > 1.1 * AccDesired && fAccGravity < 0.025 ?
-							0.05 : 0.0;
-        if( ( AccDesired < accthreshold // jeśli hamować - u góry ustawia się hamowanie na fAccThreshold
-           && ( AbsAccS > accdesiredresultant + accmargin
-             || BrakeCtrlPosition < 0 ) )
-         || ( fAccGravity < -0.05 && velocity < -0.1 && AccDesired < 0.0 ) ) { // also brake if uphill and slipping back
-            // hamować bardziej, gdy aktualne opóźnienie hamowania mniejsze niż (AccDesired)
-            cue_action( driver_hint::brakingforceincrease );
-        }
-        else if( OrderCurrentGet() != DriverOrder::disconnect ) { // przy odłączaniu nie zwalniamy tu hamulca
-            if( AbsAccS < accdesiredresultant - 0.05 ) {
-                // jeśli opóźnienie większe od wymaganego (z histerezą) luzowanie, gdy za dużo
-                // TBD: check if the condition isn't redundant with the DecBrake() code
-                if( BrakeCtrlPosition >= 0 && VelDesired > 0.0 ) {
-					// sanity check to prevent unintended brake release on sharp slopes
-					cue_action(driver_hint::brakingforcedecrease);
-				}
-            }
-            else {
-                cue_action( driver_hint::brakingforcelap );
-            }
-        }
+        controlBrakingForceMultipleUnit( velocity, accdesiredresultant );
     } // type & dt_ezt
     else {
-        // a stara wersja w miarę dobrze działa na składy wagonowe
-        if( (accdesiredresultant < fAccGravity - 0.1 && AbsAccS > accdesiredresultant + brake_increase_margin() // regular braking
-		     || slippingbackuphill) && // also brake if uphill and slipping back
-		    (fBrakeTime < 0.0
-		     // the size of the brake demand decides whether to skip the reaction time, so the brake-only part
-		     // (on a descent a heavy train needs its brake built up at once, the gravity does not help it slow)
-		     || AccDesired < fAccGravity - 0.5 || BrakeCtrlPosition <= 0) ) {
-            // u góry ustawia się hamowanie na fAccThreshold
-			// jeśli upłynął czas reakcji hamulca, chyba że nagłe albo luzował
-			// TODO: check whether brake delay variable still has any purpose
-			cue_action(driver_hint::brakingforceincrease,
-			           // Ra: ten czas należy zmniejszyć, jeśli czas dojazdu do zatrzymania jest mniejszy
-			           (3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[1] : occupied->brakes.config.delays[3]) - 3.0)) * 0.5); // Ra: tymczasowo, bo przeżyna S1
-		}
-        else if( ( BrakeSystem == TBrakeSystem::Pneumatic )
-              && ( AccDesired < 0.0 )
-              && ( BrakeCtrlPosition > 0.0 )
-              && ( brakingShortfall.value > 0.02 )
-              && ( brakingShortfall.growth >= 2 )
-              && ( fBrakeHeldTime > vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) {
-            // the train has been falling further behind the demand for a while at a handle left alone for longer than
-            // the brake takes to respond: a small step now, while it still is small, rather than the deep one the
-            // margin above would allow only once the train is far behind
-            cue_action( driver_hint::brakingforceincrease );
-            brakingShortfall.growth = 0;
-        }
-        if ( (accdesiredresultant < fAccGravity - 0.05
-              || AccDesired >= EU07_AI_NOACCELERATION) // no braking asked for, yet the train is slowing down more than that
-            && accdesiredresultant - fBrake_a1[0] * 0.51 - AbsAccS > 0.05 && OrderCurrentGet() != DriverOrder::disconnect && VelDesired > 0.0
-            // a human driver standing with the train not charged yet keeps the locomotive brake on, told so by the
-            // waitbrakecharge hint; the ai is held back in DecBrake()
-            && ( aiControlled
-              || ( false == brake_charge::release_waits(
-                      IsConsistCharged,
-                      occupied->Vel < EU07_AI_NOMOVEMENT,
-                      occupied->brakes.HandlePositionSmooth() > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 ) ) ) ) { // the human driver's handle
-            // jak hamuje, to nie tykaj kranu za często
-            // yB: luzuje hamulec dopiero przy różnicy opóźnień rzędu 0.2
-			// przy odłączaniu nie zwalniamy tu hamulca
-			// sanity check to prevent unintended brake release on sharp slopes
-			// TODO: check whether brake delay variable still has any purpose
-			cue_action(driver_hint::brakingforcedecrease,
-			           (occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[0] : occupied->brakes.config.delays[2]) / 3.0 * 0.5); // Ra: tymczasowo, bo przeżyna S1
-		}
-        // uphill, the locomotive brake acts at once while the train brake of a long train takes many seconds to apply:
-        // put it on as the train comes to a stand, and at once if the train has started to roll back
-        if( ( occupied->brakes.config.localKind != TLocalBrake::ManualBrake )
-         && ( occupied->brakes.IndependentPosition() < 1.0 )
-         && ( ( uphill_stop_hold() && ( std::abs( velocity ) < 3.0 )
-             // a train that has slowed down short of where it is to stop and is to pull up further does not get it
-             && ( VelDesired <= std::abs( velocity ) + 0.5 )
-             && ( ActualProximityDist - vehicle_ai::uphill_stopping_distance( std::abs( velocity ), fAccGravity ) <= stopping_margin() ) )
-           || ( ( BrakeSystem == TBrakeSystem::Pneumatic ) && ( fAccGravity < EU07_AI_UPHILLGRAVITY ) && ( velocity < -0.1 ) && ( AccDesired <= 0.0 ) ) ) ) {
-            cue_action( driver_hint::independentbrakeapply );
-        }
-        // stop-gap measure to ensure cars actually brake to stop even when above calculactions go awry
-        // instead of releasing the brakes and creeping into obstacle at 1-2 km/h
-        if( is_car() && VelDesired == 0.0 && velocity > VelDesired && ActualProximityDist <= fMinProximityDist && occupied->brakes.IndependentPosition() < 0.01 ) {
-			cue_action(driver_hint::brakingforceincrease);
-		}
+        controlBrakingForceTrain( velocity, accdesiredresultant, slippingbackuphill );
     }
 
-    // odhamowywanie składu po zatrzymaniu i zabezpieczanie lokomotywy
-    if( occupied->Vel < EU07_AI_NOMOVEMENT
-     && ( VelDesired == 0.0
-       || AccDesired <= EU07_AI_NOACCELERATION ) ) {
-        using enum DriverOrder;
+    releaseBrakesAfterStop();
+}
 
-        if( false == OrderCurrentGet().HasAny(disconnect | connect | changeDirection) // przy (p)odłączaniu nie zwalniamy tu hamulca
-         && std::abs(fAccGravity) < 0.01 ) { // only do this on flats, on slopes keep applied the train brake
-            apply_independent_brake_only();
-        }
-        // if told to change direction don't confuse human driver with request to leave applied brake in the cab they're about to leave
-        if( OrderCurrentGet().HasAny(changeDirection) ) {
-            cue_action( driver_hint::independentbrakerelease );
-        }
+// what the train brake needs before it can brake: the handle out of the neutral position, the releaser let go and the high
+// pressure filling of the pipe ended. none of it needs the engine
+void TController::control_brake_pipe() {
+
+    // ensure train brake isn't locked
+    if( BrakeCtrlPosition == gbh_NP ) {
+        cue_action( driver_hint::trainbrakerelease );
     }
+    control_releaser();
+    control_main_pipe();
 }
 
 void TController::apply_independent_brake_only() {
@@ -587,15 +693,13 @@ void TController::control_releaser() {
     // TODO: replace handle and system conditions with flag indicating releaser presence
     if( BrakeSystem != TBrakeSystem::Pneumatic ) { return; }
 
-    auto const hasreleaser {
+    if( auto const hasreleaser {
         false == (is_dmu() || is_emu()) // TODO: a more refined test than rejecting these types wholesale
      && ( occupied->brakes.config.driverValveType == TBrakeHandle::FV4a
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_6P
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K5P
        || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K8P
-       || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) };
-
-    if( false == hasreleaser ) { return; }
+       || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) }; false == hasreleaser ) { return; }
 
     brake_releaser::conditions state;
     state.acceleration_desired = AccDesired;
@@ -616,8 +720,23 @@ void TController::control_releaser() {
         bBrakeChargeStart
      && ( occupied->Vel < EU07_AI_NOMOVEMENT )
      && ( ( occupied->brakes.pipeLock.unlockHandlePosition == -3 ) || ( BrakeCtrlPosition <= 0.0 ) );
+    // determine_consist_state() releases such a vehicle too, but the releaser of this one is worked here, and let go below
+    // before the brake has seen it
+    state.overcharged_electrodynamic =
+        aiControlled
+     && ( BrakeCtrlPosition == gbh_RP )
+     && ( false == TestFlag( occupied->brakes.distributor->GetBrakeStatus(), b_dmg ) )
+     && brake_releaser::holds_overcharged_electrodynamic( {
+            .electrodynamic_pressure = occupied->brakes.distributor->GetEDBCP(),
+            .pipe_pressure = occupied->brakePipe.Pressure(),
+            .valve_pressure = occupied->brakes.driverValve->GetRP(),
+            .control_pressure = occupied->brakes.distributor->GetCRP(),
+            .electrodynamic_brake = occupied->brakes.electrodynamic.on } );
     auto const wanted { brake_releaser::decide( state ) };
-    auto const actuate { wanted.actuate };
+    // the locomotive brake kept with the brake of the train
+    auto const actuate {
+        wanted.actuate
+     && ( false == keepsBrake() ) };
     auto isbrakehandleinrightposition { true };
 
     // some vehicles require brake handle to be moved to specific position to fill up the brake pipe
@@ -664,10 +783,10 @@ void TController::control_main_pipe() {
      || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K8P
      || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) {
 
-        auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) };
-        if( (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
+        if( auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) }; (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
 		    ( occupied->brakes.equivalentPipePressure < 4.5 || departblocked ) // don't charge with a risk of overcharging the main pipe
 		    && occupied->air.MainReservoirPressure() >= 7.5 // don't charge without sufficient pressure in the tank
+		    && iEngineActive // nor with no compressor to give the air back
 		    && BrakeChargingCooldown >= 0.0 // don't charge while cooldown is active
 		    && (ActualProximityDist > 100.0 // don't charge if we're about to be braking soon
 		        || min_speed(occupied->Vel, VelNext) >= occupied->Vel) ) {
@@ -679,7 +798,9 @@ void TController::control_main_pipe() {
 
         update_brake_charging();
 
-        if( ( occupied->air.MainReservoirPressure() < 5.0
+        // a train on the move keeps its brake with the tank low, too: let off here each time, it never got past the first step
+        if( ( ( occupied->air.MainReservoirPressure() < 5.0
+             && ( BrakeCtrlPosition < gbh_RP || occupied->Vel < EU07_AI_NOMOVEMENT ) )
            || ( BrakeCtrlPosition < gbh_RP
              && ( occupied->brakes.equivalentPipePressure > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() ) ) )
          // the light application a charging train stands on stays, as in DecBrake()
@@ -740,34 +861,30 @@ bool TController::is_brake_charging_done() const {
             [this]( auto const &Vehicle ) { return ElapsedTime - Vehicle.second > FSOverchargeTime; } );
 }
 
-void
-TController::UpdateBrakingHelper() {
+// physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle (physics::Vehicle::SetRoadDemand()), which
+// goes by it in each step of the physics till the next decision when the light model of physics/roadmotion.h takes it. it gives
+// power as increase_tractive_force() would, asked to speed up, once the doors are closed and the warning and the wait after it are
+// over (road_motion::GivesPower()); and it may speed up to the speed it may go at, within the least distance of a stop to the
+// speed there at the most
+void TController::handRoadDemand() {
 
-	if (HelperState > 0 && -AccDesired < fBrake_a0[0] + 2 * fBrake_a1[0] && occupied->Vel > EU07_AI_NOMOVEMENT) {
-		HelperState = 0;
-	}
-
-    switch( HelperState ) {
-        case 0: {
-            if( -AccDesired > fBrake_a0[0] + 8 * fBrake_a1[0] ) {
-                HelperState = 1;
-            }
-            break;
-        }
-        case 1: {
-            if( -AccDesired > fBrake_a0[0] + 12 * fBrake_a1[0] ) {
-                HelperState = 2;
-            }
-            break;
-        }
-        case 2: {
-            if( -AccDesired > 0 && -ActualProximityDist > 5 ) {
-                HelperState = 3;
-            }
-            break;
-        }
-        default: {
-            break;
-        }
+    if( false == is_car() ) { return; }
+    road_motion::Demand demand;
+    auto const acceleration { DesiredAcceleration() };
+    auto const withinstop { ActualProximityDist <= fMinProximityDist };
+    auto allowed { std::max( VelDesired, 0.0 ) };
+    if( withinstop ) {
+        allowed = std::min( allowed, std::max( VelNext, 0.0 ) );
     }
+    demand.speed = allowed / 3.6;
+    demand.acceleration = acceleration;
+    road_motion::Driver driver;
+    driver.engine = iEngineActive;
+    driver.asks = ( acceleration > EU07_AI_NOACCELERATION );
+    driver.pressing = drivingFlags.press;
+    driver.waiting = ( fActionTime < 0.0 );
+    driver.doors = ( doors_open() || doors_permit_active() );
+    demand.power = road_motion::GivesPower( driver );
+    occupied->SetRoadDemand( demand, iDirection );
+    roadDemandHanded = roadDemandHanded || iEngineActive;
 }

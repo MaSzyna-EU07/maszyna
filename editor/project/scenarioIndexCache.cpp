@@ -40,17 +40,14 @@ reference_use const all_uses[]{reference_use::trainset,       reference_use::veh
                                reference_use::copy_source,    reference_use::event_child, reference_use::launcher,     reference_use::launcher_condition,
                                reference_use::track_event,    reference_use::memcell_track, reference_use::isolated,   reference_use::named_event};
 
-} // namespace
-
-index_fingerprint fingerprint_of(std::filesystem::path const &Folder, std::string const &Map)
+// the files of the folder with the extension, by their names, sizes and times
+void add_files(index_fingerprint &Fingerprint, std::filesystem::path const &Folder, std::u8string_view const Extension)
 {
-	index_fingerprint result;
-	result.map = Map;
 	std::error_code error;
 	for (std::filesystem::directory_iterator file{Folder, std::filesystem::directory_options::skip_permission_denied, error}, end; file != end; file.increment(error))
 	{
 		// the extension looked at before the name is made a string, which throws on Windows outside of the code page
-		if (false == scenery_text::has_extension(file->path(), u8".scn") || false == file->is_regular_file(error))
+		if (false == scenery_text::has_extension(file->path(), Extension) || false == file->is_regular_file(error))
 			continue;
 		auto name{scenery_text::name_of(file->path())};
 		if (false == name.has_value())
@@ -59,8 +56,19 @@ index_fingerprint fingerprint_of(std::filesystem::path const &Folder, std::strin
 		entry.name = std::move(*name);
 		entry.size = file->file_size(error);
 		entry.time = std::chrono::duration_cast<std::chrono::seconds>(file->last_write_time(error).time_since_epoch()).count();
-		result.files.push_back(std::move(entry));
+		Fingerprint.files.push_back(std::move(entry));
 	}
+}
+
+} // namespace
+
+index_fingerprint fingerprint_of(std::filesystem::path const &Folder, std::string const &Map)
+{
+	index_fingerprint result;
+	result.map = Map;
+	add_files(result, Folder, u8".scn");
+	// the scenarios stored only (world_source::StoredFileName())
+	add_files(result, Folder / "source" / "files", u8".eu07");
 	std::ranges::sort(result.files, [](index_fingerprint::file const &A, index_fingerprint::file const &B) { return A.name < B.name; });
 	return result;
 }

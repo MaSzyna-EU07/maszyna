@@ -23,7 +23,7 @@ install only (--game-dir or EU07_GAME_DIR), not in CI. See README.md.
 Usage:
   python tests/scenarios/run.py --game-dir "E:/.../MaSzyna" -j 4       # all cases
   python tests/scenarios/run.py --game-dir ... eu07_td_timetable       # chosen cases
-  python tests/scenarios/run.py --game-dir ... -j 4 --no-assets        # without models, textures, sounds
+  python tests/scenarios/run.py --game-dir ... -j 4 --no-assets        # without models, textures, sounds, road vehicles
 """
 
 from __future__ import annotations
@@ -58,7 +58,10 @@ COL_VELOCITY = 1  # wheel speed: stays at 0 while the wheels are locked in a ski
 COL_TRACTION_FORCE = 5  # N, despite the header saying kN
 COL_BRAKE_PRESS = 8
 COL_MASTER_CONTROLLER = 11  # the position of the master controller
+COL_TRAIN_BRAKE = 13  # the position of the train brake handle, 0 running
+COL_INDEPENDENT_BRAKE = 14  # the position of the independent brake lever, 0 released to 1 full
 COL_COMMAND = 16  # text, read as None
+COL_SECURITY = 19  # the light of the security system (SHP, alerter) on, 0 or 1
 COL_WHEELSLIP = 20
 COL_VEHICLE_VELOCITY = 25  # signed vehicle speed, km/h; only in builds which log it
 
@@ -160,6 +163,15 @@ def timetable_name(case_name: str) -> str:
     return f"autotest_{case_name}"
 
 
+def script_name(case_name: str) -> str:
+    """The case's own Lua script as the lua directive names it: {{script}} in the fragment."""
+    return f"autotest_{case_name}.lua"
+
+
+def script_path(game_dir: Path, case_name: str) -> Path:
+    return game_dir / "scenery" / script_name(case_name)
+
+
 def timetable_path(game_dir: Path, case_name: str) -> Path:
     return game_dir / "scenery" / f"{timetable_name(case_name)}.txt"
 
@@ -218,6 +230,43 @@ def remove_vehicle_variants(case: dict, game_dir: Path, case_name: str) -> None:
             path.unlink(missing_ok=True)
 
 
+def file_variant_path(game_dir: Path, case_name: str, variant: dict) -> Path:
+    """A file variant of the case, beside the game's file it is made from, with that file's extension."""
+    source = game_dir / variant["from"]
+    return source.with_name(f"{variant_name(case_name, variant['name'])}{source.suffix}")
+
+
+def file_variant_vars(case: dict, case_name: str) -> dict:
+    """{{file_<name>}}: the file variant as the scenery names it, without the top folder of the game (models/...)."""
+    return {f"file_{v['name']}": str(Path(*Path(v["from"]).parts[1:]).with_name(
+                f"{variant_name(case_name, v['name'])}{Path(v['from']).suffix}")).replace("/", "\\")
+            for v in case.get("file_variants", [])}
+
+
+def write_file_variants(case: dict, game_dir: Path, case_name: str) -> None:
+    """Writes the case's file variants into the game dir: a copy of a file of the game (a text model, say) with the
+    case's literal replacements, e.g. a typo in a model the shipped data doesn't have, beside the file it is made from."""
+    files = {}
+    for variant in case.get("file_variants", []):
+        # latin-1 round-trips every byte of the cp1250 data
+        text = (game_dir / variant["from"]).read_bytes().decode("latin-1")
+        for old, new in variant.get("replace", []):
+            if old not in text:
+                sys.exit(f"file_variants: {variant['from']} has no {old!r}")
+            text = text.replace(old, new)
+        files[file_variant_path(game_dir, case_name, variant)] = text
+    for path, text in files.items():
+        path.write_bytes(text.encode("latin-1"))
+
+
+def remove_file_variants(case: dict, game_dir: Path, case_name: str) -> None:
+    for variant in case.get("file_variants", []):
+        path = file_variant_path(game_dir, case_name, variant)
+        # with whatever the simulator made of it beside it (a model converted to .e3d)
+        for made in path.parent.glob(f"{path.stem}.*"):
+            made.unlink(missing_ok=True)
+
+
 def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> str:
     """Writes the case scenery into the game's scenery dir and returns its file name."""
     scenery_dir = game_dir / "scenery"
@@ -239,8 +288,10 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
     fragment = (CASES_DIR / case["fragment"]).read_bytes().decode("latin-1") if "fragment" in case else ""
     # vars first: {{vehicle}} and {{timetable}} inside a var's value get filled in the second pass
     variants = {f"variant_{v['name']}": variant_name(case_name, v["name"]) for v in case.get("vehicle_variants", [])}
-    fragment = fill_vars(fragment, case.get("vars", {}), keep={"vehicle", "timetable", *variants})
-    fragment = fill_vars(fragment, {"vehicle": vehicle, "timetable": timetable_name(case_name), **variants})
+    variants.update(file_variant_vars(case, case_name))
+    fragment = fill_vars(fragment, case.get("vars", {}), keep={"vehicle", "timetable", "script", *variants})
+    fragment = fill_vars(fragment, {"vehicle": vehicle, "timetable": timetable_name(case_name),
+                                    "script": script_name(case_name), **variants})
     # FirstInit binds event launchers to their events and links the tracks. so launchers and
     # events of the case go in before it (read after it they never fire), trainsets after it
     # (placed before it they stand on unlinked track and derail at once)
@@ -258,11 +309,15 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
     text += header + trainsets + "\n"
     # vehicles of the case's own, made from those of the game
     write_vehicle_variants(case, game_dir, case_name)
+    write_file_variants(case, game_dir, case_name)
     name = f"autotest_{case_name}.scn"
     (scenery_dir / name).write_bytes(text.encode("latin-1"))
     # a timetable of the case's own, for a train whose timetable the sceneries of the game have none like
     if "timetable" in case:
         shutil.copyfile(CASES_DIR / case["timetable"], timetable_path(game_dir, case_name))
+    # a script of the case's own, for what only a script does, as the orders of a dispatcher
+    if "script" in case:
+        shutil.copyfile(CASES_DIR / case["script"], script_path(game_dir, case_name))
     # the simulator caches the scenery's static geometry in <name>.sbt and reads it instead of
     # the terrain in the .scn (tracks, events and trainsets always come from the .scn), so
     # drop the cache once the base scenery, or the fragment of the case (its own terrain), has changed
@@ -318,7 +373,7 @@ def read_text(path: Path | None) -> str:
         return ""
 
 
-# the black box of a run, see blackbox_doc.md: written along with the physicslogs, to
+# the black box of a run, see docs/blackbox_doc.md: written along with the physicslogs, to
 # physicslog/<scenery>_<date>.blackbox. A header, then records: a byte of the kind, the length, the content
 BLACKBOX_MAGIC = b"EU07BBX\0"
 BLACKBOX_HEADER = 12  # the magic, the version of the format, two bytes reserved
@@ -576,11 +631,20 @@ def check_starts(rows, min_speed, within, after=None):
     return False, f"top speed in the first {within}s was {top:.1f} km/h, wanted {min_speed}"
 
 
-def check_max_speed(rows, limit, tolerance=0.0):
+def check_max_speed(rows, limit, tolerance=0.0, from_distance=None, until_distance=None):
+    """Of the whole run, or of the part of it between the two distances (metres travelled)."""
+    where = ""
+    if from_distance is not None or until_distance is not None:
+        first, last = from_distance or 0.0, float("inf") if until_distance is None else until_distance
+        dist = _distances(rows)
+        rows = [r for r, d in zip(rows, dist) if first <= d <= last]
+        if not rows or (until_distance is not None and dist[-1] < last):
+            return False, f"travelled {dist[-1]:.0f} m only, wanted {first if until_distance is None else last:.0f} m"
+        where = f" between {first:.0f} and {last:.0f} m"
     worst = max(rows, key=lambda r: r[COL_VELOCITY])
     v, t = worst[COL_VELOCITY], worst[COL_TIME]
     ok = v <= limit + tolerance
-    return ok, f"top speed {v:.1f} km/h at t={t:.1f}s (limit {limit} +{tolerance})"
+    return ok, f"top speed {v:.1f} km/h at t={t:.1f}s{where} (limit {limit} +{tolerance})"
 
 
 def _first_moving(rows, moving_speed):
@@ -588,10 +652,14 @@ def _first_moving(rows, moving_speed):
 
 
 def _distances(rows):
-    """Metres travelled up to each row, from the speed; the physicslog has no position."""
+    """Metres travelled up to each row, from the speed; the physicslog has no position. The vehicle speed: the wheel
+    speed counts the slip of the wheels as way (70 m of 1150 in et41_coal_td_slippery_start), and a skid as none. A
+    build too old to log the vehicle speed gives the wheel speed."""
+    vehicle = bool(rows) and len(rows[0]) > COL_VEHICLE_VELOCITY and rows[0][COL_VEHICLE_VELOCITY] is not None
+    speed = [abs(r[COL_VEHICLE_VELOCITY]) if vehicle else r[COL_VELOCITY] for r in rows]
     out, d = [0.0], 0.0
-    for a, b in zip(rows, rows[1:]):
-        d += (a[COL_VELOCITY] + b[COL_VELOCITY]) / 2 / 3.6 * (b[COL_TIME] - a[COL_TIME])
+    for i in range(1, len(rows)):
+        d += (speed[i - 1] + speed[i]) / 2 / 3.6 * (rows[i][COL_TIME] - rows[i - 1][COL_TIME])
         out.append(d)
     return out
 
@@ -604,6 +672,20 @@ def check_brakes(rows, min_pressure, moving_speed=20):
         if r[COL_BRAKE_PRESS] >= min_pressure:
             return True, f"brake cylinder {r[COL_BRAKE_PRESS]:.2f} bar at t={r[COL_TIME]:.1f}s, v={r[COL_VELOCITY]:.1f} km/h"
     return False, f"brake cylinder pressure never reached {min_pressure} bar after moving off"
+
+
+def check_train_brake_alone(rows, min_applications=1, moving_speed=2):
+    """While the train brake is applied on the move, the independent brake isn't applied on top of it."""
+    applications = 0
+    for a, b in zip(rows, rows[1:]):
+        if b[COL_TRAIN_BRAKE] < 0.5 or b[COL_VELOCITY] <= moving_speed:
+            continue
+        if a[COL_TRAIN_BRAKE] < 0.5:
+            applications += 1
+        elif b[COL_INDEPENDENT_BRAKE] > a[COL_INDEPENDENT_BRAKE]:
+            return False, (f"the independent brake went from {a[COL_INDEPENDENT_BRAKE]:.1f} to {b[COL_INDEPENDENT_BRAKE]:.1f} at "
+                           f"t={b[COL_TIME]:.1f}s, v={b[COL_VELOCITY]:.1f} km/h, the train brake applied")
+    return applications >= min_applications, f"{applications} application(s) of the train brake, wanted at least {min_applications}"
 
 
 def check_stops(rows, moving_speed, stop_speed, hold, min_distance=None, max_distance=None, max_time=None, nth=1):
@@ -677,6 +759,18 @@ def check_slips(rows, within=None):
     return False, "the wheels never slipped"
 
 
+def check_security_light(rows, min_distance, max_distance, after=20):
+    """The light of the security system comes on first between the two distances run, e.g. over an SHP magnet. The first
+    `after` metres don't count: the system tests itself as the cab is taken."""
+    distances = _distances(rows)
+    lit = False
+    for r, d in zip(rows, distances):
+        was, lit = lit, len(r) > COL_SECURITY and bool(r[COL_SECURITY])
+        if lit and not was and d > after:
+            return min_distance <= d <= max_distance, f"the light came on after {d:.0f} m (wanted {min_distance} to {max_distance})"
+    return False, "the light never came on"
+
+
 def check_holds_still(rows, moving_speed, stop_speed, max_distance):
     """Once stopped after moving off, the vehicle doesn't creep. Uses the vehicle speed rather than the
     wheel speed, so it also catches a vehicle sliding on locked wheels."""
@@ -718,10 +812,7 @@ def check_keeps_moving(rows, moving_speed, min_speed, until_distance, from_dista
     start = next((i for i, v in enumerate(speed) if v >= moving_speed), None)
     if start is None:
         return False, f"never reached {moving_speed} km/h"
-    dist, d = [0.0], 0.0
-    for i in range(1, len(rows)):
-        d += (speed[i - 1] + speed[i]) / 2 / 3.6 * (rows[i][COL_TIME] - rows[i - 1][COL_TIME])
-        dist.append(d)
+    dist = _distances(rows)
     span = [i for i in range(start, len(rows)) if from_distance <= dist[i] <= until_distance]
     if not span or dist[-1] < until_distance:
         return False, f"travelled {dist[-1]:.0f} m only, wanted {until_distance} m"
@@ -842,10 +933,12 @@ CHECKS = {
     "traction": check_traction,
     "slips": check_slips,
     "slip_clears": check_slip_clears,
+    "security_light": check_security_light,
     "holds_still": check_holds_still,
     "starts": check_starts,
     "max_speed": check_max_speed,
     "brakes": check_brakes,
+    "train_brake_alone": check_train_brake_alone,
     "stops": check_stops,
     "stays_stopped": check_stays_stopped,
     "distance": check_distance,
@@ -1120,6 +1213,23 @@ def check_leaves_track(box, vehicle, cause=None, min_offset=None, max_offset=Non
     return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
 
 
+def check_derails_at(box, vehicle, point, max_distance):
+    """The vehicle derails (either derailment model) with its middle within max_distance metres (in the plan) of the
+    point [x, z] of the scenery: where along the track it ran off the rails, a closed derailer say."""
+    numbers = {name.lower(): number for number, name in box.vehicles.items()}
+    number = numbers.get(vehicle.lower())
+    if number is None:
+        return False, f"the black box has no vehicle {vehicle}"
+    derailed = next((d for d in box.derailments if d.vehicle == number and d.phase == 2), None)
+    if derailed is None:
+        return False, f"{vehicle} never derailed"
+    x, _, z = derailed.position
+    apart = math.hypot(x - point[0], z - point[1])
+    detail = (f"{vehicle} derailed at t={derailed.time:.1f}s at {abs(derailed.speed):.0f} km/h with its middle at "
+              f"({x:.1f}, {z:.1f}), {apart:.1f} m from ({point[0]}, {point[1]})")
+    return apart <= max_distance, detail + ("" if apart <= max_distance else f": over {max_distance} m")
+
+
 def check_consist_folds(box, vehicles, min_bend, min_folds=1, alternate=False, both_sides=False):
     """The vehicles of a train (names, front to back, comma separated) left the track (physics.derailment new) and came
     to rest folded up: at least `min_folds` of the bends between neighbours at rest (the angle between their headings,
@@ -1317,6 +1427,7 @@ def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0, exclude=None)
 # checks on the black box of the run rather than on the physicslog rows
 BLACKBOX_CHECKS = {
     "leaves_track": check_leaves_track,
+    "derails_at": check_derails_at,
     "consist_folds": check_consist_folds,
     "couples": check_couples,
     "parts": check_parts,
@@ -1333,7 +1444,8 @@ BLACKBOX_CHECKS = {
 def find_exe(explicit: str | None) -> Path:
     if explicit:
         return Path(explicit).resolve()
-    candidates = sorted(REPO.glob("cmake-build-*/bin/Release/eu07*.exe"), key=lambda p: p.stat().st_mtime)
+    # not eu07-package.exe, the tool built beside the game
+    candidates = sorted((p for p in REPO.glob("cmake-build-*/bin/Release/eu07*.exe") if p.name != "eu07-package.exe"), key=lambda p: p.stat().st_mtime)
     if not candidates:
         sys.exit("no eu07 executable found under cmake-build-*/bin/Release, pass --exe")
     return candidates[-1]
@@ -1446,7 +1558,9 @@ def exclusive_case(case: dict) -> bool:
 # ---------------------------------------------------------------- snapshot cases
 
 # how far the simulation continued from a snapshot may be from the one which ran on, by default; a case sets its own
-SNAPSHOT_TOLERANCES = {"position": 1.0, "speed": 1.0, "pipe": 0.1, "cylinder": 0.1}
+# the loaded run is to go on as the one which ran on did: what differs is something the snapshot doesn't keep. a metre let
+# the setting of the motor overload relay go missing unseen
+SNAPSHOT_TOLERANCES = {"position": 0.01, "speed": 0.01, "pipe": 0.001, "cylinder": 0.001}
 
 
 def check_snapshot_round_trip(first: Path, resaved: Path, allow: int = 0):
@@ -1601,7 +1715,9 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
     finally:
         # the case's own files go from the game dir also when the run is broken off (ctrl+c)
         timetable_path(game_dir, name).unlink(missing_ok=True)
+        script_path(game_dir, name).unlink(missing_ok=True)
         remove_vehicle_variants(case, game_dir, name)
+        remove_file_variants(case, game_dir, name)
     # a case that asked for no geometry cache (file.binary.terrain no) leaves none of an earlier run behind
     if any(line.split()[:2] == ["file.binary.terrain", "no"] for line in case.get("ini", [])):
         scenery_cache(game_dir, name).unlink(missing_ok=True)
@@ -1718,8 +1834,9 @@ def main() -> int:
                     help="with no cases named: run the ones marked slow too (they are skipped otherwise)")
     ap.add_argument("--no-assets", action="store_true",
                     help="run the simulator without models, textures and sounds (--test-no-assets): the models are "
-                         "read for the layout of their parts only and there is no terrain. With no cases named, "
-                         "the cases marked needs_models are skipped")
+                         "read for the layout of their parts only and there is no terrain. The cases marked "
+                         "needs_models are skipped, and the road vehicles are left out but for the cases which "
+                         "ask for them (test.roadtraffic yes in their ini)")
     args = ap.parse_args()
     if args.no_assets and args.watch:
         sys.exit("--no-assets is a switch of the test mode, it can't go with --watch")
@@ -1751,17 +1868,18 @@ def main() -> int:
         if slow:
             names = [n for n in names if n not in slow]
             print(f"skipped {len(slow)} slow case(s), run them by name or with --slow: {', '.join(slow)}")
+    results = {}
     # a case which needs what the simulator leaves out without the assets (the terrain under a derailed train, say)
-    # can't pass with --no-assets; it runs when named
-    if args.no_assets and not args.cases:
-        needing = [n for n in names if load_case(n).get("needs_models")]
-        if needing:
-            names = [n for n in names if n not in needing]
-            print(f"skipped {len(needing)} case(s) marked needs_models, which can't run with --no-assets: "
-                  f"{', '.join(needing)}")
+    # can't pass with --no-assets, named or not: it's skipped, and the summary tells why
+    if args.no_assets:
+        for n in names:
+            if reason := load_case(n).get("needs_models"):
+                results[n] = "SKIP"
+                NOTES[n] = f"needs the assets: {reason}"
+    listed = names
+    names = [n for n in names if n not in results]
 
     started = time.monotonic()
-    results = {}
     if args.jobs <= 1:
         def say(line, progress=False):
             print(line, flush=True)
@@ -1794,11 +1912,11 @@ def main() -> int:
                                   lambda line, progress=False: print(line, flush=True), args.seed, args.no_assets)
 
     print(f"\n=== summary ({time.monotonic() - started:.0f}s)")
-    for n in names:
+    for n in listed:
         wall = f"{WALL_TIMES[n]:5.0f}s" if n in WALL_TIMES else "     -"
         print(f"  {results[n]:5}  {wall}  {n}" + (f"  ({NOTES[n]})" if n in NOTES else ""))
     # a known failure keeps the suite green; one that stopped failing doesn't, so that its mark gets removed
-    return 0 if all(status in ("PASS", "XFAIL") for status in results.values()) else 1
+    return 0 if all(status in ("PASS", "XFAIL", "SKIP") for status in results.values()) else 1
 
 
 if __name__ == "__main__":

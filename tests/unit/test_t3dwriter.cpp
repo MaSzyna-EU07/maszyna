@@ -268,7 +268,7 @@ TEST_CASE("t3d writer: a light shines along -z of its transform")
 {
 	checkLightAxes({0.0, -1.0, 0.0});
 	// a lamp tilted 15 degrees off the pole, as the catalogues give it
-	checkLightAxes({0.0, -std::cos(0.2618), std::sin(0.2618)});
+	checkLightAxes({0.0, -std::cos(std::numbers::pi / 12.0), std::sin(std::numbers::pi / 12.0)});
 	checkLightAxes({1.0, 0.0, 0.0});
 }
 
@@ -277,7 +277,9 @@ TEST_CASE("t3d writer: a straight down light has the transform of the lamps mode
 	t3d::Model model;
 	model.Mesh(t3d::LightOnName);
 	model.Light({.name = "lamp.star", .parent = std::string{t3d::LightOnName}, .position = {0.0, 0.5, 0.0}});
-	auto const &transform{named(readModel(model.Text({0.0, 0.0, 0.0})), "lamp.star").transform};
+	// the submodels kept: a reference into the vector readModel() gives back would outlive it
+	auto const submodels{readModel(model.Text({0.0, 0.0, 0.0}))};
+	auto const &transform{named(submodels, "lamp.star").transform};
 	std::array<double, 16> const expected{1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.5, 1.0};
 	for (std::size_t i = 0; i < expected.size(); ++i)
 	{
@@ -522,4 +524,87 @@ TEST_CASE("t3d writer: a value that isn't finite is refused, naming its part, an
 	CHECK(std::distance(std::filesystem::directory_iterator{folder.root()}, std::filesystem::directory_iterator{}) == 1);
 	// a whole model writes as before
 	CHECK(poleWithLamp().Write(path, {0.0, 0.0, 0.0}));
+}
+
+TEST_CASE("t3d writer: a bent tube is closed at its bends, its pieces meeting in one ring")
+{
+	t3d::Model model;
+	auto &part{model.Mesh("arm")};
+	int constexpr segments{12};
+	double constexpr radius{0.025};
+	// up, round a right angle in three pieces, then out along x
+	std::vector<glm::dvec3> const axis{{0.0, 0.0, 0.0}, {0.0, 0.3, 0.0}, {0.05, 0.42, 0.0}, {0.17, 0.47, 0.0}, {0.5, 0.47, 0.0}};
+	t3d::Builder{part, 1.0}.Tube(axis, radius, segments, 1.0, false);
+	CHECK(model.Triangles() == 2 * segments * (axis.size() - 1));
+	// at each inner point the side of the piece before and of the one after end on the same points: no gap
+	for (std::size_t k = 1; k + 1 < axis.size(); ++k)
+	{
+		std::vector<glm::dvec3> joint; // "near" is a macro of windows.h
+		for (auto const &point : part.points)
+		{
+			if (glm::distance(point, axis[k]) < 2.0 * radius
+			    && std::ranges::none_of(joint, [&point](glm::dvec3 const &Other) { return glm::distance(Other, point) < 1e-9; }))
+				joint.push_back(point);
+		}
+		CHECK(joint.size() == static_cast<std::size_t>(segments));
+	}
+	// straight pieces keep the radius; every triangle faces the way its normals do
+	for (auto const &point : part.points)
+	{
+		if (point.y < 0.25)
+			CHECK(std::hypot(point.x, point.z) == doctest::Approx(radius).epsilon(1e-9));
+	}
+	for (std::size_t i = 0; i < part.points.size(); i += 3)
+	{
+		auto const face{glm::cross(part.points[i + 1] - part.points[i], part.points[i + 2] - part.points[i])};
+		CHECK(glm::dot(face, part.normals[i]) > 0.0);
+	}
+	t3d::Model closed;
+	t3d::Builder{closed.Mesh("arm"), 1.0}.Tube(axis, radius, segments, 1.0, true);
+	CHECK(closed.Triangles() == 2 * segments * (axis.size() - 1) + 2 * segments);
+}
+
+TEST_CASE("t3d writer: a model of the game is taken in under a placed part, a light may be under a part it brings")
+{
+	t3d::Model model;
+	auto &mount{model.Mesh("mount")};
+	// x along +z of the scenery, up along +y: in the axes of the models x is the scenery's z, z its height
+	mount.frame = t3d::Frame{glm::dvec3{1.0, 2.0, 3.0}, glm::dvec3{0.0, 0.0, 1.0}, glm::dvec3{0.0, 1.0, 0.0}};
+	CHECK_THROWS_AS(model.Light({.name = "early", .parent = "light_on01"}), std::invalid_argument);
+	model.Include({"elektryczne/l/oprawa.t3d", "mount", {"1", "01"}, {"light_on01"}});
+	model.Light({.name = "star", .parent = "light_on01"});
+	CHECK_THROWS_AS(model.Include({"x.t3d", "nowhere", {}, {}}), std::invalid_argument);
+	CHECK_THROWS_AS(model.Include({"x y.t3d", "mount", {}, {}}), std::invalid_argument);
+	CHECK_THROWS_AS(model.Include({"x.t3d", "mount", {"end"}, {}}), std::invalid_argument);
+	auto const text{model.Text(glm::dvec3{0.0})};
+	// the placed part is written though it holds no points: a model is under it
+	auto const placed{text.find("Name: mount")};
+	REQUIRE(placed != std::string::npos);
+	auto const transform{text.find("Transform:", placed)};
+	REQUIRE(transform != std::string::npos);
+	// its x is the scenery's z (the models' y), its y square to it, its z the height, at (-1, 3, 2)
+	CHECK(text.substr(transform, 140).find("Transform:\n 0.0000 1.0000 0.0000 0.0000\n -1.0000 0.0000 0.0000 0.0000\n 0.0000 0.0000 1.0000 0.0000\n -1.0000 3.0000 2.0000 1.0000\n") == 0);
+	auto const include{text.find("include elektryczne/l/oprawa.t3d mount 1 01 end")};
+	REQUIRE(include != std::string::npos);
+	CHECK(placed < include);
+	CHECK(include < text.find("Name: star"));
+	// points in a placed part are refused
+	mount.points.emplace_back(0.0, 0.0, 0.0);
+	CHECK_THROWS_AS((void)model.Text(glm::dvec3{0.0}), std::invalid_argument);
+}
+
+TEST_CASE("t3d writer: a light under a placed part is written in its frame")
+{
+	t3d::Model model;
+	auto &mount{model.Mesh("mount")};
+	t3d::Frame const frame{glm::dvec3{1.0, 2.0, 3.0}, glm::dvec3{0.0, 0.0, 1.0}, glm::dvec3{0.0, 1.0, 0.0}};
+	mount.frame = frame;
+	model.Include({"oprawa.t3d", "mount", {"1", "01"}, {"light_on01"}});
+	// half a metre along the mount and 10 cm below it, shining down, given in the axes of the scenery
+	model.Light({.name = "star", .parent = "light_on01", .position = glm::dvec3{1.0, 1.9, 3.5}, .direction = glm::dvec3{0.0, -1.0, 0.0}, .within = frame});
+	auto const text{model.Text(glm::dvec3{0.0})};
+	auto const transform{text.find("Transform:", text.find("Name: star"))};
+	REQUIRE(transform != std::string::npos);
+	// in the frame: x along it, z up; the light shines down its -z
+	CHECK(text.substr(transform, 140).find("Transform:\n 0.0000 -1.0000 0.0000 0.0000\n 1.0000 0.0000 0.0000 0.0000\n 0.0000 0.0000 1.0000 0.0000\n 0.5000 0.0000 -0.1000 1.0000\n") == 0);
 }

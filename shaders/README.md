@@ -48,6 +48,7 @@ source, compile the binaries again (or delete them): a binary older than its sou
   `mat_pbr_parallax.frag`, `mat_pbr_coat.frag`): `mat_pbr.glsl` declares what they share and says what each texture and
   parameter is, `mat_pbr_surface.glsl` is their fragment stage, the same file in `ogl46/` and `vk14/`. They define
   `PBR_SURFACE` (and `PBR_COAT`), which `light_common.glsl` lights as the texturing tools show the surface.
+  `mat_trackblend_pbr_parallax*.frag` (`trackblend_pbr.glsl`) draw it with the textures of the joined tracks blended in.
 * The constants of the game (bindings, sizes) are written in `ogl46/common.glsl` and `vk14/common.glsl` for the binaries; the
   game puts its own values before the sources and checks at the start that the files have the same ones (the shader
   validator in `ci_shadervalidator` checks them too).
@@ -56,7 +57,7 @@ source, compile the binaries again (or delete them): a binary older than its sou
 
 The shaders of `vk14/` are those of `ogl46/` made for the descriptor sets of the Vulkan renderer
 (`rendering/vulkan14/vulkan14bindings.h`), drawn with the same matrices and the same conventions as the OpenGL renderer
-(nothing is turned upside down but the picture shown in the window, `present.frag`).
+(nothing is turned upside down but the pictures shown in the windows, `present.frag` and `texturewindow.frag`).
 
 * A stage file includes `common.glsl` right after its stage define. The pipeline layout it is drawn with is picked by a
   define before that include: none for the passes of the scene, `LAYOUT_POST` for the post-processing (with `quad.vert`),

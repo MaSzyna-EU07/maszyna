@@ -548,7 +548,6 @@ TEST_CASE("layout turnout kinds G: the project file keeps the double switches, s
 	project::document written;
 	written.network = settled;
 	auto const text{project::write(written)};
-	CAPTURE(text);
 	auto const read{project::read(text)};
 	CAPTURE(read.error);
 	REQUIRE(read.project.has_value());

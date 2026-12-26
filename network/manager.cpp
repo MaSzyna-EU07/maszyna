@@ -57,7 +57,7 @@ void network::server_manager::create_server(const std::string &backend, const st
 
 network::manager::manager() = default;
 
-void network::manager::update()
+void network::manager::update() const
 {
 	for (auto const &[backendname, backendinstance] : backend_list())
 		backendinstance->update();
@@ -83,4 +83,3 @@ void network::manager::connect(const std::string &backend, const std::string &co
 	client = it->second->create_client(conf);
 }
 
-//std::unordered_map<std::string, std::shared_ptr<network::backend_manager>> network::backend_list;

@@ -1,6 +1,6 @@
-# The photo in the toolbar of the tracks: its button and ~ turn it on and off for the scenery, as the user's choice, and the terrain
-# made of the model around the camera doesn't turn it on again behind the user (~ turned it off before without it counting as a choice,
-# and the terrain turned it on again). ~ is in the shortcuts (F1). In Warsaw: the photo of one tile, the terrain of the model around
+# The photo in the toolbar of the tracks: its button and ` turn it on and off for the scenery, as the user's choice, and the terrain
+# made of the model around the camera doesn't turn it on again behind the user (` turned it off before without it counting as a choice,
+# and the terrain turned it on again). ` is in the shortcuts (F1). In Warsaw: the photo of one tile, the terrain of the model around
 wait 5
 tap f3
 wait 2
@@ -14,10 +14,10 @@ expect photo chosen 1
 nmtmake around 100
 wait 10
 expect photo on 0
-toolbar ~
+toolbar `
 wait 2
 expect photo on 1
-toolbar ~
+toolbar `
 wait 2
 expect photo on 0
 tap f1

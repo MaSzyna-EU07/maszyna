@@ -25,7 +25,10 @@ enum class direction { none, up, down, left, right };
 
 // the direction the value of the drag: key gives, nothing for a value it doesn't know
 inline std::optional<direction> parse(std::string_view const Value) {
-	using enum direction;
+	using direction::up;
+	using direction::down;
+	using direction::left;
+	using direction::right;
 	if (Value == "yes" || Value == "true" || Value == "1" || Value == "up") {
 		return up;
 	}
@@ -39,7 +42,7 @@ inline std::optional<direction> parse(std::string_view const Value) {
 		return right;
 	}
 	if (Value == "no" || Value == "false" || Value == "0" || Value == "none") {
-		return none;
+		return direction::none;
 	}
 	return std::nullopt;
 }
@@ -60,7 +63,10 @@ inline double along(direction const Drag, double const Dx, double const Dy, doub
 	if (Size <= 0.0) {
 		return 0.0;
 	}
-	using enum direction;
+	using direction::up;
+	using direction::down;
+	using direction::left;
+	using direction::right;
 	switch (Drag) {
 	case up:
 		return -Dy / Size;

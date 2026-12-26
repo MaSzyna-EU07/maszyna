@@ -1,16 +1,21 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <span>
+
 #include "object.h"
 #include "bindable.h"
+#include "utilities/bytes.h"
 
 namespace gl
 {
     class buffer : public object
     {
-		thread_local static GLuint binding_points[13];
+		thread_local static std::array<GLuint, 13> binding_points;
 
     public:
-        enum targets
+        enum class targets
         {
             ARRAY_BUFFER = 0,
             ATOMIC_COUNTER_BUFFER,
@@ -39,8 +44,19 @@ namespace gl
         static void unbind(targets target);
 		static void unbind();
 
-        void allocate(targets target, GLsizeiptr size, GLenum hint);
-	    void upload(targets target, const void *data, int offset, GLsizeiptr size);
-	    void download(targets target, void *data, int offset, GLsizeiptr size);
+        void allocate(targets target, GLsizeiptr size, GLenum hint) const;
+        // size: in bytes
+        template <typename T> void upload(targets target, const T *data, int offset, GLsizeiptr size) const
+        {
+            upload_bytes(target, bytes_of(data, static_cast<std::size_t>(size)), offset);
+        }
+        template <typename T> void download(targets target, T *data, int offset, GLsizeiptr size) const
+        {
+            download_bytes(target, writable_bytes_of(data, static_cast<std::size_t>(size)), offset);
+        }
+
+    private:
+        void upload_bytes(targets target, std::span<std::byte const> data, int offset) const;
+        void download_bytes(targets target, std::span<std::byte> data, int offset) const;
     };
 }

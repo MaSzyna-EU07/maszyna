@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -58,7 +59,7 @@ bool windscreen_water::init(VkDevice const Device, pipeline_library &Pipelines, 
 	m_raincellsfull = m_raincells->create(Memory, static_cast<VkDeviceSize>(gl::RAIN_CELLS_COUNT * 16), storage_usage, memory_kind::device, "rain cells");
 	if (false == m_raincellsfull)
 	{
-		ErrorLog("rain cells: no storage of " + std::to_string(gl::RAIN_CELLS_COUNT * 16 / (1024 * 1024)) + " MiB, the glasses with rain stay dry");
+		ErrorLog(std::format("rain cells: no storage of {} MiB, the glasses with rain stay dry", gl::RAIN_CELLS_COUNT * 16 / (1024 * 1024)));
 		m_raincells = std::make_shared<buffer>();
 		if (false == m_raincells->create(Memory, 65536, storage_usage, memory_kind::device, "rain cells"))
 		{
@@ -71,7 +72,7 @@ bool windscreen_water::init(VkDevice const Device, pipeline_library &Pipelines, 
 	if (false == m_full)
 	{
 		// the pass sets need a buffer to hold: a small one, which no glass reads (none gets a slot)
-		ErrorLog("windscreen water: no storage of " + std::to_string(gl::WATER_STORAGE_SIZE / (1024 * 1024)) + " MiB, the windscreens make their water up");
+		ErrorLog(std::format("windscreen water: no storage of {} MiB, the windscreens make their water up", gl::WATER_STORAGE_SIZE / (1024 * 1024)));
 		m_storage = std::make_shared<buffer>();
 		if (false == m_storage->create(Memory, 65536, storage_usage, memory_kind::device, "windscreen water"))
 		{
@@ -110,31 +111,38 @@ bool windscreen_water::gpu_init()
 	{
 		return false;
 	}
+	std::array<char const *, pass::count> const names{"water_trail.comp", "water_spawn.comp", "water_move.comp", "water_clear.comp", "water_grid.comp",
+	                                                  "water_merge.comp", "water_gather.comp", "water_settle.comp", "water_bake.comp", "water_snow.comp",
+	                                                  "water_snowlayer.comp"};
+	// makes the kernel of a pass, under the guard against the driver crashing on it (the compiler of the NVIDIA driver 610.88 did on
+	// water_snowlayer.comp): the glasses then go without the snow, or without the simulation. false when it's one of the snow and
+	// can't be made: those are optional, without them the glasses of the snow stay clear and the rain works on. the others throw then
+	auto const makekernel = [this, &names](std::size_t const Pass) {
+		try
+		{
+			if (false == m_kernels[Pass].create(m_device, *m_pipelines, m_shaders->get(names[Pass]), m_passlayout, {}, names[Pass], PipelineGuard::driverCrash))
+			{
+				throw gfx::shader_exception(std::string("no compute pipeline of ") + names[Pass]);
+			}
+			return true;
+		}
+		catch (gfx::shader_exception const &e)
+		{
+			if (Pass < pass::snow)
+			{
+				throw;
+			}
+			ErrorLog("windscreen water: can't use " + std::string(names[Pass]) + ", the glasses of the snow stay clear: " + std::string(e.what()));
+			m_snowkernels = false;
+			return false;
+		}
+	};
 	try
 	{
-		std::array<char const *, pass::count> const names{"water_trail.comp", "water_spawn.comp", "water_move.comp", "water_clear.comp", "water_grid.comp",
-		                                                  "water_merge.comp", "water_gather.comp", "water_settle.comp", "water_bake.comp", "water_snow.comp",
-		                                                  "water_snowlayer.comp"};
 		for (std::size_t i = 0; i < names.size(); ++i)
 		{
-			try
+			if (false == makekernel(i))
 			{
-				// under the guard against the driver crashing on a kernel (the compiler of the NVIDIA driver 610.88 did on
-				// water_snowlayer.comp): the glasses then go without the snow, or without the simulation
-				if (false == m_kernels[i].create(m_device, *m_pipelines, m_shaders->get(names[i]), m_passlayout, {}, names[i], PipelineGuard::driverCrash))
-				{
-					throw gfx::shader_exception(std::string("no compute pipeline of ") + names[i]);
-				}
-			}
-			catch (gfx::shader_exception const &e)
-			{
-				if (i < pass::snow)
-				{
-					throw;
-				}
-				// the passes of the snow are optional: without them the glasses of the snow stay clear, the rain works on
-				ErrorLog("windscreen water: can't use " + std::string(names[i]) + ", the glasses of the snow stay clear: " + std::string(e.what()));
-				m_snowkernels = false;
 				break;
 			}
 		}
@@ -207,7 +215,7 @@ void windscreen_water::gpu_setup(std::size_t const Slot, std::vector<glm::vec4> 
 	copy.pRegions = &region;
 	commands->copy_buffer2(&copy);
 	compute_barrier(commands);
-	m_deletions->push(m_uploads->current_value(), [staging]() {});
+	m_deletions->push(m_uploads->current_value(), [staging]() { /* destroyed with the capture once the frames in flight are done */ });
 }
 
 void windscreen_water::update_rain_cells(float const Time, float const Rain)

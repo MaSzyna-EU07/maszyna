@@ -6,6 +6,7 @@ layout(location = 4) in vec4 f_clip_pos;
 layout(location = 5) in vec4 f_clip_future_pos;
 
 #include "common.glsl"
+#include "lod_fade.glsl"
 
 #pragma param(color, 0, 0, 4, diffuse)
 #pragma param(diffuse, 1, 0, 1, diffuse)
@@ -27,6 +28,7 @@ layout(location = 1) out vec4 out_motion;
 
 void main()
 {
+	lod_fade_test();
 	// no texture: the diffuse colour alone makes the albedo, apply_lights() applies it to the white base
 	vec4 tex_color = vec4(1.0, 1.0, 1.0, param[0].a);
 

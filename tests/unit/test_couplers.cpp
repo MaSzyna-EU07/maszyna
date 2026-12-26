@@ -627,11 +627,11 @@ TEST_CASE("couplers: locomotives of the same traction and the cars keep their co
 		    {"sm03_v1/sm03", "wmb10_v1/wmb10"},
 		    {"sm03_v1/sm03", "st44_v2/m62-1151"},
 		    {"en57_v1/5bgb", "en57_v1/6bai"}};
-		for (auto const &paths : pairs) {
-			CAPTURE(paths.first);
-			CAPTURE(paths.second);
-			auto first{vehicle{definition::fiz(paths.first), 0.0, "first"}};
-			auto second{vehicle{definition::fiz(paths.second), 0.0, "second"}};
+		for (auto const &[firstPath, secondPath] : pairs) {
+			CAPTURE(firstPath);
+			CAPTURE(secondPath);
+			auto first{vehicle{definition::fiz(firstPath), 0.0, "first"}};
+			auto second{vehicle{definition::fiz(secondPath), 0.0, "second"}};
 			CHECK(scenario_couple(first, second) == scenario_coupling);
 		}
 	}

@@ -1,6 +1,7 @@
 # Editing on the model (E4a): a track of a line of the model changed by another tool (its speed in the inspector) is a change by hand:
 # a command laying the line anew asks first, in a window naming the line. Kept, nothing changes; overwritten, the line is laid anew and
 # isn't taken for changed by hand any more. A change by hand saved is found in the files after the scenery is opened again
+#> binary
 wait 5
 modelediting 1
 layclicks 0 600 800 -300 800 100 1100 400

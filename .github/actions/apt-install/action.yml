@@ -2,15 +2,15 @@
 #
 # The Ubuntu mirror of the hosted runners has been slow: about 150 kB/s, with stalls of 30 s on single files,
 # so 130 small packages took over 13 minutes to download. The .deb files of the last install are kept in the
-# cache, under a key of the runner image and the package list:
-# - the same image and list (the usual case): the cached files are installed as they are, without the mirror
-#   and without `apt-get update`; should that fail, the next way is taken
-# - otherwise: `apt-get update`, then `apt-get install`, which takes the cached files of the same version
-#   (checked against the index) and downloads the rest; the files of this install are cached for the next run
+# cache, under a key of the runner image and the package list. Each run does `apt-get update`, checks every
+# cached file against the package index (signed by Ubuntu) and deletes those it doesn't list with that SHA-256,
+# then `apt-get install` takes the cached files and downloads the rest. A cached file is never installed
+# unchecked: a cache entry is only as trustworthy as the least trusted run that can save to its scope, and these
+# packages are installed as root in the builds of the releases.
 #
 # A cache entry can't be overwritten, so each one is saved under the key with the run appended, and the newest
-# entry of a key is restored by its prefix. Cached files that failed to install are then replaced by the next
-# save rather than restored again on every run of that image.
+# entry of a key is restored by its prefix. An entry is saved unless the restored one of the same image and list
+# already held exactly the files of this install.
 #
 # Caches of a pull request are seen only by that pull request; the pushes to staging and master (Build binaries)
 # fill the ones every pull request starts from.
@@ -94,28 +94,30 @@ runs:
           done
         }
 
-        done=false
-        fix=()
-        if [ "$EXACT_HIT" = true ] && compgen -G "$archives/*.deb" > /dev/null; then
-          echo "::group::Install the $(ls "$archives"/*.deb | wc -l) cached packages"
-          if "${apt[@]}" install "$archives"/*.deb && all_installed; then
-            done=true
-            echo "from-cache=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::The cached packages didn't install; installing from the mirror"
-            fix=(--fix-broken)
-          fi
-          echo "::endgroup::"
-        fi
+        cached_files() {
+          find "$archives" -maxdepth 1 -name '*.deb' -printf '%f\n' | sort
+        }
+        restored="$(cached_files)"
 
-        if [ "$done" != true ]; then
-          sudo apt-get update
-          "${apt[@]}" "${fix[@]}" install "${packages[@]}"
-          all_installed
-        fi
+        # a cached file is used only if the signed index lists it, by package, version and SHA-256; anything
+        # else is deleted, and apt downloads that package again
+        sudo apt-get update
+        for deb in "$archives"/*.deb; do
+          [ -e "$deb" ] || continue
+          if id="$(dpkg-deb --show --showformat='${Package}=${Version}' "$deb" 2> /dev/null)" \
+            && sha="$(sha256sum < "$deb" | cut -d' ' -f1)" \
+            && apt-cache show "$id" 2> /dev/null | grep -xF "SHA256: $sha" > /dev/null; then
+            continue
+          fi
+          echo "::warning::Cached file $(basename "$deb") isn't in the package index, deleted"
+          rm -f "$deb"
+        done
+
+        "${apt[@]}" install "${packages[@]}"
+        all_installed
 
         # only the files of the packages now installed are kept, in the version installed: the cached files then
-        # are exactly this install, and the next run on this image can install them as they are
+        # are exactly this install, and the next run on this image checks and takes them
         sudo rm -rf "$archives/partial" "$archives/lock"
         sudo chown -R "$(id -u):$(id -g)" "$archives"
         installed="$(dpkg-query -W -f '${db:Status-Abbrev}|${Package}|${Version}|${Architecture}\n' \
@@ -126,9 +128,12 @@ runs:
           grep -qxF -- "$id" <<< "$installed" || rm -f "$deb"
         done
         echo "Cached packages: $(find "$archives" -maxdepth 1 -name '*.deb' | wc -l), $(du -sh "$archives" | cut -f1)"
+        if [ "$EXACT_HIT" = true ] && [ -n "$restored" ] && [ "$(cached_files)" = "$restored" ]; then
+          echo "from-cache=true" >> "$GITHUB_OUTPUT"
+        fi
 
-    # saved unless the cached files of this image and list installed as they are: after a miss, and after cached
-    # files that failed to install and were replaced from the mirror
+    # saved unless the entry of this image and list held exactly the files of this install: after a miss, and
+    # after cached files that were deleted or replaced from the mirror
     - name: Save the downloaded packages
       if: steps.install.outputs.from-cache != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

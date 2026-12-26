@@ -9,7 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include <functional>
+#include "utilities/functionref.h"
+
 #include <string>
 #include <utility>
 #include <vector>
@@ -89,9 +90,12 @@ struct context
 	// elevations which the grade line has to keep (chainage, elevation)
 	std::vector<std::pair<double, double>> fixed;
 	// adjoining track at the ends; grades rise along the route
-	double start_elevation{0.0}, end_elevation{0.0};
-	double start_grade{0.0}, end_grade{0.0};
-	bool start_joined{false}, end_joined{false};
+	double start_elevation{0.0};
+	double end_elevation{0.0};
+	double start_grade{0.0};
+	double end_grade{0.0};
+	bool start_joined{false};
+	bool end_joined{false};
 };
 
 // locks the joined ends, places the joint points and sets the automatic radii
@@ -186,7 +190,7 @@ std::vector<double> breaks(line const &Line);
 // within Tolerance with the heights and the grades of its ends
 std::vector<double> fewest_breaks(line const &Line, std::vector<double> Joints, double const Tolerance);
 // the same of any breaks, the paths following Elevation, the grade of Grade at their ends, the one inward at a break
-std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, std::function<double(double)> const &Elevation, std::function<double(double)> const &Grade);
+std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, function_ref<double(double)> Elevation, function_ref<double(double)> Grade);
 
 std::string format_chainage(double const Chainage);
 

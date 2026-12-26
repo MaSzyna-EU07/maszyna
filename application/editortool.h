@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 class TTrack;
 class editor_nmt;
+struct TrackPointChanges; // application/editormodeatp.h
 
 enum class editor_selftest_result
 {
@@ -37,7 +38,7 @@ enum class editor_selftest_result
 // trace: a line traced on the photo laid; trace_points: three points clicked along the track on the photo
 enum class editor_first_step { tracks, lay, laid, wheel, join, turnout, undo, save, drive, look, top, select, shape, profile, profile_point, profile_apply, terrain, nmt, plan, plan_band, plan_apply, signal, posts, bend, trace, gizmo, vector, template_open, template_clicked, ride, trace_points, count };
 
-enum class editor_track_tab { straights, route, path, turnout, profile, speed, joints, infra, lay, lineside, turntable, parallel, signals, station, station_signals, line_block, kilometrage, catenary, norms };
+enum class editor_track_tab { straights, route, path, turnout, profile, speed, joints, infra, lay, lineside, turntable, parallel, signals, station, station_signals, line_block, kilometrage, catenary, atp, norms };
 
 struct track_hover
 {
@@ -63,7 +64,7 @@ struct template_item
 	bool described{false};
 	std::string track;
 	glm::dvec2 tilt{0.0}; // rot.x and rot.z of a described template, degrees
-	std::map<std::string, std::string> values;
+	std::map<std::string, std::string, std::less<>> values;
 };
 struct standing_template
 {
@@ -148,9 +149,9 @@ struct nmt_place
 	bool shapes{true}; // not a bridge nor a tunnel
 };
 
-inline std::map<std::string, std::string> selftest_values(std::istringstream &Words)
+inline std::map<std::string, std::string, std::less<>> selftest_values(std::istringstream &Words)
 {
-	std::map<std::string, std::string> values;
+	std::map<std::string, std::string, std::less<>> values;
 	std::string pair;
 	while (Words >> pair)
 	{
@@ -195,6 +196,8 @@ class editor_history
 	virtual void push_track_snapshot(std::vector<std::pair<TTrack *, editor_track::state>> States, std::vector<TTrack *> Created = {}, std::vector<TTrack *> Removed = {}) = 0;
 	// the changes of the kilometrage made since the last step: one step of the history
 	virtual void push_kilometrage_snapshot() = 0;
+	// the points of the train protection changed: one step of the history
+	virtual void push_trackpoint_snapshot(TrackPointChanges Changes) = 0;
 
   protected:
 	~editor_history() = default;
@@ -293,10 +296,10 @@ class editor_tool
 {
   public:
 	virtual ~editor_tool() = default;
-	virtual void update() {}
-	virtual void draw_overlay() const {}
-	virtual void render_options() {}
-	virtual void render_windows() {}
-	virtual void forget(scene::basic_node const *Node) {}
+	virtual void update() { /* nothing by default: a tool overrides it */ }
+	virtual void draw_overlay() const { /* nothing by default: a tool overrides it */ }
+	virtual void render_options() { /* nothing by default: a tool overrides it */ }
+	virtual void render_windows() { /* nothing by default: a tool overrides it */ }
+	virtual void forget(scene::basic_node const *Node) { /* nothing by default: a tool overrides it */ }
 	virtual editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) { return editor_selftest_result::unhandled; }
 };

@@ -23,7 +23,7 @@ static double const pStopnia = 0.28;
 
 double d2A( double const d )
 {
-    return d * d * 0.7854 / 1000.0;
+    return d * d * std::numbers::pi / 4000.0;
 }
 
 // ------ RURA ------
@@ -415,11 +415,11 @@ void TNESt3::CheckState(double const BCP, double & /*dV1*/) // glowny przyrzad r
 
     // sprawdzanie stanu
     if (double const cel{ CelBCP( CVP, VVP ) }; BCP < cel - 0.01 * BVM && Przys_blok)
-        BrakeStatus |= b_on | b_hld; // hamowanie stopniowe;
+        BrakeStatus |= b_on | b_hld; // hamowanie stopniowe
     else if (BCP - 0.1 > cel + 0.01 * BVM)
         BrakeStatus &= ~( b_on | b_hld ); // release
     else if (BCP > cel)
-        BrakeStatus &= ~b_on; // zatrzymanie napelaniania;
+        BrakeStatus &= ~b_on; // zatrzymanie napelaniania
     else if (BCP - 0.1 < cel && BCP > 0.25) // zatrzymanie luzowania
         BrakeStatus |= b_hld;
 
@@ -489,10 +489,7 @@ double TNESt3::BVs(double const BCP) const // napelniacz pomocniczego
 
 void TNESt3::PLC(double const mass)
 {
-    LoadC = 1.0 +
-        ( mass < LoadM ?
-            (TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1.0 :
-            0.0 );
+    LoadC = BrakeLoadCoefficient( mass, TareM, LoadM, TareBP, MaxBP );
 }
 
 void TNESt3::ForceEmptiness()

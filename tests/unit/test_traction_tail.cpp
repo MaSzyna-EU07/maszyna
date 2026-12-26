@@ -67,3 +67,19 @@ TEST_CASE("traction tail: a span without the entries is written as before") {
 	// the tension of the messenger alone keeps the 0 of the contact wires (as in the type)
 	CHECK(write(read("tension 1200 0 endtraction")) == "tension 1200 0 ");
 }
+
+TEST_CASE("traction tail: noy without start or end stops at endtraction") {
+	// hand edited: "noy" with nothing after it but the end of the node; the next node must stay unread
+	cParser parser("noy endtraction node -1 0 next", cParser::buffer_TEXT);
+	traction_tail tail;
+	read_traction_tail(parser, glm::dvec3{0.0}, tail);
+	CHECK_FALSE(tail.no_y[0]);
+	CHECK_FALSE(tail.no_y[1]);
+	CHECK(parser.getToken<std::string>() == "node");
+}
+
+TEST_CASE("traction tail: noy start and noy end are read") {
+	auto const loaded{read("noy start noy end endtraction")};
+	CHECK(loaded.no_y[0]);
+	CHECK(loaded.no_y[1]);
+}

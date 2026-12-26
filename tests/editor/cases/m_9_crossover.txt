@@ -1,6 +1,7 @@
 # Editing on the model (E4b): a crossover dragged between two lines of the model running alongside is the solver's: two turnouts and
 # the line between their diverging tracks, one step. Between lines too close for the type (4 m apart) it's refused with the solver's proposal, nothing
 # changed. The empty ground east of k0..k3 (x 800..1300)
+#> binary
 wait 5
 modelediting 1
 layclicks 0 600 800 -300 800 100

@@ -298,14 +298,14 @@ beam_model const *timber_model( TTrack const &Track, std::vector<beam> const &Be
         if( beam.plain || beam.panel == nullptr ) {
             continue;
         }
-        auto found { std::find_if( panels.begin(), panels.end(), [&]( auto const &Panel ) { return Panel.first == beam.panel; } ) };
+        auto found { std::ranges::find_if( panels, [&]( auto const &Panel ) { return Panel.first == beam.panel; } ) };
         if( found == panels.end() ) {
             panels.emplace_back( beam.panel, 0 );
             found = std::prev( panels.end() );
         }
         ++found->second;
     }
-    auto const most { std::max_element( panels.begin(), panels.end(), []( auto const &Left, auto const &Right ) { return Left.second < Right.second; } ) };
+    auto const most { std::ranges::max_element( panels, []( auto const &Left, auto const &Right ) { return Left.second < Right.second; } ) };
     return ( most != panels.end() ? timber_model( *most->first ) : timber_model( Track ) );
 }
 

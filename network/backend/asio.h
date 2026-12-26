@@ -1,3 +1,5 @@
+#pragma once
+
 #ifdef DBG_NEW
 #undef new
 #endif
@@ -12,7 +14,9 @@ namespace network::tcp
     const uint32_t NETWORK_MAGIC = 0x37305545;
 	const uint32_t MAX_MSG_SIZE = 100000;
 
-	class connection : public network::connection
+	// the reads and the writes on the way keep the connection alive (shared_from_this()): its handler, which holds it as well,
+	// is let go of once the reading stops, so a connection dropped is closed and freed
+	class connection : public network::connection, public std::enable_shared_from_this<connection>
 	{
 		friend class server;
 		friend class client;
@@ -23,6 +27,8 @@ namespace network::tcp
 
 		void connected() override;
 		void disconnect() override;
+		// drops the connection and lets go of its handler: nothing more is read
+		void stop_reading();
 		void send_messages(const std::vector<std::shared_ptr<message> > &messages) override;
 		void send_message(const message &msg) override;
 

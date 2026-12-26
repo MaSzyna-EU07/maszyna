@@ -17,18 +17,20 @@ http://mozilla.org/MPL/2.0/.
 // loaded, and made anew each time that chunk is loaded again; in any other scenery all spans are made once the scenery is
 // loaded.
 
-#include "scene/scenenode.h"
 #include "utilities/Names.h"
 #include "world/Road.h"
+#include "world/powerline_entry.h"
 #include "world/powerline_line.h"
+#include "world/worldimport.h"
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
 class cParser;
 
-class powerline_node : public scene::basic_node
+class powerline_node : public powerline_entry
 {
   public:
 	explicit powerline_node(scene::node_data const &Nodedata);
@@ -47,11 +49,6 @@ class powerline_node : public scene::basic_node
 	void Hide();
 	// to be called now and then: makes the spans over the chunks of the heightmap terrain loaded since the last call
 	void Update(double Temperature);
-	std::size_t SpansShown() const;
-	// the text of the entry, the points given from Offset: what a scenery file holding it in an origin block takes
-	std::string TextAt(glm::dvec3 const &Offset) const;
-
-	bool editorRemoved{false}; // removed in the editor; kept around so the removal can be undone
 
   private:
 	struct SpanState
@@ -67,9 +64,15 @@ class powerline_node : public scene::basic_node
 	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
+	// the line as it hangs: each point naming a pole on the fixing of that pole nearest to it
+	powerline::LineDefinition hungLine() const;
+
 	powerline::LineDefinition entry;
+	powerline::LineDefinition hung; // the line as it's drawn (hungLine()); the entry is what's saved, as it was read
 	std::vector<SpanState> spans;
-	mutable glm::dvec3 exportOffset{0.0}; // given to export_as_text_() by TextAt()
+	// world.planet: the placement the line was read with. its points stay in the axes of the scenery, where the poles and the terrain are,
+	// and the tubes made of them go into the world through it; none on the plane
+	std::optional<world_geometry::scenery_placement> placement;
 };
 
 class powerline_table : public basic_table<powerline_node>

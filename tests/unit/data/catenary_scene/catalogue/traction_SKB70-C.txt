@@ -1,0 +1,14 @@
+{
+traction_code: 5
+symbol: SKB70-C
+contact_wire_num: 1
+contact_wire: Djp100
+contact_tension: 953
+catenary_wire_num: 1
+catenary_wire: LB70
+catenary_wire_metal: bronze
+catenary_tension: 1165
+hanger_table: 5
+hanger_mass: 0.3
+height: 1.30
+}

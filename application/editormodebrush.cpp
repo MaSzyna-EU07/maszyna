@@ -72,7 +72,7 @@ TAnimModel *editor_mode::place_brush_model(glm::dvec3 const &At, float const Sca
 		return nullptr;
 	auto const look{scatter::pick(ui()->brush().look, m_brush_random)};
 	m_editor.rotate(model, look.angles, 0.0f);
-	model->Scale(model->Scale() * look.scale * Scale);
+	scene::basic_editor::scale(model, model->Scale() * look.scale * Scale);
 	add_to_hierarchy(model);
 	return model;
 }

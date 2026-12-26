@@ -22,7 +22,11 @@ namespace track_blend {
 
 namespace {
 
-blending const *current { nullptr };
+blending const *&current() {
+
+    static blending const *weighed_now { nullptr };
+    return weighed_now;
+}
 
 int end_count( TTrack const &Track ) {
 
@@ -73,7 +77,10 @@ TTrack *neighbour( TTrack const &Track, int const End ) {
             default: { return nullptr; }
         }
     }
-    return ( End == 0 ? Track.trPrev : ( End == 1 ? Track.trNext : nullptr ) );
+    if( End == 0 ) {
+        return Track.trPrev;
+    }
+    return ( End == 1 ? Track.trNext : nullptr );
 }
 
 // the end of the track the other one is joined at, the nearest to the point of those joined to it; -1 where it isn't joined
@@ -88,8 +95,7 @@ int end_toward( TTrack const &Track, TTrack const *Other, glm::dvec3 const &Poin
             joined = joined || Track.SwitchExtension->pPrevs[ 1 ] == Other;
         }
         glm::dvec3 point;
-        glm::dvec3 inward;
-        if( false == joined || false == end_frame( Track, end, point, inward ) ) {
+        if( glm::dvec3 inward; false == joined || false == end_frame( Track, end, point, inward ) ) {
             continue;
         }
         auto const distance { glm::length( point - Point ) };
@@ -158,8 +164,7 @@ bool blends( TTrack const &Track, kind const Kind, int const End, TTrack const *
     }
     auto const *other { neighbour( Track, End ) };
     glm::dvec3 point;
-    glm::dvec3 inward;
-    if( other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
+    if( glm::dvec3 inward; other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
         return false;
     }
     auto const otherend { end_toward( *other, &Track, point ) };
@@ -185,24 +190,7 @@ bool blends( TTrack const &Track, kind const Kind, int const End, TTrack const *
 
 } // namespace
 
-void blending::weigh( gfx::vertex_array const &Vertices, gfx::userdata_array &Userdata ) const {
-
-    Userdata.resize( Vertices.size(), gfx::vertex_userdata { glm::vec4 { 0.f } } );
-    for( std::size_t index = 0; index < Vertices.size(); ++index ) {
-        glm::dvec3 const position { Vertices[ index ].position };
-        auto &data { Userdata[ index ].data };
-        for( int end = 0; end < 3; ++end ) {
-            auto const &blend { ends[ end ] };
-            auto value { none_mark };
-            if( blend.active ) {
-                // measured along the line of the end, so both tracks give the vertices of their joint the same distance
-                auto const fraction { static_cast<float>( glm::dot( position - blend.point, blend.inward ) / blend.length ) };
-                value = ( blend.peak < 1.f ? fraction : single_mark - fraction );
-            }
-            data[ 1 + end ] = value;
-        }
-    }
-}
+// blending::weigh() is in TrackBlendWeigh.cpp, engine-free, so the unit tests reach it
 
 blending setup( TTrack const &Track, kind const Kind ) {
 
@@ -239,20 +227,37 @@ blending setup( TTrack const &Track, kind const Kind ) {
     return result;
 }
 
-weighing::weighing( blending const *Blending ) :
-    m_previous { current } {
+joined_ballast ballast_at( TTrack const &Track, int const End ) {
 
-    current = ( Blending != nullptr && Blending->any() ? Blending : nullptr );
+    if( End >= end_count( Track ) || material_of( Track, kind::ballast, End ) == null_handle ) {
+        return {};
+    }
+    auto *const other { neighbour( Track, End ) };
+    glm::dvec3 point;
+    if( glm::dvec3 inward; other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
+        return {};
+    }
+    auto const otherend { end_toward( *other, &Track, point ) };
+    if( otherend < 0 || material_of( *other, kind::ballast, otherend ) == null_handle ) {
+        return {};
+    }
+    return { other, otherend };
+}
+
+weighing::weighing( blending const *Blending ) :
+    m_previous { current() } {
+
+    current() = ( Blending != nullptr && Blending->any() ? Blending : nullptr );
 }
 
 weighing::~weighing() {
 
-    current = m_previous;
+    current() = m_previous;
 }
 
 blending const *weighed() {
 
-    return current;
+    return current();
 }
 
 } // namespace track_blend

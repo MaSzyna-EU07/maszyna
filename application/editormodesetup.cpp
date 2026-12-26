@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 // The assumptions of the project ("Co rysujesz?", editor-project-setup.md): what the user draws, asked for by a card of the inspector of
 // the tracks in a scenery with none, or by the last step of the wizard of a new scenery, and changed later in a window of their own. Kept
-// with the map, in its project file where it has one, else in the scenery as //$j setup ...; the defaults of the tools from then on. A
+// with the model of the tracks, in the file of the world source they are in, or in a scenery of text as //$j setup ...; the defaults of the tools from then on. A
 // change of them checks the lines laid before against them, the report in the window of the norms; nothing laid is changed by it
 
 #include "stdafx.h"
@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorFormat.hpp"
 #include "editor/project/projectFile.hpp"
 #include "editor/project/projectSession.hpp"
+#include "scene/layerstore.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -34,17 +35,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
+#include <map>
 #include <sstream>
 
 namespace
 {
-
-std::filesystem::path project_file_of_map()
-{
-	auto const map{scene::Layers.layer(scene::layer_handle{1}).name};
-	return project::path_of(std::filesystem::path{paths::scenery} / map);
-}
 
 bool any_track()
 {
@@ -74,11 +69,12 @@ void editor_mode::setup_read()
 {
 	m_setup_read = true;
 	std::optional<project_setup::setup> found;
-	// the project file of the map first, then the scenery
-	std::error_code error;
-	if (auto const file{project_file_of_map()}; std::filesystem::exists(file, error))
-		if (auto const loaded{project::load(file)}; loaded.project.has_value() && false == loaded.project->setup.empty())
-			found = project_setup::read(std::string_view{loaded.project->setup});
+	scene::Layers.before_store = [this](std::map<scene::basic_node const *, scene::layer_handle> const &Written) { return model_before_store(Written); };
+	// the model kept with the tracks first, then the scenery
+	if (auto const *store{scene::Layers.Store()}; store != nullptr)
+		if (auto const kept{store->Model()}; false == kept.empty())
+			if (auto const read{project::read(kept)}; read.project.has_value())
+				found = read.project->setup;
 	auto const marked{scene::Layers.marked(scene::layer_handle{1}, "//$j")};
 	m_setup_marked = false == marked.empty();
 	if (false == found.has_value())
@@ -146,43 +142,18 @@ void editor_mode::setup_store()
 {
 	if (false == m_setup.has_value() || false == m_setup_changed || scene::Layers.empty())
 		return;
-	m_setup_changed = false;
-	auto const line{project_setup::record(*m_setup)};
-	auto const moved_out = [this]() {
-		// written into the project: the lines of the scenery go
-		if (m_setup_marked)
-			scene::Layers.mark(scene::layer_handle{1}, "//$j", {});
-		m_setup_marked = false;
-	};
-	if (model_setup())
+	if (scene::Layers.Store() == nullptr)
 	{
-		// the project of the model is written after the scenery, and may fail to be: model_saved() puts them back into the scenery then,
-		// and they stay there till the project is saved
-		m_setup_moving = true;
-		if (m_setup_unsaved)
-			setup_keep_in_scenery();
-		else
-			moved_out();
+		// a scenery of text
+		m_setup_changed = false;
+		setup_keep_in_scenery();
 		return;
 	}
-	std::error_code error;
-	if (auto const file{project_file_of_map()}; std::filesystem::exists(file, error))
-	{
-		auto loaded{project::load(file)};
-		if (loaded.project.has_value())
-		{
-			loaded.project->setup = line;
-			loaded.project->network.areas.scenery = m_setup->profile;
-			if (std::string why; project::save(*loaded.project, file, why))
-			{
-				moved_out();
-				return;
-			}
-			else
-				WriteLog("Editor: the assumptions of the project not written into its file: " + why, logtype::generic);
-		}
-	}
-	setup_keep_in_scenery();
+	// written with the model as the save goes (model_before_store()): the lines of the scenery go
+	model_setup();
+	if (m_setup_marked)
+		scene::Layers.mark(scene::layer_handle{1}, "//$j", {});
+	m_setup_marked = false;
 }
 
 void editor_mode::setup_keep_in_scenery()
@@ -193,23 +164,10 @@ void editor_mode::setup_keep_in_scenery()
 	m_setup_marked = true;
 }
 
-void editor_mode::setup_project_saved(bool const Saved)
-{
-	if (false == m_setup_moving)
-		return;
-	m_setup_moving = false;
-	m_setup_unsaved = false == Saved;
-	// not saved: the assumptions go back into the scenery, written with its next save, rather than be in neither of them; saved while the
-	// scenery holds them still: taken out of it with the next save
-	if (false == Saved)
-		setup_keep_in_scenery();
-	if (false == Saved || m_setup_marked)
-		m_setup_changed = true;
-}
-
 bool editor_mode::render_setup_card()
 {
-	if (m_setup.has_value() || false == m_setup_read)
+	// the window of the same fields asks for them already
+	if (m_setup.has_value() || false == m_setup_read || m_setup_window)
 		return false;
 	auto const font{ImGui::GetFontSize()};
 	ImGui::Spacing();

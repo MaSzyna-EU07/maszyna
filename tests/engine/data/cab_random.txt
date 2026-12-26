@@ -1,0 +1,2607 @@
+run
+frame
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  fill stopped false
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind pitch 3.237829
+  wind gain 0.328584
+  wind played 3
+  resonance pitch 2.216322
+  resonance gain 1.189675
+  resonance played 3
+  running pitch 2.892974
+  running gain 1.665923
+  running played 3
+  hunting pitch 0.533544
+  hunting gain 0.974436
+  hunting played 3
+  hunting gain 0.80532
+  rain pitch -0.195651
+  rain gain 0.587552
+  rain played 3
+  hasler pitch -0.389592
+  hasler gain 1.352282
+  hasler played 3
+  shp pitch 0.34627
+  shp gain 0.093965
+  shp played 1
+  buzzer pitch 0.15632
+  buzzer gain 0.845468
+  buzzer played 1
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 0 distance 190.117233
+frame
+  local release gain 0.99
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.186089
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind pitch 1.527297
+  wind gain 0.26258
+  wind played 3
+  resonance pitch 0.780543
+  resonance gain 0.885845
+  resonance played 3
+  running pitch 1.150815
+  running gain 1.33459
+  running played 3
+  hunting pitch 0.216695
+  hunting gain 0.793416
+  hunting played 3
+  hunting gain 0
+  rain stopped false
+  distance pitch -0.092798
+  distance gain 1.047472
+  distance played 2
+  radiostop stopped false
+  = pressure rate 54.669338 distance -1
+frame
+  local release gain 0.985
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.184266
+  fill played 3
+  blocks pitch 1.80327
+  blocks gain 0.548386
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind pitch 3.894673
+  wind gain 0.35393
+  wind played 3
+  resonance pitch 2.76766
+  resonance gain 1.306345
+  resonance played 3
+  running pitch 3.561963
+  running gain 2.017299
+  running played 3
+  hunting pitch 0.655213
+  hunting gain 1.174441
+  hunting played 3
+  hunting gain 1.174441
+  rain stopped false
+  radiostop stopped false
+  = pressure rate 49.202404 distance -1
+frame
+  local release gain 0.98
+  local engage gain 1.495
+  release stopped false
+  fill gain 0.182808
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind pitch 2.485195
+  wind gain 0.299542
+  wind played 3
+  resonance pitch 1.584579
+  resonance gain 1.05599
+  resonance played 3
+  running pitch 2.126424
+  running gain 1.520136
+  running played 3
+  hunting stopped false
+  rain pitch -0.750762
+  rain gain 0.587552
+  rain played 3
+  radiostop stopped false
+  = pressure rate -9.986374 distance -1
+frame
+  local release gain 0.975
+  local engage gain 1.49
+  release stopped false
+  fill gain 0.181642
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind pitch 3.205899
+  wind gain 0.327352
+  wind played 3
+  resonance pitch 2.18952
+  resonance gain 1.184003
+  resonance played 3
+  running pitch 2.860454
+  running gain 1.659738
+  running played 3
+  hunting pitch 0.527629
+  hunting gain 0.971057
+  hunting played 3
+  hunting gain 0.778689
+  rain pitch -0.109479
+  rain gain 0.587552
+  rain played 3
+  radiostop stopped false
+  = pressure rate -8.987737 distance -1
+frame
+  local release gain 0.97
+  local engage gain 1.485
+  release stopped false
+  fill gain 0.180708
+  fill played 3
+  blocks pitch 0.606356
+  blocks gain 0.418155
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 1.221681
+  wind gain 0.250787
+  wind played 3
+  resonance pitch 0.524018
+  resonance gain 0.831561
+  resonance played 3
+  running pitch 0.839549
+  running gain 1.434816
+  running played 3
+  hunting pitch 0.160084
+  hunting gain 0.856208
+  hunting played 3
+  hunting gain 0
+  rain stopped false
+  radiostop stopped false
+  = pressure rate -15.704193 distance 176.690384
+frame
+  local release gain 0.965
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.261967
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  radiostop stopped false
+  = pressure rate 37.569633 distance -1
+frame
+  local release gain 0.96
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.265027
+  fill played 3
+  blocks pitch 1.739953
+  blocks gain 0.542277
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 3.753269
+  wind gain 0.348473
+  wind played 3
+  resonance pitch 2.648969
+  resonance gain 1.281229
+  resonance played 3
+  running pitch 3.417944
+  running gain 1.986485
+  running played 3
+  hunting stopped false
+  rain pitch -0.919098
+  rain gain 0.587552
+  rain played 3
+  hasler pitch -0.389592
+  hasler gain 1.352282
+  hasler played 3
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 33.812668 distance -1
+frame
+  local release gain 0.955
+  local engage gain 0.274354
+  local engage played 3
+  release stopped false
+  fill gain 0.247416
+  fill played 3
+  blocks pitch 1.940119
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  hasler pitch -0.389592
+  hasler gain 1.352282
+  hasler played 3
+  radiostop stopped false
+  = pressure rate 9.108754 distance -1
+frame
+  local release gain 0.95
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.245068
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind pitch 4.136429
+  wind gain 0.363258
+  wind played 3
+  resonance pitch 2.970584
+  resonance gain 1.349287
+  resonance played 3
+  running pitch 3.808188
+  running gain 1.839983
+  running played 3
+  hunting pitch 0.699995
+  hunting gain 1.069532
+  hunting played 3
+  hunting gain 1.069532
+  rain stopped false
+  hasler pitch -0.389592
+  hasler gain 1.352282
+  hasler played 3
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 53.809101 distance -1
+frame
+  local release gain 0.945
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.231449
+  fill played 3
+  blocks pitch 0.798353
+  blocks gain 0.441623
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 1.650455
+  wind gain 0.267332
+  wind played 3
+  resonance pitch 0.883919
+  resonance gain 0.907721
+  resonance played 3
+  running pitch 1.27625
+  running gain 1.528252
+  running played 3
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  radiostop stopped false
+  = pressure rate 48.428188 distance 195.728455
+frame
+  local release gain 0.94
+  local engage gain 0.661249
+  local engage played 3
+  release stopped false
+  fill gain 0.220555
+  fill played 3
+  blocks pitch 2.056542
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  hasler stopped false
+  distance pitch -0.092798
+  distance gain 1.047472
+  distance played 2
+  radiostop stopped false
+  = pressure rate 16.731659 distance -1
+frame
+  local release gain 0.935
+  local engage gain 0.576329
+  local engage played 3
+  release stopped false
+  fill gain 0.278303
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind pitch 0.368696
+  wind gain 0.217873
+  wind played 3
+  resonance pitch -0.191957
+  resonance gain 0.680051
+  resonance played 3
+  running pitch -0.029207
+  running gain 1.110167
+  running played 3
+  hunting stopped false
+  rain stopped false
+  hasler pitch -0.389592
+  hasler gain 1.352282
+  hasler played 3
+  shp stopped false
+  buzzer stopped false
+  radiostop stopped false
+  = pressure rate 15.058493 distance -1
+frame
+  local release gain 0.93
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.293636
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 33.352242 distance 228.19339
+frame
+  local release gain 0.925
+  local engage gain 1.495
+  release stopped false
+  fill gain 0.270304
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind pitch 3.27432
+  wind gain 0.329992
+  wind played 3
+  resonance pitch 2.246952
+  resonance gain 1.196156
+  resonance played 3
+  running pitch 2.93014
+  running gain 1.672991
+  running played 3
+  hunting pitch 0.540303
+  hunting gain 0.978298
+  hunting played 3
+  hunting gain 0.835959
+  rain stopped false
+  hasler pitch -0.389592
+  hasler gain 1.352282
+  hasler played 3
+  shp pitch 0.34627
+  shp gain 0.093965
+  shp played 1
+  buzzer pitch 0.15632
+  buzzer gain 0.845468
+  buzzer played 1
+  radiostop played 3
+  button gain 0.75
+  = pressure rate -39.562141 distance -1
+run
+frame
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  fill stopped false
+  blocks pitch 0.34795
+  blocks gain 0.555453
+  blocks played 3
+  slip stopped false
+  wind pitch 3.81596
+  wind gain 1.345473
+  wind played 3
+  buzzer pitch -0.322778
+  buzzer gain 0.675328
+  buzzer played 1
+  radiostop stopped false
+  = pressure rate 0 distance 191.820648
+frame
+  local release gain 0.99
+  local engage gain 0.99
+  release stopped false
+  fill stopped false
+  blocks stopped false
+  slip stopped false
+  wind stopped false
+  buzzer stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate -0.000001 distance 229.996994
+frame
+  local release gain 0.985
+  local engage gain 0.985
+  release stopped false
+  fill stopped false
+  blocks pitch 0.24274
+  blocks gain 0.435636
+  blocks played 3
+  slip stopped false
+  wind pitch 0.563884
+  wind gain 0.790815
+  wind played 3
+  buzzer pitch -0.322778
+  buzzer gain 0.675328
+  buzzer played 1
+  radiostop stopped false
+  = pressure rate -24.929861 distance -1
+frame
+  local release gain 0.318641
+  local release played 3
+  local engage gain 0.98
+  release stopped false
+  fill stopped false
+  blocks pitch 0.249335
+  blocks gain 0.444443
+  blocks played 3
+  slip played 3
+  wind stopped false
+  hasler pitch 0.119125
+  hasler gain 0.202482
+  hasler played 3
+  distance pitch -0.342388
+  distance gain 0.019716
+  distance played 2
+  radiostop stopped false
+  = pressure rate -26.284569 distance -1
+frame
+  local release gain 0.313641
+  local engage gain 0.32326
+  local engage played 3
+  release stopped false
+  fill stopped false
+  blocks pitch 0.264518
+  blocks gain 0.463868
+  blocks played 3
+  slip stopped false
+  wind pitch 1.237054
+  wind gain 0.905627
+  wind played 3
+  distance pitch -0.342388
+  distance gain 0.019716
+  distance played 2
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 0.712627 distance -1
+frame
+  local release gain 0.308641
+  local engage gain 0.319573
+  local engage played 3
+  release stopped false
+  fill stopped false
+  blocks stopped false
+  slip stopped false
+  wind stopped true
+  hasler pitch 0.119125
+  hasler gain 0.202482
+  hasler played 3
+  buzzer stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0.641363 distance -1
+frame
+  local release gain 0.22507
+  local release played 3
+  local engage gain 0.314573
+  release stopped false
+  fill gain 0.066063
+  fill played 3
+  blocks pitch 0.276481
+  blocks gain 0.478434
+  blocks played 3
+  slip played 3
+  wind pitch 1.606824
+  wind gain 0.968694
+  wind played 3
+  buzzer pitch -0.322778
+  buzzer gain 0.675328
+  buzzer played 1
+  radiostop played 3
+  button gain 0.75
+  = pressure rate -5.995921 distance 154.445892
+frame
+  local release gain 0.222305
+  local release played 3
+  local engage gain 0.309573
+  release stopped false
+  fill gain 0.062394
+  fill played 3
+  blocks stopped false
+  slip played 3
+  wind stopped true
+  hasler pitch 0.119125
+  hasler gain 0.202482
+  hasler played 3
+  buzzer stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate -5.396328 distance -1
+frame
+  local release gain 0.217305
+  local engage gain 0.304573
+  release stopped false
+  fill gain 0.169472
+  fill played 3
+  blocks pitch 0.295345
+  blocks gain 0.500276
+  blocks played 3
+  slip played 3
+  wind pitch 2.189922
+  wind gain 1.068144
+  wind played 3
+  buzzer pitch -0.322778
+  buzzer gain 0.675328
+  buzzer played 1
+  radiostop stopped false
+  = pressure rate -58.56411 distance 160.958923
+frame
+  local release gain 0.212305
+  local engage gain 0.926956
+  local engage played 3
+  release stopped false
+  fill gain 0.191008
+  fill played 3
+  blocks stopped false
+  slip stopped false
+  wind stopped false
+  hasler pitch 0.119125
+  hasler gain 0.202482
+  hasler played 3
+  radiostop stopped false
+  = pressure rate 12.382483 distance -1
+frame
+  local release gain 0.207305
+  local engage gain 0.921956
+  release stopped false
+  fill gain 0.16235
+  fill played 3
+  blocks stopped false
+  slip played 3
+  wind pitch 0.028192
+  wind gain 0.69945
+  wind played 3
+  hasler pitch 0.119125
+  hasler gain 0.202482
+  hasler played 3
+  radiostop stopped false
+  = pressure rate -42.963982 distance -1
+frame
+  local release gain 0.202305
+  local engage gain 0.309708
+  local engage played 3
+  release stopped false
+  fill gain 0.139424
+  fill played 3
+  blocks stopped false
+  slip played 3
+  wind stopped true
+  hasler stopped false
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 0.450654 distance 197.732468
+frame
+  local release gain 0.197305
+  local engage gain 0.307376
+  local engage played 3
+  release stopped false
+  fill gain 0.121082
+  fill played 3
+  blocks pitch 0.367427
+  blocks gain 0.57419
+  blocks played 3
+  slip stopped false
+  wind pitch 4.418021
+  wind gain 1.448157
+  wind played 3
+  hasler pitch 0.119125
+  hasler gain 0.202482
+  hasler played 3
+  radiostop stopped false
+  = pressure rate 0.405591 distance -1
+frame
+  local release gain 0.192305
+  local engage gain 0.92315
+  local engage played 3
+  release stopped false
+  fill gain 0.106409
+  fill played 3
+  blocks pitch 0.325098
+  blocks gain 0.532389
+  blocks played 3
+  slip stopped false
+  wind stopped false
+  hasler pitch 0.119125
+  hasler gain 0.202482
+  hasler played 3
+  buzzer stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 12.308922 distance -1
+frame
+  local release gain 0.187305
+  local engage gain 0.577493
+  local engage played 3
+  release stopped false
+  fill gain 0.198107
+  fill played 3
+  blocks stopped false
+  slip stopped false
+  wind pitch 3.839663
+  wind gain 1.349516
+  wind played 3
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 5.627129 distance 249.536072
+run
+frame
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  fill gain 0.194718
+  fill played 3
+  emergency stopped false
+  control gain 0.347054
+  control played 3
+  timed gain 0.483827
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler pitch -0.043139
+  hasler gain 0.588755
+  hasler played 3
+  shp pitch -0.220434
+  shp gain 0.340759
+  shp played 1
+  buzzer pitch 0.350167
+  buzzer gain 0.198574
+  buzzer played 1
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 0 distance -1
+frame
+  local release gain 0.99
+  local engage gain 0.99
+  release gain 0.144674
+  release played 3
+  fill gain 0.214612
+  fill played 3
+  emergency gain 0.349289
+  emergency played 3
+  control stopped false
+  timed gain 0.143498
+  timed played 3
+  clock played 3
+  slip played 3
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  hasler pitch -0.043139
+  hasler gain 0.588755
+  hasler played 3
+  shp stopped false
+  buzzer stopped false
+  distance pitch -0.244522
+  distance gain -0.059041
+  distance played 2
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 0.000002 distance -1
+frame
+  local release gain 0.985
+  local engage gain 0.985
+  release gain 0.144495
+  release played 3
+  fill gain 0.220158
+  fill played 3
+  emergency gain 0.329571
+  emergency played 3
+  control gain 0.157638
+  control played 3
+  timed gain 0.143498
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind pitch 0.02953
+  wind gain 0.403782
+  wind played 3
+  resonance pitch 0.451863
+  resonance gain 0.216098
+  resonance played 3
+  running pitch 0.010845
+  running gain 0.539413
+  running played 3
+  hunting stopped false
+  rain stopped false
+  radiostop played 3
+  button gain 0.75
+  = pressure rate -70.300598 distance -1
+frame
+  local release gain 1.5
+  local release played 3
+  local engage gain 0.98
+  release gain 0.14935
+  release played 3
+  fill gain 0.195357
+  fill played 3
+  emergency gain 0.830183
+  emergency played 3
+  control stopped false
+  timed stopped false
+  clock played 3
+  slip played 3
+  wind pitch 0.023024
+  wind gain 0.399486
+  wind played 3
+  resonance pitch 0.396205
+  resonance gain 0.206803
+  resonance played 3
+  running pitch -0.03493
+  running gain 0.539335
+  running played 3
+  hunting stopped false
+  rain gain 1.470719
+  rain played 3
+  radiostop stopped false
+  = pressure rate -42.028053 distance -1
+frame
+  local release gain 1.495
+  local engage gain 0.975
+  release gain 0.148937
+  release played 3
+  fill gain 0.23445
+  fill played 3
+  emergency gain 0.671346
+  emergency played 3
+  control gain 0.306065
+  control played 3
+  timed stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain gain 1.470719
+  rain played 3
+  hasler pitch -0.043139
+  hasler gain 0.588755
+  hasler played 3
+  radiostop stopped false
+  = pressure rate -53.05571 distance 191.520035
+frame
+  local release gain 1.49
+  local engage gain 0.97
+  release gain 0.148545
+  release played 3
+  fill gain 0.206075
+  fill played 3
+  emergency gain 0.661487
+  emergency played 3
+  control stopped false
+  timed gain 0.143498
+  timed played 3
+  clock played 3
+  slip played 3
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  radiostop stopped false
+  = pressure rate -23.221081 distance -1
+frame
+  local release gain 1.485
+  local engage gain 0.965
+  release gain 0.153963
+  release played 3
+  fill gain 0.184795
+  fill played 3
+  emergency stopped false
+  control stopped false
+  timed gain 0.62579
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler pitch -0.043139
+  hasler gain 0.588755
+  hasler played 3
+  distance stopped false
+  radiostop stopped false
+  = pressure rate -10.558291 distance -1
+frame
+  local release gain 1.48
+  local engage gain 1.188323
+  local engage played 3
+  release gain 0.15332
+  release played 3
+  fill gain 0.235172
+  fill played 3
+  emergency stopped false
+  control stopped false
+  timed gain 0.396111
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind pitch 0.057635
+  wind gain 0.422339
+  wind played 3
+  resonance pitch 0.692308
+  resonance gain 0.256252
+  resonance played 3
+  running pitch 0.208594
+  running gain 0.702035
+  running played 3
+  hunting stopped false
+  rain gain 1.470719
+  rain played 3
+  hasler stopped false
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 13.663871 distance 151.540085
+frame
+  local release gain 1.475
+  local engage gain 1.088271
+  local engage played 3
+  release gain 0.162588
+  release played 3
+  fill gain 0.283304
+  fill played 3
+  emergency gain 0.661487
+  emergency played 3
+  control gain 0.13528
+  control played 3
+  timed gain 0.433044
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler pitch -0.043139
+  hasler gain 0.588755
+  hasler played 3
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 12.297484 distance -1
+frame
+  local release gain 1.47
+  local engage gain 0.998224
+  local engage played 3
+  release gain 0.161513
+  release played 3
+  fill gain 0.252806
+  fill played 3
+  emergency stopped false
+  control stopped false
+  timed gain 0.143498
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind pitch 0.083918
+  wind gain 0.439694
+  wind played 3
+  resonance pitch 0.917168
+  resonance gain 0.293803
+  resonance played 3
+  running pitch 0.393526
+  running gain 0.79106
+  running played 3
+  hunting stopped false
+  rain gain 1.470719
+  rain played 3
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 11.067737 distance -1
+frame
+  local release gain 1.465
+  local engage gain 0.993224
+  release gain 0.159681
+  release played 3
+  fill gain 0.200956
+  fill played 3
+  emergency stopped false
+  control stopped false
+  timed gain 0.316473
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler pitch -0.043139
+  hasler gain 0.588755
+  hasler played 3
+  radiostop stopped false
+  = pressure rate -45.910782 distance -1
+frame
+  local release gain 1.46
+  local engage gain 1.400101
+  local engage played 3
+  release gain 0.156756
+  release played 3
+  fill gain 0.208698
+  fill played 3
+  emergency stopped false
+  control stopped false
+  timed gain 0.394956
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler pitch -0.043139
+  hasler gain 0.588755
+  hasler played 3
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 16.556049 distance -1
+frame
+  local release gain 1.455
+  local engage gain 1.4667
+  local engage played 3
+  release gain 0.155973
+  release played 3
+  fill gain 0.186762
+  fill played 3
+  emergency stopped false
+  control stopped false
+  timed gain 0.50114
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind pitch 0.099532
+  wind gain 0.450004
+  wind played 3
+  resonance pitch 1.050748
+  resonance gain 0.31611
+  resonance played 3
+  running pitch 0.503386
+  running gain 0.843946
+  running played 3
+  hunting stopped false
+  rain stopped false
+  shp pitch -0.220434
+  shp gain 0.340759
+  shp played 1
+  buzzer pitch 0.350167
+  buzzer gain 0.198574
+  buzzer played 1
+  distance pitch -0.244522
+  distance gain -0.059041
+  distance played 2
+  radiostop stopped false
+  = pressure rate 17.465574 distance -1
+frame
+  local release gain 1.5
+  local release played 3
+  local engage gain 1.4617
+  release gain 0.155229
+  release played 3
+  fill gain 0.225447
+  fill played 3
+  emergency gain 0.298899
+  emergency played 3
+  control stopped false
+  timed gain 0.143498
+  timed played 3
+  clock played 3
+  slip stopped false
+  wind pitch 0.182806
+  wind gain 0.504989
+  wind played 3
+  resonance pitch 1.763177
+  resonance gain 0.435084
+  resonance played 3
+  running pitch 1.089309
+  running gain 1.000895
+  running played 3
+  hunting pitch 1.683482
+  hunting gain 1.310083
+  hunting played 3
+  hunting gain 1.08731
+  rain stopped false
+  hasler stopped false
+  radiostop stopped false
+  = pressure rate -33.980385 distance 165.367737
+frame
+  local release gain 1.495
+  local engage gain 1.4567
+  release gain 0.154939
+  release played 3
+  fill gain 0.206247
+  fill played 3
+  emergency gain 0.658201
+  emergency played 3
+  control stopped false
+  timed gain 0.292235
+  timed played 3
+  clock played 3
+  slip played 3
+  wind pitch 0.199201
+  wind gain 0.515814
+  wind played 3
+  resonance pitch 1.903436
+  resonance gain 0.458507
+  resonance played 3
+  running pitch 1.204663
+  running gain 1.050255
+  running played 3
+  hunting stopped false
+  rain stopped false
+  buzzer stopped false
+  shp stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate -30.582346 distance -1
+run
+frame
+  local release gain 0.995
+  local engage gain 0.995
+  fill stopped false
+  emergency gain 0.099911
+  emergency played 3
+  control stopped false
+  blocks pitch 0.250256
+  blocks gain 0.529575
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  hasler stopped false
+  = pressure rate 0 distance 242.221436
+frame
+  local release gain 0.99
+  local engage gain 0.99
+  fill gain 0.13411
+  fill played 3
+  emergency gain 1.031027
+  emergency played 3
+  control stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind pitch 1.416831
+  wind gain 1.174957
+  wind played 3
+  resonance pitch 3.397127
+  resonance gain 1.422656
+  resonance played 3
+  running pitch 1.191274
+  running gain 1.411373
+  running played 3
+  hunting pitch 0.01394
+  hunting gain 1.409563
+  hunting played 3
+  hunting gain 1.409563
+  hasler pitch 0.121129
+  hasler gain 1.573825
+  hasler played 3
+  = pressure rate 0 distance -1
+frame
+  local release gain 0.985
+  local engage gain 0.985
+  fill gain 0.213739
+  fill played 3
+  emergency gain 0.45868
+  emergency played 3
+  control stopped false
+  blocks pitch 1.606049
+  blocks gain 0.696542
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 0.540244
+  wind gain 0.741199
+  wind played 3
+  resonance pitch 1.564874
+  resonance gain 1.034932
+  resonance played 3
+  running pitch 0.693085
+  running gain 1.029447
+  running played 3
+  hunting pitch -0.230141
+  hunting gain 1.10317
+  hunting played 3
+  hunting gain 0
+  hasler pitch 0.121129
+  hasler gain 1.573825
+  hasler played 3
+  = pressure rate 0 distance -1
+frame
+  local release gain 0.98
+  local engage gain 0.98
+  fill gain 0.165319
+  fill played 3
+  emergency gain 1.074837
+  emergency played 3
+  control stopped false
+  blocks pitch 1.997371
+  blocks gain 0.738771
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  = pressure rate 0 distance -1
+frame
+  local release gain 0.975
+  local engage gain 1.5
+  local engage played 3
+  fill gain 0.167552
+  fill played 3
+  emergency gain 0.099911
+  emergency played 3
+  control stopped false
+  blocks pitch 2.661433
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  = pressure rate 65.010025 distance -1
+frame
+  local release gain 0.97
+  local engage gain 1.495
+  fill gain 0.149577
+  fill played 3
+  emergency gain 0.072876
+  emergency played 3
+  control gain 0.93255
+  control played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind pitch 0.075184
+  wind gain 0.511076
+  wind played 3
+  resonance pitch 0.592801
+  resonance gain 0.829231
+  resonance played 3
+  running pitch 0.428779
+  running gain 0.651755
+  running played 3
+  hunting pitch -0.359635
+  hunting gain 0.753013
+  hunting played 3
+  hunting gain 0
+  hasler pitch 0.121129
+  hasler gain 1.573825
+  hasler played 3
+  = pressure rate -7.703403 distance -1
+frame
+  local release gain 0.965
+  local engage gain 1.5
+  local engage played 3
+  fill gain 0.226239
+  fill played 3
+  emergency stopped false
+  control gain 0.187688
+  control played 3
+  blocks pitch 2.123859
+  blocks gain 0.751988
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind pitch 0.75939
+  wind gain 0.849639
+  wind played 3
+  resonance pitch 2.022938
+  resonance gain 1.131863
+  resonance played 3
+  running pitch 0.817633
+  running gain 1.169034
+  running played 3
+  hunting stopped false
+  hasler stopped false
+  = pressure rate 57.916637 distance 230.59819
+frame
+  local release gain 0.96
+  local engage gain 1.5
+  local engage played 3
+  fill gain 0.261688
+  fill played 3
+  emergency gain 0.113859
+  emergency played 3
+  control gain 0.45526
+  control played 3
+  blocks pitch 2.001324
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  hasler stopped false
+  = pressure rate 52.124973 distance -1
+frame
+  local release gain 0.955
+  local engage gain 1.5
+  local engage played 3
+  fill gain 0.223799
+  fill played 3
+  emergency gain 0.099911
+  emergency played 3
+  control gain 0.841431
+  control played 3
+  blocks pitch 1.685104
+  blocks gain 0.596051
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind pitch 0.573701
+  wind gain 0.757755
+  wind played 3
+  resonance pitch 1.634808
+  resonance gain 1.04973
+  resonance played 3
+  running pitch 0.7121
+  running gain 1.022157
+  running played 3
+  hunting stopped false
+  = pressure rate 46.912476 distance -1
+frame
+  local release gain 0.95
+  local engage gain 1.5
+  local engage played 3
+  fill gain 0.307253
+  fill played 3
+  emergency gain 0.245287
+  emergency played 3
+  control stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  hasler stopped false
+  = pressure rate 52.561909 distance 230.898804
+frame
+  local release gain 0.945
+  local engage gain 1.011235
+  local engage played 3
+  fill gain 0.292751
+  fill played 3
+  emergency gain 0.133644
+  emergency played 3
+  control gain 0.825521
+  control played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  hasler pitch 0.121129
+  hasler gain 1.573825
+  hasler played 3
+  = pressure rate 27.746599 distance -1
+frame
+  local release gain 0.94
+  local engage gain 0.762707
+  local engage played 3
+  fill gain 0.298522
+  fill played 3
+  emergency gain 0.099911
+  emergency played 3
+  control gain 0.783578
+  control played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  = pressure rate 19.120234 distance -1
+frame
+  local release gain 0.935
+  local engage gain 0.899305
+  local engage played 3
+  fill gain 0.251424
+  fill played 3
+  emergency gain 0.253766
+  emergency played 3
+  control gain 0.610018
+  control played 3
+  blocks pitch 2.823496
+  blocks gain 0.821775
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 1.05549
+  wind gain 0.996156
+  wind played 3
+  resonance pitch 2.641847
+  resonance gain 1.26283
+  resonance played 3
+  running pitch 0.985914
+  running gain 1.357636
+  running played 3
+  hunting pitch -0.086674
+  hunting gain 1.386829
+  hunting played 3
+  hunting gain 1.087778
+  hasler pitch 0.121129
+  hasler gain 1.573825
+  hasler played 3
+  = pressure rate 23.861519 distance 246.429855
+frame
+  local release gain 0.93
+  local engage gain 0.894305
+  fill gain 0.255529
+  fill played 3
+  emergency gain 0.099911
+  emergency played 3
+  control gain 0.43935
+  control played 3
+  blocks pitch 1.752301
+  blocks gain 0.712573
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 0.60214
+  wind gain 0.771827
+  wind played 3
+  resonance pitch 1.694251
+  resonance gain 1.062309
+  resonance played 3
+  running pitch 0.728263
+  running gain 1.068872
+  running played 3
+  hunting stopped false
+  hasler pitch 0.121129
+  hasler gain 1.573825
+  hasler played 3
+  = pressure rate -27.34227 distance 160.958923
+frame
+  local release gain 0.925
+  local engage gain 0.889305
+  fill gain 0.219179
+  fill played 3
+  emergency gain 0.318773
+  emergency played 3
+  control gain 0.232524
+  control played 3
+  blocks pitch 2.847212
+  blocks gain 0.824052
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind pitch 1.065527
+  wind gain 1.001123
+  wind played 3
+  resonance pitch 2.662827
+  resonance gain 1.26727
+  resonance played 3
+  running pitch 0.991618
+  running gain 1.364029
+  running played 3
+  hunting pitch -0.083879
+  hunting gain 1.392355
+  hunting played 3
+  hunting gain 1.121411
+  = pressure rate -24.608044 distance -1
+run
+frame
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  fill stopped false
+  slip played 3
+  wind stopped false
+  resonance pitch 0.95334
+  resonance gain 0.289824
+  resonance played 3
+  running pitch 0.383707
+  running gain 0.614331
+  running played 3
+  hunting stopped false
+  shp pitch 0.040438
+  shp gain 0.306791
+  shp played 1
+  radiostop played 3
+  button gain 0.75
+  = pressure rate 0 distance -1
+frame
+  local release gain 0.99
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill stopped false
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  radiostop stopped false
+  = pressure rate 55.741081 distance 222.38176
+frame
+  local release gain 0.985
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.293219
+  fill played 3
+  slip played 3
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  hasler stopped false
+  shp stopped false
+  radiostop stopped false
+  = pressure rate 70.688019 distance -1
+frame
+  local release gain 0.98
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.275381
+  fill played 3
+  slip stopped false
+  wind pitch 2.729121
+  wind gain 0.05846
+  wind played 3
+  resonance pitch 2.804767
+  resonance gain 0.343425
+  resonance played 3
+  running pitch 0.894202
+  running gain 0.834526
+  running played 3
+  hunting pitch 1.516304
+  hunting gain 0.569673
+  hunting played 3
+  hunting gain 0.306981
+  hasler pitch 0.065027
+  hasler gain 0.956991
+  hasler played 3
+  shp pitch 0.040438
+  shp gain 0.306791
+  shp played 1
+  radiostop stopped false
+  = pressure rate 65.863701 distance 190.217438
+frame
+  local release gain 0.975
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.378268
+  fill played 3
+  slip played 3
+  wind stopped false
+  resonance pitch 1.841132
+  resonance gain 0.315527
+  resonance played 3
+  running pitch 0.628499
+  running gain 0.719918
+  running played 3
+  hunting stopped false
+  shp stopped false
+  radiostop stopped false
+  = pressure rate 48.135048 distance -1
+frame
+  local release gain 0.97
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  fill gain 0.343421
+  fill played 3
+  slip stopped false
+  wind pitch 4.452051
+  wind gain 0.112045
+  wind played 3
+  resonance pitch 4.321598
+  resonance gain 0.387338
+  resonance played 3
+  running pitch 1.312439
+  running gain 1.141792
+  running played 3
+  hunting pitch 2.256639
+  hunting gain 0.776127
+  hunting played 3
+  hunting gain 0.776127
+  hasler pitch 0.065027
+  hasler gain 0.956991
+  hasler played 3
+  shp pitch 0.040438
+  shp gain 0.306791
+  shp played 1
+  radiostop stopped false
+  = pressure rate 29.133165 distance 164.666336
+frame
+  local release gain 0.965
+  local engage gain 1.495
+  release stopped false
+  fill gain 0.315543
+  fill played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  shp stopped false
+  radiostop stopped false
+  = pressure rate -24.120831 distance -1
+frame
+  local release gain 0.96
+  local engage gain 1.49
+  release gain 0.479348
+  release played 3
+  fill gain 0.29324
+  fill played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  hasler pitch 0.065027
+  hasler gain 0.956991
+  hasler played 3
+  radiostop stopped false
+  = pressure rate -0.225781 distance -1
+frame
+  local release gain 0.955
+  local engage gain 1.485
+  release gain 0.404084
+  release played 3
+  fill gain 0.275398
+  fill played 3
+  slip stopped false
+  wind pitch 2.55176
+  wind gain 0.052944
+  wind played 3
+  resonance pitch 2.648622
+  resonance gain 0.338904
+  resonance played 3
+  running pitch 0.851148
+  running gain 0.917949
+  running played 3
+  hunting pitch 1.440093
+  hunting gain 0.62696
+  hunting played 3
+  hunting gain 0.260895
+  hasler pitch 0.065027
+  hasler gain 0.956991
+  hasler played 3
+  shp pitch 0.040438
+  shp gain 0.306791
+  shp played 1
+  radiostop played 3
+  button gain 0.75
+  = pressure rate -0.203204 distance -1
+frame
+  local release gain 0.95
+  local engage gain 1.48
+  release gain 0.343873
+  release played 3
+  fill gain 0.512643
+  fill played 3
+  slip stopped false
+  wind stopped false
+  resonance pitch 1.082716
+  resonance gain 0.29357
+  resonance played 3
+  running pitch 0.41938
+  running gain 0.708433
+  running played 3
+  hunting stopped false
+  shp stopped false
+  radiostop stopped false
+  = pressure rate -21.986492 distance -1
+frame
+  local release gain 0.945
+  local engage gain 1.440212
+  local engage played 3
+  release gain 0.295704
+  release played 3
+  fill gain 0.621823
+  fill played 3
+  slip stopped false
+  wind stopped false
+  resonance pitch 2.162344
+  resonance gain 0.324826
+  resonance played 3
+  running pitch 0.717066
+  running gain 0.818298
+  running played 3
+  hunting stopped false
+  radiostop stopped false
+  = pressure rate 22.296326 distance 223.98497
+frame
+  local release gain 0.94
+  local engage gain 0.543278
+  local engage played 3
+  release gain 0.302585
+  release played 3
+  fill gain 0.538264
+  fill played 3
+  slip stopped false
+  wind pitch 2.485884
+  wind gain 0.050895
+  wind played 3
+  resonance pitch 2.590626
+  resonance gain 0.337225
+  resonance played 3
+  running pitch 0.835157
+  running gain 0.91019
+  running played 3
+  hunting pitch 1.411786
+  hunting gain 0.621789
+  hunting played 3
+  hunting gain 0.230395
+  shp pitch 0.040438
+  shp gain 0.306791
+  shp played 1
+  radiostop stopped false
+  = pressure rate 6.599758 distance -1
+frame
+  local release gain 0.935
+  local engage gain 1.5
+  local engage played 3
+  release gain 0.262673
+  release played 3
+  fill gain 0.471417
+  fill played 3
+  slip played 3
+  wind pitch 3.590586
+  wind gain 0.085253
+  wind played 3
+  resonance pitch 3.563182
+  resonance gain 0.365381
+  resonance played 3
+  running pitch 1.10332
+  running gain 1.004328
+  running played 3
+  hunting stopped false
+  hasler pitch 0.065027
+  hasler gain 0.956991
+  hasler played 3
+  radiostop stopped false
+  = pressure rate 38.484871 distance 221.379761
+frame
+  local release gain 0.93
+  local engage gain 1.495
+  release gain 0.631409
+  release played 3
+  fill gain 0.41794
+  fill played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  hasler stopped false
+  radiostop stopped false
+  = pressure rate -13.379648 distance -1
+frame
+  local release gain 0.925
+  local engage gain 1.49
+  release gain 0.525733
+  release played 3
+  fill gain 0.375158
+  fill played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  hasler pitch 0.065027
+  hasler gain 0.956991
+  hasler played 3
+  radiostop stopped false
+  = pressure rate -12.041683 distance -1
+run
+frame
+  local release gain 0.995
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind pitch 2.763414
+  wind gain 1.042464
+  wind played 3
+  running pitch 1.533013
+  running gain 1.278572
+  running played 3
+  hunting stopped false
+  rain pitch 0.577896
+  rain gain 1.005388
+  rain played 3
+  shp pitch -0.159211
+  shp gain 0.063905
+  shp played 1
+  distance pitch 0.037472
+  distance gain 1.120518
+  distance played 2
+  = pressure rate 0 distance -1
+frame
+  local release gain 0.99
+  blocks pitch 3.166178
+  blocks gain 0.385082
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 4.137167
+  wind gain 1.220196
+  wind played 3
+  running pitch 2.397027
+  running gain 1.688295
+  running played 3
+  hunting stopped false
+  rain pitch 0.846433
+  rain gain 1.005388
+  rain played 3
+  = pressure rate 0 distance -1
+frame
+  local release gain 0.985
+  blocks pitch 0.996367
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  shp stopped false
+  distance stopped false
+  = pressure rate 62.153908 distance 172.38176
+frame
+  local release gain 0.98
+  blocks pitch 0.456256
+  blocks gain 0.352867
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 0.351715
+  wind gain 0.730445
+  wind played 3
+  running pitch 0.016188
+  running gain 0.999679
+  running played 3
+  hunting pitch 0.19177
+  hunting gain 0.165893
+  hunting played 3
+  hunting gain 0
+  rain pitch -0.30988
+  rain gain 1.005388
+  rain played 3
+  shp pitch -0.159211
+  shp gain 0.063905
+  shp played 1
+  = pressure rate -2.658677 distance -1
+frame
+  local release gain 0.975
+  blocks pitch 2.320107
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  = pressure rate -2.39281 distance -1
+frame
+  local release gain 0.97
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  shp stopped false
+  distance stopped false
+  = pressure rate 50.912605 distance -1
+frame
+  local release gain 0.965
+  blocks pitch 2.729094
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  = pressure rate 45.821346 distance 159.756516
+frame
+  local release gain 0.96
+  blocks pitch 2.148396
+  blocks gain 0.374479
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 2.715442
+  wind gain 1.036258
+  wind played 3
+  running pitch 1.502841
+  running gain 1.429667
+  running played 3
+  hunting pitch 2.844045
+  hunting gain 0.387122
+  hunting played 3
+  hunting gain 0.215398
+  rain pitch 0.068878
+  rain gain 1.005388
+  rain played 3
+  = pressure rate 4.766267 distance 199.035065
+frame
+  local release gain 0.955
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  distance pitch 0.037472
+  distance gain 1.120518
+  distance played 2
+  = pressure rate 36.514088 distance -1
+frame
+  local release gain 0.95
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  distance pitch 0.037472
+  distance gain 1.120518
+  distance played 2
+  = pressure rate 38.714382 distance -1
+frame
+  local release gain 0.945
+  blocks pitch 1.464671
+  blocks gain 0.366509
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 1.760357
+  wind gain 0.912691
+  wind played 3
+  running pitch 0.902145
+  running gain 1.255926
+  running played 3
+  hunting pitch 1.772369
+  hunting gain 0.297733
+  hunting played 3
+  hunting gain 0
+  rain pitch 0.187114
+  rain gain 1.005388
+  rain played 3
+  distance stopped false
+  = pressure rate 34.923103 distance 176.790588
+frame
+  local release gain 0.94
+  blocks pitch 1.686336
+  blocks gain 0.369184
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind pitch 2.069996
+  wind gain 0.952752
+  wind played 3
+  running pitch 1.096891
+  running gain 1.312253
+  running played 3
+  hunting stopped false
+  rain pitch 0.942625
+  rain gain 1.005388
+  rain played 3
+  shp pitch -0.159211
+  shp gain 0.063905
+  shp played 1
+  = pressure rate 31.430794 distance -1
+frame
+  local release gain 0.935
+  blocks pitch 0.818411
+  blocks gain 0.358093
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  distance pitch 0.037472
+  distance gain 1.120518
+  distance played 2
+  = pressure rate 1.193526 distance -1
+frame
+  local release gain 0.93
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind pitch 4.198223
+  wind gain 1.228096
+  wind played 3
+  running pitch 2.435428
+  running gain 1.510579
+  running played 3
+  hunting pitch 4.507834
+  hunting gain 0.467468
+  hunting played 3
+  hunting gain 0.467468
+  rain pitch -0.386032
+  rain gain 1.005388
+  rain played 3
+  shp stopped false
+  distance stopped false
+  = pressure rate 1.074172 distance 178.493988
+frame
+  local release gain 0.925
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  shp pitch -0.159211
+  shp gain 0.063905
+  shp played 1
+  = pressure rate 0.966754 distance -1
+run
+frame
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  slip played 3
+  wind pitch 4.702614
+  wind gain 1.058245
+  wind played 3
+  resonance pitch 4.543465
+  resonance gain 0.886745
+  resonance played 3
+  running pitch 3.345906
+  running gain 0.703287
+  running played 3
+  hunting pitch 3.18688
+  hunting gain 0.300885
+  hunting played 3
+  hunting gain 0.300885
+  rain stopped false
+  distance pitch -0.008981
+  distance gain 1.307793
+  distance played 2
+  = pressure rate 0 distance -1
+frame
+  local release gain 0.99
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind pitch 0.814864
+  wind gain 0.531855
+  wind played 3
+  resonance pitch 0.664508
+  resonance gain 0.580855
+  resonance played 3
+  running pitch 0.158336
+  running gain 0.182051
+  running played 3
+  hunting stopped false
+  rain stopped false
+  distance pitch -0.008981
+  distance gain 1.307793
+  distance played 2
+  = pressure rate 34.949902 distance -1
+frame
+  local release gain 0.985
+  local engage gain 0.077309
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  = pressure rate 1.474953 distance -1
+frame
+  local release gain 0.98
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind pitch 3.984732
+  wind gain 0.961046
+  wind played 3
+  resonance pitch 3.827207
+  resonance gain 0.830262
+  resonance played 3
+  running pitch 2.757314
+  running gain 0.623611
+  running played 3
+  hunting stopped false
+  rain gain 0.209696
+  rain played 3
+  distance stopped false
+  = pressure rate 37.479763 distance 201.640274
+frame
+  local release gain 0.975
+  local engage gain 1.442108
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  running stopped true
+  hunting stopped true
+  rain stopped false
+  shp pitch -0.137598
+  shp gain 1.629736
+  shp played 1
+  buzzer pitch -0.107859
+  buzzer gain 0.617312
+  buzzer played 1
+  = pressure rate 30.284893 distance 157.051102
+frame
+  local release gain 0.97
+  local engage gain 1.298641
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind pitch 2.124766
+  wind gain 0.709212
+  wind played 3
+  resonance pitch 1.971447
+  resonance gain 0.683919
+  resonance played 3
+  running pitch 1.232325
+  running gain 0.417177
+  running played 3
+  hunting pitch 1.285503
+  hunting gain 0.212424
+  hunting played 3
+  hunting gain 0
+  rain gain 0.209696
+  rain played 3
+  shp stopped false
+  buzzer stopped false
+  = pressure rate 27.256403 distance -1
+frame
+  local release gain 0.965
+  local engage gain 1.5
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  = pressure rate 39.841385 distance 155.948898
+frame
+  local release gain 0.96
+  local engage gain 0.388388
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind pitch 1.854395
+  wind gain 0.672604
+  wind played 3
+  resonance pitch 1.701687
+  resonance gain 0.662646
+  resonance played 3
+  running pitch 1.010647
+  running gain 0.387169
+  running played 3
+  hunting pitch 1.086082
+  hunting gain 0.203146
+  hunting played 3
+  hunting gain 0
+  rain gain 0.209696
+  rain played 3
+  hasler pitch -0.110714
+  hasler gain 1.2615
+  hasler played 3
+  distance pitch -0.008981
+  distance gain 1.307793
+  distance played 2
+  = pressure rate 8.041615 distance -1
+frame
+  local release gain 0.955
+  local engage gain 0.383388
+  release stopped false
+  slip stopped false
+  wind pitch 4.30638
+  wind gain 1.004596
+  wind played 3
+  resonance pitch 4.148128
+  resonance gain 0.855569
+  resonance played 3
+  running pitch 3.021034
+  running gain 0.65931
+  running played 3
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  = pressure rate -7.271564 distance -1
+frame
+  local release gain 0.95
+  local engage gain 0.378388
+  release stopped false
+  slip stopped false
+  wind pitch 3.08971
+  wind gain 0.839863
+  wind played 3
+  resonance pitch 2.93421
+  resonance gain 0.759841
+  resonance played 3
+  running pitch 2.023484
+  running gain 0.589808
+  running played 3
+  hunting stopped false
+  rain stopped false
+  hasler pitch -0.110714
+  hasler gain 1.2615
+  hasler played 3
+  = pressure rate -6.544407 distance 187.411819
+frame
+  local release gain 0.945
+  local engage gain 0.373388
+  release stopped false
+  slip stopped false
+  wind pitch 1.169144
+  wind gain 0.579823
+  wind played 3
+  resonance pitch 1.017986
+  resonance gain 0.60873
+  resonance played 3
+  running pitch 0.44881
+  running gain 0.350004
+  running played 3
+  hunting pitch 0.580653
+  hunting gain 0.202085
+  hunting played 3
+  hunting gain 0
+  rain gain 0.209696
+  rain played 3
+  = pressure rate -5.889966 distance -1
+frame
+  local release gain 0.94
+  local engage gain 1.119581
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  = pressure rate 23.476587 distance -1
+frame
+  local release gain 0.935
+  local engage gain 1.221021
+  local engage played 3
+  release stopped false
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain gain 0.209696
+  rain played 3
+  hasler stopped false
+  = pressure rate 25.617908 distance -1
+frame
+  local release gain 0.93
+  local engage gain 1.216021
+  release stopped false
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain gain 0.209696
+  rain played 3
+  = pressure rate -31.933863 distance 171.780563
+frame
+  local release gain 0.925
+  local engage gain 1.211021
+  release stopped false
+  slip stopped false
+  wind pitch 4.847122
+  wind gain 1.077811
+  wind played 3
+  resonance pitch 4.687647
+  resonance gain 0.898115
+  resonance played 3
+  running pitch 3.464389
+  running gain 0.809241
+  running played 3
+  hunting pitch 3.293467
+  hunting gain 0.344074
+  hunting played 3
+  hunting gain 0.344074
+  rain stopped false
+  distance pitch -0.008981
+  distance gain 1.307793
+  distance played 2
+  = pressure rate -28.740477 distance -1
+run
+frame
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  fill gain 0.175327
+  fill played 3
+  blocks pitch 1.787977
+  blocks gain 1.20621
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance pitch 1.544144
+  resonance gain 0.614491
+  resonance played 3
+  hunting stopped false
+  rain stopped false
+  shp pitch -0.080504
+  shp gain 1.437652
+  shp played 1
+  = pressure rate 0 distance 194.82666
+frame
+  local release gain 0.151772
+  local release played 3
+  local engage gain 0.99
+  release stopped false
+  fill gain 0.195252
+  fill played 3
+  blocks pitch 0.914336
+  blocks gain 1.055492
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind stopped false
+  resonance pitch 0.824019
+  resonance gain 0.48139
+  resonance played 3
+  hunting stopped false
+  rain stopped false
+  shp stopped false
+  distance stopped false
+  = pressure rate -6.653307 distance -1
+frame
+  local release gain 0.119903
+  local release played 3
+  local engage gain 0.985
+  release stopped false
+  fill gain 0.190755
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind stopped false
+  resonance pitch 0.636487
+  resonance gain 0.446729
+  resonance played 3
+  hunting pitch 0.019624
+  hunting gain 0.82024
+  hunting played 3
+  hunting gain 0
+  rain gain 0.368113
+  rain played 3
+  hasler pitch 0.385214
+  hasler gain 0.838253
+  hasler played 3
+  distance pitch -0.210774
+  distance gain 0.215708
+  distance played 2
+  = pressure rate -5.987974 distance -1
+frame
+  local release gain 0.114903
+  local engage gain 0.98
+  release stopped false
+  fill gain 0.226854
+  fill played 3
+  blocks pitch 0.601888
+  blocks gain 0.99605
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  hunting stopped false
+  rain stopped false
+  hasler pitch 0.466978
+  hasler gain 0.838253
+  hasler played 3
+  distance pitch -0.210774
+  distance gain 0.215708
+  distance played 2
+  = pressure rate -37.613625 distance -1
+frame
+  local release gain 0.109903
+  local engage gain 0.975
+  release gain 0.427084
+  release played 3
+  fill gain 0.216037
+  fill played 3
+  blocks pitch -0.010874
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind stopped true
+  resonance stopped true
+  hunting stopped true
+  rain stopped false
+  = pressure rate -33.852261 distance -1
+frame
+  local release gain 0.104903
+  local engage gain 0.155619
+  local engage played 3
+  release gain 0.42057
+  release played 3
+  fill gain 0.207383
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  hunting stopped true
+  rain stopped false
+  hasler pitch 1.099443
+  hasler gain 0.838253
+  hasler played 3
+  distance pitch -0.210774
+  distance gain 0.215708
+  distance played 2
+  = pressure rate 4.482867 distance -1
+frame
+  local release gain 0.099903
+  local engage gain 0.150619
+  release gain 0.333254
+  release played 3
+  fill gain 0.20046
+  fill played 3
+  blocks pitch 1.296554
+  blocks gain 1.123928
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance pitch 1.139074
+  resonance gain 0.539622
+  resonance played 3
+  hunting pitch 0.038584
+  hunting gain 1.099939
+  hunting played 3
+  hunting gain 0.145257
+  rain gain 0.368113
+  rain played 3
+  = pressure rate -58.971432 distance -1
+frame
+  local release gain 1.250278
+  local release played 3
+  local engage gain 0.145619
+  release gain 0.263401
+  release played 3
+  fill gain 0.194922
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  hunting stopped true
+  rain stopped false
+  hasler pitch 0.322689
+  hasler gain 0.838253
+  hasler played 3
+  distance stopped false
+  = pressure rate -29.587315 distance -1
+frame
+  local release gain 1.245278
+  local engage gain 0.127976
+  local engage played 3
+  release gain 0.207519
+  release played 3
+  fill gain 0.208509
+  fill played 3
+  blocks pitch 0.902202
+  blocks gain 0
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind stopped true
+  resonance stopped true
+  hunting stopped true
+  rain stopped false
+  hasler pitch 0.85776
+  hasler gain 0.838253
+  hasler played 3
+  shp pitch -0.080504
+  shp gain 1.437652
+  shp played 1
+  = pressure rate 3.99266 distance -1
+frame
+  local release gain 1.5
+  local release played 3
+  local engage gain 0.122976
+  release gain 0.162813
+  release played 3
+  fill gain 0.20202
+  fill played 3
+  blocks pitch 1.153981
+  blocks gain 1.0989
+  blocks played 3
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance pitch 1.021554
+  resonance gain 0.5179
+  resonance played 3
+  hunting pitch 0.034151
+  hunting gain 1.058511
+  hunting played 3
+  hunting gain 0
+  rain gain 0.368113
+  rain played 3
+  hasler stopped false
+  = pressure rate -39.292377 distance -1
+frame
+  local release gain 1.495
+  local engage gain 1.276292
+  local engage played 3
+  release gain 0.127049
+  release played 3
+  fill gain 0.220061
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  hunting stopped false
+  rain stopped false
+  hasler pitch 0.510265
+  hasler gain 0.838253
+  hasler played 3
+  distance pitch -0.210774
+  distance gain 0.215708
+  distance played 2
+  = pressure rate 24.3563 distance -1
+frame
+  local release gain 1.49
+  local engage gain 1.138946
+  local engage played 3
+  release gain 0.098437
+  release played 3
+  fill gain 0.210603
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  hunting stopped false
+  rain stopped false
+  = pressure rate 21.92067 distance 186.209412
+frame
+  local release gain 1.485
+  local engage gain 1.015334
+  local engage played 3
+  release gain 0.075547
+  release played 3
+  fill gain 0.203036
+  fill played 3
+  blocks pitch 2.388606
+  blocks gain 1.299705
+  blocks played 3
+  clock played 3
+  slip played 3
+  wind stopped false
+  resonance pitch 2.03923
+  resonance gain 0.705998
+  resonance played 3
+  hunting pitch 0.072543
+  hunting gain 1.417257
+  hunting played 3
+  hunting gain 1.417257
+  rain gain 0.368113
+  rain played 3
+  hasler pitch 0.457359
+  hasler gain 0.838253
+  hasler played 3
+  = pressure rate 19.728601 distance -1
+frame
+  local release gain 1.48
+  local engage gain 0.904083
+  local engage played 3
+  release gain 0.322794
+  release played 3
+  fill gain 0.196982
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped true
+  resonance stopped true
+  hunting stopped true
+  rain stopped false
+  distance pitch -0.210774
+  distance gain 0.215708
+  distance played 2
+  = pressure rate 17.755741 distance -1
+frame
+  local release gain 1.475
+  local engage gain 0.899083
+  release gain 0.255033
+  release played 3
+  fill gain 0.192139
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip played 3
+  wind stopped false
+  resonance pitch 2.396792
+  resonance gain 0.772086
+  resonance played 3
+  hunting stopped false
+  rain gain 0.368113
+  rain played 3
+  hasler stopped false
+  shp stopped false
+  = pressure rate -42.937672 distance -1

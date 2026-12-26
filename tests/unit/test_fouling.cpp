@@ -36,9 +36,12 @@ TEST_CASE("the widening of the gauge from the radius is that of table 1 of the s
 	CHECK(gauge::curve_widening(250.0, true) == 0.0);
 	CHECK(gauge::curve_widening(300.0, false) == 0.0);
 	CHECK(gauge::curve_widening(0.0, false) == 0.0);
-	// the table ends at 150 m: the sharper curves get its value there
-	CHECK(gauge::curve_widening(40.0, true) == doctest::Approx(50.0 / 150.0 - 0.185));
-	CHECK(gauge::curve_widening(100.0, false) == doctest::Approx(60.0 / 150.0 - 0.225));
+	// the table ends at 150 m, its formula goes on down to 50 m: the sharper curves get its value there
+	CHECK(gauge::curve_widening(80.0, true) == doctest::Approx(50.0 / 80.0 - 0.185));
+	CHECK(gauge::curve_widening(100.0, false) == doctest::Approx(60.0 / 100.0 - 0.225));
+	CHECK(gauge::curve_widening(50.0, true) == doctest::Approx(50.0 / 50.0 - 0.185));
+	CHECK(gauge::curve_widening(40.0, true) == doctest::Approx(50.0 / 50.0 - 0.185));
+	CHECK(gauge::curve_widening(4.0, false) == doctest::Approx(60.0 / 50.0 - 0.225));
 }
 
 TEST_CASE("a straight branch at 1:9 off a straight track fouls it where the axes are 3.50 m apart") {
@@ -81,8 +84,8 @@ TEST_CASE("both tracks in curves under 250 m: the widenings of both are summed, 
 TEST_CASE("the cars of a track on a cant lean towards the other track when its lower rail is on that side, at any radius") {
 	// the curves of axis() turn to the right of the way they run, towards +x: the cant of a curve lowers its right rail,
 	// negative as widening_at takes it; positive the other way round
-	std::vector<double> const cant(200, -0.1);
-	std::vector<double> const against(200, 0.1);
+	std::vector const cant(200, -0.1);
+	std::vector const against(200, 0.1);
 	auto const lean{0.1 * fouling::kLeanHeight / 1.5};
 	CHECK(fouling::kLeanHeight == doctest::Approx(3.25));
 	CHECK(gauge::cant_widening(-0.1, fouling::kLeanHeight) == doctest::Approx(lean));
@@ -103,7 +106,7 @@ TEST_CASE("the cars of a track on a cant lean towards the other track when its l
 	REQUIRE(fouling::find(axis(300.0), axis(260.0), fouling::kNominal, place, cant, {}));
 	CHECK(place.spacing == doctest::Approx(3.5 + lean).epsilon(0.001));
 	// and on the straight: a straight track on a cant leaning towards a straight branch
-	std::vector<double> const left(200, 0.1);
+	std::vector const left(200, 0.1);
 	REQUIRE(fouling::find(axis(0.0), axis(0.0, -1.0 / 9.0), fouling::kNominal, place, left, {}));
 	CHECK(place.spacing == doctest::Approx(3.5 + lean).epsilon(0.001));
 }

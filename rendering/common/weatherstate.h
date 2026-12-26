@@ -69,6 +69,17 @@ class weather_state
 	void panorama_resized();
 	// a camera close enough to the one of the previous frame to blend with
 	static bool continuity(view_state const &Previous, glm::dvec3 const &Camera);
+	// the pixels of the clouds of the main view marched in this frame: those at phase in the blocks of stride x stride pixels, and
+	// the share of this frame in the image (1 without a history)
+	struct cloud_pixels
+	{
+		int stride{1};
+		glm::ivec2 phase{0};
+		float blend{1.f};
+	};
+	// a quarter of them with gfx.clouds.interleave, when the history is there (Continues: continuity() of previous_clouds) and the
+	// view didn't turn by a good part of itself since the last frame; Viewtoworld: the rotation of the view of this frame
+	cloud_pixels clouds_marched(bool const Continues, glm::mat4 const &Viewtoworld) const;
 	// the point the cells of the fog volume are sampled at in this frame (Temporal: it moves from frame to frame) and the slicing of
 	// the volume of Slices slices it makes
 	glm::vec3 fog_jitter(bool const Temporal) const;
@@ -81,6 +92,15 @@ class weather_state
 	void fog_made(glm::vec4 const &Slicing, glm::ivec3 const &Grid);
 	// the fog of a pass: the volume of the main view (made in the same frame), or along the ray. Size: the target of the pass
 	void setup_pass(bool const Volume, glm::ivec2 const &Size);
+
+	// the map of the haze of the snow the vehicles throw up, for the fog volume (gfx::SnowWakeField::Origin(), Params()), and
+	// the vehicle whose air is clear of it (gfx::SnowWakeView::clearBox): kept until set again
+	void snow_wake(glm::vec4 const &Origin, glm::vec4 const &Params, glm::mat4 const &Clear)
+	{
+		m_weather.snow_wake_origin = Origin;
+		m_weather.snow_wake_params = Params;
+		m_weather.snow_wake_clear = Clear;
+	}
 
 	gl::weather_ubs const &block() const
 	{
@@ -139,7 +159,18 @@ class weather_state
 	view_state previous_clouds;
 	view_state previous_fog;
 
+	// the place of the camera the weather is worked out at, in the local axes of the body (weather_rotation()): the camera itself on
+	// the plane. on a curved body no map of the body keeps the distances everywhere, so the place goes with the camera instead:
+	// follow() adds the steps it made, turned into the local axes, and takes its height above the ellipsoid as the height; place()
+	// gives it for a camera near the one followed last. a jump of more than 10 km starts it again at the camera's arcs of the
+	// equator and of the meridian
+	void follow(glm::dvec3 const &Camera);
+	glm::dvec3 place(glm::dvec3 const &Camera) const;
+
   private:
+	glm::dvec3 m_followed{0.0};
+	glm::dvec3 m_place{0.0};
+	bool m_following{false};
 	gl::weather_ubs m_weather{};
 	bool m_horizon_on_gpu{false};
 	bool m_shadows_wanted{false};
@@ -164,5 +195,10 @@ class weather_state
 	float m_average_transmittance{1.f};
 	std::string m_report;
 };
+
+// the weather (the clouds, the fog, the shadows of the clouds) is worked out in the local axes of the body at the camera
+// (world_geometry::local_frame, gl::scene_ubs::world_frame): the rotation of the view from them, the rotation of View as it is on
+// the plane. the place of the camera in them is weather_state::place()
+glm::mat4 weather_rotation(glm::mat4 const &View, glm::dvec3 const &Camera);
 
 } // namespace gfx

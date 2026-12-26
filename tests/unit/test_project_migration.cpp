@@ -171,14 +171,13 @@ TEST_CASE("project migration: the golden //$ lines of data/records made into a p
 	CHECK(station->name == editor_records::read_station(files[7].lines.at('s')[1])->name);
 }
 
-TEST_CASE("project migration: a map with no //$ lines gets an empty project and no file next to it") {
+TEST_CASE("project migration: a map with no //$ lines gets an empty project") {
 	test::scratch_folder folder{"project_migration_none"};
 	std::ofstream{folder.root() / "pusta.scm", std::ios::binary} << "node -1 0 t1 track normal 100 1.435 0.2 25 20 0 flat vis 0 0 0 0 0 0 0 0 0 0 100 0 endtrack\n";
-	auto const opened{project::open_project(folder.root(), "pusta.scm")};
+	auto const opened{project::open_project(folder.root(), "pusta.scm", {})};
 	REQUIRE_MESSAGE(opened.project.project.has_value(), opened.project.error);
 	CHECK(opened.project.project->network.lines().empty());
 	CHECK_FALSE(opened.migrated);
-	CHECK_FALSE(std::filesystem::exists(folder.root() / "pusta.eu07proj"));
 }
 
 TEST_CASE("project migration: a map opened for the first time gets its project of the //$ lines of its files; the files stay as they were") {
@@ -195,11 +194,10 @@ TEST_CASE("project migration: a map opened for the first time gets its project o
 	CHECK(files[1].file == "trasa/tory.scm");
 	CHECK(files[1].context.offset == glm::dvec3{1000.0, 0.0, 2000.0});
 
-	auto const opened{project::open_project(folder.root(), "trasa.scm")};
+	auto const opened{project::open_project(folder.root(), "trasa.scm", {})};
 	CAPTURE(notes_of(opened.notes));
 	REQUIRE_MESSAGE(opened.project.project.has_value(), opened.project.error);
 	CHECK(opened.migrated);
-	CHECK(std::filesystem::exists(folder.root() / "trasa.eu07proj"));
 	CHECK(file_text(folder.root() / "trasa.scm") == map_before);
 	CHECK(file_text(folder.root() / "trasa" / "tory.scm") == tracks_before);
 	auto const &project{*opened.project.project};
@@ -253,8 +251,8 @@ TEST_CASE("project migration: a map opened for the first time gets its project o
 	CHECK(legacy_of(project, 'k')->lines.size() == 4);
 	CHECK(legacy_of(project, 'b')->lines.size() == 3);
 
-	// opened again: the project file read, not made again
-	auto const again{project::open_project(folder.root(), "trasa.scm")};
+	// opened again: the model kept read, not made again
+	auto const again{project::open_project(folder.root(), "trasa.scm", project::write(project))};
 	REQUIRE(again.project.project.has_value());
 	CHECK_FALSE(again.migrated);
 	CHECK(project::same(*again.project.project, project));
@@ -392,4 +390,30 @@ TEST_CASE("project migration: a switch record two types of the catalogue fit isn
 	CAPTURE(kept->why);
 	CHECK(kept->why.find("z6: Rpd fits ") != std::string::npos);
 	CHECK(kept->lines.back() == switches.front());
+}
+
+TEST_CASE("project migration: a model with the assumptions alone still takes the //$ lines in, once") {
+	test::scratch_folder folder{"project_setup_first"};
+	std::filesystem::copy(std::string{EU07_UNIT_TESTS_DATA} + "/project/migration", folder.root(), std::filesystem::copy_options::recursive);
+	project::document only;
+	only.setup.emplace();
+	only.setup->speed = 80.0;
+	auto const opened{project::open_project(folder.root(), "trasa.scm", project::write(only))};
+	REQUIRE(opened.project.project.has_value());
+	CHECK(opened.migrated);
+	CHECK_FALSE(opened.project.project->network.lines().empty());
+	CHECK(opened.project.project->setup == only.setup);
+	CHECK_FALSE(project::open_project(folder.root(), "trasa.scm", project::write(*opened.project.project)).migrated);
+}
+
+TEST_CASE("project migration: the //$ lines of a map only the packages hold") {
+	auto const folder{std::filesystem::path{std::string{EU07_UNIT_TESTS_DATA} + "/project/migration"}};
+	auto const there{project::marked_files(folder, "trasa.scm")};
+	test::scratch_folder empty{"project_packaged"};
+	auto const packaged{project::marked_files({empty.root(), [&folder](std::string const &Name) { return scenery_text::file_text(folder / Name); }}, "trasa.scm")};
+	REQUIRE(packaged.size() == there.size());
+	for (std::size_t i = 0; i < there.size(); ++i) {
+		CHECK(packaged[i].file == there[i].file);
+		CHECK(packaged[i].lines == there[i].lines);
+	}
 }

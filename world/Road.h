@@ -9,8 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
+
 #include <array>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -21,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "world/RoadSurfaceType.h"
 #include "world/RoadCrossing.h"
+#include "world/RoadBarrier.h"
 
 namespace scene
 {
@@ -62,7 +67,10 @@ class owned_shapes
 // kerbs <left|right|both> <width> <material>, bank <left|right|both> <width at the start> <drop at the start> <width at the end> <drop at the end>,
 // bankmaterial <material>, weight <value>, roundabout,
 // surfacetype <paved|dirt>: what the road is made of, which sets how tight the road editor lets it be laid out; paved unless told otherwise,
-// lanesto <along the axis> <against the axis>: lanes the piece has at the end of its axis, where these aren't the ones it starts with
+// lanesto <along the axis> <against the axis>: lanes the piece has at the end of its axis, where these aren't the ones it starts with,
+// texangle <degrees>: the image of the surface laid flat over the world and turned by that much, not along the road (left out: along the road),
+// rough <metres up and down> <metres a wave>: an uneven road, such as a dirt one (left out: even),
+// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>: a safety barrier, see world/RoadBarrier.h; can be repeated
 class road_node : public scene::basic_node
 {
 
@@ -120,10 +128,7 @@ class road_node : public scene::basic_node
 		std::array<float, 2> width{0.f, 0.f}; // at the start and at the end of the axis
 		std::array<float, 2> drop{0.f, 0.f}; // how far below the edge of the road it ends; negative if it rises
 
-		bool operator==(bank_data const &Other) const
-		{
-			return set == Other.set && width == Other.width && drop == Other.drop;
-		}
+		bool operator==(bank_data const &Other) const = default;
 	};
 	// everything the scenery says about the road. the lanes go left to right when facing along the axis:
 	// the ones going against it, outermost first, then the ones going along it
@@ -140,6 +145,9 @@ class road_node : public scene::basic_node
 		std::string surface{road_surface::default_material(road_surface_type::paved)};
 		road_surface_type surfacetype{road_surface_type::paved}; // what the road is made of, as far as laying it out goes
 		float texturelength{4.f};
+		// texangle: the image of the surface laid flat over the world, turned by this many degrees, the same way at every piece
+		// and junction so nothing shows where they meet; not set: the image goes along the road, as it always did
+		std::optional<float> textureangle;
 		std::array<side_data, 2> sides; // left, right
 		float kerbheight{0.12f};
 		glm::vec2 slope{1.f, 0.4f}; // width and drop of the bank which closes a shoulder
@@ -156,10 +164,16 @@ class road_node : public scene::basic_node
 		std::array<bank_data, 2> banks; // left, right
 		std::string bankmaterial{"none"}; // what a bank is covered with, other than one of a shoulder, which goes with the shoulder
 		bool roundabout{false}; // the piece is a part of a roundabout: traffic on it goes ahead of the traffic joining it
+		// rough <m> <m>: what's seen of the piece rises and falls by up to this much (m) in waves about roughscale m long, the same
+		// way at every piece over the same ground, so the pieces meet; the traffic goes by the axis. 0: even, as a road always was
+		float rough{0.f};
+		float roughscale{6.f};
 		// lanes the piece is short of at an end of its axis: [end][0: the ones going along the axis, 1: the ones going against it].
 		// these are the outermost lanes of the direction, which the road gains or loses along the piece;
 		// forward and backward say how many lanes there are where the piece has the most of them
 		std::array<std::array<int, 2>, 2> missing{};
+		// safety barriers standing along the piece. each piece has its own; where the barriers of two pieces meet they're one barrier
+		std::vector<road_barrier::entry> barriers;
 
 		// brings the content to a usable form: values within their limits, an entry for each lane and for each pair of neighbours
 		void normalize();
@@ -272,7 +286,7 @@ class road_node : public scene::basic_node
 	{
 		return m_ways;
 	}
-	std::vector<TTrack *> const &turns() const
+	std::span<TTrack const *const> turns() const
 	{
 		return m_turns;
 	}
@@ -295,7 +309,8 @@ class road_node : public scene::basic_node
 	}
 	// the gaps left out of the surface, the sides and the markings along the rails of a level crossing, when the geometry was made the
 	// last time: where the surface lies in the plane of the heads of the rails of a track it crosses (world/RoadCrossing.h). Convex
-	// outlines in the plan (x, z), and the tracks they're cut along
+	// outlines in the plan (x, z), and the tracks they're cut along. For the editor, on the plane: on a curved body the outlines and
+	// the triangles of bridges() are kept as the view of the piece saw them (world_geometry::view_scope)
 	std::vector<std::vector<glm::dvec2>> const &gaps() const
 	{
 		return m_gaps;
@@ -332,7 +347,13 @@ class road_node : public scene::basic_node
 	// creates a path for the vehicles and registers it with the simulation
 	TTrack *create_track(std::string const &Name, segment_data const &Path, float const Width, float const Velocity);
 	// the same for a path put together by the caller, the way the scenery defines one
-	TTrack *create_track(std::string const &Name, std::string const &Definition);
+	TTrack *create_track(std::string_view const Name, std::string const &Definition);
+	// the parts of create_links()
+	void create_links(int Direction, std::array<double, 2> const &Range);
+	TTrack *create_fork(std::string const &Name, std::size_t Lane, std::vector<segment_data> const &Ways, TTrack *Head, std::vector<TTrack *> const &Tails);
+	// the part of create_shapes() over a level crossing: cuts the triangles of the piece along the rails and under the panels, sets them
+	// onto the surface of the crossing where the piece follows it, and gives what's added in the look of the surface
+	std::vector<world_vertex> cut_crossing(std::vector<std::vector<world_vertex> *> const &Batches) const;
 	// members
 	state m_state;
 	std::vector<TTrack *> m_tracks;
@@ -354,7 +375,7 @@ class road_node : public scene::basic_node
 // gets a legacy crossroads path, which is what the vehicles and their drivers already know how to pick a way through.
 // scenery entry:
 // node <max> <min> <name> junction <centre> arm <position> <direction x z> <lanes in> <lanes out> <lane width> ... [<property> <values>]... endjunction
-// properties: surface <material>, texlength <m>, markings <white|orange|none>, side <none|shoulder|sidewalk> <width> <material>, kerb <height>,
+// properties: surface <material>, texlength <m>, texangle <degrees> (as on a road), markings <white|orange|none>, side <none|shoulder|sidewalk> <width> <material>, kerb <height>,
 // slope <width> <drop>, stopline <number of an arm, counted from 1>, velocity <km/h>, friction <value>, environment <name>,
 // priority <arm> <none|main|yield|stop>, turns <arm> <lane leading in, counted from the middle of the road> <letters out of l, s, r>,
 // armmedian <arm> <width of what keeps the two directions of the road apart there>, kerbs <width> <material>,
@@ -447,6 +468,9 @@ class junction_node : public scene::basic_node
 		std::vector<arm_data> arms;
 		std::string surface{"asphaltdark1"};
 		float texturelength{4.f};
+		// texangle: the image of the surface laid flat over the world, turned by this many degrees, the same way at every piece
+		// and junction so nothing shows where they meet; not set: the image goes along the road, as it always did
+		std::optional<float> textureangle;
 		road_node::marking_colour markings{road_node::marking_colour::white};
 		road_node::side_data side; // what the corners between the roads are lined with, the way the sides of a road are
 		bool kerbs{false}; // a kerb runs around the corners, the way it runs along the edges of a road
@@ -565,11 +589,11 @@ class road_table : public basic_table<road_node>
   public:
 	// legacy style initialization, to be performed when the tracks are already joined: ties up the lanes of the pieces
 	// which gain or lose them. the junctions go by these, so it comes ahead of their initialization
-	void InitLanes();
+	void InitLanes() const;
 	// the same, to be performed once the junctions are done: closes the ends of the roads which lead nowhere
-	void InitRoads();
+	void InitRoads() const;
 	// generates geometry of the roads and puts it in the scene
-	void create_geometry(scene::scratch_data &Scratchpad);
+	void create_geometry(scene::scratch_data &Scratchpad) const;
 };
 
 // collection of road junctions present in the scene
@@ -578,11 +602,11 @@ class junction_table : public basic_table<junction_node>
 
   public:
 	// legacy style initialization, to be performed when the tracks are joined, ahead of the roads
-	void InitJunctions();
+	void InitJunctions() const;
 	// to be called with each step of the simulation
-	void update(double const Deltatime);
+	void update(double const Deltatime) const;
 	// generates geometry of the junctions and puts it in the scene
-	void create_geometry(scene::scratch_data &Scratchpad);
+	void create_geometry(scene::scratch_data &Scratchpad) const;
 };
 
 //---------------------------------------------------------------------------

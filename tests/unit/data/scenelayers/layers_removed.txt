@@ -1,0 +1,63 @@
+==== removed
+-- save: a file with another in it
+  saved: Saved: $root.scn
+  log: Scenery save: file "$root.scn" updated
+  file $root.scn, before the save 101 bytes
+  edit $root.scn [0, 20) include - 0 ""
+  $root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include two.scm end // the second$
+    <end>
+  $root.scn.bak
+    include one.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include two.scm end // the second$
+    <end>
+  deep.scm as it was
+  one.scm as it was
+  root.sbt as it was
+  two.scm as it was
+  layer 1 $root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 one.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  layer 3 deep.scm: in 2, removed, dead, merged with 0, anchor 0, size of the file
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  shape 7 in 4
+  sources: 4 good, 0 bad
+  still changed:
+-- save: a file with the ground
+  saved: Saved: $root.scn
+  log: Scenery save: file "$root.scn" updated
+  log: Scenery save: binary terrain file removed, it'll be generated again on the next load
+  file $root.scn, before the save 81 bytes
+  edit $root.scn [47, 66) include - 0 ""
+  $root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+     // the second$
+    <end>
+  $root.scn.bak as it was
+  deep.scm as it was
+  one.scm as it was
+  two.scm as it was
+  root.sbt is gone
+  layer 1 $root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 one.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  layer 3 deep.scm: in 2, removed, dead, merged with 0, anchor 0, size of the file
+  layer 4 two.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  shape 7 in 4
+  sources: 4 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  $root.scn as it was
+  $root.scn.bak as it was
+  deep.scm as it was
+  one.scm as it was
+  two.scm as it was
+  layer 1 $root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 one.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  layer 3 deep.scm: in 2, removed, dead, merged with 0, anchor 0, size of the file
+  layer 4 two.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  shape 7 in 4
+  sources: 4 good, 0 bad
+  still changed:

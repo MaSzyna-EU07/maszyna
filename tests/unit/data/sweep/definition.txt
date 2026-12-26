@@ -1,0 +1,965 @@
+definition Model.t3d skin  piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin  
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+length 0 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+endsweep
+0.3333333
+
+definition Model.t3d skin mode bend piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin mode bend piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin mode repeat piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 0 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode repeat 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin mode repeat piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 0 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode repeat 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin mode other piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin mode other piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin step 2.5 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 2.5 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend step 2.5 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin step 2.5 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 2.5 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend step 2.5 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin step -1 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step -1 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin step -1 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step -1 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin range 1.5 20.25 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 1.5 20.25 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend range 1.5 20.25 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin range 1.5 20.25 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 1.5 20.25 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend range 1.5 20.25 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin range 0 0 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 0 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend range 0 0 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin range 0 0 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 0 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend range 0 0 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin range 0 -1 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin range 0 -1 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin range 3 -1 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 3 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend range 3 -1 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin range 3 -1 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 3 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend range 3 -1 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin offset 1.725 0.55 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 1.7250000000000001 0.55000000000000004
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend offset 1.725 0.55 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin offset 1.725 0.55 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 1.7250000000000001 0.55000000000000004
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend offset 1.725 0.55 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin offset 0 0.3 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0.29999999999999999
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend offset 0 0.3 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin offset 0 0.3 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0.29999999999999999
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend offset 0 0.3 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin offset -2 0 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset -2 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend offset -2 0 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin offset -2 0 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset -2 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend offset -2 0 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin axis x piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 1 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend axis x 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin axis x piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 1 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend axis x 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin axis z piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin axis z piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin flip piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 1 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend flip 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin flip piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 1 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend flip 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin mirror piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 1 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend mirror 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin mirror piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 1 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend mirror 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin tilt piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 1 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend tilt 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin tilt piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 1 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend tilt 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin widen piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 1 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend widen 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin widen piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 1 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend widen 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin platform piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 1 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend platform 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin platform piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 1 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend platform 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin noface piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 0 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend noface 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin noface piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 0 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend noface 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin flip mirror tilt noface widen platform axis x mode repeat piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 0 step 0 range 0 -1 offset 0 0
+along_x 1 flip 1 mirror 1 tilt 1 face 0 widen 1 platform 1 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode repeat axis x flip mirror tilt noface widen platform 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin flip mirror tilt noface widen platform axis x mode repeat piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 0 step 0 range 0 -1 offset 0 0
+along_x 1 flip 1 mirror 1 tilt 1 face 0 widen 1 platform 1 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode repeat axis x flip mirror tilt noface widen platform 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin parameters 3 One two none piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters [One] [two] [none]
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend parameters 3 One two none 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin parameters 3 One two none piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters [One] [two] [none]
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend parameters 3 One two none 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin parameters 0 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin parameters 0 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin parameters -2 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin parameters -2 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin parameters 2 a b parameters 1 c piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters [c]
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend parameters 1 c 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin parameters 2 a b parameters 1 c piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters [c]
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend parameters 1 c 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor origin origin piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor origin origin piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor near bottom piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 1 1 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor near bottom 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor near bottom piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 1 1 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor near bottom 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor origin top piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 2 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor origin top 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor origin top piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 2 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor origin top 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor far top piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 2 2 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor far top 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor far top piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 2 2 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor far top 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor centre edge piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 3 3 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor centre edge 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor centre edge piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 3 3 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor centre edge 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor point point piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 4 4 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor point point point 0 0 0 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor point point piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 4 4 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor point point point 0 0 0 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor bad worse piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor bad worse piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor point origin point 1 2 3 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 4 0 point 1 2 3 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor point origin point 1 2 3 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor point origin point 1 2 3 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 4 0 point 1 2 3 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor point origin point 1 2 3 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor near point point 1 2 3 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 1 4 point 1 2 3 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor near point point 1 2 3 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin anchor near point point 1 2 3 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 1 4 point 1 2 3 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend anchor near point point 1 2 3 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin point 0.1 0.2 0.3 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0.10000000000000001 0.20000000000000001 0.29999999999999999 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin point 0.1 0.2 0.3 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0.10000000000000001 0.20000000000000001 0.29999999999999999 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin scale 2 1 0.5 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 2 1 0.5
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend scale 2 1 0.5 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin scale 2 1 0.5 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 2 1 0.5
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend scale 2 1 0.5 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin scale 1 1 1 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin scale 1 1 1 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+exported node 0 0 of the test sweep model.t3d skin mode bend 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin unknown flip piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 1 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+log Bad sweep: unknown property "unknown" of "of the test" in file ""
+exported node 0 0 of the test sweep model.t3d skin mode bend flip 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin unknown flip piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 0 range 0 -1 offset 0 0
+along_x 0 flip 1 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+log Bad sweep: unknown property "unknown" of "of the test" in file ""
+exported node 0 0 of the test sweep model.t3d skin mode bend flip 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin step 2 unknown 7 offset 1 2 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 endsweep next words
+model [model.t3d] skin [skin] bend 1 step 2 range 0 -1 offset 1 2
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 30.179194425098725 left [next] [words]
+log Bad sweep: unknown property "unknown" of "of the test" in file ""
+log Bad sweep: unknown property "7" of "of the test" in file ""
+exported node 0 0 of the test sweep model.t3d skin mode bend step 2 offset 1 2 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+definition Model.t3d skin step 2 unknown 7 offset 1 2 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 piece 1 2 3 0.5 0 0 10 0 0 -10 4 2.5 33 -1.25 300 
+model [model.t3d] skin [skin] bend 1 step 2 range 0 -1 offset 1 2
+along_x 0 flip 0 mirror 0 tilt 0 face 1 widen 0 platform 0 anchors 0 0 point 0 0 0 scale 1 1 1
+parameters
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+piece (101 2 -47 ) (0 0 10 ) (0 0 -10 ) (104 2.5 -17 ) rolls 0.5 -1.25 radius 300
+length 89.510282724331901 left
+log Bad sweep: unknown property "unknown" of "of the test" in file ""
+log Bad sweep: unknown property "7" of "of the test" in file ""
+exported node 0 0 of the test sweep model.t3d skin mode bend step 2 offset 1 2 
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+piece 101 2 -47 0.5 0 0 10 0 0 -10 104 2.5 -17 -1.25 300
+endsweep
+0.3333333
+
+node 0 0 none sweep model.inc none mode bend parameters 2 none p anchor point origin 
+piece 0.333333333333333 0.1 142857.142857143 0 0 0 4 -0 -0 -4 0.333333333333333 0.1 142869.142857143 0 0
+endsweep

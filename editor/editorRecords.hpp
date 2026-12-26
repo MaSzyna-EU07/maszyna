@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -137,9 +138,9 @@ std::string camera_line(camera const &Camera);
 // //$o, whether the orthophoto is on and, with Origin, where the scenery lies on the map, PUWG 1992 northing and easting; the settings
 // the older sceneries carry besides are passed over. returns: false if the line says none of it
 // Aligned: the origin was aligned by hand in the editor, which //$g of the scenery file doesn't override; a release before it passes the
-// word over
-std::string orthophoto_line(bool const Enabled, bool const Origin, double const North, double const East, bool const Aligned = false);
-bool read_orthophoto(std::string const &Line, bool &Enabled, double &North, double &East, bool *Aligned = nullptr);
+// word over. Layer: the map layer of the foreign sources drawn in place of the photo, written only when one is chosen
+std::string orthophoto_line(bool const Enabled, bool const Origin, double const North, double const East, bool const Aligned = false, std::string_view const Layer = {});
+bool read_orthophoto(std::string const &Line, bool &Enabled, double &North, double &East, bool *Aligned = nullptr, std::string *Layer = nullptr);
 
 // //$z, the area the editor downloads the orthophoto and the terrain model in, PUWG 1992 easting northing: none, below 3 points
 std::vector<std::string> area_lines(std::vector<glm::dvec2> const &Polygon);

@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -35,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -71,7 +70,7 @@ void TTrain::update_screens(double dt)
 void TTrain::update_script_screens()
 {
 	auto &queue{Application.screens()};
-	for (auto &entry : m_scriptscreens)
+	for (auto const &entry : m_scriptscreens)
 	{
 		if (false == queue.due(*entry.screen))
 		{
@@ -167,6 +166,25 @@ void TTrain::load_script_screen(cParser &Parser, script_language const Language)
 		submodel->screen_touch_list = entry.touch_list;
 	}
 	m_scriptscreens.emplace_back(std::move(entry));
+}
+
+std::vector<TTrain::SharedScreen> TTrain::SharedScreens() const
+{
+	auto *const model{DynamicObject->mdKabina ? DynamicObject->mdKabina : DynamicObject->mdLowPolyInt};
+	std::vector<SharedScreen> result;
+	// named after the submodel it is on
+	auto const add = [&result, model](std::string const &target, std::shared_ptr<python_rt> const &python, std::shared_ptr<script_screen> const &script, std::shared_ptr<std::vector<glm::vec2>> const &touches)
+	{
+		if (target == "none" || model == nullptr)
+			return;
+		if (auto const *submodel{model->GetFromName(target)}; submodel != nullptr)
+			result.emplace_back(target, python, script, touches, model, submodel->GetMaterial());
+	};
+	for (auto const &screen : m_screens)
+		add(screen.target, screen.rt, nullptr, screen.touch_list);
+	for (auto const &entry : m_scriptscreens)
+		add(entry.config.target, nullptr, entry.screen, entry.touch_list);
+	return result;
 }
 
 const TTrain::screenentry_sequence &TTrain::get_screens()

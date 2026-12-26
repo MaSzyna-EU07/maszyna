@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct ITexture;
 struct dictionary_source;
@@ -44,7 +45,7 @@ class post_processor
 // screens drawn by scripts, the counterpart of the python screens (scripting/PyInt.h): Lua scripts run by LuaJIT
 // (luascreen:, luadestinationsign:) and WebAssembly modules run by WAMR (wasmscreen:, wasmdestinationsign:). a script
 // gets the state a python screen gets, returns an RGBA image and, in the cab, may send commands. the interface is
-// described in script_screens_doc.md.
+// described in docs/script_screens_doc.md.
 // unlike the python screens, which refresh after a time, a script screen refreshes every so many rendered frames:
 // screens.cabframes in eu07.ini for the screens in the cab, screens.externalframes for the screens outside
 // (destination signs)
@@ -77,6 +78,15 @@ inline std::optional<script_language> script_language_of(std::string_view const 
 
 // one screen: a running script with its own state, and the image it drew last
 class script_screen;
+
+namespace script_screens
+{
+
+// the image the screen drew last, RGBA from the top row down, and the post-processing still to be done on it (apply_post(),
+// on any thread). false, leaving the rest as it was, when the screen has drawn nothing since Serial
+bool CopyImage(script_screen &Screen, std::uint64_t &Serial, post_image &Image, std::vector<post_step> &Steps);
+
+} // namespace script_screens
 
 class script_screen_queue
 {

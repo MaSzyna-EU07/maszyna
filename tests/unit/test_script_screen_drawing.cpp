@@ -21,7 +21,7 @@ std::vector<std::uint8_t> image(int const Width, int const Height, std::vector<s
                                 std::array<std::uint8_t, 4> const Color = {0, 0, 0, 255}) {
 	std::vector<std::uint8_t> pixels(static_cast<std::size_t>(Width) * Height * 4, 255);
 	for (auto const &[x, y] : Pixels) {
-		std::copy(Color.begin(), Color.end(), pixels.begin() + (static_cast<std::ptrdiff_t>(y) * Width + x) * 4);
+		std::ranges::copy(Color, pixels.begin() + (static_cast<std::ptrdiff_t>(y) * Width + x) * 4);
 	}
 	return pixels;
 }

@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -35,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -46,6 +45,61 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "vehicle/cab/internal.h"
 
+namespace
+{
+
+// the secondary controller increased:
+// HACK: potentially animate push or pushtoggle control
+void animateSecondControllerIncrease(TTrain *train, command_data const &command)
+{
+	if (train->ggScndCtrl.is_push())
+	{
+		auto const activeposition{1.f};
+		auto const neutralposition{train->ggScndCtrl.is_toggle() ? 0.5f : 0.f};
+		train->ggScndCtrl.UpdateValue(command.action == GLFW_RELEASE ? neutralposition : activeposition, train->dsbSwitch);
+	}
+}
+
+// the secondary controller increased:
+// potentially animate tempomat button, unless the cruise control has its own
+void animateTempomatButtonIncrease(TTrain *train, command_data const &command)
+{
+	if (train->ggScndCtrlButton.is_push() && train->Controlled()->ScndCtrlPos() <= 1 && false == train->Controlled()->IsSpeedCtrlSeparate())
+	{
+		train->ggScndCtrlButton.UpdateValue(command.action == GLFW_RELEASE ? 0.f : 1.f, train->dsbSwitch);
+	}
+}
+
+// the secondary controller decreased:
+// HACK: potentially animate push or pushtoggle control
+void animateSecondControllerDecrease(TTrain *train, command_data const &command)
+{
+	if (train->ggScndCtrl.is_push())
+	{
+		auto const activeposition{train->ggScndCtrl.is_toggle() ? 0.f : 1.f};
+		auto const neutralposition{train->ggScndCtrl.is_toggle() ? 0.5f : 0.f};
+		train->ggScndCtrl.UpdateValue(command.action == GLFW_RELEASE ? neutralposition : activeposition, train->dsbSwitch);
+	}
+}
+
+// the secondary controller decreased:
+// potentially animate tempomat button, unless the cruise control has its own
+void animateTempomatButtonDecrease(TTrain *train, command_data const &command, control_mapper const &controlMapper)
+{
+	if (train->ggScndCtrlButton.is_push() && train->Controlled()->ScndCtrlPos() <= 1 && false == train->Controlled()->IsSpeedCtrlSeparate())
+	{
+		if (controlMapper.contains("tempomatoff_sw:"))
+		{
+			train->ggScndCtrlOffButton.UpdateValue(command.action == GLFW_RELEASE ? 0.f : 1.f, train->dsbSwitch);
+		}
+		else
+		{
+			train->ggScndCtrlButton.UpdateValue(command.action == GLFW_RELEASE ? 0.f : 1.f, train->dsbSwitch);
+		}
+	}
+}
+
+} // namespace
 
 // command handlers
 void TTrain::OnCommand_aidriverenable(TTrain *Train, command_data const &Command)
@@ -389,17 +443,9 @@ void TTrain::OnCommand_secondcontrollerincrease(TTrain *Train, command_data cons
 			}
 		}
 		// HACK: potentially animate push or pushtoggle control
-		if (Train->ggScndCtrl.is_push())
-		{
-			auto const activeposition{1.f};
-			auto const neutralposition{Train->ggScndCtrl.is_toggle() ? 0.5f : 0.f};
-			Train->ggScndCtrl.UpdateValue(Command.action == GLFW_RELEASE ? neutralposition : activeposition, Train->dsbSwitch);
-		}
+		animateSecondControllerIncrease(Train, Command);
 		// potentially animate tempomat button, unless the cruise control has its own
-		if (Train->ggScndCtrlButton.is_push() && Train->controlled->ScndCtrlPos() <= 1 && false == Train->controlled->IsSpeedCtrlSeparate())
-		{
-			Train->ggScndCtrlButton.UpdateValue(Command.action == GLFW_RELEASE ? 0.f : 1.f, Train->dsbSwitch);
-		}
+		animateTempomatButtonIncrease(Train, Command);
 	}
 }
 
@@ -508,6 +554,21 @@ void TTrain::OnCommand_tempomattoggle(TTrain *Train, command_data const &Command
 	}
 }
 
+// the off button of the cruise control: a press with the cruise control off changes nothing
+void TTrain::OnCommand_tempomatdisable(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_REPEAT)
+	{
+		return;
+	}
+	if (Command.action == GLFW_PRESS && Train->controlled->IsSpeedCtrlEngaged())
+	{
+		Train->controlled->SpeedCtrlSwitch(false);
+	}
+	// visual feedback
+	Train->ggScndCtrlOffButton.UpdateValue(Command.action == GLFW_PRESS ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
 void TTrain::OnCommand_distancecounteractivate(TTrain *Train, command_data const &Command)
 {
 	// NOTE: distance meter activation button is presumed to be of impulse type
@@ -519,10 +580,10 @@ void TTrain::OnCommand_distancecounteractivate(TTrain *Train, command_data const
 		if (Train->occupied->isDoubleClickForMeasureNeeded)
 		{
 			// handler tempomatu dla podwojnego kliku
-			if (Train->trainLenghtMeasureTimer >= 0.f) // jesli zdazylismy w czasie sekundy
+			if (Train->trainLengthMeasureTimer >= 0.f) // jesli zdazylismy w czasie sekundy
 				Train->m_distancecounter = 0.f; // rozpoczynamy pomiar
 			else
-				Train->trainLenghtMeasureTimer = Train->occupied->DistanceCounterDoublePressPeriod; // odpalamy zegarek od nowa
+				Train->trainLengthMeasureTimer = Train->occupied->DistanceCounterDoublePressPeriod; // odpalamy zegarek od nowa
 		}
 		else
 		{
@@ -597,24 +658,9 @@ void TTrain::OnCommand_secondcontrollerdecrease(TTrain *Train, command_data cons
 			}
 		}
 		// HACK: potentially animate push or pushtoggle control
-		if (Train->ggScndCtrl.is_push())
-		{
-			auto const activeposition{Train->ggScndCtrl.is_toggle() ? 0.f : 1.f};
-			auto const neutralposition{Train->ggScndCtrl.is_toggle() ? 0.5f : 0.f};
-			Train->ggScndCtrl.UpdateValue(Command.action == GLFW_RELEASE ? neutralposition : activeposition, Train->dsbSwitch);
-		}
+		animateSecondControllerDecrease(Train, Command);
 		// potentially animate tempomat button, unless the cruise control has its own
-		if (Train->ggScndCtrlButton.is_push() && Train->controlled->ScndCtrlPos() <= 1 && false == Train->controlled->IsSpeedCtrlSeparate())
-		{
-			if (Train->m_controlmapper.contains("tempomatoff_sw:"))
-			{
-				Train->ggScndCtrlOffButton.UpdateValue(Command.action == GLFW_RELEASE ? 0.f : 1.f, Train->dsbSwitch);
-			}
-			else
-			{
-				Train->ggScndCtrlButton.UpdateValue(Command.action == GLFW_RELEASE ? 0.f : 1.f, Train->dsbSwitch);
-			}
-		}
+		animateTempomatButtonDecrease(Train, Command, Train->m_controlmapper);
 	}
 }
 
@@ -642,7 +688,7 @@ void TTrain::OnCommand_secondcontrollerset(TTrain *Train, command_data const &Co
 	// HACK: potentially animate push or pushtoggle control
 	if (Train->ggScndCtrl.is_push())
 	{
-		auto const activeposition{[Train, targetposition]() -> float {
+		auto const activeposition{[Train, targetposition]() {
 			if (false == Train->ggScndCtrl.is_toggle())
 			{
 				return targetposition == 0 ? 0.f : 1.f;

@@ -38,10 +38,8 @@ using scenery_text::statement;
 class include_graph
 {
   public:
-	explicit include_graph(std::filesystem::path Folder) : m_folder{std::move(Folder)} {}
-
-	// the includes of the root reach the map, or a file named by the parameters of a template, which only reading it all tells
-	bool may_reach(std::string const &Root, std::string const &Map, bool const SkipTerrain)
+		// the includes of the root reach the map, or a file named by the parameters of a template, which only reading it all tells
+	bool may_reach(scenery_text::source_folder const &Folder, std::string const &Root, std::string const &Map, bool const SkipTerrain)
 	{
 		std::vector<std::string> pending{Root};
 		std::set<std::string> seen;
@@ -56,24 +54,27 @@ class include_graph
 				return true;
 			if (SkipTerrain && name != Root && key.find("_ter.scm") != std::string::npos)
 				continue;
-			for (auto const &include : includes(key, name))
+			for (auto const &include : includes(Folder, key, name))
 				pending.push_back(include);
 		}
 		return false;
 	}
 
   private:
-	std::vector<std::string> const &includes(std::string const &Key, std::string const &Name)
+	std::vector<std::string> const &includes(scenery_text::source_folder const &Folder, std::string const &Key, std::string const &Name)
 	{
 		auto found{m_includes.find(Key)};
 		if (found != m_includes.end())
 			return found->second;
-		auto const text{scenery_text::file_text(m_folder / Name)};
-		return m_includes.emplace(Key, scenery_text::includes_in(text.value_or(std::string{}))).first->second;
+		auto const text{Folder.text(Name)};
+		// a file neither the disk nor the packages of this scenario hold may be in those of another one
+		if (false == text.has_value())
+			return m_none;
+		return m_includes.emplace(Key, scenery_text::includes_in(*text)).first->second;
 	}
 
-	std::filesystem::path m_folder;
 	std::map<std::string, std::vector<std::string>> m_includes;
+	std::vector<std::string> const m_none;
 };
 
 // the events a track calls by its name and theirs, <track>:<sequence> (TTrack::AssignEvents(), Global.iHiddenEvents)
@@ -239,7 +240,7 @@ char const *use_name(reference_use const Use)
 	}
 }
 
-scenario_index index_scenarios(std::filesystem::path const &Folder, std::string const &Map)
+scenario_index index_scenarios(std::filesystem::path const &Folder, std::string const &Map, packaged_scenarios const &Packaged)
 {
 	scenario_index result;
 	result.map = Map;
@@ -252,9 +253,11 @@ scenario_index index_scenarios(std::filesystem::path const &Folder, std::string 
 		if (auto name{scenery_text::name_of(file->path())})
 			scenarios.push_back(std::move(*name));
 	}
+	if (Packaged.stored)
+		std::ranges::copy(Packaged.stored(Folder), std::back_inserter(scenarios));
 	std::ranges::sort(scenarios, [](std::string const &A, std::string const &B) { return scenery_text::lowered(A) < scenery_text::lowered(B); });
 
-	include_graph includes{Folder};
+	include_graph includes;
 	for (auto const &scenario : scenarios)
 	{
 		scenery_text::read_options options;
@@ -264,9 +267,10 @@ scenario_index index_scenarios(std::filesystem::path const &Folder, std::string 
 		auto binary{Folder / scenario};
 		binary.replace_extension(".sbt");
 		options.skip_terrain = std::filesystem::exists(binary, error);
-		if (false == includes.may_reach(scenario, Map, options.skip_terrain))
+		auto const source{Packaged.of ? Packaged.of(Folder, scenario) : scenery_text::source_folder{Folder}};
+		if (false == includes.may_reach(source, scenario, Map, options.skip_terrain))
 			continue;
-		auto const scenery{scenery_text::read(Folder, scenario, options)};
+		auto const scenery{scenery_text::read(source, scenario, options)};
 		if (false == scenery.uses_map())
 			continue;
 		for (auto const &problem : scenery.problems)

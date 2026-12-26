@@ -1,0 +1,41 @@
+move 40 leading: done, on only:end at 8 going 1, way 0 path -1, flags 3 3, at 0 0 72 turned 0 0 0/1
+  car taken off only
+  track made at the end 1 of only
+  car put on only:end
+move -90 leading: done, on only:end at 18 going -1, way 0 path -1, flags 3 3, at 0 0 -18 turned 0 0 0/1
+  car taken off only:end
+  +1 axle in section of car
+  car put on only
+  car taken off only
+  track made at the end 0 of only
+  car put on only:end
+move 60: failed, on only at 32 going 1, way 0 path -1, flags 3 3, at 0 0 32 turned 0 0 0/1
+move 40 leading: done, on only:end at 8 going 1, way 0 path -1, flags 3 3, at 0 0 -8 turned 0 0 0/-1
+  car taken off only
+  track made at the end 0 of only
+  car put on only:end
+move -90 leading: done, on only:end at 18 going -1, way 0 path -1, flags 3 3, at 0 0 82 turned 0 0 0/-1
+  car taken off only:end
+  +1 axle in section of car
+  car put on only
+  car taken off only
+  track made at the end 1 of only
+  car put on only:end
+move 60: failed, on only at 32 going -1, way 0 path -1, flags 3 3, at 0 0 32 turned 0 0 0/-1
+move 40 leading: failed, on last at 0 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -40 leading: failed, on first at 64 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+put on a track with no path: true
+move 1 leading: failed, on bare at 0 going 1, way 0 path -1, flags 3 3, at 0 0 0 turned 0 0 0/1
+  log: ------------------------------------------------------
+  log: init default physic values for car, [test]
+  bare0 for car
+  bare0all for car
+move 1 leading: failed, on none at 0 going 1, way 0 path -1, flags 3 3, at 0 0 0 turned 0 0 0/1

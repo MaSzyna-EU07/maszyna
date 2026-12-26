@@ -1,0 +1,19 @@
+{
+  "description": "ET21 shunting on td.scn with no route set, starting at 10 km/h some 51 m before the exit signal stacja1_j at stop: its independent brake is worked by time (LocBrakeHandle=Knorr) and fills late, so it has to brake before the last 10 m; it stops before the signal and stays there.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_shunt_red_signal.scn",
+  "vars": {
+    "offset": "100.0",
+    "velocity": "10",
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\et21_v2 ET21-367 3e2 0 headdriver 0 0 enddynamic"
+  },
+  "duration": 120,
+  "timeout": 600,
+  "test_config": ["test.fail_if_stop_overran no"],
+  "checks": [
+    { "type": "stops", "moving_speed": 5, "stop_speed": 0.5, "hold": 5 },
+    { "type": "stays_stopped", "moving_speed": 5, "stop_speed": 0.5 },
+    { "type": "distance", "max": 50 }
+  ]
+}

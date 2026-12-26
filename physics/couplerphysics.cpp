@@ -110,7 +110,10 @@ double spring_curve::deflection(double const Force) const {
 	// the curve is rising and convex, so Newton's method from the end of the travel closes in from above
 	auto u{1.0};
 	auto step{1.0};
-	for (int iteration = 0; iteration < inverse_iterations && std::abs(step) > 1e-15; ++iteration) {
+	for (int iteration = 0; iteration < inverse_iterations; ++iteration) {
+		if (false == (std::abs(step) > 1e-15)) {
+			break;
+		}
 		auto const value{progression * u * u * u + (1.0 - progression) * u - f};
 		auto const slope{3.0 * progression * u * u + (1.0 - progression)};
 		step = value / slope;

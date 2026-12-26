@@ -8,9 +8,10 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the WebAssembly screens: modules run by the WAMR interpreter (ref/wamr), with the "eu07" import module of
-// script_screens_doc.md
+// docs/script_screens_doc.md
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "scripting/scriptscreenprogram.h"
 #include "scripting/scriptscreenkernels.h"
 
@@ -64,11 +65,12 @@ class input_view
 
 	explicit input_view(dictionary_source const &Source) : m_source{Source}
 	{
-		index(Source.floats, value_type::floating);
-		index(Source.integers, value_type::integer);
-		index(Source.bools, value_type::boolean);
-		index(Source.strings, value_type::string);
-		index(Source.vec2_lists, value_type::vec2_list);
+		using enum value_type;
+		index(Source.floats, floating);
+		index(Source.integers, integer);
+		index(Source.bools, boolean);
+		index(Source.strings, string);
+		index(Source.vec2_lists, vec2_list);
 	}
 
 	entry find(std::string_view const Key) const
@@ -177,7 +179,7 @@ lookup_result lookup(wasm_exec_env_t Env, char const *Key, std::uint32_t const L
 	return {screen->input, screen->input->find(std::string_view{Key, Length})};
 }
 
-// the natives of the "eu07" module, which a screen imports. see script_screens_doc.md
+// the natives of the "eu07" module, which a screen imports. see docs/script_screens_doc.md
 
 std::int32_t native_value_type(wasm_exec_env_t Env, char const *Key, std::uint32_t const Length)
 {
@@ -559,7 +561,7 @@ class wasm_runtime_host final : public runtime
 	// the runtime keeps the array and sorts it, so it lives as long as the runtime
 	std::array<NativeSymbol, 13> m_natives;
 	bool m_started{false};
-	std::unordered_map<std::string, module_entry> m_modules; // the worker's
+	std::unordered_map<std::string, module_entry, string_hash, std::equal_to<>> m_modules; // the worker's
 };
 
 bool wasm_runtime_host::start()

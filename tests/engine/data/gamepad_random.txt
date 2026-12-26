@@ -1,0 +1,353 @@
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for axis0 specified unknown control type, "x"
+  log: Gamepad binding for axis0 specified unknown control type, "mastercontrollerset"
+  log: Gamepad binding for axis0 specified unknown control type, "movehorizontal"
+  log: Gamepad binding for button1 specified unknown command, "y"
+  log: Gamepad binding for button0 didn't specify associated command(s)
+  log: Gamepad binding for axis2 specified unknown control type, "x"
+  log: Gamepad binding for axis2 specified unknown control type, "x"
+  log: Gamepad binding for axis2 specified unknown control type, "mastercontrollerset"
+  log: Gamepad binding for axis2 specified unknown control type, "movevertical"
+  log: Gamepad binding for axis2 specified unknown control type, "mastercontrollerset"
+  log: Gamepad binding for axis2 specified unknown control type, "sandboxactivate"
+  log: Gamepad binding for axis3 specified unknown control type, "x"
+  log: Gamepad binding for button2 specified unknown command, "3state"
+  log: Gamepad binding for axis3 specified unknown control type, "sandboxactivate"
+  log: Gamepad binding for axis3 specified unknown control type, "mastercontrollerincrease"
+  log: Gamepad binding for axis3 specified unknown control type, "nosuchcommand"
+  log: Gamepad binding for axis3 specified unknown control type, "1"
+  log: Gamepad binding for axis3 specified unknown control type, "trainbrakeset"
+  log: Gamepad binding for axis3 specified unknown control type, "movevertical"
+  log: Gamepad binding for axis1 specified unknown command, "mode0"
+poll
+  none 0.147059 0 action 1 to 0
+poll
+  none 0.294118 0 action 1 to 0
+poll
+  none 0.669118 0 action 1 to 0
+poll
+  none 0.330882 0 action 1 to 0
+poll
+  none 0.852941 0 action 1 to 0
+poll
+  none 0.742647 0 action 1 to 0
+poll
+  none 0.889706 0 action 1 to 0
+poll
+  none 0.558824 0 action 1 to 0
+poll
+  none 0.558824 0 action 1 to 0
+poll
+  none 0.852941 0 action 1 to 0
+poll
+  none 0.036765 0 action 1 to 0
+poll
+  none 0.110294 0 action 1 to 0
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for axis0 specified unknown control type, "sandboxactivate"
+  log: Gamepad binding for button2 didn't specify associated command(s)
+  log: Gamepad binding for button0 specified unknown command, "2"
+  log: Gamepad binding for axis specified unknown control type, "nosuchcommand"
+  log: Gamepad binding for axis specified unknown control type, "2"
+  log: Gamepad binding for axis specified unknown control type, "mastercontrollerset"
+  log: Gamepad binding for axis specified unknown control type, "mastercontrollerincrease"
+  log: Gamepad binding for axis specified unknown control type, "1"
+poll
+poll
+poll
+poll
+  sandboxactivate 0 0 action 1 to 0
+poll
+  sandboxactivate 0 0 action 0 to 0
+poll
+poll
+poll
+  sandboxactivate 0 0 action 1 to 0
+poll
+  sandboxactivate 0 0 action 2 to 0
+poll
+  sandboxactivate 0 0 action 2 to 0
+poll
+  sandboxactivate 0 0 action 2 to 0
+poll
+  sandboxactivate 0 0 action 2 to 0
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for button1 specified unknown command, "nosuchcommand"
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for button2 specified unknown command, "value_invert"
+  log: Gamepad binding for axis specified unknown control type, "movehorizontal"
+  log: Gamepad binding for axis specified unknown control type, "x"
+  log: Gamepad binding for axis specified unknown command, "value_invert"
+  log: Gamepad binding for axis0 specified unknown control type, "trainbrakeset"
+  log: Gamepad binding for axis0 specified unknown control type, "y"
+  log: Gamepad binding for axis0 specified unknown control type, "movevertical"
+  log: Gamepad binding for axis0 specified unknown control type, "x"
+  log: Gamepad binding for axis0 specified unknown control type, "movehorizontal"
+  log: Gamepad binding for axis3 didn't specify associated command(s)
+poll
+  none 0.220588 0 action 1 to 0
+poll
+  none 0.5 0 action 1 to 0
+poll
+  none 0.852941 0 action 1 to 0
+poll
+  none 0 0 action 1 to 0
+poll
+poll
+  none 0.5 0 action 1 to 0
+poll
+  none 0.036765 0 action 1 to 0
+poll
+  none 0.257353 0 action 1 to 0
+poll
+  none 0.779412 0 action 1 to 0
+poll
+  none 0 0 action 1 to 0
+poll
+  none 0.742647 0 action 1 to 0
+poll
+  movevertical 0 0 action 1 to 0
+  none 0.742647 0 action 1 to 0
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for axis1 specified unknown command, "x"
+  log: Gamepad binding for axis1 specified unknown control type, "movevertical"
+  log: Gamepad binding for axis1 specified unknown control type, "trainbrakeset"
+  log: Gamepad binding for axis1 specified unknown control type, "1"
+  log: Gamepad binding for axis3 specified unknown control type, "2"
+  log: Gamepad binding for axis3 specified unknown control type, "viewturn"
+  log: Gamepad binding for button5 didn't specify associated command(s)
+  log: Gamepad binding for axis1 specified unknown control type, "trainbrakeset"
+  log: Gamepad binding for axis1 specified unknown control type, "1"
+  log: Gamepad binding for axis1 specified unknown command, "mode2"
+  log: Gamepad binding for axis specified unknown control type, "movehorizontal"
+  log: Gamepad binding for axis specified unknown command, "mode0"
+  log: Gamepad binding for button5 didn't specify associated command(s)
+poll
+  none 0.852941 0 action 1 to 0
+poll
+  none 0.522059 0 action 1 to 0
+poll
+  none 0.294118 0 action 1 to 0
+poll
+  none 0.183824 0 action 1 to 0
+poll
+  none 0.522059 0 action 1 to 0
+poll
+  none 0.5 0 action 1 to 0
+poll
+  none 0.073529 0 action 1 to 0
+poll
+  none 0.5 0 action 1 to 0
+poll
+  none 0.963235 0 action 1 to 0
+poll
+  none 0.558824 0 action 1 to 0
+poll
+  none 0.147059 0 action 1 to 0
+poll
+  none 0.404412 0 action 1 to 0
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for button2 specified unknown command, "mode1"
+  log: Gamepad binding for button1 didn't specify associated command(s)
+  log: Gamepad binding for button5 specified unknown command, "mode2"
+  log: Gamepad binding for axis3 specified unknown command, "nosuchcommand"
+  log: Gamepad binding for axis3 specified unknown command, "mode0"
+  log: Gamepad binding for axis3 specified unknown control type, "viewturn"
+  log: Gamepad binding for axis3 didn't specify associated command(s)
+  log: Gamepad binding for button5 didn't specify associated command(s)
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for button1 didn't specify associated command(s)
+  log: Gamepad binding for axis2 specified unknown control type, "x"
+  log: Gamepad binding for axis2 specified unknown control type, "mastercontrollerset"
+  log: Gamepad binding for axis2 specified unknown control type, "trainbrakeset"
+  log: Gamepad binding for axis2 specified unknown control type, "y"
+  log: Gamepad binding for axis0 specified unknown control type, "1"
+  log: Gamepad binding for axis0 didn't specify associated command(s)
+poll
+  none 0.147059 0 action 1 to 0
+  viewturn 0 0 action 1 to 0
+poll
+  none 0.669118 0 action 1 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  none 0.926471 0 action 1 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  none 0.852941 0 action 1 to 0
+  viewturn 0 0 action 0 to 0
+poll
+  none 0.669118 0 action 1 to 0
+poll
+  none 0.257353 0 action 1 to 0
+  viewturn 0 0 action 1 to 0
+poll
+  none 0.220588 0 action 1 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  none 0.5 0 action 1 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  none 0.477941 0 action 1 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  none 0.852941 0 action 1 to 0
+  viewturn 0 0 action 0 to 0
+poll
+  none 0.073529 0 action 1 to 0
+poll
+  none 0.5 0 action 1 to 0
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for axis2 specified unknown control type, "movehorizontal"
+  log: Gamepad binding for button0 didn't specify associated command(s)
+  log: Gamepad binding for button1 didn't specify associated command(s)
+poll
+poll
+poll
+  trainbrakeset 0 0 action 1 to 0
+poll
+  trainbrakeset 0 0 action 2 to 0
+poll
+  trainbrakeset 0 0 action 2 to 0
+poll
+  trainbrakeset 0 0 action 0 to 0
+poll
+poll
+  trainbrakeset 0 0 action 1 to 0
+poll
+  trainbrakeset 0 0 action 2 to 0
+poll
+  trainbrakeset 0 0 action 2 to 0
+poll
+  trainbrakeset 0 0 action 2 to 0
+poll
+  trainbrakeset 0 0 action 0 to 0
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for axis1 specified unknown control type, "mastercontrollerset"
+  log: Gamepad binding for axis1 specified unknown control type, "mastercontrollerincrease"
+  log: Gamepad binding for axis1 specified unknown control type, "mastercontrollerset"
+  log: Gamepad binding for axis1 specified unknown control type, "y"
+poll
+  mastercontrollerdecrease 0 0 action 0 to 0
+poll
+poll
+  mastercontrollerdecrease 0 0 action 0 to 0
+poll
+poll
+  mastercontrollerincrease 0 0 action 1 to 0
+poll
+  mastercontrollerincrease 0 0 action 2 to 0
+poll
+  mastercontrollerincrease 0 0 action 2 to 0
+  viewturn 0 0 action 1 to 0
+poll
+  mastercontrollerincrease 0 0 action 2 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  mastercontrollerincrease 0 0 action 0 to 0
+  mastercontrollerincrease 0 0 action 2 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  mastercontrollerincrease 0 0 action 2 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  mastercontrollerdecrease 0 0 action 0 to 0
+  mastercontrollerincrease 0 0 action 0 to 0
+  mastercontrollerincrease 0 0 action 2 to 0
+  viewturn 0 0 action 2 to 0
+poll
+  mastercontrollerincrease 0 0 action 2 to 0
+  viewturn 0 0 action 2 to 0
+run
+  log: Connected gamepad: pad
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for axis3 specified unknown control type, "movevertical"
+  log: Gamepad binding for axis1 specified unknown control type, "x"
+  log: Gamepad binding for axis1 specified unknown control type, "sandboxactivate"
+  log: Gamepad binding for axis1 specified unknown control type, "x"
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+poll
+run
+  log: Connected gamepad: pad
+  log: Gamepad binding for axis0 specified unknown control type, "movevertical"
+  log: Gamepad binding for axis0 specified unknown control type, "2"
+  log: Gamepad binding for axis0 specified unknown control type, "sandboxactivate"
+  log: Gamepad binding for axis0 didn't specify associated command(s)
+  log: Gamepad binding for axis0 didn't specify associated command(s)
+  log: Gamepad binding for button1 didn't specify associated command(s)
+  log: Gamepad binding for button2 specified unknown command, "mode"
+poll
+poll
+poll
+  movevertical 0 0 action 1 to 0
+poll
+  movevertical 0 0 action 2 to 0
+poll
+  movevertical 0 0 action 2 to 0
+poll
+  movevertical 0 0 action 2 to 0
+poll
+  movevertical 0 0 action 2 to 0
+poll
+  movevertical 0 0 action 2 to 0
+poll
+  movevertical 0 0 action 2 to 0
+poll
+  movevertical 0 0 action 0 to 0
+poll
+poll

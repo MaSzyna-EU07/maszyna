@@ -1,11 +1,11 @@
-// the surface of a road where it crosses the rails (editor/editorCrossing.cpp): over each track in the plane of the heads of its rails,
+// the surface of a road where it crosses the rails (editor/editorLevelCrossing.cpp): over each track in the plane of the heads of its rails,
 // across the track with its cant and along it with its grade, the gaps along the rails, the approaches graded in within the regulation,
 // the road going under a crossing panel. The tracks are read from the text of their entries, as the scenery loader reads them, and the
 // heads are taken from their paths as the rail profiles are turned by the roll about the axis (TTrack::create_track_rail_profile)
 
 #include "stdafx.h"
 #include "doctest.h"
-#include "editor/editorCrossing.hpp"
+#include "editor/editorLevelCrossing.hpp"
 #include "world/CrossingPanels.h"
 #include "track_text.h"
 

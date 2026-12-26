@@ -230,7 +230,7 @@ gauge_line const &rail_line( TTrack const &Track, int const Path, int const Side
     return *line;
 }
 
-track_rails::check_rail_set const &rail_checks( TTrack &Track ) {
+track_rails::check_rail_set const &rail_checks( TTrack const &Track ) {
 
     auto &checks { memo_of( Track ).checks };
     if( false == checks.has_value() ) {
@@ -333,7 +333,7 @@ double line_bend( gauge_line const &Line, double const At ) {
 double heading( glm::dvec2 const &Tangent ) {
 
     auto const angle { std::atan2( Tangent.y, Tangent.x ) };
-    return ( angle < 0.0 ? angle + M_PI : angle );
+    return ( angle < 0.0 ? angle + std::numbers::pi : angle );
 }
 
 bool overlap( gauge_line const &A, gauge_line const &B ) {
@@ -1091,7 +1091,7 @@ void blade_bends( switch_blade &Blade ) {
 
 } // namespace
 
-std::vector<track_rails::rail_crossing> TTrack::rail_crossings( bool const Joined ) {
+std::vector<track_rails::rail_crossing> TTrack::rail_crossings( bool const Joined ) const {
 
     if( false == cut_rails( *this ) || simulation::Region == nullptr ) {
         return {};

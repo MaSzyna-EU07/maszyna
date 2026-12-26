@@ -17,8 +17,16 @@ http://mozilla.org/MPL/2.0/.
 #if defined(_M_X64) || defined(_M_IX86) || defined(__x86_64__) || defined(__i386__)
 #include <immintrin.h>
 #define EU07_WORKER_PAUSE() _mm_pause()
+#elif defined(__APPLE__) && defined(__aarch64__)
+#include <arm_acle.h>
+// a short wait in the core instead of sched_yield(), which Apple advises against (Tuning your code's performance for Apple
+// silicon): YIELD is a no-op on these cores, ISB SY holds the loop for some nanoseconds
+#define EU07_WORKER_PAUSE() __isb(15)
 #else
 #define EU07_WORKER_PAUSE() std::this_thread::yield()
+#endif
+#if defined(__APPLE__)
+#include <pthread/qos.h>
 #endif
 
 namespace
@@ -47,14 +55,14 @@ worker_pool::~worker_pool()
 	m_stop = true;
 	// a job of no seats, which the threads looking out for one see, and the sleeping ones are woken for
 	m_ticket.store(((m_ticket.load() >> seat_bits) + 1) << seat_bits);
-	for (auto &data : m_threads)
+	for (auto const &data : m_threads)
 	{
 		if (data->sleeping.exchange(false))
 		{
 			data->start.release();
 		}
 	}
-	for (auto &data : m_threads)
+	for (auto const &data : m_threads)
 	{
 		data->thread.join();
 	}
@@ -84,7 +92,7 @@ void worker_pool::grow(std::size_t const Workers)
 	}
 }
 
-void worker_pool::run(std::size_t const Count, std::size_t const Threads, std::function<void(std::size_t)> const &Work)
+void worker_pool::run(std::size_t const Count, std::size_t const Threads, function_ref<void(std::size_t)> const Work)
 {
 	auto const threads{std::min({Threads, capacity(), Count, static_cast<std::size_t>(seat_mask)})};
 	if (threads <= 1)
@@ -161,7 +169,7 @@ void worker_pool::wake(std::uint64_t const Job, std::size_t Count) const
 	}
 }
 
-void worker_pool::work(std::function<void(std::size_t)> const &Work, std::size_t const Count)
+void worker_pool::work(function_ref<void(std::size_t)> const Work, std::size_t const Count)
 {
 	try
 	{
@@ -212,6 +220,11 @@ void worker_pool::worker(thread_data &Data, std::uint64_t Seen)
 	// draws of Random() in this thread go to an engine of its own: the one of the simulation can't be shared between threads
 	std::mt19937 randomengine(static_cast<std::mt19937::result_type>(true_random_seed())); // NOSONAR: randomness of the simulation, not of anything security-relevant
 	set_thread_random_engine(&randomengine);
+#if defined(__APPLE__)
+	// the class of the main thread, as the frame waits for the jobs: a new thread gets the default class, below it, and may be
+	// put on the efficiency cores. the call fails only for a thread taken out of the QoS classes, which this one isn't
+	static_cast<void>(pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0));
+#endif
 
 	while (true)
 	{

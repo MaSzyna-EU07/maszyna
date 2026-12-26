@@ -46,22 +46,23 @@ bool may_add_power(bool const Releasing, double const Tractiveforce, double cons
 top_up_action brake_top_up(
 	top_up &State, double const Brakeforce, double const Holdingforce, double const Brakeposition, double const Heldtime,
 	double const Applicationtime) {
+	using enum top_up_action;
 
 	if (State.done || (Brakeforce >= holding_force * Holdingforce) || (Brakeposition >= top_up_position)) {
-		return top_up_action::none;
+		return none;
 	}
 	// each step is given the full application time of the train brake, for the cylinders along the train to fill
 	if (Heldtime < Applicationtime) {
-		return top_up_action::wait;
+		return wait;
 	}
 	if ((State.last_force >= 0.0) && (Brakeforce - State.last_force < top_up_gain * Holdingforce)) {
 		// the last step added next to nothing: the brake of this train can't hold it (brakes cut out, a load setting
 		// too low), and the start goes on without
 		State.done = true;
-		return top_up_action::none;
+		return none;
 	}
 	State.last_force = Brakeforce;
-	return top_up_action::step;
+	return step;
 }
 
 } // namespace uphill_start

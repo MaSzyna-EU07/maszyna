@@ -17,9 +17,11 @@ http://mozilla.org/MPL/2.0/.
 #include "widgets/vehicleparams.h"
 #include "widgets/map.h"
 #include "widgets/time.h"
+#include "widgets/weatherphysics.h"
 #include "widgets/trainingcard.h"
 #include "widgets/perfgraphs.h"
 #include "widgets/cameraview_extcam.h"
+#include "application/phonepanel.h"
 
 class driver_ui : public ui_layer {
 
@@ -49,7 +51,7 @@ private:
 // methods
     // sets visibility of the cursor
     void
-        set_cursor( bool const Visible );
+        set_cursor( bool const Visible ) const;
     // render() subclass details
     void
         render_() override;
@@ -64,9 +66,11 @@ private:
 	perfgraph_panel m_perfgraphpanel;
     bool m_paused { false };
 
-	command_relay m_relay;
+	[[no_unique_address]] command_relay m_relay;
 	ui::vehiclelist_panel m_vehiclelist { ui::vehiclelist_panel(*this) };
 	ui::map_panel m_mappanel;
 	ui::time_panel m_timepanel;
+	ui::weatherphysics_panel m_weatherphysicspanel;
 	ui::cameraview_panel m_cameraviewpanel;
+	PhonePanel m_phonepanel;
 };

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -205,6 +206,12 @@ void DriverCrashGuard::clearSuspect(std::string const &key)
 	{
 		file << recordDriver << separator << recordKey << '\n';
 	}
+}
+
+bool IsGuardedFragment(std::string_view const name)
+{
+	constexpr std::array<std::string_view, 3> guarded{"mat_bugs_windscreen.frag", "mat_rain_windscreen.frag", "mat_snow_windscreen.frag"};
+	return std::ranges::find(guarded, name) != guarded.end();
 }
 
 #if defined(_MSC_VER)

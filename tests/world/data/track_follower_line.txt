@@ -1,0 +1,272 @@
+line 0 going 1: on middle at 32 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+move 0 leading: done, on middle at 32 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+move 10: done, on middle at 42 going 1, way 0 path -1, flags 3 3, at 0 1 106 turned 0 0 0/1
+move 22 leading: done, on middle at 64 going 1, way 0 path -1, flags 3 3, at 0 1 128 turned 0 0 0/1
+move 0.5 leading: done, on last at 0.5 going 1, way 0 path -1, flags 3 3, at 0 1 128.5 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -0.5 leading: done, on last at 0 going 1, way 0 path -1, flags 3 3, at 0 1 128 turned 0 0 0/1
+move 40 leading: done, on last at 40 going 1, way 0 path -1, flags 3 3, at 0 1 168 turned 0 0 0/1
+move -90 leading: done, on middle at 14 going 1, way 0 path -1, flags 3 3, at 0 1 78 turned 0 0 0/1
+  car taken off last
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+  car put on middle
+move 0 leading: done, on middle at 14 going 1, way 0 path -1, flags 3 3, at 0 1 78 turned 0 0 0/1
+move -45.25 leading: done, on first at 32.75 going 1, way 0 path -1, flags 3 3, at 0 1 32.75 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move 128 leading: done, on last at 32.75 going 1, way 0 path -1, flags 3 3, at 0 1 160.75 turned 0 0 0/1
+  car taken off first
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+  car put on middle
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -60: done, on middle at 36.75 going 1, way 0 path -1, flags 3 3, at 0 1 100.75 turned 0 0 0/1
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+line 0 going -1: on middle at 32 going -1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/-1
+move 0 leading: done, on middle at 32 going -1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/-1
+move 10: done, on middle at 22 going -1, way 0 path -1, flags 3 3, at 0 1 86 turned 0 0 0/-1
+move 22 leading: done, on middle at 0 going -1, way 0 path -1, flags 3 3, at 0 1 64 turned 0 0 0/-1
+move 0.5 leading: done, on first at 63.5 going -1, way 0 path -1, flags 3 3, at 0 1 63.5 turned 0 0 0/-1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move -0.5 leading: done, on first at 64 going -1, way 0 path -1, flags 3 3, at 0 1 64 turned 0 0 0/-1
+move 40 leading: done, on first at 24 going -1, way 0 path -1, flags 3 3, at 0 1 24 turned 0 0 0/-1
+move -90 leading: done, on middle at 50 going -1, way 0 path -1, flags 3 3, at 0 1 114 turned 0 0 0/-1
+  car taken off first
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+  car put on middle
+move 0 leading: done, on middle at 50 going -1, way 0 path -1, flags 3 3, at 0 1 114 turned 0 0 0/-1
+move -45.25 leading: done, on last at 31.25 going -1, way 0 path -1, flags 3 3, at 0 1 159.25 turned 0 0 0/-1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move 128 leading: done, on first at 31.25 going -1, way 0 path -1, flags 3 3, at 0 1 31.25 turned 0 0 0/-1
+  car taken off last
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+  car put on middle
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move -60: done, on middle at 27.25 going -1, way 0 path -1, flags 3 3, at 0 1 91.25 turned 0 0 0/-1
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+line 1 going 1: on middle at 32 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+move 0 leading: done, on middle at 32 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+move 10: done, on middle at 42 going 1, way 0 path -1, flags 3 3, at 0 1 106 turned 0 0 0/1
+move 22 leading: done, on middle at 64 going 1, way 0 path -1, flags 3 3, at 0 1 128 turned 0 0 0/1
+move 0.5 leading: done, on last at 0.5 going 1, way 0 path -1, flags 3 3, at 0 1 128.5 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -0.5 leading: done, on last at 0 going 1, way 0 path -1, flags 3 3, at 0 1 128 turned 0 0 0/1
+move 40 leading: done, on last at 40 going 1, way 0 path -1, flags 3 3, at 0 1 168 turned 0 0 0/1
+move -90 leading: done, on middle at 14 going 1, way 0 path -1, flags 3 3, at 0 1 78 turned 0 0 0/1
+  car taken off last
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+  car put on middle
+move 0 leading: done, on middle at 14 going 1, way 0 path -1, flags 3 3, at 0 1 78 turned 0 0 0/1
+move -45.25 leading: done, on first at 31.25 going -1, way 0 path -1, flags 3 3, at 0 1 32.75 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move 128 leading: done, on last at 32.75 going 1, way 0 path -1, flags 3 3, at 0 1 160.75 turned 0 0 0/1
+  car taken off first
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+  car put on middle
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -60: done, on middle at 36.75 going 1, way 0 path -1, flags 3 3, at 0 1 100.75 turned 0 0 0/1
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+line 1 going -1: on middle at 32 going -1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/-1
+move 0 leading: done, on middle at 32 going -1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/-1
+move 10: done, on middle at 22 going -1, way 0 path -1, flags 3 3, at 0 1 86 turned 0 0 0/-1
+move 22 leading: done, on middle at 0 going -1, way 0 path -1, flags 3 3, at 0 1 64 turned 0 0 0/-1
+move 0.5 leading: done, on first at 0.5 going 1, way 0 path -1, flags 3 3, at 0 1 63.5 turned 0 0 0/-1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move -0.5 leading: done, on first at 0 going 1, way 0 path -1, flags 3 3, at 0 1 64 turned 0 0 0/-1
+move 40 leading: done, on first at 40 going 1, way 0 path -1, flags 3 3, at 0 1 24 turned 0 0 0/-1
+move -90 leading: done, on middle at 50 going -1, way 0 path -1, flags 3 3, at 0 1 114 turned 0 0 0/-1
+  car taken off first
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+  car put on middle
+move 0 leading: done, on middle at 50 going -1, way 0 path -1, flags 3 3, at 0 1 114 turned 0 0 0/-1
+move -45.25 leading: done, on last at 31.25 going -1, way 0 path -1, flags 3 3, at 0 1 159.25 turned 0 0 0/-1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move 128 leading: done, on first at 32.75 going 1, way 0 path -1, flags 3 3, at 0 1 31.25 turned 0 0 0/-1
+  car taken off last
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+  car put on middle
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move -60: done, on middle at 27.25 going -1, way 0 path -1, flags 3 3, at 0 1 91.25 turned 0 0 0/-1
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+line 2 going 1: on middle at 32 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+move 0 leading: done, on middle at 32 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+move 10: done, on middle at 42 going 1, way 0 path -1, flags 3 3, at 0 1 106 turned 0 0 0/1
+move 22 leading: done, on middle at 64 going 1, way 0 path -1, flags 3 3, at 0 1 128 turned 0 0 0/1
+move 0.5 leading: done, on last at 63.5 going -1, way 0 path -1, flags 3 3, at 0 1 128.5 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -0.5 leading: done, on last at 64 going -1, way 0 path -1, flags 3 3, at 0 1 128 turned 0 0 0/1
+move 40 leading: done, on last at 24 going -1, way 0 path -1, flags 3 3, at 0 1 168 turned 0 0 0/1
+move -90 leading: done, on middle at 14 going 1, way 0 path -1, flags 3 3, at 0 1 78 turned 0 0 0/1
+  car taken off last
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+  car put on middle
+move 0 leading: done, on middle at 14 going 1, way 0 path -1, flags 3 3, at 0 1 78 turned 0 0 0/1
+move -45.25 leading: done, on first at 32.75 going 1, way 0 path -1, flags 3 3, at 0 1 32.75 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move 128 leading: done, on last at 31.25 going -1, way 0 path -1, flags 3 3, at 0 1 160.75 turned 0 0 0/1
+  car taken off first
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+  car put on middle
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -60: done, on middle at 36.75 going 1, way 0 path -1, flags 3 3, at 0 1 100.75 turned 0 0 0/1
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+line 2 going -1: on middle at 32 going -1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/-1
+move 0 leading: done, on middle at 32 going -1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/-1
+move 10: done, on middle at 22 going -1, way 0 path -1, flags 3 3, at 0 1 86 turned 0 0 0/-1
+move 22 leading: done, on middle at 0 going -1, way 0 path -1, flags 3 3, at 0 1 64 turned 0 0 0/-1
+move 0.5 leading: done, on first at 63.5 going -1, way 0 path -1, flags 3 3, at 0 1 63.5 turned 0 0 0/-1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move -0.5 leading: done, on first at 64 going -1, way 0 path -1, flags 3 3, at 0 1 64 turned 0 0 0/-1
+move 40 leading: done, on first at 24 going -1, way 0 path -1, flags 3 3, at 0 1 24 turned 0 0 0/-1
+move -90 leading: done, on middle at 50 going -1, way 0 path -1, flags 3 3, at 0 1 114 turned 0 0 0/-1
+  car taken off first
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+  car put on middle
+move 0 leading: done, on middle at 50 going -1, way 0 path -1, flags 3 3, at 0 1 114 turned 0 0 0/-1
+move -45.25 leading: done, on last at 32.75 going 1, way 0 path -1, flags 3 3, at 0 1 159.25 turned 0 0 0/-1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move 128 leading: done, on first at 31.25 going -1, way 0 path -1, flags 3 3, at 0 1 31.25 turned 0 0 0/-1
+  car taken off last
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+  car put on middle
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move -60: done, on middle at 27.25 going -1, way 0 path -1, flags 3 3, at 0 1 91.25 turned 0 0 0/-1
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+line 3 going 1: on middle at 32 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+move 0 leading: done, on middle at 32 going 1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/1
+move 10: done, on middle at 42 going 1, way 0 path -1, flags 3 3, at 0 1 106 turned 0 0 0/1
+move 22 leading: done, on middle at 64 going 1, way 0 path -1, flags 3 3, at 0 1 128 turned 0 0 0/1
+move 0.5 leading: done, on last at 63.5 going -1, way 0 path -1, flags 3 3, at 0 1 128.5 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -0.5 leading: done, on last at 64 going -1, way 0 path -1, flags 3 3, at 0 1 128 turned 0 0 0/1
+move 40 leading: done, on last at 24 going -1, way 0 path -1, flags 3 3, at 0 1 168 turned 0 0 0/1
+move -90 leading: done, on middle at 14 going 1, way 0 path -1, flags 3 3, at 0 1 78 turned 0 0 0/1
+  car taken off last
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+  car put on middle
+move 0 leading: done, on middle at 14 going 1, way 0 path -1, flags 3 3, at 0 1 78 turned 0 0 0/1
+move -45.25 leading: done, on first at 31.25 going -1, way 0 path -1, flags 3 3, at 0 1 32.75 turned 0 0 0/1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move 128 leading: done, on last at 31.25 going -1, way 0 path -1, flags 3 3, at 0 1 160.75 turned 0 0 0/1
+  car taken off first
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+  car put on middle
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move -60: done, on middle at 36.75 going 1, way 0 path -1, flags 3 3, at 0 1 100.75 turned 0 0 0/1
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+line 3 going -1: on middle at 32 going -1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/-1
+move 0 leading: done, on middle at 32 going -1, way 0 path -1, flags 3 3, at 0 1 96 turned 0 0 0/-1
+move 10: done, on middle at 22 going -1, way 0 path -1, flags 3 3, at 0 1 86 turned 0 0 0/-1
+move 22 leading: done, on middle at 0 going -1, way 0 path -1, flags 3 3, at 0 1 64 turned 0 0 0/-1
+move 0.5 leading: done, on first at 0.5 going 1, way 0 path -1, flags 3 3, at 0 1 63.5 turned 0 0 0/-1
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move -0.5 leading: done, on first at 0 going 1, way 0 path -1, flags 3 3, at 0 1 64 turned 0 0 0/-1
+move 40 leading: done, on first at 40 going 1, way 0 path -1, flags 3 3, at 0 1 24 turned 0 0 0/-1
+move -90 leading: done, on middle at 50 going -1, way 0 path -1, flags 3 3, at 0 1 114 turned 0 0 0/-1
+  car taken off first
+  +1 axle in section-middle of car
+  -1 axle in section-first of car
+  car put on middle
+move 0 leading: done, on middle at 50 going -1, way 0 path -1, flags 3 3, at 0 1 114 turned 0 0 0/-1
+move -45.25 leading: done, on last at 32.75 going 1, way 0 path -1, flags 3 3, at 0 1 159.25 turned 0 0 0/-1
+  car taken off middle
+  +1 axle in section-last of car
+  -1 axle in section-middle of car
+  car put on last
+move 128 leading: done, on first at 32.75 going 1, way 0 path -1, flags 3 3, at 0 1 31.25 turned 0 0 0/-1
+  car taken off last
+  +1 axle in section-middle of car
+  -1 axle in section-last of car
+  car put on middle
+  car taken off middle
+  +1 axle in section-first of car
+  -1 axle in section-middle of car
+  car put on first
+move -60: done, on middle at 27.25 going -1, way 0 path -1, flags 3 3, at 0 1 91.25 turned 0 0 0/-1
+  +1 axle in section-middle of car
+  -1 axle in section-first of car

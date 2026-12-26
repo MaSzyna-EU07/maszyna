@@ -34,6 +34,6 @@ struct legacy_scenery
 // of the statements of the scenery: Map only, those of the files of the map
 legacy_scenery read_legacy(scenery_text::scenery const &Scenery, bool const Map = false);
 // the scenery of the file Root, relative to the folder, with its includes
-legacy_scenery read_legacy(std::filesystem::path const &Folder, std::string const &Root);
+legacy_scenery read_legacy(scenery_text::source_folder const &Folder, std::string const &Root);
 
 } // namespace project

@@ -1,5 +1,5 @@
 // a level crossing as built checked for what shows through it (road_crossing::check): the road laid into the plane of the heads by the
-// editor (editor/editorCrossing.cpp), each of its pieces built as road_node::create_shapes builds it (road_crossing::build): cut along the
+// editor (editor/editorLevelCrossing.cpp), each of its pieces built as road_node::create_shapes builds it (road_crossing::build): cut along the
 // rails with the grooves closed, set onto the surface of the crossing where it follows it, the panels CBP laid along the tracks
 // (world/CrossingPanels.cpp) with the road left out under their tops, the outer panels between two tracks bent onto the line of the
 // road, the corners welded: rays straight down every 4 cm, beside the edges of the road, at slants, down the flangeways. On a single
@@ -9,7 +9,7 @@
 
 #include "stdafx.h"
 #include "doctest.h"
-#include "editor/editorCrossing.hpp"
+#include "editor/editorLevelCrossing.hpp"
 #include "editor/norms/norms.hpp"
 #include "world/CrossingPanels.h"
 #include "track_text.h"

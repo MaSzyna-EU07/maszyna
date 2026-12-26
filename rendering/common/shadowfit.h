@@ -59,6 +59,8 @@ class shadow_fit
 		// size of the area of the map of each cascade: of the whole slice of the view, and as drawn; metres
 		std::array<float, gl::MAX_CASCADES> slice{};
 		std::array<float, gl::MAX_CASCADES> drawn{};
+		// the cascades which kept the map of an earlier frame (keep_cascade())
+		std::array<bool, gl::MAX_CASCADES> kept{};
 	};
 	using areas = std::array<std::optional<std::array<glm::vec3, 8>>, gl::MAX_CASCADES>;
 
@@ -88,6 +90,9 @@ class shadow_fit
 	// world to the space of the light of the cascades: x and y across the maps, z along the light
 	static glm::vec3 light_vector(glm::vec3 const &Sun);
 	static glm::mat3 light_rotation(glm::vec3 const &Sun);
+	// the up of the view of the shadow pass: +y on the plane, the vertical of the body at the camera on a curved body, where the
+	// sun comes in the axes of the world (docs/world-format-eu07.md, step 4)
+	static glm::vec3 light_up();
 	// the distances the fixed cascades of the sun shadows go from and to (shadowtune)
 	static std::array<float, gl::MAX_CASCADES + 1> fixed_splits();
 	// why the cascades can't be fitted to the depth of a viewport, null if they can. Postprocessing: the viewport has the images
@@ -97,6 +102,15 @@ class shadow_fit
 	// depth, when there is one (and it lies within the slice); Slicesize: the size of the slice across the light. returns the step
 	// the bounds of the map are quantized to, 0 when the area isn't fitted
 	static float fit_slice(std::vector<glm::vec4> &Points, std::array<glm::vec3, 8> const *Area, glm::mat3 const &Lightrotation, float &Slicesize);
+	// whether a cascade of the sun shadows keeps the map it was drawn into in an earlier frame instead of being drawn in this one
+	// (gfx.shadow.cascade.interval): not the nearest one, drawn at most the interval of frames ago, not in its turn (the far
+	// cascades take turns, one of them a frame), and the map still holds all of the slice of the view the cascade has now. the
+	// casters of a kept map are where they were when it was drawn: it's kept only while neither the view nor the vehicle of the
+	// player moved since, or the shadows of the train would lag a frame behind every other frame.
+	// Drawnframe: the frame the map was drawn in, none when it holds nothing usable; Drawn: the camera it was drawn with;
+	// Slice: the corners of the slice of this frame (setup_pass(), around Camera in world axes); Drawncamera: Camera then
+	static bool keep_cascade(std::size_t const Cascade, unsigned int const Frame, std::optional<unsigned int> const Drawnframe, opengl_camera const &Drawn, std::vector<glm::vec4> const &Slice, glm::dvec3 const &Camera,
+	                         glm::dvec3 const &Drawncamera);
 
   private:
 	// a measurement on its way back, kept by its number

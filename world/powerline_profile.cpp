@@ -74,6 +74,19 @@ PoleProfile PoleProfile::Of(LightingPole const &Pole)
 	return profile;
 }
 
+PoleProfile PoleProfile::Of(SteelPole const &Pole)
+{
+	PoleProfile profile;
+	profile.family = PoleFamily::steel;
+	profile.shape = SectionShape::round;
+	profile.length = Pole.Length();
+	profile.baseAcross = Pole.baseDiameter;
+	profile.baseAlong = Pole.baseDiameter;
+	profile.topAcross = Pole.topDiameter;
+	profile.topAlong = Pole.topDiameter;
+	return profile;
+}
+
 Section PoleProfile::At(double const Height) const
 {
 	auto const height{std::clamp(Height, 0.0, length)};
@@ -100,7 +113,7 @@ Section PoleProfile::At(double const Height) const
 
 std::vector<double> PoleProfile::Breaks() const
 {
-	std::vector<double> heights{0.0};
+	std::vector heights{0.0};
 	if (step > 0.0)
 	{
 		heights.push_back(step);

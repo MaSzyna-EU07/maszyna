@@ -12,9 +12,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
-
-#include "physics/derailment.h"
 
 namespace collision {
 
@@ -27,6 +24,36 @@ constexpr double slices_max{200.0};
 // the force of a curve over a range of crush within one of its parts, the force linear in it there [J]
 double linear_work(double const ForceFrom, double const ForceTo, double const Length) {
 	return 0.5 * (ForceFrom + ForceTo) * std::max(Length, 0.0);
+}
+
+// a slice of the crush at the force given, shortened to what the energy of the hit past the buffers still takes; work: the
+// crush took before it. returns whether the energy ran out in the slice
+bool stop_at_budget(double const work, double const force, double const budget, double &step, double &change, double &crush) {
+	if (work + force * crush > budget) {
+		// the energy of the hit past the buffers runs out in the slice: the crush goes as far as it takes, the
+		// buffers of EN 15551 would take in the rest
+		auto const share{std::clamp((budget - work) / std::max(force * crush, 1e-12), 0.0, 1.0)};
+		step *= share;
+		change *= share;
+		crush *= share;
+		return true;
+	}
+	return false;
+}
+
+// shares the crush out between the ends, which give at force1 and force2; force: the lower of them
+void crush_ends(double const force1, double const force2, double const force, double const crush, double &crush1, double &crush2) {
+	// the weaker end gives, both alike when they're alike
+	if (std::abs(force1 - force2) <= 1e-9 * force) {
+		crush1 += 0.5 * crush;
+		crush2 += 0.5 * crush;
+	}
+	else if (force1 < force2) {
+		crush1 += crush;
+	}
+	else {
+		crush2 += crush;
+	}
 }
 
 } // namespace
@@ -73,27 +100,29 @@ double crush_curve::energy(double const From, double const To) const {
 }
 
 crush_curve default_crush(vehicle_kind const Kind) {
+	using enum vehicle_kind;
 	constexpr auto unlimited{std::numeric_limits<double>::infinity()};
 	switch (Kind) {
-	case vehicle_kind::locomotive:
+	case locomotive:
 		return {4.0e6, 3.0e6, 0.05, 0.6, 2.0, 6.0e6, 4.0};
-	case vehicle_kind::crash_zone:
+	case crash_zone:
 		return {2.0e6, 2.0e6, 0.0, 0.8, 2.5, unlimited, 1.2};
-	case vehicle_kind::wagon:
-	case vehicle_kind::coach:
+	case wagon:
+	case coach:
 	default:
 		return {3.0e6, 2.0e6, 0.05, 0.8, 2.0, 4.0e6, 4.0};
 	}
 }
 
 vehicle_kind kind_of(bool const Powered, bool const Passenger, bool const CrashZone) {
+	using enum vehicle_kind;
 	if (CrashZone) {
-		return vehicle_kind::crash_zone;
+		return crash_zone;
 	}
 	if (Passenger) {
-		return vehicle_kind::coach;
+		return coach;
 	}
-	return Powered ? vehicle_kind::locomotive : vehicle_kind::wagon;
+	return Powered ? locomotive : wagon;
 }
 
 crush_curve crush_of(end_definition const &Definition, vehicle_kind const Kind) {
@@ -131,16 +160,17 @@ double buffer_height(end_definition const &Definition, vehicle_kind const Kind, 
 }
 
 buffer_rating rating(buffer_category const Category) {
+	using enum buffer_category;
 	switch (Category) {
-	case buffer_category::B:
+	case B:
 		return {0.105, 50.0e3};
-	case buffer_category::C:
+	case C:
 		return {0.105, 70.0e3};
-	case buffer_category::L:
+	case L:
 		return {0.150, 70.0e3};
-	case buffer_category::passenger:
+	case passenger:
 		return {0.110, 30.0e3};
-	case buffer_category::A:
+	case A:
 	default:
 		return {0.105, 30.0e3};
 	}
@@ -155,22 +185,23 @@ coupler_physics::spring_curve buffer_curve(buffer_category const Category, doubl
 }
 
 std::optional<buffer_category> buffer_category_of(char const Name) {
+	using enum buffer_category;
 	switch (Name) {
 	case 'A':
 	case 'a':
-		return buffer_category::A;
+		return A;
 	case 'B':
 	case 'b':
-		return buffer_category::B;
+		return B;
 	case 'C':
 	case 'c':
-		return buffer_category::C;
+		return C;
 	case 'L':
 	case 'l':
-		return buffer_category::L;
+		return L;
 	case 'P':
 	case 'p':
-		return buffer_category::passenger;
+		return passenger;
 	default:
 		return std::nullopt;
 	}
@@ -262,7 +293,7 @@ hit_result hit(end_state const &First, end_state const &Second, hit_input const 
 	auto crushtime{0.0};
 	auto work{0.0};
 	auto cap{0.0}; // the force the crush went at last
-	while (Input.dt - time > 1e-12) {
+	while (false == result.spent && Input.dt - time > 1e-12) {
 		auto const force1{First.curve.force(crush1)};
 		auto const force2{Second.curve.force(crush2)};
 		auto const force{std::min(force1, force2)};
@@ -279,37 +310,18 @@ hit_result hit(end_state const &First, end_state const &Second, hit_input const 
 			change = velocity - limit;
 		}
 		auto crush{(velocity - 0.5 * change) * step};
-		auto spent{false};
-		if (work + force * crush > Input.budget) {
-			// the energy of the hit past the buffers runs out in the slice: the crush goes as far as it takes, the
-			// buffers of EN 15551 would take in the rest
-			auto const share{std::clamp((Input.budget - work) / std::max(force * crush, 1e-12), 0.0, 1.0)};
-			step *= share;
-			change *= share;
-			crush *= share;
-			spent = true;
-		}
+		auto const spent{stop_at_budget(work, force, Input.budget, step, change, crush)};
 		work += force * crush;
 		cap = force;
-		// the weaker end gives, both alike when they're alike
-		if (std::abs(force1 - force2) <= 1e-9 * force) {
-			crush1 += 0.5 * crush;
-			crush2 += 0.5 * crush;
-		}
-		else if (force1 < force2) {
-			crush1 += crush;
-		}
-		else {
-			crush2 += crush;
-		}
+		crush_ends(force1, force2, force, crush, crush1, crush2);
 		velocity -= change;
 		time += step;
 		crushtime += step;
 		result.force = std::max(result.force, force);
 		if (spent) {
+			// ends the loop, by its condition
 			result.spent = true;
 			rebound = true;
-			break;
 		}
 	}
 

@@ -1,7 +1,10 @@
 #version 460 core
 #define STAGE_VERTEX 1
 layout(location = 0) in vec3 v_vert;
+#ifndef COMPACT_VERTEX
+// not read; the compact layout has no normal at this location
 layout(location = 1) in vec3 v_normal;
+#endif
 layout(location = 2) in vec2 v_coord;
 
 #include "common.glsl"

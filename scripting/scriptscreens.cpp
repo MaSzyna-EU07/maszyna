@@ -8,9 +8,9 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "scripting/scriptscreens.h"
 #include "scripting/scriptscreenprogram.h"
-#include "scripting/scriptscreenkernels.h"
 
 #include "input/command.h"
 #include "interfaces/ITexture.h"
@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -32,9 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <limits>
 #include <mutex>
-#include <span>
 #include <stop_token>
-#include <string_view>
 #include <system_error>
 #include <thread>
 #include <unordered_map>
@@ -78,8 +77,7 @@ bool is_utf8(std::string_view const Text)
 		{
 			return false;
 		}
-		auto const sequence{Text.substr(idx + 1, length - 1)};
-		if (false == std::ranges::all_of(sequence, [](char const Byte) { return (static_cast<std::uint8_t>(Byte) & 0xC0) == 0x80; }))
+		if (auto const sequence{Text.substr(idx + 1, length - 1)}; false == std::ranges::all_of(sequence, [](char const Byte) { return (static_cast<std::uint8_t>(Byte) & 0xC0) == 0x80; }))
 		{
 			return false;
 		}
@@ -163,7 +161,7 @@ std::optional<std::string> output_limits::take_log(std::string_view Text)
 	}
 	// cut on the start of a UTF-8 character
 	auto end{max_log_line};
-	while (end > 0 && (static_cast<std::uint8_t>(Text[end]) & 0xC0) == 0x80)
+	while (end > 0 && (static_cast<std::byte>(Text[end]) & std::byte{0xC0}) == std::byte{0x80})
 	{
 		--end;
 	}
@@ -221,22 +219,33 @@ bool post_on_cpu(std::vector<std::uint8_t> &Pixels, int &Width, int &Height, std
 
 } // namespace
 
+// the schedule of the frames of a screen, asked by several threads
+class guarded_schedule
+{
+  public:
+	explicit guarded_schedule(script_screens::frame_schedule const &Schedule) : m_schedule{Schedule} {}
+
+	bool poll(std::uint64_t const Frame)
+	{
+		std::scoped_lock lock{m_mutex};
+		return m_schedule.poll(Frame);
+	}
+
+  private:
+	std::mutex m_mutex;
+	script_screens::frame_schedule m_schedule;
+};
+
 class script_screen
 {
   public:
 	script_screen(script_screen_queue::screen_request const &Request, script_screens::frame_schedule const &Schedule)
-	    : kind{Request.kind}, language{Request.language}, script{Request.script}, texture{Request.texture}, m_schedule{Schedule}
+	    : kind{Request.kind}, language{Request.language}, script{Request.script}, texture{Request.texture}, schedule{Schedule}
 	{
 	}
 	~script_screen() = default;
 	script_screen(script_screen const &) = delete;
 	script_screen &operator=(script_screen const &) = delete;
-
-	bool poll(std::uint64_t const Frame)
-	{
-		std::scoped_lock lock{m_schedule_mutex};
-		return m_schedule.poll(Frame);
-	}
 
 	// set when made, read-only afterwards
 	script_screen_kind const kind;
@@ -257,11 +266,10 @@ class script_screen
 	int image_height{0};
 	std::vector<script_screens::post_step> post;
 	bool image_pending{false}; // drawn and not yet uploaded
+	std::uint64_t image_serial{0}; // counts the images drawn
 	std::size_t uploaded_texture{no_texture}; // the gl texture the image went to, to upload it again when it's made anew
 
-  private:
-	std::mutex m_schedule_mutex;
-	script_screens::frame_schedule m_schedule;
+	guarded_schedule schedule;
 };
 
 struct script_screen_queue::implementation
@@ -296,10 +304,10 @@ struct script_screen_queue::implementation
 	std::atomic<bool> post_on_gpu{false};
 
 	std::mutex screens_mutex;
-	std::unordered_map<std::string, std::weak_ptr<script_screen>> screens;
+	std::unordered_map<std::string, std::weak_ptr<script_screen>, string_hash, std::equal_to<>> screens;
 
 	std::mutex tasks_mutex;
-	std::condition_variable_any tasks_condition;
+	std::condition_variable_any tasks_condition; // NOSONAR(cpp:S8467): only this one waits with a stop_token, std::condition_variable does not
 	std::deque<task> tasks;
 	std::jthread worker;
 
@@ -320,9 +328,12 @@ void script_screen_queue::implementation::run(std::stop_token const &Stop)
 	{
 		task next;
 		{
+			// held through taking the task, not only for the wait
 			std::unique_lock lock{tasks_mutex};
-			if (false == tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); }))
+			tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); });
+			if (tasks.empty())
 			{
+				// the worker is to stop
 				break;
 			}
 			next = std::move(tasks.front());
@@ -401,6 +412,7 @@ void script_screen_queue::implementation::present(script_screen &Screen, script_
 		Screen.image = std::move(Call.pixels);
 	}
 	Screen.post = std::move(Call.post);
+	++Screen.image_serial;
 	Screen.image_width = Call.width;
 	Screen.image_height = Call.height;
 	Screen.image_pending = true;
@@ -434,9 +446,7 @@ void script_screen_queue::implementation::upload(script_screen &Screen)
 	{
 		return;
 	}
-	auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr &&
-	                  post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)};
-	if (false == on_gpu)
+	if (auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr && post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)}; false == on_gpu)
 	{
 		if (false == Screen.post.empty())
 		{
@@ -579,7 +589,7 @@ bool script_screen_queue::due(script_screen &Screen) const
 	{
 		return false;
 	}
-	return Screen.poll(m_impl->frame.load());
+	return Screen.schedule.poll(m_impl->frame.load());
 }
 
 void script_screen_queue::submit(std::shared_ptr<script_screen> const &Screen, std::shared_ptr<dictionary_source> Input, std::uint32_t const Vehicle)
@@ -653,3 +663,17 @@ std::unique_ptr<script_screens::runtime> script_screens::make_wasm_runtime()
 	return nullptr;
 }
 #endif
+
+bool script_screens::CopyImage(script_screen &Screen, std::uint64_t &Serial, post_image &Image, std::vector<post_step> &Steps)
+{
+	std::scoped_lock lock{Screen.image_mutex};
+	if (Screen.image_serial == Serial || Screen.image.empty())
+		return false;
+	Serial = Screen.image_serial;
+	Image.width = Screen.image_width;
+	Image.height = Screen.image_height;
+	Steps = Screen.post;
+	// without post-processing left for the gpu the image is kept bottom row first, as the texture takes it
+	Image.pixels = Steps.empty() ? flipped(Screen.image, Image.width, Image.height) : Screen.image;
+	return true;
+}

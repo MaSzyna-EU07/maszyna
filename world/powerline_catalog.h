@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 // An entry with check="..." holds a value the source doesn't give (estimated, or measured off a drawing): the editor
 // marks it. Code independent of the rest of the simulator (the standard library only).
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -91,6 +92,38 @@ struct LightingPole
 	double doorBottom{0.0}; // m above the butt
 };
 
+// how a steel pole stands: bolted by the plate at its foot to a foundation, or set straight in the ground
+enum class SteelMount
+{
+	flange,
+	buried
+};
+
+// a round steel lighting pole: a galvanised tube tapering evenly from the foot to the top
+struct SteelPole
+{
+	EntryInfo info;
+	SteelMount mount{SteelMount::flange};
+	double height{0.0}; // m above the foundation (on a flange) or above the ground (set in it), as the makers give it
+	double depth{0.0}; // m in the ground of one set in it, the maker's; 0 on a flange
+	double topDiameter{0.0}; // m
+	double baseDiameter{0.0}; // m, at its foot: the plate, or the butt in the ground
+	double wall{0.0}; // m, the thickness of the tube
+	double mass{0.0}; // kg
+	double moment{0.0}; // N m, the bending moment it bears at the foot; 0: the source doesn't give it
+	double doorHeight{0.0}; // m; 0: the source doesn't give the door
+	double doorWidth{0.0}; // m
+	double doorBottom{0.0}; // m above the foundation or the ground
+	std::string foundation; // the foundation it's bolted to, the maker's type
+	double plinth{0.0}; // m, the side of the square top of the foundation
+	double bolts{0.0}; // m, between the anchor bolts of the foundation, square
+	// m, the whole tube from the foot to the top
+	double Length() const
+	{
+		return height + depth;
+	}
+};
+
 // an arm for a luminaire: a tube up the head of the pole, a bend, then the reach at its tilt
 struct Arm
 {
@@ -141,6 +174,26 @@ enum class FluxKind
 	lamp // what its lamp gives; the luminaire gives less by its light output ratio
 };
 
+// which way a model of a luminaire which isn't a module lies in its own axes: the axis from its spigot to its far end
+enum class FitAxis
+{
+	plus_x,
+	minus_x,
+	plus_y,
+	minus_y
+};
+
+// how a model of the game which isn't made as a module of a luminaire is hung on the end of an arm (fit_axis= and the
+// keys after it): turned round its upright till its axis runs along the arm, its spigot on the end of the arm. Its lit
+// part shows with the light on, its unlit one with the light off (none: the model is the same either way)
+struct LampFit
+{
+	FitAxis axis{FitAxis::plus_x};
+	std::array<double, 3> spigot{}; // m, in the axes of the model (its z up)
+	std::string lit; // the name of the part, as the model writes it
+	std::string unlit;
+};
+
 struct Luminaire
 {
 	EntryInfo info;
@@ -163,13 +216,23 @@ struct Luminaire
 	// the share of the flux of its lamp the luminaire gives out (light output ratio), for a flux given as the lamp's; none:
 	// the sheet doesn't give it, and the flux is taken as it is
 	std::optional<double> lor;
+	// the model of the scenery the luminaire is drawn with, in models/ without its extension, where the game has it: a
+	// module hung on the end of the arm by its root (p1), turned by (p2) and lighting as light_on(p3) / light_off(p3), as
+	// the street lamps of models/elektryczne/latarnie_cnodax are. Empty: the body is drawn as a box of its size
+	std::string model;
+	std::string skin; // the texture handed to the module as (p4), when it takes one
+	// the model isn't a module but a model of its own, hung on the arm as this says (a set's luminaire added in the editor)
+	std::optional<LampFit> fit;
+	// the colour of its light (0..255), where its lamp isn't of the colour of its colour temperature (mercury: greenish)
+	std::optional<std::array<int, 3>> colour;
 };
 
 enum class PoleFamily
 {
 	spun,
 	zn,
-	lighting
+	lighting,
+	steel
 };
 
 struct Embedment
@@ -179,17 +242,49 @@ struct Embedment
 	double depth{0.0}; // m
 };
 
+// the fitting a bundle (AsXSn) hangs on: a bracket with its clamp on the side of the pole
+struct Clamp
+{
+	EntryInfo info;
+	double drop{0.0}; // m below the top of the pole
+	double offset{0.0}; // m from the face of the pole to where the bundle hangs
+	double width{0.0}; // m, the bracket
+	double height{0.0};
+	double depth{0.0};
+};
+
+// a crossarm of a medium voltage line with its pin insulators, the conductors on their tops
+struct Crossarm
+{
+	EntryInfo info;
+	double drop{0.0}; // m below the top of the pole
+	double length{0.0}; // m, of the arm
+	double section{0.0}; // m, its square section
+	std::vector<double> positions; // m along the arm from the pole of the insulators, one a phase
+	double insulatorHeight{0.0}; // m
+	double insulatorDiameter{0.0}; // m
+};
+
+// how the light of the luminaires is told to the simulator
+struct Photometry
+{
+	EntryInfo info;
+	double referenceIntensity{0.0}; // cd: the luminous intensity of a light of HotspotPower 100 %
+};
+
 struct Clearance
 {
 	EntryInfo info; // the code says over what
 	double height{0.0}; // m
 };
 
-// what went wrong in a line of the catalogue, or what may be: its line and what of it
+// what went wrong in a line of the catalogue, or what may be: its line and what of it, and the catalogue beside the
+// models it's in (ParseBeside()), empty for the game's own
 struct Remark
 {
 	std::size_t line{0};
 	std::string text;
+	std::string file;
 };
 
 class Catalog
@@ -200,6 +295,10 @@ class Catalog
 	// reads the lines of a catalogue given as a text. A catalogue is read once: the pointers Find* gives stay valid for as
 	// long as it does; another file, or the same one read again, goes into a catalogue of its own (an error otherwise)
 	void Parse(std::string_view Text);
+	// reads a catalogue beside the models of a set (models/<set>/powerline_catalog.txt), after the game's own: its sources
+	// and luminaires, entries of other kinds skipped with a warning. Its remarks name File. Read before anything is looked
+	// up in the catalogue: what Find* gave before may move
+	void ParseBeside(std::string_view Text, std::string_view File);
 
 	std::vector<Source> const &Sources() const
 	{
@@ -216,6 +315,10 @@ class Catalog
 	std::vector<LightingPole> const &LightingPoles() const
 	{
 		return lightingList;
+	}
+	std::vector<SteelPole> const &SteelPoles() const
+	{
+		return steelList;
 	}
 	std::vector<Arm> const &Arms() const
 	{
@@ -237,6 +340,19 @@ class Catalog
 	{
 		return clearanceList;
 	}
+	std::vector<Clamp> const &Clamps() const
+	{
+		return clampList;
+	}
+	std::vector<Crossarm> const &Crossarms() const
+	{
+		return crossarmList;
+	}
+	// the photometry of the catalogue; nullopt when it doesn't say
+	std::optional<Photometry> const &Light() const
+	{
+		return photometry;
+	}
 	std::vector<Remark> const &Errors() const
 	{
 		return errorList;
@@ -249,10 +365,13 @@ class Catalog
 	SpunPole const *FindSpun(std::string_view Code) const;
 	ZnPole const *FindZn(std::string_view Code) const;
 	LightingPole const *FindLighting(std::string_view Code) const;
+	SteelPole const *FindSteel(std::string_view Code) const;
 	Arm const *FindArm(std::string_view Code) const;
 	Conductor const *FindConductor(std::string_view Code) const;
 	Luminaire const *FindLuminaire(std::string_view Code) const;
 	Source const *FindSource(std::string_view Id) const;
+	Clamp const *FindClamp(std::string_view Code) const;
+	Crossarm const *FindCrossarm(std::string_view Code) const;
 	// how deep a pole of the family is set; nullopt when the catalogue doesn't say
 	std::optional<double> EmbedmentDepth(PoleFamily Family) const;
 	std::optional<double> ClearanceHeight(std::string_view Over) const;
@@ -260,16 +379,22 @@ class Catalog
   private:
 	struct Line;
 
+	// the lines of a text, then the sources they name
+	void parseLines(std::string_view Text);
 	void parseLine(std::string_view Text, std::size_t Number);
 	void addSource(Line &Entry);
 	void addSpun(Line &Entry);
 	void addZn(Line &Entry);
 	void addLighting(Line &Entry);
+	void addSteel(Line &Entry);
 	void addArm(Line &Entry);
 	void addConductor(Line &Entry);
 	void addLuminaire(Line &Entry);
 	void addEmbedment(Line &Entry);
 	void addClearance(Line &Entry);
+	void addClamp(Line &Entry);
+	void addCrossarm(Line &Entry);
+	void addPhotometry(Line &Entry);
 	void finish(Line &Entry);
 	void checkSources();
 
@@ -277,15 +402,28 @@ class Catalog
 	std::vector<SpunPole> spunList;
 	std::vector<ZnPole> znList;
 	std::vector<LightingPole> lightingList;
+	std::vector<SteelPole> steelList;
 	std::vector<Arm> armList;
 	std::vector<Conductor> conductorList;
 	std::vector<Luminaire> luminaireList;
 	std::vector<Embedment> embedmentList;
 	std::vector<Clearance> clearanceList;
+	std::vector<Clamp> clampList;
+	std::vector<Crossarm> crossarmList;
+	std::optional<Photometry> photometry;
 	std::vector<Remark> errorList;
 	std::vector<Remark> warningList;
 	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read
 	bool read{false}; // Parse() has been: the catalogue is read once
+	bool beside{false}; // a catalogue beside the models is read: sources and luminaires only
 };
+
+// fit_axis= of the axis: +x, -x, +y, -y
+std::string_view FitAxisText(FitAxis Axis);
+// the line of a catalogue the source is read from (a quote in its texts made an apostrophe)
+std::string SourceLine(Source const &Entry);
+// the line of a catalogue the luminaire is read from: its sizes and its spigot in whole millimetres, the keys it has
+// nothing for left out
+std::string LuminaireLine(Luminaire const &Entry);
 
 } // namespace powerline

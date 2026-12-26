@@ -1,0 +1,74 @@
+==== vehicles
+vehicle set up at 500.25
+vehicle put back
+vehicle set up at 2500
+moths given 4 lights in frame 1
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 3 1.8361969 0.652912855 ) cone 0.5 0.550000012 range 17.320509 radius 0 soft 0 shadows 1 0 of none none
+light ( 0 4 50 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+local lights: 4 (scenery 0, vehicles 4, compartments 0)
+==== the lamps from farther
+vehicle set up at 500.25
+vehicle put back
+vehicle set up at 2500
+moths given 4 lights in frame 2
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 3 1.8361969 0.652912855 ) cone 0.5 0.550000012 range 17.320509 radius 0 soft 0 shadows 1 0 of none none
+light ( 0 4 50 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+local lights: 4 (scenery 0, vehicles 4, compartments 0)
+==== without the vehicles
+moths given 0 lights in frame 3
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== zoomed
+vehicle set up at 41.361110687255859
+vehicle put back
+vehicle set up at 246.00001525878906
+moths given 4 lights in frame 4
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 3 1.8361969 0.652912855 ) cone 0.5 0.550000012 range 17.320509 radius 0 soft 0 shadows 1 0 of none none
+light ( 0 4 50 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+local lights: 4 (scenery 0, vehicles 4, compartments 0)
+==== luminance 0.5
+vehicle set up at 500.25
+vehicle put back
+vehicle set up at 2500
+moths given 4 lights in frame 5
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 8.33206272 5.09976912 1.81337035 ) cone 0.5 0.550000012 range 28.8653126 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 4.16603136 2.54988456 0.906685174 ) cone 0.5 0.550000012 range 20.4108582 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 2.49961901 1.52993083 0.544011176 ) cone 0.5 0.550000012 range 15.8101835 radius 0 soft 0 shadows 1 0 of none none
+light ( 0 4 50 ) to ( -0 -1 0 ) color ( 4.16603136 2.54988456 0.906685174 ) cone 0.5 0.550000012 range 20.4108582 radius 0 soft 0 shadows 1 0 of none none
+local lights: 4 (scenery 0, vehicles 4, compartments 0)
+==== luminance 1
+moths given 0 lights in frame 6
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== from the vehicle
+vehicle set up at 500.25
+vehicle put back
+vehicle set up at 2500
+moths given 4 lights in frame 7
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 3 1.8361969 0.652912855 ) cone 0.5 0.550000012 range 17.320509 radius 0 soft 0 shadows 1 0 of none none
+light ( 0 4 50 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+local lights: 4 (scenery 0, vehicles 4, compartments 0)
+==== from the vehicle with its cab not drawn
+vehicle set up at 2500
+moths given 1 lights in frame 8
+light ( 0 4 50 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+local lights: 1 (scenery 0, vehicles 1, compartments 0)
+==== the cab not drawn
+vehicle set up at 500.25
+vehicle put back
+vehicle set up at 2500
+moths given 4 lights in frame 9
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+light ( 10 4.5 20 ) to ( -0 -1 0 ) color ( 3 1.8361969 0.652912855 ) cone 0.5 0.550000012 range 17.320509 radius 0 soft 0 shadows 1 0 of none none
+light ( 0 4 50 ) to ( -0 -1 0 ) color ( 5 3.06032801 1.08818817 ) cone 0.5 0.550000012 range 22.3606796 radius 0 soft 0 shadows 1 0 of none none
+local lights: 4 (scenery 0, vehicles 4, compartments 0)
+==== no range
+moths given 0 lights in frame 10
+local lights: 0 (scenery 0, vehicles 0, compartments 0)

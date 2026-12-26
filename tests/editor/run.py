@@ -50,6 +50,7 @@ REOPEN = "#> reopen"
 # a line `#> append <text>` of a script: the text added at the end of the copy of the fixture, for a case needing the scenery a little
 # otherwise (an origin the editor adds its items under, say)
 APPEND = "#> append "
+BINARY = "#> binary"  # the copy of the scenery in the binary format alone, its text gone
 # the exit code of a run whose expectations failed, editor_selftest::failed_exit_code
 FAILED_EXIT_CODE = 2
 
@@ -228,6 +229,12 @@ def snapshot(folder: Path) -> dict[str, float]:
 
 def clean_up(scenery_dir: Path, stem: str, before: dict[str, float], keep: bool, say) -> None:
     """Deletes the copy of the scenery and what the editor wrote under its name; says what else changed there."""
+    # what the scenery in the binary format is kept in (#> binary)
+    for path in sorted([*(scenery_dir / "source" / "files").glob(f"{stem}*"), *(scenery_dir / "source").glob(f"{stem}*")]):
+        if keep:
+            say(f"  kept  {path}")
+        elif path.is_file():
+            path.unlink()
     after = snapshot(scenery_dir)
     for name in sorted(after):
         path = scenery_dir / name
@@ -275,6 +282,9 @@ def run_case(name: str, source: Path, exe: Path, game_dir: Path, user_ini: Path 
     if appended:
         with open(scenery_dir / scenery, "a", encoding="utf-8", newline="\n") as fixture:
             fixture.write("\n" + "\n".join(appended) + "\n")
+    if BINARY in source.read_text(encoding="utf-8").splitlines():
+        subprocess.run([str(exe.with_name("eu07-package" + exe.suffix)), "store", str(scenery_dir / scenery)], check=True, stdout=subprocess.DEVNULL)
+        (scenery_dir / scenery).unlink()
     for companion in COMPANIONS:
         part = companion.name[len("autotest_editor."):-len(".scn")]
         text = companion.read_text(encoding="utf-8").replace(FIXTURE.name, scenery)

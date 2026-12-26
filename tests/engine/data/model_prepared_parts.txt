@@ -1,0 +1,11 @@
+seasons true
+  winter_variant at level 0 children true siblings false
+  spring_variant at level 0 children true siblings false
+  summer_variant at level 0 children true siblings false
+  autumn_variant at level 0 children true siblings false
+  arm turned 1 2 3
+  arm moved 4 5 6
+seasons false
+  arm turned 1 2 3
+  arm moved 4 5 6
+nothing in it

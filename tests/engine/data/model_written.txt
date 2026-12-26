@@ -1,0 +1,16 @@
+model 1.500 -2.250 1000.062 0.000 none none endmodel
+1.500   26
+model 1.500 -2.250 1000.062 45.000 lamps/lamp.t3d none lights 1.000 0.000 2.500 3.250 4.000 endmodel
+1.500   26
+model 1.500 -2.250 1000.062 45.000 lamps/lamp.t3d "a skin with spaces" lights 1.000 0.000 2.500 3.250 4.000 lightcolors -1 ff8040 -1 00ff05 -1 endmodel
+1.500   26
+model 1.500 -2.250 1000.062 0.000 lamps/lamp.t3d "a skin with spaces" lights 1.000 0.000 2.500 3.250 4.000 lightcolors -1 ff8040 -1 00ff05 -1 notransition angles 10.000 20.000 30.000 scale 1.000 2.000 1.000 endmodel
+1.500   26
+model 1.500 -2.250 1000.062 0.000 lamps/lamp.t3d none lights 1.000 0.000 2.500 3.250 4.000 lightcolors -1 ff8040 -1 00ff05 -1 notransition angles 0.000 20.000 30.000 scale 1.000 1.000 0.500 endmodel
+1.500   26
+model 1.500 -2.250 1000.062 0.000 lamps/lamp.t3d wood/pine lights 1.000 0.000 2.500 3.250 4.000 lightcolors -1 ff8040 -1 00ff05 -1 notransition angles 0.000 20.000 30.000 scale 1.000 1.000 0.500 endmodel
+1.500   26
+model 1.500 -2.250 1000.062 0.000 lamps/lamp.t3d stone lights 1.000 0.000 2.500 3.250 4.000 lightcolors -1 ff8040 -1 00ff05 -1 notransition angles 0.000 20.000 30.000 scale 1.000 1.000 0.500 endmodel
+1.500   26
+model 1.500 -2.250 1000.062 0.000 treegenx/tree_h14.t3d none notransition angles 0.000 20.000 30.000 scale 1.000 1.000 0.500 endmodel
+1.500   26

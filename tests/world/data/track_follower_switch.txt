@@ -1,0 +1,252 @@
+set to 0, from approach
+move 50 leading: done, on points at 6 going 1, way 0 path 0, flags 3 3, at 0 0 70 turned 0 0 0/1, ran over points by 0, onto the points of points
+  car taken off approach
+  +1 axle in section of car
+  car put on points
+move 5 leading: done, on points at 11 going 1, way 0 path 0, flags 3 3, at 0 0 75 turned 0 0 0/1, ran over points by 0
+move 45 leading: done, on straight at 24 going 1, way 0 path -1, flags 3 3, at 0 0 120 turned 0 0 0/1, ran over points by 0
+  car taken off points
+  -1 axle in section of car
+  car put on straight
+move -45 leading: done, on points at 11 going 1, way 0 path 0, flags 3 3, at 0 0 75 turned 0 0 0/1, ran over points by 0
+  car taken off straight
+  points forced to 0 by car
+  +1 axle in section of car
+  car put on points
+move -70 leading: done, on approach at 5 going 1, way 0 path -1, flags 3 3, at 0 0 5 turned 0 0 0/1, ran over points by 0
+  car taken off points
+  -1 axle in section of car
+  car put on approach
+set to 0, from straight
+move 50 leading: done, on points at 7 going -1, way 0 path 0, flags 3 3, at 0 0 71 turned 0 0 0/-1, ran over points by 0
+  car taken off straight
+  points forced to 0 by car
+  +1 axle in section of car
+  car put on points
+move 5 leading: done, on points at 2 going -1, way 0 path 0, flags 3 3, at 0 0 66 turned 0 0 0/-1, ran over points by 0
+move 45 leading: done, on approach at 21 going -1, way 0 path -1, flags 3 3, at 0 0 21 turned 0 0 0/-1, ran over points by 0
+  car taken off points
+  -1 axle in section of car
+  car put on approach
+move -45 leading: done, on points at 2 going -1, way 1 path 1, flags 3 3, at 0.033676 0 65.999532 turned 0 0 0.032934/-0.999458, ran over points by 1, onto the points of points
+  car taken off approach
+  +1 axle in section of car
+  car put on points
+move -70 leading: done, on siding at 24.458055 going 1, way 0 path -1, flags 3 3, at 7.076911 0.385317 135.619838 turned 0 -0.481086 0.09868/-0.995119, ran over points by 1
+  car taken off points
+  -1 axle in section of car
+  car put on siding
+set to 0, from siding
+move 50 leading: done, on points at 2 going -1, way 1 path 1, flags 3 3, at 0.033676 0 65.999532 turned 0 0 0.032934/-0.999458, ran over points by 1
+  car taken off siding
+  points forced to 1 by car
+  +1 axle in section of car
+  car put on points
+move 5 leading: done, on approach at 61 going -1, way 0 path -1, flags 3 3, at 0 0 61 turned 0 0 0/-1, ran over points by 1
+  car taken off points
+  -1 axle in section of car
+  car put on approach
+move 45 leading: done, on approach at 16 going -1, way 0 path -1, flags 3 3, at 0 0 16 turned 0 0 0/-1, ran over points by 1
+move -45 leading: done, on approach at 61 going -1, way 0 path -1, flags 3 3, at 0 0 61 turned 0 0 0/-1, ran over points by 1
+move -70 leading: done, on siding at 29.458055 going 1, way 0 path -1, flags 3 3, at 6.572284 0.342389 130.645652 turned 0 -0.526557 0.102904/-0.994691, ran over points by 1, onto the points of points
+  car taken off approach
+  +1 axle in section of car
+  car put on points
+  car taken off points
+  -1 axle in section of car
+  car put on siding
+set to 0, from approach, a probe
+move 50 leading: done, on points at 6 going 1, way 0 path 0, flags 3 3, at 0 0 70 turned 0 0 0/1, ran over points by 0, onto the points of points
+  car taken off approach
+  car put on points
+move 5 leading: done, on points at 11 going 1, way 0 path 0, flags 3 3, at 0 0 75 turned 0 0 0/1, ran over points by 0
+move 45 leading: done, on straight at 24 going 1, way 0 path -1, flags 3 3, at 0 0 120 turned 0 0 0/1, ran over points by 0
+  car taken off points
+  car put on straight
+move -45 leading: done, on points at 11 going 1, way 0 path 0, flags 3 3, at 0 0 75 turned 0 0 0/1, ran over points by 0
+  car taken off straight
+  car put on points
+move -70 leading: done, on approach at 5 going 1, way 0 path -1, flags 3 3, at 0 0 5 turned 0 0 0/1, ran over points by 0
+  car taken off points
+  car put on approach
+passed approach from 20 to 64
+passed points from 0 to 6
+passed points from 6 to 11
+passed points from 11 to 32
+passed straight from 0 to 24
+passed straight from 24 to 0
+passed points from 32 to 11
+passed points from 11 to 0
+passed approach from 64 to 5
+set to 0, from straight, a probe
+move 50 leading: done, on points at 2 going -1, way 0 path 0, flags 3 3, at 0 0 66 turned 0 0 0/-1, ran over points by 0
+  car taken off straight
+  car put on points
+move 5 leading: done, on approach at 61 going -1, way 0 path -1, flags 3 3, at 0 0 61 turned 0 0 0/-1, ran over points by 0
+  car taken off points
+  car put on approach
+move 45 leading: done, on approach at 16 going -1, way 0 path -1, flags 3 3, at 0 0 16 turned 0 0 0/-1, ran over points by 0
+move -45 leading: done, on approach at 61 going -1, way 0 path -1, flags 3 3, at 0 0 61 turned 0 0 0/-1, ran over points by 0
+move -70 leading: done, on straight at 35 going -1, way 0 path -1, flags 3 3, at 0 0 131 turned 0 0 0/-1, ran over points by 0, onto the points of points
+  car taken off approach
+  car put on points
+  car taken off points
+  car put on straight
+passed straight from 20 to 0
+passed points from 32 to 2
+passed points from 2 to 0
+passed approach from 64 to 61
+passed approach from 61 to 16
+passed approach from 16 to 61
+passed approach from 61 to 64
+passed points from 0 to 32
+passed straight from 0 to 35
+set to 0, from siding, a probe
+move 50 leading: done, on points at 26.458055 going -1, way 1 path 1, flags 3 3, at 2.748115 0 90.297112 turned 0 0 0.082103/-0.996624, ran over points by 1
+  car taken off siding
+  car put on points
+move 5 leading: done, on points at 21.458055 going -1, way 1 path 1, flags 3 3, at 2.221221 0 85.325323 turned 0 0 0.124081/-0.992272, ran over points by 1
+move 45 leading: done, on approach at 40.458055 going -1, way 0 path -1, flags 3 3, at 0 0 40.458055 turned 0 0 0/-1, ran over points by 1
+  car taken off points
+  car put on approach
+move -45 leading: done, on points at 21.458055 going -1, way 1 path 1, flags 3 3, at 2.221221 0 85.325323 turned 0 0 0.124081/-0.992272, ran over points by 1, onto the points of points
+  car taken off approach
+  car put on points
+move -70 leading: done, on siding at 5 going 1, way 0 path -1, flags 3 3, at 8.713209 0.494094 155.008149 turned 0 -0.139477 0.064332/-0.997929, ran over points by 1
+  car taken off points
+  car put on siding
+passed siding from 20 to 64.289936
+passed points from 32.168119 to 26.458055
+passed points from 26.458055 to 21.458055
+passed points from 21.458055 to 0
+passed approach from 64 to 40.458055
+passed approach from 40.458055 to 64
+passed points from 0 to 21.458055
+passed points from 21.458055 to 32.168119
+passed siding from 64.289936 to 5
+set to 1, from approach
+move 50 leading: done, on points at 6 going 1, way 1 path 1, flags 3 3, at 0.276153 0 69.991799 turned 0 0 -0.085291/0.996356, ran over points by 1, onto the points of points
+  car taken off approach
+  +1 axle in section of car
+  car put on points
+move 5 leading: done, on points at 11 going 1, way 1 path 1, flags 3 3, at 0.814989 0 74.962342 turned 0 0 -0.12568/0.992071, ran over points by 1
+move 45 leading: done, on siding at 40.458055 going -1, way 0 path -1, flags 3 3, at 5.413228 0.236633 119.707683 turned 0 0.583591 -0.106615/0.9943, ran over points by 1
+  car taken off points
+  -1 axle in section of car
+  car put on siding
+move -45 leading: done, on points at 11 going 1, way 1 path 1, flags 3 3, at 0.814989 0 74.962342 turned 0 0 -0.12568/0.992071, ran over points by 1
+  car taken off siding
+  points forced to 1 by car
+  +1 axle in section of car
+  car put on points
+move -70 leading: done, on approach at 5 going 1, way 0 path -1, flags 3 3, at 0 0 5 turned 0 0 0/1, ran over points by 1
+  car taken off points
+  -1 axle in section of car
+  car put on approach
+set to 1, from straight
+move 50 leading: done, on points at 7 going -1, way 0 path 0, flags 3 3, at 0 0 71 turned 0 0 0/-1, ran over points by 0
+  car taken off straight
+  points forced to 0 by car
+  +1 axle in section of car
+  car put on points
+move 5 leading: done, on points at 2 going -1, way 0 path 0, flags 3 3, at 0 0 66 turned 0 0 0/-1, ran over points by 0
+move 45 leading: done, on approach at 21 going -1, way 0 path -1, flags 3 3, at 0 0 21 turned 0 0 0/-1, ran over points by 0
+  car taken off points
+  -1 axle in section of car
+  car put on approach
+move -45 leading: done, on points at 2 going -1, way 1 path 1, flags 3 3, at 0.033676 0 65.999532 turned 0 0 0.032934/-0.999458, ran over points by 1, onto the points of points
+  car taken off approach
+  +1 axle in section of car
+  car put on points
+move -70 leading: done, on siding at 24.458055 going 1, way 0 path -1, flags 3 3, at 7.076911 0.385317 135.619838 turned 0 -0.481086 0.09868/-0.995119, ran over points by 1
+  car taken off points
+  -1 axle in section of car
+  car put on siding
+set to 1, from siding
+move 50 leading: done, on points at 2 going -1, way 1 path 1, flags 3 3, at 0.033676 0 65.999532 turned 0 0 0.032934/-0.999458, ran over points by 1
+  car taken off siding
+  points forced to 1 by car
+  +1 axle in section of car
+  car put on points
+move 5 leading: done, on approach at 61 going -1, way 0 path -1, flags 3 3, at 0 0 61 turned 0 0 0/-1, ran over points by 1
+  car taken off points
+  -1 axle in section of car
+  car put on approach
+move 45 leading: done, on approach at 16 going -1, way 0 path -1, flags 3 3, at 0 0 16 turned 0 0 0/-1, ran over points by 1
+move -45 leading: done, on approach at 61 going -1, way 0 path -1, flags 3 3, at 0 0 61 turned 0 0 0/-1, ran over points by 1
+move -70 leading: done, on siding at 29.458055 going 1, way 0 path -1, flags 3 3, at 6.572284 0.342389 130.645652 turned 0 -0.526557 0.102904/-0.994691, ran over points by 1, onto the points of points
+  car taken off approach
+  +1 axle in section of car
+  car put on points
+  car taken off points
+  -1 axle in section of car
+  car put on siding
+set to 1, from approach, a probe
+move 50 leading: done, on points at 6 going 1, way 1 path 1, flags 3 3, at 0.276153 0 69.991799 turned 0 0 -0.085291/0.996356, ran over points by 1, onto the points of points
+  car taken off approach
+  car put on points
+move 5 leading: done, on points at 11 going 1, way 1 path 1, flags 3 3, at 0.814989 0 74.962342 turned 0 0 -0.12568/0.992071, ran over points by 1
+move 45 leading: done, on siding at 40.458055 going -1, way 0 path -1, flags 3 3, at 5.413228 0.236633 119.707683 turned 0 0.583591 -0.106615/0.9943, ran over points by 1
+  car taken off points
+  car put on siding
+move -45 leading: done, on points at 11 going 1, way 1 path 1, flags 3 3, at 0.814989 0 74.962342 turned 0 0 -0.12568/0.992071, ran over points by 1
+  car taken off siding
+  car put on points
+move -70 leading: done, on approach at 5 going 1, way 0 path -1, flags 3 3, at 0 0 5 turned 0 0 0/1, ran over points by 1
+  car taken off points
+  car put on approach
+passed approach from 20 to 64
+passed points from 0 to 6
+passed points from 6 to 11
+passed points from 11 to 32.168119
+passed siding from 64.289936 to 40.458055
+passed siding from 40.458055 to 64.289936
+passed points from 32.168119 to 11
+passed points from 11 to 0
+passed approach from 64 to 5
+set to 1, from straight, a probe
+move 50 leading: done, on points at 2 going -1, way 0 path 0, flags 3 3, at 0 0 66 turned 0 0 0/-1, ran over points by 0
+  car taken off straight
+  car put on points
+move 5 leading: done, on approach at 61 going -1, way 0 path -1, flags 3 3, at 0 0 61 turned 0 0 0/-1, ran over points by 0
+  car taken off points
+  car put on approach
+move 45 leading: done, on approach at 16 going -1, way 0 path -1, flags 3 3, at 0 0 16 turned 0 0 0/-1, ran over points by 0
+move -45 leading: done, on approach at 61 going -1, way 0 path -1, flags 3 3, at 0 0 61 turned 0 0 0/-1, ran over points by 0
+move -70 leading: done, on siding at 29.458055 going 1, way 0 path -1, flags 3 3, at 6.572284 0.342389 130.645652 turned 0 -0.526557 0.102904/-0.994691, ran over points by 1, onto the points of points
+  car taken off approach
+  car put on points
+  car taken off points
+  car put on siding
+passed straight from 20 to 0
+passed points from 32 to 2
+passed points from 2 to 0
+passed approach from 64 to 61
+passed approach from 61 to 16
+passed approach from 16 to 61
+passed approach from 61 to 64
+passed points from 0 to 32.168119
+passed siding from 64.289936 to 29.458055
+set to 1, from siding, a probe
+move 50 leading: done, on points at 26.458055 going -1, way 1 path 1, flags 3 3, at 2.748115 0 90.297112 turned 0 0 0.082103/-0.996624, ran over points by 1
+  car taken off siding
+  car put on points
+move 5 leading: done, on points at 21.458055 going -1, way 1 path 1, flags 3 3, at 2.221221 0 85.325323 turned 0 0 0.124081/-0.992272, ran over points by 1
+move 45 leading: done, on approach at 40.458055 going -1, way 0 path -1, flags 3 3, at 0 0 40.458055 turned 0 0 0/-1, ran over points by 1
+  car taken off points
+  car put on approach
+move -45 leading: done, on points at 21.458055 going -1, way 0 path 0, flags 3 3, at 0 0 85.458055 turned 0 0 0/-1, ran over points by 0, onto the points of points
+  car taken off approach
+  car put on points
+move -70 leading: done, on straight at 59.458055 going -1, way 0 path -1, flags 3 3, at 0 0 155.458055 turned 0 0 0/-1, ran over points by 0
+  car taken off points
+  car put on straight
+passed siding from 20 to 64.289936
+passed points from 32.168119 to 26.458055
+passed points from 26.458055 to 21.458055
+passed points from 21.458055 to 0
+passed approach from 64 to 40.458055
+passed approach from 40.458055 to 64
+passed points from 0 to 21.458055
+passed points from 21.458055 to 32
+passed straight from 0 to 59.458055

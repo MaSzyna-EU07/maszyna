@@ -684,7 +684,7 @@ migration migrate(std::vector<marked_file> const &Files, norms::area_map const &
 	return result;
 }
 
-std::vector<marked_file> marked_files(std::filesystem::path const &Folder, std::string const &Map)
+std::vector<marked_file> marked_files(scenery_text::source_folder const &Folder, std::string const &Map)
 {
 	std::vector<marked_file> result;
 	scenery_text::read_options options;
@@ -698,7 +698,7 @@ std::vector<marked_file> marked_files(std::filesystem::path const &Folder, std::
 		// the templates (*.inc) are a part of the layer including them, their own lines are the descriptions (//$e)
 		if (scenery_text::lowered(file.name).ends_with(".inc"))
 			continue;
-		auto const text{scenery_text::file_text(Folder / file.name)};
+		auto const text{Folder.text(file.name)};
 		auto lines{marked_lines(text.value_or(std::string{}))};
 		if (lines.empty())
 			continue;
@@ -707,33 +707,32 @@ std::vector<marked_file> marked_files(std::filesystem::path const &Folder, std::
 	return result;
 }
 
-opened open_project(std::filesystem::path const &Folder, std::string const &Map, norms::area_map const &Areas)
+opened open_project(scenery_text::source_folder const &Folder, std::string const &Map, std::string_view const Kept, norms::area_map const &Areas)
 {
 	opened result;
-	auto const path{path_of(Folder / Map)};
-	if (std::error_code error; std::filesystem::exists(path, error))
+	std::optional<project_setup::setup> setup;
+	if (false == Kept.empty())
 	{
-		result.project = load(path);
-		return result;
+		result.project = read(Kept);
+		// one with the assumptions of the project alone, no line ever laid in it: the //$ lines are taken into it now
+		if (false == result.project.project.has_value() || result.project.project->network.handed() != layout::network::handed_out{} || false == result.project.project->legacy.empty())
+			return result;
+		setup = result.project.project->setup;
+		result.project = {};
 	}
 	auto made{migrate(marked_files(Folder, Map), Areas)};
+	if (setup.has_value())
+	{
+		made.project.setup = setup;
+		made.project.network.areas.scenery = setup->profile;
+	}
 	result.notes = std::move(made.notes);
-	// no //$ lines: no file is written next to the map, which would be one more stray file in a working copy of the data. The project,
-	// empty, is written as the editor saves the scenery once it has something
-	if (made.project.network.lines().empty() && made.project.network.nodes().empty())
-	{
+	result.migrated = false == made.project.network.lines().empty() || false == made.project.network.nodes().empty();
+	if (result.migrated)
+		// as it's read from now on
+		result.project = read(write(made.project));
+	else
 		result.project.project = std::move(made.project);
-		return result;
-	}
-	std::string error;
-	if (false == save(made.project, path, error))
-	{
-		result.project.error = error;
-		return result;
-	}
-	result.migrated = true;
-	// as it's read from now on
-	result.project = load(path);
 	return result;
 }
 

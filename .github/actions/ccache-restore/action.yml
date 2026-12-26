@@ -1,0 +1,58 @@
+# Restores the compiler cache (ccache) of a build job of Build binaries.
+#
+# Only the pushes to staging and master save one (.github/actions/ccache-save), under the key of the variant and
+# compiler with the commit appended; the newest one is restored by that prefix. A pull request can read the caches of
+# its base branch and of the default branch (master). A push of another branch, or a merge group, can read only its
+# own and master's, so when none of them matched, the newest cache of staging is downloaded from the artifact which
+# staging's runs keep of it (for 3 days). Without either the build starts from nothing.
+
+name: Restore the compiler cache
+description: ccache directory from the Actions cache, or from staging's artifact for the pushes of other branches
+
+inputs:
+  key:
+    description: The key without the commit, e.g. ccache-linux-avx2-gcc13.3.0 (also the name of staging's artifact)
+    required: true
+  path:
+    description: The ccache directory
+    required: true
+  github-token:
+    description: A token with actions read, to list and download staging's artifacts
+    required: true
+
+outputs:
+  matched-key:
+    description: The key of the restored Actions cache, empty when none matched
+    value: ${{ steps.restore.outputs.cache-matched-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore the compiler cache
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}-${{ github.sha }}
+        restore-keys: |
+          ${{ inputs.key }}-
+
+    - name: Take staging's compiler cache from its artifact
+      if: ${{ steps.restore.outputs.cache-matched-key == '' && github.event_name != 'pull_request' && github.ref != 'refs/heads/staging' && github.ref != 'refs/heads/master' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        NAME: ${{ inputs.key }}
+        DIR: ${{ inputs.path }}
+      run: |
+        ids="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build_bin.yml --branch staging --event push \
+          --status completed --limit 10 --json databaseId --jq '.[].databaseId')" || ids=""
+        for id in $ids; do
+          rm -rf "$DIR"
+          if timeout 600 gh run download "$id" --repo "$GITHUB_REPOSITORY" --name "$NAME" --dir "$DIR" 2>/dev/null; then
+            echo "The compiler cache of staging's run $id: $(du -sh "$DIR" | cut -f1)"
+            exit 0
+          fi
+        done
+        rm -rf "$DIR"
+        echo "::notice::No compiler cache of staging ($NAME) among its last 10 runs, the build starts without one"

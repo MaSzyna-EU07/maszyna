@@ -54,6 +54,9 @@ class parallel_tool final : public editor_tool
 	TTrack *parallel_source() const;
 	TTrack *parallel_target() const;
 	void parallel_update();
+	void parallel_measure(TTrack *track, TTrack *target);
+	// the pieces of the new track, one along each of the sources between the joints given
+	void parallel_lay(std::vector<std::pair<TTrack *, segment_data>> const &sources, std::vector<glm::dvec3> const &joints, double const offset);
 	void render_parallel_controls(bool const Scope = true);
 	void parallel_build();
 	void parallel_apply();

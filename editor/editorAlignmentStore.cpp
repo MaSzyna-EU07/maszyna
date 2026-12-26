@@ -18,12 +18,16 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <array>
+#include <format>
 #include <cmath>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <set>
+#include <span>
 #include <sstream>
+#include <string_view>
 
 namespace alignment_store
 {
@@ -51,7 +55,7 @@ void sample(record &Record)
 	auto const to{std::clamp(Record.kept_to(), from, Record.result.length)};
 	auto const count{static_cast<std::size_t>(std::ceil((to - from) / kStep))};
 	for (std::size_t i = 0; i <= count; ++i)
-		Record.samples.push_back(plan_of(alignment::evaluate(Record.result, std::min(to, from + i * kStep)).position));
+		Record.samples.push_back(plan_of(alignment::evaluate(Record.result, std::min(to, from + static_cast<double>(i) * kStep)).position));
 	Record.high = Record.samples.empty() ? glm::dvec2{0.0} : Record.samples.front();
 	Record.low = Record.high;
 	for (auto const &point : Record.samples)
@@ -65,7 +69,7 @@ bool agrees(std::vector<stored_element> const &Stored, std::vector<alignment::el
 {
 	std::vector<stored_element> stored;
 	std::vector<stored_element> made;
-	std::copy_if(Stored.begin(), Stored.end(), std::back_inserter(stored), [](stored_element const &E) { return E.length > 0.01; });
+	std::ranges::copy_if(Stored, std::back_inserter(stored), [](stored_element const &E) { return E.length > 0.01; });
 	for (auto const &e : Made)
 		if (e.length > 0.01)
 			made.push_back(describe(e));
@@ -84,7 +88,7 @@ void mark(scene::layer_handle const Layer)
 	if (false == scene::Layers.valid(Layer))
 		return;
 	std::vector<record> records;
-	std::copy_if(g_records.begin(), g_records.end(), std::back_inserter(records), [&](record const &Entry) { return Entry.layer == Layer; });
+	std::ranges::copy_if(g_records, std::back_inserter(records), [Layer](record const &Entry) { return Entry.layer == Layer; });
 	scene::Layers.mark(Layer, kMark, editor_records::alignment_lines(records, scene::Layers.layer(Layer).context_insert()));
 }
 
@@ -105,7 +109,7 @@ alignment::vertex reversed_vertex(alignment::vertex Vertex)
 		};
 		std::vector<part> parts{{Vertex.radius, Vertex.share, 0.0, Vertex.first_cant}};
 		for (auto const &arc : Vertex.arcs)
-			parts.push_back({arc.radius, arc.share, arc.transition, arc.cant});
+			parts.emplace_back(arc.radius, arc.share, arc.transition, arc.cant);
 		auto const count{parts.size()};
 		Vertex.radius = parts.back().radius;
 		Vertex.share = parts.back().share;
@@ -126,8 +130,62 @@ void finish(record &Record)
 void add_clicks(std::vector<glm::dvec3> &To, std::vector<glm::dvec3> const &From)
 {
 	for (auto const &click : From)
-		if (std::none_of(To.begin(), To.end(), [&](glm::dvec3 const &Other) { return glm::distance(Other, click) < 0.01; }))
+		if (std::ranges::none_of(To, [&](glm::dvec3 const &Other) { return glm::distance(Other, click) < 0.01; }))
 			To.push_back(click);
+}
+
+// a run of the vertices of a stored alignment, forwards or backwards
+struct VertexRun
+{
+	std::size_t first;
+	std::size_t count;
+	bool backwards;
+
+	std::size_t at(std::size_t const K) const { return backwards ? first + count - 1 - K : first + K; }
+};
+
+bool sameVertices(std::vector<glm::dvec2> const &Vertices, std::vector<glm::dvec2> const &Others, VertexRun const &Run)
+{
+	for (std::size_t k = 0; k < Vertices.size(); ++k)
+		if (false == (glm::distance(Vertices[k], Others[Run.at(k)]) <= 0.1))
+			return false;
+	return true;
+}
+
+// the stored alignment with the curves of the design in place of its own along the run; false when they don't make a line
+bool takeCurves(record &Stored, record const &Entry, VertexRun const &Run)
+{
+	auto merged{Stored};
+	add_clicks(merged.clicks, Entry.clicks);
+	for (std::size_t k = 0; k < Run.count; ++k)
+	{
+		auto const shape{Run.backwards ? reversed_vertex(Entry.design.vertices[k]) : Entry.design.vertices[k]};
+		auto &target{merged.design.vertices[Run.at(k)]};
+		auto const position{target.position};
+		auto const offset{target.offset};
+		target = shape;
+		target.position = position;
+		target.offset = offset;
+	}
+	finish(merged);
+	if (false == merged.result.valid)
+		return false;
+	merged.elements.clear();
+	for (auto const &e : merged.result.elements)
+		merged.elements.push_back(describe(e));
+	merged.consistent = true;
+	Stored = std::move(merged);
+	return true;
+}
+
+// where the vertices lie among the others, forwards or backwards
+std::optional<VertexRun> runAmong(std::vector<glm::dvec2> const &Vertices, std::vector<glm::dvec2> const &Others)
+{
+	for (auto const backwards : {false, true})
+		for (std::size_t first = 0; first + Vertices.size() <= Others.size(); ++first)
+			if (VertexRun const run{first, Vertices.size(), backwards}; sameVertices(Vertices, Others, run))
+				return run;
+	return std::nullopt;
 }
 
 // the curves of a design whose vertices are vertices of a stored alignment are taken into that alignment, in place of its own
@@ -141,37 +199,8 @@ int merge(record const &Entry)
 		auto const &others{g_records[r].result.vertices};
 		if (others.size() < vertices.size() || false == g_records[r].whole())
 			continue;
-		for (auto const backwards : {false, true})
-			for (std::size_t first = 0; first + vertices.size() <= others.size(); ++first)
-			{
-				auto const other = [&](std::size_t const K) { return backwards ? first + vertices.size() - 1 - K : first + K; };
-				bool same{true};
-				for (std::size_t k = 0; k < vertices.size() && same; ++k)
-					same = glm::distance(vertices[k], others[other(k)]) <= 0.1;
-				if (false == same)
-					continue;
-				auto merged{g_records[r]};
-				add_clicks(merged.clicks, Entry.clicks);
-				for (std::size_t k = 0; k < vertices.size(); ++k)
-				{
-					auto const shape{backwards ? reversed_vertex(Entry.design.vertices[k]) : Entry.design.vertices[k]};
-					auto &target{merged.design.vertices[other(k)]};
-					auto const position{target.position};
-					auto const offset{target.offset};
-					target = shape;
-					target.position = position;
-					target.offset = offset;
-				}
-				finish(merged);
-				if (false == merged.result.valid)
-					return -1;
-				merged.elements.clear();
-				for (auto const &e : merged.result.elements)
-					merged.elements.push_back(describe(e));
-				merged.consistent = true;
-				g_records[r] = std::move(merged);
-				return static_cast<int>(r);
-			}
+		if (auto const run{runAmong(vertices, others)}; run.has_value())
+			return takeCurves(g_records[r], Entry, *run) ? static_cast<int>(r) : -1;
 	}
 	return -1;
 }
@@ -224,7 +253,7 @@ void load()
 	g_base = g_records;
 	g_changed = false;
 	if (false == g_records.empty())
-		WriteLog("Editor: " + std::to_string(g_records.size()) + " horizontal alignment(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} horizontal alignment(s) read from the scenery", g_records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
@@ -246,7 +275,7 @@ double approximation(geometry::bezier const &Curve)
 	if (turn < 1e-6)
 		return 0.0;
 	auto const radius{geometry::plan_distance(Curve.point(0.0), Curve.point(1.0)) / (2.0 * std::sin(turn * 0.5))};
-	return 3.0e-4 * radius * std::pow(turn / (0.5 * 3.14159265358979323846), 6.0);
+	return 3.0e-4 * radius * std::pow(turn / (0.5 * std::numbers::pi), 6.0);
 }
 
 // the point on the line of the stored alignment, if it lies by it within the reach and not beyond its ends
@@ -296,7 +325,7 @@ std::optional<hit> project(record const &Entry, std::size_t const Index, glm::dv
 			return std::nullopt;
 	}
 	auto const &elements{entry.result.elements};
-	auto const found{std::upper_bound(elements.begin(), elements.end(), chainage, [](double const Value, alignment::element const &E) { return Value < E.chainage; })};
+	auto const found{std::ranges::upper_bound(elements, chainage, {}, &alignment::element::chainage)};
 	return hit{static_cast<int>(Index), static_cast<int>(std::max<std::ptrdiff_t>(0, std::distance(elements.begin(), found) - 1)), chainage, offset};
 }
 
@@ -309,10 +338,8 @@ bool lies_along(record const &Entry, segment_data const &Path)
 {
 	geometry::bezier const curve{Path};
 	auto const reach{tolerance + approximation(curve)};
-	for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
-		if (false == project(Entry, 0, plan_of(curve.point(t)), t == 0.25 || t == 0.75 ? reach : tolerance).has_value())
-			return false;
-	return true;
+	static constexpr std::array places{0.0, 0.25, 0.5, 0.75, 1.0};
+	return std::ranges::all_of(places, [&Entry, &curve, reach](double const T) { return project(Entry, 0, plan_of(curve.point(T)), T == 0.25 || T == 0.75 ? reach : tolerance).has_value(); });
 }
 
 bool lies_along(record const &Entry, TTrack const &Track)
@@ -326,7 +353,7 @@ std::vector<std::pair<double, double>> bare(std::size_t const Index)
 	auto const margin{tolerance + kStep};
 	auto const inside = [&](glm::dvec2 const &Point) { return Point.x >= entry.low.x - margin && Point.y >= entry.low.y - margin && Point.x <= entry.high.x + margin && Point.y <= entry.high.y + margin; };
 	std::vector<std::pair<double, double>> covered;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
@@ -342,7 +369,7 @@ std::vector<std::pair<double, double>> bare(std::size_t const Index)
 				covered.emplace_back(std::min(from->chainage, to->chainage), std::max(from->chainage, to->chainage));
 		}
 	}
-	std::sort(covered.begin(), covered.end());
+	std::ranges::sort(covered);
 	std::vector<std::pair<double, double>> gaps;
 	double reached{entry.from};
 	for (auto const &[from, to] : covered)
@@ -362,6 +389,50 @@ record temporary(alignment::result const &Result)
 	entry.result = Result;
 	sample(entry);
 	return entry;
+}
+
+// the chainages of the stored alignment the track lies along, a little within its ends; nothing where it leaves the line
+std::optional<std::pair<double, double>> stretchAlong(std::size_t const Index, TTrack const &Track)
+{
+	geometry::bezier const curve{Track.m_paths.front()};
+	auto const reach{tolerance + approximation(curve)};
+	std::vector<hit> hits;
+	for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
+		if (auto const found{project(Index, plan_of(curve.point(t)), t == 0.25 || t == 0.75 ? reach : tolerance)})
+			hits.push_back(*found);
+	if (hits.size() < 5)
+		return std::nullopt;
+	return std::pair{std::min(hits.front().chainage, hits.back().chainage) + 0.01, std::max(hits.front().chainage, hits.back().chainage) - 0.01};
+}
+
+// the vertex of the only curve of the stored alignment the run of the tracks lies along; nothing where there are none or more of them,
+// or a track leaves the line
+std::optional<int> curveUnder(std::size_t const Index, std::vector<std::pair<TTrack *, bool>> const &Run)
+{
+	std::set<int> vertices;
+	for (auto const &[track, forward] : Run)
+	{
+		if (track == nullptr || track->m_paths.empty())
+			return std::nullopt;
+		auto const stretch{stretchAlong(Index, *track)};
+		if (false == stretch.has_value())
+			return std::nullopt;
+		auto const [from, to] {*stretch};
+		for (auto const &e : g_records[Index].result.elements)
+			if (e.kind != alignment::element_kind::straight && e.chainage < to && e.chainage + e.length > from && e.vertex >= 0)
+				vertices.insert(e.vertex);
+	}
+	if (vertices.size() != 1)
+		return std::nullopt;
+	return *vertices.begin();
+}
+
+// the curve of the vertex reaches out of the stretch
+bool reachesOut(record const &Entry, int const Vertex, double const From, double const To)
+{
+	return std::ranges::any_of(Entry.result.elements, [Vertex, From, To](alignment::element const &E) {
+		return E.vertex == Vertex && E.kind != alignment::element_kind::straight && (E.chainage < From || E.chainage + E.length > To);
+	});
 }
 
 } // namespace
@@ -412,35 +483,11 @@ std::optional<designed_vertex> vertex_of(std::vector<std::pair<TTrack *, bool>> 
 	for (std::size_t r = 0; r < g_records.size(); ++r)
 	{
 		auto const &entry{g_records[r]};
-		std::set<int> vertices;
-		bool along{true};
-		for (auto const &member : Run)
-		{
-			if (member.first == nullptr || member.first->m_paths.empty())
-				return std::nullopt;
-			geometry::bezier const curve{member.first->m_paths.front()};
-			auto const reach{tolerance + approximation(curve)};
-			std::vector<hit> hits;
-			for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
-				if (auto const found{project(r, plan_of(curve.point(t)), t == 0.25 || t == 0.75 ? reach : tolerance)})
-					hits.push_back(*found);
-			if (hits.size() < 5)
-			{
-				along = false;
-				break;
-			}
-			auto const from{std::min(hits.front().chainage, hits.back().chainage) + 0.01};
-			auto const to{std::max(hits.front().chainage, hits.back().chainage) - 0.01};
-			for (auto const &e : entry.result.elements)
-				if (e.kind != alignment::element_kind::straight && e.chainage < to && e.chainage + e.length > from && e.vertex >= 0)
-					vertices.insert(e.vertex);
-		}
-		if (false == along || vertices.size() != 1 || *vertices.begin() >= static_cast<int>(entry.design.vertices.size()))
+		auto const vertex{curveUnder(r, Run)};
+		if (false == vertex.has_value() || *vertex >= static_cast<int>(entry.design.vertices.size()))
 			continue;
 		// a curve cut by the deletion of tracks along it is no designed one any more: the tracks left of it are recognized as they lie
-		if (std::any_of(entry.result.elements.begin(), entry.result.elements.end(), [&](alignment::element const &E) {
-			    return E.vertex == *vertices.begin() && E.kind != alignment::element_kind::straight && (E.chainage < entry.from - 0.01 || E.chainage + E.length > entry.kept_to() + 0.01);
-		    }))
+		if (reachesOut(entry, *vertex, entry.from - 0.01, entry.kept_to() + 0.01))
 			continue;
 		auto const start{project(r, entering(Run.front(), false), tolerance)};
 		auto const end{project(r, entering(Run.back(), true), tolerance)};
@@ -449,14 +496,11 @@ std::optional<designed_vertex> vertex_of(std::vector<std::pair<TTrack *, bool>> 
 		// the tracks of a part of the curve only, as on either side of a switch laid into it, aren't laid by its design: it's theirs only
 		// where they reach over the whole curve, else they're recognized as they lie
 		auto const low{std::min(start->chainage, end->chainage) - 0.5};
-		auto const high{std::max(start->chainage, end->chainage) + 0.5};
-		if (std::any_of(entry.result.elements.begin(), entry.result.elements.end(), [&](alignment::element const &E) {
-			    return E.vertex == *vertices.begin() && E.kind != alignment::element_kind::straight && (E.chainage < low || E.chainage + E.length > high);
-		    }))
+		if (auto const high{std::max(start->chainage, end->chainage) + 0.5}; reachesOut(entry, *vertex, low, high))
 			continue;
 		designed_vertex result;
 		result.record = static_cast<int>(r);
-		result.vertex = *vertices.begin();
+		result.vertex = *vertex;
 		result.shape = entry.design.vertices[result.vertex];
 		result.reversed = end->chainage < start->chainage;
 		if (result.reversed)
@@ -496,16 +540,47 @@ glm::dvec3 kept_end(record const &Record)
 	return alignment::evaluate(Record.result, Record.kept_to()).position;
 }
 
+namespace
+{
+
+// the records the tracks lay along
+std::set<std::size_t> alongRecords(std::span<TTrack *const> const Tracks)
+{
+	std::set<std::size_t> touched;
+	for (auto const *track : Tracks)
+	{
+		if (track == nullptr)
+			continue;
+		for (std::size_t r = 0; r < g_records.size(); ++r)
+			if (std::ranges::any_of(track->m_paths, [r](segment_data const &Path) { return lies_along(g_records[r], Path); }))
+				touched.insert(r);
+	}
+	return touched;
+}
+
+// the stretch of the record from From to To with the points clicked along it, if it isn't too short for a track
+void keepStretch(std::vector<record> &Kept, record const &Entry, std::vector<alignment::plan_projection> const &Projections, double const From, double const To)
+{
+	if (To - From < 1.0)
+		return;
+	auto piece{Entry};
+	piece.from = From;
+	piece.to = To;
+	piece.clicks.clear();
+	for (std::size_t i = 0; i < Entry.clicks.size() && i < Projections.size(); ++i)
+		if (Projections[i].chainage >= From - 1.0 && Projections[i].chainage <= To + 1.0)
+			piece.clicks.push_back(Entry.clicks[i]);
+	sample(piece);
+	Kept.push_back(std::move(piece));
+}
+
+} // namespace
+
 std::size_t trim(std::vector<TTrack *> const &Removed)
 {
 	load();
 	// the records the tracks deleted lay along, the ones they lay along before they were retired
-	std::set<std::size_t> touched;
-	for (auto const *track : Removed)
-		if (track != nullptr)
-			for (std::size_t r = 0; r < g_records.size(); ++r)
-				if (std::any_of(track->m_paths.begin(), track->m_paths.end(), [&](segment_data const &Path) { return lies_along(g_records[r], Path); }))
-					touched.insert(r);
+	auto const touched{alongRecords(Removed)};
 	std::vector<record> kept;
 	std::set<scene::layer_handle> layers;
 	std::size_t cut{0};
@@ -524,25 +599,12 @@ std::size_t trim(std::vector<TTrack *> const &Removed)
 			plan.push_back(plan_of(click));
 		auto const projections{alignment::project(entry.result, plan)};
 		auto from{entry.from};
-		auto const keep = [&](double const To) {
-			if (To - from < 1.0)
-				return;
-			auto piece{entry};
-			piece.from = from;
-			piece.to = To;
-			piece.clicks.clear();
-			for (std::size_t i = 0; i < entry.clicks.size() && i < projections.size(); ++i)
-				if (projections[i].chainage >= from - 1.0 && projections[i].chainage <= To + 1.0)
-					piece.clicks.push_back(entry.clicks[i]);
-			sample(piece);
-			kept.push_back(std::move(piece));
-		};
 		for (auto const &[start, end] : gaps)
 		{
-			keep(start);
+			keepStretch(kept, entry, projections, from, start);
 			from = end;
 		}
-		keep(entry.kept_to());
+		keepStretch(kept, entry, projections, from, entry.kept_to());
 	}
 	if (cut == 0)
 		return 0;
@@ -553,35 +615,77 @@ std::size_t trim(std::vector<TTrack *> const &Removed)
 	return cut;
 }
 
+namespace
+{
+
+// the search for the design tracks have moved off the furthest
+struct DepartureSearch
+{
+	double departure{0.0};
+	int furthest{-1};
+	std::map<std::size_t, std::vector<std::pair<double, double>>> gaps; // the stretches of the records no track lies along, found once each
+
+	void check(glm::dvec2 const &Point);
+	bool inGap(std::size_t const Index, double const Chainage);
+};
+
+bool DepartureSearch::inGap(std::size_t const Index, double const Chainage)
+{
+	auto known{gaps.find(Index)};
+	if (known == gaps.end())
+		known = gaps.try_emplace(Index, bare(Index)).first;
+	return std::ranges::any_of(known->second, [Chainage](auto const &Gap) { return Chainage >= Gap.first - tolerance && Chainage <= Gap.second + tolerance; });
+}
+
+void DepartureSearch::check(glm::dvec2 const &Point)
+{
+	double constexpr reach{5.0};
+	for (std::size_t r = 0; r < g_records.size(); ++r)
+	{
+		auto const found{project(r, Point, reach)};
+		if (false == found.has_value() || found->offset <= tolerance + g_records[r].fit || found->offset <= departure)
+			continue;
+		if (false == inGap(r, found->chainage))
+			continue;
+		departure = found->offset;
+		furthest = found->record;
+	}
+}
+
+} // namespace
+
 int departed(std::vector<TTrack *> const &Tracks, double &Departure)
 {
 	load();
 	Departure = 0.0;
-	double const reach{5.0};
-	int result{-1};
-	std::map<std::size_t, std::vector<std::pair<double, double>>> gaps;
+	DepartureSearch search;
 	for (auto *track : Tracks)
 	{
 		if (track == nullptr || track->m_paths.empty() || on_track(*track).has_value())
 			continue;
 		geometry::bezier const curve{track->m_paths.front()};
 		for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
-			for (std::size_t r = 0; r < g_records.size(); ++r)
-			{
-				auto const found{project(r, plan_of(curve.point(t)), reach)};
-				if (false == found.has_value() || found->offset <= tolerance + g_records[r].fit || found->offset <= Departure)
-					continue;
-				auto known{gaps.find(r)};
-				if (known == gaps.end())
-					known = gaps.emplace(r, bare(r)).first;
-				if (std::none_of(known->second.begin(), known->second.end(), [&](auto const &Gap) { return found->chainage >= Gap.first - tolerance && found->chainage <= Gap.second + tolerance; }))
-					continue;
-				Departure = found->offset;
-				result = found->record;
-			}
+			search.check(plan_of(curve.point(t)));
 	}
-	return result;
+	Departure = search.departure;
+	return search.furthest;
 }
+
+namespace
+{
+
+// how far the point lies off the design, from the nearest sample of it where it lies beside none of its elements
+double offsetFrom(record const &Entry, glm::dvec2 const &Point)
+{
+	auto const found{project(Entry, 0, Point, 1000.0)};
+	auto offset{found.has_value() ? found->offset : std::numeric_limits<double>::max()};
+	if (false == found.has_value())
+		for (auto const &sample : Entry.samples)
+			offset = std::min(offset, glm::distance(sample, Point));
+	return offset;
+}
+
+} // namespace
 
 double deviation(alignment::result const &Result, std::vector<TTrack *> const &Tracks, TTrack *&Worst)
 {
@@ -598,12 +702,7 @@ double deviation(alignment::result const &Result, std::vector<TTrack *> const &T
 		auto const allowance{approximation(curve)};
 		for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
 		{
-			auto const point{plan_of(curve.point(t))};
-			auto const found{project(entry, 0, point, 1000.0)};
-			auto offset{found.has_value() ? found->offset : std::numeric_limits<double>::max()};
-			if (false == found.has_value())
-				for (auto const &sample : entry.samples)
-					offset = std::min(offset, glm::distance(sample, point));
+			auto offset{offsetFrom(entry, plan_of(curve.point(t)))};
 			if (t == 0.25 || t == 0.75)
 				offset = std::max(0.0, offset - allowance);
 			if (offset > largest)
@@ -621,7 +720,7 @@ bool follows(alignment::result const &Result, std::vector<TTrack *> const &Track
 	if (false == Result.valid || Result.elements.empty())
 		return false;
 	auto const entry{temporary(Result)};
-	return std::all_of(Tracks.begin(), Tracks.end(), [&](TTrack const *Track) { return Track != nullptr && lies_along(entry, *Track); });
+	return std::ranges::all_of(Tracks, [&](TTrack const *Track) { return Track != nullptr && lies_along(entry, *Track); });
 }
 
 std::optional<double> chainage_on(alignment::result const &Result, glm::dvec3 const &Point)
@@ -655,7 +754,7 @@ std::vector<glm::dvec3> clicks_along(alignment::result const &Result, double con
 	return along;
 }
 
-int store(alignment::design const &Design, alignment::result const &Result, double const Origin, scene::layer_handle const Layer, std::string const &Source, double const Fit, std::vector<glm::dvec3> const &Clicks)
+int store(alignment::design const &Design, alignment::result const &Result, double const Origin, scene::layer_handle const Layer, std::string_view const Source, double const Fit, std::vector<glm::dvec3> const &Clicks)
 {
 	load();
 	record entry;
@@ -686,6 +785,7 @@ int store(alignment::design const &Design, alignment::result const &Result, doub
 	}
 	else if ((index = merge(entry)) >= 0)
 	{
+		// joined to a record there already
 	}
 	else
 	{

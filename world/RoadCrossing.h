@@ -22,7 +22,7 @@ http://mozilla.org/MPL/2.0/.
 // it crosses (within 2 mm of it), the surface is cut along each rail, the head left uncovered for the treads of the wheels and the
 // flangeway on its gauge side for their flanges, the way the rails of the tracks are cut at the frogs (world/RailCrossings.cpp). The
 // roads of the sceneries made before don't lie at the heads, so they stay as they were. The editor lays the roads into that plane
-// (editor/editorCrossing.hpp); the road cuts itself as it builds its geometry (road_node::create_shapes), in the editor and in the
+// (editor/editorLevelCrossing.hpp); the road cuts itself as it builds its geometry (road_node::create_shapes), in the editor and in the
 // simulation alike. The values of the regulation come with their sources, what isn't confirmed said so
 namespace road_crossing
 {

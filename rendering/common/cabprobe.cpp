@@ -10,6 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/cabprobe.h"
 
+#include <array>
+#include <format>
+
 #include "rendering/common/skyocclusion.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -62,7 +65,7 @@ void cab_probe::allocate(int const Size)
 		return;
 	}
 	m_size = Size;
-	WriteLog("cab probe: " + std::to_string(Size) + " x " + std::to_string(Size) + " cube");
+	WriteLog(std::format("cab probe: {} x {} cube", Size, Size));
 }
 
 void cab_probe::release()
@@ -216,7 +219,7 @@ void cab_probe::setup_scene(gl::scene_ubs &Scene, TDynamicObject const *Vehicle,
 	auto const toprobe{model_to_probe() * glm::inverse(Vehicle->mMatrix) * glm::translate(glm::dmat4{1.0}, Camera - Vehicle->GetPosition()) * toworld};
 	Scene.cab_probe_view = glm::mat4{toprobe};
 	Scene.cab_probe_box = glm::vec4{m_extent, 1.f};
-	auto const levels{static_cast<float>(std::floor(std::log2(static_cast<float>(std::max(m_size, 1)))))};
+	auto const levels{std::floor(std::log2(static_cast<float>(std::max(m_size, 1))))};
 	Scene.cab_probe_params = glm::vec4{Global.gfx_cabprobe_bounce, Global.gfx_cabprobe_reflections ? 1.f : 0.f, levels, 0.f};
 }
 
@@ -257,14 +260,13 @@ std::string cab_probe::info() const
 {
 	if (m_size == 0)
 		return "cab probe: off";
-	return "cab probe: " + std::to_string(m_size) + " px, " + (m_valid ? "ready" : "none") + ", draw calls " + std::to_string(m_drawcalls) + ", cpu " + to_string(m_cputime, 2) + " ms, updates " +
-	       std::to_string(m_updatecount);
+	return std::format("cab probe: {} px, {}, draw calls {}, cpu {} ms, updates {}", m_size, m_valid ? "ready" : "none", m_drawcalls, to_string(m_cputime, 2), m_updatecount);
 }
 
 void cab_probe::draw_debug_ui() const
 {
-	char const *levels[]{"off", "low (64)", "medium (128)", "high (256)"};
-	ImGui::Combo("cab probe (gfx.cabprobe)", &Global.gfx_cabprobe, levels, IM_ARRAYSIZE(levels));
+	std::array const levels{"off", "low (64)", "medium (128)", "high (256)"};
+	ImGui::Combo("cab probe (gfx.cabprobe)", &Global.gfx_cabprobe, levels.data(), static_cast<int>(levels.size()));
 	if (Global.gfx_cabprobe <= 0)
 		return;
 	ImGui::SliderInt("frames between its updates (gfx.cabprobe.interval)", &Global.gfx_cabprobe_interval, 1, 60);

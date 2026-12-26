@@ -29,4 +29,8 @@ struct spawn_rate {
 // on a dual-mode vehicle the smoke is its genset's: none unless the genset runs, more the more of its power it gives
 float vehicle_spawn_count(physics::Vehicle const &Physics, bool Ontracks, spawn_rate const &Rate, double Timedelta);
 
+// most particles a smoke source has at a time: as many as it spawns (Rate, per second) while the longest lived one of them
+// fades away (Opacitychange, per second), and no more than Limit. with no change of the opacity they don't fade at all
+int particle_limit(float Rate, float Opacitychange, float Limit);
+
 } // namespace smoke

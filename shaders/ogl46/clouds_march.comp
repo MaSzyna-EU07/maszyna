@@ -4,7 +4,9 @@
 // (sky_weather.frag). mode 0: the view of the main camera at a part of the resolution, smoothed over frames by
 // clouds_temporal.comp; mode 1: a panorama around the camera (azimuth across, elevation up), a band of rows per frame, for the
 // environment map and the other views. rgb: the light of the clouds with the fog in front of them, a: what they let through
-// of the sky behind; the depth image gets the distance of the clouds, for the reprojection
+// of the sky behind; the depth image gets the distance of the clouds, for the reprojection.
+// mode 0, gfx.clouds.interleave: one pixel of every block of stride x stride is marched a frame, the one at phase, each in its
+// turn; the others keep what they were given in their own turn, and clouds_temporal.comp makes the image of the frame of them
 
 #include "common.glsl"
 #include "clouds_common.glsl"
@@ -24,6 +26,9 @@ layout(location = 4) uniform int frame;
 layout(location = 5) uniform vec4 quality;
 // mode 1: first row of the band and the rows in it
 layout(location = 6) uniform ivec2 rows;
+// mode 0: the pixels marched in this frame are the ones at phase in the blocks of stride x stride pixels (1: all of them)
+layout(location = 7) uniform int stride;
+layout(location = 8) uniform ivec2 phase;
 
 // lowest elevation of the panorama (radians); its rows go with the square of the height, denser at the horizon
 const float PANORAMA_LOW = -0.1;
@@ -149,6 +154,7 @@ void main()
 	vec3 direction;
 	if (mode == 0)
 	{
+		texel = texel * max(stride, 1) + phase;
 		if (any(greaterThanEqual(texel, size)))
 			return;
 		vec2 ndc = (vec2(texel) + 0.5) / vec2(size) * 2.0 - 1.0;
@@ -175,7 +181,11 @@ void main()
 	int lightsteps = int(quality.y);
 	int skysteps = (lightsteps >= 4) ? 2 : 1;
 	bool detail = quality.w > 0.5;
-	float jitter = fract(interleaved_noise(vec2(texel)) + float(frame) * 0.618034);
+	// with a part of the pixels marched a frame (stride over 1) the pixels of a block share the place of their samples along the
+	// steps: the block gets one of its pixels marched every frame, and clouds_temporal.comp gives it to all of them, so the samples
+	// a pixel takes in over the frames go on from frame to frame as with all the pixels marched, evenly spread along the step
+	vec2 cell = vec2((mode == 0) ? texel / max(stride, 1) : texel);
+	float jitter = fract(interleaved_noise(cell) + float(frame) * 0.618034);
 	{
 		float spread = 1.0;
 		for (int octave = 0; octave < CLOUD_SCATTER_OCTAVES; octave++)

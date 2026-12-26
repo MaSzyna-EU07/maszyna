@@ -13,9 +13,12 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
 
+#ifdef __APPLE__
+#include <vulkan/vulkan_metal.h>
+#endif
+
 #include <algorithm>
-#include <cinttypes>
-#include <cstdio>
+#include <format>
 #include <functional>
 
 namespace vk14
@@ -41,18 +44,21 @@ struct entry
 	std::chrono::steady_clock::time_point freed{};
 };
 
-std::atomic<bool> g_enabled{false};
-std::mutex g_mutex;
-// by the handle of the buffer or the image
-std::unordered_map<std::uint64_t, entry> g_live;
-// the last ones let go, the oldest first
-std::deque<entry> g_freed;
+struct registry
+{
+	std::atomic<bool> enabled{false};
+	std::mutex mutex;
+	// by the handle of the buffer or the image
+	std::unordered_map<std::uint64_t, entry> live;
+	// the last ones let go, the oldest first
+	std::deque<entry> freed;
+} g_registry; // no static of a function: the resources let go at the end of the program are noted as well
 std::size_t constexpr freed_kept{16384};
 
 void add(std::uint64_t const Handle, entry &&Entry)
 {
-	std::scoped_lock lock(g_mutex);
-	g_live[Handle] = std::move(Entry);
+	std::scoped_lock lock(g_registry.mutex);
+	g_registry.live[Handle] = std::move(Entry);
 }
 
 // called by the destructors of buffers and images, so it lets no exception out: the registry only serves the report after
@@ -61,18 +67,18 @@ void remove(std::uint64_t const Handle) noexcept
 {
 	try
 	{
-		std::scoped_lock lock(g_mutex);
-		auto const lookup{g_live.find(Handle)};
-		if (lookup == g_live.end())
+		std::scoped_lock lock(g_registry.mutex);
+		auto const lookup{g_registry.live.find(Handle)};
+		if (lookup == g_registry.live.end())
 		{
 			return;
 		}
 		lookup->second.freed = std::chrono::steady_clock::now();
-		g_freed.push_back(std::move(lookup->second));
-		g_live.erase(lookup);
-		if (g_freed.size() > freed_kept)
+		g_registry.freed.push_back(std::move(lookup->second));
+		g_registry.live.erase(lookup);
+		if (g_registry.freed.size() > freed_kept)
 		{
-			g_freed.pop_front();
+			g_registry.freed.pop_front();
 		}
 	}
 	catch (std::exception const &)
@@ -83,190 +89,248 @@ void remove(std::uint64_t const Handle) noexcept
 
 std::string hex(std::uint64_t const Value)
 {
-	char text[24];
-	std::snprintf(text, sizeof(text), "0x%" PRIx64, Value);
-	return text;
+	return std::format("0x{:x}", Value);
 }
 
 std::string bytes(VkDeviceSize const Size)
 {
-	return (Size >= 1024 * 1024 ? std::to_string(Size / (1024 * 1024)) + " MiB" : Size >= 1024 ? std::to_string(Size / 1024) + " KiB" : std::to_string(Size) + " B");
+	if (Size >= 1024 * 1024)
+		return std::format("{} MiB", Size / (1024 * 1024));
+	if (Size >= 1024)
+		return std::format("{} KiB", Size / 1024);
+	return std::format("{} B", Size);
+}
+
+// the addresses of the blocks of memory
+using block_addresses = std::unordered_map<VkDeviceMemory, VkDeviceAddress>;
+
+// a report, and what it's about: the addresses from Lower to Upper
+struct address_report
+{
+	VkDeviceAddress lower;
+	VkDeviceAddress upper;
+	block_addresses const &blocks;
+	std::chrono::steady_clock::time_point now;
+	std::string text;
+
+	void note(std::string const &Text)
+	{
+		text += (text.empty() ? "" : ", ") + Text;
+	}
+};
+
+// the live resources nearest to the addresses reported, which hold none of them
+struct address_neighbours
+{
+	entry const *below{nullptr};
+	entry const *above{nullptr};
+	VkDeviceAddress belowend{0};
+	VkDeviceAddress abovestart{0};
+
+	// a resource which holds none of the addresses, from Address to End
+	void note(entry const &Item, VkDeviceAddress const Address, VkDeviceAddress const End, address_report const &Report)
+	{
+		if ((End <= Report.lower) && ((below == nullptr) || (End > belowend)))
+		{
+			below = &Item;
+			belowend = End;
+		}
+		if ((Address > Report.upper) && ((above == nullptr) || (Address < abovestart)))
+		{
+			above = &Item;
+			abovestart = Address;
+		}
+	}
+};
+
+VkDeviceAddress placed(entry const &Item, block_addresses const &blocks)
+{
+	if (Item.address != 0)
+	{
+		return Item.address;
+	}
+	auto const block{blocks.find(Item.memory)};
+	return (block != blocks.end() ? block->second + Item.offset : 0);
+}
+
+std::string label(entry const &Item, VkDeviceAddress const Address)
+{
+	return std::string(Item.image ? "image" : "buffer") + " \"" + Item.name + "\" (" + hex(Address) + ", " + bytes(Item.size) + ")";
+}
+
+// what holds the addresses. returns: how many do
+std::size_t noteHolders(address_report &Report, address_neighbours &Neighbours)
+{
+	std::size_t holders{0};
+	for (auto const &[handle, item] : g_registry.live)
+	{
+		auto const address{placed(item, Report.blocks)};
+		if (address == 0)
+		{
+			continue;
+		}
+		auto const end{address + item.size};
+		if ((address <= Report.upper) && (end > Report.lower))
+		{
+			if (++holders <= 4)
+			{
+				Report.note(std::format("in the {} at its byte {}", label(item, address), Report.lower > address ? Report.lower - address : 0));
+			}
+			continue;
+		}
+		Neighbours.note(item, address, end, Report);
+	}
+	return holders;
+}
+
+// what was let go there not long ago, the last ones first. returns: how many of them are told of
+std::size_t noteFreed(address_report &Report)
+{
+	std::size_t freed{0};
+	for (auto it = g_registry.freed.rbegin(); it != g_registry.freed.rend(); ++it)
+	{
+		if (freed >= 4)
+			break;
+		auto const address{placed(*it, Report.blocks)};
+		if ((address != 0) && (address <= Report.upper) && (address + it->size > Report.lower))
+		{
+			++freed;
+			auto const ago{std::chrono::duration<double, std::milli>(Report.now - it->freed).count()};
+			Report.note(std::format("in the {} let go {} ms ago", label(*it, address), static_cast<long long>(ago)));
+		}
+	}
+	return freed;
+}
+
+// the images in memory of their own aren't placed: those let go just before may be what the address was
+void noteDedicated(address_report &Report)
+{
+	std::string recent;
+	std::size_t count{0};
+	for (auto it = g_registry.freed.rbegin(); it != g_registry.freed.rend(); ++it)
+	{
+		auto const ago{std::chrono::duration<double, std::milli>(Report.now - it->freed).count()};
+		if (ago > 5000.0)
+		{
+			break;
+		}
+		if (it->dedicated)
+		{
+			++count;
+			if (count <= 8)
+			{
+				recent += std::format("{}\"{}\" ({}, {} ms ago)", recent.empty() ? "" : ", ", it->name, bytes(it->size), static_cast<long long>(ago));
+			}
+		}
+	}
+	std::size_t live{0};
+	for (auto const &[handle, item] : g_registry.live)
+	{
+		live += (item.dedicated ? 1 : 0);
+	}
+	Report.note(std::format("{} images in memory of their own aren't placed; let go of them in the last 5 s: {}", live, recent.empty() ? std::string("none") : recent));
+}
+
+// an index below zero of a buffer read through a descriptor wraps around the 32 bits of the offset, to almost 4 GiB past its
+// start: what is there 4 GiB lower is the buffer read. Wrap: those 4 GiB
+void noteWrapped(address_report &Report, VkDeviceAddress const wrap)
+{
+	auto const lower{Report.lower - wrap};
+	auto const upper{Report.upper - wrap};
+	entry const *holder{nullptr};
+	entry const *next{nullptr};
+	VkDeviceAddress holderstart{0};
+	VkDeviceAddress nextstart{0};
+	for (auto const &[handle, item] : g_registry.live)
+	{
+		auto const address{placed(item, Report.blocks)};
+		if (address == 0)
+		{
+			continue;
+		}
+		if ((address <= upper) && (address + item.size > lower))
+		{
+			holder = &item;
+			holderstart = address;
+			break;
+		}
+		if ((address > upper) && ((next == nullptr) || (address < nextstart)))
+		{
+			next = &item;
+			nextstart = address;
+		}
+	}
+	if (holder != nullptr)
+	{
+		Report.note(std::format("4 GiB lower (an offset wrapped around 32 bits) in the {} at its byte {}", label(*holder, holderstart), lower > holderstart ? lower - holderstart : 0));
+	}
+	else if (next != nullptr)
+	{
+		Report.note("4 GiB lower (an index below zero wrapped around 32 bits?) " + bytes(nextstart - upper) + " before the " + label(*next, nextstart));
+	}
 }
 
 } // namespace
 
 void enable(bool const Enabled)
 {
-	std::scoped_lock lock(g_mutex);
-	g_enabled = Enabled;
-	g_live.clear();
-	g_freed.clear();
+	std::scoped_lock lock(g_registry.mutex);
+	g_registry.enabled = Enabled;
+	g_registry.live.clear();
+	g_registry.freed.clear();
 }
 
 bool enabled()
 {
-	return g_enabled;
+	return g_registry.enabled;
 }
 
 std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 {
-	if (false == g_enabled)
+	if (false == g_registry.enabled)
 	{
 		return {};
 	}
-	std::scoped_lock lock(g_mutex);
+	std::scoped_lock lock(g_registry.mutex);
 	// the addresses of the blocks of memory, from the buffers in them: an image is at the address of its block and its offset
-	std::unordered_map<VkDeviceMemory, VkDeviceAddress> blocks;
-	for (auto const &[handle, item] : g_live)
+	block_addresses blocks;
+	for (auto const &[handle, item] : g_registry.live)
 	{
 		if ((item.address != 0) && (item.memory != VK_NULL_HANDLE) && (item.address >= item.offset))
 		{
 			blocks.emplace(item.memory, item.address - item.offset);
 		}
 	}
-	auto const placed = [&](entry const &Item) -> VkDeviceAddress {
-		if (Item.address != 0)
-		{
-			return Item.address;
-		}
-		auto const block{blocks.find(Item.memory)};
-		return (block != blocks.end() ? block->second + Item.offset : 0);
-	};
-	auto const label = [&](entry const &Item, VkDeviceAddress const Address) {
-		return std::string(Item.image ? "image" : "buffer") + " \"" + Item.name + "\" (" + hex(Address) + ", " + bytes(Item.size) + ")";
-	};
 	auto const now{std::chrono::steady_clock::now()};
-	std::string result;
-	auto const note = [&](std::string const &Text) { result += (result.empty() ? "" : ", ") + Text; };
-	// what holds the addresses
-	entry const *below{nullptr};
-	entry const *above{nullptr};
-	VkDeviceAddress belowend{0};
-	VkDeviceAddress abovestart{0};
-	std::size_t holders{0};
-	for (auto const &[handle, item] : g_live)
-	{
-		auto const address{placed(item)};
-		if (address == 0)
-		{
-			continue;
-		}
-		auto const end{address + item.size};
-		if ((address <= Upper) && (end > Lower))
-		{
-			if (++holders <= 4)
-			{
-				note("in the " + label(item, address) + " at its byte " + std::to_string(Lower > address ? Lower - address : 0));
-			}
-			continue;
-		}
-		if ((end <= Lower) && ((below == nullptr) || (end > belowend)))
-		{
-			below = &item;
-			belowend = end;
-		}
-		if ((address > Upper) && ((above == nullptr) || (address < abovestart)))
-		{
-			above = &item;
-			abovestart = address;
-		}
-	}
-	// what was let go there not long ago, the last ones first
-	std::size_t freed{0};
-	for (auto it = g_freed.rbegin(); (it != g_freed.rend()) && (freed < 4); ++it)
-	{
-		auto const address{placed(*it)};
-		if ((address != 0) && (address <= Upper) && (address + it->size > Lower))
-		{
-			++freed;
-			auto const ago{std::chrono::duration<double, std::milli>(now - it->freed).count()};
-			note("in the " + label(*it, address) + " let go " + std::to_string(static_cast<long long>(ago)) + " ms ago");
-		}
-	}
+	address_report report{.lower = Lower, .upper = Upper, .blocks = blocks, .now = now};
+	address_neighbours neighbours;
+	auto const holders{noteHolders(report, neighbours)};
+	auto const freed{noteFreed(report)};
 	if (holders == 0)
 	{
-		if (below != nullptr)
+		if (neighbours.below != nullptr)
 		{
-			note(bytes(Lower - belowend) + " past the end of the " + label(*below, belowend - below->size));
+			report.note(bytes(Lower - neighbours.belowend) + " past the end of the " + label(*neighbours.below, neighbours.belowend - neighbours.below->size));
 		}
-		if (above != nullptr)
+		if (neighbours.above != nullptr)
 		{
-			note(bytes(abovestart - Upper) + " before the " + label(*above, abovestart));
+			report.note(bytes(neighbours.abovestart - Upper) + " before the " + label(*neighbours.above, neighbours.abovestart));
 		}
 		if (freed == 0)
 		{
-			// the images in memory of their own aren't placed: those let go just before may be what the address was
-			std::string recent;
-			std::size_t count{0};
-			for (auto it = g_freed.rbegin(); it != g_freed.rend(); ++it)
-			{
-				auto const ago{std::chrono::duration<double, std::milli>(now - it->freed).count()};
-				if (ago > 5000.0)
-				{
-					break;
-				}
-				if (it->dedicated)
-				{
-					++count;
-					if (count <= 8)
-					{
-						recent += (recent.empty() ? "" : ", ") + std::string("\"") + it->name + "\" (" + bytes(it->size) + ", " + std::to_string(static_cast<long long>(ago)) + " ms ago)";
-					}
-				}
-			}
-			std::size_t live{0};
-			for (auto const &[handle, item] : g_live)
-			{
-				live += (item.dedicated ? 1 : 0);
-			}
-			note(std::to_string(live) + " images in memory of their own aren't placed; let go of them in the last 5 s: " + (recent.empty() ? std::string("none") : recent));
+			noteDedicated(report);
 		}
 	}
-	// an index below zero of a buffer read through a descriptor wraps around the 32 bits of the offset, to almost 4 GiB past its
-	// start: what is there 4 GiB lower is the buffer read
-	auto constexpr wrap{VkDeviceAddress{1} << 32};
-	if ((holders == 0) && (Lower >= wrap))
+	if (auto constexpr wrap{VkDeviceAddress{1} << 32}; (holders == 0) && (Lower >= wrap))
 	{
-		auto const lower{Lower - wrap};
-		auto const upper{Upper - wrap};
-		entry const *holder{nullptr};
-		entry const *next{nullptr};
-		VkDeviceAddress holderstart{0};
-		VkDeviceAddress nextstart{0};
-		for (auto const &[handle, item] : g_live)
-		{
-			auto const address{placed(item)};
-			if (address == 0)
-			{
-				continue;
-			}
-			if ((address <= upper) && (address + item.size > lower))
-			{
-				holder = &item;
-				holderstart = address;
-				break;
-			}
-			if ((address > upper) && ((next == nullptr) || (address < nextstart)))
-			{
-				next = &item;
-				nextstart = address;
-			}
-		}
-		if (holder != nullptr)
-		{
-			note("4 GiB lower (an offset wrapped around 32 bits) in the " + label(*holder, holderstart) + " at its byte " + std::to_string(lower > holderstart ? lower - holderstart : 0));
-		}
-		else if (next != nullptr)
-		{
-			note("4 GiB lower (an index below zero wrapped around 32 bits?) " + bytes(nextstart - upper) + " before the " + label(*next, nextstart));
-		}
+		noteWrapped(report, wrap);
 	}
-	return (result.empty() ? std::string("in nothing known") : result);
+	return (report.text.empty() ? std::string("in nothing known") : report.text);
 }
 
-// the device address of the memory of an image in a block of the allocator: a buffer bound to the same memory tells it, and goes.
-// 0 where that can't be (the memory type or the alignment doesn't take a buffer)
-VkDeviceAddress image_address(VmaAllocator const Allocator, VkDevice const Device, VmaAllocation const Allocation, VmaAllocationInfo const &Allocated)
+// the device address of the memory of an image, or of a buffer without an address of its own, in a block of the allocator: a buffer
+// bound to the same memory tells it, and goes. 0 where that can't be (the memory type or the alignment doesn't take a buffer)
+VkDeviceAddress memory_address(VmaAllocator const Allocator, VkDevice const Device, VmaAllocation const Allocation, VmaAllocationInfo const &Allocated)
 {
 	VkBufferCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -464,7 +528,7 @@ MemoryCount allocator::Count(std::string_view const Group, std::uint32_t const M
 	if (lookup == tallyGroups.end())
 	{
 		auto &made{tallies.emplace_back(group)};
-		lookup = tallyGroups.emplace(std::move(group), &made).first;
+		lookup = tallyGroups.try_emplace(std::move(group), &made).first;
 	}
 	auto *tally{lookup->second};
 	tally->bytes += Bytes;
@@ -520,6 +584,13 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		break;
 	case upload:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+		// a staging buffer, only copied from, goes to the memory of the host: without resizable bar the device memory the host sees
+		// is a window of a few hundred megabytes, which the buffers the gpu reads in every frame need. the allocator would put such a
+		// buffer there by itself only with an address (it has none, see below), but this doesn't leave it to its heuristics
+		if ((Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT}) == 0)
+		{
+			allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+		}
 		break;
 	case readback:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
@@ -528,9 +599,12 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 
 	VmaAllocationInfo allocated{};
 	auto const registered{address_registry::enabled()};
-	if (registered)
+	// a buffer only copied from and to (a staging buffer, a readback one) gets no address of its own: with one the allocator counts
+	// it as read by the shaders and puts it in the memory of the device the cpu can write to. its address in the registry is that of
+	// its memory, as an image's
+	if (auto const copied{(Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT}) == 0}; registered && (false == copied))
 	{
-		// every buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
+		// every other buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
 		info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	}
 	if (!VK14_VERIFY(vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated)))
@@ -539,13 +613,23 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		m_allocation = VK_NULL_HANDLE;
 		return false;
 	}
-	if (registered)
+	if ((info.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0)
 	{
+		// taken here for every buffer which has one, so address() only reads it
 		VkBufferDeviceAddressInfo addressinfo{};
 		addressinfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
 		addressinfo.buffer = m_buffer;
 		m_address = vkGetBufferDeviceAddress(Allocator.device_handle(), &addressinfo);
-		address_registry::add(handle_value(m_buffer), {m_address, allocated.deviceMemory, allocated.offset, info.size, Name.empty() ? std::string("unnamed") : Name, false, false, {}});
+	}
+	if (registered)
+	{
+		auto address{m_address};
+		if (VmaAllocationInfo2 extended{}; address == 0)
+		{
+			vmaGetAllocationInfo2(Allocator.handle(), m_allocation, &extended);
+			address = (extended.dedicatedMemory == VK_TRUE ? VkDeviceAddress{0} : address_registry::memory_address(Allocator.handle(), Allocator.device_handle(), m_allocation, allocated));
+		}
+		address_registry::add(handle_value(m_buffer), {address, allocated.deviceMemory, allocated.offset, info.size, Name.empty() ? std::string("unnamed") : Name, false, false, {}});
 	}
 	m_allocator = Allocator.handle();
 	m_size = Size;
@@ -571,21 +655,6 @@ void buffer::destroy()
 	m_size = 0;
 	m_mapped = nullptr;
 	m_address = 0;
-}
-
-VkDeviceAddress buffer::address() const
-{
-	if ((m_buffer == VK_NULL_HANDLE) || (m_address != 0))
-	{
-		return m_address;
-	}
-	VmaAllocatorInfo allocator{};
-	vmaGetAllocatorInfo(m_allocator, &allocator);
-	VkBufferDeviceAddressInfo info{};
-	info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-	info.buffer = m_buffer;
-	m_address = vkGetBufferDeviceAddress(allocator.device, &info);
-	return m_address;
 }
 
 void buffer::flush(VkDeviceSize Offset, VkDeviceSize Size) const
@@ -648,6 +717,15 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	info.usage = Desc.usage;
 	info.sharingMode = Allocator.sharing(Desc.shared, info.queueFamilyIndexCount, info.pQueueFamilyIndices);
 	info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+#ifdef __APPLE__
+	VkExportMetalObjectCreateInfoEXT exported{};
+	exported.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT;
+	exported.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_TEXTURE_BIT_EXT;
+	if (Desc.metal)
+	{
+		info.pNext = &exported;
+	}
+#endif
 
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -668,7 +746,7 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 		VmaAllocationInfo2 extended{};
 		vmaGetAllocationInfo2(m_allocator, m_allocation, &extended);
 		auto const dedicated{extended.dedicatedMemory == VK_TRUE};
-		auto const address{dedicated ? VkDeviceAddress{0} : address_registry::image_address(m_allocator, m_device, m_allocation, allocated)};
+		auto const address{dedicated ? VkDeviceAddress{0} : address_registry::memory_address(m_allocator, m_device, m_allocation, allocated)};
 		address_registry::add(handle_value(m_image), {address, allocated.deviceMemory, allocated.offset, allocated.size, Name.empty() ? std::string("unnamed") : Name, true, dedicated, {}});
 	}
 
@@ -795,9 +873,9 @@ void deletion_queue::flush()
 		std::scoped_lock lock(m_mutex);
 		entries.swap(m_entries);
 	}
-	for (auto const &entry : entries)
+	for (auto const &[value, deleter] : entries)
 	{
-		entry.second();
+		deleter();
 	}
 }
 

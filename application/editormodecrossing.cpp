@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the level crossings: a road changed, or a rail track it crosses, brings the road to the rails, see editor/editorCrossing.hpp
+// the level crossings: a road changed, or a rail track it crosses, brings the road to the rails, see editor/editorLevelCrossing.hpp
 
 #include "stdafx.h"
 #include "application/editormode.h"
@@ -602,7 +602,8 @@ void editor_mode::render_crossing_fix()
 	// a crossing laid: its panels offered
 	if (false == m_crossing.fix.has_value() && false == m_crossing.ramp.has_value() && m_crossing.laid != nullptr)
 	{
-		if (m_crossing.laid->m_editorremoved)
+		// another tool taken up: the offer goes with the crossing it was for
+		if (m_crossing.laid->m_editorremoved || route_active() || m_lay.active)
 		{
 			m_crossing.laid = nullptr;
 			return;

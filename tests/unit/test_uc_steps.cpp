@@ -27,10 +27,10 @@ void get_ready(vehicle &Railbus, test::track const &Track) {
 		Railbus->DirectionForward();
 	}
 	while (Railbus->MainCtrlPos() < hold && Railbus->IncMainCtrl(1)) {
-		;
+		// the condition steps the controller
 	}
 	while (Railbus->MainCtrlPos() > hold && Railbus->DecMainCtrl(1)) {
-		;
+		// the condition steps the controller
 	}
 	REQUIRE(Railbus->MainCtrlPos() == hold);
 	Railbus.run(2.0, Track);
@@ -39,10 +39,10 @@ void get_ready(vehicle &Railbus, test::track const &Track) {
 
 void move_to(vehicle &Railbus, int const Position) {
 	while (Railbus->MainCtrlPos() < Position && Railbus->IncMainCtrl(1)) {
-		;
+		// the condition steps the controller
 	}
 	while (Railbus->MainCtrlPos() > Position && Railbus->DecMainCtrl(1)) {
-		;
+		// the condition steps the controller
 	}
 	REQUIRE(Railbus->MainCtrlPos() == Position);
 }

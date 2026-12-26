@@ -43,6 +43,24 @@ TEST_CASE("dimmer: a position outside the list reads as a plain one, neither off
 	CHECK(cab->currentDimPosition().isDimmed);
 }
 
+TEST_CASE("dimmer: the high beams have a dimmed position of their own") {
+	vehicle cab{dimmer_list(nlohmann::ordered_json::array({{"yes", "no", "no"}, {"yes", "yes", "no"}, plain, dimmed}), 0)};
+	REQUIRE(cab->dimPositions.size() == 4);
+
+	struct position {
+		bool highbeam;
+		bool lowered;
+	};
+	auto index{0};
+	for (auto const &[highbeam, isdimmed] : {position{true, false}, position{true, true}, position{false, false}, position{false, true}}) {
+		CAPTURE(index);
+		cab->SetDimmerPosition(index++);
+		CHECK(cab->currentDimPosition().isHighBeam == highbeam);
+		CHECK(cab->currentDimPosition().isDimmed == isdimmed);
+		CHECK_FALSE(cab->currentDimPosition().isOff);
+	}
+}
+
 TEST_CASE("dimmer: positions are clamped to the list") {
 	vehicle cab{dimmer_list(nlohmann::ordered_json::array({plain, dimmed, off}), 0)};
 

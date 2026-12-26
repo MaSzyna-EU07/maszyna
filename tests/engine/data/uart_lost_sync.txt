@@ -1,0 +1,104 @@
+opened
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F3 FF 60 FA 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+less than a packet
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+a preamble further on
+  log: uart: bad sync
+  log: uart: read byte: 17
+  log: uart: read byte: 17
+  log: uart: read byte: 17
+  log: uart: read byte: 17
+  log: uart: read byte: 239
+  log: uart: read byte: 239
+  log: uart: read byte: 239
+  log: uart: read byte: 239
+  log: uart: synced, skipping one packet..
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+in step
+  log: uart: sync ok
+  log: uart: rx: 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerincrease 0 0 action 1 to 0
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F3 FF 60 FA 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+no preamble in sight
+  log: uart: bad sync
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: read byte: 51
+  log: uart: tired of trying
+  = open connected true synced false sent 2 received 1 baud 115200 port COM3 master 0
+nor here
+  = open connected true synced false sent 2 received 1 baud 115200 port COM3 master 0
+nor after it
+  = open connected true synced false sent 2 received 1 baud 115200 port COM3 master 0

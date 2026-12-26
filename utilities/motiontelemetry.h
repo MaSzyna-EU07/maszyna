@@ -2,6 +2,14 @@
 
 #include <string>
 #include <chrono>
+#include <stdexcept>
+
+// raised when the telemetry connection can not be set up
+class motiontelemetry_error : public std::runtime_error
+{
+public:
+	using std::runtime_error::runtime_error;
+};
 
 class motiontelemetry
 {
@@ -29,6 +37,8 @@ private:
 
 public:
 	motiontelemetry();
+	motiontelemetry(motiontelemetry const &) = delete;
+	motiontelemetry &operator=(motiontelemetry const &) = delete;
 	~motiontelemetry();
 	void update();
 };

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 
 // Dodaj brakujące includy
+#include <iterator>
 #include <list>
 #include <stack>
 #include <cstdint>
@@ -85,7 +86,7 @@ struct openal_source {
 
     openal_source() = default;
 
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     openal_source &bind( sound_source *Controller, uint32_sequence Sounds, Iterator_ First, Iterator_ Last );
 
     void play();
@@ -114,6 +115,8 @@ public:
     ~openal_renderer();
 
     audio::buffer_handle fetch_buffer( std::string const &Filename );
+    // a sound the simulator makes itself, unless the sound folder holds a file of its name (audio::buffer_manager::create_generated())
+    audio::buffer_handle generated_buffer( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate );
     // a buffer of 16 bit mono samples made by the code, under the given name
     audio::buffer_handle make_buffer( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate );
     audio::openal_buffer const &buffer( audio::buffer_handle const Buffer ) const;
@@ -125,14 +128,19 @@ public:
     memory_count buffers_memory() const { return m_buffers.memory(); }
 
     bool init();
+    // the context and the device closed, with the threads of the library: before the process ends, which skips the destructor
+    // (std::_Exit in main()). nothing is played after it
+    void Shutdown();
 
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     void insert( Iterator_ First, Iterator_ Last, sound_source *Controller, uint32_sequence Sounds ) {
         m_sources.emplace_back( fetch_source().bind( Controller, Sounds, First, Last ) );
     }
 
     void erase( sound_source const *Controller );
     void update( double const Deltatime );
+    // seconds of audio updates so far, standing still while the simulation is paused
+    double time() const { return m_time; }
     // provides access to the broadcast radio receiver
     audio::fm_radio &fmradio() { return m_fmradio; }
 
@@ -145,6 +153,11 @@ public:
     // applies changed device options (sound.openal.renderer, outputmode, hrtf, limiter, frequency)
     // without a restart. returns: false if the library can't do it
     bool apply_device_settings();
+    // moves the sound to the output device of the given name, empty for the default one of the system, and keeps the choice
+    // in eu07.ini. returns: false if the device doesn't play; the sound stays where it was then
+    bool choose_output( std::string const &Name );
+    // whether the library can move the sound to another device in a run; without it the choice works from the next start
+    bool can_switch_output() const { return m_ready && m_alcReopenDeviceSOFT != nullptr; }
     // applies changed source options (sound.resampler, doppler, efx.*) to every source
     void apply_source_settings();
     // sets the EFX low-pass filter of a source for given soundproofing (sound.efx.lowpass)
@@ -163,6 +176,8 @@ private:
     int hrtf_index( std::string const &Name ) const;
     ALint resampler_index() const;
     void configure_source( ALuint const Source ) const;
+    // updates the active emitters, and puts away the ones which are done
+    void update_sources( double const Deltatime );
     // keeps the sound on an output that works, see audio::output_follower
     void follow_output();
     void reopen_output( output_follower::clock::time_point const Now );
@@ -181,6 +196,7 @@ private:
     bool m_freeflymode { true };
     bool m_windowopen { true };
     int m_activecab { 0 };
+    double m_time { 0.0 };
 
     buffer_manager m_buffers;
     source_list m_sources;
@@ -217,11 +233,11 @@ private:
     LPALCEVENTCONTROLSOFT m_alcEventControlSOFT { nullptr };
     LPALCEVENTCALLBACKSOFT m_alcEventCallbackSOFT { nullptr };
     bool m_usedeviceevents { false };
-    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::event, set from the (possibly off-thread) event callback
+    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::default_changed, device_removed and device_added, set from the (possibly off-thread) event callback
     static void ALC_APIENTRY device_event_callback( ALCenum eventtype, ALCenum devicetype, ALCdevice *device, ALCsizei length, ALCchar const *message, void *userparam ) noexcept;
 };
 
 extern openal_renderer renderer;
 extern bool event_volume_change;
 
-} // namespace audio
+} // namespace audio

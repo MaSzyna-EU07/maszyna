@@ -20,6 +20,6 @@ namespace gl
 
         void attach();
         void apply(opengl_texture &src, framebuffer *dst);
-        void apply(std::vector<opengl_texture*> src, framebuffer *dst);
+        void apply(std::vector<opengl_texture *> const &src, framebuffer *dst);
     };
 }

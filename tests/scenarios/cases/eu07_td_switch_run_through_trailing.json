@@ -1,5 +1,5 @@
 {
-  "description": "Switch run through (rozprucie zwrotnicy): the td/rozklad timetable train, an EU07 with three coaches, leaves track 1 of Stacja1 on td.scn through zwr02 from its frog end; the route of track 1 set the switch for it, and as the train starts it is thrown back to track 2 (event2 of tdo_n1734). The wheels of the locomotive push the blades over at low speed: the train runs on along the way it came by, stays on the rails and runs its timetable to the stop at Przystanek; the log tells the run-through once, with the vehicle and its speed. physics.derailment monitor (the default): nothing else changes. The scenery is told through the memory cell and the event __simulation.runthrough, which checks the switch and the way in the cell.",
+  "description": "Switch run through (rozprucie zwrotnicy): the td/rozklad timetable train, an EU07 with three coaches, leaves track 1 of Stacja1 on td.scn through zwr02 from its frog end; the route of track 1 set the switch for it, and as the train starts it is thrown back to track 2 (event2 of tdo_n1734). The wheels of the locomotive push the blades over at low speed: the train runs on along the way it came by, stays on the rails and runs its timetable to the stop at Przystanek; the log tells the run-through once, with the vehicle and its speed. physics.derailment monitor: nothing else changes. The scenery is told through the memory cell and the event __simulation.runthrough, which checks the switch and the way in the cell.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_switch_run_through.scn",
@@ -21,7 +21,8 @@
     "tdo_n1734": "event2 autotest_throw"
   },
   "ini": [
-    "gfxrenderer null"
+    "gfxrenderer null",
+    "physics.derailment monitor"
   ],
   "duration": 300,
   "timeout": 600,

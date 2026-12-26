@@ -18,13 +18,12 @@
 #ifdef _MSC_VER
 // memory debug functions
 #define _CRTDBG_MAP_ALLOC
-#include <stdlib.h>
+#include <cstdlib>
 #include <crtdbg.h>
 #endif
 // operating system
 #ifdef _WIN32
 #include "targetver.h"
-#define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shlobj.h>
@@ -35,7 +34,6 @@
 #endif
 // stl
 #define _USE_MATH_DEFINES
-#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstdio>
@@ -62,6 +60,7 @@
 #include <random>
 #include <algorithm>
 #include <functional>
+#include <numbers>
 #include <numeric>
 #include <regex>
 #include <limits>
@@ -89,19 +88,8 @@
 #define glfwFocusWindow(w)
 #endif
 
-#if defined(__aarch64__) || defined(__arm64__)
-#define GLM_FORCE_NEON
-#elif defined(__AVX2__) // set by /arch:AVX2 or -mavx2 (ENABLE_AVX2); without it GLM falls back to SSE2
-#define GLM_FORCE_AVX2
-#endif
-#define GLM_FORCE_SWIZZLE
-#define GLM_ENABLE_EXPERIMENTAL
-#define GLM_FORCE_CTOR_INIT
-#ifdef _MSC_VER
-#define GLM_FORCE_INLINE
-#endif
-#define GLM_FORCE_INTRINSICS
-#include <glm/glm.hpp>
+// the switches of GLM, shared with the libraries built without this header
+#include "utilities/glmconfig.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/matrix_transform_2d.hpp>
 #include <glm/gtc/matrix_access.hpp>
@@ -113,14 +101,6 @@
 #include <glm/gtx/norm.hpp>
 #include <glm/gtx/string_cast.hpp>
 
-#ifndef PACKED_VEC3_DEFINED
-#define PACKED_VEC3_DEFINED
-// 12-byte vec3 that stays packed regardless of GLM_FORCE_DEFAULT_ALIGNED_GENTYPES.
-// Use in structs that must match an exact binary layout (UBOs, vertex data, serialized formats).
-using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
-#endif
-
-
 #include "rendering/openglmatrixstack.h"
 #define STRINGIZE_DETAIL(x) #x
 #define STRINGIZE(x) STRINGIZE_DETAIL(x)
@@ -130,5 +110,12 @@ using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
 #define ImVec2S(a, b) ImVec2(a * Global.ui_scale, b * Global.ui_scale)
 
 #include "utilities/crashreporter.h"
+
+#ifndef PACKED_VEC3_DEFINED
+#define PACKED_VEC3_DEFINED
+// 12-byte vec3 that stays packed regardless of GLM_FORCE_DEFAULT_ALIGNED_GENTYPES.
+// Use in structs that must match an exact binary layout (UBOs, vertex data, serialized formats).
+using packed_vec3 = glm::vec<3, float, glm::packed_highp>;
+#endif
 
 #endif

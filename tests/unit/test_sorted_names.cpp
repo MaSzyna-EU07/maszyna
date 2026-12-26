@@ -4,6 +4,7 @@
 
 #include "scene/sortednames.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,7 @@ scene::sorted_names sorted(std::vector<std::string> const &Names)
 	scene::sorted_names result;
 	for (std::size_t index = 0; index < Names.size(); ++index)
 		result.emplace_back(Names[index], index);
-	std::sort(result.begin(), result.end());
+	std::ranges::sort(result);
 	return result;
 }
 } // namespace

@@ -1,13 +1,16 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <vector>
 
 #include "object.h"
 #include "ubo.h"
+#include "utilities/bytes.h"
 
 namespace gl
 {
@@ -22,8 +25,13 @@ namespace gl
 		static constexpr std::size_t FRAMES = 3;
 
 		// Size: initial size of the buffer of a frame, it grows when a frame needs more. Alignment: of the offsets push()
-		// returns. Header: bytes placed at the start of every buffer, never overwritten (nullptr: none)
-		frame_stream(GLsizeiptr Size, GLsizeiptr Alignment, bool Mapped, void const *Header = nullptr, GLsizeiptr Headersize = 0);
+		// returns. Header: bytes placed at the start of every buffer, never overwritten
+		frame_stream(GLsizeiptr Size, GLsizeiptr Alignment, bool Mapped, std::span<std::byte const> Header = {});
+		template <typename T>
+		frame_stream(GLsizeiptr Size, GLsizeiptr Alignment, bool Mapped, T const *Header, GLsizeiptr Headersize)
+		    : frame_stream(Size, Alignment, Mapped, bytes_of(Header, static_cast<std::size_t>(Headersize)))
+		{
+		}
 		~frame_stream();
 		frame_stream(frame_stream const &) = delete;
 		frame_stream &operator=(frame_stream const &) = delete;
@@ -33,7 +41,10 @@ namespace gl
 		// appends Size bytes to the buffer of the frame and returns their offset. may replace the buffer of the frame with a
 		// bigger one (generation() changes, buffer() tells which to bind); the old one stays until the frame is done with, so
 		// what was written to it can still be bound and drawn from later in the frame
-		GLintptr push(void const *Data, GLsizeiptr Size);
+		template <typename T> GLintptr push(T const *Data, GLsizeiptr Size)
+		{
+			return push_bytes(bytes_of(Data, static_cast<std::size_t>(Size)));
+		}
 		// the room for Size bytes in the buffer of the frame, as push() makes it, left for the gpu to write (a compute pass)
 		GLintptr reserve(GLsizeiptr Size);
 
@@ -80,8 +91,9 @@ namespace gl
 			GLsync fence = nullptr; // mapped: end of the last frame which wrote to the buffer
 		};
 
+		GLintptr push_bytes(std::span<std::byte const> Data);
 		void create(slot &Slot, GLsizeiptr Size);
-		void release(slot &Slot);
+		void release(slot &Slot) const;
 		void wait(slot &Slot);
 
 		std::array<slot, FRAMES> m_slots;
@@ -106,14 +118,17 @@ namespace gl
 	  public:
 		stream_ubo(GLsizeiptr Blocksize, GLuint Index, bool Streamed);
 
-		void update(void const *Data, GLsizeiptr Size);
+		template <typename T> void update(T const *Data, GLsizeiptr Size)
+		{
+			update_bytes(bytes_of(Data, static_cast<std::size_t>(Size)));
+		}
 		template <typename T> void update(T const &Data)
 		{
 			static_assert(std::is_trivially_copyable_v<T>, "ubo data must be trivially copyable");
 			update(&Data, static_cast<GLsizeiptr>(sizeof(Data)));
 		}
 		// binds the block written last (to a new context)
-		void bind_uniform();
+		void bind_uniform() const;
 		// call at the start of a frame: the last block is copied to the buffer of the new frame and bound, so nothing drawn in
 		// it reads a buffer the frame doesn't fence
 		void next_frame();
@@ -133,6 +148,8 @@ namespace gl
 		}
 
 	  private:
+		void update_bytes(std::span<std::byte const> Data);
+
 		GLuint m_index;
 		GLsizeiptr m_blocksize;
 		std::unique_ptr<ubo> m_plain;

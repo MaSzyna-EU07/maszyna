@@ -1,5 +1,6 @@
 # Editing on the model (E4a): Ctrl+Z takes a command of the model back with its tracks, one step a command, and Ctrl+Y brings it
 # again; the project written after an undo has the line as it was before the command, read so after the scenery is opened again
+#> binary
 wait 5
 modelediting 1
 layclicks 0 600 800 -300 800 100 1100 400
@@ -40,7 +41,7 @@ wait 2
 expect modelsame laid
 save
 wait 5
-expect projectfile lines 1
+expect modelkept lines 1
 quit
 #> reopen
 wait 5

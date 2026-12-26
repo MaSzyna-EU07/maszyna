@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "utilities/Logs.h"
 
+#include <format>
+
 namespace vk14
 {
 
@@ -87,26 +89,21 @@ char const *result_string(VkResult Result)
 
 std::string version_string(std::uint32_t Version)
 {
-	return std::to_string(VK_API_VERSION_MAJOR(Version)) + "." + std::to_string(VK_API_VERSION_MINOR(Version)) + "." + std::to_string(VK_API_VERSION_PATCH(Version));
+	return std::format("{}.{}.{}", VK_API_VERSION_MAJOR(Version), VK_API_VERSION_MINOR(Version), VK_API_VERSION_PATCH(Version));
 }
 
 std::string memory_size_string(VkDeviceSize Bytes)
 {
 	auto const mib{static_cast<double>(Bytes) / (1024.0 * 1024.0)};
 
-	char buffer[64] = {};
 	if (mib >= 1024.0)
 	{
-		std::snprintf(buffer, sizeof(buffer), "%.2f GiB", mib / 1024.0);
+		return std::format("{:.2f} GiB", mib / 1024.0);
 	}
-	else
-	{
-		std::snprintf(buffer, sizeof(buffer), "%.0f MiB", mib);
-	}
-	return std::string(buffer);
+	return std::format("{:.0f} MiB", mib);
 }
 
-bool verify_result(VkResult Result, char const *Call, char const *File, int Line)
+bool verify_result(VkResult Result, char const *Call, std::source_location const &Place)
 {
 	if (Result == VK_SUCCESS)
 	{
@@ -114,8 +111,8 @@ bool verify_result(VkResult Result, char const *Call, char const *File, int Line
 	}
 
 	// only the name of the file, the path of the build is noise in the log
-	char const *name{File};
-	for (char const *c = File; *c != '\0'; ++c)
+	char const *name{Place.file_name()};
+	for (char const *c = name; *c != '\0'; ++c)
 	{
 		if ((*c == '/') || (*c == '\\'))
 		{
@@ -123,16 +120,33 @@ bool verify_result(VkResult Result, char const *Call, char const *File, int Line
 		}
 	}
 
-	log_error(std::string(Call) + " failed with " + result_string(Result) + " (" + name + ":" + std::to_string(Line) + ")");
+	log_error(std::format("{} failed with {} ({}:{})", Call, result_string(Result), name, Place.line()));
 
 	return false;
 }
 
-bool debug_utils_enabled{false};
+namespace
+{
+bool &debug_utils_state()
+{
+	static bool enabled{false};
+	return enabled;
+}
+} // namespace
+
+bool debug_utils_enabled()
+{
+	return debug_utils_state();
+}
+
+void enable_debug_utils(bool const Enabled)
+{
+	debug_utils_state() = Enabled;
+}
 
 void name_object(VkDevice Device, VkObjectType Type, std::uint64_t Handle, std::string const &Name)
 {
-	if ((false == debug_utils_enabled) || (vkSetDebugUtilsObjectNameEXT == nullptr) || (Device == VK_NULL_HANDLE) || (Handle == 0) || Name.empty())
+	if ((false == debug_utils_enabled()) || (vkSetDebugUtilsObjectNameEXT == nullptr) || (Device == VK_NULL_HANDLE) || (Handle == 0) || Name.empty())
 	{
 		return;
 	}
@@ -146,7 +160,7 @@ void name_object(VkDevice Device, VkObjectType Type, std::uint64_t Handle, std::
 
 void begin_label(command_stream *Commands, char const *Name)
 {
-	if ((false == debug_utils_enabled) || (vkCmdBeginDebugUtilsLabelEXT == nullptr))
+	if ((false == debug_utils_enabled()) || (vkCmdBeginDebugUtilsLabelEXT == nullptr))
 	{
 		return;
 	}
@@ -158,7 +172,7 @@ void begin_label(command_stream *Commands, char const *Name)
 
 void end_label(command_stream *Commands)
 {
-	if ((false == debug_utils_enabled) || (vkCmdEndDebugUtilsLabelEXT == nullptr))
+	if ((false == debug_utils_enabled()) || (vkCmdEndDebugUtilsLabelEXT == nullptr))
 	{
 		return;
 	}

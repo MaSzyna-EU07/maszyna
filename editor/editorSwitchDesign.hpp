@@ -71,10 +71,10 @@ struct design
 	double middle{0.0};
 };
 
-bool double_switch(std::string const &Type);
-bool symmetric_switch(std::string const &Type);
+bool double_switch(std::string_view Type);
+bool symmetric_switch(std::string_view Type);
 // a single or a double slip, or a diamond crossing
-bool slip_switch(std::string const &Type);
+bool slip_switch(std::string_view Type);
 
 // the diverging curve of a slip turning by Angle: arcs of Radius at both ends, each Ends long, and the arc of Middle, Between long,
 // between them; a straight when Middle is 0. With blades cutting into the stock rails the curve starts and ends with a straight Lead
@@ -113,10 +113,10 @@ struct path
 path diverging(std::vector<part> const &Parts, double Lead = 0.0, double Entry = 0.0, double Tip = 0.0);
 double blade_tip(std::vector<part> const &Parts, double Lead, double Entry, double Tip, bool Symmetric);
 // the tip of a blade with a cut tip from the start of its curve, as the tables of the rail give it, 0: none for the radius
-double cut_tip(std::string const &Rail, double Radius);
+double cut_tip(std::string_view Rail, double Radius);
 // the pre-blade stretch and the angle in radians of blades cutting into the stock rails, as the ordinary switch of the catalogue
 // with the same rail, radius and ratio has them; 0 and 0 for blades tangent to them
-std::pair<double, double> secant_blade(std::string const &Rail, double Radius, double Ratio);
+std::pair<double, double> secant_blade(std::string_view Rail, double Radius, double Ratio);
 
 // the paths of the switch in its own space: the main and the diverging track of the first switch, then of the second one of a
 // double switch and the plain track joining the two; empty with the reason in Error when the design can't make a switch

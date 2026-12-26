@@ -70,8 +70,8 @@ TEST_CASE("line breaker: the EP05's lever goes off with the converter overload r
 	consist train;
 	auto &ep05{train.add(definition::fiz("ep05_v2/ep05"), 1).physics()};
 	test::track const line{0.15, 0.0, test::catenary_3kv};
-	auto const driver{test::driving(train)};
-	REQUIRE(test::start_up(driver, line));
+	auto const driverHandle{test::driving(train)};
+	REQUIRE(test::start_up(driverHandle, line));
 	REQUIRE(ep05.lineBreaker.IsClosed());
 	REQUIRE(ep05.converter.IsRunning());
 	lever ws{ep05, state::closed, true};
@@ -85,7 +85,7 @@ TEST_CASE("line breaker: the EP05's lever goes off with the converter overload r
 	REQUIRE(ws.breaker == state::open);
 	CHECK(ws.on);
 	// with the relay tripped the breaker doesn't close
-	test::drive(driver, line, 5.0);
+	test::drive(driverHandle, line, 5.0);
 	CHECK_FALSE(ep05.MainSwitchCheck());
 
 	// nothing holds the lever: it goes off, and on again, though the breaker stays open
@@ -100,7 +100,7 @@ TEST_CASE("line breaker: the EP05's lever goes off with the converter overload r
 
 	// the relay reset, with the converter switched off, the lever put on closes the breaker again
 	ep05.ConverterSwitch(false, range_t::local);
-	test::drive(driver, line, 1.0);
+	test::drive(driverHandle, line, 1.0);
 	CHECK(ep05.RelayReset(relay_t::primaryconverteroverload, range_t::local));
 	CHECK_FALSE(ep05.converter.IsOverloaded());
 	ws.update();

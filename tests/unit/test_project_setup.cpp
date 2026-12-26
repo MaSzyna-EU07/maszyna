@@ -72,16 +72,14 @@ TEST_CASE("project setup: kept in the project file as it was written, read back 
 	project::document document;
 	project_setup::setup setup;
 	setup.speed = 160.0;
-	document.setup = project_setup::record(setup);
-	auto const text{project::write(document)};
-	CHECK(text.find(document.setup) != std::string::npos);
-	auto const read{project::read(text)};
+	setup.rails = "tory/szyna nowa";
+	document.setup = setup;
+	auto const read{project::read(project::write(document))};
 	REQUIRE(read.project.has_value());
 	CHECK(read.project->setup == document.setup);
 	CHECK(project::same(*read.project, document));
-	auto const back{project_setup::read(std::string_view{read.project->setup})};
-	REQUIRE(back.has_value());
-	CHECK(*back == setup);
-	// a project with none writes none
-	CHECK(project::write(project::document{}).find("setup") == std::string::npos);
+	// a project with none has none read back
+	auto const none{project::read(project::write(project::document{}))};
+	REQUIRE(none.project.has_value());
+	CHECK_FALSE(none.project->setup.has_value());
 }

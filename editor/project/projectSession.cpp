@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/project/projectMigration.hpp"
 
 #include <algorithm>
-#include <fstream>
 #include <iterator>
 #include <set>
 #include <string>
@@ -32,11 +31,11 @@ void differences(layout::network const &Before, layout::network const &After, st
 			Removed.insert(id);
 }
 
-session::open_result session::open(std::filesystem::path const &Folder, std::string const &Map, norms::area_map const &Areas)
+session::open_result session::open(scenery_text::source_folder const &Folder, std::string const &Map, std::string_view const Kept, norms::area_map const &Areas)
 {
 	close();
 	open_result result;
-	auto opened{open_project(Folder, Map, Areas)};
+	auto opened{open_project(Folder, Map, Kept, Areas)};
 	result.migrated = opened.migrated;
 	result.notes = std::move(opened.notes);
 	if (false == opened.project.project.has_value())
@@ -49,37 +48,23 @@ session::open_result session::open(std::filesystem::path const &Folder, std::str
 	m_folder = Folder;
 	m_map = Map;
 	// the tracks written by the generator, as the files have them now: one changed or gone outside the editor marks its line
-	result.hand_changes = find_hand_changes(m_project, [&](std::string const &File) -> std::optional<std::string> {
-		std::ifstream stream{m_folder / File, std::ios::binary};
-		if (false == stream.is_open())
-			return std::nullopt;
-		return std::string{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-	});
+	result.hand_changes = find_hand_changes(m_project, [this](std::string const &File) { return m_folder.text(File); });
 	mark_hand_changes(m_project, result.hand_changes);
 	m_model = layout::model{m_project.network};
 	m_open = true;
 	result.done = true;
-	// a map edited on the model has its project file from the start, also with nothing to migrate, of which open_project() writes none
-	if (std::error_code missing; false == std::filesystem::exists(file(), missing))
-		if (std::string error; false == save(error))
-			result.notes.push_back("the project file isn't written: " + error);
 	return result;
 }
 
 void session::close()
 {
 	m_open = false;
-	m_folder.clear();
+	m_folder = {};
 	m_map.clear();
 	m_project = {};
 	m_model = {};
 	m_done.clear();
 	m_undone.clear();
-}
-
-std::filesystem::path session::file() const
-{
-	return path_of(m_folder / m_map);
 }
 
 session::effect session::trial(layout::command const &Command, layout::edit_policy const Policy) const
@@ -216,12 +201,12 @@ void session::mark_hand_changed(layout::line_id const Line)
 	m_project.hand_changed.insert(Line);
 }
 
-bool session::save(std::string &Error)
+std::string session::bytes(std::string &Error)
 {
 	if (false == m_open)
 	{
 		Error = "no project is open";
-		return false;
+		return {};
 	}
 	auto const &now{m_model.state()};
 	// the tracks of the lines gone went from the scenery with them
@@ -229,13 +214,16 @@ bool session::save(std::string &Error)
 	for (auto line{m_project.hand_changed.begin()}; line != m_project.hand_changed.end();)
 		line = now.find(*line) == nullptr ? m_project.hand_changed.erase(line) : std::next(line);
 	m_project.network = now;
-	return project::save(m_project, file(), Error);
+	auto result{write(m_project)};
+	if (result.empty())
+		Error = "it can't be packed";
+	return result;
 }
 
-void session::setup(std::string Line, norms::profile_id const Profile)
+void session::setup(project_setup::setup const &Setup)
 {
-	m_project.setup = std::move(Line);
-	m_model.scenery_profile(Profile);
+	m_project.setup = Setup;
+	m_model.scenery_profile(Setup.profile);
 }
 
 } // namespace project

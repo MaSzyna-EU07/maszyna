@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // The track geometry edited through the model (editor-tracks-domain.md §3, §4, §8, §9, §10; stage E4), with the setting "Editing on the
-// model (trial)" on. The project of the map is opened with the scenery (made of its //$ lines the first time) and written with it; a line
+// model (trial)" on. The model is read from the file of its tracks (made of the //$ lines of the map the first time) and written with them; a line
 // laid by the lay tool in the straights, or a line of the model the route design is applied to, goes through the commands of the model,
 // its tracks made by the generator and marked as the line's; a refused command changes nothing and tells why, one kept is one step of the
 // history; a line whose tracks were changed by hand is written over only when the user says so; a track the scenarios of the map name goes
@@ -22,11 +22,14 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorSettings.hpp"
+#include "editor/project/projectFile.hpp"
 #include "editor/project/projectGenerated.hpp"
+#include "editor/project/projectPackages.hpp"
 #include "editor/project/projectSession.hpp"
 #include "editor/project/scenarioIndexCache.hpp"
 #include "editor/project/sceneryText.hpp"
 #include "editor/layout/layoutTurnout.hpp"
+#include "scene/layerstore.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -340,7 +343,16 @@ void editor_mode::model_open()
 	model().error.clear();
 	auto const map{scene::Layers.layer(scene::layer_handle{1}).name};
 	std::filesystem::path const folder{paths::scenery};
-	auto opened{model().session.open(folder, map)};
+	// the model is kept with the tracks in the files of the world source, never beside a scenery of text
+	auto const store_held{scene::Layers.SharedStore()};
+	if (store_held == nullptr)
+	{
+		model().error = "a scenery of text";
+		ui()->set_status(STR("Editing on the model works on sceneries in the binary format only. This one is text: its tracks are edited the old way"), true);
+		WriteLog("Editor: the map " + map + " is a scenery of text, there is no model of its tracks", logtype::generic);
+		return;
+	}
+	auto opened{model().session.open(project::packaged_folder(folder, store_held), map, store_held->Model())};
 	if (false == opened.done)
 	{
 		model().error = opened.error;
@@ -372,8 +384,7 @@ void editor_mode::model_open()
 		auto found{files.find(node.file)};
 		if (found == files.end())
 		{
-			std::ifstream stream{folder / node.file, std::ios::binary};
-			found = files.emplace(node.file, stream.is_open() ? std::optional<std::string>{std::string{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()}} : std::nullopt).first;
+			found = files.emplace(node.file, model().session.file_text(node.file)).first;
 		}
 		managed_track entry;
 		entry.line = node.line;
@@ -401,7 +412,7 @@ void editor_mode::model_open()
 		store = user_cache_path("scenario_index/" + name + ".txt");
 	}
 	model().index.request(folder, map, store);
-	ui()->set_status(format(STR_C("Editing on the model: the project of the map is %s, %zu lines of the model"), project::path_of(map).generic_string().c_str(), model().session.network().lines().size()));
+	ui()->set_status(format(STR_C("Editing on the model: %zu lines, kept in the file of the tracks"), model().session.network().lines().size()));
 }
 
 editor_mode::managed_track const *editor_mode::model_track(TTrack const *Track) const
@@ -755,63 +766,91 @@ std::optional<std::string> editor_mode::model_path_text(TTrack const &Track, glm
 	return entry.text;
 }
 
-void editor_mode::model_saved(bool const Success)
+std::string editor_mode::model_before_store(std::map<scene::basic_node const *, scene::layer_handle> const &Written)
 {
+	auto &store{*scene::Layers.Store()};
+	auto const &scenario{scene::Layers.layer(scene::layer_handle{1}).name};
 	if (false == model_on())
 	{
-		model().written.clear();
-		return;
+		if (false == m_setup.has_value() || false == m_setup_changed)
+			return {};
+		// the assumptions of the project alone, into the model there is; one which can't be read isn't written over, and doesn't stop the
+		// tracks from being saved
+		project::document document;
+		if (auto const kept{store.Model()}; false == kept.empty())
+		{
+			auto read{project::read(kept)};
+			if (false == read.project.has_value())
+			{
+				WriteLog("Editor: the assumptions of the project aren't saved, the model of the tracks can't be read: " + read.error, logtype::generic);
+				return {};
+			}
+			document = std::move(*read.project);
+		}
+		document.setup = m_setup;
+		document.network.areas.scenery = m_setup->profile;
+		auto bytes{project::write(document)};
+		if (bytes.empty())
+			return "the assumptions of the project can't be packed";
+		store.SetModel(std::move(bytes), scenario);
+		return {};
 	}
-	if (false == Success)
-	{
-		model().written.clear();
-		setup_project_saved(false);
-		return;
-	}
-	// the tracks written, by their lines, each with the file it went into
+	auto &session{model().session};
+	model().before_save = session.project();
+	// the tracks written, by their lines, each with the file it goes into
 	std::map<layout::line_id, std::vector<project::session::written_piece>> lines;
 	for (auto const &[track, text, offset] : model().written)
 	{
 		auto const found{model().tracks.find(track)};
-		auto const *source{scene::Layers.source(track)};
-		if (found == model().tracks.end() || source == nullptr)
+		auto const place{Written.find(track)};
+		if (found == model().tracks.end() || place == Written.end())
 			continue;
-		lines[found->second.line].push_back({track->name(), text, scene::Layers.layer(source->layer).name, found->second.kind});
-		// as the file has it now: written again so, as long as nothing changes it
-		found->second.text = text;
-		found->second.offset = offset;
+		lines[found->second.line].push_back({track->name(), text, scene::Layers.layer(place->second).name, found->second.kind});
 	}
-	model().written.clear();
 	for (auto const &[line, pieces] : lines)
-		model().session.record_written(line, pieces);
+		session.record_written(line, pieces);
 	for (auto const line : model_seen_changed())
-		model().session.mark_hand_changed(line);
+		session.mark_hand_changed(line);
 	std::string error;
-	if (false == model().session.save(error))
+	auto bytes{session.bytes(error)};
+	if (bytes.empty())
+		return error;
+	// nothing of the model used yet: the file stays without one
+	auto const &project{session.project()};
+	if (store.Model().empty() && session.network().handed() == layout::network::handed_out{} && project.legacy.empty() && false == project.setup.has_value())
+		return {};
+	store.SetModel(std::move(bytes), project.generated.empty() ? scenario : project.generated.front().file);
+	WriteLog(format("Editor: the model of the tracks goes with them, %zu lines, %zu of them written now", session.network().lines().size(), lines.size()), logtype::generic);
+	return {};
+}
+
+void editor_mode::model_saved(bool const Success)
+{
+	if (Success)
 	{
-		auto status{format(STR_C("The project of the map isn't saved: %s"), error.c_str())};
-		// the scenery just saved without the assumptions of the project: they're in neither file till the next save puts them back
-		if (m_setup_moving)
-			status += "\n" + STR("Save again: till then the assumptions of the project are in neither file");
-		ui()->set_status(status, true);
-		WriteLog("Editor: the project of the map isn't saved: " + error, logtype::generic);
-		setup_project_saved(false);
-		return;
+		if (scene::Layers.Store() != nullptr)
+			m_setup_changed = false;
+		// as the files have them now: written again so, as long as nothing changes them
+		for (auto const &[track, text, offset] : model().written)
+		{
+			auto const found{model().tracks.find(track)};
+			if (found == model().tracks.end())
+				continue;
+			found->second.text = text;
+			found->second.offset = offset;
+		}
 	}
-	setup_project_saved(true);
-	WriteLog(format("Editor: the project of the map saved, %zu lines, %zu tracks of them written now", model().session.network().lines().size(), [&] {
-		std::size_t count{0};
-		for (auto const &entry : lines)
-			count += entry.second.size();
-		return count;
-	}()), logtype::generic);
+	else if (model().before_save.has_value())
+		model().session.restore(std::move(*model().before_save));
+	model().before_save.reset();
+	model().written.clear();
 }
 
 bool editor_mode::model_setup()
 {
 	if (false == model_on() || false == m_setup.has_value())
 		return false;
-	model().session.setup(project_setup::record(*m_setup), m_setup->profile);
+	model().session.setup(*m_setup);
 	return true;
 }
 
@@ -1669,23 +1708,23 @@ editor_mode::selftest_result editor_mode::selftest_model(std::string const &comm
 		expectation(model_on() && got == count, "modellines", std::to_string(got) + (model_on() ? "" : " (no model)"), std::to_string(count));
 		return selftest_result::handled;
 	}
-	if (what == "projectfile")
+	if (what == "modelkept")
 	{
 		std::string wanted;
 		std::size_t lines{0};
 		words >> wanted;
-		auto const file{project::path_of(std::filesystem::path{paths::scenery} / scene::Layers.layer(scene::layer_handle{1}).name)};
-		auto const there{std::filesystem::exists(file)};
+		// the model as the file of the tracks holds it
+		auto const *store{scene::Layers.Store()};
+		auto const kept{store != nullptr ? store->Model() : std::string{}};
 		if (wanted == "lines")
 		{
-			// the lines of the project as the file has them
 			words >> lines;
-			auto const read{project::load(file)};
+			auto const read{project::read(kept)};
 			auto const got{read.project.has_value() ? read.project->network.lines().size() : std::size_t{0}};
-			expectation(read.project.has_value() && got == lines, "projectfile lines", read.project.has_value() ? std::to_string(got) : read.error, std::to_string(lines));
+			expectation(read.project.has_value() && got == lines, "modelkept lines", read.project.has_value() ? std::to_string(got) : read.error, std::to_string(lines));
 			return selftest_result::handled;
 		}
-		expectation(there == (wanted == "present"), "projectfile " + file.generic_string(), there ? "present" : "absent", wanted);
+		expectation(kept.empty() == (wanted == "absent"), "modelkept", kept.empty() ? "absent" : "present", wanted);
 		return selftest_result::handled;
 	}
 	if (what == "modelends")

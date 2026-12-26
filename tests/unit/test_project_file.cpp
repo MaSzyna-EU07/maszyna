@@ -1,13 +1,12 @@
 // the project file of the track geometry (editor/project/projectFile.cpp, editor-tracks-domain.md §9): written, read and written again it
-// comes out the same, to the bit of every number, the turnouts and their diverging tracks too; the golden file of data/project/ read and
-// written back the same; a file of a newer schema refused cleanly, and one which isn't a project file or is broken; the identifiers never
-// handed out again, after deletions and a save and a load
+// comes out the same, to the bit of every number, the turnouts and their diverging tracks too
 
 #include "stdafx.h"
 #include "doctest.h"
 #include "layout_fixture.h"
 #include "scratch.h"
 #include "editor/project/projectFile.hpp"
+#include "world/worldsourcebinary.h"
 
 #include <format>
 #include <fstream>
@@ -19,22 +18,6 @@ namespace {
 using namespace test::layout_fixture;
 using layout::line_id;
 using layout::node_id;
-
-std::string file_text(std::string const &Path) {
-	std::ifstream file{Path, std::ios::binary};
-	REQUIRE(file.is_open());
-	return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
-std::string golden_path() {
-	return std::string{EU07_UNIT_TESTS_DATA} + "/project/golden.eu07proj";
-}
-
-// the line ends of the file as git may have checked them out
-std::string unix_lines(std::string Text) {
-	std::erase(Text, '\r');
-	return Text;
-}
 
 std::string notes_of(project::read_result const &Read) {
 	std::string result{Read.error};
@@ -80,17 +63,53 @@ project::document document_of(layout::model const &Model) {
 	result.legacy.push_back({'h', "trasa/tory.scm", line_id{1}, {}, {"alignment 0.0000 0.0000 0.0000 1.0000 0.0000 1.0000", "", "end"}});
 	result.legacy.push_back({'r', "trasa/tory.scm", line_id::none, "", {"# switches placed in the track editor, the simulation skips these lines", "switch z1 Rz 60E1 500.000"}});
 	result.legacy.push_back({'h', "trasa/tory.scm", line_id::none, "a compound curve", {"alignment 1 2 3 4 5 6", "end"}});
+	result.anchors.push_back({});
+	auto &signal{result.anchors.back()};
+	signal.id = 1;
+	signal.kind = "model";
+	signal.name = "sem a";
+	signal.key = "models/sem.t3d";
+	signal.group = infra::category::signal;
+	signal.location = {10.0, 1.5, 20.0};
+	signal.yaw = 90.0;
+	signal.line = line_id{1};
+	signal.at = {120.5, -3.2, 0.5};
+	signal.confidence = 0.95;
+	signal.reasons = {"named by the track a", "3.2  m off"};
+	result.anchors.push_back({});
+	auto &wire{result.anchors.back()};
+	wire.id = 2;
+	wire.kind = "traction";
+	wire.key = "zasilanie";
+	wire.line = line_id{1};
+	wire.points = {{100.0, 0.2, 5.5}, {140.0, -0.2, 5.5}};
+	wire.poles = {1, 3};
+	project_setup::setup setup;
+	setup.speed = 120.0;
+	setup.track = norms::track_kind::side;
+	setup.gauge = 1520;
+	setup.rail = "49E1";
+	setup.ballast = "podsypka/nowa 1";
+	result.setup = setup;
 	return result;
+}
+
+// the fields of a project file, changed by Change and packed again
+template <typename Action>
+project::read_result read_changed(std::string const &Bytes, Action const &Change) {
+	std::string fields;
+	REQUIRE(world_source_binary::Unpack(Bytes, project::file_type, fields).empty());
+	Change(fields);
+	return project::read(world_source_binary::Pack(project::file_type, {fields}));
 }
 
 } // namespace
 
-TEST_CASE("project file: written, read and written again it's the same text, the lines and the nodes the same to the bit") {
+TEST_CASE("project file: written, read and written again it's the same bytes, the lines and the nodes the same to the bit") {
 	auto const model{edited_model()};
 	auto const project{document_of(model)};
 	auto const text{project::write(project)};
-	CAPTURE(text);
-	CHECK(text.starts_with("eu07proj 1\n"));
+	CHECK(world_source_binary::IsKind(text, project::file_type));
 	auto const read{project::read(text)};
 	REQUIRE_MESSAGE(read.project.has_value(), notes_of(read));
 	CHECK_MESSAGE(read.notes.empty(), notes_of(read));
@@ -103,65 +122,12 @@ TEST_CASE("project file: written, read and written again it's the same text, the
 	CHECK(read.project->network.find(line_id{3})->category.vmax == 120.0);
 	CHECK(read.project->network.find(line_id{3})->category.kind == norms::traffic::passenger);
 	CHECK(read.project->network.find(line_id{3})->chainage_start == 2345.678);
+	CHECK(read.project->setup == project.setup);
+	CHECK(read.project->anchors == project.anchors);
+	CHECK(read.project->legacy[2].why == "a compound curve");
 	CHECK(read.project->network.areas.areas.size() == 1);
 	CHECK(read.project->network.areas.at({-300.0, 100.0}, {}) == norms::profile_id::ch);
 	CHECK(read.project->network.areas.at({0.0, 0.0}, "91") == norms::profile_id::tsi);
-}
-
-TEST_CASE("project file: the golden file read and written back comes out the same; what it holds") {
-	auto const golden{unix_lines(file_text(golden_path()))};
-	auto const read{project::read(golden)};
-	REQUIRE_MESSAGE(read.project.has_value(), notes_of(read));
-	CHECK_MESSAGE(read.notes.empty(), notes_of(read));
-	auto const &project{*read.project};
-	CHECK(project::write(project) == golden);
-	auto const &network{project.network};
-	CHECK(network.nodes().size() == 3);
-	CHECK(network.lines().size() == 2);
-	CHECK(network.handed() == layout::network::handed_out{5, 3, 2});
-	auto const *curved{network.find(line_id{3})};
-	REQUIRE(curved != nullptr);
-	CHECK(curved->solved.valid());
-	CHECK(curved->shape.transition == layout::transition_shape::cubic_parabola);
-	CHECK(curved->shape.ramp == layout::ramp_shape::bloss);
-	REQUIRE(curved->shape.vertices.size() == 1);
-	CHECK(curved->shape.vertices.front().radius == 300.0);
-	REQUIRE(curved->shape.grades.size() == 1);
-	CHECK(curved->shape.grades.front().vertical_radius == 5000.0);
-	CHECK(curved->category.track == norms::track_kind::side);
-	CHECK(curved->category.features == norms::feature::platform);
-	CHECK_FALSE(curved->profile.has_value());
-	CHECK(network.find(line_id{1})->profile == std::optional<norms::profile_id>{norms::profile_id::tsi});
-	// the ends of the lines at their nodes, the line laid from them
-	CHECK(curved->solved.start.position == network.find(node_id{2})->position);
-	CHECK(curved->solved.end.position == network.find(node_id{5})->position);
-	CHECK(network.areas.areas.size() == 2);
-	CHECK(network.areas.areas.back().name == "przejscie graniczne");
-	REQUIRE(project.generated.size() == 3);
-	CHECK(project.generated.back().file == "trasa/tory nowe.scm");
-	CHECK(project.generated.front().sum == 0x0123456789abcdefull);
-	CHECK(project.hand_changed == std::set<line_id>{line_id{3}});
-	CHECK(network.turnouts().empty());
-	CHECK(project.anchors.empty());
-	REQUIRE(project.legacy.size() == 3);
-	CHECK(project.legacy[1].why == "a compound curve");
-	// the reason as it was written, its blanks kept, read and written back the same
-	auto spaced{golden};
-	spaced.replace(spaced.find("why a compound curve"), 20, "why a  compound   curve");
-	auto const reason{project::read(spaced)};
-	REQUIRE_MESSAGE(reason.project.has_value(), notes_of(reason));
-	CHECK(reason.project->legacy[1].why == "a  compound   curve");
-	CHECK(project::write(*reason.project) == spaced);
-	CHECK(project.legacy[1].lines == std::vector<std::string>{"alignment 1.0000 2.0000 3.0000 4.0000 5.0000 6.0000", "", "end"});
-	CHECK(project.legacy[2].mark == 'r');
-	// the line ends of windows read the same
-	auto windows{golden};
-	for (std::size_t at = 0; (at = windows.find('\n', at)) != std::string::npos; at += 2) {
-		windows.insert(at, 1, '\r');
-	}
-	auto const again{project::read(windows)};
-	REQUIRE(again.project.has_value());
-	CHECK(project::same(*again.project, project));
 }
 
 TEST_CASE("project file: the turnouts and their tracks written and read back, the diverging tracks laid by them the same to the bit") {
@@ -192,7 +158,6 @@ TEST_CASE("project file: the turnouts and their tracks written and read back, th
 	project::document project;
 	project.network = settled;
 	auto const text{project::write(project)};
-	CAPTURE(text);
 	auto const read{project::read(text)};
 	REQUIRE_MESSAGE(read.project.has_value(), notes_of(read));
 	CHECK_MESSAGE(read.notes.empty(), notes_of(read));
@@ -214,89 +179,63 @@ TEST_CASE("project file: the turnouts and their tracks written and read back, th
 	auto const own_read{project::read(own)};
 	REQUIRE(own_read.project.has_value());
 	CHECK(project::write(*own_read.project) == own);
-	// a turnout whose track isn't its, a line of a turnout which hasn't it: refused
-	auto broken{text};
-	auto const owned{broken.find(std::format("turnout {} profile", layout::number(turnout.id)))};
-	REQUIRE(owned != std::string::npos);
-	broken.replace(owned, 9, "turnout 7");
-	CHECK_FALSE(project::read(broken).project.has_value());
-}
-
-TEST_CASE("project file: the anchors of the lineside objects read and written back as they were") {
-	auto text{unix_lines(file_text(golden_path()))};
-	auto const anchors{text.find("anchors\nend\n")};
-	REQUIRE(anchors != std::string::npos);
-	text.replace(anchors, 12,
-	             "anchors\nanchor 1 model sem%20a models/sem.t3d group 0 at 10 1.5 20 yaw 90 line 1 chainage 120.5 offset -3.2 height 0.5 turn 0 confidence 0.95 points 0 poles 0 why named by the "
-	             "track a | 3.2 m off\nanchor 2 traction - zasilanie group 3 at 10 6 20 yaw 0 line 1 chainage 120 offset 0.2 height 5.5 turn 0 confidence 0.9 points 4 100 0.2 5.5 140 -0.2 5.5 100 "
-	             "0.2 7 140 -0.2 7 poles 2 1 3\nend\n");
-	auto const read{project::read(text)};
-	REQUIRE_MESSAGE(read.project.has_value(), notes_of(read));
-	REQUIRE(read.project->anchors.size() == 2);
-	auto const &signal{read.project->anchors.front()};
-	CHECK(signal.name == "sem a");
-	CHECK(signal.key == "models/sem.t3d");
-	CHECK(signal.group == infra::category::signal);
-	CHECK(signal.at == layout::anchor_point{120.5, -3.2, 0.5});
-	CHECK(signal.reasons == std::vector<std::string>{"named by the track a", "3.2 m off"});
-	auto const &wire{read.project->anchors.back()};
-	CHECK(wire.key == "zasilanie");
-	CHECK(wire.points.size() == 4);
-	CHECK(wire.poles == std::vector<std::uint32_t>{1, 3});
-	CHECK(project::write(*read.project) == text);
-	// a record the anchors haven't
-	auto other{text};
-	other.replace(other.find("anchors\n"), 8, "anchors\nbinding 1\n");
-	CHECK_FALSE(project::read(other).project.has_value());
-	// a record the turnouts haven't
-	auto turnouts{text};
-	turnouts.replace(turnouts.find("turnouts\nend\n"), 13, "turnouts\nturnout 1 type Rz%2060E1-500-1:12 at 0 0 0\nend\n");
-	CHECK_FALSE(project::read(turnouts).project.has_value());
+	// a turnout whose diverging track says it's of another one: refused
+	layout::network broken{settled};
+	{
+		layout::transaction change{broken};
+		change.change(turnout.diverging).turnout = layout::turnout_id{7};
+	}
+	project.network = broken;
+	CHECK_FALSE(project::read(project::write(project)).project.has_value());
 }
 
 TEST_CASE("project file: a newer schema is refused cleanly, and a file which isn't a project file or is broken") {
-	auto const golden{unix_lines(file_text(golden_path()))};
-	auto with = [&](std::string const &What, std::string const &Instead) {
-		auto text{golden};
-		auto const at{text.find(What)};
-		REQUIRE(at != std::string::npos);
-		text.replace(at, What.size(), Instead);
-		return project::read(text);
-	};
+	auto const project{document_of(edited_model())};
+	auto const bytes{project::write(project)};
 	// a newer version: nothing of it read, the reason told
-	auto const newer{with("eu07proj 1\n", "eu07proj 2\n")};
+	auto const newer{read_changed(bytes, [](std::string &Fields) { Fields[0] = 2; })};
 	CHECK_FALSE(newer.project.has_value());
 	CHECK(newer.error.find("version 2") != std::string::npos);
 	CHECK(newer.error.find("newer") != std::string::npos);
-	// a newer one with records this one doesn't know isn't read past its first line either
-	auto const future{project::read("eu07proj 7\nturnout 1 whatever\n")};
-	CHECK_FALSE(future.project.has_value());
-	CHECK(future.error.find("version 7") != std::string::npos);
+	CHECK_FALSE(read_changed(bytes, [](std::string &Fields) { Fields[0] = 0; }).project.has_value());
 	CHECK_FALSE(project::read("").project.has_value());
 	CHECK_FALSE(project::read("node 1 at 0 0 0\n").project.has_value());
-	CHECK_FALSE(with("eu07proj 1\n", "eu07proj 0\n").project.has_value());
-	CHECK_FALSE(with("eu07proj 1\n", "eu07proj one\n").project.has_value());
-	// a record not of this version, a number which isn't one, a node given twice, a line whose end no node holds, a section not ended
-	auto const unknown{with("norms plk\n", "norms plk\nswitch z1\n")};
-	CHECK_FALSE(unknown.project.has_value());
-	CHECK(unknown.error.starts_with("line 6:"));
-	CHECK_FALSE(with("radius 300", "radius 3oo").project.has_value());
-	CHECK_FALSE(with("node 5 at", "node 2 at").project.has_value());
-	CHECK_FALSE(with("ends 2 1 end 1 3 start 1", "ends 1 1 end 1").project.has_value());
-	CHECK_FALSE(with("class 2 vmax", "class 7 vmax").project.has_value());
-	CHECK_FALSE(with("norms plk", "norms din").project.has_value());
-	auto cut{golden};
-	cut.erase(cut.rfind("end\n"));
-	CHECK_FALSE(project::read(cut).project.has_value());
-	// next lower than the identifiers in use: taken past them, told
-	auto const lower{with("next node 6 line 4 vertex 3 turnout 1", "next node 1 line 1 vertex 1 turnout 1")};
-	REQUIRE(lower.project.has_value());
-	CHECK(lower.project->network.handed() == layout::network::handed_out{5, 3, 2});
+	CHECK_FALSE(project::read(std::string_view{bytes}.substr(0, bytes.size() / 2)).project.has_value());
+	// a file of the packages of another kind
+	CHECK_FALSE(project::read(world_source_binary::Pack(world_source_binary::region_type, {"abc"})).project.has_value());
+	// more than the project has
+	CHECK_FALSE(read_changed(bytes, [](std::string &Fields) { Fields += '\0'; }).project.has_value());
+	// the identifiers handed out, after the version: lower than the ones in use, taken past them and told
+	auto const lower{read_changed(bytes, [](std::string &Fields) { Fields.replace(4, 16, 16, '\0'); })};
+	REQUIRE_MESSAGE(lower.project.has_value(), notes_of(lower));
 	CHECK_FALSE(lower.notes.empty());
-	// next 0: the identifiers start at 1, so it isn't taken as the last one handed out wrapped round to 0xffffffff
-	auto const zero{with("next node 6 line 4 vertex 3 turnout 1", "next node 0 line 4 vertex 3 turnout 1")};
-	CHECK_FALSE(zero.project.has_value());
-	CHECK(zero.error.find("the next node 0") != std::string::npos);
+	CHECK(lower.project->network.handed().line == 3u);
+	// the last one there can be: the one after it would be 0
+	CHECK_FALSE(read_changed(bytes, [](std::string &Fields) { Fields.replace(4, 4, 4, '\xff'); }).project.has_value());
+	// a line whose end no node holds
+	auto loose{project};
+	{
+		layout::transaction change{loose.network};
+		change.change(node_id{1}).ends.clear();
+	}
+	CHECK_FALSE(project::read(project::write(loose)).project.has_value());
+}
+
+TEST_CASE("project file: cut off anywhere it is refused, and with any byte changed it is read or refused, never more") {
+	auto const bytes{project::write(document_of(edited_model()))};
+	std::string fields;
+	REQUIRE(world_source_binary::Unpack(bytes, project::file_type, fields).empty());
+	std::size_t taken{0};
+	for (std::size_t length = 0; length < fields.size(); length += 7) {
+		taken += project::read(world_source_binary::Pack(project::file_type, {std::string_view{fields}.substr(0, length)})).project.has_value() ? 1 : 0;
+	}
+	CHECK(taken == 0);
+	for (std::size_t at = 0; at < fields.size(); at += 3) {
+		auto changed{fields};
+		changed[at] = static_cast<char>(static_cast<unsigned char>(changed[at]) ^ 0x80u);
+		auto const read{project::read(world_source_binary::Pack(project::file_type, {changed}))};
+		CHECK(read.project.has_value() == read.error.empty());
+	}
 }
 
 TEST_CASE("project file: the identifiers aren't handed out again after deletions and a save and a load") {
@@ -317,13 +256,9 @@ TEST_CASE("project file: the identifiers aren't handed out again after deletions
 	CHECK(model.state().lines().size() == 1);
 	CHECK(model.state().nodes().size() == 2);
 
-	test::scratch_folder folder{"project_ids"};
-	auto const path{folder.root() / "mapa.eu07proj"};
 	project::document saved;
 	saved.network = model.state();
-	std::string error;
-	REQUIRE_MESSAGE(project::save(saved, path, error), error);
-	auto const loaded{project::load(path)};
+	auto const loaded{project::read(project::write(saved))};
 	REQUIRE_MESSAGE(loaded.project.has_value(), notes_of(loaded));
 	CHECK(loaded.project->network.handed() == handed);
 
@@ -333,18 +268,14 @@ TEST_CASE("project file: the identifiers aren't handed out again after deletions
 	CHECK(again.new_node() == node_id{5});
 	CHECK(again.new_node() == node_id{6});
 	CHECK(layout::number(again.new_vertex()) == 5);
-	// handed out and not used, as by a command refused: kept handed out too; written over, the new file in the place of the old one
+	// handed out and not used, as by a command refused: kept handed out too
 	saved.network = again;
-	REQUIRE_MESSAGE(project::save(saved, path, error), error);
-	auto const reloaded{project::load(path)};
+	auto const reloaded{project::read(project::write(saved))};
 	REQUIRE(reloaded.project.has_value());
 	CHECK(reloaded.project->network.handed() == layout::network::handed_out{6, 3, 5});
-	CHECK_FALSE(std::filesystem::exists(path.string() + ".new"));
-	CHECK_FALSE(project::load(folder.root() / "none.eu07proj").project.has_value());
-	CHECK(project::path_of("scenery/l27/l27.scm") == std::filesystem::path{"scenery/l27/l27.eu07proj"});
 }
 
-TEST_CASE("project file: the words of the names and the files") {
+TEST_CASE("the index of the scenarios: the words of the names and the files") {
 	CHECK(project::word("tory nowe.scm") == "tory%20nowe.scm");
 	CHECK(project::word("100%") == "100%25");
 	CHECK(project::word("") == "-");

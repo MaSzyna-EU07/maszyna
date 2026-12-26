@@ -11,17 +11,46 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "application/application.h"
+#include "scripting/pythonimage.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/datanumber.h"
 #include "utilities/dictionary.h"
 
 #ifdef __GNUC__
+#pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wwrite-strings"
 #endif
 #include <simulation/simulation.h>
+#include "vehicle/Train.h"
+
+#include <mutex>
+#include <vector>
+#include <format>
 
 namespace
 {
+
+// the commands the screens sent, from the workers of python, waiting for the main thread (python_taskqueue::update()): the queue of
+// the commands of the simulation isn't to be touched from another thread
+std::mutex &pendingCommandsMutex()
+{
+	static std::mutex mutex;
+	return mutex;
+}
+
+// a command of a screen, with the name it was sent by, for the log
+struct PendingCommand
+{
+	command_data data;
+	std::string name;
+};
+
+std::vector<PendingCommand> &pendingCommands()
+{
+	static std::vector<PendingCommand> commands;
+	return commands;
+}
 
 // the folders site.addsitepackages() puts on sys.path (python64 and python64\Lib\site-packages on Windows,
 // lib/python3.x/site-packages elsewhere), the same way, but without running the .pth files in them. importing site
@@ -108,96 +137,292 @@ void share_screen_names(PyObject *Globals, PyObject *Main, PyObject *Builtins)
 	Py_DECREF(pythonbuiltinsmodule);
 }
 
+// a parameter of a command a screen sends, "name;param1;param2": one which isn't a number is logged and taken as 0,
+// instead of std::stoi throwing out of the screen renderer and ending the game
+int command_parameter(std::string const &Command, std::size_t const First, std::size_t const Count = std::string::npos)
+{
+	return data_number::read_or(Command.substr(First, Count), 0, "parameter", std::format(R"(command "{}" of a python screen)", Command), logtype::generic);
+}
+
 } // namespace
 
-void render_task::run()
+namespace
 {
+// readies the target for an image of the size. its mutex is held by the caller
+void resize_image(python_rt &Target, int const Width, int const Height)
+{
+	Target.image.resize(static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * 4u);
+	Target.width = Width;
+	Target.height = Height;
+	Target.components = GL_RGBA;
+	Target.format = GL_SRGB8_ALPHA8;
+	Target.timestamp = std::chrono::high_resolution_clock::now();
+}
 
-	// convert provided input to a python dictionary
+// the image from the memory of Pillow into the target. false when it can't be read so: an older Pillow, an image of other pixels
+// than RGB and RGBA, or a large one (over 16 MB), which Pillow keeps in pieces
+bool copy_image(PyObject *Image, python_rt &Target, int const Width, int const Height)
+{
+	auto *mode{PyObject_GetAttrString(Image, "mode")};
+	auto const *modename{mode != nullptr ? PyUnicode_AsUTF8(mode) : nullptr};
+	std::string const pixelmode{modename != nullptr ? modename : ""};
+	Py_XDECREF(mode);
+
+	PyObject *shown{nullptr}; // (schema, array), which hold the memory of the image
+	std::uint8_t const *pixels{nullptr};
+	if (pixelmode == "RGB" || pixelmode == "RGBA")
+		shown = PyObject_CallMethod(Image, "__arrow_c_array__", nullptr);
+	if (shown != nullptr && PyTuple_Check(shown) && PyTuple_Size(shown) == 2)
+	{
+		auto const *schema{static_cast<python_image::ArrowSchema const *>(PyCapsule_GetPointer(PyTuple_GetItem(shown, 0), "arrow_schema"))};
+		auto const *array{schema != nullptr ? static_cast<python_image::ArrowArray const *>(PyCapsule_GetPointer(PyTuple_GetItem(shown, 1), "arrow_array")) : nullptr};
+		if (array != nullptr)
+			pixels = python_image::FindPixels(*schema, *array, Width, Height);
+	}
+	// not an error of the screen: its image goes the other way
+	PyErr_Clear();
+
+	if (pixels != nullptr)
+	{
+		// the lock may be held by the drawing thread for a whole upload: waited for without the gil
+		Py_BEGIN_ALLOW_THREADS
+		{
+			std::scoped_lock guard(Target.mutex);
+			resize_image(Target, Width, Height);
+			python_image::CopyFlipped(pixels, Width, Height, pixelmode == "RGB", Target.image);
+		}
+		Py_END_ALLOW_THREADS
+	}
+	Py_XDECREF(shown);
+	return pixels != nullptr;
+}
+
+// the bytes of an image, already turned, into the target
+void copy_bytes(PyObject *Bytes, python_rt &Target, int const Width, int const Height)
+{
+	auto const expected{static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * 4u};
+	Py_ssize_t size = 0;
+	char *data = nullptr;
+	if (PyBytes_AsStringAndSize(Bytes, &data, &size) != 0 || data == nullptr)
+	{
+		ErrorLog("Python screen renderer: output is not a valid byte buffer");
+		return;
+	}
+	if (size < static_cast<Py_ssize_t>(expected))
+	{
+		ErrorLog(std::format("Python screen renderer: output buffer too small ({} bytes, expected {})", size, expected));
+		return;
+	}
+	// the lock may be held by the drawing thread for a whole upload: waited for without the gil. the bytes stay
+	// valid without it, the object is immutable and held by its reference in the caller
+	Py_BEGIN_ALLOW_THREADS
+	{
+		std::scoped_lock guard(Target.mutex);
+		resize_image(Target, Width, Height);
+		std::memcpy(Target.image.data(), data, expected);
+	}
+	Py_END_ALLOW_THREADS
+}
+
+// puts the value into the dictionary, which takes a reference of its own to it; one which couldn't be made is left out
+void put_value(PyObject *Dictionary, std::string const &Name, PyObject *Value)
+{
+	if (Value == nullptr)
+	{
+		PyErr_Clear();
+		return;
+	}
+	PyDict_SetItemString(Dictionary, Name.c_str(), Value);
+	Py_DECREF(Value);
+}
+
+// Nazwy scenerii/wagonow (asName, SceneryFile, asCarName, cCode...) moga
+// byc albo w UTF-8, albo w starym kodowaniu Windows-1250. PyUnicode_FromString
+// wymaga POPRAWNEGO UTF-8 - dla nie-UTF-8 zwracalo NULL, a potem
+// PyDict_SetItemString(dict, key, NULL) robilo Py_INCREF na NULL -> crash.
+//
+// Strategia: najpierw probujemy UTF-8 (strict). Jesli sie nie uda - probujemy
+// cp1250. Jesli oba zawioda - pomijamy klucz, ale nie wywracamy symulatora.
+PyObject *decode_text(std::string const &Text)
+{
+	char const *const str{Text.c_str()};
+	Py_ssize_t const len{static_cast<Py_ssize_t>(Text.size())};
+
+	auto *value{PyUnicode_DecodeUTF8(str, len, "strict")};
+	if (value == nullptr)
+	{
+		PyErr_Clear();
+		value = PyUnicode_Decode(str, len, "cp1250", "strict");
+	}
+	return value;
+}
+
+PyObject *point_list(std::vector<glm::vec2> const &Points)
+{
+	PyObject *list = PyList_New(Points.size());
+
+	for (size_t i = 0; i < Points.size(); i++)
+	{
+		auto const &vec = Points[i];
+		WriteLog("passing " + glm::to_string(vec));
+
+		PyObject *tuple = PyTuple_New(2);
+		PyTuple_SetItem(tuple, 0, PyGetFloat(vec.x)); // steals ref
+		PyTuple_SetItem(tuple, 1, PyGetFloat(vec.y)); // steals ref
+
+		PyList_SetItem(list, i, tuple); // steals ref
+	}
+	return list;
+}
+
+// the input of a screen as a python dictionary; null when there's no memory for it
+PyObject *input_dictionary(dictionary_source const &Input)
+{
 	auto *input = PyDict_New();
 	if (input == nullptr)
 	{
-		cancel();
-		return;
+		return nullptr;
 	}
-	for (auto const &[dataname, datavalue] : m_input->floats)
+	for (auto const &[dataname, datavalue] : Input.floats)
 	{
-		auto *value{PyGetFloat(datavalue)};
-		if (value == nullptr)
-		{
-			PyErr_Clear();
-			continue;
-		}
-		PyDict_SetItemString(input, dataname.c_str(), value);
-		Py_DECREF(value);
+		put_value(input, dataname, PyGetFloat(datavalue));
 	}
-	for (auto const &[dataname, datavalue] : m_input->integers)
+	for (auto const &[dataname, datavalue] : Input.integers)
 	{
-		auto *value{PyLong_FromLong(datavalue)};
-		if (value == nullptr)
-		{
-			PyErr_Clear();
-			continue;
-		}
-		PyDict_SetItemString(input, dataname.c_str(), value);
-		Py_DECREF(value);
+		put_value(input, dataname, PyLong_FromLong(datavalue));
 	}
-	for (auto const &[dataname, datavalue] : m_input->bools)
+	for (auto const &[dataname, datavalue] : Input.bools)
 	{
 		// Py_True / Py_False sa niesmiertelne, ale PyDict_SetItemString i tak
 		// pobiera wlasna referencje - nie zwalniamy
 		auto *value{PyGetBool(datavalue)};
 		PyDict_SetItemString(input, dataname.c_str(), value);
 	}
-	for (auto const &[dataname, datavalue] : m_input->strings)
+	for (auto const &[dataname, datavalue] : Input.strings)
 	{
-		// Nazwy scenerii/wagonow (asName, SceneryFile, asCarName, cCode...) moga
-		// byc albo w UTF-8, albo w starym kodowaniu Windows-1250. PyUnicode_FromString
-		// wymaga POPRAWNEGO UTF-8 - dla nie-UTF-8 zwracalo NULL, a potem
-		// PyDict_SetItemString(dict, key, NULL) robilo Py_INCREF na NULL -> crash.
-		//
-		// Strategia: najpierw probujemy UTF-8 (strict). Jesli sie nie uda - probujemy
-		// cp1250. Jesli oba zawioda - pomijamy klucz, ale nie wywracamy symulatora.
-		char const *const str{datavalue.c_str()};
-		Py_ssize_t const len{static_cast<Py_ssize_t>(datavalue.size())};
-
-		auto *value{PyUnicode_DecodeUTF8(str, len, "strict")};
-		if (value == nullptr)
-		{
-			PyErr_Clear();
-			value = PyUnicode_Decode(str, len, "cp1250", "strict");
-		}
-		if (value == nullptr)
-		{
-			PyErr_Clear();
-			continue;
-		}
-		PyDict_SetItemString(input, dataname.c_str(), value);
-		Py_DECREF(value);
+		put_value(input, dataname, decode_text(datavalue));
 	}
-	for (auto const &[dataname, datavalue] : m_input->vec2_lists)
+	for (auto const &[dataname, datavalue] : Input.vec2_lists)
 	{
-		PyObject *list = PyList_New(datavalue.size());
+		put_value(input, dataname, point_list(datavalue));
+	}
+	return input;
+}
 
-		for (size_t i = 0; i < datavalue.size(); i++)
+// the image a renderer made into the target, from its memory where it can be read so, or from its bytes
+void take_output(PyObject *Renderer, PyObject *Output, python_rt &Target, int const Width, int const Height)
+{
+	if (PyBytes_Check(Output))
+	{
+		copy_bytes(Output, Target, Width, Height);
+		return;
+	}
+	if (copy_image(Output, Target, Width, Height))
+		return;
+	if (auto *bytes{PyObject_CallMethod(Renderer, "image_bytes", "O", Output)}; bytes != nullptr)
+	{
+		copy_bytes(bytes, Target, Width, Height);
+		Py_DECREF(bytes);
+	}
+}
+
+// puts a command of a screen, "name", "name;param1" or "name;param1;param2", in the queue for the main thread
+void queue_command(std::string const &Command)
+{
+	std::string baseCmd;
+	int p1 = 0;
+	int p2 = 0;
+
+	if (size_t pos1 = Command.find(';'); pos1 == std::string::npos)
+	{
+		baseCmd = Command;
+	}
+	else
+	{
+		baseCmd = Command.substr(0, pos1);
+
+		size_t pos2 = Command.find(';', pos1 + 1);
+		if (pos2 == std::string::npos)
 		{
-			auto const &vec = datavalue[i];
-			WriteLog("passing " + glm::to_string(vec));
-
-			PyObject *tuple = PyTuple_New(2);
-			PyTuple_SetItem(tuple, 0, PyGetFloat(vec.x)); // steals ref
-			PyTuple_SetItem(tuple, 1, PyGetFloat(vec.y)); // steals ref
-
-			PyList_SetItem(list, i, tuple); // steals ref
+			p1 = command_parameter(Command, pos1 + 1);
 		}
+		else
+		{
+			p1 = command_parameter(Command, pos1 + 1, pos2 - pos1 - 1);
+			p2 = command_parameter(Command, pos2 + 1);
+		}
+	}
 
-		PyDict_SetItemString(input, dataname.c_str(), list);
-		Py_DECREF(list);
+	auto it = simulation::commandMap.find(baseCmd);
+	if (it == simulation::commandMap.end())
+	{
+		ErrorLog("Python: Command [" + baseCmd + "] not found!");
+		return;
+	}
+	command_data cd{};
+	cd.command = it->second;
+	cd.action = GLFW_PRESS;
+	cd.param1 = p1;
+	cd.param2 = p2;
+	cd.location = glm::vec3{0.0f};
+
+	std::scoped_lock lock(pendingCommandsMutex());
+	pendingCommands().emplace_back(cd, baseCmd);
+}
+
+// starts the interpreter with the modules of the folder. returns: whether it runs
+bool start_interpreter(wchar_t const *Home)
+{
+	// Py_SetPythonHome / Py_InitializeEx are deprecated since Python 3.11.
+	// Use the PyConfig init API (PEP 587) instead.
+	PyConfig config;
+	PyConfig_InitPythonConfig(&config);
+	config.install_signal_handlers = 0; // matches former Py_InitializeEx(0)
+	// no site module: besides putting site-packages on sys.path it runs every .pth file there, and those an older
+	// install left in the game folder (easy-install.pth of a Python 2.7 one) put its Pillow ahead of the one the game
+	// comes with, so the import failed and no screen was drawn. add_site_packages() puts the folders on sys.path instead
+	config.site_import = 0;
+
+	PyStatus status = PyConfig_SetString(&config, &config.home, Home);
+	if (PyStatus_Exception(status))
+	{
+		PyConfig_Clear(&config);
+		ErrorLog("Python Interpreter: failed to set PYTHONHOME");
+		return false;
+	}
+
+	status = Py_InitializeFromConfig(&config);
+	if (PyStatus_Exception(status))
+	{
+		std::string msg = "Python Interpreter: Py_InitializeFromConfig failed";
+		if (status.err_msg != nullptr)
+			msg += std::string(": ") + status.err_msg;
+		if (status.func != nullptr)
+			msg += std::string(" (in ") + status.func + ")";
+		PyConfig_Clear(&config);
+		ErrorLog(msg);
+		return false;
+	}
+	PyConfig_Clear(&config);
+	return true;
+}
+} // namespace
+
+void render_task::run()
+{
+
+	// convert provided input to a python dictionary
+	auto *input = input_dictionary(*m_input);
+	if (input == nullptr)
+	{
+		cancel();
+		return;
 	}
 	m_input = nullptr;
 
-	// call the renderer
-	auto *output{PyObject_CallMethod(m_renderer, "render", "O", input)};
+	// call the renderer. the current abstractscreenrenderer gives the image itself, an older one, or a screen with a render() of its
+	// own, the bytes
+	auto *output{PyObject_CallMethod(m_renderer, PyObject_HasAttrString(m_renderer, "render_image") != 0 ? "render_image" : "render", "O", input)};
 	Py_DECREF(input);
 
 	if (output != nullptr)
@@ -210,47 +435,7 @@ void render_task::run()
 			const auto screenWidth = static_cast<int>(PyLong_AsLong(outputWidth));
 			const auto screenHeight = static_cast<int>(PyLong_AsLong(outputHeight));
 
-			const bool useRgb = false;
-
-			const int glFormat = useRgb ? GL_SRGB8 : GL_SRGB8_ALPHA8;
-			const int glComponents = useRgb ? GL_RGB : GL_RGBA;
-			const size_t bytesPerPixel = useRgb ? 3u : 4u;
-			const size_t expectedBytes = static_cast<size_t>(screenWidth) * static_cast<size_t>(screenHeight) * bytesPerPixel;
-
-			Py_ssize_t pythonBufferBytes = 0;
-			char *pythonBufferPtr = nullptr;
-
-			const bool bufferExtracted = PyBytes_AsStringAndSize(output, &pythonBufferPtr, &pythonBufferBytes) == 0 && pythonBufferPtr != nullptr;
-
-			if (!bufferExtracted)
-			{
-				ErrorLog("Python screen renderer: output is not a valid byte buffer");
-			}
-			else if (pythonBufferBytes < static_cast<Py_ssize_t>(expectedBytes))
-			{
-				ErrorLog(std::format("Python screen renderer: output buffer too small ({} bytes, expected {})", pythonBufferBytes, expectedBytes));
-			}
-			else
-			{
-				// the lock may be held by the drawing thread for a whole upload: waited for without the gil. the bytes stay
-				// valid without it, the object is immutable and held by its reference here
-				Py_BEGIN_ALLOW_THREADS
-				{
-					std::scoped_lock guard(m_target->mutex);
-
-					if (m_target->image.size() != expectedBytes)
-						m_target->image.resize(expectedBytes);
-
-					std::memcpy(m_target->image.data(), pythonBufferPtr, expectedBytes);
-
-					m_target->width = screenWidth;
-					m_target->height = screenHeight;
-					m_target->components = glComponents;
-					m_target->format = glFormat;
-					m_target->timestamp = std::chrono::high_resolution_clock::now();
-				}
-				Py_END_ALLOW_THREADS
-			}
+			take_output(m_renderer, output, *m_target, screenWidth, screenHeight);
 		}
 
 		if (outputHeight != nullptr)
@@ -260,69 +445,35 @@ void render_task::run()
 
 		Py_DECREF(output);
 	}
+	else if (PyErr_Occurred() != nullptr)
+	{
+		// the script failed. its error is left for the worker to log: python called again with it pending would put an error of the
+		// call over it
+		return;
+	}
 
 	// get commands from renderer
 	auto *commandsPO = PyObject_CallMethod(m_renderer, "getCommands", nullptr);
 	if (commandsPO != nullptr)
 	{
-		std::vector<std::string> commands = python_external_utils::PyObjectToStringArray(commandsPO);
+		std::vector<std::string> const commands = python_external_utils::PyObjectToStringArray(commandsPO);
 
 		Py_DECREF(commandsPO);
-		// we perform any actions ONLY when there are any commands in buffer
-		if (!commands.empty())
+		for (const auto &cmd : commands)
 		{
-			for (const auto &cmd : commands)
-			{
-				std::string baseCmd;
-				int p1 = 0;
-				int p2 = 0;
-
-				if (size_t pos1 = cmd.find(';'); pos1 == std::string::npos)
-				{
-					baseCmd = cmd;
-				}
-				else
-				{
-					baseCmd = cmd.substr(0, pos1);
-
-					size_t pos2 = cmd.find(';', pos1 + 1);
-					if (pos2 == std::string::npos)
-					{
-						p1 = std::stoi(cmd.substr(pos1 + 1));
-					}
-					else
-					{
-						p1 = std::stoi(cmd.substr(pos1 + 1, pos2 - pos1 - 1));
-						p2 = std::stoi(cmd.substr(pos2 + 1));
-					}
-				}
-
-				auto it = simulation::commandMap.find(baseCmd);
-				if (it != simulation::commandMap.end())
-				{
-					command_data cd;
-					cd.command = it->second;
-					cd.action = GLFW_PRESS;
-					cd.param1 = p1;
-					cd.param2 = p2;
-
-					WriteLog("Python: Executing command [" + baseCmd + "] with params: P1=" + std::to_string(p1) + " P2=" + std::to_string(p2) +
-					         " Target ID=" + std::to_string(simulation::Train->id()));
-
-					simulation::Commands.push(cd, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
-				}
-				else
-				{
-					ErrorLog("Python: Command [" + baseCmd + "] not found!");
-				}
-			}
+			queue_command(cmd);
 		}
 	}
 }
 
+bool render_task::has_image() const
+{
+	return m_target && m_target->shared_tex && python_image::IsImage(m_target->width, m_target->height, m_target->image.size());
+}
+
 void render_task::upload() const
 {
-	if (Global.python_uploadmain && m_target && m_target->shared_tex)
+	if (Global.python_uploadmain && has_image())
 	{
 		m_target->shared_tex->update_from_memory(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
 	}
@@ -330,9 +481,9 @@ void render_task::upload() const
 
 void render_task::upload_from_thread()
 {
-	m_uploadedbyworker = true;
-	if (Global.python_uploadmain && m_target && m_target->shared_tex)
+	if (Global.python_uploadmain && has_image())
 	{
+		m_uploadedbyworker = true;
 		m_target->shared_tex->upload_from_thread(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
 	}
 }
@@ -349,9 +500,14 @@ bool render_task::finish_upload() const
 		if (false == m_target->shared_tex->commit_thread_upload())
 			return false;
 	}
-	else
+	else if (has_image())
 	{
 		upload();
+	}
+	else
+	{
+		// the script of the screen failed before it drew anything: the texture stays as it was made
+		return true;
 	}
 	m_target->texture_id = m_target->shared_tex->get_id();
 	return true;
@@ -373,38 +529,9 @@ auto python_taskqueue::init() -> bool
 	const wchar_t *pythonhome = (sizeof(void *) == 8) ? L"macpython64" : L"macpython";
 #endif
 
+	if (false == start_interpreter(pythonhome))
 	{
-		// Py_SetPythonHome / Py_InitializeEx are deprecated since Python 3.11.
-		// Use the PyConfig init API (PEP 587) instead.
-		PyConfig config;
-		PyConfig_InitPythonConfig(&config);
-		config.install_signal_handlers = 0; // matches former Py_InitializeEx(0)
-		// no site module: besides putting site-packages on sys.path it runs every .pth file there, and those an older
-		// install left in the game folder (easy-install.pth of a Python 2.7 one) put its Pillow ahead of the one the game
-		// comes with, so the import failed and no screen was drawn. add_site_packages() puts the folders on sys.path instead
-		config.site_import = 0;
-
-		PyStatus status = PyConfig_SetString(&config, &config.home, pythonhome);
-		if (PyStatus_Exception(status))
-		{
-			PyConfig_Clear(&config);
-			ErrorLog("Python Interpreter: failed to set PYTHONHOME");
-			return false;
-		}
-
-		status = Py_InitializeFromConfig(&config);
-		if (PyStatus_Exception(status))
-		{
-			std::string msg = "Python Interpreter: Py_InitializeFromConfig failed";
-			if (status.err_msg != nullptr)
-				msg += std::string(": ") + status.err_msg;
-			if (status.func != nullptr)
-				msg += std::string(" (in ") + status.func + ")";
-			PyConfig_Clear(&config);
-			ErrorLog(msg);
-			return false;
-		}
-		PyConfig_Clear(&config);
+		return false;
 	}
 
 	if (false == add_site_packages())
@@ -444,7 +571,10 @@ auto python_taskqueue::init() -> bool
 	stringiomodule = PyImport_ImportModule("io");
 	stringioclassname = stringiomodule != nullptr ? PyObject_GetAttrString(stringiomodule, "StringIO") : nullptr;
 	stringioobject = stringioclassname != nullptr ? PyObject_CallObject(stringioclassname, nullptr) : nullptr;
-	m_stderr = {(stringioobject == nullptr ? nullptr : PySys_SetObject("stderr", stringioobject) != 0 ? nullptr : stringioobject)};
+	if (stringioobject != nullptr && PySys_SetObject("stderr", stringioobject) == 0)
+		m_stderr = stringioobject;
+	else
+		m_stderr = nullptr;
 
 	if (false == run_file("abstractscreenrenderer"))
 	{
@@ -539,13 +669,9 @@ auto python_taskqueue::insert(task_request const &Task) -> bool
 		return false;
 	}
 
-	auto *renderer{fetch_renderer(Task.renderer)};
-	if (renderer == nullptr)
-	{
-		return false;
-	}
-
-	auto newtask = std::make_shared<render_task>(renderer, Task.input, Task.target);
+	// the renderer is found by the worker (fetch_renderer()): the script of one asked for the first time runs with the gil, which
+	// the drawing thread would wait for as long as the worker renders
+	auto newtask = std::make_shared<render_task>(Task.renderer, Task.input, Task.target);
 	bool newtaskinserted{false};
 	// acquire a lock on the task queue and add the new task
 	{
@@ -661,7 +787,6 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 	PyObject *rendererarguments{nullptr};
 	PyObject *renderername{nullptr};
 	PyObject *screenglobals{nullptr};
-	acquire_lock();
 	{
 		if (m_main == nullptr)
 		{
@@ -713,10 +838,33 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 			Py_DECREF(rendererarguments);
 		}
 	}
-	release_lock();
-	// cache the failures as well so we don't try again on subsequent requests
+	// cache the failures as well so we don't try again on subsequent requests. the screen script run above may let go of the gil:
+	// with one worker (WORKERCOUNT) nothing else loads a class meanwhile; with more, two could load the same one, and the one which
+	// comes second here would be left out of the cache without its reference given back
 	m_renderers.try_emplace(Renderer, renderer);
 	return renderer;
+}
+
+void python_taskqueue::executeTask(std::shared_ptr<render_task> const &Task, bool const Uploads, uploadtask_sequence &Upload_Tasks)
+{
+	// without a renderer (its script failed) the task is dropped
+	if (false == Task->use_renderer(fetch_renderer(Task->renderer_name())))
+	{
+		return;
+	}
+	// execute python code
+	Task->run();
+	if (Uploads)
+	{
+		Task->upload_from_thread();
+	}
+	{
+		// the drawing thread uploads the image, or puts in place the one uploaded here
+		std::scoped_lock lock(Upload_Tasks.mutex);
+		Upload_Tasks.data.push_back(Task);
+	}
+	if (PyErr_Occurred() != nullptr)
+		error();
 }
 
 void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> const &Exit)
@@ -754,21 +902,7 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 			{
 				// swap in my thread state
 				PyEval_RestoreThread(threadstate);
-				{
-					// execute python code
-					task->run();
-					if (Context)
-					{
-						task->upload_from_thread();
-					}
-					{
-						// the drawing thread uploads the image, or puts in place the one uploaded here
-						std::scoped_lock lock(Upload_Tasks.mutex);
-						Upload_Tasks.data.push_back(task);
-					}
-					if (PyErr_Occurred() != nullptr)
-						error();
-				}
+				executeTask(task, Context != nullptr, Upload_Tasks);
 				// clear the thread state
 				PyEval_SaveThread();
 			}
@@ -798,70 +932,94 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 
 void python_taskqueue::update()
 {
+	{
+		// the commands of the screens go to the train driven now
+		std::vector<PendingCommand> commands;
+		{
+			std::scoped_lock lock(pendingCommandsMutex());
+			commands.swap(pendingCommands());
+		}
+		for (auto const &command : commands)
+		{
+			if (simulation::Train == nullptr)
+				continue;
+			WriteLog(std::format("Python: Executing command [{}] with params: P1={} P2={} Target ID={}", command.name, static_cast<int>(command.data.param1), static_cast<int>(command.data.param2), simulation::Train->id()));
+			simulation::Commands.push(command.data, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
+		}
+	}
 	std::scoped_lock lock(m_uploadtasks.mutex);
 
 	// a task whose image a worker uploaded stays until the gpu has the image
 	std::erase_if(m_uploadtasks.data, [](std::shared_ptr<render_task> const &Task) { return Task->finish_upload(); });
 }
 
+namespace
+{
+// the text of the object into the error log; false if it has none
+bool logObjectText(PyObject *Object)
+{
+	auto *text{PyObject_Str(Object)};
+	if (text == nullptr)
+		return false;
+	if (const char *s = PyUnicode_AsUTF8(text); s)
+		ErrorLog(s);
+	Py_DECREF(text);
+	return true;
+}
+
+// the error python wrote to its buffered stderr
+void logBufferedError(PyObject *Stderr)
+{
+	// std err pythona jest buforowane
+	PyErr_Print();
+	if (auto *errortext{PyObject_CallMethod(Stderr, "getvalue", nullptr)}; errortext != nullptr)
+	{
+		if (const char *errstr = PyUnicode_AsUTF8(errortext); errstr != nullptr)
+			ErrorLog(errstr);
+		Py_DECREF(errortext);
+	}
+	PyObject_CallMethod(Stderr, "truncate", "L", (long long)0);
+	PyObject_CallMethod(Stderr, "seek", "L", (long long)0);
+}
+
+// the error python raised, the type, the value and the traceback of it
+void logFetchedError()
+{
+	// nie dziala bufor pythona
+	PyObject *type;
+	PyObject *value;
+	PyObject *traceback;
+	PyErr_Fetch(&type, &value, &traceback);
+	if (type == nullptr)
+	{
+		ErrorLog("Python Interpreter: don't know how to handle null exception");
+	}
+	PyErr_NormalizeException(&type, &value, &traceback);
+	if (type == nullptr)
+	{
+		ErrorLog("Python Interpreter: don't know how to handle null exception");
+	}
+	logObjectText(type);
+	if (value != nullptr)
+	{
+		logObjectText(value);
+	}
+	if (false == logObjectText(traceback))
+	{
+		WriteLog("Python Interpreter: failed to retrieve the stack traceback");
+	}
+}
+} // namespace
+
 void python_taskqueue::error()
 {
 	if (m_stderr != nullptr)
 	{
-		// std err pythona jest buforowane
-		PyErr_Print();
-		if (auto *errortext{PyObject_CallMethod(m_stderr, "getvalue", nullptr)}; errortext != nullptr)
-		{
-			if (const char *errstr = PyUnicode_AsUTF8(errortext); errstr != nullptr)
-				ErrorLog(errstr);
-			Py_DECREF(errortext);
-		}
-		PyObject_CallMethod(m_stderr, "truncate", "L", (long long)0);
-		PyObject_CallMethod(m_stderr, "seek", "L", (long long)0);
+		logBufferedError(m_stderr);
 	}
 	else
 	{
-		// nie dziala buffor pythona
-		PyObject *type;
-		PyObject *value;
-		PyObject *traceback;
-		PyErr_Fetch(&type, &value, &traceback);
-		if (type == nullptr)
-		{
-			ErrorLog("Python Interpreter: don't know how to handle null exception");
-		}
-		PyErr_NormalizeException(&type, &value, &traceback);
-		if (type == nullptr)
-		{
-			ErrorLog("Python Interpreter: don't know how to handle null exception");
-		}
-		if (auto *typetext{PyObject_Str(type)}; typetext != nullptr)
-		{
-			if (const char *s = PyUnicode_AsUTF8(typetext); s)
-				ErrorLog(s);
-			Py_DECREF(typetext);
-		}
-		if (value != nullptr)
-		{
-			auto *valuetext{PyObject_Str(value)};
-			if (valuetext != nullptr)
-			{
-				if (const char *s = PyUnicode_AsUTF8(valuetext); s)
-					ErrorLog(s);
-				Py_DECREF(valuetext);
-			}
-		}
-		auto *tracebacktext{PyObject_Str(traceback)};
-		if (tracebacktext != nullptr)
-		{
-			if (const char *s = PyUnicode_AsUTF8(tracebacktext); s)
-				ErrorLog(s);
-			Py_DECREF(tracebacktext);
-		}
-		else
-		{
-			WriteLog("Python Interpreter: failed to retrieve the stack traceback");
-		}
+		logFetchedError();
 	}
 }
 

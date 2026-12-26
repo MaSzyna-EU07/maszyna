@@ -19,7 +19,7 @@ double strength(double const Vmax, double const Velocity, int const Damage) {
 	// upper limit, so they work out as the old clamp worked them out up to 26.05.1: the headroom is
 	// Vmax - (Vel + 0.32 Vmax) whatever its sign. the float figures are those of 26.05.1 too
 	double const headroom = safe_clamp(0.0, Vmax, Vmax - (Velocity + Vmax * 0.32f));
-	return headroom * .05f * (Damage * 0.25f);
+	return headroom * .05f * (static_cast<float>(Damage) * 0.25f);
 }
 
 shake on_plain_track(double const Strength) {

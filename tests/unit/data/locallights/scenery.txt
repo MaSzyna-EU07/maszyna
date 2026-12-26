@@ -1,0 +1,81 @@
+==== nothing around
+moths given 0 lights in frame 1
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== a lamp
+instance lamp animated in frame 2
+instance lamp set up
+moths given 1 lights in frame 2
+light ( 30 5 10 ) to ( -0 -1 -0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of [lamp] [bulb]
+local lights: 1 (scenery 1, vehicles 0, compartments 0)
+==== the lamps from farther
+instance lamp animated in frame 3
+instance lamp set up
+instance far lamp animated in frame 3
+instance far lamp set up
+moths given 2 lights in frame 3
+light ( 30 5 10 ) to ( -0 -1 -0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of [lamp] [bulb]
+light ( 350 4 10 ) to ( -0 -1 -0 ) color ( 20 12.241312 4.35275269 ) cone 0.5 0.550000012 range 44.7213593 radius 0 soft 0 shadows 1 0 of [far lamp] [far bulb]
+local lights: 2 (scenery 2, vehicles 0, compartments 0)
+==== no range
+moths given 0 lights in frame 4
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== without the lamps
+moths given 0 lights in frame 5
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== without the clusters
+moths given 0 lights in frame 6
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== luminance 0.32500000000000001
+instance lamp animated in frame 7
+instance lamp set up
+moths given 1 lights in frame 7
+light ( 30 5 10 ) to ( -0 -1 -0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of [lamp] [bulb]
+local lights: 1 (scenery 1, vehicles 0, compartments 0)
+==== luminance 0.5
+instance lamp animated in frame 8
+instance lamp set up
+moths given 1 lights in frame 8
+light ( 30 5 10 ) to ( -0 -1 -0 ) color ( 8.33206272 5.09976912 1.81337035 ) cone 0.5 0.550000012 range 28.8653126 radius 0 soft 0 shadows 1 0 of [lamp] [bulb]
+local lights: 1 (scenery 1, vehicles 0, compartments 0)
+==== luminance 1
+moths given 0 lights in frame 9
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== the flashlight
+instance lamp animated in frame 10
+instance lamp set up
+moths given 2 lights in frame 10
+light ( 1.1464153448330026 1.6569766979627936 2.7857628392250202 ) to ( -0.631376207 0.198669329 -0.749596298 ) color ( 4 3.82610941 3.5731554 ) cone 0.96126169 0.990268052 range 20 radius 0.0199999996 soft 0 shadows 1 1 of another another
+light ( 30 5 10 ) to ( -0 -1 -0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of [lamp] [bulb]
+local lights: 2 (scenery 1, vehicles 0, compartments 0)
+==== the flashlight by day
+moths given 1 lights in frame 11
+light ( 1.1464153448330026 1.6569766979627936 2.7857628392250202 ) to ( -0.631376207 0.198669329 -0.749596298 ) color ( 4 3.82610941 3.5731554 ) cone 0.96126169 0.990268052 range 20 radius 0.0199999996 soft 0 shadows 1 1 of another another
+local lights: 1 (scenery 0, vehicles 0, compartments 0)
+==== the lamp taken out of its place
+instance lamp animated in frame 12
+instance lamp set up
+moths given 1 lights in frame 12
+light ( 30 5 10 ) to ( -0 -1 -0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of [lamp] [bulb]
+local lights: 1 (scenery 1, vehicles 0, compartments 0)
+==== in the editor
+moths given 0 lights in frame 13
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== in the editor by day
+moths given 0 lights in frame 14
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== after the editor
+instance lamp animated in frame 15
+instance lamp set up
+moths given 1 lights in frame 15
+light ( 30 5 10 ) to ( -0 -1 -0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of [lamp] [bulb]
+local lights: 1 (scenery 1, vehicles 0, compartments 0)
+==== and later
+instance lamp animated in frame 16
+instance lamp set up
+moths given 1 lights in frame 16
+light ( 30 5 10 ) to ( -0 -1 -0 ) color ( 10 6.12065601 2.17637634 ) cone 0.5 0.550000012 range 31.622776 radius 0 soft 0 shadows 1 0 of [lamp] [bulb]
+local lights: 1 (scenery 1, vehicles 0, compartments 0)
+==== from the start
+moths forgotten
+moths given 0 lights in frame 17
+local lights: 0 (scenery 0, vehicles 0, compartments 0)

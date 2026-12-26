@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/worldgeometry.h"
 #include "world/RoadOrder.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -53,10 +54,7 @@ void TController::Activation()
     iDirection = iDirectionOrder; // kierunek (względem sprzęgów pojazdu z AI) właśnie został ustalony (zmieniony)
     if (iDirection)
     { // jeśli jest ustalony kierunek
-        auto *initialvehicle { pVehicle };
-/*
-        auto const initiallocalbrakelevel { occupied->LocalBrakePosA };
-*/
+        auto const *initialvehicle { pVehicle };
         auto const initialspringbrakestate { occupied->brakes.spring.activate };
         // switch off tempomat
         SpeedCntrl( 0.0 );
@@ -120,12 +118,6 @@ void TController::Activation()
         occupied->CabActivisation(); // uruchomienie kabin w członach
         DirectionForward(true); // nawrotnik do przodu
         occupied->SpringBrakeActivate( initialspringbrakestate );
-/*
-        // NOTE: this won't restore local brake if the vehicle has integrated local brake control
-        // TBD, TODO: fix or let the ai activate the brake again as part of its standard logic?
-        if (initiallocalbrakelevel > 0.0) // hamowanie tylko jeśli był wcześniej zahamowany (bo możliwe, że jedzie!)
-            occupied->LocalBrakePosA = initiallocalbrakelevel; // zahamuj jak wcześniej
-*/
         if( pVehicle != initialvehicle ) {
             auto *train { simulation::Trains.find( initialvehicle->name() ) };
             if( train ) {
@@ -143,7 +135,14 @@ void TController::AutoRewident()
     // 1. Zebranie informacji o składzie pociągu, od czoła do końca
     std::vector<brake_setting::vehicle> consist;
     for (auto const *d = pVehicles[0]; d != nullptr; d = d->Next()) {
-        consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle));
+        // a powered vehicle works in the train when it's the one driven, a driver of its own drives it, or it's worked
+        // from the driven one by multiple control (the control coupling CheckVehicles() counts ControlledEnginesCount by);
+        // else it's hauled dead and counts into the length and mass of the train (Cw-1 §6, §19.2). A controller that
+        // isn't primary doesn't drive (TController::Update()): a passenger (the scenery's "p") or an AI crew made passive.
+        // A human crew drives through the cab even when passive (CheckVehicles() demotes the player's crew too)
+        auto const crewdrives{d->Mechanik != nullptr && (d->Mechanik->primary() || d->Mechanik->banks || false == d->Mechanik->AIControllFlag())};
+        auto const working{brake_setting::works(d == pVehicle, crewdrives, d->is_connected(pVehicle, Coupling::control))};
+        consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle, working));
     }
     // 2. Określenie typu pociągu i nastaw: by the brake instruction Cw-1 (eu07/maszyna#350), or as the releases before it did.
     // brakes are cut out (Cw-1 §19.9) only in a train (a bank engine's run included), not in a consist being shunted
@@ -191,7 +190,12 @@ void TController::AutoRewident()
 
     if( OrderCurrentGet() & ( DriverOrder::shunt | DriverOrder::looseShunt ) ) {
         // for uniform behaviour and compatibility with older scenarios set default acceleration table values for shunting
-        fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
+        if( is_emu() ) {
+            fAccThreshold = -0.55;
+        }
+        else {
+            fAccThreshold = is_dmu() ? -0.45 : -0.2;
+        }
         // HACK: emu with induction motors need to start their braking a bit sooner than the ones with series motors
         if( is_emu()
          && mvControlling->EngineType == TEngineType::ElectricInductionMotor ) {
@@ -209,7 +213,7 @@ void TController::AutoRewident()
     if( OrderCurrentGet() & ( DriverOrder::obeyTrain | DriverOrder::bank ) ) {
         // 4. Przeliczanie siły hamowania
         double const velstep = occupied->Vmax() * 0.5 / BrakeAccTableSize;
-        auto *d = pVehicles[0]; // pojazd na czele składu
+        auto const *d = pVehicles[0]; // pojazd na czele składu
 	    while (d) {
             // a vehicle with its brake cut out (by the inspector above or for a reason of its own) adds its mass only;
             // the inspector of the earlier releases counted its brake in
@@ -232,7 +236,7 @@ void TController::AutoRewident()
         IsCargoTrain = is_train() && (occupied->brakes.delaySetting & bdelay_G) != 0;
         IsHeavyCargoTrain = true == IsCargoTrain && fBrake_a0[1] > 0.4 && iVehicles - ControlledEnginesCount > 0 && fMass / iVehicles > 50000;
 
-        BrakingInitialLevel = IsHeavyCargoTrain ? 1.25 : IsCargoTrain ? 1.25 : 1.00;
+        BrakingInitialLevel = IsHeavyCargoTrain || IsCargoTrain ? 1.25 : 1.00;
 
         BrakingLevelIncrease = 0.25;
 
@@ -283,7 +287,7 @@ void TController::reinspect_brakes()
     }
 }
 
-int TController::CheckDirection() {
+int TController::CheckDirection() const {
 
     int d = occupied->DirAbsolute; // który sprzęg jest z przodu
     if( !d ) {
@@ -305,11 +309,13 @@ bool TController::CheckVehicles(DriverOrders user)
     auto *const frontvehicle { p }; // stays the consist head for the rest of this check
     pVehicles[VehicleEnd::front] = frontvehicle;
     // liczenie pojazdów w składzie i ustalenie parametrów
-    auto dir = d = 1 - d; // a dalej będziemy zliczać od czoła do tyłu
+    d = 1 - d;
+    auto dir = d; // a dalej będziemy zliczać od czoła do tyłu
     fLength = 0.0; // długość składu do badania wyjechania za ograniczenie
     fMass = 0.0; // całkowita masa do liczenia stycznej składowej grawitacji
     fVelMax = -1; // ustalenie prędkości dla składu
     bool main = true; // czy jest głównym sterującym
+    bool banks_other{ false }; // told to bank, in a train another driver leads
     drivingFlags.oerlikons = true; // zakładamy, że są same Oerlikony
     // Ra 2014-09: ustawić moveMultiControl, jeśli wszystkie są w ukrotnieniu (i skrajne mają kabinę?)
     while (p)
@@ -317,8 +323,18 @@ bool TController::CheckVehicles(DriverOrders user)
         if( p->Mechanik // jeśli ma obsadę
 		    && p->Mechanik != this && p->Mechanik->drivingFlags.primary ) { // ale chodzi o inny pojazd, niż aktualnie sprawdzający
 			// a tamten ma priorytet
-			// TODO: take into account drivers' operating modes, one or more of them might be on banking duty
-			if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.HandlePosition() >= -1)
+			if (has_bank_order() && false == p->Mechanik->has_bank_order())
+			{
+				// a bank engine leaves the train to its leader
+				main = false;
+				banks_other = true;
+			}
+			else if (p->Mechanik->has_bank_order() && false == has_bank_order())
+			{
+				// and one leading the train keeps it, whatever the state of its controls
+				p->Mechanik->begin_banking();
+			}
+			else if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.HandlePosition() >= -1)
 			{
 				// jeśli rządzi i ma kierunek
 				p->Mechanik->primary(false); // dezaktywuje tamtego
@@ -342,6 +358,9 @@ bool TController::CheckVehicles(DriverOrders user)
             drivingFlags.oerlikons = false;
         }
         p = p->Neighbour(dir); // pojazd podłączony od wskazanej strony
+    }
+    if( banks_other ) {
+        begin_banking();
     }
     if( main ) {
         drivingFlags.primary = true; // nie znaleziono innego, można się porządzić
@@ -370,6 +389,7 @@ bool TController::CheckVehicles(DriverOrders user)
         p = frontvehicle;
         ControlledEnginesCount = p->physics->Power > 1.0 ? 1 : 0;
         auto hasheaters { false };
+        auto isheatingcoupled { false }; // the heating line of the engine gets to a vehicle with heaters
         while (p)
         {
             if( p != pVehicle ) {
@@ -382,6 +402,7 @@ bool TController::CheckVehicles(DriverOrders user)
                         p->physics->trainHeating.Allow(true);
                         p->physics->ConverterSwitch( true, range_t::local );
                         hasheaters = true;
+                        isheatingcoupled |= p->is_connected( pVehicle, Coupling::heating );
                     }
                 }
                 else {
@@ -421,15 +442,6 @@ bool TController::CheckVehicles(DriverOrders user)
         if( brake_setting::inspects_train( OrderCurrentGet(), user == DriverOrder::connect ) ) {
             // nastawianie hamulca do jazdy pociągowej
             AutoRewident();
-/*
-            if( ( true == drivingFlags.connect )
-                && ( true == OrderCurrentGet().HasAll(DriverOrder::connect) ) ) {
-                iCoupler = {}; // dalsza jazda manewrowa już bez łączenia
-                drivingFlags.connect = false; // zdjęcie flagi doczepiania
-                SetVelocity( 0, 0, stopJoin ); // wyłączyć przyspieszanie
-                JumpToNextOrder(); // wykonanie następnej komendy
-            }
-*/
         }
 
         // detect push-pull train configurations and mark them accordingly
@@ -466,17 +478,14 @@ bool TController::CheckVehicles(DriverOrders user)
             // potentially enable train heating
             {
                 auto const ispassengertrain { IsPassengerTrain && iVehicles - ControlledEnginesCount > 0 };
-                // TODO: replace connection test with connection check between last engine and first car, specifically
-                auto const isheatingcouplingactive { (
-                    ControlledEnginesCount == 1 ?
-                        frontvehicle->is_connected( pVehicles[ VehicleEnd::rear ], Coupling::heating ) :
-                        true ) };
+                // a coach without the line, at the end or further on, leaves those before it heated (eu07/maszyna#590)
+                auto const isheatingcouplingactive { ControlledEnginesCount == 1 ? isheatingcoupled : true };
                 auto const isheatingneeded {
-                    (is_emu() || is_dmu() ? true :
-                    false == OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank) ? false :
-                    false == isheatingcouplingactive ? false :
-                    ispassengertrain ? hasheaters :
-                    false) };
+                    is_emu() || is_dmu()
+                 || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
+                   && isheatingcouplingactive
+                   && ispassengertrain
+                   && hasheaters ) };
                 if( mvControlling->trainHeating.IsAllowed() != isheatingneeded ) {
                     cue_action(
                         isheatingneeded ?
@@ -492,6 +501,8 @@ bool TController::CheckVehicles(DriverOrders user)
             iTableDirection = 0;
         }
     } // blok wykonywany, gdy aktywnie prowadzi
+    // the limits the AI keeps to on the curves without one are the ones its vehicles take, a changed consist takes others
+    limitCurves();
     return true;
 }
 
@@ -506,8 +517,9 @@ void TController::DirectionInitial()
     occupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
     if (occupied->Vel > EU07_AI_NOMOVEMENT)
     { // jeśli na starcie jedzie
-        iDirection = iDirectionOrder =
+        iDirectionOrder =
             occupied->V() > 0 ? 1 : -1; // początkowa prędkość wymusza kierunek jazdy
+        iDirection = iDirectionOrder;
         DirectionForward(occupied->V() * occupied->CabActive >= 0.0); // a dalej ustawienie nawrotnika
     }
     CheckVehicles(); // sprawdzenie świateł oraz skrajnych pojazdów do skanowania
@@ -529,11 +541,13 @@ int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle)
     { // jeśli prawie stoi, można zmienić kierunek, musi być wykonane dwukrotnie, bo za pierwszym razem daje na zero
         switch (newdir * Vehicle->CabActive)
         { // DirectionBackward() i DirectionForward() to zmiany względem kabiny
-        case -1: // if (!Vehicle->DirectionBackward()) testd=0; break;
+        case -1:
             DirectionForward(false);
             break;
-        case 1: // if (!Vehicle->DirectionForward()) testd=0; break;
+        case 1:
             DirectionForward(true);
+            break;
+        default:
             break;
         }
         if (testd == 0)
@@ -546,7 +560,6 @@ int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle)
     if (Vehicle->DirActive == testd * Vehicle->CabActive)
         VelforDriver = -1; // można jechać, bo kierunek jest zgodny z żądanym
     if (is_emu() && Vehicle->DirActive > 0)
-		// if () //tylko jeśli jazda pociągowa (tego nie wiemy w momencie odpalania silnika)
 		Vehicle->DirectionForward();
 	// Ra: z przekazaniem do silnikowego
     return (int)VelforDriver; // zwraca prędkość mechanika
@@ -578,15 +591,19 @@ void TController::DirectionForward(bool forward)
         // specjalnie dla SN61 żeby nie zgasł
         while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn == 0
             && mvControlling->IncMainCtrl(1) ) {
-            ; // all work is done in the header
+            // all work is done in the header
         }
     }
 }
 
 void TController::ZeroDirection() {
 
-    while( occupied->DirActive > 0 && occupied->DirectionBackward() ) { ; }
-    while( occupied->DirActive < 0 && occupied->DirectionForward() ) { ; }
+    while( occupied->DirActive > 0 && occupied->DirectionBackward() ) {
+        // all work is done in the header
+    }
+    while( occupied->DirActive < 0 && occupied->DirectionForward() ) {
+        // all work is done in the header
+    }
 }
 
 void TController::sync_consist_reversers() {
@@ -671,6 +688,7 @@ void
 TController::determine_consist_state() {
     // ABu-160305 testowanie gotowości do jazdy
     // Ra: przeniesione z DynObj, skład użytkownika też jest testowany, żeby mu przekazać, że ma odhamować
+    using enum VehicleSide;
 
 	if (occupied->CabActive == 0 && occupied->lowVoltage.Is24vAvailable())
 	{
@@ -682,7 +700,7 @@ TController::determine_consist_state() {
 		cue_action( driver_hint::cabdeactivation );
 	}
 
-	int index = double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax());
+	auto index = static_cast<int>( double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax()) );
 	index = std::min(BrakeAccTableSize, std::max(1, index));
 	fBrake_a0[0] = fBrake_a0[index];
 	fBrake_a1[0] = fBrake_a1[index];
@@ -698,9 +716,12 @@ TController::determine_consist_state() {
 	                                                                                                       occupied->brakePipe.Pressure() < std::max(3.9, occupied->brakes.actualPressure.PipePressureVal) + 0.1;
     fAccGravity = 0.0; // przyspieszenie wynikające z pochylenia
     IsAnyCouplerStretched = false;
-    IsAnyDoorOnlyOpen[ VehicleSide::right ] = IsAnyDoorOnlyOpen[ VehicleSide::left ] = false;
-	IsAnyDoorOpen[ VehicleSide::right ] = IsAnyDoorOpen[ VehicleSide::left ] = false;
-    IsAnyDoorPermitActive[ VehicleSide::right ] = IsAnyDoorPermitActive[ VehicleSide::left ] = false;
+    IsAnyDoorOnlyOpen[ left ] = false;
+    IsAnyDoorOnlyOpen[ right ] = IsAnyDoorOnlyOpen[ left ];
+	IsAnyDoorOpen[ left ] = false;
+	IsAnyDoorOpen[ right ] = IsAnyDoorOpen[ left ];
+    IsAnyDoorPermitActive[ left ] = false;
+    IsAnyDoorPermitActive[ right ] = IsAnyDoorPermitActive[ left ];
     auto doorclosure { door_closure_t::none };
     ConsistShade = 0.0;
     auto *p { pVehicles[ VehicleEnd::front ] }; // pojazd na czole składu
@@ -741,10 +762,15 @@ TController::determine_consist_state() {
         }
         if( wasready ) {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
-            if( bp >= 0.4 && (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
+            if( (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
 			    && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->brakePipe.Pressure() - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
-			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.Pressure() + 0.12 ) { // wg UIC określone sztywno na 0.04
+			    && brake_releaser::holds_overcharged( {
+			        .cylinder_pressure = bp,
+			        .electrodynamic_pressure = vehicle->brakes.distributor->GetEDBCP(),
+			        .pipe_pressure = vehicle->brakePipe.Pressure(),
+			        .valve_pressure = occupied->brakes.driverValve->GetRP(),
+			        .control_pressure = vehicle->brakes.distributor->GetCRP(),
+			        .electrodynamic_brake = vehicle->brakes.electrodynamic.on } ) ) {
 				// za dużo w zbiorniku
 				// indywidualne luzowanko
 				vehicle->BrakeReleaser(1);
@@ -758,7 +784,8 @@ TController::determine_consist_state() {
         }
         // the brake held for the start counts again once it is being released
         fReady = std::max( ( heldforstart && ( false == uphillStart.IsReleasing() ) ) ? 0.0 : bp, fReady ); // szukanie najbardziej zahamowanego
-        if( ( dy = p->VectorFront().y ) != 0.0 ) {
+        // the share of the front that goes up, against the vertical at the vehicle: its y on the plane, as always
+        if( ( dy = -world_geometry::track_gradient( world_geometry::current_body(), p->VectorFront(), p->GetPosition() ) ) != 0.0 ) {
             // istotne tylko dla pojazdów na pochyleniu
             // ciężar razy składowa styczna grawitacji
             fAccGravity -= vehicle->TotalMassxg * dy * ( p->DirectionGet() == iDirection ? 1 : -1 );
@@ -771,19 +798,19 @@ TController::determine_consist_state() {
         // check door state
         {
 			auto const switchsides{ p->DirectionGet() != (iDirection == 0 ? occupied->CabOccupied() : iDirection) };
-            auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::left : VehicleSide::right ) ] };
-            auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::right : VehicleSide::left ) ] };
+            auto const &rightdoor { vehicle->Doors.instances[ switchsides ? VehicleSide::left : VehicleSide::right ] };
+            auto const &leftdoor { vehicle->Doors.instances[ switchsides ? VehicleSide::right : VehicleSide::left ] };
             if( vehicle->Doors.close_control != control_t::autonomous ) {
-                IsAnyDoorOpen[ VehicleSide::right ] |= false == rightdoor.is_closed;
-                IsAnyDoorOpen[ VehicleSide::left  ] |= false == leftdoor.is_closed;
+                IsAnyDoorOpen[ right ] |= false == rightdoor.is_closed;
+                IsAnyDoorOpen[ left  ] |= false == leftdoor.is_closed;
             }
 			if (vehicle->Doors.close_control != control_t::autonomous) {
-				IsAnyDoorOnlyOpen[ VehicleSide::right ] |= false == rightdoor.is_door_closed;
-				IsAnyDoorOnlyOpen[ VehicleSide::left  ] |= false == leftdoor.is_door_closed;
+				IsAnyDoorOnlyOpen[ right ] |= false == rightdoor.is_door_closed;
+				IsAnyDoorOnlyOpen[ left  ] |= false == leftdoor.is_door_closed;
 			}
             if( vehicle->Doors.permit_needed ) {
-                IsAnyDoorPermitActive[ VehicleSide::right ] |= rightdoor.open_permit;
-                IsAnyDoorPermitActive[ VehicleSide::left  ] |= leftdoor.open_permit;
+                IsAnyDoorPermitActive[ right ] |= rightdoor.open_permit;
+                IsAnyDoorPermitActive[ left  ] |= leftdoor.open_permit;
             }
             doorclosure = std::max( doorclosure, vehicle->door_closure() );
         }
@@ -801,6 +828,7 @@ TController::determine_consist_state() {
     IsAnyMotorOverloadRelayOpen = false;
     IsAnyGroundRelayOpen = false;
     IsAnyLineBreakerOpen = false;
+    IsAnyLineBreakerClosed = false;
     IsAnyCompressorPresent = false;
     IsAnyCompressorEnabled = false;
     IsAnyCompressorExplicitlyEnabled = false;
@@ -812,20 +840,24 @@ TController::determine_consist_state() {
 
     pVehicle->for_each(
         Coupling::control,
-        [this, &islocalconverterswitchoff]( TDynamicObject * Vehicle ) {
+        [this, &islocalconverterswitchoff]( TDynamicObject const * Vehicle ) {
+            using enum start_t;
             auto const *vehicle { Vehicle->physics };
             islocalconverterswitchoff |= vehicle->LineContactorsHeldByLocalConverterSwitch();
             IsAnyConverterOverloadRelayOpen |= vehicle->converter.IsOverloaded();
-            IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag;
+            // the emergency contactor of a diesel-electric's main circuit (EmergencyContactor:) holds the engine idling until the
+            // controller is back at 0, like a tripped overload relay, whatever picked it up
+            IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag || (vehicle->DieselCircuit() != nullptr && vehicle->DieselCircuit()->IsIdleForced());
             IsAnyGroundRelayOpen |= !vehicle->protection.GroundHolds();
             IsAnyCompressorPresent |= vehicle->air.compressor.config.speed > 0.0;
-            IsAnyCompressorEnabled |= vehicle->air.compressor.config.speed > 0.0 ? (vehicle->air.compressor.IsAllowed() || vehicle->air.compressor.config.start == start_t::automatic) && vehicle->air.compressor.LocalSwitchOn() : false;
+            IsAnyCompressorEnabled |= vehicle->air.compressor.config.speed > 0.0 ? (vehicle->air.compressor.IsAllowed() || vehicle->air.compressor.config.start == automatic) && vehicle->air.compressor.LocalSwitchOn() : false;
             IsAnyCompressorExplicitlyEnabled |= vehicle->air.compressor.config.speed > 0.0 ? vehicle->air.compressor.IsAllowed() && vehicle->air.compressor.LocalSwitchOn() : false;
-            IsAnyConverterPresent |= vehicle->converter.config.start != start_t::disabled;
-            IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == start_t::automatic ) && vehicle->converter.LocalSwitchOn();
+            IsAnyConverterPresent |= vehicle->converter.config.start != disabled;
+            IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == automatic ) && vehicle->converter.LocalSwitchOn();
             IsAnyConverterExplicitlyEnabled |= vehicle->converter.IsAllowed() && vehicle->converter.LocalSwitchOn();
             if( vehicle->Power > 0.01 ) {
-                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed(); } } );
+                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed();
+                IsAnyLineBreakerClosed |= vehicle->lineBreaker.IsClosed(); } } );
 
     // siłę generują pojazdy na pochyleniu ale działa ona całość składu, więc a=F/m
     fAccGravity *= iDirection >= 0 ? 1 : -1;
@@ -834,7 +866,7 @@ TController::determine_consist_state() {
         auto absaccs { fAccGravity }; // Ra 2014-03: jesli skład stoi, to działa na niego składowa styczna grawitacji
         if( occupied->Vel > EU07_AI_NOMOVEMENT ) {
             absaccs = 0;
-            auto *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
+            auto const *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
             while( d ) {
                 absaccs += d->physics->TotalMass() * d->physics->AccS() * ( d->DirectionGet() == iDirection ? 1 : -1 );
                 d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
@@ -920,12 +952,12 @@ TController::determine_consist_state() {
      && ( false == heldforstart ) ) {
         Ready = false;
     }
-    auto const departblocked {
-        aiControlled
-     && occupied->Vel < EU07_AI_NOMOVEMENT
-     && VelDesired > 0.0
-     && ( false == Ready || fReady > 0.4 ) };
-    if( false == departblocked ) {
+    if( auto const departblocked {
+            aiControlled
+         && occupied->Vel < EU07_AI_NOMOVEMENT
+         && VelDesired > 0.0
+         && ( false == Ready || fReady > 0.4 ) };
+        false == departblocked ) {
         DepartBlockedStart = -1.0;
     }
     else if( DepartBlockedStart < 0.0 ) {

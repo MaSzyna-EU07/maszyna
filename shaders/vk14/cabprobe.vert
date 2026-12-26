@@ -8,7 +8,9 @@
 // reach and reversed depth like the one of the scene: the depth is near / d, d the distance along the axis of the face
 #include "common.glsl"
 layout(location = 0) in vec3 v_vert;
+#ifndef COMPACT_VERTEX
 layout(location = 1) in vec3 v_normal;
+#endif
 layout(location = 2) in vec2 v_coord;
 
 layout(location = 0) out vec3 f_normal;
@@ -28,7 +30,14 @@ void main()
 	vec3 position = (effective_modelview() * vec4(v_vert, 1.0)).xyz;
 	int face = int(gl_ViewIndex);
 	gl_Position = vec4(dot(position, face_right[face]), dot(position, face_up[face]), PROBE_NEAR, dot(position, face_forward[face]));
-	f_normal = effective_modelviewnormal() * v_normal;
+#ifdef COMPACT_VERTEX
+	vec3 vertex_normal;
+	vec4 vertex_tangent;
+	compact_frame(vertex_normal, vertex_tangent);
+#else
+	vec3 vertex_normal = v_normal;
+#endif
+	f_normal = effective_modelviewnormal() * vertex_normal;
 	f_coord = v_coord;
 	f_pos = vec4(position, 1.0);
 #ifdef MODEL_DRAWS

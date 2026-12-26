@@ -95,9 +95,9 @@ void setup_drawing(GLuint const Framebuffer, int const Size)
 
 opengl46_local_shadows::~opengl46_local_shadows()
 {
-	gpu_release();
-	gpu_release_lamps();
-	gpu_release_headlights();
+	opengl46_local_shadows::gpu_release();
+	opengl46_local_shadows::gpu_release_lamps();
+	opengl46_local_shadows::gpu_release_headlights();
 	if (m_empty != 0)
 		glDeleteTextures(1, &m_empty);
 	if (m_emptyheadlights != 0)
@@ -148,8 +148,11 @@ void opengl46_local_shadows::init_programs()
 		gl::shader fragment("alphashadowmap.frag");
 		m_alpha_program = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, geometry, fragment});
 	}
-	glProgramUniform1f(*m_program, NEAR_LOCATION, SHADOW_NEAR);
-	glProgramUniform1f(*m_alpha_program, NEAR_LOCATION, SHADOW_NEAR);
+	{
+		gl::shader wirevertex("wireshadowcube.vert");
+		gl::shader fragment("shadowmap.frag");
+		m_wire_program = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{wirevertex, geometry, fragment});
+	}
 	// the variants for the multi draws of the instances drawn from the gpu culling (the scenery parts of the maps of lamps); the
 	// fragment stages read nothing of the model block
 	try
@@ -159,8 +162,6 @@ void opengl46_local_shadows::init_programs()
 		gl::shader alphafragment("alphashadowmap.frag");
 		m_multidraw_program = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{multidrawvertex, geometry, fragment});
 		m_alpha_multidraw_program = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{multidrawvertex, geometry, alphafragment});
-		glProgramUniform1f(*m_multidraw_program, NEAR_LOCATION, SHADOW_NEAR);
-		glProgramUniform1f(*m_alpha_multidraw_program, NEAR_LOCATION, SHADOW_NEAR);
 	}
 	catch (gl::shader_exception const &e)
 	{
@@ -168,27 +169,31 @@ void opengl46_local_shadows::init_programs()
 		m_multidraw_program.reset();
 		m_alpha_multidraw_program.reset();
 	}
+	set_near(SHADOW_NEAR);
 	set_layer(0);
+}
+
+std::array<gl::program *, 5> opengl46_local_shadows::programs() const
+{
+	return {m_program.get(), m_alpha_program.get(), m_wire_program.get(), m_multidraw_program.get(), m_alpha_multidraw_program.get()};
 }
 
 void opengl46_local_shadows::set_near(float const Near) const
 {
-	glProgramUniform1f(*m_program, NEAR_LOCATION, Near);
-	glProgramUniform1f(*m_alpha_program, NEAR_LOCATION, Near);
-	if (m_multidraw_program)
-		glProgramUniform1f(*m_multidraw_program, NEAR_LOCATION, Near);
-	if (m_alpha_multidraw_program)
-		glProgramUniform1f(*m_alpha_multidraw_program, NEAR_LOCATION, Near);
+	for (auto const *program : programs())
+	{
+		if (program != nullptr)
+			glProgramUniform1f(program->Handle(), NEAR_LOCATION, Near);
+	}
 }
 
 void opengl46_local_shadows::set_layer(int const Layer) const
 {
-	glProgramUniform1i(*m_program, LAYER_LOCATION, Layer);
-	glProgramUniform1i(*m_alpha_program, LAYER_LOCATION, Layer);
-	if (m_multidraw_program)
-		glProgramUniform1i(*m_multidraw_program, LAYER_LOCATION, Layer);
-	if (m_alpha_multidraw_program)
-		glProgramUniform1i(*m_alpha_multidraw_program, LAYER_LOCATION, Layer);
+	for (auto const *program : programs())
+	{
+		if (program != nullptr)
+			glProgramUniform1i(program->Handle(), LAYER_LOCATION, Layer);
+	}
 }
 
 bool opengl46_local_shadows::gpu_allocate(int const Count, int const Size)
@@ -264,14 +269,14 @@ void opengl46_local_shadows::bind() const
 
 void opengl46_local_shadows::gpu_begin_cab(std::size_t const Slot)
 {
-	if (Slot == m_cabdraws.front())
+	if (Slot == cab_draws().front())
 		m_timer.begin();
 	set_layer(static_cast<int>(Slot) * 6);
 	// the near plane of the light, which the shading reads the map with (weights())
-	set_near(m_cabslots[Slot].nearplane);
-	setup_drawing(m_framebuffer, m_size);
+	set_near(cab(Slot).nearplane);
+	setup_drawing(m_framebuffer, cab_size());
 	float const farthest{0.f};
-	glClearTexSubImage(m_texture, 0, 0, 0, static_cast<GLint>(Slot) * 6, m_size, m_size, 6, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
+	glClearTexSubImage(m_texture, 0, 0, 0, static_cast<GLint>(Slot) * 6, cab_size(), cab_size(), 6, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
 }
 
 void opengl46_local_shadows::gpu_end_cab()
@@ -279,7 +284,7 @@ void opengl46_local_shadows::gpu_end_cab()
 	glEnable(GL_CULL_FACE);
 	gl::framebuffer::unbind();
 	set_layer(0);
-	if (m_cabdrawing == m_cabdraws.back())
+	if (cab_drawing() == cab_draws().back())
 		m_timer.end();
 }
 
@@ -288,17 +293,17 @@ void opengl46_local_shadows::gpu_begin_lamp(int const Scenerycube, int const Wor
 	if (Vehicles)
 	{
 		// the vehicles go over the scenery
-		glCopyImageSubData(m_lampstexture, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, Scenerycube * 6, m_lampstexture, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, Workingcube * 6, m_lampssize, m_lampssize, 6);
+		glCopyImageSubData(m_lampstexture, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, Scenerycube * 6, m_lampstexture, GL_TEXTURE_CUBE_MAP_ARRAY, 0, 0, 0, Workingcube * 6, lamps_size(), lamps_size(), 6);
 	}
 	else
 	{
 		float const farthest{0.f};
-		glClearTexSubImage(m_lampstexture, 0, 0, 0, Scenerycube * 6, m_lampssize, m_lampssize, 6, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
+		glClearTexSubImage(m_lampstexture, 0, 0, 0, Scenerycube * 6, lamps_size(), lamps_size(), 6, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
 	}
 	set_layer((Vehicles ? Workingcube : Scenerycube) * 6);
 	// the near plane of the lamp, which the shading reads the map with (lamp_weights())
-	set_near(m_lampnear);
-	setup_drawing(m_lampsframebuffer, m_lampssize);
+	set_near(lamp_nearplane());
+	setup_drawing(m_lampsframebuffer, lamps_size());
 }
 
 void opengl46_local_shadows::gpu_end_lamp()
@@ -321,7 +326,7 @@ void opengl46_local_shadows::gpu_begin_headlight(std::size_t const Slot)
 	gl::framebuffer::unbind();
 	glNamedFramebufferTextureLayer(m_headlightsframebuffer, GL_DEPTH_ATTACHMENT, m_headlightstexture, 0, static_cast<GLint>(Slot));
 	glBindFramebuffer(GL_FRAMEBUFFER, m_headlightsframebuffer);
-	glViewport(0, 0, m_headlightssize, m_headlightssize);
+	glViewport(0, 0, headlights_size(), headlights_size());
 	float const farthest{0.f};
 	glClearNamedFramebufferfv(m_headlightsframebuffer, GL_DEPTH, 0, &farthest);
 	glDisable(GL_BLEND);
@@ -349,11 +354,11 @@ void opengl46_local_shadows::gpu_headlights_timer(bool const Begin)
 std::string opengl46_local_shadows::info_times()
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 		text += " lamp shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_lampstimer.result())
+	if (auto const time = m_lampstimer.result(); time.has_value())
 		text += " scenery lamp shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_headlightstimer.result())
+	if (auto const time = m_headlightstimer.result(); time.has_value())
 		text += " headlight shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }

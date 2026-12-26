@@ -13,15 +13,13 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <span>
 #include <string_view>
 
 namespace vk14
 {
 
-namespace
-{
-
-enum call_type : std::uint32_t
+enum class call_type : std::uint32_t
 {
 	call_begin_rendering,
 	call_end_rendering,
@@ -70,9 +68,14 @@ enum call_type : std::uint32_t
 	call_external
 };
 
+namespace
+{
+
+using enum call_type;
+
 struct call_header
 {
-	std::uint32_t type;
+	call_type type;
 	std::uint32_t size; // bytes of the call with its header and its data, a multiple of 8
 };
 static_assert(sizeof(call_header) == 8, "the header of a call of a stream");
@@ -230,7 +233,7 @@ struct query_call
 };
 struct label_call
 {
-	float colour[4];
+	std::array<float, 4> colour;
 	std::size_t name;
 };
 
@@ -274,17 +277,13 @@ void compute_queue_scope(VkPipelineStageFlags2 &Stage, VkAccessFlags2 &Access)
 	Access = (stage != 0 ? (Access & allowed) : VK_ACCESS_2_NONE);
 }
 
-template <typename Barrier_> void compute_queue_barriers(Barrier_ *Barriers, std::uint32_t const Count)
+// Barriers is empty when the stream holds no data of the kind
+template <typename Barrier_> void compute_queue_barriers(std::span<Barrier_> const Barriers)
 {
-	// none of the kind: the stream holds no data for them
-	if (Barriers == nullptr)
+	for (auto &barrier : Barriers)
 	{
-		return;
-	}
-	for (std::uint32_t i = 0; i < Count; ++i)
-	{
-		compute_queue_scope(Barriers[i].srcStageMask, Barriers[i].srcAccessMask);
-		compute_queue_scope(Barriers[i].dstStageMask, Barriers[i].dstAccessMask);
+		compute_queue_scope(barrier.srcStageMask, barrier.srcAccessMask);
+		compute_queue_scope(barrier.dstStageMask, barrier.dstAccessMask);
 	}
 }
 
@@ -314,8 +313,8 @@ void command_stream::clear()
 	m_pieces.clear();
 	m_piecefirst = 0;
 	m_order.clear();
-	m_split = no_call;
-	m_splitchunk = 0;
+	m_split.fill(no_call);
+	m_splitchunk.fill(0);
 }
 
 void command_stream::split()
@@ -325,12 +324,27 @@ void command_stream::split()
 	{
 		clear();
 	}
-	if (m_split != no_call)
+	if (m_split[0] != no_call)
 	{
 		return;
 	}
 	cut();
-	m_split = m_chunks.size() - 1;
+	m_split[0] = m_chunks.size() - 1;
+}
+
+void command_stream::splitAgain()
+{
+	assert((m_rendering == no_call) && (m_queries == 0));
+	if (m_split[0] == no_call)
+	{
+		split();
+	}
+	if (m_split[1] != no_call)
+	{
+		return;
+	}
+	cut();
+	m_split[1] = m_chunks.size() - 1;
 }
 
 void command_stream::splice(command_stream const &Other)
@@ -371,14 +385,7 @@ bool command_stream::empty() const
 	{
 		return false;
 	}
-	for (auto const &piece : m_pieces)
-	{
-		if ((piece.stream != this) && (false == piece.stream->empty()))
-		{
-			return false;
-		}
-	}
-	return true;
+	return std::ranges::none_of(m_pieces, [this](auto const &part) { return (part.stream != this) && (false == part.stream->empty()); });
 }
 
 std::size_t command_stream::calls() const
@@ -412,17 +419,15 @@ void command_stream::leave_state(std::size_t const Piece, merged_state &State) c
 	for (auto const push : pushes)
 	{
 		auto const &info{stream->payload<constants_call>(push).info};
-		State.pushes.erase(std::remove_if(State.pushes.begin(), State.pushes.end(),
-		                                  [&](state_ref const &Other) {
-			                                  auto const &other{Other.stream->payload<constants_call>(Other.call).info};
-			                                  return (other.offset == info.offset) && (other.size == info.size) && (other.stageFlags == info.stageFlags);
-		                                  }),
-		                   State.pushes.end());
-		State.pushes.push_back(state_ref{stream, push, Piece});
+		std::erase_if(State.pushes, [&info](state_ref const &Other) {
+			auto const &other{Other.stream->payload<constants_call>(Other.call).info};
+			return (other.offset == info.offset) && (other.size == info.size) && (other.stageFlags == info.stageFlags);
+		});
+		State.pushes.emplace_back(stream, push, Piece);
 	}
 }
 
-std::size_t command_stream::add(std::uint32_t const Type, std::size_t const Size)
+std::size_t command_stream::add(call_type const Type, std::size_t const Size)
 {
 	if (m_chunks.empty())
 	{
@@ -438,15 +443,15 @@ std::size_t command_stream::add(std::uint32_t const Type, std::size_t const Size
 	return call;
 }
 
-std::size_t command_stream::append(void const *Data, std::size_t const Bytes)
+std::size_t command_stream::append(std::span<std::byte const> const Data)
 {
-	if ((Data == nullptr) || (Bytes == 0))
+	if (Data.empty())
 	{
 		return no_data;
 	}
 	auto const offset{m_data.size()};
-	m_data.resize(offset + ((Bytes + 7) & ~static_cast<std::size_t>(7)));
-	std::memcpy(m_data.data() + offset, Data, Bytes);
+	m_data.resize(offset + ((Data.size() + 7) & ~static_cast<std::size_t>(7)));
+	std::memcpy(m_data.data() + offset, Data.data(), Data.size());
 	return offset;
 }
 
@@ -480,10 +485,56 @@ void command_stream::cut()
 		}
 	}
 	next.state.insert(next.state.end(), m_pushes.begin(), m_pushes.end());
-	std::sort(next.state.begin(), next.state.end());
-	next.state.erase(std::unique(next.state.begin(), next.state.end()), next.state.end());
+	std::ranges::sort(next.state);
+	next.state.erase(std::ranges::unique(next.state).begin(), next.state.end());
 	m_chunks.push_back(std::move(next));
 	m_work = 0;
+}
+
+void command_stream::inheritState(piece &part, merged_state const &state)
+{
+	part.inherited.clear();
+	std::vector<state_ref> refs;
+	for (auto const &slot : state.slots)
+	{
+		if (slot.stream != nullptr)
+		{
+			refs.push_back(slot);
+		}
+	}
+	refs.insert(refs.end(), state.pushes.begin(), state.pushes.end());
+	// in the order they were made: by the part, then by the place in its stream
+	std::ranges::sort(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
+	refs.erase(std::ranges::unique(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.stream == Right.stream) && (Left.call == Right.call); }).begin(), refs.end());
+	for (auto const &ref : refs)
+	{
+		part.inherited.emplace_back(ref.stream, ref.call);
+	}
+}
+
+void command_stream::findSplitChunk(std::size_t const Which)
+{
+	auto const split{m_split[Which]};
+	if (split == no_call)
+	{
+		return;
+	}
+	for (std::size_t index = 0; index < m_pieces.size(); ++index)
+	{
+		if (auto const &piece{m_pieces[index]}; (piece.stream != this) || (split < piece.first) || (split >= piece.end))
+		{
+			continue;
+		}
+		for (std::size_t position = 0; position < m_order.size(); ++position)
+		{
+			if ((m_order[position].first > index) || ((m_order[position].first == index) && (m_order[position].second >= split)))
+			{
+				m_splitchunk[Which] = position;
+				break;
+			}
+		}
+		return;
+	}
 }
 
 void command_stream::finish()
@@ -503,7 +554,10 @@ void command_stream::finish()
 	m_finished = true;
 	if (m_pieces.empty())
 	{
-		m_splitchunk = std::min(m_split, m_chunks.size());
+		for (std::size_t which = 0; which < m_split.size(); ++which)
+		{
+			m_splitchunk[which] = std::min(m_split[which], m_chunks.size());
+		}
 		return;
 	}
 	// the last part of the stream itself
@@ -525,27 +579,10 @@ void command_stream::finish()
 			piece.first = 0;
 			piece.end = piece.stream->m_chunks.size();
 		}
-		piece.inherited.clear();
-		std::vector<state_ref> refs;
-		for (auto const &slot : state.slots)
-		{
-			if (slot.stream != nullptr)
-			{
-				refs.push_back(slot);
-			}
-		}
-		refs.insert(refs.end(), state.pushes.begin(), state.pushes.end());
-		// in the order they were made: by the part, then by the place in its stream
-		std::sort(refs.begin(), refs.end(), [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
-		refs.erase(std::unique(refs.begin(), refs.end(), [](state_ref const &Left, state_ref const &Right) { return (Left.stream == Right.stream) && (Left.call == Right.call); }), refs.end());
-		for (auto const &ref : refs)
-		{
-			piece.inherited.emplace_back(ref.stream, ref.call);
-		}
+		inheritState(piece, state);
 		for (auto chunk = piece.first; chunk < piece.end; ++chunk)
 		{
-			auto const &source{piece.stream->m_chunks[chunk]};
-			if ((source.first == source.end) && (source.resumed == no_call))
+			if (auto const &source{piece.stream->m_chunks[chunk]}; (source.first == source.end) && (source.resumed == no_call))
 			{
 				// nothing in it: no command buffer
 				continue;
@@ -559,27 +596,11 @@ void command_stream::finish()
 		// a frame with nothing in it still has a command buffer
 		m_order.emplace_back(0, m_pieces.front().first);
 	}
-	// the split is in a part of the stream itself: the chunks after it begin the second submit, with the parts after that part
-	m_splitchunk = m_order.size();
-	if (m_split != no_call)
+	// a split is in a part of the stream itself: the chunks after it begin the next submit, with the parts after that part
+	for (std::size_t which = 0; which < m_split.size(); ++which)
 	{
-		for (std::size_t index = 0; index < m_pieces.size(); ++index)
-		{
-			auto const &piece{m_pieces[index]};
-			if ((piece.stream != this) || (m_split < piece.first) || (m_split >= piece.end))
-			{
-				continue;
-			}
-			for (std::size_t position = 0; position < m_order.size(); ++position)
-			{
-				if ((m_order[position].first > index) || ((m_order[position].first == index) && (m_order[position].second >= m_split)))
-				{
-					m_splitchunk = position;
-					break;
-				}
-			}
-			break;
-		}
+		m_splitchunk[which] = m_order.size();
+		findSplitChunk(which);
 	}
 }
 
@@ -629,9 +650,9 @@ void command_stream::pipeline_barrier2(VkDependencyInfo const *Dependency)
 	data.images = images;
 	if (m_compute)
 	{
-		compute_queue_barriers(memory != no_data ? reinterpret_cast<VkMemoryBarrier2 *>(m_data.data() + memory) : nullptr, data.memory_count);
-		compute_queue_barriers(buffers != no_data ? reinterpret_cast<VkBufferMemoryBarrier2 *>(m_data.data() + buffers) : nullptr, data.buffer_count);
-		compute_queue_barriers(images != no_data ? reinterpret_cast<VkImageMemoryBarrier2 *>(m_data.data() + images) : nullptr, data.image_count);
+		compute_queue_barriers(memory != no_data ? std::span{reinterpret_cast<VkMemoryBarrier2 *>(m_data.data() + memory), data.memory_count} : std::span<VkMemoryBarrier2>{});
+		compute_queue_barriers(buffers != no_data ? std::span{reinterpret_cast<VkBufferMemoryBarrier2 *>(m_data.data() + buffers), data.buffer_count} : std::span<VkBufferMemoryBarrier2>{});
+		compute_queue_barriers(images != no_data ? std::span{reinterpret_cast<VkImageMemoryBarrier2 *>(m_data.data() + images), data.image_count} : std::span<VkImageMemoryBarrier2>{});
 	}
 	close(call);
 }
@@ -703,12 +724,10 @@ void command_stream::push_constants2(VkPushConstantsInfo const *Info)
 	close(call);
 	// a push of a part of the constants leaves the rest as the pushes before it made them: the last push of each range and stages
 	// is kept, the pushes are made again in their order
-	m_pushes.erase(std::remove_if(m_pushes.begin(), m_pushes.end(),
-	                              [&](std::size_t const Push) {
-		                              auto const &info{payload<constants_call>(Push).info};
-		                              return (info.offset == Info->offset) && (info.size == Info->size) && (info.stageFlags == Info->stageFlags);
-	                              }),
-	               m_pushes.end());
+	std::erase_if(m_pushes, [this, Info](std::size_t const Push) {
+		auto const &info{payload<constants_call>(Push).info};
+		return (info.offset == Info->offset) && (info.size == Info->size) && (info.stageFlags == Info->stageFlags);
+	});
 	m_pushes.push_back(call);
 }
 
@@ -825,11 +844,11 @@ void command_stream::fill_buffer(VkBuffer const Buffer, VkDeviceSize const Offse
 	work();
 }
 
-void command_stream::update_buffer(VkBuffer const Buffer, VkDeviceSize const Offset, VkDeviceSize const Size, void const *Data)
+void command_stream::update_buffer(VkBuffer const Buffer, VkDeviceSize const Offset, std::span<std::byte const> const Data)
 {
 	auto const call{add(call_update_buffer, sizeof(update_call))};
-	auto const data{append(Data, static_cast<std::size_t>(Size))};
-	payload<update_call>(call) = update_call{Buffer, Offset, Size, data};
+	auto const data{append(Data)};
+	payload<update_call>(call) = update_call{Buffer, Offset, Data.size(), data};
 	close(call);
 	work();
 }
@@ -969,7 +988,7 @@ void command_stream::begin_debug_utils_label(VkDebugUtilsLabelEXT const *Label)
 	auto const call{add(call_begin_label, sizeof(label_call))};
 	auto const name{append(Label->pLabelName, (Label->pLabelName != nullptr) ? std::string_view(Label->pLabelName).size() + 1 : 0)};
 	auto &data{payload<label_call>(call)};
-	std::copy(std::begin(Label->color), std::end(Label->color), data.colour);
+	std::ranges::copy(Label->color, data.colour.begin());
 	data.name = name;
 	close(call);
 }
@@ -1025,40 +1044,79 @@ void command_stream::external(external_function const Function, void *const Data
 
 // the replay
 
+void command_stream::executeBeginRendering(std::size_t const Call, VkCommandBuffer const Buffer, VkRenderingFlags const Flags) const
+{
+	auto const &data{payload<rendering_call>(Call)};
+	auto info{data.info};
+	info.flags |= Flags;
+	info.pColorAttachments = (data.colours != no_data ? at<VkRenderingAttachmentInfo>(data.colours) : nullptr);
+	info.pDepthAttachment = (data.depth != no_data ? at<VkRenderingAttachmentInfo>(data.depth) : nullptr);
+	info.pStencilAttachment = (data.stencil != no_data ? at<VkRenderingAttachmentInfo>(data.stencil) : nullptr);
+	vkCmdBeginRendering(Buffer, &info);
+}
+
+void command_stream::executeBarrier(std::size_t const Call, VkCommandBuffer const Buffer) const
+{
+	auto const &data{payload<barrier_call>(Call)};
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.dependencyFlags = data.flags;
+	dependency.memoryBarrierCount = data.memory_count;
+	dependency.pMemoryBarriers = (data.memory != no_data ? at<VkMemoryBarrier2>(data.memory) : nullptr);
+	dependency.bufferMemoryBarrierCount = data.buffer_count;
+	dependency.pBufferMemoryBarriers = (data.buffers != no_data ? at<VkBufferMemoryBarrier2>(data.buffers) : nullptr);
+	dependency.imageMemoryBarrierCount = data.image_count;
+	dependency.pImageMemoryBarriers = (data.images != no_data ? at<VkImageMemoryBarrier2>(data.images) : nullptr);
+	vkCmdPipelineBarrier2(Buffer, &dependency);
+}
+
+void command_stream::executeBeginLabel(std::size_t const Call, VkCommandBuffer const Buffer) const
+{
+	if (vkCmdBeginDebugUtilsLabelEXT != nullptr)
+	{
+		auto const &data{payload<label_call>(Call)};
+		VkDebugUtilsLabelEXT label{};
+		label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+		label.pLabelName = (data.name != no_data ? at<char>(data.name) : "");
+		std::ranges::copy(data.colour, label.color);
+		vkCmdBeginDebugUtilsLabelEXT(Buffer, &label);
+	}
+}
+
+void command_stream::executeBuild(std::size_t const Call, VkCommandBuffer const Buffer) const
+{
+	auto const &data{payload<build_call>(Call)};
+	std::vector<VkAccelerationStructureBuildGeometryInfoKHR> infos(at<VkAccelerationStructureBuildGeometryInfoKHR>(data.infos), at<VkAccelerationStructureBuildGeometryInfoKHR>(data.infos) + data.count);
+	std::vector<VkAccelerationStructureBuildRangeInfoKHR const *> ranges(data.count);
+	auto const *geometries{data.geometries != no_data ? at<VkAccelerationStructureGeometryKHR>(data.geometries) : nullptr};
+	auto const *range{data.ranges != no_data ? at<VkAccelerationStructureBuildRangeInfoKHR>(data.ranges) : nullptr};
+	for (std::uint32_t i = 0; i < data.count; ++i)
+	{
+		infos[i].pGeometries = geometries;
+		ranges[i] = range;
+		if (geometries != nullptr)
+		{
+			geometries += infos[i].geometryCount;
+			range += infos[i].geometryCount;
+		}
+	}
+	vkCmdBuildAccelerationStructuresKHR(Buffer, data.count, infos.data(), ranges.data());
+}
+
 void command_stream::execute(std::size_t const Call, VkCommandBuffer const Buffer, VkRenderingFlags const Flags) const
 {
 	auto const &header{*reinterpret_cast<call_header const *>(m_data.data() + Call)};
 	switch (header.type)
 	{
 	case call_begin_rendering:
-	{
-		auto const &data{payload<rendering_call>(Call)};
-		auto info{data.info};
-		info.flags |= Flags;
-		info.pColorAttachments = (data.colours != no_data ? at<VkRenderingAttachmentInfo>(data.colours) : nullptr);
-		info.pDepthAttachment = (data.depth != no_data ? at<VkRenderingAttachmentInfo>(data.depth) : nullptr);
-		info.pStencilAttachment = (data.stencil != no_data ? at<VkRenderingAttachmentInfo>(data.stencil) : nullptr);
-		vkCmdBeginRendering(Buffer, &info);
+		executeBeginRendering(Call, Buffer, Flags);
 		break;
-	}
 	case call_end_rendering:
 		vkCmdEndRendering(Buffer);
 		break;
 	case call_pipeline_barrier:
-	{
-		auto const &data{payload<barrier_call>(Call)};
-		VkDependencyInfo dependency{};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.dependencyFlags = data.flags;
-		dependency.memoryBarrierCount = data.memory_count;
-		dependency.pMemoryBarriers = (data.memory != no_data ? at<VkMemoryBarrier2>(data.memory) : nullptr);
-		dependency.bufferMemoryBarrierCount = data.buffer_count;
-		dependency.pBufferMemoryBarriers = (data.buffers != no_data ? at<VkBufferMemoryBarrier2>(data.buffers) : nullptr);
-		dependency.imageMemoryBarrierCount = data.image_count;
-		dependency.pImageMemoryBarriers = (data.images != no_data ? at<VkImageMemoryBarrier2>(data.images) : nullptr);
-		vkCmdPipelineBarrier2(Buffer, &dependency);
+		executeBarrier(Call, Buffer);
 		break;
-	}
 	case call_bind_pipeline:
 	{
 		auto const &data{payload<pipeline_call>(Call)};
@@ -1272,18 +1330,8 @@ void command_stream::execute(std::size_t const Call, VkCommandBuffer const Buffe
 		break;
 	}
 	case call_begin_label:
-	{
-		if (vkCmdBeginDebugUtilsLabelEXT != nullptr)
-		{
-			auto const &data{payload<label_call>(Call)};
-			VkDebugUtilsLabelEXT label{};
-			label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
-			label.pLabelName = (data.name != no_data ? at<char>(data.name) : "");
-			std::copy(std::begin(data.colour), std::end(data.colour), label.color);
-			vkCmdBeginDebugUtilsLabelEXT(Buffer, &label);
-		}
+		executeBeginLabel(Call, Buffer);
 		break;
-	}
 	case call_end_label:
 		if (vkCmdEndDebugUtilsLabelEXT != nullptr)
 		{
@@ -1291,25 +1339,8 @@ void command_stream::execute(std::size_t const Call, VkCommandBuffer const Buffe
 		}
 		break;
 	case call_build_acceleration_structures:
-	{
-		auto const &data{payload<build_call>(Call)};
-		std::vector<VkAccelerationStructureBuildGeometryInfoKHR> infos(at<VkAccelerationStructureBuildGeometryInfoKHR>(data.infos), at<VkAccelerationStructureBuildGeometryInfoKHR>(data.infos) + data.count);
-		std::vector<VkAccelerationStructureBuildRangeInfoKHR const *> ranges(data.count);
-		auto const *geometries{data.geometries != no_data ? at<VkAccelerationStructureGeometryKHR>(data.geometries) : nullptr};
-		auto const *range{data.ranges != no_data ? at<VkAccelerationStructureBuildRangeInfoKHR>(data.ranges) : nullptr};
-		for (std::uint32_t i = 0; i < data.count; ++i)
-		{
-			infos[i].pGeometries = geometries;
-			ranges[i] = range;
-			if (geometries != nullptr)
-			{
-				geometries += infos[i].geometryCount;
-				range += infos[i].geometryCount;
-			}
-		}
-		vkCmdBuildAccelerationStructuresKHR(Buffer, data.count, infos.data(), ranges.data());
+		executeBuild(Call, Buffer);
 		break;
-	}
 	case call_set_checkpoint:
 		if (vkCmdSetCheckpointNV != nullptr)
 		{
@@ -1406,6 +1437,24 @@ void command_stream::replay_calls(std::size_t const First, std::size_t const End
 		execute(call, Buffer);
 		call += header.size;
 	}
+}
+
+void ClearUpscalerOutput(VkCommandBuffer const Buffer, VkImage const Output)
+{
+	VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
+	VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+	vkCmdClearColorImage(Buffer, Output, VK_IMAGE_LAYOUT_GENERAL, &black, 1, &range);
+	VkMemoryBarrier2 barrier{};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+	barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	barrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &barrier;
+	vkCmdPipelineBarrier2(Buffer, &dependency);
 }
 
 } // namespace vk14

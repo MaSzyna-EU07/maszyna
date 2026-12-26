@@ -1,0 +1,25 @@
+30 s: 1 waiting,  +street0:1 -none
+  made ready:1: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for ready:1, [star]
+  ready:1 put on street0:1
+  ready:1 taken off street0:1
+  made ready:2: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for ready:2, [star]
+  ready:2 put on street0:1
+  ready:2 taken off street0:1
+  ready:1 placed on street0:1 at 61.99999
+  ready:1 put on street0:1
+  driver of ready:1 told Timetable: 50 0
+30 s: 0 waiting,  +street0:1 -none
+  error: Bad road point: spawn "empty" has no vehicles to put on the road
+30 s: 0 waiting,  +street0:1 -none
+  error: Bad road point: spawn "nowhere" isn't on a lane of a road, there's nowhere to put its vehicles
+30 s: 1 waiting,  +street0:1 -none
+30 s: 0 waiting,  +street0:1 -none
+30 s: 0 waiting,  +street0:1 -none
+30 s: 1 waiting,  +street0:1 -none
+30 s: 0 waiting,  +street0:1 -none
+30 s: 0 waiting,  +street0:1 -none
+30 s: 1 waiting,  +none -none

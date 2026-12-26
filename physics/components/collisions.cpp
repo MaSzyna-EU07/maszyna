@@ -33,7 +33,6 @@ http://mozilla.org/MPL/2.0/.
 
 double ComputeCollision(double &v1, double &v2, double m1, double m2, double beta, bool vc)
 { // oblicza zmiane predkosci i przyrost pedu wskutek kolizji
-	assert(beta < 1.0);
 
 	if (v1 < v2 && vc == true)
 		return 0;
@@ -46,10 +45,12 @@ double ComputeCollision(double &v1, double &v2, double m1, double m2, double bet
 		// centre of mass only, the pair keeps its momentum. scaling the velocities themselves braked the vehicles
 		// down with every step their couplers spent stretched or pressed in all the way (eu07/maszyna#553)
 		auto const centre{(m1 * v1 + m2 * v2) / sum};
-		auto const restitution{std::sqrt(1.0 - beta)};
+		// beta comes from the .fiz: one past 1 takes all of the bounce, rather than the root of a negative number (NaN)
+		auto const loss{std::min(beta, 1.0)};
+		auto const restitution{std::sqrt(1.0 - loss)};
 		v1 = std::lerp(centre, w1, restitution);
 		v2 = std::lerp(centre, w2, restitution);
-		return m1 * (w2 - w1) * (1 - beta);
+		return m1 * (w2 - w1) * (1 - loss);
 	}
 }
 namespace
@@ -58,7 +59,7 @@ namespace
 // a derailed vehicle tears its brake hoses: the brake pipe vents and the rest of the train brakes in emergency
 void tear_brake_hoses(physics::Vehicle &Vehicle)
 {
-	if (std::any_of(std::begin(Vehicle.Couplers), std::end(Vehicle.Couplers), [](auto const &Coupler) { return Coupler.CouplingFlag.HasAll(Coupling::brakeHose); }))
+	if (std::ranges::any_of(Vehicle.Couplers, [](auto const &Coupler) { return Coupler.CouplingFlag.HasAll(Coupling::brakeHose); }))
 	{
 		Vehicle.brakes.alarmChain = true;
 	}
@@ -77,15 +78,16 @@ derailment::reason reason_of(DerailReason const Reason)
 {
 	switch (Reason)
 	{
-	case END_OF_TRACK: return derailment::reason::end_of_track;
-	case TOO_HIGH_SPEED: return derailment::reason::overspeed;
-	case GAUGE_MISMATCH: return derailment::reason::track_gauge;
-	case WRONG_TRACK_TYPE: return derailment::reason::track_type;
-	case COLLISION: return derailment::reason::collision;
-	case TRAILED_SWITCH: return derailment::reason::trailed_switch;
-	case COLLISION_OVERRIDE: return derailment::reason::overriding;
-	case COLLISION_PUSHED_OFF: return derailment::reason::pushed_off;
-	default: return derailment::reason::other;
+	using enum derailment::reason;
+	case END_OF_TRACK: return end_of_track;
+	case TOO_HIGH_SPEED: return overspeed;
+	case GAUGE_MISMATCH: return track_gauge;
+	case WRONG_TRACK_TYPE: return track_type;
+	case COLLISION: return collision;
+	case TRAILED_SWITCH: return trailed_switch;
+	case COLLISION_OVERRIDE: return overriding;
+	case COLLISION_PUSHED_OFF: return pushed_off;
+	default: return other;
 	}
 }
 
@@ -118,6 +120,60 @@ void log_derailment(std::string const &Name, DerailReason const Reason)
 
 } // namespace
 
+namespace
+{
+
+// the force of a hit by the legacy rule, and the models it is taken in
+struct LegacyHit
+{
+	double force; // [N]
+	bool physical; // the physical model of the couplers
+	bool roads; // two road vehicles on a lane, physics.collisions.road
+};
+
+// the damage of a hit by the legacy rule: the coupler smashed by chance, the vehicles derailed by the difference of their
+// velocities weighed by their masses, or the road vehicles made wrecks
+void legacyHitDamage(physics::Vehicle &Vehicle, VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd, LegacyHit const &Hit)
+{
+	auto const &thiscoupler{Vehicle.Couplers[End]};
+	// the physical model breaks the coupling and crushes the buffers by the force of the hit (coupler_stop_hit())
+	if (false == Hit.physical && -thiscoupler.Dist >= thiscoupler.DmaxB && FuzzyLogic(std::abs(Hit.force), 5.0 * (thiscoupler.FmaxC + 1.0), p_coupldmg))
+	{
+		// small chance to smash the coupler if it's hit with excessive force
+		Vehicle.damage_coupler(End);
+	}
+
+	// HACK: limit excessive speed derailment checks to vehicles which aren't part of the same consist
+	auto const outsideconsist{thiscoupler.CouplingFlag == Coupling::none || true == Other.DamageFlag.HasAll(VehicleDamage::derailed)};
+	auto const velocitydifference{outsideconsist ? Vehicle.CollisionVelocity(End, Other, OtherEnd) : 0.0};
+
+	if (velocitydifference > physics::Vehicle::SafeCollisionVelocity)
+	{
+		// HACK: crude estimation for potential derail, will take place with velocity difference > 15 km/h adjusted for vehicle mass ratio
+		if (false == Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) || false == Other.DamageFlag.HasAll(VehicleDamage::derailed))
+		{
+			WriteLog("Bad driving: " + Vehicle.Name + " and " + Other.Name + " collided with velocity " + to_string(velocitydifference, 0) + " km/h");
+		}
+		if (Hit.roads)
+		{
+			auto const why{std::format("{} and {} on a lane at {:.0f} km/h", Vehicle.Name, Other.Name, velocitydifference)};
+			Vehicle.WreckOnRoad(why);
+			Other.WreckOnRoad(why);
+		}
+
+		if (false == Hit.roads && velocitydifference > physics::Vehicle::SafeCollisionVelocity * (Vehicle.TotalMass() / Other.TotalMass()))
+		{
+			Vehicle.Derail(COLLISION);
+		}
+		if (false == Hit.roads && velocitydifference > physics::Vehicle::SafeCollisionVelocity * (Other.TotalMass() / Vehicle.TotalMass()))
+		{
+			Other.Derail(COLLISION);
+		}
+	}
+}
+
+} // namespace
+
 // *************************************************************************************************
 // Q: 20160716
 // Wykrywanie kolizji
@@ -139,6 +195,10 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	// the legacy one, and so do the collisions of the road vehicles (the traffic of a scenery), with the legacy rule
 	auto const rails{TestFlag(CategoryFlag, 1) && TestFlag(othervehicle->CategoryFlag, 1)};
 	auto const crushing{Global.collisions == global_settings::collision_model::physical && rails};
+	// physics.collisions.road: two road vehicles on a lane, one running into the other: a bump keeps the legacy exchange of the
+	// momentum, a hit past the safe speed (the wreck speed of vehicle/roadcontact.h, 15 km/h too) makes wrecks of both
+	auto const roads{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad && false == TestFlag(CategoryFlag, 1) &&
+	                 false == TestFlag(othervehicle->CategoryFlag, 1)};
 	if (crushing && (thiscoupler.hit_handled || crush_hit(End, dt)))
 	{
 		return;
@@ -186,34 +246,7 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	// the new model crushes the ends and derails the vehicles by the crush, see crush_hit()
 	if (Global.crash_damage && false == crushing)
 	{
-		// the physical model breaks the coupling and crushes the buffers by the force of the hit (coupler_stop_hit())
-		if (false == physical && -thiscoupler.Dist >= thiscoupler.DmaxB && FuzzyLogic(std::abs(CCF), 5.0 * (thiscoupler.FmaxC + 1.0), p_coupldmg))
-		{
-			// small chance to smash the coupler if it's hit with excessive force
-			damage_coupler(End);
-		}
-
-		// HACK: limit excessive speed derailment checks to vehicles which aren't part of the same consist
-		auto const outsideconsist{thiscoupler.CouplingFlag == Coupling::none || true == othervehicle->DamageFlag.HasAll(VehicleDamage::derailed)};
-		auto const velocitydifference{outsideconsist ? CollisionVelocity(End, *othervehicle, otherend) : 0.0};
-
-		if (velocitydifference > SafeCollisionVelocity)
-		{
-			// HACK: crude estimation for potential derail, will take place with velocity difference > 15 km/h adjusted for vehicle mass ratio
-			if (false == DamageFlag.HasAll(VehicleDamage::derailed) || false == othervehicle->DamageFlag.HasAll(VehicleDamage::derailed))
-			{
-				WriteLog("Bad driving: " + Name + " and " + othervehicle->Name + " collided with velocity " + to_string(velocitydifference, 0) + " km/h");
-			}
-
-			if (velocitydifference > SafeCollisionVelocity * (totalMass / othervehicle->totalMass))
-			{
-				Derail(COLLISION);
-			}
-			if (velocitydifference > SafeCollisionVelocity * (othervehicle->totalMass / totalMass))
-			{
-				othervehicle->Derail(COLLISION);
-			}
-		}
+		legacyHitDamage(*this, End, *othervehicle, otherend, {CCF, physical, roads});
 	}
 
 	// adjust velocity and acceleration of affected vehicles. the physical model changes the velocities alone: the
@@ -289,7 +322,7 @@ collision::vehicle_kind physics::Vehicle::collision_kind() const
 {
 	auto const powered{EngineType != TEngineType::None && EngineType != TEngineType::Dumb};
 	auto const unit{is_multiple_unit()};
-	auto const passengers{std::any_of(LoadAttributes.begin(), LoadAttributes.end(), [](auto const &Load) { return ToLower(Load.name).starts_with("passenger"); })};
+	auto const passengers{std::ranges::any_of(LoadAttributes, [](auto const &Load) { return ToLower(Load.name).starts_with("passenger"); })};
 	// a coach heats its compartments; the crash zone is a matter of each end (crush_of())
 	return collision::kind_of(powered, unit || passengers || (false == powered && trainHeating.config.power > 0.0), false);
 }
@@ -325,6 +358,8 @@ void physics::Vehicle::derail_in_collision(DerailReason const Reason, std::strin
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
@@ -361,6 +396,8 @@ void physics::Vehicle::derail_at_switch(int const Side, derailment::reason const
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
@@ -378,18 +415,37 @@ char const *end_name(VehicleEnd const End)
 
 char const *kind_name(collision::vehicle_kind const Kind)
 {
+	using enum collision::vehicle_kind;
 	switch (Kind)
 	{
-	case collision::vehicle_kind::locomotive:
+	case locomotive:
 		return "locomotive";
-	case collision::vehicle_kind::coach:
+	case coach:
 		return "coach";
-	case collision::vehicle_kind::crash_zone:
+	case crash_zone:
 		return "crash zone";
-	case collision::vehicle_kind::wagon:
+	case wagon:
 	default:
 		return "wagon";
 	}
+}
+
+// what the ends riding up would lead to, for the log of the collision monitor
+std::string climb_outcome(collision::override_result const &Climbed, std::string const &Name, std::string const &Othername)
+{
+	if (Climbed.first && Climbed.second)
+	{
+		return "both would leave the rails";
+	}
+	if (Climbed.first)
+	{
+		return std::format("{} would ride up onto {}", Name, Othername);
+	}
+	if (Climbed.second)
+	{
+		return std::format("{} would ride up onto {}", Othername, Name);
+	}
+	return "both would stay on the rails";
 }
 
 } // namespace
@@ -411,7 +467,318 @@ void record_hit(TCoupling &Coupler, double const Force, double const Duration)
 	Coupler.hit_duration = std::max(Coupler.hit_duration, Duration);
 }
 
+// how far the ends of the pair go into each other at the stop of their buffers, the crush of both ends with it [m]
+double buffer_stop_of(TCoupling const &First, TCoupling const &Second)
+{
+	return std::max(First.DmaxB + Second.DmaxB, First.physics.buffers.travel + Second.physics.buffers.travel) + First.crush + Second.crush;
+}
+
 } // namespace
+
+void physics::Vehicle::note_meeting(VehicleEnd const End, double const dt)
+{
+	auto &thiscoupler{Couplers[End]};
+	auto *othervehicle{Neighbours[End].vehicle->physics};
+	auto &othercoupler{othervehicle->Couplers[Neighbours[End].FacingEnd()]};
+	if (auto const closing{std::max(0.0, thiscoupler.closing)}; -Neighbours[End].distance > buffer_stop_of(thiscoupler, othercoupler) + collision::inside_margin + closing * dt)
+	{
+		return;
+	}
+	thiscoupler.met = othervehicle;
+	othercoupler.met = this;
+}
+
+// a hit of the ends of two vehicles on the stop of their buffers, as crush_hit() goes through it in the step: the pair, what
+// is worked out of it, and what it does to both vehicles
+struct physics::Vehicle::CrushHit
+{
+	Vehicle &vehicle;
+	Vehicle &other;
+	VehicleEnd end;
+	VehicleEnd otherEnd;
+	TCoupling &coupler;
+	TCoupling &otherCoupler;
+	double closing; // the pair closes in at [m/s]
+	// the vehicles which stay where they are, whatever hits them
+	bool wall{false};
+	bool otherWall{false};
+	// what solve() works out
+	collision::crush_curve curve{};
+	collision::crush_curve otherCurve{};
+	double reduced{0.0}; // the reduced mass of the pair [kg]
+	double capacity{0.0}; // of the buffers of both ends [J]
+	double hitVelocity{0.0}; // [m/s]
+	collision::hit_input input{};
+	collision::hit_result hit{};
+
+	bool putDownInside(double dt);
+	void findWalls();
+	void solve(bool physical, double dt);
+	collision::override_input climbing(double crush, double otherCrush) const;
+	void tellMonitored();
+	void takeElastic(double dt);
+	void pushApart();
+	std::string describe() const;
+	void logCrushed(Vehicle const &crushedVehicle, VehicleEnd crushedEnd, double before, double after) const;
+	void crushEnds();
+	void tearCouplers();
+	std::string describeClimb(collision::override_input const &climb, Vehicle const &climber, Vehicle const &climbed) const;
+	void climbOver();
+	void tearBodyOff(Vehicle &tornVehicle, VehicleEnd tornEnd) const;
+};
+
+// put down by the scenery inside each other: pressed past the stop of the buffers and the crush of the ends by more
+// than a hit takes them in a step. the legacy collision pushes them apart; their springs, the stops at both ends
+// and the neighbours found at either end there make up any closing velocity, not a hit
+// ends that crushed in the last second are in a hit, not put down: in the game the distance to the neighbour lags the
+// movement by the steps of a frame, and at 100 km/h and more it ran past this check right after the override
+// (Szczekociny on td.scn: the EP09 stopped crushing at 0.37 m and the coaches behind it climbed one another). the
+// crush left from an earlier hit doesn't count: a vehicle put down against a crushed end later is inside it. nor is
+// a pair that met from outside put down, however far in it went after (note_meeting()): Szczekociny again, a knock
+// of TLK coach 2 on coach 1 off the rails, left to the legacy collision, took them 0.5 m in in a frame, a second after
+// their last crush. both ends keep it: a repair rebuilds the ends of the repaired vehicle alone, and a pair which one of
+// them forgot is put down inside each other again, whichever of the two looks at it first
+bool physics::Vehicle::CrushHit::putDownInside(double const dt)
+{
+	auto const stop{buffer_stop_of(coupler, otherCoupler)};
+	auto const overlap{-static_cast<double>(vehicle.Neighbours[end].distance)};
+	auto const inhit{coupler.since_crush < collision::hit_window || otherCoupler.since_crush < collision::hit_window};
+	if (auto const met{coupler.met == &other && otherCoupler.met == &vehicle}; inhit || met || false == (overlap > stop + collision::inside_margin + closing * dt))
+	{
+		return false;
+	}
+	// nor is what their springs took in pressed past the stop and back a hit, for as long as the buffers touch
+	coupler.contact.inside();
+	otherCoupler.contact.inside();
+	if (false == coupler.inside_reported)
+	{
+		coupler.inside_reported = true;
+		otherCoupler.inside_reported = true;
+		WriteLog(std::format("Bad scenery: {} and {} are inside each other, their buffers pressed {:.2f} m past their stop, no crush", vehicle.Name, other.Name, overlap - stop));
+	}
+	return true;
+}
+
+// a vehicle derailed the legacy way (the end of the track, say) stays where it is, whatever hits it from outside its
+// train. the vehicles coupled to it push it on, as the train behind a derailed vehicle does: a wall to them, it
+// stopped the whole train at once, and the vehicles behind it crushed by the energy of the train
+void physics::Vehicle::CrushHit::findWalls()
+{
+	auto const coupled{coupler.CouplingFlag != Coupling::none};
+	wall = false == coupled && vehicle.DamageFlag.HasAll(VehicleDamage::derailed) && vehicle.derailOutcome == derailment::outcome::none;
+	otherWall = false == coupled && other.DamageFlag.HasAll(VehicleDamage::derailed) && other.derailOutcome == derailment::outcome::none;
+}
+
+// what the hit comes to over the step, nothing changed by it yet. physical: by the physical model of the couplers
+void physics::Vehicle::CrushHit::solve(bool const physical, double const dt)
+{
+	constexpr double immovable{1e12};
+	auto const mass{wall ? immovable : vehicle.totalMass};
+	auto const othermass{otherWall ? immovable : other.totalMass};
+	auto const loss{physical ? coupler_physics::solid_hit_loss(coupler.physics, otherCoupler.physics) : (coupler.beta + otherCoupler.beta) / 2.0};
+
+	curve = vehicle.crush_curve_at(end);
+	otherCurve = other.crush_curve_at(otherEnd);
+	input.velocity = closing;
+	input.mass1 = mass;
+	input.mass2 = othermass;
+	input.restitution = std::sqrt(std::max(0.0, 1.0 - loss));
+	input.stiffness = steel_stiffness(coupler, otherCoupler);
+	input.springs = compression_at(coupler, end);
+	// the monitor takes the whole hit at once, over a second, longer than the crush of any hit lasts
+	input.dt = Global.collisions == global_settings::collision_model::monitor ? 1.0 : dt;
+	input.start_velocity = coupler.closing;
+	// the crush takes only what the hit brings past what the buffers of EN 15551 of both ends take in. an automatic
+	// coupler (or its adapter) has no buffers at the side: its draft gear takes in what its springs of the .fiz do
+	reduced = mass * othermass / (mass + othermass);
+	auto const central{coupler.type() == TCouplerType::Automatic || otherCoupler.type() == TCouplerType::Automatic || coupler.has_adapter() || otherCoupler.has_adapter()};
+	capacity = central ? 0.0 : collision::buffer_capacity(coupler.collision, vehicle.collision_kind()) + collision::buffer_capacity(otherCoupler.collision, other.collision_kind());
+	hitVelocity = std::max(closing, coupler.closing);
+	input.budget = coupler.contact.budget(reduced, hitVelocity, capacity);
+	hit = collision::hit({curve, coupler.crush}, {otherCurve, otherCoupler.crush}, input);
+}
+
+// the override, by the crush of both ends
+collision::override_input physics::Vehicle::CrushHit::climbing(double const crush, double const otherCrush) const
+{
+	collision::override_input climb;
+	climb.crush1 = crush;
+	climb.crush2 = otherCrush;
+	climb.mass1 = vehicle.totalMass - vehicle.mred;
+	climb.mass2 = other.totalMass - other.mred;
+	climb.height1 = vehicle.buffer_height_at(end);
+	climb.height2 = other.buffer_height_at(otherEnd);
+	// off the rails it sits lower, unless it got off them climbing onto another vehicle: then this end of it is up
+	// there or still on its bogie on the rails
+	climb.derailed1 = vehicle.DamageFlag.HasAll(VehicleDamage::derailed) && vehicle.collisionDerail != COLLISION_OVERRIDE;
+	climb.derailed2 = other.DamageFlag.HasAll(VehicleDamage::derailed) && other.collisionDerail != COLLISION_OVERRIDE;
+	climb.anticlimber1 = collision::anticlimber_of(coupler.collision, vehicle.collision_kind());
+	climb.anticlimber2 = collision::anticlimber_of(otherCoupler.collision, other.collision_kind());
+	climb.zone1 = curve.densify;
+	climb.zone2 = otherCurve.densify;
+	return climb;
+}
+
+// physics.collisions monitor: the log tells what the crush would be, once for a hit
+void physics::Vehicle::CrushHit::tellMonitored()
+{
+	if (false == hit.crushing || coupler.crush_monitored)
+	{
+		return;
+	}
+	coupler.crush_monitored = true;
+	otherCoupler.crush_monitored = true;
+	++vehicle.crushreportsValue;
+	auto const crush1{coupler.crush + hit.crush1};
+	auto const crush2{otherCoupler.crush + hit.crush2};
+	auto const climbed{collision::override_of(climbing(crush1, crush2))};
+	auto const torn{std::max(crush1, crush2) >= collision::draw_gear_crush};
+	auto const outcome{climb_outcome(climbed, vehicle.Name, other.Name)};
+	WriteLog(std::format("collision monitor: {} and {} collided at {:.0f} km/h: the {} end of {} ({:.1f} t {}) would crush by {:.2f} m, the {} end of {} ({:.1f} t {}) by {:.2f} m, "
+	                     "at {:.0f} kN; draw gear {}; {}",
+	                     vehicle.Name, other.Name, closing * 3.6, end_name(end), vehicle.Name, vehicle.totalMass / 1000.0, kind_name(vehicle.collision_kind()), crush1, end_name(otherEnd), other.Name,
+	                     other.totalMass / 1000.0, kind_name(other.collision_kind()), crush2, hit.force / 1000.0, torn ? "torn off" : "holds", outcome));
+}
+
+// the steel takes it, the legacy collision follows; its peak, under the force an end gives at, for the push off the track
+void physics::Vehicle::CrushHit::takeElastic(double const dt)
+{
+	auto const weaker{std::min(curve.force(coupler.crush), otherCurve.force(otherCoupler.crush))};
+	auto const peak{std::min(input.springs + coupler_physics::impact_force(closing, input.stiffness, input.mass1, input.mass2), weaker)};
+	auto const duration{std::min(dt, (1.0 + input.restitution) * std::sqrt(reduced / input.stiffness))};
+	record_hit(coupler, peak, duration);
+	record_hit(otherCoupler, peak, duration);
+}
+
+void physics::Vehicle::CrushHit::pushApart()
+{
+	// the other vehicle doesn't take it again in this step
+	coupler.hit_handled = true;
+	otherCoupler.hit_handled = true;
+	// the pair is in its hit, for the check of the vehicles put down inside each other
+	coupler.since_crush = 0.0;
+	otherCoupler.since_crush = 0.0;
+
+	// the hit at the force the weaker end gives at pushes the vehicles apart: the velocities alone change, along this
+	// vehicle's axis as in CollisionDetect()
+	auto const otherdirection{DirPatch(end, otherEnd)};
+	auto const apart{end == VehicleEnd::front ? -1.0 : 1.0};
+	if (false == wall)
+	{
+		vehicle.travelSpeed += apart * hit.impulse / input.mass1;
+	}
+	if (false == otherWall)
+	{
+		other.travelSpeed -= apart * hit.impulse / input.mass2 * otherdirection;
+	}
+	record_hit(coupler, hit.force, hit.duration);
+	record_hit(otherCoupler, hit.force, hit.duration);
+
+	// the energy the crush took, for both vehicles' count of the contact
+	coupler.contact.crushed(hit.work);
+	otherCoupler.contact.crushed(hit.work);
+}
+
+// what the log tells of the pair, for the analysis of a crush
+std::string physics::Vehicle::CrushHit::describe() const
+{
+	auto const kinetic{0.5 * reduced * hitVelocity * hitVelocity};
+	return std::format("{} {:.1f} t {}, {} end crushed {:.2f} m, gives at {:.0f} kN; {} {:.1f} t {}, {} end crushed {:.2f} m, gives at {:.0f} kN; force {:.0f} kN, springs {:.0f} kN, "
+	                   "closing at {:.1f} km/h at the start of the step; energy {:.0f} kJ of the motion and {:.0f} kJ in the buffers, past the {:.0f} kJ they take in, "
+	                   "{:.0f} kJ crushed in the contact",
+	                   vehicle.Name, vehicle.totalMass / 1000.0, kind_name(vehicle.collision_kind()), end_name(end), coupler.crush, curve.force(coupler.crush) / 1000.0, other.Name,
+	                   other.totalMass / 1000.0, kind_name(other.collision_kind()), end_name(otherEnd), otherCoupler.crush,
+	                   otherCurve.force(otherCoupler.crush) / 1000.0, hit.force / 1000.0, input.springs / 1000.0, input.start_velocity * 3.6, kinetic / 1000.0,
+	                   coupler.contact.absorbed() / 1000.0, capacity / 1000.0, coupler.contact.crush_work() / 1000.0);
+}
+
+void physics::Vehicle::CrushHit::logCrushed(Vehicle const &crushedVehicle, VehicleEnd const crushedEnd, double const before, double const after) const
+{
+	if (before < collision::crush_mark && after >= collision::crush_mark)
+	{
+		ErrorLog(std::format("Bad driving: {} and {} collided at {:.0f} km/h, the {} end of {} crushed ({})", vehicle.Name, other.Name, closing * 3.6, end_name(crushedEnd), crushedVehicle.Name, describe()));
+	}
+}
+
+void physics::Vehicle::CrushHit::crushEnds()
+{
+	auto const before{coupler.crush};
+	auto const otherbefore{otherCoupler.crush};
+	coupler.crush += hit.crush1;
+	otherCoupler.crush += hit.crush2;
+	logCrushed(vehicle, end, before, coupler.crush);
+	logCrushed(other, otherEnd, otherbefore, otherCoupler.crush);
+	// the bodies shorter by it, off the track
+	vehicle.OffTrack.crushed(vehicle.Couplers[VehicleEnd::front].crush, vehicle.Couplers[VehicleEnd::rear].crush);
+	other.OffTrack.crushed(other.Couplers[VehicleEnd::front].crush, other.Couplers[VehicleEnd::rear].crush);
+}
+
+// the crushed headstock tears off the draw gear, with the brake hose: both parts of the train brake in emergency.
+// the coupler of an end not coupled is gone as well, it doesn't couple any more
+void physics::Vehicle::CrushHit::tearCouplers()
+{
+	if (coupler.CouplingFlag != Coupling::none && std::max(coupler.crush, otherCoupler.crush) >= collision::draw_gear_crush)
+	{
+		auto const hose{coupler.CouplingFlag.HasAll(Coupling::brakeHose)};
+		vehicle.damage_coupler(end);
+		if (hose)
+		{
+			other.brakes.alarmChain = true;
+		}
+	}
+	else if (coupler.CouplingFlag == Coupling::none)
+	{
+		if (coupler.crush >= collision::draw_gear_crush && false == coupler.broken)
+		{
+			vehicle.damage_coupler(end);
+		}
+		if (otherCoupler.crush >= collision::draw_gear_crush && false == otherCoupler.broken)
+		{
+			other.damage_coupler(otherEnd);
+		}
+	}
+}
+
+std::string physics::Vehicle::CrushHit::describeClimb(collision::override_input const &climb, Vehicle const &climber, Vehicle const &climbed) const
+{
+	// the one off the rails already sits lower
+	std::string offrails;
+	if (climb.derailed1 != climb.derailed2)
+	{
+		offrails = std::format(", {} off the rails", climb.derailed1 ? vehicle.Name : other.Name);
+	}
+	return std::format("{} rode up onto {} at {:.0f} km/h, the ends crushed by {:.2f} m, buffers at {:.0f} / {:.0f} mm{}, anticlimbers {} / {} ({})", climber.Name, climbed.Name, closing * 3.6,
+	                   coupler.crush + otherCoupler.crush, climb.height1 * 1000.0, climb.height2 * 1000.0, offrails, climb.anticlimber1 ? "yes" : "no",
+	                   climb.anticlimber2 ? "yes" : "no", describe());
+}
+
+// the end crushed deep enough lets one vehicle climb onto the other one
+void physics::Vehicle::CrushHit::climbOver()
+{
+	auto const climb{climbing(coupler.crush, otherCoupler.crush)};
+	auto const climbed{collision::override_of(climb)};
+	if (climbed.first)
+	{
+		vehicle.derail_in_collision(COLLISION_OVERRIDE, describeClimb(climb, vehicle, other));
+	}
+	if (climbed.second)
+	{
+		other.derail_in_collision(COLLISION_OVERRIDE, describeClimb(climb, other, vehicle));
+	}
+}
+
+// an end crushed back to its running gear tears the body off its bogie, off the rails it lifts or sinks to; the ET22
+// of Szczekociny with its cab gone lay beside its bogies (PKBWK 1/2013)
+void physics::Vehicle::CrushHit::tearBodyOff(Vehicle &tornVehicle, VehicleEnd const tornEnd) const
+{
+	auto const reach{running_gear_crush(tornVehicle, tornEnd)};
+	if (false == reach.has_value() || tornVehicle.Couplers[tornEnd].crush < *reach)
+	{
+		return;
+	}
+	tornVehicle.derail_in_collision(COLLISION_OVERRIDE, std::format("its {} end crushed by {:.2f} m at {:.0f} km/h, into its running gear {:.2f} m behind the headstock: the body torn off it ({})",
+	                                                                end_name(tornEnd), tornVehicle.Couplers[tornEnd].crush, closing * 3.6, *reach, describe()));
+}
 
 bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 {
@@ -431,28 +798,9 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 		othercoupler.crush_monitored = false;
 		return false;
 	}
-	auto const monitor{Global.collisions == global_settings::collision_model::monitor};
-	// put down by the scenery inside each other: pressed past the stop of the buffers and the crush of the ends by more
-	// than a hit takes them in a step. the legacy collision pushes them apart; their springs, the stops at both ends
-	// and the neighbours found at either end there make up any closing velocity, not a hit
-	auto const stop{std::max(thiscoupler.DmaxB + othercoupler.DmaxB, thiscoupler.physics.buffers.travel + othercoupler.physics.buffers.travel) + thiscoupler.crush + othercoupler.crush};
-	// ends that crushed in the last second are in a hit, not put down: in the game the distance to the neighbour lags the
-	// movement by the steps of a frame, and at 100 km/h and more it ran past this check right after the override
-	// (Szczekociny on td.scn: the EP09 stopped crushing at 0.37 m and the coaches behind it climbed one another). the
-	// crush left from an earlier hit doesn't count: a vehicle put down against a crushed end later is inside it
-	auto const overlap{-static_cast<double>(Neighbours[End].distance)};
-	auto const inhit{thiscoupler.since_crush < collision::hit_window || othercoupler.since_crush < collision::hit_window};
-	if (false == inhit && overlap > stop + collision::inside_margin + closing * dt)
+	CrushHit pair{*this, *othervehicle, End, otherend, thiscoupler, othercoupler, closing};
+	if (pair.putDownInside(dt))
 	{
-		// nor is what their springs took in pressed past the stop and back a hit, for as long as the buffers touch
-		thiscoupler.contact.inside();
-		othercoupler.contact.inside();
-		if (false == thiscoupler.inside_reported)
-		{
-			thiscoupler.inside_reported = true;
-			othercoupler.inside_reported = true;
-			WriteLog(std::format("Bad scenery: {} and {} are inside each other, their buffers pressed {:.2f} m past their stop, no crush", Name, othervehicle->Name, overlap - stop));
-		}
 		return false;
 	}
 	// parting at the start of the step: what closes the pair in now is the knock of a hit of either vehicle in the step,
@@ -462,205 +810,28 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 	{
 		return false;
 	}
-	// a vehicle derailed the legacy way (the end of the track, say) stays where it is, whatever hits it from outside its
-	// train. the vehicles coupled to it push it on, as the train behind a derailed vehicle does: a wall to them, it
-	// stopped the whole train at once, and the vehicles behind it crushed by the energy of the train
-	auto const coupled{thiscoupler.CouplingFlag != Coupling::none};
-	auto const wall{false == coupled && DamageFlag.HasAll(VehicleDamage::derailed) && derailOutcome == derailment::outcome::none};
-	auto const otherwall{false == coupled && othervehicle->DamageFlag.HasAll(VehicleDamage::derailed) && othervehicle->derailOutcome == derailment::outcome::none};
-	if (wall && otherwall)
+	pair.findWalls();
+	if (pair.wall && pair.otherWall)
 	{
 		return false;
 	}
-	constexpr double immovable{1e12};
-	auto const mass{wall ? immovable : totalMass};
-	auto const othermass{otherwall ? immovable : othervehicle->totalMass};
-	auto const loss{physical ? coupler_physics::solid_hit_loss(thiscoupler.physics, othercoupler.physics) : (thiscoupler.beta + othercoupler.beta) / 2.0};
-
-	auto const firstcurve{crush_curve_at(End)};
-	auto const secondcurve{othervehicle->crush_curve_at(otherend)};
-	auto const stiffness{steel_stiffness(thiscoupler, othercoupler)};
-	auto const springs{compression_at(thiscoupler, End)};
-	collision::hit_input input;
-	input.velocity = closing;
-	input.mass1 = mass;
-	input.mass2 = othermass;
-	input.restitution = std::sqrt(std::max(0.0, 1.0 - loss));
-	input.stiffness = stiffness;
-	input.springs = springs;
-	// the monitor takes the whole hit at once, over a second, longer than the crush of any hit lasts
-	input.dt = monitor ? 1.0 : dt;
-	input.start_velocity = thiscoupler.closing;
-	// the crush takes only what the hit brings past what the buffers of EN 15551 of both ends take in. an automatic
-	// coupler (or its adapter) has no buffers at the side: its draft gear takes in what its springs of the .fiz do
-	auto const reduced{mass * othermass / (mass + othermass)};
-	auto const central{thiscoupler.type() == TCouplerType::Automatic || othercoupler.type() == TCouplerType::Automatic || thiscoupler.has_adapter() || othercoupler.has_adapter()};
-	auto const capacity{central ? 0.0 : collision::buffer_capacity(thiscoupler.collision, collision_kind()) + collision::buffer_capacity(othercoupler.collision, othervehicle->collision_kind())};
-	auto const hitvelocity{std::max(closing, thiscoupler.closing)};
-	input.budget = thiscoupler.contact.budget(reduced, hitvelocity, capacity);
-	auto const hit{collision::hit({firstcurve, thiscoupler.crush}, {secondcurve, othercoupler.crush}, input)};
-	// the override, by the crush of both ends
-	auto const climbing_of = [&](double const Crush1, double const Crush2) {
-		collision::override_input climbing;
-		climbing.crush1 = Crush1;
-		climbing.crush2 = Crush2;
-		climbing.mass1 = totalMass - mred;
-		climbing.mass2 = othervehicle->totalMass - othervehicle->mred;
-		climbing.height1 = buffer_height_at(End);
-		climbing.height2 = othervehicle->buffer_height_at(otherend);
-		// off the rails it sits lower, unless it got off them climbing onto another vehicle: then this end of it is up
-		// there or still on its bogie on the rails
-		climbing.derailed1 = DamageFlag.HasAll(VehicleDamage::derailed) && collisionDerail != COLLISION_OVERRIDE;
-		climbing.derailed2 = othervehicle->DamageFlag.HasAll(VehicleDamage::derailed) && othervehicle->collisionDerail != COLLISION_OVERRIDE;
-		climbing.anticlimber1 = collision::anticlimber_of(thiscoupler.collision, collision_kind());
-		climbing.anticlimber2 = collision::anticlimber_of(othercoupler.collision, othervehicle->collision_kind());
-		climbing.zone1 = firstcurve.densify;
-		climbing.zone2 = secondcurve.densify;
-		return climbing;
-	};
-	if (monitor)
+	pair.solve(physical, dt);
+	if (Global.collisions == global_settings::collision_model::monitor)
 	{
-		if (hit.crushing && false == thiscoupler.crush_monitored)
-		{
-			thiscoupler.crush_monitored = true;
-			othercoupler.crush_monitored = true;
-			++crushreportsValue;
-			auto const crush1{thiscoupler.crush + hit.crush1};
-			auto const crush2{othercoupler.crush + hit.crush2};
-			auto const climbed{collision::override_of(climbing_of(crush1, crush2))};
-			auto const torn{std::max(crush1, crush2) >= collision::draw_gear_crush};
-			std::string const outcome{climbed.first && climbed.second ? std::string{"both would leave the rails"}
-			                          : climbed.first                 ? Name + " would ride up onto " + othervehicle->Name
-			                          : climbed.second                ? othervehicle->Name + " would ride up onto " + Name
-			                                                          : std::string{"both would stay on the rails"}};
-			WriteLog(std::format("collision monitor: {} and {} collided at {:.0f} km/h: the {} end of {} ({:.1f} t {}) would crush by {:.2f} m, the {} end of {} ({:.1f} t {}) by {:.2f} m, "
-			                     "at {:.0f} kN; draw gear {}; {}",
-			                     Name, othervehicle->Name, closing * 3.6, end_name(End), Name, totalMass / 1000.0, kind_name(collision_kind()), crush1, end_name(otherend), othervehicle->Name,
-			                     othervehicle->totalMass / 1000.0, kind_name(othervehicle->collision_kind()), crush2, hit.force / 1000.0, torn ? "torn off" : "holds", outcome));
-		}
+		pair.tellMonitored();
 		return false;
 	}
-	if (false == hit.crushing)
+	if (false == pair.hit.crushing)
 	{
-		// the steel takes it, the legacy collision follows; its peak, under the force an end gives at, for the push
-		// off the track
-		auto const weaker{std::min(firstcurve.force(thiscoupler.crush), secondcurve.force(othercoupler.crush))};
-		auto const peak{std::min(springs + coupler_physics::impact_force(closing, stiffness, mass, othermass), weaker)};
-		auto const duration{std::min(dt, (1.0 + input.restitution) * std::sqrt(reduced / stiffness))};
-		record_hit(thiscoupler, peak, duration);
-		record_hit(othercoupler, peak, duration);
+		pair.takeElastic(dt);
 		return false;
 	}
-	// the other vehicle doesn't take it again in this step
-	thiscoupler.hit_handled = true;
-	othercoupler.hit_handled = true;
-	// the pair is in its hit, for the check of the vehicles put down inside each other
-	thiscoupler.since_crush = 0.0;
-	othercoupler.since_crush = 0.0;
-
-	// the hit at the force the weaker end gives at pushes the vehicles apart: the velocities alone change, along this
-	// vehicle's axis as in CollisionDetect()
-	auto const otherdirection{DirPatch(End, otherend)};
-	auto const apart{End == VehicleEnd::front ? -1.0 : 1.0};
-	if (false == wall)
-	{
-		travelSpeed += apart * hit.impulse / mass;
-	}
-	if (false == otherwall)
-	{
-		othervehicle->travelSpeed -= apart * hit.impulse / othermass * otherdirection;
-	}
-	record_hit(thiscoupler, hit.force, hit.duration);
-	record_hit(othercoupler, hit.force, hit.duration);
-
-	// the energy the crush took, for both vehicles' count of the contact
-	thiscoupler.contact.crushed(hit.work);
-	othercoupler.contact.crushed(hit.work);
-	// what the log tells of the pair, for the analysis of a crush
-	auto const kinetic{0.5 * reduced * hitvelocity * hitvelocity};
-	auto const pair = [&]() {
-		return std::format("{} {:.1f} t {}, {} end crushed {:.2f} m, gives at {:.0f} kN; {} {:.1f} t {}, {} end crushed {:.2f} m, gives at {:.0f} kN; force {:.0f} kN, springs {:.0f} kN, "
-		                   "closing at {:.1f} km/h at the start of the step; energy {:.0f} kJ of the motion and {:.0f} kJ in the buffers, past the {:.0f} kJ they take in, "
-		                   "{:.0f} kJ crushed in the contact",
-		                   Name, totalMass / 1000.0, kind_name(collision_kind()), end_name(End), thiscoupler.crush, firstcurve.force(thiscoupler.crush) / 1000.0, othervehicle->Name,
-		                   othervehicle->totalMass / 1000.0, kind_name(othervehicle->collision_kind()), end_name(otherend), othercoupler.crush,
-		                   secondcurve.force(othercoupler.crush) / 1000.0, hit.force / 1000.0, springs / 1000.0, input.start_velocity * 3.6, kinetic / 1000.0,
-		                   thiscoupler.contact.absorbed() / 1000.0, capacity / 1000.0, thiscoupler.contact.crush_work() / 1000.0);
-	};
-	auto const crushed = [&](physics::Vehicle const &Vehicle, VehicleEnd const crushedEnd, double const Before, double const After) {
-		if (Before < collision::crush_mark && After >= collision::crush_mark)
-		{
-			ErrorLog(std::format("Bad driving: {} and {} collided at {:.0f} km/h, the {} end of {} crushed ({})", Name, othervehicle->Name, closing * 3.6, end_name(crushedEnd), Vehicle.Name, pair()));
-		}
-	};
-	auto const before{thiscoupler.crush};
-	auto const otherbefore{othercoupler.crush};
-	thiscoupler.crush += hit.crush1;
-	othercoupler.crush += hit.crush2;
-	crushed(*this, End, before, thiscoupler.crush);
-	crushed(*othervehicle, otherend, otherbefore, othercoupler.crush);
-	// the bodies shorter by it, off the track
-	OffTrack.crushed(Couplers[VehicleEnd::front].crush, Couplers[VehicleEnd::rear].crush);
-	othervehicle->OffTrack.crushed(othervehicle->Couplers[VehicleEnd::front].crush, othervehicle->Couplers[VehicleEnd::rear].crush);
-
-	// the crushed headstock tears off the draw gear, with the brake hose: both parts of the train brake in emergency.
-	// the coupler of an end not coupled is gone as well, it doesn't couple any more
-	if (thiscoupler.CouplingFlag != Coupling::none && std::max(thiscoupler.crush, othercoupler.crush) >= collision::draw_gear_crush)
-	{
-		auto const hose{thiscoupler.CouplingFlag.HasAll(Coupling::brakeHose)};
-		damage_coupler(End);
-		if (hose)
-		{
-			othervehicle->brakes.alarmChain = true;
-		}
-	}
-	else if (thiscoupler.CouplingFlag == Coupling::none)
-	{
-		if (thiscoupler.crush >= collision::draw_gear_crush && false == thiscoupler.broken)
-		{
-			damage_coupler(End);
-		}
-		if (othercoupler.crush >= collision::draw_gear_crush && false == othercoupler.broken)
-		{
-			othervehicle->damage_coupler(otherend);
-		}
-	}
-
-	// the end crushed deep enough lets one vehicle climb onto the other one
-	auto const climbing{climbing_of(thiscoupler.crush, othercoupler.crush)};
-	auto const climbed{collision::override_of(climbing)};
-	// the one off the rails already sits lower
-	std::string offrails;
-	if (climbing.derailed1 != climbing.derailed2)
-	{
-		offrails = std::format(", {} off the rails", climbing.derailed1 ? Name : othervehicle->Name);
-	}
-	auto const why = [&](physics::Vehicle const &Climber, physics::Vehicle const &Other) {
-		return std::format("{} rode up onto {} at {:.0f} km/h, the ends crushed by {:.2f} m, buffers at {:.0f} / {:.0f} mm{}, anticlimbers {} / {} ({})", Climber.Name, Other.Name, closing * 3.6,
-		                   thiscoupler.crush + othercoupler.crush, climbing.height1 * 1000.0, climbing.height2 * 1000.0, offrails, climbing.anticlimber1 ? "yes" : "no",
-		                   climbing.anticlimber2 ? "yes" : "no", pair());
-	};
-	if (climbed.first)
-	{
-		derail_in_collision(COLLISION_OVERRIDE, why(*this, *othervehicle));
-	}
-	if (climbed.second)
-	{
-		othervehicle->derail_in_collision(COLLISION_OVERRIDE, why(*othervehicle, *this));
-	}
-	// an end crushed back to its running gear tears the body off its bogie, off the rails it lifts or sinks to; the ET22
-	// of Szczekociny with its cab gone lay beside its bogies (PKBWK 1/2013)
-	auto const torn = [&pair, &closing](physics::Vehicle &Vehicle, VehicleEnd const Torn) {
-		auto const reach{running_gear_crush(Vehicle, Torn)};
-		if (false == reach.has_value() || Vehicle.Couplers[Torn].crush < *reach)
-		{
-			return;
-		}
-		Vehicle.derail_in_collision(COLLISION_OVERRIDE, std::format("its {} end crushed by {:.2f} m at {:.0f} km/h, into its running gear {:.2f} m behind the headstock: the body torn off it ({})",
-		                                                          end_name(Torn), Vehicle.Couplers[Torn].crush, closing * 3.6, *reach, pair()));
-	};
-	torn(*this, End);
-	torn(*othervehicle, otherend);
+	pair.pushApart();
+	pair.crushEnds();
+	pair.tearCouplers();
+	pair.climbOver();
+	pair.tearBodyOff(*this, End);
+	pair.tearBodyOff(*othervehicle, otherend);
 	return true;
 }
 
@@ -688,8 +859,7 @@ void physics::Vehicle::check_pushed_off(double const dt, double const Distance)
 	auto worstend{VehicleEnd::front};
 	for (auto const end : VehicleEnds)
 	{
-		auto const *other{Neighbours[end].vehicle};
-		if (other == nullptr)
+		if (auto const *other{Neighbours[end].vehicle}; other == nullptr)
 		{
 			continue;
 		}
@@ -725,15 +895,16 @@ void physics::Vehicle::check_pushed_off(double const dt, double const Distance)
 	}
 	if (pushed_off_monitor.update(climbs, distance, lifted, duration))
 	{
+		using enum VehicleEnd;
 		derail_in_collision(COLLISION_PUSHED_OFF, std::format("{:.0f} kN pressing its {} end in, {}, at {:.0f} km/h, curve radius {:.0f} m: Y/Q {:.2f} ({:.1f} t {}, {} axles, "
 		                                                      "springs {:.0f} / {:.0f} kN, hits {:.0f} / {:.0f} kN, crushed {:.2f} / {:.2f} m)",
 		                                                      worstforce / 1000.0, end_name(worstend),
 		                                                      lifted ? std::format("its wheels lifted off the rail for {:.3f} s", pushed_off_monitor.time())
 		                                                             : std::format("the flange climbing over {:.2f} m", pushed_off_monitor.distance()),
 		                                                      Vel, std::abs(RunningShape.R), std::min(worst, 99.0),
-		                                                      vehicle.mass / 1000.0, kind_name(collision_kind()), vehicle.axles, compression_at(Couplers[VehicleEnd::front], VehicleEnd::front) / 1000.0,
-		                                                      compression_at(Couplers[VehicleEnd::rear], VehicleEnd::rear) / 1000.0, Couplers[VehicleEnd::front].hit_force / 1000.0, Couplers[VehicleEnd::rear].hit_force / 1000.0,
-		                                                      Couplers[VehicleEnd::front].crush, Couplers[VehicleEnd::rear].crush));
+		                                                      vehicle.mass / 1000.0, kind_name(collision_kind()), vehicle.axles, compression_at(Couplers[front], front) / 1000.0,
+		                                                      compression_at(Couplers[rear], rear) / 1000.0, Couplers[front].hit_force / 1000.0, Couplers[rear].hit_force / 1000.0,
+		                                                      Couplers[front].crush, Couplers[rear].crush));
 	}
 }
 namespace
@@ -751,6 +922,7 @@ void restore_end(TCoupling &Coupler)
 	Coupler.since_crush = std::numeric_limits<double>::infinity();
 	Coupler.crush_monitored = false;
 	Coupler.inside_reported = false;
+	Coupler.met = nullptr;
 }
 
 // the coupler as good as new, its end with it (the crush that tore the draw gear off), the vehicle without the coupler
@@ -801,6 +973,17 @@ double physics::Vehicle::centre_of_gravity() const
 	return derailment::loaded_centre_of_gravity(empty, emptyMass, loadmass, loadshare, Floor, Dim.H);
 }
 
+derailment::vehicle_state physics::Vehicle::DerailmentState() const
+{
+	derailment::vehicle_state vehicle;
+	vehicle.mass = totalMass - mred;
+	vehicle.axles = nAxles > 0 ? nAxles : 4;
+	vehicle.length = Dim.L;
+	vehicle.axle_base = aDist > 0.0 ? aDist : bDist;
+	vehicle.centre_of_gravity = centre_of_gravity();
+	return vehicle;
+}
+
 void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam const &Track, double const Distance)
 {
 	if (DamageFlag.HasAll(VehicleDamage::derailed) || false == TestFlag(CategoryFlag, 1) || DebugModeFlag)
@@ -813,16 +996,10 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 	{
 		return;
 	}
-	derailment::vehicle_state vehicle;
-	vehicle.mass = totalMass - mred;
-	vehicle.axles = nAxles > 0 ? nAxles : 4;
-	vehicle.length = Dim.L;
-	vehicle.axle_base = aDist > 0.0 ? aDist : bDist;
-	vehicle.centre_of_gravity = centre_of_gravity();
+	auto vehicle{DerailmentState()};
 	for (auto const end : VehicleEnds)
 	{
-		auto const *other{Neighbours[end].vehicle};
-		if (other == nullptr)
+		if (auto const *other{Neighbours[end].vehicle}; other == nullptr)
 		{
 			continue;
 		}
@@ -845,10 +1022,11 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 		return;
 	}
 	auto const physical{Global.derailment == global_settings::derailment_model::physical};
-	// physics.derailment.trustlimits: under the trusted speed of the limit of the track the curve alone derails nothing,
-	// the limit is a defect of the scenery (derailment.h)
+	// physics.derailment.trustlimits: on a track whose limit the curve alone doesn't take, a defect of the scenery, the
+	// curve and the couplings derail nothing under its trusted speed (derailment.h)
 	auto const trusted{physical && Global.derailment_trust_limits &&
-	                   derailment::limited_verdict(verdict, derailment::from_track_alone(verdict, vehicle, track, travelSpeed), travelSpeed, Track.Velmax).result == derailment::outcome::none};
+	                   derailment::limited_verdict(verdict, derailment::limit_answers_for(verdict, vehicle, track, travelSpeed, Track.Velmax), travelSpeed, Track.Velmax).result ==
+	                       derailment::outcome::none};
 	if (physical && false == trusted)
 	{
 		derail(verdict, vehicle, track, Track.Name);
@@ -961,6 +1139,8 @@ void physics::Vehicle::Derail(DerailReason const Reason)
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// physics.derailment new: off the end of the track the vehicle runs on straight on its wheels, sliding on the
 	// ground as the vehicles the criteria derail do, and its brake hoses tear
@@ -984,10 +1164,15 @@ void physics::Vehicle::noteDerailment(derailment::reason const Reason)
 
 bool physics::Vehicle::leaves_track() const
 {
-	if (Global.derailment != global_settings::derailment_model::physical || false == TestFlag(CategoryFlag, 1) || false == DamageFlag.HasAll(VehicleDamage::derailed) ||
-	    derailOutcome == derailment::outcome::none || OffTrack.active())
+	if (Global.derailment != global_settings::derailment_model::physical || false == DamageFlag.HasAll(VehicleDamage::derailed) || derailOutcome == derailment::outcome::none ||
+	    OffTrack.active())
 	{
 		return false;
+	}
+	// of the road vehicles only the wrecks of the road collisions leave their lanes
+	if (false == TestFlag(CategoryFlag, 1))
+	{
+		return derailCause == derail_motion::cause::road;
 	}
 	// one that climbed onto another one (or got its body torn off its bogie) is carried along the line by the underframe it
 	// rides on for as long as the ends of the pair crush on: it goes its own way once nothing closes in on a crushed end.
@@ -1018,12 +1203,57 @@ void physics::Vehicle::DerailFlank(int const Side, double const Acceleration, st
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
 	derailment_monitor.reset();
 	pushed_off_monitor.reset();
 	ErrorLog(std::format("Bad driving: {} derailed in a flank collision, {}", Name, Why));
+}
+
+void physics::Vehicle::WreckOnRoad(std::string_view const Why)
+{
+	if (false == DamageFlag.Set(VehicleDamage::derailed))
+	{
+		return;
+	}
+	if (Global.derailment == global_settings::derailment_model::physical)
+	{
+		derailOutcome = derailment::outcome::off_rails;
+		derailCause = derail_motion::cause::road;
+	}
+	derailAcceleration = 0.0;
+	derailSide = 0;
+	noteDerailment(derailment::reason::road_collision);
+	eventFlag = true;
+	MainSwitch(false, range_t::local);
+	derailment_monitor.reset();
+	pushed_off_monitor.reset();
+	ErrorLog(std::format("Bad driving: {} wrecked in a road collision, {}", Name, Why));
+}
+
+bool physics::Vehicle::RoadWreck() const
+{
+	return DamageFlag.HasAll(VehicleDamage::derailed) && derailedBy == derailment::reason::road_collision;
+}
+
+void physics::Vehicle::CrushEnd(VehicleEnd const End, double const Depth, std::string_view const Why)
+{
+	auto &crush{Couplers[End].crush};
+	auto const crushed{std::min(crush + std::max(Depth, 0.0), crush_curve_at(End).limit)};
+	if (crushed <= crush)
+	{
+		return;
+	}
+	crush = crushed;
+	ErrorLog(std::format("Bad driving: the {} end of {} crushed to {:.2f} m in a road collision, {}", End == VehicleEnd::front ? "front" : "rear", Name, crush, Why));
+}
+
+double physics::Vehicle::EndGivesAt(VehicleEnd const End) const
+{
+	return crush_curve_at(End).force(Couplers[End].crush);
 }
 
 void physics::Vehicle::pull_off(int const Side, double const Acceleration, std::string const &Why)

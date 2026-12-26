@@ -94,7 +94,7 @@ bool vulkan14_renderer::init_ao(std::string &Reason)
 		scene.ao_apply->name = "quad.vert + postfx_ssao_apply.frag";
 		for (auto const *name : {"postfx_ssao.frag", "postfx_ssao_blur.frag"})
 		{
-			scene.post_fragments.emplace(name, ctx.shaders.get(name));
+			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
 	}
 	catch (gfx::shader_exception const &e)
@@ -121,12 +121,11 @@ void vulkan14_renderer::destroy_ao()
 // which needs a perspective projection with the far plane at infinity (the distance of a surface worked out from its depth)
 bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) const
 {
-	if ((Global.gfx_postfx_ao != 2) || (false == Global.gfx_postfx_ao_lighting) || (false == Viewport.main) || Global.bWireFrame || Global.gfx_skippipeline)
+	if ((Global.gfx_postfx_ao != 2) || (false == Global.gfx_postfx_ao_lighting) || (false == screenEffectsView(Viewport)) || Global.bWireFrame || Global.gfx_skippipeline)
 	{
 		return false;
 	}
-	auto const &targets{m_context->scene.targets};
-	if (targets.empty() || (false == bool(targets.front().ssao)) || (false == bool(targets.front().ssao_blur)))
+	if (auto const &targets{m_context->scene.targets}; targets.empty() || (false == bool(targets.front().ssao)) || (false == bool(targets.front().ssao_blur)))
 	{
 		return false;
 	}
@@ -246,7 +245,7 @@ void vulkan14_renderer::render_ao(std::size_t const Index, int const Mode)
 	rendering.pColorAttachments = &attachment;
 	commands->begin_rendering(&rendering);
 	auto &draw{*m_draw};
-	auto const set{m_viewports[Index].main ? vk14::scene_state::set_colour : vk14::scene_state::set_plain};
+	auto const set{m_viewports[Index].main ? vk14::pass_set_kind::set_colour : vk14::pass_set_kind::set_plain};
 	start_draws(targets.post_formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), set, false);
 	draw.glare = true; // no depth
 	draw.cullface = false;

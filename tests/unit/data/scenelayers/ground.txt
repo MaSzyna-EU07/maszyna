@@ -1,0 +1,114 @@
+==== ground
+-- save: erased
+  saved: Saved: root.scn, sub.scm, other.scm. Backup before the ground was taken out: root.scn.bak-<time>-przed-terenem-edytora. Backup before the ground was taken out: sub.scm.bak-<time>-przed-terenem-edytora
+  log: Scenery save: the triangles of the ground go from "root.scn", its previous content is kept in "scenery/root.scn.bak-<time>-przed-terenem-edytora"
+  log: Scenery save: the triangles of the ground go from "sub.scm", its previous content is kept in "scenery/sub.scm.bak-<time>-przed-terenem-edytora"
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: file "other.scm" updated
+  log: Scenery save: binary terrain file removed, it'll be generated again on the next load
+  file root.scn, before the save 129 bytes
+  file sub.scm, before the save 120 bytes
+  file other.scm, before the save 87 bytes
+  backup scenery/root.scn.bak-<time>-przed-terenem-edytora
+  backup scenery/sub.scm.bak-<time>-przed-terenem-edytora
+  edit root.scn [0, 40) shape - 0 ""
+  edit root.scn [40, 87) node - 0 ""
+  edit sub.scm [0, 40) shape - 0 ""
+  edit sub.scm [80, 120) shape - 0 ""
+  edit other.scm [40, 86) node of "m2" 0 "node -1 0 m2 model 0.000 0.000 0.000 0 a.t3d none endmodel"
+  other.scm
+    node -1 0 none triangles 8 0 0 0 endtri$
+    node -1 0 m2 model 0.000 0.000 0.000 0 a.t3d none endmodel$
+    <end>
+  other.scm.bak
+    node -1 0 none triangles 8 0 0 0 endtri$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn
+    include sub.scm end$
+    include other.scm end$
+    <end>
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include sub.scm end$
+    include other.scm end$
+    <end>
+  root.scn.bak-<time>-przed-terenem-edytora
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include sub.scm end$
+    include other.scm end$
+    <end>
+  sub.scm
+    node -1 0 none triangles 8 0 0 0 endtri$
+    <end>
+  sub.scm.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 none triangles 8 0 0 0 endtri$
+    node -1 0 none triangles 7 0 0 0 endtri$
+    <end>
+  sub.scm.bak-<time>-przed-terenem-edytora
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 none triangles 8 0 0 0 endtri$
+    node -1 0 none triangles 7 0 0 0 endtri$
+    <end>
+  root.sbt is gone
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  sources: 1 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  other.scm as it was
+  other.scm.bak as it was
+  root.scn as it was
+  root.scn.bak as it was
+  root.scn.bak-<time>-przed-terenem-edytora as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  sub.scm.bak-<time>-przed-terenem-edytora as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  sources: 1 good, 0 bad
+  still changed:
+==== ground of a scenery with no binary terrain
+-- save: erased
+  saved: Saved: sub.scm. Backup before the ground was taken out: sub.scm.bak-<time>-przed-terenem-edytora
+  log: Scenery save: the triangles of the ground go from "sub.scm", its previous content is kept in "scenery/sub.scm.bak-<time>-przed-terenem-edytora"
+  log: Scenery save: file "sub.scm" updated
+  file sub.scm, before the save 120 bytes
+  backup scenery/sub.scm.bak-<time>-przed-terenem-edytora
+  edit sub.scm [0, 40) shape - 0 ""
+  edit sub.scm [80, 120) shape - 0 ""
+  other.scm as it was
+  root.scn as it was
+  sub.scm
+    node -1 0 none triangles 8 0 0 0 endtri$
+    <end>
+  sub.scm.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 none triangles 8 0 0 0 endtri$
+    node -1 0 none triangles 7 0 0 0 endtri$
+    <end>
+  sub.scm.bak-<time>-przed-terenem-edytora
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 none triangles 8 0 0 0 endtri$
+    node -1 0 none triangles 7 0 0 0 endtri$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  shape 7 in 1
+  shape 8 in 3
+  sources: 2 good, 0 bad
+  still changed:

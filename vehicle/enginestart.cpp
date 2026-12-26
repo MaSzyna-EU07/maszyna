@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/enginestart.h"
 
 #include "physics/vehicle.h"
-#include "utilities/utilities.h"
 
 namespace engine_start {
 

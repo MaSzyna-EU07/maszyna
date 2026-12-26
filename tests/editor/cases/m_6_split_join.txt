@@ -1,6 +1,7 @@
 # Editing on the model (E4a): split, join and delete of the lines of the model from the route design, each a command of the model and a
 # step of the history. Two straights on one line apart (x 800, z -300..0 and 300..600) joined into one with a straight between them;
 # the one in the middle split and deleted
+#> binary
 wait 5
 modelediting 1
 layclicks 0 600 800 -300 800 0

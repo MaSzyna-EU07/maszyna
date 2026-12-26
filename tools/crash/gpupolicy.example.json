@@ -1,0 +1,14 @@
+{
+  "schema": "eu07.gpupolicy/1",
+  "version": 1,
+  "issued_utc": "2026-12-03T00:00:00Z",
+  "rules": [
+    {
+      "id": "example-old-driver-vulkan",
+      "match": {"vendor": "nvidia", "arch": ["maxwell", "pascal"], "driver_below": "560.00", "renderer": "vulkan", "os": "windows"},
+      "action": "use_opengl",
+      "note": "An example of the format, not a decision: which cards and drivers the project supports is decided by the maintainers.",
+      "link": "https://github.com/MaSzyna-EU07/maszyna"
+    }
+  ]
+}

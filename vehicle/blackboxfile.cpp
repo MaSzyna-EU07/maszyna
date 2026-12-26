@@ -47,7 +47,7 @@ struct file_output::state {
 	std::ofstream file;
 	std::mutex mutex;
 	// woken by a hand-over, and by the request to stop
-	std::condition_variable_any wake;
+	std::condition_variable wake;
 	std::string pending; // handed over, not taken by the thread yet
 	std::string writing; // taken by the thread: kept between the parts, so its memory is used again
 	// the last member, so it is destroyed first: its destructor asks the thread to stop and joins it while what the
@@ -55,10 +55,16 @@ struct file_output::state {
 	std::jthread thread;
 
 	void run(std::stop_token const &Stop) {
+		// the request to stop wakes the thread. notified under the mutex, so it can't fall between the check of the
+		// predicate and the wait
+		std::stop_callback const wakeup{Stop, [this] {
+			std::scoped_lock lock{mutex};
+			wake.notify_all();
+		}};
 		for (;;) {
 			{
 				std::unique_lock lock{mutex};
-				wake.wait(lock, Stop, [this] { return false == pending.empty(); });
+				wake.wait(lock, [this, &Stop] { return (false == pending.empty()) || Stop.stop_requested(); });
 				if (pending.empty())
 					return; // asked to stop, and all of it written
 				writing.swap(pending);

@@ -1,0 +1,24 @@
+{
+  "description": "a car on a road of its own on td.scn runs at 40 km/h from the side to crossroads whose main road is 40 m long, turns out of the road from the side on a way of about 23 m and comes to a signal at stop 120 m from the middle of the crossroads: it stops at the signal, some 300 m on. The AI used to measure the crossroads by the way the last vehicle over them took, here the main road, and the car stopped 11 m past the signal. On a level crossing that is on the rails.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_turn_signal.scn",
+  "vars": {
+    "car": "road\\golf none golf"
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 90,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 10,
+      "min_distance": 290,
+      "max_distance": 308
+    }
+  ]
+}

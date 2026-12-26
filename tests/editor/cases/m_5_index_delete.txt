@@ -2,6 +2,7 @@
 # built in the background as the map is opened; Del waits for it, then a window tells the scenarios naming the track (autotest_editor.
 # uses.scn starts a trainset on s1): cancelled, the track stays; confirmed, it goes; renamed the same (d2, which its event names). A
 # track no scenario names, and a line of the model, go at once. The scenario of the map itself names v1, its trainset's
+#> binary
 wait 5
 modelediting 1
 deletetrack s1

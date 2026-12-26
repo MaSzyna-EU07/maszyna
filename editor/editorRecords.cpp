@@ -876,13 +876,15 @@ std::string camera_line(camera const &Camera)
 // //$o -------------------------------------------------------------------------------------------------------------------------------
 // format of the line: on <0/1> [origin <north> <east>]
 
-std::string orthophoto_line(bool const Enabled, bool const Origin, double const North, double const East, bool const Aligned)
+std::string orthophoto_line(bool const Enabled, bool const Origin, double const North, double const East, bool const Aligned, std::string_view const Layer)
 {
 	// how the imagery is shown is the user's, kept with the editor (EditorSettings); the scenery keeps whether it's on and where the
 	// scenery lies
 	char text[256];
 	std::snprintf(text, sizeof(text), "on %d", Enabled ? 1 : 0);
 	std::string result{text};
+	if (false == Layer.empty())
+		result.append(" layer ").append(Layer);
 	if (Origin)
 	{
 		std::snprintf(text, sizeof(text), " origin %.2f %.2f", North, East);
@@ -893,12 +895,14 @@ std::string orthophoto_line(bool const Enabled, bool const Origin, double const 
 	return result;
 }
 
-bool read_orthophoto(std::string const &Line, bool &Enabled, double &North, double &East, bool *Aligned)
+bool read_orthophoto(std::string const &Line, bool &Enabled, double &North, double &East, bool *Aligned, std::string *Layer)
 {
 	std::istringstream words{Line};
 	std::string key;
 	auto found{false};
 	// the year, opacity, radius and the rest the lines of the older sceneries carry are passed over: the user's settings stand
+	if (Layer != nullptr)
+		Layer->clear(); // written only when one is chosen
 	while (words >> key)
 	{
 		if (key == "on")
@@ -907,6 +911,8 @@ bool read_orthophoto(std::string const &Line, bool &Enabled, double &North, doub
 			words >> North >> East;
 		else if (key == "aligned" && Aligned != nullptr)
 			*Aligned = true;
+		else if (key == "layer" && Layer != nullptr)
+			words >> *Layer;
 		else
 			continue;
 		if (words.fail())

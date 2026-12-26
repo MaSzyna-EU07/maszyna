@@ -1,0 +1,79 @@
+==== compartments
+vehicle set up at 209
+moths given 5 lights in frame 1
+light ( 15.876038566492641 2 0.13795582631545678 ) to ( 0 -1 0 ) color ( 0.793110132 0.612065613 0.325036973 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 8.1239614335073593 2 -16.137955826315455 ) to ( 0 -1 0 ) color ( 0.793110132 0.612065613 0.325036973 ) cone -1 -1 range 3.09232903 radius 0 soft 0 shadows 1 0 of none none
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( 10.082297845583188 2 -11.510330247561491 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 6.29726171 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+local lights: 5 (scenery 0, vehicles 0, compartments 5)
+==== some of them dimmed or out
+vehicle set up at 209
+moths given 3 lights in frame 2
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 15.876038566492641 2 0.13795582631545678 ) to ( 0 -1 0 ) color ( 0.317244053 0.244826242 0.130014792 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+local lights: 3 (scenery 0, vehicles 0, compartments 3)
+==== no brightness
+vehicle set up at 209
+moths given 0 lights in frame 3
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== bright
+vehicle set up at 209
+moths given 3 lights in frame 4
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 19.8277531 15.3016405 8.12592411 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 19.8277531 15.3016405 8.12592411 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 15.876038566492641 2 0.13795582631545678 ) to ( 0 -1 0 ) color ( 15.8622026 12.241312 6.50073957 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+local lights: 3 (scenery 0, vehicles 0, compartments 3)
+==== dim at dusk
+vehicle set up at 209
+moths given 3 lights in frame 5
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 0.101089999 0.0780140236 0.041429285 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 0.101089999 0.0780140236 0.041429285 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 15.876038566492641 2 0.13795582631545678 ) to ( 0 -1 0 ) color ( 0.0808719993 0.0624112189 0.0331434309 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+local lights: 3 (scenery 0, vehicles 0, compartments 3)
+==== no train
+vehicle set up at 209
+moths given 5 lights in frame 6
+light ( -10.082297845583188 2 -4.489669752438509 ) to ( 0 -1 0 ) color ( 0.793110132 0.612065613 0.325036973 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( -12 2 -8 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 4.97493744 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 15.876038566492641 2 0.13795582631545678 ) to ( 0 -1 0 ) color ( 0.317244053 0.244826242 0.130014792 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+local lights: 5 (scenery 0, vehicles 0, compartments 5)
+==== in the cab
+vehicle set up at 209
+moths given 4 lights in frame 7
+light ( -10.082297845583188 2 -4.489669752438509 ) to ( 0 -1 0 ) color ( 0.793110132 0.612065613 0.325036973 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( -12 2 -8 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 4.97493744 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+in the cab at ( 0 1.75 9 ) light ( 16.314829847437828 2.75 -0.10175694298664517 ) to ( 0 -1 0 ) color ( 0.892248869 0.688573837 0.365666598 ) cone -1 -1 range 2.5 radius 0 soft 0 shadows 1 0 of none [coach]
+local lights: 4 (scenery 0, vehicles 0, compartments 4) + cab lights 1
+==== in the cab, its lamp out
+vehicle set up at 209
+moths given 5 lights in frame 8
+light ( -10.082297845583188 2 -4.489669752438509 ) to ( 0 -1 0 ) color ( 0.793110132 0.612065613 0.325036973 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( -12 2 -8 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 4.97493744 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 15.876038566492641 2 0.13795582631545678 ) to ( 0 -1 0 ) color ( 0.317244053 0.244826242 0.130014792 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+local lights: 5 (scenery 0, vehicles 0, compartments 5)
+==== in the cab, its lamp not a light
+vehicle set up at 209
+moths given 5 lights in frame 9
+light ( -10.082297845583188 2 -4.489669752438509 ) to ( 0 -1 0 ) color ( 0.793110132 0.612065613 0.325036973 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( -12 2 -8 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 4.97493744 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 15.876038566492641 2 0.13795582631545678 ) to ( 0 -1 0 ) color ( 0.317244053 0.244826242 0.130014792 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+local lights: 5 (scenery 0, vehicles 0, compartments 5)
+==== out of the train
+vehicle set up at 209
+moths given 5 lights in frame 11
+light ( -10.082297845583188 2 -4.489669752438509 ) to ( 0 -1 0 ) color ( 0.793110132 0.612065613 0.325036973 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 12.479425538604204 2 -7.1224174381096272 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2 radius 0 soft 0 shadows 1 0 of none none
+light ( -12 2 -8 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 4.97493744 radius 0 soft 0 shadows 1 0 of none none
+light ( 9.6028723069789841 2 -12.387912809451864 ) to ( 0 -1 0 ) color ( 0.396555066 0.306032807 0.162518486 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+light ( 15.876038566492641 2 0.13795582631545678 ) to ( 0 -1 0 ) color ( 0.317244053 0.244826242 0.130014792 ) cone -1 -1 range 2.59807611 radius 0 soft 0 shadows 1 0 of none none
+local lights: 5 (scenery 0, vehicles 0, compartments 5)

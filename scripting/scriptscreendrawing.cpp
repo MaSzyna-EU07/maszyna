@@ -106,8 +106,10 @@ std::u32string decode_utf8(std::string_view const Text)
 		auto const lead{static_cast<std::uint8_t>(Text[idx])};
 		auto [length, code]{utf8_sequence(lead)};
 		auto valid{length > 0 && idx + length <= Text.size()};
-		for (std::size_t offset = 1; valid && offset < length; ++offset)
+		for (std::size_t offset = 1; offset < length; ++offset)
 		{
+			if (false == valid)
+				break;
 			auto const byte{static_cast<std::uint8_t>(Text[idx + offset])};
 			valid = continuation(byte);
 			code = (code << 6) | (byte & 0x3F);
@@ -147,11 +149,11 @@ std::optional<bitmap_font> bitmap_font::parse(std::span<std::uint8_t const> cons
 		auto const lead{utf8_sequence(static_cast<std::uint8_t>(all[line][0])).length};
 		auto digits{all[line].substr(std::max<std::size_t>(lead, 1))};
 		// int() of python lets spaces around the number through
-		while (false == digits.empty() && (digits.front() == ' ' || digits.front() == '	'))
+		while (false == digits.empty() && (digits.front() == ' ' || digits.front() == '\t'))
 		{
 			digits.remove_prefix(1);
 		}
-		while (false == digits.empty() && (digits.back() == ' ' || digits.back() == '	'))
+		while (false == digits.empty() && (digits.back() == ' ' || digits.back() == '\t'))
 		{
 			digits.remove_suffix(1);
 		}

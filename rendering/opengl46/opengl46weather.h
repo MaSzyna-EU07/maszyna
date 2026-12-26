@@ -47,7 +47,7 @@ class opengl46_weather
 	// clouds, volumetric fog and stars: logged, and gfx.clouds and gfx.fog switched off
 	void init();
 	// binds the buffer and textures the shading reads; bindings are context state, so done in every context
-	void bind();
+	void bind() const;
 	// what the weather of the simulation is for the frame: the buffer, the shadows of the clouds, a band of the panorama, the
 	// colours of the fog. in the main context, before the passes of the frame. Keylight: world direction towards the sun or the
 	// moon, Keycolor: its colour as the shading gets it, Ambient: the ambient light of the sky, Fogcolor: the old colour of the fog
@@ -72,6 +72,11 @@ class opengl46_weather
 	bool cloud_shadows() const
 	{
 		return m_state.cloud_shadows();
+	}
+	// the map of the haze of the snow the vehicles throw up, for the fog volume (gfx::weather_state::snow_wake())
+	void snow_wake(glm::vec4 const &Origin, glm::vec4 const &Params, glm::mat4 const &Clear)
+	{
+		m_state.snow_wake(Origin, Params, Clear);
 	}
 	// fog density of a regular draw (model_ubs.fog_density): 1 / the fog range
 	float fog_density() const
@@ -98,7 +103,7 @@ class opengl46_weather
 	// the textures of the clouds of the main view and of the fog volume, for the size and quality
 	void prepare_view(glm::ivec2 const &Size, quality_level const &Level);
 	void bind_noise() const;
-	void upload_header();
+	void upload_header() const;
 
 	// programs
 	std::unique_ptr<gl::program> m_noise_program;

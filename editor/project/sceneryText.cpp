@@ -200,7 +200,7 @@ std::size_t constexpr kDepth{32}; // the includes nested no deeper
 class reader
 {
   public:
-	reader(std::filesystem::path Folder, read_options const &Options, scenery &Output) : m_folder{std::move(Folder)}, m_options{Options}, m_output{Output} {}
+	reader(source_folder Folder, read_options const &Options, scenery &Output) : m_folder{std::move(Folder)}, m_options{Options}, m_output{Output} {}
 
 	void open(std::string const &Name, std::size_t const Parent, std::size_t const Line, std::vector<std::string> Parameters)
 	{
@@ -235,7 +235,7 @@ class reader
 			m_output.files.push_back(std::move(file));
 			return;
 		}
-		auto text{file_text(m_folder / file.name)};
+		auto text{m_folder.text(file.name)};
 		if (false == text.has_value())
 		{
 			file.missing = true;
@@ -336,7 +336,7 @@ class reader
 		return std::nullopt;
 	}
 
-	std::filesystem::path m_folder;
+	source_folder m_folder;
 	read_options const &m_options;
 	scenery &m_output;
 	std::vector<frame> m_frames;
@@ -481,6 +481,14 @@ std::optional<std::string> file_text(std::filesystem::path const &Path)
 	return std::string{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
+std::optional<std::string> source_folder::text(std::string const &Name) const
+{
+	auto result{file_text(path / Name)};
+	if (false == result.has_value() && stored)
+		result = stored(Name);
+	return result;
+}
+
 bool same_file(std::string_view const A, std::string_view const B)
 {
 	return normalized(A) == normalized(B);
@@ -491,7 +499,7 @@ bool scenery::uses_map() const
 	return std::ranges::any_of(files, [](included_file const &File) { return File.map && false == File.missing; });
 }
 
-scenery read(std::filesystem::path const &Folder, std::string const &Root, read_options const &Options)
+scenery read(source_folder const &Folder, std::string const &Root, read_options const &Options)
 {
 	scenery result;
 	reader input{Folder, Options, result};

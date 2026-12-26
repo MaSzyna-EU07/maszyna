@@ -55,7 +55,7 @@ inline void draw_warning(ImDrawList &List, ImVec2 const Centre, float const Size
 	List.AddCircleFilled(ImVec2(Centre.x, Centre.y + half * 0.58f), std::max(1.0f, Size * 0.07f), ink);
 }
 
-// the one line of what to do now, at the top of the panel of the tool: larger and white, with the accent of the tools of building at
+// the one line of what to do now, at the top of the panel of the tool: larger, with the accent of the tools of building at
 // its left; the keys of the step under it, dimmed
 inline void step_line(char const *Text, char const *Keys = nullptr)
 {
@@ -65,11 +65,9 @@ inline void step_line(char const *Text, char const *Keys = nullptr)
 	auto const bar{std::max(3.0f, std::round(font * 0.22f))};
 	auto const indent{bar + std::round(font * 0.5f)};
 	ImGui::Indent(indent);
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 	ImGui::SetWindowFontScale(1.12f);
 	ImGui::TextWrapped("%s", Text);
 	ImGui::SetWindowFontScale(1.0f);
-	ImGui::PopStyleColor();
 	if (Keys != nullptr && *Keys != '\0')
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));

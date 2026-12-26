@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 // the script screen host (scripting/scriptscreens.cpp) with the real runtimes: a script reads its input, draws an
 // image that goes to the screen's texture, bottom row first, and sends a command; a script stuck in a loop is stopped,
@@ -10,12 +11,16 @@
 #include "scripting/scriptscreenprogram.h"
 #include "input/command.h"
 #include "interfaces/ITexture.h"
-#include "utilities/Globals.h"
 #include "utilities/dictionary.h"
+#ifdef WITH_LUA
+#include "stb/stb_image.h"
+#include "stb/stb_image_write.h"
+#endif
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -27,7 +32,7 @@
 #include <thread>
 #include <vector>
 
-// the engine's command queue and command names, which the test build doesn't link: the commands the screens send
+// the engine's command queue, which the test build doesn't link: the commands the screens send
 // are kept here instead
 
 namespace {
@@ -41,7 +46,6 @@ std::vector<std::pair<command_data, std::uint32_t>> &sent_commands() {
 
 namespace simulation {
 command_queue Commands; // NOSONAR the engine's extern global, input/command.h
-std::unordered_map<std::string, user_command> const commandMap{{"cmdtest", user_command::aidriverenable}}; // NOSONAR the engine's extern global, input/command.h
 } // namespace simulation
 
 void command_queue::push(command_data const &Command, uint32_t const Recipient) { // NOSONAR signature from input/command.h
@@ -88,7 +92,7 @@ struct recording_texture : ITexture {
 class script_folder {
   public:
 	explicit script_folder(std::string const &Name)
-	    : m_root{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / std::format("eu07_script_screen_test_{}", Name)}, m_folder{m_root / "scripts"} {
+	    : m_root{test::scratch_path("script_screen_" + Name)}, m_folder{m_root / "scripts"} {
 		std::filesystem::remove_all(m_root);
 		std::filesystem::create_directories(m_folder);
 	}
@@ -100,7 +104,7 @@ class script_folder {
 	script_folder &operator=(script_folder const &) = delete;
 
 	// writes the file, returns its path as the game names scripts
-	std::string write(std::string const &Name, std::span<std::uint8_t const> const Bytes) const {
+	std::string write(std::filesystem::path const &Name, std::span<std::uint8_t const> const Bytes) const {
 		auto const path{m_folder / Name};
 		std::filesystem::create_directories(path.parent_path());
 		std::ofstream file{path, std::ios::binary};
@@ -117,7 +121,7 @@ class script_folder {
 };
 
 // runs frames until the condition holds, or gives up after a few seconds
-bool run_until(script_screen_queue &Queue, std::function<bool()> const &Condition) {
+template <typename Condition_> bool run_until(script_screen_queue &Queue, Condition_ const &Condition) {
 	auto const deadline{std::chrono::steady_clock::now() + std::chrono::seconds(20)};
 	while (std::chrono::steady_clock::now() < deadline) {
 		Queue.update();
@@ -207,11 +211,11 @@ TEST_CASE("script screens: the language of a script is told by its extension") {
 namespace {
 
 // the modules, encoded by hand. "paint": a 2x2 screen in the colour 0xFF0000vv, vv being the input value
-// "speed", which sends the command "cmdtest" with the parameters (vv, 7):
+// "speed", which sends the command "etcsdmi" with the parameters (vv, 7):
 //   (import "eu07" "get_float" (func $get_float (param i32 i32) (result f64)))
 //   (import "eu07" "command" (func $command (param i32 i32 i32 i32)))
 //   (memory (export "memory") 1)
-//   (data (i32.const 0) "speed") (data (i32.const 16) "cmdtest")
+//   (data (i32.const 0) "speed") (data (i32.const 16) "etcsdmi")
 //   (func (export "screen_width") (result i32) i32.const 2)
 //   (func (export "screen_height") (result i32) i32.const 2)
 //   (func (export "screen_render") (result i32) (local $v i32)
@@ -235,7 +239,7 @@ constexpr std::array<std::uint8_t, 254> paint_module{
 	0x41, 0x80, 0x80, 0x80, 0x78, 0x72, 0x36, 0x02, 0x00, 0x41, 0x8c, 0x08, 0x20, 0x00, 0x41, 0x80,
 	0x80, 0x80, 0x78, 0x72, 0x36, 0x02, 0x00, 0x41, 0x10, 0x41, 0x07, 0x20, 0x00, 0x41, 0x07, 0x10,
 	0x01, 0x41, 0x80, 0x08, 0x0b, 0x0b, 0x17, 0x02, 0x00, 0x41, 0x00, 0x0b, 0x05, 0x73, 0x70, 0x65,
-	0x65, 0x64, 0x00, 0x41, 0x10, 0x0b, 0x07, 0x63, 0x6d, 0x64, 0x74, 0x65, 0x73, 0x74};
+	0x65, 0x64, 0x00, 0x41, 0x10, 0x0b, 0x07, 0x65, 0x74, 0x63, 0x73, 0x64, 0x6d, 0x69};
 
 // "spin": exports the same functions as "paint", but screen_render never returns: (loop $l (br $l))
 constexpr std::array<std::uint8_t, 108> spin_module{
@@ -247,12 +251,12 @@ constexpr std::array<std::uint8_t, 108> spin_module{
 	0x64, 0x65, 0x72, 0x00, 0x02, 0x0a, 0x15, 0x03, 0x04, 0x00, 0x41, 0x02, 0x0b, 0x04, 0x00, 0x41,
 	0x02, 0x0b, 0x09, 0x00, 0x03, 0x40, 0x0c, 0x00, 0x0b, 0x41, 0x00, 0x0b};
 
-// "flood": screen_render sends the command "cmdtest" 1000 times (with the parameters (i, 0)), then logs a line of
+// "flood": screen_render sends the command "etcsdmi" 1000 times (with the parameters (i, 0)), then logs a line of
 // 4000 'a' 100 times, and returns 0:
 //   (import "eu07" "command" (func $command (param i32 i32 i32 i32)))
 //   (import "eu07" "log" (func $log (param i32 i32)))
 //   (memory (export "memory") 1)
-//   (data (i32.const 0) "cmdtest")
+//   (data (i32.const 0) "etcsdmi")
 //   (func (export "screen_width") (result i32) i32.const 2)
 //   (func (export "screen_height") (result i32) i32.const 2)
 //   (func (export "screen_render") (result i32) (local $i i32)
@@ -277,8 +281,8 @@ constexpr std::array<std::uint8_t, 273> flood_module{
 	0x00, 0x20, 0x00, 0x41, 0x01, 0x6a, 0x21, 0x00, 0x0c, 0x00, 0x0b, 0x0b, 0x41, 0x00, 0x21, 0x00,
 	0x02, 0x40, 0x03, 0x40, 0x20, 0x00, 0x41, 0xe4, 0x00, 0x4e, 0x0d, 0x01, 0x41, 0xc0, 0x00, 0x41,
 	0xa0, 0x1f, 0x10, 0x01, 0x20, 0x00, 0x41, 0x01, 0x6a, 0x21, 0x00, 0x0c, 0x00, 0x0b, 0x0b, 0x41,
-	0x00, 0x0b, 0x0b, 0x0d, 0x01, 0x00, 0x41, 0x00, 0x0b, 0x07, 0x63, 0x6d, 0x64, 0x74, 0x65, 0x73,
-	0x74};
+	0x00, 0x0b, 0x0b, 0x0d, 0x01, 0x00, 0x41, 0x00, 0x0b, 0x07, 0x65, 0x74, 0x63, 0x73, 0x64, 0x6d,
+	0x69};
 
 } // namespace
 
@@ -310,7 +314,7 @@ TEST_CASE("wasm screens: a cab screen draws from its input and sends commands to
 
 	REQUIRE(sent_commands().size() == 1);
 	auto const &[command, recipient]{sent_commands().front()};
-	CHECK(command.command == user_command::aidriverenable);
+	CHECK(command.command == user_command::etcsdmi);
 	CHECK(command.param1 == 5.0);
 	CHECK(command.param2 == 7.0);
 	CHECK(recipient == (static_cast<std::uint32_t>(command_target::vehicle) | 42u));
@@ -403,6 +407,34 @@ TEST_CASE("wasm screens: the screens outlive the queue without harm") {
 	screen.reset();
 }
 
+TEST_CASE("wasm screens: refreshes queued while the worker takes the earlier ones all run") {
+	// the main thread queues refreshes while the worker takes them off the queue: both have to hold the lock of the
+	// queue throughout (MSZ-A997Q-C5M8D, the worker took an empty refresh off a queue changed under it)
+	sent_commands().clear();
+	script_folder const folder{"wasm_busy"};
+	auto const module_path{folder.write("paint.wasm", paint_module)};
+	script_screen_queue queue;
+	REQUIRE(queue.init());
+
+	std::array<recording_texture, 32> textures;
+	std::vector<std::shared_ptr<script_screen>> screens;
+	for (std::size_t idx = 0; idx < textures.size(); ++idx) {
+		screens.push_back(queue.acquire(request(script_language::wasm, module_path, std::format("busy{}", idx), &textures[idx])));
+		REQUIRE(screens.back() != nullptr);
+	}
+	for (int round = 0; round < 20000; ++round) {
+		for (auto const &screen : screens) {
+			queue.submit(screen, speed(1.0), 1);
+		}
+		if (round % 100 == 0) {
+			queue.update();
+		}
+	}
+	CHECK(run_until(queue, [&textures] { return std::ranges::all_of(textures, [](recording_texture const &Texture) { return Texture.uploads > 0; }); }));
+	queue.exit();
+	sent_commands().clear();
+}
+
 TEST_CASE("wasm screens: the commands and the log lines of one call are capped") {
 	sent_commands().clear();
 	log_capture const log;
@@ -423,7 +455,7 @@ TEST_CASE("wasm screens: the commands and the log lines of one call are capped")
 	auto const lines{log.lines_with("aaaaaaaaaa")};
 	REQUIRE(false == lines.empty());
 	CHECK(lines.size() <= log_lines_per_call);
-	auto const longest{std::ranges::max(lines, {}, [](std::string const &Line) { return Line.size(); })};
+	auto const longest{std::ranges::max(lines, {}, [](std::string_view const Line) { return Line.size(); })};
 	CHECK(longest.size() < modulePath.size() + log_line_length + 100);
 	queue.exit();
 }
@@ -437,7 +469,7 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 	do {
 		auto const low{static_cast<std::uint8_t>(size & 0x7f)};
 		size >>= 7;
-		bytes.push_back(size != 0 ? static_cast<std::uint8_t>(low | 0x80) : low);
+		bytes.push_back(size != 0 ? std::to_integer<std::uint8_t>(std::byte{low} | std::byte{0x80}) : low);
 	} while (size != 0);
 	bytes.push_back(0x01);
 	bytes.push_back('x');
@@ -461,9 +493,6 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 
 #ifdef WITH_LUA
 
-#include "stb/stb_image.h"
-#include "stb/stb_image_write.h"
-
 namespace {
 
 // the game's texture loader turns every image stb_image reads bottom row first (model/Texture.cpp); for the length of
@@ -476,11 +505,11 @@ class images_flipped_as_in_the_game {
 	images_flipped_as_in_the_game &operator=(images_flipped_as_in_the_game const &) = delete;
 };
 
-// a 2x2 screen in the colour (speed, 0, 0), sending the command "cmdtest" with (speed, 7)
+// a 2x2 screen in the colour (speed, 0, 0), sending the command "etcsdmi" with (speed, 7)
 constexpr std::string_view paint_script{R"(
 local screen = {}
 function screen.render(state)
-	eu07.command("cmdtest", state.speed, 7)
+	eu07.command("etcsdmi", state.speed, 7)
 	return eu07.image(2, 2, { state.speed, 0, 0 })
 end
 return screen
@@ -592,7 +621,7 @@ TEST_CASE("lua screens: a cab screen draws from its input and sends commands to 
 
 	REQUIRE(sent_commands().size() == 1);
 	auto const &[command, recipient]{sent_commands().front()};
-	CHECK(command.command == user_command::aidriverenable);
+	CHECK(command.command == user_command::etcsdmi);
 	CHECK(command.param1 == 5.0);
 	CHECK(command.param2 == 7.0);
 	CHECK(recipient == (static_cast<std::uint32_t>(command_target::vehicle) | 42u));
@@ -950,8 +979,8 @@ return {
 constexpr std::string_view flood_script{R"(
 return {
 	render = function(state)
-		eu07.command("cmdtest" .. ("q"):rep(100), 1, 0)
-		for i = 0, 999 do eu07.command("cmdtest", i, 0) end
+		eu07.command("etcsdmi" .. ("q"):rep(100), 1, 0)
+		for i = 0, 999 do eu07.command("etcsdmi", i, 0) end
 		for i = 1, 100 do eu07.log(("y"):rep(5000)) end
 		return eu07.image(1, 1)
 	end
@@ -1085,7 +1114,7 @@ TEST_CASE("lua screens: the commands and the log lines of one call are capped") 
 	auto const lines{log.lines_with("yyyyyyyyyy")};
 	REQUIRE(false == lines.empty());
 	CHECK(lines.size() <= log_lines_per_call);
-	auto const longest{std::ranges::max(lines, {}, [](std::string const &Line) { return Line.size(); })};
+	auto const longest{std::ranges::max(lines, {}, [](std::string_view const Line) { return Line.size(); })};
 	CHECK(longest.size() < script.size() + log_line_length + 100);
 	queue.exit();
 }

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -83,9 +84,9 @@ class radio_stream
 		std::shared_ptr<std::atomic<bool>> finished;
 	};
 	// methods
-	void run(std::stop_token Stoptoken, std::string Url, std::uint32_t const Generation, std::shared_ptr<std::atomic<bool>> Finished);
+	void run(std::stop_token Stoptoken, std::string const &Url, std::uint32_t const Generation, std::shared_ptr<std::atomic<bool>> Finished);
 	// stores decoded samples, discarding oldest data if there's no room left. data from outdated workers is ignored
-	void store(std::int16_t const *Samples, std::size_t const Count, unsigned int const Rate, std::uint32_t const Generation);
+	void store(std::span<std::int16_t const> const Samples, unsigned int const Rate, std::uint32_t const Generation);
 	void status(state const State, std::uint32_t const Generation);
 	void post(std::string Text, bool const Error = false);
 	// disposes of retired workers which are done with their cleanup

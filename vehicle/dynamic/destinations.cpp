@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -54,7 +54,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -75,8 +74,7 @@ bool TDynamicObject::destination_data::deserialize_mapping( cParser &Input ) {
         script = Input.getToken<std::string>();
     }
     else if( key == "update:" ) {
-        auto const value { Input.getToken<std::string>() };
-        // TODO: implement
+        Input.getToken<std::string>(); // no such setting, its value is passed over
     }
     else if( key == "instance:" ) {
         instancing = Input.getToken<std::string>();
@@ -112,7 +110,7 @@ void TDynamicObject::update_destinations() {
 
     // jak są 4 tekstury wymienne, to nie zmieniać rozkładem
     if( std::abs( m_materialdata.multi_textures ) >= 4 ) { return; }
-    // TODO: dedicated setting to discern electronic signs, instead of fallback on light presence
+    // GE#638: dedicated setting to discern electronic signs, instead of fallback on light presence
     m_materialdata.replacable_skins[ 4 ] = DestinationSign.destination != null_handle && (false == DestinationSign.has_light // physical destination signs remain up until manually changed
 	                                                                                    || (lowvoltagepower // lcd signs are off without power
 	                                                                                        && ctOwner != nullptr)) ? // lcd signs are off for carriages without engine, potentially left on a siding
@@ -200,7 +198,7 @@ std::string TDynamicObject::destination_request( std::string const &Script, std:
         // basic instancing string
         // NOTE: underscore doesn't have any magic meaning for the time being, it's just less likely to conflict with regular dictionary keys
         + "&_id1=" + trainname() };
-    // TBD, TODO: replace instancing with support for variables in extra parameters string?
+    // TBD, GE#638: replace instancing with support for variables in extra parameters string?
     if( false == Instancing.empty() ) {
         signrequest += "&_id2=" + instance();
     }
@@ -226,7 +224,7 @@ script_screens::screen_config const *TDynamicObject::script_destination( script_
     return nullptr; // no script sign, maybe a python one
 }
 
-bool TDynamicObject::destination_set_script( std::string const &Numer ) {
+bool TDynamicObject::destination_set_script( std::string_view const Numer ) {
 
     if( Numer == "none" ) { return false; } // blank or incomplete/malformed timetable, don't bother
     auto language { script_language::lua };
@@ -254,7 +252,7 @@ bool TDynamicObject::destination_set_script( std::string const &Numer ) {
     return true;
 }
 
-std::shared_ptr<script_screen> TDynamicObject::draw_script_texture( std::string const &Name, material_handle const Material ) {
+std::shared_ptr<script_screen> TDynamicObject::draw_script_texture( std::string const &Name, material_handle const Material ) const {
 
     if( false == Name.starts_with( "make:" ) || Material == null_handle ) { return nullptr; }
     auto const query { Name.find( '?' ) };
@@ -285,7 +283,7 @@ std::shared_ptr<script_screen> TDynamicObject::draw_script_texture( std::string 
     return screen;
 }
 
-material_handle TDynamicObject::DestinationFind( std::string Destination ) {
+material_handle TDynamicObject::DestinationFind( std::string Destination ) const {
 
     if( Destination.empty() ) { return null_handle; }
 
@@ -325,13 +323,13 @@ void TDynamicObject::announce( announcement_t const Announcement, bool const Chi
 
     if( m_doorspeakers.empty() ) { return; }
 
-    auto const *driver { (
+    auto const *controller { (
         ctOwner != nullptr ?
             ctOwner :
             Mechanik ) };
-    if( driver == nullptr ) { return; }
+    if( controller == nullptr ) { return; }
 
-    auto const &timetable { driver->TrainTimetable() };
+    auto const &timetable { controller->TrainTimetable() };
     auto const &announcements { m_pasystem.announcements };
     auto playchime { Chime };
 

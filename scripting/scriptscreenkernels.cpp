@@ -15,7 +15,6 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <numbers>
 #include <utility>
-#include <vector>
 
 namespace script_screens
 {
@@ -266,9 +265,7 @@ bool apply_post(post_image &Image, std::span<post_step const> const Steps)
 			return false;
 		}
 		std::vector<std::uint8_t> pixels(image_size(width, height));
-		auto const done{step.type == post_step::kind::led ? led_post(result.pixels, result.width, result.height, pixels, step.bloom)
-		                                                  : resize_lanczos(result.pixels, result.width, result.height, pixels, width, height)};
-		if (false == done)
+		if (auto const done{step.type == post_step::kind::led ? led_post(result.pixels, result.width, result.height, pixels, step.bloom) : resize_lanczos(result.pixels, result.width, result.height, pixels, width, height)}; false == done)
 		{
 			return false;
 		}

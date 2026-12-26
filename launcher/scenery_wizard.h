@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uilayer.h"
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorProjectSetup.hpp"
+#include "editor/editorPlaces.hpp"
 
+#include <array>
 #include <cstdint>
 #include <future>
 #include <string>
@@ -39,7 +41,18 @@ class scenerywizard_panel : public ui_panel
 
 	void render_form();
 	void render_place();
+	// the search of a town or a village by name under the coordinates, asked on Enter or with the button, never as it's typed
+	void render_town_search();
+	// the list of the places found; a click goes to one
+	void render_town_list();
+	// the centre put on the place, unless its position can't be used
+	void go_to_town(editor_places::place const &Place);
+	// the centre put on Point, PUWG (east, north), and the map taken there
+	void centre_on(glm::dvec2 const &Point);
 	void render_range();
+	void render_square_sides();
+	void render_drawing();
+	void render_range_told() const;
 	// the last step: what's drawn, the assumptions of the project, a fictional scenery too (it has norms as any other)
 	void render_setup(int const Step);
 	void pick(glm::dvec2 const &Point);
@@ -56,9 +69,12 @@ class scenerywizard_panel : public ui_panel
 
 	editor_map m_map;
 	bool m_realistic{true};
-	char m_filename[64]{};
-	char m_title[128]{};
-	char m_place[64]{};
+	std::array<char, 64> m_filename{};
+	std::array<char, 128> m_title{};
+	std::array<char, 64> m_place{};
+	std::array<char, 64> m_town{};   // the name typed in the search
+	editor_places::search m_towns;   // the places found for it, asked of the geocoding service of GUGiK
+	bool m_town_listed{false};       // the list is shown: from a search until a place is gone to
 	std::string m_status;
 	range_shape m_shape{range_shape::square};
 	int m_side{2}; // km, the side of the square

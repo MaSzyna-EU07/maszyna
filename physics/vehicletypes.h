@@ -15,8 +15,10 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "utilities/enumset.h"
 
@@ -32,21 +34,17 @@ const double g = 9.81; // przyspieszenie ziemskie
 /// <summary>Sand consumption rate when sanding is active [kg/s].</summary>
 const double SandSpeed = 0.1; // ile kg/s}
 /// <summary>2*pi shortcut.</summary>
-const double Pirazy2 = 6.2831853071794f;
+const double Pirazy2 = 2.0 * std::numbers::pi;
 
 //-- var, const, procedure ---------------------------------------------------
 /// <summary>Truthy alias used by CheckLocomotiveParameters() to ignore a check failure.</summary>
 static bool const Go = true;
-/// <summary>Falsy alias used by CheckLocomotiveParameters() to abort on a check failure.</summary>
-static bool const Hold = false; /*dla CheckLocomotiveParameters*/
 /// <summary>Maximum number of resistor / scheme entries for electric motor traction.</summary>
 static int const ResArraySize = 64; /*dla silnikow elektrycznych*/
 /// <summary>Maximum number of motor-parameter table entries (gear stages).</summary>
 static int const MotorParametersArraySize = 10;
 /// <summary>Maximum number of pantograph current collectors per vehicle.</summary>
 static int const maxcc = 4; /*max. ilosc odbierakow pradu*/
-// static int const LocalBrakePosNo = 10;         /*ilosc nastaw hamulca pomocniczego*/
-// static int const MainBrakeMaxPos = 10;          /*max. ilosc nastaw hamulca zasadniczego*/
 /// <summary>Number of positions on the manual (parking) brake handle.</summary>
 static int const ManualBrakePosNo = 20; /*ilosc nastaw hamulca recznego*/
 /// <summary>Number of positions on the lights selector switch.</summary>
@@ -171,13 +169,15 @@ constexpr std::array VehicleSides{VehicleSide::right, VehicleSide::left};
 /// <summary>The other end of the vehicle.</summary>
 constexpr VehicleEnd Opposite(VehicleEnd const vehicleEnd)
 {
-	return vehicleEnd == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front;
+	using enum VehicleEnd;
+	return vehicleEnd == front ? rear : front;
 }
 
 /// <summary>The other side of the vehicle.</summary>
 constexpr VehicleSide Opposite(VehicleSide const vehicleSide)
 {
-	return vehicleSide == VehicleSide::right ? VehicleSide::left : VehicleSide::right;
+	using enum VehicleSide;
+	return vehicleSide == right ? left : right;
 }
 
 /// <summary>The number of the end or the side, where a format or a count needs it.</summary>
@@ -353,7 +353,7 @@ enum light
 	redmarker_left = 1 << 1,
 	/// <summary>Headlight, upper centre.</summary>
 	headlight_upper = 1 << 2,
-	// TBD, TODO: redmarker_upper support?
+	// TBD, GE#651: redmarker_upper support?
 	/// <summary>Headlight, right.</summary>
 	headlight_right = 1 << 4,
 	/// <summary>Red marker, right.</summary>
@@ -367,7 +367,9 @@ enum light
 	/// <summary>High-beam headlight, left.</summary>
 	highbeamlight_left = 1 << 9,
 	/// <summary>High-beam headlight, right.</summary>
-	highbeamlight_right = 1 << 10
+	highbeamlight_right = 1 << 10,
+	/// <summary>High-beam headlight, upper centre.</summary>
+	highbeamlight_upper = 1 << 11
 };
 
 /// <summary>The cab interior light a position of the light preset selector sets (eu07/maszyna#529).</summary>
@@ -386,7 +388,7 @@ struct lights_preset_cablight
 };
 
 /// <summary>Door operation method (who controls them and how) — mutually exclusive.</summary>
-enum control_t
+enum class control_t
 {
 	/// <summary>Local; passengers operate manually, doors open/close for the duration of loading.</summary>
 	passenger, // local, opened/closed for duration of loading
@@ -413,44 +415,47 @@ static int const dbrake_automatic = 8;
 
 /*dzwieki*/
 /// <summary>Bit flags identifying sound events emitted by a vehicle. Combinable.</summary>
-enum sound
+struct sound
 {
-	/// <summary>No sound event.</summary>
-	none,
-	/// <summary>Generic "loud" event flag (e.g. impact / forced action).</summary>
-	loud = 1 << 0,
-	/// <summary>Coupler stretching to its limit.</summary>
-	couplerstretch = 1 << 1,
-	/// <summary>Buffer clash (vehicles colliding).</summary>
-	bufferclash = 1 << 2,
-	/// <summary>Contactor / relay clicking.</summary>
-	relay = 1 << 3,
-	/// <summary>Series-parallel switch operating.</summary>
-	parallel = 1 << 4,
-	/// <summary>Field-shunt contactor operating.</summary>
-	shuntfield = 1 << 5,
-	/// <summary>Generic pneumatic event.</summary>
-	pneumatic = 1 << 6,
-	/// <summary>Coupling detached.</summary>
-	detach = 1 << 7,
-	/// <summary>Mechanical coupler attached.</summary>
-	attachcoupler = 1 << 8,
-	/// <summary>Brake hose attached.</summary>
-	attachbrakehose = 1 << 9,
-	/// <summary>Main air hose attached.</summary>
-	attachmainhose = 1 << 10,
-	/// <summary>Control cable attached.</summary>
-	attachcontrol = 1 << 11,
-	/// <summary>Gangway attached.</summary>
-	attachgangway = 1 << 12,
-	/// <summary>Heating cable attached.</summary>
-	attachheating = 1 << 13,
-	/// <summary>Adapter piece attached to coupler.</summary>
-	attachadapter = 1 << 14,
-	/// <summary>Adapter piece removed from coupler.</summary>
-	removeadapter = 1 << 15,
-	/// <summary>Door-open permission signalling.</summary>
-	doorpermit = 1 << 16,
+	enum : int
+	{
+		/// <summary>No sound event.</summary>
+		none,
+		/// <summary>Generic "loud" event flag (e.g. impact / forced action).</summary>
+		loud = 1 << 0,
+		/// <summary>Coupler stretching to its limit.</summary>
+		couplerstretch = 1 << 1,
+		/// <summary>Buffer clash (vehicles colliding).</summary>
+		bufferclash = 1 << 2,
+		/// <summary>Contactor / relay clicking.</summary>
+		relay = 1 << 3,
+		/// <summary>Series-parallel switch operating.</summary>
+		parallel = 1 << 4,
+		/// <summary>Field-shunt contactor operating.</summary>
+		shuntfield = 1 << 5,
+		/// <summary>Generic pneumatic event.</summary>
+		pneumatic = 1 << 6,
+		/// <summary>Coupling detached.</summary>
+		detach = 1 << 7,
+		/// <summary>Mechanical coupler attached.</summary>
+		attachcoupler = 1 << 8,
+		/// <summary>Brake hose attached.</summary>
+		attachbrakehose = 1 << 9,
+		/// <summary>Main air hose attached.</summary>
+		attachmainhose = 1 << 10,
+		/// <summary>Control cable attached.</summary>
+		attachcontrol = 1 << 11,
+		/// <summary>Gangway attached.</summary>
+		attachgangway = 1 << 12,
+		/// <summary>Heating cable attached.</summary>
+		attachheating = 1 << 13,
+		/// <summary>Adapter piece attached to coupler.</summary>
+		attachadapter = 1 << 14,
+		/// <summary>Adapter piece removed from coupler.</summary>
+		removeadapter = 1 << 15,
+		/// <summary>Door-open permission signalling.</summary>
+		doorpermit = 1 << 16,
+	};
 };
 
 /// <summary>Bit flags for the customizable reset button — which protective relay it resets. Combinable.</summary>
@@ -475,24 +480,27 @@ enum relay_t
 };
 
 /// <summary>Bit flags for actions triggered on cab activation / deactivation. Combinable.</summary>
-enum activation
+struct activation
 {
-	/// <summary>Engage the emergency brake.</summary>
-	emergencybrake = 1 << 0,
-	/// <summary>Operate cab mirrors.</summary>
-	mirrors = 1 << 1,
-	/// <summary>Raise the pantographs.</summary>
-	pantographsup = 1 << 2,
-	/// <summary>Switch on red end-of-train markers.</summary>
-	redmarkers = 1 << 3,
-	/// <summary>Set door-open permit.</summary>
-	doorpermition = 1 << 4,
-	/// <summary>Engage the spring brake.</summary>
-	springbrakeon = 1 << 5,
-	/// <summary>Release the spring brake.</summary>
-	springbrakeoff = 1 << 6,
-	/// <summary>Place the reverser in neutral.</summary>
-	neutraldirection = 1 << 7,
+	enum : int
+	{
+		/// <summary>Engage the emergency brake.</summary>
+		emergencybrake = 1 << 0,
+		/// <summary>Operate cab mirrors.</summary>
+		mirrors = 1 << 1,
+		/// <summary>Raise the pantographs.</summary>
+		pantographsup = 1 << 2,
+		/// <summary>Switch on red end-of-train markers.</summary>
+		redmarkers = 1 << 3,
+		/// <summary>Set door-open permit.</summary>
+		doorpermition = 1 << 4,
+		/// <summary>Engage the spring brake.</summary>
+		springbrakeon = 1 << 5,
+		/// <summary>Release the spring brake.</summary>
+		springbrakeoff = 1 << 6,
+		/// <summary>Place the reverser in neutral.</summary>
+		neutraldirection = 1 << 7,
+	};
 };
 
 /// <summary>The vehicles the code handles in a way of their own, by the Type of the Param section of the .fiz
@@ -532,19 +540,8 @@ static int const bom_EP = 4;
 /// <summary>Brake-of-mode flag: MED (mixed pneumatic+ED).</summary>
 static int const bom_MED = 8;
 
-/// <summary>Bit flags reporting vehicle problems that prevent driving.</summary>
-enum TProblem // lista problemów taboru, które uniemożliwiają jazdę
-{ // flagi bitowe
-  /// <summary>The vehicle has the brake applied or seized axles.</summary>
-	pr_Hamuje = 1, // pojazd ma załączony hamulec lub zatarte osie
-	               /// <summary>The vehicle requires pantographs to be inflated/raised.</summary>
-	pr_Pantografy = 2, // pojazd wymaga napompowania pantografów
-	                   /// <summary>Reserved sentinel — last bit flag.</summary>
-	pr_Ostatni = 0x80000000 // ostatnia flaga bitowa
-};
-
 /// <summary>Compressor parameter list — indices into the compressor programmer table.</summary>
-enum TCompressorList // lista parametrów w programatorze sprężarek
+enum class TCompressorList // lista parametrów w programatorze sprężarek
 { // pozycje kolejne
   /// <summary>Compressor enable permission (0/1).</summary>
 	cl_Allow = 0, // zezwolenie na pracę sprężarek
@@ -635,6 +632,8 @@ struct TTrackParam
 	double Width = 0.0;
 	/// <summary>Static friction coefficient on this segment.</summary>
 	double friction = 0.0;
+	/// <summary>The friction of the segment with a dry clean rail, what the weather took friction down from (the sand gives back a share of it); 0 where not known.</summary>
+	double friction_dry = 0.0;
 	/// <summary>Track category bit flags.</summary>
 	int CategoryFlag = 0;
 	/// <summary>Track-quality bit flags.</summary>
@@ -643,8 +642,27 @@ struct TTrackParam
 	int DamageFlag = 0;
 	/// <summary>Maximum allowed velocity on this segment (used by AI driver).</summary>
 	double Velmax; /*dla uzytku maszynisty w ai_driver*/
+	/// <summary>Snow lying on the track where the vehicle meets it [m over the ground] (TTrack::snow_at()), and its density [kg/m3].</summary>
+	double snow = 0.0;
+	double snow_density = 0.0;
 	/// <summary>Name of the track, for the log; nullptr where there is none.</summary>
 	std::string const *Name = nullptr;
+};
+
+/// <summary>The weather the vehicle runs in (physics/weatherphysics.h), set by its TDynamicObject every step; calm, dry and 15 degrees by default.</summary>
+struct TWeatherParam
+{
+	/// <summary>The rain falling on the vehicle, 0..1 (none in a tunnel).</summary>
+	double rain = 0.0;
+	/// <summary>The snow around the running gear: falling, blown along the ground or thrown up from the track, 0..1.</summary>
+	double snow = 0.0;
+	/// <summary>Air temperature [degrees C].</summary>
+	double temperature = 15.0;
+	/// <summary>The wind towards the front of the vehicle, and across it [m/s].</summary>
+	double wind_along = 0.0;
+	double wind_across = 0.0;
+	/// <summary>Density of the air, a share of the one at 15 degrees C.</summary>
+	double air_density = 1.0;
 };
 
 /// <summary>Traction-supply parameters at the vehicle's current location.</summary>
@@ -758,7 +776,7 @@ enum class TLocalBrake
 	HydraulicBrake
 };
 /// <summary>Brake delay parameter table (apply/release for passenger and freight).</summary>
-using TBrakeDelayTable = double[4];
+using TBrakeDelayTable = std::array<double, 4>;
 
 /// <summary>One row of the brake pressure / pipe pressure / flow-speed table for a brake handle position.</summary>
 struct TBrakePressure
@@ -789,6 +807,8 @@ enum class TEngineType
 	DieselElectric,
 	Main
 };
+/// <summary>The word of the .fiz for the given kind of drive, "None" for a vehicle without one.</summary>
+std::string_view EngineTypeName(TEngineType type);
 /// <summary>Form of energy supplied by the power source.</summary>
 enum class TPowerType
 {
@@ -811,7 +831,7 @@ struct neighbour_data
 {
 	TDynamicObject *vehicle{nullptr}; // detected obstacle
 	int vehicle_end{-1}; // facing end of the obstacle
-	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, TODO: use standard -1 instead?
+	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, GE#696: use standard -1 instead?
 	// physics.derailment new, either vehicle off the track: the distance is between the ends where they are, and it
 	// changes with the moves of the vehicles (along their own axes, as V() and MoveLength() go) by these shares of them,
 	// rather than as along a track. see physics::Vehicle::coupler_gap_change()

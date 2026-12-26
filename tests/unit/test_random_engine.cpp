@@ -5,6 +5,7 @@
 #include "utilities/utilities.h"
 #include "utilities/lazyrandom.h"
 
+#include <array>
 #include <random>
 #include <vector>
 
@@ -22,20 +23,20 @@ std::vector<double> draws(int const Count)
 
 TEST_CASE("random engine: the lazily seeded engine draws as one seeded up front from the same numbers")
 {
-	std::pair<std::uint32_t, std::uint32_t> const seeds[]{{0u, 0u}, {12345u, 7u}, {0xFFFFFFFFu, 4096u}};
-	for (auto const &seed : seeds)
+	std::array<std::pair<std::uint32_t, std::uint32_t>, 3> const seeds{{{0u, 0u}, {12345u, 7u}, {0xFFFFFFFFu, 4096u}}};
+	for (auto const &[first, second] : seeds)
 	{
-		CAPTURE(seed.first);
-		CAPTURE(seed.second);
-		std::seed_seq eagerseed{seed.first, seed.second};
+		CAPTURE(first);
+		CAPTURE(second);
+		std::seed_seq eagerseed{first, second};
 		std::mt19937 eager{eagerseed}; // NOSONAR: randomness of the simulation, not of anything security-relevant
 		set_thread_random_engine(&eager);
 		auto const expected{draws(100)};
 		set_thread_random_engine(nullptr);
 
 		lazy_random_engine lazy;
-		lazy.seed[0] = seed.first;
-		lazy.seed[1] = seed.second;
+		lazy.seed[0] = first;
+		lazy.seed[1] = second;
 		set_thread_lazy_random_engine(&lazy);
 		auto const actual{draws(100)};
 		set_thread_lazy_random_engine(nullptr);

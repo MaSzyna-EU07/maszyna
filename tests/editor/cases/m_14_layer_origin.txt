@@ -2,6 +2,7 @@
 # origin 2000 0 0 in this case, where the editor adds what it lays) are written as the generator made them, their points moved by the
 # origin, and recorded so: the scenery opened again finds the line as it was written, nothing changed by hand
 #> append origin 2000 0 0
+#> binary
 wait 5
 modelediting 1
 layclicks 0 600 800 -300 800 100 1100 400

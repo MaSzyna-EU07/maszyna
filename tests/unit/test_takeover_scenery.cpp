@@ -334,16 +334,20 @@ TEST_CASE("takeover scenery: the joints of the old tracks read back on their lin
 	REQUIRE(model.execute(straight).done);
 	project::document document;
 	document.network = model.state();
-	auto const text{project::write(document)};
-	auto const with = [&text](std::string const &Joints) {
-		auto changed{text};
-		auto const at{changed.find("\nend\n")};
-		REQUIRE(at != std::string::npos);
-		changed.insert(at + 1, Joints);
-		return project::read(changed);
+	auto const line{model.state().lines().begin()->first};
+	auto const with = [&document, line](std::vector<double> const &Chainages) {
+		auto changed{document};
+		layout::transaction change{changed.network};
+		for (auto const chainage : Chainages) {
+			layout::hard_split split;
+			split.chainage = chainage;
+			split.track.name = "a";
+			change.change(line).hard_splits.push_back(std::move(split));
+		}
+		return project::read(project::write(changed)).project.has_value();
 	};
-	CHECK(with("old 0 a reversed 0 continued 0 surface - attributes -\nold 120 b reversed 0 continued 0 surface - attributes -\n").project.has_value());
-	CHECK_FALSE(with("old 120 a reversed 0 continued 0 surface - attributes -\nold 20 b reversed 0 continued 0 surface - attributes -\n").project.has_value());
-	CHECK_FALSE(with("old -5 a reversed 0 continued 0 surface - attributes -\n").project.has_value());
-	CHECK_FALSE(with("old nan a reversed 0 continued 0 surface - attributes -\n").project.has_value());
+	CHECK(with({0.0, 120.0}));
+	CHECK_FALSE(with({120.0, 20.0}));
+	CHECK_FALSE(with({-5.0}));
+	CHECK_FALSE(with({std::numeric_limits<double>::quiet_NaN()}));
 }

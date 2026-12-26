@@ -20,19 +20,18 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
 #include "world/Event.h"
-#include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
+#include <format>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -53,13 +52,17 @@ http://mozilla.org/MPL/2.0/.
 
 editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &command, std::istringstream &words)
 {
-	for (auto const group : {&editor_mode::selftest_scene, &editor_mode::selftest_sleepers, &editor_mode::selftest_sweep, &editor_mode::selftest_track, &editor_mode::selftest_switch, &editor_mode::selftest_rails, &editor_mode::selftest_join, &editor_mode::selftest_signal, &editor_mode::selftest_terrain, &editor_mode::selftest_props, &editor_mode::selftest_monkey, &editor_mode::selftest_model, &editor_mode::selftest_setup, &editor_mode::selftest_crossing, &editor_mode::selftest_expect})
-		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)
+	using enum editor_selftest_result;
+	for (auto const group : {&editor_mode::selftest_scene, &editor_mode::selftest_sleepers, &editor_mode::selftest_sweep, &editor_mode::selftest_track, &editor_mode::selftest_switch, &editor_mode::selftest_rails, &editor_mode::selftest_join, &editor_mode::selftest_signal, &editor_mode::selftest_terrain, &editor_mode::selftest_props, &editor_mode::selftest_monkey})
+		if (auto const result{(this->*group)(command, words)}; result != unhandled)
+			return result;
+	for (auto const group : {&editor_mode::selftest_model, &editor_mode::selftest_setup, &editor_mode::selftest_crossing, &editor_mode::selftest_expect})
+		if (auto const result{(this->*group)(command, words)}; result != unhandled)
 			return result;
 	for (auto *tool : m_tools)
-		if (auto const result{tool->selftest(command, words)}; result != selftest_result::unhandled)
+		if (auto const result{tool->selftest(command, words)}; result != unhandled)
 			return result;
-	return selftest_result::unhandled;
+	return unhandled;
 }
 
 // the script is a text file, one action a line:
@@ -79,6 +82,10 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   switchtimbers <model|none>           the model of the timbers set on all the switches and crossings, as the buttons of the switch tool do it
 //   frogkey name [on|off]                sets or clears the frogs key of a switch (one undo step); logs the key, whether it is written, the frog and the crossings
 //   geomhash [name]                      logs the number of vertices and a hash of the drawn geometry of each rail track (rails, trackbed, cut faces), to compare builds; exact: the bits of every value, userdata and tread materials too
+//   catconvert <file> [scenery|-] [prefix] the old catenary of the scenario file (- or none: the loaded one) turned into the entries of the new one (world/catenary_conversion.h): the entries and the problems written into the file, the counts logged
+//   catreview                            the Conversion page of the catenary: the scenery analysed, waited for
+//   catreviewgroup <n> / catreviewitem <n> the n-th kind of doubt (from 1), the n-th place of it selected and flown to, logged with its entry
+//   catreviewset keep|card <c> <e>|pole <name>|clear  the choice for the selected place, analysed again, the place logged
 //   sweep <key>=<value>...               model, params (separated by commas), lateral, height, side (origin, near, far,
 //                                        centre), top (origin, bottom, top, edge), mode (bend, repeat), step,
 //                                        length (original, all, or metres), from, to, widen (0, 1), face (0, 1), tilt (0, 1)
@@ -89,6 +96,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        middle, point), height (origin, bottom, top, edge, point), point=<x>,<y>,<z>,
 //                                        pick=<x>,<y>,<z> (a point of the scene picked as the reference point), go (0, 1)
 //   selectinclude <x> <z>                the include placed nearest the point
+//   includeparam <index> <value>         a parameter of the selected include set as its field sets it; logs the models shown
 //   addmodel <x> <z>                     the model instance nearest the point added to the selection, or taken out (Shift+LMB)
 //   selection                            logs the selected models, with the models of their groups
 //   moveselection <x> <y> <z>            the selection moved by the offset, as the gizmo moves it
@@ -97,9 +105,17 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   bendset <key>=<value>...             the bent model being edited: length, lateral, height, along, side, height
 //   bendprobe                            logs the bent model being edited
 //   undo, redo
+//   treegenxclassic                      the classic trees of the whole scenery turned into trees of TreeGenX (F2), logged
 //   key <S|W|CTRL|RMB> <press|release> [ctrl]  a key or right button event, as the window gives it
 //   lineside <vehicle|hekto|fouling|parallel>  the tab of the objects along the track in the track window
 //   event <name>                         queues the event
+//   eventrun <name>                      runs the event at once, its targets found first, as the simulation does (the editor runs none)
+//   channel <node> <name> <value>        sets a channel of the model of the instance (EU07M)
+//   clip <node> <name> [speed]           starts an animation clip of the model of the instance (EU07M), by the simulation time
+//   simtime <seconds>                    the simulation time moved on, which stands in the editor, the wind with it (the sway of the
+//                                        trees and of the grass goes by them)
+//   animate <node> <submodel> <x> <y> <z>   turns a submodel of a model instance to the angles, as an animation event does (the
+//                                        editor doesn't run the events); the animation goes by the simulation time
 //   memcell <name>                       logs the memory cell
 //   bendpanel                            unfolds the bend section of the toolset
 //   openscenerypopup                     the window of File / Open scenery, its list searched for zz_
@@ -108,6 +124,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   spread <track> <stop 0..2> <reach>   logs the paths the spread from the track takes
 //   newscenery                           the editor starts again with the wizard of a new scenery
 //   mapstate                             logs the orthophoto, the top view and the //$o line of the scenery
+//   palette <0..3>                       the colours of the editor, not saved: 2 and 3 lay out the islands, 0 and 1 the docks
+//   docks                                logs the islands, the kept layout of the docks, the dock of each window of the editor and the free view
 //   trainset <track> <vehicle path> <skin> <facing> [km/h]  the trainset tool puts the vehicle in the middle of the track
 //   vehicles                             logs each vehicle: its head, facing, and what its couplers hold
 //   terrainmode                          the terrain field of work, with its texture browser
@@ -117,6 +135,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   terrainprobe <x> <z>                 logs the height of the heightmap terrain and the materials of the chunk
 //   terrainconvert                       converts every material of the terrain files of the scenery
 //   terrainmodifier <name> <x0> <z0> <x1> <z1> <formation> <half width>   a straight modifier, as the vertical profile makes them
+//   trackbedcut                          the track bed cut along the modifiers near the camera, as the button of the modifiers panel
+//                                        does it; logs the extent of each piece the cut made or changed
 //   terraintouchup <0|1>                 the brushes touch up over the modifiers, or shape the ground under them
 //   terrainrestore <x> <z> <radius>      a stroke of the restore brush
 //   terrainbake <name>                   the modifier baked into the ground
@@ -133,7 +153,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   orthophoto <north> <east> <radius> <fit 0|1> [in scene 0|1]   the imagery layer on, placed and fitted as given; orthophoto off: turned
 //                                        off as the user does it, for the scenery; orthophoto forget: what the editor keeps of the photo of
 //                                        the scenery (whether it's on, its origin) forgotten
-//   toolbar <key|name>                   the button of the toolbar of the field of work with the key or the name clicked (toolbar ~: the photo)
+//   toolbar <key|name>                   the button of the toolbar of the field of work with the key or the name clicked (toolbar `: the photo)
 //   orthoarea <x> <z>... | clear         the download area through the points of the world, as drawn on the map; orthoareapause 0|1
 //   orthohires 0|1                       the 4K tiles on or off; orthostats logs the tiles, the area and the requests made
 //   orthosettings [on|radius|opacity|lift|height|year|hires|drape|scene <value>]...   the settings of the orthophoto changed as its
@@ -175,9 +195,10 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   route <x> <z> <single 0|1>          the route design of the path nearest the point, a curve or the whole line
 //   routevertex <i> <R> <L in> <L out> <cant>, routearc <i> <R> <L> <share>, routeshare <i> <share>, routekm <km>
 //   routeapply, routetake                as the buttons of the route design do it
+//   routefit                             every curve fitted to the points clicked, or to the old track where none are kept, as its button
 //   alignments                           logs the alignments kept in the scenery and the element under each path
 //   digitizeall                          every line not digitized yet kept in the scenery, as the button of the route design does it
-//   splitkind <kind>, nudgekind <kind> <dx> <dz>   the first path over an element of the kind split in two, or moved
+//   splitkind <kind>, nudgekind <kind> <dx> <dz>   the first path over an element of the kind split in two, or moved; selected: the one selected
 //   switchplace <template> <x> <z> <direction> <side>   the catalogue template whose label starts so put into the straight
 //                                        nearest the point, or into the curve (switchcurve); slipplace <template> <x> <z>
 //   switchslide <name|selected> <metres|back|ahead>   the switch moved along its straight or the curve it's bent into, as dragged
@@ -199,9 +220,13 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   press <key>, release <key>, tap <key>   a key held, let go, or both (ctrl, shift, alt, esc, enter, backspace, del, space, tab, grave (~), a..z, 0..9, f1..f12)
 //   softcursor <0|1>                     the cursor drawn into the picture, for screenshots
 //   type <text>                          the characters typed into the text field with the focus
-//   screenshot
+//   screenshot [ui]                      the picture of the view; with ui that of the window, the interface included, where the renderer has it
+//   contextcard [on|off]                 the switch of the card of the right click set, unsaved; then logs it, whether the card shows and of what
 //   save
 //   layermerge <file> <file>             the layer of the first file merged into the layer of the second, as the layers panel does
+//   layer list | create <file> | active <file> | lock <file> <0|1>   the layers logged, or one made in the scenery file, made active,
+//                                        locked or unlocked as the layers panel does
+//   expect file <name> <present|absent>  a file in the folder of the sceneries, source/files/<name>.eu07 for one of the binary format
 //   log <text>
 //   perf <label>                         the frames drawn since the last perf and the time per frame logged, the longest frame and those over 33 ms,
 //                                        with the timings and counts of the renderer
@@ -220,7 +245,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   trackheights <file>                  the heights of the ends of all the paths and how each track stands to the terrain model
 //   profiledump <file>                   the route open in the profile tool to the file: its heights and the points of its grade line
 //   fittedstate [reload]                logs how many tracks have their grade line fitted, and which; reload: read again from the //$t lines
-//   trackterrain <pull|restore> <track>...   the terrain drawn to the tracks, or their formations taken out of it, as the panel of the tracks
+//   trackterrain <pull|restore|list> [track]...   the terrain drawn to the tracks (none: the one selected), or their formations taken out of
+//                                        it, as the panel of the tracks; list: the names of the formations and the other modifiers logged
 //   terrainhash                          a hash of the heights of the terrain chunks in memory, to compare the ground two builds made
 //   rebuildall                           the geometry of every path in the sections made already laid anew, the time it took logged,
 //                                        and the 3d sleepers of all the tracks laid anew, timed apart
@@ -274,7 +300,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        modelrename <track> <name>: renamed as the inspector renames it
 //   modelwait, modelanswer <yes|no>      until the scenarios of the map are looked through / the window asking answered
 //   modelmark <label>, modeltracks       the network of the model kept for expect modelsame / the lines and their tracks logged
-//   expect managed <track> <line|none|any>, expect modellines <count>, expect projectfile <present|absent|lines <count>>,
+//   expect managed <track> <line|none|any>, expect modellines <count>, expect modelkept <present|absent|lines <count>>,
 //   expect modelends, expect modelrefused <0|1>, expect modelmessage <holds|lacks> <text>, expect modelvertex <line> <index>
 //   <radius|in|out|cant> <value>, expect modelsame <label>, expect hand <line> <0|1>, expect question <none|hand|waiting|scenarios> [what]
 //                                        the editing on the model (editormodemodel.cpp, tests/editor/README.md)
@@ -303,14 +329,10 @@ void editor_mode::selftest_step()
 		std::ifstream stream(file);
 		std::string line;
 		while (std::getline(stream, line))
-		{
 			// an indented comment or a line of blanks is no command either
-			auto const first{line.find_first_not_of(" \t\r")};
-			if (first == std::string::npos || line[first] == '#')
-				continue;
-			test.lines.push_back(line.substr(first));
-		}
-		WriteLog("SELFTEST: " + std::to_string(test.lines.size()) + " steps from " + file);
+			if (auto const first{line.find_first_not_of(" \t\r")}; first != std::string::npos && line[first] != '#')
+				test.lines.push_back(line.substr(first));
+		WriteLog(std::format("SELFTEST: {} steps from {}", test.lines.size(), file));
 		// the lay tool lays the bends whatever the orthophoto of the settings of the player: a case traces the photo by laymode traced
 		m_lay.shape_chosen = true;
 		m_lay.mode = lay_mode::straights;
@@ -370,6 +392,8 @@ void editor_mode::selftest_step()
 				--test.next;
 				return;
 			}
+			// a script ends without the question about what isn't saved
+			m_leave_confirmed = true;
 			Application.queue_quit(true);
 			return;
 		}

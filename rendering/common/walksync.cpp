@@ -20,9 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <shared_mutex>
 #include <string>
 
-namespace gfx
-{
-namespace walk_sync
+namespace gfx::walk_sync
 {
 
 namespace
@@ -36,7 +34,7 @@ class walk_lock
 	void lock_shared()
 	{
 		std::unique_lock lock(m_mutex);
-		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_waiting.load(std::memory_order_relaxed) == 0); });
+		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_waiting.load() == 0); });
 		++m_readers;
 	}
 	void unlock_shared()
@@ -50,9 +48,9 @@ class walk_lock
 	void lock()
 	{
 		std::unique_lock lock(m_mutex);
-		m_waiting.fetch_add(1, std::memory_order_relaxed);
+		m_waiting.fetch_add(1);
 		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_readers == 0); });
-		m_waiting.fetch_sub(1, std::memory_order_relaxed);
+		m_waiting.fetch_sub(1);
 		m_writer = true;
 	}
 	void unlock()
@@ -63,7 +61,7 @@ class walk_lock
 	}
 	bool waiting() const
 	{
-		return m_waiting.load(std::memory_order_relaxed) > 0;
+		return m_waiting.load() > 0;
 	}
 
   private:
@@ -93,17 +91,21 @@ sync_state &state()
 }
 
 // what the thread holds
-thread_local bool t_shared{false};
-thread_local bool t_borrowed{false}; // the hold of another thread covers this one (borrowed_scope)
-thread_local int t_exclusive{0};
-thread_local int t_pattern{0}; // shared states of models held
-thread_local bool t_vehicles{false};
-thread_local std::uint64_t t_stripes{0}; // the stripes held, a bit each
+struct thread_holds
+{
+	bool shared{false};
+	bool borrowed{false}; // the hold of another thread covers this one (borrowed_scope)
+	int exclusive{0};
+	int pattern{0}; // shared states of models held
+	bool vehicles{false};
+	std::uint64_t stripes{0}; // the stripes held, a bit each
+};
+thread_local thread_holds t_held;
 
 std::size_t stripe_of(void const *Pointer)
 {
 	auto const value{static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(Pointer))};
-	return static_cast<std::size_t>(((value >> 4) * 0x9E3779B97F4A7C15ull) >> 58) % stripe_count;
+	return static_cast<std::size_t>(((value >> 4) * 0x9E3779B97F4A7C15ULL) >> 58) % stripe_count;
 }
 
 void report(char const *What)
@@ -118,47 +120,47 @@ void report(char const *What)
 
 bool parallel()
 {
-	return state().parallel.load(std::memory_order_acquire);
+	return state().parallel.load();
 }
 
 void open()
 {
 	auto &sync{state()};
-	if (sync.parallel.load(std::memory_order_relaxed))
+	if (sync.parallel.load())
 	{
 		return;
 	}
-	sync.parallel.store(true, std::memory_order_release);
+	sync.parallel.store(true);
 	sync.walk.lock_shared();
-	t_shared = true;
+	t_held.shared = true;
 }
 
 void close()
 {
 	auto &sync{state()};
-	if (t_shared)
+	if (t_held.shared)
 	{
 		sync.walk.unlock_shared();
-		t_shared = false;
+		t_held.shared = false;
 	}
-	sync.parallel.store(false, std::memory_order_release);
+	sync.parallel.store(false);
 }
 
 void leave()
 {
-	if (t_shared)
+	if (t_held.shared)
 	{
 		state().walk.unlock_shared();
-		t_shared = false;
+		t_held.shared = false;
 	}
 }
 
 walk_scope::walk_scope()
 {
-	if (parallel() && (false == t_shared) && (false == t_borrowed))
+	if (parallel() && (false == t_held.shared) && (false == t_held.borrowed))
 	{
 		state().walk.lock_shared();
-		t_shared = true;
+		t_held.shared = true;
 		m_held = true;
 	}
 }
@@ -168,32 +170,32 @@ walk_scope::~walk_scope()
 	if (m_held)
 	{
 		state().walk.unlock_shared();
-		t_shared = false;
+		t_held.shared = false;
 	}
 }
 
 change::change(bool const Wanted)
 {
-	if ((false == Wanted) || (false == parallel()) || (t_exclusive > 0))
+	if ((false == Wanted) || (false == parallel()) || (t_held.exclusive > 0))
 	{
 		return;
 	}
-	if ((t_pattern > 0) || t_borrowed)
+	if ((t_held.pattern > 0) || t_held.borrowed)
 	{
 		// the walks waiting for the model held would wait for the change, which waits for them; the walk a helper works for waits for
 		// it: not taken
-		report(t_borrowed ? "a change made by a helper of a walk" : "a change made while the shared state of a model was held");
+		report(t_held.borrowed ? "a change made by a helper of a walk" : "a change made while the shared state of a model was held");
 		return;
 	}
 	auto &sync{state()};
-	if (t_shared)
+	if (t_held.shared)
 	{
 		sync.walk.unlock_shared();
-		t_shared = false;
+		t_held.shared = false;
 		m_shared = true;
 	}
 	sync.walk.lock();
-	++t_exclusive;
+	++t_held.exclusive;
 	m_exclusive = true;
 }
 
@@ -204,28 +206,28 @@ change::~change()
 		return;
 	}
 	auto &sync{state()};
-	--t_exclusive;
+	--t_held.exclusive;
 	sync.walk.unlock();
 	if (m_shared)
 	{
 		sync.walk.lock_shared();
-		t_shared = true;
+		t_held.shared = true;
 	}
 }
 
 borrowed_scope::borrowed_scope()
 {
-	t_borrowed = true;
+	t_held.borrowed = true;
 }
 
 borrowed_scope::~borrowed_scope()
 {
-	t_borrowed = false;
+	t_held.borrowed = false;
 }
 
 void yield()
 {
-	if ((false == t_shared) || (t_exclusive > 0) || (t_pattern > 0) || t_borrowed)
+	if ((false == t_held.shared) || (t_held.exclusive > 0) || (t_held.pattern > 0) || t_held.borrowed)
 	{
 		return;
 	}
@@ -239,66 +241,61 @@ void yield()
 
 model_hold::model_hold(TModel3d const *Model)
 {
-	if ((Model == nullptr) || t_vehicles || (false == parallel()))
+	if ((Model == nullptr) || t_held.vehicles || (false == parallel()))
 	{
 		return;
 	}
 	m_stripe = stripe_of(Model);
 	auto const bit{std::uint64_t{1} << m_stripe};
-	if ((t_stripes & bit) != 0)
+	if ((t_held.stripes & bit) != 0)
 	{
 		// held already by this thread (a model of the same stripe drawn inside the one held)
 		return;
 	}
 	auto &sync{state()};
-	sync.vehicles.lock_shared();
-	sync.models[m_stripe].lock();
-	t_stripes |= bit;
-	++t_pattern;
-	m_held = true;
+	m_vehicles = std::shared_lock(sync.vehicles);
+	m_model = std::unique_lock(sync.models[m_stripe]);
+	t_held.stripes |= bit;
+	++t_held.pattern;
 }
 
 model_hold::~model_hold()
 {
-	if (false == m_held)
+	if (false == m_model.owns_lock())
 	{
 		return;
 	}
-	auto &sync{state()};
-	--t_pattern;
-	t_stripes &= ~(std::uint64_t{1} << m_stripe);
-	sync.models[m_stripe].unlock();
-	sync.vehicles.unlock_shared();
+	--t_held.pattern;
+	t_held.stripes &= ~(std::uint64_t{1} << m_stripe);
+	// m_model, then m_vehicles let go of as the members go
 }
 
 vehicle_hold::vehicle_hold()
 {
-	if (t_vehicles || (false == parallel()))
+	if (t_held.vehicles || (false == parallel()))
 	{
 		return;
 	}
-	if (t_pattern > 0)
+	if (t_held.pattern > 0)
 	{
 		// a scenery model held, which the vehicles would wait for
 		report("a vehicle drawn while the shared state of a model was held");
 		return;
 	}
-	state().vehicles.lock();
-	t_vehicles = true;
-	++t_pattern;
-	m_held = true;
+	m_vehicles = std::unique_lock(state().vehicles);
+	t_held.vehicles = true;
+	++t_held.pattern;
 }
 
 vehicle_hold::~vehicle_hold()
 {
-	if (false == m_held)
+	if (false == m_vehicles.owns_lock())
 	{
 		return;
 	}
-	--t_pattern;
-	t_vehicles = false;
-	state().vehicles.unlock();
+	--t_held.pattern;
+	t_held.vehicles = false;
+	// m_vehicles let go of as the member goes
 }
 
-} // namespace walk_sync
-} // namespace gfx
+} // namespace gfx::walk_sync

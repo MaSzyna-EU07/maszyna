@@ -1,0 +1,64 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: roads 8 m wide laid on their own at x -3000
+// to -2500, 60 m up, crossroads of four of them at x -2800 to -2788, z 0. the road beyond them is in two
+// pieces, the first one 10 m long, and a car with an AI driver runs along the second one, +x, at 40 km/h.
+node -1 0 autotest_road_a track road 0 8 0.15 -1 20 0 flat novis
+-3000.0 60.0 0.0 0
+0 0 0
+0 0 0
+-2800.0 60.0 0.0 0
+0
+endtrack
+
+node -1 0 autotest_crossroads track cross 0 8 0.15 -1 20 0 flat novis
+-2800.0 60.0 0.0 0
+4 0 0
+-4 0 0
+-2788.0 60.0 0.0 0
+0
+-2794.0 60.0 -6.0 0
+0 0 4
+0 0 -4
+-2794.0 60.0 6.0 0
+0
+endtrack
+
+node -1 0 autotest_road_b track road 0 8 0.15 -1 20 0 flat novis
+-2788.0 60.0 0.0 0
+0 0 0
+0 0 0
+-2778.0 60.0 0.0 0
+0
+endtrack
+
+node -1 0 autotest_road_b2 track road 0 8 0.15 -1 20 0 flat novis
+-2778.0 60.0 0.0 0
+0 0 0
+0 0 0
+-2500.0 60.0 0.0 0
+0
+event2 autotest_signal_info
+endtrack
+
+node -1 0 autotest_road_c track road 0 8 0.15 -1 20 0 flat novis
+-2794.0 60.0 -100.0 0
+0 0 0
+0 0 0
+-2794.0 60.0 -6.0 0
+0
+endtrack
+
+node -1 0 autotest_road_d track road 0 8 0.15 -1 20 0 flat novis
+-2794.0 60.0 6.0 0
+0 0 0
+0 0 0
+-2794.0 60.0 100.0 0
+0
+endtrack
+
+// a signal at stop on the road before the crossroads, behind the car, read by an event of the road the car runs along
+node -1 0 autotest_signal memcell {{signal}} SetVelocity 0 0 none endmemcell
+event autotest_signal_info getvalues 0 autotest_signal endevent
+
+trainset none autotest_road_b2 20.0 40.0
+node -1 0 {{vehicle}} dynamic {{car}} 0 headdriver 0 0 enddynamic
+endtrainset

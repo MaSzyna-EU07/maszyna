@@ -60,8 +60,12 @@ double st44_limit(physics::Vehicle const &Vehicle) {
 
 // the controller of the BR285 down to the given position, a step a time
 void controller_to(physics::Vehicle &Locomotive, int Position) {
-	while (Locomotive.MainCtrlPos() > Position && Locomotive.DecMainCtrl(1)) {}
-	while (Locomotive.MainCtrlPos() < Position && Locomotive.IncMainCtrl(1)) {}
+	while (Locomotive.MainCtrlPos() > Position && Locomotive.DecMainCtrl(1)) {
+		// the condition takes the step
+	}
+	while (Locomotive.MainCtrlPos() < Position && Locomotive.IncMainCtrl(1)) {
+		// the condition takes the step
+	}
 }
 
 } // namespace

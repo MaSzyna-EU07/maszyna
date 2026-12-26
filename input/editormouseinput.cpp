@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/editormouseinput.h"
 
 bool
-editormouse_input::init() {
+editormouse_input::init() const {
 
     return true;
 }
@@ -40,7 +40,6 @@ editormouse_input::position( double Horizontal, double Vertical ) {
         viewoffset.x,
         viewoffset.y,
         GLFW_PRESS,
-        // TODO: pass correct entity id once the missing systems are in place
 	    0 );
     m_cursorposition = cursorposition;
 }

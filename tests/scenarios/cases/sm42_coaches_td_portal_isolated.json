@@ -1,0 +1,16 @@
+{
+  "description": "A consist leaves the scenery through a portal in an isolated section, on td.scn: an SM42 with two coaches starts on the track of the section and runs into the portal next to it, in the section too, about 40 s in. The portal takes the whole consist away as the locomotive gets there, the coaches still on the track before it: the section has to count out each axle it has counted in, and its event :free has to run, once.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_portal_consist.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 150,
+  "timeout": 600,
+  "checks": [
+    { "type": "log_contains", "pattern": "Memcell autotest_iso_state: \\[none\\] \\[1\\.00\\] \\[1\\.00\\]" },
+    { "type": "log_contains", "pattern": "Memcell autotest_iso_axles: \\[none\\] \\[8\\.00\\] \\[8\\.00\\]" },
+    { "type": "log_lacks", "pattern": "derailed" }
+  ]
+}

@@ -126,6 +126,9 @@ TEST_CASE("project generated: blanks, line ends and comments aren't a change; a 
 	CHECK(changes_in(project, respaced).empty());
 	CHECK(project::checksum("node -1 0 a track endtrack") == project::checksum("node  -1\t0 a // x\ntrack\r\nendtrack"));
 	CHECK(project::checksum("node -1 0 a track endtrack") != project::checksum("node -1 0 b track endtrack"));
+	// the numbers by their values, as the binary format gives them back
+	CHECK(project::checksum("node -1 0 a track normal 100.040 -0 endtrack") == project::checksum("node -1 0 a track normal 100.04 0 endtrack"));
+	CHECK(project::checksum("node -1 0 a track normal 100.040 0 endtrack") != project::checksum("node -1 0 a track normal 100.041 0 endtrack"));
 
 	// the last track of the first line taken away
 	auto const &piece{scenery.lines.at(line_id{1}).pieces.back()};

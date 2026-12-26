@@ -4,6 +4,7 @@
 
 #include "utilities/wholefile.h"
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -56,4 +57,14 @@ TEST_CASE("whole file: an empty file and a file which isn't there give no data")
 	auto const missing{read_whole_file(folder.path("missing.e3d"))};
 	CHECK(missing.size == 0);
 	CHECK(missing.data == nullptr);
+}
+
+// Linux opens a folder as a file of 2^63 - 1 bytes, which the read asked the memory for
+TEST_CASE("whole file: a folder in place of a file gives no data") {
+	test::scratch_folder const folder{"whole_file_folder"};
+	std::filesystem::create_directories(folder.root() / "folder.e3d");
+	whole_file file;
+	REQUIRE_NOTHROW(file = read_whole_file(folder.path("folder.e3d")));
+	CHECK(file.size == 0);
+	CHECK(file.data == nullptr);
 }

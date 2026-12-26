@@ -90,7 +90,7 @@ void probe_shade(vec4 tex_color)
 	{
 		float NdotL = max(dot(normal, cab_probe_sun.xyz), 0.0);
 		if (NdotL > 0.0)
-			light += cab_probe_sun_color.rgb * (PROBE_SUN_SCALE * pow(NdotL, PROBE_SUN_NDOTL_SHARPNESS) * probe_sun_through_windows(position, cab_probe_sun.xyz) * cloud_shadow(cab_probe_sun_world.xyz));
+			light += cab_probe_sun_color.rgb * (PROBE_SUN_SCALE * pow(NdotL, PROBE_SUN_NDOTL_SHARPNESS) * probe_sun_through_windows(position, cab_probe_sun.xyz) * cloud_shadow(mat3(world_frame) * cab_probe_sun_world.xyz));
 	}
 	out_light = vec4(albedo * light, 1.0);
 	out_albedo = vec4(albedo, 1.0);

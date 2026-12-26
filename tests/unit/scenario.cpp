@@ -1,8 +1,6 @@
 #include "stdafx.h"
 #include "scenario.h"
 
-#include "physics/brakes.h"
-
 namespace test {
 
 namespace {

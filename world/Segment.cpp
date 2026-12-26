@@ -13,23 +13,45 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include <array>
 #include "utilities/utilities.h"
 #include "world/Track.h"
 #include "rendering/renderer.h"
+#include "world/worldimport.h"
+#include "world/worldgeometry.h"
 
 void
 segment_data::deserialize( cParser &Input, glm::dvec3 const &Offset ) {
 
-    points[ segment_data::point::start ] = LoadPoint( Input ) + Offset;
-    Input.getTokens();
-    Input >> rolls[ 0 ];
-    points[ segment_data::point::control1 ] = LoadPoint( Input );
-    points[ segment_data::point::control2 ] = LoadPoint( Input );
-    points[ segment_data::point::end ] = LoadPoint( Input ) + Offset;
-    Input.getTokens( 2 );
-    Input
-        >> rolls[ 1 ]
-        >> radius;
+    track_reading::Path path;
+    track_reading::ReadPath( Input, path );
+    place( path, Offset );
+}
+
+void
+segment_data::place( track_reading::Path const &Path, glm::dvec3 const &Offset ) {
+
+    points[ segment_data::point::start ] = Path.start + Offset;
+    rolls[ 0 ] = Path.roll1;
+    points[ segment_data::point::control1 ] = Path.control1;
+    points[ segment_data::point::control2 ] = Path.control2;
+    points[ segment_data::point::end ] = Path.end + Offset;
+    rolls[ 1 ] = Path.roll2;
+    radius = Path.radius;
+    if( auto const *placement { world_geometry::current_scenery_placement() }; placement != nullptr ) {
+        // world.planet: the ends go onto the body, and the control vectors turn with the axes of the scenery at their ends
+        if( ( points[ segment_data::point::control1 ] == glm::dvec3( 0.0 ) ) && ( points[ segment_data::point::control2 ] == glm::dvec3( 0.0 ) ) ) {
+            // a straight of the scenery follows the surface of the body: its controls at the thirds, turned with the ends, bend it with
+            // the body. TTrack straightens it back into the chord where it bulges by less than 2 cm, that is up to about 1.1 km
+            auto const third { ( points[ segment_data::point::end ] - points[ segment_data::point::start ] ) / 3.0 };
+            points[ segment_data::point::control1 ] = third;
+            points[ segment_data::point::control2 ] = -third;
+        }
+        points[ segment_data::point::control1 ] = placement->frame( points[ segment_data::point::start ] ) * points[ segment_data::point::control1 ];
+        points[ segment_data::point::control2 ] = placement->frame( points[ segment_data::point::end ] ) * points[ segment_data::point::control2 ];
+        points[ segment_data::point::start ] = placement->place( points[ segment_data::point::start ] );
+        points[ segment_data::point::end ] = placement->place( points[ segment_data::point::end ] );
+    }
 }
 
 
@@ -52,15 +74,6 @@ bool TSegment::Init(glm::dvec3 NewPoint1, glm::dvec3 NewPoint2, double fNewStep,
 	glm::dvec3 dir;
 
     // NOTE: we're enforcing division also for straight track, to ensure dense enough mesh for per-vertex lighting
-/*
-    if (fNewRoll1 == fNewRoll2)
-    { // faktyczny prosty
-        dir = Normalize(NewPoint2 - NewPoint1); // wektor kierunku o długości 1
-        return TSegment::Init(NewPoint1, dir, -dir, NewPoint2, fNewStep, fNewRoll1, fNewRoll2,
-                              false);
-    }
-    else
-*/
     { // prosty ze zmienną przechyłką musi być segmentowany jak krzywe
         dir = (NewPoint2 - NewPoint1) / 3.0; // punkty kontrolne prostego są w 1/3 długości
         return TSegment::Init(
@@ -70,7 +83,7 @@ bool TSegment::Init(glm::dvec3 NewPoint1, glm::dvec3 NewPoint2, double fNewStep,
     }
 };
 
-bool TSegment::Init(glm::dvec3 &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 &NewPoint2, double fNewStep, double fNewRoll1, double fNewRoll2, bool bIsCurve)
+bool TSegment::Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 const &NewPoint2, double fNewStep, double fNewRoll1, double fNewRoll2, bool bIsCurve)
 { // wersja uniwersalna (dla krzywej i prostego)
     m_pieces.clear();
     m_starts.clear();
@@ -96,17 +109,20 @@ bool TSegment::Init(glm::dvec3 &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 N
         if (fRoll1 != 0.0)
         { // tylko jeśli jest przechyłka
             double w1 = std::abs(std::sin(fRoll1) * 0.75); // 0.5*w2+0.0325; //0.75m dla 1.435
-            Point1.y += w1; // modyfikacja musi być przed policzeniem dalszych parametrów
+            // along the vertical at the end, y alone on the plane
+            auto const lift { world_geometry::lift( Point1, w1 ) };
+            Point1 += lift; // modyfikacja musi być przed policzeniem dalszych parametrów
             if (bCurve)
-                CPointOut.y += w1; // prosty ma wektory jednostkowe
+                CPointOut += lift; // prosty ma wektory jednostkowe
             pOwner->MovedUp1(static_cast<float>(w1)); // zwrócić trzeba informację o podwyższeniu podsypki
         }
         if (fRoll2 != 0.f)
         {
             double w2 = std::abs(std::sin(fRoll2) * 0.75); // 0.5*w2+0.0325; //0.75m dla 1.435
-            Point2.y += w2; // modyfikacja musi być przed policzeniem dalszych parametrów
+            auto const lift { world_geometry::lift( Point2, w2 ) };
+            Point2 += lift; // modyfikacja musi być przed policzeniem dalszych parametrów
             if (bCurve)
-                CPointIn.y += w2; // prosty ma wektory jednostkowe
+                CPointIn += lift; // prosty ma wektory jednostkowe
             // zwrócić trzeba informację o podwyższeniu podsypki
         }
     }
@@ -151,7 +167,6 @@ bool TSegment::Init(glm::dvec3 &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 N
         // NOTE: a workaround for too short switches (less than 3 segments) messing up animation/generation of blades
         fStep = fLength / ( 3.0 * Global.SplineFidelity );
     }
-//    iSegCount = static_cast<int>( std::ceil( fLength / fStep ) ); // potrzebne do VBO
     iSegCount = pOwner->eType == tt_Switch ? static_cast<int>(6 * Global.SplineFidelity) : static_cast<int>(std::clamp(std::ceil(fLength / fStep), 1.0, 100000.0)); // potrzebne do VBO
 
     fStep = fLength / iSegCount; // update step to equalize size of individual pieces
@@ -214,9 +229,9 @@ void TSegment::InitTFromSInterpolateData()
     // pre-compute Hermite slopes dt/du = fStep / |B'(t)| for FastGetTFromS
     // (dt/ds = 1/|B'(t)|, scaled by fStep to the interval coordinate u)
     for( int i = 0; i <= iSegCount; ++i ) {
-        // compute ds/dt derivative = |B'(t)|
+        // the length of the curve gained per unit of the parameter t
         double const speed = glm::length( GetFirstDerivative( fTs[ i ].t ) );
-        // compute dt/du derivative = fStep / (ds/dt)
+        // the parameter t gained per unit of the interval coordinate u
         fTs[ i ].slope = speed > 0.0 ? fStep / speed : 0.0;
     }
     // clamp slopes to keep t(s) monotone (PCHIP / Fritsch-Carlson condition)
@@ -231,7 +246,7 @@ void TSegment::InitTFromSInterpolateData()
 glm::dvec3 TSegment::GetFirstDerivative(double const fTime) const
 {
 	// derivative is 3*A*t^2 + 2*B*t + C
-	return fTime * ( fTime * 3.0 * vA + vB + vB ) + vC;
+	return world_geometry::view_vector( fTime * ( fTime * 3.0 * vA + vB + vB ) + vC );
 }
 
 double TSegment::RombergIntegral(double const fA, double const fB) const
@@ -240,7 +255,7 @@ double TSegment::RombergIntegral(double const fA, double const fB) const
 
     const int ms_iOrder = 5;
 
-    double ms_apfRom[2][ms_iOrder];
+    std::array<std::array<double, ms_iOrder>, 2> ms_apfRom;
 
     ms_apfRom[0][0] =
         0.5 * fH * (glm::length(GetFirstDerivative(fA)) + glm::length(GetFirstDerivative(fB)));
@@ -289,7 +304,6 @@ double TSegment::GetTFromS(double const s) const
     // tolerance or integration accuracy.
     // return -1; //Ra: tu nigdy nie dojdzie
     ErrorLog( "Bad track: shape estimation failed for spline \"" + pOwner->name() + "\" (location: " + to_string( glm::dvec3{ Point1 } ) + ")" );
-	// MessageBox(0,"Too many iterations","GetTFromS",MB_OK);
 	return fTime;
 };
 
@@ -320,12 +334,12 @@ double TSegment::FastGetTFromS(double const s) const
 
 glm::dvec3 TSegment::RaInterpolate(double const t) const
 { // wyliczenie XYZ na krzywej Beziera z użyciem współczynników
-    return t * (t * (t * vA + vB) + vC) + Point1; // 9 mnożeń, 9 dodawań
+    return world_geometry::view_point( t * (t * (t * vA + vB) + vC) + Point1 ); // 9 mnożeń, 9 dodawań
 };
 
 glm::dvec3 TSegment::RaInterpolate0(double const t) const
 { // wyliczenie XYZ na krzywej Beziera, na użytek liczenia długości nie jest dodawane Point1
-    return t * (t * (t * vA + vB) + vC); // 9 mnożeń, 6 dodawań
+    return world_geometry::view_vector( t * (t * (t * vA + vB) + vC) ); // 9 mnożeń, 6 dodawań
 };
 
 double TSegment::ComputeLength() const // McZapkie-150503: dlugosc miedzy punktami krzywej
@@ -344,7 +358,6 @@ double TSegment::ComputeLength() const // McZapkie-150503: dlugosc miedzy punkta
     for (int i = 1; i <= m; i++)
     {
         t = double(i) / double(m); // wyznaczenie parametru na krzywej z przedziału (0,1>
-        // tmp=std::lerp(t,p1,cp1,cp2,p2);
         tmp = RaInterpolate0(t); // obliczenie punktu dla tego parametru
 		t = glm::length(tmp - last); // obliczenie długości wektora
         l += t; // zwiększenie wyliczanej długości
@@ -400,10 +413,10 @@ glm::dvec3 TSegment::GetDirection(double const fDistance) const
 { // takie toporne liczenie pochodnej dla podanego dystansu od Point1
     double t1 = FastGetTFromS(fDistance - fDirectionOffset);
     if (t1 <= 0.0)
-        return CPointOut - Point1; // na zewnątrz jako prosta
+        return world_geometry::view_vector( CPointOut - Point1 ); // na zewnątrz jako prosta
     double t2 = FastGetTFromS(fDistance + fDirectionOffset);
     if (t2 >= 1.0)
-        return Point1 - CPointIn; // na zewnątrz jako prosta
+        return world_geometry::view_vector( Point1 - CPointIn ); // na zewnątrz jako prosta
     return FastGetPoint(t2) - FastGetPoint(t1);
 }
 
@@ -411,32 +424,12 @@ glm::dvec3 TSegment::FastGetDirection(double fDistance, double fOffset) const
 { // takie toporne liczenie pochodnej dla parametru 0.0÷1.0
     double t1 = fDistance - fOffset;
     if (t1 <= 0.0)
-        return CPointOut - Point1; // wektor na początku jest stały
+        return world_geometry::view_vector( CPointOut - Point1 ); // wektor na początku jest stały
     double t2 = fDistance + fOffset;
     if (t2 >= 1.0)
-        return Point2 - CPointIn; // wektor na końcu jest stały
+        return world_geometry::view_vector( Point2 - CPointIn ); // wektor na końcu jest stały
     return FastGetPoint(t2) - FastGetPoint(t1);
 }
-/*
-Math3D::vector3 TSegment::GetPoint(double const fDistance) const
-{ // wyliczenie współrzędnych XYZ na torze w odległości (fDistance) od Point1
-    if (bCurve)
-    { // można by wprowadzić uproszczony wzór dla okręgów płaskich
-        double t = FastGetTFromS(fDistance); // aproksymacja dystansu na krzywej Beziera
-        // return std::lerp(t,Point1,CPointOut,CPointIn,Point2);
-        return RaInterpolate(t);
-    }
-    else {
-        // wyliczenie dla odcinka prostego jest prostsze
-        return
-            std::lerp(
-                Point1, Point2,
-                std::clamp(
-                    fDistance / fLength,
-                    0.0, 1.0 ) );
-    }
-};
-*/
 
 glm::dvec3 TSegment::stray( glm::dvec3 const &Point, track_uneven::amounts const &Amount, double const Distance, glm::dvec3 const &Across ) const {
     glm::dvec3 result { 0.0 };
@@ -452,13 +445,6 @@ glm::dvec3 TSegment::stray( glm::dvec3 const &Point, track_uneven::amounts const
         result += Across * track_buckle::offset( pOwner->buckle(), Distance );
     }
     return result;
-}
-
-double TSegment::buckle_bend( double const Distance, double const Base ) const {
-    if( false == m_setting.buckled || false == m_pieces.empty() ) {
-        return 0.0;
-    }
-    return track_buckle::mean_bend( pOwner->buckle(), Distance, Base );
 }
 
 glm::dvec3 TSegment::across_at( double const Distance ) const {
@@ -482,8 +468,13 @@ glm::dvec3 TSegment::uneven_bend( double const Distance ) const {
         if( auto const direction { FastGetDirection( t, 0.1 / fLength ) }; on != At && glm::length( direction ) > 0.0 ) {
             point += direction * ( ( At - on ) / glm::length( direction ) );
         }
-        // the buckle left out: its curvature is taken on its own, see buckle_bend()
-        return stray( point, pOwner->uneven_at( At, m_setting.path ), At, glm::dvec3 { 0.0 } ); };
+        // the buckle left out: its curvature is taken on its own, see track_buckle::mean_bend()
+        auto const offset { stray( point, pOwner->uneven_at( At, m_setting.path ), At, glm::dvec3 { 0.0 } ) };
+        if( world_geometry::curved_here() ) {
+            // in the local axes of the body at the point, see uneven_on_body()
+            return glm::transpose( world_geometry::local_frame( world_geometry::current_body(), point ) ) * offset;
+        }
+        return offset; };
     return ( strayed( Distance + reach ) - 2.0 * strayed( Distance ) + strayed( Distance - reach ) ) / ( reach * reach );
 }
 
@@ -519,8 +510,9 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
         auto const tangent = GetFirstDerivative( t );
         // pochylenie krzywej (w pionie)
         rotation.y = static_cast<float>(std::atan( tangent.y ));
-        // kierunek krzywej w planie
-        rotation.z = static_cast<float>(-std::atan2( tangent.x, tangent.z ));
+        // kierunek krzywej w planie; on a curved body outside a view in the plan of the scenery, not in x and z of the world
+        auto const level { world_geometry::view_gate::open() && world_geometry::curved_here() ? world_geometry::plan_vector( tangent ) : tangent };
+        rotation.z = static_cast<float>(-std::atan2( level.x, level.z ));
     }
     else {
         // wyliczenie dla odcinka prostego jest prostsze
@@ -530,25 +522,57 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
         rotation.x = static_cast<float>(std::lerp( fRoll1, fRoll2, t ));
         rotation.y = static_cast<float>(fStoop); // pochylenie toru prostego
         rotation.z = static_cast<float>(fDirection); // kierunek toru w planie
+        if( world_geometry::current_view() != nullptr ) {
+            // in a view the slope and the direction of the straight as it sees it
+            auto const chord { world_geometry::view_vector( Point2 - Point1 ) };
+            rotation.y = static_cast<float>( std::atan2( chord.y, std::hypot( chord.x, chord.z ) ) );
+            rotation.z = static_cast<float>( -std::atan2( chord.x, chord.z ) );
+        }
+        else if( world_geometry::view_gate::open() ) {
+            // on a curved body the direction in the plan of the scenery, not in x and z of the world
+            auto const chord { world_geometry::plan_vector( Point2 - Point1 ) };
+            rotation.z = static_cast<float>( -std::atan2( chord.x, chord.z ) );
+        }
     }
     if( false == m_setting.uneven && false == m_setting.buckled ) {
         return;
     }
     // direction and slope stay as designed: the physics takes the curve radius and the grade from them, and the curvature of a buckle
-    // on its own (buckle_bend())
+    // on its own (track_buckle::mean_bend())
     auto const gauge { std::max( std::abs( pOwner->fTrackWidth ), 0.1f ) };
-    glm::dvec3 const across { -std::cos( rotation.z ), 0.0, -std::sin( rotation.z ) };
     auto const amount { m_setting.uneven ? pOwner->uneven_at( fDistance, m_setting.path ) : track_uneven::amounts {} };
+    if( world_geometry::curved_here() ) {
+        uneven_on_body( fDistance, gauge, amount, position, rotation );
+        return;
+    }
+    glm::dvec3 const across { -std::cos( rotation.z ), 0.0, -std::sin( rotation.z ) };
     rotation.x += static_cast<float>( track_uneven::stray_up_per_mm * (
         amount.up * track_uneven::roll( position, across, gauge )
       + amount.cross * track_uneven::level( position, across ) / gauge ) );
     position += track_uneven::across_only( stray( position, amount, fDistance, across ), across );
 };
 
+void TSegment::uneven_on_body( double const Distance, double const Gauge, track_uneven::amounts const &Amount, glm::dvec3 &Position, glm::vec3 &Rotation ) const {
+    // the field is laid out across the path and up in the local axes of the body at the point (x west, y up, z north), as it is in
+    // the world on the plane, and the offset goes back to the world
+    auto const frame { world_geometry::local_frame( world_geometry::current_body(), Position ) };
+    auto const toworld { glm::transpose( frame ) };
+    auto const chord { FastGetPoint_1() - FastGetPoint_0() };
+    auto along { chord };
+    if( false == fTs.empty() ) {
+        along = FastGetDirection( FastGetTFromS( std::clamp( Distance, 0.0, fLength ) ), 0.1 / fLength );
+    }
+    auto const across { track_uneven::across_of( frame * along, frame * chord ) };
+    Rotation.x += static_cast<float>( track_uneven::stray_up_per_mm * (
+        Amount.up * track_uneven::roll( Position, toworld * across, Gauge )
+      + Amount.cross * track_uneven::level( Position, across ) / Gauge ) );
+    Position += toworld * track_uneven::across_only( stray( Position, Amount, Distance, across ), across );
+}
+
 void TSegment::plan_frame( double const Distance, glm::dvec3 &Point, glm::dvec3 &Across ) const {
     if( fTs.empty() ) {
         // never made into a path: tt_Cross and the like
-        Point = Point1;
+        Point = world_geometry::view_point( Point1 );
         Across = glm::dvec3 { 0.0 };
         return;
     }
@@ -559,15 +583,104 @@ void TSegment::plan_frame( double const Distance, glm::dvec3 &Point, glm::dvec3 
 
 glm::dvec3 TSegment::FastGetPoint(double const t) const
 {
-    // return (bCurve?std::lerp(t,Point1,CPointOut,CPointIn,Point2):((1.0-t)*Point1+(t)*Point2));
     if( false == m_pieces.empty() ) {
         auto const distance { t * fLength };
         auto const index { piece_at( distance ) };
         auto const &piece { *m_pieces[ index ] };
         return piece.FastGetPoint( piece.FastGetTFromS( distance - m_starts[ index ] ) );
     }
-    return true == bCurve || iSegCount != 1 ? RaInterpolate(t) : glm::mix(Point1, Point2, t);
+    return true == bCurve || iSegCount != 1 ? RaInterpolate(t) : world_geometry::view_point( glm::mix(Point1, Point2, t) );
 }
+
+namespace {
+
+// a section of a loft: where it lies, how much of each of the two profiles there is in it, and where it is along the segment
+struct loft_section {
+    glm::vec3 position;
+    glm::vec3 parallel; // wektor poprzeczny
+    float first; // share of the profile at the start of the segment
+    float second; // and of the one at its end
+    float texture; // texture coordinate along the segment
+    float distance; // from the start of the segment [m]
+};
+
+// a corner of a section, the normal not normalized yet
+struct loft_corner {
+    glm::vec3 point;
+    glm::vec3 normal;
+    glm::vec2 texture;
+};
+
+// what's led along the segment
+struct loft_shape {
+    gfx::vertex_array const &points; // with a transition the profile at the start of the segment, then the one at its end
+    std::size_t count; // points of a profile
+    std::pair<float, float> offset;
+    float texturescale;
+
+    // the corner of the section between the two profiles
+    loft_corner transition( loft_section const &section, std::size_t const index ) const {
+
+        auto const &first { points[ index ] };
+        auto const &second { points[ index + count ] };
+        glm::vec3 point = section.parallel * ( section.first * ( first.position.x - offset.first ) + section.second * ( second.position.x - offset.second ) ) + section.position;
+        point.y += section.first * first.position.y + section.second * second.position.y;
+        glm::vec3 normal = ( section.first * first.normal.x + section.second * second.normal.x ) * section.parallel;
+        normal.y += section.first * first.normal.y + section.second * second.normal.y;
+        return { point, normal, glm::vec2 { ( section.first * first.texture.x + section.second * second.texture.x ) / texturescale, section.texture } };
+    }
+
+    // łuk z jednym profilem
+    loft_corner profile( loft_section const &section, std::size_t const index ) const {
+
+        auto const &shapepoint { points[ index ] };
+        glm::vec3 point = section.parallel * ( section.first * ( shapepoint.position.x - offset.first ) + section.second * ( shapepoint.position.x - offset.second ) ) + section.position;
+        point.y += shapepoint.position.y;
+        glm::vec3 normal = shapepoint.normal.x * section.parallel;
+        normal.y += shapepoint.normal.y;
+        return { point, normal, glm::vec2 { shapepoint.texture.x / texturescale, section.texture } };
+    }
+};
+
+// zapamiętanie brzegu jezdni, jeśli jest wskaźnik do tablicy
+void store_edge( glm::vec3 **const edges, glm::vec3 const &point ) {
+
+    if( edges && *edges ) {
+        **edges = point;
+        ( *edges )++;
+    }
+}
+
+// the part of a loft between two sections, the profile passing from one to another; last: it's the one at the end of the segment
+template <typename Emit>
+void loft_transition( loft_shape const &shape, loft_section const &start, loft_section const &end, Emit const &emit, glm::vec3 **const edges, bool const last ) {
+
+    for( std::size_t j = 0; j < shape.count; ++j ) {
+        auto const startcorner { shape.transition( start, j ) };
+        emit( startcorner, start );
+        if( j == 0 ) { // to dla pierwszego punktu
+            store_edge( edges, startcorner.point );
+        }
+        // dla trapezu drugi koniec ma inne współrzędne
+        auto const endcorner { shape.transition( end, j ) };
+        emit( endcorner, end );
+        if( j == 0 && last ) { // to dla pierwszego punktu
+            store_edge( edges, endcorner.point );
+        }
+    }
+}
+
+// the same with one profile all the way
+template <typename Emit>
+void loft_profile( loft_shape const &shape, loft_section const &start, loft_section const &end, Emit const &emit ) {
+
+    for( std::size_t j = 0; j < shape.count; ++j ) {
+        emit( shape.profile( start, j ), start );
+        emit( shape.profile( end, j ), end );
+    }
+}
+
+} // namespace
 
 bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, const gfx::vertex_array &ShapePoints, bool const Transition, double fTextureLength, double Texturescale, int iSkip, int iEnd, std::pair<float, float> fOffsetX, glm::vec3 **p, bool bRender)
 { // generowanie trójkątów dla odcinka trajektorii ruchu
@@ -582,8 +695,6 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
     glm::vec3 dir;
     glm::vec3 parallel1;
     glm::vec3 parallel2;
-    glm::vec3 pt;
-    glm::vec3 norm;
     float s;
     float step;
     float fOffset;
@@ -615,18 +726,25 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
     }
     parallel1 = glm::normalize( parallel1 );
     if( iSkip == 0 && m_setting.joints[ 0 ] ) {
-        pos1 = glm::vec3{ m_setting.joints[ 0 ]->first - Origin };
-        parallel1 = glm::vec3{ m_setting.joints[ 0 ]->second };
+        pos1 = glm::vec3{ world_geometry::view_point( m_setting.joints[ 0 ]->first ) - Origin };
+        parallel1 = glm::vec3{ world_geometry::view_vector( m_setting.joints[ 0 ]->second ) };
     }
     if( iEnd == 0 )
         iEnd = iSegCount;
     fEnd = static_cast<float>(fLength * double( iEnd ) / double( iSegCount ));
-/*
-    m2 = s / fEnd;
-*/
     m2 = static_cast<float>( i - iSkip ) / ( static_cast<float>(iEnd - iSkip) );
 
     jmm2 = 1.f - m2;
+
+    loft_shape const shape { ShapePoints, iNumShapePoints, fOffsetX, texturescale };
+    // skrzyżowania podczas łączenia siatek mogą nie renderować poboczy, ale potrzebować punktów
+    auto const emit = [ this, bRender, &Output, &Origin ]( loft_corner const &corner, loft_section const &section ) {
+        if( bRender ) {
+            Output.emplace_back( corner.point, glm::normalize( corner.normal ), corner.texture );
+            roll_vertex( Output.back(), section.position, section.parallel, section.distance );
+            settle_vertex( Output.back(), Origin, section.position, section.parallel, section.distance );
+        }
+    };
 
     while( i < iEnd ) {
 
@@ -634,9 +752,6 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
         s += step; // końcowa pozycja segmentu [m]
         m1 = m2;
         jmm1 = jmm2; // stara pozycja
-/*
-        m2 = s / fEnd;
-*/
         m2 = static_cast<float>( i - iSkip ) / ( static_cast<float>(iEnd - iSkip) );
 
         jmm2 = 1.f - m2; // nowa pozycja
@@ -646,11 +761,6 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
             m2 = 1.f;
             jmm2 = 0.f;
         }
-/*
-        while( tv1 < 0.0 ) {
-            tv1 += 1.0;
-        }
-*/
         tv1 = clamp_circular( tv1, 1.0f );
         tv2 = tv1 - step / texturelength; // mapowanie na końcu segmentu
 
@@ -664,83 +774,18 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
         }
         parallel2 = glm::normalize( parallel2 );
         if( i == iSegCount && m_setting.joints[ 1 ] ) {
-            pos2 = glm::vec3{ m_setting.joints[ 1 ]->first - Origin };
-            parallel2 = glm::vec3{ m_setting.joints[ 1 ]->second };
+            pos2 = glm::vec3{ world_geometry::view_point( m_setting.joints[ 1 ]->first ) - Origin };
+            parallel2 = glm::vec3{ world_geometry::view_vector( m_setting.joints[ 1 ]->second ) };
         }
 
         // TODO: refactor the loop, there's no need to calculate starting points for each segment when we can copy the end points of the previous one
+        loft_section const start { pos1, parallel1, jmm1, m1, tv1, s - step };
+        loft_section const end { pos2, parallel2, jmm2, m2, tv2, s };
         if( Transition ) {
-            for( int j = 0; j < iNumShapePoints; ++j ) {
-                pt = parallel1 * ( jmm1 * ( ShapePoints[ j ].position.x - fOffsetX.first ) + m1 * ( ShapePoints[ j + iNumShapePoints ].position.x - fOffsetX.second ) ) + pos1;
-                pt.y += jmm1 * ShapePoints[ j ].position.y + m1 * ShapePoints[ j + iNumShapePoints ].position.y;
-                norm = ( jmm1 * ShapePoints[ j ].normal.x + m1 * ShapePoints[ j + iNumShapePoints ].normal.x ) * parallel1;
-                norm.y += jmm1 * ShapePoints[ j ].normal.y + m1 * ShapePoints[ j + iNumShapePoints ].normal.y;
-                if( bRender ) {
-                    // skrzyżowania podczas łączenia siatek mogą nie renderować poboczy, ale potrzebować punktów
-                    Output.emplace_back(
-                        pt,
-                        glm::normalize( norm ),
-                        glm::vec2 { ( jmm1 * ShapePoints[ j ].texture.x + m1 * ShapePoints[ j + iNumShapePoints ].texture.x ) / texturescale, tv1 } );
-                    roll_vertex( Output.back(), pos1, parallel1, s - step );
-                    settle_vertex( Output.back(), Origin, pos1, parallel1, s - step );
-                }
-                // jeśli jest wskaźnik do tablicy
-                if (p && *p && !j) // to dla pierwszego punktu
-                {
-                    **p = pt;
-                    ( *p )++;
-                } // zapamiętanie brzegu jezdni
-                // dla trapezu drugi koniec ma inne współrzędne
-                pt = parallel2 * ( jmm2 * ( ShapePoints[ j ].position.x - fOffsetX.first ) + m2 * ( ShapePoints[ j + iNumShapePoints ].position.x - fOffsetX.second ) ) + pos2;
-                pt.y += jmm2 * ShapePoints[ j ].position.y + m2 * ShapePoints[ j + iNumShapePoints ].position.y;
-                norm = ( jmm2 * ShapePoints[ j ].normal.x + m2 * ShapePoints[ j + iNumShapePoints ].normal.x ) * parallel2;
-                norm.y += jmm2 * ShapePoints[ j ].normal.y + m2 * ShapePoints[ j + iNumShapePoints ].normal.y;
-                if( bRender ) {
-                    // skrzyżowania podczas łączenia siatek mogą nie renderować poboczy, ale potrzebować punktów
-                    Output.emplace_back(
-                        pt,
-                        glm::normalize( norm ),
-                        glm::vec2 { ( jmm2 * ShapePoints[ j ].texture.x + m2 * ShapePoints[ j + iNumShapePoints ].texture.x ) / texturescale, tv2 } );
-                    roll_vertex( Output.back(), pos2, parallel2, s );
-                    settle_vertex( Output.back(), Origin, pos2, parallel2, s );
-                }
-                // jeśli jest wskaźnik do tablicy
-                // to dla pierwszego punktu
-                if (p && *p && !j && i == iSegCount) {
-                    **p = pt;
-                    ( *p )++;
-                } // zapamiętanie brzegu jezdni
-            }
+            loft_transition( shape, start, end, emit, p, i == iSegCount );
         }
-        else {
-            if( bRender  ) {
-                for( int j = 0; j < iNumShapePoints; ++j ) {
-                    //łuk z jednym profilem
-                    pt = parallel1 * ( jmm1 * ( ShapePoints[ j ].position.x - fOffsetX.first ) + m1 * ( ShapePoints[ j ].position.x - fOffsetX.second ) ) + pos1;
-                    pt.y += ShapePoints[ j ].position.y;
-                    norm = ShapePoints[ j ].normal.x * parallel1;
-                    norm.y += ShapePoints[ j ].normal.y;
-
-                    Output.emplace_back(
-                        pt,
-                        glm::normalize( norm ),
-                        glm::vec2 { ShapePoints[ j ].texture.x / texturescale, tv1 } );
-                    roll_vertex( Output.back(), pos1, parallel1, s - step );
-                    settle_vertex( Output.back(), Origin, pos1, parallel1, s - step );
-
-                    pt = parallel2 * ( jmm2 * ( ShapePoints[ j ].position.x - fOffsetX.first ) + m2 * ( ShapePoints[ j ].position.x - fOffsetX.second ) ) + pos2;
-                    pt.y += ShapePoints[ j ].position.y;
-                    norm = ShapePoints[ j ].normal.x * parallel2;
-                    norm.y += ShapePoints[ j ].normal.y;
-
-                    Output.emplace_back(
-                        pt,
-                        glm::normalize( norm ),
-                        glm::vec2 { ShapePoints[ j ].texture.x / texturescale, tv2 } );
-                    roll_vertex( Output.back(), pos2, parallel2, s );
-                    settle_vertex( Output.back(), Origin, pos2, parallel2, s );
-                }
-            }
+        else if( bRender ) {
+            loft_profile( shape, start, end, emit );
         }
         pos1 = pos2;
         parallel1 = parallel2;
@@ -785,12 +830,12 @@ bool TSegment::RenderLoftSteps( gfx::vertex_array &Output, glm::dvec3 const &Ori
     // point and the unit vector across the path at the k-th of the Steps stations
     auto const station = [&]( int const k, glm::vec3 &Position, glm::vec3 &Parallel ) {
         if( k == 0 && m_setting.joints[ 0 ] ) {
-            Position = glm::vec3{ m_setting.joints[ 0 ]->first - Origin };
-            Parallel = glm::vec3{ m_setting.joints[ 0 ]->second };
+            Position = glm::vec3{ world_geometry::view_point( m_setting.joints[ 0 ]->first ) - Origin };
+            Parallel = glm::vec3{ world_geometry::view_vector( m_setting.joints[ 0 ]->second ) };
             return; }
         if( k == Steps && m_setting.joints[ 1 ] ) {
-            Position = glm::vec3{ m_setting.joints[ 1 ]->first - Origin };
-            Parallel = glm::vec3{ m_setting.joints[ 1 ]->second };
+            Position = glm::vec3{ world_geometry::view_point( m_setting.joints[ 1 ]->first ) - Origin };
+            Parallel = glm::vec3{ world_geometry::view_vector( m_setting.joints[ 1 ]->second ) };
             return; }
         auto const t { parameter( k ) };
         Position = glm::vec3{ FastGetPoint( t ) - Origin };
@@ -1446,8 +1491,8 @@ bool TSegment::RenderLoftSpan( gfx::vertex_array &Output, glm::dvec3 const &Orig
         glm::dvec3 across;
         plan_frame( Distance, point, across );
         if( auto const &joint { m_setting.joints[ Distance < 0.001 ? 0 : 1 ] }; joint && ( Distance < 0.001 || Distance > fLength - 0.001 ) ) {
-            point = joint->first;
-            across = joint->second;
+            point = world_geometry::view_point( joint->first );
+            across = world_geometry::view_vector( joint->second );
         }
         auto station { make_station( *this, Span, glm::vec3{ point - Origin }, across, Distance, Middle ) };
         if( auto const &points { low.profile_at( ShapePoints, Distance, station.rise, lowpoints ) }; false == lay_ring( points, Span, station, low.bottom, Ring, Wear ) ) {
@@ -1486,28 +1531,29 @@ bool TSegment::RenderLoftSpan( gfx::vertex_array &Output, glm::dvec3 const &Orig
 
 void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) const
 {
-	float step = 1.0f / iSegCount / quality;
+	// the map is drawn in the plan: the world itself on the plane, the tangent plane at the zero of the scenery on a curved body
+	float step = 1.0f / static_cast<float>( iSegCount ) / quality;
 	auto const stepcount = static_cast<int>(static_cast<float>(iSegCount) * quality);
 
-	glm::vec3 previous = FastGetPoint(0.0);
+	glm::vec3 previous = world_geometry::plan_point(FastGetPoint(0.0));
 
 	for (int i = 1; i <= stepcount; ++i) {
 		float const x = std::min(1.0f, static_cast<float>(i) * step);
-		out.push_back(gfx::basic_vertex(previous, glm::vec3(0.0f), glm::vec2(0.0f)));
+		out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 
-		previous = glm::vec3(FastGetPoint(x));
+		previous = glm::vec3(world_geometry::plan_point(FastGetPoint(x)));
 		out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 	}
 
 	out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 
-	previous = glm::vec3(FastGetPoint(1.0));
+	previous = glm::vec3(world_geometry::plan_point(FastGetPoint(1.0)));
 	out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 }
 
 glm::vec3 TSegment::get_nearest_point(const glm::dvec3 &point, float quality) const
 {
-	float step = 1.0f / iSegCount / quality;
+	float step = 1.0f / static_cast<float>( iSegCount ) / quality;
 	auto const stepcount = static_cast<int>(static_cast<float>(iSegCount) * quality);
 
 	glm::vec3 nearest;

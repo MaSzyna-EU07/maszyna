@@ -1,0 +1,50 @@
+# Saves the compiler cache (ccache) of a build job of Build binaries, on the pushes to staging and master only
+# (see .github/actions/ccache-restore). A cache can't be written over, so each save is a new key with the commit
+# appended; the job ccache-cleanup deletes the older ones of the branch and variant. Staging's runs also keep it as
+# an artifact, which the pushes of other branches can download (they can't read staging's Actions caches). The files
+# are compressed by ccache already, and a few days are enough: staging is pushed every day.
+
+name: Save the compiler cache
+description: ccache directory into the Actions cache, and for staging also as an artifact
+
+inputs:
+  key:
+    description: The key without the commit, the same as given to ccache-restore
+    required: true
+  path:
+    description: The ccache directory
+    required: true
+
+outputs:
+  saved-key:
+    description: The key saved, empty when nothing was saved (for the job ccache-cleanup)
+    value: ${{ steps.saved.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Save the compiler cache
+      id: save
+      if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master') }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}-${{ github.sha }}
+
+    - name: Keep the compiler cache as an artifact for the branches
+      if: ${{ !cancelled() && steps.save.outcome == 'success' && github.ref == 'refs/heads/staging' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ${{ inputs.key }}
+        path: ${{ inputs.path }}
+        retention-days: 3
+        compression-level: 0
+        if-no-files-found: warn
+
+    - name: Pass on the saved key
+      id: saved
+      if: ${{ !cancelled() && steps.save.outcome == 'success' }}
+      shell: bash
+      env:
+        KEY: ${{ inputs.key }}-${{ github.sha }}
+      run: echo "key=$KEY" >> "$GITHUB_OUTPUT"

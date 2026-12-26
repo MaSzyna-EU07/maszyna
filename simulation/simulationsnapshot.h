@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+#include "simulation/regionrelease.h"
+
 class cParser;
 namespace bufferstop {
 struct state;
@@ -38,8 +40,12 @@ struct state;
 namespace simulation::snapshot {
 
 // version of the format, the name of the "snapshot" entry which starts the file. a reader takes the files of its own
-// version and older ones, and of a newer file what it knows: unknown entries and keys are skipped
-inline constexpr int format_version{1};
+// version and older ones. a newer one holds a state this reader would leave out without a word, so it's refused; forced, it's
+// used for what is known, as unknown entries and keys are skipped.
+// 2: what the events changed of the models, and what they showed or hid
+// 3: the weather changed since the start, the lights and the radio of the cab, the couplers broken
+// 4: the scenario with its trainsets
+inline constexpr int format_version{4};
 
 // writes a number so that reading it back gives the very same value
 std::string number_text(double Value);
@@ -116,7 +122,7 @@ struct document {
 	// what the reader couldn't make sense of: the file is damaged or cut short. a document with problems isn't put
 	// over a scenery unless that's forced (accepted())
 	std::vector<std::string> problems;
-	// what a reader should know, but which doesn't keep the document from being used: a file of a newer version
+	// what a reader should know, but which doesn't keep the document from being used: a file of an older version
 	std::vector<std::string> warnings;
 
 	record &add(std::string_view Type, std::string_view Name);
@@ -146,6 +152,9 @@ bool accepted(document const &Document, bool Force);
 // returns: what went wrong, empty if nothing did
 std::string open_temporary(std::string const &File, std::ofstream &Output);
 std::string put_in_place(std::string const &File, std::ofstream &Output);
+// the entries of the file up to the one which makes it the types given, all of the file if some of them isn't in it: what a list of
+// snapshots shows is at the start of them (capture()), and the rest is long. an entry which can't be read ends it, told in problems
+document load_until(std::string const &File, std::span<std::string_view const> Types);
 // writes the text Writer gives to the file, whole or not at all: to "<file>.tmp" first, which takes the place of the
 // file only once it's all written. a write which fails leaves the file as it was, and no .tmp behind.
 // returns: what went wrong, empty if nothing did
@@ -230,6 +239,27 @@ bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
 std::string fingerprint_changes(record const &Saved, record const &Now);
+// with physics.fixedstep (simulation/fixedstep.h): the time the drawn frames gave which the frames of the simulation hadn't run
+// yet when the snapshot was taken, kept in its header ("frameleftover"). a run loaded from it starts its frames from there, so
+// that they fall between its drawn frames where they fell in the run the snapshot was taken in. at most this much [s], more
+// than the accumulator keeps at the highest time speed
+inline constexpr double longest_frame_leftover{60.0};
+void set_frame_leftover(record &Header, double Leftover);
+// the leftover the header keeps: 0 where it doesn't tell (a snapshot of an older simulator, or taken without
+// physics.fixedstep), and for a value which can't be one, which is refused (refuse())
+double frame_leftover(record const &Header);
+// with world.regions: what a region let go of keeps of its objects (region_release::region_state), written into an entry and read
+// back. the skins go by the names of their materials: Skinname gives the name of a handle (empty for none), Skinhandle the handle of a
+// name. returns: empty if the entry doesn't hold a whole state, which is refused (refuse())
+void write_region_state(record &Entry, region_release::region_state const &State, std::function<std::string(int)> const &Skinname);
+std::optional<region_release::region_state> read_region_state(record const &Entry, std::function<int(std::string const &)> const &Skinhandle);
+// the regions of the logic a session loaded after its start (world.regions), in groups each loaded at once, in the order they were
+// loaded in. the tables of the scenery fill in that order, and the places in them ("#12") and the fingerprint hold only for a scenery
+// loaded the same way, so a snapshot of a session loaded by regions keeps them in its header ("regions"), and a session which puts
+// it over its scenery loads them again first. as text: "start", then "|" ahead of each group, its regions in hexadecimal parted by ","
+std::string region_groups_text(std::vector<std::vector<std::uint64_t>> const &Groups);
+// the groups the text gives. returns: nullopt where the text isn't such a list
+std::optional<std::vector<std::vector<std::uint64_t>>> region_groups(std::string_view Text);
 // a buffer stop at an end of a track which a vehicle met (physics/bufferstop.h, bufferstop::state::touched()): the
 // entry "bufferstop" of the track has "end1" for the stop at its point 1 and "end2" for the one at its point 2, the
 // numbers of what the stop went through: the stroke of its absorber, how far it slid, the crush of its frame, whether it

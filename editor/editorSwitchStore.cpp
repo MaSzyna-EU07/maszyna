@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 #include <cmath>
 #include <iterator>
 #include <cstdlib>
@@ -36,10 +37,13 @@ using geometry::plan_of;
 std::string const kMark{"//$r"};
 double const kTolerance{0.02};
 
-std::vector<record> g_records;
-std::vector<record> g_base; // as they were before the changes not yet in the undo history
-bool g_changed{false};
-bool g_loaded{false};
+struct store
+{
+	std::vector<record> records;
+	std::vector<record> base; // as they were before the changes not yet in the undo history
+	bool changed{false};
+	bool loaded{false};
+} g_store;
 
 // the lines and their format: editor_records::read_switches() and switch_lines()
 
@@ -94,7 +98,7 @@ void mark(scene::layer_handle const Layer)
 	if (false == scene::Layers.valid(Layer))
 		return;
 	std::vector<record> records;
-	std::copy_if(g_records.begin(), g_records.end(), std::back_inserter(records), [&](record const &Entry) { return Entry.layer == Layer; });
+	std::ranges::copy_if(g_store.records, std::back_inserter(records), [Layer](record const &Entry) { return Entry.layer == Layer; });
 	scene::Layers.mark(Layer, kMark, editor_records::switch_lines(records, scene::Layers.layer(Layer).context_insert()));
 }
 
@@ -102,37 +106,37 @@ void mark(scene::layer_handle const Layer)
 
 void reset()
 {
-	g_records.clear();
-	g_base.clear();
-	g_changed = false;
-	g_loaded = false;
+	g_store.records.clear();
+	g_store.base.clear();
+	g_store.changed = false;
+	g_store.loaded = false;
 }
 
 void load()
 {
-	if (g_loaded || scene::Layers.empty())
+	if (g_store.loaded || scene::Layers.empty())
 		return;
-	g_loaded = true;
-	g_records.clear();
+	g_store.loaded = true;
+	g_store.records.clear();
 	for (auto const layer : scene::Layers.marked_layers(kMark))
 		for (auto &entry : editor_records::read_switches(scene::Layers.marked(layer, kMark), scene::Layers.layer(layer).context_insert(), layer))
-			g_records.push_back(std::move(entry));
-	g_base = g_records;
-	g_changed = false;
-	if (false == g_records.empty())
-		WriteLog("Editor: " + std::to_string(g_records.size()) + " switch record(s) read from the scenery", logtype::generic);
+			g_store.records.push_back(std::move(entry));
+	g_store.base = g_store.records;
+	g_store.changed = false;
+	if (false == g_store.records.empty())
+		WriteLog(std::format("Editor: {} switch record(s) read from the scenery", g_store.records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
 {
 	load();
-	return g_records;
+	return g_store.records;
 }
 
 bool has(std::string const &Name)
 {
 	auto const &all{records()};
-	return std::any_of(all.begin(), all.end(), [&](record const &Record) { return Record.name == Name; });
+	return std::ranges::any_of(all, [&](record const &Record) { return Record.name == Name; });
 }
 
 std::optional<record> named(TTrack const &Track)
@@ -141,8 +145,8 @@ std::optional<record> named(TTrack const &Track)
 	auto const &name{Track.name()};
 	if (name.empty())
 		return std::nullopt;
-	for (auto const &entry : g_records)
-		if (entry.kind != "connection" && std::find(entry.parts.begin(), entry.parts.end(), name) != entry.parts.end())
+	for (auto const &entry : g_store.records)
+		if (entry.kind != "connection" && std::ranges::find(entry.parts, name) != entry.parts.end())
 			return entry;
 	return std::nullopt;
 }
@@ -154,8 +158,8 @@ std::vector<record> connections(TTrack const &Track)
 	auto const &name{Track.name()};
 	if (name.empty())
 		return result;
-	for (auto const &entry : g_records)
-		if (entry.kind == "connection" && std::find(entry.parts.begin(), entry.parts.end(), name) != entry.parts.end())
+	for (auto const &entry : g_store.records)
+		if (entry.kind == "connection" && std::ranges::find(entry.parts, name) != entry.parts.end())
 			result.push_back(entry);
 	return result;
 }
@@ -165,8 +169,7 @@ std::optional<record> of(TTrack const &Track)
 	auto const found{named(Track)};
 	if (false == found.has_value())
 		return std::nullopt;
-	auto const *first{usable(found->parts.front())};
-	if (first == nullptr || false == in_shape(*found, *first))
+	if (auto const *first{usable(found->parts.front())}; first == nullptr || false == in_shape(*found, *first))
 		return std::nullopt;
 	return found;
 }
@@ -176,7 +179,7 @@ std::vector<std::string> follow()
 	load();
 	std::vector<std::string> moved;
 	std::set<scene::layer_handle> layers;
-	for (auto &entry : g_records)
+	for (auto &entry : g_store.records)
 	{
 		auto const *first{usable(entry.parts.front())};
 		if (first == nullptr || false == entry.shaped || false == in_shape(entry, *first) || in_place(entry, *first))
@@ -189,7 +192,7 @@ std::vector<std::string> follow()
 	}
 	for (auto const layer : layers)
 		mark(layer);
-	g_changed = g_changed || false == moved.empty();
+	g_store.changed = g_store.changed || false == moved.empty();
 	return moved;
 }
 
@@ -210,41 +213,40 @@ void put(record Entry, scene::layer_handle const Layer)
 		Entry.shape = measure(*first);
 		Entry.shaped = true;
 	}
-	auto const existing{std::find_if(g_records.begin(), g_records.end(), [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })};
-	if (existing != g_records.end())
+	if (auto const existing{std::ranges::find_if(g_store.records, [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })}; existing != g_store.records.end())
 	{
 		Entry.layer = existing->layer;
 		if (Entry.number == "-")
 			Entry.number = existing->number;
 		*existing = std::move(Entry);
-		g_changed = true;
+		g_store.changed = true;
 		mark(existing->layer);
 		return;
 	}
 	Entry.layer = Layer;
-	g_records.push_back(std::move(Entry));
-	g_changed = true;
-	mark(g_records.back().layer);
+	g_store.records.push_back(std::move(Entry));
+	g_store.changed = true;
+	mark(g_store.records.back().layer);
 }
 
 void forget(std::string const &Name)
 {
 	load();
 	std::set<scene::layer_handle> layers;
-	for (auto const &entry : g_records)
+	for (auto const &entry : g_store.records)
 		if (entry.name == Name)
 			layers.insert(entry.layer);
-	auto const count{g_records.size()};
-	g_records.erase(std::remove_if(g_records.begin(), g_records.end(), [&](record const &Entry) { return Entry.name == Name; }), g_records.end());
-	g_changed = g_changed || g_records.size() != count;
+	auto const count{g_store.records.size()};
+	std::erase_if(g_store.records, [&Name](record const &Entry) { return Entry.name == Name; });
+	g_store.changed = g_store.changed || g_store.records.size() != count;
 	for (auto const layer : layers)
 		mark(layer);
 }
 
-void rename(std::map<std::string, std::string> const &Parts, std::map<std::string, std::string> const &Bases)
+void rename(std::map<std::string, std::string, std::less<>> const &Parts, std::map<std::string, std::string, std::less<>> const &Bases)
 {
 	load();
-	auto const renamed = [](std::map<std::string, std::string> const &Names, std::string &Name) {
+	auto const renamed = [](std::map<std::string, std::string, std::less<>> const &Names, std::string &Name) {
 		auto const found{Names.find(Name)};
 		if (found == Names.end() || found->second == Name)
 			return false;
@@ -252,7 +254,7 @@ void rename(std::map<std::string, std::string> const &Parts, std::map<std::strin
 		return true;
 	};
 	std::set<scene::layer_handle> layers;
-	for (auto &entry : g_records)
+	for (auto &entry : g_store.records)
 	{
 		auto changed{renamed(entry.kind == "slip" || entry.kind == "crossing" ? Bases : Parts, entry.name)};
 		for (auto &part : entry.parts)
@@ -262,18 +264,18 @@ void rename(std::map<std::string, std::string> const &Parts, std::map<std::strin
 	}
 	for (auto const layer : layers)
 		mark(layer);
-	g_changed = g_changed || false == layers.empty();
+	g_store.changed = g_store.changed || false == layers.empty();
 }
 
-void number(std::string const &Name, std::string const &Number)
+void number(std::string_view const Name, std::string_view const Number)
 {
 	load();
-	for (auto &entry : g_records)
+	for (auto &entry : g_store.records)
 		if (entry.kind != "connection" && entry.name == Name && entry.number != Number)
 		{
 			entry.number = Number;
 			mark(entry.layer);
-			g_changed = true;
+			g_store.changed = true;
 		}
 }
 
@@ -282,11 +284,11 @@ void tidy()
 	load();
 	follow();
 	std::set<scene::layer_handle> layers;
-	for (auto &entry : g_records)
+	for (auto &entry : g_store.records)
 	{
 		if (entry.kind != "switch" || usable(entry.parts.front()) != nullptr)
 			continue;
-		for (auto *track : simulation::Paths.sequence())
+		for (auto const *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->m_paths.empty() || track->name().empty() || false == in_place(entry, *track))
 				continue;
@@ -296,14 +298,14 @@ void tidy()
 			break;
 		}
 	}
-	auto const gone = [](record const &Entry) { return std::any_of(Entry.parts.begin(), Entry.parts.end(), [](std::string const &Part) { return usable(Part) == nullptr; }); };
-	for (auto const &entry : g_records)
+	auto const gone = [](record const &Entry) { return std::ranges::any_of(Entry.parts, [](std::string const &Part) { return usable(Part) == nullptr; }); };
+	for (auto const &entry : g_store.records)
 		if (gone(entry))
 			layers.insert(entry.layer);
-	g_records.erase(std::remove_if(g_records.begin(), g_records.end(), gone), g_records.end());
+	std::erase_if(g_store.records, gone);
 	for (auto const layer : layers)
 		mark(layer);
-	g_changed = g_changed || false == layers.empty();
+	g_store.changed = g_store.changed || false == layers.empty();
 }
 
 std::string label(record const &Record)
@@ -326,27 +328,27 @@ std::string label(record const &Record)
 
 std::optional<std::vector<record>> take_changes()
 {
-	if (false == g_changed)
+	if (false == g_store.changed)
 		return std::nullopt;
-	auto before{std::move(g_base)};
-	g_base = g_records;
-	g_changed = false;
+	auto before{std::move(g_store.base)};
+	g_store.base = g_store.records;
+	g_store.changed = false;
 	return before;
 }
 
 void settle()
 {
-	g_base = g_records;
-	g_changed = false;
+	g_store.base = g_store.records;
+	g_store.changed = false;
 }
 
 void restore(std::vector<record> Records)
 {
 	std::set<scene::layer_handle> layers;
-	for (auto const *list : {&g_records, &Records})
+	for (auto const *list : {&g_store.records, &Records})
 		for (auto const &entry : *list)
 			layers.insert(entry.layer);
-	g_records = std::move(Records);
+	g_store.records = std::move(Records);
 	for (auto const layer : layers)
 		mark(layer);
 	settle();
@@ -377,8 +379,12 @@ void classify(record &Entry, TTrack const &Switch)
 	auto const &diverging{Switch.m_paths[1]};
 	Entry.hand = geometry::cross(Entry.direction, geometry::plan_of(diverging.points[segment_data::point::end] - Entry.start)) > 0.0 ? 'R' : 'L';
 	Entry.main_radius = main_radius_of(Switch);
-	if (Entry.type == "Rz" || Entry.type == "Rlj" || Entry.type == "Rld")
-		Entry.type = Entry.main_radius == 0.0 ? "Rz" : (Entry.main_radius > 0.0) == (Entry.hand == 'R') ? "Rlj" : "Rld";
+	if (Entry.type != "Rz" && Entry.type != "Rlj" && Entry.type != "Rld")
+		return;
+	if (Entry.main_radius == 0.0)
+		Entry.type = "Rz";
+	else
+		Entry.type = (Entry.main_radius > 0.0) == (Entry.hand == 'R') ? "Rlj" : "Rld";
 }
 
 } // namespace switch_store

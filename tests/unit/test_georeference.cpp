@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "editor/editorGeoreference.hpp"
+#include "environment/georeference.h"
 
 TEST_CASE("georeference: a plain include is looked into, in any case and after any whitespace")
 {
@@ -42,4 +43,25 @@ TEST_CASE("georeference: an include turned by rotate isn't looked into until the
 	CHECK(scanner.Take("include a.inc end") == "");
 	scanner.Take("rotate 0 0 0");
 	CHECK(scanner.Take("include a.inc end") == "a.inc");
+}
+
+TEST_CASE("georeference: the //$g line gives the place of the scenery on the planet, PUWG 1992 in metres, EU07-424 in kilometres")
+{
+	using enum world_geometry::SceneryGrid;
+	auto const puwg{georeference::ParseGeoreference("//$g PUWG1992 488 320")};
+	CHECK(puwg.grid == puwg1992);
+	CHECK(puwg.east == 488'000.0);
+	CHECK(puwg.north == 320'000.0);
+	// in metres as the editor writes them, the same
+	auto const metres{georeference::ParseGeoreference("//$g PUWG1992 488123.5 320456.25\r")};
+	CHECK(metres.east == 488'123.5);
+	CHECK(metres.north == 320'456.25);
+	auto const grid{georeference::ParseGeoreference("//$g EU07-424 514 441 //Drawinowo")};
+	CHECK(grid.grid == eu07424);
+	CHECK(grid.east == 514.0);
+	CHECK(grid.north == 441.0);
+	// a system the game doesn't know, a line without the numbers, no mark: none
+	CHECK(georeference::ParseGeoreference("//$g UTM34 488 320").grid == none);
+	CHECK(georeference::ParseGeoreference("//$g PUWG1992").grid == none);
+	CHECK(georeference::ParseGeoreference("node -1 0 none model 0 0 0").grid == none);
 }

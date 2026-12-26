@@ -27,7 +27,24 @@ struct contact {
 	// sideways distance of the wire from the working part of the slide: |offset along the left vector| less the slide's
 	// half width. the wire is on the slide when it's not positive
 	double horizontal{0.0};
+	// the parameter of the crossing along the span (0 at Point1, 1 at its other end) and the crossing against the
+	// pantograph's base point, for those who move the wire from where it hangs still (the sway in the wind)
+	double parameter{0.0};
+	glm::dvec3 offset{0.0};
 };
+
+// where a pantograph of a vehicle is in the world
+struct pantograph_place {
+	glm::dvec3 base{0.0}; // its base point
+	glm::dvec3 front{0.0}; // normal to the plane of its movement
+	glm::dvec3 up{0.0}; // the up of the body, off the vertical on a cant
+	glm::dvec3 left{0.0}; // the sideways of the body, off the level on a cant
+};
+
+// the place of the pantograph mounted at Mount (x to the front of the vehicle, y up, z to the left) on a vehicle whose middle
+// is at Position
+pantograph_place place_on_vehicle(glm::dvec3 const &Position, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left,
+                                  glm::dvec3 const &Mount);
 
 // the pantograph with its base point at Point, on a vehicle whose front, up and left vectors are Front, Up and Left, and
 // a slide of half width Halfwidth, against the span from Point1 along Parametric (the span's other end is Point1 +
@@ -36,6 +53,11 @@ struct contact {
 // unless the span lies in the plane
 contact span_contact(glm::dvec3 const &Point1, glm::dvec3 const &Parametric, glm::dvec3 const &Point,
                      glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double Halfwidth);
+
+// the contact with the wire moved by Shift from where it hangs still (the wind blowing the span aside, TTraction::sway_at() at the
+// parameter of the contact), against the same pantograph: the vehicles and the AI both take the wire from here, so they meet it at
+// the same place. a Shift of nothing gives the contact back as it is, bit for bit
+contact moved(contact const &Contact, glm::dvec3 const &Shift, glm::dvec3 const &Up, glm::dvec3 const &Left, double Halfwidth);
 
 // the span is a wire the pantograph can reach: it crosses the plane of the pantograph's movement on the slide, between
 // Minheight and Maxheight above the pantograph's base point. the heights keep out the wires of the bridges above the

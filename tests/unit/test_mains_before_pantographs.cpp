@@ -10,10 +10,10 @@
 
 namespace {
 
-constexpr test::track line{0.15, 0.0, test::catenary_3kv};
+test::track const line{0.15, 0.0, test::catenary_3kv};
 // a catenary without voltage, and one below the voltage the locomotive works on (Power: MinV, 1900 V)
-constexpr test::track dead{0.15, 0.0, 0.0};
-constexpr test::track weak{0.15, 0.0, 1000.0};
+test::track const dead{0.15, 0.0, 0.0};
+test::track const weak{0.15, 0.0, 1000.0};
 
 test::definition ep05(bool const Mainsfirst) {
 	auto definition{test::definition::fiz("ep05_v2/ep05")};

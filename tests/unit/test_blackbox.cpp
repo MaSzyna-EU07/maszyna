@@ -6,13 +6,14 @@
 #include "vehicle/blackboxfile.h"
 
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
 #include <sstream>
 #include <thread>
 #include <string_view>
 
-// the black box is read by other programs (the starter, a viewer), from the layout in blackbox_doc.md alone.
+// the black box is read by other programs (the starter, a viewer), from the layout in docs/blackbox_doc.md alone.
 // these read what the writer wrote the way such a reader would, so a change of the layout shows up here
 
 namespace {
@@ -34,12 +35,12 @@ public:
 	std::string text() {
 		std::uint32_t length{0};
 		int shift{0};
-		std::uint8_t part;
+		std::byte part;
 		do {
-			part = get<std::uint8_t>();
-			length |= static_cast<std::uint32_t>(part & 0x7f) << shift;
+			part = get<std::byte>();
+			length |= std::to_integer<std::uint32_t>(part & std::byte{0x7f}) << shift;
 			shift += 7;
-		} while ((part & 0x80) != 0);
+		} while ((part & std::byte{0x80}) != std::byte{0});
 		REQUIRE(m_position + length <= m_data.size());
 		std::string value{m_data.substr(m_position, length)};
 		m_position += length;
@@ -74,7 +75,7 @@ std::vector<record_view> records(std::string const &File) {
 		auto const type{file.get<std::uint8_t>()};
 		auto const length{file.get<std::uint32_t>()};
 		REQUIRE(file.position() + length <= File.size());
-		result.push_back({static_cast<blackbox::record>(type), File.substr(file.position(), length)});
+		result.emplace_back( static_cast<blackbox::record>(type), File.substr(file.position(), length) );
 		for (std::uint32_t i = 0; i < length; ++i)
 			file.get<std::uint8_t>();
 	}
@@ -163,7 +164,7 @@ TEST_CASE("blackbox: the file starts with the magic and the version, then come r
 	auto const all{records(file_bytes)};
 
 	using blackbox::record;
-	std::vector<record> const expected{record::info, record::track, record::signal, record::vehicle, record::cab, record::vehicles, record::switch_state, record::signal_aspect,
+	std::vector const expected{record::info, record::track, record::signal, record::vehicle, record::cab, record::vehicles, record::switch_state, record::signal_aspect,
 	    record::command, record::driver_change, record::signal_passed, record::user_vehicle, record::clock, record::vehicle_removed, record::end};
 	REQUIRE(all.size() == expected.size());
 	for (std::size_t i = 0; i < all.size(); ++i)

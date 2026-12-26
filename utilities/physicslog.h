@@ -20,6 +20,10 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <thread>
 
+// the name of a vehicle as the name of the file of a log of it, without the extension: a plain name in the folder of the logs,
+// whatever the scenery calls the vehicle
+std::string vehicle_log_name(std::string const &Name);
+
 // the physics logs, <folder>/<name>.dat, what no file name may have on Windows replaced in the name (a spawned vehicle's
 // has a ':'), the same on every system. the lines given are kept, and written every two seconds by a thread of its own,
 // each file opened only for the moment it is written to: the logs of hundreds of vehicles hold no files open, and the
@@ -75,13 +79,13 @@ private:
 	std::string const m_shownfolder;
 	std::chrono::milliseconds const m_interval;
 	std::mutex m_mutex; // the lines kept and the thread
-	std::map<std::string, pending> m_pending;
+	std::map<std::string, pending, std::less<>> m_pending;
 	bool m_stopped{false};
 	std::condition_variable m_wake;
 	std::jthread m_thread;
 	std::thread::id m_writer; // of the thread, kept after it is taken to be joined: the writer knows itself by it
 	std::mutex m_filemutex; // the files are written one batch at a time, so the lines of a log stay in order
-	std::set<std::string> m_failed; // the logs whose file couldn't be written, told once
+	std::set<std::string, std::less<>> m_failed; // the logs whose file couldn't be written, told once
 };
 
 // the physics logs of the drivers (physicslog yes), and those the black box writes of the user's vehicles

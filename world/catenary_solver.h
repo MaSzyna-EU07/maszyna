@@ -32,7 +32,13 @@ struct network_type {
     std::vector<std::pair<double, double>> y_length_by_span;
 
     double y_length( double Span ) const;
+    // długość Y przy podwieszeniu o wysokości konstrukcyjnej Height: poniżej kLowHeight najkrótsza z tablicy typu (karta 23-0587
+    // wyk. 7 przy linie 120), nie dłuższa niż wg rozpiętości (użytkownik 2026-12-13: przy hk poniżej 1 m Y wg katalogu, nie pełny)
+    double y_length( double Span, double Height ) const;
 };
+
+// wysokość konstrukcyjna, poniżej której Y przy podwieszeniu jest najkrótszy z tablicy typu
+constexpr double kLowHeight = 1.0;
 
 struct span_input {
     double              length { 0.0 };         // m, rozpiętość przęsła
@@ -41,6 +47,8 @@ struct span_input {
     double              height_end { -1.0 };    // m, to samo przy drugim podwieszeniu
     bool                y_at_start { true };    // czy przy pierwszym podwieszeniu jest linka Y (gdy typ ją przewiduje)
     bool                y_at_end { true };      // to samo przy drugim podwieszeniu
+    double              y_length_start { -1.0 }; // m, Ly przy pierwszym podwieszeniu (<0: z typu wg rozpiętości)
+    double              y_length_end { -1.0 };   // m, to samo przy drugim podwieszeniu
 };
 
 struct hanger {
@@ -84,5 +92,12 @@ span_result solve_free_span( network_type const &Type, double Length, double Hei
 // Obie strony liczone z tych samych danych dają tę samą wysokość w osi podwieszenia, więc połówki się spotykają.
 // Atend: podwieszenie na końcu przęsła; Neighbour: połowa linki z sąsiedniego przęsła przy tym samym podwieszeniu
 void join_y( network_type const &Type, span_result &Span, double Length, bool Atend, y_half const &Neighbour );
+
+// środek V kotwienia środkowego (metry od podwieszenia środkowego) w przęśle długości Length z wieszakami w Hangers (metry od niego):
+// uchwyty V - dwa uchwyty równoległe na linie nośnej o Arm przed i za środkiem i 6410 na przewodzie w środku - nie siadają na
+// wieszakach (Jan 2026-12-05): co najmniej kVeeHangerGap od każdego, środek najbliżej połowy przęsła, ramię nie bliżej podwieszenia
+// środkowego niż Near i 0,5 m od drugiego. Bez takiego miejsca - tam, gdzie uchwyty najdalej od wieszaków
+inline constexpr double kVeeHangerGap { 0.25 };
+double vee_center( std::vector<double> const &Hangers, double Length, double Arm, double Near );
 
 } // namespace catenary

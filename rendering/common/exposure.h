@@ -38,6 +38,9 @@ struct exposure_settings
 	static glm::vec4 tonemap_params(std::size_t const Bloomlevels);
 	// white balance of the tonemapping (gfx.postfx.whitebalance*): gains of the cone responses (bradford), 0 when off
 	static glm::vec3 white_balance();
+	// how the script screens are drawn as displays (gl::scene_ubs::screen_display): what the tonemapping makes of the image, which
+	// their shaders undo
+	static glm::vec4 screen_display();
 	// controls of the debug window; Readback: the adapted luminance, the exposure and the average luminance the gpu worked out
 	static void draw_debug_ui(float const *Readback);
 };

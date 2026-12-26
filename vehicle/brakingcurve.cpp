@@ -87,6 +87,20 @@ double demand(approach const &Approach, brake_table const *Pneumatictable) {
 	return shaped_demand(velocity, Approach.target, room + 0.1 / 25.92, Approach.gravity, *table);
 }
 
+double fill_time(double const Maxpressure) {
+
+	// as measured on an ET21. the flow of the valve goes with the absolute pressure it fills the cylinder to (TH1405::GetPF())
+	constexpr double measuredtime{4.0}; // [s]
+	constexpr double measuredpressure{4.1}; // [bar]
+	return measuredtime * (measuredpressure + 1.0) / (std::max(0.0, Maxpressure) + 1.0);
+}
+
+double fill_run(double const Velocity, bool const Braking, double const Filltime) {
+
+	constexpr double shunting_pace{10.0}; // [km/h]
+	return (Braking ? std::max(Velocity, shunting_pace) : Velocity) / 3.6 * Filltime;
+}
+
 bool stops_where_it_is(double const Velocity, double const Room, double const Gravity) {
 
 	constexpr double walking_pace{5.0}; // [km/h]

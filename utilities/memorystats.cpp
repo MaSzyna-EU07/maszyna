@@ -8,11 +8,13 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "utilities/memorystats.h"
 
 #include <atomic>
 #include <bit>
 #include <cstdlib>
+#include <format>
 #include <new>
 
 #include <mutex>
@@ -45,14 +47,6 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
-std::atomic<bool> g_counting{false};
-// signed: the blocks taken before the counting began are given back with it on
-std::atomic<std::int64_t> g_heapbytes{0};
-std::atomic<std::int64_t> g_heapblocks{0};
-// by the size of the blocks, see heap_memory
-std::array<std::atomic<std::int64_t>, heap_memory::CLASSES> g_classbytes{};
-std::array<std::atomic<std::int64_t>, heap_memory::CLASSES> g_classblocks{};
-
 // the large blocks live now, with the call stacks which took them. a fixed table: new can't take memory for it
 constexpr std::size_t LARGE_FRAMES{16};
 constexpr std::size_t LARGE_CAPACITY{16384};
@@ -65,25 +59,39 @@ struct large_record
 	std::uint32_t framecount{0};
 };
 
-std::array<large_record, LARGE_CAPACITY> g_large; // [0, g_largeused) holds the records, with gaps of the blocks given back
-std::size_t g_largeused{0};
-std::uint64_t g_largeuntracked{0};
-std::uint32_t g_largeskip{0}; // the frames of new itself at the top of the call stacks, see calibrate_frames()
-std::atomic_flag g_largelock = ATOMIC_FLAG_INIT;
+struct heap_counters
+{
+	std::atomic<bool> counting{false};
+	// signed: the blocks taken before the counting began are given back with it on
+	std::atomic<std::int64_t> bytes{0};
+	std::atomic<std::int64_t> blocks{0};
+	// by the size of the blocks, see heap_memory
+	std::array<std::atomic<std::int64_t>, heap_memory::CLASSES> classbytes{};
+	std::array<std::atomic<std::int64_t>, heap_memory::CLASSES> classblocks{};
+	std::array<large_record, LARGE_CAPACITY> large; // [0, largeused) holds the records, with gaps of the blocks given back
+	std::size_t largeused{0};
+	std::uint64_t largeuntracked{0};
+	std::uint32_t largeskip{0}; // the frames of new itself at the top of the call stacks, see calibrate_frames()
+	std::atomic_flag largelock = ATOMIC_FLAG_INIT;
+};
+// constinit: new counts here before the initialisers of the other variables have run
+constinit heap_counters g_heap;
 
 struct large_lock
 {
 	large_lock()
 	{
-		while (g_largelock.test_and_set(std::memory_order_acquire))
+		while (g_heap.largelock.test_and_set())
 		{
 			std::this_thread::yield();
 		}
 	}
 	~large_lock()
 	{
-		g_largelock.clear(std::memory_order_release);
+		g_heap.largelock.clear();
 	}
+	large_lock(large_lock const &) = delete;
+	large_lock &operator=(large_lock const &) = delete;
 };
 
 std::size_t size_class(std::size_t const Size)
@@ -121,35 +129,37 @@ void note_large(void *Block, std::size_t const Size)
 
 	large_lock lock;
 	std::size_t slot{0};
-	while ((slot < g_largeused) && (g_large[slot].block != nullptr))
+	while ((slot < g_heap.largeused) && (g_heap.large[slot].block != nullptr))
 	{
 		++slot;
 	}
-	if (slot == g_largeused)
+	if (slot == g_heap.largeused)
 	{
-		if (g_largeused == g_large.size())
+		if (g_heap.largeused == g_heap.large.size())
 		{
-			++g_largeuntracked;
+			++g_heap.largeuntracked;
 			return;
 		}
-		++g_largeused;
+		++g_heap.largeused;
 	}
-	g_large[slot] = record;
+	g_heap.large[slot] = record;
 }
 
 void forget_large(void *Block)
 {
 	large_lock lock;
-	for (std::size_t slot = 0; slot < g_largeused; ++slot)
+	// the count changes only on the way out
+	auto const used{g_heap.largeused};
+	for (std::size_t slot = 0; slot < used; ++slot)
 	{
-		if (g_large[slot].block != Block)
+		if (g_heap.large[slot].block != Block)
 		{
 			continue;
 		}
-		g_large[slot].block = nullptr;
-		while ((g_largeused > 0) && (g_large[g_largeused - 1].block == nullptr))
+		g_heap.large[slot].block = nullptr;
+		while ((g_heap.largeused > 0) && (g_heap.large[g_heap.largeused - 1].block == nullptr))
 		{
-			--g_largeused;
+			--g_heap.largeused;
 		}
 		return;
 	}
@@ -159,10 +169,10 @@ void forget_large(void *Block)
 void countNew(void *Block)
 {
 	auto const size{block_size(Block)};
-	g_heapbytes.fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-	g_heapblocks.fetch_add(1, std::memory_order_relaxed);
-	g_classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-	g_classblocks[size_class(size)].fetch_add(1, std::memory_order_relaxed);
+	g_heap.bytes.fetch_add(static_cast<std::int64_t>(size));
+	g_heap.blocks.fetch_add(1);
+	g_heap.classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size));
+	g_heap.classblocks[size_class(size)].fetch_add(1);
 	if (size >= large_blocks::LARGE_BLOCK)
 	{
 		note_large(Block, size);
@@ -179,7 +189,7 @@ void *counted_new(std::size_t Size)
 	{
 		if (auto *block{std::malloc(Size)})
 		{
-			if (g_counting.load(std::memory_order_relaxed))
+			if (g_heap.counting.load())
 			{
 				countNew(block);
 			}
@@ -200,13 +210,13 @@ void counted_delete(void *Block) noexcept
 	{
 		return;
 	}
-	if (g_counting.load(std::memory_order_relaxed))
+	if (g_heap.counting.load())
 	{
 		auto const size{block_size(Block)};
-		g_heapbytes.fetch_sub(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-		g_heapblocks.fetch_sub(1, std::memory_order_relaxed);
-		g_classbytes[size_class(size)].fetch_sub(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-		g_classblocks[size_class(size)].fetch_sub(1, std::memory_order_relaxed);
+		g_heap.bytes.fetch_sub(static_cast<std::int64_t>(size));
+		g_heap.blocks.fetch_sub(1);
+		g_heap.classbytes[size_class(size)].fetch_sub(static_cast<std::int64_t>(size));
+		g_heap.classblocks[size_class(size)].fetch_sub(1);
 		if (size >= large_blocks::LARGE_BLOCK)
 		{
 			forget_large(Block);
@@ -284,15 +294,15 @@ void operator delete[](void *Block, std::nothrow_t const &) noexcept
 heap_memory query_heap_memory()
 {
 	auto const value = [](std::atomic<std::int64_t> const &Counter) {
-		return static_cast<std::uint64_t>(std::max<std::int64_t>(0, Counter.load(std::memory_order_relaxed)));
+		return static_cast<std::uint64_t>(std::max<std::int64_t>(0, Counter.load()));
 	};
 	heap_memory result;
-	result.bytes = value(g_heapbytes);
-	result.blocks = value(g_heapblocks);
+	result.bytes = value(g_heap.bytes);
+	result.blocks = value(g_heap.blocks);
 	for (std::size_t index = 0; index < heap_memory::CLASSES; ++index)
 	{
-		result.classbytes[index] = value(g_classbytes[index]);
-		result.classblocks[index] = value(g_classblocks[index]);
+		result.classbytes[index] = value(g_heap.classbytes[index]);
+		result.classblocks[index] = value(g_heap.classblocks[index]);
 	}
 	return result;
 }
@@ -315,11 +325,11 @@ void calibrate_frames()
 	large_record record;
 	{
 		large_lock lock;
-		for (std::size_t slot = 0; slot < g_largeused; ++slot)
+		for (std::size_t slot = 0; slot < g_heap.largeused; ++slot)
 		{
-			if (g_large[slot].block == block)
+			if (g_heap.large[slot].block == block)
 			{
-				record = g_large[slot];
+				record = g_heap.large[slot];
 				break;
 			}
 		}
@@ -333,7 +343,7 @@ void calibrate_frames()
 		{
 			if ((record.frames[frame] == own[index]) && (record.frames[frame + 1] == own[index + 1]))
 			{
-				g_largeskip = frame - 1;
+				g_heap.largeskip = frame - 1;
 				return;
 			}
 		}
@@ -344,7 +354,7 @@ void calibrate_frames()
 
 void start_heap_counting()
 {
-	if (g_counting.load(std::memory_order_relaxed))
+	if (g_heap.counting.load())
 	{
 		return;
 	}
@@ -353,13 +363,13 @@ void start_heap_counting()
 	std::array<void *, LARGE_FRAMES> frames;
 	capture_frames(frames);
 #endif
-	g_counting.store(true, std::memory_order_relaxed);
+	g_heap.counting.store(true);
 	calibrate_frames();
 }
 
 bool heap_counting()
 {
-	return g_counting.load(std::memory_order_relaxed);
+	return g_heap.counting.load();
 }
 
 namespace
@@ -423,8 +433,7 @@ frame_name name_frame(void *Address)
 		}
 	}
 #else
-	Dl_info info{};
-	if (::dladdr(reinterpret_cast<void *>(address), &info) != 0)
+	if (Dl_info info{}; ::dladdr(reinterpret_cast<void *>(address), &info) != 0)
 	{
 		if (info.dli_sname != nullptr)
 		{
@@ -437,24 +446,22 @@ frame_name name_frame(void *Address)
 		{
 			// without the names of the functions of the executable (no -rdynamic): addr2line -f -C -e <file> <offset> tells them
 			std::string file{info.dli_fname};
-			std::ostringstream name;
-			name << file.substr(file.find_last_of('/') + 1) << "+0x" << std::hex << (address - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
-			result.function = name.str();
+			result.function = std::format("{}+0x{:x}", file.substr(file.find_last_of('/') + 1), address - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
 		}
 	}
 #endif
 	if (result.function.empty())
 	{
-		std::ostringstream name;
-		name << "0x" << std::hex << address;
-		result.function = name.str();
+		result.function = std::format("0x{:x}", address);
 	}
 	// the qualified name, without what the demangled names of gcc have around it: the type returned, the parameters
 	auto function{result.function};
 	{
 		int depth{0};
 		std::size_t start{0};
-		for (std::size_t index = 0; index < function.size(); ++index)
+		// the name is cut only on the way out
+		auto const length{function.size()};
+		for (std::size_t index = 0; index < length; ++index)
 		{
 			auto const character{function[index]};
 			if (character == '<')
@@ -494,14 +501,14 @@ large_blocks query_large_blocks()
 	std::size_t count{0};
 	{
 		large_lock lock;
-		for (std::size_t slot = 0; slot < g_largeused; ++slot)
+		for (std::size_t slot = 0; slot < g_heap.largeused; ++slot)
 		{
-			if (g_large[slot].block != nullptr)
+			if (g_heap.large[slot].block != nullptr)
 			{
-				records[count++] = g_large[slot];
+				records[count++] = g_heap.large[slot];
 			}
 		}
-		result.untracked = g_largeuntracked;
+		result.untracked = g_heap.largeuntracked;
 	}
 
 	static std::mutex namesmutex;
@@ -511,19 +518,19 @@ large_blocks query_large_blocks()
 		auto lookup{names.find(Address)};
 		if (lookup == names.end())
 		{
-			lookup = names.emplace(Address, name_frame(Address)).first;
+			lookup = names.try_emplace(Address, name_frame(Address)).first;
 		}
 		return lookup->second;
 	};
 	auto const place = [](frame_name const &Frame) { return Frame.line.empty() ? Frame.function : Frame.function + " (" + Frame.line + ")"; };
 
-	std::unordered_map<std::string, std::size_t> sites;
+	std::unordered_map<std::string, std::size_t, string_hash, std::equal_to<>> sites;
 	for (std::size_t index = 0; index < count; ++index)
 	{
 		auto const &record{records[index]};
 		// the first frame outside new and the containers, and the one which called it
 		std::string site;
-		auto frame{g_largeskip};
+		auto frame{g_heap.largeskip};
 		while ((frame < record.framecount) && name(record.frames[frame]).allocator)
 		{
 			++frame;
@@ -543,14 +550,14 @@ large_blocks query_large_blocks()
 		auto lookup{sites.find(site)};
 		if (lookup == sites.end())
 		{
-			lookup = sites.emplace(site, result.sites.size()).first;
+			lookup = sites.try_emplace(site, result.sites.size()).first;
 			result.sites.emplace_back(site);
 		}
 		auto &target{result.sites[lookup->second]};
 		target.bytes += record.size;
 		++target.blocks;
 	}
-	std::sort(result.sites.begin(), result.sites.end(), [](heap_site const &Left, heap_site const &Right) { return Left.bytes > Right.bytes; });
+	std::ranges::sort(result.sites, [](heap_site const &Left, heap_site const &Right) { return Left.bytes > Right.bytes; });
 	return result;
 }
 

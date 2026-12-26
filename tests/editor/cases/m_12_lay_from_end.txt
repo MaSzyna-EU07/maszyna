@@ -1,6 +1,7 @@
 # Editing on the model (E4b): a line laid with the lay tool from the free end of a line of the model goes on from the node of that end,
 # shared by both lines, not a free node of its own: the tracks of both end at the numbers of the node to the bit, before the save and
 # after the scenery is opened again. The empty ground east of k0..k3 (x 800..1100)
+#> binary
 wait 5
 modelediting 1
 layclicks 0 600 800 -300 800 100

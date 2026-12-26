@@ -32,9 +32,11 @@ void main()
 		cloud = textureLod(clouds, f_coords, 0.0);
 	else if (mode == 2)
 	{
-		float elevation = asin(clamp(direction.y, -1.0, 1.0));
+		// the panorama is made in the local axes of the body at the camera (gl::scene_ubs::world_frame)
+		vec3 local = mat3(world_frame) * direction;
+		float elevation = asin(clamp(local.y, -1.0, 1.0));
 		float v = sqrt(clamp((elevation - PANORAMA_LOW) / (0.5 * WEATHER_PI - PANORAMA_LOW), 0.0, 1.0));
-		float u = atan(direction.x, direction.z) / (2.0 * WEATHER_PI);
+		float u = atan(local.x, local.z) / (2.0 * WEATHER_PI);
 		cloud = textureLod(clouds, vec2(fract(u), v), 0.0);
 	}
 	// the sky and the clouds are far: the fog all the way, without the haze the atmosphere has already (the clouds got it)

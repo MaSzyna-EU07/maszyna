@@ -1,0 +1,353 @@
+opened
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  log: uart: tx: EF EF EF EF 7D 00 00 00 00 00 04 60 05 8B 0C F9 00 75 08 EF 07 F7 03 F8 01 F7 5E 5B 79 82 14 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 7d 00 00 00 00 00 04 60 05 8b 0c f9 00 75 08 ef 07 f7 03 f8 01 f7 5e 5b 79 82 14 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+moving
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+not asked for more
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+lamp 0
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 80 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 80 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+lamp 1
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 40 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 40 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0
+lamp 2
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 24 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 24 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 0
+lamp 3
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 02 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 02 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0
+lamp 4
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 20 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 20 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 0
+lamp 5
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 08 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 08 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 0
+lamp 6
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 10 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 10 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 8 received 7 baud 115200 port COM3 master 0
+lamp 7
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 01 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 01 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 9 received 8 baud 115200 port COM3 master 0
+lamp 8
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 04 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 04 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 10 received 9 baud 115200 port COM3 master 0
+lamp 9
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 04 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 04 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 11 received 10 baud 115200 port COM3 master 0
+lamp 10
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 40 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 40 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 12 received 11 baud 115200 port COM3 master 0
+lamp 11
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 02 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 02 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 13 received 12 baud 115200 port COM3 master 0
+lamp 12
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 04 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 04 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 14 received 13 baud 115200 port COM3 master 0
+lamp 13
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 01 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 01 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 15 received 14 baud 115200 port COM3 master 0
+lamp 14
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 0C 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 16 received 15 baud 115200 port COM3 master 0
+lamp 15
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 17 received 16 baud 115200 port COM3 master 0
+lamp 16
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 84 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 84 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 18 received 17 baud 115200 port COM3 master 0
+lamp 17
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 01 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 01 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 19 received 18 baud 115200 port COM3 master 0
+lamp 18
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 44 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 44 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 20 received 19 baud 115200 port COM3 master 0
+lamp 19
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 01 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 01 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 21 received 20 baud 115200 port COM3 master 0
+lamp 20
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 20 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 20 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 22 received 21 baud 115200 port COM3 master 0
+lamp 21
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 40 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 40 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 23 received 22 baud 115200 port COM3 master 0
+lamp 22
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 02 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 02 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 24 received 23 baud 115200 port COM3 master 0
+lamp 23
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 04 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 04 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 25 received 24 baud 115200 port COM3 master 0
+lamp 24
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 08 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 08 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 26 received 25 baud 115200 port COM3 master 0
+lamp 25
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 10 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 10 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 27 received 26 baud 115200 port COM3 master 0
+lamp 26
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 20 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 20 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 28 received 27 baud 115200 port COM3 master 0
+lamp 27
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 40 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 40 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 29 received 28 baud 115200 port COM3 master 0
+lamp 28
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 08 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 08 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 30 received 29 baud 115200 port COM3 master 0
+lamp 29
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 10 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 10 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 31 received 30 baud 115200 port COM3 master 0
+lamp 30
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 32 received 31 baud 115200 port COM3 master 0
+lamp 31
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F7 5E 5B 79 82 14 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f7 5e 5b 79 82 14 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 33 received 32 baud 115200 port COM3 master 0
+paused
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 04 60 05 8B 0C F9 00 FF FF EF 07 F7 03 F8 01 F7 5E 5B 79 82 14 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 04 60 05 8b 0c f9 00 ff ff ef 07 f7 03 f8 01 f7 5e 5b 79 82 14 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 34 received 33 baud 115200 port COM3 master 0
+the last packet still going out
+  log: uart: sync ok
+  log: uart: rx: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  = open connected true synced true sent 34 received 34 baud 115200 port COM3 master 0

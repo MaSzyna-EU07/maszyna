@@ -12,11 +12,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <string>
 
 #include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "utilities/utilities.h"
+#include "utilities/physicslog.h"
 
 // the state shared by the steps of the blending
 struct physics::ConsistBrakeBlending::Step {
@@ -151,7 +153,7 @@ void physics::ConsistBrakeBlending::UpdateShuntMode(Step &state, Vehicle &Lead)
          || Lead.Doors.instances[ VehicleSide::right ].open_permit ) );
     state.doorisopen &= !(Lead.brakes.spring.releasesParkingWithDoorOpen && Lead.brakes.spring.isActive);
 
-    if (Lead.Vel < 0.5 && (state.eimic < 0 || state.doorisopen || Lead.brakes.distributor->GetEDBCP()))
+    if (Lead.Vel < 0.5 && (state.eimic < 0 || state.doorisopen || static_cast<bool>(Lead.brakes.distributor->GetEDBCP())))
     {
         Lead.ShuntMode = true;
     }
@@ -195,7 +197,7 @@ void physics::ConsistBrakeBlending::OpenLog(Step const &state, Vehicle const &Le
     if (state.Fzad > 1 && !log.is_open() && false == logUnavailable && Lead.Vel > 1)
     {
         log.open(
-            "MEDLOGS/" + Lead.Name + "_" + std::to_string( ++logCount ) + ".csv",
+            std::format( "MEDLOGS/{}_{}.csv", vehicle_log_name( Lead.Name ), ++logCount ),
             std::ios::in | std::ios::out | std::ios::trunc );
         if( false == log.is_open() ) {
             // no MEDLOGS folder (the usual case, the game doesn't come with one): not tried again for this vehicle.
@@ -230,10 +232,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
     {
         if (Lead.brakes.blending.edDelayTimer <= 0) {
             Lead.brakes.blending.edDelayTimer += dt1;
-            if (Lead.brakes.blending.edDelayTimer > 0) {
-
-            }
-            else {
+            if (Lead.brakes.blending.edDelayTimer <= 0) {
                 state.FzadED = std::min(state.FzadED, lastEdDemand);
             }
         }
@@ -251,12 +250,15 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
 // steps 3-6 of the blending: the ED and the pneumatic braking forces set to the vehicles of the consist
 void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double const dt1)
 {
-    std::vector<bool> PrzekrF( state.np );
+    auto &PrzekrF { distribution.saturated };
+    PrzekrF.assign( state.np, false );
     state.nPrzekrF = 0;
-    bool test = true;
-    std::vector<float> FzED( state.np );
-    std::vector<float> FzEP( state.np );
-    std::vector<float> FmaxEP( state.np );
+    auto &FzED { distribution.ed };
+    FzED.assign( state.np, 0.f );
+    auto &FzEP { distribution.ep };
+    FzEP.assign( state.np, 0.f );
+    auto &FmaxEP { distribution.maxEp };
+    FmaxEP.assign( state.np, 0.f );
     // 3. ustaw pojazdom sile hamowania ED
     //   - proporcjonalnie do mozliwosci
 
@@ -267,7 +269,6 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
     // 6. ustaw pojazdom sile hamowania ep
     //   - proporcjonalnie do masy, do liczby osi, rowne cisnienia - jak
     //   bedzie, tak bedzie dobrze
-    float Fpoj = 0; // Lead.CabOccupied() < 0
     ////ALGORYTM 2 - KAZDEMU PO ROWNO, ale nie wiecej niz eped * masa
     // 1. najpierw daj kazdemu tyle samo
     int i = 0;
@@ -278,24 +279,38 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
                           vehicle->brakes.config.cylinders.leverRatio[0] -
                       vehicle->brakes.config.cylinders.slackAdjusterForce) *
                      vehicle->brakes.config.cylinders.count * vehicle->brakes.config.cylinders.riggingEfficiency;
-        FmaxEP[i] = Nmax *
+        FmaxEP[i] = static_cast<float>(Nmax *
                     vehicle->brakes.distributor->GetFC(
                         Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle),
                         vehicle->brakes.blending.referenceSpeed) *
-                    1000; // sila hamowania pn
+                    1000); // sila hamowania pn
 
         PrzekrF[i] = false;
-        FzED[i] = state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0;
+        FzED[i] = static_cast<float>(state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0);
         vehicle->SetAnPos(Lead.ScndS ? state.LBR : FzED[i]);
         FzEP[ i ] = static_cast<float>( state.FzadPN * vehicle->NAxles() ) / static_cast<float>( state.osie );
         ++i;
         vehicle->ShuntMode = Lead.ShuntMode;
         vehicle->ShuntModeAllow = Lead.ShuntModeAllow;
     }
+    SpreadOverLimits( state, Consist );
+    i = 0;
+    for (auto *vehicle : Consist)
+    {
+        SetIndependentPosition( *vehicle, state, FzEP[ i ], dt1 );
+        ++i;
+    }
+}
+
+void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::span<Vehicle *const> const Consist)
+{
+    auto &PrzekrF { distribution.saturated };
+    auto &FzEP { distribution.ep };
+    bool test = true;
     while (test)
     {
         test = false;
-        i = 0;
+        int i = 0;
         float przek = 0;
         for (auto const *vehicle : Consist)
         {
@@ -303,24 +318,24 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
                 FzEP[i] > vehicle->TotalMass() * vehicle->inductionMotor.braking.maxEpDeceleration + std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 &&
                 !PrzekrF[i])
             {
-                float przek1 = -std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 +
+                auto przek1 = static_cast<float>(-std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 +
                                FzEP[i] -
                                vehicle->TotalMass() *
-                                   vehicle->inductionMotor.braking.maxEpDeceleration * 0.999;
+                                   vehicle->inductionMotor.braking.maxEpDeceleration * 0.999);
                 PrzekrF[i] = true;
                 test = true;
                 state.nPrzekrF++;
                 przek1 = std::min(przek1, FzEP[i]);
                 FzEP[i] -= przek1;
-                if (FzEP[i] < 0)
-                    FzEP[i] = 0;
+                // not below zero (a NaN stays a NaN)
+                FzEP[i] = std::max(FzEP[i], 0.f);
                 przek += przek1;
             }
             ++i;
         }
         i = 0;
-        przek = przek / (state.np - state.nPrzekrF);
-        for (auto *vehicle : Consist)
+        przek = przek / (static_cast<float>(state.np) - state.nPrzekrF);
+        for ([[maybe_unused]] auto const *vehicle : Consist)
         {
             if (!PrzekrF[i])
             {
@@ -329,49 +344,49 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
             ++i;
         }
     }
-    i = 0;
-    for (auto *vehicle : Consist)
-    {
-        float Nmax = ((vehicle->brakes.config.pressureToForce * vehicle->brakes.config.maxCylinderPressure[0] -
-                       vehicle->brakes.config.cylinders.springForce) *
-                          vehicle->brakes.config.cylinders.leverRatio[0] -
-                      vehicle->brakes.config.cylinders.slackAdjusterForce) *
-                     vehicle->brakes.config.cylinders.count * vehicle->brakes.config.cylinders.riggingEfficiency;
-        if (state.FrED > 0.1)
-            vehicle->brakes.blending.epCorrectionTimer = 0;
-        else
-            vehicle->brakes.blending.epCorrectionTimer += dt1;
-        bool EPVC = vehicle->brakes.blending.epCorrection && (vehicle->brakes.blending.epCorrectionTime < 0 || vehicle->brakes.blending.epCorrectionTimer < vehicle->brakes.blending.epCorrectionTime);
-        float VelC = EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed;//korekcja EP po prędkości
-        float FmaxPoj = Nmax *
-            vehicle->brakes.distributor->GetFC(
-                Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle), VelC) *
-            1000; // sila hamowania pn
-        vehicle->brakes.SetIndependentPositionEim(FzEP[i] / FmaxPoj);
-        if (vehicle->brakes.IndependentPositionEim()>0.009)
-            if (vehicle->brakes.config.pressureToForce * vehicle->brakes.config.cylinders.leverRatio[0] *
-                vehicle->brakes.config.maxCylinderPressure[0] != 0)
-            {
-                float x = (vehicle->brakes.config.cylinders.slackAdjusterForce / vehicle->brakes.config.cylinders.leverRatio[0] +
-                    vehicle->brakes.config.cylinders.springForce) / (vehicle->brakes.config.pressureToForce *
-                        vehicle->brakes.config.maxCylinderPressure[0]);
-                vehicle->brakes.SetIndependentPositionEim(x + (1 - x) * vehicle->brakes.IndependentPositionEim());
-            }
-            else
-                vehicle->brakes.SetIndependentPositionEim(vehicle->brakes.IndependentPositionEim());
-        else
-            vehicle->brakes.SetIndependentPositionEim(0);
-        if (vehicle->brakes.config.independentTraxx)
+}
+
+void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step const &state, float const Force, double const dt1)
+{
+    auto *vehicle { &Unit };
+    auto Nmax = static_cast<float>(((vehicle->brakes.config.pressureToForce * vehicle->brakes.config.maxCylinderPressure[0] -
+                   vehicle->brakes.config.cylinders.springForce) *
+                      vehicle->brakes.config.cylinders.leverRatio[0] -
+                  vehicle->brakes.config.cylinders.slackAdjusterForce) *
+                 vehicle->brakes.config.cylinders.count * vehicle->brakes.config.cylinders.riggingEfficiency);
+    if (state.FrED > 0.1)
+        vehicle->brakes.blending.epCorrectionTimer = 0;
+    else
+        vehicle->brakes.blending.epCorrectionTimer += dt1;
+    bool EPVC = vehicle->brakes.blending.epCorrection && (vehicle->brakes.blending.epCorrectionTime < 0 || vehicle->brakes.blending.epCorrectionTimer < vehicle->brakes.blending.epCorrectionTime);
+    auto VelC = static_cast<float>(EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed);//korekcja EP po prędkości
+    auto FmaxPoj = static_cast<float>(Nmax *
+        vehicle->brakes.distributor->GetFC(
+            Nmax / static_cast<float>(vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle), VelC) *
+        1000); // sila hamowania pn
+    vehicle->brakes.SetIndependentPositionEim(Force / FmaxPoj);
+    if (vehicle->brakes.IndependentPositionEim()>0.009)
+        if (vehicle->brakes.config.pressureToForce * vehicle->brakes.config.cylinders.leverRatio[0] *
+            vehicle->brakes.config.maxCylinderPressure[0] != 0)
         {
-            vehicle->eim_localbrake = state.eim_lb;
-            vehicle->brakes.SetIndependentPositionEim(std::max(vehicle->brakes.IndependentPositionEim(), state.eim_lb));
+            auto x = static_cast<float>((vehicle->brakes.config.cylinders.slackAdjusterForce / vehicle->brakes.config.cylinders.leverRatio[0] +
+                vehicle->brakes.config.cylinders.springForce) / (vehicle->brakes.config.pressureToForce *
+                    vehicle->brakes.config.maxCylinderPressure[0]));
+            vehicle->brakes.SetIndependentPositionEim(x + (1 - x) * vehicle->brakes.IndependentPositionEim());
         }
-        ++i;
+        else
+            vehicle->brakes.SetIndependentPositionEim(vehicle->brakes.IndependentPositionEim());
+    else
+        vehicle->brakes.SetIndependentPositionEim(0);
+    if (vehicle->brakes.config.independentTraxx)
+    {
+        vehicle->eim_localbrake = state.eim_lb;
+        vehicle->brakes.SetIndependentPositionEim(std::max(vehicle->brakes.IndependentPositionEim(), state.eim_lb));
     }
 }
 
 // the state of the blending kept for the debug screen, and written to the log of the braking while it is open
-void physics::ConsistBrakeBlending::Record(Step const &state, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double const dt1)
+void physics::ConsistBrakeBlending::Record(Step const &state, Vehicle const &Lead, std::span<Vehicle *const> const Consist, double const dt1)
 {
     figures[0] = state.masa*0.001;
     figures[1] = state.amax;

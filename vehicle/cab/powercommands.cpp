@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -35,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -46,6 +45,44 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "vehicle/cab/internal.h"
 
+namespace
+{
+
+// the two-state switches of the line breakers of the other vehicles in multiple go off
+void switchOffRemoteLineBreakers(TTrain *train)
+{
+	for (auto &controls : train->m_remotelinebreakers)
+	{
+		if (controls.main_switch.SubModel != nullptr && controls.main_switch.type() == TGaugeType::toggle)
+		{
+			controls.main_switch.UpdateValue(0.0);
+		}
+	}
+}
+
+// the buttons of the line breaker go back as the key which opened it is let go
+void releaseLineBreakerButtons(TTrain *train)
+{
+	// visual feedback
+	// we don't exactly know which of the two buttons was used, so reset both
+	// for setup with two separate swiches
+	if (train->ggMainOnButton.SubModel != nullptr)
+	{
+		train->ggMainOnButton.UpdateValue(0.0, train->dsbSwitch);
+	}
+	if (train->ggMainOffButton.SubModel != nullptr && false == vehicle_cab::is_hold_coil_lever(train->ggMainOffButton))
+	{
+		// (the bistable hold coil lever stays where it was put)
+		train->ggMainOffButton.UpdateValue(0.0, train->dsbSwitch);
+	}
+	// and the two-state switch too, for good measure
+	if (train->ggMainButton.SubModel != nullptr)
+	{
+		train->ggMainButton.UpdateValue(train->ggMainButton.type() != TGaugeType::toggle ? 0.5 : 0.0, train->dsbSwitch);
+	}
+}
+
+} // namespace
 
 // whether the cab's main_off_bt is the bistable lever of the line breaker's hold coil (eu07/maszyna#364)
 bool vehicle_cab::is_hold_coil_lever(TGauge const &Button)
@@ -154,35 +191,13 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 			{
 				// the engines of the vehicles in multiple stopped along: their two-state switches go off too, left on
 				// they'd start them again after the delay
-				for (auto &controls : Train->m_remotelinebreakers)
-				{
-					if (controls.main_switch.SubModel != nullptr && controls.main_switch.type() == TGaugeType::toggle)
-					{
-						controls.main_switch.UpdateValue(0.0);
-					}
-				}
+				switchOffRemoteLineBreakers(Train);
 			}
 		}
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
-		// visual feedback
-		// we don't exactly know which of the two buttons was used, so reset both
-		// for setup with two separate swiches
-		if (Train->ggMainOnButton.SubModel != nullptr)
-		{
-			Train->ggMainOnButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
-		if (Train->ggMainOffButton.SubModel != nullptr && false == vehicle_cab::is_hold_coil_lever(Train->ggMainOffButton))
-		{
-			// (the bistable hold coil lever stays where it was put)
-			Train->ggMainOffButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
-		// and the two-state switch too, for good measure
-		if (Train->ggMainButton.SubModel != nullptr)
-		{
-			Train->ggMainButton.UpdateValue(Train->ggMainButton.type() != TGaugeType::toggle ? 0.5 : 0.0, Train->dsbSwitch);
-		}
+		releaseLineBreakerButtons(Train);
 	}
 }
 
@@ -231,7 +246,7 @@ void TTrain::OnCommand_linebreakerclose(TTrain *Train, command_data const &Comma
 
 		// we don't need to start the diesel twice, but the other types (with impulse switch setup) still need to be launched
 		// NOTE: this behaviour should depend on MainOnButton presence and type_delayed
-		// TODO: change it when/if vehicle definition files get their proper switch types
+		// GE#691: change it when/if vehicle definition files get their proper switch types
 		if (Train->m_linebreakerstate == linebreaker::state::closing && Train->controlled->EngineType == TEngineType::ElectricSeriesMotor)
 		{
 			// try to finalize state change of the line breaker, set the state based on the outcome
@@ -248,7 +263,9 @@ namespace
 // which of the switches of the other vehicles in multiple a command works: 0 the second vehicle's, 1 the third one's
 std::size_t remote_linebreaker_index(user_command const Command)
 {
-	using enum user_command;
+	using user_command::linebreakertogglec;
+	using user_command::linebreakeropenc;
+	using user_command::linebreakerclosec;
 	return (Command == linebreakertogglec || Command == linebreakeropenc || Command == linebreakerclosec) ? 1 : 0;
 }
 
@@ -389,7 +406,7 @@ void TTrain::update_remote_linebreakers(double const Deltatime)
 void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Command)
 {
 
-	// TODO: don't rely on presense of 3d model to determine presence of the switch
+	// GE#625: don't rely on presense of 3d model to determine presence of the switch
 	if (Train->ggStLinOffButton.SubModel == nullptr)
 	{
 		if (Command.action == GLFW_PRESS)
@@ -433,7 +450,7 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &Command)
 {
 
-	// TODO: don't rely on presense of 3d model to determine presence of the switch
+	// GE#625: don't rely on presense of 3d model to determine presence of the switch
 	if (Train->ggStLinOffButton.SubModel == nullptr)
 	{
 		if (Command.action == GLFW_PRESS)
@@ -495,6 +512,68 @@ void TTrain::OnCommand_motoroverloadrelaythresholdtoggle(TTrain *Train, command_
 	}
 }
 
+// running on part of the motors: the switch moves only with the master controller at 0
+void TTrain::OnCommand_emergencymotorstoggle(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS || false == Train->controlled->HasEmergencyMotors())
+	{
+		return;
+	}
+	Train->controlled->EmergencyMotorsSwitch(false == Train->controlled->EmergencyMotors());
+	Train->ggEmergencyMotorsSwitch.UpdateValue(Train->controlled->EmergencyMotors() ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
+// the emergency excitation of the generator: the amplistat left out, the exciter fed from the 75 V circuit through its resistor
+void TTrain::OnCommand_emergencyexcitationtoggle(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS || false == Train->controlled->HasEmergencyExcitation())
+	{
+		return;
+	}
+	Train->controlled->EmergencyExcitationSwitch(false == Train->controlled->EmergencyExcitation());
+	Train->ggEmergencyExcitationSwitch.UpdateValue(Train->controlled->EmergencyExcitation() ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
+namespace
+{
+// a switch of the radiators on the desk: the vehicle driven from the cab, the switch's gauge and its sound
+template <typename SwitchState>
+void toggleCoolingSwitch(physics::Vehicle &Vehicle, command_data const &Command, physics::Vehicle::CoolingSwitchKind const Which, TGauge &Gauge,
+                         std::optional<sound_source> &Sound, SwitchState const &State)
+{
+	if (Command.action != GLFW_PRESS || false == Vehicle.Cooling().config.enabled)
+	{
+		return;
+	}
+	Vehicle.CoolingSwitch(Which, false == State(Vehicle.CoolingControl()));
+	Gauge.UpdateValue(State(Vehicle.CoolingControl()) ? 1.0F : 0.0F, Sound);
+}
+} // namespace
+
+void TTrain::OnCommand_coolingautomatictoggle(TTrain *Train, command_data const &Command)
+{
+	toggleCoolingSwitch(*Train->controlled, Command, physics::Vehicle::CoolingSwitchKind::automatic, Train->ggCoolingAutoSwitch, Train->dsbSwitch,
+	                    [](physics::Vehicle::CoolingSwitches const &Switches) { return Switches.automatic; });
+}
+
+void TTrain::OnCommand_watershutterstoggle(TTrain *Train, command_data const &Command)
+{
+	toggleCoolingSwitch(*Train->controlled, Command, physics::Vehicle::CoolingSwitchKind::waterShutters, Train->ggWaterShuttersSwitch, Train->dsbSwitch,
+	                    [](physics::Vehicle::CoolingSwitches const &Switches) { return Switches.waterShutters; });
+}
+
+void TTrain::OnCommand_oilshutterstoggle(TTrain *Train, command_data const &Command)
+{
+	toggleCoolingSwitch(*Train->controlled, Command, physics::Vehicle::CoolingSwitchKind::oilShutters, Train->ggOilShuttersSwitch, Train->dsbSwitch,
+	                    [](physics::Vehicle::CoolingSwitches const &Switches) { return Switches.oilShutters; });
+}
+
+void TTrain::OnCommand_radiatorfantoggle(TTrain *Train, command_data const &Command)
+{
+	toggleCoolingSwitch(*Train->controlled, Command, physics::Vehicle::CoolingSwitchKind::fan, Train->ggRadiatorFanSwitch, Train->dsbSwitch,
+	                    [](physics::Vehicle::CoolingSwitches const &Switches) { return Switches.fan; });
+}
+
 void TTrain::OnCommand_motoroverloadrelaythresholdsetlow(TTrain *Train, command_data const &Command)
 {
 
@@ -522,12 +601,9 @@ void TTrain::OnCommand_motoroverloadrelaythresholdsethigh(TTrain *Train, command
 void TTrain::OnCommand_motoroverloadrelayreset(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->ggFuseButton.SubModel == nullptr)
+	if (Train->ggFuseButton.SubModel == nullptr && Command.action == GLFW_PRESS)
 	{
-		if (Command.action == GLFW_PRESS)
-		{
-			WriteLog("Motor Overload Relay Reset button is missing, or wasn't defined");
-		}
+		WriteLog("Motor Overload Relay Reset button is missing, or wasn't defined");
 	}
 
 	if (Command.action == GLFW_PRESS)

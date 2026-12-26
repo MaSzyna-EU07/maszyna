@@ -1,0 +1,204 @@
+nothing
+  done: 0 section(s), 0 shape(s), 0 triangle(s)
+  file 37305545 32465442 of 0 bytes summed to 0, sections of 1000 by 250 in 500, 0 vertices, 60 bytes in all, the rest from 60 on
+  materials:
+  rest: |
+a triangle
+  done: 1 section(s), 1 shape(s), 1 triangle(s)
+  file 37305545 32465442 of 100 bytes summed to c1aff2aa, sections of 1000 by 250 in 500, 3 vertices, 298 bytes in all, the rest from 298 on
+  materials: grass
+  section 125250 at 86, 212 bytes, radius 707.106812
+  block 53465442 of section 125250, 1 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+  rest: |
+every kind
+  done: 2 section(s), 3 shape(s), 6 triangle(s)
+  file 37305545 32465442 of 477 bytes summed to afcde242, sections of 1000 by 250 in 500, 18 vertices, 1033 bytes in all, the rest from 1033 on
+  materials: grass rock rock/grey
+  section 124749 at 121, 404 bytes, radius 707.994629
+  block 53465442 of section 124749, 1 shapes
+    material 1 cell 15 range 0 160000 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre -32.222222 1.111111 -58.888889 radius 65.035606
+       490 0 480 0 1 0 0 0
+       440 0 480 0 1 0 1 0
+       490 0 430 0 1 0 0 1
+       490 0 430 0 1 0 0 1
+       440 0 480 0 1 0 1 0
+       440 5 430 0 1 0 1 1
+       490 0 430 0 1 0 0 1
+       440 5 430 0 1 0 1 1
+       490 0 380 0 1 0 0 2
+  section 125250 at 525, 508 bytes, radius 707.106812
+  block 53465442 of section 125250, 2 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+    material 2 cell 5 range 0 1.7976931348623157e+308 colours 0.8 0.4 0.2 1 0.2 0.4 0.6 1 0.098039 0.196078 0.294118 1 centre 330 0.666667 346.666667 radius 44.969124
+       -190 0 -180 0 1 0 0 0
+       -140 0 -180 0 1 0 1 0
+       -150 0 -130 0 1 0 1 1
+       -190 0 -180 0 1 0 0 0
+       -150 0 -130 0 1 0 1 1
+       -200 4 -120 0 1 0 0 1
+  rest: |
+the same material nearby and far away
+  done: 1 section(s), 2 shape(s), 3 triangle(s)
+  file 37305545 32465442 of 303 bytes summed to a38e7134, sections of 1000 by 250 in 500, 9 vertices, 594 bytes in all, the rest from 594 on
+  materials: grass
+  section 125250 at 86, 508 bytes, radius 707.106812
+  block 53465442 of section 125250, 2 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 126.666667 1.333333 40 radius 43.338463
+       -390 1 -480 0 1 0 0 0
+       -340 1 -480 0 1 0 1 0
+       -390 2 -420 0 1 0 0 1
+  rest: |
+over the border of a section
+  done: 1 section(s), 1 shape(s), 1 triangle(s)
+  file 37305545 32465442 of 103 bytes summed to 8995515e, sections of 1000 by 250 in 500, 3 vertices, 298 bytes in all, the rest from 298 on
+  materials: grass
+  section 125250 at 86, 212 bytes, radius 707.106812
+  block 53465442 of section 125250, 1 shapes
+    material 0 cell 2 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 500 3.666667 43.333333 radius 201.374161
+       -100 1 -480 0 1 0 0 0
+       200 1 -480 0 1 0 1 0
+       -100 9 -410 0 1 0 0 1
+  rest: |
+a degenerate one
+  done: 0 section(s), 0 shape(s), 0 triangle(s)
+  error: Bad geometry: degenerate triangle encountered in node "none" (vertices: 10.00, 1.00, 20.00 + 10.00, 1.00, 20.00 + 10.00, 2.00, 80.00)
+  file 37305545 32465442 of 100 bytes summed to 4b1c4d0, sections of 1000 by 250 in 500, 0 vertices, 66 bytes in all, the rest from 66 on
+  materials: grass
+  rest: |
+moved
+  done: 2 section(s), 4 shape(s), 7 triangle(s)
+  file 37305545 32465442 of 623 bytes summed to f1c51978, sections of 1000 by 250 in 500, 21 vertices, 1223 bytes in all, the rest from 1223 on
+  materials: grass rock
+  section 125250 at 111, 900 bytes, radius 707.106812
+  block 53465442 of section 125250, 3 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 126.666667 6.333333 240 radius 43.338463
+       -390 6 -280 0 1 0 0 0
+       -340 6 -280 0 1 0 1 0
+       -390 7 -220 0 1 0 0 1
+    material 1 cell 0 range 0 160000 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 67.777778 6.111111 141.111111 radius 65.035606
+       -410 5 -320 0 1 0 0 0
+       -460 5 -320 0 1 0 1 0
+       -410 5 -370 0 1 0 0 1
+       -410 5 -370 0 1 0 0 1
+       -460 5 -320 0 1 0 1 0
+       -460 10 -370 0 1 0 1 1
+       -410 5 -370 0 1 0 0 1
+       -460 10 -370 0 1 0 1 1
+       -410 5 -420 0 1 0 0 2
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+  section 125251 at 1011, 212 bytes, radius 707.106812
+  block 53465442 of section 125251, 1 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 1126.666667 6.333333 240 radius 43.338463
+       -390 6 -280 0 1 0 0 0
+       -340 6 -280 0 1 0 1 0
+       -390 7 -220 0 1 0 0 1
+  rest: |
+turned
+  done: 2 section(s), 2 shape(s), 2 triangle(s)
+  file 37305545 32465442 of 240 bytes summed to 2a44b035, sections of 1000 by 250 in 500, 6 vertices, 530 bytes in all, the rest from 530 on
+  materials: grass
+  section 124750 at 106, 212 bytes, radius 707.106812
+  block 53465442 of section 124750, 1 shapes
+    material 0 cell 12 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 39.999999 1.333333 -26.666668 radius 43.338463
+       -480 1 490 0 1 0 0 0
+       -480 1 440 0 1 0 1 0
+       -420 2 490 0 1 0 0 1
+  section 125250 at 318, 212 bytes, radius 707.106812
+  block 53465442 of section 125250, 1 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 27.666667 3.333333 43 radius 43.338463
+       -489 3 -477 0 1 0 0 0
+       -439 3 -477 0 1 0 1 0
+       -489 4 -417 0 1 0 0 1
+  rest: |
+the notes of the editor
+  done: 1 section(s), 1 shape(s), 1 triangle(s)
+  file 37305545 32465442 of 178 bytes summed to cfde9e38, sections of 1000 by 250 in 500, 3 vertices, 359 bytes in all, the rest from 298 on
+  materials: grass
+  section 125250 at 86, 212 bytes, radius 707.106812
+  block 53465442 of section 125250, 1 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+  rest: //$g 1 meadow
+//$ h 2 hill
+//$last 3
+//$ with no end of line
+|
+a sweep
+  done: 1 section(s), 1 shape(s), 1 triangle(s)
+  file 37305545 32465442 of 252 bytes summed to a1d5a555, sections of 1000 by 250 in 500, 3 vertices, 446 bytes in all, the rest from 298 on
+  materials: grass
+  section 125250 at 86, 212 bytes, radius 707.106812
+  block 53465442 of section 125250, 1 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+  rest: node -1 0 bank sweep grass 1 2 3 endsweep
+origin 10.000000 0.000000 -5.500000
+node -1 0 bank sweep 4 5 endsweep
+endorigin
+node 1 0 b sweep endsweep
+|
+a sweep with no end
+  done: 1 section(s), 1 shape(s), 1 triangle(s)
+  file 37305545 32465442 of 132 bytes summed to 37db2f27, sections of 1000 by 250 in 500, 3 vertices, 331 bytes in all, the rest from 298 on
+  materials: grass
+  section 125250 at 86, 212 bytes, radius 707.106812
+  block 53465442 of section 125250, 1 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+  rest: node -1 0 bank sweep grass 1 2 3
+|
+another node
+  failed: node of type "model" (line 3) can't be a part of binary terrain
+another word
+  failed: "event" (line 4) can't be a part of binary terrain
+an include
+  failed: "include" (line 1) can't be a part of binary terrain
+blanks at the end
+  done: 1 section(s), 1 shape(s), 1 triangle(s)
+  file 37305545 32465442 of 103 bytes summed to 99ace142, sections of 1000 by 250 in 500, 3 vertices, 298 bytes in all, the rest from 298 on
+  materials: grass
+  section 125250 at 86, 212 bytes, radius 707.106812
+  block 53465442 of section 125250, 1 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+  rest: |
+beyond the square
+  done: 0 section(s), 0 shape(s), 0 triangle(s)
+  error: Bad scenario: shape node "none" placed in location outside region bounds (260026.67, 1.33, 40.00)
+  file 37305545 32465442 of 118 bytes summed to c122d52d, sections of 1000 by 250 in 500, 0 vertices, 66 bytes in all, the rest from 66 on
+  materials: grass
+  rest: |
+beyond the square, where there is a scene
+  failed: terrain beyond the square of +-250 km can't be a part of binary terrain
+into missing/piece.btf
+  failed: can't write to file "missing/piece.btf.tmp"
+into taken.btf
+  failed: can't write to file "taken.btf"

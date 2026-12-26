@@ -1,0 +1,42 @@
+{
+  "description": "sm42_td_derailer_ai_stops with the shunting signal of wyk_tymcz_1l.inc by the derailer (a memory cell, SetVelocity 0 0 while it's closed), and the derailer opened again 60 s after the start, the signal turned to ShuntVelocity 20 0 with it: the AI waits before it, then shunts on over it on the rails without derailing. (Without the signal, the derailer of 4 m alone, the AI stays where it stopped after the derailer opened, on staging and on the build of 2026-11-27 alike; with a derailer of 20 m it goes on.)",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_derailer.scn",
+  "vars": {
+    "track": "autotest_wk_a",
+    "offset": "100",
+    "velocity": "25",
+    "wk_length": "4.0",
+    "wk_end": "704.0",
+    "close_delay": "0",
+    "open_delay": "60",
+    "start_events": "autotest_wk_stop autotest_wk_sem_z1 autotest_wk_v20 autotest_wk_sem_z2",
+    "wk_a_events": "event1 autotest_wk_sem_info\nevent2 autotest_wk_sem_info",
+    "signal": [
+      "node -1 0 autotest_wk_sem memcell -148.0 0.2 700.0 SetVelocity 0 0 none endmemcell",
+      "event autotest_wk_sem_info getvalues 0 autotest_wk_sem endevent",
+      "event autotest_wk_sem_z1 updatevalues 0 autotest_wk_sem SetVelocity 0 0 endevent",
+      "event autotest_wk_sem_z2 updatevalues 60 autotest_wk_sem ShuntVelocity 20 0 endevent"
+    ],
+    "standing": "",
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "duration": 200,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "distance",
+      "min": 130
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving"
+    }
+  ]
+}

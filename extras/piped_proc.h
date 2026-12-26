@@ -7,7 +7,7 @@
 #ifdef __unix__
 #include <cstdio>
 #elif _WIN32
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 #endif
 #include <string>
 
@@ -26,5 +26,7 @@ public:
     explicit piped_proc(std::string const &cmd, bool write = false);
 	size_t read(unsigned char *buf, size_t len);
 	size_t write(unsigned char const *buf, size_t len);
+	piped_proc(piped_proc const &) = delete;
+	piped_proc &operator=(piped_proc const &) = delete;
 	~piped_proc();
 };

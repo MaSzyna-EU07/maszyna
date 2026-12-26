@@ -11,9 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -30,6 +28,45 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/internal.h"
 
 
+namespace
+{
+
+// the pantographs raised by the amount of the load named "pantstate": bits 0 and 1 a pantograph each, which one by
+// DoubleTr, which bit 2 turns round
+void presetPantographs(physics::Vehicle &vehicle, float const amount)
+{
+	// wartość niby "pantstate" - nazwa dla formalności, ważna jest ilość
+	auto const pantographsetup{static_cast<int>(amount)};
+	if (pantographsetup & 1 << 2)
+	{
+		vehicle.DoubleTr = -1;
+	}
+	if (pantographsetup & 1 << 0)
+	{
+		if (vehicle.DoubleTr == 1)
+		{
+			vehicle.OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
+		}
+		else
+		{
+			vehicle.OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
+		}
+	}
+	if (pantographsetup & 1 << 1)
+	{
+		if (vehicle.DoubleTr == 1)
+		{
+			vehicle.OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
+		}
+		else
+		{
+			vehicle.OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
+		}
+	}
+}
+
+} // namespace
+
 bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amount)
 {
 
@@ -37,34 +74,7 @@ bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amoun
 	{
 		if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector)
 		{
-			// wartość niby "pantstate" - nazwa dla formalności, ważna jest ilość
-			auto const pantographsetup{static_cast<int>(Amount)};
-			if (pantographsetup & 1 << 2)
-			{
-				DoubleTr = -1;
-			}
-			if (pantographsetup & 1 << 0)
-			{
-				if (DoubleTr == 1)
-				{
-					OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
-				}
-				else
-				{
-					OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
-				}
-			}
-			if (pantographsetup & 1 << 1)
-			{
-				if (DoubleTr == 1)
-				{
-					OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
-				}
-				else
-				{
-					OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
-				}
-			}
+			presetPantographs(*this, Amount);
 			return true;
 		}
 		else
@@ -188,6 +198,7 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 
 bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const Notify)
 {
+	using enum VehicleSide;
 
 	auto const initialstate{Doors.permit_preset};
 
@@ -199,8 +210,8 @@ bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const No
 		auto const permitleft{((doors & 1) != 0)};
 		auto const permitright{((doors & 2) != 0)};
 
-		PermitDoors(CabActive > 0 ? VehicleSide::left : VehicleSide::right, permitleft, Notify);
-		PermitDoors(CabActive > 0 ? VehicleSide::right : VehicleSide::left, permitright, Notify);
+		PermitDoors(CabActive > 0 ? left : right, permitleft, Notify);
+		PermitDoors(CabActive > 0 ? right : left, permitright, Notify);
 	}
 
 	return Doors.permit_preset != initialstate;
@@ -208,6 +219,7 @@ bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const No
 
 bool physics::Vehicle::PermitDoorStep(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{Doors.step_enabled};
 
@@ -215,7 +227,7 @@ bool physics::Vehicle::PermitDoorStep(bool const State, range_t const Notify)
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
-		SendCtrlToNext(VehicleCommand::doorStep, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::doorStep, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return Doors.step_enabled != initialstate;
@@ -223,6 +235,7 @@ bool physics::Vehicle::PermitDoorStep(bool const State, range_t const Notify)
 
 bool physics::Vehicle::PermitDoors(VehicleSide const Door, bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	bool const initialstate{Doors.instances[Door].open_permit};
 
@@ -231,12 +244,13 @@ bool physics::Vehicle::PermitDoors(VehicleSide const Door, bool const State, ran
 	if (Notify != range_t::local)
 	{
 
+		auto const sideOne{CabActive > 0 ? VehicleSide::left : VehicleSide::right}; // 1=lewe, 2=prawe (swap if reversed)
 		SendCtrlToNext(VehicleCommand::doorPermit,
 		               (State ? 1 : -1) // positive: grant, negative: revoke
-		                   * (Door == (CabActive > 0 ? VehicleSide::left : VehicleSide::right) ? // 1=lewe, 2=prawe (swap if reversed)
+		                   * (Door == sideOne ?
 		                          1 :
 		                          2),
-		               CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return Doors.instances[Door].open_permit != initialstate;
@@ -254,6 +268,7 @@ void physics::Vehicle::PermitDoors_(VehicleSide const Door, bool const State)
 
 bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{Doors.remote_only};
 
@@ -261,13 +276,13 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
-		SendCtrlToNext(VehicleCommand::doorMode, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::doorMode, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	if (true == State)
 	{
 		// when door are put in remote control mode they're automatically open
-		// TBD, TODO: make it dependant on config switch?
+		// TBD, GE#613: make it dependent on config switch?
 		OperateDoors(VehicleSide::left, true);
 		OperateDoors(VehicleSide::right, true);
 	}
@@ -277,6 +292,7 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 
 bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto &door{Doors.instances[Door]};
 	// no early return when the door already is in the requested state; one would keep the command from reaching the
@@ -303,11 +319,12 @@ bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, ra
 	if (Notify != range_t::local)
 	{
 
+		auto const sideOne{CabActive > 0 ? VehicleSide::left : VehicleSide::right}; // 1=lewe, 2=prawe (swap if reversed)
 		SendCtrlToNext(State == true ? VehicleCommand::doorOpen : VehicleCommand::doorClose,
-		               Door == (CabActive > 0 ? VehicleSide::left : VehicleSide::right) ? // 1=lewe, 2=prawe (swap if reversed)
+		               Door == sideOne ?
 		                   1 :
 		                   2,
-		               CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return result;
@@ -316,6 +333,7 @@ bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, ra
 // toggle door lock
 bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{Doors.lock_enabled};
 
@@ -323,7 +341,7 @@ bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
-		SendCtrlToNext(VehicleCommand::doorLock, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::doorLock, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return Doors.lock_enabled != initialstate;
@@ -332,6 +350,7 @@ bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 // toggles departure warning
 bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (departureSignalOn == State)
 	{
@@ -343,7 +362,7 @@ bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
-		SendCtrlToNext(VehicleCommand::departureSignal, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::departureSignal, State == true ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return true;
@@ -424,6 +443,7 @@ bool physics::Vehicle::doors_powered() const
 // the step of the doors: the lock, the requests, the movement of the doors and their steps, the timers
 void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime)
 {
+	using enum control_t;
 
 	if (range == 0.f)
 	{
@@ -431,10 +451,10 @@ void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime
 	} // HACK: crude way to distinguish vehicles with actual doors
 
 	// NBMX Obsluga drzwi, MC: zuniwersalnione
-	auto const localopencontrol{false == remote_only && (open_control == control_t::passenger || open_control == control_t::mixed)};
-	auto const remoteopencontrol{open_control == control_t::driver || open_control == control_t::conductor || open_control == control_t::mixed};
-	auto const localclosecontrol{false == remote_only && (close_control == control_t::passenger || close_control == control_t::mixed)};
-	auto const remoteclosecontrol{close_control == control_t::driver || close_control == control_t::conductor || close_control == control_t::mixed};
+	auto const localopencontrol{false == remote_only && (open_control == passenger || open_control == mixed)};
+	auto const remoteopencontrol{open_control == driver || open_control == conductor || open_control == mixed};
+	auto const localclosecontrol{false == remote_only && (close_control == passenger || close_control == mixed)};
+	auto const remoteclosecontrol{close_control == driver || close_control == conductor || close_control == mixed};
 
 	is_locked = true == has_lock && true == lock_enabled && Inputs.velocity >= doorLockSpeed;
 
@@ -456,7 +476,7 @@ void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime
 }
 
 // the permit, the state and the requests of a door, and whether it and its step open or close
-void physics::door_data::UpdateRequests(basic_door &door, StepInputs const &Inputs, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol)
+void physics::door_data::UpdateRequests(basic_door &door, StepInputs const &Inputs, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol) const
 {
 	// revoke permit if...
 	door.open_permit = true == door.open_permit // ...we already have one...
@@ -528,8 +548,29 @@ float physics::door_data::OpenDuration(basic_door const &door, bool const localo
 	return -1.f;
 }
 
+// the position of a folding door after deltatime of its move, in the times of the .fiz. closing, it swings to 50% and,
+// with DoorFoldHold, holds there with the wings rocking a little towards the closed door, a bit differently each time,
+// then shuts; opening, it slows down there
+float physics::door_data::moveFold(basic_door &door, bool const opening, double const deltatime) const
+{
+	if (false == door.fold.begun || door.fold.opening != opening)
+	{
+		auto const times{door_wings::fold_times_of(range, open_rate, close_rate, foldHold)};
+		door_wings::fold_rocking rocking;
+		if (false == opening && times.hold > 0.f)
+		{
+			// drawn only for a hold, so the random numbers of the vehicles without one go as they did
+			rocking.amplitude = static_cast<float>(Random(1.0, 2.5));
+			rocking.frequency = static_cast<float>(Random(0.25, 0.5));
+			rocking.phase = static_cast<float>(Random(0.0, 2.0 * std::numbers::pi));
+		}
+		door_wings::fold_begin(door.fold, door.position, range, opening, times, rocking);
+	}
+	return door_wings::fold_advance(door.fold, door.position, range, static_cast<float>(deltatime));
+}
+
 // a door and its step moved as they open or close
-void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime)
+void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime) const
 {
 	// doors
 	if (true == door.is_opening)
@@ -541,7 +582,8 @@ void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double
 			door.open_delay += static_cast<float>(Deltatime);
 			if (door.open_delay > open_delay)
 			{
-				door.position = std::min<float>(range, static_cast<float>(door.position + open_rate * Deltatime));
+				door.position = type == door_wings::fold_type ? moveFold(door, true, Deltatime) :
+				                                                std::min<float>(range, static_cast<float>(door.position + open_rate * Deltatime));
 			}
 		}
 		door.close_delay = 0.f;
@@ -552,7 +594,8 @@ void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double
 		door.close_delay += static_cast<float>(Deltatime);
 		if (door.close_delay > close_delay)
 		{
-			door.position = std::max<float>(0.f, static_cast<float>(door.position - close_rate * Deltatime));
+			door.position = type == door_wings::fold_type ? moveFold(door, false, Deltatime) :
+			                                                std::max<float>(0.f, static_cast<float>(door.position - close_rate * Deltatime));
 		}
 		door.open_delay = 0.f;
 	}
