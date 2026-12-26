@@ -421,6 +421,14 @@ existing data.
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
   A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
   programs which connect to `network.server`. Needs: nothing.
+- **The commands of a network session keep to their ranges.** An obstacle is deleted from the map only if it was put in from the
+  map, the weather, the clock and the moves of a consist take the values the windows of the game offer, or a little beyond them,
+  and frames sent faster than the connection takes them come whole and in their order. An address of `network.server` or
+  `network.client` which isn't a number of an address and a port stops the start with a text which says so. Notices: players of
+  networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
+- **A WebAssembly screen has the limits of a Lua one.** Its memory goes up to 128 MB, and the image functions and the files read in
+  one call have a limit as well (docs/script_screens_doc.md). A module over them is switched off, with the reason in the log.
+  Notices: authors of WebAssembly screens. Needs: nothing.
 - **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
   version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
   the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.

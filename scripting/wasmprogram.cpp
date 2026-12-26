@@ -40,6 +40,14 @@ namespace
 
 // the wasm stack of a screen, in bytes
 constexpr std::uint32_t stack_size{64 * 1024};
+// the memory a screen may hold, in the pages of wasm: as much as a Lua screen
+constexpr std::uint32_t memory_page{64 * 1024};
+constexpr std::uint32_t max_memory_pages{static_cast<std::uint32_t>(max_screen_memory / memory_page)};
+// the work the natives may do in one call into a screen, in samples of the images mixed and bytes read: they don't count as
+// instructions. once it's spent the next one ends the call. a single one of the largest images still runs
+constexpr std::int64_t native_work_limit{2'000'000'000};
+// reading a file, whatever its size
+constexpr std::int64_t file_work{100'000};
 
 // the type of a value in the input of a screen, as eu07.value_type() reports it
 enum class value_type : std::int32_t
@@ -146,6 +154,7 @@ class wasm_program final : public program
 	render_call *call{nullptr};
 	bool commands_ignored{false}; // a screen outside the cab tried to send a command, and it was logged
 	output_limits output;
+	std::int64_t native_work{0}; // done by the natives in the call in progress
 
   private:
 	bool call_i32(wasm_function_inst_t Function, std::string_view Name, std::int32_t &Result);
@@ -161,6 +170,23 @@ class wasm_program final : public program
 wasm_program *program_of(wasm_exec_env_t Env)
 {
 	return static_cast<wasm_program *>(wasm_runtime_get_custom_data(wasm_runtime_get_module_inst(Env)));
+}
+
+// whether a native may do its work. it ends the call when the natives have done too much in it
+bool take_work(wasm_exec_env_t Env, std::int64_t const Work)
+{
+	auto *screen{program_of(Env)};
+	if (screen == nullptr)
+	{
+		return false;
+	}
+	if (screen->native_work >= native_work_limit)
+	{
+		wasm_runtime_set_exception(wasm_runtime_get_module_inst(Env), "too much work of the native functions in one call");
+		return false;
+	}
+	screen->native_work += Work;
+	return true;
 }
 
 struct lookup_result
@@ -328,7 +354,7 @@ void native_log(wasm_exec_env_t Env, char const *Text, std::uint32_t const Lengt
 std::int32_t native_file_read(wasm_exec_env_t Env, char const *Path, std::uint32_t const Length, char *Buffer, std::uint32_t const Capacity)
 {
 	auto const *screen{program_of(Env)};
-	if (screen == nullptr || Path == nullptr)
+	if (screen == nullptr || Path == nullptr || false == take_work(Env, file_work))
 	{
 		return -1;
 	}
@@ -337,6 +363,7 @@ std::int32_t native_file_read(wasm_exec_env_t Env, char const *Path, std::uint32
 	{
 		return -1;
 	}
+	take_work(Env, static_cast<std::int64_t>(contents->size()));
 	if (Buffer != nullptr)
 	{
 		std::memcpy(Buffer, contents->data(), std::min<std::size_t>(contents->size(), Capacity));
@@ -372,7 +399,8 @@ std::int32_t native_led_post(wasm_exec_env_t Env, std::uint32_t const Source, st
 	}
 	auto const source{module_image(Env, Source, Width, Height)};
 	auto const target{module_image(Env, Target, Width * 2 + 2, Height * 2 + 2)};
-	if (source.empty() || target.empty())
+	// a diode with the glow mixes some 60 around it
+	if (source.empty() || target.empty() || false == take_work(Env, static_cast<std::int64_t>(Width) * Height * (Bloom != 0 ? 64 : 4)))
 	{
 		return 0;
 	}
@@ -389,7 +417,10 @@ std::int32_t native_resize_lanczos(wasm_exec_env_t Env, std::uint32_t const Sour
 	}
 	auto const source{module_image(Env, Source, Width, Height)};
 	auto const target{module_image(Env, Target, TargetWidth, TargetHeight)};
-	if (source.empty() || target.empty())
+	// each pixel mixes 6 of the image, or as many times more as it is scaled down
+	auto const along_row{static_cast<std::int64_t>(std::max(Width, TargetWidth)) * Height};
+	auto const along_column{static_cast<std::int64_t>(std::max(Height, TargetHeight)) * TargetWidth};
+	if (source.empty() || target.empty() || false == take_work(Env, 6 * (along_row + along_column)))
 	{
 		return 0;
 	}
@@ -401,10 +432,32 @@ template <typename Function_> NativeSymbol native(char const *Name, Function_ *F
 	return NativeSymbol{Name, reinterpret_cast<void *>(Function), Signature, nullptr};
 }
 
+// the pages of the memory the module exports it starts with
+std::uint32_t initial_memory(wasm_module_t const Module)
+{
+	std::uint32_t pages{0};
+	for (std::int32_t index = 0; index < wasm_runtime_get_export_count(Module); ++index)
+	{
+		wasm_export_t exported{};
+		wasm_runtime_get_export_type(Module, index, &exported);
+		if (exported.kind == WASM_IMPORT_EXPORT_KIND_MEMORY && exported.u.memory_type != nullptr)
+		{
+			pages = std::max(pages, wasm_memory_type_get_init_page_count(exported.u.memory_type));
+		}
+	}
+	return pages;
+}
+
 bool wasm_program::instantiate(wasm_module_t const Module)
 {
 	std::array<char, 256> error{};
-	instance = wasm_runtime_instantiate(Module, stack_size, 0, error.data(), static_cast<std::uint32_t>(error.size()));
+	if (auto const pages{initial_memory(Module)}; pages > max_memory_pages)
+	{
+		ErrorLog(std::format("WASM screen \"{}\": the module asks for {} pages of memory, over the limit of {}", script, pages, max_memory_pages));
+		return false;
+	}
+	InstantiationArgs const arguments{stack_size, 0, max_memory_pages};
+	instance = wasm_runtime_instantiate_ex(Module, &arguments, error.data(), static_cast<std::uint32_t>(error.size()));
 	if (instance == nullptr)
 	{
 		ErrorLog(std::format("WASM screen \"{}\": instantiation failed: {}", script, error.data()));
@@ -447,6 +500,7 @@ bool wasm_program::call_i32(wasm_function_inst_t Function, std::string_view cons
 {
 	wasm_runtime_set_instruction_count_limit(exec_env, static_cast<int>(instruction_limit));
 	output.start_call();
+	native_work = 0;
 	std::array<std::uint32_t, 1> cells{};
 	if (false == wasm_runtime_call_wasm(exec_env, Function, 0, cells.data()))
 	{

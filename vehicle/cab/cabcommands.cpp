@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Train.h"
+#include "input/commandbounds.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/holdcoillever.h"
@@ -757,7 +758,7 @@ void TTrain::OnCommand_vehicleboost(TTrain *Train, const command_data &Command)
 	if (Command.action == GLFW_RELEASE || !DebugModeFlag)
 		return;
 
-	double boost = Command.param1 != 0.0 ? Command.param1 : 2.78;
+	double const boost{Command.param1 != 0.0 ? command_bounds::Boost(Command.param1) : 2.78};
 
 	if (Train->DynamicObject == nullptr)
 	{

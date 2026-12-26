@@ -213,7 +213,10 @@ Imports, module `eu07` (keys and texts are a pointer and a length in bytes, in t
 target may overlap. They are what makes LED boards fast enough: in the interpreter the same filters take some 30
 times longer.
 
-The module gets 64 KiB of stack and no heap from the host: it manages its own memory.
+The module gets 64 KiB of stack and no heap from the host: it manages its own memory, of at most 128 MB, as a Lua script. A module
+which starts with more isn't loaded; `memory.grow` over it returns -1. `led_post`, `resize_lanczos` and `file_read` don't count as
+instructions, but have a limit of their own in one call: about 1000 led boards of 200 x 150 with the glow, or 20 000 small files. The call
+which goes over it ends, and the screen is switched off.
 
 ### Building a module
 
