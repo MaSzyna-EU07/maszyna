@@ -441,6 +441,22 @@ void TTrain::SetRadioChannel(int const Channel)
 	Dynamic()->Mechanik->SetRadioChannel(Channel);
 }
 
+double TTrain::EngineVoltage() const
+{
+	if (controlled->brakes.electrodynamic.on)
+	{
+		// under the dynamic brake the gauge shows a reading made of the current of the motors
+		return std::abs(controlled->Im * 5);
+	}
+	auto const &circuit = controlled->RList[controlled->MainCtrlActualPos];
+	if (circuit.Mn <= 0 || std::abs(controlled->Im) <= 0)
+	{
+		return 0.0;
+	}
+	int const x = controlled->TrainType() == train_type::et42 && controlled->Imax == controlled->ImaxHi() ? 1 : 2;
+	return x * (std::abs(controlled->EngineVoltage) - circuit.R * std::abs(controlled->Im)) / circuit.Mn;
+}
+
 TTrain::state_t TTrain::get_state() const
 {
 	using enum VehicleSide;
@@ -473,6 +489,7 @@ TTrain::state_t TTrain::get_state() const
 	    static_cast<float>(pantographUnit->pantographAir.Pressure()),
 	    fHVoltage,
 	    {fHCurrent[controlled->TrainType() == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
+	    static_cast<float>(EngineVoltage()),
 	    ggLVoltage.GetValue(),
 	    occupied->DistCounter(),
 	    static_cast<std::uint8_t>(RadioChannel()),
