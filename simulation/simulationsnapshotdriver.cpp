@@ -164,13 +164,14 @@ struct TController::snapshot_members {
 		bool uphillStart{false}; // starting uphill: the train brake holds the train until the power does, or is being released
 	};
 
-	// the driving flags in the order of their bits in iDrivigFlags (moveStopCloser 0x1 .. moveDepartureWarned 0x400000)
+	// the driving flags in the order of their bits in iDrivigFlags (moveStopCloser 0x1 .. moveDepartureWarned 0x400000), then the newer ones
 	template <typename Flags_> static auto driving_flags(Flags_ &Flags)
 	{
 		return std::array{&Flags.stopCloser, &Flags.stopPoint, &Flags.active, &Flags.press, &Flags.connect, &Flags.primary,
 		                  &Flags.late, &Flags.stopHere, &Flags.startHorn, &Flags.startHornNow, &Flags.startHornDone, &Flags.oerlikons,
 		                  &Flags.incSpeed, &Flags.trackEnd, &Flags.switchFound, &Flags.guardSignal, &Flags.visibility, &Flags.doorOpened,
-		                  &Flags.pushPull, &Flags.signalFound, &Flags.stopPointFound, &Flags.guardOpenDoor, &Flags.departureWarned};
+		                  &Flags.pushPull, &Flags.signalFound, &Flags.stopPointFound, &Flags.guardOpenDoor, &Flags.departureWarned,
+		                  &Flags.shuntHold};
 	}
 
 	static converted take(TController const &Driver)
@@ -258,6 +259,8 @@ struct TController::snapshot_members {
 	template <typename Driver_, typename Converted_, typename Visit_> static void timers(Driver_ &D, Converted_ &, Visit_ const &Visit)
 	{
 		Visit("brakeheldtime", D.fBrakeHeldTime);
+		Visit("brakechargebest", D.BrakeCharge.best);
+		Visit("brakechargebesttime", D.BrakeCharge.best_time);
 		Visit("shortfall", D.brakingShortfall.value);
 		Visit("shortfalltime", D.brakingShortfall.time);
 		Visit("uphillstarttime", D.uphillStart.startTime);
@@ -350,6 +353,12 @@ struct TController::snapshot_members {
 		Visit("heavycargotrain", D.IsHeavyCargoTrain);
 		Visit("isready", D.Ready);
 		Visit("consistbraked", D.IsConsistBraked);
+		Visit("consistcharged", D.IsConsistCharged);
+		Visit("brakechargestalled", D.BrakeCharge.stalled);
+		Visit("brakechargegoing", D.BrakeCharge.going);
+		Visit("brakechargestart", D.bBrakeChargeStart);
+		Visit("brakechargehold", D.bBrakeChargeHold);
+		Visit("hasrun", D.bHasRun);
 		Visit("nextstopannouncement", D.m_makenextstopannouncement);
 		Visit("doorneedsopening", D.DoesAnyDoorNeedOpening);
 		// a start that slipped: sanding under power until the train is under way (#494)
@@ -409,6 +418,10 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	// a timetable given as text (TController::PutTimetableText()) has no file to be read again from
 	if (false == TrainParams.sourceText.empty())
 		Entry.set("tttext", TrainParams.sourceText).set("ttshift", TrainParams.sourceShift);
+	// one of a file is read again from it, by the name it was asked for by: the file may be in a folder of its own, and give the train
+	// another name
+	else if (false == TrainParams.sourceFile.empty())
+		Entry.set("ttfile", TrainParams.sourceFile).set("ttshift", TrainParams.sourceShift);
 	Entry.set("station", TrainParams.StationIndex);
 	Entry.set("stationstart", TrainParams.StationStart);
 	Entry.set("nextstation", TrainParams.NextStationName);
@@ -547,15 +560,25 @@ namespace {
 // text comes back from its text, which the entry holds
 void load_timetable(Mtable::TTrainParameters &params, snapshot::record const &entry, std::string_view const owner)
 {
+	constexpr auto minutesOfDay{24 * 60};
+	auto shift{0};
+	entry.get("ttshift", shift, -minutesOfDay, minutesOfDay);
 	if (auto const *text{entry.find("tttext")}; text != nullptr)
 	{
-		constexpr auto minutesOfDay{24 * 60};
-		auto shift{0};
-		entry.get("ttshift", shift, -minutesOfDay, minutesOfDay);
 		params = Mtable::TTrainParameters("");
 		if (params.LoadTTtext(*text, shift) != 0)
 			ErrorLog(std::format("snapshot: the timetable text of {} can't be read", owner));
 	}
+	else if (auto const file{entry.text("ttfile")}; false == file.empty())
+	{
+		// the one the scenery gave stays, unless it's another one or moved in time otherwise
+		if (file == params.sourceFile && shift == params.sourceShift && entry.text("train", params.TrainName) == params.TrainName)
+			return;
+		params = Mtable::TTrainParameters(file);
+		if (false == params.LoadTTfile(Global.asCurrentSceneryPath, shift, entry.value("ttvmax", 0.0)))
+			ErrorLog(std::format("snapshot: timetable \"{}\" of {} can't be loaded", file, owner));
+	}
+	// a snapshot taken before it kept the name of the file has the name of the train only
 	else if (auto const train{entry.text("train", params.TrainName)}; train != params.TrainName)
 	{
 		params = Mtable::TTrainParameters(train);

@@ -1087,6 +1087,9 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 		vehicle->MyTrack->RemoveDynamicObject(vehicle);
 		vehicle->MyTrack = nullptr;
 	}
+	// it isn't on the lane, so the isolated section of the lane doesn't count it until it's put on the road
+	vehicle->Axle0.CountOut();
+	vehicle->Axle1.CountOut();
 	vehicle->bEnabled = false;
 }
 

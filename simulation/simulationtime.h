@@ -61,6 +61,9 @@ private:
     // converts provided time transition date to regular date
     void
         convert_transition_time( SYSTEMTIME &Time ) const;
+    // works out the time zone, with the time of the summer in its part of the year, for the date of the clock
+    void
+        compute_zone_bias();
     // calculates day and month from given day of year
     void
         daymonth( WORD &Day, WORD &Month, WORD const Year, WORD const Yearday ) const;
