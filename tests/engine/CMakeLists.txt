@@ -19,6 +19,8 @@ add_executable(${ENGINE_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/model/AnimModel.cpp"
 	"${CMAKE_SOURCE_DIR}/model/partposes.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/Float3d.cpp"
+	# the head tracking, on the joystick of fake_joystick.cpp (test_headtrack.cpp)
+	"${CMAKE_SOURCE_DIR}/utilities/headtrack.cpp"
 	"${CMAKE_SOURCE_DIR}/vehicle/cab/sounds.cpp")
 if(WITH_UART)
 	target_sources(${ENGINE_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/utilities/uart.cpp")
