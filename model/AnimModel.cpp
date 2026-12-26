@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "model/AnimModel.h"
+#include "scene/exactplaces.h"
 #include "model/modelwords.h"
 #include <cmath>
 #include <limits>
@@ -1305,6 +1306,8 @@ TAnimModel::exportLights( std::ostream &Output ) const {
 void
 TAnimModel::export_as_text_( std::ostream &Output ) const {
 
+    // the three decimals are for the model alone, what is written after it has its own
+    scene::exact_places const format { Output };
     // header
     Output << "model ";
 
