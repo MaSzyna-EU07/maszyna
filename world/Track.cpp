@@ -2922,6 +2922,11 @@ void export_events( std::ostream &output, TTrack const &track ) {
 
     for( auto &[keyword, sequence] : eventsequences ) {
         for( auto &[eventname, event] : *sequence ) {
+            if( eventname.empty() && event != nullptr && event->m_name == track.name() + ':' + keyword ) {
+                // bound by the name of the track (TTrack::AssignEvents()), and it will be again when the scenery is read:
+                // written out it'd be bound twice
+                continue;
+            }
             // NOTE: actual event name can be potentially different from its cached name, if it was renamed in the editor
             // therefore on export we pull the name from the event itself, if the binding isn't broken
             output
