@@ -13953,6 +13953,21 @@ catenary_chain_member_span( std::size_t const Index, std::size_t const Member ) 
     return span < chain.spans.size() ? chain.spans[ span ] : nullptr;
 }
 
+std::optional<std::pair<glm::dvec3, glm::dvec3>>
+catenary_chain_anchor_span( std::size_t const Index, bool const Start ) {
+    if( Index >= Chains.size() || Chains[ Index ].removed ) { return std::nullopt; }
+    auto const &chain { Chains[ Index ] };
+    if( chain.data.suspensions.empty() || ( Start ? chain.data.anchor_start : chain.data.anchor_end ).empty() ) { return std::nullopt; }
+    auto const first { Start ? 0 : chain_points( chain ) - 2 };
+    glm::dvec3 from;
+    glm::dvec3 to;
+    glm::dvec3 rope;
+    bool anchored;
+    if( false == chain_point( chain, first, glm::value_ptr( from ), glm::value_ptr( rope ), anchored )
+     || false == chain_point( chain, first + 1, glm::value_ptr( to ), glm::value_ptr( rope ), anchored ) ) { return std::nullopt; }
+    return std::pair { from, to };
+}
+
 // łańcuch od nowa: wysięgniki jego podwieszeń, potem kotwienia i przęsła, uszynienia pliku (Jan 2026-12-06: przycisk na wypadek, gdy
 // coś nie trafia w swoje punkty)
 void

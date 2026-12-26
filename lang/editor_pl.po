@@ -17715,6 +17715,12 @@ msgstr "Klik: połączenie elektryczne z tym łańcuchem tutaj"
 msgid "Connection %s with chain %s, %.2f m past %s (Ctrl+Z takes it back)"
 msgstr "Połączenie %s z łańcuchem %s, %.2f m za %s (Ctrl+Z cofa)"
 
+msgid "Connection %s with chain %s, %.2f m past %s, on the list of that chain (Ctrl+Z takes it back)"
+msgstr "Połączenie %s z łańcuchem %s, %.2f m za %s, na liście tamtego łańcucha (Ctrl+Z cofa)"
+
+msgid "Both chains start at their anchors here: the connection has no pole to be counted from, put it past the first pole of one of them"
+msgstr "Oba łańcuchy zaczynają się tu od kotwienia: połączenie nie ma słupa, od którego je liczyć, daj je za pierwszym słupem jednego z nich"
+
 msgid "Connection %s with the line %s past %s (Ctrl+Z takes it back)"
 msgstr "Połączenie %s z przewodem %s za %s (Ctrl+Z cofa)"
 

@@ -1187,6 +1187,8 @@ struct catenary_editor
 	void draw_overlay_anchor(std::size_t const index, catenary::cantilever_catalog const *catalog, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
 	template <typename Span, typename Painter>
 	void draw_overlay_span(Span const &span, std::string const &network, Painter &painter, screen_projection const &projection, ImDrawList *drawlist) const;
+	template <typename Painter>
+	void draw_overlay_anchor_spans(Painter &painter, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
 	template <typename Span>
 	double span_overlay_limit(Span const &span, std::string const &network, double &radius) const;
 	void draw_overlay_staggers(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
