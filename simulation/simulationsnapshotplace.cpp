@@ -87,8 +87,12 @@ place_index::match place_index::find(thing_place const &Place) const
 	auto const last{m_things.upper_bound(Place.points.front() + place_tolerance)};
 	for (auto thing{m_things.lower_bound(Place.points.front() - place_tolerance)}; thing != last; ++thing)
 	{
-		if (auto const &[place, index]{thing->second}; same_place(place, Place) && result.count++ == 0)
+		auto const &[place, index]{thing->second};
+		if (false == same_place(place, Place))
+			continue;
+		if (result.count == 0)
 			result.thing = index;
+		++result.count;
 	}
 	return result;
 }
