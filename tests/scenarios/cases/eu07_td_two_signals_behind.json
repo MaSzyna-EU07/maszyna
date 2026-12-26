@@ -1,0 +1,25 @@
+{
+  "description": "eu07/maszyna#587: a shunting EU07 on td.scn runs past two shunting signals of the opposite direction on one track, the nearer at proceed, the other at stop, the other first in the events of the track, to a signal at stop: changes direction for the nearer one and backs. Going by the first event of the track, it stood at the signal ahead for good.",
+  "base_scenery": "td.scn",
+  "fragment": "td_signals_behind.scn",
+  "vars": {
+    "locomotive": "pkp\\4e_v1 4e-004 4e"
+  },
+  "track_events": {
+    "tdo_n176": [
+      "event1 autotest_far_info",
+      "event1 autotest_near_info"
+    ],
+    "tdo_n194": "event2 autotest_ahead_info"
+  },
+  "duration": 180,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "moves",
+      "vehicle": "{{vehicle}}",
+      "min_speed": 5,
+      "direction": "rear"
+    }
+  ]
+}

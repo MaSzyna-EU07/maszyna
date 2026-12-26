@@ -13,15 +13,13 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <span>
 #include <string_view>
 
 namespace vk14
 {
 
-namespace
-{
-
-enum call_type : std::uint32_t
+enum class call_type : std::uint32_t
 {
 	call_begin_rendering,
 	call_end_rendering,
@@ -70,9 +68,14 @@ enum call_type : std::uint32_t
 	call_external
 };
 
+namespace
+{
+
+using enum call_type;
+
 struct call_header
 {
-	std::uint32_t type;
+	call_type type;
 	std::uint32_t size; // bytes of the call with its header and its data, a multiple of 8
 };
 static_assert(sizeof(call_header) == 8, "the header of a call of a stream");
@@ -274,17 +277,13 @@ void compute_queue_scope(VkPipelineStageFlags2 &Stage, VkAccessFlags2 &Access)
 	Access = (stage != 0 ? (Access & allowed) : VK_ACCESS_2_NONE);
 }
 
-template <typename Barrier_> void compute_queue_barriers(Barrier_ *Barriers, std::uint32_t const Count)
+// Barriers is empty when the stream holds no data of the kind
+template <typename Barrier_> void compute_queue_barriers(std::span<Barrier_> const Barriers)
 {
-	// none of the kind: the stream holds no data for them
-	if (Barriers == nullptr)
+	for (auto &barrier : Barriers)
 	{
-		return;
-	}
-	for (std::uint32_t i = 0; i < Count; ++i)
-	{
-		compute_queue_scope(Barriers[i].srcStageMask, Barriers[i].srcAccessMask);
-		compute_queue_scope(Barriers[i].dstStageMask, Barriers[i].dstAccessMask);
+		compute_queue_scope(barrier.srcStageMask, barrier.srcAccessMask);
+		compute_queue_scope(barrier.dstStageMask, barrier.dstAccessMask);
 	}
 }
 
@@ -428,7 +427,7 @@ void command_stream::leave_state(std::size_t const Piece, merged_state &State) c
 	}
 }
 
-std::size_t command_stream::add(std::uint32_t const Type, std::size_t const Size)
+std::size_t command_stream::add(call_type const Type, std::size_t const Size)
 {
 	if (m_chunks.empty())
 	{
@@ -444,15 +443,15 @@ std::size_t command_stream::add(std::uint32_t const Type, std::size_t const Size
 	return call;
 }
 
-std::size_t command_stream::append(void const *Data, std::size_t const Bytes)
+std::size_t command_stream::append(std::span<std::byte const> const Data)
 {
-	if ((Data == nullptr) || (Bytes == 0))
+	if (Data.empty())
 	{
 		return no_data;
 	}
 	auto const offset{m_data.size()};
-	m_data.resize(offset + ((Bytes + 7) & ~static_cast<std::size_t>(7)));
-	std::memcpy(m_data.data() + offset, Data, Bytes);
+	m_data.resize(offset + ((Data.size() + 7) & ~static_cast<std::size_t>(7)));
+	std::memcpy(m_data.data() + offset, Data.data(), Data.size());
 	return offset;
 }
 
@@ -651,9 +650,9 @@ void command_stream::pipeline_barrier2(VkDependencyInfo const *Dependency)
 	data.images = images;
 	if (m_compute)
 	{
-		compute_queue_barriers(memory != no_data ? reinterpret_cast<VkMemoryBarrier2 *>(m_data.data() + memory) : nullptr, data.memory_count);
-		compute_queue_barriers(buffers != no_data ? reinterpret_cast<VkBufferMemoryBarrier2 *>(m_data.data() + buffers) : nullptr, data.buffer_count);
-		compute_queue_barriers(images != no_data ? reinterpret_cast<VkImageMemoryBarrier2 *>(m_data.data() + images) : nullptr, data.image_count);
+		compute_queue_barriers(memory != no_data ? std::span{reinterpret_cast<VkMemoryBarrier2 *>(m_data.data() + memory), data.memory_count} : std::span<VkMemoryBarrier2>{});
+		compute_queue_barriers(buffers != no_data ? std::span{reinterpret_cast<VkBufferMemoryBarrier2 *>(m_data.data() + buffers), data.buffer_count} : std::span<VkBufferMemoryBarrier2>{});
+		compute_queue_barriers(images != no_data ? std::span{reinterpret_cast<VkImageMemoryBarrier2 *>(m_data.data() + images), data.image_count} : std::span<VkImageMemoryBarrier2>{});
 	}
 	close(call);
 }
@@ -845,11 +844,11 @@ void command_stream::fill_buffer(VkBuffer const Buffer, VkDeviceSize const Offse
 	work();
 }
 
-void command_stream::update_buffer(VkBuffer const Buffer, VkDeviceSize const Offset, VkDeviceSize const Size, void const *Data)
+void command_stream::update_buffer(VkBuffer const Buffer, VkDeviceSize const Offset, std::span<std::byte const> const Data)
 {
 	auto const call{add(call_update_buffer, sizeof(update_call))};
-	auto const data{append(Data, static_cast<std::size_t>(Size))};
-	payload<update_call>(call) = update_call{Buffer, Offset, Size, data};
+	auto const data{append(Data)};
+	payload<update_call>(call) = update_call{Buffer, Offset, Data.size(), data};
 	close(call);
 	work();
 }

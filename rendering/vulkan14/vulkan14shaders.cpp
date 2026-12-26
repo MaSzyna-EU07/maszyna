@@ -165,20 +165,69 @@ template <typename Type_> void hash_value(std::uint64_t &Hash, Type_ const &Valu
 	hash_bytes(Hash, &Value, sizeof(Value));
 }
 
-// a compute pipeline made under the guard against the driver crashing on it (pipeline_library::makeGuardedCompute()): the call
-// alone, nothing with a destructor in the way of a fault of the driver
-struct GuardedCompute
+// a pipeline made under the guard against the driver crashing on it (pipeline_library::makeGuarded()): the call alone, nothing with
+// a destructor in the way of a fault of the driver
+struct GuardedPipeline
 {
 	VkDevice device{VK_NULL_HANDLE};
-	VkComputePipelineCreateInfo const *info{nullptr};
+	// one of the two
+	VkGraphicsPipelineCreateInfo const *graphics{nullptr};
+	VkComputePipelineCreateInfo const *compute{nullptr};
 	VkPipeline pipeline{VK_NULL_HANDLE};
 	VkResult result{VK_ERROR_UNKNOWN};
 };
 
-void runGuardedCompute(void *const context)
+void runGuardedPipeline(void *const context)
 {
-	auto *const job{static_cast<GuardedCompute *>(context)};
-	job->result = vkCreateComputePipelines(job->device, VK_NULL_HANDLE, 1, job->info, nullptr, &job->pipeline);
+	auto *const job{static_cast<GuardedPipeline *>(context)};
+	if (job->graphics != nullptr)
+		job->result = vkCreateGraphicsPipelines(job->device, VK_NULL_HANDLE, 1, job->graphics, nullptr, &job->pipeline);
+	else
+		job->result = vkCreateComputePipelines(job->device, VK_NULL_HANDLE, 1, job->compute, nullptr, &job->pipeline);
+}
+
+// the state of the pipeline but its shaders and its layout, which are of the session (pointers and handles)
+void hashState(std::uint64_t &hash, pipeline_desc const &desc)
+{
+	for (auto const &binding : desc.vertices.bindings)
+	{
+		hash_value(hash, binding.binding);
+		hash_value(hash, binding.stride);
+		hash_value(hash, binding.inputRate);
+	}
+	for (auto const &attribute : desc.vertices.attributes)
+	{
+		hash_value(hash, attribute.location);
+		hash_value(hash, attribute.binding);
+		hash_value(hash, attribute.format);
+		hash_value(hash, attribute.offset);
+	}
+	hash_value(hash, desc.topology);
+	hash_value(hash, desc.blending);
+	for (auto const format : desc.colour_formats)
+	{
+		hash_value(hash, format);
+	}
+	hash_value(hash, desc.depth_format);
+	hash_value(hash, desc.samples);
+	hash_value(hash, desc.view_mask);
+	for (auto const value : desc.specialization)
+	{
+		hash_value(hash, value);
+	}
+}
+
+// what the pipeline is made of for the guard: the code of the shaders and the state, the same in every session, so a changed shader
+// is tried again with a driver which crashed on it
+std::uint64_t guardedCode(pipeline_desc const &desc)
+{
+	std::uint64_t hash{14695981039346656037ULL};
+	for (auto const &stage : desc.stages)
+	{
+		hash_bytes(hash, stage->spirv.data(), stage->spirv.size() * sizeof(std::uint32_t));
+	}
+	hashState(hash, desc);
+	return hash;
 }
 
 std::string user_cache_dir(std::string const &Name)
@@ -524,32 +573,7 @@ std::uint64_t pipeline_library::key_of(pipeline_desc const &Desc) const
 		hash_value(hash, stage.get());
 	}
 	hash_value(hash, Desc.layout);
-	for (auto const &binding : Desc.vertices.bindings)
-	{
-		hash_value(hash, binding.binding);
-		hash_value(hash, binding.stride);
-		hash_value(hash, binding.inputRate);
-	}
-	for (auto const &attribute : Desc.vertices.attributes)
-	{
-		hash_value(hash, attribute.location);
-		hash_value(hash, attribute.binding);
-		hash_value(hash, attribute.format);
-		hash_value(hash, attribute.offset);
-	}
-	hash_value(hash, Desc.topology);
-	hash_value(hash, Desc.blending);
-	for (auto const format : Desc.colour_formats)
-	{
-		hash_value(hash, format);
-	}
-	hash_value(hash, Desc.depth_format);
-	hash_value(hash, Desc.samples);
-	hash_value(hash, Desc.view_mask);
-	for (auto const value : Desc.specialization)
-	{
-		hash_value(hash, value);
-	}
+	hashState(hash, Desc);
 	return hash;
 }
 
@@ -784,12 +808,17 @@ VkPipeline pipeline_library::get(pipeline_desc const &Desc)
 	info.layout = Desc.layout;
 
 	VkPipeline pipeline{VK_NULL_HANDLE};
-	if (!VK14_VERIFY(vkCreateGraphicsPipelines(m_device->handle(), m_cache, 1, &info, nullptr, &pipeline)))
+	if (Desc.guard == PipelineGuard::driverCrash)
+	{
+		// named by the fragment shader: the one the drivers have crashed on
+		pipeline = makeGuarded(&info, nullptr, "graphics pipeline " + (Desc.stages.empty() ? Desc.name : Desc.stages.back()->name), guardedCode(Desc));
+	}
+	else if (!VK14_VERIFY(vkCreateGraphicsPipelines(m_device->handle(), m_cache, 1, &info, nullptr, &pipeline)))
 	{
 		log_error("the pipeline " + Desc.name + " can't be made");
 		pipeline = VK_NULL_HANDLE;
 	}
-	else
+	if (pipeline != VK_NULL_HANDLE)
 	{
 		name_object(m_device->handle(), VK_OBJECT_TYPE_PIPELINE, handle_value(pipeline), Desc.name);
 	}
@@ -851,7 +880,7 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 		{
 			hash_value(code, value);
 		}
-		pipeline = makeGuardedCompute(info, std::format("compute pipeline {} {:016x}", (Name.empty() ? Shader->name : Name), code), Name);
+		pipeline = makeGuarded(nullptr, &info, "compute pipeline " + (Name.empty() ? Shader->name : Name), code);
 	}
 	else if (!VK14_VERIFY(vkCreateComputePipelines(m_device->handle(), m_cache, 1, &info, nullptr, &pipeline)))
 	{
@@ -865,19 +894,19 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 	return keep(key, pipeline, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
-VkPipeline pipeline_library::makeGuardedCompute(VkComputePipelineCreateInfo const &info, std::string const &key, std::string const &name)
+VkPipeline pipeline_library::makeGuarded(VkGraphicsPipelineCreateInfo const *const graphics, VkComputePipelineCreateInfo const *const compute, std::string const &name, std::uint64_t const code)
 {
 	// no pipeline cache: the driver may have left a lock of it taken if it faulted in the middle. the drivers keep the compiled
 	// code on the disk themselves, so the pipeline is still made quickly in the sessions after
-	GuardedCompute job{m_device->handle(), &info};
-	if (auto const outcome{crashGuard.Run(key, &runGuardedCompute, &job)}; outcome != gfx::DriverCrashGuard::Outcome::made)
+	GuardedPipeline job{m_device->handle(), graphics, compute};
+	if (auto const outcome{crashGuard.Run(std::format("{} {:016x}", name, code), &runGuardedPipeline, &job)}; outcome != gfx::DriverCrashGuard::Outcome::made)
 	{
-		log_error("the compute pipeline " + name + " isn't made: the driver crashed on it");
+		log_error("the " + name + " isn't made: the driver crashed on it");
 		return VK_NULL_HANDLE;
 	}
 	if (false == VK14_VERIFY(job.result))
 	{
-		log_error("the compute pipeline " + name + " can't be made");
+		log_error("the " + name + " can't be made");
 		return VK_NULL_HANDLE;
 	}
 	return job.pipeline;
@@ -1030,7 +1059,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("INSTANCE_OFFSETS_GROUP_SIZE", gl::INSTANCE_OFFSETS_GROUP_SIZE);
 	define("INSTANCE_COMMAND_GROUP_SIZE", gl::INSTANCE_COMMAND_GROUP_SIZE);
 	define("INSTANCE_COUNTER_HEADER", gl::INSTANCE_COUNTER_HEADER);
-	define("INSTANCE_JOB_SLEEPERS", static_cast<unsigned int>(gl::INSTANCE_JOB_SLEEPERS), "U");
+	define("INSTANCE_JOB_SLEEPERS", static_cast<unsigned int>(gl::instance_cull_job_flags::INSTANCE_JOB_SLEEPERS), "U");
 	define("HIZ_GROUP_SIZE", gl::HIZ_GROUP_SIZE);
 	define("SHADOW_FIT_GROUP_SIZE", gl::SHADOW_FIT_GROUP_SIZE);
 	preamble += std::format("#define LOCAL_SHADOW_NEAR {:f}\n", gfx::local_shadows::shadow_near);

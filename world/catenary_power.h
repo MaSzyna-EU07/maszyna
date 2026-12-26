@@ -7,15 +7,15 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Sieć trakcyjna: obwód prądu stałego nowej sieci (plan „od A do Z”, tests/catenary/ZASILANIE.md).
-// Węzły to końce przęseł, gałęzie to przęsła (opór przewodów jezdnych i lin nośnych równolegle, z szynami jako przewodem
-// powrotnym dopisanymi szeregowo). Zasilacze (odpływy podstacji) to źródła napięcia z oporem wewnętrznym i diodą prostownika:
-// bez prądu wstecznego, chyba że przyjmują rekuperację. Pojazdy to odbiorniki prądu z poprzedniego kroku (pobór dodatni,
-// rekuperacja ujemna). Obwód dzielony jest na wyspy (części połączone gałęziami); każda wyspa liczona osobno, rozkładem LDLᵀ
-// w wąskiej obwiedni (sieć to głównie łańcuchy), liczonym od nowa tylko przy zmianie układu albo stanu zasilaczy - co krok
-// samo podstawienie, więc koszt rośnie liniowo z liczbą przęseł.
-// Moduł nie zależy od symulatora - dane podaje mu world/catenary_power_scene.cpp, testy tests/catenary/test_power.cpp.
-// Stara sieć (node traction bez łańcucha) liczy się po staremu, w TTraction / TTractionPowerSource.
+// Overhead line: the direct current circuit of the new catenary (the plan "from A to Z", tests/catenary/ZASILANIE.md).
+// The nodes are the ends of the spans, the branches are the spans (the resistance of the contact and messenger wires in parallel, with
+// the rails as the return conductor added in series). The feeders (outlets of the substations) are voltage sources with an internal
+// resistance and the diode of the rectifier: no reverse current unless they accept regeneration. The vehicles are loads with the current
+// of the previous step (consumption positive, regeneration negative). The circuit is divided into islands (parts connected by branches),
+// each solved on its own by an LDLᵀ factorization in a narrow envelope (the network is mostly chains), done anew only when the layout or
+// the state of the feeders changes. Each step is the substitution alone, so the cost grows linearly with the number of spans.
+// The module doesn't depend on the simulator: world/catenary_power_scene.cpp gives it the data, tests/catenary/test_power.cpp tests it.
+// The old network (node traction without a chain) is calculated the old way, in TTraction / TTractionPowerSource.
 #pragma once
 
 #include <array>
@@ -25,84 +25,84 @@ http://mozilla.org/MPL/2.0/.
 
 namespace catenary_power {
 
-// ustawienia z data/traction_power.txt (bez pliku - te wartości)
+// settings from data/traction_power.txt (without the file, these values)
 struct settings {
-    double rail { 0.015 };              // Ω/km, opór toru (dwie szyny równolegle ze złączami) - przewód powrotny, szeregowo z siecią
-    double feeder { 0.005 };            // Ω, opór połączenia zasilacza z siecią (kabel zasilacza, odłącznik)
-    double cabin { 0.002 };             // Ω, opór połączenia sieci z szyną zbiorczą kabiny sekcyjnej
-    double leakage { 1.0e-9 };          // S, upływność węzła do szyn (żeby wyspa bez zasilacza miała napięcie 0, a nie nieokreślone)
-    double regen_limit { 3900.0 };      // V, powyżej pojazdy nie oddają już energii (sieć nie przyjmuje rekuperacji)
-    // opór właściwy przewodów (Ω·mm²/m): przewód jezdny Cu twardy (Djp100 0,182 Ω/km - Głowacki), liny Cu, aluminium, brąz
+    double rail { 0.015 };              // Ω/km, resistance of the track (two rails in parallel, with the joints): the return conductor, in series with the line
+    double feeder { 0.005 };            // Ω, resistance of the connection of a feeder to the line (the feeder cable, the disconnector)
+    double cabin { 0.002 };             // Ω, resistance of the connection of the line to the busbar of a sectioning cabin
+    double leakage { 1.0e-9 };          // S, leakage of a node to the rails (so that an island without a feeder has a voltage of 0, not an undefined one)
+    double regen_limit { 3900.0 };      // V, above it the vehicles give no more energy back (the line doesn't accept regeneration)
+    // resistivity of the wires (Ω·mm²/m): hard-drawn copper contact wire (Djp100 0.182 Ω/km, Głowacki), copper ropes, aluminium, bronze
     double copper_contact { 0.0182 };
     double copper_rope { 0.0179 };
     double aluminium { 0.0287 };
-    double bronze { 0.0280 };           // lina brązowa (CuSi) - ZAŁOŻENIE, do sprawdzenia
+    double bronze { 0.0280 };           // bronze rope (CuSi): AN ASSUMPTION, to be checked
 };
 settings const &current_settings();
-// wczytuje ustawienia z pliku (wołane raz, przy pierwszym użyciu; Path pusty = data/traction_power.txt)
+// reads the settings from a file (called once, at the first use; an empty Path = data/traction_power.txt)
 void load_settings( std::string const &Path = std::string() );
 
-// zasilacz: źródło napięcia z oporem wewnętrznym, wyłącznikiem szybkim i diodą prostownika
+// a feeder: a voltage source with an internal resistance, a high-speed circuit breaker and the diode of the rectifier
 struct source {
     std::string name;
-    int node { -1 };                    // węzeł obwodu, do którego przyłączony jest zasilacz (jego szyna)
-    double voltage { 3300.0 };          // V, napięcie źródłowe (bieg jałowy)
-    double internal { 0.2 };            // Ω, opór wewnętrzny (podstacja + kabel)
-    double trip_current { 0.0 };        // A, nastawa wyłącznika szybkiego; 0 = bez wyłącznika
-    double fast_timeout { 1.0 };        // s, ponowne załączenie po wyłączeniu
-    int repetition { 3 };               // tyle ponownych załączeń, potem długa przerwa
-    double slow_timeout { 60.0 };       // s, długa przerwa
-    bool recuperation { false };        // przyjmuje rekuperację (prąd wsteczny)
-    bool earth { false };               // zwarcie z szynami (odłącznik uszyniony), nie zasilacz
-    // stan
-    bool tripped { false };             // wyłącznik szybki otwarty
-    bool locked { false };              // długa przerwa po wyczerpaniu ponownych załączeń
-    bool conducting { true };           // prostownik przewodzi (napięcie sieci niższe od źródłowego albo rekuperacja)
+    int node { -1 };                    // node of the circuit the feeder is connected to (its busbar)
+    double voltage { 3300.0 };          // V, source voltage (no load)
+    double internal { 0.2 };            // Ω, internal resistance (substation + cable)
+    double trip_current { 0.0 };        // A, setting of the high-speed breaker; 0 = no breaker
+    double fast_timeout { 1.0 };        // s, reclosing after a trip
+    int repetition { 3 };               // so many reclosings, then the long pause
+    double slow_timeout { 60.0 };       // s, the long pause
+    bool recuperation { false };        // accepts regeneration (reverse current)
+    bool earth { false };               // a short to the rails (an earthed disconnector), not a feeder
+    // state
+    bool tripped { false };             // the high-speed breaker is open
+    bool locked { false };              // the long pause after the reclosings are used up
+    bool conducting { true };           // the rectifier conducts (the line voltage below the source voltage, or regeneration)
     double timer { 0.0 };
     int trips { 0 };
-    double current { 0.0 };             // A, prąd oddawany do sieci (ujemny - przyjmowany z rekuperacji)
-    double output { 0.0 };              // V, napięcie na szynie zasilacza
+    double current { 0.0 };             // A, current given to the line (negative: taken from regeneration)
+    double output { 0.0 };              // V, voltage of the busbar of the feeder
 };
 
-// wyłącznik szybki odpływu (zasilacza) podstacji albo kabiny sekcyjnej (użytkownik 2026-11-30, etap C/D): na gałęzi od szyny
-// zbiorczej do przyłącza. Wyzwolenie od prądu (nastawa), ponowne załączenie po próbie linii (sieć za wyłącznikiem zwarta z szynami -
-// nie załącza, liczy próbę), blokada po wyczerpaniu prób; uzależnienie - wyłącznik współpracujący wyłącza się razem (Głowacki s. 211)
+// high-speed circuit breaker of an outlet (feeder) of a substation or a sectioning cabin (2026-11-30, stage C/D): on the branch from the
+// busbar to the connection. Trips by current (the setting), recloses after a line test (with the line behind the breaker shorted to the
+// rails it stays open and counts the attempt), locks when the attempts are used up; interlocking: the paired breaker opens along with it (Głowacki p. 211)
 struct breaker {
-    std::string name;                   // "podstacja.odpływ"
-    double trip_current { 0.0 };        // A; 0 - bez wyzwolenia od prądu
-    double fast_timeout { 1.0 };        // s, ponowne załączenie
+    std::string name;                   // "substation.outlet"
+    double trip_current { 0.0 };        // A; 0: doesn't trip by current
+    double fast_timeout { 1.0 };        // s, reclosing
     int repetition { 3 };
-    double slow_timeout { 60.0 };       // s, blokada
-    int partner { -1 };                 // wyłącznik współpracujący
-    // stan
+    double slow_timeout { 60.0 };       // s, lockout
+    int partner { -1 };                 // the paired breaker
+    // state
     bool tripped { false };
     bool locked { false };
     double timer { 0.0 };
     int trips { 0 };
-    bool shorted { false };             // ostatnia próba linii: zwarcie (nie załączył)
-    double current { 0.0 };             // A, od szyny do sieci
+    bool shorted { false };             // the last line test: a short (it didn't close)
+    double current { 0.0 };             // A, from the busbar to the line
 };
 
-// gałąź: przęsło albo połączenie (łącznik, kabel), z oporem
+// a branch: a span or a connection (a jumper, a cable), with a resistance
 struct branch {
     int a { -1 };
     int b { -1 };
     double resistance { 0.0 };          // Ω
-    int breaker { -1 };                 // wyłącznik na gałęzi (odpływ); otwarty - gałęzi nie ma w obwodzie
-    double load { 0.0 };                // A, pobór pojazdów w tym kroku; ujemny - rekuperacja
-    double load_b { 0.0 };              // A, część poboru przypadająca na koniec b (pobór w miejscu f gałęzi: f do b, 1 - f do a)
+    int breaker { -1 };                 // breaker on the branch (an outlet); when open, the branch isn't in the circuit
+    double load { 0.0 };                // A, consumption of the vehicles in this step; negative: regeneration
+    double load_b { 0.0 };              // A, part of the consumption at the end b (of the consumption at the point f of the branch: f to b, 1 - f to a)
 };
 
 class circuit {
 public:
-    // budowa: węzły numerowane od 0
+    // building: the nodes are numbered from 0
     int add_node();
     int add_branch( int A, int B, double Resistance, int Breaker = -1 );
     int add_source( source const &Source );
     int add_breaker( breaker const &Breaker );
     std::vector<breaker> &breakers() { return m_breakers; }
     std::vector<breaker> const &breakers() const { return m_breakers; }
-    // układ do przeliczenia (stan wyłączników zmieniony z zewnątrz)
+    // the layout is to be calculated again (the state of the breakers changed from outside)
     void invalidate();
     void clear();
     std::size_t nodes() const { return m_voltage.size(); }
@@ -111,41 +111,41 @@ public:
     std::vector<branch> const &branches() const { return m_branches; }
     std::vector<source> const &sources() const { return m_sources; }
 
-    // pobór pojazdu z gałęzi w tym kroku (dodawany do już zgłoszonych); A, ujemny - rekuperacja. Position - miejsce na gałęzi
-    // od końca a (0) do b (1)
+    // consumption of a vehicle from a branch in this step (added to those already reported); A, negative: regeneration. Position: the point
+    // of the branch from the end a (0) to b (1)
     void add_load( int Branch, double Current, double Position = 0.5 );
     void clear_loads();
-    // rozwiązanie obwodu z bieżącymi odbiornikami i stan wyłączników po kroku Dt [s]
+    // solves the circuit with the current loads and sets the state of the breakers after a step of Dt [s]
     void solve( double Dt );
-    // napięcie węzła względem szyn
+    // voltage of a node against the rails
     double voltage( int Node ) const;
-    // napięcie w miejscu Position gałęzi (0 - koniec a, 1 - b) przy własnym poborze Current w tym miejscu
+    // voltage at the point Position of a branch (0: the end a, 1: b) with an own consumption of Current at that point
     double branch_voltage_at( int Branch, double Position, double Current ) const;
-    // prąd w gałęzi od a do b (bez jej własnego poboru)
+    // current in a branch from a to b (without its own consumption)
     double branch_current( int Branch ) const;
-    // wyspa węzła (numer części obwodu połączonej gałęziami)
+    // island of a node (number of the part of the circuit connected by branches)
     int island( int Node ) const;
-    // podział na wyspy po zmianie układu (solve robi to sam); czy wyspa węzła ma jakikolwiek zasilacz
+    // division into islands after a change of the layout (solve does it itself); whether the island of a node has any feeder
     void prepare();
     bool island_powered( int Node ) const;
-    // czy wyspa węzła ma zasilacz (nie zwarcie odłącznikiem uszynionym) i czy jest w niej zwarcie z szynami; po prepare()
+    // whether the island of a node has a feeder (not a short by an earthed disconnector), and whether it has a short to the rails; after prepare()
     bool island_fed( int Node ) const;
     bool island_earthed( int Node ) const;
-    // zasilacz wyspy węzła, który się nie zmienia, gdy obwód dzieli się gdzie indziej (użytkownik 2026-12-13: kolor części sieci w
-    // edytorze): nazwa zasilacza wyspy (bez zwarć z szynami), przy kilku - najmniejsza; pusta - bez zasilacza
+    // feeder of the island of a node which doesn't change when the circuit is divided somewhere else (2026-12-13: the colour of a part of the
+    // line in the editor): name of the feeder of the island (shorts to the rails left out), the smallest of several; empty: no feeder
     std::string island_feed( int Node ) const;
 
 private:
-    // rozkład wyspy: numeracja, obwiednia, wartości L i D
+    // factorization of an island: numbering, envelope, values of L and D
     struct island_cache {
         struct link { std::size_t row; std::size_t column; double conductance; };
-        std::vector<int> node;                  // pozycja w rozkładzie -> węzeł obwodu
-        std::vector<std::size_t> position;      // numer lokalny w wyspie -> pozycja w rozkładzie
-        std::vector<std::size_t> first;         // pierwsza kolumna obwiedni wiersza
-        std::vector<std::size_t> start;         // początek wiersza w value
-        std::vector<link> links;                // gałęzie (wiersz > kolumna)
+        std::vector<int> node;                  // position in the factorization -> node of the circuit
+        std::vector<std::size_t> position;      // local number in the island -> position in the factorization
+        std::vector<std::size_t> first;         // first column of the envelope of a row
+        std::vector<std::size_t> start;         // start of a row in value
+        std::vector<link> links;                // branches (row > column)
         std::vector<double> value;
-        std::vector<char> pattern;              // stan zasilaczy, z którym liczony był rozkład
+        std::vector<char> pattern;              // state of the feeders the factorization was made with
         bool factored { false };
     };
 
@@ -153,78 +153,78 @@ private:
     void factor_island( std::size_t Island );
     void substitute( std::size_t Island, std::vector<double> &Values ) const;
     void solve_island( std::size_t Island );
-    // pobór i rekuperacja w węzłach wyspy (numeracja rozkładu)
+    // consumption and regeneration in the nodes of an island (numbering of the factorization)
     void islandLoads( std::size_t Island, std::vector<double> &Load, std::vector<double> &Regen ) const;
-    // napięcia węzłów wyspy (numeracja rozkładu) przy części Scale rekuperacji
+    // voltages of the nodes of an island (numbering of the factorization) with the part Scale of the regeneration
     void islandLinear( std::size_t Island, std::vector<double> const &Load, std::vector<double> const &Regen, double Scale, std::vector<double> &X );
 
     std::vector<branch> m_branches;
     std::vector<source> m_sources;
     std::vector<breaker> m_breakers;
-    // gałąź poza obwodem: jej wyłącznik otwarty
+    // a branch out of the circuit: its breaker is open
     bool open( std::size_t Branch ) const;
-    // wyłączniki odpływów po kroku: prądy, wyzwolenia, próby linii i ponowne załączenia; true - zmienił się układ
+    // breakers of the outlets after a step: currents, trips, line tests and reclosings; true: the layout has changed
     bool update_breakers( double Dt );
-    // próba linii: sieć za otwartym wyłącznikiem zwarta z szynami
+    // line test: the line behind an open breaker is shorted to the rails
     bool lineShorted( std::size_t Breaker ) const;
-    // wyłącznik otwarty po kroku (ponowne załączenie); true - zmienił się układ
+    // an open breaker after a step (reclosing); true: the layout has changed
     bool updateOpenBreaker( std::size_t Breaker );
     std::vector<double> m_voltage;
-    // wyspy: węzły i zasilacze każdej, gałęzie przyłączone do węzła
+    // islands: the nodes and feeders of each, the branches connected to a node
     bool m_islandsvalid { false };
-    std::vector<int> m_island;                      // węzeł -> wyspa
+    std::vector<int> m_island;                      // node -> island
     std::vector<std::vector<int>> m_islandnodes;
     std::vector<std::vector<int>> m_islandsources;
     std::vector<std::vector<int>> m_nodebranches;
-    std::vector<std::size_t> m_local;               // węzeł -> numer lokalny w wyspie
+    std::vector<std::size_t> m_local;               // node -> local number in the island
     std::vector<island_cache> m_cache;
     std::vector<double> m_regenscale;
 };
 
-// sieć do obwodu: przęsła i zasilacze w postaci niezależnej od symulatora (world/catenary_power_scene.cpp tłumaczy na nią scenerię)
+// the line for the circuit: spans and feeders in a form independent of the simulator (world/catenary_power_scene.cpp translates the scenery into it)
 struct span_input {
-    std::string power;                  // nazwa zasilacza przęsła
-    std::array<std::array<double, 3>, 2> ends {};           // końce przęsła (przewód jezdny), m
-    std::array<int, 2> next { -1, -1 };           // przęsło połączone z końcem (numer na liście), -1 brak
-    std::array<int, 2> nextend { 0, 0 };          // którym swoim końcem
-    std::vector<int> parallel;          // przęsła bieżni wspólnej (przęsło naprężenia)
-    double resistivity { 0.075e-3 };    // Ω/m, przewody jezdne i liny nośne razem (bez szyn)
-    // izolator sekcyjny w przęśle: przerwa w przewodach jezdnych od - do, jako część długości przęsła od końca 0 (0-1); bez przerwy
-    // gap[ 0 ] < 0. Część przed przerwą należy do końca 0, za nią - do końca 1; przęsło łączy się z sąsiadami obu końców bez względu
-    // na nazwy zasilaczy (granica elektryczna jest w przerwie, nie na końcu przęsła)
+    std::string power;                  // name of the feeder of the span
+    std::array<std::array<double, 3>, 2> ends {};           // ends of the span (contact wire), m
+    std::array<int, 2> next { -1, -1 };           // span connected to the end (number in the list), -1: none
+    std::array<int, 2> nextend { 0, 0 };          // with which end of its own
+    std::vector<int> parallel;          // spans of a common run (an overlap span)
+    double resistivity { 0.075e-3 };    // Ω/m, contact and messenger wires together (without the rails)
+    // section insulator in the span: a gap in the contact wires from - to, as a part of the length of the span from the end 0 (0-1); no gap:
+    // gap[ 0 ] < 0. The part before the gap belongs to the end 0, the one behind it to the end 1; the span is connected to its neighbours at
+    // both ends whatever the names of the feeders are (the electrical boundary is in the gap, not at the end of the span)
     std::array<double, 2> gap { -1.0, -1.0 };
-    // łańcuch, do którego należy przęsło (numer w scenerii); -1 - nieznany. Przęsła łańcuchów łączą się końcami tylko w obrębie
-    // łańcucha (izolator sekcyjny rozcina przerwą), a z innymi łańcuchami tylko przez łączniki i odłączniki (link_input) i bieżnię
-    // wspólną, którą wywołujący podaje tylko dla przęseł naprężenia zwartych (użytkownik 2026-11-30: „niech izolator tylko izoluje,
-    // reszta się wyklaruje"). Bez łańcucha (-1, stara budowa z testów) - jak dawniej: końce i bieżnia łączą się przy tej samej nazwie
-    // zasilacza
+    // chain the span belongs to (number in the scenery); -1: unknown. The spans of chains are connected at the ends only within the chain
+    // (a section insulator cuts it with its gap), and to other chains only by jumpers and disconnectors (link_input) and by a common run,
+    // which the caller gives only for the spans of overlaps bridged electrically (2026-11-30: an insulator only insulates, the rest follows
+    // from it). Without a chain (-1, the old structure of the tests) as before: the ends and the common run are connected when the name of
+    // the feeder is the same
     int chain { -1 };
 };
-// przyłącze zasilacza: odłącznik z kablem zasilacza (0655/0656) przy końcu przęsła; stan jak odłącznika (0 zamknięty, 1 otwarty,
-// 2 uszyniony - koniec przęsła zwarty z szynami)
+// connection of a feeder: a disconnector with a feeder cable (0655/0656) at the end of a span; its state as of a disconnector (0 closed,
+// 1 open, 2 earthed: the end of the span is shorted to the rails)
 struct feed_input {
     int span { -1 };
     int end { 0 };
     int state { 0 };
-    int outlet { -1 };                  // odpływ zasilacza (source_input::outlets), przez którego wyłącznik idzie kabel; -1 - wprost z szyny
+    int outlet { -1 };                  // outlet of the feeder (source_input::outlets) whose breaker the cable goes through; -1: straight from the busbar
 };
 struct source_input {
-    source parameters;                  // nazwa, napięcie, opór, wyłącznik (node nieistotny)
+    source parameters;                  // name, voltage, resistance, breaker (node doesn't matter)
     std::array<double, 3> location {};
-    bool section { false };             // kabina sekcyjna (wpis "section"): szyna zbiorcza bez źródła
-    // przyłącza (odłączniki z kablem): zasilacz wchodzi w sieć tylko tam. Bez przyłączy - kablem w jednym miejscu, do końca przęsła
-    // z jego nazwą najbliższego zasilaczowi; kabina sekcyjna bez przyłączy - w każdej części sieci z jej nazwą (łączy sieci torów)
+    bool section { false };             // sectioning cabin (the entry "section"): a busbar without a source
+    // connections (disconnectors with a cable): the feeder enters the line only there. Without connections: by a cable in one place, to the end
+    // of a span with its name nearest to the feeder; a sectioning cabin without connections: in each part of the line with its name (it joins the lines of the tracks)
     std::vector<feed_input> feeds;
-    // odpływy z wyłącznikami szybkimi (podstacja / kabina nowej sieci); nazwa wyłącznika "zasilacz.odpływ", partner - nazwa
-    // wyłącznika współpracującego (breaker::partner po budowie). Kabel bez przyłączy idzie przez pierwszy odpływ
+    // outlets with high-speed breakers (a substation / cabin of the new line); name of the breaker: "feeder.outlet", partner: name of the
+    // paired breaker (breaker::partner after the building). A cable without connections goes through the first outlet
     std::vector<breaker> outlets;
-    std::vector<std::string> partners;  // wg outlets; puste - bez uzależnienia
+    std::vector<std::string> partners;  // by outlets; empty: no interlocking
 };
-// odłącznik albo łącznik (0642 / 0648, z linią 3 kV 0650 / 0652 - zawsze stan 0): łączy koniec przęsła A z końcem przęsła B
-// (numery na liście przęseł). Stan: 0 zamknięty (gałąź prawie bez oporu), 1 otwarty (nic), 2 uszyniony (otwarty, a strona B
-// zwarta z szynami - źródło 0 V bez oporu; zasilacz na tej sekcji wybije). Zasilacz przyłącza się tylko w swoich przyłączach
-// (albo w jednym, najbliższym miejscu), dalej prąd idzie przez przęsła, łączniki i odłączniki - otwarty odłącznik odcina sekcję
-// także wtedy, gdy ma ona ten sam zasilacz
+// a disconnector or a jumper (0642 / 0648, with a 3 kV line 0650 / 0652: always state 0): connects the end of the span A with the end of
+// the span B (numbers in the list of spans). State: 0 closed (a branch with almost no resistance), 1 open (nothing), 2 earthed (open, and
+// the side B shorted to the rails: a source of 0 V without a resistance; a feeder of that section will trip). A feeder is connected only at
+// its connections (or in one place, the nearest one), from there the current goes through spans, jumpers and disconnectors: an open
+// disconnector cuts a section off also when it has the same feeder
 struct link_input {
     std::string name;
     int a { -1 };
@@ -236,25 +236,25 @@ struct link_input {
 
 struct mapping {
     circuit network;
-    std::vector<int> branch;            // przęsło -> gałąź obwodu; -1 = przęsło w części bez zasilacza (liczone po staremu)
-                                        // przęsło z izolatorem: gałąź części przed przerwą
-    std::vector<int> branch_after;      // przęsło z izolatorem: gałąź części za przerwą; -1 bez przerwy
-    std::vector<std::string> sources;   // źródło obwodu -> nazwa zasilacza
-    std::vector<span_input> spans;      // przęsła, z których zbudowany (przerwy)
-    // gałąź i miejsce na niej dla pantografu w miejscu Along przęsła (0 - koniec 0, 1 - koniec 1); false - przęsło poza obwodem
-    // (albo ta jego część). Ślizg w przerwie izolatora - po stronie bliższej (mostkowanie przerwy - później, etap G)
+    std::vector<int> branch;            // span -> branch of the circuit; -1 = a span in a part without a feeder (calculated the old way)
+                                        // a span with an insulator: the branch of the part before the gap
+    std::vector<int> branch_after;      // a span with an insulator: the branch of the part behind the gap; -1: no gap
+    std::vector<std::string> sources;   // source of the circuit -> name of the feeder
+    std::vector<span_input> spans;      // spans it was built of (the gaps)
+    // branch and the point on it for a pantograph at the point Along of a span (0: the end 0, 1: the end 1); false: the span is out of the
+    // circuit (or that part of it is). A collector strip in the gap of an insulator: on the nearer side (bridging the gap: later, stage G)
     bool locate( std::size_t Span, double Along, int &Branch, double &Position ) const;
 };
-// buduje obwód. Zasady (tests/catenary/ZASILANIE.md, etap B):
-// - końce połączonych przęseł to jeden węzeł, gdy przęsła mają ten sam zasilacz albo jedno z nich ma nazwę kabiny sekcyjnej
-//   (jak w starej sieci); różne zasilacze - przerwa (izolator sekcyjny, izolowane przęsło naprężenia);
-// - przęsła bieżni wspólnej z tym samym zasilaczem - połączone końcami leżącymi bliżej niż 3 m (łączniki 0640 przy słupach krzyżowych),
-//   a gdy żadne nie leżą tak blisko (słupy łańcuchów przesunięte względem siebie) - najbliższą parą końców;
-// - zasilacz przyłączony kablem do najbliższego końca przęsła ze swoją nazwą, w każdej części sieci, w której takie są;
-//   kabina sekcyjna tak samo, ale jej szyna nie ma źródła - łączy części (sieci obu torów);
-// - opór przęsła: przewody + tor (szyny) na długości przęsła.
-// Previous: stan wyłączników ze starego obwodu (po nazwie), żeby przebudowa w czasie jazdy go nie kasowała
-// PreviousBreakers: stan wyłączników odpływów ze starego obwodu (po nazwie)
+// builds the circuit. The rules (tests/catenary/ZASILANIE.md, stage B):
+// - the ends of connected spans are one node when the spans have the same feeder or one of them has the name of a sectioning cabin
+//   (as in the old network); different feeders: a gap (a section insulator, an insulated overlap span);
+// - the spans of a common run with the same feeder are connected by the ends less than 3 m apart (jumpers 0640 at the crossing masts),
+//   and when none are that near (the masts of the chains are shifted against each other), by the nearest pair of ends;
+// - a feeder is connected by a cable to the nearest end of a span with its name, in each part of the line which has such ends;
+//   a sectioning cabin likewise, but its busbar has no source: it joins the parts (the lines of both tracks);
+// - resistance of a span: the wires + the track (rails) over the length of the span.
+// Previous: state of the breakers of the old circuit (by name), so that rebuilding it during a run doesn't clear it
+// PreviousBreakers: state of the breakers of the outlets of the old circuit (by name)
 void build( std::vector<span_input> const &Spans, std::vector<source_input> const &Sources, mapping &Result,
     std::vector<source> const &Previous = {}, std::vector<link_input> const &Links = {}, std::vector<breaker> const &PreviousBreakers = {} );
 

@@ -145,6 +145,19 @@ class ray_tracing
 	// the index of a texture in the array of the set, 0: none (white, or no room)
 	std::uint32_t texture_index(std::uint64_t Id, std::uint64_t Frame);
 	VkDeviceAddress aligned_scratch(frame_data const &Frame) const;
+	// the steps of build()
+	struct pending_build;
+	struct build_pass;
+	struct shading_pass;
+	void find_structures(std::vector<ray_draw> const &Draws, build_pass &Pass);
+	bottom const *make_structure(ray_draw const &Draw, build_pass &Pass);
+	std::shared_ptr<buffer> make_indices(std::uint32_t Primitives, bool Strip);
+	void retire(bottom const &Structure, std::uint64_t Value);
+	void record_builds(command_stream *Commands, frame_data &Frame, build_pass &Pass);
+	void give_up_builds(build_pass &Pass);
+	std::size_t make_room(frame_data &Frame, std::size_t Count, std::uint64_t Value);
+	std::uint32_t write_instances(frame_data &Frame, std::vector<ray_draw> const &Draws, build_pass const &Pass, shading_pass &Shading);
+	void write_set(frame_data &Frame, shading_pass &Shading);
 
 	device const *m_device{nullptr};
 	allocator *m_memory{nullptr};

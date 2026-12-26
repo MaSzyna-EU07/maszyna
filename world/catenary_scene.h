@@ -89,6 +89,9 @@ std::vector<std::string> catenary_scene_files();
 std::size_t catenary_scene_add( std::string const &File, catenary::suspension const &Data );
 // zmienia podwieszenie i składa wysięgnik od nowa (w parasolu oba wysięgniki). false gdy numer jest zły
 bool catenary_scene_update( std::size_t Index, catenary::suspension const &Data );
+// podczas przeciągania suwaka, który zmienia sam wysięgnik (dolne / górne mocowanie): składa tylko wysięgniki słupa, bez przęseł,
+// kotwień i uszynień - po puszczeniu suwaka catenary_scene_update z tymi samymi danymi. false gdy numer jest zły
+bool catenary_scene_update_cantilever( std::size_t Index, catenary::suspension const &Data );
 // usuwa podwieszenie razem z jego częściami
 void catenary_scene_remove( std::size_t Index );
 // przywraca usunięte podwieszenie (cofnięcie w edytorze) z podanymi danymi
@@ -105,6 +108,8 @@ void catenary_scene_file_included( std::string const &File );
 // wpisy pliku są zwykłymi wpisami node w pliku scenerii o tej nazwie (warstwie): zapisuje je zapis scenerii, bez dyrektywy "catenary"
 bool catenary_scene_file_inline( std::string const &File );
 void catenary_scene_file_inline( std::string const &File, bool Inline );
+// wpisy sieci pliku (podwieszenia, łańcuchy, bramki, kotwienia, uszynienia, odłączniki, podstacje): do liczby przy warstwie
+std::size_t catenary_scene_file_entries( std::string_view File );
 bool catenary_scene_file_changed( std::string const &File );
 // zapis scenerii zapisał wpisy pliku
 void catenary_scene_file_saved( std::string const &File );
@@ -115,12 +120,13 @@ std::vector<std::string> catenary_scene_entries( std::string const &File );
 std::size_t catenary_scene_file_layer( std::string const &File );
 void catenary_scene_file_layer( std::string const &File, std::size_t Layer );
 // przenosi podwieszenie do innego pliku sieci razem ze wszystkim, co jest z nim powiązane nazwami (łańcuchy, które je mają,
-// ich podwieszenia, kotwienia, bramki z kotwieniami na nogach, uszynienia) - ten sam ciąg; nazwy zajęte w pliku docelowym dostają
-// nowe. Nowy plik jest zakładany. Apply == false: tylko liczy, co poszłoby. Ten sam plik albo zły numer - nic
+// ich podwieszenia, kotwienia, uszynienia) - ten sam ciąg; nazwy zajęte w pliku docelowym dostają nowe. Słup albo bramka, na której
+// stoi kotwienie, zostaje w swoim pliku: kotwienie wskazuje go wtedy wpisem "file" (2026-12-16; dawniej szła z nim). Nowy plik
+// jest zakładany. Apply == false: tylko liczy, co poszłoby. Ten sam plik albo zły numer - nic
 // plik, do którego edytor wstawia teraz nowe słupy (pokazuje go panel warstw); panel może poprosić o inny - edytor odbiera prośbę raz
 std::string const &catenary_scene_target();
-void catenary_scene_target( std::string const &File );
-void catenary_scene_target_request( std::string const &File );
+void catenary_scene_target( std::string_view File );
+void catenary_scene_target_request( std::string_view File );
 std::string catenary_scene_target_take();
 struct catenary_move_result {
     std::size_t suspensions { 0 };
@@ -145,6 +151,8 @@ catenary::chain const *catenary_chain_get( std::size_t Index );
 std::string catenary_chain_file( std::size_t Index );
 // numery podwieszeń łańcucha po kolei (catenary_scene_size() w miejscu brakującego)
 std::vector<std::size_t> catenary_chain_members( std::size_t Index );
+// lina nośna zakotwiona na słupie skrajnego podwieszenia (samych przewodów), przewody dalej na osobnym kotwieniu (Jan 2026-12-21)
+bool catenary_chain_messenger_early( std::size_t Index, bool Start );
 // przęsło łańcucha między jego podwieszeniami Member i Member+1 (numeracja catenary_chain_members, bez kotwień); nullptr - nie ma
 TTraction const *catenary_chain_member_span( std::size_t Index, std::size_t Member );
 // dodaje łańcuch (podwieszenia muszą mieć nazwy i być w tym samym pliku) i od razu robi jego przęsła. zwraca numer
@@ -292,6 +300,12 @@ std::string catenary_scene_new_disconnector_name( std::string const &File );
 std::size_t catenary_anchor_size();
 catenary::anchor const *catenary_anchor_get( std::size_t Index );
 std::string catenary_anchor_file( std::size_t Index );
+// plik, w którym stoi słup albo bramka kotwienia Data z pliku File, w pisowni, pod którą sceneria go wczytała ("file" wpisu bywa inna)
+std::string catenary_anchor_pole_file( catenary::anchor const &Data, std::string const &File );
+// słup kotwienia na istniejącym słupie albo nodze bramki (2026-12-17): ok - jest (albo kotwienie ma własny słup), no_file - plik z "file"
+// nie jest w scenerii, missing - pliku nie brak, ale słupa albo bramki w nim nie ma
+enum class catenary_anchor_pole { ok, no_file, missing };
+catenary_anchor_pole catenary_anchor_pole_state( std::size_t Index );
 std::size_t catenary_anchor_parts( std::size_t Index );
 // wynik solvera ostatniego złożenia (b, s, ciężary, naciągi, uwagi); nullptr gdy usunięte
 catenary::tensioner_result const *catenary_anchor_result( std::size_t Index );

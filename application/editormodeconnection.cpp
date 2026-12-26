@@ -84,61 +84,81 @@ connection::line line_through(TTrack const &Switch)
 	return result;
 }
 
+// the straight track nearest to a point of those looked at so far
+struct nearest_straight
+{
+	TTrack *track{nullptr};
+	double distance{0.0}; // the ones farther than this aren't taken
+};
+
+void look_for_straight(scene::basic_cell const &Cell, glm::dvec3 const &Point, std::vector<TTrack const *> const &Exclude, editor_track::straight_tolerance const &Tolerance, nearest_straight &Nearest)
+{
+	for (auto *track : Cell.m_paths)
+	{
+		if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::ranges::find(Exclude, track) != Exclude.end() || false == editor_track::is_straight(*track, Tolerance))
+			continue;
+		auto const &path{track->m_paths.front()};
+		auto const a{plan_of(path.points[segment_data::point::start])};
+		auto const segment{plan_of(path.points[segment_data::point::end]) - a};
+		auto const t{std::clamp(glm::dot(plan_of(Point) - a, segment) / std::max(1e-9, glm::dot(segment, segment)), 0.0, 1.0)};
+		auto const distance{glm::distance(plan_of(Point), a + segment * t)};
+		if (distance < Nearest.distance)
+		{
+			Nearest.distance = distance;
+			Nearest.track = track;
+		}
+	}
+}
+
+// the first straight track of the cell running through the point in the direction, either way; none is null
+TTrack *straight_of_cell(scene::basic_cell const &Cell, glm::dvec3 const &Point, glm::dvec2 const &Direction, editor_track::straight_tolerance const &Tolerance)
+{
+	for (auto *track : Cell.m_paths)
+	{
+		if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || false == editor_track::is_straight(*track, Tolerance))
+			continue;
+		auto const &path{track->m_paths.front()};
+		auto const a{plan_of(path.points[segment_data::point::start])};
+		auto const segment{plan_of(path.points[segment_data::point::end]) - a};
+		auto const length{glm::length(segment)};
+		if (length < 1e-6 || std::abs(cross(segment / length, Direction)) > 1e-3 || std::abs(cross(segment / length, plan_of(Point) - a)) > 0.02)
+			continue;
+		auto const t{glm::dot(plan_of(Point) - a, segment) / (length * length)};
+		if (t >= -1e-6 && t <= 1.0 + 1e-6)
+			return track;
+	}
+	return nullptr;
+}
+
 } // namespace
 
 char const *editor_mode::connection_name(int const Kind)
 {
+	using enum connection::kind;
 	switch (static_cast<connection::kind>(Kind))
 	{
-	case connection::kind::double_crossover: return STR_C("Double crossover");
-	case connection::kind::scissors: return STR_C("Scissors crossover");
-	case connection::kind::ladder: return STR_C("Switch ladder");
+	case double_crossover: return STR_C("Double crossover");
+	case scissors: return STR_C("Scissors crossover");
+	case ladder: return STR_C("Switch ladder");
 	default: return STR_C("Crossover");
 	}
 }
 
 editor_track::straight editor_mode::straight_near(glm::dvec3 const &Point, std::vector<TTrack const *> const &Exclude, double const Reach) const
 {
-	TTrack *found{nullptr};
-	auto best{Reach};
-	for (auto *section : simulation::Region->sections(Point, static_cast<float>(std::max(40.0, Reach))))
+	nearest_straight nearest{nullptr, Reach};
+	for (auto const *section : simulation::Region->sections(Point, static_cast<float>(std::max(40.0, Reach))))
 		for (auto const &cell : section->m_cells)
-			for (auto *track : cell.m_paths)
-			{
-				if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::find(Exclude.begin(), Exclude.end(), track) != Exclude.end() || false == editor_track::is_straight(*track, m_straights.tolerance))
-					continue;
-				auto const &path{track->m_paths.front()};
-				auto const a{plan_of(path.points[segment_data::point::start])};
-				auto const segment{plan_of(path.points[segment_data::point::end]) - a};
-				auto const t{std::clamp(glm::dot(plan_of(Point) - a, segment) / std::max(1e-9, glm::dot(segment, segment)), 0.0, 1.0)};
-				auto const distance{glm::distance(plan_of(Point), a + segment * t)};
-				if (distance < best)
-				{
-					best = distance;
-					found = track;
-				}
-			}
-	return found != nullptr ? editor_track::find_straight(*found, m_straights.tolerance) : editor_track::straight{};
+			look_for_straight(cell, Point, Exclude, m_straights.tolerance, nearest);
+	return nearest.track != nullptr ? editor_track::find_straight(*nearest.track, m_straights.tolerance) : editor_track::straight{};
 }
 
 editor_track::straight editor_mode::straight_through(glm::dvec3 const &Point, glm::dvec2 const &Direction) const
 {
-	for (auto *section : simulation::Region->sections(Point, 40.f))
+	for (auto const *section : simulation::Region->sections(Point, 40.f))
 		for (auto const &cell : section->m_cells)
-			for (auto *track : cell.m_paths)
-			{
-				if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || false == editor_track::is_straight(*track, m_straights.tolerance))
-					continue;
-				auto const &path{track->m_paths.front()};
-				auto const a{plan_of(path.points[segment_data::point::start])};
-				auto const segment{plan_of(path.points[segment_data::point::end]) - a};
-				auto const length{glm::length(segment)};
-				if (length < 1e-6 || std::abs(cross(segment / length, Direction)) > 1e-3 || std::abs(cross(segment / length, plan_of(Point) - a)) > 0.02)
-					continue;
-				auto const t{glm::dot(plan_of(Point) - a, segment) / (length * length)};
-				if (t >= -1e-6 && t <= 1.0 + 1e-6)
-					return editor_track::find_straight(*track, m_straights.tolerance);
-			}
+			if (auto *track{straight_of_cell(cell, Point, Direction, m_straights.tolerance)}; track != nullptr)
+				return editor_track::find_straight(*track, m_straights.tolerance);
 	return {};
 }
 
@@ -184,7 +204,7 @@ void editor_mode::plan_connection_fan(connection::request &Request, connection::
 	connection_fan fan{m_straights.tolerance, travel, tool.line.direction, tool.point, side};
 	fan.outermost = fan.lateral(target.point(target.along(tool.point)));
 	auto const centre{(tool.point + tool.mouse) * 0.5};
-	for (auto *section : simulation::Region->sections(centre, static_cast<float>(glm::length(offset) * 0.5 + 200.0)))
+	for (auto const *section : simulation::Region->sections(centre, static_cast<float>(glm::length(offset) * 0.5 + 200.0)))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
 				fan.take(track, exclude);
@@ -209,15 +229,14 @@ bool editor_mode::plan_connection(connection::request &Request, connection::resu
 	Request.gap = tool.connection_gap;
 	Request.together = tool.connection_together;
 	Request.stub = tool.connection_stub;
-	Request.spacings = spacings_of(tool.connection_spacings);
+	Request.spacings = spacings_of(tool.connection_spacings.data());
 	Request.along = tool.along;
 	glm::dvec2 const offset{plan_of(tool.mouse - tool.point)};
 	Request.forward = glm::dot(offset, line.direction) >= 0.0 ? 1 : -1;
 	glm::dvec2 const travel{line.direction * static_cast<double>(Request.forward)};
 	Request.side = cross(travel, offset) >= 0.0 ? 1 : -1;
 	std::vector<TTrack const *> const exclude(line.tracks.begin(), line.tracks.end());
-	auto const other{straight_near(tool.mouse, exclude, 8.0)};
-	if (false == other.tracks.empty())
+	if (auto const other{straight_near(tool.mouse, exclude, 8.0)}; false == other.tracks.empty())
 	{
 		auto const target{connection::of(other)};
 		if (Request.type != connection::kind::ladder)
@@ -245,7 +264,7 @@ bool editor_mode::beside_curve(scene::basic_section const &section, glm::dvec3 c
 	auto const &tool{m_switch};
 	for (auto const &cell : section.m_cells)
 		for (auto *track : cell.m_paths)
-			if (track->eType == tt_Normal && false == track->m_editorremoved && false == track->m_paths.empty() && std::find(tool.frame_tracks.begin(), tool.frame_tracks.end(), track) == tool.frame_tracks.end() &&
+			if (track->eType == tt_Normal && false == track->m_editorremoved && false == track->m_paths.empty() && std::ranges::find(tool.frame_tracks, track) == tool.frame_tracks.end() &&
 			    plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, mouse)), mouse) < kOntoTrack)
 				return true;
 	return false;
@@ -257,7 +276,7 @@ void editor_mode::recognise_curved_connection()
 	auto const &tool{m_switch};
 	if (tool.frame.size() < 2 || plan_distance(sample_at(tool.frame, nearest_station(tool.frame, tool.mouse)).position, tool.mouse) < kOffTrack)
 		return;
-	for (auto *section : simulation::Region->sections(tool.mouse, 40.f))
+	for (auto const *section : simulation::Region->sections(tool.mouse, 40.f))
 		if (beside_curve(*section, tool.mouse))
 		{
 			mark_connection(connection::kind::crossover);
@@ -315,7 +334,7 @@ void editor_mode::recognise_crossovers(connection::line const &line, connection:
 	auto const forward{glm::dot(plan_of(tool.mouse - tool.point), line.direction) >= 0.0 ? 1.0 : -1.0};
 	auto const press{line.along(tool.point)};
 	auto nearest{kDoubleGap};
-	for (auto *section : simulation::Region->sections(tool.point, 200.f))
+	for (auto const *section : simulation::Region->sections(tool.point, 200.f))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
 				recognise_crossover(track, line, otherline, forward, press, nearest);
@@ -333,8 +352,8 @@ void editor_mode::recognise_connection()
 	if (false == tool.placing || tool.free || tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()) || tool.templates[tool.armed].double_slip || tool.templates[tool.armed].twofold())
 		return;
 	// let go at a free end, the switch joins it
-	auto const own{tool.curved ? std::vector<TTrack const *>(tool.frame_tracks.begin(), tool.frame_tracks.end()) : std::vector<TTrack const *>(tool.line.tracks.begin(), tool.line.tracks.end())};
-	if (editor_track::find_free_end(nullptr, ::track_mode::kRailCategory, tool.mouse, ::track_mode::kLaySnapRadius, own).track != nullptr)
+	if (auto const own{tool.curved ? std::vector<TTrack const *>(tool.frame_tracks.begin(), tool.frame_tracks.end()) : std::vector<TTrack const *>(tool.line.tracks.begin(), tool.line.tracks.end())};
+	    editor_track::find_free_end(nullptr, ::track_mode::kRailCategory, tool.mouse, ::track_mode::kLaySnapRadius, own).track != nullptr)
 		return;
 	if (tool.curved)
 	{

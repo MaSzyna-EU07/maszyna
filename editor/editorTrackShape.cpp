@@ -439,6 +439,25 @@ struct reverse_fit
 	double second{0.0};
 };
 
+// the first arc between Low and High the residual changes its sign at, Lowvalue: the residual at Low
+template <class Residual_> double rootBetween(Residual_ const &Residual, double Low, double High, double Lowvalue)
+{
+	double radius{0.0};
+	for (int k = 0; k < 60; ++k)
+	{
+		auto const middle{0.5 * (Low + High)};
+		auto const value{Residual(middle, radius)};
+		if ((value > 0.0) == (Lowvalue > 0.0))
+		{
+			Low = middle;
+			Lowvalue = value;
+		}
+		else
+			High = middle;
+	}
+	return 0.5 * (Low + High);
+}
+
 std::optional<reverse_fit> fit_reverse(glm::dvec2 const &Offset, glm::dvec2 const &Tangent, double const Turn, double const Insert)
 {
 	auto const residual = [&](double const First, double &Radius) {
@@ -460,22 +479,7 @@ std::optional<reverse_fit> fit_reverse(glm::dvec2 const &Offset, glm::dvec2 cons
 		auto const now{residual(first, radius)};
 		if (usable(previous) && usable(first) && (before > 0.0) != (now > 0.0))
 		{
-			auto low{previous};
-			auto high{first};
-			auto lowvalue{before};
-			for (int k = 0; k < 60; ++k)
-			{
-				auto const middle{0.5 * (low + high)};
-				auto const value{residual(middle, radius)};
-				if ((value > 0.0) == (lowvalue > 0.0))
-				{
-					low = middle;
-					lowvalue = value;
-				}
-				else
-					high = middle;
-			}
-			auto const root{0.5 * (low + high)};
+			auto const root{rootBetween(residual, previous, first, before)};
 			residual(root, radius);
 			if (radius >= 1.0 && (false == best.has_value() || radius > best->radius))
 				best = reverse_fit{radius, root, Turn - root};

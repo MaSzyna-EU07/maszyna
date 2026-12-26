@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editoruilayer.h"
+#include "application/application.h"
 #include "application/editorcommandmenu.h"
 #include "application/editormodeshared.h"
 
@@ -414,21 +415,8 @@ void editor_ui::place_new_windows()
 
 void editor_ui::island_shadow()
 {
-	// a few rounded rectangles, wider and fainter, behind every window: the islands lift off the 3d view
-	auto const position{ImGui::GetWindowPos()};
-	auto const size{ImGui::GetWindowSize()};
-	auto *list{ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport())};
-	auto const s{island_scale()};
-	auto const rounding{ImGui::GetStyle().WindowRounding};
-	auto const dark{ui_layer::m_palette == 3};
-	constexpr int layers{6};
-	for (int layer = layers; layer > 0; --layer)
-	{
-		auto const spread{static_cast<float>(layer) * 2.5f * s};
-		auto const drop{static_cast<float>(layer) * 1.2f * s};
-		auto const alpha{static_cast<int>((dark ? 34.0f : 16.0f) * (1.0f - static_cast<float>(layer - 1) / layers))};
-		list->AddRectFilled(ImVec2(position.x - spread, position.y - spread + drop), ImVec2(position.x + size.x + spread, position.y + size.y + spread + drop), IM_COL32(10, 14, 22, alpha), rounding + spread);
-	}
+	// behind every window: the islands lift off the 3d view
+	ui_style::DrawShadow(*ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport()), ImGui::GetWindowPos(), ImGui::GetWindowSize(), ImGui::GetStyle().WindowRounding, island_scale(), ui_layer::m_palette == ui_style::dark);
 }
 
 void editor_ui::before_frame()
@@ -464,7 +452,7 @@ void editor_ui::before_frame()
 
 std::string editor_ui::docks_report()
 {
-	auto const dock = [](char const *Name) -> unsigned int {
+	auto const dock = [](char const *Name) {
 		auto const *window{ImGui::FindWindowByName(Name)};
 		return window != nullptr ? window->DockId : 0u;
 	};
@@ -523,7 +511,7 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 	m_viewclipmax = {workmax.x, workmax.y};
 }
 
-void editor_ui::render_capsule()
+void editor_ui::render_capsule() const
 {
 	if (false == place_island(island::capsule))
 		return;
@@ -698,6 +686,14 @@ unsigned int editor_ui::m_dockspace{0};
 namespace
 {
 
+// of the tab of a hidden window
+ImGuiCol autohide_tab_color(bool const Shown, bool const Hovered)
+{
+	if (Shown)
+		return ImGuiCol_TabSelected;
+	return Hovered ? ImGuiCol_TabHovered : ImGuiCol_Tab;
+}
+
 // imgui math operators aren't defined here, imgui.h is included before imgui_internal.h asks for them
 ImVec2 vec_add(ImVec2 const A, ImVec2 const B)
 {
@@ -788,6 +784,30 @@ void autohide_vertical_text(ImDrawList *List, ImVec2 const Position, ImU32 const
 	}
 }
 
+// the tab of a hidden window, at the position, which goes on past it. returns: whether the cursor is over it
+bool autohide_tab(ImGuiWindow const &Window, bool const Vertical, float const Thickness, bool const Shown, ImVec2 &Position)
+{
+	auto const &style{ImGui::GetStyle()};
+	auto const padding{style.FramePadding.x};
+	auto *list{ImGui::GetWindowDrawList()};
+	auto const *end{ImGui::FindRenderedTextEnd(Window.Name)};
+	auto const text{ImGui::CalcTextSize(Window.Name, end)};
+	ImVec2 const size{Vertical ? ImVec2(Thickness, text.x + padding * 2.0f) : ImVec2(text.x + padding * 2.0f, Thickness)};
+	ImGui::SetCursorScreenPos(Position);
+	ImGui::PushID(static_cast<int>(Window.ID));
+	ImGui::InvisibleButton("##tab", size);
+	ImGui::PopID();
+	auto const over{ImGui::IsItemHovered()};
+	auto const color{autohide_tab_color(Shown, over)};
+	list->AddRectFilled(Position, vec_add(Position, size), ImGui::GetColorU32(color), style.TabRounding);
+	if (Vertical)
+		autohide_vertical_text(list, vec_add(Position, ImVec2((Thickness - ImGui::GetFontSize()) * 0.5f, padding)), ImGui::GetColorU32(ImGuiCol_Text), Window.Name, end);
+	else
+		list->AddText(vec_add(Position, ImVec2(padding, style.FramePadding.y)), ImGui::GetColorU32(ImGuiCol_Text), Window.Name, end);
+	Position = vec_add(Position, Vertical ? ImVec2(0.0f, size.y + 4.0f) : ImVec2(size.x + 4.0f, 0.0f));
+	return over;
+}
+
 } // namespace
 
 std::size_t editor_ui::autohide_group_of(unsigned int const Window)
@@ -830,36 +850,37 @@ void editor_ui::autohide_node(ImGuiDockNode *Node)
 	ImGui::MarkIniSettingsDirty();
 }
 
-void editor_ui::autohide_pin(std::size_t const Group)
+// a new node for the windows of the group at its edge. returns: its id, 0 for none
+unsigned int editor_ui::autohide_dock(autohide_group const &Group, ImGuiDockNode const &Central)
+{
+	// the node went with its last window, and its id may have been given to another one since: another dock at that edge
+	// gets split, so that docks taken there one by one come back the way they were, or the room of the view does
+	std::vector<ImGuiDockNode *> leaves;
+	autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
+	ImGuiDockNode const *neighbour{nullptr};
+	for (auto const *leaf : leaves)
+		if (autohide_edge(leaf, &Central) == Group.edge)
+			neighbour = leaf;
+	ImGuiID rest{0};
+	if (neighbour != nullptr)
+	{
+		auto const vertical{autohide_vertical(Group.edge)};
+		auto const before{vertical ? ImGuiDir_Up : ImGuiDir_Left};
+		auto const after{vertical ? ImGuiDir_Down : ImGuiDir_Right};
+		auto const direction{Group.first ? before : after};
+		return ImGui::DockBuilderSplitNode(neighbour->ID, direction, std::clamp(Group.share, 0.15f, 0.85f), nullptr, &rest);
+	}
+	auto const room{std::max(autohide_vertical(Group.edge) ? Central.Size.x : Central.Size.y, 1.0f)};
+	return ImGui::DockBuilderSplitNode(Central.ID, static_cast<ImGuiDir>(Group.edge), std::clamp(Group.size / room, 0.1f, 0.45f), nullptr, &rest);
+}
+
+void editor_ui::autohide_pin(std::size_t const Group) const
 {
 	if (Group >= m_autohide.size())
 		return;
 	auto const &group{m_autohide[Group]};
 	auto const *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
-	ImGuiID target{0};
-	if (central != nullptr)
-	{
-		// the node went with its last window, and its id may have been given to another one since: another dock at that edge
-		// gets split, so that docks taken there one by one come back the way they were, or the room of the view does
-		std::vector<ImGuiDockNode *> leaves;
-		autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
-		ImGuiDockNode const *neighbour{nullptr};
-		for (auto *leaf : leaves)
-			if (autohide_edge(leaf, central) == group.edge)
-				neighbour = leaf;
-		ImGuiID rest{0};
-		if (neighbour != nullptr)
-		{
-			auto const vertical{autohide_vertical(group.edge)};
-			auto const direction{vertical ? (group.first ? ImGuiDir_Up : ImGuiDir_Down) : (group.first ? ImGuiDir_Left : ImGuiDir_Right)};
-			target = ImGui::DockBuilderSplitNode(neighbour->ID, direction, std::clamp(group.share, 0.15f, 0.85f), nullptr, &rest);
-		}
-		else
-		{
-			auto const room{std::max(autohide_vertical(group.edge) ? central->Size.x : central->Size.y, 1.0f)};
-			target = ImGui::DockBuilderSplitNode(central->ID, static_cast<ImGuiDir>(group.edge), std::clamp(group.size / room, 0.1f, 0.45f), nullptr, &rest);
-		}
-	}
+	auto const target{central != nullptr ? autohide_dock(group, *central) : 0u};
 	if (target == 0)
 		return;
 	for (auto const id : group.windows)
@@ -877,28 +898,25 @@ void editor_ui::autohide_show(unsigned int const Window, bool const Focus)
 	m_autohideleft = -1.0;
 }
 
-void editor_ui::autohide_begin()
+// all docks unpinned, or all pinned back when none is left, once it was asked for. returns: whether they are to be unpinned
+bool editor_ui::autohide_toggle_docks()
 {
-	auto const &g{*GImGui};
-	// all docks unpinned, or all pinned back when none is left. the unpinned ones are undocked at the start of the next frame
-	auto unpinall{false};
-	if (m_dockstoggle)
-	{
-		m_dockstoggle = false;
-		std::vector<ImGuiDockNode *> leaves;
-		autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
-		unpinall = false == leaves.empty();
-		if (false == unpinall)
-		{
-			for (std::size_t index = 0; index < m_autohide.size(); ++index)
-				m_autohidepin.push_back(index);
-			std::ranges::stable_sort(m_autohidepin, [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
-		}
-	}
-	for (auto const index : m_autohidepin)
-		autohide_pin(index);
-	m_autohidepin.clear();
-	// windows docked again, by the pin or by hand, are pinned
+	if (false == m_dockstoggle)
+		return false;
+	m_dockstoggle = false;
+	std::vector<ImGuiDockNode *> leaves;
+	autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
+	if (false == leaves.empty())
+		return true;
+	for (std::size_t index = 0; index < m_autohide.size(); ++index)
+		m_autohidepin.push_back(index);
+	std::ranges::stable_sort(m_autohidepin, [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
+	return false;
+}
+
+// windows docked again, by the pin or by hand, are pinned
+void editor_ui::autohide_drop_docked()
+{
 	auto changed{false};
 	for (auto &group : m_autohide)
 	{
@@ -912,35 +930,54 @@ void editor_ui::autohide_begin()
 	std::erase_if(m_autohide, [](autohide_group const &Group) { return Group.windows.empty(); });
 	if (changed)
 		ImGui::MarkIniSettingsDirty();
-	if (autohide_group_of(m_autohideshown) == static_cast<std::size_t>(-1))
-		m_autohideshown = 0;
+}
 
-	// the shown window goes back when the cursor has been away from it for a while, or at once on a click elsewhere;
-	// it stays while it's in use: a button held, a field being typed in, a popup open, a drag
-	if (auto *shown{m_autohideshown != 0 ? ImGui::FindWindowByID(m_autohideshown) : nullptr}; shown != nullptr && false == m_autohideappear)
-	{
-		auto const &io{ImGui::GetIO()};
-		auto area{shown->Rect()};
-		area.Expand(8.0f);
-		auto const over{area.Contains(io.MousePos) || m_autohidestrip};
-		auto const popup{ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)};
-		auto const typing{io.WantTextInput && g.ActiveIdWindow != nullptr && g.ActiveIdWindow->RootWindow == shown};
-		auto const busy{ImGui::IsAnyMouseDown() || g.MovingWindow != nullptr || popup || typing || ImGui::IsDragDropActive()};
-		if (false == over && false == popup && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)))
-			m_autohideshown = 0;
-		else if (over || busy)
-			m_autohideleft = -1.0;
-		else if (m_autohideleft < 0.0)
-			m_autohideleft = ImGui::GetTime();
-		else if (ImGui::GetTime() - m_autohideleft > 0.5)
-			m_autohideshown = 0;
-	}
-	// the rest stay hidden. the count goes down in Begin before it's checked, so it's set to 2 to hide the window in this frame
+// the shown window goes back when the cursor has been away from it for a while, or at once on a click elsewhere;
+// it stays while it's in use: a button held, a field being typed in, a popup open, a drag
+void editor_ui::autohide_put_away()
+{
+	auto const *shown{m_autohideshown != 0 ? ImGui::FindWindowByID(m_autohideshown) : nullptr};
+	if (shown == nullptr || m_autohideappear)
+		return;
+	auto const &g{*GImGui};
+	auto const &io{ImGui::GetIO()};
+	auto area{shown->Rect()};
+	area.Expand(8.0f);
+	auto const over{area.Contains(io.MousePos) || m_autohidestrip};
+	auto const popup{ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)};
+	auto const typing{io.WantTextInput && g.ActiveIdWindow != nullptr && g.ActiveIdWindow->RootWindow == shown};
+	auto const busy{ImGui::IsAnyMouseDown() || g.MovingWindow != nullptr || popup || typing || ImGui::IsDragDropActive()};
+	if (false == over && false == popup && (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)))
+		m_autohideshown = 0;
+	else if (over || busy)
+		m_autohideleft = -1.0;
+	else if (m_autohideleft < 0.0)
+		m_autohideleft = ImGui::GetTime();
+	else if (ImGui::GetTime() - m_autohideleft > 0.5)
+		m_autohideshown = 0;
+}
+
+// the rest stay hidden. the count goes down in Begin before it's checked, so it's set to 2 to hide the window in this frame
+void editor_ui::autohide_hide_rest() const
+{
 	for (auto const &group : m_autohide)
 		for (auto const id : group.windows)
-			if (id != m_autohideshown)
-				if (auto *window{ImGui::FindWindowByID(id)}; window != nullptr)
-					window->HiddenFramesCanSkipItems = static_cast<ImS8>(std::max<int>(window->HiddenFramesCanSkipItems, 2));
+			if (auto *window{id != m_autohideshown ? ImGui::FindWindowByID(id) : nullptr}; window != nullptr)
+				window->HiddenFramesCanSkipItems = static_cast<ImS8>(std::max<int>(window->HiddenFramesCanSkipItems, 2));
+}
+
+void editor_ui::autohide_begin()
+{
+	// the unpinned docks are undocked at the start of the next frame
+	auto const unpinall{autohide_toggle_docks()};
+	for (auto const index : m_autohidepin)
+		autohide_pin(index);
+	m_autohidepin.clear();
+	autohide_drop_docked();
+	if (autohide_group_of(m_autohideshown) == static_cast<std::size_t>(-1))
+		m_autohideshown = 0;
+	autohide_put_away();
+	autohide_hide_rest();
 	// after the check above, the windows are still docked until the next frame
 	if (unpinall)
 	{
@@ -983,79 +1020,70 @@ void editor_ui::autohide_place()
 	}
 }
 
+// the active windows hidden at the edge, in the order of their groups
+std::vector<ImGuiWindow *> editor_ui::autohide_windows(int const Edge)
+{
+	std::vector<ImGuiWindow *> windows;
+	for (auto const &group : m_autohide)
+	{
+		if (group.edge != Edge)
+			continue;
+		for (auto const id : group.windows)
+			if (auto *window{ImGui::FindWindowByID(id)}; window != nullptr && window->Active)
+				windows.push_back(window);
+	}
+	return windows;
+}
+
+// a click on the tab drawn last shows its window and gives it the focus, or puts it away; pointing at the tab for a while shows it
+// too
+void editor_ui::autohide_tab_input(unsigned int const Window, bool const Hovered)
+{
+	if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+	{
+		// shown by pointing at it, the click keeps it out and gives it the focus
+		if (m_autohideshown == Window && m_autohidefocus)
+			m_autohideshown = 0;
+		else
+			autohide_show(Window, true);
+		m_autohidehovered = Window;
+		m_autohidehovertime = std::numeric_limits<double>::max();
+	}
+	else if (Hovered && false == ImGui::IsAnyMouseDown())
+	{
+		if (m_autohidehovered != Window)
+		{
+			m_autohidehovered = Window;
+			m_autohidehovertime = ImGui::GetTime();
+		}
+		else if (m_autohideshown != Window && ImGui::GetTime() - m_autohidehovertime >= 0.25)
+			autohide_show(Window, false);
+	}
+}
+
 void editor_ui::autohide_strips()
 {
 	auto *viewport{ImGui::GetMainViewport()};
-	auto const &style{ImGui::GetStyle()};
 	auto const thickness{ImGui::GetFrameHeight()};
-	auto const padding{style.FramePadding.x};
 	auto hovered{false};
 	m_autohidestrip = false;
 	for (auto const edge : {ImGuiDir_Left, ImGuiDir_Right, ImGuiDir_Up, ImGuiDir_Down})
 	{
-		std::vector<ImGuiWindow *> windows;
-		for (auto const &group : m_autohide)
-		{
-			if (group.edge != edge)
-				continue;
-			for (auto const id : group.windows)
-				if (auto *window{ImGui::FindWindowByID(id)}; window != nullptr && window->Active)
-					windows.push_back(window);
-		}
+		auto const windows{autohide_windows(edge)};
 		if (windows.empty())
 			continue;
 		auto const vertical{autohide_vertical(edge)};
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-		auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))};
-		if (ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
+		if (auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))}; ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
 		{
-			auto *list{ImGui::GetWindowDrawList()};
 			auto position{vec_add(ImGui::GetCursorScreenPos(), vertical ? ImVec2(0.0f, 4.0f) : ImVec2(4.0f, 0.0f))};
-			for (auto *window : windows)
+			for (auto const *window : windows)
 			{
-				auto const *end{ImGui::FindRenderedTextEnd(window->Name)};
-				auto const text{ImGui::CalcTextSize(window->Name, end)};
-				ImVec2 const size{vertical ? ImVec2(thickness, text.x + padding * 2.0f) : ImVec2(text.x + padding * 2.0f, thickness)};
-				ImGui::SetCursorScreenPos(position);
-				ImGui::PushID(static_cast<int>(window->ID));
-				ImGui::InvisibleButton("##tab", size);
-				ImGui::PopID();
-				auto const over{ImGui::IsItemHovered()};
-				auto const id{window->ID};
-				auto const color{m_autohideshown == id ? ImGuiCol_TabSelected : over ? ImGuiCol_TabHovered : ImGuiCol_Tab};
-				list->AddRectFilled(position, vec_add(position, size), ImGui::GetColorU32(color), style.TabRounding);
-				if (vertical)
-					autohide_vertical_text(list, vec_add(position, ImVec2((thickness - ImGui::GetFontSize()) * 0.5f, padding)), ImGui::GetColorU32(ImGuiCol_Text), window->Name, end);
-				else
-					list->AddText(vec_add(position, ImVec2(padding, style.FramePadding.y)), ImGui::GetColorU32(ImGuiCol_Text), window->Name, end);
-				// a click shows the window and gives it the focus, or puts it away; pointing at the tab for a while shows it too
-				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-				{
-					// shown by pointing at it, the click keeps it out and gives it the focus
-					if (m_autohideshown == id && m_autohidefocus)
-						m_autohideshown = 0;
-					else
-						autohide_show(id, true);
-					m_autohidehovered = id;
-					m_autohidehovertime = std::numeric_limits<double>::max();
-				}
-				else if (over && false == ImGui::IsAnyMouseDown())
-				{
-					if (m_autohidehovered != id)
-					{
-						m_autohidehovered = id;
-						m_autohidehovertime = ImGui::GetTime();
-					}
-					else if (m_autohideshown != id && ImGui::GetTime() - m_autohidehovertime >= 0.25)
-						autohide_show(id, false);
-				}
-				if (over)
-				{
-					hovered = true;
-					m_autohidestrip = true;
-				}
-				position = vec_add(position, vertical ? ImVec2(0.0f, size.y + 4.0f) : ImVec2(size.x + 4.0f, 0.0f));
+				auto const over{autohide_tab(*window, vertical, thickness, m_autohideshown == window->ID, position)};
+				autohide_tab_input(window->ID, over);
+				hovered = hovered || over;
+				m_autohidestrip = m_autohidestrip || over;
 			}
 		}
 		ImGui::End();
@@ -1124,6 +1152,26 @@ void editor_ui::autohide_menu(ImGuiContext *Context, ImGuiDockNode *Node, ImGuiT
 		autohide_node(Node);
 }
 
+// a line of the settings of a group
+void editor_ui::autohide_read(autohide_group &Group, char const *Line)
+{
+	int edge{0};
+	unsigned int id{0};
+	// whole numbers only, the decimal point of the locale doesn't matter then
+	if (std::sscanf(Line, "Edge=%d", &edge) == 1)
+		Group.edge = std::clamp(edge, static_cast<int>(ImGuiDir_Left), static_cast<int>(ImGuiDir_Down));
+	else if (std::sscanf(Line, "Size=%d", &edge) == 1)
+		Group.size = static_cast<float>(edge);
+	else if (std::sscanf(Line, "First=%d", &edge) == 1)
+		Group.first = edge != 0;
+	else if (std::sscanf(Line, "Share=%d", &edge) == 1)
+		Group.share = static_cast<float>(edge) / 1000.0f;
+	else if (std::sscanf(Line, "Depth=%d", &edge) == 1)
+		Group.depth = edge;
+	else if (std::sscanf(Line, "Window=0x%X", &id) == 1)
+		Group.windows.push_back(id);
+}
+
 void editor_ui::register_settings()
 {
 	ImGuiSettingsHandler handler;
@@ -1134,24 +1182,7 @@ void editor_ui::register_settings()
 		m_autohide.emplace_back();
 		return &m_autohide.back();
 	};
-	handler.ReadLineFn = [](ImGuiContext *, ImGuiSettingsHandler *, void *Entry, char const *Line) {
-		auto &group{*static_cast<autohide_group *>(Entry)};
-		int edge{0};
-		unsigned int id{0};
-		// whole numbers only, the decimal point of the locale doesn't matter then
-		if (std::sscanf(Line, "Edge=%d", &edge) == 1)
-			group.edge = std::clamp(edge, static_cast<int>(ImGuiDir_Left), static_cast<int>(ImGuiDir_Down));
-		else if (std::sscanf(Line, "Size=%d", &edge) == 1)
-			group.size = static_cast<float>(edge);
-		else if (std::sscanf(Line, "First=%d", &edge) == 1)
-			group.first = edge != 0;
-		else if (std::sscanf(Line, "Share=%d", &edge) == 1)
-			group.share = edge / 1000.0f;
-		else if (std::sscanf(Line, "Depth=%d", &edge) == 1)
-			group.depth = edge;
-		else if (std::sscanf(Line, "Window=0x%X", &id) == 1)
-			group.windows.push_back(id);
-	};
+	handler.ReadLineFn = [](ImGuiContext *, ImGuiSettingsHandler *, void *Entry, char const *Line) { autohide_read(*static_cast<autohide_group *>(Entry), Line); };
 	handler.ApplyAllFn = [](ImGuiContext *, ImGuiSettingsHandler *) {
 		std::erase_if(m_autohide, [](autohide_group const &Group) { return Group.windows.empty(); });
 	};
@@ -1265,26 +1296,23 @@ void editor_ui::render_()
 	render_scene();
 	m_modelpanel.update(m_node, m_workspace == workspace::models);
 	// status bar: the outcome of the last operation, and the selected node
-	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags))
+	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags) && ImGui::BeginMenuBar())
 	{
-		if (ImGui::BeginMenuBar())
+		if (false == m_layerspanel.status.empty())
 		{
-			if (false == m_layerspanel.status.empty())
-			{
-				if (m_layerspanel.status_error)
-					ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_layerspanel.status.c_str());
-				else
-					ImGui::TextUnformatted(m_layerspanel.status.c_str());
-			}
-			if (m_node != nullptr)
-			{
-				auto const name{m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name()};
-				auto const label{std::string{STR_C("Selected:")} + " " + name};
-				ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(label.c_str()).x - ImGui::GetStyle().ItemSpacing.x * 2.0f));
-				ImGui::TextUnformatted(label.c_str());
-			}
-			ImGui::EndMenuBar();
+			if (m_layerspanel.status_error)
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_layerspanel.status.c_str());
+			else
+				ImGui::TextUnformatted(m_layerspanel.status.c_str());
 		}
+		if (m_node != nullptr)
+		{
+			auto const name{m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name()};
+			auto const label{std::string{STR_C("Selected:")} + " " + name};
+			ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(label.c_str()).x - ImGui::GetStyle().ItemSpacing.x * 2.0f));
+			ImGui::TextUnformatted(label.c_str());
+		}
+		ImGui::EndMenuBar();
 	}
 	ImGui::End();
 	// strips of the unpinned docks, inside the toolbar and the status bar; the pins over the tab bars drawn by now
@@ -1371,15 +1399,13 @@ void editor_ui::render_tool_options()
 		return;
 	}
 	// a change of the mode brings the window forward, in case it shares its dock with another one
-	auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)};
-	if (shown != m_toolmode)
+	if (auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)}; shown != m_toolmode)
 	{
 		m_toolmode = shown;
 		if (false == island)
 			ImGui::SetNextWindowFocus();
 	}
-	auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Tool options")) + "###tooloptions").c_str(), island ? nullptr : &m_tooloptionsopen, flags))
+	if (auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Tool options")) + "###tooloptions").c_str(), island ? nullptr : &m_tooloptionsopen, flags))
 	{
 		if (island)
 			island_shadow();
@@ -1434,11 +1460,8 @@ void editor_ui::render_tool_options()
 		auto const gizmoopen{gizmoshown && ImGui::CollapsingHeader(STR_C("Gizmo"))};
 		if (gizmoshown)
 			item_tooltip("The top view and the gizmo: whether it moves, turns or scales the selection, its axes and the snap");
-		if (gizmoopen)
-		{
-			if (m_gizmooptions)
-				m_gizmooptions();
-		}
+		if (gizmoopen && m_gizmooptions)
+			m_gizmooptions();
 		// the island is as high as its content, in the next frame
 		if (island)
 			m_toolheight = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y;
@@ -1448,22 +1471,7 @@ void editor_ui::render_tool_options()
 
 void editor_ui::island_heading(char const *Kind, char const *Name)
 {
-	// what the island holds, small and faint, over its name in the bold font
-	ImGui::TextDisabled("%s", Kind);
-	if (Name == nullptr || *Name == 0)
-	{
-		ImGui::Spacing();
-		return;
-	}
-	if (ui_layer::font_bold != nullptr)
-	{
-		ImGui::PushFont(ui_layer::font_bold);
-		ImGui::TextUnformatted(Name);
-		ImGui::PopFont();
-	}
-	else
-		ImGui::TextUnformatted(Name);
-	ImGui::Spacing();
+	ui_style::IslandHeading(Kind, Name, ui_layer::font_bold);
 }
 
 void editor_ui::render_inspector()
@@ -1473,8 +1481,7 @@ void editor_ui::render_inspector()
 		return;
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(420, 480), ImGuiCond_FirstUseEver);
-	auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Inspector")) + "###inspector").c_str(), island ? nullptr : &m_inspectoropen, flags))
+	if (auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Inspector")) + "###inspector").c_str(), island ? nullptr : &m_inspectoropen, flags))
 	{
 		if (island)
 		{
@@ -1510,11 +1517,8 @@ void editor_ui::render_inspector()
 		}
 		auto const arrayopen{ImGui::CollapsingHeader(STR_C("Array"))};
 		item_tooltip("Copies of the selected model set out in a row: their count or length, the distance and the turn between them");
-		if (arrayopen)
-		{
-			if (m_arrayoptions)
-				m_arrayoptions();
-		}
+		if (arrayopen && m_arrayoptions)
+			m_arrayoptions();
 		if (m_bendexpand)
 		{
 			ImGui::SetNextItemOpen(true);
@@ -1522,11 +1526,8 @@ void editor_ui::render_inspector()
 		}
 		auto const bendopen{ImGui::CollapsingHeader(STR_C("Bend along the track"))};
 		item_tooltip("Models bent along the curve of the selected track, such as platforms, fences or walls, and copied along it");
-		if (bendopen)
-		{
-			if (m_bendoptions)
-				m_bendoptions();
-		}
+		if (bendopen && m_bendoptions)
+			m_bendoptions();
 	}
 	ImGui::End();
 }
@@ -1582,8 +1583,7 @@ void editor_ui::render_scene()
 		place_island(island::drawer);
 	else
 		ImGui::SetNextWindowSize(ImVec2S(400, 420), ImGuiCond_FirstUseEver);
-	auto const flags{island ? island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Scene")) + "###scenetree").c_str(), island ? nullptr : &m_sceneopen, flags))
+	if (auto const flags{island ? island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Scene")) + "###scenetree").c_str(), island ? nullptr : &m_sceneopen, flags))
 	{
 		if (island)
 		{
@@ -1596,11 +1596,11 @@ void editor_ui::render_scene()
 			scene_rebuild();
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputTextWithHint("##scenefilter", STR_C("Filter: name or uuid"), m_scenefilter, IM_ARRAYSIZE(m_scenefilter));
+		ImGui::InputTextWithHint("##scenefilter", STR_C("Filter: name or uuid"), m_scenefilter.data(), m_scenefilter.size());
 		ImGui::TextDisabled(STR_C("%zu models"), m_sceneentries.size());
 		if (ImGui::BeginChild("##scenelist", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
 		{
-			std::string const filter{m_scenefilter};
+			std::string const filter{m_scenefilter.data()};
 			if (false == filter.empty())
 			{
 				// a flat list of what matches the filter
@@ -1629,8 +1629,7 @@ void editor_ui::render_scene()
 					while (layerend < m_sceneentries.size() && m_sceneentries[layerend].layer == layer)
 						++layerend;
 					auto const layername{scene::Layers.valid(layer) ? scene::Layers.layer(layer).name : std::string{STR_C("(no layer)")}};
-					auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)};
-					if (ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+					if (auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)}; ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
 					{
 						auto groupstart{layerstart};
 						while (groupstart < layerend)
@@ -1737,6 +1736,58 @@ void editor_ui::render_menu_contents()
 	}
 	if (m_menuoptions)
 		m_menuoptions();
+	render_window_buttons();
+}
+
+void editor_ui::render_window_buttons()
+{
+	auto const &style{ImGui::GetStyle()};
+	auto const side{ImGui::GetFrameHeight()};
+	ImVec2 const size{side * 1.5f, side};
+	auto const room{size.x * 3.0f + style.ItemSpacing.x * 2.0f};
+	// at the right end of the bar, the way the caption of a window has them
+	ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - room - style.WindowPadding.x));
+	auto *list{ImGui::GetWindowDrawList()};
+	auto const ink{ImGui::GetColorU32(ImGuiCol_Text)};
+	// 0: minimise, 1: the whole screen or back, 2: close
+	auto const button = [&](int const Which, char const *Id, char const *Tip) {
+		if (Which > 0)
+			ImGui::SameLine();
+		if (Which == 2)
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.15f, 0.15f, 1.0f));
+		auto const clicked{ImGui::Button(Id, size)};
+		if (Which == 2)
+			ImGui::PopStyleColor();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", Tip);
+		auto const min{ImGui::GetItemRectMin()};
+		auto const max{ImGui::GetItemRectMax()};
+		auto const mid{ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f)};
+		auto const r{side * 0.2f};
+		if (Which == 0)
+			list->AddLine(ImVec2(mid.x - r, mid.y + r * 0.6f), ImVec2(mid.x + r, mid.y + r * 0.6f), ink, 1.4f);
+		else if (Which == 1 && Application.window_fullscreen())
+		{
+			// back to the window: two squares one over the other
+			list->AddRect(ImVec2(mid.x - r, mid.y - r * 0.4f), ImVec2(mid.x + r * 0.4f, mid.y + r), ink, 0.0f, 0, 1.3f);
+			list->AddRect(ImVec2(mid.x - r * 0.4f, mid.y - r), ImVec2(mid.x + r, mid.y + r * 0.4f), ink, 0.0f, 0, 1.3f);
+		}
+		else if (Which == 1)
+			list->AddRect(ImVec2(mid.x - r, mid.y - r), ImVec2(mid.x + r, mid.y + r), ink, 0.0f, 0, 1.3f);
+		else
+		{
+			list->AddLine(ImVec2(mid.x - r, mid.y - r), ImVec2(mid.x + r, mid.y + r), ink, 1.4f);
+			list->AddLine(ImVec2(mid.x - r, mid.y + r), ImVec2(mid.x + r, mid.y - r), ink, 1.4f);
+		}
+		return clicked;
+	};
+	if (button(0, "##windowminimise", STR_C("Minimise the window")))
+		Application.minimize_window();
+	if (button(1, "##windowscreen", Application.window_fullscreen() ? STR_C("Back to the window") : STR_C("The whole screen")))
+		Application.toggle_window_fullscreen();
+	// the question about what isn't saved is the editor's own, asked by the mode; without changes the window closes at once
+	if (button(2, "##windowclose", STR_C("Close the simulator")))
+		Application.queue_quit(false);
 }
 
 // the windows of the editor, each an entry of the table; those of the docks only where the docks are
@@ -1889,6 +1940,15 @@ bool editor_ui::window_command_enabled(editor_commands::command const Id) const
 	}
 }
 
+void editor_ui::ShowModelOnly()
+{
+	m_layerspanel.is_open = false;
+	m_nodebankpanel.is_open = false;
+	m_sceneopen = false;
+	m_trayshown = false;
+	m_drawer = drawer::none;
+}
+
 int editor_ui::palette() const
 {
 	return EditorSettings.palette();
@@ -1906,7 +1966,7 @@ void editor_ui::set_file_actions(std::function<void()> Save, std::function<void(
 	m_layerspanel.save = std::move(Save);
 }
 
-void editor_ui::set_status(std::string const &Status, bool const Error)
+void editor_ui::set_status(std::string_view const Status, bool const Error)
 {
 	m_layerspanel.status = Status;
 	m_layerspanel.status_error = Error;
@@ -1924,9 +1984,8 @@ void editor_ui::set_notice(std::string const &Notice)
 {
 	if (Notice.empty() || ImGui::GetCurrentContext() == nullptr)
 		return;
-	auto &status{m_layerspanel.status};
 	// the status of the operation it follows, told a moment ago, stays above it
-	if (ImGui::GetTime() - m_statustime < 1.0 && false == status.empty())
+	if (auto &status{m_layerspanel.status}; ImGui::GetTime() - m_statustime < 1.0 && false == status.empty())
 		status += "\n" + Notice;
 	else
 	{

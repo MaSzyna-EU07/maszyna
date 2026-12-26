@@ -328,7 +328,7 @@ public:
 private:
 	// why the parser reads another file than the one read, empty where it reads the same: of a template, the file on the disk, which is
 	// its text, or where the file isn't there, the definition noted first for it; of another file its stored file, unless a template
-	// the packages name a definition of stands in for it. cParser::ReadStored() logs what the text way logs of the file it reads
+	// the packages name a definition of stands in for it. cParser::StoredThere() logs what the text way logs of the file it reads
 	std::string readByParser() const {
 		if (onDisk)
 			return {};
@@ -336,8 +336,7 @@ private:
 			return "the parser reads another definition of its template";
 		if (false == instance.has_value() && world_source_prefab::Noted(name.substr(Global.asCurrentSceneryPath.size())).has_value())
 			return "the parser reads the definition of a template in place of its stored file";
-		std::string bytes;
-		return cParser::ReadStored(name, bytes) ? std::string{} : std::string{"the parser can't read its file"};
+		return cParser::StoredThere(name) ? std::string{} : std::string{"the parser can't read its file"};
 	}
 
 	std::string directive;

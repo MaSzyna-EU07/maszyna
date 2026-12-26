@@ -121,40 +121,28 @@ opengl46_precipitation::update() {
         }
         // build the buffers
 		m_vertexbuffer.emplace();
-		m_vertexbuffer->allocate(gl::buffer::ARRAY_BUFFER, m_vertices.size() * sizeof( glm::vec3 ), GL_STATIC_DRAW);
-		m_vertexbuffer->upload(gl::buffer::ARRAY_BUFFER, m_vertices.data(), 0, m_vertices.size() * sizeof( glm::vec3 ));
+		m_vertexbuffer->allocate(gl::buffer::targets::ARRAY_BUFFER, m_vertices.size() * sizeof( glm::vec3 ), GL_STATIC_DRAW);
+		m_vertexbuffer->upload(gl::buffer::targets::ARRAY_BUFFER, m_vertices.data(), 0, m_vertices.size() * sizeof( glm::vec3 ));
 
 		m_vao->setup_attrib(*m_vertexbuffer, 0, 3, GL_FLOAT, sizeof(glm::vec3), 0);
 
 		m_uvbuffer.emplace();
-		m_uvbuffer->allocate(gl::buffer::ARRAY_BUFFER, m_uvs.size() * sizeof( glm::vec2 ), GL_STATIC_DRAW);
-		m_uvbuffer->upload(gl::buffer::ARRAY_BUFFER, m_uvs.data(), 0, m_uvs.size() * sizeof( glm::vec2 ));
+		m_uvbuffer->allocate(gl::buffer::targets::ARRAY_BUFFER, m_uvs.size() * sizeof( glm::vec2 ), GL_STATIC_DRAW);
+		m_uvbuffer->upload(gl::buffer::targets::ARRAY_BUFFER, m_uvs.data(), 0, m_uvs.size() * sizeof( glm::vec2 ));
 
 		m_vao->setup_attrib(*m_uvbuffer, 1, 2, GL_FLOAT, sizeof(glm::vec2), 0);
 
 		m_indexbuffer.emplace();
-		m_indexbuffer->allocate(gl::buffer::ELEMENT_ARRAY_BUFFER, m_indices.size() * sizeof( unsigned short ), GL_STATIC_DRAW);
-		m_indexbuffer->upload(gl::buffer::ELEMENT_ARRAY_BUFFER, m_indices.data(), 0, m_indices.size() * sizeof( unsigned short ));
+		m_indexbuffer->allocate(gl::buffer::targets::ELEMENT_ARRAY_BUFFER, m_indices.size() * sizeof( unsigned short ), GL_STATIC_DRAW);
+		m_indexbuffer->upload(gl::buffer::targets::ELEMENT_ARRAY_BUFFER, m_indices.data(), 0, m_indices.size() * sizeof( unsigned short ));
 		m_vao->setup_ebo(*m_indexbuffer);
 
 		gl::vao::unbind();
         // NOTE: vertex and index source data is superfluous past this point, but, eh
     }
 
-    // TODO: include weather type check in the entry conditions
-    if( m_overcast == Global.Overcast ) { return; }
-
-    m_overcast = Global.Overcast;
-
-    std::string const densitysuffix { (
-        m_overcast < 1.35 ?
-            "_light" :
-            "_medium" ) };
-    if( Global.Weather == "rain:" ) {
-        m_texture = GfxRenderer->Fetch_Texture( "fx/rain" + densitysuffix );
-    }
-    else if( Global.Weather == "snow:" ) {
-        m_texture = GfxRenderer->Fetch_Texture( "fx/snow" + densitysuffix );
+    if( auto const texture { m_choice.changed( Global.Overcast, Global.Weather ) }; texture.has_value() ) {
+        m_texture = GfxRenderer->Fetch_Texture( *texture );
     }
 }
 

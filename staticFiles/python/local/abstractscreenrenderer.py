@@ -27,6 +27,12 @@ def _cased_name(folder, name):
 		_cased_listings[folder] = listed
 	return listed[1].get(name.lower())
 
+def _part_on_disk(folder, part):
+	"""the part of a path in the folder as it's named on the disk; None when there's none"""
+	if part in ('.', '..') or os.path.exists(folder + part):
+		return part
+	return _cased_name(folder, part)
+
 def file_on_disk(path):
 	"""the file to open: as it's named on the disk, the path given when there's none (and on Windows, which finds it itself)"""
 	if not _case_sensitive or not isinstance(path, str) or os.path.exists(path):
@@ -36,16 +42,14 @@ def file_on_disk(path):
 	cased = '/' if text.startswith('/') else ''
 	for index, part in enumerate(parts):
 		last = index == len(parts) - 1
-		found = part
-		if part not in ('.', '..') and not os.path.exists(cased + part):
-			found = _cased_name(cased, part)
-			if found is None:
-				if not last:
-					return path
-				# a file not there yet goes into its folder as named on the disk: one written for the first time. The folder
-				# gets listed anew next time, the file being there by then
-				_cased_listings.pop(cased, None)
-				return cased + part
+		found = _part_on_disk(cased, part)
+		if found is None:
+			if not last:
+				return path
+			# a file not there yet goes into its folder as named on the disk: one written for the first time. The folder
+			# gets listed anew next time, the file being there by then
+			_cased_listings.pop(cased, None)
+			return cased + part
 		cased += found if last else found + '/'
 	return cased
 
@@ -148,14 +152,30 @@ class abstractscreenrenderer():
 		return self.format if self.format else "RGB"
 	
 	def render(self, state):
+		return self.image_bytes(self._drawn_image(state))
+
+	def render_image(self, state):
+		"""the image as it was drawn, for a simulator which reads the pixels from its memory and turns it itself; what render()
+		gives from a screen with a render() of its own"""
+		if type(self).render is not __class__.render:
+			return self.render(state)
+		return self._drawn_image(state)
+
+	def _drawn_image(self, state):
 		image = self._render(state)
+		# a colour which stands for transparent isn't in the pixels: the conversion makes them so
+		if image.mode == "RGB" and "transparency" in image.info:
+			image = image.convert("RGBA")
 		self.__dict__['width'] = image.size[0]
 		self.__dict__['height'] = image.size[1]
-		image = image.transpose(Image.FLIP_TOP_BOTTOM)
+		return image
+
+	def image_bytes(self, image):
+		"""the pixels of the image, from the bottom row up"""
 		image_format = self.get_format()
 		if image.mode != image_format:
 			image = image.convert(image_format)
-		return image.tobytes("raw", image_format)
+		return image.tobytes("raw", image_format, 0, -1)
 
 	def getCommands(self):
 		commands = self._getCommands()

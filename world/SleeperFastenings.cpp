@@ -65,8 +65,7 @@ fastened_rails::fastened_rails( TTrack const &Track ) {
 fastened_rails::kept_rails &fastened_rails::kept() {
 
     static kept_rails tracks;
-    static unsigned int stamp { 0 };
-    if( stamp != track_rails::memo_stamp() ) {
+    if( static unsigned int stamp { 0 }; stamp != track_rails::memo_stamp() ) {
         tracks.clear();
         stamp = track_rails::memo_stamp();
     }

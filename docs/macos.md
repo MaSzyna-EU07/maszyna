@@ -20,7 +20,7 @@ otherwise take the newest Python it finds):
 PYTHON="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_PREFIX_PATH="$(brew --prefix openal-soft);$(brew --prefix)" \
-  -DWITH_ZMQ=OFF -DWITH_OPENVR=OFF -DWITH_CRASHPAD=OFF -DUSE_LTO=OFF \
+  -DWITH_ZMQ=OFF -DWITH_OPENXR=OFF -DWITH_CRASHPAD=OFF -DUSE_LTO=OFF \
   -DPython3_EXECUTABLE="$PYTHON/bin/python3.14" \
   -DPython3_INCLUDE_DIR="$PYTHON/include/python3.14" \
   -DPython3_LIBRARY="$PYTHON/lib/libpython3.14.dylib"
@@ -152,8 +152,8 @@ chooses it in the starter: Settings → Controls → "MacBook layout" (StarterNG
 as `startercfg/eu07_input-keyboard-macbook.ini`; keep the two the same). The starter saves it as the profile's
 `eu07_input-keyboard.ini` with the other bindings, so it takes the place of bindings of one's own; "Restore defaults" brings
 the standard ones back. Without the preset nothing changes. What it moves (`tests/unit/test_keyboard_macbook.cpp` checks that no
-two commands share a key, and that it takes none of those the game handles itself, such as Shift+digit for the events of the
-scenery and Ctrl+digit for the cameras of the free fly mode):
+two commands share a key, and that it takes none of those the game handles itself, such as Ctrl+digit for the cameras of the
+free fly mode; Shift+digit is left to the events of the scenery):
 
 | Command | Keypad and others | MacBook |
 |---|---|---|
@@ -255,7 +255,8 @@ paths were run (one swapchain at the size expected); the full-screen one was not
 - A package downloaded from the internet isn't notarized, so Gatekeeper stops it until its quarantine is taken off:
   `xattr -dr com.apple.quarantine MaSzyna.app`. Signing with a Developer ID and notarizing needs an Apple Developer account.
 - What the Vulkan renderer doesn't have yet isn't there on macOS either, and there is no OpenGL to fall back to: the map panel,
-  Python screens and panels in their own windows, VR (the log lists them at start).
+  Python screens and panels in their own windows (the log lists them at start). VR has no backend on macOS:
+  no OpenXR runtime of a headset runs there.
 - MoltenVK has no ray queries, so the ray traced reflections are off.
 - The first start of a new `MaSzyna.app` takes about 13 s longer: Metal compiles its shaders for the new application once.
 - F1–F12: on a keyboard in Mac mode they are the media keys; the game gets them with Fn, or with "Use F1, F2, etc. keys as

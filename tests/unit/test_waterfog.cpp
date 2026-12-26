@@ -174,11 +174,11 @@ TEST_CASE("water fog: settled at once for the start, and gone with a reset") {
 	water_fog fog;
 	fog.settle(air(6.f, 1.f), water);
 	CHECK(fog.steam(kind::slow).strength == doctest::Approx(water_fog::steam_target(air(6.f, 1.f), 13.f)));
-	fog.time_scale = 5.f;
+	fog.set_time_scale(5.f);
 	fog.reset();
 	CHECK(fog.steam(kind::slow).strength == 0.f);
 	CHECK(fog.radiation().strength == 0.f);
-	CHECK(fog.time_scale == 5.f);
+	CHECK(fog.time_scale() == 5.f);
 }
 
 TEST_CASE("water ice: the last days of the normals give the water of the warm months its temperature") {

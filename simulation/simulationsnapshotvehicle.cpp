@@ -433,7 +433,7 @@ bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
 		// cells and queue carry what followed from it
 		for (auto const *axle : {&Axle0, &Axle1})
 		{
-			if (auto *track{axle->GetTrack()}; track != nullptr)
+			if (auto const *track{axle->GetTrack()}; track != nullptr)
 				track->AxleCounter(-1, this);
 		}
 		// nobody's in charge of it: its driver, if it had one, doesn't go on (apply_drivers())

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorSettings.hpp"
 
 #include "utilities/Globals.h"
 #include "rendering/renderer.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace
 {
@@ -89,11 +91,13 @@ double snapped_cant(double const Roll0, double const Roll)
 
 editor_mode::gizmo_operation editor_mode::track_gizmo_operation(TTrack const &Track, bool const Pointmode) const
 {
-	if (m_gizmo_op == gizmo_operation::translate || (Pointmode && false == editor_track::is_end(m_track_point.kind)))
+	using enum gizmo_operation;
+	if (m_gizmo_op == translate || (Pointmode && false == editor_track::is_end(m_track_point.kind)))
 		return m_gizmo_op;
-	if (m_gizmo_op == gizmo_operation::rotate)
-		return gizmo_operation::rotate;
-	return editor_track::stretch_end(Track, Pointmode ? m_track_point : editor_track::point_ref{}).has_value() ? gizmo_operation::scale : gizmo_operation::translate;
+	if (m_gizmo_op == rotate)
+		return rotate;
+	auto const point{Pointmode ? m_track_point : editor_track::point_ref{}};
+	return editor_track::stretch_end(Track, point).has_value() ? scale : translate;
 }
 
 glm::mat4 editor_mode::track_gizmo_frame(TTrack const &Track, bool const Pointmode, gizmo_operation const Operation) const
@@ -242,13 +246,21 @@ void editor_mode::track_gizmo_point(TTrack &Track, glm::dvec3 const &Position) c
 			editor_track::move_point(*track, point, moved);
 }
 
-void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const
+void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint const &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const
 {
 	auto const c{glm::dot(From, To)};
 	auto const s{From.x * To.z - From.z * To.x};
 	auto const turn = [&](glm::dvec3 const &Vector) { return glm::dvec3{Vector.x * c - Vector.z * s, Vector.y, Vector.z * c + Vector.x * s}; };
 	auto const tilt = [&](glm::dvec3 const &Vector) { return (Vector.x * To.x + Vector.z * To.z) * Grade; };
-	for (auto &[member, paths] : Link.cluster)
+	// none stays none: the path is straight there
+	auto const turned_control = [&turn, &tilt](glm::dvec3 const &Control) {
+		if (Control == glm::dvec3{})
+			return Control;
+		auto control{turn(Control)};
+		control.y += tilt(control);
+		return control;
+	};
+	for (auto const &[member, paths] : Link.cluster)
 	{
 		member->m_paths = paths;
 		for (auto &path : member->m_paths)
@@ -259,13 +271,7 @@ void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::d
 				path.points[index] = Point + moved + glm::dvec3{0.0, tilt(moved), 0.0};
 			}
 			for (auto const index : {segment_data::point::control1, segment_data::point::control2})
-			{
-				auto &control{path.points[index]};
-				if (control == glm::dvec3{})
-					continue;
-				control = turn(control);
-				control.y += tilt(control);
-			}
+				path.points[index] = turned_control(path.points[index]);
 		}
 	}
 }
@@ -285,7 +291,7 @@ void editor_mode::track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &
 	editor_track::conform_switch(*Link.track);
 }
 
-void editor_mode::track_gizmo_switches(TTrack &Track)
+void editor_mode::track_gizmo_switches(TTrack const &Track)
 {
 	for (auto &link : m_track_gizmo_drag.switches)
 	{
@@ -312,14 +318,14 @@ void editor_mode::track_gizmo_switches(TTrack &Track)
 	}
 }
 
-void editor_mode::track_gizmo_take_joints(TTrack &Track)
+void editor_mode::track_gizmo_take_joints(TTrack const &Track)
 {
 	m_track_joints = editor_track::joints(Track);
 	for (auto const &joint : m_track_joints)
 		add_once(m_track_drag, joint.other);
 }
 
-void editor_mode::track_gizmo_take_points(TTrack &Track)
+void editor_mode::track_gizmo_take_points(TTrack const &Track)
 {
 	for (auto const &connection : editor_track::connected_points(Track, editor_track::point_position(Track, m_track_point)))
 	{
@@ -350,8 +356,7 @@ void editor_mode::track_gizmo_take_partners(TTrack &Track)
 	{
 		auto const &[other, theirs]{partner};
 		bool const own{other == &Track};
-		bool const fixed{own ? m_track_point.path != 0 : other->eType != tt_Normal || false == editable(*other)};
-		if (fixed)
+		if (bool const fixed{own ? m_track_point.path != 0 : other->eType != tt_Normal || false == editable(*other)}; fixed)
 		{
 			track_gizmo_fix_end(own, end, other, theirs);
 			continue;
@@ -363,7 +368,7 @@ void editor_mode::track_gizmo_take_partners(TTrack &Track)
 	}
 }
 
-void editor_mode::track_gizmo_take_switch_joints(TTrack &Track, bool const Controlmode)
+void editor_mode::track_gizmo_take_switch_joints(TTrack const &Track, bool const Controlmode)
 {
 	auto const edited{editor_track::point_position(Track, editor_track::end_of(m_track_point))};
 	for (auto const &joint : editor_track::joints(Track))
@@ -375,14 +380,18 @@ void editor_mode::track_gizmo_take_switch_joints(TTrack &Track, bool const Contr
 	}
 }
 
-editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable)
+editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable)
 {
 	track_gizmo_drag::switch_joint link{Connection.first, Own, Connection.second, editor_track::point_position(Track, Own), editor_track::outward(Track, Own), editor_track::joint_roll(Track, Own)};
 	std::vector members{Connection.first};
-	for (std::size_t k = 0; k < members.size(); ++k)
+	std::size_t k{0};
+	while (k < members.size())
+	{
 		for (auto *next : editor_track::neighbours(*members[k]))
 			if (Movable(next) && std::ranges::find(members, next) == members.end())
 				members.push_back(next);
+		++k;
+	}
 	for (auto *member : members)
 	{
 		link.cluster.emplace_back(member, std::vector<segment_data>{});
@@ -400,14 +409,16 @@ void editor_mode::track_gizmo_take_switches(TTrack &Track)
 {
 	auto &drag{m_track_gizmo_drag};
 	auto const movable = [this, &Track](TTrack const *Other) { return Other != &Track && Other->eType == tt_Switch && Other->m_paths.size() == 2 && editable(*Other) && false == track_gizmo_clustered(Other); };
+	std::vector<editor_track::point_ref> ends;
 	for (int i = 0; i < static_cast<int>(Track.m_paths.size()); ++i)
-		for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
-		{
-			editor_track::point_ref const own{i, kind};
-			for (auto const &connection : editor_track::connected_points(Track, editor_track::point_position(Track, own)))
-				if (movable(connection.first))
-					drag.switches.push_back(track_gizmo_link(Track, own, connection, movable));
-		}
+	{
+		ends.push_back({i, editor_track::point_kind::start});
+		ends.push_back({i, editor_track::point_kind::end});
+	}
+	for (auto const &own : ends)
+		for (auto const &connection : editor_track::connected_points(Track, editor_track::point_position(Track, own)))
+			if (movable(connection.first))
+				drag.switches.push_back(track_gizmo_link(Track, own, connection, movable));
 }
 
 void editor_mode::track_gizmo_take_double(TTrack &Track)
@@ -724,7 +735,12 @@ void editor_mode::render_track_gizmo()
 	ImGuizmo::AllowAxisFlip(operation != gizmo_operation::scale);
 	if (m_point_drag.active)
 		ImGuizmo::Enable(false);
-	frame.manipulate(gizmo, m_track_gizmo, operation == gizmo_operation::translate ? m_gizmo_snap : 0.0f, &delta, operation == gizmo_operation::translate ? ImGuizmo::WORLD : ImGuizmo::LOCAL);
+	auto step{0.0f}; // the length is stepped in track_gizmo_scaled()
+	if (operation == gizmo_operation::translate)
+		step = m_gizmo_snap;
+	else if (operation == gizmo_operation::rotate)
+		step = EditorSettings.turn_step();
+	frame.manipulate(gizmo, m_track_gizmo, step, &delta, operation == gizmo_operation::translate ? ImGuizmo::WORLD : ImGuizmo::LOCAL);
 	ImGuizmo::Enable(true);
 	ImGuizmo::AllowAxisFlip(true);
 

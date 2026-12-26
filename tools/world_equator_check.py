@@ -96,6 +96,97 @@ def check_memory(path):
     return rows
 
 
+def go_round(track):
+    """How far the train turned round the centre, in radians, and the indices of the samples at which a lap ended and an edge of
+    the faces was passed, by the unwrapped longitude"""
+    longitude = math.atan2(track[0][3], track[0][2])
+    turned = 0.0
+    lap_ends = []
+    edges = []
+    previous = longitude
+    for index, (_, _, x, y, _, _) in enumerate(track[1:], start=1):
+        here = math.atan2(y, x)
+        step = math.remainder(here - previous, 2.0 * math.pi)
+        before = turned
+        turned += step
+        previous = here
+        if math.floor(abs(turned) / (2.0 * math.pi)) > math.floor(abs(before) / (2.0 * math.pi)):
+            lap_ends.append(index)
+        # an edge passed between the two samples: one of its longitudes, a whole number of turns apart, lies between them
+        low, high = sorted((longitude + before, longitude + turned))
+        edges += [index for edge in EDGES if math.floor((high - edge) / (2.0 * math.pi)) > math.floor((low - edge) / (2.0 * math.pi))]
+    return turned, lap_ends, edges
+
+
+def check_distances(track, lap_ends, radius):
+    """The distance of each lap against the length of the equator; what is wrong with them"""
+    failures = []
+    equator = 2.0 * math.pi * radius
+    start = 0
+    compared = 0
+    for end in lap_ends:
+        distance = sum(0.5 * (track[i][5] + track[i - 1][5]) / 3.6 * (track[i][0] - track[i - 1][0]) for i in range(start + 1, end + 1))
+        # the lap ended between the sample before the end and the end: the part of the last step past the start of the lap
+        print(f"lap ending at {track[end][0]:.0f} s: {distance / 1000.0:.3f} km by the speed, the equator {equator / 1000.0:.3f} km ({(distance - equator) / equator:+.2e})")
+        if start > 0:
+            compared += 1
+            if abs(distance - equator) / equator > 1e-3:
+                failures.append(f"the lap ending at {track[end][0]:.0f} s went {distance:.1f} m, the equator is {equator:.1f} m")
+        start = end
+    if compared == 0:
+        failures.append("no whole lap from start to end to compare with the equator")
+    return failures
+
+
+def check_heights(track, radius):
+    """The train on the equator, at the same distance from the centre; what is wrong with it"""
+    heights = [math.sqrt(x * x + y * y + z * z) - radius for _, _, x, y, z, _ in track]
+    north = max(abs(z) for _, _, _, _, z, _ in track)
+    # the black box keeps the positions as 32-bit floats: on a sphere of the size of the Earth their step is half a metre
+    step = 2.0 ** (math.floor(math.log2(radius)) - 23)
+    tolerance = max(0.1, 2.0 * step)
+    print(f"above the sphere {min(heights):.3f} .. {max(heights):.3f} m, off the equator at most {north:.3f} m (allowed {tolerance:.3f} m)")
+    if max(heights) - min(heights) > tolerance or north > tolerance:
+        return ["the train left the equator or the height it runs at"]
+    return []
+
+
+def check_edges(track, edges, laps):
+    """The speed at the edges of the faces against the speed elsewhere, and the edges passed; what is wrong with them"""
+    failures = []
+    jumps = [abs(track[i][5] - track[i - 1][5]) / max(track[i][0] - track[i - 1][0], 1e-6) for i in range(1, len(track))]
+    near = set()
+    for index in edges:
+        near.update(range(max(index - 3, 1), min(index + 4, len(track))))
+    at_edges = max((jumps[i - 1] for i in near), default=0.0)
+    elsewhere = sorted(jumps[i - 1] for i in range(1, len(track)) if i not in near)
+    typical = elsewhere[int(0.999 * (len(elsewhere) - 1))] if elsewhere else 0.0
+    print(f"the change of the speed at the edges of the faces at most {at_edges:.3f} km/h/s, elsewhere {typical:.3f} (99.9 %)")
+    if at_edges > max(2.0 * typical, 0.5):
+        failures.append("the speed jumps at an edge of a face")
+    if len(edges) < 4 * math.floor(laps):
+        failures.append(f"{len(edges)} edges of faces passed in {laps:.2f} laps")
+    return failures
+
+
+def check_growth(rows):
+    """The private memory over the laps; what is wrong with it"""
+    # the run after its first quarter: the scenery is loaded and the first lap is under way
+    later = [mb for seconds, mb in rows if seconds >= 0.25 * rows[-1][0]]
+    third = len(later) // 3
+    if third > 0:
+        # a leak shows as a rise from the first third of the rest to the last one; the samples between them swing by a few
+        # per cent as the allocator takes and gives back memory
+        first = sum(later[:third]) / third
+        last = sum(later[-third:]) / third
+        growth = (last - first) / first
+        print(f"private memory after the first quarter of the run {min(later):.0f} .. {max(later):.0f} MB, "
+              f"the last third against the first {growth:+.1%}")
+        if growth > 0.02:
+            return [f"the memory grew by {growth:.1%} over the laps"]
+    return []
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("blackbox", type=pathlib.Path)
@@ -117,89 +208,21 @@ def main():
         return 1
     failures = []
 
-    # the laps and where they end, by the unwrapped longitude
-    longitude = math.atan2(track[0][3], track[0][2])
-    turned = 0.0
-    lap_ends = []
-    edges = []
-    previous = longitude
-    for index, (time, _, x, y, _, _) in enumerate(track[1:], start=1):
-        here = math.atan2(y, x)
-        step = math.remainder(here - previous, 2.0 * math.pi)
-        before = turned
-        turned += step
-        previous = here
-        if math.floor(abs(turned) / (2.0 * math.pi)) > math.floor(abs(before) / (2.0 * math.pi)):
-            lap_ends.append(index)
-        # an edge passed between the two samples: one of its longitudes, a whole number of turns apart, lies between them
-        low, high = sorted((longitude + before, longitude + turned))
-        for edge in EDGES:
-            if math.floor((high - edge) / (2.0 * math.pi)) > math.floor((low - edge) / (2.0 * math.pi)):
-                edges.append(index)
+    turned, lap_ends, edges = go_round(track)
     laps = abs(turned) / (2.0 * math.pi)
     print(f"laps: {laps:.3f} in {track[-1][0] - track[0][0]:.0f} s of the simulation, {len(edges)} edges of faces passed")
     if laps < arguments.laps:
         failures.append(f"{laps:.3f} laps, fewer than {arguments.laps}")
-
-    # the distance of each lap against the length of the equator
-    equator = 2.0 * math.pi * arguments.radius
-    start = 0
-    compared = 0
-    for end in lap_ends:
-        distance = sum(0.5 * (track[i][5] + track[i - 1][5]) / 3.6 * (track[i][0] - track[i - 1][0]) for i in range(start + 1, end + 1))
-        # the lap ended between the sample before the end and the end: the part of the last step past the start of the lap
-        print(f"lap ending at {track[end][0]:.0f} s: {distance / 1000.0:.3f} km by the speed, the equator {equator / 1000.0:.3f} km ({(distance - equator) / equator:+.2e})")
-        if start > 0:
-            compared += 1
-            if abs(distance - equator) / equator > 1e-3:
-                failures.append(f"the lap ending at {track[end][0]:.0f} s went {distance:.1f} m, the equator is {equator:.1f} m")
-        start = end
-    if compared == 0:
-        failures.append("no whole lap from start to end to compare with the equator")
-
-    # the train on the equator, at the same distance from the centre
-    heights = [math.sqrt(x * x + y * y + z * z) - arguments.radius for _, _, x, y, z, _ in track]
-    north = max(abs(z) for _, _, _, _, z, _ in track)
-    # the black box keeps the positions as 32-bit floats: on a sphere of the size of the Earth their step is half a metre
-    step = 2.0 ** (math.floor(math.log2(arguments.radius)) - 23)
-    tolerance = max(0.1, 2.0 * step)
-    print(f"above the sphere {min(heights):.3f} .. {max(heights):.3f} m, off the equator at most {north:.3f} m (allowed {tolerance:.3f} m)")
-    if max(heights) - min(heights) > tolerance or north > tolerance:
-        failures.append("the train left the equator or the height it runs at")
-
-    # the speed at the edges of the faces against the speed elsewhere
-    jumps = [abs(track[i][5] - track[i - 1][5]) / max(track[i][0] - track[i - 1][0], 1e-6) for i in range(1, len(track))]
-    near = set()
-    for index in edges:
-        near.update(range(max(index - 3, 1), min(index + 4, len(track))))
-    at_edges = max((jumps[i - 1] for i in near), default=0.0)
-    elsewhere = sorted(jumps[i - 1] for i in range(1, len(track)) if i not in near)
-    typical = elsewhere[int(0.999 * (len(elsewhere) - 1))] if elsewhere else 0.0
-    print(f"the change of the speed at the edges of the faces at most {at_edges:.3f} km/h/s, elsewhere {typical:.3f} (99.9 %)")
-    if at_edges > max(2.0 * typical, 0.5):
-        failures.append("the speed jumps at an edge of a face")
-    if len(edges) < 4 * math.floor(laps):
-        failures.append(f"{len(edges)} edges of faces passed in {laps:.2f} laps")
+    failures += check_distances(track, lap_ends, arguments.radius)
+    failures += check_heights(track, arguments.radius)
+    failures += check_edges(track, edges, laps)
 
     if derailments:
         failures.append(f"{len(derailments)} derailments")
     print(f"derailments: {len(derailments)}")
 
     if arguments.memory is not None:
-        rows = check_memory(arguments.memory)
-        # the run after its first quarter: the scenery is loaded and the first lap is under way
-        later = [mb for seconds, mb in rows if seconds >= 0.25 * rows[-1][0]]
-        third = len(later) // 3
-        if third > 0:
-            # a leak shows as a rise from the first third of the rest to the last one; the samples between them swing by a few
-            # per cent as the allocator takes and gives back memory
-            first = sum(later[:third]) / third
-            last = sum(later[-third:]) / third
-            growth = (last - first) / first
-            print(f"private memory after the first quarter of the run {min(later):.0f} .. {max(later):.0f} MB, "
-                  f"the last third against the first {growth:+.1%}")
-            if growth > 0.02:
-                failures.append(f"the memory grew by {growth:.1%} over the laps")
+        failures += check_growth(check_memory(arguments.memory))
 
     for failure in failures:
         print(f"FAILED: {failure}")

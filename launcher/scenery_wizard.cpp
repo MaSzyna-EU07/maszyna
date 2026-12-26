@@ -139,7 +139,7 @@ void ui::scenerywizard_panel::pick(glm::dvec2 const &Point)
 	m_status.clear();
 	m_map.pick(Point);
 	auto const degrees{editor_geo::to_degrees(Point)};
-	std::snprintf(m_place, sizeof(m_place), "%.6f, %.6f", degrees.x, degrees.y);
+	*std::format_to_n(m_place.data(), m_place.size() - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
 	// picked on the map of the whole country: the map goes to the place, to see the range around it and to put the centre exactly
 	if (first)
 		show_range();
@@ -237,8 +237,8 @@ void ui::scenerywizard_panel::render_form()
 
 	ImGui::SeparatorText(STR_C("1. Name"));
 	ImGui::SetNextItemWidth(-1.f);
-	ImGui::InputTextWithHint("##name", STR_C("file name, e.g. my_line"), m_filename, sizeof(m_filename), ImGuiInputTextFlags_CharsNoBlank);
-	std::string name{m_filename};
+	ImGui::InputTextWithHint("##name", STR_C("file name, e.g. my_line"), m_filename.data(), m_filename.size(), ImGuiInputTextFlags_CharsNoBlank);
+	std::string name{m_filename.data()};
 	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const path{Global.asCurrentSceneryPath + name + ".scn"};
 	auto const named{valid_name(name)};
@@ -252,7 +252,7 @@ void ui::scenerywizard_panel::render_form()
 	else
 		ImGui::TextDisabled("%s", path.c_str());
 	ImGui::SetNextItemWidth(-1.f);
-	ImGui::InputTextWithHint("##title", STR_C("title, written in the file"), m_title, sizeof(m_title));
+	ImGui::InputTextWithHint("##title", STR_C("title, written in the file"), m_title.data(), m_title.size());
 
 	if (m_realistic)
 	{
@@ -284,10 +284,10 @@ void ui::scenerywizard_panel::render_place()
 	ImGui::SeparatorText(STR_C("2. Where the scenery lies"));
 	wrapped_disabled(STR("Click its centre on the map, or type the place and press Enter"));
 	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::InputTextWithHint("##place", STR_C("e.g. 52.2297, 21.0122"), m_place, sizeof(m_place), ImGuiInputTextFlags_EnterReturnsTrue))
+	if (ImGui::InputTextWithHint("##place", STR_C("e.g. 52.2297, 21.0122"), m_place.data(), m_place.size(), ImGuiInputTextFlags_EnterReturnsTrue))
 	{
 		glm::dvec2 typed;
-		if (editor_geo::parse_place(m_place, typed))
+		if (editor_geo::parse_place(m_place.data(), typed))
 			centre_on(typed);
 		else
 			m_status = STR("Not a place in Poland: two numbers, degrees or the X and Y of PUWG 1992");
@@ -369,7 +369,7 @@ void ui::scenerywizard_panel::render_town_list()
 		}
 	}
 	ImGui::EndListBox();
-	if (clicked)
+	if (clicked.has_value())
 		go_to_town(found[*clicked]);
 }
 
@@ -384,12 +384,75 @@ void ui::scenerywizard_panel::go_to_town(editor_places::place const &Place)
 	}
 	centre_on(*point);
 	auto const degrees{editor_geo::to_degrees(*point)};
-	auto const typed{std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y)};
+	auto const typed{std::format_to_n(m_place.data(), m_place.size() - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y)};
 	*typed.out = '\0';
 	// the name stays in the field, the list goes away until the next search
 	auto const named{std::format_to_n(m_town.data(), m_town.size() - 1, "{}", Place.name)};
 	*named.out = '\0';
 	m_town_listed = false;
+}
+
+// the sizes of the square around the centre
+void ui::scenerywizard_panel::render_square_sides()
+{
+	for (auto const side : sides)
+	{
+		if (side != sides.front())
+			ImGui::SameLine();
+		if (ImGui::RadioButton(format(STR_C("%d x %d km##side"), side, side).c_str(), m_side == side))
+		{
+			m_side = side;
+			if (m_map.picked())
+				show_range();
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip(STR_C("%d km from edge to edge, the centre of the scenery in its middle, %.1f km from each edge"), side, side * 0.5);
+	}
+}
+
+// the area drawn on the map: its corners, and the buttons which end the drawing
+void ui::scenerywizard_panel::render_drawing()
+{
+	if (m_drawing)
+	{
+		ImGui::Text(STR_C("%zu corners"), m_drawn.size());
+		ImGui::BeginDisabled(m_drawn.size() < 3);
+		if (ImGui::Button(STR_C("Done")))
+			stop_drawing(true);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(m_drawn.empty());
+		if (ImGui::Button(STR_C("Undo the corner")))
+			m_drawn.pop_back();
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Cancel")))
+			stop_drawing(false);
+		ImGui::TextDisabled("%s", STR_C("Enter: done, Backspace: undo the corner, Esc: cancel"));
+	}
+	else if (ImGui::Button(STR_C("Draw again")))
+		start_drawing();
+}
+
+// how large the range is, and what is wrong with it
+void ui::scenerywizard_panel::render_range_told() const
+{
+	auto const area{range()};
+	if (area.empty())
+		return;
+	auto const squareKilometres{geometry::polygon_area(area) / 1.0e6};
+	auto const tiles{geometry::squares_in(area, editor_orthophoto::tile_size).size()};
+	ImGui::TextDisabled(STR_C("About %.1f sq km, %zu photos of 256 x 256 m"), squareKilometres, tiles);
+	// while it's drawn the area isn't whole yet: what it holds is told once it's done
+	if (m_drawing)
+		return;
+	if (geometry::polygon_crosses_itself(area))
+		wrapped(error_colour, STR("The edges of the area cross each other: draw it again, clicking the corners in turn around it"));
+	if (m_map.picked() && false == geometry::point_in_polygon(area, m_map.point()))
+		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
+	if (squareKilometres > large_range)
+		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
+	wrapped_disabled(STR("It can be changed later in the editor: Map > Orthophoto settings... > Download area"));
 }
 
 void ui::scenerywizard_panel::render_range()
@@ -412,19 +475,7 @@ void ui::scenerywizard_panel::render_range()
 	if (m_shape == range_shape::square)
 	{
 		ImGui::Indent();
-		for (auto const side : sides)
-		{
-			if (side != sides.front())
-				ImGui::SameLine();
-			if (ImGui::RadioButton(format(STR_C("%d x %d km##side"), side, side).c_str(), m_side == side))
-			{
-				m_side = side;
-				if (m_map.picked())
-					show_range();
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip(STR_C("%d km from edge to edge, the centre of the scenery in its middle, %.1f km from each edge"), side, side * 0.5);
-		}
+		render_square_sides();
 		ImGui::Unindent();
 	}
 	if (ImGui::RadioButton(STR_C("My own area, drawn on the map"), m_shape == range_shape::drawn) && m_shape != range_shape::drawn)
@@ -439,50 +490,17 @@ void ui::scenerywizard_panel::render_range()
 	if (m_shape == range_shape::drawn)
 	{
 		ImGui::Indent();
-		if (m_drawing)
-		{
-			ImGui::Text(STR_C("%zu corners"), m_drawn.size());
-			ImGui::BeginDisabled(m_drawn.size() < 3);
-			if (ImGui::Button(STR_C("Done")))
-				stop_drawing(true);
-			ImGui::EndDisabled();
-			ImGui::SameLine();
-			ImGui::BeginDisabled(m_drawn.empty());
-			if (ImGui::Button(STR_C("Undo the corner")))
-				m_drawn.pop_back();
-			ImGui::EndDisabled();
-			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Cancel")))
-				stop_drawing(false);
-			ImGui::TextDisabled("%s", STR_C("Enter: done, Backspace: undo the corner, Esc: cancel"));
-		}
-		else if (ImGui::Button(STR_C("Draw again")))
-			start_drawing();
+		render_drawing();
 		ImGui::Unindent();
 	}
 	ImGui::EndDisabled();
 
-	auto const area{range()};
-	if (area.empty())
-		return;
-	auto const size{geometry::polygon_area(area) / 1.0e6};
-	auto const tiles{geometry::squares_in(area, editor_orthophoto::tile_size).size()};
-	ImGui::TextDisabled(STR_C("About %.1f sq km, %zu photos of 256 x 256 m"), size, tiles);
-	// while it's drawn the area isn't whole yet: what it holds is told once it's done
-	if (m_drawing)
-		return;
-	if (geometry::polygon_crosses_itself(area))
-		wrapped(error_colour, STR("The edges of the area cross each other: draw it again, clicking the corners in turn around it"));
-	if (m_map.picked() && false == geometry::point_in_polygon(area, m_map.point()))
-		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
-	if (size > large_range)
-		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
-	wrapped_disabled(STR("It can be changed later in the editor: Map > Orthophoto settings... > Download area"));
+	render_range_told();
 }
 
 bool ui::scenerywizard_panel::create_scenery()
 {
-	std::string name{m_filename};
+	std::string name{m_filename.data()};
 	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const file{name + ".scn"};
 	std::ofstream output(Global.asCurrentSceneryPath + file, std::ios::binary);
@@ -494,8 +512,7 @@ bool ui::scenerywizard_panel::create_scenery()
 	auto const now{std::time(nullptr)};
 	std::tm const local{local_tm(now)};
 	auto const date{std::format("{:04}-{:02}-{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday)};
-	char reference[96];
-	std::snprintf(reference, sizeof(reference), "//$g PUWG1992 %.3f %.3f", m_map.point().x / 1000.0, m_map.point().y / 1000.0);
+	auto reference{std::format("//$g PUWG1992 {:.3f} {:.3f}", m_map.point().x / 1000.0, m_map.point().y / 1000.0)};
 	auto const area{range()};
 	if (m_realistic)
 	{
@@ -507,16 +524,16 @@ bool ui::scenerywizard_panel::create_scenery()
 			output << "//$z " << line << "\r\n";
 	}
 	else
-		std::snprintf(reference, sizeof(reference), "fictional");
+		reference = "fictional";
 	if (m_title[0] != '\0')
-		output << "// " << m_title << "\r\n";
+		output << "// " << m_title.data() << "\r\n";
 	output << "// created in the editor " << date << "\r\n\r\n";
 	output << "atmo 0.423 0.702 1.0 25000 25000 0.70 0.80 0.9 0 endatmo\r\n";
 	output << "time 12:00 5:00 20:00 endtime\r\n\r\n";
 	output << "FirstInit\r\n";
 	output.close();
 	if (m_realistic)
-		WriteLog(format("Scenery wizard: created %s at %s, the range of the photos %zu points, %.1f km2", file.c_str(), reference, area.size(), geometry::polygon_area(area) / 1.0e6));
+		WriteLog(format("Scenery wizard: created %s at %s, the range of the photos %zu points, %.1f km2", file.c_str(), reference.c_str(), area.size(), geometry::polygon_area(area) / 1.0e6));
 	else
 		WriteLog("Scenery wizard: created " + file + ", fictional");
 

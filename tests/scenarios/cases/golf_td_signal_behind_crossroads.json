@@ -1,0 +1,20 @@
+{
+  "description": "A car on a road of its own on td.scn runs at 40 km/h away from crossroads, and an event of its road reads a signal at stop 60 m before them, 102 m behind the car. The signal is behind, so the car keeps its speed for the first 200 m; the road ends 258 m on. With the way across the crossroads (eu07/maszyna#588) added the wrong way round the signal counted as one ahead, and the car braked to 26 km/h at the start.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_signal_behind_crossroads.scn",
+  "vars": {
+    "car": "road\\golf none golf",
+    "signal": "-2860.0 60.0 0.0"
+  },
+  "duration": 40,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "keeps_moving",
+      "moving_speed": 30,
+      "min_speed": 33,
+      "until_distance": 200
+    }
+  ]
+}

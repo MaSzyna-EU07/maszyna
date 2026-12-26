@@ -441,6 +441,7 @@ bool TTrain::Update(double const Deltatime)
 	updateSecondUnitLamps(lowvoltagepower);
 	updateMasterControllers(lowvoltagepower);
 	updateBrakeControllers();
+	turnWiperReducers(Deltatime);
 	updateCabSwitches(lowvoltagepower);
 	updateHeatingAndInstrumentLights();
 	updateButtons();
@@ -638,7 +639,6 @@ void TTrain::returnMasterController(double const Deltatime)
 	if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() && (occupied->TrainType() == train_type::et40 || occupied->TrainType() == train_type::ep05 || occupied->HasCamshaft) && false == (m_mastercontrollerinuse || Global.ctrlState))
 	{
 		// dla ET40 i EU05 automatyczne cofanie nastawnika - i tak nie będzie to działać dobrze...
-		// TODO: use deltatime to stabilize speed
 		m_mastercontrollerreturndelay -= static_cast<float>(Deltatime);
 		if (m_mastercontrollerreturndelay < 0.f)
 		{
@@ -1080,7 +1080,7 @@ void TTrain::updateBasicLamps()
 // sets the lamps of the vigilance, the line breaker, the converter, the circuits and the controllers, with the low voltage on
 void TTrain::updateCircuitLamps(double const Deltatime)
 {
-	// McZapkie-141102: SHP i czuwak, TODO: sygnalizacja kabinowa
+	// McZapkie-141102: SHP i czuwak
 	if (occupied->SecuritySystem.is_vigilance_blinking())
 	{
 		if (fBlinkTimer > fCzuwakBlink)
@@ -1495,6 +1495,24 @@ void TTrain::updateWiperGauges()
 		wiperCutOffGauges[wiper].Update();
 		wiperDriveGauges[wiper].UpdateValue(static_cast<float>(wipers.Position(wiper)));
 		wiperDriveGauges[wiper].Update();
+	}
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperReducerGauges[wiper].UpdateValue(static_cast<float>(wipers.ReducerSetting(wiper)));
+		wiperReducerGauges[wiper].Update();
+	}
+}
+
+// the knobs of the reducers of the wipers held: from closed to fully open in three seconds
+void TTrain::turnWiperReducers(double const dt)
+{
+	auto &wipers{occupied->wipers};
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		if (wiperReducerChanges[wiper] != 0)
+		{
+			wipers.SetReducer(wiper, wipers.ReducerSetting(wiper) + wiperReducerChanges[wiper] * dt / 3.0);
+		}
 	}
 }
 
