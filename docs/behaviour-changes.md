@@ -1084,8 +1084,8 @@ existing data.
 ## Rendering
 
 - **The outlines of the clouds no longer jump, and some clouds change their shape faster** (#1353). The edges of all
-  clouds of a layer changed at once every 1.8 to 5.6 km against the wind. For that the slow change of the shapes goes
-  about 6 times faster for cumulonimbus, 5 for altostratus, 4 for nimbostratus, 3 for stratus and 2.4 for towering
+  clouds of a layer changed at once every few kilometres they moved over the camera: 1.8 to 5.6 km for altocumulus,
+  stratocumulus and cumulus, 10 km and more for the other thick clouds. For that the slow change of the shapes goes about 6 times faster for cumulonimbus, 5 for altostratus, 4 for nimbostratus, 3 for stratus and 2.4 for towering
   cumulus, still below 1 m/s, and the outlines are a little different. The amount of the clouds and where they gather
   stay as they were. Notices: everyone, on both renderers. Needs: nothing.
 - **OpenGL: the light points of signals and lamps keep their size at night** (#1353). From the first frame with stars
