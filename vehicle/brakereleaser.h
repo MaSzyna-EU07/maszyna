@@ -27,6 +27,8 @@ struct conditions {
 	// standing, the train charges its brakes before its first start (bBrakeChargeStart), with the brake handle where
 	// the pipe can be unlocked: a pipe below the lock is unlocked as the train stands, not only once it is to go
 	bool charging_standing{false};
+	// the brake handle in the running position, and holds_overcharged_electrodynamic() for the locomotive
+	bool overcharged_electrodynamic{false};
 };
 
 struct decision {
@@ -53,5 +55,8 @@ struct overcharge_conditions {
 // only the releaser lets it down. where the electrodynamic brake takes the braking over the cylinders are empty, and the
 // motors brake against the power asked for
 bool holds_overcharged(overcharge_conditions const &State);
+
+// the same with the electrodynamic brake alone
+bool holds_overcharged_electrodynamic(overcharge_conditions const &State);
 
 } // namespace brake_releaser

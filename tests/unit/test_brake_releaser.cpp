@@ -159,6 +159,25 @@ TEST_CASE("brake releaser: an overcharged vehicle held by its electrodynamic bra
 	}
 }
 
+// the releaser of the driven locomotive is worked by decide() alone: whatever else turned it on is undone in the same update
+TEST_CASE("brake releaser: the driver works the releaser at speed when the electrodynamic brake holds against the power") {
+	brake_releaser::conditions state;
+	state.acceleration_desired = 0.3;
+	state.pipe_pressure = 4.997;
+	state.cylinder_pressure = 0.004;
+	state.control_pressure = 5.2;
+	state.velocity = 150.0;
+	CHECK_FALSE(brake_releaser::decide(state).actuate);
+
+	state.overcharged_electrodynamic = true;
+	CHECK(brake_releaser::decide(state).actuate);
+	CHECK_FALSE(brake_releaser::decide(state).fill_pipe);
+
+	// a driver who wants to slow down keeps the brake
+	state.acceleration_desired = -0.2;
+	CHECK_FALSE(brake_releaser::decide(state).actuate);
+}
+
 TEST_CASE("brake releaser: an overcharged vehicle held by its brake cylinders is let go as before") {
 	brake_releaser::overcharge_conditions state{.cylinder_pressure = 0.4, .pipe_pressure = 5.0, .valve_pressure = 5.0, .control_pressure = 5.13};
 	CHECK(brake_releaser::holds_overcharged(state));

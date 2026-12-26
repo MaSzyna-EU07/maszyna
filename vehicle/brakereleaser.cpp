@@ -31,6 +31,10 @@ bool wanted_to_start(conditions const &State) {
 	    && State.velocity < 1.0) {
 		return true;
 	}
+	// the motors would go on braking against the power asked for, down to a walking pace
+	if (State.overcharged_electrodynamic) {
+		return true;
+	}
 	// keep engine brakes released during coupling/uncoupling
 	return State.pressing && State.cylinder_pressure > 0.1;
 }
@@ -70,9 +74,14 @@ bool holds_overcharged(overcharge_conditions const &State) {
 	if (State.cylinder_pressure >= 0.4 && excess > 0.12) { // UIC: a fixed 0.04
 		return true;
 	}
+	return holds_overcharged_electrodynamic(State);
+}
+
+bool holds_overcharged_electrodynamic(overcharge_conditions const &State) {
 	// the electrodynamic brake goes off only at 0.25 bar (InductionMotorDynamicBrakeFlag()), which the distributor holds with
 	// a little over 0.1 bar of excess
-	return State.electrodynamic_brake && State.electrodynamic_pressure > 0.25 && excess > 0.1;
+	return State.pipe_pressure - State.valve_pressure > -0.1 && State.electrodynamic_brake && State.electrodynamic_pressure > 0.25
+	    && State.control_pressure - State.pipe_pressure > 0.1;
 }
 
 } // namespace brake_releaser
