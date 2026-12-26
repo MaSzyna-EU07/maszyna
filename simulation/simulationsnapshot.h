@@ -45,7 +45,8 @@ namespace simulation::snapshot {
 // 2: what the events changed of the models, and what they showed or hid
 // 3: the weather changed since the start, the lights and the radio of the cab, the couplers broken
 // 4: the scenario with its trainsets
-inline constexpr int format_version{4};
+// 5: the places of the things without a name and of the tracks, the events used, the types of the vehicles
+inline constexpr int format_version{5};
 
 // writes a number so that reading it back gives the very same value
 std::string number_text(double Value);

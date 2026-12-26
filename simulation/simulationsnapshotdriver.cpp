@@ -151,7 +151,7 @@ struct TController::snapshot_members {
 		                  &Flags.late, &Flags.stopHere, &Flags.startHorn, &Flags.startHornNow, &Flags.startHornDone, &Flags.oerlikons,
 		                  &Flags.incSpeed, &Flags.trackEnd, &Flags.switchFound, &Flags.guardSignal, &Flags.visibility, &Flags.doorOpened,
 		                  &Flags.pushPull, &Flags.signalFound, &Flags.stopPointFound, &Flags.guardOpenDoor, &Flags.departureWarned,
-		                  &Flags.shuntHold};
+		                  &Flags.shuntHold, &Flags.shuntPastStop};
 	}
 
 	static converted take(TController const &Driver)

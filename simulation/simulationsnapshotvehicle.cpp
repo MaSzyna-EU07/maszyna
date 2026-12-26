@@ -391,6 +391,13 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	load_buffer_stop_hits(Entry, *physics);
 }
 
+std::string TDynamicObject::snapshot_type() const
+{
+	auto type{ToLower(asBaseDir + rTypeName)};
+	replace_slashes(type);
+	return type;
+}
+
 void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
 {
 	if (false == bEnabled)
@@ -399,6 +406,7 @@ void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
 		Entry.set("removed", true);
 		return;
 	}
+	Entry.set("type", snapshot_type());
 	// place
 	save_axle(Entry, 0, Axle0);
 	save_axle(Entry, 1, Axle1);
