@@ -77,18 +77,17 @@ gpu_particles::~gpu_particles()
 	destroy();
 }
 
-void gpu_particles::init(VkDevice const Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout const Passlayout, allocator &Memory, uploader &Uploads, deletion_queue &Deletions,
-                         frame_ring &Ring, VkDeviceSize const Alignment, std::uint32_t const Frames, host Host)
+void gpu_particles::init(compute_resources const &Resources, std::uint32_t const Frames, host Host)
 {
-	m_device = Device;
-	m_pipelines = &Pipelines;
-	m_shaders = &Shaders;
-	m_passlayout = Passlayout;
-	m_memory = &Memory;
-	m_uploads = &Uploads;
-	m_deletions = &Deletions;
-	m_ring = &Ring;
-	m_alignment = std::max<VkDeviceSize>(Alignment, 16);
+	m_device = Resources.device;
+	m_pipelines = &Resources.pipelines;
+	m_shaders = &Resources.shaders;
+	m_passlayout = Resources.passlayout;
+	m_memory = &Resources.memory;
+	m_uploads = &Resources.uploads;
+	m_deletions = &Resources.deletions;
+	m_ring = &Resources.ring;
+	m_alignment = std::max<VkDeviceSize>(Resources.alignment, 16);
 	m_frames = Frames;
 	m_host = std::move(Host);
 }

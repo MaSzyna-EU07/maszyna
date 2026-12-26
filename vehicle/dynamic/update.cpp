@@ -1286,7 +1286,7 @@ void TDynamicObject::RadioStop()
         if( false == Mechanik->AIControllFlag()
          && simulation::Train != nullptr
          && simulation::Train->Dynamic() == this ) {
-            ui::Transcripts.AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
+            ui::Transcripts().AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
         }
     }
 };

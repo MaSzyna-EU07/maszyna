@@ -150,22 +150,24 @@ TDynamicObject::show_hoses() {
 // po staremu ABu'oewmu: przewody powietrzne, ABu: decyzja czy rysowac tylko na podstawie 'render'
 void
 TDynamicObject::show_hoses_by_owner() {
+    using enum VehicleEnd;
+    using enum Coupling;
 
-    if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll( Coupling::brakeHose ) ) {
-        turn_hose_by_owner( btCPneumatic1, btCPneumatic1r, physics->Couplers[ VehicleEnd::front ].Render );
+    if( physics->Couplers[ front ].CouplingFlag.HasAll( brakeHose ) ) {
+        turn_hose_by_owner( btCPneumatic1, btCPneumatic1r, physics->Couplers[ front ].Render );
         btnOn = true;
     }
-    if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll( Coupling::brakeHose ) ) {
-        turn_hose_by_owner( btCPneumatic2, btCPneumatic2r, physics->Couplers[ VehicleEnd::rear ].Render );
+    if( physics->Couplers[ rear ].CouplingFlag.HasAll( brakeHose ) ) {
+        turn_hose_by_owner( btCPneumatic2, btCPneumatic2r, physics->Couplers[ rear ].Render );
         btnOn = true;
     }
     // zasilajace
-    if( physics->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll( Coupling::mainHose ) ) {
-        turn_hose_by_owner( btPneumatic1, btPneumatic1r, physics->Couplers[ VehicleEnd::front ].Render );
+    if( physics->Couplers[ front ].CouplingFlag.HasAll( mainHose ) ) {
+        turn_hose_by_owner( btPneumatic1, btPneumatic1r, physics->Couplers[ front ].Render );
         btnOn = true;
     }
-    if( physics->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll( Coupling::mainHose ) ) {
-        turn_hose_by_owner( btPneumatic2, btPneumatic2r, physics->Couplers[ VehicleEnd::rear ].Render );
+    if( physics->Couplers[ rear ].CouplingFlag.HasAll( mainHose ) ) {
+        turn_hose_by_owner( btPneumatic2, btPneumatic2r, physics->Couplers[ rear ].Render );
         btnOn = true;
     }
 }
@@ -357,7 +359,7 @@ TDynamicObject::show_parts( double const ObjSqrDist ) {
 void
 TDynamicObject::show_headlights() {
 
-    auto const setlamp { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight, bool const Off ) {
+    auto const setlamp { [this]( AirCoupler &Lamp, VehicleEnd const End, int const Headlight, bool const Off ) {
         if( TestFlag( physics->LitLights()[ End ], Headlight ) && !Off ) {
             turn_lamp( Lamp, DimHeadlights );
             btnOn = true;
@@ -376,7 +378,7 @@ TDynamicObject::show_headlights() {
     setlamp( m_headsignal22, VehicleEnd::rear, light::auxiliary_right, HeadlightsBoff );
 
     // logika dlugich: a high beam takes the place of the headlamp of its side, lit by the same light
-    auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight ) {
+    auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, int const Headlight ) {
         auto const isoff { End == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff };
         if( HighBeamLights && !isoff && TestFlag( physics->LitLights()[ End ], Headlight ) ) {
             Lamp.TurnOnDimmed( DimHeadlights );

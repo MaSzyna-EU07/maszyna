@@ -16,11 +16,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <cstdio>
@@ -86,12 +88,12 @@ class reader
 		m_offset += sizeof(Type_);
 		return true;
 	}
-	bool get(void *Out, std::size_t const Size)
+	bool fill(std::span<std::byte> const Out)
 	{
-		if (m_offset + Size > m_size)
+		if (m_offset + Out.size() > m_size)
 			return false;
-		std::memcpy(Out, m_data + m_offset, Size);
-		m_offset += Size;
+		std::memcpy(Out.data(), m_data + m_offset, Out.size());
+		m_offset += Out.size();
 		return true;
 	}
 	std::size_t left() const { return m_size - m_offset; }
@@ -141,7 +143,7 @@ bool decode_heights(std::vector<std::uint8_t> const &Data, std::size_t const Cou
 	{
 		if (input.left() != Count * sizeof(float))
 			return false;
-		return input.get(Out.data(), Count * sizeof(float));
+		return input.fill(std::as_writable_bytes(std::span{Out}));
 	}
 	if (encoding != 0)
 		return false;
@@ -868,7 +870,7 @@ SlopeBand slopeBandOf(modifier const &Modifier, double const Offset, SlopeProbe 
 } // namespace
 
 double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
-                      std::function<std::optional<SlopeProbe>(double)> const &Probe)
+                      function_ref<std::optional<SlopeProbe>(double)> const Probe)
 {
 	auto const soften{std::max(0.0, Modifier.natural.soften)};
 	double kept{0.0};
@@ -1184,7 +1186,7 @@ void readGrass(YAML::Node const &entry, std::vector<grass_def> &kinds)
 }
 
 // the entries of a sequence of the manifest, each read into the list; anything but a sequence is left out
-template <typename Item_> void readEntries(YAML::Node const &Node, std::vector<Item_> &Items, void (*Read)(YAML::Node const &, std::vector<Item_> &))
+template <typename Item_, typename Read_> void readEntries(YAML::Node const &Node, std::vector<Item_> &Items, Read_ const &Read)
 {
 	if (Node && Node.IsSequence())
 		for (auto const &entry : Node)
@@ -1356,7 +1358,7 @@ void writeGrass(YAML::Emitter &out, grass_def const &kind)
 }
 
 // a list of the manifest under its key, left out where it's empty
-template <typename Item_> void writeEntries(YAML::Emitter &out, char const *Key, std::vector<Item_> const &Items, void (*Write)(YAML::Emitter &, Item_ const &))
+template <typename Item_, typename Write_> void writeEntries(YAML::Emitter &out, char const *Key, std::vector<Item_> const &Items, Write_ const &Write)
 {
 	if (Items.empty())
 		return;
@@ -1379,7 +1381,7 @@ void writeInlinePatches(YAML::Emitter &out, std::vector<surface_patch> const &Pa
 	out << YAML::EndSeq;
 }
 
-bool failWith(std::string *Error, std::string const &Message)
+bool failWith(std::string *Error, std::string_view const Message)
 {
 	if (Error != nullptr)
 		*Error = Message;
@@ -1642,7 +1644,7 @@ template <typename Slice_> bool readHoles(std::ifstream &File, Slice_ const &Sli
 	auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1)};
 	Chunk.holes = samples;
 	Chunk.hole_mask.resize(count);
-	return samples != 0 && input.left() == count && input.get(Chunk.hole_mask.data(), count);
+	return samples != 0 && input.left() == count && input.fill(std::as_writable_bytes(std::span{Chunk.hole_mask}));
 }
 
 template <typename Slice_> bool readGrassDensity(std::ifstream &File, Slice_ const &Slice, chunk_data &Chunk)
@@ -1658,7 +1660,7 @@ template <typename Slice_> bool readGrassDensity(std::ifstream &File, Slice_ con
 	Chunk.grass = samples;
 	auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1) * Chunk.grass_count()};
 	Chunk.grass_density.resize(count);
-	return samples != 0 && input.left() == count && input.get(Chunk.grass_density.data(), count);
+	return samples != 0 && input.left() == count && input.fill(std::as_writable_bytes(std::span{Chunk.grass_density}));
 }
 
 // the slices of the chunk after its header read into it; returns: what is wrong with them, null when nothing is

@@ -973,7 +973,7 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 	for (auto const *path : m_paths) {
 		glm::dvec3 ep = path->get_nearest_point(pos);
 
-		float dist2 = static_cast<float>(glm::distance2(ep, pos));
+		auto const dist2 = static_cast<float>(glm::distance2(ep, pos));
 		if (dist2 < minDistance) {
 			point = ep;
 			minDistance = dist2;

@@ -77,8 +77,7 @@ run_result run(bs::definition const &Stop, bs::contact_input Input, double const
 			result.exit = step.residual;
 		}
 		// gone off the stop, the absorber of a hydraulic one following it out
-		auto const off{touched && false == step.touched && result.stop.absorber == 0.0};
-		if (past || off) {
+		if (auto const off{touched && false == step.touched && result.stop.absorber == 0.0}; past || off) {
 			break;
 		}
 		touched = touched || step.touched;

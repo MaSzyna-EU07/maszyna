@@ -451,10 +451,10 @@ glm::ivec2 vr_openxr::get_target_size()
 
 glm::mat3 vr_openxr::WindowView(float const Aspect)
 {
-    auto const &view{views[eye_left]};
+    auto const &view{views[static_cast<std::size_t>(eye_left)]};
     if (false == windowKnowsEye)
     {
-        window.Eye({std::tan(view.fov.angleLeft), std::tan(view.fov.angleDown), std::tan(view.fov.angleRight), std::tan(view.fov.angleUp)}, eyes[eye_left].hiddenTriangles);
+        window.Eye({std::tan(view.fov.angleLeft), std::tan(view.fov.angleDown), std::tan(view.fov.angleRight), std::tan(view.fov.angleUp)}, eyes[static_cast<std::size_t>(eye_left)].hiddenTriangles);
         // the headset may not have told yet how wide the eyes see
         windowKnowsEye = viewsLocated;
     }
@@ -466,7 +466,7 @@ glm::mat3 vr_openxr::WindowView(float const Aspect)
 
 viewport_proj_config vr_openxr::get_proj_config(eye_e const Eye)
 {
-    auto const &view{views[Eye]};
+    auto const &view{views[static_cast<std::size_t>(Eye)]};
     // the eye in the axes of the head
     auto const eye{glm::inverse(headPose) * matrixOf(view.pose)};
     auto const left{std::tan(view.fov.angleLeft)};
@@ -488,7 +488,7 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
     if (ask == nullptr)
         return nullptr;
     XrVisibilityMaskKHR mask{XR_TYPE_VISIBILITY_MASK_KHR};
-    if ((false == check(ask(session, stereo, Eye, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye")) || (mask.indexCountOutput == 0))
+    if ((false == check(ask(session, stereo, static_cast<std::uint32_t>(Eye), XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye")) || (mask.indexCountOutput == 0))
         return nullptr;
     std::vector<XrVector2f> points(mask.vertexCountOutput);
     std::vector<std::uint32_t> indices(mask.indexCountOutput);
@@ -496,16 +496,16 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
     mask.vertices = points.data();
     mask.indexCapacityInput = mask.indexCountOutput;
     mask.indices = indices.data();
-    if (false == check(ask(session, stereo, Eye, XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye"))
+    if (false == check(ask(session, stereo, static_cast<std::uint32_t>(Eye), XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR, &mask), "the hidden area of an eye"))
         return nullptr;
 
     // the points are on the plane a metre ahead of the eye, the renderers take them in the image: from 0 to 1, from the left and up
-    auto const &fov{views[Eye].fov};
+    auto const &fov{views[static_cast<std::size_t>(Eye)].fov};
     glm::vec2 const low{std::tan(fov.angleLeft), std::tan(fov.angleDown)};
     glm::vec2 const high{std::tan(fov.angleRight), std::tan(fov.angleUp)};
     gfx::vertex_array vertices;
     vertices.reserve(indices.size());
-    auto &triangles{eyes[Eye].hiddenTriangles};
+    auto &triangles{eyes[static_cast<std::size_t>(Eye)].hiddenTriangles};
     for (auto const index : indices)
     {
         auto const &place{triangles.emplace_back((glm::vec2{points[index].x, points[index].y} - low) / (high - low))};
@@ -520,7 +520,7 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
 
 TModel3d *vr_openxr::get_hiddenarea_mesh(eye_e const Eye)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     // made once the headset told how wide the eyes see
     if (visibilityMask && viewsLocated && (false == eye.hiddenAreaMade))
     {
@@ -979,7 +979,7 @@ bool vr_openxr::acquireImage(eye_state &Eye) const
 
 void vr_openxr::submit(eye_e const Eye, unsigned int const Framebuffer)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     if (false == acquireImage(eye))
         return;
     GLuint target{0};
@@ -992,7 +992,7 @@ void vr_openxr::submit(eye_e const Eye, unsigned int const Framebuffer)
 
 std::uint64_t vr_openxr::VulkanTarget(eye_e const Eye)
 {
-    auto &eye{eyes[Eye]};
+    auto &eye{eyes[static_cast<std::size_t>(Eye)]};
     return acquireImage(eye) ? eye.images[eye.image] : 0;
 }
 

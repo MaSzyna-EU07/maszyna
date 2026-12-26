@@ -23,11 +23,14 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/bytes.h"
 
 #include <cstddef>
+#include <glm/glm.hpp>
 #include <optional>
 #include <span>
 
 namespace vk14
 {
+
+class uploader;
 
 // what a template of a pushed set reads for each of its bindings: an image or a buffer, laid out alike
 union descriptor
@@ -63,6 +66,29 @@ std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint
 constexpr std::uint32_t COMPUTE_PUSH_SET = 1;
 // the push constants of the kernels at most, vulkan 1.4 guarantees them
 constexpr std::uint32_t COMPUTE_PUSH_CONSTANTS = 256;
+
+// a depth image the kernels read, in the read only layout, and its size in pixels
+struct depth_source
+{
+	VkImageView view{VK_NULL_HANDLE};
+	VkSampler sampler{VK_NULL_HANDLE};
+	glm::ivec2 size{0};
+};
+
+// what the parts of the renderer with kernels of their own are given at their start, all of it outliving them. Alignment: of the
+// uniform buffers of the device
+struct compute_resources
+{
+	VkDevice device;
+	pipeline_library &pipelines;
+	shader_library &shaders;
+	VkDescriptorSetLayout passlayout; // of the pass set of the scene
+	allocator &memory;
+	uploader &uploads;
+	deletion_queue &deletions;
+	frame_ring &ring;
+	VkDeviceSize alignment;
+};
 
 class compute_kernel
 {

@@ -28,17 +28,18 @@ public:
     void Add( std::string const &txt, bool background = false );
     // usuwanie niepotrzebnych (ok. 10 razy na sekundę)
     void Update();
-// members
-    std::deque<TTranscript> aLines;
+    std::deque<TTranscript> const &Lines() const { return aLines; }
 
 private:
 // methods
     void UpdateRefreshTime();
 // members
+    std::deque<TTranscript> aLines;
     double fRefreshTime { std::numeric_limits<double>::max() }; // wartość zaporowa
 
 };
 
-extern TTranscripts Transcripts;
+// the captions on the screen
+TTranscripts &Transcripts();
 
 } // namespace ui

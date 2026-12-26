@@ -424,7 +424,7 @@ void editor_map::request(glm::vec2 const &Size)
 			result.high = high;
 			editor_http::client client;
 			editor_foreign::area const area{low.x, low.y, high.x, high.y};
-			if (auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"}; false == editor_foreign::layer(client, kForeignLayer, area, width, result.pixels, cache, result.error, []() { return false; }, true))
+			if (auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"}; false == editor_foreign::layer(client, kForeignLayer, {area, width, result.pixels}, cache, result.error, []() { return false; }, true))
 			{
 				result.pixels.clear();
 				if (result.error.empty())

@@ -751,7 +751,7 @@ void editor_mode::treegenx_plant(std::optional<treegenx_read> *const Kept)
 
 bool editor_mode::treegenx_takes_click() const
 {
-	return m_treegenx_open && (m_treegenx.brush || m_treegenx_outlining);
+	return m_treegenx_open && (m_treegenx.brush.on || m_treegenx_outlining);
 }
 
 void editor_mode::treegenx_click(bool const Shift)
@@ -777,9 +777,9 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 {
 	treegenx_load();
 	auto const &settings{m_treegenx};
-	auto const radius{std::max(0.5, static_cast<double>(settings.brush_radius))};
+	auto const radius{std::max(0.5, static_cast<double>(settings.brush.radius))};
 	auto const area{std::numbers::pi * radius * radius};
-	auto const count{std::clamp(static_cast<int>(area * settings.brush_density / 100.0 + 0.5), 1, 400)};
+	auto const count{std::clamp(static_cast<int>(area * settings.brush.density / 100.0 + 0.5), 1, 400)};
 	++m_treegenx_dabs;
 	trees::random draw{static_cast<std::uint64_t>(seed_of(glm::dvec2{At.x, At.z}) ^ (m_treegenx_dabs * 0x9e3779b9U)), 0x64616273ULL};
 	// spread over the circle, no two nearer than 1.2 m
@@ -801,10 +801,10 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 	auto number{number_of(treegenx_next_name())};
 	for (auto const &spot : spots)
 	{
-		auto const height{draw.range(std::min(settings.brush_lowest, settings.brush_tallest), std::max(settings.brush_lowest, settings.brush_tallest) + 0.01f)};
-		auto species{settings.brush_species >= 0 && settings.brush_species < static_cast<int>(species_list.size()) ?
-		                 species_list[settings.brush_species] :
-		                 trees::choose_from(static_cast<trees::setting>(std::clamp(settings.brush_mix, 0, static_cast<int>(trees::settings_count) - 1)), m_treegenx_mixes, height, seed_of(spot))};
+		auto const height{draw.range(std::min(settings.brush.lowest, settings.brush.tallest), std::max(settings.brush.lowest, settings.brush.tallest) + 0.01f)};
+		auto species{settings.brush.species >= 0 && settings.brush.species < static_cast<int>(species_list.size()) ?
+		                 species_list[settings.brush.species] :
+		                 trees::choose_from(static_cast<trees::setting>(std::clamp(settings.brush.mix, 0, static_cast<int>(trees::settings_count) - 1)), m_treegenx_mixes, height, seed_of(spot))};
 		if (species.empty())
 			continue;
 		auto *model{treegenx_put(spot, height, species, trees::form::edge, std::format("{}{}", treegenx_prefix, number))};
@@ -867,7 +867,7 @@ void editor_mode::draw_treegenx_overlay(ImDrawList *Drawlist)
 			break;
 	}
 	// the circle of the brush on the ground
-	if (m_treegenx.brush && false == ImGui::GetIO().WantCaptureMouse)
+	if (m_treegenx.brush.on && false == ImGui::GetIO().WantCaptureMouse)
 	{
 		auto const centre{std::as_const(*this).cursor_ground()};
 		constexpr int sides{40};
@@ -876,7 +876,7 @@ void editor_mode::draw_treegenx_overlay(ImDrawList *Drawlist)
 		for (int side = 0; side <= sides; ++side)
 		{
 			auto const angle{2.0 * std::numbers::pi * side / sides};
-			glm::dvec2 const at{centre.x + m_treegenx.brush_radius * std::cos(angle), centre.z + m_treegenx.brush_radius * std::sin(angle)};
+			glm::dvec2 const at{centre.x + m_treegenx.brush.radius * std::cos(angle), centre.z + m_treegenx.brush.radius * std::sin(angle)};
 			ImVec2 point;
 			auto const visible{projection.project(ground_of(at), point)};
 			if (visible && have_first)
@@ -911,7 +911,7 @@ void editor_mode::render_treegenx_menu()
 		m_treegenx_status = format(STR_C("Taken away: %zu trees of TreeGenX; Ctrl+Z brings them back"), removed);
 	}
 	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Brush"), nullptr, &m_treegenx.brush) && m_treegenx.brush)
+	if (ImGui::MenuItem(STR_C("Brush"), nullptr, &m_treegenx.brush.on) && m_treegenx.brush.on)
 	{
 		m_treegenx_open = true;
 		m_treegenx_outlining = false;
@@ -945,7 +945,7 @@ void editor_mode::render_treegenx_area()
 	if (settings.scope != 2)
 		return;
 	if (ImGui::Checkbox(STR_C("Draw the outline##treegenx"), &m_treegenx_outlining) && m_treegenx_outlining)
-		settings.brush = false;
+		settings.brush.on = false;
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Clear##treegenxoutline")))
 		m_treegenx_outline.clear();
@@ -1071,33 +1071,33 @@ void editor_mode::render_treegenx_forest()
 void editor_mode::render_treegenx_brush()
 {
 	auto &settings{m_treegenx};
-	if (ImGui::Checkbox(STR_C("Plant with the brush##treegenx"), &settings.brush) && settings.brush)
+	if (ImGui::Checkbox(STR_C("Plant with the brush##treegenx"), &settings.brush.on) && settings.brush.on)
 		m_treegenx_outlining = false;
 	item_tooltip(STR_C("A click of LMB in the view plants trees in the circle, one step of the history: for what the data don't cover, the bushes and the "
 	                   "low trees"));
 	ImGui::SetNextItemWidth(120.0f);
-	ImGui::DragFloat(STR_C("Radius of the brush (m)##treegenx"), &settings.brush_radius, 0.2f, 0.5f, 100.0f, "%.1f");
+	ImGui::DragFloat(STR_C("Radius of the brush (m)##treegenx"), &settings.brush.radius, 0.2f, 0.5f, 100.0f, "%.1f");
 	ImGui::SetNextItemWidth(120.0f);
-	ImGui::DragFloat(STR_C("Trees in 100 m2##treegenx"), &settings.brush_density, 0.1f, 0.1f, 60.0f, "%.1f");
+	ImGui::DragFloat(STR_C("Trees in 100 m2##treegenx"), &settings.brush.density, 0.1f, 0.1f, 60.0f, "%.1f");
 	ImGui::SetNextItemWidth(120.0f);
-	ImGui::DragFloatRange2(STR_C("Height (m)##treegenx"), &settings.brush_lowest, &settings.brush_tallest, 0.1f, 0.5f, 45.0f, "%.1f", "%.1f");
+	ImGui::DragFloatRange2(STR_C("Height (m)##treegenx"), &settings.brush.lowest, &settings.brush.tallest, 0.1f, 0.5f, 45.0f, "%.1f", "%.1f");
 	auto const &ids{species_ids()};
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	auto const chosen{settings.brush_species >= 0 && settings.brush_species < static_cast<int>(ids.size()) ?
-	                      display_name(ids[settings.brush_species]) :
-	                      format(STR_C("The mix: %s"), STR_C(setting_title(static_cast<std::size_t>(std::clamp(settings.brush_mix, 0, static_cast<int>(trees::settings_count) - 1)))))};
+	auto const chosen{settings.brush.species >= 0 && settings.brush.species < static_cast<int>(ids.size()) ?
+	                      display_name(ids[settings.brush.species]) :
+	                      format(STR_C("The mix: %s"), STR_C(setting_title(static_cast<std::size_t>(std::clamp(settings.brush.mix, 0, static_cast<int>(trees::settings_count) - 1)))))};
 	if (ImGui::BeginCombo("##treegenxbrush", chosen.c_str()))
 	{
 		for (std::size_t index = 0; index < trees::settings_count; ++index)
-			if (ImGui::Selectable(format(STR_C("The mix: %s"), STR_C(setting_title(index))).c_str(), settings.brush_species < 0 && settings.brush_mix == static_cast<int>(index)))
+			if (ImGui::Selectable(format(STR_C("The mix: %s"), STR_C(setting_title(index))).c_str(), settings.brush.species < 0 && settings.brush.mix == static_cast<int>(index)))
 			{
-				settings.brush_species = -1;
-				settings.brush_mix = static_cast<int>(index);
+				settings.brush.species = -1;
+				settings.brush.mix = static_cast<int>(index);
 			}
 		ImGui::Separator();
 		for (std::size_t index = 0; index < ids.size(); ++index)
-			if (ImGui::Selectable(display_name(ids[index]).c_str(), settings.brush_species == static_cast<int>(index)))
-				settings.brush_species = static_cast<int>(index);
+			if (ImGui::Selectable(display_name(ids[index]).c_str(), settings.brush.species == static_cast<int>(index)))
+				settings.brush.species = static_cast<int>(index);
 		ImGui::EndCombo();
 	}
 }
@@ -1157,7 +1157,7 @@ void editor_mode::render_treegenx_window()
 	if (false == m_treegenx_open)
 	{
 		m_treegenx_outlining = false;
-		m_treegenx.brush = false;
+		m_treegenx.brush.on = false;
 		return;
 	}
 	treegenx_load();

@@ -1229,7 +1229,7 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
      && sound(Sound).playing.value() == 1 ) {
         auto const &buffer { audio::renderer.buffer( sound( Sound ).buffer ) };
         if( false == buffer.caption.empty() ) {
-            ui::Transcripts.Add( buffer.caption );
+            ui::Transcripts().Add( buffer.caption );
         }
     }
     if( sound( Sound ).playing.value() < 0 ) {

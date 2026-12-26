@@ -24,10 +24,12 @@ http://mozilla.org/MPL/2.0/.
 #include <SPIRV/GlslangToSpv.h>
 
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <span>
 #include <sstream>
 #include <thread>
 
@@ -116,7 +118,7 @@ std::vector<std::uint32_t> read_spirv(std::string const &Path)
 }
 
 // written beside and moved into place, so a program reading the cache at the same time doesn't get half of the file
-void write_file(std::string const &Path, void const *Data, std::size_t const Size)
+void write_file(std::string const &Path, std::span<std::byte const> const Data)
 {
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), error);
@@ -128,7 +130,7 @@ void write_file(std::string const &Path, void const *Data, std::size_t const Siz
 		{
 			return;
 		}
-		file.write(static_cast<char const *>(Data), static_cast<std::streamsize>(Size));
+		file.write(reinterpret_cast<char const *>(Data.data()), static_cast<std::streamsize>(Data.size()));
 		// closed before it's looked at: what's still in the buffer of the stream is written then, and may not fit on the disk
 		file.close();
 		if (file.fail())
@@ -150,19 +152,18 @@ std::string hex(std::uint64_t const Value)
 }
 
 // fnv-1a 64 over more data
-void hash_bytes(std::uint64_t &Hash, void const *Data, std::size_t const Size)
+void hash_bytes(std::uint64_t &Hash, std::span<std::byte const> const Data)
 {
-	auto const *bytes{static_cast<std::uint8_t const *>(Data)};
-	for (std::size_t i = 0; i < Size; ++i)
+	for (auto const byte : Data)
 	{
-		Hash ^= bytes[i];
+		Hash ^= std::to_integer<std::uint64_t>(byte);
 		Hash *= 1099511628211ULL;
 	}
 }
 
 template <typename Type_> void hash_value(std::uint64_t &Hash, Type_ const &Value)
 {
-	hash_bytes(Hash, &Value, sizeof(Value));
+	hash_bytes(Hash, std::as_bytes(std::span{&Value, 1}));
 }
 
 // a pipeline made under the guard against the driver crashing on it (pipeline_library::makeGuarded()): the call alone, nothing with
@@ -224,7 +225,7 @@ std::uint64_t guardedCode(pipeline_desc const &desc)
 	std::uint64_t hash{14695981039346656037ULL};
 	for (auto const &stage : desc.stages)
 	{
-		hash_bytes(hash, stage->spirv.data(), stage->spirv.size() * sizeof(std::uint32_t));
+		hash_bytes(hash, std::as_bytes(std::span{stage->spirv}));
 	}
 	hashState(hash, desc);
 	return hash;
@@ -350,8 +351,8 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 			throw gfx::shader_exception("cannot read shader: " + gfx::shader_source_dir(gfx::shader_api::vulkan14) + Name);
 		}
 		std::uint64_t hash{14695981039346656037ULL};
-		hash_bytes(hash, code->source.text.data(), code->source.text.size());
-		hash_bytes(hash, m_compilerversion.data(), m_compilerversion.size());
+		hash_bytes(hash, std::as_bytes(std::span{code->source.text}));
+		hash_bytes(hash, std::as_bytes(std::span{m_compilerversion}));
 		auto const cachepath{m_cachedir + Name + (code->source.variant.empty() ? "" : "." + code->source.variant) + "." + hex(hash) + ".spv"};
 		code->spirv = read_spirv(cachepath);
 		if (false == code->spirv.empty())
@@ -363,7 +364,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 			crashdump::ActivityScope const compiling{crashdump::Activity::shader, Name};
 			code->spirv = compile(code->source);
 			code->origin = "compiled";
-			write_file(cachepath, code->spirv.data(), code->spirv.size() * sizeof(std::uint32_t));
+			write_file(cachepath, std::as_bytes(std::span{code->spirv}));
 		}
 	}
 	// the text isn't needed any more
@@ -555,7 +556,7 @@ void pipeline_library::save() const
 	// the cache grew between the two calls (another thread made a pipeline): what fits is a cache of its own
 	if (auto const result{vkGetPipelineCacheData(device, m_cache, &size, data.data())}; (result == VK_SUCCESS) || (result == VK_INCOMPLETE))
 	{
-		write_file(m_cachepath, data.data(), size);
+		write_file(m_cachepath, std::as_bytes(std::span{data}.first(size)));
 	}
 }
 
@@ -875,7 +876,7 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 	{
 		// the program to the guard: the code and the constants, so a changed shader is tried again with a driver which crashed on it
 		std::uint64_t code{14695981039346656037ULL};
-		hash_bytes(code, Shader->spirv.data(), Shader->spirv.size() * sizeof(std::uint32_t));
+		hash_bytes(code, std::as_bytes(std::span{Shader->spirv}));
 		for (auto const value : Specialization)
 		{
 			hash_value(code, value);

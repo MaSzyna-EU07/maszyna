@@ -41,8 +41,7 @@ class windscreen_water : public gfx::windscreen_water
 	~windscreen_water() override;
 
 	// called once, before the pass sets are made: the storage made (the pass sets hold it from then on). false: no storage
-	bool init(VkDevice Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout, allocator &Memory, uploader &Uploads, deletion_queue &Deletions, frame_ring &Ring,
-	          VkDeviceSize Alignment, host Host);
+	bool init(compute_resources const &Resources, host Host);
 	// everything goes (the device is idle)
 	void destroy();
 	// the storage the pass sets hold

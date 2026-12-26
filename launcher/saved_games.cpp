@@ -233,8 +233,7 @@ void ui::savedgames_panel::draw_details()
 	// the buttons at the bottom
 	auto const bottom{ImGui::GetWindowHeight() - ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().WindowPadding.y};
 	ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), bottom));
-	auto const pressed{two_buttons(STR("Load"), STR("Delete"), game->scenery != saved_scenery::missing)};
-	if (pressed == 1)
+	if (auto const pressed{two_buttons(STR("Load"), STR("Delete"), game->scenery != saved_scenery::missing)}; pressed == 1)
 		load(*game);
 	else if (pressed == 2)
 		ImGui::OpenPopup(delete_window);

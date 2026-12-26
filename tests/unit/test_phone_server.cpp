@@ -242,7 +242,7 @@ TEST_CASE("phone crypto: what is sealed opens with its key alone")
 	CHECK(phone_crypto::Open(sealed, key) == std::string{"IC 11012"});
 	CHECK_FALSE(phone_crypto::Open(sealed, phone_crypto::Random(phone_crypto::keyBytes)).has_value());
 	auto changed{sealed};
-	changed.back() = static_cast<char>(changed.back() ^ 1);
+	changed.back() = changed.back() == 'x' ? 'y' : 'x';
 	CHECK_FALSE(phone_crypto::Open(changed, key).has_value());
 	// what nacl-fast.min.js of the page makes of the same text, key and nonce
 	CHECK(phone_crypto::Hex(phone_crypto::Seal("IC 11012", std::string(phone_crypto::keyBytes, '\x01'), 258)) == "020100000000000000000000000000000000000000000000610488c3a0af588d29e5b43687dcbd3ea750368f0d457b20");
@@ -281,7 +281,7 @@ namespace
 {
 
 // the secret of the stream, from the sealed event which brings it
-std::string seatOf(std::string const &received, std::string const &key)
+std::string seatOf(std::string_view const received, std::string const &key)
 {
 	std::string_view constexpr digits{"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"};
 	std::string_view constexpr head{"event: seat\ndata: "};

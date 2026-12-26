@@ -280,7 +280,7 @@ void driver_ui::render_()
 {
 	if (const std::string *rec_name = m_trainingcardpanel.is_recording(); rec_name && m_cameraviewpanel.set_state(true))
 	{
-		m_cameraviewpanel.rec_name = *rec_name;
+		m_cameraviewpanel.name_recording(*rec_name);
 		m_cameraviewpanel.is_open = true;
 	}
 	else if (!rec_name)

@@ -82,7 +82,7 @@ struct Split {
 
 Split split(Recorded const &recorded, world_logic_cache::earlier_cache const *earlier = nullptr, std::vector<std::size_t> const &cuts = {}) {
 	Split result{recorded.table, {}, {}};
-	result.error = world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, result.table, result.segments, {}, earlier, cuts);
+	result.error = world_logic_cache::split_tape({recorded.tape, recorded.files, recorded.includes}, result.table, result.segments, {}, earlier, cuts);
 	return result;
 }
 
@@ -270,10 +270,10 @@ TEST_CASE("logic cache read: the reason why the cache can't be taken, with the s
 TEST_CASE("logic cache split: nothing to split is an error") {
 	std::vector<world_logic_cache::segment> segments(2);
 	world_logic_cache::statement_table table;
-	CHECK(world_logic_cache::split_tape("x", {}, {}, table, segments) == "no statements");
+	CHECK(world_logic_cache::split_tape({"x", {}, {}}, table, segments) == "no statements");
 	CHECK(segments.empty());
 	table.statements.resize(1);
-	CHECK(world_logic_cache::split_tape("", {}, {}, table, segments) == "no statements");
+	CHECK(world_logic_cache::split_tape({"", {}, {}}, table, segments) == "no statements");
 }
 
 TEST_CASE("logic cache split: the runs, made and taken over, and the includes they hold whole") {
