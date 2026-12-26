@@ -12,10 +12,12 @@
 #include <iterator>
 #include <numbers>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "editor/editorBridgePlan.hpp"
 #include "editor/editorGeoLines.hpp"
 #include "editor/editorPowerData.hpp"
 #include "editor/editorRailData.hpp"
@@ -466,4 +468,120 @@ TEST_CASE("water from the map: a pond is dug from its shore down, no deeper than
 	CHECK(height == doctest::Approx(10.05));
 	CHECK(plan.Body().levels.empty());
 	CHECK(plan.Body().level == doctest::Approx(10.0));
+}
+
+TEST_CASE("bridge from the map: what goes over it is told from what runs under it")
+{
+	bridge_plan::Deck const deck{{{0.0, 10.0, 0.0}, {20.0, 10.0, 0.0}, {40.0, 12.0, 0.0}}, 4.0};
+	CHECK(deck.Length() == doctest::Approx(40.0));
+	CHECK(deck.At(30.0).y == doctest::Approx(11.0));
+	auto const spot{deck.Over({30.0, 3.0})};
+	REQUIRE(spot.has_value());
+	CHECK(spot->along == doctest::Approx(30.0));
+	CHECK(spot->beside == doctest::Approx(3.0));
+	CHECK(spot->top == doctest::Approx(11.0));
+	CHECK(deck.Over({30.0, -3.0})->beside == doctest::Approx(-3.0));
+	CHECK_FALSE(deck.Over({30.0, 5.0}).has_value());
+	CHECK(deck.Over({30.0, 5.0}, 2.0).has_value());
+	// beyond the ends
+	CHECK_FALSE(deck.Over({-0.1, 0.0}).has_value());
+	CHECK_FALSE(deck.Over({40.1, 0.0}).has_value());
+	CHECK(deck.Carrying({20.0, 9.5, 1.0}));
+	CHECK_FALSE(deck.Carrying({20.0, 5.0, 1.0})); // a road under it
+	CHECK_FALSE(deck.Carrying({1.0, 10.0, 0.0})); // on the earth of the end
+	bridge_plan::Decks const decks{{deck, {{{500.0, 0.0, 0.0}, {520.0, 0.0, 0.0}}, 2.0}}};
+	CHECK(decks.Carrying({20.0, 9.5, 1.0}));
+	CHECK_FALSE(decks.Carrying({300.0, 10.0, 0.0}));
+	CHECK(decks.Through({20.0, 0.0}));
+	CHECK(decks.Through({20.0, 11.0})); // beside it
+	CHECK_FALSE(decks.Through({1.0, 0.0}));
+	CHECK_FALSE(decks.Through({20.0, 13.0}));
+	CHECK(decks.Through({510.0, 0.0}));
+	CHECK(decks.InTheWay({20.0, 5.0, 1.0})); // a road under it
+	CHECK_FALSE(decks.InTheWay({20.0, 10.0, 1.0}));
+	CHECK_FALSE(decks.InTheWay({-3.0, 10.0, 0.0})); // the road coming on
+	// kept beside the model, from where it stands
+	std::stringstream file;
+	bridge_plan::Write(file, deck, {20.0, 10.0, 0.0});
+	auto const moved{bridge_plan::Read(file, {120.0, 10.0, 0.0})};
+	REQUIRE(moved.has_value());
+	CHECK(moved->half == doctest::Approx(4.0));
+	REQUIRE(moved->line.size() == 3);
+	CHECK(moved->line[2].x == doctest::Approx(140.0));
+	std::stringstream broken{"4.0\n1 2 3\n"};
+	CHECK_FALSE(bridge_plan::Read(broken, {0.0, 0.0, 0.0}).has_value());
+}
+
+TEST_CASE("bridge from the map: the ground led to a road is parted by it, the ground of what runs under it isn't")
+{
+	bridge_plan::Deck const deck{{{0.0, 10.0, 0.0}, {40.0, 10.0, 0.0}}, 4.0};
+	auto const none = [](std::string const &) { return false; };
+	heightmap::modifier road;
+	road.name = "nmt tor";
+	road.points = {{{-50.0, 0.0}, 10.0, 3.0}, {{50.0, 0.0}, 10.0, 5.0}};
+	auto const parts{bridge_plan::Parted(road, deck, none)};
+	REQUIRE(parts.has_value());
+	REQUIRE(parts->size() == 2);
+	CHECK(parts->front().name == "nmt tor");
+	CHECK(parts->front().open_end);
+	CHECK_FALSE(parts->front().open_start);
+	CHECK(parts->front().points.back().position.x == doctest::Approx(deck.Earth()).epsilon(0.2));
+	CHECK(parts->back().name == "nmt tor #1");
+	CHECK(parts->back().open_start);
+	CHECK_FALSE(parts->back().open_end);
+	CHECK(parts->back().points.front().position.x == doctest::Approx(40.0 - deck.Earth()).epsilon(0.02));
+	CHECK(parts->back().points.back().half_width == doctest::Approx(5.0));
+	// a name there is isn't given again
+	auto const other{bridge_plan::Parted(road, deck, [](std::string const &Name) { return Name == "nmt tor" || Name == "nmt tor #1"; })};
+	REQUIRE(other.has_value());
+	CHECK(other->back().name == "nmt tor #2");
+	// parted already: left as it is
+	CHECK_FALSE(bridge_plan::Parted(parts->front(), deck, none).has_value());
+	auto under{road};
+	for (auto &point : under.points)
+		point.formation = 4.0;
+	CHECK_FALSE(bridge_plan::Parted(under, deck, none).has_value());
+	auto whole{road};
+	whole.points = {{{10.0, 0.0}, 10.0, 3.0}, {{30.0, 0.0}, 10.0, 3.0}};
+	auto const gone{bridge_plan::Parted(whole, deck, none)};
+	REQUIRE(gone.has_value());
+	CHECK(gone->empty());
+}
+
+TEST_CASE("bridge from the map: the ground is taken from in the deck, the piers stand off what runs under it")
+{
+	bridge_plan::Site site;
+	site.deck = {{{0.0, 10.0, 0.0}, {60.0, 10.0, 0.0}}, 4.0};
+	site.ground = [](glm::dvec2 const &) { return 3.0; };
+	site.open = [](glm::dvec2 const &) { return true; };
+	auto const made{bridge_plan::Build(site)};
+	CHECK(made.piers == 2);
+	CHECK(made.thickness == doctest::Approx(20.0 / 18.0));
+	CHECK(made.mesh.triangles() > 0);
+	auto lowest{100.0};
+	auto highest{0.0};
+	for (auto const &part : made.mesh.parts())
+		for (auto const &point : part.points)
+		{
+			lowest = std::min(lowest, point.y);
+			highest = std::max(highest, point.y);
+			CHECK(std::isfinite(point.x + point.y + point.z));
+		}
+	CHECK(lowest == doctest::Approx(2.0));
+	CHECK(highest > 11.0);
+	// a road where a pier would stand moves it, one all along leaves the bridge without piers
+	site.open = [](glm::dvec2 const &Place) { return std::abs(Place.x - 20.0) > 2.0; };
+	CHECK(bridge_plan::Build(site).piers == 2);
+	site.open = [](glm::dvec2 const &) { return false; };
+	auto const bare{bridge_plan::Build(site)};
+	CHECK(bare.piers == 0);
+	CHECK(bare.thickness == doctest::Approx(1.3));
+
+	auto height{9.9f};
+	CHECK(bridge_plan::Clear(site.deck, 1.0, {30.0, 0.0}, height));
+	CHECK(height == doctest::Approx(8.5));
+	CHECK_FALSE(bridge_plan::Clear(site.deck, 1.0, {30.0, 0.0}, height));
+	height = 9.8f;
+	CHECK_FALSE(bridge_plan::Clear(site.deck, 1.0, {1.0, 0.0}, height)); // the earth by the abutment
+	CHECK_FALSE(bridge_plan::Clear(site.deck, 1.0, {30.0, 6.0}, height)); // beside the bridge
 }

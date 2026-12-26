@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -47,7 +48,8 @@ class track_points
 		points.emplace_back(X, Z, Half);
 		widest = std::max(widest, Half);
 	}
-	void gather(int const Category, double const Step)
+	// Skip: the points left out, none when it isn't given
+	void gather(int const Category, double const Step, std::function<bool(glm::dvec3 const &)> const &Skip = {})
 	{
 		for (auto const *track : simulation::Paths.sequence())
 		{
@@ -62,7 +64,8 @@ class track_points
 				for (int i = 0; i <= steps; ++i)
 				{
 					auto const p{curve.point(static_cast<double>(i) / steps)};
-					add(p.x, p.z, Category == 1 ? 0.0f : half);
+					if (false == static_cast<bool>(Skip) || false == Skip(p))
+						add(p.x, p.z, Category == 1 ? 0.0f : half);
 				}
 			}
 		}

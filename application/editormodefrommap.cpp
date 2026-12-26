@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
 #include "editor/editorGeoLines.hpp"
+#include "editor/editorGeometry.hpp"
 #include "editor/editorHttp.hpp"
 #include "editor/editorSettings.hpp"
 #include "environment/georeference.h"
@@ -48,6 +49,7 @@ double constexpr orchardMargin{1000.0}; // m round what's read the orchards are 
 double constexpr hectare{10000.0};
 double constexpr kilometre{1000.0};
 float constexpr leastStep{0.3f}; // m between the models of a row or a clump
+double constexpr bridgeMargin{1000.0}; // m round what's read the bridges are looked at in, the same
 double constexpr pondMargin{2000.0}; // m round what's read the ponds are looked at in, to be made whole
 float constexpr groundUnderWater{2.0f}; // m, the step of the ground made finer under the water
 float constexpr mostAtPoint{100.0f}; // models of a clump
@@ -73,19 +75,6 @@ ImU32 colourOf(std::string_view const RoadClass, bool const Paved)
 		return dirtColour;
 	auto const found{std::ranges::find_if(looks, [RoadClass](Look const &Candidate) { return RoadClass.starts_with(Candidate.begins); })};
 	return found == looks.end() ? IM_COL32(200, 200, 215, 255) : found->colour;
-}
-
-double fromLine(glm::dvec2 const &Point, std::vector<glm::dvec2> const &Line)
-{
-	auto nearest{std::numeric_limits<double>::max()};
-	for (std::size_t i = 1; i < Line.size(); ++i)
-	{
-		auto const along{Line[i] - Line[i - 1]};
-		auto const square{glm::dot(along, along)};
-		auto const t{square > 0.0 ? std::clamp(glm::dot(Point - Line[i - 1], along) / square, 0.0, 1.0) : 0.0};
-		nearest = std::min(nearest, glm::distance(Point, Line[i - 1] + along * t));
-	}
-	return nearest;
 }
 
 double lengthOf(std::vector<glm::dvec2> const &Line)
@@ -137,6 +126,18 @@ double widthOf(geo_data::Feature const &Stream)
 	if (width > 0.0)
 		return width;
 	return Stream.kind == "rzeka" ? 5.0 : 1.5;
+}
+
+// which of the kinds of the panel a bridge is: a bridge, a viaduct or a footbridge; none: a passage under the ground
+std::optional<std::size_t> kindOf(geo_data::Feature const &Bridge)
+{
+	if (Bridge.kind == "most")
+		return 0;
+	if (Bridge.kind == "wiadukt" || Bridge.kind == "estakada")
+		return 1;
+	if (Bridge.kind.starts_with("k"))
+		return 2;
+	return std::nullopt;
 }
 
 // m2, the outer ring less the holes
@@ -365,7 +366,7 @@ bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, 
 	};
 	return each("SKJZ_L", wide, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.roadways, std::move(Found)); }) &&
 	       each("SKTR_L", exact, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.tracks, std::move(Found)); }) && each("PTLZ_A", exact, green) && each("PTRK_A", exact, green) &&
-	       each("OIPR_L", exact, named) && each("OIPR_P", exact, named) && each("PTUT_A", round, orchards) && readWaters(County, exact, Out);
+	       each("OIPR_L", exact, named) && each("OIPR_P", exact, named) && each("PTUT_A", round, orchards) && readWaters(County, exact, Out) && readBridges(County, exact, Out);
 }
 
 bool MapImport::readWaters(std::string const &County, std::vector<geo_data::Box> const &Boxes, Reading &Out) const
@@ -406,6 +407,33 @@ bool MapImport::readWaters(std::string const &County, std::vector<geo_data::Box>
 	}
 	for (auto &streams : Out.streams)
 		std::erase_if(streams, [](geo_data::Feature const &Stream) { return geo_data::DetailOf(Stream, "polozenie").starts_with("pod "); });
+	return true;
+}
+
+bool MapImport::readBridges(std::string const &County, std::vector<geo_data::Box> const &Boxes, Reading &Out) const
+{
+	auto const path{geo_data::LayerPath(mapFolder(), County, "BUIN_L")};
+	std::error_code error;
+	if (false == std::filesystem::exists(path, error))
+		return true;
+	geo_data::Contents contents;
+	if (false == geo_data::ReadContents(path, contents, Out.error))
+		return false;
+	auto wide{Boxes.front()};
+	for (auto const &box : Boxes)
+	{
+		wide.low = glm::min(wide.low, box.low);
+		wide.high = glm::max(wide.high, box.high);
+	}
+	wide.low -= bridgeMargin;
+	wide.high += bridgeMargin;
+	Features found;
+	for (auto const &kind : contents.kinds | std::views::keys)
+		if (false == geo_data::Query(path, kind, wide, found, Out.error))
+			return false;
+	std::ranges::copy_if(found, std::back_inserter(Out.bridges), [&Boxes](geo_data::Feature const &Bridge) {
+		return kindOf(Bridge).has_value() && std::ranges::any_of(Boxes, [&Bridge](geo_data::Box const &Of) { return false == geo_data::Cut(Bridge, geo_data::Shape::line, Of).empty(); });
+	});
 	return true;
 }
 
@@ -486,6 +514,7 @@ void MapImport::finishReading()
 	m_tracks = std::move(made.tracks);
 	m_ponds = std::move(made.ponds);
 	m_streams = std::move(made.streams);
+	m_bridges = std::move(made.bridges);
 	takeRoads(made.roadways);
 	WriteLog(std::format("Editor: the map read: {} roads, {} kinds of greenery, {} tracks {}", m_roads.size(), m_greenery.size(), m_tracks.size(), m_error));
 }
@@ -564,7 +593,7 @@ void MapImport::drawLine(screen_projection const &Projection, std::vector<glm::d
 	double constexpr step{10.0}; // m, for the line to go with the ground
 	for (std::size_t i = 1; i < Points.size(); ++i)
 	{
-		if (fromLine({camera.x, camera.z}, {Points[i - 1], Points[i]}) > seen)
+		if (geometry::distance_to_line({camera.x, camera.z}, {Points[i - 1], Points[i]}) > seen)
 			continue;
 		auto const steps{std::clamp(static_cast<int>(std::ceil(glm::distance(Points[i - 1], Points[i]) / step)), 1, 50)};
 		auto before{place(Points[i - 1])};
@@ -623,6 +652,17 @@ void MapImport::drawWaters(screen_projection const &Projection) const
 	std::ranges::for_each(m_streams | std::views::join | std::views::filter([this](geo_data::Feature const &Stream) { return streamWanted(Stream); }), draw);
 }
 
+void MapImport::drawBridges(screen_projection const &Projection) const
+{
+	for (auto const &bridge : m_bridges | std::views::filter([this](geo_data::Feature const &Of) { return bridgeWanted(Of); }))
+	{
+		std::vector<glm::dvec2> points;
+		for (auto const &point : bridge.parts.front())
+			points.push_back(swapped(point, m_origin));
+		drawLine(Projection, points, IM_COL32(255, 120, 230, 255), 5.0f);
+	}
+}
+
 void MapImport::render_windows()
 {
 	if (false == m_shown || false == georeference::scenery_origin().has_value())
@@ -645,6 +685,7 @@ void MapImport::render_windows()
 	drawGreenery(projection);
 	drawWaters(projection);
 	drawRoads(projection);
+	drawBridges(projection);
 }
 
 std::size_t MapImport::roadAt(glm::dvec2 const &Plan) const
@@ -653,7 +694,7 @@ std::size_t MapImport::roadAt(glm::dvec2 const &Plan) const
 	auto nearest{std::numeric_limits<double>::max()};
 	auto found{m_roads.size()};
 	for (std::size_t i = 0; i < m_roads.size(); ++i)
-		if (auto const away{fromLine(Plan, m_roads[i].axis)}; away < nearest && away < std::max(reach, 0.5 * m_roads[i].about.width + 1.0))
+		if (auto const away{geometry::distance_to_line(Plan, m_roads[i].axis)}; away < nearest && away < std::max(reach, 0.5 * m_roads[i].about.width + 1.0))
 		{
 			nearest = away;
 			found = i;
@@ -701,6 +742,7 @@ void MapImport::Render()
 	renderRoads();
 	renderGreenery();
 	renderWaters();
+	renderBridges();
 	renderTracks();
 	ImGui::EndDisabled();
 	ImGui::EndDisabled();
@@ -1018,9 +1060,9 @@ void MapImport::renderWaters()
 	if (ImGui::Button(STR_C("Make the rivers and the streams")))
 		makeWaters(true);
 	ImGui::EndDisabled();
-	item_tooltip("The water goes down with the ground, in a bed dug along the axis. Under the tracks and the roads the ground is left, so the water goes under them. Make the ponds first, the streams are led into them");
-	ImGui::Checkbox(STR_C("Finer ground under the water (2 m)"), &m_finerGround);
-	item_tooltip("The chunks with a coarser grid get one of 2 m where there's water. Without it a stream on a 5 m grid gets a bed 8 m wide and ragged banks");
+	item_tooltip("The water goes down with the ground, in a bed dug along the axis. Under the tracks and the roads the ground is left, so the water goes under them; under the bridges made here the bed goes on. Make the ponds first, the streams are led into them");
+	ImGui::Checkbox(STR_C("Finer ground under the water and the bridges (2 m)"), &m_finerGround);
+	item_tooltip("The chunks with a coarser grid get one of 2 m where there's water or a bridge. Without it a stream on a 5 m grid gets a bed 8 m wide and ragged banks");
 	ImGui::TextDisabled("%s", STR_C("It's kept in the terrain, which other sceneries may use too"));
 }
 
@@ -1042,6 +1084,7 @@ void MapImport::makeWaters(bool const Streams)
 		if (false == order.shapes.empty())
 			m_watering.push_back(std::move(order));
 	}
+	m_watersAll = m_watering.size();
 }
 
 void MapImport::makeNextWater()
@@ -1051,6 +1094,86 @@ void MapImport::makeNextWater()
 	if (false == m_watering.empty())
 		return;
 	m_status = m_watered == 0 ? STR("No water made: it's there already, or the terrain has no ground there") : format(STR_C("Waters made: %zu. They're listed in Terrain, Water"), m_watered);
+	WriteLog("Editor: from the map - " + m_status);
+}
+
+// ---- the bridges
+
+bool MapImport::bridgeWanted(geo_data::Feature const &Bridge) const
+{
+	auto const kind{kindOf(Bridge)};
+	return kind.has_value() && m_bridgeKinds[*kind];
+}
+
+void MapImport::renderBridges()
+{
+	if (false == ImGui::CollapsingHeader(STR_C("Bridges##frommap"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+	if (m_bridges.empty())
+	{
+		if (m_ready)
+			ImGui::TextDisabled("%s", STR_C("None in the area"));
+		return;
+	}
+	std::array const names{STR_C("Bridges"), STR_C("Viaducts"), STR_C("Footbridges")};
+	for (std::size_t kind = 0; kind < names.size(); ++kind)
+	{
+		auto const count{std::ranges::count_if(m_bridges, [kind](geo_data::Feature const &Of) { return kindOf(Of) == kind; })};
+		ImGui::BeginDisabled(count == 0);
+		ImGui::Checkbox(std::format("{}: {}###bridges{}", names[kind], count, kind).c_str(), &m_bridgeKinds[kind]);
+		ImGui::EndDisabled();
+	}
+	if (ImGui::TreeNode(STR_C("Textures##bridges")))
+	{
+		m_editor.bridgeTextures();
+		ImGui::TreePop();
+	}
+	ImGui::BeginDisabled(std::ranges::none_of(m_bridges, [this](geo_data::Feature const &Of) { return bridgeWanted(Of); }));
+	if (ImGui::Button(STR_C("Put up the bridges")))
+		putBridges();
+	ImGui::EndDisabled();
+	item_tooltip("A deck with railings on abutments and piers, as long and as wide as the map gives it, under the road or the tracks laid there, moved onto them where they run a few metres off. Lay first what goes over a bridge: with nothing there the deck lies level with the ground of its ends. Put up a bridge of the tracks before the roads under it, which are laid on the ground as it is. "
+	             "The embankment is taken from under it. One Ctrl+Z takes all of them back");
+}
+
+// what the map has going over the bridge, along it from one end to the other, and what under it
+void MapImport::waysBy(Bridge &Of) const
+{
+	double constexpr along{3.0}; // m
+	auto const add = [&Of](std::vector<glm::dvec2> const &Line, double const Width, Bridge::Carries const What) {
+		if (geometry::distance_to_line(Of.line.front(), Line) <= along && geometry::distance_to_line(Of.line.back(), Line) <= along)
+			Of.carries = Of.carries == Bridge::Carries::unknown || Of.carries == What ? What : Bridge::Carries::unknown;
+		else if (std::ranges::any_of(Of.line, [&Line, &Of](glm::dvec2 const &Point) { return geometry::distance_to_line(Point, Line) <= lengthOf(Of.line) + Of.width; }))
+			Of.under.push_back({Line, Width});
+	};
+	for (auto const &road : m_roads)
+		if (false == road.about.raised || geometry::distance_to_line(Of.line.front(), road.axis) <= along)
+			add(road.axis, road.about.width, Bridge::Carries::road);
+	double constexpr trackWidth{4.0}; // m
+	for (auto const &track : m_tracks)
+	{
+		std::vector<glm::dvec2> line;
+		for (auto const &point : track.parts.front())
+			line.push_back(swapped(point, m_origin));
+		add(line, trackWidth, Bridge::Carries::tracks);
+	}
+}
+
+void MapImport::putBridges()
+{
+	Bridges order{.grid = m_finerGround ? groundUnderWater : 0.0f, .waterDepth = m_streamDepth};
+	for (auto const &feature : m_bridges)
+	{
+		if (false == bridgeWanted(feature))
+			continue;
+		Bridge bridge{.width = std::max(1.0, widthOf(feature)), .footbridge = kindOf(feature) == std::size_t{2}};
+		for (auto const &point : feature.parts.front())
+			bridge.line.push_back(swapped(point, m_origin));
+		waysBy(bridge);
+		order.bridges.push_back(std::move(bridge));
+	}
+	auto const [made, there, left]{m_editor.makeBridges(order)};
+	m_status = format(STR_C("Bridges put up: %zu. There already: %zu, left out as too short or with no ground: %zu"), made, there, left);
 	WriteLog("Editor: from the map - " + m_status);
 }
 
@@ -1084,14 +1207,26 @@ void MapImport::renderRemarks()
 {
 	if (working())
 	{
-		auto const all{m_laying.has_value() ? m_laying->all : m_planting->all};
-		auto const left{m_laying.has_value() ? m_laying->waiting.size() : m_planting->waiting.size()};
+		auto all{m_watersAll};
+		auto left{m_watering.size()};
+		if (m_laying.has_value())
+		{
+			all = m_laying->all;
+			left = m_laying->waiting.size();
+		}
+		else if (m_planting.has_value())
+		{
+			all = m_planting->all;
+			left = m_planting->waiting.size();
+		}
 		ImGui::ProgressBar(1.0f - static_cast<float>(left) / static_cast<float>(std::max<std::size_t>(all, 1)), ImVec2(-FLT_MIN, 0.0f));
 		// what's done already stays, to be taken back or not
 		if (ImGui::SmallButton(STR_C("Stop##map")))
 		{
 			if (m_laying.has_value())
 				m_laying->waiting.clear();
+			else if (false == m_planting.has_value())
+				m_watering.clear();
 			else
 			{
 				m_planting->all -= m_planting->waiting.size();
@@ -1233,6 +1368,8 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 		Words >> kind;
 		makeWaters(kind == "streams");
 	}
+	else if (what == "bridges" && m_ready)
+		putBridges();
 	else if (what == "tracks" && m_ready)
 		m_status = m_editor.layTracks(m_tracks, boxOf(m_readFor, m_origin, 0.0));
 	else if (what == "wait" && busy())
@@ -1242,6 +1379,7 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 	{
 		for (auto const &pool : m_pools)
 			WriteLog(std::format("SELFTEST frommap {} {:.2f}, {} models", pool.kind, sizeOfAll(pool), m_editor.modelsOf(pool.models)));
+		WriteLog(std::format("SELFTEST frommap bridges {}", m_bridges.size()));
 		WriteLog(std::format("SELFTEST frommap ponds {} streams {}", std::ranges::distance(m_ponds | std::views::join), std::ranges::count_if(m_streams | std::views::join, [this](geo_data::Feature const &Stream) { return streamWanted(Stream); })));
 		for (auto const &remark : m_remarks)
 			WriteLog(std::format("SELFTEST frommap remark {:.1f} {:.1f} {}", remark.at.x, remark.at.y, remark.text));

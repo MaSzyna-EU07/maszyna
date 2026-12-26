@@ -35,6 +35,9 @@ template <typename Node_> inline std::string name_of(Node_ const &Node)
 
 class TTrack;
 
+// where the models of the structures made for the scenery are kept, from models/ on
+std::string structures_folder();
+
 // the type of a track in words: normal, switch, cross, turntable, tributary
 char const *track_type_name(TTrack const &Track);
 

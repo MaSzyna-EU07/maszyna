@@ -22242,17 +22242,41 @@ msgstr "m głębokości##streams"
 msgid "Make the rivers and the streams"
 msgstr "Zrób rzeki i strumienie"
 
-msgid "The water goes down with the ground, in a bed dug along the axis. Under the tracks and the roads the ground is left, so the water goes under them. Make the ponds first, the streams are led into them"
-msgstr "Woda opada razem z terenem, w korycie wykopanym wzdłuż osi. Pod torami i drogami teren zostaje, więc woda przechodzi pod nimi. Najpierw zrób stawy, bo strumienie są do nich doprowadzane"
+msgid "The water goes down with the ground, in a bed dug along the axis. Under the tracks and the roads the ground is left, so the water goes under them; under the bridges made here the bed goes on. Make the ponds first, the streams are led into them"
+msgstr "Woda opada razem z terenem, w korycie wykopanym wzdłuż osi. Pod torami i drogami teren zostaje, więc woda przechodzi pod nimi; pod postawionymi tu mostami koryto biegnie dalej. Najpierw zrób stawy, bo strumienie są do nich doprowadzane"
 
-msgid "Finer ground under the water (2 m)"
-msgstr "Gęstszy teren pod wodą (2 m)"
+msgid "Finer ground under the water and the bridges (2 m)"
+msgstr "Gęstszy teren pod wodą i mostami (2 m)"
 
-msgid "The chunks with a coarser grid get one of 2 m where there's water. Without it a stream on a 5 m grid gets a bed 8 m wide and ragged banks"
-msgstr "Chunki z rzadszą siatką dostają tam, gdzie jest woda, siatkę 2 m. Bez tego strumień na siatce 5 m ma koryto szerokie na 8 m i poszarpane brzegi"
+msgid "The chunks with a coarser grid get one of 2 m where there's water or a bridge. Without it a stream on a 5 m grid gets a bed 8 m wide and ragged banks"
+msgstr "Chunki z rzadszą siatką dostają siatkę 2 m tam, gdzie jest woda albo most. Bez tego strumień na siatce 5 m ma koryto szerokie na 8 m i poszarpane brzegi"
 
 msgid "It's kept in the terrain, which other sceneries may use too"
 msgstr "Woda zapisuje się w terenie, z którego mogą korzystać też inne scenerie"
+
+msgid "Bridges##frommap"
+msgstr "Mosty##frommap"
+
+msgid "Bridges"
+msgstr "Mosty"
+
+msgid "Viaducts"
+msgstr "Wiadukty"
+
+msgid "Footbridges"
+msgstr "Kładki"
+
+msgid "Textures##bridges"
+msgstr "Tekstury##bridges"
+
+msgid "Put up the bridges"
+msgstr "Postaw mosty"
+
+msgid "A deck with railings on abutments and piers, as long and as wide as the map gives it, under the road or the tracks laid there, moved onto them where they run a few metres off. Lay first what goes over a bridge: with nothing there the deck lies level with the ground of its ends. Put up a bridge of the tracks before the roads under it, which are laid on the ground as it is. The embankment is taken from under it. One Ctrl+Z takes all of them back"
+msgstr "Płyta z balustradami na przyczółkach i filarach, tak długa i szeroka, jak podaje mapa, pod drogą albo torami, które tam leżą, przysunięta do nich, gdy biegną kilka metrów obok. Najpierw ułóż to, co idzie po moście: bez tego płyta leży równo z gruntem na końcach. Most kolejowy postaw przed drogami, które pod nim biegną, bo drogi kładą się na gruncie, jaki zastaną. Nasyp spod mostu jest usuwany. Jedno Ctrl+Z cofa wszystkie"
+
+msgid "Bridges put up: %zu. There already: %zu, left out as too short or with no ground: %zu"
+msgstr "Postawiono mostów: %zu. Już stało: %zu, pominięto za krótkie albo bez gruntu: %zu"
 
 msgid "No water made: it's there already, or the terrain has no ground there"
 msgstr "Nie powstała żadna woda: już tam jest albo teren nie ma tam gruntu"

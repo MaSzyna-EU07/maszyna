@@ -571,6 +571,10 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 				continue;
 			mark_bridged(bridged, place);
 		}
+	// nor over the bridges made from the map
+	if (auto const decks{bridge_decks()}; false == decks.All().empty())
+		for (auto &place : result)
+			place.shapes = place.shapes && false == decks.Carrying({place.position.x, place.formation, place.position.z});
 	return result;
 }
 

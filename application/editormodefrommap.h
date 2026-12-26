@@ -62,6 +62,38 @@ class MapImport final : public editor_tool
 		float depth{1.0f};
 		float grid{0.0f}; // m, the coarsest ground left under the water; 0: as it is
 	};
+	// bridges to be put up
+	struct Bridge
+	{
+		enum class Carries
+		{
+			unknown,
+			road,
+			tracks
+		};
+		struct Under // a road or a track of the map which crosses under it, laid already or not
+		{
+			std::vector<glm::dvec2> line;
+			double width{0.0};
+		};
+		Carries carries{Carries::unknown}; // by the map
+		std::vector<Under> under;
+		std::vector<glm::dvec2> line; // x and z of the world, the axis from end to end
+		double width{0.0};
+		bool footbridge{false};
+	};
+	struct Bridges
+	{
+		std::vector<Bridge> bridges;
+		float grid{0.0f}; // m, the coarsest ground left under them; 0: as it is
+		float waterDepth{1.0f}; // of the beds dug on under them
+	};
+	struct BridgesMade
+	{
+		std::size_t made{0};
+		std::size_t there{0}; // made before
+		std::size_t left{0}; // too short, or with no ground at the ends
+	};
 	// what the tool asks of the editor
 	struct Host
 	{
@@ -78,6 +110,8 @@ class MapImport final : public editor_tool
 		std::function<void()> openSets;
 		std::function<std::string(Greenery const &Order)> fill; // returns what was done
 		std::function<std::size_t(Water const &Order)> makeWater; // returns how many were made
+		std::function<BridgesMade(Bridges const &Order)> makeBridges;
+		std::function<void()> bridgeTextures; // the choice of them shown
 		std::function<std::string(std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within)> layTracks;
 	};
 
@@ -135,6 +169,7 @@ class MapImport final : public editor_tool
 		std::vector<geo_data::Feature> tracks;
 		std::vector<Features> ponds; // as the greenery, but whole
 		std::vector<Features> streams;
+		Features bridges; // whole
 		std::string error;
 	};
 	enum class Form // what the map has of a kind, which is how it's planted
@@ -192,6 +227,7 @@ class MapImport final : public editor_tool
 	bool findCounties(std::vector<glm::dvec2> const &Places, std::vector<std::string> &Out, std::string &Error);
 	bool fetchCounty(std::string const &Teryt, std::string &Error);
 	bool readWaters(std::string const &County, std::vector<geo_data::Box> const &Boxes, Reading &Out) const;
+	bool readBridges(std::string const &County, std::vector<geo_data::Box> const &Boxes, Reading &Out) const;
 	void takeRoads(std::vector<geo_data::Feature> const &Roadways);
 
 	void startLaying();
@@ -204,6 +240,9 @@ class MapImport final : public editor_tool
 	void plantNext();
 	void makeWaters(bool Streams);
 	void makeNextWater();
+	bool bridgeWanted(geo_data::Feature const &Bridge) const;
+	void waysBy(Bridge &Of) const;
+	void putBridges();
 	bool streamWanted(geo_data::Feature const &Stream) const;
 	Greenery orderFor(Features const &Parts) const; // of the planting on, for a part of it
 	double sizeOfAll(Pool const &Of) const; // hectares, kilometres of lines or the number of points
@@ -212,6 +251,7 @@ class MapImport final : public editor_tool
 	void drawRoads(screen_projection const &Projection) const;
 	void drawGreenery(screen_projection const &Projection) const;
 	void drawWaters(screen_projection const &Projection) const;
+	void drawBridges(screen_projection const &Projection) const;
 	void drawLine(screen_projection const &Projection, std::vector<glm::dvec2> const &Points, unsigned int Colour, float Thickness) const;
 	std::size_t roadAt(glm::dvec2 const &Plan) const;
 	bool busy() const { return m_reading.valid() || working(); }
@@ -223,6 +263,7 @@ class MapImport final : public editor_tool
 	void renderGreenery();
 	void renderPool(Pool &Of);
 	void renderWaters();
+	void renderBridges();
 	void renderTracks();
 	void renderRemarks();
 	void loadPools();
@@ -253,16 +294,19 @@ class MapImport final : public editor_tool
 	std::vector<geo_data::Feature> m_tracks;
 	std::vector<Features> m_ponds;
 	std::vector<Features> m_streams;
+	Features m_bridges;
 
 	std::vector<Pool> m_pools;
 	std::optional<Laying> m_laying;
 	std::optional<Planting> m_planting;
 	std::deque<Water> m_watering; // the waters being made, those of a chunk a frame
+	std::size_t m_watersAll{0};
 	std::size_t m_watered{0};
 	float m_pondDepth{1.5f};
 	float m_streamDepth{0.7f};
 	float m_leastStream{2.0f}; // m, the narrower ones are left out
 	bool m_finerGround{true};
+	std::array<bool, 3> m_bridgeKinds{true, true, true}; // bridges, viaducts, footbridges
 	std::vector<Remark> m_remarks;
 	std::string m_status;
 };

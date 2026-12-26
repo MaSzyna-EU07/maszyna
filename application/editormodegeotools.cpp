@@ -212,6 +212,8 @@ MapImport::Host editor_mode::map_import_host()
 	host.modelsOf = [this](model_set_ref const &Set) { return ui()->nodebank().set_entries(Set).size(); };
 	host.openSets = [this] { run_command(editor_commands::command::model_sets); };
 	host.fill = [this](MapImport::Greenery const &Order) { return fill_from_map(Order); };
+	host.makeBridges = [this](MapImport::Bridges const &Order) { return bridges_from_map(Order); };
+	host.bridgeTextures = [this] { render_structure_textures(); };
 	host.makeWater = [this](MapImport::Water const &Order) { return water_from_map(Order); };
 	host.layTracks = [this](std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within) { return tracks_from_map(Tracks, Within); };
 	return host;
@@ -365,12 +367,11 @@ void editor_mode::plan_stream(MapImport::Water::Shape const &Of, std::vector<wat
 	finish(std::nullopt);
 }
 
-double editor_mode::ground_under(water_plan::Plan const &Of, float const Most)
+double editor_mode::ground_under(std::vector<glm::dvec2> const &Line, double const Reach, float const Most)
 {
 	std::set<heightmap::chunk_key> chunks;
-	auto const reach{Of.Reach()};
-	for (auto const &point : water_plan::Sampled(Of.line, 0.5 * heightmap::chunk_size))
-		for (auto const &corner : {glm::dvec2{-reach, -reach}, glm::dvec2{-reach, reach}, glm::dvec2{reach, -reach}, glm::dvec2{reach, reach}})
+	for (auto const &point : water_plan::Sampled(Line, 0.5 * heightmap::chunk_size))
+		for (auto const &corner : {glm::dvec2{-Reach, -Reach}, glm::dvec2{-Reach, Reach}, glm::dvec2{Reach, -Reach}, glm::dvec2{Reach, Reach}})
 			chunks.insert(heightmap::chunk_at(point.x + corner.x, point.y + corner.y));
 	auto coarsest{1.0};
 	for (auto const &key : chunks)
@@ -405,13 +406,22 @@ std::size_t editor_mode::water_from_map(MapImport::Water const &Order)
 	track_points roads;
 	rails.gather(1, 4.0);
 	roads.gather(2, 4.0);
+	// under a bridge the bed goes on, but for what runs there beside it
+	auto const decks{bridge_decks()};
+	track_points underBridges;
+	auto const aside = [&decks](glm::dvec3 const &Point) { return false == decks.InTheWay(Point); };
+	if (false == decks.All().empty())
+	{
+		underBridges.gather(1, 1.0, aside);
+		underBridges.gather(2, 1.0, aside);
+	}
 	auto const dry{m_streamer.water()}; // the water there was, whose ground isn't raised
 	auto water{dry};
 	auto coarsest{1.0};
 	for (auto &plan : plans)
 	{
 		plan.depth = Order.depth;
-		coarsest = std::max(coarsest, ground_under(plan, Order.grid));
+		coarsest = std::max(coarsest, ground_under(plan.line, plan.Reach(), Order.grid));
 	}
 	for (auto &plan : plans)
 	{
@@ -422,7 +432,7 @@ std::size_t editor_mode::water_from_map(MapImport::Water const &Order)
 	}
 	auto const touchup{m_streamer.touch_up()};
 	m_streamer.touch_up(false);
-	auto const lead = [this, &rails, &roads, coarsest](water_plan::Plan const &Plan, auto const &Shape) {
+	auto const lead = [this, &rails, &roads, &decks, &underBridges, coarsest](water_plan::Plan const &Plan, auto const &Shape) {
 		auto low{Plan.line.front()};
 		auto high{low};
 		for (auto const &point : Plan.line)
@@ -432,8 +442,10 @@ std::size_t editor_mode::water_from_map(MapImport::Water const &Order)
 		}
 		double constexpr fromRails{4.0}; // m from the axis of a track
 		double constexpr fromRoads{1.5}; // m from the edge of a road
-		m_streamer.reshape(low - Plan.Reach(), high + Plan.Reach(), [&Shape, &rails, &roads, coarsest](double const X, double const Z, float &Height) {
-			auto const free{rails.distance(X, Z, fromRails + coarsest) >= fromRails + coarsest && roads.distance(X, Z, fromRoads + coarsest) >= fromRoads + coarsest};
+		m_streamer.reshape(low - Plan.Reach(), high + Plan.Reach(), [&Shape, &rails, &roads, &decks, &underBridges, coarsest](double const X, double const Z, float &Height) {
+			double constexpr fromUnder{3.0}; // m from what runs under a bridge
+			auto const bridged{decks.Through({X, Z}) && underBridges.distance(X, Z, fromUnder) >= fromUnder};
+			auto const free{bridged || (rails.distance(X, Z, fromRails + coarsest) >= fromRails + coarsest && roads.distance(X, Z, fromRoads + coarsest) >= fromRoads + coarsest)};
 			return free && Shape(glm::dvec2{X, Z}, Height);
 		});
 	};

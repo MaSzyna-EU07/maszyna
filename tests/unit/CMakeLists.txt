@@ -122,6 +122,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoData.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoLines.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorWaterPlan.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorBridgePlan.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRailSource.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadData.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadNetwork.cpp"

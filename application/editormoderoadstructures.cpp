@@ -372,11 +372,15 @@ void editor_mode::road_modifiers(road_node const &Road, std::vector<heightmap::m
 	// where along the road the ground is cut out (a structure's opening) and where it's the embankment of a track
 	std::vector<char> holed(static_cast<std::size_t>(steps) + 1, 0);
 	std::vector<char> under(static_cast<std::size_t>(steps) + 1, 0);
+	auto const bridges{bridge_decks()};
 	for (int i = 0; i <= steps; ++i)
 	{
 		auto const point{state.point(i / static_cast<double>(steps))};
 		auto const *chunk{m_streamer.terrain_at(point.x, point.z)};
 		holed[i] = chunk != nullptr && chunk->data().hole_at(point.x, point.z) ? 1 : 0;
+		// on a bridge the ground is left alone as well
+		if (bridges.Carrying(point))
+			holed[i] = 1;
 		under[i] = holed[i] == 0 && under_formation(formations, point) ? 1 : 0;
 	}
 	open_ways_out(under, holed, formations, state);
@@ -645,11 +649,16 @@ std::string file_safe(std::string Text)
 	return Text;
 }
 
+} // namespace
+
 // the folder is the scenery's own, so what's deleted from it is no other scenery's
 std::string structures_folder()
 {
 	return "editor_structures/" + file_safe(std::filesystem::path{Global.SceneryFile}.stem().string()) + "/";
 }
+
+namespace
+{
 
 structure_names names_of(road_node const &Road)
 {
@@ -883,7 +892,7 @@ void editor_mode::structure_files_cleanup()
 	for (auto const &entry : std::filesystem::directory_iterator{folder, error})
 	{
 		auto const extension{entry.path().extension().string()};
-		if ((extension == ".t3d" || extension == ".e3d" || extension == ".holes" || extension == ".draft") && false == used.contains(entry.path().stem().string()))
+		if ((extension == ".t3d" || extension == ".e3d" || extension == ".holes" || extension == ".deck" || extension == ".draft") && false == used.contains(entry.path().stem().string()))
 			unused.push_back(entry.path());
 	}
 	for (auto const &path : unused)

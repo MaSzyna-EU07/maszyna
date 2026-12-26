@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <utility>
+#include <limits>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -260,6 +261,20 @@ inline glm::dvec3 level(glm::dvec3 const &Vector)
 {
 	glm::dvec3 const flat{Vector.x, 0.0, Vector.z};
 	return glm::length(flat) > 1e-9 ? glm::normalize(flat) : glm::dvec3{0.0, 0.0, 1.0};
+}
+
+// from a point to the nearest place of a broken line
+inline double distance_to_line(glm::dvec2 const &Point, std::vector<glm::dvec2> const &Line)
+{
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t i = 1; i < Line.size(); ++i)
+	{
+		auto const along{Line[i] - Line[i - 1]};
+		auto const square{glm::dot(along, along)};
+		auto const t{square > 0.0 ? std::clamp(glm::dot(Point - Line[i - 1], along) / square, 0.0, 1.0) : 0.0};
+		nearest = std::min(nearest, glm::distance(Point, Line[i - 1] + along * t));
+	}
+	return nearest;
 }
 
 // a point inside the polygon, by the number of its edges a ray along +x from it crosses
