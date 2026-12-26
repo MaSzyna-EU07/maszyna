@@ -177,7 +177,8 @@ TEST_CASE("brake releaser: the EStED distributor overcharged keeps the electrody
 	valve.PLC(90000.0); // no weighing valve: the whole of the brake
 	valve.SetED(1.0); // the electrodynamic brake does it all: the cylinders stay empty
 	auto const run = [&valve](double const Pipe, double const Seconds) {
-		for (auto time{0.0}; time < Seconds; time += step) {
+		auto const steps{static_cast<int>(std::lround(Seconds / step))};
+		for (auto i{0}; i < steps; ++i) {
 			valve.GetPF(Pipe, step, 40.0);
 			valve.GetHPFlow(9.0, step);
 		}
