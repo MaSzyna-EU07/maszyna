@@ -12,8 +12,8 @@
 #include <string_view>
 #include <vector>
 
-// the model of the load changed with the kind of it (TDynamicObject::LoadUpdate()): the pieces of the new one start hidden, and stayed
-// so till the next step of an exchange of the load, as after a snapshot or a load given by a command
+// the pieces of the load shown by its amount (TDynamicObject::LoadUpdate()): those of a new model start hidden. with the commands Load= and
+// UnLoad= of the scenery the model comes with nothing loaded yet and the amount grows later, and nothing showed the pieces
 
 namespace {
 
@@ -26,7 +26,7 @@ constexpr std::string_view wagon{"Param. Category=train M=20000 Vmax=100\n"
 
 } // namespace
 
-TEST_CASE("load: the pieces of a new load model are shown at once")
+TEST_CASE("load: the pieces of a load follow its amount, also in a new model")
 {
 	std::vector<std::string> const parts{"load_section"};
 	test::Model const body{"body", parts};
@@ -53,6 +53,11 @@ TEST_CASE("load: the pieces of a new load model are shown at once")
 	vehicle.LoadUpdate();
 	CHECK(vehicle.Sections.front().load == sand.part("load_section"));
 	CHECK(vehicle.Sections.front().load_chunks_visible == 2);
+
+	// more of it, with no change of the model
+	made.physics().SetLoadAmount(30.f);
+	vehicle.LoadUpdate();
+	CHECK(vehicle.Sections.front().load_chunks_visible == 3);
 
 	// and none
 	REQUIRE(made.physics().AssignLoad("", 0.f));

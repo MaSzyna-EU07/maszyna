@@ -233,12 +233,12 @@ void TDynamicObject::LoadUpdate() {
         }
         // update bindings between lowpoly sections and potential load chunks placed inside them
         update_load_sections();
-        // the pieces of the new model start hidden: the ones of the load carried already are to be shown now, as no step of an exchange
-        // may follow to do it
-        update_load_visibility();
         // z powrotem defaultowa sciezka do tekstur
         Global.asCurrentTexturePath = std::string( paths::textures );
     }
+    // the pieces of a new model start hidden, and the commands Load= and UnLoad= of the scenery change the amount without the steps of an
+    // exchange (exchangeLoad()), so the pieces follow the amount here
+    update_load_visibility();
 }
 
 void
