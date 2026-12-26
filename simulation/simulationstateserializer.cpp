@@ -28,6 +28,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/MemCellReading.h"
+#include "world/launcherwords.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
@@ -39,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
 #include "world/catenary_scene.h"
+#include "world/unreferrednames.h"
 #include "world/catenary_arcing.h"
 #include "world/Road.h"
 #include "world/Sweep.h"
@@ -56,6 +59,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/uuid.hpp"
 #include "version_info.h"
 #include <set>
+#include <tuple>
+#include <unordered_map>
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldload.h"
@@ -71,6 +76,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldtiles.h"
 #include "scene/scenerychunks.h"
 #include "simulation/scenerychunks.h"
+#include "simulation/keptmodels.h"
 #ifdef WITH_LUA
 #include "scripting/lua.h"
 #endif
@@ -558,26 +564,18 @@ place_events( deserializer_state &Loading ) {
     return placement.placed;
 }
 
-// binds the regions of the nodes of a repeated name when something refers to that name: the target nodes, the sounds and the input
-// cells of the events, the tracks of the memory cells and of the vehicles, the cells of the event launchers and of the friction of the
-// tracks, the tracks with isolated sections, the parallel runs of the traction. a load by regions then finds the same node of the name as
-// the whole logic does; a name nothing refers to (as the names the editor gives) binds nothing
-void
-bind_repeated_names( deserializer_state &Loading ) {
+using name_set = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
 
-    if( Loading.repeatednames.empty() ) {
-        return;
-    }
-    std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> referred;
+// the names the logic loaded refers to but by its events: the tracks of the memory cells and of the vehicles, the cells of the event
+// launchers and of the friction of the tracks, the tracks with isolated sections, the parallel runs of the traction
+name_set
+node_referred_names() {
+
+    name_set referred;
     auto const refer = [ &referred ]( scene::basic_node const *Node ) {
         if( Node != nullptr ) {
             referred.insert( Node->name() );
         } };
-    for( auto const *event : simulation::Events.sequence() ) {
-        basic_event::references references;
-        event->collect_references( references );
-        referred.insert( references.names.begin(), references.names.end() );
-    }
     for( auto const *cell : simulation::Memory.sequence() ) {
         refer( cell->Track );
     }
@@ -598,6 +596,31 @@ bind_repeated_names( deserializer_state &Loading ) {
         // the catenary deletes and makes anew some of its spans while loading, which leaves empty places in the table
         if( traction != nullptr ) { referred.insert( traction->asParallel ); }
     }
+    return referred;
+}
+
+// the names the logic loaded refers to: the target nodes, the sounds and the input cells of the events, and node_referred_names()
+name_set
+referred_names() {
+
+    auto referred { node_referred_names() };
+    for( auto const *event : simulation::Events.sequence() ) {
+        basic_event::references references;
+        event->collect_references( references );
+        referred.insert( references.names.begin(), references.names.end() );
+    }
+    return referred;
+}
+
+// binds the regions of the nodes of a repeated name when something refers to that name (referred_names()). a load by regions then finds
+// the same node of the name as the whole logic does; a name nothing refers to (as the names the editor gives) binds nothing
+void
+bind_repeated_names( deserializer_state &Loading ) {
+
+    if( Loading.repeatednames.empty() ) {
+        return;
+    }
+    auto const referred { referred_names() };
     for( auto const &pair : Loading.repeatednames ) {
         if( referred.contains( pair.name ) ) {
             bind_noted( Loading, pair.first, pair.second, pair.reason, pair.name );
@@ -1389,6 +1412,57 @@ world_source_unwritten( deserializer_state const &Loading ) {
     return {};
 }
 
+name_set streamed_models( deserializer_state const &Loading );
+
+// the names of the logic of the load recorded, for the index of the scenario: what the tables of the simulation hold under each name, one
+// entry a name, for the item the table finds by it (the later of a repeated one, basic_table::insert()), with the region of the statement
+// that made that item. an event whose name more than one statement gives is of the whole package (place_events()); the model instances
+// which went into the surroundings (unreferred_models()) are left out
+std::vector<scenario_index::Name>
+logic_names( deserializer_state const &Loading ) {
+
+    using scenario_index::NameKind;
+    std::vector<scenario_index::Name> names;
+    // Found: whether the table finds the item by its name
+    auto const add = [ &names, &Loading ]( NameKind const Kind, std::string const &Name, void const *Node, bool const Found ) {
+        if( false == Name.empty() && Found ) {
+            names.emplace_back( Kind, Name, region_made_in( Loading, Node ) );
+        } };
+    for( auto const *path : simulation::Paths.sequence() ) {
+        add( NameKind::track, path->name(), static_cast<scene::basic_node const *>( path ), simulation::Paths.find( path->name() ) == path );
+    }
+    for( auto const *span : simulation::Traction.sequence() ) {
+        add( NameKind::traction, span->name(), static_cast<scene::basic_node const *>( span ), simulation::Traction.find( span->name() ) == span );
+    }
+    for( auto const *cell : simulation::Memory.sequence() ) {
+        add( NameKind::memoryCell, cell->name(), static_cast<scene::basic_node const *>( cell ), simulation::Memory.find( cell->name() ) == cell );
+    }
+    for( auto const *instance : simulation::Instances.sequence() ) {
+        auto const lookup { Loading.nodestatements.find( static_cast<scene::basic_node const *>( instance ) ) };
+        if( lookup != Loading.nodestatements.end() && lookup->second < Loading.surroundings.size()
+         && Loading.surroundings[ lookup->second ].part == world_source::surroundings_part::instance ) {
+            continue;
+        }
+        add( NameKind::model, instance->name(), static_cast<scene::basic_node const *>( instance ), simulation::Instances.find( instance->name() ) == instance );
+    }
+    auto const streamed { streamed_models( Loading ) };
+    for( auto &name : names ) {
+        name.streamed = ( name.kind == NameKind::model && streamed.contains( name.name ) );
+    }
+    for( auto const *sound : simulation::Sounds.sequence() ) {
+        add( NameKind::sound, sound->name(), sound, simulation::Sounds.find( sound->name() ) == sound );
+    }
+    for( auto const *launcher : simulation::Events.launchers() ) {
+        add( NameKind::launcher, launcher->name(), static_cast<scene::basic_node const *>( launcher ), simulation::Events.FindEventlauncher( launcher->name() ) == launcher );
+    }
+    for( auto const &[ name, statement ] : Loading.eventstatements ) {
+        names.emplace_back( NameKind::event, name, statement == std::string::npos ? 0 : world_logic_cache::region_of_statement( Loading.statements, statement ) );
+    }
+    std::ranges::sort( names, []( scenario_index::Name const &Left, scenario_index::Name const &Right ) {
+        return std::tie( Left.kind, Left.name ) < std::tie( Right.kind, Right.name ); } );
+    return names;
+}
+
 // writes the index of the scenario for the starters beside the packages of its maps (world/scenarioindex.h): its trainsets, those of the
 // files it includes with trainsets, and the files the packages hold. none of a scenario the launcher wrote ($ ahead of its name), which no
 // starter lists. a file the scenario includes is read from its stored file where it isn't there, and keeps its trainsets from the index
@@ -1415,11 +1489,12 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
         return;
     }
     index.stored = std::move( Stored );
+    index.names = logic_names( Loading );
     if( auto const failure { scenario_index::Write( file, index ) }; false == failure.empty() ) {
         ErrorLog( std::format( "Bad world source: the index of the scenario: {}", failure ) );
         return;
     }
-    WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets)", file, index.trainsets.size() ) );
+    WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, {} names of the logic)", file, index.trainsets.size(), index.names.size() ) );
 }
 
 // the files which go into their stored files with world.binary.standalone: those the packages and the scenario read as files (the
@@ -1574,6 +1649,165 @@ writeStoredScenario( deserializer_state const &Loading, std::vector<world_source
     WriteLog( std::format( R"(World source: the scenario stored: "{}", the runs of {} packages by their names, {})", stored, runs.size(), counts.written > 0 ? "written" : "as it was" ) );
 }
 
+// what the Lua scripts of the scenario may name a node by: the files it runs and the others of their folders, which these may load.
+// false if one of the files can't be read
+bool
+read_script_names( std::vector<std::string> const &Files, unreferred_names::ScriptNames &Names ) {
+
+    std::set<std::filesystem::path> files;
+    for( auto const &file : Files ) {
+        std::filesystem::path const path { FileOnDisk( Global.asCurrentSceneryPath + file ) };
+        files.insert( path );
+        std::error_code error;
+        std::filesystem::recursive_directory_iterator entry { path.parent_path(), error };
+        for( ; false == static_cast<bool>( error ) && entry != std::filesystem::recursive_directory_iterator {}; entry.increment( error ) ) {
+            if( entry->is_regular_file() && ToLower( entry->path().extension().string() ) == ".lua" ) {
+                files.insert( entry->path() );
+            }
+        }
+    }
+    for( auto const &path : files ) {
+        std::ifstream file { path, std::ios_base::binary };
+        if( false == file.is_open() ) {
+            return false;
+        }
+        Names.Add( ToLower( std::string { std::istreambuf_iterator<char> { file }, std::istreambuf_iterator<char> {} } ) );
+    }
+    return true;
+}
+
+// the names the scenario may refer to a model instance by, besides those of the logic (referred_names()): the turntables, whose tracks
+// bind the model of their name, the supports of the suspensions of the catenary, and the texts of the memory cells, which a script or a
+// vehicle may read a name from
+void
+add_model_referrers( name_set &Referred ) {
+
+    for( auto const *track : simulation::Paths.sequence() ) {
+        if( track->eType == tt_Table ) {
+            Referred.insert( track->name() );
+        }
+    }
+    for( std::size_t index = 0; index < catenary_scene_size(); ++index ) {
+        if( auto const *suspension { catenary_scene_get( index ) }; suspension != nullptr ) {
+            Referred.insert( suspension->support );
+        }
+    }
+    // in lower case, as the names of the models are
+    for( auto const *cell : simulation::Memory.sequence() ) {
+        Referred.insert( ToLower( cell->Text() ) );
+    }
+}
+
+// whether a file the load depends on can hold a word of the scenery: not a model, nor the terrain, nor one that isn't there (an
+// include not found, the forms of a model besides the one it's made of)
+bool
+scenery_text_file( std::string const &Name ) {
+
+    auto const extension { ToLower( std::filesystem::path { Name }.extension().string() ) };
+    constexpr std::array skipped { ".t3d", ".e3d", ".ng3d", ".sbt", ".txtf", ".tch", ".yaml" };
+    if( std::ranges::find( skipped, extension ) != skipped.end() ) {
+        return false;
+    }
+    std::error_code error;
+    return std::filesystem::is_regular_file( FileOnDisk( Name ), error );
+}
+
+// the model instances which would be of the surroundings but for their name go there when nothing refers to the name: nothing of the
+// logic (referred_names(), add_model_referrers()), no other word of the text files of the scenario but that of their own statement, and no
+// Lua script, by the whole name or by a literal it may be built of. a repeated name, or one the files don't hold as it is (made of the
+// parameters of a template), stays with the logic. the name stays in the statement. returns: how many went there
+std::size_t
+unreferred_models( deserializer_state &Loading, std::vector<std::string> const &Files ) {
+
+    if( Loading.namedmodels.empty() ) {
+        return 0;
+    }
+    auto referred { referred_names() };
+    add_model_referrers( referred );
+    for( auto const &repeated : Loading.repeatednames ) {
+        referred.insert( repeated.name );
+    }
+    std::unordered_map<std::string_view, std::size_t> counts;
+    for( auto const &model : Loading.namedmodels ) {
+        if( false == referred.contains( model.name ) ) {
+            counts.emplace( model.name, 0 );
+        }
+    }
+    std::string bytes;
+    for( auto const &file : Files ) {
+        if( false == scenery_text_file( file ) ) {
+            continue;
+        }
+        if( false == read_scenery_file( file, bytes ) ) {
+            // what can't be read may refer to any of them
+            return 0;
+        }
+        unreferred_names::CountWords( bytes, counts );
+    }
+    unreferred_names::ScriptNames lua;
+    if( false == read_script_names( Loading.luafiles, lua ) ) {
+        return 0;
+    }
+    std::size_t placed { 0 };
+    for( auto const &model : Loading.namedmodels ) {
+        auto const found { counts.find( model.name ) };
+        if( found == counts.end() || found->second != 1 || lua.Name( model.name ) || model.statement >= Loading.surroundings.size() ) {
+            continue;
+        }
+        Loading.surroundings[ model.statement ] = { world_source::surroundings_part::instance, model.tile };
+        ++placed;
+    }
+    return placed;
+}
+
+// whether the event only sets what a model the streaming makes later keeps while it isn't made (simulation/keptmodels.h): its lights,
+// whether it's visible, a skin, a part turned or moved
+bool
+sets_kept_state( basic_event const &Event ) {
+
+    if( auto const *animation { dynamic_cast<animation_event const *>( &Event ) }; animation != nullptr ) {
+        return animation->MovesParts();
+    }
+    return dynamic_cast<lights_event const *>( &Event ) != nullptr
+        || dynamic_cast<visible_event const *>( &Event ) != nullptr
+        || dynamic_cast<texture_event const *>( &Event ) != nullptr;
+}
+
+// the names of the models of the logic the streaming may make later (scenario_index::Name::streamed): those the events which set
+// only what is kept of a model refer to, and nothing else does. not those another event, a node, a turntable, a support of the catenary,
+// the text of a memory cell or a Lua script may name, nor a repeated name, nor one with an animated part whose end sets off an event
+// (<name>.<part>:done). none when a Lua script can't be read
+name_set
+streamed_models( deserializer_state const &Loading ) {
+
+    name_set acted;
+    auto others { node_referred_names() };
+    add_model_referrers( others );
+    for( auto const &repeated : Loading.repeatednames ) {
+        others.insert( repeated.name );
+    }
+    for( auto const *event : simulation::Events.sequence() ) {
+        basic_event::references references;
+        event->collect_references( references );
+        auto &names { sets_kept_state( *event ) ? acted : others };
+        names.insert( references.names.begin(), references.names.end() );
+    }
+    for( auto const &name : Loading.eventstatements | std::views::keys ) {
+        if( false == name.ends_with( ":done" ) ) {
+            continue;
+        }
+        for( auto dot { name.find( '.' ) }; dot != std::string::npos; dot = name.find( '.', dot + 1 ) ) {
+            others.insert( name.substr( 0, dot ) );
+        }
+    }
+    unreferred_names::ScriptNames lua;
+    if( false == read_script_names( Loading.luafiles, lua ) ) {
+        return {};
+    }
+    std::erase_if( acted, [ &others, &lua ]( std::string const &Name ) { return others.contains( Name ) || lua.Name( Name ); } );
+    return acted;
+}
+
 // writes a package of the maps of the scenario, or takes over the one written before; the folder written and the failures go to the state
 void
 write_package( deserializer_state &Loading, world_source::package &Package, world_logic_cache::load_settings const &Settings ) {
@@ -1630,6 +1864,10 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     if( auto const unwritten { world_source_unwritten( Loading ) }; false == unwritten.empty() ) {
         WriteLog( unwritten );
         return;
+    }
+    if( false == Loading.namedmodels.empty() ) {
+        auto const placed { unreferred_models( Loading, Files ) };
+        WriteLog( std::format( "World source: {} of {} named model instances which nothing refers to go into the surroundings", placed, Loading.namedmodels.size() ) );
     }
     auto const settings { world_source::MapSettings() };
     // the tables of a scenery of millions of statements grew by doubling: the room they don't use goes ahead of the packages made
@@ -2149,6 +2387,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     Region = new scene::basic_region();
     // the instances made from the tiles of the old scenery were in the old region, which is gone
     clear_chunks();
+    // nor what the events set of the models of the old one the streaming made later
+    kept_models::Clear();
     Application.KeepLoadingScreen();
 
     simulation::State.init_scripting_interface();
@@ -3391,6 +3631,9 @@ state_serializer::deserialize_statements( deserializer_state &Loading, std::chro
             item.cachedShapes = m_statementmade.cachedShapes;
             Loading.statements.statements.push_back( item );
             Loading.surroundings.push_back( made_surroundings( token, location, context ) );
+            if( token == "node" && m_statementmade.models == 1 && m_statementmade.namedTile != 0 ) {
+                Loading.namedmodels.emplace_back( Loading.statements.statements.size() - 1, std::move( m_statementmade.name ), m_statementmade.namedTile );
+            }
             statementstart = Loading.recorder.position();
             statementstate = Loading.recorder.last_state();
         }
@@ -3732,6 +3975,11 @@ state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratc
     }
 
     event->deserialize( Input, Scratchpad );
+    add_event( event );
+}
+
+void
+state_serializer::add_event( basic_event *event ) {
 
     if( m_recording != nullptr ) {
         // the statement being read is the next one of the table
@@ -3758,6 +4006,9 @@ void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scr
        Input.getTokens(1, false);
        std::string file;
        Input >> file;
+       if( m_recording != nullptr ) {
+           m_recording->luafiles.push_back( file );
+       }
 #ifdef WITH_LUA
        // the file is relative to the scenery folder, and stays inside it
        simulation::Lua.interpret(Global.asCurrentSceneryPath, file);
@@ -4476,12 +4727,7 @@ bool
 state_serializer::read_memcell( node_statement const &Node ) {
 
     auto *memorycell { deserialize_memorycell( Node.input, Node.scratchpad, Node.data ) };
-    if( false == insert_named( simulation::Memory, memorycell ) ) {
-        ErrorLog(std::format(R"(Bad scenario: duplicate memory cell name "{}" defined in {})", memorycell->name(), Node.input.Place(Node.line)));
-    }
-    scene::Groups.insert( scene::Groups.handle(), memorycell );
-    simulation::Region->insert( memorycell );
-    scene::Layers.track( memorycell, { Node.begin, Node.input.TokenEnd() } );
+    add_memorycell( memorycell, Node.input.Place( Node.line ), { Node.begin, Node.input.TokenEnd() } );
     return true;
 }
 
@@ -4496,25 +4742,7 @@ bool
 state_serializer::read_eventlauncher( node_statement const &Node ) {
 
     auto *eventlauncher { deserialize_eventlauncher( Node.input, Node.scratchpad, Node.data ) };
-    if( false == simulation::Events.insert( eventlauncher ) ) {
-        ErrorLog(std::format(R"(Bad scenario: duplicate event launcher name "{}" defined in {})", eventlauncher->name(), Node.input.Place(Node.line)));
-    }
-    else {
-        note_statement( static_cast<scene::basic_node const *>( eventlauncher ) );
-    }
-        // event launchers can be either global, or local with limited range of activation
-        // each gets assigned different caretaker
-    if( true == eventlauncher->IsGlobal() ) {
-        simulation::Events.queue( eventlauncher );
-    }
-    else {
-        scene::Groups.insert( scene::Groups.handle(), eventlauncher );
-        if( false == eventlauncher->IsRadioActivated() ) {
-            // NOTE: radio-activated launchers due to potentially large activation radius are resolved on global level rather than put in a region cell
-            simulation::Region->insert( eventlauncher );
-        }
-    }
-    scene::Layers.track( eventlauncher, { Node.begin, Node.input.TokenEnd() } );
+    add_eventlauncher( eventlauncher, Node.input.Place( Node.line ), { Node.begin, Node.input.TokenEnd() } );
     return true;
 }
 
@@ -4522,10 +4750,7 @@ bool
 state_serializer::read_sound( node_statement const &Node ) {
 
     auto *sound { deserialize_sound( Node.input, Node.scratchpad, Node.data ) };
-    if( false == insert_named( simulation::Sounds, sound ) ) {
-        ErrorLog(std::format(R"(Bad scenario: duplicate sound node name "{}" defined in {})", sound->name(), Node.input.Place(Node.line)));
-    }
-    simulation::Region->insert( sound );
+    add_sound( sound, Node.input.Place( Node.line ) );
     return true;
 }
 
@@ -4646,6 +4871,10 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
         ++m_statementmade.models;
         if( m_statementmade.models == 1 && true == surroundings_instance( *Instance ) ) {
             m_statementmade.tile = world_source::surroundings_tile( Local.x, Local.z );
+        }
+        else if( m_statementmade.models == 1 && true == named_surroundings_instance( *Instance ) ) {
+            m_statementmade.namedTile = world_source::surroundings_tile( Local.x, Local.z );
+            m_statementmade.name = Instance->name();
         }
     }
     if( true == chunk_instance( *Instance, Local ) || ( m_reloadchunked && chunk_candidate( *Instance ) ) ) {
@@ -5562,8 +5791,14 @@ state_serializer::deserialize_tractionpowersource( cParser &Input, scene::scratc
 TMemCell *
 state_serializer::deserialize_memorycell( cParser &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata ) {
 
+    return make_memorycell( Nodedata, ReadMemCellWords( Input ), Scratchpad );
+}
+
+TMemCell *
+state_serializer::make_memorycell( scene::node_data const &Nodedata, MemCellWords const &Words, scene::scratch_data const &Scratchpad ) {
+
     auto *memorycell = new TMemCell( Nodedata );
-    memorycell->Load( &Input );
+    memorycell->Load( Words );
     // adjust location
     memorycell->location( transform( memorycell->location(), Scratchpad ) );
 
@@ -5624,6 +5859,50 @@ state_serializer::insert_signal_event( basic_event *Event ) {
     }
 }
 
+void
+state_serializer::add_memorycell( TMemCell *memorycell, std::string_view const Place, scene::source_span const &Span ) {
+
+    if( false == insert_named( simulation::Memory, memorycell ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate memory cell name "{}" defined in {})", memorycell->name(), Place));
+    }
+    scene::Groups.insert( scene::Groups.handle(), memorycell );
+    simulation::Region->insert( memorycell );
+    scene::Layers.track( memorycell, Span );
+}
+
+void
+state_serializer::add_eventlauncher( TEventLauncher *eventlauncher, std::string_view const Place, scene::source_span const &Span ) {
+
+    if( false == simulation::Events.insert( eventlauncher ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate event launcher name "{}" defined in {})", eventlauncher->name(), Place));
+    }
+    else {
+        note_statement( static_cast<scene::basic_node const *>( eventlauncher ) );
+    }
+        // event launchers can be either global, or local with limited range of activation
+        // each gets assigned different caretaker
+    if( true == eventlauncher->IsGlobal() ) {
+        simulation::Events.queue( eventlauncher );
+    }
+    else {
+        scene::Groups.insert( scene::Groups.handle(), eventlauncher );
+        if( false == eventlauncher->IsRadioActivated() ) {
+            // NOTE: radio-activated launchers due to potentially large activation radius are resolved on global level rather than put in a region cell
+            simulation::Region->insert( eventlauncher );
+        }
+    }
+    scene::Layers.track( eventlauncher, Span );
+}
+
+void
+state_serializer::add_sound( sound_source *sound, std::string_view const Place ) {
+
+    if( false == insert_named( simulation::Sounds, sound ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate sound node name "{}" defined in {})", sound->name(), Place));
+    }
+    simulation::Region->insert( sound );
+}
+
 TEventLauncher *
 state_serializer::deserialize_eventlauncher( cParser &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata ) {
 
@@ -5634,9 +5913,15 @@ state_serializer::deserialize_eventlauncher( cParser &Input, scene::scratch_data
         >> location.y
         >> location.z;
 
+    return make_eventlauncher( Nodedata, location, launcher_words::Read( Input ), Scratchpad );
+}
+
+TEventLauncher *
+state_serializer::make_eventlauncher( scene::node_data const &Nodedata, glm::dvec3 const &Location, launcher_words::Definition const &Definition, scene::scratch_data const &Scratchpad ) {
+
     auto *eventlauncher = new TEventLauncher( Nodedata );
-    eventlauncher->Load( &Input );
-    eventlauncher->location( transform( location, Scratchpad ) );
+    eventlauncher->Load( Definition );
+    eventlauncher->location( transform( Location, Scratchpad ) );
 
     return eventlauncher;
 }
@@ -5945,15 +6230,21 @@ state_serializer::deserialize_sound( cParser &Input, scene::scratch_data const &
         >> location.x
         >> location.y
         >> location.z;
-    // adjust location
-    location = transform( location, Scratchpad );
-
-    auto *sound = new sound_source( sound_placement::external, static_cast<float>( Nodedata.range_max ) );
-    sound->offset( location );
-    sound->name( Nodedata.name );
+    auto *sound { make_sound( Nodedata, location, Scratchpad ) };
     sound->deserialize( Input, sound_type::single );
 
     skip_until( Input, "endsound" );
+
+    return sound;
+}
+
+sound_source *
+state_serializer::make_sound( scene::node_data const &Nodedata, glm::dvec3 const &Location, scene::scratch_data const &Scratchpad ) {
+
+    auto *sound = new sound_source( sound_placement::external, static_cast<float>( Nodedata.range_max ) );
+    // adjust location
+    sound->offset( transform( Location, Scratchpad ) );
+    sound->name( Nodedata.name );
 
     return sound;
 }

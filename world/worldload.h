@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -93,6 +94,9 @@ public:
 	// default, in lower case. valid to the next read
 	std::string_view Text();
 	std::string_view Lowered();
+	// the word the instance gives in the slot of the next scalar field, which isn't read: for a reader which takes the word as the text
+	// way does where the template can't settle it (*, a list of names); none where the record holds the value itself
+	std::optional<std::string> SlotAhead();
 	// a list of vertices of Components numbers each: the count of its points; then Real() or Float() of each of their numbers
 	std::size_t Vertices(std::size_t Components);
 	// the bytes ran out, or held what the form doesn't

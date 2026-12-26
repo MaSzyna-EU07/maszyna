@@ -435,6 +435,10 @@ struct BodyMaking {
 
 } // namespace
 
+bool SlotsOfRecord(Record &record) {
+	return slotsOfRecord(record);
+}
+
 Body MakeBody(world_source_prefab::Definition const &definition) {
 	Body body;
 	auto const marked{markedText(definition)};

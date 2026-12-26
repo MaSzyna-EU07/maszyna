@@ -1290,6 +1290,12 @@ set(CORE_SOURCES
 "world/worldsourcesignal.cpp"
 # the load of a scenario of version 8 straight from its records into the objects, the text way shared by type
 "world/worldload.cpp"
+# and the events, memory cells, event launchers and sounds read from their records, made as their text is
+"world/worldloadlogic.cpp"
+# the names of the model instances nothing refers to, which the packages put into the surroundings
+"world/unreferrednames.cpp"
+# the state of the models of the logic the streaming makes later or lets go of, kept for them by their names
+"simulation/keptmodels.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew

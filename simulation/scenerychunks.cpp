@@ -152,11 +152,16 @@ void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
     }
 }
 
+// an instance of a model with no smoke, which isn't a platform
+bool plain_model( TAnimModel const &Instance ) {
+
+    return Instance.Model() != nullptr && Instance.Model()->smoke_sources().empty() && false == platform_model( *Instance.Model() );
+}
+
 // an instance with no name and a model with no smoke, which isn't a platform: what a tile may keep, if a record holds all of it
 bool unnamed_plain_model( TAnimModel const &Instance ) {
 
-    if( false == Instance.name().empty() ) { return false; }
-    return Instance.Model() != nullptr && Instance.Model()->smoke_sources().empty() && false == platform_model( *Instance.Model() );
+    return Instance.name().empty() && plain_model( Instance );
 }
 
 } // namespace
@@ -164,6 +169,11 @@ bool unnamed_plain_model( TAnimModel const &Instance ) {
 bool surroundings_instance( TAnimModel const &Instance ) {
 
     return unnamed_plain_model( Instance ) && Instance.surroundings().has_value();
+}
+
+bool named_surroundings_instance( TAnimModel const &Instance ) {
+
+    return false == Instance.name().empty() && plain_model( Instance ) && Instance.surroundings().has_value();
 }
 
 namespace {

@@ -1583,6 +1583,13 @@ made:
   the reader joins both layers in the order of the package, and the package lists the tiles as `region`, which a reader of #696
   reads as it is. The two layers alternate in the order of the file, so a large map has many more runs (Tomaszewo 21 138 →
   150 831), which costs text, not load time.
+- **Named instances nothing refers to.** A model instance which would be one of the surroundings but for its name goes there too,
+  with its name kept, when nothing refers to the name (`unreferred_models()`): no event, memory cell, launcher, track, turntable,
+  support of the catenary, text of a memory cell nor vehicle; a name not repeated; the name once as a word in the files of the
+  scenario (its own statement), so that one made of the parameters of a template stays; and no Lua script of the scenario holding
+  it as a word or a string literal of two characters or more it begins or ends with. These are mostly the trees and the grass the
+  editor names `editor_<uuid>` (1.3 million of the 3.3 million models of Tomaszewo). A model made from a tile goes into no table
+  of names, so it is let go of with its tile.
 - **Left for later.** A stand-alone `group` whose nodes lie in several regions stays with the package. Loading the surroundings by
   tile and the terrain (step 3), the instance records of section 7 (E3), and writing the source from the editor (E2) aren't part of
   it. The ground patches of field templates (`wiejskie/pole1.inc`) stay in the surroundings, not the terrain (section 8, "The
@@ -2134,9 +2141,15 @@ that line end is inside its words.
   (`world_source_scenario::IncludeRecords()`), the package file of version 7 holds it empty in the fields of version 5 and the
   records after them: a uint32 count, then each record. Otherwise the text stays where it was.
 - **The index of a scenario** is a file of the binary form of the kind `ESIX` (`scenario_index::Bytes()`), with a version of its
-  layout of its own (1): the scenario, the marks (line and text: the `//$` lines, marks of the editor and the starters), the held
-  files, whether the stored files are listed and which, and the trainsets with their vehicles; each list with a uint32 count ahead,
-  the numbers of the launcher as float32. It holds no statement and no text of a file: the stored scenario and the stored files
+  layout of its own (2): the scenario, the marks (line and text: the `//$` lines, marks of the editor and the starters), the held
+  files, whether the stored files are listed and which, the trainsets with their vehicles, and (from layout 2) the names of the
+  logic: of each track, span of the traction, memory cell, model instance of the logic, sound, event and event launcher its kind
+  (uint8), whether the streaming may make it only around the camera (uint8: a model nothing refers to but the lights, visible,
+  texture and rotate or translate events, whose effect `simulation/keptmodels.h` keeps for it while it isn't made), the region of
+  the statement that made it (uint64, 0 for one of the whole package) and the name, one entry a name of a kind (of a repeated
+  name the item the tables find by it, with its own region), so that a load by regions finds what an event names rather than binding regions by names ahead; each list with a uint32
+  count ahead, the numbers of the launcher as float32. Layout 1 is read too, with no names; an index the editor writes has none.
+  In the text form a name is a line `name <kind> <region> <streamed> <name>`, which the text a starter reads leaves out. It holds no statement and no text of a file: the stored scenario and the stored files
   hold those as records, and `eu07 -scenario-index` puts them back into the text a starter reads. A file of the text form, written before, is read too
   (`scenario_index::Decode()`). A starter gets the text form from `eu07 -scenario-index <scenery folder> <scenario> <file>`; StarterNG
   asks for it only when an include of a scenery isn't there, so the C# needs neither zstd nor a second reader of the layout.
