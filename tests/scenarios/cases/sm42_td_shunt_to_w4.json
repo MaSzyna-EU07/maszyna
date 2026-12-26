@@ -5,6 +5,8 @@
   "fragment": "td_shunt_w4.scn",
   "timetable": "td_downgrade.txt",
   "vars": {
+    "w4": "gora",
+    "events_start": "",
     "event_far": "",
     "event_w4": "",
     "head": 490,

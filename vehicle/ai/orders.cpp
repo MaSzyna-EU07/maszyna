@@ -420,19 +420,21 @@ void TController::putCommandShuntUncouple() {
 
 // commands Shunt and Loose_shunt
 void TController::putCommandShunt( std::string_view const newCommand, double const newValue1, double const newValue2 ) {
+    using enum DriverOrder;
+
     // the W4 of the next stop would turn the shunting driver into one of a train, at every scan of the table while they stand there.
     // it doesn't count for a train told to shunt where it stands at it, nor for an engine told to leave its vehicles, wherever that is:
     // it isn't the train of the timetable without them. a train on its way to its first station by shunting still becomes one there.
     // a driver not driving yet (preparing the engine) doesn't look at the W4, so the table tells whether they stand at it
-    auto const isdriving { OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank ) };
+    auto const isdriving { OrderCurrentGet().HasAny( shunt | looseShunt | obeyTrain | bank ) };
     auto const isatstop { occupied->Vel < EU07_AI_MOVEMENT && ( isdriving ? IsAtPassengerStop : TableStandsAtStopPoint() ) };
-    auto const leavesvehicles { newValue1 >= 0.0 && newValue2 == 0.0 && pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] };
-    if( ( isatstop || leavesvehicles ) && TrainParams.StationIndex < TrainParams.StationCount ) {
+    if( auto const leavesvehicles { newValue1 >= 0.0 && newValue2 == 0.0 && pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] };
+        ( isatstop || leavesvehicles ) && TrainParams.StationIndex < TrainParams.StationCount ) {
         drivingFlags.shuntPastStop = true;
     }
     drivingFlags.stopHere = false; // podjeżanie do semaforów zezwolone
     if( false == iEngineActive ) {
-        OrderNext( DriverOrder::prepareEngine ); // trzeba odpalić silnik najpierw
+        OrderNext( prepareEngine ); // trzeba odpalić silnik najpierw
     }
     if (newValue2 != 0) // jeśli podany jest sprzęg
     {
@@ -452,10 +454,10 @@ void TController::putCommandShunt( std::string_view const newCommand, double con
     }
     // (nie dotyczy Connect)
     if( newValue1 < -2.5 ) { // jeśli -3 to potem jazda pociągowa
-        OrderNext( newCommand == "Shunt" ? DriverOrder::obeyTrain : DriverOrder::bank );
+        OrderNext( newCommand == "Shunt" ? obeyTrain : bank );
     }
     else { // otherwise continue shunting
-        OrderNext( newCommand == "Shunt" ? DriverOrder::shunt : DriverOrder::looseShunt );
+        OrderNext( newCommand == "Shunt" ? shunt : looseShunt );
     }
     CheckVehicles(); // sprawdzić światła
     iVehicleCount = static_cast<int>( std::floor( newValue1 ) );

@@ -732,17 +732,13 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
         return true; // ignorowanie jakby nie było tej pozycji
     }
     if( drivingFlags.shuntPastStop ) {
-        if( false == OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) ) {
-            // the W4 neither holds the shunting driver nor makes them one of a train, and stays in the table for the train they
-            // may be again at it, unless left behind
-            if( Point.fDist < -fLength ) {
-                Point.ResetFlags();
-            }
-            Point.fVelNext = -1;
-            return true;
+        // the W4 neither holds the shunting driver nor makes them one of a train, and stays in the table for the train they
+        // may be again at it, unless left behind. pick_optimal_speed() ends this as soon as they drive a train
+        if( Point.fDist < -fLength ) {
+            Point.ResetFlags();
         }
-        // a train again: it waits at the W4 for the time of departure, as any train
-        drivingFlags.shuntPastStop = false;
+        Point.fVelNext = -1;
+        return true;
     }
     if (drivingFlags.stopPoint) // jeśli pomijanie W4, to nie sprawdza czasu odjazdu
     { // tylko gdy nazwa zatrzymania się zgadza

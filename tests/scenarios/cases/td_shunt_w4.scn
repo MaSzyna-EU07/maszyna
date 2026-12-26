@@ -1,8 +1,8 @@
 // added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
 // a line of its own, away from the tracks of td.scn: 2400 m level. an engine with two coaches on the timetable {{timetable}},
-// Gora 10:35 -> Dol, stands with its head about {{head}} m from the start of the line; the W4 of Gora is 1000 m from it.
+// Gora 10:35 -> Dol, stands with its head about {{head}} m from the start of the line; the W4 of {{w4}} is 1000 m from it.
 // a shunting signal which lets it go stands before the W4, 600 m from the start, another one past it, at 1300 m, and one at
-// stop at 1800 m
+// stop at 1800 m. a case may have a signal for trains, too, at 400 m
 node -1 0 wf_0 track normal 400.0 1.435 0.15 25.0 20 0 flat vis
  rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
 -3000.0 60.00 0.0 0.0
@@ -10,6 +10,7 @@ node -1 0 wf_0 track normal 400.0 1.435 0.15 25.0 20 0 flat vis
 0.0 0.0 0.0
 -3000.0 60.00 400.0 0.0
 0
+{{events_start}}
 endtrack
 node -1 0 wf_1 track normal 200.0 1.435 0.15 25.0 20 0 flat vis
  rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
@@ -36,7 +37,7 @@ node -1 0 wf_3 track normal 200.0 1.435 0.15 25.0 20 0 flat vis
 0.0 0.0 0.0
 -3000.0 60.00 1000.0 0.0
 0
-event2 gora#1_stopinfo
+event2 {{w4}}#1_stopinfo
 {{event_w4}}
 endtrack
 node -1 0 wf_4 track normal 300.0 1.435 0.15 25.0 20 0 flat vis
@@ -65,8 +66,10 @@ node -1 0 wf_6 track normal 600.0 1.435 0.15 25.0 20 0 flat vis
 -3000.0 60.00 2400.0 0.0
 0
 endtrack
-include ip/pkp/w4n.inc gora#1 -2997.3 60.00 1000.0 180 0 0 2 202 end
+include ip/pkp/w4n.inc {{w4}}#1 -2997.3 60.00 1000.0 180 0 0 2 202 end
 // what the AI reads of a signal: a memory cell and the event that reads it
+node -1 0 wf_main_mem memcell -2997.3 60.00 400.0 SetVelocity 25.0 25.0 none endmemcell
+event wf_main_info getvalues 5.0 wf_main_mem endevent
 node -1 0 wf_first_mem memcell -2997.3 60.00 600.0 ShuntVelocity 25.0 25.0 none endmemcell
 event wf_first_info getvalues 5.0 wf_first_mem endevent
 node -1 0 wf_second_mem memcell -2997.3 60.00 1300.0 ShuntVelocity 25.0 25.0 none endmemcell
