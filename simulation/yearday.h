@@ -34,4 +34,18 @@ constexpr date date_of_day(int const Yearday, bool const Leap) {
 	return result;
 }
 
+constexpr bool leap_year(int const Year) {
+	return (Year % 4 == 0 && Year % 100 != 0) || Year % 400 == 0;
+}
+
+// the day of the year of the date, back from date_of_day(). a month the year doesn't have is taken as the nearest one it has
+constexpr int day_of_date(date const Date, bool const Leap) {
+	std::array<int, 12> const lengths{31, Leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	auto result{Date.day};
+	for (int month{1}; month < std::clamp(Date.month, 1, 12); ++month) {
+		result += lengths[month - 1];
+	}
+	return result;
+}
+
 } // namespace calendar

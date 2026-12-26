@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationsnapshot.h"
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
@@ -38,20 +39,45 @@ struct apply_summary {
 	std::vector<std::string> notes; // what went other than the snapshot has it, for the user to know of
 	std::vector<std::string> remarks; // what was done on the way, for the log
 	bool refused{false}; // the snapshot wasn't used at all
+	bool changed{false}; // it was put over a scenery which has changed, but has everything the snapshot needs
 };
 
 // puts the state of the document over the scenery, which is expected to be loaded and initialized, with the simulation
-// not yet running. what the snapshot doesn't hold stays as the scenery made it. a snapshot taken in a scenery which
-// isn't the same as this one (its fingerprint differs) is refused, unless Force says to put it over it all the same
+// not yet running. what the snapshot doesn't hold stays as the scenery made it. where the scenery isn't what it was when the
+// snapshot was taken, it's refused unless each track, vehicle and event it names is there, told by where it stands; Force has it put
+// over the scenery all the same
 apply_summary apply(document const &Document, bool Force = false);
 
 // writes a snapshot of the simulation to the file. returns: true on success
 bool save(std::string const &File);
 // writes one to the folder of the snapshots (snapshotsdir of eu07.ini, "snapshots" by default), named after the scenery
 // and the time of the simulation, with a number added if that file is there already; for the player, who asks for it
-// with a key (the snapshotsave command), and is told on the screen where it went. returns: the file written, empty if
-// it couldn't be
-std::string save_now();
+// with a key (the snapshotsave command), and is told on the screen where it went. the state is taken at once, and the file is
+// written in the background: poll_saving() tells how it ended
+void save_now();
+// has the game saved as above in the next poll_saving(), for the windows of the interface, which are drawn in the middle of a frame
+void ask_to_save();
+// called in each drawn frame, paused or not: saves the game asked for, and tells the player once one is written
+void poll_saving();
+// the last game saved, for the window of the pause
+struct saving_state {
+	bool going_on{false}; // asked for, or being written
+	bool failed{false}; // the last one couldn't be written
+	std::optional<std::chrono::steady_clock::time_point> saved; // when the last one which could be was taken; none in this run yet
+	int hour{0}; // of the clock of the simulation then
+	int minute{0};
+};
+saving_state const &saving();
+// called in each drawn frame which isn't paused, with its time by the clock of the player [s]: each few minutes (autosave of eu07.ini) the
+// game saves itself to one of its three files (simulationautosave.h). not a game Joined over the network, which its server saves
+void autosave(double Seconds, bool Joined);
+// called when the simulator closes: saves the game to one of these files if it's worth it, and waits for all there is to write. Driving:
+// left from the driving, not from the editor over it nor from a game joined over the network
+void autosave_at_exit(bool Driving);
+// has the game not saved then: the player chose what becomes of it
+void leave_unsaved();
+// waits for the saved game being written, before the game ends or a new one starts
+void finish_saving();
 
 // the snapshots asked for on the command line (parse_command_line()): one to load when the simulation starts, and the
 // ones to write when its time comes
@@ -62,9 +88,11 @@ bool request_saved_game(std::string const &File);
 // called when the launcher is back, as the scenario of the saved game couldn't be loaded: another one doesn't get its state nor its trainsets
 void forget_saved_game();
 // whether the saved game asked for with request_saved_game() wasn't put over its scenery, which isn't what it was: the simulation
-// stands at the start of the scenario, paused until the player says what to do (refusal_answered())
+// stands at the start of the scenario, paused until the player says what to do (saved_game_answered())
 bool saved_game_refused();
-void refusal_answered();
+// whether it was put over its scenery although that has changed: paused too, until the player has read so
+bool saved_game_scenery_changed();
+void saved_game_answered();
 // has the scenario of the snapshot to be loaded, if there's one and it keeps it, load with the trainsets it was taken with. Named: the
 // file given on the command line stays, and the trainsets are put back only if it's the same scenario, not changed since; otherwise the
 // scenario is the one of the snapshot, whatever became of its file (put_back_scenario())
@@ -72,6 +100,9 @@ void put_back_requested_scenario(bool Named);
 // the seed the snapshot to be loaded was taken with, if there's one to load and it tells: the scenery loads the same
 // way again only with the seed it was loaded with then
 std::optional<std::uint32_t> requested_seed();
+// the hours the timetables and the launchers of the scenery were moved by when the snapshot to be loaded was taken, if it tells: they
+// have to be moved by the same now, the clock being put back to the time of the snapshot
+std::optional<float> requested_time_offset();
 // the vehicle the player was in when the snapshot to be loaded was taken, if it tells
 std::string requested_player_vehicle();
 // whether the snapshot to be loaded was taken in a session which loaded the logic of the scenery whole, so this one has to as well

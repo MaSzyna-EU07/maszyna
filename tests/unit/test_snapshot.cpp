@@ -7,6 +7,7 @@
 #include "utilities/parser.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -680,17 +681,37 @@ TEST_CASE("snapshot: a value out of the range of what it's read into is refused 
 		CHECK(refused(refusals, "huge \"1e18\""));
 		CHECK(refused(refusals, "eu07-424"));
 	}
-	SUBCASE("a measure takes what isn't a number and the infinities, but not more than its type holds")
+	SUBCASE("a measure has to be finite, and not more than its type holds")
 	{
-		auto value{0.0};
-		CHECK(entry.get("nan", value));
-		CHECK(std::isnan(value));
-		CHECK(entry.get("inf", value));
-		CHECK(std::isinf(value));
+		auto value{2.0};
+		CHECK_FALSE(entry.get("nan", value));
+		CHECK_FALSE(entry.get("inf", value));
+		CHECK_FALSE(entry.get_clamped("inf", value, 0.0, 1.0));
+		CHECK(value == 2.0);
+		CHECK(entry.get("big", value));
+		CHECK(value == 1e300);
 		auto single{1.f};
+		CHECK_FALSE(entry.get("nan", single));
 		CHECK_FALSE(entry.get("big", single));
 		CHECK(single == 1.f);
-		CHECK(snapshot::take_refusals().size() == 1);
+		CHECK(snapshot::take_refusals().size() == 5);
+	}
+	SUBCASE("a list with something else in it than finite numbers is refused whole")
+	{
+		entry.set("good", "1,-2.5,3").set("lone", "4").set("empty", "").set("hasnan", "1,nan,3").set("hasinf", "1,2,-inf").set("word", "1,x,3").set("gap", "1,,3");
+		CHECK(entry.numbers("good") == std::vector<double>{1.0, -2.5, 3.0});
+		CHECK(entry.numbers("lone") == std::vector<double>{4.0});
+		CHECK(entry.numbers("empty").empty());
+		CHECK(entry.numbers("notthere").empty());
+		CHECK(snapshot::take_refusals().empty());
+		for (auto const *key : {"hasnan", "hasinf", "word", "gap"})
+		{
+			CAPTURE(key);
+			CHECK(entry.numbers(key).empty());
+			auto const refusals{snapshot::take_refusals()};
+			REQUIRE(refusals.size() == 1);
+			CHECK(refused(refusals, key));
+		}
 	}
 	SUBCASE("a value which has to be in a range")
 	{
@@ -699,6 +720,10 @@ TEST_CASE("snapshot: a value out of the range of what it's read into is refused 
 		CHECK(end == 0);
 		auto measure{0.5};
 		CHECK_FALSE(entry.get("nan", measure, 0.0, 1.0));
+		// an infinity is taken where the range ends with it: some measures of a driver without a train are infinite
+		auto endless{0.5};
+		CHECK(entry.get("inf", endless, -HUGE_VAL, HUGE_VAL));
+		CHECK(std::isinf(endless));
 		CHECK(measure == 0.5);
 		CHECK(entry.value("three", -1, 0, 1) == -1);
 		CHECK(entry.value("three", -1, 0, 5) == 3);
@@ -954,8 +979,14 @@ TEST_CASE("snapshot: a vehicle put further than a metre from the place in the wo
 	CHECK(snapshot::placed_where_saved(unsaid, 0.0, 0.0, 0.0));
 	unsaid.set("x", 1.0).set("y", 2.0);
 	CHECK(snapshot::placed_where_saved(unsaid, 500.0, 0.0, 0.0));
-	unsaid.set("z", "nan");
-	CHECK(snapshot::placed_where_saved(unsaid, 500.0, 0.0, 0.0));
+	// one whose place isn't made of numbers isn't taken at its word
+	for (auto const *damaged : {"nan", "inf", "x"})
+	{
+		snapshot::record broken{"vehicle", "eu07-424"};
+		broken.set("x", 1.0).set("y", 2.0).set("z", damaged);
+		CHECK_FALSE(snapshot::placed_where_saved(broken, 1.0, 2.0, 0.0));
+	}
+	CHECK(snapshot::take_refusals().size() == 3);
 }
 
 TEST_CASE("snapshot: the fingerprint of a changed scenery says what changed")
@@ -1165,6 +1196,61 @@ TEST_CASE("snapshot: what a region let go of keeps reads back the same through t
 	CHECK(back->models[1].poses.empty());
 	CHECK(back->models[1].visible);
 	CHECK(back->launchers == state.launchers);
+}
+
+TEST_CASE("snapshot: a region let go of with numbers its things can't have is refused")
+{
+	auto const read = [](std::string_view const Key, std::string_view const Value) {
+		snapshot::record entry{"released", "2"};
+		entry.set("tracks", 1).set("track0", "1,40,0,0,0,0,1").set("traction", "f").set("cells", 1).set("cell0text", "").set("cell0", "0,0,0,1");
+		entry.set("models", 1).set("model0", 1).set("model0lights", "1").set("model0lit", "f1").set("model0poses", 1);
+		entry.set("model0pose0part", "ramie").set("model0pose0", "1,0,45,0,0,0,0").set("launchers", "");
+		entry.set(Key, Value);
+		return snapshot::read_region_state(entry, [](std::string const &) { return 0; }).has_value();
+	};
+	(void)snapshot::take_refusals();
+	CHECK(read("launchers", "1,2"));
+	CHECK(snapshot::take_refusals().empty());
+	using change = std::pair<std::string_view, std::string_view>;
+	for (auto const &[key, value] : {change{"track0", "nan,40,0,0,0,0,1"}, change{"track0", "1e300,40,0,0,0,0,1"}, change{"track0", "2,40,0,0,0,0,1"}, change{"track0", "1,inf,0,0,0,0,1"},
+	                                 change{"track0", "1,40,1e18,0,0,0,1"}, change{"cell0", "nan,0,0,1"}, change{"model0lights", "1e300"}, change{"model0pose0", "7,0,45,0,0,0,0"},
+	                                 change{"model0pose0", "1,0,nan,0,0,0,0"}, change{"model0pose0", "1,0,45,0,1e300,0,0"}, change{"tracks", "1000000000"}, change{"models", "-1"}})
+	{
+		CAPTURE(key);
+		CAPTURE(value);
+		CHECK_FALSE(read(key, value));
+		CHECK_FALSE(snapshot::take_refusals().empty());
+	}
+}
+
+TEST_CASE("snapshot: a file larger than any the game writes isn't read")
+{
+	test::scratch_folder const scratch{"snapshot_large"};
+	auto const file{(scratch.root() / "large.snapshot").string()};
+	std::ofstream{file} << "snapshot 5 endsnapshot";
+	CHECK(snapshot::load(file).problems.empty());
+	std::filesystem::resize_file(file, snapshot::largest_file + 1);
+	constexpr std::array<std::string_view, 1> types{"time"};
+	for (auto const &document : {snapshot::load(file), snapshot::load_until(file, types)})
+	{
+		REQUIRE(document.problems.size() == 1);
+		CHECK(document.problems.front().find("bytes") != std::string::npos);
+		CHECK_FALSE(snapshot::accepted(document, false));
+		CHECK_FALSE(snapshot::accepted(document, true));
+	}
+}
+
+TEST_CASE("snapshot: what's told of a damaged file doesn't repeat the whole of it")
+{
+	std::string const word(100000, 'x');
+	for (auto const &text : {word, word + " a", "vehicle " + word + " x 1", "vehicle a " + word + " endvehicle"})
+	{
+		auto const document{snapshot::parse(text)};
+		REQUIRE_FALSE(document.problems.empty());
+		CHECK_FALSE(snapshot::accepted(document, false));
+		for (auto const &problem : document.problems)
+			CHECK(problem.size() < 400);
+	}
 }
 
 TEST_CASE("snapshot: a region let go of whose entry lists less than it counts is refused")

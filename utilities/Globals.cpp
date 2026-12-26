@@ -413,6 +413,14 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, std::string_view const
         return true;
     }
 
+    if (token == "autosave")
+    {
+        // minutes of play between the saves the game makes by itself, 0 for none
+        constexpr auto day{24 * 60};
+        ParseOneClamped(Parser, autosave_minutes, 0, day, 1);
+        return true;
+    }
+
     if (token == "execonexit")
     {
         ParseOne(Parser, exec_on_exit, 1);
@@ -4078,6 +4086,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << network_client->first << " " << network_client->second << "\n";
     }
     export_as_text( Output, "execonexit", exec_on_exit );
+    export_as_text( Output, "autosave", autosave_minutes );
     export_as_text( Output, "snapshotsdir", snapshot_dir );
     export_as_text( Output, "screenshotsdir", screenshot_dir );
 }

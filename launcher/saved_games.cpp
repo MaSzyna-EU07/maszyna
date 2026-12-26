@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/application.h"
 #include "application/selfprocess.h"
+#include "simulation/simulationautosave.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -38,6 +39,8 @@ float constexpr button_width{130.f};
 constexpr auto delete_window{"###deletesavedgame"};
 constexpr auto failure_window{"###savedgamefailed"};
 constexpr auto refused_window{"###savedgamerefused"};
+constexpr auto changed_window{"###savedgamechanged"};
+constexpr auto leave_window{"###savedgameleave"};
 
 // the date and the time the file was written, by the clock of the player
 std::string saved_date(std::filesystem::file_time_type const Time)
@@ -67,7 +70,8 @@ std::string game_time(saved_game const &Game)
 // "10:42 in the game, saved 24.12.2026 18:05"
 std::string times(saved_game const &Game)
 {
-	return game_time(Game) + STR(" in the game, saved ") + saved_date(Game.saved);
+	auto text{game_time(Game) + STR(" in the game, saved ") + saved_date(Game.saved)};
+	return simulation::snapshot::is_autosave(Game.file) ? text + ", " + STR("by itself") : text;
 }
 
 std::string driven(saved_game const &Game)
@@ -130,10 +134,9 @@ void detail(std::string const &Name, std::string const &Value)
 // starts the game again with the list of the saved games, and ends this one: a scenery loads once in a run
 bool back_to_list()
 {
-	constexpr auto option{"--saved-games"};
-	auto arguments{Global.test.arguments};
-	if (std::ranges::find(arguments, option) == arguments.end())
-		arguments.emplace_back(option);
+	auto const arguments{simulation::snapshot::list_arguments(Global.test.arguments)};
+	// the list of the other one is read as it starts
+	simulation::snapshot::finish_saving();
 	std::string error;
 	auto const started{StartSelf(arguments, false, error)};
 	if (false == started.has_value())
@@ -142,8 +145,19 @@ bool back_to_list()
 		return false;
 	}
 	ReleaseSelfProcess(*started);
+	simulation::snapshot::leave_unsaved();
 	Application.queue_quit(true);
 	return true;
+}
+
+// "Last saved: 10:42 (8 min ago)", by the clock of the simulation and by that of the player
+std::string last_saved()
+{
+	auto const &state{simulation::snapshot::saving()};
+	if (false == state.saved.has_value())
+		return STR("This game hasn't been saved since it was started.");
+	auto const minutes{std::chrono::duration_cast<std::chrono::minutes>(std::chrono::steady_clock::now() - *state.saved).count()};
+	return std::format("{} {}:{:02} ({} {})", STR("Last saved:"), state.hour, state.minute, minutes, STR("min ago"));
 }
 
 } // namespace
@@ -315,7 +329,103 @@ void ui::draw_refused_saved_game()
 	if (pressed == 1 || (pressed == 2 && back_to_list()))
 	{
 		ImGui::CloseCurrentPopup();
-		simulation::snapshot::refusal_answered();
+		simulation::snapshot::saved_game_answered();
 	}
+	ImGui::EndPopup();
+}
+
+void ui::draw_changed_saved_game()
+{
+	if (false == ImGui::IsPopupOpen(changed_window))
+		ImGui::OpenPopup(changed_window);
+	if (false == begin_window(STR("The scenery has changed"), changed_window))
+		return;
+	ImGui::TextWrapped("%s", STR_C("The saved game is loaded, though the scenery has changed since it was made. What is new in it is as at the start of the scenario."));
+	ImGui::Spacing();
+	if (ImGui::Button(STR_C("Go on"), ImVec2(-1, 0)))
+	{
+		ImGui::CloseCurrentPopup();
+		simulation::snapshot::saved_game_answered();
+	}
+	ImGui::EndPopup();
+}
+
+void ui::pause_saving::draw_state(float const Width) const
+{
+	auto const &state{simulation::snapshot::saving()};
+	std::string text;
+	if (Application.is_client())
+		text = STR("In a network game the server saves and loads.");
+	else if (state.going_on)
+		text = STR("Saving...");
+	else if (state.failed)
+		text = STR("The game couldn't be saved. The file errors.txt tells why.");
+	else if (state.saved.has_value())
+		text = std::format("{} {}:{:02}", STR("Saved, the clock was at"), state.hour, state.minute);
+	if (text.empty())
+		return;
+	ImGui::PushStyleColor(ImGuiCol_Text, state.failed && false == state.going_on ? warning_colour : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + Width);
+	ImGui::TextUnformatted(text.c_str());
+	ImGui::PopTextWrapPos();
+	ImGui::PopStyleColor();
+}
+
+void ui::pause_saving::draw(float const Width)
+{
+	auto const client{Application.is_client()};
+	ImGui::BeginDisabled(client || simulation::snapshot::saving().going_on);
+	if (ImGui::Button(STR_C("Save the game"), ImVec2(Width, 0)))
+		simulation::snapshot::ask_to_save();
+	ImGui::EndDisabled();
+	draw_state(Width);
+	ImGui::BeginDisabled(client);
+	if (ImGui::Button(STR_C("Load a game"), ImVec2(Width, 0)))
+	{
+		m_leaving = false;
+		m_failed = false;
+		ImGui::OpenPopup(leave_window);
+	}
+	ImGui::EndDisabled();
+	draw_question();
+}
+
+void ui::pause_saving::draw_question()
+{
+	m_asking = begin_window(STR("Load another game?"), leave_window);
+	if (false == m_asking)
+		return;
+	auto const &state{simulation::snapshot::saving()};
+	ImGui::TextWrapped("%s", STR_C("The game you play now will be closed, and the list of the saved games opens."));
+	ImGui::Spacing();
+	ImGui::TextWrapped("%s", (state.going_on ? STR("Saving...") : last_saved()).c_str());
+	if (state.failed && false == state.going_on)
+		ImGui::TextColored(warning_colour, "%s", STR_C("The game couldn't be saved. The file errors.txt tells why."));
+	if (m_failed)
+		ImGui::TextColored(warning_colour, "%s", STR_C("The list couldn't be opened. The file errors.txt tells why."));
+	ImGui::Spacing();
+
+	auto leave{false};
+	ImGui::BeginDisabled(m_leaving);
+	if (ImGui::Button(STR_C("Save and go to the list"), ImVec2(-1, 0)))
+	{
+		m_leaving = true;
+		simulation::snapshot::ask_to_save();
+	}
+	else if (m_leaving && false == state.going_on)
+	{
+		// one which couldn't be saved isn't left
+		m_leaving = false;
+		leave = false == state.failed;
+	}
+	auto const pressed{two_buttons(STR("Go without saving"), STR("Cancel"))};
+	ImGui::EndDisabled();
+	// the editor left for the driving may have something to ask about first, and comes back over it then
+	if ((pressed == 1 || leave) && Application.hold_quit())
+		ImGui::CloseCurrentPopup();
+	else if (pressed == 1 || leave)
+		m_failed = false == back_to_list();
+	else if (pressed == 2 || (false == m_leaving && ImGui::IsKeyReleased(ImGuiKey_Escape)))
+		ImGui::CloseCurrentPopup();
 	ImGui::EndPopup();
 }

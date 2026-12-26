@@ -175,8 +175,27 @@ TEST_CASE("saved games: only the file of the one chosen is deleted")
 	CHECK_FALSE(snapshot::delete_saved_game(stray).empty());
 	stray.file = now.root.write("scenery/a.snapshot", "text");
 	CHECK_FALSE(snapshot::delete_saved_game(stray).empty());
+	stray.file = now.root.path("snapshots/../scenery/a.snapshot");
+	CHECK_FALSE(snapshot::delete_saved_game(stray).empty());
+	stray.file = now.root.path("snapshots/folder.snapshot");
+	std::filesystem::create_directory(stray.file);
+	CHECK_FALSE(snapshot::delete_saved_game(stray).empty());
+	CHECK(std::filesystem::exists(stray.file));
+	stray.file = now.root.path("scenery/a.snapshot");
 	CHECK(std::filesystem::exists(stray.file));
 	CHECK(std::filesystem::exists(now.root.path("scenery/a.scn")));
+}
+
+TEST_CASE("saved games: the game started again for the list leaves the scenery behind")
+{
+	using texts = std::vector<std::string>;
+	CHECK(snapshot::list_arguments({}) == texts{"--saved-games"});
+	CHECK(snapshot::list_arguments(texts{"-s", "td.scn", "-v", "ep07-1010", "-seed", "12"}) == texts{"--saved-games"});
+	CHECK(snapshot::list_arguments(texts{"-ini", "my.ini", "-s", "td.scn", "-vr", "-ini", "other.ini"}) == texts{"-ini", "my.ini", "-vr", "-ini", "other.ini", "--saved-games"});
+	CHECK(snapshot::list_arguments(texts{"--saved-games"}) == texts{"--saved-games"});
+	CHECK(snapshot::list_arguments(texts{"--load-snapshot", "a.snapshot", "--snapshot-at", "10", "b.snapshot"}) == texts{"--saved-games"});
+	// one without its file
+	CHECK(snapshot::list_arguments(texts{"-ini"}) == texts{"--saved-games"});
 }
 
 TEST_CASE("saved games: the files a scenario includes")

@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Globals.h"
 #include "application/application.h"
-#include "launcher/saved_games.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "utilities/translation.h"
 #include "simulation/simulation.h"
@@ -22,6 +21,12 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
+
+// whether the window of a saved game waits for the player: one which couldn't be loaded, or was loaded over a scenery which has changed
+bool saved_game_window()
+{
+	return simulation::snapshot::saved_game_refused() || simulation::snapshot::saved_game_scenery_changed();
+}
 
 // 0: the panel closed, 1: open, 2: open and expanded
 int panel_state(bool const Open, bool const Expanded)
@@ -139,7 +144,7 @@ bool driver_ui::on_key(int const Key, int const Action)
 	if (ui_layer::on_key(Key, Action))
 		return true;
 	// the window of the saved game has to be answered first
-	if (simulation::snapshot::saved_game_refused())
+	if (saved_game_window())
 		return true;
 
 	switch (Key)
@@ -249,13 +254,14 @@ void driver_ui::update()
 {
 
 	auto const pausemask{1 | 2};
-	// a saved game which couldn't be loaded waits for the player whatever the debug mode
-	auto ispaused{(false == DebugModeFlag && (Global.iPause & pausemask) != 0) || simulation::snapshot::saved_game_refused()};
+	// the window of a saved game waits for the player whatever the debug mode
+	auto ispaused{(false == DebugModeFlag && (Global.iPause & pausemask) != 0) || saved_game_window()};
 	if (ispaused != m_paused && false == Global.ControlPicking)
 	{
 		set_cursor(ispaused);
 	}
 	m_paused = ispaused;
+	simulation::snapshot::poll_saving();
 
 	ui_layer::update();
 }
@@ -286,10 +292,13 @@ void driver_ui::render_()
 	else if (!rec_name)
 		m_cameraviewpanel.set_state(false);
 
-	if (simulation::snapshot::saved_game_refused())
+	if (saved_game_window())
 	{
 		// in place of the window of the pause
-		ui::draw_refused_saved_game();
+		if (simulation::snapshot::saved_game_refused())
+			ui::draw_refused_saved_game();
+		else
+			ui::draw_changed_saved_game();
 		return;
 	}
 
@@ -299,10 +308,11 @@ void driver_ui::render_()
 	ImGui::SetNextWindowSize(ImVec2(-1, -1));
 	if (ImGui::BeginPopupModal(popupheader, nullptr, 0))
 	{
-		if (ImGui::Button(STR_C("Resume"), ImVec2(150, 0)) || ImGui::IsKeyReleased(ImGuiKey_Escape))
+		if (ImGui::Button(STR_C("Resume"), ImVec2(150, 0)) || (false == m_pausesaving.asking() && ImGui::IsKeyReleased(ImGuiKey_Escape)))
 		{
 			m_relay.post(user_command::pausetoggle, 0.0, 0.0, GLFW_RELEASE, 0);
 		}
+		m_pausesaving.draw(150.f);
 		if (ImGui::Button(STR_C("Quit"), ImVec2(150, 0)))
 		{
 			Application.queue_quit(false);
