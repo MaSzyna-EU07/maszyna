@@ -147,6 +147,24 @@ void drawHint(ImDrawList &Drawlist, ImVec2 const &Origin, glm::vec2 const &Size,
 	Drawlist.AddText(at, IM_COL32(255, 255, 255, 250), Hint.c_str());
 }
 
+// the pixels of the image file, four bytes each, the north edge in the first row; false when it isn't an image
+bool decode_image(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std::vector<std::uint8_t> &Pixels)
+{
+	int width{0};
+	int height{0};
+	int components{0};
+	// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
+	// keeps the north edge in the first row whatever it is by then
+	stbi_set_flip_vertically_on_load_thread(0);
+	auto *pixels{stbi_load_from_memory(Data.data(), static_cast<int>(Data.size()), &width, &height, &components, 4)};
+	if (pixels == nullptr)
+		return false;
+	Width = width;
+	Height = height;
+	Pixels.assign(pixels, pixels + static_cast<std::size_t>(width) * height * 4);
+	stbi_image_free(pixels);
+	return true;
+}
 } // namespace
 
 namespace editor_geo
@@ -431,22 +449,8 @@ void editor_map::request(glm::vec2 const &Size)
 			*client = std::make_unique<editor_http::client>();
 		if (false == (*client)->get(url, data, result.error, [closing]() { return closing->load(); }))
 			return result;
-		int w{0};
-		int h{0};
-		int components{0};
-		// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
-		// keeps the north edge in the first row whatever it is by then
-		stbi_set_flip_vertically_on_load_thread(0);
-		auto *pixels{stbi_load_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &components, 4)};
-		if (pixels == nullptr)
-		{
+		if (false == decode_image(data, result.width, result.height, result.pixels))
 			result.error = STR("The map service sent no image");
-			return result;
-		}
-		result.width = w;
-		result.height = h;
-		result.pixels.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
-		stbi_image_free(pixels);
 		return result;
 	}});
 }
