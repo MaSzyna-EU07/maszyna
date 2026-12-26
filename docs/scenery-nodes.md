@@ -105,11 +105,10 @@ The place is turned first, then scaled, then moved.
 A free camera for the keys with digits. The six numbers are the place and the angles, the seventh the number of the camera, 0 to 9.
 
 - Camera 0 is where the free view starts.
-- -1 as the number means the next free one.
-- **With six numbers and no seventh the camera is number 0**, so the last such statement of the scenery wins over the others. With the
-  three numbers of the place alone it is the next free one.
+- With no number, or with -1, the camera takes the number after the one of the camera read last. With the three numbers of the place alone
+  it looks straight ahead.
 - 10 and more is ignored without a message.
-- `endcamera` has to be there: without it the rest of the file is lost, and the loading doesn't end.
+- `endcamera` has to be there: without it the rest of the scenery is lost. The log says so.
 
 ### Sky and weather
 
@@ -679,7 +678,6 @@ The sound is heard up to `max` metres. The keys of the block are those of the so
 | `rotate` or `scale` around tracks, roads, wires, sweeps | They stay as they were, unlike the models among them |
 | `scale` around triangles or lines | They stay as they were |
 | `rotate` with an x or z angle around models | The models lean, but their places move by the y angle alone |
-| `camera` with six numbers and no number of its own | Camera 0 is overwritten |
 | `camera` with a number of 10 or more | No camera |
 | `node` of an unknown kind | Only `unexpected token` for each of its words |
 | `track` with a word other than `vis` | An invisible track. With the words of the look left in, they are read as the path |
