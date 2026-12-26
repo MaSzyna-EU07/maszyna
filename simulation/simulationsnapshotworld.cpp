@@ -2671,15 +2671,21 @@ autosave_clock &played()
 	return instance;
 }
 
-// whether the game is one to save by itself: the player has a vehicle, and its consist is on the rails, so that the last good save isn't
+// whether the vehicle is on the rails, at a place and a speed which are numbers
+bool runs_well(TDynamicObject const &Vehicle)
+{
+	auto const place{Vehicle.GetPosition()};
+	return false == Vehicle.physics->DamageFlag.HasAll(VehicleDamage::derailed) && std::isfinite(Vehicle.GetVelocity()) && std::isfinite(place.x) &&
+	       std::isfinite(place.y) && std::isfinite(place.z);
+}
+
+// whether the game is one to save by itself: the player has a vehicle, and all of its consist runs well, so that the last good save isn't
 // pushed out by ones of a game which is over
 bool worth_saving()
 {
 	if (false == is_ready || Train == nullptr || Train->Dynamic() == nullptr || saved_game_refused())
 		return false;
-	return Train->Dynamic()->find_vehicle(CouplingSet{Coupling::coupler}, [](TDynamicObject const *Vehicle) {
-		return Vehicle->physics->DamageFlag.HasAll(VehicleDamage::derailed);
-	}) == nullptr;
+	return Train->Dynamic()->find_vehicle(CouplingSet{Coupling::coupler}, [](TDynamicObject const *Vehicle) { return false == runs_well(*Vehicle); }) == nullptr;
 }
 
 } // namespace
