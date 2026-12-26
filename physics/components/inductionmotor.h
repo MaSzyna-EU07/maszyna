@@ -55,15 +55,6 @@ struct InductionMotorConverter
 	double brakingVoltsPerHertz = 0.0; // fcfuH: the same in electrodynamic braking, fcfu without it
 };
 
-// what the drive gives in traction (the p_ entries of eimc before)
-struct InductionMotorTraction
-{
-	double startingForce = 0.0; // F0: the force at a standstill [kN]
-	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
-	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
-	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
-};
-
 // a figure of the drive by another one, given by points: in straight lines between them, level past the first and the last
 class DriveCurve
 {
@@ -93,6 +84,16 @@ class DriveCurve
 
   private:
 	std::map<double, double> points;
+};
+
+// what the drive gives in traction (the p_ entries of eimc before)
+struct InductionMotorTraction
+{
+	double startingForce = 0.0; // F0: the force at a standstill [kN]
+	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
+	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
+	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
+	DriveCurve powerByVoltage; // PvsU: the share of maxPower, from 0 to 1, by the voltage of the line [V]; none, all of it at any voltage
 };
 
 // what the electrodynamic brake does with some of the inverters out (EDInverterLoss of the .fiz)
@@ -174,6 +175,12 @@ struct InductionMotor
 	double BrakingShare() const
 	{
 		return inverterRatio == 1.0 || braking.inverterLoss == InverterLossBraking::proportional ? inverterRatio : 0.0;
+	}
+
+	// the most power of the traction with the voltage of the line, of either sign [V], before the limit of the current [kW]
+	double TractionPower(double const LineVoltage) const
+	{
+		return traction.powerByVoltage.IsDefined() ? traction.maxPower * traction.powerByVoltage.At(std::abs(LineVoltage)) : traction.maxPower;
 	}
 
 	// whether the electrodynamic brake is taken off by an emergency braking, with the pressure of the brake pipe [bar]

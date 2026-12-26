@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "dieselelectric.h"
 #include "heldlocomotive.h"
+#include "real_vehicles.h"
 
 // the optional keys of the electrodynamic brake of an induction motor drive: EDInverterLoss, EDFList, EDLimitPN and
 // EDEmergencyOff of the .fiz (physics/components/inductionmotor.h), on the game's E6ACT given six inverters and a lever of
@@ -47,6 +48,21 @@ train_braking service_braking(definition const &Definition, int const Inverters)
 }
 
 } // namespace
+
+TEST_CASE("electrodynamic brake: the vehicles of the game have none of the options") {
+	for (auto const &path : test::real_vehicles()) {
+		CAPTURE(path);
+		test::vehicle vehicle{definition::fiz(path)};
+		auto const &motor{vehicle->inductionMotor};
+		CHECK(motor.braking.inverterLoss == InverterLossBraking::cutOff);
+		CHECK_FALSE(motor.braking.forceBySpeed.IsDefined());
+		CHECK(motor.braking.driverLimit == 0.0);
+		CHECK_FALSE(motor.BrakingOffInEmergency(0.0));
+		CHECK(std::isinf(motor.BrakingForceCap(50.0)));
+		CHECK_FALSE(motor.traction.powerByVoltage.IsDefined());
+		CHECK(motor.TractionPower(1234.0) == motor.traction.maxPower);
+	}
+}
 
 TEST_CASE("electrodynamic brake: with inverters out") {
 	for (auto const *loss : {"", "Off", "Proportional", "Half"}) {
@@ -113,6 +129,23 @@ TEST_CASE("electrodynamic brake: the force and the power of the drive still limi
 	held_locomotive rig{curved};
 	CHECK(braking(rig, 30.0) == doctest::Approx(200.0).epsilon(0.001));
 	CHECK(braking(rig, 90.0) == doctest::Approx(120.0).epsilon(0.001));
+}
+
+TEST_CASE("electrodynamic brake: rows of the curves which can't be ones are left out") {
+	test::log_capture log;
+	test::vehicle vehicle{locomotive()
+	                          .set("EDFList", "Size", 4)
+	                          .set("EDFList", "rows", nlohmann::ordered_json::array({{0, 150}, {-5, 100}, {50, -1}, {100, 50}}))
+	                          .set("PvsU", "Size", 4)
+	                          .set("PvsU", "rows", nlohmann::ordered_json::array({{2000, 0}, {2500, 1.5}, {3000, 1}, {3500}}))};
+	auto const &motor{vehicle->inductionMotor};
+	CHECK(motor.braking.forceBySpeed.At(50.0) == doctest::Approx(100.0));
+	CHECK(motor.traction.powerByVoltage.At(2500.0) == doctest::Approx(0.5));
+	CHECK(motor.traction.powerByVoltage.At(3500.0) == doctest::Approx(1.0));
+	CHECK(test::Logged(log, "Read EDFList: line 2 left out"));
+	CHECK(test::Logged(log, "Read EDFList: line 3 left out"));
+	CHECK(test::Logged(log, "Read PvsU: line 2 left out"));
+	CHECK(test::Logged(log, "Read PvsU: line 4 left out"));
 }
 
 TEST_CASE("electrodynamic brake: the limit switched by the driver") {
@@ -182,4 +215,42 @@ TEST_CASE("electrodynamic brake: off in an emergency braking") {
 			CHECK(cab.brakes.cylinderPressure < service + 1.0);
 		}
 	}
+}
+
+TEST_CASE("induction motor drive: the power by the voltage of the line") {
+	// Imax out of the way, so that the table alone sets the power, but for the last vehicle
+	auto const base{locomotive().set("Engine", "Imax", 5000).set("Power", "MinV", 1500)};
+	auto tabled{definition{base}.set("PvsU", "Size", 5).set("PvsU", "rows", rows({{2000, 0}, {2700, 0.9}, {3000, 1}, {3600, 1}, {4000, 0.5}}))};
+	held_locomotive plain{base};
+	held_locomotive rig{tabled};
+	plain.full_power();
+	rig.full_power();
+	struct point {
+		double voltage;
+		double share;
+	};
+	for (auto const &[voltage, share] : {point{3000.0, 1.0}, point{3300.0, 1.0}, point{3800.0, 0.75}, point{2700.0, 0.9}, point{2350.0, 0.45}}) {
+		CAPTURE(voltage);
+		plain.hold(90.0, 10.0, voltage);
+		rig.hold(90.0, 10.0, voltage);
+		REQUIRE(rig.cab().EngineVoltage == doctest::Approx(voltage).epsilon(0.02));
+		CHECK(plain.cab().inductionMotor.state.powerLimit == doctest::Approx(5100.0));
+		CHECK(rig.cab().inductionMotor.state.powerLimit == doctest::Approx(5100.0 * share).epsilon(0.03));
+		CHECK(rig.force() == doctest::Approx(plain.force() * share).epsilon(0.03));
+	}
+	// the electrodynamic brake doesn't follow it
+	plain.lever(1.0);
+	rig.lever(1.0);
+	plain.hold(90.0, 10.0, 2700.0);
+	rig.hold(90.0, 10.0, 2700.0);
+	CHECK(rig.force() == doctest::Approx(plain.force()));
+	// the current of the motors still limits the power under the table
+	held_locomotive weak{definition{tabled}.set("Engine", "Imax", 1000)};
+	held_locomotive weakplain{definition{base}.set("Engine", "Imax", 1000)};
+	weak.full_power();
+	weakplain.full_power();
+	weak.hold(90.0, 10.0);
+	weakplain.hold(90.0, 10.0);
+	CHECK(weak.cab().inductionMotor.state.powerLimit < 5100.0 * 0.7);
+	CHECK(weak.force() == doctest::Approx(weakplain.force()));
 }
