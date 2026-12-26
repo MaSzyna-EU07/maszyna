@@ -2482,6 +2482,10 @@ vehicle_table::erase_disabled() {
              && true == vehicle->MyTrack->RemoveDynamicObject(vehicle) ) {
                 vehicle->MyTrack = nullptr;
             }
+            // a portal takes the whole consist, with the vehicles still on the tracks before it: without this their isolated
+            // sections would stay occupied for good. a vehicle removed before is counted out already
+            vehicle->Axle0.CountOut();
+            vehicle->Axle1.CountOut();
             if( simulation::Train != nullptr
              && simulation::Train->Dynamic() == vehicle ) {
                 // clear potential train binding

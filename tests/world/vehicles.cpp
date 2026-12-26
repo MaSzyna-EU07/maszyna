@@ -64,6 +64,13 @@ glm::dvec3 place_on(TTrack const &Track, double const Distance)
 	return from + glm::normalize(points[segment_data::point::end] - from) * Distance;
 }
 
+// counts them in the isolated sections of the Track, as the vehicles of the game do
+void put_axles(TDynamicObject &Vehicle, TTrack &Track)
+{
+	Vehicle.Axle0.Init(&Track, &Vehicle, 1.0);
+	Vehicle.Axle1.Init(&Track, &Vehicle, 1.0);
+}
+
 } // namespace
 
 // the vehicles -------------------------------------------------------------------------------------------------------------
@@ -95,6 +102,7 @@ double TDynamicObject::Init(std::string const &Name, std::string const &BaseDir,
 	auto &made{made_vehicles()};
 	physics = made.physics.emplace_back(std::make_unique<physics::Vehicle>(fVel / 3.6, Type_Name, Name, 0)).get();
 	physics->Dim.L = 4.0;
+	put_axles(*this, *Track);
 	Track->AddDynamicObject(this);
 	vPosition = place_on(*Track, fDist);
 	if (Type_Name == "broken")
@@ -116,6 +124,7 @@ double TDynamicObject::Init(std::string const &Name, std::string const &BaseDir,
 void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 {
 	test::note(std::format("{} placed on {} at {}{}", name(), test::name_of(Track), test::number(fDist), Reversed ? ", turned" : ""));
+	put_axles(*this, *Track);
 	Track->AddDynamicObject(this);
 	vPosition = place_on(*Track, fDist);
 }

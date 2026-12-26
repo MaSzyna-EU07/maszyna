@@ -412,6 +412,36 @@ input_event::input_data::data_cell() {
     return static_cast<TMemCell *>( std::get<scene::basic_node *>( data_source ) );
 }
 
+void
+input_event::write_targets( std::string_view const Type ) {
+
+    WriteLog( std::format(
+        "Type: {} - [{}] [{}] [{}]",
+        Type,
+        ( m_input.flags & flags::text ) != 0 ? m_input.data_text : "X",
+        ( m_input.flags & flags::value1 ) != 0 ? to_string( m_input.data_value_1, 2 ) : "X",
+        ( m_input.flags & flags::value2 ) != 0 ? to_string( m_input.data_value_2, 2 ) : "X" ) );
+    for( auto &target : m_targets ) {
+        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+        if( targetcell == nullptr ) { continue; }
+        targetcell->UpdateValues(
+            m_input.data_text,
+            m_input.data_value_1,
+            m_input.data_value_2,
+            m_input.flags );
+        WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
+        if( targetcell->Track == nullptr ) { continue; }
+        // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
+        for( auto const *vehicle : targetcell->Track->Dynamics ) {
+            if( vehicle->Mechanik == nullptr ) { continue; }
+            WriteLog( " Vehicle: [" + vehicle->name() + "]" );
+            targetcell->PutCommand(
+                vehicle->Mechanik,
+                &targetcell->location() );
+        }
+    }
+}
+
 
 
 // prepares event for use
@@ -469,36 +499,12 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
 }
 
 // run() subclass details
-// TODO: update and copy values run_ methods are largely identical, refactor to a single helper
 void
 updatevalues_event::run_() {
 
     if( false == m_conditions.test() ) { return; }
 
-    WriteLog( "Type: " + std::string( m_input.flags & flags::mode_add ? "AddValues" : "UpdateValues" ) + " & Track command - ["
-        + ( m_input.flags & flags::text ? m_input.data_text : "X" ) + "] ["
-        + ( m_input.flags & flags::value1 ? to_string( m_input.data_value_1, 2 ) : "X" ) + "] ["
-        + ( m_input.flags & flags::value2 ? to_string( m_input.data_value_2, 2 ) : "X" ) + "]" );
-    for( auto &target : m_targets ) {
-        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
-        if( targetcell == nullptr ) { continue; }
-        targetcell->UpdateValues(
-            m_input.data_text,
-            m_input.data_value_1,
-            m_input.data_value_2,
-            m_input.flags );
-        WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
-        if( targetcell->Track == nullptr ) { continue; }
-        // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
-        for( auto vehicle : targetcell->Track->Dynamics ) {
-            if( vehicle->Mechanik ) {
-                WriteLog( " Vehicle: [" + vehicle->name() + "]" );
-                targetcell->PutCommand(
-                    vehicle->Mechanik,
-                    &targetcell->location() );
-            }
-        }
-    }
+    write_targets( ( m_input.flags & flags::mode_add ) != 0 ? "AddValues & Track command" : "UpdateValues & Track command" );
 
 	map::Objects.poi_dirty = true; // it could potentially change map icons
 }
@@ -911,7 +917,6 @@ copyvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad 
 }
 
 // run() subclass details
-// TODO: update and copy values run_ methods are largely identical, refactor to a single helper
 void
 copyvalues_event::run_() {
     // skopiowanie wartości z innej komórki
@@ -920,31 +925,7 @@ copyvalues_event::run_() {
     m_input.data_value_1 = datasource->Value1();
     m_input.data_value_2 = datasource->Value2();
 
-    WriteLog( "Type: CopyValues - ["
-        + ( m_input.flags & flags::text ? m_input.data_text : "X" ) + "] ["
-        + ( m_input.flags & flags::value1 ? to_string( m_input.data_value_1, 2 ) : "X" ) + "] ["
-        + ( m_input.flags & flags::value2 ? to_string( m_input.data_value_2, 2 ) : "X" ) + "]" );
-    for( auto &target : m_targets ) {
-        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
-        if( targetcell == nullptr ) { continue; }
-        targetcell->UpdateValues(
-            m_input.data_text,
-            m_input.data_value_1,
-            m_input.data_value_2,
-            m_input.flags );
-        WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
-        if( targetcell->Track == nullptr ) { continue; }
-        // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
-        auto const &location { targetcell->location() };
-        for( auto vehicle : targetcell->Track->Dynamics ) {
-            if( vehicle->Mechanik ) {
-                WriteLog( " Vehicle: [" + vehicle->name() + "]" );
-                targetcell->PutCommand(
-                    vehicle->Mechanik,
-                    &location );
-            }
-        }
-    }
+    write_targets( "CopyValues" );
 }
 
 // export_as_text() subclass details
