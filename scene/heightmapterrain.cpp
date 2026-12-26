@@ -1396,8 +1396,12 @@ std::string UnusedPatchesFile(std::filesystem::path const &Folder)
 {
 	std::string name{"patches.txt"};
 	std::error_code ec;
-	for (int number = 2; std::filesystem::exists(Folder / name, ec); ++number)
+	auto number{2};
+	while (std::filesystem::exists(Folder / name, ec))
+	{
 		name = std::format("patches_{}.txt", number);
+		++number;
+	}
 	return name;
 }
 
