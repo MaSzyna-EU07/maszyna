@@ -684,6 +684,13 @@ void editor_mode::open_scenery_chosen()
 		ui()->set_status(STR_C("The editor couldn't be started again"), true);
 }
 
+void editor_mode::ask_open_scenery()
+{
+	m_openscenery_asked = true;
+	// no search left from the last time: the scenery chosen as the window opens is among those listed
+	m_openscenery_search.fill('\0');
+}
+
 void editor_mode::render_open_scenery_popup()
 {
 	if (m_openscenery_asked)
