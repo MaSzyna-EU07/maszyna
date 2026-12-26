@@ -2340,7 +2340,7 @@ int eu07_application::init_data()
 		simulation::Weights.try_emplace(weightpair.first, weightpair.second);
 	}
 	cParser override_parser("data/sound_overrides.txt", cParser::buffer_FILE);
-	deserialize_map(simulation::Sound_overrides, override_parser);
+	deserialize_map(simulation::Sound_overrides(), override_parser);
 
 	return 0;
 }

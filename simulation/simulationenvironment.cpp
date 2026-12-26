@@ -155,9 +155,9 @@ world_environment::init() {
     m_weather.init();
     m_precipitation.init();
     {
-        auto const rainsoundoverride { simulation::Sound_overrides.find( "weather.rainsound:" ) };
+        auto const rainsoundoverride { simulation::Sound_overrides().find( "weather.rainsound:" ) };
         m_rainsound.deserialize(
-            rainsoundoverride != simulation::Sound_overrides.end() ? rainsoundoverride->second : "rain-sound-loop",
+            rainsoundoverride != simulation::Sound_overrides().end() ? rainsoundoverride->second : "rain-sound-loop",
             sound_type::single );
     }
     m_wind = basic_wind{
