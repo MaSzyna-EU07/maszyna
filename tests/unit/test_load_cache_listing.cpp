@@ -80,6 +80,7 @@ constexpr std::array known_writers{
     writer{"scripting/luasandbox.cpp", "the data of the scripts, in the profile"},
     writer{"simulation/simulationsnapshot.cpp", "the saved states, in the profile"},
     writer{"simulation/simulationsnapshot.h", "the saved states, in the profile"},
+    writer{"simulation/simulationsnapshotwriter.cpp", "the file beside a saved state which claims it, in the profile"},
     writer{"simulation/simulationstateserializer.cpp", "the tape of the logic cache, the packages of the world source, the scenery exported"},
     writer{"simulation/simulationstateserializer.h", "the tape of the logic cache"},
     writer{"utilities/Logs.cpp", "the logs"},
