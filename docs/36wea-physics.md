@@ -12,8 +12,8 @@ motor by TSA), Z assumed. The assumed ones, by their numbers there:
 |---|---|---|
 | Z-01, Z-02 | The masses of the cars (28.8/49.4/28.8 t of the 107 t), the people by car (61/223/61), the inertia of the wheelsets | Equal loads of the axles at 135 t; the usual figures for 840 mm wheels |
 | Z-03 to Z-07 | The efficiencies of the gear (0.97) and the motor (0.94), the slip, the voltage drop, the full power from 2700 V up (`Imax`). The losses of the inverter aren't there | Typical; 400 kW has to be there at 160 km/h |
-| Z-08 | The ED brake: 100 kN and 1600 kW on the wheels of the unit | The power of the drive and an adhesion of 0.15; the DTR has no figure |
-| Z-09 to Z-15 | The pressures and the forces of the friction, parking and holding brakes | The limits of the DTR: at most 1.2 m/s2 in an emergency (p. 9), taken as the average of the braking (1.18 from 160 km/h; up to 1.26 for a moment, with the resistance of the air), and 40 per mille at 135 t (p. 40) |
+| Z-08 | The ED brake: 100 kN and 1600 kW on the wheels of the unit | The power of the drive and an adhesion of 0.15 of the loaded driving cars (0.18 of the empty ones); the DTR has no figure |
+| Z-09 to Z-15 | The pressures and the forces of the friction, parking and holding brakes; the 10 inch cylinders of the driving bogies, as the DTR gives them for the trailing ones only (p. 32) | The limits of the DTR: at most 1.2 m/s2 in an emergency (p. 9), taken as the average of the braking (1.18 from 160 km/h; up to 1.26 for a moment, with the resistance of the air), and 40 per mille at 135 t (p. 40) |
 | Z-16, Z-17, Z-22 | The compressor (600 l/min), the main reservoir (250 l), the reservoirs of the brakes | Its annexes aren't at hand |
 | Z-18 to Z-21, Z-23 to Z-26 | The fan, the pantographs, the vigilance device, the resistance, the couplers, the sand, the spring brake | Typical |
 | Z-27 | The opening the main pipe is fed through while hauled | The DTR has the cock D13 and the check valve D14 (p. 36-37), not their size. At ten times of it a locomotive can't charge the brake pipe of the unit empty of air |
