@@ -27,7 +27,7 @@ struct SamplerSettings
 	bool mipmaps;
 	float anisotropy;
 	bool compare;
-	VkSamplerAddressMode address_v; // along v, VK_SAMPLER_ADDRESS_MODE_MAX_ENUM: as along u
+	VkSamplerAddressMode address_v{VK_SAMPLER_ADDRESS_MODE_MAX_ENUM}; // along v, VK_SAMPLER_ADDRESS_MODE_MAX_ENUM: as along u
 };
 
 VkSamplerCreateInfo samplerInfo(SamplerSettings const &Settings, float const Maxanisotropy, float const Lodbias)
@@ -71,11 +71,11 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 	VkFormatProperties depthformat{};
 	vkGetPhysicalDeviceFormatProperties(Device.physical(), VK_FORMAT_D32_SFLOAT, &depthformat);
 	auto const depthlinear{(depthformat.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0};
-	auto const make = [this, handle, maxanisotropy, lodbias, &Reason](VkSampler &Sampler, VkFilter Filter, VkSamplerAddressMode Address, bool Mipmaps, float Aniso, bool Compare, char const *Name, VkSamplerAddressMode AddressV = VK_SAMPLER_ADDRESS_MODE_MAX_ENUM) {
+	auto const make = [this, handle, maxanisotropy, lodbias, &Reason](VkSampler &Sampler, SamplerSettings const &Settings, char const *Name) {
 		// the textures of the scene (the mipmapped samplers with the anisotropy of the settings), sampled as at the size of the
 		// window when the scene is drawn smaller for dlss
 		auto const biased{(&Sampler == &repeat_aniso) || (&Sampler == &clamp_aniso) || (&Sampler == &clamp_s_aniso) || (&Sampler == &clamp_t_aniso)};
-		if (auto const info{samplerInfo({Filter, Address, Mipmaps, Aniso, Compare, AddressV}, maxanisotropy, biased ? lodbias : 0.f)}; !VK14_VERIFY(vkCreateSampler(handle, &info, nullptr, &Sampler)))
+		if (auto const info{samplerInfo(Settings, maxanisotropy, biased ? lodbias : 0.f)}; !VK14_VERIFY(vkCreateSampler(handle, &info, nullptr, &Sampler)))
 		{
 			Sampler = VK_NULL_HANDLE;
 			Reason = std::string("the sampler ") + Name + " can't be made";
@@ -84,15 +84,15 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 		name_object(handle, VK_OBJECT_TYPE_SAMPLER, handle_value(Sampler), Name);
 		return true;
 	};
-	return make(repeat_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false, "repeat aniso") && make(clamp_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, Anisotropy, false, "clamp aniso") &&
-	       make(clamp_s_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, Anisotropy, false, "clamp s aniso", VK_SAMPLER_ADDRESS_MODE_REPEAT) &&
-	       make(clamp_t_aniso, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false, "clamp t aniso", VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE) &&
-	       make(clamp_linear, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, 1.f, false, "clamp linear") && make(clamp_nearest, VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, false, 1.f, false, "clamp nearest") &&
-	       make(shadow, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, false, 1.f, true, "shadow") &&
-	       make(repeat_linear, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, 1.f, false, "repeat linear") &&
-	       make(panorama, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, false, 1.f, false, "panorama", VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE) &&
-	       make(repeat_nearest, VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT, false, 1.f, false, "repeat nearest") &&
-	       make(depth, (depthlinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST), VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, false, 1.f, false, "depth");
+	return make(repeat_aniso, {VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false}, "repeat aniso") && make(clamp_aniso, {VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, Anisotropy, false}, "clamp aniso") &&
+	       make(clamp_s_aniso, {VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, Anisotropy, false, VK_SAMPLER_ADDRESS_MODE_REPEAT}, "clamp s aniso") &&
+	       make(clamp_t_aniso, {VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, Anisotropy, false, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE}, "clamp t aniso") &&
+	       make(clamp_linear, {VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, true, 1.f, false}, "clamp linear") && make(clamp_nearest, {VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, false, 1.f, false}, "clamp nearest") &&
+	       make(shadow, {VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, false, 1.f, true}, "shadow") &&
+	       make(repeat_linear, {VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, true, 1.f, false}, "repeat linear") &&
+	       make(panorama, {VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, false, 1.f, false, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE}, "panorama") &&
+	       make(repeat_nearest, {VK_FILTER_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT, false, 1.f, false}, "repeat nearest") &&
+	       make(depth, {(depthlinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST), VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, false, 1.f, false}, "depth");
 }
 
 void samplers::destroy(VkDevice Device)

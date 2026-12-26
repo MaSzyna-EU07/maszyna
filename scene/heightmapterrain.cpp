@@ -16,11 +16,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <cstdio>
@@ -86,12 +88,12 @@ class reader
 		m_offset += sizeof(Type_);
 		return true;
 	}
-	bool get(void *Out, std::size_t const Size)
+	bool fill(std::span<std::byte> const Out)
 	{
-		if (m_offset + Size > m_size)
+		if (m_offset + Out.size() > m_size)
 			return false;
-		std::memcpy(Out, m_data + m_offset, Size);
-		m_offset += Size;
+		std::memcpy(Out.data(), m_data + m_offset, Out.size());
+		m_offset += Out.size();
 		return true;
 	}
 	std::size_t left() const { return m_size - m_offset; }
@@ -141,7 +143,7 @@ bool decode_heights(std::vector<std::uint8_t> const &Data, std::size_t const Cou
 	{
 		if (input.left() != Count * sizeof(float))
 			return false;
-		return input.get(Out.data(), Count * sizeof(float));
+		return input.fill(std::as_writable_bytes(std::span{Out}));
 	}
 	if (encoding != 0)
 		return false;
@@ -1642,7 +1644,7 @@ template <typename Slice_> bool readHoles(std::ifstream &File, Slice_ const &Sli
 	auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1)};
 	Chunk.holes = samples;
 	Chunk.hole_mask.resize(count);
-	return samples != 0 && input.left() == count && input.get(Chunk.hole_mask.data(), count);
+	return samples != 0 && input.left() == count && input.fill(std::as_writable_bytes(std::span{Chunk.hole_mask}));
 }
 
 template <typename Slice_> bool readGrassDensity(std::ifstream &File, Slice_ const &Slice, chunk_data &Chunk)
@@ -1658,7 +1660,7 @@ template <typename Slice_> bool readGrassDensity(std::ifstream &File, Slice_ con
 	Chunk.grass = samples;
 	auto const count{static_cast<std::size_t>(samples + 1) * (samples + 1) * Chunk.grass_count()};
 	Chunk.grass_density.resize(count);
-	return samples != 0 && input.left() == count && input.get(Chunk.grass_density.data(), count);
+	return samples != 0 && input.left() == count && input.fill(std::as_writable_bytes(std::span{Chunk.grass_density}));
 }
 
 // the slices of the chunk after its header read into it; returns: what is wrong with them, null when nothing is

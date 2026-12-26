@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/frustum.h"
 
 #include <cstddef>
+#include <span>
 
 namespace vk14
 {
@@ -272,11 +273,11 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 		return;
 	}
 	// the data of the pass in the ring of the frame
-	auto const place = [&](ring_slice &Slice, void const *Data, std::size_t const Size, VkDeviceSize const Alignment) {
-		Slice = environment.ring->allocate(std::max<VkDeviceSize>(Size, 16), Alignment);
-		if (Slice && (Size > 0))
+	auto const place = [&](ring_slice &Slice, std::span<std::byte const> const Data, VkDeviceSize const Alignment) {
+		Slice = environment.ring->allocate(std::max<VkDeviceSize>(Data.size(), 16), Alignment);
+		if (Slice && (false == Data.empty()))
 		{
-			std::memcpy(Slice.data, Data, Size);
+			std::memcpy(Slice.data, Data.data(), Data.size());
 		}
 		return bool(Slice);
 	};
@@ -296,9 +297,9 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 		block.hiz_screen = glm::vec4{Occlusion->screen, 0.f, 0.f};
 	}
 	block.phases = glm::uvec4{two_phase() ? 1u : 0u, 0u, 0u, 0u};
-	if ((false == place(m_jobs, instance_cull::jobs().data(), instance_cull::jobs().size() * sizeof(gl::instance_cull_job), environment.storage_alignment)) ||
-	    (false == place(m_groups, instance_cull::groups().data(), instance_cull::groups().size() * sizeof(gl::instance_cull_group), environment.storage_alignment)) ||
-	    (false == place(m_lods, lod_bounds().data(), lod_bounds().size() * sizeof(float), environment.storage_alignment)) || (false == place(m_block, &block, sizeof(block), environment.uniform_alignment)))
+	if ((false == place(m_jobs, std::as_bytes(std::span{instance_cull::jobs()}), environment.storage_alignment)) ||
+	    (false == place(m_groups, std::as_bytes(std::span{instance_cull::groups()}), environment.storage_alignment)) ||
+	    (false == place(m_lods, std::as_bytes(std::span{lod_bounds()}), environment.storage_alignment)) || (false == place(m_block, std::as_bytes(std::span{&block, 1}), environment.uniform_alignment)))
 	{
 		log_error("the ring of the frame is full, the instances aren't culled");
 		set_phases(false, false);

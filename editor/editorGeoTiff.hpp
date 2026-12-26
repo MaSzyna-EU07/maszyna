@@ -37,15 +37,14 @@ class tiff_bytes
 	{
 		if (At + 2 > m_data.size())
 			return 0;
-		return m_little ? m_data[At] | (static_cast<std::uint32_t>(m_data[At + 1]) << 8) : (static_cast<std::uint32_t>(m_data[At]) << 8) | m_data[At + 1];
+		return m_little ? byte(At) | (byte(At + 1) << 8) : (byte(At) << 8) | byte(At + 1);
 	}
 
 	std::uint32_t u32(std::size_t const At) const
 	{
 		if (At + 4 > m_data.size())
 			return 0;
-		return m_little ? m_data[At] | (static_cast<std::uint32_t>(m_data[At + 1]) << 8) | (static_cast<std::uint32_t>(m_data[At + 2]) << 16) | (static_cast<std::uint32_t>(m_data[At + 3]) << 24) :
-		                  (static_cast<std::uint32_t>(m_data[At]) << 24) | (static_cast<std::uint32_t>(m_data[At + 1]) << 16) | (static_cast<std::uint32_t>(m_data[At + 2]) << 8) | m_data[At + 3];
+		return m_little ? byte(At) | (byte(At + 1) << 8) | (byte(At + 2) << 16) | (byte(At + 3) << 24) : (byte(At) << 24) | (byte(At + 1) << 16) | (byte(At + 2) << 8) | byte(At + 3);
 	}
 
 	double f64(std::size_t const At) const
@@ -61,6 +60,9 @@ class tiff_bytes
 	}
 
   private:
+	// a byte of the file, within it
+	std::uint32_t byte(std::size_t const At) const { return m_data[At]; }
+
 	std::vector<std::uint8_t> const &m_data;
 	bool m_little{m_data.size() >= 2 && m_data[0] == 'I' && m_data[1] == 'I'};
 };

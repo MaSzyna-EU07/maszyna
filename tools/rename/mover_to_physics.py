@@ -70,7 +70,18 @@ LOCAL_RENAMES = [
 
 # a comment, or a string or a character literal (raw strings included): the comments come first, so an apostrophe in
 # one doesn't start a character literal
-TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|R"([^()\\\s]{0,16})\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+TOKEN = re.compile(
+    "|".join(
+        (
+            r"//[^\n]*",
+            r"/\*.*?\*/",
+            r'R"([^()\\\s]{0,16})\(.*?\)\1"',
+            r'"(?:\\.|[^"\\\n])*"',
+            r"'(?:\\.|[^'\\\n])*'",
+        )
+    ),
+    re.S,
+)
 
 
 def tracked_files():
