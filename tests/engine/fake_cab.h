@@ -7,6 +7,7 @@
 #include "world/Track.h"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -14,6 +15,9 @@ namespace test {
 
 // the state of the train the uart sends, given by TTrain::get_state()
 TTrain::state_t &trainState();
+
+// the number commands reach the train of the player by; a test changes it for one of a player who moved to another vehicle
+std::uint16_t &trainId();
 
 // the control of the cab under the cursor, by its label in the definition of the cab ("mainctrl:"); none when empty
 std::string &controlUnderCursor();

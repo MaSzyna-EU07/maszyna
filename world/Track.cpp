@@ -847,7 +847,8 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     fTrackWidth = statement.width;
     fFriction = statement.friction;
     fSoundDistance = statement.soundDistance;
-	if (eType == tt_Switch)
+	// with the joints of the rails in place a switch clatters by its entry
+	if (eType == tt_Switch && false == Global.gfx_rail_joints)
 	{
 		fSoundDistance = 10.0f;
 	}
@@ -1556,6 +1557,8 @@ void for_each_railed_path( TTrack const &Track, Lay_ const &Lay ) {
 void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
 
     m_drawnrun = {};
+    m_joints.clear();
+    GeometryJoints.clear();
 
     track_rails::forget();
     auto const erase = [ this ]( gfx::geometry_handle const &Chunk ) {
@@ -1649,7 +1652,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     share_joints();
     m_sleepers3d.active = track_sleepers::lays( *this );
-    if( rail_phase( 0.0 ) >= 0.0 ) {
+    if( joint_phase( 0.0 ) >= 0.0 ) {
         m_drawnrun = m_railrun;
     }
     // bake per-instance sleeper transforms now that the owning cell has assigned m_origin.
@@ -1814,6 +1817,7 @@ void TTrack::createPlainRail( RailJob const &rails, int const side, float const 
     else {
         Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
     }
+    cut_rail_joints( vertices, nnumPts, texturelength, eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0, side );
     if( open ) {
         // no wheel runs over the open ends of a track, they aren't worn
         track_rails::cut_faces( vertices, nnumPts, trPrev == nullptr, trNext == nullptr, job.bank, GeometryCut1, false );
@@ -1870,6 +1874,7 @@ void TTrack::createFixedRail( RailJob const &rails, int const path, gfx::vertex_
     else {
         SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, track_rails::blade_steps( *this, path ) );
     }
+    cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, track_rails::blade_length( *this, path ), path, side );
     geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
 }
 
@@ -1881,6 +1886,7 @@ void TTrack::createWholeRail( RailJob const &rails, int const path, gfx::vertex_
     if( false == lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = 0.0 }, geometry, path ? GeometryCut2 : GeometryCut1 ) ) {
         gfx::vertex_array vertices;
         SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, jointLength );
+        cut_switch_joints( vertices, track_rail_profile( m_profile1.second ).size() / 2, texturelength, 0.0, path, side );
         geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
     }
 }
