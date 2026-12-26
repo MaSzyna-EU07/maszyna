@@ -1079,7 +1079,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// viewport (opengl46_renderer::Render_cluster_heatmap())
 	void draw_debug_ui();
 	void draw_debug_headlights();
-	void draw_debug_light_clusters();
+	void draw_debug_light_clusters() const;
 	void draw_debug_sun_shadows();
 	void draw_debug_particles() const;
 	void draw_debug_sky();

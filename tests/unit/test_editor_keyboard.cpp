@@ -27,7 +27,7 @@ public:
 	explicit Keyboard(std::string_view const Text, scheme const Scheme = scheme::wsad) {
 		auto const before{EditorSettings.movement()};
 		EditorSettings.movement(Scheme);
-		default_bindings();
+		editorkeyboard_input::default_bindings();
 		EditorSettings.movement(before);
 
 		auto const path{test::scratch_path(std::format("editor_keys_{}.ini", std::random_device{}()))};

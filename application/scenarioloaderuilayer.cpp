@@ -256,7 +256,7 @@ void scenarioloader_ui::render_()
 	draw(nullptr);
 }
 
-void scenarioloader_ui::draw( ImDrawList *const List )
+void scenarioloader_ui::draw( ImDrawList *const List ) const
 {
 	LoadingScene::OpenWindow(screenSize());
 	m_scene.Draw(List != nullptr ? *List : *ImGui::GetWindowDrawList(), screenSize(), font_loading, m_status);

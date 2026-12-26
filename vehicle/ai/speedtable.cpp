@@ -1231,14 +1231,15 @@ bool TController::tableUpdateSignalPassed( TSpeedPos &point, int const pointInde
 // whatever lies ahead (Ie-1 par. 4 ust. 8). the end of the interlocking area marked in the scenery works beside it
 void TController::updateSignalSwitches() {
     if( VelSignalLast <= 0.0 || signalSpeedEnd != signal_scope::SpeedEnd::switches ) { return; }
+    using enum SpeedPointFlag;
     auto switchahead { false };
     // the table is sorted by distance
     for( auto const &point : sSpeedTable ) {
-        if( point.flags.HasAll(SpeedPointFlag::event) && point.flags.HasAll(SpeedPointFlag::signal) && point.fDist > 0.0 ) {
+        if( point.flags.HasAll(event) && point.flags.HasAll(signal) && point.fDist > 0.0 ) {
             // the switches past the next signal are of that one
             break;
         }
-        if( point.flags.HasAll(SpeedPointFlag::switchTrack) && false == point.flags.HasAny(SpeedPointFlag::switchBeforeSignal)
+        if( point.flags.HasAll(switchTrack) && false == point.flags.HasAny(switchBeforeSignal)
          && point.fDist + point.trTrack->Length() + fLength > 0.0 ) {
             switchahead = true;
             SwitchClearDist = point.fDist + point.trTrack->Length() + fLength;

@@ -224,8 +224,8 @@ int scanCommand(std::vector<std::string> const &arguments, std::ostream &out, st
 	return scan.found.empty() && scan.unreadable.empty() ? 0 : 1;
 }
 
-// the text with its comments as spaces, in one pass as the parser reads them: // to the line end, /* to */, either passed over inside
-// the other, and both passed over inside a quoted word ("http://x"), which the parser reads to its closing quote
+// the text with its comments as spaces, in one pass as the parser reads them: a line one to the line end, a block one to its end, either passed over
+// inside the other, and both passed over inside a quoted word ("http://x"), which the parser reads to its closing quote
 void blankComments(std::string &text) {
 	std::size_t at{0};
 	while (at + 1 < text.size()) {

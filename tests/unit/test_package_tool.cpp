@@ -944,7 +944,7 @@ TEST_CASE("the scan finds the files of the binary form holding the text of a sta
 	CHECK(scan.unreadable.empty());
 	CHECK(scan.kinds.size() == 2);
 
-	// a statement after a comment holding // (blanked in one pass with /* */), one of an end word the scan of the statements knows,
+	// a statement after a comment holding // (blanked in one pass with the block ones), one of an end word the scan of the statements knows,
 	// and one with // inside a quoted word, which is no comment
 	store("maps/c.ctr", "/* see http://x */ event a multiple 0 none b EndEvent\n", world_source::StoredRecords::none);
 	store("maps/d.scm", "catenary 1 2 endcatenary\n", world_source::StoredRecords::none);

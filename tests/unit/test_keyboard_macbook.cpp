@@ -22,10 +22,11 @@ struct PresetKeyboard : driverkeyboard_input
 {
 	explicit PresetKeyboard(std::string_view const path)
 	{
+		using enum user_command;
 		driverkeyboard_input::default_bindings();
 		loaded = recall_bindings(path);
-		yield_default(user_command::flashlighttoggle);
-		for (auto command{static_cast<int>(user_command::eventkey0)}; command <= static_cast<int>(user_command::eventkey9); ++command)
+		yield_default(flashlighttoggle);
+		for (auto command{static_cast<int>(eventkey0)}; command <= static_cast<int>(eventkey9); ++command)
 		{
 			yield_default(static_cast<user_command>(command));
 		}

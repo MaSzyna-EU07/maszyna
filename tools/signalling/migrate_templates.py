@@ -252,7 +252,7 @@ class Template:
         if left & gone:
             raise Refused('events over more than one line')
         kept = sorted(left)
-        cells = [found for found in re.finditer(r'(?im)^[ \t]*node\s+\S+\s+\S+\s+\S+\s+memcell\s[^\n]*?endmemcell[^\n]*\n?', text)]
+        cells = list(re.finditer(r'(?im)^[ \t]*node\s+\S+\s+\S+\s+\S+\s+memcell\s[^\n]*?endmemcell[^\n]*\n?', text))
         if cells:
             text = text[:cells[0].start()] + text[cells[0].end():]
         end = re.search(r'(?im)^[ \t]*endorigin[^\n]*\n?', text)

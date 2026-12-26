@@ -131,7 +131,7 @@ private:
     void
         discard_value( cParser &Input, bool const Loadnow );
     void
-        deserialize_attribute( cParser &Input, std::string const &Key, int const Priority, bool const Loadnow );
+        deserialize_attribute( cParser &Input, std::string_view Key, int const Priority, bool const Loadnow );
     void
         deserialize_param( cParser &Input, std::string const &Key, int const Priority );
     void
