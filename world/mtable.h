@@ -54,7 +54,7 @@ class TTrainParameters
     std::string NextStationName;
     double LastStationLatency;
     std::shared_ptr<timetable::Card const> card; // the drawing of the timetable, if its file has one
-    int Direction; /*kierunek jazdy w/g kilometrazu*/
+    int Direction; /*direction of the run by the kilometres of the line*/
     // the text the timetable was read from by LoadTTtext(), for a snapshot to read it again; empty for a timetable
     // of a file, which is read again from its file
     std::string sourceText;

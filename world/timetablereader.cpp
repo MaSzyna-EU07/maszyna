@@ -161,7 +161,7 @@ class TimetableReader {
 		}
 	}
 
-	/*czytaj naglowek*/
+	/*reads the header*/
 	void readHeader() {
 		readUntil("["); /*first line with the relation*/
 		while (fin >> s) {
@@ -197,7 +197,7 @@ class TimetableReader {
 
 	// the column of the line speed in a row of a station: the speed, the mark of its change, or nothing
 	void readLineSpeed() {
-		if (contains(s, "|_____|")) /*zmiana predkosci szlakowej*/
+		if (contains(s, "|_____|")) /*change of the line speed*/
 			updateVelocity(vActual);
 		else {
 			fin >> s;
