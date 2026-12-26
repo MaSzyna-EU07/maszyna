@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/timetablejson.h"
 #include "world/timetablestart.h"
 #include "utilities/Globals.h"
+#include "simulation/scenarioshift.h"
 #include "simulation/simulationtime.h"
 #include "utilities/dictionary.h"
 #include "utilities/Logs.h"
@@ -429,7 +430,7 @@ bool TTrainParameters::finishLoading(int const conversionError, int const shift)
     //
     load_sounds();
     // potentially offset table times
-    if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + shift }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
+    if( auto const timeoffset { scenario_shift::Minutes( Global.ScenarioTimeOffset ) + shift }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
     {
         if( card ) {
             card = timetable::MovedInTime( *card, timeoffset );

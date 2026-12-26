@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
 #include "Console/Console.h"
+#include "simulation/scenarioshift.h"
 #include "simulation/simulationtime.h"
 
 //---------------------------------------------------------------------------
@@ -94,7 +95,7 @@ std::string activation_key_token( int const Key ) {
 std::string activation_time_token( int Hour, int Minute ) {
 
     // NOTE: activation hour might be affected by user-requested time offset
-    if( auto const timeoffset{ static_cast<int>( Global.ScenarioTimeOffset * 60 ) }; timeoffset != 0 ) {
+    if( auto const timeoffset{ scenario_shift::Minutes( Global.ScenarioTimeOffset ) }; timeoffset != 0 ) {
         auto const adjustedtime{ clamp_circular( Hour * 60 + Minute - timeoffset, 24 * 60 ) };
         Hour = adjustedtime / 60 % 24;
         Minute = adjustedtime % 60;
@@ -163,7 +164,7 @@ void TEventLauncher::set_activation_time() {
         iHour = int( DeltaTime - iMinute ) / 100; // godzina to setki
         DeltaTime = 0; // bez powtórzeń
         // potentially shift the provided time by requested offset
-        if( auto const timeoffset{ static_cast<int>( Global.ScenarioTimeOffset * 60 ) }; timeoffset != 0 ) {
+        if( auto const timeoffset{ scenario_shift::Minutes( Global.ScenarioTimeOffset ) }; timeoffset != 0 ) {
             auto const adjustedtime{ clamp_circular( iHour * 60 + iMinute + timeoffset, 24 * 60 ) };
             iHour = adjustedtime / 60 % 24;
             iMinute = adjustedtime % 60;

@@ -403,7 +403,7 @@ condition 1
 export node 0 0 none eventlauncher 0 0 0 -1 none 0400 first second end
 log EventLauncher at 14:45 (first / second)
 
-offset 0.00999999978
+offset 0.00499999989
 definition -1 none -5 first end
 loaded 1 left
 radius -1 key 0 events [first] [none] cell [] mask 0 train 0 global 0 radio 0
