@@ -801,9 +801,17 @@ void sky_occlusion::apply(tile_result &Result)
 	gpu_upload(x0, z0, px, Result.heights.data(), Result.occlusion.data());
 	if (false == Result.surface.empty())
 	{
+		auto const tiletexels{static_cast<std::size_t>(px) * px};
+		// the thread doesn't know the snow on the tracks: without it here the tracks would be cleared until the next pass of
+		// update_track_snow(), up to a second, each time the tile is worked out again
+		auto const snowtexels{(track_snow_shown() && (Result.trackrefs.size() == tiletexels)) ? tiletexels : std::size_t{0}};
+		for (std::size_t texel = 0; texel < snowtexels; ++texel)
+		{
+			if (auto const &ref{Result.trackrefs[texel]}; (ref.track != nullptr) && (false == ref.track->m_editorremoved))
+				Result.surface[texel * 4 + 3] = static_cast<float>(ref.track->snow_at(ref.distance));
+		}
 		gpu_upload_surface(x0, z0, px, Result.surface.data());
 		// kept for the snow on the tracks written into it as it changes
-		auto const tiletexels{static_cast<std::size_t>(px) * px};
 		std::ranges::copy(Result.surface, m_surfaces.begin() + static_cast<std::size_t>(Result.slot) * tiletexels * 4);
 		if (Result.trackrefs.size() == tiletexels)
 			std::ranges::copy(Result.trackrefs, m_trackrefs.begin() + static_cast<std::size_t>(Result.slot) * tiletexels);
@@ -811,10 +819,16 @@ void sky_occlusion::apply(tile_result &Result)
 	++m_uploaded;
 }
 
+// whether the snow is drawn over the tracks as deep as it lies on them. the editor moves and removes the tracks; there it's kept
+// down as before
+bool sky_occlusion::track_snow_shown() const
+{
+	return m_snowsurface && Global.physics_snow && (false == EditorModeFlag);
+}
+
 void sky_occlusion::update_track_snow()
 {
-	// the editor moves and removes the tracks; there the snow is kept down as before
-	if ((false == m_snowsurface) || (false == Global.physics_snow) || EditorModeFlag || m_surfaces.empty())
+	if ((false == track_snow_shown()) || m_surfaces.empty())
 		return;
 	auto const now{Timer::GetTime()};
 	if (now - m_tracksnowtime < 1.0)

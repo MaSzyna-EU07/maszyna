@@ -16,6 +16,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
 #include "model/TextModelsAhead.h"
+#include "model/smokesource.h"
 #include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
@@ -986,9 +987,7 @@ std::tuple<TSubModel *, bool> TSubModel::find_replacable4()
 void TSubModel::find_smoke_sources(nameoffset_sequence &Sourcelist) const
 {
 
-	auto const name{ToLower(pName)};
-
-	if (eType == TP_ROTATOR && pName.find("smokesource_") == 0)
+	if (is_emitter())
 	{
 		Sourcelist.emplace_back(pName, offset());
 	}
@@ -1494,7 +1493,7 @@ void TSubModel::ColorsSet(glm::vec3 const &Ambient, glm::vec3 const &Diffuse, gl
 bool TSubModel::is_emitter() const
 {
 
-	return eType == TP_ROTATOR && ToLower(pName).find("smokesource_") == 0;
+	return eType == TP_ROTATOR && NamesSmokeSource(pName);
 }
 
 // pobranie transformacji względem wstawienia modelu

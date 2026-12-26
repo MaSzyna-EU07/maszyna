@@ -380,10 +380,11 @@ protected:
         released() override;
 };
 
-// reduces provided data image to half of original size, using basic 2x2 average
+// reduces provided data image to half of original size, using basic 2x2 average. Width and Height: the even part of the image which is
+// reduced; Rowlength: the texels of a whole row of the data, one more than Width for an image of an odd width
 template <typename Colortype_>
 void
-downsample( std::size_t const Width, std::size_t const Height, unsigned char *Imagedata ) {
+downsample( std::size_t const Width, std::size_t const Height, std::size_t const Rowlength, unsigned char *Imagedata ) {
 
     auto *destination = reinterpret_cast<Colortype_*>( Imagedata );
     auto *sampler = reinterpret_cast<Colortype_*>( Imagedata );
@@ -400,17 +401,17 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
             accumulator = *(sampler + 1);
             accumulator /= 4;
             color += accumulator;
-            accumulator = *(sampler + Width);
+            accumulator = *(sampler + Rowlength);
             accumulator /= 4;
             color += accumulator;
-            accumulator = *(sampler + Width + 1);
+            accumulator = *(sampler + Rowlength + 1);
             accumulator /= 4;
             color += accumulator;
 
             *destination++ = color;
             sampler += 2;
         }
-        sampler += Width; // column movement advances us down another row
+        sampler += 2 * Rowlength - Width; // the rest of this row and the whole next one, averaged already
     }
 }
 
