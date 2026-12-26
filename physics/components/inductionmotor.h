@@ -114,6 +114,7 @@ struct InductionMotorBraking
 	InverterLossBraking inverterLoss = InverterLossBraking::cutOff; // EDInverterLoss
 	DriveCurve forceBySpeed; // EDFList: the most braking force [kN] by the speed [km/h], within maxForce and maxPower; none, just the two
 	double driverLimit = 0.0; // EDLimitPN: the most braking force of the vehicle with the limit the driver switches on [kN]; 0: no such switch
+	double emergencyPressure = 0.0; // EDEmergencyOff: under this pressure of the brake pipe the braking is an emergency one, by the air alone [bar]; 0: the electrodynamic brake works in it too
 };
 
 // the values of the model of the drive in the step (eimv before)
@@ -174,6 +175,9 @@ struct InductionMotor
 	{
 		return inverterRatio == 1.0 || braking.inverterLoss == InverterLossBraking::proportional ? inverterRatio : 0.0;
 	}
+
+	// whether the electrodynamic brake is taken off by an emergency braking, with the pressure of the brake pipe [bar]
+	bool BrakingOffInEmergency(double const PipePressure) const { return PipePressure < braking.emergencyPressure; }
 
 	// the most the electrodynamic brake gives at the speed [km/h] besides its force and its power [kN], with every inverter
 	// working: the curve of the vehicle and the limit switched on by the driver; no limit without them. the driver's one is of

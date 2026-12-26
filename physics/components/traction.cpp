@@ -1220,9 +1220,17 @@ void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 }
 
 // the share of the electrodynamic brake (negative), and the distributor told how much of the air to let out; none
-// when the air brake cuts the electrodynamic one off, or an inverter is out and the vehicle doesn't brake with the others
+// when the air brake cuts the electrodynamic one off, or an inverter is out and the vehicle doesn't brake with the others,
+// or the braking is an emergency one and the vehicle brakes with the air alone then
 double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, double const edBCP)
 {
+	if (inductionMotor.BrakingOffInEmergency(brakePipe.Pressure()))
+	{
+		// all the air to the cylinders at once, whatever the drive still gives while it lets go
+		brakes.distributor->SetED(0);
+		inductionMotor.state.forceDemand = 0;
+		return 0;
+	}
 	double PosRatio;
 	// ustalanie współczynnika blendingu do luzowania hamulca PN
 	if (inductionMotor.state.maxForce * Sign(travelSpeed) * DirAbsolute < -1)

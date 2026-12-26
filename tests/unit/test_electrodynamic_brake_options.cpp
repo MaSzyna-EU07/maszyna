@@ -152,3 +152,34 @@ TEST_CASE("electrodynamic brake: a button of the limit does nothing on a vehicle
 	CHECK(braking(rig, 40.0) == doctest::Approx(200.0).epsilon(0.001));
 	CHECK_FALSE(test::SnapshotOf(rig.cab()).has("edlimit"));
 }
+
+TEST_CASE("electrodynamic brake: off in an emergency braking") {
+	for (auto const off : {false, true}) {
+		CAPTURE(off);
+		auto definition{locomotive()};
+		if (off) {
+			definition.set("Engine", "EDEmergencyOff", 3.0);
+		}
+		held_locomotive rig{definition};
+		auto &cab{rig.cab()};
+		// a full service braking leaves over 3 bar in the pipe, so the motors brake
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+		rig.hold(60.0, 40.0);
+		REQUIRE(cab.brakePipe.Pressure() > 3.0);
+		CHECK(-rig.force() > 100.0);
+		auto const service{cab.brakes.cylinderPressure};
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_EB));
+		rig.hold(60.0, 20.0);
+		REQUIRE(cab.brakePipe.Pressure() < 1.0);
+		if (off) {
+			CHECK(rig.force() == doctest::Approx(0.0));
+			CHECK(cab.brakes.cylinderPressure > 0.95 * cab.brakes.config.maxCylinderPressure[0]);
+			// nor by the lever
+			CHECK(braking(rig, 60.0) == doctest::Approx(0.0));
+		}
+		else {
+			CHECK(-rig.force() > 100.0);
+			CHECK(cab.brakes.cylinderPressure < service + 1.0);
+		}
+	}
+}

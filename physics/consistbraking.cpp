@@ -113,7 +113,7 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
                       Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle),
                       vehicle->brakes.blending.referenceSpeed) *
                   1000; // sila hamowania pn
-        state.FmaxED += vehicle->lineBreaker.IsClosed() && vehicle->DirActive != 0 &&
+        state.FmaxED += vehicle->lineBreaker.IsClosed() && vehicle->DirActive != 0 && false == vehicle->inductionMotor.BrakingOffInEmergency(vehicle->brakePipe.Pressure()) &&
                           vehicle->inductionMotor.braking.maxForce * vehicle->NPoweredAxles() > 0 ?
                       vehicle->inductionMotor.braking.maxForce * 1000 * vehicle->inductionMotor.BrakingShare() :
                       0; // chwilowy max ED -> do rozdzialu sil
