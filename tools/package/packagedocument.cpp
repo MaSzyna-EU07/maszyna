@@ -542,6 +542,8 @@ std::string Document::openBinary(std::string const &bytes) {
 		m_fileBytes = bytes;
 		if (std::string fields; false == world_source_binary::Unpack(bytes, world_source_binary::file_type, fields, &m_storedVersion).empty())
 			m_storedVersion = 0;
+		// the definitions its instance records name, not those of a package read before
+		world_source_prefab::Forget();
 		if (auto const failure{world_source::UnpackStoredFile(bytes, m_storedName, m_bytes, &m_storedRecords)}; false == failure.empty()) {
 			m_problem = std::format("the stored file can't be read: {}", failure);
 			m_readOnly = m_problem;
@@ -847,8 +849,10 @@ std::string Document::Edit(Node const &node, std::string_view const text) {
 	}
 	m_refusedEdits.erase({node.type, node.index});
 	if (node.type == NodeType::run) {
-		if (HoldsRecords())
+		if (HoldsRecords()) {
+			noteOwn();
 			setPieces(node.index, piecesOf(bytes, m_package.runs[node.index].layer));
+		}
 		else
 			setRun(node.index, std::move(bytes));
 		return {};
@@ -967,6 +971,9 @@ std::string Document::StoredRegion(std::size_t const region, world_source::Store
 
 void Document::takePieces(world_source::StoredRunPieces &run, std::vector<world_source_record::Piece> &pieces) {
 	for (auto &piece : run.pieces) {
+		// the definition it names, of those noteOwn() notes
+		if (piece.piece.instance.has_value())
+			m_definitions.try_emplace(piece.piece.instance->file, piece.piece.instance->definition);
 		// a text which holds statements of types of records, of an earlier version or an older build: as the save writes it
 		if (piece.piece.record.has_value() || piece.piece.instance.has_value() || false == GameReads(piece.piece.text)) {
 			pieces.push_back(std::move(piece.piece));
@@ -1073,6 +1080,27 @@ std::string Document::saveChanges() {
 void Document::noteRepointed() const {
 	for (auto const &[file, definition] : m_repointed)
 		world_source_prefab::Note(file, definition);
+}
+
+void Document::noteOwn() const {
+	world_source_prefab::Forget();
+	for (auto const &[file, definition] : m_definitions)
+		world_source_prefab::Note(file, definition);
+	noteRepointed();
+}
+
+std::string Document::StoreDefinition(world_source_prefab_records::Body const &body, std::uint64_t &name) const {
+	if (HoldsRecords())
+		noteOwn();
+	else if (m_kind == FileKind::package) {
+		// one of an older version keeps no records whose definitions could be kept: read again
+		world_source_prefab::Forget();
+		world_source::package read;
+		if (auto const failure{world_source::ReadPackage(native(m_folder), read)}; false == failure.empty())
+			return std::format("the package can't be read again before the save: {}", failure);
+		noteRepointed();
+	}
+	return package_tool::StoreDefinition(SceneryFolder(), body, name);
 }
 
 std::string Document::changedOnDisk() const {
@@ -1214,6 +1242,15 @@ int Document::storedWrites() const {
 	return m_storedVersion >= world_source_binary::prefab_record_version ? static_cast<int>(m_storedVersion) : 0;
 }
 
+void Document::noteStored() const {
+	if (storedWrites() == 0)
+		return;
+	world_source_prefab::Forget();
+	std::string name;
+	std::string bytes;
+	static_cast<void>(world_source::UnpackStoredFile(m_fileBytes, name, bytes));
+}
+
 std::string Document::storedNotWritten() const {
 	// a template of version 8 which includes another: its body is made with the definition of that one, which only a record read names
 	if (m_storedVersion >= world_source_binary::prefab_record_version && m_bytes.find("(p") != std::string::npos) {
@@ -1230,6 +1267,7 @@ std::string Document::saveStored() {
 	if (auto const failure{backUpOnce(m_path, fileBackup(), m_fileBytes)}; false == failure.empty())
 		return failure;
 	world_source::write_counts counts;
+	noteStored();
 	PiecedWrites const pieced{storedWrites()};
 	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, m_storedRecords)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
