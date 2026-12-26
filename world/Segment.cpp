@@ -79,11 +79,11 @@ bool TSegment::Init(glm::dvec3 NewPoint1, glm::dvec3 NewPoint2, double fNewStep,
         return TSegment::Init(
             NewPoint1, NewPoint1 + dir,
             NewPoint2 - dir, NewPoint2,
-            fNewStep, fNewRoll1, fNewRoll2, true);
+            fNewStep, fNewRoll1, fNewRoll2);
     }
 };
 
-bool TSegment::Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 const &NewPoint2, double fNewStep, double fNewRoll1, double fNewRoll2, bool bIsCurve)
+bool TSegment::Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 NewCPointIn, glm::dvec3 const &NewPoint2, double fNewStep, double fNewRoll1, double fNewRoll2)
 { // wersja uniwersalna (dla krzywej i prostego)
     m_pieces.clear();
     m_starts.clear();
@@ -96,7 +96,7 @@ bool TSegment::Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::d
     fRoll2 = static_cast<float>(glm::radians(fNewRoll2));
     m_setting.designrolls = { fRoll1, fRoll2 };
     m_setting.joints = {};
-    bCurve = bIsCurve;
+    bCurve = true;
     if (Global.bRollFix)
     { // Ra: poprawianie przechyłki
         // Przechyłka powinna być na środku wewnętrznej szyny, a standardowo jest w osi
@@ -112,8 +112,7 @@ bool TSegment::Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::d
             // along the vertical at the end, y alone on the plane
             auto const lift { world_geometry::lift( Point1, w1 ) };
             Point1 += lift; // modyfikacja musi być przed policzeniem dalszych parametrów
-            if (bCurve)
-                CPointOut += lift; // prosty ma wektory jednostkowe
+            CPointOut += lift;
             pOwner->MovedUp1(static_cast<float>(w1)); // zwrócić trzeba informację o podwyższeniu podsypki
         }
         if (fRoll2 != 0.f)
@@ -121,24 +120,18 @@ bool TSegment::Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::d
             double w2 = std::abs(std::sin(fRoll2) * 0.75); // 0.5*w2+0.0325; //0.75m dla 1.435
             auto const lift { world_geometry::lift( Point2, w2 ) };
             Point2 += lift; // modyfikacja musi być przed policzeniem dalszych parametrów
-            if (bCurve)
-                CPointIn += lift; // prosty ma wektory jednostkowe
+            CPointIn += lift;
             // zwrócić trzeba informację o podwyższeniu podsypki
         }
     }
     // kąt w planie, żeby nie liczyć wielokrotnie
     // Ra: ten kąt jeszcze do przemyślenia jest
     fDirection = -std::atan2(Point2.x - Point1.x, Point2.z - Point1.z);
-    if (bCurve)
-    { // przeliczenie współczynników wielomianu, będzie mniej mnożeń i można policzyć pochodne
-        vC = 3.0 * (CPointOut - Point1); // t^1
-        vB = 3.0 * (CPointIn - CPointOut) - vC; // t^2
-        vA = Point2 - Point1 - vC - vB; // t^3
-        fLength = ComputeLength();
-    }
-    else {
-		fLength = glm::length(Point1 - Point2);
-    }
+    // przeliczenie współczynników wielomianu, będzie mniej mnożeń i można policzyć pochodne
+    vC = 3.0 * (CPointOut - Point1); // t^1
+    vB = 3.0 * (CPointIn - CPointOut) - vC; // t^2
+    vA = Point2 - Point1 - vC - vB; // t^3
+    fLength = ComputeLength();
     if( false == std::isfinite( fLength ) ) {
 
         ErrorLog( "Bad track: spline \"" + pOwner->name() + "\" with no finite length (location: " + to_string( glm::dvec3{ Point1 } ) + ")" );
