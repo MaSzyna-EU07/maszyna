@@ -93,7 +93,7 @@ bool powerline_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
 	if (std::string error; false == powerline::ReadLine(Input, Offset, entry, error))
 	{
-		ErrorLog(std::format(R"(Bad scenario: power line "{}" in file "{}" (line {}): {})", m_name, Input.Name(), Input.Line(), error));
+		ErrorLog(std::format(R"(Bad scenario: power line "{}" in {}: {})", m_name, Input.Place(Input.Line()), error));
 		return false;
 	}
 	if (auto const *placed{world_geometry::current_scenery_placement()}; placed != nullptr)
