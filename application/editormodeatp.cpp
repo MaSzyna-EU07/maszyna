@@ -928,6 +928,29 @@ void AtpTool::Release()
 	moveSelected(*dropped.track, dropped.offset);
 }
 
+void AtpTool::bindMoved(TTrack const &Track, double const Offset)
+{
+	if (false == bindNew && draft.signal.empty())
+		return;
+	std::string_view kind;
+	if (draft.system == physics::AtpSystem::etcs)
+	{
+		// a group which gives no authority isn't given one by a signal it comes to stand before
+		auto const content{ReadEtcsBalise(draft)};
+		if (draft.kind == kEtcsMarkerKind || (draft.signal.empty() && false == content.authority && false == content.crossingDisc))
+			return;
+		// the group of a crossing warning disc belongs to the disc ahead, whatever kinds of the signals are chosen
+		if (content.crossingDisc)
+			kind = "crossing";
+	}
+	auto bound{draft};
+	bind(bound, Track, Offset, kind);
+	// a signal the editor doesn't know was given by its name: it stays, unless there's one ahead to take its place
+	if (bound.signal.empty() && false == draft.signal.empty() && signalNamed(draft.signal) == nullptr)
+		return;
+	setSignal(bound.signal);
+}
+
 void AtpTool::moveSelected(TTrack const &Track, double const Offset)
 {
 	if (selected == nullptr)
@@ -939,8 +962,7 @@ void AtpTool::moveSelected(TTrack const &Track, double const Offset)
 	draft.position = pointAt(Track, Offset);
 	draft.track = Track.name() != "none" ? Track.name() : std::string{};
 	draft.facing = facingKept(draft.facing, before, wayAt(Track, Offset));
-	if (bindNew || false == draft.signal.empty())
-		bind(draft, Track, Offset);
+	bindMoved(Track, Offset);
 	fitToCant(draft, Track, Offset);
 	commit();
 	if (refused)
@@ -1601,8 +1623,9 @@ void AtpTool::renderBinding()
 	}
 	if (ImGui::Button(STR_C("Bind to the signal ahead")))
 	{
+		auto const disc{draft.system == physics::AtpSystem::etcs && ReadEtcsBalise(draft).crossingDisc};
 		auto bound{draft};
-		bind(bound, *selected->Track(), selected->Offset());
+		bind(bound, *selected->Track(), selected->Offset(), disc ? std::string_view{"crossing"} : std::string_view{});
 		setSignal(bound.signal);
 		// with no signal templates described the editor knows no signals, though the trains still read them by the events
 		if (draft.signal.empty())

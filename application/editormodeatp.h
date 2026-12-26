@@ -188,6 +188,8 @@ class AtpTool final : public editor_tool
 	void commit();
 	void removeSelected();
 	// the selected point moved to the place given, keeping the way the trains it faces run: one step of the history
+	// the point moved belongs to the signal ahead of its new place, where it belongs to one at all
+	void bindMoved(TTrack const &Track, double Offset);
 	void moveSelected(TTrack const &Track, double const Offset);
 	void refuse(std::string Text);
 	TrackPoint *pointUnderMouse() const;
