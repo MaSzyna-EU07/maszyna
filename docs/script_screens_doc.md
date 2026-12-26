@@ -2,7 +2,7 @@
 
 Screens drawn by scripts, alongside the Python screens (`pyscreen:`, `pydestinationsign:`): Lua scripts, run by
 LuaJIT, and WebAssembly modules, run by the WAMR interpreter (`ref/wamr`). A script gets the same input a Python
-screen gets (the table in `python_var_doc.md`), returns an RGBA image and, in the cab, may send commands.
+screen gets (see "The input of a screen"), returns an RGBA image and, in the cab, may send commands.
 
 A Lua script is text, kept with the vehicles and the `scripts/` folder like the Python screens, and changed with any
 editor. A WebAssembly module is compiled from another language (Rust, C, Zig and the like).
@@ -23,7 +23,7 @@ the reason goes to the log.
 | `wasm.enabled`           | 1       | 0: no WebAssembly screens; the vehicles show what they did before              |
 | `screens.cabframes`      | 4       | a screen in the cab is refreshed every so many frames (1-1000)                 |
 | `screens.externalframes` | 30      | a screen outside the cab (destination sign) is refreshed every so many frames  |
-| `screens.gpupost`        | 1       | 0: `led_post` and `resize` of the Lua screens always run on the cpu, as they did before |
+| `screens.gpupost`        | 1       | 0: `led_post` and `resize` of the Lua screens always run on the cpu; neither renderer runs them on the gpu at present, see "Lua scripts" |
 
 `wasm.cabframes` and `wasm.externalframes`, the first names of the last two, are read as well.
 
@@ -68,6 +68,264 @@ A blank sign (`background:`, or the older `destinationsignbackground:`) named `m
 A vehicle may have `pydestinationsign:`, `luadestinationsign:` and `wasmdestinationsign:` side by side. The Lua sign is
 used while the Lua screens are on, else the WebAssembly one while those are on, else the Python one; a release without
 the script screens reads only the Python one. An unknown key in any of the blocks is skipped together with its value.
+
+## The input of a screen
+
+As of 26.12.2026, from `vehicle/cab/train.cpp` (`TTrain::GetTrainState()`), `vehicle/cab/etcsstate.cpp` and `world/mtable.cpp`
+(`TTrainParameters::serialize()`). The same for a Python screen (`state['velocity']` in `_render`), a Lua one (`state.velocity`) and a
+WebAssembly one (`get_float("velocity")`).
+
+- A screen of a cab gets all the tables below. A destination sign gets only the timetable, `_id1`, `_id2` and its parameters.
+- The types: **f** a number, **i** a whole number, **b** true or false, **t** text. Text comes in UTF-8.
+- The parameters of the `.mmd` come as text, their names in small letters. One named as a variable of the game which is a number
+  takes its place.
+- The keys are there in every refresh, unless the table says otherwise. A key which isn't there stops a Python screen with a
+  `KeyError`; it is `nil` in Lua, and 0 with `value_type` 0 in WebAssembly.
+- "Occupied" is the vehicle the player sits in. "Controlled" is the one with the motors the cab drives, which in a multiple unit
+  is another car. Pressures are in bar.
+
+**The vehicle and the cab**
+
+| key | type | meaning |
+|---|---|---|
+| `name` | t | the name of the vehicle in the scenery |
+| `cab` | i | the cab taken: 1 front, −1 rear, 0 none |
+| `cabactive` | i | the cab the train is driven from, the same way |
+| `master` | b | the vehicle leads the train |
+| `battery` | b | 24 V is there |
+| `converter` | b | 110 V is there, from the converter of this vehicle or of another one |
+| `converter_overload` | b | the overload relay of the converter of the controlled vehicle tripped |
+| `linebreaker` | b | the line breaker of the controlled vehicle is closed |
+| `main_init` | b | it is being made ready |
+| `main_ready` | b | it is open and can be closed |
+| `compress` | b | the main compressor of the controlled vehicle runs |
+| `pant_compressor` | b | the compressor of the pantographs runs |
+| `pantpress` | f | the pressure in the tank of the pantographs |
+| `fuse` | b | the overcurrent relay of the motors tripped |
+| `epfuse` | b | the fuse of the electro-pneumatic brake is on |
+| `door_lock` | b | the lock of the doors is on |
+| `door_step` | b | the steps are enabled |
+| `door_permit_left`, `door_permit_right` | b | the doors of the side of the vehicle may be opened |
+| `radio` | b | the radio is on |
+| `radio_fuse` | b | its fuse is on |
+| `radio_channel` | i | its channel |
+| `radio_volume` | f | 0–1 |
+| `universal0` … `universal29` | b | the switches `universal0:` … of the `.mmd`; `universal3` is the light of the instruments |
+
+**The lights**
+
+The sum of: 1 left headlight, 2 left red marker, 4 upper headlight, 16 right headlight, 32 right red marker, 64 rear-end signals, 128 left
+and 256 right auxiliary light, 512 left, 1024 right and 2048 upper high beam.
+
+| key | type | meaning |
+|---|---|---|
+| `lights_front`, `lights_rear` | i | lit at the front and the rear end of the vehicle |
+| `lights_train_front`, `lights_train_rear` | i | at the ends of the train, the front being the one the cab faces |
+| `off_from_dimmer` | b | the dimmer is in a position which puts the lights out |
+| `lights_compartments` | b | the light of the compartments is on, or switched off by its own switch |
+
+**Driving**
+
+| key | type | meaning |
+|---|---|---|
+| `direction` | i | the reverser: 1 forward, 0 neutral, −1 back |
+| `mainctrl_pos`, `mainctrl_pos_count` | i | the position of the master controller, and its last one |
+| `main_ctrl_actual_pos` | i | the position the switch group reached (the row of `RList` in the `.fiz`) |
+| `scndctrl_pos` | i | the position of the second controller |
+| `scnd_ctrl_actual_pos` | i | the one reached (the row of `MotorParam`) |
+| `dynamicbrake_pos` | f | the controller of the electrodynamic brake, 0–1, on a vehicle which has it apart from the air brake |
+| `new_speed` | f | the speed set at the cruise control, not yet taken [km/h] |
+| `speedctrl` | f | the speed it keeps [km/h], 0 when off |
+| `speedctrlpower` | f | the share of the power it may take, 0–1 |
+| `speedctrlactive`, `speedctrlstandby` | b | it works; it waits |
+| `velocity` | f | the speed [km/h], never below 0 |
+| `tractionforce` | f | the force of the motors [N], never below 0 |
+| `slipping_wheels` | b | the wheels of the vehicle slip |
+| `sanding` | b | it sands |
+| `odometer` | f | the way run in this session [km] |
+| `odometer_total` | f | the odometer kept between the sessions [km] |
+| `distance_counter` | f | the counter of the length of the train [m], −1 when off |
+
+**The brakes and the safety devices**
+
+| key | type | meaning |
+|---|---|---|
+| `brakectrl_pos` | f | the position of the train brake |
+| `localbrake_pos` | f | the position of the independent brake, 0–1 |
+| `manual_brake` | b | the hand brake is on |
+| `dir_brake` | b | the independent brake is applied, or the electrodynamic one of a vehicle with induction motors |
+| `indir_brake` | b | the electrodynamic brake works through the distributor (only with the `LSt` and `EStED` ones) |
+| `emergency_brake` | b | the emergency brake is pulled |
+| `brake_delay_flag` | i | 1 G, 2 P, 4 R, 8 Mg, or their sum |
+| `brake_op_mode_flag` | i | 1 PS, 2 PN, 4 EP, 8 MED |
+| `pipelock` | b | the brake pipe is cut off |
+| `ca`, `shp` | b | the lamp of the alerter or of SHP is to blink. It stays true all that time: the screen makes the blinking itself |
+
+**The current**
+
+| key | type | meaning |
+|---|---|---|
+| `traction_voltage` | f | the voltage at the pantographs [V] |
+| `voltage` | f | the voltage of the motor circuit of the controlled vehicle [V]: not that of the wire |
+| `im` | f | the current of a motor [A] |
+| `power_drawn`, `power_returned` | f | the energy taken from the wire and given back [kWh] |
+| `genset_fitted` | b | a dual-mode vehicle, with a genset. The keys below are 0 without it |
+| `genset_running`, `genset_starting` | b | it runs; it is being started |
+| `genset_rpm`, `genset_voltage`, `genset_power` | f | [rpm], [V], [kW] |
+| `genset_fuel`, `genset_fuel_capacity` | f | [l]; a capacity of 0: the fuel isn't counted |
+| `genset_fault` | i | 0 none, 1 out of fuel |
+| `traction_mode` | i | 0 the catenary, 1 the genset |
+
+**The motors, one number for each powered vehicle**
+
+`<n>` is 1–8: the powered vehicles joined by the control coupling, counted from the end the cab faces. Those that aren't there read 0 or false. A
+vehicle with both induction motors and a diesel engine takes two numbers in a row, the first for its motors, the second for its engine.
+
+| key | type | meaning |
+|---|---|---|
+| `eimp_t_pd`, `eimp_t_pdt`, `eimp_t_pdb` | f | the force asked for, as a share −1 to 1; its driving and its braking part, 0–1 |
+| `eimp_t_fd`, `eimp_t_fdt`, `eimp_t_fdb` | f | the same in [kN], of the controlled vehicle |
+| `eimp_t_itothv` | f | the current all of them take from the wire [A] |
+| `eimp_t_1`, `eimp_t_2`, `eimp_t_3` | f | always 0 |
+| `eimp_c<n>_fr`, `_frt`, `_frb` | f | the force of the motors [kN], its driving and its braking part |
+| `eimp_c<n>_pr`, `_prt`, `_prb` | f | the same as a share of the most it can give now |
+| `eimp_c<n>_im`, `_vm` | f | the current [A] and the voltage [V] of the motors |
+| `eimp_c<n>_ihv`, `_uhv` | f | the current taken from the wire [A] and the voltage of the motor circuit [V] |
+| `eimp_c<n>_ms` | b | the line breaker is closed |
+| `eimp_c<n>_cv` | f | the voltage of the battery [V] |
+| `eimp_c<n>_fuse`, `_batt`, `_conv`, `_heat` | b | the overcurrent relay tripped; the battery, the converter and the heating are on |
+| `eimp_c<n>_invno` | i | the number of inverters. This key and the next ones are there only for the vehicles which exist, and count only those with induction motors |
+| `eimp_c<n>_inv<k>_act`, `_error`, `_allow` | b | the inverter `<k>` works; is faulty; is switched on |
+| `diesel_param_<n>_enrot` | f | the revolutions of the engine [rpm] |
+| `diesel_param_<n>_nrot` | f | those of the wheels [1/s] |
+| `diesel_param_<n>_fill_des`, `_fill_real` | f | the fuel dose of the position, and the one given, 0–1 |
+| `diesel_param_<n>_clutch_des`, `_clutch_real` | f | the clutch of the position, and as it is |
+| `diesel_param_<n>_water_temp`, `_engine_temp` | f | [°C] |
+| `diesel_param_<n>_oil_press` | f | the pressure of the oil |
+| `diesel_param_<n>_retarder_fill` | f | the filling of the retarder, 0–1 |
+
+**The units and the compressors**
+
+`<n>` is 1–8: a unit is a group of vehicles with a permanent coupling between them.
+
+| key | type | meaning |
+|---|---|---|
+| `eimp_u<n>_pf`, `eimp_u<n>_pr` | b | a pantograph is raised at the front or the rear end of a vehicle of the unit |
+| `eimp_u<n>_comp_a`, `eimp_u<n>_comp_w` | b | a compressor of it is enabled; runs |
+| `compressors_no` | i | the number of compressors, the keys below being there for as many, from 1 |
+| `compressors_<k>_allow`, `_work` | b | the compressor is enabled; runs |
+| `compressors_<k>_car_no` | i | its car, **counted from 0**, while the other keys count the cars from 1 |
+
+**The cars**
+
+| key | type | meaning |
+|---|---|---|
+| `car_no` | i | the number of cars joined by the control coupling, at most 20 |
+| `power_no` | i | how many `<n>` of the motors are taken |
+| `unit_no` | i | the number of units |
+
+`<n>` is 1–20, a car, counted from the end the cab faces. **Ask only up to `car_no`.** Past it the values are 0, false or empty, but for `doors_no_<n>`,
+which means nothing there.
+
+| key | type | meaning |
+|---|---|---|
+| `car_name<n>` | t | the name of the car in the scenery. No `_` before the number |
+| `code_<n>` | t | the number of its unit and the last character of the name of its type: `1a` |
+| `doors_<n>`, `doors_l_<n>`, `doors_r_<n>` | b | doors are open on any side, on the left, on the right |
+| `doorstep_l_<n>`, `doorstep_r_<n>` | b | the steps are out |
+| `doors_no_<n>` | i | the number of its doors in the model |
+| `slip_<n>` | b | its wheels slip |
+| `eimp_pn<n>_bc`, `_bp`, `_sp`, `_cp`, `_rp` | f | the pressure of the brake cylinder, the brake pipe, the main reservoir pipe, the control and the auxiliary reservoir |
+| `eimp_pn<n>_spring` | f | the pressure of the spring brake |
+| `eimp_pn<n>_mass` | f | the mass of the car with its load [t] |
+| `brakes_<n>_spring_active`, `_spring_shutoff` | b | the spring brake is applied; is cut off |
+
+**What the driver goes by**
+
+As the assistant or the AI driver works it out from the signals and the signs. Speeds are in km/h, −1 is no limit.
+
+| key | type | meaning |
+|---|---|---|
+| `velocity_desired` | f | the speed to run at now |
+| `velroad` | f | the limit of the line |
+| `vellimitlast` | f | the last speed restriction |
+| `velsignallast`, `velsignalnext` | f | the speed given by the last signal and by the next one |
+| `velnext` | f | the next speed, to be reached after `actualproximitydist` |
+| `actualproximitydist` | f | the way to it [m] |
+| `train_atpassengerstop` | b | the train stands at its stop |
+| `train_length` | f | the length of the train [m] |
+
+**The timetable**
+
+| key | type | meaning |
+|---|---|---|
+| `trainnumber` | t | the number of the train, `none` without a timetable |
+| `traincategory`, `trainname` | t | its category and its name |
+| `train_brakingmassratio` | f | the braked weight percentage |
+| `train_enginetype`, `train_engineload` | t, f | the type of the engine and the load of the train [t] |
+| `train_stationfrom`, `train_stationto` | t | the first and the last station |
+| `train_stationcount` | i | the number of stations. The keys below are there for 1 to it, and not at all when it is 0 |
+| `train_stationindex` | i | the station ahead |
+| `train_stationstart` | i | the one a list of the timetable starts from |
+| `train_station<n>_name` | t | its name, without Polish letters and with `_` for a space |
+| `train_station<n>_fclt` | t | what is at the station, by the timetable |
+| `train_station<n>_lctn` | f | its kilometre |
+| `train_station<n>_vmax` | f | the speed on the way to it [km/h] |
+| `train_station<n>_ah`, `_am` | i, f | the hour and the minute of the arrival, −1 where the train doesn't stop |
+| `train_station<n>_dh`, `_dm` | i, f | the same of the departure |
+| `train_station<n>_tracks` | i | the number of tracks of the line |
+
+**The world**
+
+| key | type | meaning |
+|---|---|---|
+| `scenario` | t | the file of the scenery |
+| `hours`, `minutes`, `seconds` | i | the time in the simulation |
+| `air_temperature` | f | [°C] |
+| `light_level` | f | the light outside: 0 in the dark, more the brighter it is, and less under rain clouds |
+| `touches` | list of `x`, `y` | where the screen was touched since the last refresh |
+
+**The ETCS**
+
+`etcs` (b) tells whether the vehicle has it. **The other keys are there only when it does.** Distances are in metres from the head of the train, speeds in km/h. A
+level is `0`, `ntc` (SHP), `1`, `2` or `?` for none.
+
+| key | type | meaning |
+|---|---|---|
+| `etcs_powered` | b | it is switched on |
+| `etcs_levels` | t | the levels of the vehicle, with commas: `0,1,2,ntc` |
+| `etcs_mode` | t | `NP`, `SB`, `SR`, `FS`, `OS`, `SH`, `TR`, `PT`, `SN`, `UN`, `IS`, `SF`, `NL`, `LS` |
+| `etcs_level`, `etcs_level_stored` | t | the level in force, and the one kept from before |
+| `etcs_announced_level`, `etcs_announced_distance` | t, f | the level announced and the way to its border, −1 for none |
+| `etcs_start` | i | the start of a mission: 0 not begun, 1 the driver, 2 the level, 3 the RBC, 4 the number of the train, 5 the data of the train, 6 waits for Start, 7 it runs |
+| `etcs_ack` | i | what to acknowledge: 0 nothing, 1 UN, 2 SN, 3 SR, 4 OS, 5 the change of the level, 6 the trip, 7 the test of the brake is due, 8 SH, 9 LS, 10 a text, 11 the train rolled back |
+| `etcs_ack_level` | t | the level of a change to acknowledge |
+| `etcs_status` | i | 0 normal, 1 indication, 2 overspeed, 3 warning, 4 intervention |
+| `etcs_monitoring` | i | 0 the ceiling speed, 1 braking to a target, 2 the release speed |
+| `etcs_target_monitoring` | b | 1 or 2 of the above |
+| `etcs_v_permitted`, `etcs_v_warning`, `etcs_v_sbi`, `etcs_v_ebi` | f | the permitted speed, and those of the warning, the service and the emergency brake |
+| `etcs_v_target`, `etcs_d_target` | f | the target speed and the way to it, −1 for none |
+| `etcs_v_release` | f | the release speed |
+| `etcs_d_indication`, `etcs_tti` | f | the way [m] and the time [s] to the indication, below 0 for none |
+| `etcs_planning` | b | the planning area is shown |
+| `etcs_brake` | i | 0 none, 1 the service, 2 the emergency brake |
+| `etcs_override` | b | the override is on |
+| `etcs_radio`, `etcs_rbc` | i | 0 no session, 1 being set up, 2 open, 3 failed; the number of the RBC |
+| `etcs_driver_id`, `etcs_trn` | i | the numbers of the driver and of the train |
+| `etcs_td_length`, `etcs_td_brake_percentage`, `etcs_td_max_speed` | f | the data of the train |
+| `etcs_td_regime` | i | 0 G, 1 P |
+| `etcs_td_category` | i | 0 PASS 1, 1 PASS 2, 2 PASS 3, 3 FP, 4 FG |
+| `etcs_td_valid` | b | the data was confirmed |
+| `etcs_brake_test` | i | 0 none, 1 due, 2 runs, 3 passed, 4 one valve of two, 5 failed, 6 broken off |
+| `etcs_info_sound` | i | grows by one with each event the information sound belongs to |
+| `etcs_speeds` | t | the speeds ahead: `<m>:<km/h>;…` |
+| `etcs_gradients` | t | the gradients ahead: `<m>:<per mille>;…`, uphill above 0 |
+| `etcs_messages` | t | `<id>:<code>:<class>;…`, the class 0 auxiliary, 1 important, 2 to be acknowledged. A text of the track has the code `text:<its text>` |
+| `etcs_conditions` | t | `<kind>:<m>:<length>:<value>:<phase>;…`, the numbers of `EtcsTrackConditionKind` and `EtcsConditionPhase` in `physics/etcs/`, from 0 |
+| `etcs_conditions_auto` | b | the vehicle acts on them by itself |
+| `etcs_shp_active` | b | SHP works |
+| `etcs_sr_speed`, `etcs_sr_distance` | f | the speed of the mode SR and what is left of its distance, below 0 for none |
+| `etcs_lx` | b | a level crossing ahead isn't protected |
 
 ## The image
 
@@ -134,8 +392,15 @@ used:
   them, and the texture gets the small image as drawn rather than the large one. The gpu gives the pixels of the cpu,
   give or take one step of brightness here and there, from rounding in single precision.
 - on the cpu, as soon as the script reads the image (`get`), draws on it, or draws it on another image.
-- on the cpu, in the screens' worker, when the renderer can't do it on the gpu (the NVRHI renderer, OpenGL ES, a
-  shader that failed to load) or `screens.gpupost` is 0. A shader that fails is logged once, and the cpu takes over.
+- on the cpu, in the screens' worker, when the renderer can't do it on the gpu or `screens.gpupost` is 0. At present that is
+  every screen: neither the OpenGL 4.6 nor the Vulkan renderer has the step. A gpu step that fails is logged once, and the
+  cpu takes over.
+
+### Limits of a call
+
+For a Lua and a WebAssembly screen alike: at most 64 commands in a refresh, with names of at most 64 characters, and at most
+32 lines to the log in a call, of 1024 bytes each. What is over them is dropped, and the log says so (a line too long is
+cut). A script, and a file it reads, has at most 16 MB.
 
 ### Limits of a Lua script
 
@@ -254,8 +519,7 @@ as long as the module imports nothing but the `eu07` functions above.
 ## Scenery scripts
 
 A scenery runs a Lua script with `lua <file>` in its `.scn`, while the scenery loads. The script registers events
-and works with memcells, tracks and vehicles through the table `eu07.events` (`event_create`, `event_dispatch`,
-`memcell_update`, `writelog` and the rest, see `scripting/lua.cpp`). It shares the sandbox of the Lua screens:
+and works with memcells, tracks and vehicles through the table `eu07.events` (see "The functions of `eu07.events`"). It shares the sandbox of the Lua screens:
 
 - the file is a path relative to the scenery folder (`scenery/`), and stays inside it: no `..`, no drive, no leading
   `/`. `/` and `\` both separate folders, on Linux too. It is text, of at most 16 MB; precompiled code is not loaded;
@@ -310,6 +574,33 @@ the pieces of track in it, e.g. to tell whether a train fits on a station track.
 replaceable skin of that index (`1` to `4`), as an event of type `texture` does, but with a texture the script works out when it runs,
 e.g. for a departure board. The texture is given as in the scenery, a `make:` one too. A missing model goes to the error log.
 
+### The functions of `eu07.events`
+
+Those described above are not repeated. "Handle" is what a `_find` function gives, or what a handler gets. A function given `nil`
+for a handle does nothing and returns nothing, but for `memcell_read`, which gives the table of a missing one.
+
+| function | meaning |
+|---|---|
+| `event_create(name, delay, randomdelay, handler)` | a new event: `delay` seconds after it is called, and up to `randomdelay` more, it calls `handler(event, vehicle)`. Returns its handle |
+| `event_find(name)`, `event_exists(name)` | the handle; whether there is such an event |
+| `event_getname(event)` | its name |
+| `event_dispatch(event, vehicle, delay)`, `event_dispatch_n(name, vehicle, delay)` | calls the event for the vehicle (`nil` for none), after `delay` seconds and its own delay |
+| `track_find(name)`, `track_isoccupied(track)`, `track_isoccupied_n(name)` | a track, and whether a vehicle stands on it |
+| `isolated_find(name)`, `isolated_isoccupied(isolated)`, `isolated_isoccupied_n(name)` | the same for an isolated circuit |
+| `memcell_find(name)` | the handle of a memcell |
+| `memcell_read(memcell)`, `memcell_read_n(name)` | a table `{ str, num1, num2 }`; for a missing one the numbers are 0 and there is no `str` |
+| `memcell_update(memcell, values)`, `memcell_update_n(name, values)` | writes such a table. All three are written: a field left out is an empty text or 0 |
+| `dynobj_getname(vehicle)` | the name of the vehicle |
+| `train_getname(vehicle)` | the name of the train its driver runs, nothing without a driver |
+| `dynobj_putvalues(vehicle, values)` | sends such a table as a command to the driver, or to the vehicle without one |
+| `spawn_trainset(text)` | places the trainsets of the text, written as in a scenery (`trainset ... endtrainset`), at the next step |
+| `random(a, b)` | a number between the two, from the generator of the simulation |
+| `writelog(text)`, `writeerrorlog(text)` | a line to the log, or to the log of errors |
+
+A name which isn't there goes to the log of errors, but for `event_exists`. The functions with `_n` take the name in place of the handle.
+
+### Files of a scenery script
+
 Instead of `io`, a scenery script reads and writes files through `eu07`, as the Lua screens read theirs:
 
 | function                         | meaning                                                                                  |
@@ -348,5 +639,6 @@ again:
 Only `eu07.ini` turns it on: a `config` block of a scenery doesn't (the log says the key was ignored). Nor does it set
 the other keys that would take a scenery out of its sandbox or reach the computer: `execonexit`, `extcam.cmd`,
 `extcam.rec`, `screenshotsdir`, `snapshotsdir`, `network.server`, `network.client`, `zmq.address`, `motiontelemetry`, `uart`,
-`feedbackmode`, `feedbackport`, `remotetimetable.port`, nor does it switch on `python.enabled`, `luascreens.enabled` or `wasm.enabled` when
+`feedbackmode`, `feedbackport`, `remotetimetable.port`, `odometer.expiry`, `fmradio.stations`, `sceneryfile`, `multiplelogs`,
+`test.noassets`, `test.roadtraffic`, nor does it switch on `python.enabled`, `luascreens.enabled` or `wasm.enabled` when
 `eu07.ini` has them off. A scenery may still switch those three off, or `lua.fulllibraries` off, as it always could.
