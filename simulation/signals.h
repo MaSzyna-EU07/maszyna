@@ -124,7 +124,7 @@ class SignalTable
 	std::map<std::string, std::unique_ptr<signalling::SignalNetwork>, std::less<>> m_networks;
 };
 
-extern SignalTable Signals;
+SignalTable &Signals();
 
 // the event of an aspect of a signal, as the events of the templates: asks the signal for it
 class SignalEvent : public basic_event

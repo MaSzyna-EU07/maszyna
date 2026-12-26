@@ -678,9 +678,9 @@ bool apply_memcell(record const &Entry)
 // what is asked of each signal of the scenery (simulation/signals.h); what it shows follows from it
 void capture_signals(document &Document)
 {
-	for (auto const name : Signals.Names())
+	for (auto const name : Signals().Names())
 	{
-		auto const &state{*Signals.Find(name)};
+		auto const &state{*Signals().Find(name)};
 		auto const &asked{state.asked};
 		auto &entry{Document.add("signal", name)};
 		entry.set("intent", static_cast<int>(asked.intent.kind));
@@ -730,7 +730,7 @@ bool apply_signal(record const &Entry)
 	std::optional<double> until;
 	if (auto left{0.0}; Entry.get("substitute", left, -longest_wait, longest_wait))
 		until = Timer::GetTime() + left;
-	return Signals.Restore(Entry.name, asked, until);
+	return Signals().Restore(Entry.name, asked, until);
 }
 
 void capture_tracks(document &Document)

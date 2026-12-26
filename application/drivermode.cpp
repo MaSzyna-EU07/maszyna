@@ -748,7 +748,7 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_events.start();
 	simulation::Events.update();
 	simulation::Region->update_events();
-	simulation::Signals.Update();
+	simulation::Signals().Update();
 	simulation::TrackPoints.FollowCells();
 	Timer::subsystem.sim_events.stop();
 	Timer::subsystem.sim_lights.start();

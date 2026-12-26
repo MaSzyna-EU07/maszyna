@@ -2905,7 +2905,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     auto const [ rebornobjects, births ] { restore_released( Regions ) };
     // the models of the signals may have come with the regions. after the lights they were let go of with: a signal may show another
     // aspect by now
-    simulation::Signals.LightMissing();
+    simulation::Signals().LightMissing();
     simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
@@ -3199,10 +3199,10 @@ writes_binary_terrain( deserializer_state const &Loading ) {
 void
 report_signals() {
 
-    for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
+    for( auto const &[ signal, model ] : simulation::Signals().Missing() ) {
         ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
     }
-    for( auto const &[ signal, told ] : simulation::Signals.Untold() ) {
+    for( auto const &[ signal, told ] : simulation::Signals().Untold() ) {
         ErrorLog( std::format( R"(Bad scenario: signal "{}" tells "{}" what it shows, which is no warning disc nor repeater)", signal, told ) );
     }
 }
@@ -3671,7 +3671,7 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     catenary_scene_resolve();
     package_wide_catenary();
     // ahead of the events, which tell by its cell whether a reading of it is a signal to be scanned
-    simulation::Signals.ShowAll();
+    simulation::Signals().ShowAll();
     simulation::Events.InitEvents();
     simulation::Events.InitLaunchers();
     simulation::Memory.InitCells();
@@ -5352,14 +5352,14 @@ state_serializer::deserialize_signal( cParser &Input, scene::scratch_data &Scrat
     if( placed.definition.head.arms > 0 ) {
         WriteLog( std::format( "Signal \"{}\": the arms of its model aren't moved by it yet", name ) );
     }
-    if( false == simulation::Signals.Add( std::move( placed ) ) ) {
+    if( false == simulation::Signals().Add( std::move( placed ) ) ) {
         ErrorLog( std::format( R"(Bad scenario: duplicate signal name "{}" defined in file "{}" (line {}))", name, Input.Name(), Line ) );
         return;
     }
-    for( auto const &aspect : simulation::Signals.UnusedAspects( name ) ) {
+    for( auto const &aspect : simulation::Signals().UnusedAspects( name ) ) {
         ErrorLog( std::format( R"(Bad scenario: signal "{}" defined in file "{}" (line {}) can't show the aspect "{}" its statement describes)", name, Input.Name(), Line, aspect ) );
     }
-    if( auto const suffix { simulation::Signals.CellSuffix( name ) }; false == suffix.empty() ) {
+    if( auto const suffix { simulation::Signals().CellSuffix( name ) }; false == suffix.empty() ) {
         auto *cell { new TMemCell( { 0, -1, std::format( "{}{}", name, suffix ), "memcell" } ) };
         cell->location( position );
         cell->is_exportable = false;
@@ -5368,13 +5368,13 @@ state_serializer::deserialize_signal( cParser &Input, scene::scratch_data &Scrat
         }
         // the map of the driver finds the signals by the cells of the groups, and their models and events in the same group
         scene::Groups.insert( scene::Groups.handle(), cell );
-        cParser reading { std::format( "{}{} getvalues 1.0 {} endevent", name, simulation::Signals.ReadingSuffix( name ), cell->name() ) };
+        cParser reading { std::format( "{}{} getvalues 1.0 {} endevent", name, simulation::Signals().ReadingSuffix( name ), cell->name() ) };
         auto *event { make_event( reading, Scratchpad ) };
         event->deserialize( reading, Scratchpad );
         event->m_exportable = false;
         insert_signal_event( event );
     }
-    for( auto const alias : simulation::Signals.EventsOf( name ) ) {
+    for( auto const alias : simulation::Signals().EventsOf( name ) ) {
         insert_signal_event( new simulation::SignalEvent( name, std::string { alias } ) );
     }
 }
@@ -5793,7 +5793,7 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 
 	// signals, ahead of the events which name theirs
 	ctrfile << "// signals\n";
-	Signals.ExportAsText( ctrfile );
+	Signals().ExportAsText( ctrfile );
 
 	// events
 	Events.export_as_text( ctrfile );
