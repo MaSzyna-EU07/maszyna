@@ -212,7 +212,7 @@ public:
 	}
 	uint32_t find_id( std::string const &Name) const {
 		auto lookup = m_itemmap.find( Name );
-		return lookup != m_itemmap.end() ? lookup->second : -1;
+		return lookup != m_itemmap.end() ? static_cast<uint32_t>(lookup->second) : static_cast<uint32_t>(-1);
 	}
 	void purge (Type_ *Item)
 	{
