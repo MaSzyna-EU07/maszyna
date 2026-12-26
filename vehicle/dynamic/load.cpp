@@ -219,11 +219,11 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
 
 void TDynamicObject::LoadUpdate() {
 
-    physics->AcknowledgeLoadExchange(); // po zakończeniu będzie równe zero
-    // przeładowanie modelu ładunku
+    physics->AcknowledgeLoadExchange(); // will be zero after the end
+    // reload the model of the load
     // whether we succeed or not don't try more than once
     if( physics->TakeLoadTypeChange() ) {
-        // bieżąca ścieżka do tekstur to dynamic/...
+        // the present path of the textures is dynamic/...
         Global.asCurrentTexturePath = asBaseDir;
         mdLoad = LoadMMediaFile_mdload( physics->LoadType.name );
         // GE#684: discern from vehicle component which merely uses vehicle directory and has no animations, so it can be initialized outright
@@ -233,7 +233,7 @@ void TDynamicObject::LoadUpdate() {
         }
         // update bindings between lowpoly sections and potential load chunks placed inside them
         update_load_sections();
-        // z powrotem defaultowa sciezka do tekstur
+        // back to the default path of the textures
         Global.asCurrentTexturePath = std::string( paths::textures );
     }
 }

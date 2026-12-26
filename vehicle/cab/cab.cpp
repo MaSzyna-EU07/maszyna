@@ -174,7 +174,7 @@ void TCab::Load(cParser &Parser)
 }
 
 TGauge &TCab::Gauge(int n)
-{ // pobranie adresu obiektu aniomowanego ruchem
+{ // returns the control animated by motion
 	if (n < 0)
 	{
 		ggList.emplace_back();
@@ -187,7 +187,7 @@ TGauge &TCab::Gauge(int n)
 };
 
 TButton &TCab::Button(int n)
-{ // pobranie adresu obiektu animowanego wyborem 1 z 2
+{ // returns the control animated by a choice of 1 of 2
 	if (n < 0)
 	{
 		btList.emplace_back();
@@ -200,17 +200,17 @@ TButton &TCab::Button(int n)
 };
 
 void TCab::Update(bool const Power)
-{ // odczyt parametrów i ustawienie animacji submodelom
+{ // reads the parameters and sets the animations of the submodels
 	for (auto &gauge : ggList)
 	{
-		// animacje izometryczne
-		gauge.UpdateValue(); // odczyt parametru i przeliczenie na kąt
-		gauge.Update(); // ustawienie animacji
+		// isometric animations
+		gauge.UpdateValue(); // read the parameter and convert it into an angle
+		gauge.Update(); // set the animation
 	}
 
 	for (auto &button : btList)
 	{
-		// animacje dwustanowe
-		button.Update(Power); // odczyt parametru i wybór submodelu
+		// two-state animations
+		button.Update(Power); // read the parameter and choose the submodel
 	}
 };

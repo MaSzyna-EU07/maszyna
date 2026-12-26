@@ -99,7 +99,7 @@ bool TTrain::find_screen_surface(std::string const &Target, std::string_view con
 	auto const material{Submodel->GetMaterial()};
 	if (material <= 0)
 	{
-		// sub model nie posiada tekstury lub tekstura wymienna - nie obslugiwana
+		// the submodel has no texture or a replaceable one - not supported
 		WriteLog(std::format("{}: invalid texture id {} - Ignoring screen", Kind, material));
 		return false;
 	}

@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "audio/sound.h"
 
-// animacja dwustanowa, włącza jeden z dwóch submodeli (jednego z nich może nie być)
+// two-state animation, shows one of two submodels (one of them may be missing)
 class TButton {
 
 public:
@@ -59,10 +59,10 @@ private:
 
 // members
     TSubModel *pModelOn { nullptr };
-    TSubModel *pModelOff { nullptr }; // submodel dla stanu załączonego i wyłączonego
+    TSubModel *pModelOff { nullptr }; // submodels for the on and the off state
     bool m_state { false };
     bool const *bData { nullptr };
-    int iFeedbackBit { 0 }; // Ra: bit informacji zwrotnej, do wyprowadzenia na pulpit
+    int iFeedbackBit { 0 }; // feedback bit, to be sent to the console
     sound_source m_soundfxincrease { sound_placement::internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // sound associated with increasing control's value
     sound_source m_soundfxdecrease { sound_placement::internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // sound associated with decreasing control's value
 };
