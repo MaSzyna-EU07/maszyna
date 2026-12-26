@@ -42,7 +42,7 @@ bool web_address(std::string const &Link)
 {
 	auto const lowered{ToLower(Link)};
 	auto const host{lowered.starts_with("https://") ? std::size_t{8} : std::size_t{7}};
-	return (host == 8 || lowered.starts_with("http://")) && lowered.size() > host && lowered[host] != '/' &&
+	return (host == 8 || lowered.starts_with("http://")) && lowered.size() > host && lowered[host] != '/' && // NOSONAR: only told apart from a file, the browser opens it
 	       std::ranges::all_of(lowered, [](unsigned char const Character) { return Character > 0x20 && Character < 0x7f && Character != '"' && Character != '\\'; });
 }
 
