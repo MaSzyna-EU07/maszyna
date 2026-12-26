@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/cabdefinitions.h"
+#include "vehicle/driverplace.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
 #include "simulation/simulation.h"
@@ -299,8 +300,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 
 	// jeśli znaleziony wpis kabiny
 	Cabine[cabindex].Load(parser);
-	// NOTE: the position and angle definitions depend on strict entry order
-	// TODO: refactor into more flexible arrangement
 	parser.getTokens();
 	parser >> token;
 	loadDriverPlace(parser, token, cabindex);
@@ -342,45 +341,19 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	return true;
 }
 
-// the view angle and the places of the driver, each optional; leaves the first token behind them
+// the view angle and the places of the driver; leaves the first token behind them
 void TTrain::loadDriverPlace(cParser &parser, std::string &token, int const cabindex)
 {
-	if (token == std::format("driver{}angle:", cabindex))
+	// what the .mmd doesn't give stays as it was
+	auto const place{read_driver_place(parser, token, cabindex)};
+	if (place.angle)
 	{
-		// camera view angle
-		parser.getTokens(2, false);
-		// angle is specified in degrees but internally stored in radians
-		glm::vec2 viewangle;
-		parser >> viewangle.y // yaw first, then pitch
-		    >> viewangle.x;
-		pMechViewAngle = glm::radians(viewangle);
-
+		pMechViewAngle = *place.angle;
 		Global.pCamera.Angle.x = pMechViewAngle.x;
 		Global.pCamera.Angle.y = pMechViewAngle.y;
-
-		parser.getTokens();
-		parser >> token;
 	}
-	if (token == std::format("driver{}pos:", cabindex))
-	{
-		// pozycja poczatkowa maszynisty
-		parser.getTokens(3, false);
-		parser >> pMechOffset.x >> pMechOffset.y >> pMechOffset.z;
-		pMechSittingPosition = pMechOffset;
-
-		parser.getTokens();
-		parser >> token;
-	}
-	// ABu: pozycja siedzaca mechanika
-	if (token == std::format("driver{}sitpos:", cabindex))
-	{
-		// ABu 180404 pozycja siedzaca maszynisty
-		parser.getTokens(3, false);
-		parser >> pMechSittingPosition.x >> pMechSittingPosition.y >> pMechSittingPosition.z;
-
-		parser.getTokens();
-		parser >> token;
-	}
+	pMechOffset = place.position.value_or(pMechOffset);
+	pMechSittingPosition = place.sitting.value_or(pMechSittingPosition);
 }
 
 void TTrain::loadCabKeyword(cParser &parser, std::string &token, int const cabindex)
