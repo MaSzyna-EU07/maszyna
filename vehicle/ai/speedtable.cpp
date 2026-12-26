@@ -488,7 +488,7 @@ bool TController::tableUpdateStationArrival( TSpeedPos &point ) {
         m_lastexchangestop = asNextStop;
         m_lastexchangedirection = pVehicle->DirectionGet();
         m_lastexchangeplatforms = static_cast<int>( std::floor( std::abs( point.evEvent->input_value( 2 ) ) ) ) % 10;
-        auto const exchangetime { simulation::Station.update_load( pVehicles[ VehicleEnd::front ], TrainParams, m_lastexchangeplatforms ) };
+        auto const exchangetime { simulation::Station().update_load( pVehicles[ VehicleEnd::front ], TrainParams, m_lastexchangeplatforms ) };
         WaitingSet( exchangetime );
         // announce the stop name while at it
         announce( announcement_t::current );
