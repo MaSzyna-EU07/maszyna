@@ -923,6 +923,15 @@ public:
     bool CheckVehicles( DriverOrders user = DriverOrder::waitForOrders );
 private:
     bool PrepareEngine();
+    // its parts, in the order it goes through them
+    void prepare_diesel_engine();
+    void prepare_pantographs( double const Pantographpressure );
+    void pump_pantograph_air();
+    bool start_engine();
+    void reset_converter_overload();
+    void prepare_devices();
+    void prepare_brakes();
+    bool is_engine_prepared() const;
     // tells in the log, once, of standing with the pantographs up and no voltage (eu07/maszyna#421)
     void report_power_stall( bool const Poweravailable, double const Pantographpressure );
     ai_power::reporter m_powerstall; // the reports of report_power_stall()

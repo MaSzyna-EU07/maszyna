@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14common.h"
 #include "rendering/vulkan14/vulkan14capabilities.h"
 
+#include <mutex>
+
 namespace vk14
 {
 
@@ -72,6 +74,12 @@ class device
 	VkQueue graphics_queue() const
 	{
 		return m_graphics_queue;
+	}
+	// held around each use of the queues, and around a wait for the whole device: the thread of the loading screen submits to the
+	// graphics queue as well (vulkan14loading.cpp)
+	std::mutex &queue_mutex() const
+	{
+		return m_queue_mutex;
 	}
 	// the queue of the compute family; the graphics queue where the family is the same
 	VkQueue compute_queue() const
@@ -134,6 +142,7 @@ class device
 	bool m_checkpoints{false};
 	bool m_device_fault{false};
 
+	mutable std::mutex m_queue_mutex;
 	VkQueue m_graphics_queue{VK_NULL_HANDLE};
 	VkQueue m_compute_queue{VK_NULL_HANDLE};
 	VkQueue m_transfer_queue{VK_NULL_HANDLE};

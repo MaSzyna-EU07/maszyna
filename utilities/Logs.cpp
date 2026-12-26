@@ -22,10 +22,14 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/crashdump.h"
 #include <deque>
 
-std::ofstream output; // standardowy "log.txt", można go wyłączyć
-std::ofstream errors; // lista błędów "errors.txt", zawsze działa
-std::ofstream comms; // lista komunikatow "comms.txt", można go wyłączyć
-
+namespace
+{
+struct log_streams
+{
+	std::ofstream output; // standardowy "log.txt", można go wyłączyć
+	std::ofstream errors; // lista błędów "errors.txt", zawsze działa
+} streams;
+} // namespace
 
 std::string filename_date() {
     ::SYSTEMTIME st;
@@ -110,15 +114,15 @@ void write_log_lines(std::deque<std::pair<std::string, bool>> const &Lines)
 		// log to file
 		if (Global.iWriteLogEnabled & 1)
 		{
-			if (!output.is_open())
+			if (!streams.output.is_open())
 			{
 				std::string const filename { log_file_name(log_file::log, Global.MultipleLogs, filename_scenery(), filename_date()) };
-				output.open(filename, std::ios::trunc);
+				streams.output.open(filename, std::ios::trunc);
 				crashdump_set_log_file(crashdump_log_file::log, filename);
 				// the stack of a crash on Linux goes to the end of this file
 				crash_signals::set_log_path(filename);
 			}
-			output << msg << "\n";
+			streams.output << msg << "\n";
 		}
 
 		// log to scrollback imgui
@@ -136,8 +140,8 @@ void write_log_lines(std::deque<std::pair<std::string, bool>> const &Lines)
 
 	// the lines of the pass written out together, rather than one by one: at most the 50 ms of a pass after they're logged
 	// (and a crash report takes the last lines from crashdump_note_log() anyway)
-	if (output.is_open())
-		output.flush();
+	if (streams.output.is_open())
+		streams.output.flush();
 }
 
 void write_error_lines(std::deque<std::string> const &Lines)
@@ -145,17 +149,17 @@ void write_error_lines(std::deque<std::string> const &Lines)
 	if (Lines.empty() || !(Global.iWriteLogEnabled & 1))
 		return;
 
-	if (!errors.is_open())
+	if (!streams.errors.is_open())
 	{
 		std::string const filename { log_file_name(log_file::errors, Global.MultipleLogs, filename_scenery(), filename_date()) };
-		errors.open(filename, std::ios::trunc);
+		streams.errors.open(filename, std::ios::trunc);
 		crashdump_set_log_file(crashdump_log_file::errors, filename);
-		errors << "EU07.EXE " + Global.asVersion << "\n";
+		streams.errors << "EU07.EXE " + Global.asVersion << "\n";
 	}
 
 	for (auto const &msg : Lines)
-		errors << msg << "\n";
-	errors.flush();
+		streams.errors << msg << "\n";
+	streams.errors.flush();
 }
 } // namespace
 
@@ -205,22 +209,26 @@ void LogService()
 namespace
 {
 // set on a thread which reads again what was logged once already (SetLogMuted())
-thread_local bool logMuted{false};
+bool &log_muted()
+{
+	thread_local bool muted{false};
+	return muted;
+}
 } // namespace
 
 void SetLogMuted(bool const Muted)
 {
-	logMuted = Muted;
+	log_muted() = Muted;
 }
 
 bool LogMuted()
 {
-	return logMuted;
+	return log_muted();
 }
 
 bool ShouldSkipLog(std::string_view str, logtype type)
 {
-	return logMuted || str.empty() ||
+	return log_muted() || str.empty() ||
 		   TestFlag(Global.DisabledLogTypes, static_cast<unsigned int>(type));
 }
 

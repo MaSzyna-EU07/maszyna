@@ -1650,7 +1650,7 @@ bool terrain_streamer::add_chunk(int Cx, int Cz, float Spacing, float Height, st
 	return add_chunk(Cx, Cz, Spacing, [Height](double, double) { return Height; }, Layer);
 }
 
-bool terrain_streamer::add_chunk(int Cx, int Cz, float Spacing, std::function<float(double X, double Z)> const &Height, std::uint16_t const Layer)
+bool terrain_streamer::add_chunk(int Cx, int Cz, float Spacing, function_ref<float(double X, double Z)> const Height, std::uint16_t const Layer)
 {
 	chunk_key const key{Cx, Cz};
 	if (false == m_active || load_now(key) != nullptr || m_chunks.contains(key))
@@ -1732,7 +1732,7 @@ bool terrain_streamer::spacing(int Cx, int Cz, float Spacing, int Paint)
 	return true;
 }
 
-bool terrain_streamer::reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper)
+bool terrain_streamer::reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, function_ref<bool(double X, double Z, float &Height)> const Shaper)
 {
 	bool changed{false};
 	for (auto *chunk : chunks_in(Min, Max, true))
@@ -1745,7 +1745,7 @@ bool terrain_streamer::reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, std
 	return changed;
 }
 
-bool terrain_streamer::reshape_ground(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper)
+bool terrain_streamer::reshape_ground(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, function_ref<bool(double X, double Z, float &Height)> const Shaper)
 {
 	auto const &current{Chunk.data()};
 	auto const low{current.corner()};
@@ -1770,7 +1770,7 @@ bool terrain_streamer::reshape_ground(editor_terrain &Chunk, glm::dvec2 const &M
 	return true;
 }
 
-bool terrain_streamer::reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper)
+bool terrain_streamer::reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, function_ref<bool(double X, double Z, float &Height)> const Shaper)
 {
 	auto const &current{Chunk.data()};
 	auto const low{current.corner()};
@@ -1871,7 +1871,7 @@ bool terrain_streamer::sculpt(double X, double Z, double Radius, double Strength
 {
 	if (Radius <= 0.0)
 		return false;
-	return reshape(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, [&](double const Vx, double const Vz, float &Height) {
+	return reshape(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, [X, Z, Radius, Strength](double const Vx, double const Vz, float &Height) {
 		auto const distance{std::sqrt((Vx - X) * (Vx - X) + (Vz - Z) * (Vz - Z))};
 		if (distance > Radius)
 			return false;
@@ -1897,7 +1897,7 @@ bool terrain_streamer::smooth(double X, double Z, double Radius, double Amount)
 		return Fallback;
 	};
 	auto const finest{std::accumulate(before.begin(), before.end(), heightmap::chunk_size, [](double Value, auto const &Entry) { return std::min(Value, Entry.first->data().spacing()); })};
-	return reshape(low, high, [&](double const Vx, double const Vz, float &Height) {
+	return reshape(low, high, [X, Z, Radius, Amount, finest, &ground](double const Vx, double const Vz, float &Height) {
 		auto const distance{std::sqrt((Vx - X) * (Vx - X) + (Vz - Z) * (Vz - Z))};
 		if (distance > Radius)
 			return false;
@@ -1917,7 +1917,7 @@ bool terrain_streamer::level(double X, double Z, double Radius, double Target, d
 {
 	if (Radius <= 0.0 || Amount <= 0.0)
 		return false;
-	return reshape(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, [&](double const Vx, double const Vz, float &Height) {
+	return reshape(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, [X, Z, Radius, Target, Amount, Mode](double const Vx, double const Vz, float &Height) {
 		auto const distance{std::sqrt((Vx - X) * (Vx - X) + (Vz - Z) * (Vz - Z))};
 		if (distance > Radius)
 			return false;
@@ -1938,7 +1938,7 @@ bool terrain_streamer::paint(double X, double Z, double Radius, double Strength,
 {
 	if (Radius <= 0.0 || Strength <= 0.0)
 		return false;
-	return paint_area(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, Layer, false, [&](double const Px, double const Pz) {
+	return paint_area(glm::dvec2{X - Radius, Z - Radius}, glm::dvec2{X + Radius, Z + Radius}, Layer, false, [X, Z, Radius, Strength](double const Px, double const Pz) {
 		auto const distance{std::sqrt((Px - X) * (Px - X) + (Pz - Z) * (Pz - Z))};
 		return distance > Radius ? 0.0 : Strength * falloff(distance, Radius);
 	});
@@ -2022,7 +2022,7 @@ bool paint_sample(heightmap::chunk_data &Data, int const Slot, std::size_t const
 
 } // namespace
 
-bool terrain_streamer::paint_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, bool const Load, std::function<double(double X, double Z)> const &Amount)
+bool terrain_streamer::paint_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, bool const Load, function_ref<double(double X, double Z)> const Amount)
 {
 	bool changed{false};
 	for (auto *chunk : chunks_in(Min, Max, Load))
@@ -2031,7 +2031,7 @@ bool terrain_streamer::paint_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 	return changed;
 }
 
-bool terrain_streamer::paint_chunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, std::function<double(double X, double Z)> const &Amount)
+bool terrain_streamer::paint_chunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, function_ref<double(double X, double Z)> const Amount)
 {
 	auto const &current{Chunk.data()};
 	auto const samples{current.paint > 0 ? current.paint : heightmap::default_paint_samples};
@@ -2124,7 +2124,7 @@ bool terrain_streamer::cut_field(std::vector<glm::dvec2> const &Outline, bool co
 	return cut_area(low, high, false, true, inside); // cut before the holes of the fields were marked: all of it
 }
 
-bool terrain_streamer::cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Cut, bool const Load, std::function<bool(double X, double Z)> const &Inside,
+bool terrain_streamer::cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Cut, bool const Load, function_ref<bool(double X, double Z)> const Inside,
                                 std::uint8_t const Mark)
 {
 	bool changed{false};
@@ -2134,7 +2134,7 @@ bool terrain_streamer::cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bo
 	return changed;
 }
 
-bool terrain_streamer::cutChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Cut, std::function<bool(double X, double Z)> const &Inside,
+bool terrain_streamer::cutChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Cut, function_ref<bool(double X, double Z)> const Inside,
                                 std::uint8_t const Mark)
 {
 	auto const &current{Chunk.data()};
@@ -2188,7 +2188,7 @@ bool terrain_streamer::grass(std::vector<glm::dvec2> const &Outline, std::uint16
 	return grass_area(low, high, Kind, Erase, true, [&Outline](double const Px, double const Pz) { return inside_outline(Outline, Px, Pz) ? 1.0 : 0.0; });
 }
 
-bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Kind, bool const Erase, bool const Load, std::function<double(double X, double Z)> const &Amount)
+bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Kind, bool const Erase, bool const Load, function_ref<double(double X, double Z)> const Amount)
 {
 	if (false == Erase && Kind >= m_manifest.grass.size())
 		return false;
@@ -2248,7 +2248,7 @@ void terrain_streamer::grass_kind(std::uint16_t const Index, heightmap::grass_de
 	forgetFarGrass();
 }
 
-void terrain_streamer::forgetFarGrass()
+void terrain_streamer::forgetFarGrass() const
 {
 	for (auto const &[key, chunk] : m_chunks)
 		chunk->m_grassedversion = 0;
@@ -2547,7 +2547,7 @@ void terrain_streamer::modifier(heightmap::modifier Modifier)
 std::size_t terrain_streamer::drop_modifiers(std::string const &Prefix)
 {
 	auto &list{m_manifest.modifiers};
-	auto const matches = [&](heightmap::modifier const &Item) { return Item.name.rfind(Prefix, 0) == 0; };
+	auto const matches = [&Prefix](heightmap::modifier const &Item) { return Item.name.rfind(Prefix, 0) == 0; };
 	auto const count{static_cast<std::size_t>(std::ranges::count_if(list, matches))};
 	if (count == 0)
 		return 0;
@@ -2585,7 +2585,7 @@ std::size_t terrain_streamer::remove_modifiers(std::vector<std::string> const &N
 {
 	std::unordered_set<std::string, string_hash, std::equal_to<>> const names(Names.begin(), Names.end());
 	auto &list{m_manifest.modifiers};
-	auto const matches = [&](heightmap::modifier const &Item) { return names.contains(Item.name); };
+	auto const matches = [&names](heightmap::modifier const &Item) { return names.contains(Item.name); };
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> areas;
 	for (auto const &item : list)
 		if (matches(item))
