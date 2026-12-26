@@ -865,117 +865,69 @@ double wire_along( TDynamicObject const &Vehicle, TAnimPant const &Pantograph ) 
 
 } // namespace
 
+// a pantograph touching a wire: its voltage, the current drawn through it, taken off fCurrent, and the sound of its contact
+void TDynamicObject::drawFromWire( TAnimPant &Pantograph, bool const front, double const fPantCurrent, double &fCurrent )
+{
+    auto &circuit { physics->pantographCircuit };
+    auto const lastvoltage { front ? circuit.FrontVoltage() : circuit.RearVoltage() };
+    // HACK: with no voltage yet retrieve the wire voltage for calculations down the road without blowing up the supply
+    auto const voltage { Pantograph.hvPowerWire->VoltageGet( circuit.SupplyVoltage(), lastvoltage == 0.0 ? 0.0 : fPantCurrent, wire_along( *this, Pantograph ) ) };
+    if( front ) { circuit.SetFrontVoltage( voltage ); }
+    else { circuit.SetRearVoltage( voltage ); }
+    auto const powered { ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) > 0.0 };
+    if( lastvoltage != 0.0 && powered ) {
+        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
+    }
+    // the contact back after a break of the ice isn't the pantograph coming up to the wire
+    auto const broken { Pantograph.contact_broken };
+    if( powered ) {
+        Pantograph.contact_broken = false;
+    }
+    // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
+    if( lastvoltage == 0.0 && false == broken && powered ) {
+        playPantographContactSounds( front );
+    }
+}
+
 // the voltage at one pantograph, from the wire it touches, and the energy drawn through it metered
 void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double const PantDiff, bool const icebreak, double const fPantCurrent, double &fCurrent, double const dt1 )
 {
-    auto const wireAlong { wire_along( *this, *p ) };
-    switch (i) // numer pantografu
-    { // trzeba usunąć to rozróżnienie
-    case 0:
-        if (Global.bLiveTraction == false
-         && p->hvPowerWire == nullptr ) {
-            // jeśli nie ma drutu, może pooszukiwać
-            physics->pantographCircuit.SetFrontVoltage(p->PantWys >= 1.2 ?
-                    0.95 * physics->EnginePowerSource.MaxVoltage :
-                    0.0);
+    if( i != 0 && i != 1 ) {
+        return; // pozostałe na razie nie obsługiwane
+    }
+    // numer pantografu; trzeba usunąć to rozróżnienie
+    auto const front { i == 0 };
+    auto &circuit { physics->pantographCircuit };
+    auto const setvoltage = [ &circuit, front ]( double const Voltage ) {
+        if( front ) { circuit.SetFrontVoltage( Voltage ); }
+        else { circuit.SetRearVoltage( Voltage ); } };
+    if( false == Global.bLiveTraction
+     && nullptr == p->hvPowerWire ) {
+        // jeśli nie ma drutu, może pooszukiwać
+        setvoltage(p->PantWys >= 1.2 ?
+                0.95 * physics->EnginePowerSource.MaxVoltage :
+                0.0);
+    }
+    else if( true == physics->pantographs[ front ? VehicleEnd::front : VehicleEnd::rear ].is_active
+          && PantDiff < 0.01 // tolerancja niedolegania
+          && false == icebreak // no contact while the break lasts
+          && nullptr != p->hvPowerWire ) {
+        drawFromWire( *p, front, fPantCurrent, fCurrent );
+    }
+    else {
+        setvoltage(0.0);
+    }
+    ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) * fPantCurrent * dt1 / 3600000.0;
+}
+
+// the sounds of the pantographs in the front or the rear half of the vehicle coming up to the wire
+void TDynamicObject::playPantographContactSounds( bool const Front )
+{
+    for( auto &pantograph : m_pantographsounds ) {
+        auto const place { pantograph.sPantUp.offset().z };
+        if( Front ? place > 0 : place < 0 ) {
+            pantograph.sPantUp.play( sound_flags::exclusive );
         }
-        else if( true == physics->pantographs[VehicleEnd::front].is_active
-              && PantDiff < 0.01 ) // tolerancja niedolegania
-        {
-            if( true == icebreak ) {
-                // no contact while the break lasts
-                physics->pantographCircuit.SetFrontVoltage(0.0);
-            }
-            else if (p->hvPowerWire) {
-                auto const lastvoltage { physics->pantographCircuit.FrontVoltage() };
-                if( lastvoltage == 0.0 ) {
-                    // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
-                }
-                else {
-                    physics->pantographCircuit.SetFrontVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent, wireAlong ));
-                    if( physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
-                    }
-                }
-                // the contact back after a break of the ice isn't the pantograph coming up to the wire
-                auto const broken { p->contact_broken };
-                if( physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                    p->contact_broken = false;
-                }
-                // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
-                if( lastvoltage == 0.0
-                 && false == broken
-                 && physics->pantographCircuit.FrontVoltage() > 0.0 ) {
-                    for( auto &pantograph : m_pantographsounds ) {
-                        if( pantograph.sPantUp.offset().z > 0 ) {
-                            // limit to pantographs located in the front half of the vehicle
-                            pantograph.sPantUp.play( sound_flags::exclusive );
-                        }
-                    }
-                }
-            }
-            else
-                physics->pantographCircuit.SetFrontVoltage(0.0);
-        }
-        else
-            physics->pantographCircuit.SetFrontVoltage(0.0);
-        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.FrontVoltage() * fPantCurrent * dt1 / 3600000.0;
-        break;
-    case 1:
-        if( false == Global.bLiveTraction
-         && nullptr == p->hvPowerWire ) {
-            // jeśli nie ma drutu, może pooszukiwać
-            physics->pantographCircuit.SetRearVoltage(p->PantWys >= 1.2 ?
-                    0.95 * physics->EnginePowerSource.MaxVoltage :
-                    0.0);
-        }
-        else if ( true == physics->pantographs[VehicleEnd::rear].is_active
-               && PantDiff < 0.01 )
-        {
-            if( true == icebreak ) {
-                // no contact while the break lasts
-                physics->pantographCircuit.SetRearVoltage(0.0);
-            }
-            else if (p->hvPowerWire) {
-                auto const lastvoltage { physics->pantographCircuit.RearVoltage() };
-                if( lastvoltage == 0.0 ) {
-                    // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), 0.0, wireAlong ));
-                }
-                else {
-                    physics->pantographCircuit.SetRearVoltage(p->hvPowerWire->VoltageGet( physics->pantographCircuit.SupplyVoltage(), fPantCurrent, wireAlong ));
-                    if( physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
-                    }
-                }
-                // the contact back after a break of the ice isn't the pantograph coming up to the wire
-                auto const broken { p->contact_broken };
-                if( physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                    p->contact_broken = false;
-                }
-                // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
-                if( lastvoltage == 0.0
-                 && false == broken
-                 && physics->pantographCircuit.RearVoltage() > 0.0 ) {
-                    for( auto &pantograph : m_pantographsounds ) {
-                        if( pantograph.sPantUp.offset().z < 0 ) {
-                            // limit to pantographs located in the rear half of the vehicle
-                            pantograph.sPantUp.play( sound_flags::exclusive );
-                        }
-                    }
-                }
-            }
-            else
-                physics->pantographCircuit.SetRearVoltage(0.0);
-        }
-        else {
-            physics->pantographCircuit.SetRearVoltage(0.0);
-        }
-        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.RearVoltage() * fPantCurrent * dt1 / 3600000.0;
-        break;
-    default: // pozostałe na razie nie obsługiwane
-        break;
     }
 }
 

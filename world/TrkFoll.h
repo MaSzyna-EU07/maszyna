@@ -75,8 +75,9 @@ public:
     // ahead of it, the way the axle goes forwards; none without a path
     glm::dvec3 PathDirection( double const Reach = 1.0 ) const;
     bool Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir);
-    // takes the axle off the tracks for good: it's on no track and remembers none, its count stays in the sections of the track it
-    // was on. for a vehicle gone from the simulation whose tracks are let go of (world.regions); Init() puts it on a track again
+    // takes the axle off the tracks for good: it's on no track and remembers none. it doesn't count itself out of the sections of the
+    // track it was on, CountOut() has done it as the vehicle went. for a vehicle gone from the simulation whose tracks are let go of
+    // (world.regions); Init() puts it on a track again
     void Detach();
     // makes the follower a probe of the vehicle, which only goes along the tracks: it sets off no events, counts on no track,
     // throws no switch it trails and makes no track to derail on, where its tracks end it stops. with each move Passages, if
@@ -102,6 +103,8 @@ public:
         return m_paths; }
     void SetPaths( switch_fork::path_memory const &Paths ) {
         m_paths = Paths; }
+    // counts the axle out of the isolated sections of its track, once: its vehicle is taken off the tracks where it is
+    void CountOut();
 	void Reset();
     void Render(float fNr);
 // members
@@ -142,6 +145,7 @@ public:
 	double fCurrentDistance = 0.0; // przesuniêcie wzglêdem Point1 w stronê Point2
     double fDirection = 1.0; // ustawienie wzglêdem toru: -1.0 albo 1.0, mno¿one przez dystans // jest przodem do Point2
     TDynamicObject *Owner = nullptr; // pojazd posiadający
+    bool m_countedin = false; // whether the isolated sections of the current track count the axle, see CountOut()
     int iEventFlag = 0; // McZapkie-020602: informacja o tym czy wyzwalac zdarzenie: 0,1,2,3
     int iEventallFlag = 0;
     int iSegment = 0; // który segment toru jest używany (żeby nie przeskakiwało po przestawieniu zwrotnicy pod taborem)

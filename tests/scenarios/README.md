@@ -561,6 +561,7 @@ to `logs/`.
 | `fragment` | `.scn` file in `cases/` added to the scenery: trainsets after `FirstInit` (before it they derail on unlinked track), the rest before it (launchers read after it never fire). Optional when the case keeps the scenery's trainsets |
 | `vars` | values for `{{name}}` in the fragment; a list becomes one line per item |
 | `timetable` | a timetable file in `cases/` for a trainset of the fragment, for a train whose timetable no scenery of the game has: copied to the game's `scenery/` dir as `autotest_<case>.txt` for the run and removed after it; the fragment names it `{{timetable}}` |
+| `script` | a Lua script in `cases/` for the `lua` directive of the fragment, for what only a script does, as the orders of a dispatcher: copied to the game's `scenery/` dir as `autotest_<case>.lua` for the run and removed after it; the fragment names it `{{script}}` |
 | `vehicle_variants` | vehicles of the case's own, made from those of the game, e.g. with a `.fiz` key the game's data doesn't have yet: a list of `{ "name": ..., "from": "<dir>/<type>", "replace": [[old, new], ...] }`. For the run the vehicle's `.fiz`, with the literal replacements (an `old` it doesn't have is an error), and its `.mmd` are copied beside it in the game's `dynamic/` dir as `autotest_<case>_<name>` and removed after it; the fragment names the type `{{variant_<name>}}`, e.g. `dynamic pkp/et42_v2 112e-014-a {{variant_a}} ...`. The copy of the `.mmd` has the name of the vehicle it is made from in place of `(p2)`, the type name the simulator hands it, which some pass on to the include that names the model. An optional `"fiz_from": "<dir>/<file>"` copies that file instead of the vehicle's own `.fiz`, named in full, e.g. `pkp/e6act_v2/e6acta.fiz.inc` for a vehicle whose `.fiz` only includes it (`e6actad.fiz`); the `.mmd` still comes from `from`. Keys for a section of the included file can't go after the include on a line of their own: a second `Power:` line loads the power source anew. Likewise an optional `"mmd_from": "<dir>/<file>"` copies that file instead of the vehicle's own `.mmd` (e.g. `pkp/e6act_v2/e6acta.mmd.inc`), and `"mmd_replace": [[old, new], ...]` are literal replacements in the copy of the `.mmd`, e.g. sounds the game's data doesn't have yet; a `.mmd.inc` copied so takes no parameters, so `(p1)` and the like have to be replaced by the values its vehicle's `.mmd` gives them |
 | `file_variants` | files of the case's own, made from those of the game, e.g. a text model with a typo the shipped data doesn't have: a list of `{ "name": ..., "from": "<top dir>/<path>", "replace": [[old, new], ...] }`, `from` relative to the game dir (`models/kolejowe/biuro_placowe01.t3d`). For the run the file, with the literal replacements (an `old` it doesn't have is an error), is copied beside it as `autotest_<case>_<name>` with its extension, and removed after it with whatever the simulator made of it there (a converted `.e3d`); the fragment names it `{{file_<name>}}`, the path without the top dir as the scenery gives it (`kolejowe\autotest_<case>_<name>.t3d`) |
 | `expect` | the result the test mode should end with: `pass`, `fail`, `signal_passed_at_danger`, `timeout`, `standstill`, `error` or `derailment`, or `wall_timeout` for the timeout of the real time watchdog (the timeout code with a verdict saying it was the real time; a case expecting `timeout` fails on it). Default `timeout` for a case with `duration`, else `pass` |
@@ -805,6 +806,11 @@ event of `vars.amplitude` at 10:35. Both have `physics.derailment new` in `ini`:
 Przystanek whatever the buckle. With 600 mm over a main lobe of 8 m the locomotive overturns on
 the buckle at 46 km/h, 1036 m from the start (`Bad driving: ... derailed on buckled track`); with
 30 mm it keeps on the rails and stops at Przystanek after 1400 m.
+
+`sm42_td_shunt_velocity_stop` (fragment `td_shunt_velocity_stop.scn`, script `td_shunt_velocity_stop.lua`) runs an SM42 on a
+line of its own beside td.scn, at x = -3000, with no signal. The script tells it to go, 60 s later, at 40 km/h, to stand
+(`ShuntVelocity 0 0`) and 80 s after that to go on: it has to stop within some 100 m and to stand until then. Before the fix it
+drove on.
 
 `sm42_td_uncouple_past_signal` (fragment `td_uncouple_past_signal.scn`) is the uncoupling of the SM42 at Debica on
 L053 poranek (step 10 of `deb_sm42_stat`) on td.scn. An SM42 with no timetable stands turned at the far end of `tor1k`,
@@ -1067,6 +1073,11 @@ four files stay in `out/<case>/` (`first`, `reference`, `resaved`, `continued`),
 snapshot: an SM42 starts on the track of an isolated section added beside td.scn and runs into a portal next
 to it about 30 s in. The snapshot of 90 s has it as removed; loaded, the section has to count no axles, as in
 the run which went on (the log of the loaded run mustn't say a section "counted other axles").
+
+`sm42_coaches_td_portal_isolated` (fragment `td_portal_consist.scn`) is the same with a consist and no snapshot: an
+SM42 with two coaches leaves through a portal in an isolated section. The portal takes the whole consist away as the
+locomotive gets there, the coaches still on the track before it: the section has to count out all its axles and its
+event `:free` has to run.
 
 `snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 92.5 s, while the second
 coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't

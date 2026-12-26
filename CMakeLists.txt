@@ -328,6 +328,7 @@ set(SOURCES
 "world/roadturn.cpp"
 "world/Segment.cpp"
 "environment/sky.cpp"
+"environment/celestialbody.cpp"
 "environment/sun.cpp"
 "environment/stars.cpp"
 "environment/starcatalog.cpp"

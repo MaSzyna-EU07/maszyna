@@ -1085,6 +1085,9 @@ public:
     // middle, with the shapes it holds, and found by its place from then on. a section put there already stays as it is
     void
         placeFlatSection( section_key const &Key, basic_section &Section );
+    // puts a piece of an inserted shape into its section, or into the spill. Flat: a shape for the cache, in the axes of the scenery
+    void
+        insert_piece( shape_node &Piece, bool Flat );
     // puts the shape into the spill through its section (SpillShapes()); a write that failed puts the shapes back
     void
         SpillShape( shape_node &Shape, basic_section &Section );

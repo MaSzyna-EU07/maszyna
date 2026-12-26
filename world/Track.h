@@ -223,12 +223,12 @@ public:
     float fTexSlope = 0.9f;
 
     glm::dvec3 m_origin;
-    // TODO: store material names as strings, for lossless serialization and export
     material_handle m_material1 = 0; // tekstura szyn albo nawierzchni
     material_handle m_material2 = 0; // tekstura automatycznej podsypki albo pobocza
-    // the names the scenery gave materials 1 and 2, kept while the material couldn't be loaded (its handle is null) so that the
-    // export writes them back rather than none; the editor empties one as it sets the material
-    std::array<std::string, 2> unloadedMaterials;
+    // the names the scenery or the editor gave materials 1 and 2 and the trackbed of a switch, for the export to write them back as
+    // they were: the name of a loaded material has no traits in it, and one which couldn't be loaded has no name. empty for none, and
+    // for a trackbed taken from the track beside
+    std::array<std::string, 3> materialNames;
     std::pair<std::string, int> m_profile1 {}; // profile of geometry chunks textured with texture 1
     // sets the rail profile by its name, as railprofile does; empty: none, the default shape
     void rail_profile( std::string const &Name );
@@ -589,7 +589,7 @@ private:
     void loadMaterials( track_reading::Statement const &statement );
     void loadStraightVelocity( track_reading::Attribute const &attribute );
     bool loadRunningAttribute( track_reading::Attribute const &attribute );
-    bool loadSwitchAttribute( track_reading::Attribute const &attribute ) const;
+    bool loadSwitchAttribute( track_reading::Attribute const &attribute );
     bool loadRailAttribute( track_reading::Attribute const &attribute );
     bool loadMakeupAttribute( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
     void loadBlend( track_reading::Attribute const &attribute );

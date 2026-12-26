@@ -240,6 +240,11 @@ protected:
         TMemCell * data_cell();
     };
 
+// methods
+    // writes the input data to the target memory cells, with an entry in the log, and sends the content of the cells
+    // to the drivers of the vehicles on the tracks of the cells
+    void write_targets( std::string_view Type );
+
 // members
     input_data m_input;
 
@@ -958,6 +963,13 @@ public:
 	    restore_queued( basic_event *Event, TDynamicObject const *Activator, double const Launchtime );
 
 private:
+    // the parts of AddToQuery()
+    static void
+        log_lost_call( basic_event &Event, TDynamicObject const *Owner );
+    static double
+        departure_delay( basic_event const &Event, TDynamicObject const &Owner );
+    void
+        insert_queued( basic_event *Event );
 // types
     using event_sequence = std::deque<basic_event *>;
     using event_map = std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>>;
