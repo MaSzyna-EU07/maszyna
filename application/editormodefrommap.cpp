@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -43,6 +44,7 @@ double constexpr margin{100.0}; // m round the area the roads are read in too: w
 double constexpr seen{2000.0}; // m from the camera what was read is drawn to
 double constexpr leastDrawn{5.0}; // m, a rectangle smaller than this is a slip of the hand
 double constexpr mostModels{15000.0}; // more of them in one go are put a chunk of the terrain at a time
+double constexpr orchardMargin{1000.0}; // m round what's read the orchards are looked at in, for their rows to be turned by the whole of them
 double constexpr hectare{10000.0};
 double constexpr kilometre{1000.0};
 float constexpr leastStep{0.3f}; // m between the models of a row or a clump
@@ -92,7 +94,7 @@ double lengthOf(std::vector<glm::dvec2> const &Line)
 	return length;
 }
 
-// the name of the pool of a kind of lines or points of greenery, without the Polish letters of the one of the database; empty: not
+// the name of the pool of a kind of lines, points or orchards, without the Polish letters of the one of the database; empty: not
 // greenery (the lines the forest is divided by and the rocks are in the same layers)
 std::string poolOf(std::string_view const Kind)
 {
@@ -104,7 +106,24 @@ std::string poolOf(std::string_view const Kind)
 		return "zywoploty";
 	if (Kind.find("pa krzew") != std::string_view::npos)
 		return "kepy krzewow";
+	if (Kind == "sad")
+		return "sady";
+	if (Kind.starts_with("ogr"))
+		return "dzialki";
+	if (Kind.starts_with("szk") || Kind == "plantacja")
+		return "szkolki";
 	return {};
+}
+
+// how the rows of an orchard are turned, kept with it as it's cut into the parts of the chunks
+constexpr std::string_view rowTurn{"rowTurn"};
+
+double turnOf(geo_data::Feature const &Orchard)
+{
+	auto const text{geo_data::DetailOf(Orchard, rowTurn)};
+	double turn{0.0};
+	std::from_chars(text.data(), text.data() + text.size(), turn);
+	return turn;
 }
 
 // m2, the outer ring less the holes
@@ -318,9 +337,22 @@ bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, 
 		if (auto const pool{poolOf(Kind)}; false == pool.empty())
 			green(pool, Index, std::move(Found));
 	};
+	std::vector<geo_data::Box> round;
+	for (auto const &box : exact)
+		round.push_back({.low = box.low - orchardMargin, .high = box.high + orchardMargin});
+	auto const orchards = [&named, &exact](std::string const &Kind, std::size_t const Index, Features &&Found) {
+		Features parts;
+		for (auto &orchard : Found)
+		{
+			orchard.details.emplace_back(rowTurn, std::format("{}", geo_data::RowTurn(orchard.parts.front())));
+			std::ranges::move(geo_data::Cut(orchard, geo_data::Shape::area, exact[Index]), std::back_inserter(parts));
+		}
+		if (false == parts.empty())
+			named(Kind, Index, std::move(parts));
+	};
 	return each("SKJZ_L", wide, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.roadways, std::move(Found)); }) &&
 	       each("SKTR_L", exact, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.tracks, std::move(Found)); }) && each("PTLZ_A", exact, green) && each("PTRK_A", exact, green) &&
-	       each("OIPR_L", exact, named) && each("OIPR_P", exact, named);
+	       each("OIPR_L", exact, named) && each("OIPR_P", exact, named) && each("PTUT_A", round, orchards);
 }
 
 MapImport::Reading MapImport::read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
@@ -711,6 +743,7 @@ double MapImport::sizeOfAll(Pool const &Of) const
 		switch (Of.form)
 		{
 		case Form::areas:
+		case Form::orchards:
 			size += sizeOf(feature) / hectare;
 			break;
 		case Form::lines:
@@ -726,6 +759,8 @@ double MapImport::sizeOfAll(Pool const &Of) const
 double MapImport::modelsFor(Pool const &Of) const
 {
 	auto const size{sizeOfAll(Of)};
+	if (Of.form == Form::orchards)
+		return size * hectare / (std::max(Of.spacing, leastStep) * std::max(Of.density, leastStep));
 	return Of.form == Form::lines ? size * kilometre / std::max(Of.spacing, leastStep) : size * Of.density;
 }
 
@@ -767,6 +802,8 @@ void MapImport::renderPool(Pool &Of)
 	}
 	else if (Of.form == Form::areas)
 		number(STR_C("to the hectare"), Of.density, 1.0f, "%.0f");
+	else if (Of.form == Form::orchards)
+		number(STR_C("m between the rows"), Of.density, leastStep, "%.1f");
 	number(STR_C("m between them"), Of.spacing, Of.form == Form::areas ? 0.0f : leastStep, "%.1f");
 	number(STR_C("m from the tracks and the roads"), Of.clearance, 0.0f, "%.1f");
 	if (changed)
@@ -798,7 +835,7 @@ void MapImport::fillWith(Pool const &Of)
 	{
 		// too many for one go: a chunk of the area at a time
 		auto shape{geo_data::Shape::area};
-		if (Of.form != Form::areas)
+		if (Of.form == Form::lines || Of.form == Form::points)
 			shape = Of.form == Form::lines ? geo_data::Shape::line : geo_data::Shape::point;
 		auto const first{heightmap::chunk_at(m_readFor.first.x, m_readFor.first.y)};
 		auto const last{heightmap::chunk_at(m_readFor.second.x, m_readFor.second.y)};
@@ -832,7 +869,7 @@ void MapImport::plantNext()
 	planting.waiting.pop_front();
 	std::size_t least{3};
 	if (planting.form != Form::areas)
-		least = planting.form == Form::lines ? 2 : 1;
+		least = planting.form == Form::points ? 1 : 2;
 	if (order.outline.size() >= least)
 		m_status = m_editor.fill(order);
 }
@@ -843,7 +880,7 @@ MapImport::Greenery MapImport::orderFor(Features const &Parts) const
 	std::vector<std::vector<std::vector<glm::dvec2>>> areas;
 	for (auto const &feature : Parts)
 	{
-		auto &area{areas.emplace_back(feature.parts)};
+		auto &area{areas.emplace_back(m_planting->form == Form::orchards ? geo_data::RowsWithin(feature.parts, turnOf(feature), std::max(order.density, leastStep)) : feature.parts)};
 		for (auto &point : area | std::views::join)
 			point = swapped(point, m_origin);
 	}
@@ -854,15 +891,13 @@ MapImport::Greenery MapImport::orderFor(Features const &Parts) const
 	}
 	for (auto const &part : areas | std::views::join)
 	{
-		if (m_planting->form == Form::lines)
+		if (m_planting->form != Form::points)
 			order.rows.push_back(order.outline.size());
 		std::ranges::copy(part, std::back_inserter(order.outline));
 	}
 	if (m_planting->form == Form::points)
-	{
 		order.atPoint = static_cast<int>(order.density);
-		order.density = 0.0f;
-	}
+	order.density = 0.0f;
 	return order;
 }
 
@@ -947,7 +982,10 @@ void MapImport::loadPools()
 	           {"rzedy drzew", STRN("Rows of trees"), {}, 0.0f, 8.0f, 2.0f, Form::lines},
 	           {"zywoploty", STRN("Hedges"), {}, 0.0f, 1.5f, 1.5f, Form::lines},
 	           {"drzewa", STRN("Single trees"), {}, 1.0f, 4.0f, 2.0f, Form::points},
-	           {"kepy krzewow", STRN("Clumps of bushes"), {}, 5.0f, 1.5f, 1.5f, Form::points}};
+	           {"kepy krzewow", STRN("Clumps of bushes"), {}, 5.0f, 1.5f, 1.5f, Form::points},
+	           {"sady", STRN("Orchards"), {}, 5.0f, 4.0f, 3.0f, Form::orchards},
+	           {"dzialki", STRN("Allotments"), {}, 10.0f, 10.0f, 3.0f, Form::orchards},
+	           {"szkolki", STRN("Nurseries and plantations"), {}, 2.0f, 1.5f, 3.0f, Form::orchards}};
 	for (auto &pool : m_pools)
 		if (auto const kept{EditorSettings.vegetation_pools().find(pool.kind)}; kept != EditorSettings.vegetation_pools().end())
 		{

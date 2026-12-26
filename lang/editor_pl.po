@@ -22203,6 +22203,18 @@ msgstr "Kępy krzaków"
 msgid "at each place"
 msgstr "w każdym miejscu"
 
+msgid "Orchards"
+msgstr "Sady"
+
+msgid "Allotments"
+msgstr "Ogródki działkowe"
+
+msgid "Nurseries and plantations"
+msgstr "Szkółki i plantacje"
+
+msgid "m between the rows"
+msgstr "m między rzędami"
+
 msgid "no set chosen"
 msgstr "nie wybrano puli"
 

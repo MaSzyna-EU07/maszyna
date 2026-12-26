@@ -5,7 +5,10 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -318,6 +321,44 @@ TEST_CASE("geo data: the places of a clump are round its point, none much nearer
 		CHECK(nearest > 1.5);
 		CHECK(nearest < 3.0);
 	}
+}
+
+TEST_CASE("geo data: the rows of an area go along its longer side, outside its holes, and on from one part of it to the next")
+{
+	// 40 x 20 m turned by 30 degrees, with one of its longer sides in two pieces
+	auto const turn{std::numbers::pi / 6.0};
+	glm::dvec2 const along{std::cos(turn), std::sin(turn)};
+	glm::dvec2 const across{-along.y, along.x};
+	glm::dvec2 const corner{300000.0, 350000.0};
+	std::vector const ring{corner, corner + 15.0 * along, corner + 40.0 * along, corner + 40.0 * along + 20.0 * across, corner + 20.0 * across, corner};
+	auto const found{geo_data::RowTurn(ring)};
+	CHECK(std::abs(std::sin(found - turn)) == doctest::Approx(0.0).epsilon(1e-6));
+	auto const lengthOf = [](std::vector<std::vector<glm::dvec2>> const &Rows) {
+		double length{0.0};
+		for (auto const &row : Rows)
+			length += glm::distance(row.front(), row.back());
+		return length;
+	};
+	auto const rows{geo_data::RowsWithin({ring}, turn, 4.0)};
+	REQUIRE(rows.size() == 5);
+	CHECK(lengthOf(rows) == doctest::Approx(200.0));
+	CHECK(std::abs(glm::dot(rows[1].front() - rows[0].front(), across)) == doctest::Approx(4.0));
+	// a hole across the middle of it
+	auto const at = [&corner, &along, &across](double const X, double const Y) { return corner + X * along + Y * across; };
+	std::vector const hole{at(10.0, 0.5), at(10.0, 19.5), at(20.0, 19.5), at(20.0, 0.5), at(10.0, 0.5)};
+	CHECK(lengthOf(geo_data::RowsWithin({ring, hole}, turn, 1.0)) == doctest::Approx(20.0 * 40.0 - 19.0 * 10.0).epsilon(0.02));
+	// two halves have the rows of the whole
+	geo_data::Feature const whole{.parts = {ring}};
+	std::vector<std::vector<glm::dvec2>> halves;
+	auto const middle{corner.x + 12.0};
+	for (auto const &box : {geo_data::Box{.low = corner - 100.0, .high = {middle, corner.y + 100.0}}, geo_data::Box{.low = {middle, corner.y - 100.0}, .high = corner + 100.0}})
+		for (auto const &part : geo_data::Cut(whole, geo_data::Shape::area, box))
+			std::ranges::move(geo_data::RowsWithin(part.parts, turn, 4.0), std::back_inserter(halves));
+	CHECK(halves.size() > rows.size());
+	CHECK(lengthOf(halves) == doctest::Approx(200.0));
+	CHECK(geo_data::RowsWithin({ring}, turn, 0.0).empty());
+	CHECK(geo_data::RowsWithin({}, turn, 4.0).empty());
+	CHECK(geo_data::RowTurn({}) == doctest::Approx(0.0));
 }
 
 TEST_CASE("geo data: areas with holes as one outline keep their size and what's inside them")

@@ -125,14 +125,15 @@ class MapImport final : public editor_tool
 	{
 		areas, // so many to the hectare
 		lines, // the spacing apart
-		points // so many at each
+		points, // so many at each
+		orchards // areas in rows: so far between the rows, the spacing apart in them
 	};
 	struct Pool // the models of a kind of greenery
 	{
-		char const *kind; // as the database names it, of the lines and the points a name without the Polish letters
+		char const *kind; // as the database names it, of the lines, the points and the orchards a name without the Polish letters
 		char const *title;
 		model_set_ref models;
-		float density; // to the hectare, or at a point
+		float density; // to the hectare, at a point, or m between the rows of an orchard
 		float spacing;
 		float clearance;
 		Form form{Form::areas};

@@ -14,7 +14,9 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -204,6 +206,65 @@ std::vector<glm::dvec2> PlacesAlong(std::vector<glm::dvec2> const &Line, double 
 		passed += piece;
 	}
 	return places;
+}
+
+double RowTurn(std::vector<glm::dvec2> const &Ring)
+{
+	auto smallest{std::numeric_limits<double>::max()};
+	double turn{0.0};
+	for (std::size_t i = 1; i < Ring.size(); ++i)
+	{
+		auto const side{Ring[i] - Ring[i - 1]};
+		auto const length{glm::length(side)};
+		if (length <= 0.0)
+			continue;
+		// the smallest rectangle has a side along one of the ring
+		auto const along{side / length};
+		glm::dvec2 low{std::numeric_limits<double>::max()};
+		glm::dvec2 high{std::numeric_limits<double>::lowest()};
+		for (auto const &point : Ring)
+		{
+			auto const from{point - Ring.front()};
+			glm::dvec2 const turned{glm::dot(from, along), from.y * along.x - from.x * along.y};
+			low = glm::min(low, turned);
+			high = glm::max(high, turned);
+		}
+		auto const extent{high - low};
+		if (extent.x * extent.y >= smallest)
+			continue;
+		smallest = extent.x * extent.y;
+		turn = std::atan2(along.y, along.x) + (extent.x < extent.y ? 0.5 * std::numbers::pi : 0.0);
+	}
+	return turn;
+}
+
+std::vector<std::vector<glm::dvec2>> RowsWithin(std::vector<std::vector<glm::dvec2>> const &Rings, double const Turn, double const Between)
+{
+	std::vector<std::vector<glm::dvec2>> rows;
+	if (Between <= 0.0)
+		return rows;
+	glm::dvec2 const along{std::cos(Turn), std::sin(Turn)};
+	glm::dvec2 const across{-along.y, along.x};
+	// where each row crosses the sides of the rings, by the number of the row
+	std::map<std::int64_t, std::vector<double>> crossings;
+	for (auto const &ring : Rings)
+		for (std::size_t i = 1; i < ring.size(); ++i)
+		{
+			auto const from{glm::dot(ring[i - 1], across) / Between};
+			auto const to{glm::dot(ring[i], across) / Between};
+			auto const last{static_cast<std::int64_t>(std::ceil(std::max(from, to)))};
+			for (auto row{static_cast<std::int64_t>(std::ceil(std::min(from, to)))}; row < last; ++row)
+				crossings[row].push_back(glm::dot(glm::mix(ring[i - 1], ring[i], (static_cast<double>(row) - from) / (to - from)), along));
+		}
+	for (auto &[row, places] : crossings)
+	{
+		std::ranges::sort(places);
+		auto const base{across * (static_cast<double>(row) * Between)};
+		for (std::size_t i = 1; i < places.size(); i += 2)
+			if (places[i] > places[i - 1])
+				rows.push_back({base + along * places[i - 1], base + along * places[i]});
+	}
+	return rows;
 }
 
 std::vector<glm::dvec2> PlacesRound(glm::dvec2 const &Point, std::size_t const Count, double const Step, double const Turn)

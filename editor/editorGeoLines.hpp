@@ -43,6 +43,13 @@ std::vector<glm::dvec2> OneOutline(std::vector<std::vector<std::vector<glm::dvec
 // lines going on from one another keep it. A line shorter than half the step has none
 std::vector<glm::dvec2> PlacesAlong(std::vector<glm::dvec2> const &Line, double Step);
 
+// how the rows of an area are turned [rad]: along the longer side of the smallest rectangle round its outer ring
+double RowTurn(std::vector<glm::dvec2> const &Ring);
+
+// the rows of an area, its rings each closed: straight lines turned as given, Between them, where they're inside it. They don't
+// depend on where the area begins, so the rows of the parts it was cut into go on from one another
+std::vector<std::vector<glm::dvec2>> RowsWithin(std::vector<std::vector<glm::dvec2>> const &Rings, double Turn, double Between);
+
 // places of a clump round a point, about the step apart; the first of them is the point itself when it's the only one.
 // Turn [rad]: how the clump is turned, so that not all of them look the same
 std::vector<glm::dvec2> PlacesRound(glm::dvec2 const &Point, std::size_t Count, double Step, double Turn);
