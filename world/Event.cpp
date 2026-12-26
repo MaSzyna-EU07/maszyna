@@ -2677,6 +2677,10 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
                 // the event is in a region of the logic not loaded yet, and runs when it loads
                 continue;
             }
+            if( launcher->Event1 == nullptr ) {
+                // no such event in the scenery, the log told so when the launcher was initialized
+                continue;
+            }
             simulation::Events.AddToQuery( launcher->Event1, nullptr );
         }
     }
