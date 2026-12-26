@@ -39,12 +39,12 @@ HeatState &heating() {
     return kept;
 }
 
-double rail_temperature_now() {
-
-    return track_buckle::rail_temperature( Global.AirTemperature, simulation::Environment.sun().getAngle(), Global.Overcast );
-}
-
 } // namespace
+
+double track_buckle::rail_temperature_now() {
+
+    return rail_temperature( Global.AirTemperature, simulation::Environment.sun().getAngle(), Global.Overcast );
+}
 
 double TTrack::plan_radius( double const Distance, int &Outward ) const {
 
@@ -199,7 +199,7 @@ void TTrack::update_buckling( double const Deltatime ) {
         return;
     }
     heat.clock = 0.0;
-    auto const rail { rail_temperature_now() };
+    auto const rail { track_buckle::rail_temperature_now() };
     for( auto *track : heat.sites ) {
         if( track->is_buckled() ) {
             continue;
@@ -233,7 +233,7 @@ void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
     ++m_buckle_passes;
     auto const *physics { Dynamic.physics };
     auto const train { physics != nullptr && track_buckle::stirs( std::abs( physics->Vel ), physics->brakes.cylinderPressure > 0.5 ) };
-    auto const rise { rail_temperature_now() - m_cwr.neutral };
+    auto const rise { track_buckle::rail_temperature_now() - m_cwr.neutral };
     auto const draw { track_buckle::draw( buckle_key(), Global.random_seed, track_buckle::pass, m_buckle_passes ) };
     m_buckle_armed = ( track_buckle::decide( rise, buckle_limits(), train, draw ) != track_buckle::verdict::none );
 }
@@ -253,7 +253,7 @@ void TTrack::buckle_under_train() {
         return;
     }
     // under the rest of the train, which lifts the track between its bogies
-    auto const rail { rail_temperature_now() };
+    auto const rail { track_buckle::rail_temperature_now() };
     auto outward { 0 };
     auto const radius { plan_radius( 0.5 * Segment->GetLength(), outward ) };
     auto values { track_buckle::natural( outward != 0 && radius < track_buckle::curve_radius ) };
