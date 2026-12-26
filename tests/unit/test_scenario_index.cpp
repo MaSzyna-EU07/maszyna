@@ -227,6 +227,22 @@ TEST_CASE("the launcher lists the scenarios of one group together, whatever the 
 	CHECK(second.trainsets[0].description == "The train of the player");
 }
 
+TEST_CASE("the launcher keeps the empty lines of a description, whatever the line ends of the file") {
+	test::scratch_folder const folder{"scenario_index_empty_lines"};
+	folder.write("scenery/crlf.scn", "//$d The first paragraph\r\n//$d \r\n//$d The second one\r\n//$n \r\n");
+	folder.write("scenery/lf.scn", "//$d The first paragraph\n//$d \n//$d The second one\n//$n \n");
+	ui::vehicles_bank bank;
+	scenery_scanner scanner{bank};
+	{
+		WorkingFolder const working{folder.root()};
+		scanner.scan();
+	}
+	REQUIRE(scanner.scenarios.size() == 2);
+	CHECK(scanner.scenarios[0].description == "The first paragraph\n\nThe second one\n");
+	CHECK(scanner.scenarios[1].description == "The first paragraph\n\nThe second one\n");
+	CHECK(scanner.scenarios[0].name.empty());
+}
+
 TEST_CASE("a file of consists that isn't there keeps its trainsets from the index written before") {
 	// the index written while the file was there, which the scenario named otherwise then
 	auto const withGone{[](std::string const &name, std::string &bytes) {
