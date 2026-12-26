@@ -5400,7 +5400,7 @@ bool eu07m_model_panel::renameNode(std::uint32_t const Node, std::string const &
 	{
 		return false;
 	}
-	if (auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (nameOf(Other) == Name); })}; taken || (false == t3d_edit::Writable(Name)))
+	if (auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (ToLower(nameOf(Other)) == ToLower(Name)); })}; taken || (false == t3d_edit::Writable(Name)))
 	{
 		m_message = STR("A name is one word with no spaces, and no other part of the model has it");
 		return false;
