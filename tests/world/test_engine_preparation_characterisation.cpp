@@ -418,6 +418,24 @@ std::string start(std::string const &Title, traction const Kind, std::vector<std
 
 } // namespace
 
+namespace
+{
+
+// the trains of one traction in each of the states, got ready one after another
+template <typename Traction_> std::string prepared_in_states(Traction_ const Kind, bool const Isrunning, bool const Isai)
+{
+	std::string text;
+	for (auto const &[name, set] : scenario_panel::states())
+	{
+		scenario_panel train{Kind, Isrunning, Isai};
+		set(train);
+		text += std::format("== {}, {}, {}, {}\n{}", name_of(Kind), Isrunning ? "running" : "cold", Isai ? "AI" : "human", name, train.prepare());
+	}
+	return text;
+}
+
+} // namespace
+
 TEST_CASE("the driver prepares a train in each of its states as it did")
 {
 	std::string text;
@@ -426,14 +444,7 @@ TEST_CASE("the driver prepares a train in each of its states as it did")
 		for (auto const isrunning : {false, true})
 		{
 			for (auto const isai : {true, false})
-			{
-				for (auto const &[name, set] : scenario_panel::states())
-				{
-					scenario_panel train{kind, isrunning, isai};
-					set(train);
-					text += std::format("== {}, {}, {}, {}\n{}", name_of(kind), isrunning ? "running" : "cold", isai ? "AI" : "human", name, train.prepare());
-				}
-			}
+				text += prepared_in_states(kind, isrunning, isai);
 		}
 	}
 	test::check_golden_text("engine_preparation_states", text);

@@ -108,12 +108,14 @@ TEST_CASE("network: the commands keep the numbers of the version of the protocol
 
 	auto const &commands{simulation::Commands_descriptions};
 	std::size_t number{0};
-	for (std::string name; std::getline(kept, name); ++number) {
+	std::string name;
+	while (std::getline(kept, name)) {
 		if (name.ends_with('\r'))
 			name.pop_back(); // of the checkout
 		CAPTURE(number);
 		REQUIRE(number < commands.size());
 		REQUIRE(commands[number].name == name);
+		++number;
 	}
 	CHECK(number > 0);
 	// the ones added later, which a game of the same version may not know: it drops the connection which sends them

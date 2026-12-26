@@ -43,7 +43,7 @@ class test_server : public network::server {
 class test_client : public network::client {
   public:
 	// a try to connect, with the frames before the next one
-	void try_once(std::function<void(std::shared_ptr<network::connection> const &)> const &Server) {
+	template <typename Server_> void try_once(Server_ const &Server) {
 		auto const tries{m_tries};
 		while (m_tries == tries)
 			update();

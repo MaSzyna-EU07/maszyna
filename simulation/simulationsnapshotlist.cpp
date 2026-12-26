@@ -77,6 +77,17 @@ std::string as_written(std::string const &Name, std::string_view const Text)
 	return {};
 }
 
+// the name as the first of the trainsets with it writes it
+std::string as_written(std::string const &Name, std::map<int, std::string> const &Trainsets)
+{
+	for (auto const &[line, trainset] : Trainsets)
+	{
+		if (auto found{as_written(Name, trainset)}; false == found.empty())
+			return found;
+	}
+	return {};
+}
+
 // when the file of the scenery was written, or the one it's stored in (world_source::StoredFileName()); none if neither is there
 std::optional<std::filesystem::file_time_type> written(std::string const &Name)
 {
@@ -181,15 +192,8 @@ std::optional<saved_game> read_saved_game(std::string const &File)
 	{
 		auto const &name{players.front()->name};
 		auto vehicle{as_written(name, text)};
-		if (scenario.has_value())
-		{
-			for (auto const &[line, trainset] : scenario->trainsets)
-			{
-				if (false == vehicle.empty())
-					break;
-				vehicle = as_written(name, trainset);
-			}
-		}
+		if (vehicle.empty() && scenario.has_value())
+			vehicle = as_written(name, scenario->trainsets);
 		game.vehicle = data_text_to_utf8(vehicle.empty() ? name : vehicle);
 	}
 	game.title = scenario_title(text);
