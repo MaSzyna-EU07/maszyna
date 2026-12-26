@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <memory>
 #include <ranges>
 #include <string_view>
 #include <unordered_set>
@@ -313,20 +314,20 @@ void release_events(region_objects const &Objects, std::uint64_t const LogicRegi
 {
 	std::unordered_set<basic_event const *> const taken{Objects.events.begin(), Objects.events.end()};
 	std::vector<std::string> names;
-	for (auto *takenEvent : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
+	for (auto *found : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
 	{
+		std::unique_ptr<basic_event> const takenEvent{found};
 		names.push_back(takenEvent->m_name);
-		scene::Groups.remove(takenEvent);
-		delete takenEvent;
+		scene::Groups.remove(takenEvent.get());
 	}
 	Events.defer_region(names, LogicRegion);
 	std::unordered_set<TEventLauncher const *> const launchers{Objects.launchers.begin(), Objects.launchers.end()};
-	for (auto *launcher : Events.take_out_launchers([&launchers](TEventLauncher const *Launcher) { return launchers.contains(Launcher); }))
+	for (auto *found : Events.take_out_launchers([&launchers](TEventLauncher const *Launcher) { return launchers.contains(Launcher); }))
 	{
+		std::unique_ptr<TEventLauncher> const launcher{found};
 		if (false == launcher->IsGlobal() && false == launcher->IsRadioActivated())
-			Region->erase(launcher);
-		forget_node(launcher, scene::layer_item::launcher);
-		delete launcher;
+			Region->erase(launcher.get());
+		forget_node(launcher.get(), scene::layer_item::launcher);
 	}
 }
 
@@ -340,7 +341,7 @@ void release_paths(region_objects const &Objects)
 		forget_node(track, scene::layer_item::track);
 	}
 	for (auto *track : Paths.release({Objects.tracks.begin(), Objects.tracks.end()}))
-		delete track;
+		std::unique_ptr<TTrack>{track}.reset();
 	track_sleepers::outdate_layouts();
 	// the fouling zones of the flank contacts are made again for the switches left
 	Vehicles.tracks_changed();
@@ -352,7 +353,7 @@ void release_paths(region_objects const &Objects)
 		forget_node(traction, scene::layer_item::traction);
 	}
 	for (auto *traction : Traction.release({Objects.traction.begin(), Objects.traction.end()}))
-		delete traction;
+		std::unique_ptr<TTraction>{traction}.reset();
 }
 
 void release_nodes(region_objects const &Objects)
@@ -364,7 +365,7 @@ void release_nodes(region_objects const &Objects)
 		forget_node(cell, scene::layer_item::memcell);
 	}
 	for (auto *cell : Memory.take_out([&cells](TMemCell const *Cell) { return cells.contains(Cell); }))
-		delete cell;
+		std::unique_ptr<TMemCell>{cell}.reset();
 	std::unordered_set<TAnimModel const *> const models{Objects.models.begin(), Objects.models.end()};
 	for (auto *model : Objects.models)
 	{
@@ -372,12 +373,12 @@ void release_nodes(region_objects const &Objects)
 		forget_node(model, scene::layer_item::model);
 	}
 	for (auto *model : Instances.take_out([&models](TAnimModel const *Model) { return models.contains(Model); }))
-		delete model;
+		std::unique_ptr<TAnimModel>{model}.reset();
 	std::unordered_set<sound_source const *> const sounds{Objects.sounds.begin(), Objects.sounds.end()};
 	for (auto *sound : Objects.sounds)
 		Region->erase(sound);
 	for (auto *sound : Sounds.take_out([&sounds](sound_source const *Sound) { return sounds.contains(Sound); }))
-		delete sound;
+		std::unique_ptr<sound_source>{sound}.reset();
 }
 
 std::string refusal_of_models(region_objects const &Objects)
