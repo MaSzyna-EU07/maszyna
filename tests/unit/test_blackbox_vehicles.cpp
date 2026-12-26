@@ -39,15 +39,12 @@ TEST_CASE("blackbox: the train protection is of the occupied vehicle")
 
 TEST_CASE("blackbox: the acceleration is of the occupied vehicle")
 {
-	// one runs on and slows down, the other stands
-	vehicle occupied{definition::fiz("4e_v1/4e"), 60.0, "occupied"};
+	vehicle occupied{definition::fiz("4e_v1/4e"), 0.0, "occupied"};
 	vehicle controlling{definition::fiz("4e_v1/4e"), 0.0, "controlling"};
-	occupied.run(1.0);
-	controlling.run(1.0);
-	REQUIRE(occupied->AccS() < -0.005);
-	REQUIRE(controlling->AccS() == doctest::Approx(0.0));
+	occupied->SetAccS(-0.5);
+	controlling->SetAccS(0.5); // it faces the other way
 
 	blackbox::cab_sample sample;
 	blackbox::take_vehicles(sample, occupied.physics(), controlling.physics());
-	CHECK(sample.acceleration == doctest::Approx(occupied->AccS()));
+	CHECK(sample.acceleration == doctest::Approx(-0.5));
 }
