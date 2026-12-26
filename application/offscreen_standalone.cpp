@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <stdexcept>
+
 namespace offscreen
 {
 
@@ -98,7 +100,7 @@ bool ParseNumber(char const *Text, int &Value)
 		Value = value;
 		return true;
 	}
-	catch (std::exception const &)
+	catch (std::logic_error const &) // not a number, or one out of range
 	{
 		return false;
 	}
@@ -132,7 +134,6 @@ void Prepare()
 
 bool StartRenderer(bool const Software, bool const Shadows)
 {
-	auto software{Software};
 	// the full renderer, drawing offscreen
 	Global.GfxRenderer = "default";
 	Global.gfx_skippipeline = false;
@@ -157,11 +158,10 @@ bool StartRenderer(bool const Software, bool const Shadows)
 	Global.Overcast = 0.f;
 	Global.fLuminance = 1.0;
 
-	auto *window{createContext(software)};
-	if ((window == nullptr) && (false == software))
+	auto *window{createContext(Software)};
+	if ((window == nullptr) && (false == Software))
 	{
 		Report("no gl 4.6 context from the graphics driver, trying the software renderer");
-		software = true;
 		window = createContext(true);
 	}
 	if (window == nullptr)

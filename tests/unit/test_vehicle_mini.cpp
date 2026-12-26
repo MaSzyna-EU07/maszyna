@@ -35,8 +35,8 @@ TEST_CASE("vehicle mini: a road vehicle fills the height of the image") {
 TEST_CASE("vehicle mini: the alpha and the colour are taken out of the view over black and over white") {
 	// nothing, something opaque, a pane letting through 3/4 of the light, brighter than white; the last one isn't a number
 	auto const nan{std::numeric_limits<float>::quiet_NaN()};
-	std::vector<float> black{0.f, 0.f, 0.f, 1.f, 0.5f, 0.2f, 2.f, 1.f, 0.05f, 0.1f, 0.15f, 1.f, nan, nan, nan, 1.f};
-	std::vector<float> const white{1.f, 1.f, 1.f, 1.f, 0.5f, 0.2f, 2.f, 1.f, 0.8f, 0.85f, 0.9f, 1.f, nan, nan, nan, 1.f};
+	std::vector black{0.f, 0.f, 0.f, 1.f, 0.5f, 0.2f, 2.f, 1.f, 0.05f, 0.1f, 0.15f, 1.f, nan, nan, nan, 1.f};
+	std::vector const white{1.f, 1.f, 1.f, 1.f, 0.5f, 0.2f, 2.f, 1.f, 0.8f, 0.85f, 0.9f, 1.f, nan, nan, nan, 1.f};
 	auto const alpha{vehicle_mini::SplitAlpha(black, white)};
 	REQUIRE(alpha.size() == 4);
 	CHECK(alpha[0] == 0.f);
@@ -52,7 +52,7 @@ TEST_CASE("vehicle mini: the alpha and the colour are taken out of the view over
 TEST_CASE("vehicle mini: an edge is partly transparent and keeps its colour, the background takes it over") {
 	// 3 pixels of 2 x 2 samples: half covered by red, empty, empty; what lies under the empty samples doesn't matter
 	std::vector<std::uint8_t> colours(6 * 2 * 4, 0);
-	std::vector<float> alpha(6 * 2, 0.f);
+	std::vector alpha(6 * 2, 0.f);
 	for (auto const sample : {0, 6})
 	{
 		colours[sample * 4] = 255;

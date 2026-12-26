@@ -107,8 +107,7 @@ void bleedColours(std::vector<std::uint8_t> &Image, glm::ivec2 const Size)
 		for (std::size_t idx = 0; idx < before.size(); ++idx)
 		{
 			std::array<std::uint8_t, 3> colour{};
-			glm::ivec2 const pixel{static_cast<int>(idx % Size.x), static_cast<int>(idx / Size.x)};
-			if (before[idx] || false == colourOfNeighbours(Image, before, Size, pixel, colour))
+			if (glm::ivec2 const pixel{static_cast<int>(idx % Size.x), static_cast<int>(idx / Size.x)}; before[idx] || false == colourOfNeighbours(Image, before, Size, pixel, colour))
 				continue;
 			std::ranges::copy(colour, Image.begin() + static_cast<std::ptrdiff_t>(idx * 4));
 			coloured[idx] = true;

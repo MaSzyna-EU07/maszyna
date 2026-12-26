@@ -214,7 +214,7 @@ bool save_mini(std::string const &Path, std::vector<std::uint8_t> const &Image, 
 bool generate_mini(mini_job const &Job, mini_settings const &Settings, TTrack *Track, std::string &Outcome)
 {
 	// the name comes from the data: no path leading out of the folder of the images
-	if (Job.name.find_first_of("/\\:*?\"<>|") != std::string::npos)
+	if (Job.name.find_first_of(R"(/\:*?"<>|)") != std::string::npos)
 	{
 		Outcome = "\"" + Job.name + "\" can't be the name of a file";
 		return false;
