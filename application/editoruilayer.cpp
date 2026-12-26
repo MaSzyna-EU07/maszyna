@@ -1278,9 +1278,9 @@ void editor_ui::renderToolbar() const
 
 void editor_ui::renderStatusbar() const
 {
-	auto const flags{ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar};
 	// status bar: the outcome of the last operation, and the selected node
-	if (ImGui::BeginViewportSideBar("##editorstatusbar", ImGui::GetMainViewport(), ImGuiDir_Down, ImGui::GetFrameHeight(), flags) && ImGui::BeginMenuBar())
+	if (auto const flags{ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar};
+	    ImGui::BeginViewportSideBar("##editorstatusbar", ImGui::GetMainViewport(), ImGuiDir_Down, ImGui::GetFrameHeight(), flags) && ImGui::BeginMenuBar())
 	{
 		if (false == m_layerspanel.status.empty())
 		{
@@ -1455,14 +1455,15 @@ void editor_ui::render_tool_options()
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
-	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || ((m_workspace == workspace::roads || m_workspace == workspace::power) && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	using enum workspace;
+	auto const active{m_workspace == terrain || m_workspace == models || ((m_workspace == roads || m_workspace == power) && current != nodebank_panel::TRACK) ? m_workspace : none};
 	// a field of work without tool options of its own has the window left out
-	if ((active != workspace::none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
+	if ((active != none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
 	{
 		return;
 	}
 	// a change of the mode brings the window forward, in case it shares its dock with another one
-	if (auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)}; shown != m_toolmode)
+	if (auto const shown{active != none ? 100 + static_cast<int>(active) : static_cast<int>(current)}; shown != m_toolmode)
 	{
 		m_toolmode = shown;
 		if (false == island)

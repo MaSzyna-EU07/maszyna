@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <limits>
 #include <span>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 // the part of a simulation snapshot kept by the driver of a train (TController): the orders it has and which one it's
@@ -562,6 +564,34 @@ void load_timetable(Mtable::TTrainParameters &params, snapshot::record const &en
 	}
 }
 
+// the numbers kept under the key, where there are as many of them as there's room for
+void load_numbers(std::span<double> const target, snapshot::record const &entry, std::string_view const key)
+{
+	if (auto const numbers{entry.numbers(key)}; numbers.size() == target.size())
+		std::ranges::copy(numbers, target.begin());
+}
+
+// the first and the last of the vehicles coupled to the one given, from its end the consist goes to
+std::pair<TDynamicObject *, TDynamicObject *> coupled_ends(TDynamicObject &vehicle, int end)
+{
+	// end comes back as the end of the vehicle found
+	auto *first{vehicle.FirstFind(end)};
+	if (first == nullptr)
+		first = &vehicle;
+	// from the head to the back, the coupler to go on through turned with each vehicle coupled the other way round;
+	// no further than FirstFind() looks, should the couplings close a ring
+	auto *last{first};
+	auto side{1 - end};
+	for (auto count{0}; count < 300; ++count)
+	{
+		auto *next{last->Neighbour(side)};
+		if (next == nullptr)
+			break;
+		last = next;
+	}
+	return {first, last};
+}
+
 } // namespace
 
 void TController::snapshot_load(simulation::snapshot::record const &Entry, std::function<bool(TDynamicObject const *)> const &Left)
@@ -616,10 +646,8 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	members::levels(*this, converted, load_visit{Entry, most_level});
 	members::put(*this, converted);
 	load("exchangetime", ExchangeTime);
-	if (auto const numbers{Entry.numbers("brakea0")}; numbers.size() == std::size(fBrake_a0))
-		std::ranges::copy(numbers, fBrake_a0.begin());
-	if (auto const numbers{Entry.numbers("brakea1")}; numbers.size() == std::size(fBrake_a1))
-		std::ranges::copy(numbers, fBrake_a1.begin());
+	load_numbers(fBrake_a0, Entry, "brakea0");
+	load_numbers(fBrake_a1, Entry, "brakea1");
 	Entry.get("brakesystem", BrakeSystem, TBrakeSystem::Individual, TBrakeSystem::ElectroPneumatic);
 	Entry.get("doorclosure", DoorClosure, door_closure_t::none, door_closure_t::open);
 	Entry.get("lastannouncement", m_lastannouncement, announcement_t::idle, announcement_t::end);
@@ -651,21 +679,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	if ((first != nullptr && Left(first)) || (last != nullptr && Left(last)))
 	{
 		// as CheckVehicles() finds them, from the end the consist goes to
-		auto end{CheckDirection() >= 0 ? 0 : 1};
-		first = pVehicle->FirstFind(end);
-		if (first == nullptr)
-			first = pVehicle;
-		// from the head to the back, the coupler to go on through turned with each vehicle coupled the other way round;
-		// no further than FirstFind() looks, should the couplings close a ring
-		last = first;
-		auto side{1 - end};
-		for (auto count{0}; count < 300; ++count)
-		{
-			auto *next{last->Neighbour(side)};
-			if (next == nullptr)
-				break;
-			last = next;
-		}
+		std::tie(first, last) = coupled_ends(*pVehicle, CheckDirection() >= 0 ? 0 : 1);
 	}
 	if (first != nullptr)
 		pVehicles[VehicleEnd::front] = first;

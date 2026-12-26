@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/filesopenedahead.h"
 
 #include "utilities/Logs.h"
+#include "utilities/transparenthash.h"
 #include "utilities/utilities.h"
 #include "world/worldsourcepaths.h"
 
@@ -53,7 +54,7 @@ enum class file_state : std::uint8_t {
 // the files of the list of the load, opened by the threads in its order
 struct listed_files {
 	std::vector<std::string> names;
-	std::unordered_map<std::string, std::size_t> places;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> places;
 	std::unique_ptr<std::atomic<file_state>[]> states;
 	std::atomic<std::size_t> next{0};
 };
@@ -63,7 +64,7 @@ struct load_state {
 	std::mutex lock;
 	std::atomic<bool> noting{false};
 	std::filesystem::path list;
-	std::unordered_set<std::string> seen;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> seen;
 	std::vector<std::string> opened;
 	std::shared_ptr<listed_files> files;
 	std::vector<std::jthread> threads;
@@ -125,9 +126,9 @@ void openList(load_state &Load, std::filesystem::path const &List) {
 }
 
 std::uint64_t hashOf(std::string_view const Text) {
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (auto const character : Text) {
-		hash = (hash ^ static_cast<unsigned char>(character)) * 1099511628211ull;
+		hash = (hash ^ static_cast<unsigned char>(character)) * 1099511628211ULL;
 	}
 	return hash;
 }
@@ -175,8 +176,7 @@ std::optional<std::vector<std::string>> ReadList(std::filesystem::path const &Fi
 	}
 	std::vector<std::string> names;
 	while (std::getline(input, line)) {
-		auto const name{ListedName(line)};
-		if (false == name.has_value() || *name != line || names.size() == mostNames) {
+		if (auto const name{ListedName(line)}; false == name.has_value() || *name != line || names.size() == mostNames) {
 			return std::nullopt;
 		}
 		names.emplace_back(line);
@@ -244,7 +244,7 @@ void Begin(std::filesystem::path const &List) {
 
 void Opened(std::string_view const Name) {
 	auto &load{current()};
-	if (false == load.noting.load(std::memory_order_relaxed)) {
+	if (false == load.noting.load()) {
 		return;
 	}
 	auto name{ListedName(Name)};

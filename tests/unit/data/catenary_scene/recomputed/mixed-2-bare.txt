@@ -1,0 +1,23 @@
+==== chain l1 recomputed
+span l1_1 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_3 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_4 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_5 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_6 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+kinds of lines gone 6
+==== chain l2 recomputed
+# # # :: 48 54983.86 1780.347 85184.731
+span l2_1 # # linked | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+span l2_2 # # linked | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+span l2_3 # # linked | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+kinds of lines gone 3
+==== chain l3 recomputed
+# # # :: 48 54985.716 1780.347 85187.391
+miss # # # # # :: 3 1 3 5.69 30.2 2.999
+span l3_1 # # linked | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 1
+span l3_2 # # linked | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 1
+span l3_3 # # linked | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 1
+kinds of lines gone 3
+==== all recomputed
+kinds of lines gone 0

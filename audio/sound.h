@@ -220,6 +220,12 @@ private:
     // imports member data pair from the provided data stream
     bool
         deserialize_mapping( cParser &Input, int const Chunkrange );
+    // puts the loaded sound chunks in order of their thresholds, with the ranges they're heard in
+    void
+        arrange_chunks( int const Chunkrange );
+    // reads the samples of a sound written without a block, and the parameters which follow them
+    void
+        deserialize_legacy( cParser &Input, sound_type const Legacytype, int const Legacyparameters );
     // reads the block of the inside variant and adds the variant, if it's usable
     void
         deserialize_variant( cParser &Input, int const Chunkrange );
