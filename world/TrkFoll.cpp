@@ -392,7 +392,8 @@ bool TTrackFollower::ChangeTrack( double &Distance, int const End, bool const Pr
     // ustawia fDirection
     if( auto *const next {
             pCurrentTrack->eType == tt_Cross ?
-                pCurrentTrack->Connected( iSegment, fDirection ) :
+                // by the end the axle goes over: one going back leaves the crossroads by the end it got on it, against its way
+                pCurrentTrack->Connected( side * std::abs( iSegment ), fDirection ) :
                 pCurrentTrack->Connected( side, fDirection, LeavingPath() ) };
         SetCurrentTrack( next, End ) == nullptr ) { return false; } // wyjście z błędem
 
