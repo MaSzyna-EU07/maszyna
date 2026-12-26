@@ -19,10 +19,9 @@ class TMdlContainer {
     std::string m_name;
 };
 
-// klasa statyczna, nie ma obiektu
+// static class, there is no object of it
 class TModelsManager {
 public:
-    // McZapkie: dodalem sciezke, notabene Path!=Patch :)
 	// Streamable: a scenery model, whose geometry may be streamed (modelstreaming). a streamed model asked for by anything else has its
 	// geometry loaded and kept for good
 	static TModel3d *GetModel(std::string const &Name, bool const dynamic = false, bool const Logerrors = true , int uid = 0, bool const Streamable = false);
