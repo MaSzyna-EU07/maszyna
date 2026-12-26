@@ -316,9 +316,10 @@ void editor_mode::drop_selection_to_ground()
 	auto joined{false};
 	for (auto *node : selection_with_groups())
 	{
-		auto const size{m_history.size()};
+		// the last step, not their number: a full history drops one for each it takes
+		auto const step{history_state().first};
 		snap_to_ground(node, true, joined);
-		joined = joined || m_history.size() != size;
+		joined = joined || history_state().first != step;
 	}
 }
 
