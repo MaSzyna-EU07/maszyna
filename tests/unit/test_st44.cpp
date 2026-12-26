@@ -128,7 +128,7 @@ TEST_CASE("st44 excitation: held steady, the selective node gives the three piec
 TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less current, the bridge relay picking up") {
 	physics::st44::TractionCircuit circuit;
 	circuit.config.enabled = true;
-	circuit.config.slipRelayVoltage = 2.7;
+	circuit.config.slipRelay.voltage = 2.7;
 	auto const closed{std::to_array<bool>({true, true, true, true, true, true})};
 	// 20 km/h on wheels of 1.05 m through 68:15; the first wheelset slipping 35 % faster
 	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
@@ -145,7 +145,7 @@ TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less cu
 TEST_CASE("st44 circuit: on five motors the slip relay of the pair with the sixth left out doesn't pick up") {
 	physics::st44::TractionCircuit circuit;
 	circuit.config.enabled = true;
-	circuit.config.slipRelayVoltage = 2.7;
+	circuit.config.slipRelay.voltage = 2.7;
 	auto const closed{std::to_array<bool>({true, true, true, true, true, false})};
 	// 20 km/h on wheels of 1.05 m through 68:15, no wheelset slipping
 	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
