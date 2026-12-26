@@ -12,6 +12,27 @@ existing data.
 
 ## Logs and files
 
+- **More mistakes of a scenery are told in `errors.txt`.** A terrain file which isn't a `.txtf`, `.btf` or `.sbt` one, an
+  unknown colour of the markings or kind of the median of a junction and an unknown anchor of a sweep passed in silence.
+  They are read as before: the file is left out, the sweep takes its origin. Notices: scenery authors. Needs: nothing.
+- **A camera of a scenery without `endcamera` no longer hangs the loading.** It ends where the file does, and
+  `errors.txt` tells of it. A camera given by six numbers, without the seventh one for its place, takes the next free
+  place instead of the first one. Notices: authors of a scenery with several such cameras. Needs: nothing.
+- **The date in the names of the log files has its seconds**, `..._hhmmss` and the milliseconds in place of `..._hhmm` and
+  the milliseconds, and on Linux and macOS the right year and month. Notices: programs which read the date from the name.
+  Needs: nothing.
+- **A file read with `-ini` keeps the day of the year of `eu07.ini`**, unless it gives its own `movelight`; it put today's
+  date back. `pause` takes `true` and `1` as well as `yes`. Notices: players who start the game with `-ini`. Needs: nothing.
+- **The black box tells the right cause and the right vehicle.** A vehicle derailed by a hit from the side or by a road
+  vehicle is recorded as derailed in a collision (5), not by its flange (1) or pulled off by a coupling (4). The flags of
+  the train protection and the acceleration are those of the vehicle the cab is in: with the cab away from the motors the
+  flags were always 0. A vehicle which derails at once has its number and its record. Notices: readers of the black box.
+  Needs: nothing.
+- **The crash report names the vehicle the player took last**, not the one of the start. When the memory runs out, a window
+  says so. The report of a model opened from Explorer lands in `crashdumps` of the game folder. Notices: whoever sends
+  reports. Needs: nothing.
+- **F9 and F10 work on the list of scenarios of the launcher**, which took these keys for itself. Notices: players who start
+  from the launcher. Needs: nothing.
 - **physicslog has a new last column `VehicleVelocity[km/h]`** (#266). The header line of every physics log
   (`physicslog yes`, the black box tapes) changed: `WaterAuxTemp[Deg]` is now followed by a space and the new column,
   the vehicle's speed (the second column is the speed of the wheels, which stays 0 while they are locked).
@@ -334,6 +355,34 @@ existing data.
 
 ## Cab controls
 
+- **The lights `i-instrumentlight_a:` are lit only in the cab the train is driven from** (eu07/maszyna#583). They were lit
+  wherever there was low voltage, in the other cab and in the other units too. The screens of the Koliber speedometers get
+  the same state. Notices: players in the EN57AL and the Impuls family, by dark instruments before the cab is activated.
+  Needs: nothing.
+- **Fixed: switches of the cab which did nothing or showed another state.** The switch of the rear coupler
+  (`couplingdisconnectback_sw:`, the el16_v2) uncouples. The switch of the selected pantographs no longer lowers both of
+  them in a cab without a selector (e186_v2, 102e of ep08_v1, et41_v2). The heating switch shows how it was switched, also
+  with no voltage in the line, after a change of cabs. At the last place of a selector that switch no longer moves the
+  selector one step back. The off button of the compartment lights works after the AI has driven: the lights went out only
+  while it was held (EN57, EN57AKL, EN57AL, EN71AKS, the 21xm family, SA134). The switches of the brake operation mode and
+  of the door control mode have their tooltips. Notices: players in these vehicles. Needs: nothing.
+- **A diesel engine stopped while it is being started stays stopped**, and the stop button turns the ignition key back. The
+  engine started all the same, that of the SN61 again a moment after it was stopped. An engine which stops in a multiple
+  unit also cancels the start of the coupled ones. Notices: players in diesel vehicles, who start such an engine anew.
+  Needs: nothing.
+- **The ETCS has a way out of three states it stayed in.** The brake of a contact lost in level 2 goes away once the driver
+  selects another level or shunting, the radio block centre is called again after shunting in level 2, and each text of the
+  track which waits for an acknowledgement asks for its own. Notices: players driving with the ETCS. Needs: nothing.
+- **A movement key bound with Shift or Ctrl moves the camera**, and the other commands of that key keep working; such a
+  binding did nothing. A movement bound without them works with Shift and Ctrl held, as before. Notices: players with a
+  keyboard file of their own. Needs: nothing.
+- **The joystick of `headtrack` is found whatever the case of its name.** When it isn't there, the log lists the ones
+  plugged in. Notices: players with head tracking. Needs: nothing.
+- **Apply in the window of the time and the weather leaves the clock alone** unless the hour or the date was changed there.
+  It put the clock back to the moment the window was opened. Notices: players who change the weather while they drive.
+  Needs: nothing.
+- **The windows of the cab screens opened from the vehicle window show their image**, and its arrow between the powers goes
+  the way the vehicle is turned. Notices: players with the vehicle window open. Needs: nothing.
 - **Both cabs of a unit nothing is known about show the same distance run.** The state of the odometer made up for such a
   vehicle came from its whole name, the letter of the car included, so the two cabs of a unit (EN76-022a and EN76-022d,
   EN57-001ra and EN57-001rb) started from different ones. It comes from the name of the unit now. The states saved in
@@ -451,6 +500,48 @@ existing data.
 
 ## Physics and scenery
 
+- **The switch of the current of the automatic start works again in a coupled locomotive or EN57 unit** which got that
+  command from the other one with the same setting on: it was set back at once. Notices: players in coupled vehicles after a
+  change of cabs. Needs: nothing.
+- **A vehicle put back on the rails no longer brakes through the hoses torn as it derailed**, unless its coupler is broken
+  as well: that one waits for its own repair. Its train couldn't release the brakes. Notices: players with derailments on.
+  Needs: nothing.
+- **Motor blowers switched by hand run in the whole multiple unit.** With `MotorBlowersStart=Manual` those of the second
+  locomotive stood still. Notices: players in two coupled SP45, SU45 or SU46, by the sound of the second one. Needs:
+  nothing.
+- **A compressor fault holds with `MinCP_B` and `MaxCP_B` given** in the `.fiz`: the compressor went on working. **The
+  repair of a vehicle mends its torn couplers and takes the equipment faults off whole**; a vehicle repaired after a
+  collision couldn't be coupled. Notices: players with faults or collisions on. Needs: nothing.
+- **The dimmer switched off leaves the red markers of the other end lit** after a change of cabs. Notices: players who
+  change cabs of a Vectron. Needs: nothing.
+- **The power of a vehicle with induction motors counts only the inverters which work**, as its force did. Notices: players
+  of units with an inverter off, by the sound of the motors; whoever reads the power in the debug window or the black box.
+  Needs: nothing.
+- **A `.fiz` with a `Trans` without both numbers of teeth gives a transmission of 1:1**, and the log tells of numbers
+  out of range. Notices: vehicle authors. Needs: nothing.
+- **A load given by the scenery has its own sound and is seen as it grows.** With the commands `Load` and `UnLoad` the
+  sounds of the loading and the unloading were swapped, and the passengers seen in the compartments didn't follow the amount
+  until the next stop at a station. A vehicle which leaves before the end is no longer loading: the sound stops, and doors
+  with a time to close (`DoorStayOpen`) close after it again. Notices: players at loading places. Needs: nothing.
+- **A road vehicle which goes back in the middle of a junction returns to the road it came by.** It was put on the road at
+  the other end of its way. With `world.planet yes` the ways through the junctions stay in their place. Notices: players on
+  sceneries with road traffic. Needs: nothing.
+- **A radio call whose launcher names an event which doesn't exist no longer ends the game.** Notices: scenery authors, by
+  the line in the log at the load as before. Needs: nothing.
+- **A scenario starts at the minute asked for**, not one before it, and its timetables and launchers go by the same clock.
+  **The date goes on past midnight**, for the sky, the black box and the screens of the cab. Notices: players who shift the
+  hours of a scenario or drive through midnight. Needs: nothing.
+- **Hail in a METAR report doesn't turn a storm into a snowfall.** `GR`, `GS` and `PL` go with the rain or the snow of the
+  report, and alone with the temperature. Notices: players with the live weather in summer. Needs: nothing.
+- **Past a section insulator without a power source the wires take the source of the chain**, as the editor showed it,
+  not that of an insulator before it, and of several insulators the nearest one counts, whatever their order in the
+  file. Notices: authors of the new catenary, and players by the voltage past such an insulator, where one before it
+  names another source. Needs: nothing.
+- **With `world.regions yes` and `physics.trackbuckling auto` the heat buckles the tracks of the regions loaded later
+  too**, and a released region no longer can end the game there. Notices: players with both on in hot weather. Needs:
+  nothing.
+- **The motion telemetry tells the acceleration and the turning over the time between its samples**, not over one frame.
+  Notices: owners of motion platforms, by other, steadier values. Needs: nothing.
 - **`physics.collisions` defaults to `new`** (#379, with #377 and #378): rail vehicle collisions past the buffers
   crush the ends, a vehicle may ride up or be pushed off the track; road traffic keeps the old rule. `old` or
   `monitor` in eu07.ini bring back the earlier behaviour. Notices: harder collisions, derailments of struck vehicles,
@@ -953,6 +1044,9 @@ existing data.
 
 ## Sound
 
+- **The sounds of the ETCS come from the cab**, not from the middle of the vehicle. **The closing sound of the blowers and
+  the motors plays from its beginning**; it could start at a random place. Notices: players in the cab, for the ETCS those
+  of the Impuls family and of one EP09. Needs: nothing.
 - **The output device can be chosen in a run** (#73). The menu at the top of the window has a new entry, Windows > Sound, with the devices of
   the system and "System default", which follows the default output of the system. The sound moves at once, and the choice
   is kept in `eu07.ini` (`sound.openal.renderer`; the default takes the key out), the rest of the file staying as it is.
@@ -974,6 +1068,26 @@ existing data.
 
 ## Rendering
 
+- **The outlines of the clouds no longer jump, and some clouds change their shape faster.** The edges of all clouds of a
+  layer changed at once every 1.8 to 5.6 km against the wind. For that the slow change of the shapes goes about 6 times
+  faster for cumulonimbus, 5 for altostratus, 4 for nimbostratus, 3 for stratus and 2.4 for towering cumulus, still below 1
+  m/s, and the outlines are a little different. The amount of the clouds and where they gather stay as they were. Notices:
+  everyone, on both renderers. Needs: nothing.
+- **OpenGL: the light points of signals and lamps keep their size at night.** From the first frame with stars each was a
+  single pixel. Notices: players on OpenGL, by larger points of the far lights. Needs: nothing.
+- **The rear headlights follow the gradient.** On a gradient the lights of the rear cab shone above the track or into the
+  ground. Notices: players at night on steep lines. Needs: nothing.
+- **Tracks buried in the snow stay buried.** With `gfx.snow` and `physics.snow` the rails showed for up to a second about
+  once a minute. Notices: players in deep snow. Needs: nothing.
+- **OpenGL: with a second window on another monitor (`extraviewport`) the smoke, the rain and the snow are worked out on the
+  processor**, as those of the graphics card broke the picture of the main window. Notices: players with a second window, by
+  simpler smoke, rain and snow. Needs: nothing.
+- **A submodel `SmokeSource_...` written with capitals gives its smoke.** Notices: authors and players of models which had
+  none for that. Needs: nothing.
+- **A large texture of an odd width isn't skewed when it is reduced** to the size limit. Notices: whoever has such a
+  texture. Needs: nothing.
+- **The guys of the catenary poles stay in the ground** when the temperature turns the cantilevers. Notices: everyone near a
+  tensioned chain on a hot or a cold day. Needs: nothing.
 - **The loading screen turns its wheel all the time and stays from the start to the first picture of the simulation.** The
   wheel of `textures/ui/loading_wheel` turns, where its place was left empty before. The window is black rather than white
   until the renderer is ready, and the loading screen is there before the scenario is opened. It's drawn by a thread of
@@ -1124,6 +1238,47 @@ existing data.
 
 ## Editor
 
+- **The export of the scene and the saves of the editor write what was lost or changed in them.** In the `_export` files
+  `departuredelay` came out as `nan`, so the event waited for the departure of the train, the rate and the extra move of
+  a `switch` event and the question of a `whois` event were left out, and the places of memory cells, launchers and
+  `putvalues` events were rounded by up to half a metre. In both, a model with a missing file became `none`, the events
+  a track gets by its name were written with it, once more by each save, and the ends of the wires were rounded by
+  centimetres. The conversion of the old catenary finds the power sources whatever the case of their names. Notices:
+  scenery authors. Needs: export anew the `_export` files; in scenery files saved by the editor look for models `none`
+  and for events `<track>:event1` and the like written at their own track.
+- **A track named `name@section` keeps the last letter of its name.** Events and switches which name it find it now, and
+  the editor writes it whole. Notices: scenery authors. Needs: nothing, unless the scenery names such a track without
+  that letter, or was saved by the editor so.
+- **Fixed: catenary chains lost their fittings in the editor.** A chain joined, cut or moved to another file keeps its
+  disconnectors, section insulators and connections. Notices: authors of the new catenary. Needs: nothing.
+- **A `terrain.yaml` which couldn't be read whole isn't written over**, also when only its file of the patches is missing.
+  The editor says so as it opens and saves the scenery without the terrain; the changes of the terrain count as not saved.
+  Before, the next save of a changed terrain put a nearly empty description over the file. Notices: authors with a damaged
+  file. Needs: repair the file and load the scenery again. With the file moved away the terrain is saved anew, without the
+  layers, waters, embankments and grass described in it, and a `patches.txt` left there is kept.
+- **The ground of templates and removed layers is right after a save.** The triangles of a template placed didn't show
+  in the next session, and those of one removed came back. The terrain is no longer shaped to roads removed, and a field
+  given back leaves no ruts. Notices: scenery authors. Needs: where the ground is wrong already, delete
+  `<scenery>.unbounded.sbt` and `<scenery>.sbt` once; the next load, longer than usual, makes the file again.
+- **A balise group which only announces something isn't given the authority of the signal ahead when it is moved in the
+  editor.** A group of a crossing warning disc isn't bound to a main signal, and a stop marker stays one after a change in
+  its panel. The SHP points are placed at both signals of a track, one for each direction. Notices: authors of the ETCS and
+  the SHP. Needs: nothing; groups moved and stop markers changed before are worth a look.
+- **A value typed for one signal no longer goes to another**, and a signal moved beside a track of a template or of a locked
+  layer keeps the track which reads it. Notices: scenery authors. Needs: nothing.
+- **The forest data asked for TreeGenX are used**, also by the menu and with the window closed, and the trees go where they
+  were asked for. Notices: whoever plants by the forest data. Needs: nothing.
+- **The number and the km of a switch can be cleared, and new or copied switch templates get a name of their own.** With two
+  of one name "Place this switch" laid the first. Notices: scenery authors. Needs: nothing.
+- **One undo takes back a turntable placed, and one a track led to it**, and the tools work with the history full. **Discard
+  in the Models window goes back to the last save**, not to the opening of the model. Notices: editor users. Needs: nothing.
+- **The origin of the scenery set in the editor counts at once** for the maps, the parcels, the forest data and the live
+  weather, without a new load. Notices: scenery authors. Needs: nothing.
+- **The fouling points around the camera follow the camera**, and the list stays while a click on a row flies there. A point
+  of the km clicked in the list is the one edited, Enter in the search of Open scenery opens the one found, and an error of
+  the minimap goes away with the next tile. Notices: editor users. Needs: nothing.
+- **A part of a model renamed keeps the parts under it** whatever the case their parent is written in, and a narrow cone of
+  a light is saved as it is. Notices: authors of models. Needs: nothing.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
   lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two
