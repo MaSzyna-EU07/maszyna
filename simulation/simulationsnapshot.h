@@ -93,6 +93,12 @@ public:
 	// the value of the key, or nullptr
 	std::string const *find(std::string_view Key) const;
 	bool has(std::string_view Key) const { return find(Key) != nullptr; }
+	// whether the entry has no value at all, gathered ones as well: fields.empty() is true for one with nothing but those
+	bool empty() const
+	{
+		settle();
+		return fields.empty();
+	}
 	// the value of the key in the type of Target, which stays as it is when the entry has no such key or the value
 	// can't be read as that type (a whole number for a whole one, within the range of the type). a value which can't
 	// be read is refused (refuse()). returns: true if Target was set
