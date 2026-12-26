@@ -957,6 +957,11 @@ existing data.
   with `EngineType=ElectricInductionMotor`, some 8% less energy returned (an Impuls 31WE, an Elf, an EN57AKL, a
   Traxx, a Dragon), on the energy meter and in the voltage of the line. The braking and the distances are as before.
   Needs: nothing.
+- **The gear's losses help the electrodynamic brake of an induction motor drive** (feat/36wea-physics). With `TransEff`
+  under 1 the losses were taken off the braking force, as they are off the driving one, so the wheels braked under the
+  `Fh` and `Ph` of the definition and the pneumatic brake stayed on for the missing part. `Fh` and `Ph` are the force
+  and the power on the wheels now, and the motors get what the gear leaves. Driving is as before. Notices: vehicles
+  with `EngineType=ElectricInductionMotor` and `TransEff` under 1; none in the game's data has both. Needs: nothing.
 
 ## Sound
 

@@ -29,7 +29,7 @@ struct braking_car {
 		car->SetAnPos(Share);
 		for (auto step{0}; step < 200; ++step) {
 			// the speed held, so that the drive settles
-			car->SetV(Velocity / 3.6);
+			car->SetSpeedForTest(Velocity);
 			car.step(wired);
 		}
 	}
@@ -62,4 +62,40 @@ TEST_CASE("induction brake: less energy goes back to the line than the wheels gi
 			CHECK(returned > 0.9);
 		}
 	}
+}
+
+TEST_CASE("induction brake: the gear's losses help the brake, so the wheels get the whole force of the definition") {
+	for (auto const speed : {40.0, 140.0}) {
+		// under the force limit (Fh) and under the power limit (Ph)
+		CAPTURE(speed);
+		braking_car lossless{traxx(), speed};
+		braking_car geared{traxx().set("Engine", "TransEff", 0.9), speed};
+		REQUIRE(lossless.ready);
+		REQUIRE(geared.ready);
+		CHECK(std::abs(geared.car->Ft()) == doctest::Approx(std::abs(lossless.car->Ft())).epsilon(0.002));
+		// what the wheels give and the gear loses doesn't come to the motors
+		CHECK(std::abs(geared.state().torque) == doctest::Approx(0.9 * std::abs(lossless.state().torque)).epsilon(0.002));
+		CHECK(geared.returned_power() < lossless.returned_power());
+	}
+}
+
+TEST_CASE("induction brake: driving, the gear's losses still come off the force of the motors") {
+	auto const pull = [](definition const &Definition) {
+		vehicle car{Definition, 0.0, "eu47", 1};
+		REQUIRE(test::start_up(test::driving(car), wired));
+		while (car->DirActive <= 0 && car->DirectionForward()) {
+			// up to forward
+		}
+		test::release_brakes(car.physics());
+		car.run(30.0, wired);
+		car->SetMainCtrlPos(car->MainCtrlPosNo);
+		for (auto step{0}; step < 500; ++step) {
+			car->SetSpeedForTest(40.0);
+			car.step(wired);
+		}
+		return car->Ft();
+	};
+	auto const lossless{pull(traxx())};
+	REQUIRE(lossless > 10000.0);
+	CHECK(pull(traxx().set("Engine", "TransEff", 0.9)) == doctest::Approx(0.9 * lossless).epsilon(0.002));
 }

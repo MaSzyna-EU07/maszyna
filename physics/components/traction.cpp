@@ -1301,7 +1301,11 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 		inv.Error = inv.Failure_Const || (inv.Failure_Drive && inv.Request != 0);
 		inv.IsActive = inv.Activate && !inv.Error;
 	}
-	inductionMotor.state.slipShare = inductionMotor.state.force / inductionMotor.state.absoluteMaxForce;
+	// braking, the force is that on the wheels (Fh, Ph) and the gear takes its losses before the motors; driving, it is that
+	// of the motors (F0, Pmax) and the gear takes them after
+	auto const braking{inductionMotor.forceShare < 0};
+	auto const gearEfficiency{std::max(Transmision.Efficiency, 0.01)};
+	inductionMotor.state.slipShare = (braking ? inductionMotor.state.force * gearEfficiency : inductionMotor.state.force) / inductionMotor.state.absoluteMaxForce;
 	inductionMotor.state.slipFrequency = inductionMotor.state.slipShare * inductionMotor.motor.maxSlipFrequency;
 	inductionMotor.state.supplyFrequency = DirAbsolute * enrot * inductionMotor.motor.polePairs + inductionMotor.state.slipFrequency; // do przemyslenia dzialanie pp z tmpV
 	if (abs(inductionMotor.state.supplyFrequency) <= inductionMotor.state.criticalFrequency)
@@ -1341,7 +1345,7 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	UpdateInverterFrequency();
 
 	motorMoment = inductionMotor.state.torque * DirAbsolute;
-	Mw = motorMoment * Transmision.Ratio * Transmision.Efficiency;
+	Mw = motorMoment * Transmision.Ratio * (braking ? 1.0 / gearEfficiency : Transmision.Efficiency);
 	Fw = Mw * 2.0 / wheelDiameter;
 	ft = Fw * nPoweredAxles * inductionMotor.inverterRatio;
 	inductionMotor.state.force = DirAbsolute * ft / 1000;
@@ -1353,12 +1357,14 @@ void physics::Vehicle::InductionMotorForceLimits()
 {
 	if (inductionMotor.forceShare < 0)
 	{
-		inductionMotor.state.fullForce = std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(inductionMotor.braking.maxForce, inductionMotor.state.absoluteMaxForce));
-		inductionMotor.state.maxForce = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * inductionMotor.forceShare, inductionMotor.state.absoluteMaxForce));
+		// the most the motors hold, on the wheels: the losses of the gear brake too
+		auto const mostForce{inductionMotor.state.absoluteMaxForce / std::max(Transmision.Efficiency, 0.01)};
+		inductionMotor.state.fullForce = std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(inductionMotor.braking.maxForce, mostForce));
+		inductionMotor.state.maxForce = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * inductionMotor.forceShare, mostForce));
 		double pr = inductionMotor.forceShare;
 		if (inductionMotor.logForce)
 			pr = -log(1 - 4 * pr) / log(5);
-		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
+		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, mostForce));
 		if (inductionMotor.inverterRatio < 1.0)
 			inductionMotor.state.fullForce = 0;
 		//*std::min(1,(Vel-inductionMotor.braking.offSpeed)/(inductionMotor.braking.fullSpeed-inductionMotor.braking.offSpeed))
