@@ -101,6 +101,14 @@ struct scene_suspension {
     std::vector<catenary::vec3> cord_lines;      // linki proceduralne jako odcinki (pary punktów) - z daleka w liniach przęsła
     std::vector<catenary::solid_vertex> copper;
     std::vector<glm::dvec3> guy_ends;           // odciągi słupa (Jan 2026-12-01): pary zaczep na słupie - ucho na głowicy, współrzędne scenerii
+    // where the guys of the pole and of the gantry lie in steel and in cord_lines: they stand in the ground, so they don't turn with the
+    // cantilever (turn_suspension)
+    struct guy_range {
+        std::size_t from { 0 };
+        std::size_t to { 0 };
+    };
+    guy_range guy_steel;
+    guy_range guy_lines;
     bool removed { false };             // usunięty w edytorze
     // siodło liny nośnej (4160) ostatniego złożenia: obejma liny kotwienia środkowego staje obok niego na teowniku
     // odgromnik: przyłącze do uszynienia (wire_1 i kierunek wire_1_end modelu, w scenerii) - linkę do liny uszynienia rysuje przęsło
@@ -3190,9 +3198,13 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
     // linki z bryłą proceduralną (Cu 9811) rysuje przęsło łańcucha - tylko gdy podwieszenie jest w łańcuchu, inaczej model linki
     drawing.carrying = carrying_chain( Suspension );
     job_arrester( job, drawing );
+    Suspension.guy_steel.from = Suspension.steel.size();
+    Suspension.guy_lines.from = Suspension.cord_lines.size();
     job_guys( job, drawing.carrying != nullptr );
+    if( drawing.carrying != nullptr ) { job_gantry_guys( Suspension ); }
+    Suspension.guy_steel.to = Suspension.steel.size();
+    Suspension.guy_lines.to = Suspension.cord_lines.size();
     if( drawing.carrying != nullptr ) {
-        job_gantry_guys( Suspension );
         see_cord_ends( job, drawing );
         see_pulloff( job, drawing );
         draw_cords( job, drawing );
@@ -3522,12 +3534,18 @@ struct turn_frame {
         auto const turned { point( glm::dvec3 { P[ 0 ], P[ 1 ], P[ 2 ] } ) };
         P[ 0 ] = turned.x; P[ 1 ] = turned.y; P[ 2 ] = turned.z;
     }
-    void solid( std::vector<catenary::solid_vertex> &Vertices ) const {
+    void solid( std::span<catenary::solid_vertex> const Vertices ) const {
         for( auto &vertex : Vertices ) {
             auto const p { point( glm::dvec3 { vertex.position.x, vertex.position.y, vertex.position.z } ) };
             auto const n { vector( glm::dvec3 { vertex.normal.x, vertex.normal.y, vertex.normal.z } ) };
             vertex.position = catenary::vec3 { p.x, p.y, p.z };
             vertex.normal = catenary::vec3 { n.x, n.y, n.z };
+        }
+    }
+    void lines( std::span<catenary::vec3> const Points ) const {
+        for( auto &line : Points ) {
+            auto const p { point( glm::dvec3 { line.x, line.y, line.z } ) };
+            line = catenary::vec3 { p.x, p.y, p.z };
         }
     }
 };
@@ -3550,12 +3568,14 @@ turn_suspension( scene_suspension &Suspension ) {
         catenary_part_place( part.model, Suspension.turn_wire + glm::dvec3 { scene.offset[ 0 ], scene.offset[ 1 ], scene.offset[ 2 ] },
                              glm::dvec3 { scene.angles[ 0 ], scene.angles[ 1 ], scene.angles[ 2 ] } );
     }
-    turn.solid( Suspension.steel );
+    // the cords go with the cantilever, the guys between them stay in the ground
+    std::span const steel { Suspension.steel };
+    turn.solid( steel.first( Suspension.guy_steel.from ) );
+    turn.solid( steel.subspan( Suspension.guy_steel.to ) );
     turn.solid( Suspension.copper );
-    for( auto &line : Suspension.cord_lines ) {
-        auto const p { turn.point( glm::dvec3 { line.x, line.y, line.z } ) };
-        line = catenary::vec3 { p.x, p.y, p.z };
-    }
+    std::span const cordlines { Suspension.cord_lines };
+    turn.lines( cordlines.first( Suspension.guy_lines.from ) );
+    turn.lines( cordlines.subspan( Suspension.guy_lines.to ) );
     if( Suspension.has_wire_pair ) {
         turn.point( Suspension.wire_pair[ 0 ].data() );
         turn.point( Suspension.wire_pair[ 1 ].data() );
