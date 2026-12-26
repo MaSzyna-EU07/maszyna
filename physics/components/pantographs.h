@@ -116,38 +116,38 @@ class PantographAir
 
 		if (false == Supply.collectors)
 		{
-			// a tu coś dla SM42 i SM31, aby pokazywać na manometrze
+			// something for SM42 and SM31, to be shown on the pressure gauge
 			pressure = Supply.controlReservoirPressure;
 			return false;
 		}
-		// Ra 2014-07: zasadniczo, to istnieje zbiornik rozrządu i zbiornik pantografów - na razie mamy razem
-		// Ra 2014-07: kurek trójdrogowy łączy spr.pom. z pantografami i wyłącznikiem ciśnieniowym WS
-		// Ra 2014-07: zbiornika rozrządu nie pompuje się tu, tylko pantografy; potem można zamknąć
-		// WS i odpalić resztę
-		if (config.autoValve ? pressure < Supply.mainReservoirPressure : connectedToMainReservoir) // kurek zamyka połączenie z ZG
+			// 2014-07: in fact there are a control reservoir and a pantograph reservoir - for now they are one here
+			// 2014-07: a three-way valve connects the auxiliary compressor with the pantographs and the pneumatic switch of the line breaker
+			// 2014-07: the control reservoir isn't filled here, only the pantographs; then the line breaker
+			// can be closed and the rest started
+		if (config.autoValve ? pressure < Supply.mainReservoirPressure : connectedToMainReservoir) // the valve closes the connection with the main reservoir
 		{
-			// zbiornik pantografu połączony ze zbiornikiem głównym - małą sprężarką się tego nie napompuje
-			// Ra 2013-12: Niebugocław mówi, że w EZT nie ma potrzeby odcinać kurkiem
-			// ograniczenie ciśnienia do MaxPress (tylko w pantografach!)
+			// the pantograph reservoir is connected with the main reservoir - the small compressor can't fill that
+			// 2013-12: Niebugocław says that in EMUs there is no need to cut it off with the valve
+			// the pressure is limited to MaxPress (only in the pantographs!)
 			// (the bounds as the .fiz gives them, which may cross)
 			pressure = std::min(std::max(Supply.mainReservoirPressure, 0.0), Supply.maxPressure);
-			volume = (pressure + 1.0) * 0.1; // objętość, na wypadek odcięcia kurkiem
+			volume = (pressure + 1.0) * 0.1; // volume, in case the valve cuts it off
 		}
 		else
 		{
-			// zbiornik główny odcięty, można pompować pantografy
+			// the main reservoir is cut off, the pantographs can be filled
 			if (compressorRunning)
 			{
-				// włączona mała sprężarka
+				// the small compressor is on
 				volume += dt
-				          // Ra 2013-12: Niebugocław mówi, że w EZT nabija 1.5 raz wolniej niż jak było 0.005
+				          // 2013-12: Niebugocław says that in EMUs it fills 1.5 times slower than it did with 0.005
 				          * (Supply.multipleUnit ? 0.003 : 0.005) / std::max(1.0, pressure) * (0.45 - (0.1 / volume / 10 - 0.1)) / 0.45;
 			}
-			pressure = std::min(std::max(10.0 * volume - 1.0, 0.0), Supply.maxPressure); // tu by się przydała objętość zbiornika
+			pressure = std::min(std::max(10.0 * volume - 1.0, 0.0), Supply.maxPressure); // the volume of the reservoir would be useful here
 		}
 		if (false == compressorRunning && volume > 0.1)
 		{
-			volume -= dt * 0.0003 * std::max(1.0, pressure * 0.5); // nieszczelności: 0.0003=0.3l/s
+			volume -= dt * 0.0003 * std::max(1.0, pressure * 0.5); // leaks: 0.0003=0.3l/s
 		}
 		return UpdatePressureSwitch(Supply);
 	}
@@ -186,7 +186,7 @@ class PantographAir
 			}
 			if (pressure >= 4.8)
 			{
-				// Winger - automatyczne wylaczanie malej sprezarki
+				// Winger - the small compressor turns off by itself
 				// GE#612: governor lock, disables usage until pressure drop below 3.8 (should really make compressor object we could reuse)
 				compressorRunning = false;
 			}

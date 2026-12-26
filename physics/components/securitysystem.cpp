@@ -316,7 +316,7 @@ void TSecuritySystem::load(std::string const &line, double vmax)
 		separate_acknowledge = true;
 
 	extract_value(AwareDelay, "AwareDelay", line, "");
-	AwareMinSpeed = 0.1 * vmax; // domyślnie 10% Vmax
+	AwareMinSpeed = 0.1 * vmax; // 10% of Vmax by default
 	extract_value(AwareMinSpeed, "AwareMinSpeed", line, "");
 	extract_value(SoundSignalDelay, "SoundSignalDelay", line, "");
 	extract_value(EmergencyBrakeDelay, "EmergencyBrakeDelay", line, "");
@@ -336,10 +336,10 @@ void TSecuritySystem::load(std::string const &line, double vmax)
 
 // *****************************************************************************
 // Q: 20160710
-// zbicie czuwaka / SHP
+// reset of the vigilance system / SHP
 // *****************************************************************************
-// hunter-091012: rozbicie alarmow, dodanie testu czuwaka
-void physics::Vehicle::SecuritySystemReset(void) // zbijanie czuwaka/SHP
+// hunter-091012: alarms split, test of the vigilance system added
+void physics::Vehicle::SecuritySystemReset(void) // reset of the vigilance system/SHP
 {
 	// reset all, used by AI
 	SecuritySystem.acknowledge_press();
@@ -351,7 +351,7 @@ void physics::Vehicle::SecuritySystemReset(void) // zbijanie czuwaka/SHP
 
 // *************************************************************************************************
 // Q: 20160711
-// sprawdzanie stanu CA/SHP
+// check of the state of the vigilance system/SHP
 // *************************************************************************************************
 void physics::Vehicle::SecuritySystemCheck(double dt)
 {
@@ -371,7 +371,7 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 	followAtpOrders();
 
 	if (!lowVoltage.IsBatteryOn() || !radio || !radioFuse)
-	{ // wyłączenie baterii deaktywuje sprzęt
+	{ // turning the battery off deactivates the device
 		RadiostopSwitch(false);
 	}
 }
@@ -415,7 +415,7 @@ bool physics::Vehicle::AtpRead(AtpTelegram const &Telegram)
 
 // *************************************************************************************************
 // Q: 20160711
-// włączenie / wyłączenie hamowania awaryjnego
+// turns the emergency braking on / off
 // *************************************************************************************************
 bool physics::Vehicle::RadiostopSwitch(bool Switch)
 {
@@ -432,7 +432,7 @@ bool physics::Vehicle::RadiostopSwitch(bool Switch)
 		{
 			if (Switch == false && std::abs(travelSpeed) < 0.1)
 			{
-				// odblokowanie hamulca bezpieczenistwa tylko po zatrzymaniu
+				// the safety brake is released only after a stop
 				radioStopFlag = Switch;
 				EBS = true;
 			}
@@ -444,7 +444,7 @@ bool physics::Vehicle::RadiostopSwitch(bool Switch)
 	}
 	else
 	{
-		// nie ma hamulca bezpieczenstwa gdy nie ma hamulca zesp.
+		// no safety brake without the train brake
 		EBS = false;
 	}
 

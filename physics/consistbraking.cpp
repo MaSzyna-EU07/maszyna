@@ -62,7 +62,7 @@ double physics::ConsistBrakeBlending::Update(Vehicle &Lead, std::vector<Vehicle 
 // step 0a of the blending: the demand of the integrated controller read and passed down the consist
 void physics::ConsistBrakeBlending::SetControl(Step &state, Vehicle &Lead, Inputs const &Given, double const dt1)
 {
-    // 0a. ustal aktualna nastawe zadania sily napedowej i hamowania
+    // 0a. set the present demand of the driving and the braking force
     if( Lead.Power < 1
      && Given.owner != nullptr ) {
         Lead.SetMainCtrlPos(Given.owner->MainCtrlPos()*Lead.MainCtrlPosNo / std::max(1, Given.owner->MainCtrlPosNo));
@@ -88,13 +88,13 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
     auto FED { 0.0 };
     auto Frj { 0.0 };
 
-    // 1. ustal wymagana sile hamowania calego pociagu
-    //   - opoznienie moze byc ustalane na podstawie charakterystyki
-    //   - opoznienie moze byc ustalane na podstawie mas i cisnien granicznych
+    // 1. set the required braking force of the whole train
+    //   - the deceleration can be set by the characteristic
+    //   - the deceleration can be set by the masses and the limit pressures
     //
 
-    // 2. ustal mozliwa do realizacji sile hamowania ED
-    //   - w szczegolnosci powinien brac pod uwage rozne sily hamowania
+    // 2. set the ED braking force which is possible
+    //   - in particular it should take the various braking forces into account
     for (auto *vehicle : Consist)
     {
         ++state.np;
@@ -112,19 +112,19 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
         state.FmaxPN += Nmax * vehicle->brakes.distributor->GetFC(
                       Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle),
                       vehicle->brakes.blending.referenceSpeed) *
-                  1000; // sila hamowania pn
+                  1000; // pneumatic braking force
         state.FmaxED += vehicle->lineBreaker.IsClosed() && vehicle->DirActive != 0 && vehicle->inductionMotor.inverterRatio == 1.0 &&
                           vehicle->inductionMotor.braking.maxForce * vehicle->NPoweredAxles() > 0 ?
                       vehicle->inductionMotor.braking.maxForce * 1000 :
-                      0; // chwilowy max ED -> do rozdzialu sil
+                      0; // momentary max ED -> for the distribution of the forces
         FED -= std::min(vehicle->inductionMotor.state.maxForce, 0.0) *
-               1000; // chwilowy max ED -> do rozdzialu sil
+               1000; // momentary max ED -> for the distribution of the forces
         state.FfulED = std::min(vehicle->inductionMotor.state.fullForce, 0.0) *
-            1000; // chwilowy max ED -> do rozdzialu sil
+            1000; // momentary max ED -> for the distribution of the forces
         state.FrED -= std::min(vehicle->inductionMotor.state.maxForce, 0.0) *
-                1000; // chwilowo realizowane ED -> do pneumatyki
+                1000; // momentary ED in use -> for the pneumatic brake
         Frj += std::max(vehicle->inductionMotor.state.maxForce, 0.0) *
-            1000;// chwilowo realizowany napęd -> do utrzymującego
+            1000;// momentary traction in use -> for the holding brake
         state.masa += vehicle->TotalMass();
         state.osie += vehicle->NAxles();
     }
@@ -176,7 +176,7 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
     if ((Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB)
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) ||
         Lead.brakes.emergencyValve.flow > 0)
-        state.Fzad = state.amax * state.masa; //pętla bezpieczeństwa - pełne służbowe
+        state.Fzad = state.amax * state.masa; // safety loop - full service braking
     if (Lead.ScndS &&
         Lead.Vel > Lead.inductionMotor.braking.fullSpeed && state.FmaxED > 0)
     {
@@ -227,7 +227,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
             Lead.EpFuse() ) ) {
         state.FzadED = std::min( state.Fzad, state.FmaxED );
     }
-    //opoznienie wdrazania ED
+    // delay of the ED brake
     if (state.FzadED > lastEdDemand)
     {
         if (Lead.brakes.blending.edDelayTimer <= 0) {
@@ -244,7 +244,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
     }
     if (Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB)
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001)
-        state.FzadED = 0; //pętla bezpieczeństwa - bez ED
+        state.FzadED = 0; // safety loop - without ED
     state.FzadPN = state.Fzad - state.FrED * Lead.brakes.blending.edForceFactor;
 }
 // steps 3-6 of the blending: the ED and the pneumatic braking forces set to the vehicles of the consist
@@ -259,18 +259,18 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
     FzEP.assign( state.np, 0.f );
     auto &FmaxEP { distribution.maxEp };
     FmaxEP.assign( state.np, 0.f );
-    // 3. ustaw pojazdom sile hamowania ED
-    //   - proporcjonalnie do mozliwosci
+    // 3. set the ED braking force of the vehicles
+    //   - in proportion to what each of them can do
 
-    // 4. ustal potrzebne dohamowanie pneumatyczne
-    //   - od sily zadanej trzeba odjac realizowana przez ED
-    // 5. w razie potrzeby wlacz hamulec utrzymujacy
-    //   - gdy zahamowany ma ponizej 2 km/h
-    // 6. ustaw pojazdom sile hamowania ep
-    //   - proporcjonalnie do masy, do liczby osi, rowne cisnienia - jak
-    //   bedzie, tak bedzie dobrze
-    ////ALGORYTM 2 - KAZDEMU PO ROWNO, ale nie wiecej niz eped * masa
-    // 1. najpierw daj kazdemu tyle samo
+    // 4. set the pneumatic braking which is still needed
+    //   - the force of ED has to be subtracted from the demanded one
+    // 5. turn on the holding brake if needed
+    //   - when the train is braked below 2 km/h
+    // 6. set the ep braking force of the vehicles
+    //   - in proportion to the mass, to the number of axles, equal pressures - any
+    //   of these will do
+    //// ALGORITHM 2 - THE SAME FOR EACH, but not more than eped * mass
+    // 1. first give the same to each of them
     int i = 0;
     for (auto *vehicle : Consist)
     {
@@ -283,7 +283,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
                     vehicle->brakes.distributor->GetFC(
                         Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle),
                         vehicle->brakes.blending.referenceSpeed) *
-                    1000); // sila hamowania pn
+                    1000); // pneumatic braking force
 
         PrzekrF[i] = false;
         FzED[i] = static_cast<float>(state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0);
@@ -359,11 +359,11 @@ void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step c
     else
         vehicle->brakes.blending.epCorrectionTimer += dt1;
     bool EPVC = vehicle->brakes.blending.epCorrection && (vehicle->brakes.blending.epCorrectionTime < 0 || vehicle->brakes.blending.epCorrectionTimer < vehicle->brakes.blending.epCorrectionTime);
-    auto VelC = static_cast<float>(EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed);//korekcja EP po prędkości
+    auto VelC = static_cast<float>(EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed);// correction of EP by the speed
     auto FmaxPoj = static_cast<float>(Nmax *
         vehicle->brakes.distributor->GetFC(
             Nmax / static_cast<float>(vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle), VelC) *
-        1000); // sila hamowania pn
+        1000); // pneumatic braking force
     vehicle->brakes.SetIndependentPositionEim(Force / FmaxPoj);
     if (vehicle->brakes.IndependentPositionEim()>0.009)
         if (vehicle->brakes.config.pressureToForce * vehicle->brakes.config.cylinders.leverRatio[0] *
