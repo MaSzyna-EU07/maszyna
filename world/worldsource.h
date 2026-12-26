@@ -167,7 +167,7 @@ std::string LfLineEnds(std::string_view Text);
 // of the map opens, relative to the folder of the sceneries, without the extension, with .eu07 after it. the packages are kept apart
 // from the files of the sceneries, as the caches are. empty for a file outside the folder of the sceneries. still read
 // (PackageFolders()), no longer written: scenarios which include the same map with other directives wrote over each other's package
-std::string folder_name(std::string const &Sceneryfolder, std::string const &File);
+std::string folder_name(std::string_view Sceneryfolder, std::string_view File);
 // the folder of the package: that of folder_name() with the hash of the text the package stands for and of the rotation ahead of it,
 // eight hexadecimal digits, ahead of .eu07 (source/baltyk/mod/tory_skm.1a2b3c4d.eu07). the scenarios which include the map with the
 // same directives share it, the others get packages of their own. empty for a file outside the folder of the sceneries
