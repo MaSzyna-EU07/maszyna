@@ -239,7 +239,7 @@ TEST_CASE("network client: a server which answers the hello doesn't refuse, nor 
 
 	network::server_hello answer;
 	answer.seed = Global.random_seed;
-	client.try_once([&](std::shared_ptr<network::connection> const &Connection) {
+	client.try_once([&client, &answer](std::shared_ptr<network::connection> const &Connection) {
 		Connection->connected();
 		client.receive(answer);
 		CHECK_FALSE(client.is_refused());
@@ -248,7 +248,7 @@ TEST_CASE("network client: a server which answers the hello doesn't refuse, nor 
 	CHECK_FALSE(client.is_refused());
 
 	for (auto tries{0}; tries < 5; ++tries)
-		client.try_once([&](std::shared_ptr<network::connection> const &Connection) {
+		client.try_once([&client, &answer](std::shared_ptr<network::connection> const &Connection) {
 			Connection->connected();
 			client.receive(answer);
 			Connection->disconnect();

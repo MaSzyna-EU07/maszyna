@@ -281,7 +281,7 @@ namespace
 {
 
 // the secret of the stream, from the sealed event which brings it
-std::string seatOf(std::string const &received, std::string const &key)
+std::string seatOf(std::string_view const received, std::string const &key)
 {
 	std::string_view constexpr digits{"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"};
 	std::string_view constexpr head{"event: seat\ndata: "};
