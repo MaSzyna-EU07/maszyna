@@ -1351,6 +1351,10 @@ void physics::Vehicle::InductionMotorForceLimits()
 		if (inductionMotor.logForce)
 			pr = -log(1 - 4 * pr) / log(5);
 		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
+		auto const cap{inductionMotor.BrakingForceCap(Vel)};
+		inductionMotor.state.fullForce = std::min(inductionMotor.state.fullForce, cap);
+		inductionMotor.state.maxForce = std::clamp(inductionMotor.state.maxForce, -cap, cap);
+		inductionMotor.state.force = std::clamp(inductionMotor.state.force, -cap, cap);
 		if (inductionMotor.inverterRatio < 1.0)
 		{
 			// state.force stays the one of all the motors, InductionMotorDrive() takes the working ones of it

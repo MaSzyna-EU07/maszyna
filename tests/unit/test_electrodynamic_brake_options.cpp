@@ -16,6 +16,14 @@ definition locomotive() {
 	return definition::fiz("e6act_v2/e6acta").set("Engine", "InvNo", 6).set("Cntrl", "SplitEDPneumaticBrake", "Yes").set("Cntrl", "DBPN", 10);
 }
 
+nlohmann::ordered_json rows(std::vector<std::pair<double, double>> const &Points) {
+	auto result = nlohmann::ordered_json::array();
+	for (auto const &[at, value] : Points) {
+		result.push_back({at, value});
+	}
+	return result;
+}
+
 // the force at the full lever at the speed [kN]
 double braking(held_locomotive &Rig, double const Speed) {
 	Rig.lever(1.0);
@@ -78,4 +86,31 @@ TEST_CASE("electrodynamic brake: the air makes up for the inverters out") {
 	CHECK(half.motors == doctest::Approx(0.5 * all.motors).epsilon(0.01));
 	CHECK(half.cylinders > all.cylinders + 0.5);
 	CHECK(half.cylinders < cut.cylinders - 0.5);
+}
+
+TEST_CASE("electrodynamic brake: the curve of the force by the speed") {
+	auto curved{locomotive().set("EDFList", "Size", 3).set("EDFList", "rows", rows({{20, 150}, {60, 150}, {120, 60}}))};
+	held_locomotive rig{curved};
+	struct point {
+		double speed;
+		double force;
+	};
+	// level before the first point and between the two of 150 kN, straight between 150 and 60 kN, level past the last
+	for (auto const &[speed, force] : {point{15.0, 150.0}, point{45.0, 150.0}, point{75.0, 127.5}, point{100.0, 90.0}, point{125.0, 60.0}}) {
+		CAPTURE(speed);
+		CHECK(braking(rig, speed) == doctest::Approx(force).epsilon(0.001));
+	}
+	// half the lever is half of the 200 kN the lever sets, under the curve until it falls to it
+	rig.lever(0.5);
+	rig.hold(60.0, 8.0);
+	CHECK(-rig.force() == doctest::Approx(100.0).epsilon(0.001));
+	rig.hold(110.0, 8.0);
+	CHECK(-rig.force() == doctest::Approx(75.0).epsilon(0.001));
+}
+
+TEST_CASE("electrodynamic brake: the force and the power of the drive still limit it under the curve") {
+	auto curved{locomotive().set("EDFList", "Size", 1).set("EDFList", "rows", rows({{0, 1000}}))};
+	held_locomotive rig{curved};
+	CHECK(braking(rig, 30.0) == doctest::Approx(200.0).epsilon(0.001));
+	CHECK(braking(rig, 90.0) == doctest::Approx(120.0).epsilon(0.001));
 }

@@ -11,7 +11,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <string_view>
 #include <utility>
@@ -60,6 +64,37 @@ struct InductionMotorTraction
 	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
 };
 
+// a figure of the drive by another one, given by points: in straight lines between them, level past the first and the last
+class DriveCurve
+{
+  public:
+	bool IsDefined() const { return false == points.empty(); }
+	void Clear() { points.clear(); }
+	// a point given again takes the place of the one before
+	void Add(double const Argument, double const Value) { points.insert_or_assign(Argument, Value); }
+	double At(double const Argument) const
+	{
+		if (points.empty())
+		{
+			return 0.0;
+		}
+		auto const upper{points.upper_bound(Argument)};
+		if (upper == points.begin())
+		{
+			return upper->second;
+		}
+		auto const lower{std::prev(upper)};
+		if (upper == points.end())
+		{
+			return lower->second;
+		}
+		return std::lerp(lower->second, upper->second, (Argument - lower->first) / (upper->first - lower->first));
+	}
+
+  private:
+	std::map<double, double> points;
+};
+
 // what the electrodynamic brake does with some of the inverters out (EDInverterLoss of the .fiz)
 enum class InverterLossBraking
 {
@@ -77,6 +112,7 @@ struct InductionMotorBraking
 	double cylinderPressureGain = 0.0; // abed: the share of the brake cylinder pressure the electrodynamic brake takes; 0: the air brake cuts it off
 	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
 	InverterLossBraking inverterLoss = InverterLossBraking::cutOff; // EDInverterLoss
+	DriveCurve forceBySpeed; // EDFList: the most braking force [kN] by the speed [km/h], within maxForce and maxPower; none, just the two
 };
 
 // the values of the model of the drive in the step (eimv before)
@@ -135,6 +171,13 @@ struct InductionMotor
 	double BrakingShare() const
 	{
 		return inverterRatio == 1.0 || braking.inverterLoss == InverterLossBraking::proportional ? inverterRatio : 0.0;
+	}
+
+	// the most the electrodynamic brake gives at the speed [km/h] besides its force and its power [kN], with every inverter
+	// working: the curve of the vehicle; no limit without it
+	double BrakingForceCap(double const Speed) const
+	{
+		return braking.forceBySpeed.IsDefined() ? braking.forceBySpeed.At(Speed) : std::numeric_limits<double>::infinity();
 	}
 
 	// the definition and the state with their labels, for the debug panel

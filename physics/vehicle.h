@@ -2393,6 +2393,8 @@ class Vehicle
 	bool readV2NMAXList(std::string const &line);
 	bool readHTCList(std::string const &line);
 	bool readPmaxList(std::string const &line);
+	bool openDriveCurve(std::string const &line);
+	bool readDriveCurveRow(std::string const &line);
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
