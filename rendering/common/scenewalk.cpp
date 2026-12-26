@@ -3169,6 +3169,8 @@ void scene_walk::renderPathCuts( TTrack *track, material_handle &Batchmaterial )
 		return;
 	}
 	std::vector<std::pair<material_handle, TTrack::geometryhandle_sequence *>> parts{{track->m_materialcut1, &track->GeometryCut1}, {track->m_materialcut2, &track->GeometryCut2}};
+	if (track->has_joint_geometry())
+		parts.emplace_back(track->m_material1, &track->GeometryJoints);
 	for (auto &tread : track->GeometryTreads)
 	{
 		parts.emplace_back(tread.material, &tread.geometry);

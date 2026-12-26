@@ -28,6 +28,9 @@ http://mozilla.org/MPL/2.0/.
 #ifdef WITH_UART
 #include "utilities/uartconfig.h"
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+#include "hardware/hardware_config.h"
+#endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
 #endif
@@ -570,6 +573,10 @@ struct global_settings {
         {"dynamicbrake", &uart_conf.dynamicenable},
     };
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    // hardware protocol v2; independent of the legacy uart link above, both may run at the same time
+    hardware::config hardware_conf;
+#endif
 #ifdef WITH_ZMQ
     std::string zmq_address;
 #endif
@@ -835,6 +842,7 @@ struct global_settings {
     // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
     // the world, on the tops and the windward sides); false: none, as before
     bool gfx_catenary_snow = false;
+    bool gfx_rail_joints = true; // the gaps and the fishplates of jointed track drawn (world/RailJoints.h), the wheels clattering over them
     // gfx.catenary.far_supports: the poles, gantries and beams of the catenary whose models have phases of detail change them twice as
     // far, and the last one is seen to 2000 m rather than 500 m. off by default: the existing sceneries look and run as they did
     bool gfx_catenary_far_supports = false;
