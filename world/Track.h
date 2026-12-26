@@ -115,10 +115,10 @@ class TSwitchExtension
         struct
         { // zmienne dla skrzyżowania
             int iRoads; // ile dróg się spotyka?
-            glm::vec3 *vPoints; // tablica wierzchołków nawierzchni, generowana przez pobocze
-            bool bPoints; // czy utworzone?
         };
     };
+    std::vector<glm::vec3> vPoints; // skrzyżowanie: tablica wierzchołków nawierzchni, generowana przez pobocze
+    bool bPoints { false }; // skrzyżowanie: czy utworzone?
     bool bMovement = false; // czy w trakcie animacji
     scene::basic_cell *pOwner = nullptr; // TODO: convert this to observer pattern
     TTrack *pNextAnim = nullptr; // następny tor do animowania
