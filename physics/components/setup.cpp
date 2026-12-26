@@ -450,6 +450,7 @@ void physics::Vehicle::SetReadyToDepart()
 	WriteLog("Ready to depart");
 	air.Fill(air.config.mainReservoirVolume * air.compressor.config.minPressure * 9.8 / 10.0);
 	mainPipe.SetPressure(InitialScndPipePress(5.0));
+	air.suspension.Fill(mainPipe.Pressure());
 	brakePipe.SetPressure(brakes.controlReservoirPressure);
 	brakes.cylinderPressure = 0.0;
 	brakes.SetIndependentPosition(0.0);
@@ -472,6 +473,7 @@ void physics::Vehicle::SetBraked()
 	brakes.reservoirAir = brakes.config.valveVolume * brakes.config.maxCylinderPressure[3];
 	air.Fill(air.config.mainReservoirVolume * air.compressor.config.minPressure * 0.55);
 	mainPipe.SetPressure(InitialScndPipePress(5.1));
+	air.suspension.Fill(mainPipe.Pressure());
 	brakePipe.SetPressure(brakes.config.pipeLowPressure);
 	brakes.pipeCylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;
 	brakes.cylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;

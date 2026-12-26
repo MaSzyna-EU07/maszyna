@@ -374,6 +374,12 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		air.config.leakRate *= 0.01;
 	}
 
+	// the main pipe fed from the brake pipe while the vehicle is hauled dead, and the reservoir of the air springs
+	physics::fiz::ReadNotNegative(brakes.config.haulSupplyArea, "HaulSupply", line);
+	physics::fiz::ReadNotNegative(air.suspension.config.volume, "SuspVolume", line);
+	physics::fiz::ReadNotNegative(air.suspension.config.minPressure, "SuspMinPress", line);
+	physics::fiz::ReadPositive(air.suspension.config.valveArea, "SuspArea", line);
+
 	extract_value(ReleaserEnabledOnlyAtNoPowerPos, "ReleaserPowerPosLock", line, EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric ? "yes" : "no");
 
 	if (air.compressor.config.minPressureCabB > 0.0)

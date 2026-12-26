@@ -499,6 +499,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("volume", V.brakes.reservoirAir);
 		Visit("compressedvolume", P.air.compressedVolume);
 		Visit("compressorpress", P.air.mainReservoirPressure);
+		Visit("suspensionair", P.air.suspensionAir);
 		Visit("limpipe", V.brakes.pipeLimiterPressure);
 		Visit("actflowspeed", V.actFlowSpeed);
 		Visit("pantvolume", P.pantographAir.volume);

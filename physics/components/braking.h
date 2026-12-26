@@ -209,6 +209,7 @@ struct Braking
 		double rapidOnSpeed = 0.0; // RapidOnSpeed: the speed the rapid step of an LSt comes in over [km/h]; 0, at 55 km/h
 		double rapidOffSpeed = 0.0; // RapidOffSpeed: the speed it goes out under [km/h]; 0, at RapidOnSpeed
 		double pipeSection = 0.0; // Spg: the cross-section of the brake pipe
+		double haulSupplyArea = 0.0; // HaulSupply: the opening the brake pipe feeds the main pipe through while hauled dead; 0: it doesn't
 		bool emergencyCutsOffDriverValve = false; // EmergencyCutsOffHandle
 		TBrakeDelayTable delays; // the delays of applying and releasing
 		int handlePositions = 0; // the positions of the driver's valve

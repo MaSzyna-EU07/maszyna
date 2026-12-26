@@ -257,6 +257,7 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
         physics->brakes.distributor->ForceEmptiness();
         physics->brakePipe.reservoir->CreatePress(0);
         physics->mainPipe.reservoir->CreatePress(0);
+        physics->air.suspension.Fill(0.0);
     }
     if ( contains( ActPar, 'Q' ) ) // oprozniony
     {
@@ -265,6 +266,7 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
         physics->brakePipe.SetPressure(0.0);
         physics->mainPipe.reservoir->CreatePress(0.0);
         physics->mainPipe.SetPressure(0.0);
+        physics->air.suspension.Fill(0.0);
         physics->pantographAir.Empty();
         physics->air.Fill(0.0);
     }
