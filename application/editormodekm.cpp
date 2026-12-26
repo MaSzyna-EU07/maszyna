@@ -262,6 +262,18 @@ std::string km_tool::jump_warning(glm::dvec3 const &Point) const
 	return {};
 }
 
+void km_tool::edit(std::size_t const Index, picked &Entry)
+{
+	auto const &mark{kilometrage::marks()[Index]};
+	m_edited = static_cast<int>(Index);
+	Entry.point = mark.point;
+	m_line = mark.line;
+	m_km = mark.km;
+	m_jump = mark.beyond.has_value();
+	m_beyond = mark.beyond.value_or(mark.km);
+	m_against = glm::dot(mark.way, Entry.along) < 0.0;
+}
+
 void km_tool::pick(TTrack &Track, glm::dvec3 const &Point)
 {
 	auto const t{editor_track::nearest_parameter(Track, Point)};
@@ -283,15 +295,7 @@ void km_tool::pick(TTrack &Track, glm::dvec3 const &Point)
 			m_edited = static_cast<int>(index);
 		}
 	if (m_edited >= 0)
-	{
-		auto const &mark{marks[m_edited]};
-		entry.point = mark.point;
-		m_line = mark.line;
-		m_km = mark.km;
-		m_jump = mark.beyond.has_value();
-		m_beyond = mark.beyond.value_or(mark.km);
-		m_against = glm::dot(mark.way, entry.along) < 0.0;
-	}
+		edit(static_cast<std::size_t>(m_edited), entry);
 	else
 	{
 		// the line the point lies on, and its km there
@@ -378,8 +382,19 @@ void km_tool::show(std::size_t const Index)
 	if (Index >= marks.size())
 		return;
 	auto const point{marks[Index].point};
+	// the point of the row itself: with no track by it any more, or with one of another line at the same place, too
+	picked entry;
+	entry.along = marks[Index].way;
+	entry.on = point;
 	if (auto *track{kilometrage::track_near(point, 6.0)}; track != nullptr)
+	{
 		pick(*track, point);
+		entry = *m_pick;
+	}
+	m_status.clear();
+	m_route_status.clear();
+	edit(Index, entry);
+	m_pick = entry;
 	m_view.fly_to(point, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 40.0);
 }
 
