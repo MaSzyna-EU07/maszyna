@@ -97,7 +97,7 @@ double physics::Vehicle::Current(double n, double U)
 
 	if (brakes.electrodynamic.on && !FuseFlag && brakes.electrodynamic.type == dbrake_automatic && lowVoltage.Is110vAvailable() && lineBreaker.IsClosed()) // hamowanie EP09   //TUHEX
 	{
-		// GE#634: zrobic bardziej uniwersalne nie tylko dla EP09
+		// two motors excited apart, in series on the resistor: of MotorParamTable, DynBrakeRes and the TUHEX_ keys of the vehicle
 		MotorCurrent = -std::max(motor_param(0).fi * (Vadd / (Vadd + motor_param(0).Isat) - motor_param(0).fi0), 0.) * n * 2.0 / brakes.electrodynamic.resistance;
 	}
 	else if (RList[MainCtrlActualPos].Bn == 0 || false == lineContactors.IsClosed())
@@ -1498,7 +1498,6 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 		    false == equipmentFaults.HasAll(EquipmentFault::differentialRelay))
 	{
 		// NOTE: false means the relay is operational
-		// GE#641: cleanup, flip the FuseFlag code to match other relays
 		// GE#641: check whether the power is required, TBD, GE#641: make it configurable?
 		reset |= FuseFlag && lowvoltagepower;
 		FuseFlag &= !lowvoltagepower;

@@ -362,13 +362,13 @@ world_environment::update_wind( float const timedelta ) {
         return;
     }
 
+    // the weather gives no wind (docs/weather.md: wind, metar, climate): one drawn, light and turning now and then
     m_wind.change_time -= timedelta;
     if( m_wind.change_time < 0 ) {
         m_wind.change_time = static_cast<float>(Random( 5, 15 ));
         m_wind.velocity_change = static_cast<float>(Random( -0.2, 0.2 ));
         if( Random() < 0.05 ) {
             // changes in wind direction should be less frequent than changes in wind speed
-            // TBD, GE#662: configuration-driven direction change frequency
             m_wind.azimuth_change = static_cast<float>(Random( -5, 5 ));
         }
         else {
@@ -376,7 +376,6 @@ world_environment::update_wind( float const timedelta ) {
             m_wind.azimuth_change = 0.0;
         }
     }
-    // TBD, TODO: wind configuration
     m_wind.azimuth = clamp_circular( m_wind.azimuth + m_wind.azimuth_change * timedelta );
     // HACK: negative part of range allows for some quiet periods, without active wind
     m_wind.velocity = std::clamp( m_wind.velocity + m_wind.velocity_change * timedelta, -2.f, 4.f );
