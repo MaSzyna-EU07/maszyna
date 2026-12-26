@@ -26,6 +26,7 @@ public:
     {}
 
     void update() override;
+    void render() override;
     void render_contents() override;
 
 private:
@@ -33,6 +34,7 @@ private:
     // what the expanded panel adds to the line of the throttle, and to that of the alerter
     std::string speed_details( TDynamicObject const &Vehicle, TController const &Owner );
     std::string stop_details( TController const &Owner );
+    ImVec2 repair_size() const;
 // members
     std::array<char, 256> m_buffer;
     // the broken coupler next to the camera, which the panel offers to repair: the vehicle and its end

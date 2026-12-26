@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "letgo.h"
 #include "scratch.h"
 #include "environment/georeference.h"
 #include "utilities/Globals.h"
@@ -92,7 +93,7 @@ world_source::statement_surroundings surroundings_of(std::vector<std::string> co
 // the folder of the sceneries while it lives, as the game has it: the includes of the terrain files are named from there
 class sceneries_in {
 public:
-	explicit sceneries_in(std::string const &Folder) { Global.asCurrentSceneryPath = Folder; }
+	explicit sceneries_in(std::string_view const Folder) { Global.asCurrentSceneryPath = Folder; }
 	~sceneries_in() { Global.asCurrentSceneryPath = m_before; }
 	sceneries_in(sceneries_in const &) = delete;
 	sceneries_in &operator=(sceneries_in const &) = delete;
@@ -2437,43 +2438,55 @@ TEST_CASE("the editor refuses a save it couldn't take back, a file of the packag
 	static_cast<void>(world_source_record::TakeCensus());
 }
 
-TEST_CASE("the editor saves into a package whose files are held a moment by another program, and takes back a save they stay held for") {
+// a scenario in the newest version, which a save keeps it in, writing only the files of the regions it changes, with an edit to save
+struct held_scenario {
 	test::scratch_folder const folder{"world_source_editor_held"};
-	static_cast<void>(migrate(folder));
-	world_source_checks::Register();
-	// in the newest version, which a save keeps them in, writing only the files of the regions it changes
-	raise_packages(folder);
 	world_source_editor::MapStore maps;
-	maps.Open(folder.path(), scenario_text(folder));
-	auto const a{*maps.Text("map/a.scm")};
-	auto const b{*maps.Text("map/b.scm")};
-	auto const edited{replaced(a, "Wire_2 model 1 2 3", "Wire_2 model 4 2 3")};
+	std::string b;
+	std::string edited;
 
+	held_scenario() {
+		static_cast<void>(migrate(folder));
+		world_source_checks::Register();
+		raise_packages(folder);
+		maps.Open(folder.path(), scenario_text(folder));
+		b = *maps.Text("map/b.scm");
+		edited = replaced(*maps.Text("map/a.scm"), "Wire_2 model 1 2 3", "Wire_2 model 4 2 3");
+	}
+	std::string save(std::vector<std::string> &Written) { return maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, Written); }
+};
+
+TEST_CASE("the editor saves into a package whose files are held a moment by another program, and takes back a save they stay held for") {
 	SUBCASE("held a moment, the save waits for them") {
-		auto const held{holdRegions(folder)};
-		REQUIRE_FALSE(held.empty());
-		std::jthread const letGo{[&held] {
-			std::this_thread::sleep_for(std::chrono::milliseconds{200});
-			release(held);
-		}};
-		std::vector<std::string> written;
-		CHECK(maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, written).empty());
-		CHECK(written.size() == 1);
-		CHECK(*maps.Text("map/a.scm") == edited);
+		test::until_let_go_in_time([] {
+			held_scenario scenario;
+			auto const held{holdRegions(scenario.folder)};
+			REQUIRE_FALSE(held.empty());
+			test::let_go_later letGo{[&held] { release(held); }};
+			std::vector<std::string> written;
+			auto const failure{scenario.save(written)};
+			if (!letGo.in_time())
+				return false;
+			CHECK(failure.empty());
+			CHECK(written.size() == 1);
+			CHECK(*scenario.maps.Text("map/a.scm") == scenario.edited);
+			return true;
+		});
 	}
 	SUBCASE("held through the save and its take-back, every file of the packages is as it was, and the save gives up in bounded time") {
-		auto const before{files_of(folder.path("source"))};
-		auto const held{holdRegions(folder)};
+		held_scenario scenario;
+		auto const before{files_of(scenario.folder.path("source"))};
+		auto const held{holdRegions(scenario.folder)};
 		REQUIRE_FALSE(held.empty());
 		std::vector<std::string> written;
 		auto const start{std::chrono::steady_clock::now()};
-		auto const failure{maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, written)};
+		auto const failure{scenario.save(written)};
 		auto const took{std::chrono::steady_clock::now() - start};
 		release(held);
 		CHECK_FALSE(failure.empty());
 		// a second for the write, another for the take-back
 		CHECK(took < std::chrono::seconds{5});
-		auto after{files_of(folder.path("source"))};
+		auto after{files_of(scenario.folder.path("source"))};
 		// but the copy of the package file the editor makes beside it once
 		std::erase_if(after, [&before](auto const &file) { return false == before.contains(file.first) && file.first.ends_with(".eu07.bak"); });
 		CHECK(after == before);
@@ -3191,4 +3204,45 @@ TEST_CASE("the repository of a scenery tracks the stored scenario and the index 
 	// a starter's copy is a file of its own
 	folder.write("$main.scn", original);
 	CHECK(world_source_editor::StoredScenarioFiles(folder.path(), "$main.scn", &as_named).empty());
+}
+
+TEST_CASE("a stored file of version 8 holds the directives of templates as instance records, and a template the records of its body with slots") {
+	test::scratch_folder const folder{"world_source_stored_file_8"};
+	world_source_checks::Register();
+	folder.write("tr/mast.inc", "node 300 0 (p1) model 0 0 0 Mast.dds 1 endmodel\n");
+	std::string const map{"// the masts\ninclude tr/mast.inc M1 end\nnode 900 0 After model 1 2 3 none 3 endmodel\n"};
+	auto const stored{folder.path("source/files/map.ctr.eu07")};
+	world_source::write_counts counts;
+	{
+		prefabs_made const made{folder.path()};
+		REQUIRE(world_source::StoreFile(stored, "map.ctr", map, counts, world_source::StoredRecords::made).empty());
+	}
+	CHECK(world_source_binary::FileHeaderVersion(std::filesystem::path{stored}, world_source_binary::file_type) == std::optional{world_source_binary::prefab_record_version});
+	// read back: the directive byte for byte, and the template noted, so that the parser reads it from its definition
+	world_source_prefab::Forget();
+	std::string back;
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	CHECK(back == map);
+	CHECK(world_source_prefab::Noted("tr/mast.inc").has_value());
+	world_source_prefab::Forget();
+	// the texts it holds as text (eu07-package scan): the instance record of the directive passed over
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	std::vector<std::string> texts;
+	REQUIRE(world_source::HeldTexts(packed, texts).empty());
+	CHECK_FALSE(texts.empty());
+	CHECK(std::ranges::none_of(texts, [](std::string const &text) { return text.find("include") != std::string::npos; }));
+	// without the definitions made: version 7, the directive a record of its words
+	REQUIRE(world_source::StoreFile(stored, "map.ctr", map, counts, world_source::StoredRecords::made).empty());
+	CHECK(world_source_binary::FileHeaderVersion(std::filesystem::path{stored}, world_source_binary::file_type) == std::optional{world_source_binary::record_version});
+
+	// a template: its memory cell with the parameters in its place a record with slots, which the text keeps as (pN)
+	std::string const cell{"node -1 0 (p1)_sem_mem memcell (p2) (p3) (p4) SetVelocity 0.0 0.0 none endmemcell\n"};
+	auto const kept{folder.path("source/files/ss5.inc.eu07")};
+	REQUIRE(world_source::StoreFile(kept, "ss5.inc", cell, counts, world_source::StoredRecords::made).empty());
+	CHECK(world_source_binary::FileHeaderVersion(std::filesystem::path{kept}, world_source_binary::file_type) == std::optional{world_source_binary::prefab_record_version});
+	REQUIRE(world_source::ReadStoredFile(kept, back));
+	CHECK(back == "node -1 0 (p1)_sem_mem memcell (p2) (p3) (p4) SetVelocity 0 0 none endmemcell\n");
+	static_cast<void>(world_source_record::TakeCensus());
+	static_cast<void>(world_source_prefab::TakeCensus());
 }

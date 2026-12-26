@@ -155,8 +155,8 @@ private:
     glm::dvec2 m_cursorposition; // stored last cursor position, used for panning
     bool m_varyingpollrate { false }; // indicates rate of command repeats is affected by the cursor position
     glm::dvec2 m_varyingpollrateorigin; // helper, cursor position when the command was initiated
-    std::array<int, GLFW_MOUSE_BUTTON_LAST> m_buttons;
-    bool m_pickwaiting;
+    std::array<int, GLFW_MOUSE_BUTTON_LAST + 1> m_buttons {}; // GLFW_RELEASE until pressed
+    bool m_pickwaiting { false };
 };
 
 //---------------------------------------------------------------------------

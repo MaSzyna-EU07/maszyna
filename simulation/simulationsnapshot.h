@@ -43,7 +43,8 @@ namespace simulation::snapshot {
 // version and older ones. a newer one holds a state this reader would leave out without a word, so it's refused; forced, it's
 // used for what is known, as unknown entries and keys are skipped.
 // 2: what the events changed of the models, and what they showed or hid
-inline constexpr int format_version{2};
+// 3: the weather changed since the start, the lights and the radio of the cab, the couplers broken
+inline constexpr int format_version{3};
 
 // writes a number so that reading it back gives the very same value
 std::string number_text(double Value);

@@ -384,7 +384,7 @@ void renderMixTable(Entries &entries, std::vector<std::string> const &ids, std::
 std::uint64_t tracksPrint(track_points const &Points)
 {
 	std::uint64_t print{0};
-	for (auto const &bucket : Points.buckets | std::views::values)
+	for (auto const &bucket : Points.all() | std::views::values)
 	{
 		for (auto const &point : bucket)
 			print += std::hash<double>{}(point.x) * 31U + std::hash<double>{}(point.z);
@@ -1233,7 +1233,7 @@ std::set<probeCell> cellsNearTracks(double const Reach)
 	track_points tracks;
 	tracks.gather(1, 100.0);
 	std::set<probeCell> passed;
-	for (auto const &[key, points] : tracks.buckets)
+	for (auto const &[key, points] : tracks.all())
 		for (auto const &point : points)
 			passed.emplace(track_points::cell(point.x, probeStep), track_points::cell(point.z, probeStep));
 	auto const rings{static_cast<std::int64_t>(std::ceil(Reach / probeStep))};

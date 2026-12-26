@@ -83,6 +83,9 @@ struct Field {
 	Field const *members{nullptr};
 	std::size_t memberCount{0};
 	std::string_view help{};
+	// the layout of its type (Type::version) the field came in with: a record of an older layout doesn't hold it and is read without it
+	// (ReadValues()). a field added later is optional, so that such a record makes the statement it made before
+	std::uint32_t since{1};
 
 	std::span<Field const> Group() const { return {members, memberCount}; }
 };
@@ -187,6 +190,12 @@ constexpr Field Optional(Field made) {
 	made.optional = true;
 	return made;
 }
+// a field added in the layout of its type (Type::version) given (Field::since), optional
+constexpr Field Since(Field made, std::uint32_t const layout) {
+	made.since = layout;
+	made.optional = true;
+	return made;
+}
 constexpr Field Listed(Field made) {
 	made.list = true;
 	return made;
@@ -237,6 +246,9 @@ std::span<Type const *const> Types();
 Type const *FindType(std::uint32_t tag);
 // the form of the record, nullptr if its type or form isn't known
 Form const *FormOf(Record const &record);
+// the values of the fields of a record of the layout given from their bytes (what Write() puts after the lead): a field of a later layout
+// (Field::since) isn't in the bytes and is left absent. false if the bytes don't hold the fields, or hold more
+bool ReadValues(std::string_view bytes, std::span<Field const> fields, std::uint32_t layout, std::vector<Value> &values);
 
 // the game's own reading of a statement of a type: reads one statement from the parser as the loader does, from its first word on;
 // false if it doesn't end where the statement ends (a value missing, the end word taken for it). set by the game and by the tools which

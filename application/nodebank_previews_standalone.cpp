@@ -128,6 +128,66 @@ bool parse_arguments(int const Argc, char *Argv[], preview_settings &Settings)
 	return true;
 }
 
+// a pole, a mast or a beam of the catenary catalogue
+struct SupportModel
+{
+	std::string kind;
+	std::string model;
+	bool drop{false};
+	bool single{false};
+	double span{0.0};
+};
+
+// reads a line of the catalogue; false for one of another kind or without a model
+bool readSupport(std::string &Line, SupportModel &Support)
+{
+	if (auto const comment{Line.find("//")}; comment != std::string::npos)
+		Line.erase(comment);
+	std::istringstream words{Line};
+	std::string name;
+	std::string token;
+	words >> Support.kind >> name;
+	if (Support.kind != "pole" && Support.kind != "mast" && Support.kind != "beam")
+		return false;
+	while (words >> token)
+	{
+		if (token == "model")
+			words >> Support.model;
+		else if (token == "drop")
+			Support.drop = true;
+		else if (token == "single")
+			Support.single = true;
+		else if (token == "span")
+			words >> Support.span;
+	}
+	return false == Support.model.empty();
+}
+
+// the kind of a beam: the folder of its model, single elements apart
+std::string beamKind(SupportModel const &Beam)
+{
+	auto const slash{Beam.model.rfind('/')};
+	return (slash == std::string::npos ? std::string{} : Beam.model.substr(0, slash)) + (Beam.single ? "|single" : "");
+}
+
+// the beams go every 0.1 m: one image for each full metre of a kind (the folder of the model, single elements apart), the
+// beam nearest to that metre; the editor shows it for all beams around it (editormodecatenary.cpp, catenary_preview)
+void addBeams(std::vector<SupportModel> const &Beams, std::set<std::string, std::less<>> &Models, std::vector<std::string> &Entries)
+{
+	std::set<long> metres;
+	for (auto const &item : Beams)
+		metres.insert(std::lround(item.span));
+	for (auto const metre : metres)
+	{
+		auto const *best{&Beams.front()};
+		for (auto const &item : Beams)
+			if (std::abs(item.span - static_cast<double>(metre)) < std::abs(best->span - static_cast<double>(metre)))
+				best = &item;
+		if (Models.emplace(best->model + "|beam").second)
+			Entries.emplace_back("node -1 0 none model 0 0 0 0 " + best->model + ".t3d siec_trakcyjna/bramki_new1 endmodel");
+	}
+}
+
 // the models of the catenary catalogue (data/traction_supports.txt) as node definitions, for the thumbnails of the catenary editor:
 // "pole|mast|beam <name> model <path> ...". The masts, beams and drops (poles with "drop") of the gantries have no texture of their
 // own, they get the first gantry texture of the editor, which looks them up by the same skin (editormodecatenary.cpp)
@@ -136,70 +196,25 @@ std::vector<std::string> catenary_entries()
 	std::vector<std::string> entries;
 	std::ifstream file("data/traction_supports.txt", std::ios_base::in | std::ios_base::binary);
 	std::set<std::string, std::less<>> models;
-	// the beams go every 0.1 m: one image for each full metre of a kind (the folder of the model, single elements apart), the
-	// beam nearest to that metre; the editor shows it for all beams around it (editormodecatenary.cpp, catenary_preview)
-	struct beam
-	{
-		std::string model;
-		double span{0.0};
-	};
-	std::map<std::string, std::vector<beam>, std::less<>> beams;
+	std::map<std::string, std::vector<SupportModel>, std::less<>> beams;
 	std::string line;
 	while (std::getline(file, line))
 	{
-		if (auto const comment{line.find("//")}; comment != std::string::npos)
-			line.erase(comment);
-		std::istringstream words{line};
-		std::string kind;
-		std::string name;
-		std::string token;
-		std::string model;
-		words >> kind >> name;
-		if (kind != "pole" && kind != "mast" && kind != "beam")
+		SupportModel support;
+		if (false == readSupport(line, support))
 			continue;
-		auto drop{false};
-		auto single{false};
-		double span{0.0};
-		while (words >> token)
+		if (support.kind == "beam")
 		{
-			if (token == "model")
-				words >> model;
-			else if (token == "drop")
-				drop = true;
-			else if (token == "single")
-				single = true;
-			else if (token == "span")
-				words >> span;
-		}
-		if (model.empty())
-			continue;
-		if (kind == "beam")
-		{
-			auto const slash{model.rfind('/')};
-			beams[(slash == std::string::npos ? std::string{} : model.substr(0, slash)) + (single ? "|single" : "")].emplace_back(model, span);
+			beams[beamKind(support)].push_back(support);
 			continue;
 		}
-		auto const gantry{kind != "pole" || drop};
+		auto const gantry{support.kind != "pole" || support.drop};
 		auto const skin{gantry ? std::string{"siec_trakcyjna/bramki_new1"} : std::string{"none"}};
-		if (false == models.emplace(model + "|" + skin).second)
-			continue;
-		entries.emplace_back("node -1 0 none model 0 0 0 0 " + model + ".t3d " + skin + " endmodel");
+		if (models.emplace(support.model + "|" + skin).second)
+			entries.emplace_back("node -1 0 none model 0 0 0 0 " + support.model + ".t3d " + skin + " endmodel");
 	}
 	for (auto const &[kind, items] : beams)
-	{
-		std::set<long> metres;
-		for (auto const &item : items)
-			metres.insert(std::lround(item.span));
-		for (auto const metre : metres)
-		{
-			auto const *best{&items.front()};
-			for (auto const &item : items)
-				if (std::abs(item.span - static_cast<double>(metre)) < std::abs(best->span - static_cast<double>(metre)))
-					best = &item;
-			if (models.emplace(best->model + "|beam").second)
-				entries.emplace_back("node -1 0 none model 0 0 0 0 " + best->model + ".t3d siec_trakcyjna/bramki_new1 endmodel");
-		}
-	}
+		addBeams(items, models, entries);
 	return entries;
 }
 

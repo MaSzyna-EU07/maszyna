@@ -1673,14 +1673,21 @@ bool reaches(kind const Kind, area const &Area)
 
 namespace
 {
-bool compose(editor_http::client &Client, std::vector<source> const &Sources, area const &Area, int const Pixels, std::vector<std::uint8_t> &Rgba, fs::path const &Cache,
-             std::string &Error, editor_http::stop_check const &Stop);
+// a square picture to be filled: the area it shows, its side in pixels
+struct picture
+{
+	area const &where;
+	int pixels;
+	std::vector<std::uint8_t> &rgba;
+};
+
+bool compose(editor_http::client &Client, std::vector<source> const &Sources, picture const &Picture, fs::path const &Cache, std::string &Error, editor_http::stop_check const &Stop);
 }
 
 bool ortho(editor_http::client &Client, area const &Area, int const Pixels, std::vector<std::uint8_t> &Rgba, fs::path const &Cache, std::string &Error,
            editor_http::stop_check const &Stop)
 {
-	return compose(Client, sources_for(kind::ortho, Area), Area, Pixels, Rgba, Cache, Error, Stop);
+	return compose(Client, sources_for(kind::ortho, Area), {Area, Pixels, Rgba}, Cache, Error, Stop);
 }
 
 std::vector<layer_info> layers()
@@ -1710,7 +1717,7 @@ bool layer(editor_http::client &Client, std::string const &Name, area const &Are
 		Error = "no map layer " + Name;
 		return false;
 	}
-	return compose(Client, sources, Area, Pixels, Rgba, Cache / "maps", Error, Stop);
+	return compose(Client, sources, {Area, Pixels, Rgba}, Cache / "maps", Error, Stop);
 }
 
 namespace
@@ -1773,9 +1780,9 @@ void layOver(std::vector<std::uint8_t> &Rgba, std::vector<std::uint8_t> const &B
 	}
 }
 
-bool compose(editor_http::client &Client, std::vector<source> const &Sources, area const &Area, int const Pixels, std::vector<std::uint8_t> &Rgba, fs::path const &Cache,
-             std::string &Error, editor_http::stop_check const &Stop)
+bool compose(editor_http::client &Client, std::vector<source> const &Sources, picture const &Picture, fs::path const &Cache, std::string &Error, editor_http::stop_check const &Stop)
 {
+	auto const &[Area, Pixels, Rgba]{Picture};
 	auto const count{static_cast<std::size_t>(Pixels) * Pixels};
 	if (Rgba.size() != count * 4)
 		Rgba.assign(count * 4, 0);

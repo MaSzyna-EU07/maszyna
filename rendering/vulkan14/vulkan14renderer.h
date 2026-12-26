@@ -99,6 +99,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool Render() override;
 	std::pair<std::size_t, std::size_t> Prewarm_Shaders(double const Milliseconds) override;
 	void SwapBuffers() override;
+	std::unique_ptr<gfx::loading_canvas> Lend_Window() override; // vulkan14loading.cpp
 	float Framerate() override;
 	// geometry
 	gfx::geometrybank_handle Create_Bank() override;
