@@ -134,11 +134,11 @@ class instance_cull
 	// groups of the pass and the lod bounds they refer to, valid from the dispatch to end_pass()
 	std::vector<draw_group> const &draw_groups() const
 	{
-		return m_drawgroups;
+		return m_queue.drawgroups;
 	}
 	std::vector<float> const &lod_bounds() const
 	{
-		return m_lodlist;
+		return m_queue.lods;
 	}
 	// offset of command Index of a copy in the command buffer
 	std::intptr_t draw_command_offset(command_set const Set, std::size_t const Index) const
@@ -151,20 +151,20 @@ class instance_cull
 	// what draw_result() was given last
 	std::uint32_t prepass_draws() const
 	{
-		return m_prepassdraws;
+		return m_drawn.prepassdraws;
 	}
 	std::uint32_t prepass_calls() const
 	{
-		return m_prepasscalls;
+		return m_drawn.prepasscalls;
 	}
 	double cpu_time() const
 	{
-		return m_cputime;
+		return m_drawn.cputime;
 	}
 	// instances which passed in the last result which came back from the gpu, a few frames old
 	std::uint32_t last_count() const
 	{
-		return static_cast<std::uint32_t>(m_last.gputotal);
+		return static_cast<std::uint32_t>(m_checked.last.gputotal);
 	}
 	// counts per lod band of the instances Render_Instanced() drew for a model and its skins in this pass, or of the sleepers
 	// Render_Sleepers() drew. needs the dispatch before it
@@ -231,11 +231,11 @@ class instance_cull
 
 	// what the backends send of the pass being dispatched
 	pass_setup const &setup() const { return m_setup; }
-	std::vector<gl::instance_cull_job> const &jobs() const { return m_joblist; }
-	std::vector<gl::instance_cull_group> const &groups() const { return m_grouplist; }
-	std::uint32_t candidates() const { return m_candidates; }
-	std::uint32_t outputs() const { return m_outputs; }
-	std::uint32_t entries() const { return m_entries; }
+	std::vector<gl::instance_cull_job> const &jobs() const { return m_queue.jobs; }
+	std::vector<gl::instance_cull_group> const &groups() const { return m_queue.groups; }
+	std::uint32_t candidates() const { return m_queue.candidates; }
+	std::uint32_t outputs() const { return m_queue.outputs; }
+	std::uint32_t entries() const { return m_queue.entries; }
 	// the dispatch tests occlusion, in two phases or in one
 	bool occlusion() const { return m_occlusion; }
 	void set_phases(bool const Occlusion, bool const Twophase)
@@ -247,7 +247,7 @@ class instance_cull
 	std::uint32_t command_count() const { return m_commandcount; }
 	void set_command_count(std::uint32_t const Count) { m_commandcount = Count; }
 	// the counts of the cpu of a frame, waiting for those of the gpu
-	void keep_counts(unsigned int const Frame, std::vector<std::uint32_t> const &Counts, std::uint64_t const Total) { m_cpupasses.emplace_back(Frame, Counts, Total); }
+	void keep_counts(unsigned int const Frame, std::vector<std::uint32_t> const &Counts, std::uint64_t const Total) { m_checked.passes.emplace_back(Frame, Counts, Total); }
 
   private:
 	struct group_data
@@ -291,17 +291,21 @@ class instance_cull
 	bool m_inpass{false};
 	bool m_ran{false};
 	pass_setup m_setup;
-	std::vector<scene::basic_cell::instance_bucket const *> m_buckets; // of the jobs, in their order
-	std::vector<gl::instance_cull_job> m_joblist;
-	std::vector<gl::instance_cull_group> m_grouplist;
-	std::vector<draw_group> m_drawgroups;
-	std::vector<float> m_lodlist;
-	group_map m_groupmap;
-	group_map m_sleepergroupmap; // groups of the sleepers
-	std::uint32_t m_candidates{0};
-	// the matrices the culling can write at most: a candidate once, a tree crossfading its levels twice
-	std::uint32_t m_outputs{0};
-	std::uint32_t m_entries{0};
+	struct queued_jobs
+	{
+		std::vector<scene::basic_cell::instance_bucket const *> buckets; // of the jobs, in their order
+		std::vector<gl::instance_cull_job> jobs;
+		std::vector<gl::instance_cull_group> groups;
+		std::vector<draw_group> drawgroups;
+		std::vector<float> lods;
+		group_map groupmap;
+		group_map sleepergroupmap; // groups of the sleepers
+		std::uint32_t candidates{0};
+		// the matrices the culling can write at most: a candidate once, a tree crossfading its levels twice
+		std::uint32_t outputs{0};
+		std::uint32_t entries{0};
+	};
+	queued_jobs m_queue;
 	// tracks with sleepers and their sleepers queued in the pass, and in the last pass, for the panel
 	std::uint32_t m_sleepertracks{0};
 	std::uint32_t m_sleepers{0};
@@ -325,19 +329,27 @@ class instance_cull
 	pass_counts m_lastcounts;
 	bool m_dispatched{false};
 
-	std::vector<std::uint32_t> m_cpucounts; // of the current pass, by entry
-	std::deque<cpu_pass> m_cpupasses;
-	std::vector<std::uint32_t> m_readbackdata;
-	comparison m_last;
-	std::uint64_t m_comparedframes{0};
-	std::uint64_t m_mismatchedframes{0};
-	// draws of the last pass drawn from the gpu
-	std::uint32_t m_draws{0};
-	std::uint32_t m_prepassdraws{0};
-	std::uint32_t m_calls{0};
-	std::uint32_t m_prepasscalls{0};
+	struct checked_counts
+	{
+		std::vector<std::uint32_t> counts; // of the current pass, by entry
+		std::deque<cpu_pass> passes;
+		std::vector<std::uint32_t> readback;
+		comparison last;
+		std::uint64_t frames{0};
+		std::uint64_t mismatchedframes{0};
+	};
+	checked_counts m_checked;
+	struct drawn_counts
+	{
+		// draws of the last pass drawn from the gpu
+		std::uint32_t draws{0};
+		std::uint32_t prepassdraws{0};
+		std::uint32_t calls{0};
+		std::uint32_t prepasscalls{0};
+		double cputime{0.0};
+	};
+	drawn_counts m_drawn;
 	std::uint32_t m_commandcount{0};
-	double m_cputime{0.0};
 	bool m_occlusion{false}; // the last dispatch tested occlusion
 	bool m_twophase{false}; // in two phases
 };
