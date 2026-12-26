@@ -736,6 +736,7 @@ void AtpTool::update()
 
 void AtpTool::forget(scene::basic_node const *Node)
 {
+	std::erase_if(checked, [Node](auto const &Entry) { return Entry.first == Node; });
 	if (Node != nullptr && Node == selected)
 		select(nullptr);
 }
@@ -747,7 +748,6 @@ void AtpTool::select(TrackPoint *Point)
 	{
 		etcsVariant.clear();
 		pick.reset();
-		checkedAll = false;
 	}
 	selected = Point;
 	if (Point == nullptr)
