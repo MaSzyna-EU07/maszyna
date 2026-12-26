@@ -85,6 +85,10 @@ bool ui::scenerylist_panel::on_key(int key, int /*action*/)
 	if (key != GLFW_KEY_DELETE || false == Global.ctrlState || selected_trainset == nullptr)
 		return false;
 
+	// in a text field the keys delete a word of it
+	if (ImGui::GetIO().WantTextInput)
+		return false;
+
 	purge_selected_trainset();
 	return true;
 }
