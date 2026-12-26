@@ -220,6 +220,13 @@ existing data.
   train has left the switches between the signal and the next one, and to Sz of an entry signal up to the next signal. Where
   a W5 board stands past the switches, the reduced speed ended there before too. Notices: only sceneries with
   `node ... signal`; the other signals are read as before. `ai.signalscope no` in eu07.ini turns it off (default yes).
+- **The AI shuts off the current before a section run without power**, not once its pantograph is on it: a track with
+  `overhead 0` (between We8 and We9) or above 0 (between We2 and We3, the pantographs down). From 20 km/h up it winds the
+  controller back 5 s ahead of the section and lowers the pantographs 12 s ahead, and keeps so from the head of the train on
+  (Ie-1 § 17 ust. 20) until the last pantographs driven from there are past it, also with the engine at the back. Slower, it
+  shuts off as before. The vehicles with induction motors take no power there either, from 20 km/h up: a Traxx ran over such a
+  section on its cruise control. Notices: the sceneries with `overhead` tracks (Bałtyk, Drawinowo). `ai.powerlessahead no` in
+  eu07.ini has the AI go only by the track under its pantographs (default yes).
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
