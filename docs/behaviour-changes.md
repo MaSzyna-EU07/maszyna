@@ -967,7 +967,8 @@ existing data.
 - **The electrodynamic brake can hand over to the electropneumatic one by time before a stop** (feat/36wea-physics).
   With `EdFadeRate` in `Blending:` the ED brake of a unit with induction motors goes out at that rate once under the
   speed of its full force (`Vh1`), instead of with the speed (`Vh0` to `Vh1`), and the EP brake comes in at the same
-  rate, ahead of it by `EdFadeDelay`, the time its cylinders take to fill. Notices: nobody without the key.
+  rate, ahead of it by `EdFadeDelay`, the time its cylinders take to fill. The ED brake comes back once the unit is
+  2 km/h over that speed. Notices: nobody without the key.
   Needs: the keys in the .fiz of the vehicles.
 - **The holding brake of a unit can come in at a speed of its own, and wait for the motors to hold the grade**
   (feat/36wea-physics). `HoldingSpeed` in `Cntrl.` is the speed it comes in under, 0.5 km/h without it; it's off over

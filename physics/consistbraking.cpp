@@ -272,10 +272,13 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
 
 double physics::ConsistBrakeBlending::FadeElectrodynamic(Step &state, Vehicle &Lead, double const dt1)
 {
+    // how much faster than where it's handed over the unit has to be for the ED brake to come back, so that one held at that
+    // speed on a falling grade doesn't change its brakes all the time [km/h]
+    constexpr double comeback { 2.0 };
     auto &blending { Lead.brakes.blending };
     if( blending.edFadeRate <= 0.0
      || state.wantedED <= 0.0
-     || Lead.Vel > state.fadeSpeed ) {
+     || Lead.Vel > state.fadeSpeed + ( blending.edFadeTime < 0.0 ? 0.0 : comeback ) ) {
         // not before a stop, or not braking with the ED brake
         blending.edFadeTime = -1.0;
         return state.FrED;

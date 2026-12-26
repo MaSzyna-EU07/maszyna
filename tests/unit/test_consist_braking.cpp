@@ -251,8 +251,11 @@ TEST_CASE("consist braking: the ED brake stays handed over until the braking end
 	for (auto const *car : unit.cars) {
 		CHECK(car->brakes.blending.edFading);
 	}
-	CHECK(run_at(30.0, 5.0) == doctest::Approx(1.0));
+	CHECK(run_at(6.0, 2.0) == 0.0); // a little over the 5 km/h it was handed over at
+	CHECK(unit.cab().brakes.blending.edFading);
+	CHECK(run_at(7.5, 5.0) == doctest::Approx(1.0));
 	CHECK_FALSE(unit.cab().brakes.blending.edFading);
+	CHECK(run_at(6.0, 2.0) == doctest::Approx(1.0)); // and back, not under it yet
 }
 
 namespace {
