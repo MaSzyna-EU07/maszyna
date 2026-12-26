@@ -173,6 +173,25 @@ TEST_CASE("supply systems: the reserve of the current limit by the system") {
 	CHECK(locomotive->inductionMotor.lineCurrentLimiter.reserve == 60.0);
 }
 
+TEST_CASE("supply systems: the braking of a system in place of the one of Engine:") {
+	physics::SupplySystem const system{.number = 1, .nominalVoltage = 1500.0, .minVoltage = 1000.0, .maxVoltage = 1950.0, .brakingPower = 2000.0, .resistorPower = 1200.0, .recuperationOff = true, .recuperationMaxVoltage = 1800.0};
+	physics::SupplyValues whole;
+	whole.braking.maxPower = 3000.0;
+	auto const values{system.Apply(whole)};
+	CHECK(values.braking.maxPower == 2000.0);
+	CHECK(values.braking.resistorMaxPower == 1200.0);
+	CHECK(values.braking.recuperationOff);
+	CHECK(values.braking.recuperationMaxVoltage == 1800.0);
+}
+
+TEST_CASE("supply systems: the file read again under a system keeps nothing of it") {
+	vehicle locomotive{multisystem(), 0.0, "test", 1};
+	REQUIRE(test::start_up(test::driving(locomotive), wire(15000.0)));
+	REQUIRE(locomotive->inductionMotor.braking.resistorMaxPower == 0.0);
+	locomotive->LoadFIZ_Text("Engine: EngineType=ElectricInductionMotor"); // PhRes left out
+	CHECK(locomotive->inductionMotor.braking.resistorMaxPower < 0.0);
+}
+
 TEST_CASE("supply systems: one with its trip under its most voltage is left out") {
 	vehicle locomotive{dragon().set("SupplySystem1", "Volt", 3000).set("SupplySystem1", "MinV", 2000).set("SupplySystem1", "MaxVoltage", 3900).set("SupplySystem1", "TripVoltage", 3500), 0.0, "test", 1};
 	CHECK_FALSE(locomotive->SupplySystemsFitted().Fitted());

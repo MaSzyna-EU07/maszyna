@@ -147,6 +147,9 @@ class SupplySystems
 		return picked;
 	}
 
+	// what Power: and Engine: give, kept from the first system the vehicle was set to; nothing before it
+	std::optional<SupplyValues> const &Base() const { return base; }
+
 	// sets the vehicle to the system; present: what it has now, kept the first time as what Power: and Engine: give
 	SupplyValues Select(int const system, SupplyValues const &present)
 	{

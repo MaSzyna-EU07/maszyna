@@ -912,6 +912,11 @@ bool physics::Vehicle::LoadFIZ_Text(std::string const &Text)
 bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 {
 	fizTables() = {};
+	// read again, a key left out keeps its value: the one of Power: and Engine:, not the one of the system it runs on
+	if (supplySystems.Base())
+	{
+		setSupplyValues(*supplySystems.Base());
+	}
 	supplySystems = {};
 
 	ConversionError = 0;

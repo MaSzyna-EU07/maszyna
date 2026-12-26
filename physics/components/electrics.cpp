@@ -1078,7 +1078,7 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 }
 
 // the limit of the current from the line set to a value, 0 taking it off, in all the locomotives driven together, whose
-// screens show it (a multiple unit of BR 189 has one setting). false without anything to set
+// screens show it (a multiple unit of BR 189 has one setting). false where the setting of this vehicle stays as it was
 bool physics::Vehicle::SetLineCurrentLimit(double const Current, range_t const Notify)
 {
 	using enum Coupling;
@@ -1147,8 +1147,13 @@ void physics::Vehicle::selectSupplySystem()
 
 void physics::Vehicle::setSupplySystem(int const system)
 {
+	auto const &collector{EnginePowerSource.CollectorParameters};
+	setSupplyValues(supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking, inductionMotor.lineCurrentLimiter.reserve}));
+}
+
+void physics::Vehicle::setSupplyValues(physics::SupplyValues const &values)
+{
 	auto &collector{EnginePowerSource.CollectorParameters};
-	auto const values{supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking, inductionMotor.lineCurrentLimiter.reserve})};
 	collector.MinV = values.minVoltage;
 	collector.MaxV = values.maxVoltage;
 	EnginePowerSource.MaxVoltage = values.maxVoltage;
