@@ -9,10 +9,16 @@
 
 #include "network/network.h"
 
+#include <deque>
+#include <memory>
+#include <string>
+
 namespace network::tcp
 {
     const uint32_t NETWORK_MAGIC = 0x37305545;
 	const uint32_t MAX_MSG_SIZE = 100000;
+	// the most which waits to be sent to a peer: above it the peer is dropped, and may join again
+	const std::size_t MAX_OUTGOING_SIZE = 64 * 1024 * 1024;
 
 	// the reads and the writes on the way keep the connection alive (shared_from_this()): its handler, which holds it as well,
 	// is let go of once the reading stops, so a connection dropped is closed and freed
@@ -37,9 +43,15 @@ namespace network::tcp
 	private:
 		std::string m_header_buffer;
 		std::string m_body_buffer;
+		std::deque<std::shared_ptr<std::string>> m_outgoing; // the first one is being written
+		std::size_t m_outgoing_size{0};
 
-		void write_message(const message &msg, std::ostream &stream) const;
+		// returns: false for a message too big to be sent, of which nothing is written
+		bool write_message(const message &msg, std::ostream &stream) const;
+		// the data go out one after another
 		void send_data(std::shared_ptr<std::string> buffer);
+		void write_next();
+		void handle_written(const asio::error_code &err);
 		void read_header();
 		void handle_header(const asio::error_code &err, size_t bytes_transferred);
 		void handle_data(const asio::error_code &err, size_t bytes_transferred);
