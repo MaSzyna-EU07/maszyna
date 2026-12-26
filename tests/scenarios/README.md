@@ -747,6 +747,9 @@ an ET21 and its AI driver on it. The pantographs go up and find no wire, so the 
 start: the driver has to say so in the log, once, naming the locomotive and where it stands, and
 not mistake it for a wire without voltage. It ends on the standstill.
 
+`td_track_name_section`: a track whose name has its isolated section after an `@` keeps the name before it, on which the trainset of
+the case is put.
+
 `eu07_td_catenary_entries` (fragment `td_catenary_entries.scn`) is its opposite under the wires of the catenary: 1 km of
 track of its own, 400 m off the line of td.scn, under a chain of 21 suspensions given by their points (`node ... suspension`
 and `node ... chain` entries, not `traction` nodes), with no power source of the chain's name, so that the chain is at its

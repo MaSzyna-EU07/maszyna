@@ -1,0 +1,14 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a track beside the line with its isolated section
+// given in its name, after an @. the track goes by the name before the @, which the trainset names
+node -1 0 autotest_start@autotest_iso track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+1300.4 0.2 736.111  0.0  //point 1
+0.0 0.0 0.0  //control vector 1
+0.0 0.0 0.0  //control vector 2
+1300.4 0.2 836.111  0.0  //point 2
+0
+endtrack
+
+trainset none autotest_start 40.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset
