@@ -619,9 +619,10 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 		SetLineCurrentLimit(CValue1, range_t::local);
 		if (CValue2 == 0.0)
 		{
-			// from a scenery, which has no direction to give: to both ends
-			SendCtrlToNext(Command, CValue1, 1.0, Couplertype);
-			OK = SendCtrlToNext(Command, CValue1, -1.0, Couplertype);
+			// from a scenery, which has no direction to give: to both ends, through the control cables alone. the couplings of
+			// the command aren't set then, and none of them would let it through any coupler
+			SendCtrlToNext(Command, CValue1, 1.0, Coupling::control);
+			OK = SendCtrlToNext(Command, CValue1, -1.0, Coupling::control);
 		}
 		else
 		{

@@ -122,6 +122,37 @@ TEST_CASE("line current limit: the command of a scenery reaches the locomotives 
 	CHECK(last.inductionMotor.lineCurrentLimiter.setting == 800.0);
 }
 
+TEST_CASE("line current limit: the command of a scenery stays within the locomotives in multiple") {
+	consist train;
+	auto &leading{train.add(limited(), 1).physics()};
+	auto &pushing{train.add(limited(), 0, Coupling::coupler | Coupling::brakeHose).physics()}; // no control cables
+	train.run(1.0, wire);
+	for (auto const current : {600.0, 800.0}) {
+		leading.PutCommand("LineCurrentLimit", current, 0.0, leading.Loc());
+		train.run(1.0, wire);
+		CHECK(leading.inductionMotor.lineCurrentLimiter.setting == current);
+		CHECK(pushing.inductionMotor.lineCurrentLimiter.setting == 0.0);
+	}
+}
+
+TEST_CASE("line current limit: a setting doesn't touch the electrodynamic brake") {
+	auto const braked{[](double const Current) {
+		vehicle locomotive{limited(), 0.0, "test", 1};
+		prepare(locomotive);
+		auto &cab{locomotive.physics()};
+		cab.SetLineCurrentLimit(Current);
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+		for (auto step = 0; step < 1500; ++step) {
+			cab.SetSpeedForTest(80.0);
+			locomotive.step(wire);
+		}
+		return -cab.Ft();
+	}};
+	auto const free{braked(0.0)};
+	REQUIRE(free > 100000.0);
+	CHECK(braked(400.0) == doctest::Approx(free).epsilon(0.001));
+}
+
 TEST_CASE("line current limit: a snapshot keeps the setting") {
 	vehicle first{limited(), 0.0, "test", 1};
 	first->SetLineCurrentLimit(700.0);
