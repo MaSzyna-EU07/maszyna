@@ -42,6 +42,11 @@ public:
             return std::popcount( static_cast<unsigned int>( Lights & (
                 light::headlight_left | light::headlight_upper | light::headlight_right
                 | light::highbeamlight_left | light::highbeamlight_upper | light::highbeamlight_right ) ) ); }
+    // the way the light set at the End of a vehicle shines, Front being the way the vehicle faces: the rear one straight back, down
+    // the gradient the vehicle climbs
+    static glm::vec3
+        Facing( VehicleEnd const End, glm::dvec3 const &Front ) {
+            return glm::vec3{ End == VehicleEnd::front ? Front : -Front }; }
     // adds records for lights of specified owner to the collection
     void
         insert( TDynamicObject const *Owner );
