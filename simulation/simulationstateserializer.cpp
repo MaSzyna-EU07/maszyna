@@ -25,7 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
 #include "scene/farterrain.h"
-#include "scene/scenemodelentries.h"
 #include "scene/placedblocks.h"
 #include "rendering/particles.h"
 #include "world/Event.h"
@@ -618,6 +617,60 @@ groups_text( std::vector<std::vector<std::uint64_t>> const &Groups ) {
     return std::format( "{} groups, the largest of {} regions", Groups.size(), largest );
 }
 
+// the region of the statement of the event, 0 for none
+std::uint64_t
+event_region( deserializer_state const &Loading, basic_event const *Event ) {
+
+    if( Event == nullptr ) {
+        return 0;
+    }
+    auto const &statements { Loading.statements.statements };
+    auto const lookup { Loading.eventstatements.find( Event->name() ) };
+    return ( lookup == Loading.eventstatements.end() || lookup->second >= statements.size() ? 0 : statements[ lookup->second ].region );
+}
+
+// binds the region of the track to those of its events and of its friction cell, and of the events and the memory cells of its isolated
+// sections
+void
+bind_track_references( deserializer_state &Loading, TTrack const &Track ) {
+
+    auto const region { node_region( Loading, &Track ) };
+    for( auto const *sequence : { &Track.m_events0, &Track.m_events1, &Track.m_events2, &Track.m_events0all, &Track.m_events1all, &Track.m_events2all } ) {
+        for( auto const &[ eventname, event ] : *sequence ) {
+            bind_noted( Loading, region, event_region( Loading, event ), "the events of a track", Track.name() );
+        }
+    }
+    bind_noted( Loading, region, node_region( Loading, Track.m_friction.second ), "the friction cell of a track", Track.name() );
+    for( auto const *isolated : Track.Isolated ) {
+        for( auto const *event : { isolated->evBusy, isolated->evFree, isolated->evInc, isolated->evDec } ) {
+            bind_noted( Loading, region, event_region( Loading, event ), "an isolated section", isolated->asName );
+        }
+        if( isolated->pMemCell != nullptr && isolated->pMemCell->is_exportable ) {
+            bind_noted( Loading, region, node_region( Loading, isolated->pMemCell ), "an isolated section", isolated->asName );
+        }
+    }
+}
+
+// places the isolated ... endisolated statements in the region of their tracks. returns: the number of them
+std::size_t
+place_isolated( deserializer_state &Loading ) {
+
+    auto &table { Loading.statements };
+    std::size_t placed { 0 };
+    for( auto const &[ index, regions ] : Loading.isolatedstatements ) {
+        if( index >= table.statements.size() || table.statements[ index ].region != 0 ) {
+            continue;
+        }
+        auto const first { std::ranges::min( regions ) };
+        for( auto const region : regions ) {
+            bind_noted( Loading, first, region, "an isolated statement", "" );
+        }
+        table.statements[ index ].region = first;
+        ++placed;
+    }
+    return placed;
+}
+
 // binds the region of each node to the regions of what it refers to by name and binds when it is initialized: the events and the
 // friction cell of the tracks, the events and the memory cells of their isolated sections, the events and the cells of the event
 // launchers, the tracks and the events of the memory cells. a load by regions then makes them together. the isolated ... endisolated
@@ -626,62 +679,24 @@ groups_text( std::vector<std::vector<std::uint64_t>> const &Groups ) {
 std::size_t
 bind_references( deserializer_state &Loading ) {
 
-    auto &table { Loading.statements };
-    auto const region_at = [ &Loading ]( scene::basic_node const *Node ) {
-        return node_region( Loading, Node ); };
-    auto const region_of_event = [ &Loading, &table ]( basic_event const *Event ) -> std::uint64_t {
-        if( Event == nullptr ) {
-            return 0;
-        }
-        auto const lookup { Loading.eventstatements.find( Event->name() ) };
-        return ( lookup == Loading.eventstatements.end() || lookup->second >= table.statements.size() ? 0 : table.statements[ lookup->second ].region ); };
-    auto const bind = [ &Loading ]( std::uint64_t const First, std::uint64_t const Other, std::string_view const Reason, std::string_view const Name ) {
-        bind_noted( Loading, First, Other, Reason, Name ); };
-
     for( auto const *track : simulation::Paths.sequence() ) {
-        auto const region { region_at( track ) };
-        for( auto const *sequence : { &track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all } ) {
-            for( auto const &[ eventname, event ] : *sequence ) {
-                bind( region, region_of_event( event ), "the events of a track", track->name() );
-            }
-        }
-        bind( region, region_at( track->m_friction.second ), "the friction cell of a track", track->name() );
-        for( auto const *isolated : track->Isolated ) {
-            for( auto const *event : { isolated->evBusy, isolated->evFree, isolated->evInc, isolated->evDec } ) {
-                bind( region, region_of_event( event ), "an isolated section", isolated->asName );
-            }
-            if( isolated->pMemCell != nullptr && isolated->pMemCell->is_exportable ) {
-                bind( region, region_at( isolated->pMemCell ), "an isolated section", isolated->asName );
-            }
-        }
+        bind_track_references( Loading, *track );
     }
     for( auto const *launcher : simulation::Events.launchers() ) {
         if( launches_package_wide( *launcher ) ) {
             continue;
         }
-        auto const region { region_at( launcher ) };
-        bind( region, region_of_event( launcher->Event1 ), "an event launcher", launcher->name() );
-        bind( region, region_of_event( launcher->Event2 ), "an event launcher", launcher->name() );
-        bind( region, region_at( launcher->MemCell ), "an event launcher", launcher->name() );
+        auto const region { node_region( Loading, launcher ) };
+        bind_noted( Loading, region, event_region( Loading, launcher->Event1 ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, event_region( Loading, launcher->Event2 ), "an event launcher", launcher->name() );
+        bind_noted( Loading, region, node_region( Loading, launcher->MemCell ), "an event launcher", launcher->name() );
     }
     for( auto const *cell : simulation::Memory.sequence() ) {
-        auto const region { region_at( cell ) };
-        bind( region, region_at( cell->Track ), "a memory cell", cell->name() );
-        bind( region, region_of_event( cell->sent_event() ), "a memory cell", cell->name() );
+        auto const region { node_region( Loading, cell ) };
+        bind_noted( Loading, region, node_region( Loading, cell->Track ), "a memory cell", cell->name() );
+        bind_noted( Loading, region, event_region( Loading, cell->sent_event() ), "a memory cell", cell->name() );
     }
-    std::size_t placed { 0 };
-    for( auto const &[ index, regions ] : Loading.isolatedstatements ) {
-        if( index >= table.statements.size() || table.statements[ index ].region != 0 ) {
-            continue;
-        }
-        auto const first { std::ranges::min( regions ) };
-        for( auto const region : regions ) {
-            bind( first, region, "an isolated statement", "" );
-        }
-        table.statements[ index ].region = first;
-        ++placed;
-    }
-    return placed;
+    return place_isolated( Loading );
 }
 
 // the folder of the cache file, which holds the folder of the shared segments
@@ -1560,6 +1575,53 @@ writeStoredScenario( deserializer_state const &Loading, std::vector<world_source
     WriteLog( std::format( R"(World source: the scenario stored: "{}", the runs of {} packages by their names, {})", stored, runs.size(), counts.written > 0 ? "written" : "as it was" ) );
 }
 
+// writes a package of the maps of the scenario, or takes over the one written before; the folder written and the failures go to the state
+void
+write_package( deserializer_state &Loading, world_source::package &Package, world_logic_cache::load_settings const &Settings ) {
+
+    if( true == Package.taken ) {
+        auto const folder { world_source::PackageFolder( Global.asCurrentSceneryPath, Package ) };
+        WriteLog( std::format( R"(World source: "{}" taken over from the package written before, as it was, {} files)", folder, Package.files.size() ) );
+        Loading.cachefiles.emplace_back( folder );
+        return;
+    }
+    for( auto const &catenary : Package.catenaries ) {
+        if( auto const name { Global.asCurrentSceneryPath + catenary }; std::ranges::find( Package.files, name ) == Package.files.end() ) {
+            Package.files.push_back( name );
+        }
+    }
+    Package.stamps = world_logic_cache::stamp_files( Package.files );
+    Package.source = world_logic_cache::source_hash( Package.files, Package.stamps, Settings );
+    auto const folder { world_source::PackageFolder( Global.asCurrentSceneryPath, Package ) };
+    if( true == folder.empty() ) {
+        WriteLog( "World source: no package for the includes of " + Package.file + ", which is outside the folder of the sceneries" );
+        return;
+    }
+    if( world_source::package existing; true == Global.world_binary_standalone && true == world_source::read_header( FileOnDiskToWrite( folder ), existing ) && true == world_source::Standalone( existing ) ) {
+        // the package is the source of its map (stage E3), and a load without the files of the map can't make it anew
+        WriteLog( std::format( R"(World source: "{}" is the source of its map, whose files aren't there; it isn't made anew)", folder ) );
+        return;
+    }
+    // in the binary form where the package is to stand for its map with the files of the map gone (stage E3), in the text one otherwise
+    Package.binary = Global.world_binary_standalone;
+    world_source::write_counts written;
+    if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), Package, &written ) }; false == failure.empty() ) {
+        ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
+        Loading.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", folder, failure ) );
+        return;
+    }
+    // the key of its run, which the next compile of the editor takes it over by, apart from the package
+    if( Package.key != 0 && false == world_source::WriteKey( FileOnDiskToWrite( world_source::KeyFile( Global.asCurrentSceneryPath, folder ) ), Package ) ) {
+        WriteLog( std::format( R"(World source: the key of "{}" couldn't be kept; the editor's next compile makes it anew)", folder ) );
+    }
+    std::set<std::uint64_t> tiles;
+    for( auto const &run : Package.runs ) {
+        if( true == run.surroundings ) { tiles.insert( run.region ); }
+    }
+    WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles; its files: {} written, {} as they were, {} removed)", folder, Package.runs.size(), Package.files.size(), tiles.size(), written.written, written.kept, written.removed ) );
+    Loading.cachefiles.emplace_back( folder );
+}
+
 // writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state. Includes:
 // where the outermost parser opened its includes on the tape; Engine: the hash of the build, which the packages written before have to
 // be made by to be taken over
@@ -1603,47 +1665,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         WriteLog( std::format( "World source: {} runs of includes of the scenario got no package: {}", count, reason ) );
     }
     for( auto &package : result.packages ) {
-        if( true == package.taken ) {
-            auto const folder { world_source::PackageFolder( Global.asCurrentSceneryPath, package ) };
-            WriteLog( std::format( R"(World source: "{}" taken over from the package written before, as it was, {} files)", folder, package.files.size() ) );
-            Loading.cachefiles.emplace_back( folder );
-            continue;
-        }
-        for( auto const &catenary : package.catenaries ) {
-            if( auto const name { Global.asCurrentSceneryPath + catenary }; std::ranges::find( package.files, name ) == package.files.end() ) {
-                package.files.push_back( name );
-            }
-        }
-        package.stamps = world_logic_cache::stamp_files( package.files );
-        package.source = world_logic_cache::source_hash( package.files, package.stamps, settings );
-        auto const folder { world_source::PackageFolder( Global.asCurrentSceneryPath, package ) };
-        if( true == folder.empty() ) {
-            WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
-            continue;
-        }
-        if( world_source::package existing; true == Global.world_binary_standalone && true == world_source::read_header( FileOnDiskToWrite( folder ), existing ) && true == world_source::Standalone( existing ) ) {
-            // the package is the source of its map (stage E3), and a load without the files of the map can't make it anew
-            WriteLog( std::format( R"(World source: "{}" is the source of its map, whose files aren't there; it isn't made anew)", folder ) );
-            continue;
-        }
-        // in the binary form where the package is to stand for its map with the files of the map gone (stage E3), in the text one otherwise
-        package.binary = Global.world_binary_standalone;
-        world_source::write_counts written;
-        if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package, &written ) }; false == failure.empty() ) {
-            ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
-            Loading.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", folder, failure ) );
-            continue;
-        }
-        // the key of its run, which the next compile of the editor takes it over by, apart from the package
-        if( package.key != 0 && false == world_source::WriteKey( FileOnDiskToWrite( world_source::KeyFile( Global.asCurrentSceneryPath, folder ) ), package ) ) {
-            WriteLog( std::format( R"(World source: the key of "{}" couldn't be kept; the editor's next compile makes it anew)", folder ) );
-        }
-        std::set<std::uint64_t> tiles;
-        for( auto const &run : package.runs ) {
-            if( true == run.surroundings ) { tiles.insert( run.region ); }
-        }
-        WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles; its files: {} written, {} as they were, {} removed)", folder, package.runs.size(), package.files.size(), tiles.size(), written.written, written.kept, written.removed ) );
-        Loading.cachefiles.emplace_back( folder );
+        write_package( Loading, package, settings );
     }
     std::vector<std::string> stored;
     std::optional<std::vector<std::string>> listed;
@@ -1759,6 +1781,31 @@ start_order( world_logic_cache::statement_table const &Table ) {
     return world_logic_cache::start_statements( Table );
 }
 
+// the statements replayed are those of the start regions (world.regions): the events of the others wait for their regions
+void
+order_by_regions( deserializer_state &Loading, world_logic_cache::statement_table const &Table ) {
+
+    Loading.partial = true;
+    std::set<std::uint64_t> regions;
+    std::set<std::uint64_t> loaded;
+    for( auto const &item : Table.statements ) {
+        if( item.region == 0 ) { continue; }
+        regions.insert( item.region );
+        if( std::ranges::binary_search( Table.start_regions, item.region ) ) { loaded.insert( item.region ); }
+    }
+    WriteLog( std::format(
+        "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
+        Loading.order.size(), Table.statements.size(), loaded.size(), regions.size() ) );
+    // the events of the regions left out which events of the whole package set off wait for their regions
+    event_manager::deferred_events deferred;
+    for( auto const &[ name, region ] : Table.deferred_events ) {
+        if( false == std::ranges::binary_search( Table.start_regions, region ) ) {
+            deferred.try_emplace( name, region );
+        }
+    }
+    simulation::Events.defer( std::move( deferred ) );
+}
+
 // the order the statements of the tape are replayed in: that of EU07_WORLD_REPLAY_ORDER, of the start regions (world.regions), or
 // of the tape
 void
@@ -1768,26 +1815,11 @@ order_replay( deserializer_state &Loading, world_logic_cache::statement_table co
     if( false == Loading.order.empty() ) {
         WriteLog( std::format( "Logic cache: {} statements replayed in the order of EU07_WORLD_REPLAY_ORDER={}", Loading.order.size(), std::getenv( "EU07_WORLD_REPLAY_ORDER" ) ) );
     }
-    else if( Loading.order = start_order( Table ); false == Loading.order.empty() ) {
-        Loading.partial = true;
-        std::set<std::uint64_t> regions;
-        std::set<std::uint64_t> loaded;
-        for( auto const &item : Table.statements ) {
-            if( item.region == 0 ) { continue; }
-            regions.insert( item.region );
-            if( std::ranges::binary_search( Table.start_regions, item.region ) ) { loaded.insert( item.region ); }
+    else {
+        Loading.order = start_order( Table );
+        if( false == Loading.order.empty() ) {
+            order_by_regions( Loading, Table );
         }
-        WriteLog( std::format(
-            "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
-            Loading.order.size(), Table.statements.size(), loaded.size(), regions.size() ) );
-        // the events of the regions left out which events of the whole package set off wait for their regions
-        event_manager::deferred_events deferred;
-        for( auto const &[ name, region ] : Table.deferred_events ) {
-            if( false == std::ranges::binary_search( Table.start_regions, region ) ) {
-                deferred.try_emplace( name, region );
-            }
-        }
-        simulation::Events.defer( std::move( deferred ) );
     }
     if( true == Loading.order.empty() ) {
         // the statements in the order of the tape
@@ -1842,6 +1874,71 @@ state_serializer::logic_cache_settings( bool const Binaryterrain, bool const Ter
     return settings;
 }
 
+namespace {
+
+// the state of a load with world.source. Standalone: a package whose map files aren't there is read in place of them
+std::shared_ptr<deserializer_state>
+packages_state( std::string const &Scenariofile, bool const Standalone ) {
+
+    // the scenario from its file and its maps from their packages, where they're current; no logic cache then
+    auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
+    state->scratchpad.worldSource = true;
+    // with the transformations the loader has at the include (the rotation, the origin and the scale of the blocks of the scenario
+    // open there), which the package has to have been made with (the state holds the parser)
+    // with world.load.records the packages of the binary form are made from their records (make_packages()) rather than their text
+    auto const records { [ packages = &state->recordpackages ]( std::string const &Folder ) {
+        if( false == world_load::Enabled() || false == world_load::PackageLoad::Takes( Folder ) ) {
+            return false;
+        }
+        // its region files read here, on threads: one which can't be read leaves the package to the text way, which says why
+        auto package { std::make_unique<world_load::PackageLoad>( Folder ) };
+        if( false == package->Failure().empty() ) {
+            WriteLog( std::format( R"(World load: the package "{}" is read from its text, its records can't be: {})", Folder, package->Failure() ) );
+            return false;
+        }
+        packages->push_back( std::move( package ) );
+        return true; } };
+    state->input.substituteIncludes( [ settings = world_source::MapSettings(), location = &state->scratchpad.location, Standalone, records ]( std::string const &File, std::string_view const Text ) {
+        return world_source::substitute( Global.asCurrentSceneryPath, File, Text, transformations_of( *location ), settings, Standalone, records ); } );
+    return state;
+}
+
+// the logic cache looked for: of which scenario file, in which file, and how the load goes with the shapes and the binary terrain file
+struct sought_cache {
+    std::string const &scenariofile;
+    std::string const &file;
+    bool terrainblocks { false };
+    bool classicterrain { false };
+};
+
+// reads the logic cache made with the settings, which change to those of the cache read where world.terrain gave way to an included SBT
+// file, and with world.terrain the cache of the shapes made with it. returns: why it can't be used, empty when it's current
+std::string
+read_logic_cache( sought_cache const &Cache, world_logic_cache::load_settings &Settings, std::vector<world_logic_cache::segment> &Segments, world_logic_cache::statement_table &Table, std::shared_ptr<scene::shape_blocks::Reader> &Shapes ) {
+
+    auto reason { world_logic_cache::read_split( Cache.file, cache_folder( Cache.file ), state_serializer::logic_cache_engine(), Settings, Segments, Table, Global.world_binary_standalone ) };
+    if( ( false == reason.empty() ) && ( true == Cache.terrainblocks ) ) {
+        // recorded where world.terrain gave way to an included SBT file (include_binary_terrain()): no cache of the shapes goes with it,
+        // and the load went on as without the key, with the default binary terrain file where there is one
+        auto sbtsettings { Settings };
+        sbtsettings.includedSbt = true;
+        sbtsettings.binary_terrain = Cache.classicterrain;
+        if( world_logic_cache::read_split( Cache.file, cache_folder( Cache.file ), state_serializer::logic_cache_engine(), sbtsettings, Segments, Table, Global.world_binary_standalone ).empty() ) {
+            Settings = std::move( sbtsettings );
+            reason.clear();
+        }
+    }
+    else if( ( true == reason.empty() ) && ( true == Cache.terrainblocks ) ) {
+        // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
+        if( auto const shapesreason { openShapeCache( Cache.scenariofile, false == Settings.trainset_overrides.empty(), shapeCacheEngine( state_serializer::logic_cache_engine() ), logicSource( Cache.file ), Shapes ) }; false == shapesreason.empty() ) {
+            reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
+        }
+    }
+    return reason;
+}
+
+} // namespace
+
 // the state of a scenery load: from the files, or with world.binary from the tape of the logic cache while it's current, recording
 // the tape anew when it isn't. not in the editor, which keeps track of the files of the nodes, nor for a Rainsted override
 std::shared_ptr<deserializer_state>
@@ -1861,27 +1958,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     // and so a profile of the rails whose text isn't there
     rail_profile::ReadStored( storedFilesRead( Worldsource, Scenariofile ), Global.asCurrentSceneryPath );
     if( true == Worldsource ) {
-        // the scenario from its file and its maps from their packages, where they're current; no logic cache then
-        auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
-        state->scratchpad.worldSource = true;
-        // with the transformations the loader has at the include (the rotation, the origin and the scale of the blocks of the scenario
-        // open there), which the package has to have been made with (the state holds the parser)
-        // with world.load.records the packages of the binary form are made from their records (make_packages()) rather than their text
-        auto const records { [ packages = &state->recordpackages ]( std::string const &Folder ) {
-            if( false == world_load::Enabled() || false == world_load::PackageLoad::Takes( Folder ) ) {
-                return false;
-            }
-            // its region files read here, on threads: one which can't be read leaves the package to the text way, which says why
-            auto package { std::make_unique<world_load::PackageLoad>( Folder ) };
-            if( false == package->Failure().empty() ) {
-                WriteLog( std::format( R"(World load: the package "{}" is read from its text, its records can't be: {})", Folder, package->Failure() ) );
-                return false;
-            }
-            packages->push_back( std::move( package ) );
-            return true; } };
-        state->input.substituteIncludes( [ settings = world_source::MapSettings(), location = &state->scratchpad.location, standalone, records ]( std::string const &File, std::string_view const Text ) {
-            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, transformations_of( *location ), settings, standalone, records ); } );
-        return state;
+        return packages_state( Scenariofile, standalone );
     }
     if( auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" }; false == cached ) {
         return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
@@ -1899,24 +1976,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         WriteLog( "Logic cache built: the scenery is read from its files and recorded (--build-caches)" );
     }
     else {
-        reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table, Global.world_binary_standalone );
-        if( ( false == reason.empty() ) && ( true == Terrainblocks ) ) {
-            // recorded where world.terrain gave way to an included SBT file (include_binary_terrain()): no cache of the shapes goes with it,
-            // and the load went on as without the key, with the default binary terrain file where there is one
-            auto sbtsettings { settings };
-            sbtsettings.includedSbt = true;
-            sbtsettings.binary_terrain = Classicterrain;
-            if( world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), sbtsettings, segments, table, Global.world_binary_standalone ).empty() ) {
-                settings = std::move( sbtsettings );
-                reason.clear();
-            }
-        }
-        else if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
-            // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
-            if( auto const shapesreason { openShapeCache( Scenariofile, false == settings.trainset_overrides.empty(), shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
-                reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
-            }
-        }
+        reason = read_logic_cache( { Scenariofile, cachefile, Terrainblocks, Classicterrain }, settings, segments, table, shapes );
     }
     if( false == Global.test.build_caches && true == reason.empty() ) {
         WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({}); read and checked in {:.2f} s", cachefile, segments_text( segments ),
@@ -2009,6 +2069,62 @@ remove_segment_files( std::vector<world_logic_cache::segment> const &Segments ) 
 
 } // namespace
 
+namespace {
+
+// where the shapes of the scenery about to be read go: into the sections, the cache of the shapes (world.terrain) or nowhere.
+// Classicterrain: the scenery has a default binary terrain file it could be read with
+void
+prepare_shapes( deserializer_state &Loading, bool const Onplanet, bool const Classicterrain ) {
+
+    auto const terrainblocks { Loading.scratchpad.binary.terrainBlocks };
+    if( terrainblocks && Onplanet ) {
+        // the shapes for the cache stay in the axes of the scenery, as on the plane, so the cache holds the same blocks either way
+        Region->KeepShapesFlat();
+    }
+    if( SourcePassLeavesShapesOut( Global, Onplanet ) ) {
+        WriteLog( "World source: the shapes aren't kept, as nothing this pass writes on the planet holds them (--world-source-only)" );
+        Region->LeaveShapesOut();
+    }
+    // what the load without world.terrain would have, for an included SBT file world.terrain gives way to
+    Loading.scratchpad.binary.terrainClassic = Classicterrain && ( false == Global.test.skip_assets() );
+	Loading.scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
+	if( terrainblocks && Loading.recording ) {
+		// the shapes are read from the text for the cache of the shapes: the census of the prefabs counts them on the way, and with
+		// world.terrain.prefabs the shapes of template instances are noted for the prefabs of that cache
+		Loading.census.emplace();
+		Loading.scratchpad.binary.prefabs = Global.world_terrain_prefabs;
+	}
+	if( terrainblocks && Loading.recording && Global.world_streaming ) {
+		// world.streaming: the shapes to go into the cache of the shapes wait in the spill rather than in their sections, until
+		// attachShapeCache() writes that cache. the height layer is made of the terrain shapes the blocks of that cache are made with
+		auto const chosentrainsets { false == Loading.cachesettings.trainset_overrides.empty() };
+		std::string heightsfile;
+		if( true == Loading.scratchpad.binary.terrain_heights ) {
+			heightsfile = FileOnDiskToWrite( scene::height_layer::FileName( Global.asCurrentSceneryPath, Loading.scenariofile, chosentrainsets ) );
+		}
+		Region->SpillShapes( FileOnDiskToWrite( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Loading.scenariofile, chosentrainsets ) ), heightsfile );
+	}
+}
+
+// starts reading what the load of the scenario needs ahead of it
+void
+read_ahead( std::string const &Scenariofile ) {
+
+    // the files the last load of the scenario opened, opened ahead of this one; noted from here on, so that the list has the scenario file
+    // and what the threads of the text models read too
+    if( true == Global.file_open_ahead ) {
+        if( auto const list { files_opened_ahead::ListFile( Scenariofile ) }; false == list.empty() ) {
+            files_opened_ahead::Begin( list );
+        }
+    }
+    // the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
+    if( Global.modelsAsyncLoad ) {
+        text_models_ahead::Start( Scenariofile );
+    }
+}
+
+} // namespace
+
 std::shared_ptr<deserializer_state>
 state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
@@ -2034,6 +2150,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     Region = new scene::basic_region();
     // the instances made from the tiles of the old scenery were in the old region, which is gone
     clear_chunks();
+    Application.KeepLoadingScreen();
 
     simulation::State.init_scripting_interface();
     // the weather section of the previous scenery doesn't carry over
@@ -2056,6 +2173,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // world.source, which reads none), nor on a planet its sections can't go onto whole, nor in a test run without the assets, which has
     // no shapes. the binary terrain files are neither read nor written then
     auto const worldsource { world_source_load( Scenariofile ) };
+    Application.KeepLoadingScreen();
     if( true == world_source_write_asked() && false == Global.editor_session && true == stored_scenario_only( Scenariofile ) ) {
         // the load reads the packages it would write: they're written from the text
         WriteLog( std::format( "World source: \"{}\" is stored only, its scenario file isn't there, so its packages aren't written anew: "
@@ -2088,18 +2206,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
         openMapStore( Scenariofile );
     }
-	// the files the last load of the scenario opened, opened ahead of this one; noted from here on, so that the list has the scenario file
-	// and what the threads of the text models read too
-	if( true == Global.file_open_ahead ) {
-		if( auto const list { files_opened_ahead::ListFile( Scenariofile ) }; false == list.empty() ) {
-			files_opened_ahead::Begin( list );
-		}
-	}
-	// the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
-	if( Global.modelsAsyncLoad ) {
-		text_models_ahead::Start( Scenariofile );
-	}
+    read_ahead( Scenariofile );
+	Application.KeepLoadingScreen();
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain, worldsource ) };
+	Application.KeepLoadingScreen();
     if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
         // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the load goes as
         // without world.terrain, rather than the scenery read from its text on every start: with the binary terrain files, and with the
@@ -2122,33 +2232,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	state->scratchpad.name = Scenariofile;
     read_rewritten_includes( state->input );
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
-    if( terrainblocks && onplanet ) {
-        // the shapes for the cache stay in the axes of the scenery, as on the plane, so the cache holds the same blocks either way
-        Region->KeepShapesFlat();
-    }
-    if( SourcePassLeavesShapesOut( Global, onplanet ) ) {
-        WriteLog( "World source: the shapes aren't kept, as nothing this pass writes on the planet holds them (--world-source-only)" );
-        Region->LeaveShapesOut();
-    }
-    // what the load without world.terrain would have, for an included SBT file world.terrain gives way to
-    state->scratchpad.binary.terrainClassic = classicterrain && ( false == Global.test.skip_assets() );
-	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
-	if( terrainblocks && state->recording ) {
-		// the shapes are read from the text for the cache of the shapes: the census of the prefabs counts them on the way, and with
-		// world.terrain.prefabs the shapes of template instances are noted for the prefabs of that cache
-		state->census.emplace();
-		state->scratchpad.binary.prefabs = Global.world_terrain_prefabs;
-	}
-	if( terrainblocks && state->recording && Global.world_streaming ) {
-		// world.streaming: the shapes to go into the cache of the shapes wait in the spill rather than in their sections, until
-		// attachShapeCache() writes that cache. the height layer is made of the terrain shapes the blocks of that cache are made with
-		auto const chosentrainsets { false == state->cachesettings.trainset_overrides.empty() };
-		std::string heightsfile;
-		if( true == state->scratchpad.binary.terrain_heights ) {
-			heightsfile = FileOnDiskToWrite( scene::height_layer::FileName( Global.asCurrentSceneryPath, Scenariofile, chosentrainsets ) );
-		}
-		Region->SpillShapes( FileOnDiskToWrite( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile, chosentrainsets ) ), heightsfile );
-	}
+    prepare_shapes( *state, onplanet, classicterrain );
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {
 		state->scratchpad.binary.terrain = binaryterrain;
@@ -2960,7 +3044,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     for( auto const index : std::span { indices }.subspan( firstconsist ) ) {
         replay_statement( *m_regions.state, index );
     }
-    auto const reborn { restore_released( Regions ) };
+    auto const [ rebornobjects, births ] { restore_released( Regions ) };
     // the models of the signals may have come with the regions. after the lights they were let go of with: a signal may show another
     // aspect by now
     simulation::Signals.LightMissing();
@@ -2971,7 +3055,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     // scenery get it back. ahead of settle(), which moves the tracks made anew from the end of the table of the paths
     simulation::Roadpoints.bind_added( firstpath );
     // what went by the places from the end of the tables on is done: the objects made anew go where they were
-    region_release::settle( reborn.first, reborn.second );
+    region_release::settle( rebornobjects, births );
     if( false == regionsLetGo() ) {
         // no region is let go of, and so none loads anew from the statements it made
         drop_statements( m_made );
@@ -3060,14 +3144,287 @@ state_serializer::note_statement( void const *Node ) {
     }
 }
 
+namespace {
+
+// the tape of a load as it was recorded: its bytes, the files it was read from, where the outermost parser opened its includes on it, the
+// file of the logic cache made of it and the start of the names of the files the shared segments it splits into go to
+struct recorded_tape {
+    std::string_view bytes;
+    std::vector<std::string> const &files;
+    std::vector<std::size_t> const &includes;
+    std::string const &cachefile;
+    std::string const &spillfiles;
+};
+
+// the tape split into segments, with the runs of statements taken over from another cache put in between. Logiccache: whether the run
+// writes the logic cache, Sources: the files the cache depends on. returns: the reason of the failure, empty on success
+std::string
+split_recorded( deserializer_state &Loading, recorded_tape const &Tape, bool const Logiccache, std::vector<std::string> &Sources, std::vector<world_logic_cache::segment> &Segments ) {
+
+    if( false == Loading.reusefailure.empty() ) {
+        return Loading.reusefailure;
+    }
+    if( false == Loading.reusedruns.empty() ) {
+        for( auto const &name : std::span { Loading.reused->files }.subspan( 1 ) ) {
+            if( std::ranges::find( Sources, name ) == Sources.end() ) {
+                Sources.push_back( name );
+            }
+        }
+        return world_logic_cache::split_reused( Tape.bytes, Tape.files, Tape.includes, Loading.reusedruns, Loading.reused->segments, Loading.reused->statements, Loading.statements, Segments, Tape.spillfiles );
+    }
+    if( true == Logiccache ) {
+        // the shared segments of the cache written before which are as they were (after an edit of another part of the scenery)
+        // are taken over rather than made again, in the editor's compile
+        auto const earlier { earlier_segments( Tape.cachefile, state_serializer::logic_cache_engine() ) };
+        return world_logic_cache::split_tape( Tape.bytes, Tape.files, Tape.includes, Loading.statements, Segments, Tape.spillfiles, &earlier );
+    }
+    return {};
+}
+
+// what the log tells of the logic cache written
+struct cache_counts {
+    std::string folder; // of the shared segments
+    std::size_t entries { 0 };
+    std::size_t files { 0 };
+    std::size_t bytes { 0 };
+    std::string segments;
+    std::size_t placedevents { 0 };
+    std::size_t placedtrainsets { 0 };
+    std::size_t placedisolated { 0 };
+    std::size_t statements { 0 }; // recorded, with those the split left out
+};
+
+// notes the files of the logic cache just written, for the caches which go with it and for the end of --build-caches, and tells the log of it
+void
+note_written_cache( deserializer_state &Loading, std::string const &Cachefile, std::vector<world_logic_cache::segment> const &Segments, cache_counts const &Counts ) {
+
+    // the source hash of the cache as it was written, which the cache of the shapes goes with
+    Loading.logicsource = logicSource( Cachefile );
+    Loading.cachefiles.emplace_back( Cachefile );
+    for( auto const &part : Segments ) {
+        if( part.shared != 0 ) {
+            Loading.cachefiles.emplace_back( world_logic_cache::segment_file_name( Counts.folder, part.shared ) );
+        }
+    }
+    std::set<std::uint64_t> regions;
+    std::size_t packagewide { 0 };
+    for( auto const &item : Loading.statements.statements ) {
+        if( item.region == 0 ) { ++packagewide; }
+        else { regions.insert( item.region ); }
+    }
+    WriteLog( std::format(
+        "Logic cache written: \"{}\", {} entries from {} files, {} bytes ({}); {} statements in {} regions of 8192 m, {} of the whole package, {} changes of the transformations; "
+        "{} pairs of regions bound by repeated names, events and references, in {}; {} events placed in the regions of their targets; "
+        "{} consists standing with no driver placed in the regions of their tracks; {} isolated sections placed in the regions of their tracks",
+        Cachefile, Counts.entries, Counts.files, Counts.bytes, Counts.segments, Loading.statements.statements.size(), regions.size(), packagewide, Loading.statements.contexts.size(),
+        Loading.statements.bindings.size(), groups_text( world_logic_cache::bound_regions( Loading.statements ) ), Counts.placedevents, Counts.placedtrainsets, Counts.placedisolated ) );
+    WriteLog( "Logic cache: " + bindings_text( Loading.bindingsources ) );
+    log_taken_segments( Segments );
+    if( false == Loading.reusedruns.empty() ) {
+        std::size_t taken { 0 };
+        for( auto const &run : Loading.reusedruns ) {
+            taken += run.count;
+        }
+        WriteLog( std::format( "Logic cache: {} statements of {} includes taken over from \"{}\", not recorded", taken, Loading.reusedruns.size(), Loading.reusefile ) );
+    }
+    if( auto const leftout { Counts.statements - Loading.statements.statements.size() }; leftout > 0 ) {
+        WriteLog( std::format( "Logic cache: {} statements of the shapes of the cache of the shapes left off its tapes (world.terrain)", leftout ) );
+    }
+}
+
+// the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
+void
+write_logic_cache( deserializer_state &Loading ) {
+
+    if( true == Loading.scratchpad.binary.terrainGaveWay ) {
+        // world.terrain gave way to an included SBT file (include_binary_terrain()): the cache says so, as no cache of the shapes goes
+        // with it, and that the load went on as without the key, with the default binary terrain file where there is one
+        Loading.cachesettings.includedSbt = true;
+        Loading.cachesettings.binary_terrain = Loading.scratchpad.binary.terrainClassic;
+    }
+    auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, Loading.scenariofile, Loading.cachesettings ) };
+    // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
+    bind_repeated_names( Loading );
+    auto const placedevents { place_events( Loading ) };
+    auto const placedtrainsets { place_trainsets( Loading ) };
+    auto const placedisolated { bind_references( Loading ) };
+    checkTrainsets( Loading );
+    Loading.statements.start_regions = starting_regions( Loading );
+    auto const entries { Loading.recorder.entries() };
+    auto const files { Loading.recorder.files() };
+    auto const includes { Loading.recorder.includes() };
+    auto const bytes { Loading.recorder.finish() };
+    // the tape recorded into its file is read from there, and the shared segments it splits into go to files of their own, so
+    // that no copy of a tape of gigabytes is held in memory
+    auto const writtenfile { FileOnDiskToWrite( cachefile ) };
+    std::string error;
+    std::optional<MappedFile> spilled;
+    std::string_view tape { bytes };
+    if( false == Loading.tapefile.empty() ) {
+        Loading.tapestream->close();
+        spilled.emplace( Loading.tapefile );
+        tape = spilled->Bytes();
+        if( Loading.tapestream->fail() || false == spilled->IsMapped() ) {
+            error = std::format( "its tape couldn't be recorded into file \"{}\"", Loading.tapefile.string() );
+        }
+    }
+    // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
+    std::vector<world_logic_cache::segment> segments;
+    // what the packages are hashed with decides, not whether the shapes are still kept off the tape: a world.terrain load whose
+    // included SBT file took over (terrainGaveWay) has them on its tape again, but its settings still say world.terrain
+    if( true == error.empty() && true == world_source_write_asked() && false == Loading.cachesettings.terrain ) {
+        // ahead of the split, which moves the statements of the table onto the tapes of the segments
+        write_world_source( Loading, tape, files, includes, state_serializer::logic_cache_engine() );
+    }
+    else if( true == world_source_write_asked() && true == Loading.cachesettings.terrain ) {
+        // the shapes kept off the tape leave the runs which hold them out of the packages, and the settings of the load aren't those
+        // of a world.source load, which reads them, made without world.terrain
+        WriteLog( "World source not written: the load keeps the shapes off its tape (world.terrain); --build-caches writes the packages in a pass without it" );
+    }
+    // the pass of --build-caches which writes the packages only: the logic cache is that of the run with world.terrain
+    auto const logiccache { false == Global.test.world_source_only };
+    auto const spillfiles { spilled.has_value() ? std::format( "{}.segment", Loading.tapefile.string() ) : std::string {} };
+    // the files the cache depends on: those of the tape, and with includes taken over all those of the cache they come from but its
+    // scenario file, as which of them the includes read isn't known
+    auto sources { files };
+    // the split leaves out the statements of the shapes of the cache of the shapes (world.terrain)
+    auto const recordedstatements { Loading.statements.statements.size() };
+    if( true == error.empty() ) {
+        error = split_recorded( Loading, { tape, files, includes, writtenfile, spillfiles }, logiccache, sources, segments );
+    }
+    world_logic_cache::name_includes( segments, Loading.includekeys );
+    if( true == error.empty() && true == logiccache ) {
+        error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, sources, state_serializer::logic_cache_engine(), Loading.cachesettings, Loading.statements );
+    }
+    auto const tapesize { tape.size() };
+    auto const segmentstext { segments_text( segments ) };
+    remove_segment_files( segments );
+    // the file of the tape goes once it isn't mapped any more
+    spilled.reset();
+    if( false == Loading.tapefile.empty() ) {
+        Loading.tapestream.reset();
+        std::error_code ignored;
+        std::filesystem::remove( Loading.tapefile, ignored );
+        Loading.tapefile.clear();
+    }
+    if( false == error.empty() ) {
+        ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
+        Loading.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", cachefile, error ) );
+    }
+    else if( false == logiccache ) {
+        WriteLog( "Logic cache not written: this pass of --build-caches writes the packages of the source only (--world-source-only)" );
+    }
+    else {
+        note_written_cache( Loading, cachefile, segments, { cache_folder( writtenfile ), entries, files.size(), tapesize, segmentstext, placedevents, placedtrainsets, placedisolated, recordedstatements } );
+    }
+}
+
+// whether the load leaves a binary version of the scenario files for future use
+bool
+writes_binary_terrain( deserializer_state const &Loading ) {
+
+    return true == Global.file_binary_terrain
+        && false == Global.treegenx_classic
+        && false == Loading.partial
+        && false == Loading.scratchpad.binary.terrain
+        && false == Loading.scratchpad.binary.terrainBlocks
+        && true == Loading.scratchpad.binary.terrain_textfiles.empty()
+        && false == world_geometry::current_body().curved()
+        && Loading.scenariofile != "$.scn"
+        // a test run without the assets left the geometry out, the cache made of what it has would be missing it
+        && false == Global.test.skip_assets()
+        // a load with world.source doesn't read the file
+        && false == Loading.scratchpad.worldSource;
+}
+
+// the signals which name what isn't there
+void
+report_signals() {
+
+    for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
+        ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
+    }
+    for( auto const &[ signal, told ] : simulation::Signals.Untold() ) {
+        ErrorLog( std::format( R"(Bad scenario: signal "{}" tells "{}" what it shows, which is no warning disc nor repeater)", signal, told ) );
+    }
+}
+
+} // namespace
+
+bool
+state_serializer::deserialize_statements( deserializer_state &Loading, std::chrono::steady_clock::time_point const Started ) {
+
+    auto &input { Loading.input };
+    // where the statement begins on the tape being recorded, and where its first node went
+    auto statementstart { Loading.recording ? Loading.recorder.position() : 0 };
+    auto statementstate { Loading.recording ? Loading.recorder.last_state() : parser_tape::state {} };
+    // the statement read after the includes of packages being made from their records waits for them
+    std::string token { Loading.heldtoken.has_value() ? std::move( *Loading.heldtoken ) : input.getToken<std::string>() };
+    Loading.heldtoken.reset();
+    if( false == make_packages( Loading ) ) {
+        Loading.heldtoken = std::move( token );
+        return true;
+    }
+    while( false == token.empty() ) {
+
+        world_logic_cache::context context;
+        // the statement comes from a tape taken over in place of an include, and the runs of such so far, the read of its keyword
+        // having begun one perhaps. its place on that tape is set as the tape recorded is split
+        auto const reused { input.tapeIncluded() };
+        auto const runs { Loading.reusedruns.size() };
+        if( true == Loading.recording ) {
+            simulation::Region->take_insert();
+            context = transformations_of( Loading.scratchpad.location );
+            m_statementmade = {};
+        }
+        deserialize_statement( Loading, token );
+
+        if( true == Loading.recording ) {
+            count_reused( Loading, reused, runs );
+            world_logic_cache::statement item;
+            item.offset = statementstart;
+            item.start = statementstate;
+            auto const location { scenery_location( simulation::Region->take_insert() ) };
+            if( location.has_value() ) {
+                item.region = world_logic_cache::statement_region( location->x, location->z );
+            }
+            item.context = Loading.statements.context_index( context );
+            item.cachedShapes = m_statementmade.cachedShapes;
+            Loading.statements.statements.push_back( item );
+            Loading.surroundings.push_back( made_surroundings( token, location, context ) );
+            statementstart = Loading.recorder.position();
+            statementstate = Loading.recorder.last_state();
+        }
+
+        if( auto const timenow { std::chrono::steady_clock::now() }; std::chrono::duration_cast<std::chrono::milliseconds>( timenow - Started ).count() >= 200 ) {
+            Application.set_progress( static_cast<float>( input.getProgress() ), static_cast<float>( input.getFullProgress() ) );
+            return true;
+        }
+
+        token = input.getToken<std::string>();
+        if( false == make_packages( Loading ) ) {
+            Loading.heldtoken = std::move( token );
+            Application.set_progress( static_cast<float>( input.getProgress() ), static_cast<float>( input.getFullProgress() ) );
+            return true;
+        }
+    }
+    return false;
+}
+
 bool
 state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state) {
 	cParser &Input = state->input;
 	scene::scratch_data &Scratchpad = state->scratchpad;
     // the nodes inserted while the tape is recorded note the regions their repeated names bind, the ones made later don't
-    struct recording_scope {
-        deserializer_state *&target;
+    class recording_scope {
+    public:
+        explicit recording_scope( deserializer_state *&Target ) : target { Target } {}
+        recording_scope( recording_scope const & ) = delete;
+        recording_scope &operator=( recording_scope const & ) = delete;
         ~recording_scope() { target = nullptr; }
+
+    private:
+        deserializer_state *&target;
     };
     recording_scope const recordingscope { m_recording };
     m_recording = ( state->recording ? state.get() : nullptr );
@@ -3085,67 +3442,15 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     prefabCensus = ( state->census.has_value() ? &*state->census : nullptr );
 
     // deserialize content from the provided input
-	auto timelast { std::chrono::steady_clock::now() };
+	auto const timelast { std::chrono::steady_clock::now() };
     if( false == state->order.empty() ) {
         // the statements of the tape one by one, in the order asked for (EU07_WORLD_REPLAY_ORDER)
         if( true == deserialize_ordered( *state, timelast ) ) {
             return true;
         }
     }
-    else {
-    // where the statement begins on the tape being recorded, and where its first node went
-    auto statementstart { state->recording ? state->recorder.position() : 0 };
-    auto statementstate { state->recording ? state->recorder.last_state() : parser_tape::state {} };
-    // the statement read after the includes of packages being made from their records waits for them
-    std::string token { state->heldtoken.has_value() ? std::move( *state->heldtoken ) : Input.getToken<std::string>() };
-    state->heldtoken.reset();
-    if( false == make_packages( *state ) ) {
-        state->heldtoken = std::move( token );
+    else if( true == deserialize_statements( *state, timelast ) ) {
         return true;
-    }
-    while( false == token.empty() ) {
-
-        world_logic_cache::context context;
-        // the statement comes from a tape taken over in place of an include, and the runs of such so far, the read of its keyword
-        // having begun one perhaps. its place on that tape is set as the tape recorded is split
-        auto const reused { Input.tapeIncluded() };
-        auto const runs { state->reusedruns.size() };
-        if( true == state->recording ) {
-            simulation::Region->take_insert();
-            context = transformations_of( Scratchpad.location );
-            m_statementmade = {};
-        }
-        deserialize_statement( *state, token );
-
-        if( true == state->recording ) {
-            count_reused( *state, reused, runs );
-            world_logic_cache::statement item;
-            item.offset = statementstart;
-            item.start = statementstate;
-            auto const location { scenery_location( simulation::Region->take_insert() ) };
-            if( location.has_value() ) {
-                item.region = world_logic_cache::statement_region( location->x, location->z );
-            }
-            item.context = state->statements.context_index( context );
-            item.cachedShapes = m_statementmade.cachedShapes;
-            state->statements.statements.push_back( item );
-            state->surroundings.push_back( made_surroundings( token, location, context ) );
-            statementstart = state->recorder.position();
-            statementstate = state->recorder.last_state();
-        }
-
-        if( auto const timenow { std::chrono::steady_clock::now() }; std::chrono::duration_cast<std::chrono::milliseconds>( timenow - timelast ).count() >= 200 ) {
-            Application.set_progress( static_cast<float>( Input.getProgress() ), static_cast<float>( Input.getFullProgress() ) );
-			return true;
-        }
-
-        token = Input.getToken<std::string>();
-        if( false == make_packages( *state ) ) {
-            state->heldtoken = std::move( token );
-            Application.set_progress( static_cast<float>( Input.getProgress() ), static_cast<float>( Input.getFullProgress() ) );
-            return true;
-        }
-    }
     }
     if( true == state->recordsloaded ) {
         world_load::Log( world_load::TakeCensus() );
@@ -3168,19 +3473,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     }
     // what is made from here on is made from what was placed already
     world_geometry::clear_scenery_placement();
+    Application.KeepLoadingScreen();
 
-	if( true == Global.file_binary_terrain
-     && false == Global.treegenx_classic
-     && false == state->partial
-     && false == state->scratchpad.binary.terrain
-     && false == state->scratchpad.binary.terrainBlocks
-     && true == state->scratchpad.binary.terrain_textfiles.empty()
-	 && false == world_geometry::current_body().curved()
-	 && state->scenariofile != "$.scn"
-     // a test run without the assets left the geometry out, the cache made of what it has would be missing it
-     && false == Global.test.skip_assets()
-     // a load with world.source doesn't read the file
-     && false == state->scratchpad.worldSource ) {
+	if( writes_binary_terrain( *state ) ) {
 		// if we didn't find usable binary version of the scenario files, create them now for future use
 		// as long as the scenario file wasn't rainsted-created base file override.
 		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
@@ -3199,137 +3494,12 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     }
 
     if( true == state->recording ) {
-        // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
-        if( true == state->scratchpad.binary.terrainGaveWay ) {
-            // world.terrain gave way to an included SBT file (include_binary_terrain()): the cache says so, as no cache of the shapes goes
-            // with it, and that the load went on as without the key, with the default binary terrain file where there is one
-            state->cachesettings.includedSbt = true;
-            state->cachesettings.binary_terrain = state->scratchpad.binary.terrainClassic;
-        }
-        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, state->cachesettings ) };
-        // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
-        bind_repeated_names( *state );
-        auto const placedevents { place_events( *state ) };
-        auto const placedtrainsets { place_trainsets( *state ) };
-        auto const placedisolated { bind_references( *state ) };
-        checkTrainsets( *state );
-        state->statements.start_regions = starting_regions( *state );
-        auto const entries { state->recorder.entries() };
-        auto const files { state->recorder.files() };
-        auto const includes { state->recorder.includes() };
-        auto const bytes { state->recorder.finish() };
-        // the tape recorded into its file is read from there, and the shared segments it splits into go to files of their own, so
-        // that no copy of a tape of gigabytes is held in memory
-        auto const writtenfile { FileOnDiskToWrite( cachefile ) };
-        std::string error;
-        std::optional<MappedFile> spilled;
-        std::string_view tape { bytes };
-        if( false == state->tapefile.empty() ) {
-            state->tapestream->close();
-            spilled.emplace( state->tapefile );
-            tape = spilled->Bytes();
-            if( state->tapestream->fail() || false == spilled->IsMapped() ) {
-                error = std::format( "its tape couldn't be recorded into file \"{}\"", state->tapefile.string() );
-            }
-        }
-        // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
-        std::vector<world_logic_cache::segment> segments;
-        // what the packages are hashed with decides, not whether the shapes are still kept off the tape: a world.terrain load whose
-        // included SBT file took over (terrainGaveWay) has them on its tape again, but its settings still say world.terrain
-        if( true == error.empty() && true == world_source_write_asked() && false == state->cachesettings.terrain ) {
-            // ahead of the split, which moves the statements of the table onto the tapes of the segments
-            write_world_source( *state, tape, files, includes, logic_cache_engine() );
-        }
-        else if( true == world_source_write_asked() && true == state->cachesettings.terrain ) {
-            // the shapes kept off the tape leave the runs which hold them out of the packages, and the settings of the load aren't those
-            // of a world.source load, which reads them, made without world.terrain
-            WriteLog( "World source not written: the load keeps the shapes off its tape (world.terrain); --build-caches writes the packages in a pass without it" );
-        }
-        // the pass of --build-caches which writes the packages only: the logic cache is that of the run with world.terrain
-        auto const logiccache { false == Global.test.world_source_only };
-        auto const spillfiles { spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} };
-        // the files the cache depends on: those of the tape, and with includes taken over all those of the cache they come from but its
-        // scenario file, as which of them the includes read isn't known
-        auto sources { files };
-        // the split leaves out the statements of the shapes of the cache of the shapes (world.terrain)
-        auto const recordedstatements { state->statements.statements.size() };
-        if( true == error.empty() && false == state->reusefailure.empty() ) {
-            error = state->reusefailure;
-        }
-        else if( true == error.empty() && false == state->reusedruns.empty() ) {
-            error = world_logic_cache::split_reused( tape, files, includes, state->reusedruns, state->reused->segments, state->reused->statements, state->statements, segments, spillfiles );
-            for( auto const &name : std::span { state->reused->files }.subspan( 1 ) ) {
-                if( std::ranges::find( sources, name ) == sources.end() ) {
-                    sources.push_back( name );
-                }
-            }
-        }
-        else if( true == error.empty() && true == logiccache ) {
-            // the shared segments of the cache written before which are as they were (after an edit of another part of the scenery)
-            // are taken over rather than made again, in the editor's compile
-            auto const earlier { earlier_segments( writtenfile, logic_cache_engine() ) };
-            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spillfiles, &earlier );
-        }
-        world_logic_cache::name_includes( segments, state->includekeys );
-        if( true == error.empty() && true == logiccache ) {
-            error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, sources, logic_cache_engine(), state->cachesettings, state->statements );
-        }
-        auto const tapesize { tape.size() };
-        auto const segmentstext { segments_text( segments ) };
-        remove_segment_files( segments );
-        // the file of the tape goes once it isn't mapped any more
-        spilled.reset();
-        if( false == state->tapefile.empty() ) {
-            state->tapestream.reset();
-            std::error_code ignored;
-            std::filesystem::remove( state->tapefile, ignored );
-            state->tapefile.clear();
-        }
-        if( false == error.empty() ) {
-            ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
-            state->cachefailures.emplace_back( std::format( "{} couldn't be written: {}", cachefile, error ) );
-        }
-        else if( false == logiccache ) {
-            WriteLog( "Logic cache not written: this pass of --build-caches writes the packages of the source only (--world-source-only)" );
-        }
-        else {
-            // the source hash of the cache as it was written, which the cache of the shapes goes with
-            state->logicsource = logicSource( cachefile );
-            state->cachefiles.emplace_back( cachefile );
-            for( auto const &part : segments ) {
-                if( part.shared != 0 ) {
-                    state->cachefiles.emplace_back( world_logic_cache::segment_file_name( cache_folder( writtenfile ), part.shared ) );
-                }
-            }
-            std::set<std::uint64_t> regions;
-            std::size_t packagewide { 0 };
-            for( auto const &item : state->statements.statements ) {
-                if( item.region == 0 ) { ++packagewide; }
-                else { regions.insert( item.region ); }
-            }
-            WriteLog( std::format(
-                "Logic cache written: \"{}\", {} entries from {} files, {} bytes ({}); {} statements in {} regions of 8192 m, {} of the whole package, {} changes of the transformations; "
-                "{} pairs of regions bound by repeated names, events and references, in {}; {} events placed in the regions of their targets; "
-                "{} consists standing with no driver placed in the regions of their tracks; {} isolated sections placed in the regions of their tracks",
-                cachefile, entries, files.size(), tapesize, segmentstext, state->statements.statements.size(), regions.size(), packagewide, state->statements.contexts.size(),
-                state->statements.bindings.size(), groups_text( world_logic_cache::bound_regions( state->statements ) ), placedevents, placedtrainsets, placedisolated ) );
-            WriteLog( "Logic cache: " + bindings_text( state->bindingsources ) );
-            log_taken_segments( segments );
-            if( false == state->reusedruns.empty() ) {
-                std::size_t taken { 0 };
-                for( auto const &run : state->reusedruns ) {
-                    taken += run.count;
-                }
-                WriteLog( std::format( "Logic cache: {} statements of {} includes taken over from \"{}\", not recorded", taken, state->reusedruns.size(), state->reusefile ) );
-            }
-            if( auto const leftout { recordedstatements - state->statements.statements.size() }; leftout > 0 ) {
-                WriteLog( std::format( "Logic cache: {} statements of the shapes of the cache of the shapes left off its tapes (world.terrain)", leftout ) );
-            }
-        }
+        write_logic_cache( *state );
         state->recording = false;
     }
     // the segments taken over, mapped from their temporary files, go
     state->reused.reset();
+    Application.KeepLoadingScreen();
 
 	scene::Groups.update_map();
 	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
@@ -3345,12 +3515,14 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
 		}
 	}
+	Application.KeepLoadingScreen();
 	// world.planet: the sections of the plane of the scenery the cache didn't put onto the body go there now, with what they hold
 	Region->PlaceFlatSections();
 
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
     finish_chunks( FileOnDiskToWrite( scene::surroundings_file_name( Global.asCurrentSceneryPath, state->scenariofile ) ) );
+	Application.KeepLoadingScreen();
 
 	// geometry of the roads is generated on each load instead of being kept in the binary terrain file,
 	// so it's inserted in the region only after that file had its chance to be written
@@ -3359,7 +3531,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Roadpoints.create_geometry();
 	simulation::TrackPoints.CreateModels();
 	simulation::PowerLines.CreateGeometry();
+	Application.KeepLoadingScreen();
 	simulation::Sweeps.create_geometry( Scratchpad );
+	Application.KeepLoadingScreen();
 
 	// the shapes of the sections from the blocks of their cache (gfx.geometry.compact.cache), made now when it isn't current: with the
 	// logic cache, once all the shapes are in place
@@ -3371,12 +3545,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	keep_regions( state );
 	// the regions left to load may hold the models which aren't there
 	if( m_regions.waiting.empty() ) {
-		for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
-			ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
-		}
-		for( auto const &[ signal, told ] : simulation::Signals.Untold() ) {
-			ErrorLog( std::format( R"(Bad scenario: signal "{}" tells "{}" what it shows, which is no warning disc nor repeater)", signal, told ) );
-		}
+		report_signals();
 	}
 	load_cache::enable(false);
 	files_opened_ahead::End();
@@ -3682,6 +3851,35 @@ bool lowered_equal( std::string_view const Text, std::string_view const Keyword 
         return ( ( Left >= 'A' && Left <= 'Z' ) ? static_cast<char>( Left - 'A' + 'a' ) : Left ) == Right; } );
 }
 
+// the ascii letters of the Text made lower case, as the parser gives the tokens
+void lower_ascii( std::string &Text ) {
+
+    for( auto &character : Text ) {
+        if( character >= 'A' && character <= 'Z' ) { character = static_cast<char>( character - 'A' + 'a' ); }
+    }
+}
+
+bool is_separator( char const Character ) {
+
+    return Character == ' ' || Character == '\n' || Character == '\r' || Character == '\t' || Character == ';';
+}
+
+// the end of the token of the Text which begins at Begin; npos when it holds a quote or a mark of a comment
+std::size_t token_end( std::string_view const Text, std::size_t const Begin ) {
+
+    auto const size { Text.size() };
+    auto position { Begin };
+    while( position < size && false == is_separator( Text[ position ] ) ) {
+        if( auto const character { Text[ position ] };
+            character == '"'
+         || ( character == '/' && position + 1 < size && ( Text[ position + 1 ] == '/' || Text[ position + 1 ] == '*' ) ) ) {
+            return std::string_view::npos;
+        }
+        ++position;
+    }
+    return position;
+}
+
 // moves the parser past the next token equal to Token straight in the text, the way skip_until() gets there token by token,
 // for the definitions a test run without the assets leaves out (the terrain, the decoration, the geometry of the switches in
 // the files included with parameters). a tape being recorded for such a run gets only Token (cParser::skipUnrecorded). returns:
@@ -3693,20 +3891,16 @@ bool skip_text_until( cParser &Input, std::string_view const Token ) {
     std::vector<std::string const *> parameters;
     auto const text { Input.remainingTextToSkip( &parameters ) };
     // a token with a parameter in it becomes the value put in: it can be Token only if a value is a part of Token
-    auto const parameterrisk { std::ranges::any_of( parameters, [ & ]( std::string const *Parameter ) {
+    auto const parameterrisk { std::ranges::any_of( parameters, [ Token ]( std::string const *Parameter ) {
         auto value { *Parameter };
-        for( auto &character : value ) {
-            if( character >= 'A' && character <= 'Z' ) { character = static_cast<char>( character - 'A' + 'a' ); }
-        }
+        lower_ascii( value );
         return Token.find( value ) != std::string_view::npos; } ) };
     auto const size { text.size() };
-    auto const separator = []( char const Character ) {
-        return Character == ' ' || Character == '\n' || Character == '\r' || Character == '\t' || Character == ';'; };
     std::size_t position { 0 };
     std::size_t linebreaks { 0 };
     while( position < size ) {
         auto const character { text[ position ] };
-        if( separator( character ) ) {
+        if( is_separator( character ) ) {
             if( character == '\n' ) { ++linebreaks; }
             ++position;
             continue;
@@ -3718,14 +3912,8 @@ bool skip_text_until( cParser &Input, std::string_view const Token ) {
             continue;
         }
         auto const begin { position };
-        while( position < size && false == separator( text[ position ] ) ) {
-            if( auto const tokencharacter { text[ position ] };
-                tokencharacter == '"'
-             || ( tokencharacter == '/' && position + 1 < size && ( text[ position + 1 ] == '/' || text[ position + 1 ] == '*' ) ) ) {
-                return false;
-            }
-            ++position;
-        }
+        position = token_end( text, begin );
+        if( position == std::string_view::npos ) { return false; }
         auto const token { text.substr( begin, position - begin ) };
         if( lowered_equal( token, "include" )
          || ( parameterrisk && token.find( "(p" ) != std::string_view::npos ) ) {
@@ -3842,8 +4030,459 @@ loadTree( TAnimModel &Instance, trees::placement const &Tree, TAnimModel const *
 
 } // namespace
 
+namespace {
+
+// where the entries of the scenario open at the moment go: the zero of the scenery with no origin given
+glm::dvec3
+scenery_offset( scene::scratch_data const &Scratchpad ) {
+
+    return Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : Scratchpad.location.offset.top();
+}
+
+} // namespace
+
+bool
+state_serializer::read_vehicle( node_statement const &Node ) {
+
+    if( m_recording != nullptr && true == Node.scratchpad.trainset.is_open ) {
+        // the statement being read is the next one of the table
+        m_recording->trainsets.AddVehicle( m_recording->statements.statements.size() );
+    }
+    auto *vehicle { deserialize_dynamic( Node.input, Node.scratchpad, Node.data ) };
+    // vehicle import can potentially fail
+    if( vehicle == nullptr ) { return false; }
+    AddVehicle( *vehicle, [ &Node ]() { return Node.input.Place( Node.line ); } );
+    return true;
+}
+
+bool
+state_serializer::read_track( node_statement const &Node ) {
+
+    std::unique_ptr<TTrack> made { deserialize_path( Node.input, Node.scratchpad, Node.data ) };
+    if( made->eType == tt_Unknown ) {
+        // with no path made it can't be joined nor drawn, and nothing could run on it: it goes with its holder
+        ErrorLog( std::format( R"(Bad scenario: track "{}" of an unknown type defined in {} left out)", made->name(), Node.input.Place(Node.line)) );
+        return false;
+    }
+    // from here on the scene owns it
+    auto *path { made.release() };
+    // duplicates of named tracks are currently experimentally allowed
+    if( false == insert_named( simulation::Paths, path ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate track name "{}" defined in {})", path->name(), Node.input.Place(Node.line)));
+    }
+    scene::Groups.insert( scene::Groups.handle(), path );
+    simulation::Region->insert_and_register( path );
+    scene::Layers.track( path, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_road( node_statement const &Node ) {
+
+    auto *road { new road_node( Node.data ) };
+    road->import_from(
+        Node.input,
+        scenery_offset( Node.scratchpad ) );
+    if( false == insert_named( simulation::Roads, road ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Node.input.Place(Node.line)));
+    }
+    scene::Groups.insert( scene::Groups.handle(), road );
+    // the lanes are regular paths, registered right away so they get joined with their neighbours along with the tracks
+    road->create_lanes();
+    scene::Layers.track( road, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_catenary_node( node_statement const &Node ) {
+
+    // the names are referred to by the other entries as they're written, the parser gives them in lower case
+    auto name { Node.data.name };
+    if( false == Node.header.empty() ) {
+        std::array<std::string_view, 4> words;
+        auto const breaks { std::string_view { "\n\r\t ;" } };
+        std::size_t position { 0 };
+        for( auto &word : words ) {
+            position = std::min( Node.header.find_first_not_of( breaks, position ), Node.header.size() );
+            auto const end { std::min( Node.header.find_first_of( breaks, position ), Node.header.size() ) };
+            word = Node.header.substr( position, end - position );
+            position = end;
+        }
+        auto lower { std::string { words[ 2 ] } };
+        std::ranges::transform( lower, lower.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+        auto type { std::string { words[ 3 ] } };
+        std::ranges::transform( type, type.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+        if( false == name.empty() && lower == name && type == Node.data.type ) {
+            name = words[ 2 ];
+        }
+    }
+    auto const offset { scenery_offset( Node.scratchpad ) };
+    std::array<double, 3> const shift { offset.x, offset.y, offset.z };
+    catenary_scene_node( Node.input, Node.data.type, Node.data.range_max, Node.data.range_min, name, catenary_file( Node.input ), shift.data() );
+    package_wide_catenary();
+    return true;
+}
+
+bool
+state_serializer::read_sweep( node_statement const &Node ) {
+
+    auto *sweep { new sweep_node( Node.data ) };
+    sweep->import_from(
+        Node.input,
+        scenery_offset( Node.scratchpad ) );
+    if( false == insert_named( simulation::Sweeps, sweep ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate sweep name "{}" defined in {})", sweep->name(), Node.input.Place(Node.line)));
+    }
+    scene::Groups.insert( scene::Groups.handle(), sweep );
+    scene::Layers.track( sweep, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_junction( node_statement const &Node ) {
+
+    auto *junction { new junction_node( Node.data ) };
+    junction->import_from(
+        Node.input,
+        scenery_offset( Node.scratchpad ) );
+    if( road_node::state stretch; junction->as_road( stretch ) ) {
+        // a junction of two roads is where a road changes its lanes, which used to take a junction and is done by a road now.
+        // it's loaded as the road it would be, and marked as changed so it's written as one when the scenery is saved
+        delete junction;
+        auto roaddata { Node.data };
+        roaddata.type = "road";
+        auto *road { new road_node( roaddata ) };
+        road->define( stretch );
+        if( false == insert_named( simulation::Roads, road ) ) {
+            ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Node.input.Place(Node.line)));
+        }
+        scene::Groups.insert( scene::Groups.handle(), road );
+        road->create_lanes();
+        road->mark_dirty();
+        scene::Layers.track( road, { Node.begin, Node.input.TokenEnd() } );
+    }
+    else {
+        if( false == insert_named( simulation::Junctions, junction ) ) {
+            ErrorLog(std::format(R"(Bad scenario: duplicate junction name "{}" defined in {})", junction->name(), Node.input.Place(Node.line)));
+        }
+        scene::Groups.insert( scene::Groups.handle(), junction );
+        scene::Layers.track( junction, { Node.begin, Node.input.TokenEnd() } );
+    }
+    return true;
+}
+
+bool
+state_serializer::read_roadpoint( node_statement const &Node ) {
+
+    // level crossing, or a point where road vehicles appear or are taken away
+    auto *point { new roadpoint_node( Node.data ) };
+    point->import_from(
+        Node.input,
+        scenery_offset( Node.scratchpad ) );
+    if( false == insert_named( simulation::Roadpoints, point ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate road point name "{}" defined in {})", point->name(), Node.input.Place(Node.line)));
+    }
+    scene::Groups.insert( scene::Groups.handle(), point );
+    scene::Layers.track( point, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_trackpoint( node_statement const &Node ) {
+
+    // a point of the train protection on a track: an SHP resonator, a balise
+    auto *point { new TrackPoint( Node.data ) };
+    point->ImportFrom(
+        Node.input,
+        scenery_offset( Node.scratchpad ) );
+    if( false == simulation::TrackPoints.insert( point ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate track point name "{}" defined in {})", point->name(), Node.input.Place(Node.line)));
+    }
+    scene::Groups.insert( scene::Groups.handle(), point );
+    scene::Layers.track( point, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_powerline( node_statement const &Node ) {
+
+    // a conductor of a power line hung from point to point (world/powerline_line.h)
+    auto *line { new powerline_node( Node.data ) };
+    if( false == line->ImportFrom(
+            Node.input,
+            scenery_offset( Node.scratchpad ) ) ) {
+        // the reason is in the log; a broken entry isn't drawn nor written back
+        delete line;
+        return false;
+    }
+    reportUnturned( "power line", line->name(), Node.input, Node.line, Node.scratchpad );
+    reportDirectivePoles( line->Definition(), line->name(), Node.input, Node.line );
+    if( false == simulation::PowerLines.insert( line ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate power line name "{}" defined in {})", line->name(), Node.input.Place(Node.line)));
+    }
+    scene::Groups.insert( scene::Groups.handle(), line );
+    scene::Layers.track( line, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_powerpole( node_statement const &Node ) {
+
+    // a pole of a power line, showing the model the editor made of it (world/powerline_poleentry.h)
+    auto *pole { new powerpole_node( Node.data ) };
+    if( false == pole->ImportFrom(
+            Node.input,
+            scenery_offset( Node.scratchpad ) ) ) {
+        // the reason is in the log; a broken entry isn't shown nor written back
+        delete pole;
+        return false;
+    }
+    reportUnturned( "power pole", pole->name(), Node.input, Node.line, Node.scratchpad );
+    auto const inserted { simulation::PowerPoles.insert( pole ) };
+    if( false == inserted ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in {})", pole->name(), Node.input.Place(Node.line)) );
+    }
+    scene::Groups.insert( scene::Groups.handle(), pole );
+    scene::Layers.track( pole, { Node.begin, Node.input.TokenEnd() } );
+    if( inserted ) {
+        // the model of the pole is there before the events look for their targets (deserialize_firstinit), as the
+        // model of a model node is, so that a lights event naming the pole finds it
+        pole->Show();
+    }
+    return true;
+}
+
+bool
+state_serializer::read_traction( node_statement const &Node ) {
+
+    auto *traction { deserialize_traction( Node.input, Node.scratchpad, Node.data ) };
+    // traction loading is optional
+    if( traction == nullptr ) { return false; }
+
+    if( false == insert_named( simulation::Traction, traction ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate traction piece name "{}" defined in {})", traction->name(), Node.input.Place(Node.line)));
+    }
+    scene::Groups.insert( scene::Groups.handle(), traction );
+    simulation::Region->insert_and_register( traction );
+    scene::Layers.track( traction, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_tractionpowersource( node_statement const &Node ) {
+
+    auto *powersource { deserialize_tractionpowersource( Node.input, Node.scratchpad, Node.data ) };
+    // traction loading is optional
+    if( powersource == nullptr ) { return false; }
+
+    if( false == insert_named( simulation::Powergrid, powersource ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate power grid source name "{}" defined in {})", powersource->name(), Node.input.Place(Node.line)));
+    }
+    // not put into the region: a power source has no shape to draw or click and no ends to join at a point, and all that uses it
+    // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
+    // the export of the scenery goes through as well
+    return true;
+}
+
+bool
+state_serializer::read_model( node_statement const &Node ) {
+
+    if( true == Global.test.skip_assets() && ( Node.data.range_min < 0.0 || true == Node.data.name.empty() ) ) {
+        // 3d terrain and decoration, which a test run without the assets (test.noassets) leaves out, see deserialize_models()
+        if( false == skip_text_until( Node.input, "endmodel" ) ) {
+            skip_until( Node.input, "endmodel" );
+        }
+        return true;
+    }
+    if( Node.data.range_min < 0.0 ) {
+        // 3d terrain. model import can potentially fail
+        if( false == readTerrainModel( Node.input, Node.scratchpad, Node.data ) ) { return false; }
+    }
+    else {
+        // regular instance of 3d mesh
+        glm::dvec3 local { 0.0 };
+        auto *instance { deserialize_model( Node.input, Node.scratchpad, Node.data, &local ) };
+        // model import can potentially fail
+        if( instance == nullptr ) { return false; }
+        if( instance->Model() != nullptr ) {
+            if( auto const tree { classicModelTree( Node.data, instance->Model()->NameGet(), instance->exportedSkin(), instance->Scale().y, local ) }; tree.has_value() ) {
+                static_cast<void>( loadTree( *instance, *tree, nullptr ) );
+            }
+        }
+
+        insert_model( instance, local, [ &Node ]() { return Node.input.Place( Node.line ); }, { Node.begin, Node.input.TokenEnd() } );
+    }
+    return true;
+}
+
+bool
+state_serializer::read_triangles( node_statement const &Node ) {
+
+    if( true == Global.test.skip_assets() ) {
+        // the terrain and other static geometry, which a test run without the assets (test.noassets) leaves out
+        if( false == skip_text_until( Node.input, "endtri" ) ) {
+            skip_until( Node.input, "endtri" );
+        }
+        return true;
+    }
+    auto const skip {
+        // all shapes will be loaded from the binary version of the file
+        true == Node.scratchpad.binary.terrain
+        // crude way to detect fixed switch trackbed geometry
+     || ( true == Global.CreateSwitchTrackbeds
+       && Node.input.Name().size() >= 15
+       && Node.input.Name().starts_with("scenery/zwr")
+       && Node.input.Name().ends_with(".inc") ) };
+
+    material_handle material { null_handle };
+    if( false == skip ) {
+        readTriangleShape( Node.input, Node.scratchpad, Node.data, material, prefabCensus );
+        // with world.terrain the shape went to the cache of the shapes: the statement is left off the logic cache
+        m_statementmade.cachedShapes = ( m_recording != nullptr ) && Node.scratchpad.binary.terrainBlocks;
+    }
+    else {
+        if( true == Node.scratchpad.binary.terrain ) {
+            ++Node.scratchpad.binary.geometry_skipped;
+        }
+        if( Node.data.layer != null_handle && Node.input.InLayerFile() ) {
+            // the editor wants to know the material even of the shapes which come from the binary terrain
+            auto token { Node.input.getToken<std::string>() };
+            if( token == "material" ) {
+                skip_until( Node.input, "endmaterial" );
+                token = Node.input.getToken<std::string>();
+            }
+            replace_slashes( token );
+            material = GfxRenderer->Fetch_Material( token );
+        }
+        if( true == Node.scratchpad.binary.terrain ) {
+            Node.input.SkipUntil( "endtri" );
+        }
+        else {
+            // the geometry of the switches is left out by a setting the logic cache doesn't follow, so its tape keeps it whole
+            skip_until( Node.input, "endtri" );
+        }
+    }
+    if( Node.data.layer != null_handle && Node.input.InLayerFile() ) {
+        scene::Layers.shape( material, { Node.begin, Node.input.TokenEnd() } );
+    }
+    return true;
+}
+
+bool
+state_serializer::read_lines( node_statement const &Node ) {
+
+    if( true == Global.test.skip_assets() ) {
+        if( false == skip_text_until( Node.input, "endline" ) ) {
+            skip_until( Node.input, "endline" );
+        }
+        return true;
+    }
+    if( false == Node.scratchpad.binary.terrain ) {
+
+        ++Node.scratchpad.binary.geometry_imported;
+        simulation::Region->insert(
+            scene::lines_node().import_from(
+                Node.input, Node.data ),
+            Node.scratchpad );
+    }
+    else {
+        // all lines were already loaded from the binary version of the file
+        ++Node.scratchpad.binary.geometry_skipped;
+        Node.input.SkipUntil( "endline" );
+    }
+    return true;
+}
+
+bool
+state_serializer::read_memcell( node_statement const &Node ) {
+
+    auto *memorycell { deserialize_memorycell( Node.input, Node.scratchpad, Node.data ) };
+    if( false == insert_named( simulation::Memory, memorycell ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate memory cell name "{}" defined in {})", memorycell->name(), Node.input.Place(Node.line)));
+    }
+    scene::Groups.insert( scene::Groups.handle(), memorycell );
+    simulation::Region->insert( memorycell );
+    scene::Layers.track( memorycell, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_signal( node_statement const &Node ) {
+
+    deserialize_signal( Node.input, Node.scratchpad, Node.data, Node.line );
+    return true;
+}
+
+bool
+state_serializer::read_eventlauncher( node_statement const &Node ) {
+
+    auto *eventlauncher { deserialize_eventlauncher( Node.input, Node.scratchpad, Node.data ) };
+    if( false == simulation::Events.insert( eventlauncher ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate event launcher name "{}" defined in {})", eventlauncher->name(), Node.input.Place(Node.line)));
+    }
+    else {
+        note_statement( static_cast<scene::basic_node const *>( eventlauncher ) );
+    }
+        // event launchers can be either global, or local with limited range of activation
+        // each gets assigned different caretaker
+    if( true == eventlauncher->IsGlobal() ) {
+        simulation::Events.queue( eventlauncher );
+    }
+    else {
+        scene::Groups.insert( scene::Groups.handle(), eventlauncher );
+        if( false == eventlauncher->IsRadioActivated() ) {
+            // NOTE: radio-activated launchers due to potentially large activation radius are resolved on global level rather than put in a region cell
+            simulation::Region->insert( eventlauncher );
+        }
+    }
+    scene::Layers.track( eventlauncher, { Node.begin, Node.input.TokenEnd() } );
+    return true;
+}
+
+bool
+state_serializer::read_sound( node_statement const &Node ) {
+
+    auto *sound { deserialize_sound( Node.input, Node.scratchpad, Node.data ) };
+    if( false == insert_named( simulation::Sounds, sound ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate sound node name "{}" defined in {})", sound->name(), Node.input.Place(Node.line)));
+    }
+    simulation::Region->insert( sound );
+    return true;
+}
+
 void
 state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratchpad ) {
+
+    using node_reader = bool ( state_serializer::* )( node_statement const & );
+    static std::unordered_map<std::string, node_reader, transparent_string_hash, std::equal_to<>> const nodereaders {
+        { "dynamic", &state_serializer::read_vehicle },
+        { "track", &state_serializer::read_track },
+        { "road", &state_serializer::read_road },
+        { "suspension", &state_serializer::read_catenary_node },
+        { "chain", &state_serializer::read_catenary_node },
+        { "gantry", &state_serializer::read_catenary_node },
+        { "anchor", &state_serializer::read_catenary_node },
+        { "earthing", &state_serializer::read_catenary_node },
+        { "disconnector", &state_serializer::read_catenary_node },
+        { "substation", &state_serializer::read_catenary_node },
+        { "sweep", &state_serializer::read_sweep },
+        { "junction", &state_serializer::read_junction },
+        { "trackpoint", &state_serializer::read_trackpoint },
+        { "powerline", &state_serializer::read_powerline },
+        { "powerpole", &state_serializer::read_powerpole },
+        { "traction", &state_serializer::read_traction },
+        { "tractionpowersource", &state_serializer::read_tractionpowersource },
+        { "model", &state_serializer::read_model },
+        { "triangles", &state_serializer::read_triangles },
+        { "triangle_strip", &state_serializer::read_triangles },
+        { "triangle_fan", &state_serializer::read_triangles },
+        { "lines", &state_serializer::read_lines },
+        { "line_strip", &state_serializer::read_lines },
+        { "line_loop", &state_serializer::read_lines },
+        { "memcell", &state_serializer::read_memcell },
+        { "signal", &state_serializer::read_signal },
+        { "eventlauncher", &state_serializer::read_eventlauncher },
+        { "sound", &state_serializer::read_sound } };
 
     auto const inputline = Input.Line(); // cache in case we need to report error
     auto const sourcebegin = Input.TokenBegin(); // location of the node definition, for scenery opened for editing
@@ -3872,408 +4511,40 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     nodedata.name = NodeName( std::move( nodedata.name ) );
     // type-based deserialization. not elegant but it'll do
-    if( nodedata.type == "dynamic" ) {
-
-        if( m_recording != nullptr && true == Scratchpad.trainset.is_open ) {
-            // the statement being read is the next one of the table
-            m_recording->trainsets.AddVehicle( m_recording->statements.statements.size() );
-        }
-        auto *vehicle { deserialize_dynamic( Input, Scratchpad, nodedata ) };
-        // vehicle import can potentially fail
-        if( vehicle == nullptr ) { return; }
-        AddVehicle( *vehicle, [ &Input, inputline ]() { return Input.Place( inputline ); } );
+    node_statement const node { Input, Scratchpad, nodedata, inputline, sourcebegin, header };
+    if( roadpoint_node::is_keyword( nodedata.type ) ) {
+        if( false == read_roadpoint( node ) ) { return; }
     }
-    else if( nodedata.type == "track" ) {
-
-        std::unique_ptr<TTrack> made { deserialize_path( Input, Scratchpad, nodedata ) };
-        if( made->eType == tt_Unknown ) {
-            // with no path made it can't be joined nor drawn, and nothing could run on it: it goes with its holder
-            ErrorLog( std::format( R"(Bad scenario: track "{}" of an unknown type defined in {} left out)", made->name(), Input.Place(inputline)) );
-            return;
-        }
-        // from here on the scene owns it
-        auto *path { made.release() };
-        // duplicates of named tracks are currently experimentally allowed
-        if( false == insert_named( simulation::Paths, path ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate track name "{}" defined in {})", path->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), path );
-        simulation::Region->insert_and_register( path );
-        scene::Layers.track( path, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "road" ) {
-
-        auto *road { new road_node( nodedata ) };
-        road->import_from(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == insert_named( simulation::Roads, road ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), road );
-        // the lanes are regular paths, registered right away so they get joined with their neighbours along with the tracks
-        road->create_lanes();
-        scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" || nodedata.type == "earthing" || nodedata.type == "disconnector" || nodedata.type == "substation" ) {
-        // the names are referred to by the other entries as they're written, the parser gives them in lower case
-        auto name { nodedata.name };
-        if( false == header.empty() ) {
-            std::array<std::string_view, 4> words;
-            auto const breaks { std::string_view { "\n\r\t ;" } };
-            std::size_t position { 0 };
-            for( auto &word : words ) {
-                position = std::min( header.find_first_not_of( breaks, position ), header.size() );
-                auto const end { std::min( header.find_first_of( breaks, position ), header.size() ) };
-                word = header.substr( position, end - position );
-                position = end;
-            }
-            auto lower { std::string { words[ 2 ] } };
-            std::ranges::transform( lower, lower.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
-            auto type { std::string { words[ 3 ] } };
-            std::ranges::transform( type, type.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
-            if( false == name.empty() && lower == name && type == nodedata.type ) {
-                name = words[ 2 ];
-            }
-        }
-        auto const offset { Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { Scratchpad.location.offset.top() } };
-        std::array<double, 3> const shift { offset.x, offset.y, offset.z };
-        catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ), shift.data() );
-        package_wide_catenary();
-    }
-    else if( nodedata.type == "sweep" ) {
-
-        auto *sweep { new sweep_node( nodedata ) };
-        sweep->import_from(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == insert_named( simulation::Sweeps, sweep ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate sweep name "{}" defined in {})", sweep->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), sweep );
-        scene::Layers.track( sweep, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "junction" ) {
-
-        auto *junction { new junction_node( nodedata ) };
-        junction->import_from(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        road_node::state stretch;
-        if( junction->as_road( stretch ) ) {
-            // a junction of two roads is where a road changes its lanes, which used to take a junction and is done by a road now.
-            // it's loaded as the road it would be, and marked as changed so it's written as one when the scenery is saved
-            delete junction;
-            nodedata.type = "road";
-            auto *road { new road_node( nodedata ) };
-            road->define( stretch );
-            if( false == insert_named( simulation::Roads, road ) ) {
-                ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Input.Place(inputline)));
-            }
-            scene::Groups.insert( scene::Groups.handle(), road );
-            road->create_lanes();
-            road->mark_dirty();
-            scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
-        }
-        else {
-            if( false == insert_named( simulation::Junctions, junction ) ) {
-                ErrorLog(std::format(R"(Bad scenario: duplicate junction name "{}" defined in {})", junction->name(), Input.Place(inputline)));
-            }
-            scene::Groups.insert( scene::Groups.handle(), junction );
-            scene::Layers.track( junction, { sourcebegin, Input.TokenEnd() } );
-        }
-    }
-    else if( roadpoint_node::is_keyword( nodedata.type ) ) {
-        // level crossing, or a point where road vehicles appear or are taken away
-        auto *point { new roadpoint_node( nodedata ) };
-        point->import_from(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == insert_named( simulation::Roadpoints, point ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate road point name "{}" defined in {})", point->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), point );
-        scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "trackpoint" ) {
-        // a point of the train protection on a track: an SHP resonator, a balise
-        auto *point { new TrackPoint( nodedata ) };
-        point->ImportFrom(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == simulation::TrackPoints.insert( point ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate track point name "{}" defined in {})", point->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), point );
-        scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "powerline" ) {
-        // a conductor of a power line hung from point to point (world/powerline_line.h)
-        auto *line { new powerline_node( nodedata ) };
-        if( false == line->ImportFrom(
-                Input,
-                ( Scratchpad.location.offset.empty() ?
-                    glm::dvec3 { 0.0 } :
-                    glm::dvec3 { Scratchpad.location.offset.top() } ) ) ) {
-            // the reason is in the log; a broken entry isn't drawn nor written back
-            delete line;
-            return;
-        }
-        reportUnturned( "power line", line->name(), Input, inputline, Scratchpad );
-        reportDirectivePoles( line->Definition(), line->name(), Input, inputline );
-        if( false == simulation::PowerLines.insert( line ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate power line name "{}" defined in {})", line->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), line );
-        scene::Layers.track( line, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "powerpole" ) {
-        // a pole of a power line, showing the model the editor made of it (world/powerline_poleentry.h)
-        auto *pole { new powerpole_node( nodedata ) };
-        if( false == pole->ImportFrom(
-                Input,
-                ( Scratchpad.location.offset.empty() ?
-                    glm::dvec3 { 0.0 } :
-                    glm::dvec3 { Scratchpad.location.offset.top() } ) ) ) {
-            // the reason is in the log; a broken entry isn't shown nor written back
-            delete pole;
-            return;
-        }
-        reportUnturned( "power pole", pole->name(), Input, inputline, Scratchpad );
-        auto const inserted { simulation::PowerPoles.insert( pole ) };
-        if( false == inserted ) {
-            ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in {})", pole->name(), Input.Place(inputline)) );
-        }
-        scene::Groups.insert( scene::Groups.handle(), pole );
-        scene::Layers.track( pole, { sourcebegin, Input.TokenEnd() } );
-        if( inserted ) {
-            // the model of the pole is there before the events look for their targets (deserialize_firstinit), as the
-            // model of a model node is, so that a lights event naming the pole finds it
-            pole->Show();
-        }
-    }
-    else if( nodedata.type == "traction" ) {
-
-        auto *traction { deserialize_traction( Input, Scratchpad, nodedata ) };
-        // traction loading is optional
-        if( traction == nullptr ) { return; }
-
-        if( false == insert_named( simulation::Traction, traction ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate traction piece name "{}" defined in {})", traction->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), traction );
-        simulation::Region->insert_and_register( traction );
-        scene::Layers.track( traction, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "tractionpowersource" ) {
-
-        auto *powersource { deserialize_tractionpowersource( Input, Scratchpad, nodedata ) };
-        // traction loading is optional
-        if( powersource == nullptr ) { return; }
-
-        if( false == insert_named( simulation::Powergrid, powersource ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate power grid source name "{}" defined in {})", powersource->name(), Input.Place(inputline)));
-        }
-        // not put into the region: a power source has no shape to draw or click and no ends to join at a point, and all that uses it
-        // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
-        // the export of the scenery goes through as well
-    }
-    else if( nodedata.type == "model"
-          && nodedata.range_min < 0.0
-          && true == Global.test.skip_assets() ) {
-        // 3d terrain, which a test run without the assets (test.noassets) leaves out
-        if( false == skip_text_until( Input, "endmodel" ) ) {
-            skip_until( Input, "endmodel" );
-        }
-    }
-    else if( nodedata.type == "model" ) {
-
-        if( nodedata.range_min < 0.0 ) {
-            // 3d terrain. model import can potentially fail
-            if( false == readTerrainModel( Input, Scratchpad, nodedata ) ) { return; }
-        }
-        else if( true == nodedata.name.empty() && true == Global.test.skip_assets() ) {
-            // decoration, which a test run without the assets (test.noassets) leaves out, see deserialize_models()
-            if( false == skip_text_until( Input, "endmodel" ) ) {
-                skip_until( Input, "endmodel" );
-            }
-        }
-        else {
-            // regular instance of 3d mesh
-            glm::dvec3 local { 0.0 };
-            auto *instance { deserialize_model( Input, Scratchpad, nodedata, &local ) };
-            // model import can potentially fail
-            if( instance == nullptr ) { return; }
-            if( instance->Model() != nullptr ) {
-                if( auto const tree { classicModelTree( nodedata, instance->Model()->NameGet(), instance->exportedSkin(), instance->Scale().y, local ) }; tree.has_value() ) {
-                    static_cast<void>( loadTree( *instance, *tree, nullptr ) );
-                }
-            }
-
-            insert_model( instance, local, [ &Input, inputline ]() { return Input.Place( inputline ); }, { sourcebegin, Input.TokenEnd() } );
-        }
-    }
-    else if( ( nodedata.type == "triangles"
-            || nodedata.type == "triangle_strip"
-            || nodedata.type == "triangle_fan" )
-          && true == Global.test.skip_assets() ) {
-        // the terrain and other static geometry, which a test run without the assets (test.noassets) leaves out
-        if( false == skip_text_until( Input, "endtri" ) ) {
-            skip_until( Input, "endtri" );
-        }
-    }
-    else if( ( nodedata.type == "lines"
-            || nodedata.type == "line_strip"
-            || nodedata.type == "line_loop" )
-          && true == Global.test.skip_assets() ) {
-        if( false == skip_text_until( Input, "endline" ) ) {
-            skip_until( Input, "endline" );
-        }
-    }
-    else if( nodedata.type == "triangles"
-          || nodedata.type == "triangle_strip"
-          || nodedata.type == "triangle_fan" ) {
-
-        auto const skip {
-            // all shapes will be loaded from the binary version of the file
-            true == Scratchpad.binary.terrain
-            // crude way to detect fixed switch trackbed geometry
-         || ( true == Global.CreateSwitchTrackbeds
-           && Input.Name().size() >= 15
-           && Input.Name().starts_with("scenery/zwr")
-           && Input.Name().ends_with(".inc") ) };
-
-        material_handle material { null_handle };
-        if( false == skip ) {
-            readTriangleShape( Input, Scratchpad, nodedata, material, prefabCensus );
-            // with world.terrain the shape went to the cache of the shapes: the statement is left off the logic cache
-            m_statementmade.cachedShapes = ( m_recording != nullptr ) && Scratchpad.binary.terrainBlocks;
-        }
-        else {
-            if( true == Scratchpad.binary.terrain ) {
-                ++Scratchpad.binary.geometry_skipped;
-            }
-            if( nodedata.layer != null_handle && Input.InLayerFile() ) {
-                // the editor wants to know the material even of the shapes which come from the binary terrain
-                auto token { Input.getToken<std::string>() };
-                if( token == "material" ) {
-                    skip_until( Input, "endmaterial" );
-                    token = Input.getToken<std::string>();
-                }
-                replace_slashes( token );
-                material = GfxRenderer->Fetch_Material( token );
-            }
-            if( true == Scratchpad.binary.terrain ) {
-                Input.SkipUntil( "endtri" );
-            }
-            else {
-                // the geometry of the switches is left out by a setting the logic cache doesn't follow, so its tape keeps it whole
-                skip_until( Input, "endtri" );
-            }
-        }
-        if( nodedata.layer != null_handle && Input.InLayerFile() ) {
-            scene::Layers.shape( material, { sourcebegin, Input.TokenEnd() } );
-        }
-    }
-    else if( nodedata.type == "lines"
-          || nodedata.type == "line_strip"
-          || nodedata.type == "line_loop" ) {
-
-        if( false == Scratchpad.binary.terrain ) {
-
-            ++Scratchpad.binary.geometry_imported;
-            simulation::Region->insert(
-                scene::lines_node().import_from(
-                    Input, nodedata ),
-                Scratchpad );
-        }
-        else {
-            // all lines were already loaded from the binary version of the file
-            ++Scratchpad.binary.geometry_skipped;
-            Input.SkipUntil( "endline" );
-        }
-    }
-    else if( nodedata.type == "memcell" ) {
-
-        auto *memorycell { deserialize_memorycell( Input, Scratchpad, nodedata ) };
-        if( false == insert_named( simulation::Memory, memorycell ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate memory cell name "{}" defined in {})", memorycell->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), memorycell );
-        simulation::Region->insert( memorycell );
-        scene::Layers.track( memorycell, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "signal" ) {
-
-        deserialize_signal( Input, Scratchpad, nodedata, inputline );
-    }
-    else if( nodedata.type == "eventlauncher" ) {
-
-        auto *eventlauncher { deserialize_eventlauncher( Input, Scratchpad, nodedata ) };
-        if( false == simulation::Events.insert( eventlauncher ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate event launcher name "{}" defined in {})", eventlauncher->name(), Input.Place(inputline)));
-        }
-        else {
-            note_statement( static_cast<scene::basic_node const *>( eventlauncher ) );
-        }
-            // event launchers can be either global, or local with limited range of activation
-            // each gets assigned different caretaker
-        if( true == eventlauncher->IsGlobal() ) {
-            simulation::Events.queue( eventlauncher );
-        }
-        else {
-            scene::Groups.insert( scene::Groups.handle(), eventlauncher );
-            if( false == eventlauncher->IsRadioActivated() ) {
-                // NOTE: radio-activated launchers due to potentially large activation radius are resolved on global level rather than put in a region cell
-                simulation::Region->insert( eventlauncher );
-            }
-        }
-        scene::Layers.track( eventlauncher, { sourcebegin, Input.TokenEnd() } );
-    }
-    else if( nodedata.type == "sound" ) {
-
-        auto *sound { deserialize_sound( Input, Scratchpad, nodedata ) };
-        if( false == insert_named( simulation::Sounds, sound ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate sound node name "{}" defined in {})", sound->name(), Input.Place(inputline)));
-        }
-        simulation::Region->insert( sound );
+    else if( auto const reader { nodereaders.find( nodedata.type ) }; reader != nodereaders.end() && false == ( this->*reader->second )( node ) ) {
+        // a node which failed to load isn't counted
+        return;
     }
 
     if( nodedata.layer != null_handle ) {
+        using enum scene::layer_item;
         // scenery opened for editing: keep count of what the scenery file contains
-        // NOTE: node types which failed to load bail out earlier and aren't counted
         static std::unordered_map<std::string, scene::layer_item, transparent_string_hash, std::equal_to<>> const itemtypes {
-            { "dynamic", scene::layer_item::vehicle },
-            { "track", scene::layer_item::track },
-            { "road", scene::layer_item::track },
-            { "junction", scene::layer_item::track },
-            { "crossing", scene::layer_item::track },
-            { "spawn", scene::layer_item::track },
-            { "despawn", scene::layer_item::track },
-            { "crosswalk", scene::layer_item::track },
-            { "trackpoint", scene::layer_item::track },
-            { "traction", scene::layer_item::traction },
-            { "tractionpowersource", scene::layer_item::powersource },
-            { "model", scene::layer_item::model },
-            { "triangles", scene::layer_item::shape },
-            { "triangle_strip", scene::layer_item::shape },
-            { "triangle_fan", scene::layer_item::shape },
-            { "lines", scene::layer_item::lines },
-            { "line_strip", scene::layer_item::lines },
-            { "line_loop", scene::layer_item::lines },
-            { "memcell", scene::layer_item::memcell },
-            { "eventlauncher", scene::layer_item::launcher },
-            { "sound", scene::layer_item::sound } };
+            { "dynamic", vehicle },
+            { "track", track },
+            { "road", track },
+            { "junction", track },
+            { "crossing", track },
+            { "spawn", track },
+            { "despawn", track },
+            { "crosswalk", track },
+            { "trackpoint", track },
+            { "traction", traction },
+            { "tractionpowersource", powersource },
+            { "model", model },
+            { "triangles", shape },
+            { "triangle_strip", shape },
+            { "triangle_fan", shape },
+            { "lines", lines },
+            { "line_strip", lines },
+            { "line_loop", lines },
+            { "memcell", memcell },
+            { "eventlauncher", launcher },
+            { "sound", sound } };
         auto const lookup { itemtypes.find( nodedata.type ) };
         if( lookup != itemtypes.end() ) {
             scene::Layers.count(
@@ -4372,6 +4643,40 @@ state_serializer::MakeModel( model_record Model, scene::scratch_data &Scratchpad
     }
 }
 
+void
+state_serializer::place_model_entry( cParser const &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata, scene::model_entry_block const &Block, scene::model_entry const &Entry, model_twins &Twins, model_place const &Place ) {
+
+    // what follows is what deserialize_model() does
+    auto *instance = new TAnimModel( Nodedata );
+    instance->Angles( Scratchpad.location.rotation + glm::vec3 { 0.f, Entry.angle, 0.f } );
+    if( false == Scratchpad.location.scale.empty() ) {
+        instance->Scale( Scratchpad.location.scale.top() );
+    }
+    auto const &appearance { Block.appearances[ Entry.appearance ] };
+    auto const local { scene::origin_transform( Entry.location, Scratchpad ) };
+    auto const tree { classicModelTree(
+        Nodedata, appearance.model, appearance.texture,
+        instance->Scale().y * ( Entry.has_scale && Entry.scale.y > 0.f ? Entry.scale.y : 1.f ), local ) };
+    auto &twin { tree.has_value() ? Twins.trees[ tree->model.name() ] : Twins.plain[ Entry.appearance ] };
+    if( Entry.has_angles && tree.has_value() ) { instance->Angles( Entry.angles ); }
+    auto const grown { tree.has_value() && loadTree( *instance, *tree, twin ) };
+    if( false == grown ) {
+        instance->Load(
+            appearance.model, appearance.texture, ( tree.has_value() ? nullptr : twin ),
+            ( Entry.has_angles ? &Entry.angles : nullptr ),
+            ( Entry.has_scale ? &Entry.scale : nullptr ),
+            false == Entry.notransition );
+    }
+    place_instance( *instance, local );
+
+    // an instance put into a tile of the surroundings is gone, the next ones locate their model and skin themselves
+    // nor does a classic tree whose tree of TreeGenX couldn't be made stand for that tree
+    if( auto const kept { insert_model( instance, local, [ &Input, line = Place.line ]() { return Input.Place( line ); }, Place.span ) };
+        kept && twin == nullptr && grown == tree.has_value() ) {
+        twin = instance;
+    }
+}
+
 // loads a run of model instances straight from the text of the scenery file, starting with the instance whose node keyword
 // was just read. the text is taken apart by a reader made for these definitions, with a few threads sharing the work; the
 // instances are then created here one by one, in the order of the text. returns: true if any instances were loaded, false
@@ -4393,19 +4698,14 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
     auto firstentry { true };
     for( auto const &block : run.blocks ) {
         // instances of the same model with the same skin are set up after the first one of them
-        std::vector<TAnimModel const *> twins( block.appearances.size(), nullptr );
-        std::map<std::string, TAnimModel const *, std::less<>> treetwins; // by the variant, of the classic trees drawn as TreeGenX
+        model_twins twins { std::vector<TAnimModel const *>( block.appearances.size(), nullptr ), {} };
         for( auto const &entry : block.entries ) {
 
             Nodedata.range_max = entry.range_max;
             Nodedata.range_min = entry.range_min;
             // the parser supplies the names in lower case, which goes only for the ascii letters
             Nodedata.name.assign( entry.name );
-            for( auto &character : Nodedata.name ) {
-                if( character >= 'A' && character <= 'Z' ) {
-                    character = static_cast<char>( character - 'A' + 'a' );
-                }
-            }
+            lower_ascii( Nodedata.name );
             if( Nodedata.name == "none" ) { Nodedata.name.clear(); }
             // location of the first definition is known from its node keyword, which went through the parser
             auto const first { std::exchange( firstentry, false ) };
@@ -4416,38 +4716,10 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 continue;
             }
 
-            // what follows is what deserialize_model() does
-            auto *instance = new TAnimModel( Nodedata );
-            instance->Angles( Scratchpad.location.rotation + glm::vec3 { 0.f, entry.angle, 0.f } );
-            if( false == Scratchpad.location.scale.empty() ) {
-                instance->Scale( Scratchpad.location.scale.top() );
-            }
-            auto const &appearance { block.appearances[ entry.appearance ] };
-            auto const local { scene::origin_transform( entry.location, Scratchpad ) };
-            auto const tree { classicModelTree(
-                Nodedata, appearance.model, appearance.texture,
-                instance->Scale().y * ( entry.has_scale && entry.scale.y > 0.f ? entry.scale.y : 1.f ), local ) };
-            auto &twin { tree.has_value() ? treetwins[ tree->model.name() ] : twins[ entry.appearance ] };
-            if( entry.has_angles && tree.has_value() ) { instance->Angles( entry.angles ); }
-            auto const grown { tree.has_value() && loadTree( *instance, *tree, twin ) };
-            if( false == grown ) {
-                instance->Load(
-                    appearance.model, appearance.texture, ( tree.has_value() ? nullptr : twin ),
-                    ( entry.has_angles ? &entry.angles : nullptr ),
-                    ( entry.has_scale ? &entry.scale : nullptr ),
-                    false == entry.notransition );
-            }
-            place_instance( *instance, local );
-
-            // an instance put into a tile of the surroundings is gone, the next ones locate their model and skin themselves
-            // nor does a classic tree whose tree of TreeGenX couldn't be made stand for that tree
-            auto const line { first ? Line : Line + entry.line };
-            if( auto const kept { insert_model(
-                    instance, local, [ &Input, line ]() { return Input.Place( line ); },
-                    { ( first ? Sourcebegin : textbegin + static_cast<std::streamoff>( entry.begin ) ), textbegin + static_cast<std::streamoff>( entry.end ) } ) };
-                kept && twin == nullptr && grown == tree.has_value() ) {
-                twin = instance;
-            }
+            place_model_entry(
+                Input, Scratchpad, Nodedata, block, entry, twins,
+                { ( first ? Line : Line + entry.line ),
+                  { ( first ? Sourcebegin : textbegin + static_cast<std::streamoff>( entry.begin ) ), textbegin + static_cast<std::streamoff>( entry.end ) } } );
             ++loaded;
         }
     }
@@ -5070,9 +5342,9 @@ leading_vehicle( scene::scratch_data const &Scratchpad ) {
 // it already (TController::CheckVehicles()), the one of a train standing couldn't yet, without a direction, and the others would
 // prepare the train as well meanwhile
 void
-stand_down_others( std::vector<TDynamicObject *> const &Vehicles, TDynamicObject const &Leading ) {
+stand_down_others( std::span<TDynamicObject *const> const Coupled, TDynamicObject const &Leading ) {
 
-    for( auto const *vehicle : Vehicles ) {
+    for( auto const *vehicle : Coupled ) {
         auto *other { vehicle->Mechanik };
         if( other == nullptr
          || other == Leading.Mechanik
@@ -5141,8 +5413,7 @@ state_serializer::LoadEndTrainset( scene::scratch_data &Scratchpad, std::functio
     if( Scratchpad.trainset.driver != nullptr ) {
         auto *controller = Scratchpad.trainset.driver->Mechanik;
         // they'll also receive assignment data if there's any
-        auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) };
-        if( lookup != Scratchpad.trainset.assignment.end() ) {
+        if( auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) }; lookup != Scratchpad.trainset.assignment.end() ) {
             controller->assignment() = lookup->second;
         }
         // if present, send timetable to the driver
@@ -5403,6 +5674,94 @@ state_serializer::importTerrainModel( cParser &Input, scene::scratch_data &Scrat
     return true;
 }
 
+namespace {
+
+// whether the vehicle is one of the road traffic a test run without the assets leaves out (test.roadtraffic)
+bool
+left_out_road_vehicle( TTrack const &Path, std::string const &Name ) {
+
+    return Global.test.skip_road_traffic()
+        && ( Path.iCategoryFlag & 1 ) == 0
+        && ( Path.iCategoryFlag & 2 ) != 0
+        && std::ranges::find( Global.test.vehicles, Name ) == std::ranges::end( Global.test.vehicles );
+}
+
+// moves the trainset, before its first vehicle is placed, off the start of a track with an event for standing vehicles
+void
+clear_first_event( scene::scratch_data::trainset_data &Trainset, TTrack const &Path, float const Velocity ) {
+
+    if( true == Trainset.vehicles.empty() // jeśli pierwszy pojazd,
+     && false == Path.m_events0.empty() // tor ma Event0
+     && std::abs( Velocity ) <= 1.f // a skład stoi
+     && Trainset.offset >= 0.0 // ale może nie sięgać na owy tor
+     && Trainset.offset < 8.0 ) { // i raczej nie sięga
+        // przesuwamy około pół EU07 dla wstecznej zgodności
+        Trainset.offset = 8.0;
+    }
+}
+
+// the entry of a vehicle as it's read, up to the load
+struct vehicle_words {
+    std::string datafolder;
+    std::string skinfile;
+    std::string mmdfile;
+    std::string pathname;
+    double offset { 0.0 };
+    std::string drivertype;
+    float velocity { 0.f };
+    int coupling { 0 };
+    std::string params; // of the coupling
+    int loadcount { 0 };
+    std::string loadtype;
+};
+
+// the entry of a vehicle as its values give it, what the trainset gives for all of its vehicles taken from it
+vehicle_words
+vehicle_words_of( scenario_values::Vehicle const &Values, scene::scratch_data::trainset_data const &Trainset ) {
+
+    vehicle_words words;
+    // basic attributes
+    words.datafolder = Values.folder;
+    words.skinfile = Values.skin;
+    words.mmdfile = Values.mmd;
+    replace_slashes( words.datafolder );
+    replace_slashes( words.skinfile );
+    replace_slashes( words.mmdfile );
+    words.pathname = Trainset.is_open ? Trainset.track : Values.track;
+    words.offset = Values.offset;
+    words.drivertype = Values.driver;
+    words.velocity = Trainset.is_open ? Trainset.velocity : Values.velocity;
+    // coupling type and optional parameters
+    words.coupling = Values.coupling;
+    if( words.coupling < 0 ) {
+        // sprzęg zablokowany (pojazdy nierozłączalne przy manewrach)
+        words.coupling = ( CouplingSet::FromBits( -words.coupling ) | Coupling::permanent ).Bits();
+    }
+    if( words.offset != -1.0
+     && std::abs( words.offset ) > 0.5 ) { // maksymalna odległość między sprzęgami - do przemyślenia
+        // likwidacja sprzęgu, jeśli odległość zbyt duża - to powinno być uwzględniane w fizyce sprzęgów...
+        words.coupling = 0; // no coupling
+    }
+    words.params = Values.parameters;
+    // load amount and type
+    words.loadcount = Values.loadCount;
+    words.loadtype = Values.loadType;
+    return words;
+}
+
+// the coupling of the vehicle, made permanent for the couplers which specify it in their definitions
+int
+permanent_coupling( vehicle_words const &Words, TDynamicObject const &Vehicle ) {
+
+    if( Words.coupling != 0
+     && Vehicle.physics->Couplers[ Words.offset == -1.0 ? VehicleEnd::front : VehicleEnd::rear ].AllowedFlag & Coupling::permanent ) {
+        return ( CouplingSet::FromBits( Words.coupling ) | Coupling::permanent ).Bits();
+    }
+    return Words.coupling;
+}
+
+} // namespace
+
 // the checker of the records of its statement reads the same tokens: readVehicleWords() in world/worldsourcechecks.cpp
 TDynamicObject *
 state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
@@ -5470,45 +5829,15 @@ state_serializer::MakeVehicle( scenario_values::Vehicle const &Values, scene::sc
         // part of trainset data is used when loading standalone vehicles, so clear it just in case
         Scratchpad.trainset = scene::scratch_data::trainset_data();
     }
-    // basic attributes
-    auto datafolder { Values.folder };
-    auto skinfile { Values.skin };
-    auto mmdfile { Values.mmd };
+    auto const words { vehicle_words_of( Values, Scratchpad.trainset ) };
 
-	replace_slashes(datafolder);
-	replace_slashes(skinfile);
-	replace_slashes(mmdfile);
-
-    auto const pathname = Scratchpad.trainset.is_open ? Scratchpad.trainset.track : Values.track;
-    auto const offset { Values.offset };
-    auto const &drivertype { Values.driver };
-    auto const velocity = Scratchpad.trainset.is_open ? Scratchpad.trainset.velocity : Values.velocity;
-    // coupling type and optional parameters
-    auto coupling { Values.coupling };
-    if( coupling < 0 ) {
-        // sprzęg zablokowany (pojazdy nierozłączalne przy manewrach)
-        coupling = ( CouplingSet::FromBits( -coupling ) | Coupling::permanent ).Bits();
-    }
-    if( offset != -1.0
-     && std::abs(offset) > 0.5 ) { // maksymalna odległość między sprzęgami - do przemyślenia
-        // likwidacja sprzęgu, jeśli odległość zbyt duża - to powinno być uwzględniane w fizyce sprzęgów...
-        coupling = 0; // no coupling
-    }
-    auto const &params { Values.parameters };
-    // load amount and type
-    auto const loadcount { Values.loadCount };
-    auto const &loadtype { Values.loadType };
-
-    auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( pathname );
+    auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( words.pathname );
     if( path == nullptr ) {
 
-        ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in {})", Nodedata.name, pathname, Place()));
+        ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in {})", Nodedata.name, words.pathname, Place()));
         return nullptr;
     }
-    if( Global.test.skip_road_traffic()
-     && ( path->iCategoryFlag & 1 ) == 0
-     && ( path->iCategoryFlag & 2 ) != 0
-     && std::ranges::find( Global.test.vehicles, Nodedata.name ) == std::ranges::end( Global.test.vehicles ) ) {
+    if( true == left_out_road_vehicle( *path, Nodedata.name ) ) {
         // a road vehicle of a test run without the assets, left out (test.roadtraffic): a road doesn't join the rails, so the
         // trains neither meet it nor see it
         ++Scratchpad.skipped_road_vehicles;
@@ -5519,56 +5848,29 @@ state_serializer::MakeVehicle( scenario_values::Vehicle const &Values, scene::sc
     }
 
     auto const reversedset { Scratchpad.trainset.is_open && Scratchpad.trainset.reversed };
-    if( false == reversedset
-     && true == Scratchpad.trainset.vehicles.empty() // jeśli pierwszy pojazd,
-     && false == path->m_events0.empty() // tor ma Event0
-     && std::abs(velocity) <= 1.f // a skład stoi
-     && Scratchpad.trainset.offset >= 0.0 // ale może nie sięgać na owy tor
-     && Scratchpad.trainset.offset < 8.0 ) { // i raczej nie sięga
-        // przesuwamy około pół EU07 dla wstecznej zgodności
-        Scratchpad.trainset.offset = 8.0;
+    if( false == reversedset ) {
+        clear_first_event( Scratchpad.trainset, *path, words.velocity );
     }
 
     auto *vehicle = new TDynamicObject();
 
-    auto const gap { offset == -1.0 ? 0.0 : offset };
-    auto const turned { ( offset == -1.0 ) != reversedset };
-    auto const expected { reversedset ? vehicle_length( datafolder, mmdfile ) : 0.0 };
+    auto const gap { words.offset == -1.0 ? 0.0 : words.offset };
+    auto const turned { ( words.offset == -1.0 ) != reversedset };
+    auto const expected { reversedset ? vehicle_length( words.datafolder, words.mmdfile ) : 0.0 };
     auto const length =
         vehicle->Init(
             Nodedata.name,
-            datafolder, skinfile, mmdfile,
+            words.datafolder, words.skinfile, words.mmdfile,
             path,
             reversedset ? Scratchpad.trainset.offset + gap + expected : Scratchpad.trainset.offset - gap,
-            drivertype,
-            velocity,
+            words.drivertype,
+            words.velocity,
             Scratchpad.trainset.name,
-            static_cast<float>( loadcount ), loadtype,
+            static_cast<float>( words.loadcount ), words.loadtype,
             turned,
-            params );
+            words.params );
 
-    if( length != 0.0 && reversedset ) {
-        if( std::abs( length - expected ) > 0.01 ) {
-            vehicle->place_on_track( path, Scratchpad.trainset.offset + gap + length, turned );
-        }
-        Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset + length );
-    }
-    if( length != 0.0 ) { // zero oznacza błąd
-        // przesunięcie dla kolejnego, minus bo idziemy w stronę punktu 1
-        if( false == reversedset ) {
-            Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset - length );
-        }
-        // automatically establish permanent connections for couplers which specify them in their definitions
-        if( coupling != 0
-         && vehicle->physics->Couplers[offset == -1.0 ? VehicleEnd::front : VehicleEnd::rear].AllowedFlag & Coupling::permanent ) {
-            coupling = ( CouplingSet::FromBits( coupling ) | Coupling::permanent ).Bits();
-        }
-        if( true == Scratchpad.trainset.is_open ) {
-            Scratchpad.trainset.vehicles.emplace_back( vehicle );
-            Scratchpad.trainset.couplings.emplace_back( coupling );
-        }
-    }
-    else {
+    if( length == 0.0 ) { // zero oznacza błąd
         if( vehicle->MyTrack != nullptr ) {
             // rare failure case where vehicle with length of 0 is added to the track,
             // treated as error code and consequently deleted, but still remains on the track
@@ -5576,6 +5878,20 @@ state_serializer::MakeVehicle( scenario_values::Vehicle const &Values, scene::sc
         }
         delete vehicle;
         return nullptr;
+    }
+    if( reversedset ) {
+        if( std::abs( length - expected ) > 0.01 ) {
+            vehicle->place_on_track( path, Scratchpad.trainset.offset + gap + length, turned );
+        }
+        Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset + length );
+    }
+    else {
+        // przesunięcie dla kolejnego, minus bo idziemy w stronę punktu 1
+        Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset - length );
+    }
+    if( true == Scratchpad.trainset.is_open ) {
+        Scratchpad.trainset.vehicles.emplace_back( vehicle );
+        Scratchpad.trainset.couplings.emplace_back( permanent_coupling( words, *vehicle ) );
     }
     if( Values.destination.has_value() ) {
         vehicle->asDestination = *Values.destination;
@@ -5682,82 +5998,54 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
     WriteLog( "Scenery data export done." );
 }
 
+namespace {
+
+// writes the nodes of the Sequence which belong to no group, those changed or those not changed as Dirty says, of the ones Kept takes
+template <typename Sequence_, typename Kept_>
+void
+export_sequence( std::ostream &Output, Sequence_ const &Sequence, bool const Dirty, Kept_ const &Kept ) {
+
+    for( auto const *node : Sequence ) {
+        if( node != nullptr && Kept( *node ) && node->dirty() == Dirty && node->group() == null_handle ) {
+            node->export_as_text( Output );
+        }
+    }
+}
+
+} // namespace
+
 void
 state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) const {
+	auto const present = []( auto const &Node ) { return false == Node.m_editorremoved; };
+	auto const every = []( auto const & ) { return true; };
 	// groups
 	scmfile << "// groups\n";
 	scene::Groups.export_as_text( scmfile, Dirty );
 
 	// tracks
 	scmfile << "// paths\n";
-	for( auto const *path : Paths.sequence() ) {
-		if( path == nullptr || path->m_editorremoved ) {
-			continue;
-		}
-		if( path->m_road != nullptr ) {
-			// lanes are generated anew from their road
-			continue;
-		}
-		if( path->dirty() == Dirty && path->group() == null_handle ) {
-			path->export_as_text( scmfile );
-		}
-	}
+	// lanes are generated anew from their road
+	export_sequence( scmfile, Paths.sequence(), Dirty, []( TTrack const &Path ) { return false == Path.m_editorremoved && Path.m_road == nullptr; } );
 	// roads
 	scmfile << "// roads\n";
-	for( auto const *road : Roads.sequence() ) {
-		if( road != nullptr && false == road->m_editorremoved && road->dirty() == Dirty && road->group() == null_handle ) {
-			road->export_as_text( scmfile );
-		}
-	}
-	for( auto const *junction : Junctions.sequence() ) {
-		if( junction != nullptr && false == junction->m_editorremoved && junction->dirty() == Dirty && junction->group() == null_handle ) {
-			junction->export_as_text( scmfile );
-		}
-	}
-	for( auto const *point : Roadpoints.sequence() ) {
-		if( point != nullptr && false == point->m_editorremoved && point->dirty() == Dirty && point->group() == null_handle ) {
-			point->export_as_text( scmfile );
-		}
-	}
-	for( auto const *point : TrackPoints.sequence() ) {
-		if( point != nullptr && false == point->m_editorremoved && point->dirty() == Dirty && point->group() == null_handle ) {
-			point->export_as_text( scmfile );
-		}
-	}
-	for( auto const *sweep : Sweeps.sequence() ) {
-		if( sweep != nullptr && false == sweep->m_editorremoved && sweep->dirty() == Dirty && sweep->group() == null_handle ) {
-			sweep->export_as_text( scmfile );
-		}
-	}
+	export_sequence( scmfile, Roads.sequence(), Dirty, present );
+	export_sequence( scmfile, Junctions.sequence(), Dirty, present );
+	export_sequence( scmfile, Roadpoints.sequence(), Dirty, present );
+	export_sequence( scmfile, TrackPoints.sequence(), Dirty, present );
+	export_sequence( scmfile, Sweeps.sequence(), Dirty, present );
 	// power lines and their poles
-	for( auto const *entry : PowerlineEntries() ) {
-		if( entry != nullptr && false == entry->editorRemoved && entry->dirty() == Dirty && entry->group() == null_handle ) {
-			entry->export_as_text( scmfile );
-		}
-	}
+	export_sequence( scmfile, PowerlineEntries(), Dirty, []( powerline_entry const &Entry ) { return false == Entry.editorRemoved; } );
 	// traction
 	scmfile << "// traction\n";
-	for( auto const *traction : Traction.sequence() ) {
-		if( traction != nullptr && traction->dirty() == Dirty && traction->group() == null_handle ) {
-			traction->export_as_text( scmfile );
-		}
-	}
+	export_sequence( scmfile, Traction.sequence(), Dirty, every );
 	// power grid
 	scmfile << "// traction power sources\n";
-	for( auto const *powersource : Powergrid.sequence() ) {
-		// one the simulation made for a wire naming a source the scenery lacks isn't the scenery's: written out, it would load back
-		// as a source with the default values and hide the error of the missing one
-		if( false == powersource->IsAutogenerated && powersource->dirty() == Dirty && powersource->group() == null_handle ) {
-			powersource->export_as_text( scmfile );
-		}
-	}
+	// one the simulation made for a wire naming a source the scenery lacks isn't the scenery's: written out, it would load back
+	// as a source with the default values and hide the error of the missing one
+	export_sequence( scmfile, Powergrid.sequence(), Dirty, []( TTractionPowerSource const &Source ) { return false == Source.IsAutogenerated; } );
 	// models
 	scmfile << "// instanced models\n";
-	for( auto const *instance : Instances.sequence() ) {
-		if( instance && instance->dirty() == Dirty && instance->group() == null_handle ) {
-			instance->export_as_text( scmfile );
-		}
-	}
+	export_sequence( scmfile, Instances.sequence(), Dirty, every );
 }
 
 TAnimModel *state_serializer::create_model(const std::string &src, std::string_view const name, const glm::dvec3 &position, scene::layer_handle const Layer) {
@@ -5846,13 +6134,39 @@ std::vector<TDynamicObject *> state_serializer::insert_trainsets(std::string con
 	return vehicles;
 }
 
-std::pair<int, int> state_serializer::preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance) {
-	// statements which take more than a single token, with the tokens ending them
+std::pair<int, int> state_serializer::preview_node(cParser &Input, scene::scratch_data &Scratchpad, scene::layer_handle const Layer, scene::instance_handle const Instance) {
+	// the types of the nodes with the tokens ending them
 	static std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> const nodeends {
 	    { "dynamic", "enddynamic" }, { "track", "endtrack" }, { "road", "endroad" }, { "junction", "endjunction" }, { "crossing", "endcrossing" }, { "spawn", "endspawn" }, { "despawn", "enddespawn" },
 	    { "crosswalk", "endcrosswalk" }, { "traction", "endtraction" }, { "tractionpowersource", "end" }, { "model", "endmodel" },
 	    { "triangles", "endtri" }, { "triangle_strip", "endtri" }, { "triangle_fan", "endtri" }, { "lines", "endline" }, { "line_strip", "endline" }, { "line_loop", "endline" },
 	    { "memcell", "endmemcell" }, { "signal", "endsignal" }, { "eventlauncher", "end" }, { "sound", "endsound" }, { "powerline", "endpowerline" }, { "powerpole", "endpowerpole" } };
+	scene::node_data nodedata;
+	Input.getTokens(4);
+	Input >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	if (nodedata.name == "none") { nodedata.name.clear(); }
+	nodedata.layer = Layer;
+	nodedata.instance = Instance;
+	if (auto *instance { (nodedata.type == "model" && nodedata.range_min >= 0.0) ? deserialize_model(Input, Scratchpad, nodedata) : nullptr }; instance != nullptr) {
+		// NOTE: unlike for a model loaded with the scenery, smoke sources of the model aren't set up.
+		// they'd be left with a dangling owner when the model is replaced after a change of the include
+		instance->m_preview = true;
+		simulation::Instances.insert(instance);
+		simulation::Region->insert(instance);
+		scene::Hierarchy[instance->uuid.to_string()] = instance;
+		scene::Layers.count(Layer, scene::layer_item::model);
+		return { 1, 0 };
+	}
+	if (nodedata.type != "model" || nodedata.range_min < 0.0) {
+		// NOTE: a model which failed to load is consumed up to its end already
+		if (auto const lookup { nodeends.find(nodedata.type) }; lookup != nodeends.end()) { skip_until(Input, lookup->second); }
+		return { 0, 1 };
+	}
+	return { 0, 0 };
+}
+
+std::pair<int, int> state_serializer::preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance) {
+	// statements which take more than a single token, with the tokens ending them
 	static std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> const statementends {
 	    { "event", "endevent" }, { "trainset", "endtrainset" }, { "isolated", "endisolated" }, { "area", "endarea" }, { "assignment", "endassignment" },
 	    { "atmo", "endatmo" }, { "camera", "endcamera" }, { "config", "endconfig" }, { "description", "enddescription" }, { "light", "endlight" },
@@ -5877,28 +6191,9 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 		else if (token == "endscale") { deserialize_endscale(parser, scratch); }
 		else if (token == "rotate") { deserialize_rotate(parser, scratch); }
 		else if (token == "node") {
-			scene::node_data nodedata;
-			parser.getTokens(4);
-			parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
-			if (nodedata.name == "none") { nodedata.name.clear(); }
-			nodedata.layer = Layer;
-			nodedata.instance = Instance;
-			auto *instance { (nodedata.type == "model" && nodedata.range_min >= 0.0) ? deserialize_model(parser, scratch, nodedata) : nullptr };
-			if (instance != nullptr) {
-				// NOTE: unlike for a model loaded with the scenery, smoke sources of the model aren't set up.
-				// they'd be left with a dangling owner when the model is replaced after a change of the include
-				instance->m_preview = true;
-				simulation::Instances.insert(instance);
-				simulation::Region->insert(instance);
-				scene::Hierarchy[instance->uuid.to_string()] = instance;
-				scene::Layers.count(Layer, scene::layer_item::model);
-				++created;
-			}
-			else if (nodedata.type != "model" || nodedata.range_min < 0.0) {
-				// NOTE: a model which failed to load is consumed up to its end already
-				if (auto const lookup { nodeends.find(nodedata.type) }; lookup != nodeends.end()) { skip_until(parser, lookup->second); }
-				++skipped;
-			}
+			auto const [ made, passed ] { preview_node(parser, scratch, Layer, Instance) };
+			created += made;
+			skipped += passed;
 		}
 		else if (token == "lua") {
 			parser.getTokens(1, false);

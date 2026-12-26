@@ -25,12 +25,32 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <ranges>
 #include <source_location>
+#include <span>
 #if defined(__APPLE__)
 #include <pthread/qos.h>
 #endif
 
 namespace
 {
+
+// the queues, which the thread of the loading screen uses as well (vulkan14loading.cpp)
+VkResult submitTo(vk14::device const &device, VkQueue const queue, std::span<VkSubmitInfo2 const> const submits)
+{
+	std::scoped_lock const lock{device.queue_mutex()};
+	return vkQueueSubmit2(queue, static_cast<std::uint32_t>(submits.size()), submits.data(), VK_NULL_HANDLE);
+}
+
+VkResult presentTo(vk14::device const &device, VkPresentInfoKHR const &info)
+{
+	std::scoped_lock const lock{device.queue_mutex()};
+	return vkQueuePresentKHR(device.graphics_queue(), &info);
+}
+
+void waitForDevice(vk14::device const &device)
+{
+	std::scoped_lock const lock{device.queue_mutex()};
+	vkDeviceWaitIdle(device.handle());
+}
 
 // the colour the windows are cleared to once a scenery is loaded, until the scenery is drawn (stage D3 of the plan): the initial
 // background of the opengl renderer (srgb). before that the windows are black, as with the opengl renderer
@@ -352,7 +372,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		compute.signalSemaphoreInfoCount = 1;
 		compute.pSignalSemaphoreInfos = &signal;
 		auto constexpr here{std::source_location::current()};
-		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", here))
+		if (auto const result{submitTo(device, device.compute_queue(), {&compute, 1})}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", here))
 		{
 			// a failed submit leaves the semaphores as they were: the frame is left out, unless the device is lost
 			if (result == VK_ERROR_DEVICE_LOST)
@@ -463,7 +483,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
 	auto constexpr here{std::source_location::current()};
-	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", here))
+	if (auto const result{submitTo(device, device.graphics_queue(), std::span{submits}.first(count))}; false == vk14::verify_result(result, "vkQueueSubmit2", here))
 	{
 		if (result == VK_ERROR_DEVICE_LOST)
 		{
@@ -515,7 +535,7 @@ bool vulkan14_renderer::context::skip_frame(render_job &Job, bool const Compute,
 	empty.pCommandBufferInfos = &uploadbuffer;
 	empty.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	empty.pSignalSemaphoreInfos = Job.signals.data();
-	if (false == VK14_VERIFY(vkQueueSubmit2(device.graphics_queue(), 1, &empty, VK_NULL_HANDLE)))
+	if (false == VK14_VERIFY(submitTo(device, device.graphics_queue(), {&empty, 1})))
 	{
 		Failure = What;
 		return false;
@@ -571,7 +591,7 @@ bool vulkan14_renderer::context::presentGenerated(vk14::swapchain *Main, std::ui
 		info.swapchainCount = 1;
 		info.pSwapchains = &swapchain;
 		info.pImageIndices = &image;
-		auto const result{vkQueuePresentKHR(device.graphics_queue(), &info)};
+		auto const result{presentTo(device, info)};
 		Main->presented(result);
 		if ((result == VK_SUCCESS) || (result == VK_SUBOPTIMAL_KHR))
 		{
@@ -632,7 +652,7 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	{
 		main->latency_marker(Id, VK_LATENCY_MARKER_PRESENT_START_NV);
 	}
-	auto const result{vkQueuePresentKHR(device.graphics_queue(), &info)};
+	auto const result{presentTo(device, info)};
 	if (lowlatency)
 	{
 		main->latency_marker(Id, VK_LATENCY_MARKER_PRESENT_END_NV);
@@ -860,7 +880,7 @@ void vulkan14_renderer::context::destroy()
 	if (handle != VK_NULL_HANDLE)
 	{
 		// the end of the renderer, not a frame: everything on the gpu has to be done
-		vkDeviceWaitIdle(handle);
+		waitForDevice(device);
 	}
 	acquired.clear();
 	windows.clear();
@@ -1353,7 +1373,7 @@ void vulkan14_renderer::RemoveTextureWindow(GLFWwindow const *Window)
 	{
 		report_device_lost(failure);
 	}
-	vkDeviceWaitIdle(ctx.device.handle());
+	waitForDevice(ctx.device);
 	auto const removed{static_cast<std::size_t>(index - ctx.windows.begin())};
 	ctx.windows.erase(index);
 	// the windows of the extra viewports after it move down
@@ -1383,7 +1403,7 @@ void vulkan14_renderer::Shutdown()
 	{
 		// the end of the renderer, not a frame: everything on the gpu has to be done, the frame of the render thread with it
 		m_context->stop_render_thread();
-		vkDeviceWaitIdle(m_context->device.handle());
+		waitForDevice(m_context->device);
 	}
 	// the images of the headset are of the device, they go before it
 	vrBackend.reset();

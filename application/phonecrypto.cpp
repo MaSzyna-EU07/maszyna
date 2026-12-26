@@ -24,7 +24,7 @@ extern "C"
 void randombytes(unsigned char *out, unsigned long long count)
 {
 	std::random_device source;
-	std::uniform_int_distribution<int> byte{0, 255};
+	std::uniform_int_distribution byte{0, 255};
 	for (unsigned long long i = 0; i < count; ++i)
 		out[i] = static_cast<unsigned char>(byte(source));
 }
@@ -76,8 +76,7 @@ std::string FromHex(std::string_view const text)
 	for (std::size_t i = 0; i < text.size(); i += 2)
 	{
 		unsigned char byte{0};
-		auto const *const end{text.data() + i + 2};
-		if (std::from_chars(text.data() + i, end, byte, 16).ptr != end)
+		if (auto const *const end{text.data() + i + 2}; std::from_chars(text.data() + i, end, byte, 16).ptr != end)
 			return {};
 		result += static_cast<char>(byte);
 	}
@@ -109,7 +108,7 @@ std::string Seal(std::string_view const plain, std::string_view const key, std::
 	for (std::size_t i = 0; i < sizeof(number); ++i)
 		nonce[i] = static_cast<unsigned char>(number >> (8 * i));
 	std::vector<unsigned char> message(zeros + plain.size(), 0);
-	std::copy(plain.begin(), plain.end(), message.begin() + zeros);
+	std::ranges::copy(plain, message.begin() + zeros);
 	std::vector<unsigned char> box(message.size(), 0);
 	crypto_secretbox(box.data(), message.data(), message.size(), nonce.data(), bytesOf(key));
 	std::string result(nonce.begin(), nonce.end());
@@ -123,7 +122,7 @@ std::optional<std::string> Open(std::string_view const sealed, std::string_view 
 		return std::nullopt;
 	auto const body{sealed.substr(nonceBytes)};
 	std::vector<unsigned char> box(boxZeros + body.size(), 0);
-	std::copy(body.begin(), body.end(), box.begin() + boxZeros);
+	std::ranges::copy(body, box.begin() + boxZeros);
 	std::vector<unsigned char> message(box.size(), 0);
 	if (crypto_secretbox_open(message.data(), box.data(), box.size(), bytesOf(sealed), bytesOf(key)) != 0)
 		return std::nullopt;

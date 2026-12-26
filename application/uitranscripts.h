@@ -2,6 +2,7 @@
 #pragma once
 
 #include <deque>
+#include <limits>
 #include <string>
 
 namespace ui {
@@ -9,8 +10,8 @@ namespace ui {
 // klasa obsługująca linijkę napisu do dźwięku
 struct TTranscript {
 
-    float fShow; // czas pokazania
-    float fHide; // czas ukrycia/usunięcia
+    double fShow; // czas pokazania [s], as Timer::GetTime() counts it
+    double fHide; // czas ukrycia/usunięcia [s]
     std::string asText; // tekst gotowy do wyświetlenia (usunięte znaczniki czasu)
     bool bItalic; // czy kursywa (dźwięk nieistotny dla prowadzącego)
 };
@@ -32,10 +33,9 @@ public:
 
 private:
 // methods
-    void TakeToCurrentDay();
     void UpdateRefreshTime();
 // members
-    float fRefreshTime { 360 }; // wartośc zaporowa
+    double fRefreshTime { std::numeric_limits<double>::max() }; // wartość zaporowa
 
 };
 
