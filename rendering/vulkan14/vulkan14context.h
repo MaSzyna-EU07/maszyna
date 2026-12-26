@@ -164,6 +164,16 @@ struct target_formats
 	std::uint32_t id{0};
 };
 
+// how a pipeline of the scene draws: the blending, the class of the primitive, the settings of the game its shaders take as
+// specialization constants, and whether its targets have no velocity
+struct scene_pipeline_state
+{
+	blend_mode blend{blend_mode::none};
+	VkPrimitiveTopology primitive{VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+	std::uint32_t settings{0};
+	bool single{false};
+};
+
 // the images a viewport draws its scene to, made for its size and the settings
 struct viewport_targets
 {
@@ -857,12 +867,10 @@ struct vulkan14_renderer::context
 	// made already, or made by the background threads (Key: of the program's map); the ones of the list of the last session made
 	// ahead, the list of this one written
 	std::shared_ptr<vk14::shader_code const> scene_fragment(vk14::scene_program &Program, bool Single, bool Compile);
-	VkPipeline make_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single);
-	bool find_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single,
-	                         VkPipeline &Pipeline);
+	VkPipeline make_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State);
+	bool find_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State, VkPipeline &Pipeline);
 	// Late: a draw waits for it (counted as made late); otherwise it's made ahead
-	void queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode Blend, VkPrimitiveTopology Primitiveclass, std::uint32_t Settings, bool Single,
-	                          std::uint64_t Key, bool Late = true);
+	void queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::scene_pipeline_state const &State, std::uint64_t Key, bool Late = true);
 	void warm_scene_pipelines();
 	void save_scene_pipelines();
 	// the value of the timeline the gpu reached, 0 when it can't be read

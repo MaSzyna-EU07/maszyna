@@ -555,7 +555,7 @@ bool load_layer(http_client &Client, tile_request const &Request, image &Out, bo
 	auto const pixels{std::min(Request.level, hires_pixels)};
 	Out.height = pixels;
 	Out.width = Out.height;
-	if (false == editor_foreign::layer(Client, Request.layer, tile_area(Request.ix, Request.iy, Request.size), pixels, Out.rgba, cache_root() / "foreign", Error, Stop))
+	if (false == editor_foreign::layer(Client, Request.layer, {tile_area(Request.ix, Request.iy, Request.size), pixels, Out.rgba}, cache_root() / "foreign", Error, Stop))
 		return false;
 	if (std::ranges::none_of(Out.rgba, [](std::uint8_t const Value) { return Value != 0; }))
 	{

@@ -3399,15 +3399,15 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 		auto &image{*scene.env_map};
 		auto const mips{image.desc().mips};
 		auto const size{static_cast<std::int32_t>(image.desc().extent.width)};
-		auto barrier = [&](std::uint32_t Level, std::uint32_t Count, VkImageLayout From, VkImageLayout To, VkPipelineStageFlags2 SrcStage, VkAccessFlags2 SrcAccess, VkPipelineStageFlags2 DstStage, VkAccessFlags2 DstAccess) {
+		auto barrier = [&](std::uint32_t Level, std::uint32_t Count, vk14::image_state const &From, vk14::image_state const &To) {
 			VkImageMemoryBarrier2 entry{};
 			entry.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-			entry.srcStageMask = SrcStage;
-			entry.srcAccessMask = SrcAccess;
-			entry.dstStageMask = DstStage;
-			entry.dstAccessMask = DstAccess;
-			entry.oldLayout = From;
-			entry.newLayout = To;
+			entry.srcStageMask = From.stage;
+			entry.srcAccessMask = From.access;
+			entry.dstStageMask = To.stage;
+			entry.dstAccessMask = To.access;
+			entry.oldLayout = From.layout;
+			entry.newLayout = To.layout;
 			entry.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			entry.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			entry.image = image.handle();
@@ -3419,10 +3419,10 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 			commands->pipeline_barrier2(&dependency);
 		};
 		// the first level was drawn, the others are undefined
-		barrier(0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, colour_stage, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		barrier(0, 1, {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT}, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 		if (mips > 1)
 		{
-			barrier(1, mips - 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+			barrier(1, mips - 1, {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE}, {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
 		}
 		for (std::uint32_t level = 1; level < mips; ++level)
 		{
@@ -3442,9 +3442,9 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 			info.pRegions = &blit;
 			info.filter = VK_FILTER_LINEAR;
 			commands->blit_image2(&info);
-			barrier(level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+			barrier(level, 1, {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT}, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 		}
-		barrier(0, mips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, sampled_stage, sampled_access);
+		barrier(0, mips, {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT}, {VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access});
 		image.state = vk14::image_state{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access};
 		m_environmentready = true;
 		ctx.passes.end_pass();
