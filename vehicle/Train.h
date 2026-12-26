@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
+#include "vehicle/cablever.h"
+#include "vehicle/cabstate.h"
 #include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
@@ -64,6 +66,10 @@ class control_mapper {
     submodelstring_map m_controlnames;
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
+    std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
+    // the submodels of the control and of its duplicates
+    void
+        insertNames( TGauge const &Gauge, std::string const &Label );
 public:
     void
         clear();
@@ -73,6 +79,9 @@ public:
         find( TSubModel const *Control ) const;
     bool
         contains( std::string const &Control ) const;
+    std::vector<std::pair<std::string, TGauge const *>> const &
+        gauges() const {
+            return m_gauges; }
 };
 
 class TTrain {
@@ -145,6 +154,18 @@ class TTrain {
 
 	using screenentry_sequence = std::vector<screen_entry>;
 
+	// a screen of the cab with an image of its own, python or drawn by a script, for showing it elsewhere
+	struct SharedScreen {
+		std::string name;
+		std::shared_ptr<python_rt> python;
+		std::shared_ptr<script_screen> script;
+		// where the points touched go, as those of a click in the cab; made anew with every load of a cab
+		std::shared_ptr<std::vector<glm::vec2>> touches;
+		// the model of the cab and the material on it which shows the image
+		TModel3d const *model{nullptr};
+		int material{0};
+	};
+
     // a screen of the cab drawn by a script (luascreen:, wasmscreen: in the .mmd)
     struct script_screen_entry {
         script_screens::screen_config config;
@@ -174,12 +195,21 @@ class TTrain {
     // the direction the mouse drags universal control Index in to any position between its ends, none if the control
     // is only set to its ends (MaSzyna-EU07/maszyna#62)
     universal_drag::direction universal_drag_direction( int const Index ) const;
+    // the controls of the cab with their labels, each once: its copies are its mirrors()
+    std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
+        return m_controlmapper.gauges(); }
+    // the levers of the cab a hand can take (vr)
+    std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1
     float universal_position( int const Index ) const;
     // the direction the mouse drags the handle on the drive of Wiper in (drag: of its wiperNdrive:), none if the handle is
     // only held; and the position of the wiper the drag starts from, 0 parked .. 1 at the far end
     universal_drag::direction WiperHandleDragDirection( int const Wiper ) const;
     float WiperHandlePosition( int const Wiper ) const;
+    // the direction the mouse drags the knob of the reducer of Wiper in (drag: of its wiperNreducer:), none if it is only
+    // turned while held; and its setting, 0 closed .. 1 its full outlet
+    universal_drag::direction WiperReducerDragDirection( int const Wiper ) const;
+    float WiperReducerSetting( int const Wiper ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
     // the editor, where the train isn't updated (the lights of the model window, the keys of the game in the view of the cab): the
@@ -234,6 +264,8 @@ class TTrain {
     void updateBrakeControllers();
     void updateCabSwitches( bool const lowvoltagepower );
     void updateWiperGauges();
+    // the knobs of the reducers of the wipers turned for as long as they are held (wiperNreducerincrease / decrease)
+    void turnWiperReducers(double dt);
     void stepWiperSwitch(int wiper, int delta);
     void updateHeatingAndInstrumentLights();
     void updateButtons();
@@ -249,6 +281,9 @@ class TTrain {
     bool LoadMMediaFile(std::string const &asFileName);
     std::shared_ptr<dictionary_source> GetTrainState( dictionary_source const &Extraparameters );
     state_t get_state() const;
+    // the lights and the radio of the cab as the player set them, and set at once, with their controls: for a simulation snapshot
+    cab_state CabState() const;
+    void CabState( cab_state const &State );
 	inline float get_radiovolume() const { return m_radiovolume; }
     // basic_table interface
     inline
@@ -265,10 +300,33 @@ class TTrain {
     // sets cabin controls based on current state of the vehicle
     // NOTE: we can get rid of this function once we have per-cab persistent state
     void set_cab_controls( int const Cab );
+    // the parts of set_cab_controls(), in their order
+    void setLineBreakerControls();
+    void setPantographControls();
+    void setDriveControls();
+    void setLightControls( int const Cab );
+    void setDoorControls();
+    void setHeatingAndBrakeControls();
+    void setWiperControls();
+    void setPumpControls();
+    void setMotorFanControls();
+    void setInverterControls();
     // sets the cab interior light as the selected light preset says, if it says anything (eu07/maszyna#529)
     void set_cab_light_from_lights_preset();
     // initializes a gauge matching provided label. returns: true if the label was found, false otherwise
     bool initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    // the parts of initialize_gauge(), each with its own labels
+    bool initializeMappedGauge(cParser &Parser, std::string const &Label);
+    bool initializeStateGauge(cParser &Parser, std::string const &Label);
+    bool initializeBoolGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeIntGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFmRadioGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDedicatedGauge(cParser &Parser, std::string const &Label);
+    bool initializeTachometer(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFloatGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializePressureGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDoubleGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeSpecialGauge(cParser &Parser, std::string const &Label, int const Cabindex);
     // initializes a button matching provided label. returns: true if the label was found, false otherwise
     bool initialize_button(cParser &Parser, std::string const &Label, int const Cabindex);
     // helper, returns true for EMU with oerlikon brake
@@ -337,6 +395,9 @@ class TTrain {
 	static void OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperhandle(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperhandleset(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerset(TTrain *Train, command_data const &Command);
     static void OnCommand_aidriverenable( TTrain *Train, command_data const &Command );
     static void OnCommand_aidriverdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_jointcontrollerset( TTrain *Train, command_data const &Command );
@@ -360,6 +421,7 @@ class TTrain {
     static void OnCommand_secondcontrollerset( TTrain *Train, command_data const &Command );
     static void OnCommand_notchingrelaytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_tempomattoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_tempomatdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_mucurrentindicatorothersourceactivate( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincrease( TTrain *Train, command_data const &Command );
     static void OnCommand_independentbrakeincreasefast( TTrain *Train, command_data const &Command );
@@ -698,6 +760,7 @@ public: // reszta może by?publiczna
     TGauge ggWiperSw; // przelacznik wycieraczek
     std::array<TGauge, physics::Wipers::controlCount> wiperSwitchGauges; // wiperN_sw: the switches of the wipers of their own
     std::array<TGauge, physics::Wipers::controlCount> wiperCutOffGauges; // wiperNcutoff_sw: the cut-off valves of the wipers
+    std::array<TGauge, physics::Wipers::controlCount> wiperReducerGauges; // wiperNreducer: the knobs of the reducer valves of pneumatic wipers
     std::array<TGauge, physics::Wipers::controlCount> wiperDriveGauges; // wiperNdrive: the handles on the drives of the wipers
 
     TGauge ggMaxCurrentCtrl;
@@ -1037,11 +1100,20 @@ public: // reszta może by?publiczna
 private:
     // drops the cab loaded so far: its model, its controls and its screens
     void clearCab();
+    // the parts of InitializeCab(): the definition of the cab in the .mmd and what follows from it
+    void loadDriverPlace(cParser &parser, std::string &token, int const cabindex);
+    void loadCabKeyword(cParser &parser, std::string &token, int const cabindex);
+    void loadCabModel(cParser &parser, std::string &token, int const cabindex);
+    void loadPythonScreen(cParser &parser);
+    void loadFmRadioSpeaker(cParser &parser);
+    void setScreenUpdateTimes();
+    void placeCabSounds(int const cabindex);
     void moveIndependentBrake(float steps, bool increase, bool pressed);
     knorr_brake::KeyDetent knorrBrakeKeyDetent;
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
     bool initializeCabOrFallback(int CabNo, std::string const &FileName);
     int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
+    std::array<int, physics::Wipers::controlCount> wiperReducerChanges{}; // the way each knob is turned: 1 open, -1 close, 0 let go
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
     float fConverterTimer{0.0f}; // how long the converter of the controlled vehicle runs [s], for its overload relay
@@ -1099,7 +1171,7 @@ private:
     // ld substitute
     bool m_couplingdisconnect { false };
 	bool m_couplingdisconnectback { false };
-    float m_radiovolume { Global.DefaultRadioVolume };
+    float m_radiovolume { 0.f }; // the constructor takes it from the settings (DefaultRadioVolume)
     // broadcast radio receiver
     bool m_fmradiopresent { false }; // the cab is equipped with the receiver
     audio::fmradio_type m_fmradiotype { audio::fmradio_type::cheap };
@@ -1120,7 +1192,7 @@ private:
 	std::array<std::array<float, 10>, 9> fDieselParams; // parametry dla silnikow asynchronicznych
     // plays provided sound from position of the radio
 	bool radio_message_played;
-    void radio_message( sound_source *Message, int const Channel );
+    void radio_message( sound_source const *Message, int const Channel );
     int RadioChannel() const;
     void SetRadioChannel( int const Channel );
     inline TDynamicObject *Dynamic() { return DynamicObject; };
@@ -1135,6 +1207,8 @@ private:
 	bool point_inside(glm::dvec3 const Point) const;
 	glm::dvec3 clamp_inside(glm::dvec3 const &Point) const;
     const screenentry_sequence & get_screens();
+	// the screens of the occupied cab which draw something, in the order of the .mmd: the python ones first
+	std::vector<SharedScreen> SharedScreens() const;
 
 	uint16_t id();
 	bool pending_delete = false;

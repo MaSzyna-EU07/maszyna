@@ -64,6 +64,7 @@ a piece which gains and loses lanes: crossing at 3 0.2 1, open, 0 rails, cell cr
   stop on street0:1:1 at 86 0 -1.75 going -1 0 0, 3.5 m wide
   stop on street0:2:0 at -86 0 1.75 going 1 0 0, 3.5 m wide
   painted: 12 vertices, from 86.5 0.02 -3.35 to -86 0.02 0.15
+  error: Bad road point: crossing "crossing" lies on a piece of road which gains or loses lanes, the vehicles are stopped before that piece
   on street0:1:1: crossing:stop1, velocity -1 at 86 0 -1.75
   on street0:2:0: crossing:stop2, velocity -1 at -86 0 1.75
   held on: street0:1:1 street0:2:0

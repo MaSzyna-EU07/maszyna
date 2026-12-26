@@ -30,20 +30,17 @@ int SnowWakeLevel();
 // -- size increased over time
 struct smoke_particle {
 
-    glm::dvec3 position; // meters, 3d space;
+    glm::dvec3 position; // meters, 3d space
     float rotation; // radians; local z axis angle
     glm::vec3 velocity; // meters per second, 3d space; current velocity
     float size; // multiplier, billboard size
     float opacity; // 0-1 range
-//    glm::vec2 uv_offset; // 0-1 range, uv space; for texture animation
     float age; // seconds; time elapsed since creation
 };
 
 struct value_limit {
-    enum : int {
-        min = 0,
-        max = 1
-    };
+    static constexpr int min { 0 };
+    static constexpr int max { 1 };
 };
 
 // helper, adjusts provided variable by fixed amount, keeping resulting value between limits
@@ -75,7 +72,7 @@ private:
 // methods
 // members
     Type_ m_valuechange { Type_( 0 ) }; // meters per second; change applied to initial velocity
-    Type_ m_valuelimits[ 2 ] { Type_( std::numeric_limits<Type_>::lowest() ), Type_( std::numeric_limits<Type_>::max() ) };
+    std::array<Type_, 2> m_valuelimits { Type_( std::numeric_limits<Type_>::lowest() ), Type_( std::numeric_limits<Type_>::max() ) };
     Type_ const *m_valuechangemodifier{ nullptr }; // optional modifier applied to value change
 };
 
@@ -187,7 +184,7 @@ private:
         void initialize( smoke_particle &Particle ) const;
     };
 
-    using bounding_box = glm::dvec3[ 2 ]; // bounding box of owned particles
+    using bounding_box = std::array<glm::dvec3, 2>; // bounding box of owned particles
 
 // methods
     // imports member data pair from the config file
@@ -203,7 +200,21 @@ private:
         initialize( smoke_particle &Particle ) const;
     // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
     bool
-        update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta );
+        update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) const;
+    // the steps of update(): the particles held updated, the dead ones replaced with those to spawn or with the last ones
+    void
+        updateParticles( bounding_box &Boundingbox, double const Timedelta );
+    // the last particle moved to the Slot of a dead one, till one is alive after its update. returns: false if the Slot is the last and still dead
+    bool
+        moveLastParticle( particle_sequence::iterator const Slot, bounding_box &Boundingbox, double const Timedelta );
+    // pending particles spawned in remaining container slots
+    void
+        spawnParticles( bounding_box &Boundingbox, double const Timedelta );
+    // the most transparent and the oldest particles replaced with the pending ones, which are discarded when there's no room for them
+    void
+        replaceParticles( bounding_box &Boundingbox, double const Timedelta );
+    void
+        replaceParticle( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta );
 // members
     // config/inputs
     // TBD: union and indicator, or just plain owner variables?

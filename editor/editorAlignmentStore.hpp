@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <glm/glm.hpp>
@@ -101,7 +102,7 @@ std::size_t trim(std::vector<TTrack *> const &Removed);
 int departed(std::vector<TTrack *> const &Tracks, double &Departure);
 // keeps the design in the file of the layer, in place of the one with the same ends; with no points clicked given it keeps the
 // ones of the design it takes the place of
-int store(alignment::design const &Design, alignment::result const &Result, double const Origin, scene::layer_handle const Layer, std::string const &Source = "designed", double const Fit = 0.0,
+int store(alignment::design const &Design, alignment::result const &Result, double const Origin, scene::layer_handle const Layer, std::string_view Source = "designed", double const Fit = 0.0,
           std::vector<glm::dvec3> const &Clicks = {});
 // the points clicked when the lines were laid, kept with them, which lie by the line within the reach, between its ends
 std::vector<glm::dvec3> clicks_along(alignment::result const &Result, double const Reach);

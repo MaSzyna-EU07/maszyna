@@ -78,11 +78,13 @@ void writeFile(fs::path const &path, std::string const &text)
 std::string replaced(std::string_view text, std::string_view const what, std::string_view const with)
 {
 	std::string result;
-	for (auto at{text.find(what)}; at != std::string_view::npos; at = text.find(what))
+	auto at{text.find(what)};
+	while (at != std::string_view::npos)
 	{
 		result += text.substr(0, at);
 		result += with;
 		text.remove_prefix(at + what.size());
+		at = text.find(what);
 	}
 	result += text;
 	return result;
@@ -784,10 +786,12 @@ class Scenery
 		auto const report{Layers.check_sources()};
 		std::string_view rest{report};
 		std::vector<std::string_view> bad;
-		for (auto at{rest.rfind(" [")}; at != std::string_view::npos; at = rest.rfind(" ["))
+		auto at{rest.rfind(" [")};
+		while (at != std::string_view::npos)
 		{
 			bad.push_back(rest.substr(at));
 			rest = rest.substr(0, at);
+			at = rest.rfind(" [");
 		}
 		CHECK(bad.size() < 5);
 		std::ranges::sort(bad);
@@ -1242,6 +1246,22 @@ void moveTraction(std::string const &name, glm::dvec3 const &by)
 }
 
 } // namespace
+
+TEST_CASE("scenery layers save: a traction wire or a launcher with no name whose change can't be written is told of")
+{
+	Record record{"left_out_unnamed", {}};
+	Scenery scenery{record,
+	                "traction and launchers with no name",
+	                {{"root.scn", "include params.scm 7 end\ninclude params2.scm 7 end\n"}, {"params.scm", tractionText("none") + tractionText("q1")}, {"params2.scm", launcherText("none")}}};
+	CHECK(scenery.save("nothing changed").message == "No changes to save");
+	nodeNamed<TTraction>("").mark_dirty();
+	nodeNamed<TTraction>("q1").mark_dirty();
+	nodeNamed<TEventLauncher>("").mark_dirty();
+	auto const result{scenery.save("changed")};
+	CHECK(result.success);
+	CHECK(result.files.empty());
+	CHECK(result.message == leftOut("3, (no name), q1, (no name)"));
+}
 
 TEST_CASE("scenery layers save: the traction and the event launchers moved with a track")
 {

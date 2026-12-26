@@ -180,7 +180,7 @@ std::string restampShapes(AfterLogic const &Patched) {
     caches.files.heightsEngine = simulation::state_serializer::HeightLayerEngine();
     caches.oldSource = Patched.logic.previousSource;
     caches.newSource = Patched.logic.source;
-    auto const after{scene::cache_stamp::RestampAfterPatch(caches, Patched.edits, templateText)};
+    auto const after{scene::cache_stamp::RestampAfterPatch(caches, Patched.edits, [](std::string_view const File) { return templateText(File); })};
     if (false == after.files.has_value()) {
         WriteLog("Editor: " + after.stale);
         return after.stale;

@@ -38,7 +38,6 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -234,6 +233,10 @@ int TDynamicObject::WiperMaskCab() const {
     // the masks are those of the cab drawn, the one the crew is in: with CabWipers its wipers, whether it is driven from or not
     auto const occupied { OccupiedCab() };
     return ( occupied != 0 ) ? occupied : ActiveCab();
+}
+
+double TDynamicObject::WiperAngle( int const Wiper ) const {
+    return physics->wipers.Angle( Wiper );
 }
 
 std::array<int, 4> TDynamicObject::WiperMaskChannels( int const Cab ) const {

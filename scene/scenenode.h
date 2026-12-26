@@ -40,6 +40,7 @@ struct lighting_data {
     glm::vec4 ambient  { 0.2f, 0.2f, 0.2f, 1.0f };
     glm::vec4 specular { 0.0f, 0.0f, 0.0f, 1.0f };
 
+    bool operator==( lighting_data const & ) const = default;
     // stores content of the struct in provided output stream
     void
         serialize( std::ostream &Output ) const;
@@ -47,18 +48,6 @@ struct lighting_data {
     void
         deserialize( std::istream &Input );
 };
-
-inline
-bool
-operator==( lighting_data const &Left, lighting_data const &Right ) {
-    return Left.diffuse == Right.diffuse && Left.ambient == Right.ambient && Left.specular == Right.specular;
-}
-
-inline
-bool
-operator!=( lighting_data const &Left, lighting_data const &Right ) {
-    return !( Left == Right );
-}
 
 namespace scene {
 
@@ -448,7 +437,6 @@ public:
 
     std::string node_type;
 
-public:
 // members
     scene::group_handle m_group { null_handle }; // group this node belongs to, if any
     scene::bounding_area m_area;
@@ -457,6 +445,7 @@ public:
     bool m_visible { true }; // visibility flag
     std::string m_name;
 	bool m_dirty { false };
+    bool m_shownbyevent { false }; // an event made it visible, which it may not have been in the scenery: a snapshot says so
     bool m_layerhidden { false }; // the node was visible until the editor hid its scenery layer, or the include which defines it
     bool m_preview { false }; // the node was made by the editor to show an include it placed or changed, and is replaced when the include changes
     bool m_catenary { false }; // a part the catenary assembled (world/catenary_scene.cpp): it's changed by the catenary tool, not edited as a node

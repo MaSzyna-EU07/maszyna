@@ -241,6 +241,14 @@ TEST_CASE("parser: the line is the one the reading got to, counted from 1") {
 	CHECK(parser.LineMain() == 8);
 }
 
+TEST_CASE("parser: the text of a package, its runs placed, has no line of the scenario") {
+	cParser parser("one\ntwo", cParser::buffer_TEXT);
+	parser.PlaceRuns("package", {{1, "map/a.scm", "logic/package.eu07", 2}});
+	CHECK(parser.getToken<std::string>() == "one");
+	// a trainset of it isn't one the launcher changed on that line of the scenario
+	CHECK(parser.LineMain() == -1);
+}
+
 TEST_CASE("parser: a line ended the Windows way is counted at its line feed") {
 	cParser parser("one\r\ntwo", cParser::buffer_TEXT);
 	CHECK(parser.getToken<std::string>() == "one");
@@ -1142,4 +1150,45 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 		CHECK(entries["alpha"] == "One\r");
 		CHECK(entries["beta"] == "Two");
 	}
+}
+
+namespace {
+
+// what the reader of the stored files below gave, and how often it was asked
+int &storedReads() {
+	static int reads{0};
+	return reads;
+}
+
+bool readTemplate(std::string const &Name, std::string &Bytes) {
+	++storedReads();
+	if (Name != "scenery/template.inc")
+		return false;
+	Bytes = "node -1 0 none dynamic\n";
+	return true;
+}
+
+bool templateThere(std::string const &Name) {
+	return Name == "scenery/template.inc";
+}
+
+} // namespace
+
+TEST_CASE("whether the parser can read a stored file is answered by the check given with its reader, else by the reader") {
+	storedReads() = 0;
+	cParser::ReadStoredFiles(&readTemplate);
+	CHECK(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::StoredThere("scenery/other.inc"));
+	CHECK(storedReads() == 2);
+	// the check alone, without the bytes of the reader
+	cParser::ReadStoredFiles(&readTemplate, &templateThere);
+	CHECK(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::StoredThere("scenery/other.inc"));
+	CHECK(storedReads() == 2);
+	std::string bytes;
+	CHECK(cParser::ReadStored("scenery/template.inc", bytes));
+	CHECK(bytes == "node -1 0 none dynamic\n");
+	cParser::ReadStoredFiles(nullptr);
+	CHECK_FALSE(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::ReadStored("scenery/template.inc", bytes));
 }

@@ -44,7 +44,7 @@ cSun::~cSun() = default;
 void
 cSun::init() {
 
-    m_observer.timezone = -1.0 * simulation::Time.zone_bias();
+    m_observer.timeZone = -1.0 * simulation::Time.zone_bias();
 }
 
 void
@@ -129,10 +129,10 @@ void cSun::move() {
         + 275 * localtime.wMonth / 9
         + localtime.wDay
         - 730530
-        + ( localut - m_observer.timezone ) / 24.0; // the orbital elements count days of universal time
+        + ( localut - m_observer.timeZone ) / 24.0; // the orbital elements count days of universal time
 
     // Universal Coordinated (Greenwich standard) time
-    m_observer.utime = localut - m_observer.timezone;
+    m_observer.utime = localut - m_observer.timeZone;
     // perihelion longitude
     m_body.phlong = 282.9404 + 4.70935e-5 * daynumber; // w
     // orbit eccentricity

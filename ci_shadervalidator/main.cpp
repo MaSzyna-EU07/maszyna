@@ -235,12 +235,12 @@ bool check_ogl46(std::string const &Name)
 
 	std::cout << "features on..." << std::flush;
 	set_features(true);
-	if (!check_text(source({}, gl::glsl_common + gl::glsl_settings_defines()), {}))
+	if (!check_text(source({}, gl::glsl_common() + gl::glsl_settings_defines()), {}))
 		suc = false;
 
 	std::cout << "done, features off..." << std::flush;
 	set_features(false);
-	if (!check_text(source({}, gl::glsl_common + gl::glsl_settings_defines()), {}))
+	if (!check_text(source({}, gl::glsl_common() + gl::glsl_settings_defines()), {}))
 		suc = false;
 
 	// the variant of the vertex and fragment stages the multi draws of the instances use (model blocks by gl_DrawID)
@@ -249,7 +249,7 @@ bool check_ogl46(std::string const &Name)
 	{
 		std::cout << "done, model draws..." << std::flush;
 		set_features(true);
-		if (!check_text(source("#define MODEL_DRAWS 1\n", gl::glsl_common + gl::glsl_settings_defines()), {}))
+		if (!check_text(source("#define MODEL_DRAWS 1\n", gl::glsl_common() + gl::glsl_settings_defines()), {}))
 			suc = false;
 	}
 	// the compact vertex layout of EU07M models and of the shapes of the scenery, alone and with the multi draws, as
@@ -261,7 +261,7 @@ bool check_ogl46(std::string const &Name)
 		set_features(true);
 		for (std::string_view const defines : {"#define COMPACT_VERTEX 1\n", "#define MODEL_DRAWS 1\n#define COMPACT_VERTEX 1\n"})
 		{
-			if (!check_text(source(std::string{defines}, gl::glsl_common + gl::glsl_settings_defines()), {}))
+			if (!check_text(source(std::string{defines}, gl::glsl_common() + gl::glsl_settings_defines()), {}))
 				suc = false;
 			if (frame && !check_compact_variant(source(std::string{defines}, {}), "-G", true))
 				suc = false;
@@ -365,7 +365,7 @@ std::string vk14_binding_defines(std::unordered_set<std::string> &Names)
 std::string vk14_shared_defines(std::unordered_set<std::string> const &Bindings)
 {
 	auto const file{gfx::shader_file_defines(gfx::shader_api::vulkan14, "common.glsl", vk14_dir)};
-	std::istringstream stream(gl::glsl_common);
+	std::istringstream stream(gl::glsl_common());
 	std::string defines;
 	std::string line;
 	while (std::getline(stream, line))
@@ -451,7 +451,7 @@ int main(int argc, char *argv[])
 	std::vector<std::string> failed;
 
 	gl::glsl_common_setup();
-	if (false == check_constants("shaders/ogl46/common.glsl", gfx::shader_api::opengl46, ogl46_dir, gl::glsl_common))
+	if (false == check_constants("shaders/ogl46/common.glsl", gfx::shader_api::opengl46, ogl46_dir, gl::glsl_common()))
 	{
 		suc = false;
 		failed.emplace_back("ogl46/common.glsl");

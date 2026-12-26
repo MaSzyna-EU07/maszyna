@@ -125,6 +125,7 @@ namespace Timer {
 
 subsystem_stopwatches subsystem; // NOSONAR(cpp:S5421) the engine's extern global, utilities/Timer.h
 double GetTime() { return test::clock().now; }
+double GetRenderTime() { return test::clock().drawnnow; }
 double GetDeltaTime() { return test::clock().frame; }
 double GetDeltaRenderTime() { return test::clock().drawn; }
 
@@ -138,6 +139,8 @@ void WriteLog(char const *str, logtype const, bool const isError)
 }
 void WriteLog(std::string const &str, logtype const Type) { WriteLog(str.c_str(), Type, false); }
 void ErrorLog(std::string const &str, logtype const Type) { WriteLog(str.c_str(), Type, true); }
+// no test turns the log off
+bool LogMuted() { return false; }
 
 // the commands -------------------------------------------------------------------------------------------------------------
 

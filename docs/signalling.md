@@ -242,7 +242,8 @@ The logic of step 2 that doesn't depend on how a signal is stored. Nothing of th
 which names another signal, no more. A main or a block signal names the next one, a warning disc or a repeater the one it
 tells of. With it, `_s2` shows S2 to S5 by what the other signal shows, as the templates `ssd*` do; without it, or where the
 scenery has no signal of the name, the signal shows the aspect its event asks for. The game doesn't look for a next signal on
-its own.
+its own. A head with the trait `independent` shows what its event asks for whatever it refers to; a main head without an orange lamp
+needs the trait where it refers to another signal, as it can't show S5 and would fall from S2 to S1 with that one at stop.
 
 **No interlocking in the simulator.** The routes, the locking of the switches, the occupancy, the stop behind a train and the
 automatic block belong to Lua and, in the sceneries of today, to their events. They ask a signal for something, and the simulator
@@ -256,6 +257,81 @@ shows it.
 - **`ReadAlias()`** reads the event of a template (`s10`, `sz1`, `m40`, `uszk`) as what it asks, with the condition the templates
   of the automatic block have (`s2` only from S5), so that one coming late changes nothing. `w24` and `w24off` change only the
   indicator of the track of the other direction, which stays lit until the stop.
+
+### The record of a signal: `world/worldsourcesignal.h`
+
+A signal is a statement of the scenery, kept in the packages of the world format as a record of the type `SGNL`
+(`docs/world-format-eu07.md`, "Records"):
+
+```
+node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [place <entry|exit>] [lamps <letters>]
+  [stripes <letters>] [arms <count>] [traits <trait>...] [speeds <km/h>...] [speedplate <km/h>] [distance <m>]
+  [refersto <signal>] [tells <signal>]... [model <part> <model instance>]... [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
+```
+
+- `kind` is `main`, `block`, `distant`, `repeater`, `shunting`, `crossing`, `blocking` or `hump`; `system` is `pl.ie1` where it
+  isn't given.
+- `place` tells whether a main signal is an entry signal (`entry`, a route signal too) or an exit one (`exit`). How far the substitute
+  signal and Sr3 hold depends on it. The same template stands at both, so a template takes it from a parameter, and one left out reads
+  as `none`: not told. What an exit onto a line of one block or another
+  shows is asked for by the event which sets the signal.
+- `traits` are the properties of the head which are there or not: `lastautomatic`, `fouraspects`, `shunting`,
+  `freightmaypass`, `lefttrack`, `independent` (doesn't tell what the next signal shows), `cancelled`,
+  `shortblock`, `shortblockafternext`.
+- `refersto` is the optional reference to another signal (above), written only where the template has it.
+- `tells` names a warning disc or a repeater the signal passes on what it shows to, written only where the template has it. The
+  signal launches the event of the disc the templates launch: `_os1` for the stop and for what lets no train go on, `_os2` for the
+  line speed, `_os3` for 100 km/h, `_os4` for a lower speed; `_sp1` to `_sp4` of a repeater which has no `_os*`. So it works with
+  a disc which is still a template too. A signal may tell more than one. A repeater asked by `sp1` to `sp4` lights only its own
+  lamps, as in the templates, and tells no other.
+- `model` names a model instance the signal lights, and what of the signal it shows: `lamps`, `stripes` (the light stripes) or
+  `lefttrack` (W24). A signal lights no model it doesn't name. The names of the templates differ too much to go by: of the 527
+  older templates with a cell 273 light one model named as the signal, 109 have W24 as a model of its own, and others light
+  `<name>_sk1` or `<name>_sygsz`.
+- `aspect` is what the signal writes or lights in its own way for an aspect (`AspectOverrides`); `dark` is the signal with its
+  lamps out.
+
+The properties may come in any order, each but `tells`, `model` and `aspect` once; a record writes them in the order above, and a statement in another
+order stays text in the packages. `ReadSignal()` reads the statement for the loader and for the check of the records alike, and
+refuses it with a reason where a property is unknown or without its value. The numbers have no hard range, so that they may be
+parameters of a prefab; `kind` and `traits` may not.
+
+### A signal in the game: `simulation/signals.h`
+
+The loader makes of the statement what the scenery knows a signal of a template by, so the tracks, the AI, the scenarios and the
+Lua scripts use it as before:
+
+| | Name | |
+| --- | --- | --- |
+| memory cell | `<name>_sem_mem`, of a warning disc `<name>_sem_distmem` | holds what the indication gives (`CellOf()`); a repeater has none |
+| event reading the cell | `<name>_sem_info`, of a warning disc `<name>_sem_distinfo` | for `event1` or `event2` of a track |
+| events of the aspects | `<name>_s1`, `_s10`, `_sz1`, `_ms2`, `_uszk`, ... | those the head can show (`AliasesOf()`); each asks the signal for its aspect |
+| lamps, light stripes, W24 | the model instances the statement names (`model`) | the lights in the order of the lamps; the log tells of an instance which isn't there, unless regions of the logic are left to load |
+
+A signal starts at stop, one of the automatic block at green, as the templates do. The substitute signal goes out by itself after
+90 s. A snapshot keeps what is asked of each signal, and the export of a scenery writes their statements. The signals belong to no
+region of the logic, so they are all there with `world.regions` too. A model whose region wasn't there when its signal last changed is lit as the region
+comes; the cells, and the lamps of the other models, stay as the scenery has them then. The cell and the events belong to the group
+of the statement, by which the map of the driver finds the signal, as it does the one of a template. The log tells of an `aspect` the
+head can't show, as one with its name written wrong (`sz` for `Sz`).
+
+Not there yet: the arms of the shaped signals, which their templates move with animations (the log tells of such a signal; its cell
+works), the sounds and the SHP commands some templates have, and the signalling system of a day (`signalling::Find()` gives the
+newest edition).
+
+### The driver reads the signal: `vehicle/signalscope.h`
+
+The AI reads the memory cell of a signal as before, and asks `SignalTable::ToldBy()` what the signal of the cell tells, while the
+cell holds what the signal wrote. It takes from it how far the speed holds, which the two numbers don't tell:
+
+- **a reduced speed** (S6 to S13, S10a to S13a) ends once the whole train has left the switches between the signal and the next
+  one. Of any other signal it holds as long as there is a signal, a switch or a stop point in the scan of the route, or to the end
+  of the interlocking area where the scenery marks it (`SignalAreaEnd`);
+- **the substitute signal** holds to the next signal from an entry signal, past W5 too, and to the end of the switches from an exit
+  signal. Where the signal doesn't tell whether it's an entry or an exit one, it holds as that of any other signal.
+
+`ai.signalscope no` in `eu07.ini` (default yes) has the AI read these signals as any other. Ms2 of a main signal still turns a train
+into a shunting movement: that waits for the permissions of the shunting (step 5).
 
 ### The templates against the model
 
@@ -369,7 +445,7 @@ the 124 scenarios which a track or anything else launches (`signal_templates.py 
    `//$e` headers of `scenery/pkp/semafory` and `scenery/pkp/wskazniki`, with a table of the old templates of
    `scenery/*.inc`, a check of each signal (the old memory cell and lamps against the new ones) and a report of what stays as
    it was (the MÁV library, signals written into a scenery without a template).
-4. The readers: the AI (on sight, the scope of a reduced speed, S3, Ms2 of a main signal, restrictions announced and released
+4. Begun: the AI takes from the signal how far its speed holds (above). The readers: the AI (on sight, the scope of a reduced speed, S3, Ms2 of a main signal, restrictions announced and released
    by the head or the end), the ETCS track side, the cab, the map, the editor.
 5. Lua and shunting: an intent from Lua (`signal_set`, `signal_indication`), the interlocking and the automatic block staying
    in the scripts, the `ShuntPermission` given to one driver with its limit (today an AI driver goes on any Ms2 in front of

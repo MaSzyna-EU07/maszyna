@@ -19,7 +19,7 @@ struct Definition;
 }
 
 // radio-transmitted event launch messages
-enum radio_message {
+enum class radio_message : int {
     call3 = -3,
     call1 = -1
 };
@@ -28,7 +28,7 @@ class TEventLauncher : public scene::basic_node {
 
 public:
 // constructor
-    explicit TEventLauncher( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {}
+    using basic_node::basic_node;
 
 // methods
     bool Load( cParser *parser );

@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
+#include "world/worldsourcesignal.h"
 
 namespace world_source_checks {
 
@@ -112,6 +113,17 @@ bool endsAt(cParser &parser, std::string_view const end) {
 template <std::string_view const &End> bool readSection(cParser &parser) {
 	readKeyword(parser);
 	return endsAt(parser, End);
+}
+
+// light, description and test with their words split at the white space alone, as their records keep them (Type::wholeWords): the
+// same end as skip_until() finds, since a record of one has no word whose part between ';' is its end word
+template <std::string_view const &End> bool readWholeSection(cParser &parser) {
+	readKeyword(parser);
+	for (auto token{parser.getToken<std::string>(true, "\n\r\t ")}; false == token.empty(); token = parser.getToken<std::string>(true, "\n\r\t ")) {
+		if (token == End)
+			return atEnd(parser);
+	}
+	return false;
 }
 
 constexpr std::string_view config_end{"endconfig"};
@@ -201,8 +213,7 @@ bool readVehicleWords(cParser &parser, bool const inTrainset) {
 		static_cast<void>(parser.getToken<std::string>());
 	else
 		static_cast<void>(parser.getToken<float>(false));
-	auto const loadcount{parser.getToken<int>(false)};
-	if (loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
+	if (auto const loadcount{parser.getToken<int>(false)}; loadcount != 0 && parser.getToken<std::string>() == "enddynamic")
 		return true;
 	if (parser.getToken<std::string>() == "enddynamic")
 		return true;
@@ -231,12 +242,13 @@ bool readTrainset(cParser &parser) {
 	double offset{0.};
 	float velocity{0.f};
 	parser >> name >> track >> offset >> velocity;
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "endtrainset")
 			return atEnd(parser);
-		auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"};
-		if (false == read)
+		if (auto const read{(token == "node" && readVehicleWords(parser, true)) || (token == "assignment" && skipPast(parser, "endassignment")) || token == "reversed"}; false == read)
 			return false;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -324,8 +336,7 @@ struct ModelOptions {
 // which Load() calls too)
 bool readModel(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"model"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"model"}))
 		return false;
 	glm::dvec3 location;
 	glm::vec3 rotation;
@@ -339,8 +350,7 @@ bool readModel(cParser &parser) {
 // (scene::node_words, which import_from() calls too)
 bool readShape(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
 		return false;
 	scene::node_words::ShapeSource shape;
 	return scene::node_words::ReadShape(parser, shape) && ended(parser);
@@ -350,8 +360,7 @@ bool readShape(cParser &parser) {
 // (scene::node_words, which import_from() calls too)
 bool readLines(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
 		return false;
 	scene::node_words::LinesSource lines;
 	return scene::node_words::ReadLines(parser, lines) && ended(parser);
@@ -361,8 +370,7 @@ bool readLines(cParser &parser) {
 // (a block or a random set of files isn't checked), and the words up to endsound
 bool readSound(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"sound"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"sound"}))
 		return false;
 	glm::dvec3 location;
 	parser.getTokens(3);
@@ -385,8 +393,7 @@ bool readSound(cParser &parser) {
 // word of its own
 bool readLauncher(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"eventlauncher"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"eventlauncher"}))
 		return false;
 	glm::dvec3 location;
 	parser.getTokens(3);
@@ -457,8 +464,8 @@ bool readCatenary(cParser &parser) {
 	scene::node_data nodedata;
 	parser.getTokens(4);
 	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
-	constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
-	if (std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
+	if (constexpr std::array<std::string_view, 7> types{"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
+	    std::ranges::find(types, std::string_view{nodedata.type}) == types.end())
 		return false;
 	auto const closing{std::format("end{}", nodedata.type)};
 	for (auto token{parser.getToken<std::string>(false)}; false == token.empty(); token = parser.getToken<std::string>(false)) {
@@ -486,6 +493,15 @@ bool readCatenaryFile(cParser &parser) {
 	return false;
 }
 
+// a signal, by the function the loader reads it with (world/worldsourcesignal.h)
+bool readSignal(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "signal"))
+		return false;
+	world_source_signal::PlacedSignal signal;
+	return world_source_signal::ReadSignal(parser, "signal", signal).empty() && parser.getToken<std::string>().empty();
+}
+
 } // namespace
 
 void Register() {
@@ -504,9 +520,9 @@ void Register() {
 	world_source_record::SetChecker(trainset_end_tag, &readTrainsetEnd);
 	world_source_record::SetChecker(lua_tag, &readLua);
 	world_source_record::SetChecker(camera_tag, &readCamera);
-	world_source_record::SetChecker(light_tag, &readSection<light_end>);
-	world_source_record::SetChecker(description_tag, &readSection<description_end>);
-	world_source_record::SetChecker(test_tag, &readSection<test_end>);
+	world_source_record::SetChecker(light_tag, &readWholeSection<light_end>);
+	world_source_record::SetChecker(description_tag, &readWholeSection<description_end>);
+	world_source_record::SetChecker(test_tag, &readWholeSection<test_end>);
 	world_source_record::SetChecker(trainset_tag, &readTrainset);
 	world_source_record::SetChecker(vehicle_tag, &readVehicle);
 	world_source_record::SetChecker(include_tag, &readInclude);
@@ -524,6 +540,7 @@ void Register() {
 	world_source_record::SetChecker(world_source_catenary::catenary_tag, &readCatenary);
 	world_source_record::SetChecker(world_source_catenary::catenary_skin_tag, &readCatenarySkin);
 	world_source_record::SetChecker(world_source_catenary::catenary_file_tag, &readCatenaryFile);
+	world_source_record::SetChecker(world_source_signal::signal_tag, &readSignal);
 }
 
 } // namespace world_source_checks

@@ -25,8 +25,13 @@ add_executable(${UNIT_TESTS_NAME}
 	world_stubs.cpp
 	catenary_scene_world.cpp
 	freed_memory.cpp
-	# the messages of the network as they come from another machine (test_network_message.cpp)
+	# the signals of the scenery, writing to an output of the test (test_signal_table.cpp)
+	"${CMAKE_SOURCE_DIR}/simulation/signals.cpp"
+	# the messages of the network as they come from another machine (test_network_message.cpp), and what the server takes of a
+	# client (test_network_server.cpp), also through sockets of this machine (test_network_tcp.cpp)
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
+	"${CMAKE_SOURCE_DIR}/network/network.cpp"
+	"${CMAKE_SOURCE_DIR}/network/backend/asio.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
 	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
@@ -99,6 +104,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/model/tga.cpp"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the view the controls are picked along with a vr headset
+	"${CMAKE_SOURCE_DIR}/rendering/common/vrview.cpp"
+	# and the hands of the player with it: how the fingers lie around things, the shapes of a hand
+	"${CMAKE_SOURCE_DIR}/vr/handpose.cpp"
 	# and the map the haze of the snow the vehicles throw up is drawn from
 	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program
@@ -119,6 +128,14 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
 	# and the server of the diagnostic channel, the lines of the tools on this machine
 	"${CMAKE_SOURCE_DIR}/application/diagnosticserver.cpp"
+	# the timetable served to phones, and the addresses it is found at (test_phone_server.cpp)
+	"${CMAKE_SOURCE_DIR}/application/lanaddresses.cpp"
+	"${CMAKE_SOURCE_DIR}/application/screenislands.cpp"
+	"${CMAKE_SOURCE_DIR}/application/phoneserver.cpp"
+	"${CMAKE_SOURCE_DIR}/application/phonecrypto.cpp"
+	"${CMAKE_SOURCE_DIR}/application/phonepage.cpp"
+	"${CMAKE_SOURCE_DIR}/application/timetablecardjson.cpp"
+	"${CMAKE_SOURCE_DIR}/ref/tweetnacl/tweetnacl.c"
 	# the snow lying, as the weather lays it, drifts and melts it
 	"${CMAKE_SOURCE_DIR}/environment/snowcover.cpp"
 	# and the weather made of the climate of a place
@@ -144,6 +161,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/EvLaunch.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Sweep.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
+	# and the speed of a car turning at crossroads made of them (test_road_turn.cpp)
+	"${CMAKE_SOURCE_DIR}/world/roadturn.cpp"
 	# the layers of a scenery opened in the editor and their save (test_scenelayers_save_characterisation.cpp), on the same stand-ins
 	"${CMAKE_SOURCE_DIR}/scene/scenelayers.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/scenelayerssave.cpp"
@@ -170,8 +189,11 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the cards of the overlaps and the lengths of the spans
 	"${CMAKE_SOURCE_DIR}/world/catenary_overlap.cpp"
 	"${CMAKE_SOURCE_DIR}/world/catenary_layout.cpp"
+	# and the number plates of the supports
+	"${CMAKE_SOURCE_DIR}/world/catenary_numbers.cpp"
 	# and the old catenary of a scenery turned into the entries of the new one (test_catenary_conversion.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_conversion.cpp"
+	"${CMAKE_SOURCE_DIR}/world/catenary_conversion_include.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the scene of the catenary put together from its files, in the world of catenary_scene_world.cpp (test_catenary_scene_*.cpp)
@@ -202,6 +224,7 @@ add_executable(${UNIT_TESTS_NAME}
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"
+	"${CMAKE_SOURCE_DIR}/input/editorkeyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/commanddescriptions.cpp"
 	${UNIT_TEST_CASES})
 
@@ -238,6 +261,8 @@ if (WITH_WASM)
 	target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_wamr)
 endif()
 target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${DEPS_DIR}/doctest")
+# naclscript.h, which phonepage.cpp takes
+target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_BINARY_DIR}/generated")
 
 # the properties of the sources don't come down from the main CMakeLists.txt
 if (EU07_WARNINGS_AS_ERRORS)

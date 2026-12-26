@@ -40,8 +40,11 @@ struct state;
 namespace simulation::snapshot {
 
 // version of the format, the name of the "snapshot" entry which starts the file. a reader takes the files of its own
-// version and older ones, and of a newer file what it knows: unknown entries and keys are skipped
-inline constexpr int format_version{1};
+// version and older ones. a newer one holds a state this reader would leave out without a word, so it's refused; forced, it's
+// used for what is known, as unknown entries and keys are skipped.
+// 2: what the events changed of the models, and what they showed or hid
+// 3: the weather changed since the start, the lights and the radio of the cab, the couplers broken
+inline constexpr int format_version{3};
 
 // writes a number so that reading it back gives the very same value
 std::string number_text(double Value);
@@ -118,7 +121,7 @@ struct document {
 	// what the reader couldn't make sense of: the file is damaged or cut short. a document with problems isn't put
 	// over a scenery unless that's forced (accepted())
 	std::vector<std::string> problems;
-	// what a reader should know, but which doesn't keep the document from being used: a file of a newer version
+	// what a reader should know, but which doesn't keep the document from being used: a file of an older version
 	std::vector<std::string> warnings;
 
 	record &add(std::string_view Type, std::string_view Name);

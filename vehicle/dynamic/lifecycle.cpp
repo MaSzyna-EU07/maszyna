@@ -62,15 +62,19 @@ bool TDynamicObject::bDynamicRemove { false };
 
 // helper, locates submodel with specified name in specified 3d model; returns: pointer to the submodel, or null
 TSubModel *
-GetSubmodelFromName( TModel3d * const Model, std::string const &Name ) {
+GetSubmodelFromName( TModel3d const * const Model, std::string const &Name ) {
 
     return Model ? Model->GetFromName(Name) : nullptr;
 }
 
-TDynamicObject::TDynamicObject() {
-    vUp = vWorldUp;
-    vFront = vWorldFront;
-    vLeft = vWorldLeft;
+TDynamicObject::TDynamicObject() :
+    vUp( vWorldUp ),
+    vFront( vWorldFront ),
+    vLeft( vWorldLeft ),
+    cp1( 0 ),
+    sp1( 0 ),
+    cp2( 0 ),
+    sp2( 0 ) {
     // McZapkie-270202
     Controller = AIdriver;
     // McZapkie-260202
@@ -90,10 +94,6 @@ TDynamicObject::TDynamicObject() {
     smBogie[0] = smBogie[1];
 	bogieRot[1] = glm::dvec3(0, 0, 0);
 	bogieRot[0] = bogieRot[1];
-    sp2 = 0;
-    sp1 = sp2;
-    cp2 = sp1;
-    cp1 = cp2;
     // następuje, gdy osie sa na
     // tym samym torze)
     RaLightsSet(0, 0); // początkowe zerowanie stanu świateł
@@ -126,18 +126,14 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 	double fAxleDistHalf = fAxleDist * 0.5;
 	// przesuwanie pojazdu tak, aby jego początek był we wskazanym miejcu
 	fDist -= 0.5 * physics->Dim.L; // dodajemy pół długości pojazdu, bo ustawiamy jego środek (zliczanie na minus)
-	switch (iNumAxles) {
-	    // Ra: pojazdy wstawiane są na tor początkowy, a potem przesuwane
-	case 2: // ustawianie osi na torze
+	// Ra: pojazdy wstawiane są na tor początkowy, a potem przesuwane
+	if (iNumAxles == 2) { // ustawianie osi na torze
 		Axle0.Reset();
 		Axle0.Init(Track, this, iDirection ? 1 : -1);
 		Axle0.Move((iDirection ? fDist : -fDist) + fAxleDistHalf, false);
 		Axle1.Reset();
 		Axle1.Init(Track, this, iDirection ? 1 : -1);
 		Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
-		break;
-	default:
-		break;
 	}
 	// put on the track anew: the axles ran over the switches on the way to their places, not the train
 	Axle0.TakeFacingEntry();
@@ -156,7 +152,7 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 }
 
 double
-TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
+TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
                      std::string const &BaseDir, // z którego katalogu wczytany, np. "PKP/EU07"
                      std::string asReplacableSkin, // nazwa wymiennej tekstury
                      std::string const &Type_Name, // nazwa CHK/MMD, np. "303E"
@@ -164,7 +160,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                      double fDist, // dystans względem punktu 1
                      std::string DriverType, // typ obsady
                      double fVel, // prędkość początkowa
-                     std::string const &TrainName, // nazwa składu, np. "PE2307" albo Vmax, jeśli pliku nie ma a są cyfry
+                     std::string_view const TrainName, // nazwa składu, np. "PE2307" albo Vmax, jeśli pliku nie ma a są cyfry
                      float Load, // ilość ładunku
                      std::string const &LoadType, // nazwa ładunku
                      bool Reversed, // true, jeśli ma stać odwrotnie w składzie
@@ -259,7 +255,6 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
 
     // poprawienie hamulca po ewentualnym przestawieniu przez Pascal
-    // TODO: check if needed, we're not in Pascal anymore, Toto
     physics->BrakeLevelSet(physics->brakes.HandlePosition());
 
     // dodatkowe parametry yB
@@ -274,7 +269,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         MoreParams = MoreParams.substr(kropka + 1, dlugosc - kropka); // reszta do dalszej obrobki
         kropka = MoreParams.find(".");
 
-        if (ActPar.substr(0, 1) == "B") // jesli hamulce
+        if (ActPar.starts_with('B')) // jesli hamulce
         { // sprawdzanie kolejno nastaw
             WriteLog("Wpis hamulca: " + ActPar);
             if ( contains( ActPar, 'G') )
@@ -337,7 +332,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 if (physics->brakes.config.cylinders.leverRatio[2] * physics->brakes.config.cylinders.leverRatio[1] >
                     0.01) // jesli jest nastawiacz mechaniczny PL
                 {
-                    float rnd = static_cast<float>( Random(100) );
+                    auto rnd = static_cast<float>( Random(100) );
                     if (rnd < 20) // losowanie 20/100         usrednienie
                     {
                         physics->brakes.config.cylinders.leverRatio[1] =
@@ -379,6 +374,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             } // dwa razy w gore
             if ( contains( ActPar, 'N' ) ) // parametr neutralny
             {
+                // nothing to set
             }
         } // koniec hamulce
         else if( ActPar.size() >= 3
@@ -445,22 +441,14 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             auto setambient { false };
 
             while( false == ActPar.empty() ) {
-                switch( ActPar.front() ) {
-                    case 'A': {
-                        // cold start, set all temperatures to ambient level
-                        setambient = true;
-                        ActPar.erase( 0, 1 );
-                        break;
-                    }
-                    default: {
-                        // unrecognized key
-                        ActPar.erase( 0, 1 );
-                        break;
-                    }
+                if( ActPar.front() == 'A' ) {
+                    // cold start, set all temperatures to ambient level
+                    setambient = true;
                 }
+                // the key read, or an unrecognized one
+                ActPar.erase( 0, 1 );
             }
             if( true == setambient ) {
-                // TODO: pull ambient temperature from environment data
                 physics->dizel_HeatSet( Global.AirTemperature );
             }
         } // temperature
@@ -477,13 +465,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 ActPar.erase( 0, indexend );
             }
             while( false == ActPar.empty() ) {
-                switch( ActPar.front() ) {
-                    default: {
-                        // unrecognized key
-                        ActPar.erase( 0, 1 );
-                        break;
-                    }
-                }
+                // unrecognized key
+                ActPar.erase( 0, 1 );
             }
         } // load
     } // koniec while kropka
@@ -503,11 +486,12 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             // szerszych w odległości
             // 1.5m
             auto const lanefreespace = 0.5 * Track->fTrackWidth - physics->Dim.W;
+            auto const narrowoffset { lanefreespace > 0.1 ?
+                -0.25 * Track->fTrackWidth : // narrow fit, stay on the middle
+                -0.5 * physics->Dim.W  - 0.075 }; // too narrow, just keep some minimal clearance
             physics->SetOffsetTrackH(lanefreespace > 1.5 ?
                 -0.5 * physics->Dim.W - 0.75 : // wide road, keep near centre with safe margin
-                lanefreespace > 0.1 ?
-                    -0.25 * Track->fTrackWidth : // narrow fit, stay on the middle
-                    -0.5 * physics->Dim.W  - 0.075); // too narrow, just keep some minimal clearance
+                narrowoffset);
         }
         else // jak stoi, to kołem na poboczu i pobieramy szerokość razem z
             // poboczem, ale nie z
@@ -707,6 +691,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         Axle1.Init(Track, this, iDirection ? 1 : -1);
         Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist() * 0.5), false);
         break;
+    default:
+        break;
     }
     // the axles ran over the switches on the way to their places, not the train
     Axle0.TakeFacingEntry();
@@ -816,7 +802,7 @@ TDynamicObject::init_destination( TModel3d *Model ) {
 }
 
 void
-TDynamicObject::create_controller( std::string const &Type, bool const Trainset ) {
+TDynamicObject::create_controller( std::string_view const Type, bool const Trainset ) {
 
     if( Type == "" ) { return; }
 

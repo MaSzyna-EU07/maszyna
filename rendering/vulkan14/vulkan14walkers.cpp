@@ -343,6 +343,23 @@ void vulkan14_renderer::take_helper_state(vulkan14_renderer const &Walk)
 	draw.used_textures.clear();
 }
 
+void vulkan14_renderer::runHelper(std::size_t const Task, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work, std::mutex &Mutex, std::exception_ptr &Failure)
+{
+	// covered by the hold of the walk waiting for it
+	gfx::walk_sync::borrowed_scope scope;
+	auto &helper{*m_helpers[Task]};
+	helper.adopt_fork_state();
+	try
+	{
+		Work(helper, Task);
+	}
+	catch (...)
+	{
+		std::scoped_lock lock(Mutex);
+		Failure = std::current_exception();
+	}
+}
+
 void vulkan14_renderer::walk_groups_run(std::size_t const Tasks, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work)
 {
 	auto &ctx{*m_context};
@@ -370,21 +387,7 @@ void vulkan14_renderer::walk_groups_run(std::size_t const Tasks, std::function<v
 	{
 		ctx.models.add(
 		    [this, &mutex, &finished, &left, &failure, &Work, task]() {
-			    {
-				    // covered by the hold of the walk waiting for it
-				    gfx::walk_sync::borrowed_scope scope;
-				    auto &helper{*m_helpers[task]};
-				    helper.adopt_fork_state();
-				    try
-				    {
-					    Work(helper, task);
-				    }
-				    catch (...)
-				    {
-					    std::scoped_lock lock(mutex);
-					    failure = std::current_exception();
-				    }
-			    }
+			    runHelper(task, Work, mutex, failure);
 			    std::scoped_lock lock(mutex);
 			    if (--left == 0)
 			    {

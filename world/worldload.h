@@ -101,8 +101,10 @@ public:
 private:
 	// the kind of the scalar read next: 0 a value, 1 a parameter, 2 a text of words and parameters (world_source_record::writeScalar())
 	std::uint8_t ScalarTag();
-	// the word of the slot whose tag (1 or 2) was just read, and the word of a parameter
-	std::string_view SlotWord(std::uint8_t Tag);
+	// the word of the slot whose tag (1 or 2) was just read, lowered where Lowering is, and the word of a parameter
+	std::string_view SlotWord(std::uint8_t Tag, bool Lowering);
+	// the word of the next text or name field as the parser gives it, lowered where Lowering is (Text(), Lowered())
+	std::string_view Word(bool Lowering);
 	std::string ParameterWord(std::uint32_t Number) const;
 
 	world_source_binary::FieldReader reader;
