@@ -11,7 +11,7 @@ __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 0x00000001;
 
 HWND Hwnd;
 WNDPROC BaseWindowProc;
-PCOPYDATASTRUCT pDane;
+PCOPYDATASTRUCT copyData;
 
 namespace
 {
@@ -42,10 +42,10 @@ LRESULT APIENTRY WndProc( HWND hWnd, // handle for this window
     {
         case WM_COPYDATA: {
             // data sent by the controlling program
-            pDane = (PCOPYDATASTRUCT)lParam;
-            if( pDane->dwData == MAKE_ID4('E', 'U', '0', '7') // signature of the data
-             && pDane->lpData != nullptr )
-                multiplayer::OnCommandGet( { static_cast<char const *>( pDane->lpData ), pDane->cbData } );
+            copyData = (PCOPYDATASTRUCT)lParam;
+            if( copyData->dwData == MAKE_ID4('E', 'U', '0', '7') // signature of the data
+             && copyData->lpData != nullptr )
+                multiplayer::OnCommandGet( { static_cast<char const *>( copyData->lpData ), copyData->cbData } );
             break;
         }
 		case WM_INPUTLANGCHANGEREQUEST: {
