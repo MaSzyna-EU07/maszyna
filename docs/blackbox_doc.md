@@ -580,8 +580,10 @@ track: no offset, no roll, nothing travelled.
 
 The last two came later: a reader of an older file finds the record shorter. The finer cause is 0 when the
 simulator didn't know it yet. The cause before them stays one of 1-5, the closest one: a buckle 1 or 2, the
-way the vehicle went; overriding and pushing off 5; a trailed switch, the legacy draw in a curve, the gauge,
-the kind of track and something else, and the two of a switch run through, 1.
+way the vehicle went; overriding, pushing off, a flank and a road collision 5; a trailed switch, the legacy draw in a curve, the gauge,
+the kind of track and something else, and the two of a switch run through, 1. Older recordings have 1 for a
+flank and a road collision in phase 2, and 4 for a flank collision in phases 0 and 1: go by the finer cause,
+16 or 17, which is right in them.
 
 ### 0x3F end
 
