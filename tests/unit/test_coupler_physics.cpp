@@ -527,6 +527,32 @@ TEST_CASE("couplers: a broken coupling of vehicles facing each other uncouples t
 	CHECK(second->Couplers[rear].CouplingFlag == Coupling::coupler);
 }
 
+TEST_CASE("couplers: a vehicle repaired whole mends the other half of its torn coupling") {
+	using enum VehicleEnd;
+	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};
+	auto second{vehicle{definition::load("wagon"), 0.0, "second"}};
+	auto third{vehicle{definition::load("wagon"), 0.0, "third"}};
+	join(first, rear, second, front, Coupling::coupler | Coupling::brakeHose);
+	join(second, rear, third, front, Coupling::coupler | Coupling::brakeHose);
+	second->damage_coupler(front);
+	second->damage_coupler(rear);
+	REQUIRE(first->Couplers[rear].broken);
+	REQUIRE(third->Couplers[front].broken);
+
+	// the first wagon alone, as the part of the train left on its side of the torn coupling
+	first->repair_damage();
+	CHECK_FALSE(first->Couplers[rear].broken);
+	CHECK_FALSE(second->Couplers[front].broken);
+	// the other coupling isn't its
+	CHECK(second->Couplers[rear].broken);
+	CHECK(third->Couplers[front].broken);
+	CHECK(second->DamageFlag.HasAll(VehicleDamage::coupling));
+
+	third->repair_damage();
+	CHECK_FALSE(second->Couplers[rear].broken);
+	CHECK_FALSE(second->DamageFlag.HasAll(VehicleDamage::coupling));
+}
+
 TEST_CASE("couplers: a broken coupler is repaired alone, with the one of the vehicle it was coupled with") {
 	using enum VehicleEnd;
 	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};

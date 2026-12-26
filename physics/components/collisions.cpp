@@ -1115,6 +1115,12 @@ void physics::Vehicle::repair_damage()
 	// the crushed ends rebuilt, and the couplers torn apart good for coupling again
 	for (auto &coupler : Couplers)
 	{
+		// with the other half of a torn coupling, as in repair_coupler(): the vehicle it is on may be in the other part of the train,
+		// which isn't repaired, and the two wouldn't couple again
+		if (auto *other{coupler.Connected}; coupler.broken && other != nullptr && other->Couplers[coupler.ConnectedNr].broken)
+		{
+			repair(*other, other->Couplers[coupler.ConnectedNr]);
+		}
 		restore_end(coupler);
 		coupler.broken = false;
 		coupler.stretch_duration = 0.f;
