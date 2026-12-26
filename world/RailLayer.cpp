@@ -1000,8 +1000,14 @@ private:
     double const m_rise; // of the feet of the wing rails of the low section
     glm::dvec2 const m_stock; // the stretch the rail is the stock rail of a blade along
     double const m_heel; // of the blade the rail goes on from
-    std::size_t m_topfirst;
-    std::size_t m_toplast { 0 };
+    // the running surface on top of the head: the points of the profile it begins and ends at
+    struct top_points {
+        std::size_t first;
+        std::size_t last { 0 };
+        bool empty() const {
+            return first >= last; }
+    };
+    top_points m_top;
     std::vector<material_handle> m_tints;
 };
 
@@ -1024,12 +1030,12 @@ TTrack::rail_layer::rail_layer( TTrack &Track, rail_layout const &Layout, rail_d
     m_rise { track_sleepers::wing_rise( Track ) },
     m_stock { track_sleepers::stock_stretch( Track, Course.path, Course.side ) },
     m_heel { track_sleepers::blade_heel( Track, Course.path, Course.side ) },
-    m_topfirst { Profile.size() } {
+    m_top { .first = Profile.size() } {
     // the running surface on top of the head is split along the edge of the wheel treads, the part of it out of their reach goes matte; the rest of the profile and the end faces are laid whole
     for( std::size_t j = 0; j < Profile.size(); ++j ) {
         if( Profile[ j ].position.y > static_cast<float>( -0.087 * Drawing.size.height ) ) {
-            m_topfirst = std::min( m_topfirst, j );
-            m_toplast = std::max( m_toplast, j );
+            m_top.first = std::min( m_top.first, j );
+            m_top.last = std::max( m_top.last, j );
         }
     }
 }
@@ -1166,10 +1172,10 @@ void TTrack::rail_layer::lay_treads( rail_piece const &Whole, std::vector<rail_t
         part.capfrom = ( k == 1 && Whole.capfrom );
         part.capto = ( k + 1 == splits.size() && Whole.capto );
         auto const *tread { tread_at( Treads, 0.5 * ( part.from + part.to ) ) };
-        if( tread != nullptr && m_topfirst < m_toplast && tread->edge.empty() ) {
+        if( tread != nullptr && false == m_top.empty() && tread->edge.empty() ) {
             plain( part, *tread, ends );
         }
-        else if( tread != nullptr && m_topfirst < m_toplast ) {
+        else if( tread != nullptr && false == m_top.empty() ) {
             treaded( part, *tread, ends );
         }
         else {
@@ -1279,10 +1285,10 @@ void TTrack::rail_layer::lay_between( gfx::vertex_array const &Shape, cut_span c
             .wallu = Wallu,
             .rises = Between.rises,
             .lows = Between.lows };
-        if( Wheels && tread != nullptr && false == tread->edge.empty() && m_topfirst < m_toplast ) {
+        if( Wheels && tread != nullptr && false == tread->edge.empty() && false == m_top.empty() ) {
             treaded( whole, *tread, Between.ends );
         }
-        else if( false == Wheels || Between.rolled.empty() || m_topfirst >= m_toplast ) {
+        else if( false == Wheels || Between.rolled.empty() || m_top.empty() ) {
             piece( Shape, whole, Between.ends );
         }
         else {
@@ -1548,8 +1554,8 @@ gfx::vertex_array TTrack::rail_layer::lay_sides( rail_piece const &Whole, piece_
 
     // the sides are lofted in the whole profile, the top left out: lofted apart, the points of a side of the head planed along the rail had none
     // of the top beside them to stop at, and went down past the wall of the cut, which went missing between the top and the underside of the head
-    piece( m_profile, Whole, Ends, m_topfirst, m_toplast );
-    return strip( m_topfirst, m_toplast );
+    piece( m_profile, Whole, Ends, m_top.first, m_top.last );
+    return strip( m_top.first, m_top.last );
 }
 
 void TTrack::rail_layer::piece( gfx::vertex_array const &Shape, rail_piece const &Piece, piece_ends const &Ends, std::size_t const Leftfrom, std::size_t const Leftto ) {

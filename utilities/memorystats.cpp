@@ -433,7 +433,7 @@ frame_name name_frame(void *Address)
 		}
 	}
 #else
-	if (Dl_info info{}; ::dladdr(reinterpret_cast<void *>(address), &info) != 0)
+	if (Dl_info info{}; ::dladdr(std::bit_cast<void *>(address), &info) != 0)
 	{
 		if (info.dli_sname != nullptr)
 		{

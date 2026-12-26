@@ -107,12 +107,14 @@ constexpr std::array known_writers{
     writer{"world/worldsource.cpp", "the packages and the stored files of the world source, scenery/source/"},
     writer{"world/worldsourceeditor.cpp", "the files of the world source, saved by the editor"}};
 
+// what a line which writes a file has
+constexpr std::array needles{std::string_view{"std::ofstream"},   std::string_view{"std::fstream"},    std::string_view{"std::filesystem::rename"},
+                             std::string_view{"std::filesystem::copy"}, std::string_view{"WriteFileWhole("}, std::string_view{"GENERIC_WRITE"},
+                             std::string_view{"stbi_write_"},     std::string_view{"png_image_write"}, std::string_view{"_wfopen"}};
+
 // whether the line opens a file for writing, as the loading code does
 bool writes(std::string_view const Line)
 {
-	constexpr std::array needles{std::string_view{"std::ofstream"},   std::string_view{"std::fstream"},    std::string_view{"std::filesystem::rename"},
-	                             std::string_view{"std::filesystem::copy"}, std::string_view{"WriteFileWhole("}, std::string_view{"GENERIC_WRITE"},
-	                             std::string_view{"stbi_write_"},     std::string_view{"png_image_write"}, std::string_view{"_wfopen"}};
 	if (std::ranges::any_of(needles, [Line](std::string_view const Needle) { return Line.find(Needle) != std::string_view::npos; }))
 		return true;
 	return Line.find("fopen(") != std::string_view::npos && (Line.find("\"w") != std::string_view::npos || Line.find("\"a") != std::string_view::npos);

@@ -2,6 +2,7 @@
 
 #include "doctest.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -37,7 +38,7 @@ struct LookScratch {
 float lettersOf(std::string_view const text) {
 	auto count{0.f};
 	for (auto const byte : text)
-		count += (static_cast<unsigned char>(byte) & 0xC0U) != 0x80U ? 1.f : 0.f;
+		count += (static_cast<std::byte>(byte) & std::byte{0xC0}) != std::byte{0x80} ? 1.f : 0.f;
 	return count;
 }
 

@@ -4,6 +4,8 @@
 #include "utilities/utilities.h"
 #include "widgets/trainingdistance.h"
 
+#include <chrono>
+
 #ifdef __linux__
 #include <unistd.h>
 #include <sys/stat.h>
@@ -51,7 +53,7 @@ void trainingcard_panel::save_thread_func()
 	std::tm tm = local_tm(*start_time_wall);
 	std::string date = std::format("{}-{}-{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
 	std::string from = std::format("{}:{}", tm.tm_hour, tm.tm_min);
-	tm = local_tm(std::time(nullptr));
+	tm = local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 	std::string to = std::format("{}:{}", tm.tm_hour, tm.tm_min);
 
 	std::fstream temp("reports/" + recording_timestamp + ".html", std::ios_base::out | std::ios_base::binary);
@@ -178,7 +180,7 @@ void trainingcard_panel::renderFields()
 
 void trainingcard_panel::beginTraining()
 {
-	start_time_wall = std::time(nullptr);
+	start_time_wall = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
 	std::tm const tm = local_tm(*start_time_wall);
 	recording_timestamp = std::format("{}{}{}{}{}_{}_{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, trainee_name.c_str(), instructor_name.c_str());
 

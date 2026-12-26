@@ -55,6 +55,8 @@ public:
 
 private:
 	std::optional<ViewStatus> drawTable(Document &document, Node const &node, Area const &area);
+	// a point put after the chosen one, or at the end, where that point is
+	void addPoint(std::vector<double> &numbers);
 	void drawOutline(std::vector<rail_profile::Point> const &points, std::optional<std::size_t> fault, Area const &area);
 	std::optional<ViewStatus> take(Document &document, Node const &node);
 
