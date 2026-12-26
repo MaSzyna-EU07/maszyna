@@ -21,7 +21,7 @@ private:
 	void vehicleRows(std::vector<std::shared_ptr<const vehicle_desc>> const &Models);
 	void skinRows(std::vector<skin_set *> const &Skins);
 	// whether the group has a skin for a vehicle of the type selected; Skins: gets those of the group when it's the one selected
-	bool groupSkins(std::string const &Group, vehicles_bank::vehicle_group const &Vehicles, std::vector<skin_set *> &Skins) const;
+	bool groupSkins(std::string_view const Group, vehicles_bank::vehicle_group const &Vehicles, std::vector<skin_set *> &Skins) const;
 	// the texture groups and the vehicles of the type selected; Skins: gets those of the one selected
 	std::vector<const std::string *> groupModels(std::vector<skin_set *> &Skins) const;
 	std::vector<std::shared_ptr<const vehicle_desc>> vehicleModels(std::vector<skin_set *> &Skins) const;

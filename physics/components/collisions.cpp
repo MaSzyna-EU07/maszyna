@@ -709,8 +709,9 @@ void physics::Vehicle::CrushHit::crushEnds()
 	logCrushed(vehicle, end, before, coupler.crush);
 	logCrushed(other, otherEnd, otherbefore, otherCoupler.crush);
 	// the bodies shorter by it, off the track
-	vehicle.OffTrack.crushed(vehicle.Couplers[VehicleEnd::front].crush, vehicle.Couplers[VehicleEnd::rear].crush);
-	other.OffTrack.crushed(other.Couplers[VehicleEnd::front].crush, other.Couplers[VehicleEnd::rear].crush);
+	using enum VehicleEnd;
+	vehicle.OffTrack.crushed(vehicle.Couplers[front].crush, vehicle.Couplers[rear].crush);
+	other.OffTrack.crushed(other.Couplers[front].crush, other.Couplers[rear].crush);
 }
 
 // the crushed headstock tears off the draw gear, with the brake hose: both parts of the train brake in emergency.

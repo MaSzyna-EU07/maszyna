@@ -84,7 +84,7 @@ class Scene
 
 glm::dvec3 const middle{100.0, 0.0, 100.0};
 
-heightmap::water_body pond(std::string const &Material)
+heightmap::water_body pond(std::string_view const Material)
 {
 	heightmap::water_body body;
 	body.name = "pond";

@@ -8,12 +8,12 @@
 namespace
 {
 
-heightmap::modifier formation(std::string const &Name, std::vector<glm::dvec2> const &Axis = {})
+heightmap::modifier formation(std::string_view const Name, std::vector<glm::dvec2> const &Axis = {})
 {
 	heightmap::modifier made;
 	made.name = Name;
 	for (auto const &point : Axis)
-		made.points.push_back({point, 10.0, 3.5});
+		made.points.emplace_back(point, 10.0, 3.5);
 	return made;
 }
 

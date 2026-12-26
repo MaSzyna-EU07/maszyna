@@ -51,6 +51,9 @@ void applySkin(TAnimModel &Model, std::string const &Skin)
 	struct texture_path
 	{
 		std::string kept{Global.asCurrentTexturePath};
+		texture_path() = default;
+		texture_path(texture_path const &) = delete;
+		texture_path &operator=(texture_path const &) = delete;
 		~texture_path() { Global.asCurrentTexturePath = kept; }
 	};
 	texture_path const restored;

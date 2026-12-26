@@ -295,7 +295,7 @@ bool driver_mode::update()
 #ifdef _WIN32
 		Console::Update(); // to i tak trzeba wywoływać
 #endif
-		ui::Transcripts.Update(); // obiekt obsługujący stenogramy dźwięków na ekranie
+		ui::Transcripts().Update(); // obiekt obsługujący stenogramy dźwięków na ekranie
 		m_userinterface->update();
 		// decelerate camera
 		Camera.Velocity *= 0.65;
@@ -1261,7 +1261,7 @@ void driver_mode::OnKeyDown(int cKey)
 		if (DebugModeFlag && Global.ClockLocked)
 		{
 			// the live weather keeps the clock of the system (weather.live.locktime)
-			ui::Transcripts.AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
+			ui::Transcripts().AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
 		}
 		else if (DebugModeFlag)
 		{

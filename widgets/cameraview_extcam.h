@@ -33,6 +33,7 @@ private:
 	std::mutex mutex;
 
 	bool recording = false;
+	std::string rec_name;
 
 	// the image shown, made by the renderer of the user interface (imgui_renderer), and the frame turned to rgba for it
 	std::uint64_t m_image{0};
@@ -48,7 +49,7 @@ private:
 	void render() override;
 	void render_contents() override;
 	bool set_state(bool rec);
-
-	std::string rec_name;
+	// the name the recording is saved under
+	void name_recording(std::string const &Name) { rec_name = Name; }
 };
 } // namespace ui

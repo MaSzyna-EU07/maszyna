@@ -955,7 +955,7 @@ std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_con
 	auto const *state{std::as_const(Vehicles).flank_state()};
 	if (state == nullptr)
 		return result;
-	for (auto const &[pair, contact] : state->contacts)
+	for (auto const &[pair, contact] : state->contacts())
 	{
 		result[pair.first].emplace_back(
 		    vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2);
@@ -1255,7 +1255,7 @@ void restore_contact(flank_zones::contact &contact, flank_contact const &kept, b
 // puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
 int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
-	auto &contacts{Vehicles.flank_state().contacts};
+	auto &contacts{Vehicles.flank_state().contacts()};
 	std::unordered_map<TDynamicObject const *, std::size_t> places;
 	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
 		places.emplace(Vehicles.sequence()[place], place);
@@ -1293,7 +1293,7 @@ void apply_flank_contacts(document const &Document, vehicle_set const &Left, app
 	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
 	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
 		return;
-	auto &contacts{Vehicles.flank_state().contacts};
+	auto &contacts{Vehicles.flank_state().contacts()};
 	contacts.clear();
 	auto const dropped{restore_flank_contacts(saved, Left)};
 	if (false == contacts.empty())
@@ -1948,7 +1948,7 @@ std::string save_now()
 	auto const file{free_file(std::format("{}/{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.snapshot", folder, scenery, time.wYear, time.wMonth, time.wDay, time.wHour,
 	                                      time.wMinute, time.wSecond))};
 	auto const saved{save(file)};
-	ui::Transcripts.AddLine(saved ? std::format("Snapshot saved: {}", file) : std::format("Snapshot not saved, {} can't be written (see errors.txt)", file), 0.f, 10.f,
+	ui::Transcripts().AddLine(saved ? std::format("Snapshot saved: {}", file) : std::format("Snapshot not saved, {} can't be written (see errors.txt)", file), 0.f, 10.f,
 	                        false);
 	return saved ? file : std::string{};
 }

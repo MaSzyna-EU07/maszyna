@@ -635,7 +635,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		}
 
 		pos = insertPos + repl.size(); // continue after inserted text
-		if (cut) break;
+		if (cut) return;
 	}
 }
 

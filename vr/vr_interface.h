@@ -27,10 +27,11 @@ struct vr_vulkan_device
 class vr_interface
 {
 public:
-    enum eye_e {
+    enum class eye_e : std::size_t {
         eye_left,
         eye_right
     };
+    using enum eye_e;
 
     virtual viewport_proj_config get_proj_config(eye_e) = 0;
     virtual TModel3d* get_hiddenarea_mesh(eye_e) = 0;
