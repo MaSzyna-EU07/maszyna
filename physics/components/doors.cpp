@@ -156,7 +156,7 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 	if (LSpeed < 0)
 	{
 		// unloading
-		loadStatus = 2; // unloading in progress (turns on the count of time)
+		loadStatus = 1; // unloading in progress (turns on the count of time), as in UnloadStep()
 		if (loadchange > 0) // if anything has been moved
 		{
 			LastLoadChangeTime = 0; // the counted time has been used
@@ -178,7 +178,7 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 	else if (LSpeed > 0)
 	{
 		// loading
-		loadStatus = 1; // loading in progress (turns on the count of time)
+		loadStatus = 2; // loading in progress (turns on the count of time), as in LoadStep()
 		if (loadchange > 0) // if anything has been moved
 		{
 			LastLoadChangeTime = 0; // the counted time has been used
