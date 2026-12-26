@@ -28,7 +28,7 @@ TPoKeys55::TPoKeys55()
 {
     cRequest = 0;
     iPWMbits = 1;
-    iFaza = 0;
+    iPhase = 0;
     iLastCommand = 0;
     fAnalog[0] = fAnalog[1] = fAnalog[2] = fAnalog[3] = fAnalog[4] = fAnalog[5] = fAnalog[6] = -1.0;
     iPWM[0] = iPWM[1] = iPWM[2] = iPWM[3] = iPWM[4] = iPWM[5] = iPWM[6] = 0;
@@ -265,9 +265,9 @@ bool TPoKeys55::Update(bool pause)
     if (pause)
     { // special procedure for a pause caused by a lost connection
         iLastCommand = 0; // the connection has been opened anew
-        // iFaza=0; // after a single error the pause would go on
+        // iPhase=0; // after a single error the pause would go on
     }
-    switch (iFaza)
+    switch (iPhase)
     {
     case 0: // update of the PWM once in a while
         OutputBuffer[9] = 0x3F; // mask of the used PWMs
@@ -280,7 +280,7 @@ bool TPoKeys55::Update(bool pause)
         *(int *)(OutputBuffer + 34) = iPWM[7]; // PWM period
         if (Write(0xCB, 1)) // send the settings (1 - set, 0 - read)
             iRepeats = 0; // it went well
-        ++iFaza; // this phase is done
+        ++iPhase; // this phase is done
         break;
     case 1: // analog inputs - the command and the processing of the response
         if (iLastCommand != 0x3A) // setting an indicator light in the meantime can get in the way
@@ -294,7 +294,7 @@ bool TPoKeys55::Update(bool pause)
             fAnalog[4] = ((InputBuffer[13] << 8) + InputBuffer[14]) / 4095.0f; // pin 43
             fAnalog[5] = ((InputBuffer[11] << 8) + InputBuffer[12]) / 4095.0f; // pin 42
             fAnalog[6] = ((InputBuffer[9] << 8) + InputBuffer[10]) / 4095.0f; // pin 41
-            ++iFaza; // the reading is done, go to the next phase
+            ++iPhase; // the reading is done, go to the next phase
             iRepeats = 0; // clear the counter of attempts
         }
         else
@@ -306,7 +306,7 @@ bool TPoKeys55::Update(bool pause)
         else if (Read())
         { // a frame has been received and the number of the request matches
             iInputs[0] = *(int *)(InputBuffer + 3); // read 32 bits
-            iFaza = 3; // the reading is done, go to the next phase
+            iPhase = 3; // the reading is done, go to the next phase
             iRepeats = 0; // clear the counter of attempts
         }
         else
@@ -315,18 +315,18 @@ bool TPoKeys55::Update(bool pause)
     case 3: // analog output, 0..4095 mapped to 0..65520 (<<4)
         if (Write(0x41, 43 - 1, iPWM[6] >> 4, iPWM[6] << 4)) // send the settings
             iRepeats = 0; // it went well
-        iFaza = 0; // ++iFaza; // this phase is done
+        iPhase = 0; // ++iPhase; // this phase is done
         // a confirmation with the code 0x41 should still come
         break;
 	default:
-        iFaza = 0; // in case it got lost after some change of the code
+        iPhase = 0; // in case it got lost after some change of the code
     }
     if (!iRepeats)
         bNoError = true; // all right
     else if (iRepeats >= 10) // youBy 2014-07: 5 repeats give me a pause twice a
     // second, with 10 it is fine
     { // too many attempts force the next phase
-        ++iFaza;
+        ++iPhase;
         iRepeats = 1; // a new phase gets new attempts, but not from 0!
         bNoError = false; // report the error
     }

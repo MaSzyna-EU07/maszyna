@@ -18,7 +18,7 @@ class TPoKeys55
     int iPWM[8]; // 0-5: PWM outputs, 6: analog output, 7: PWM period
 	int iPWMbits;
     int iLastCommand;
-    int iFaza;
+    int iPhase;
     int iRepeats; // number of repeats
     bool bNoError; // cleared when the counter of repeats overflows, set after a successful operation
   public:
