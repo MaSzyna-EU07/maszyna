@@ -57,6 +57,7 @@ lua::lua()
 		{"dynobj_getcabs", scriptapi_dynobj_getcabs},
 		{"dynobj_getlength", scriptapi_dynobj_getlength},
 		{"dynobj_getenginetype", scriptapi_dynobj_getenginetype},
+		{"dynobj_getvelocity", scriptapi_dynobj_getvelocity},
 		{"dynobj_getcoupler", scriptapi_dynobj_getcoupler},
 		{"spawn_trainset", scriptapi_spawn_trainset},
 		{"memcell_find", scriptapi_memcell_find},
@@ -562,6 +563,16 @@ int lua::scriptapi_dynobj_getenginetype(lua_State *L)
 		return 0;
 	auto const name{EngineTypeName(dyn->physics->EngineType)};
 	lua_pushlstring(L, name.data(), name.size());
+	return 1;
+}
+
+// the speed of the vehicle in km/h, either way it goes, e.g. to tell a train standing at a station from one still braking there
+int lua::scriptapi_dynobj_getvelocity(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	lua_pushnumber(L, dyn->GetVelocity());
 	return 1;
 }
 

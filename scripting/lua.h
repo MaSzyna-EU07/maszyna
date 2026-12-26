@@ -42,6 +42,7 @@ class lua
 	static int scriptapi_dynobj_getcabs(lua_State *L);
 	static int scriptapi_dynobj_getlength(lua_State *L);
 	static int scriptapi_dynobj_getenginetype(lua_State *L);
+	static int scriptapi_dynobj_getvelocity(lua_State *L);
 	static int scriptapi_dynobj_getcoupler(lua_State *L);
 	static int scriptapi_spawn_trainset(lua_State *L);
 	static int scriptapi_memcell_find(lua_State *L);

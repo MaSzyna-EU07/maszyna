@@ -300,6 +300,8 @@ vehicles of the consist in their order.
 couplers, and `dynobj_getenginetype(vehicle)` the kind of its drive by the word of the `.fiz` (`ElectricSeriesMotor`,
 `DieselEngine`... and `None` for a vehicle without one; `DieselElectric` also for the older word `DumbDE`). The kind of drive
 alone doesn't tell whether the vehicle needs the overhead line: one fed from a battery or a cable has an electric motor too.
+`dynobj_getvelocity(vehicle)` gives the speed of the vehicle in km/h, never below zero whichever way it goes, e.g. to tell a
+train standing at a station from one still braking there.
 
 `eu07.events.isolated_getlength(name)` gives the length of the isolated circuit of that name in metres: the sum of the lengths of
 the pieces of track in it, e.g. to tell whether a train fits on a station track. It gives `nil` when no track is in that circuit.
