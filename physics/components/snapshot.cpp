@@ -552,13 +552,17 @@ struct physics::Vehicle::snapshot_members
 
 	// what the driver or the vehicle switches of the parts only some vehicles have: kept only for those, so the snapshots of
 	// the others stay as they were
-	static void capture_options(snap::record &Entry, Vehicle const &V)
+	static void capture_options(snap::record &Entry, Vehicle const &V, parts const &P)
 	{
+		if (V.air.compressor.config.secondPressure > 0.0)
+			Entry.set("compressorsecond", P.compressor.secondRunning);
 		if (V.inductionMotor.braking.driverLimit > 0.0)
 			Entry.set("edlimit", V.inductionMotor.brakingLimited);
 	}
-	static void apply_options(Vehicle &V, snap::record const &Entry)
+	static void apply_options(Vehicle &V, parts &P, snap::record const &Entry)
 	{
+		if (V.air.compressor.config.secondPressure > 0.0)
+			Entry.get("compressorsecond", P.compressor.secondRunning);
 		if (V.inductionMotor.braking.driverLimit > 0.0)
 			Entry.get("edlimit", V.inductionMotor.brakingLimited);
 	}
@@ -1383,7 +1387,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::switches(*this, parts, save);
 	members::relays(*this, parts, save);
 	members::capture_overload_relay(Entry, *this);
-	members::capture_options(Entry, *this);
+	members::capture_options(Entry, *this, parts);
 	members::capture_devices(Entry, *this, parts);
 	members::capture_doors(Entry, *this);
 	members::capture_heat(Entry, *this);
@@ -1414,7 +1418,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::switches(*this, parts, load);
 	members::relays(*this, parts, load);
 	members::apply_overload_relay(*this, Entry);
-	members::apply_options(*this, Entry);
+	members::apply_options(*this, parts, Entry);
 	members::apply_devices(*this, parts, Entry);
 	members::apply_doors(*this, Entry);
 	members::apply_heat(*this, Entry);

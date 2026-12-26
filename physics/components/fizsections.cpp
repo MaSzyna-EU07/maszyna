@@ -340,6 +340,7 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	*/
 	extract_value(air.compressor.config.minPressure, "MinCP", line, "");
 	extract_value(air.compressor.config.maxPressure, "MaxCP", line, "");
+	physics::fiz::ReadNotNegative(air.compressor.config.secondPressure, "MinCP2", line);
 	extract_value(air.compressor.config.minPressureCabB, "MinCP_B", line, "");
 	extract_value(air.compressor.config.maxPressureCabB, "MaxCP_B", line, "");
 	extract_value(air.compressor.config.tankValve, "CompressorTankValve", line, "");
