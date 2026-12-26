@@ -141,6 +141,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the weather made of the climate of a place
 	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
+	# and the place of the sun and the moon on the sky (test_celestial_body.cpp)
+	"${CMAKE_SOURCE_DIR}/environment/celestialbody.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
 	# the lines a thread records rather than logs, for another thread to log in their place (test_log_recording.cpp)
 	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
