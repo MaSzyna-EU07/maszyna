@@ -9,8 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -23,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageprefabview.h"
 #include "tools/package/packageprofileview.h"
 #include "tools/package/packagerecordview.h"
+#include "tools/package/packagenames.h"
+#include "tools/package/packagescriptview.h"
 #include "tools/package/packagestructureview.h"
 #include "tools/package/packageui.h"
 
@@ -55,6 +60,8 @@ public:
 
 	Document const &CurrentDocument() const { return m_document; }
 	bool HasDocument() const { return m_opened; }
+	// whether anything is typed or changed and not saved, taken by the document or not
+	bool Changed() const;
 	std::string const &Status() const { return m_status; }
 	bool StatusIsError() const { return m_statusError; }
 	// selects the node of the tree (an index into Document::Nodes())
@@ -84,6 +91,26 @@ public:
 	ProfileView &Profile() { return m_profileView; }
 	// the contents of a package which keeps records, in place of its text
 	StructureView &Structure() { return m_structureView; }
+	// the file as a script, to write in
+	void ShowScript();
+	// what is written in the script taken and saved at once, for a test
+	void TakeAndSave();
+	// waits for the names of the scenarios and gives them to the script, for a test
+	void WaitForNames();
+	// of a map: the region of the file whose name holds the text
+	void ShowScriptOf(std::string_view region);
+	ScriptView &TextScript() { return m_scriptView; }
+	// the maps asked about after a save of an edited template: the one of the number chosen, and the answer given
+	std::size_t TemplateUsesAsked() const { return m_templateUses.size(); }
+	void ChooseTemplateUse(std::size_t place) { m_templateUses[place].chosen = true; }
+	void NameNewTemplate(std::string_view name) { m_newTemplate = name; }
+	std::string const &NewTemplate() const { return m_newTemplate; }
+	std::string NewTemplateFault() const;
+	void PointTemplateUses();
+	std::vector<std::string> const &ToPutRight() const { return m_toPutRight; }
+	// makes a stored file of the text file open and opens it; asks first where there is one already
+	void AskToConvert();
+	void ConvertOpened();
 	// the statement in the view of the events applied to the event selected (or added)
 	void ApplyEvent();
 	// what an action of the view of the events did, for the status line
@@ -92,7 +119,7 @@ public:
 private:
 	// what the window shows: a view of the package, or the tree of the file and the text of what is selected in it. in the order of the
 	// capsule
-	enum class View { records, events, prefabs, text };
+	enum class View { records, events, prefabs, script, text };
 	struct ViewInfo;
 	static std::span<ViewInfo const> views();
 
@@ -118,9 +145,43 @@ private:
 	void drawFormatQuestion();
 	// another view, once the changes of the one shown are applied or dropped
 	void requestView(View view);
+	// goes on at once, or after the question about the forms not applied
+	void leaveForms(std::function<void()> go);
+	// the scripts of the window: its own, and those in place of the forms
+	std::array<ScriptView *, 4> scripts();
+	void usesAnswered();
 	void drawLeaveQuestion();
 	// what the save changed on the way to the records, once after it
 	void drawSaveNotes();
+	bool viewShown(View view) const;
+	void drawScript(Area const &area);
+	void selectRegion(std::size_t region);
+	// of a text file: that it can only be viewed, and its conversion
+	void drawTextFileNote(Area const &area);
+	void showStatement(std::string const &words);
+	void drawConvertQuestion();
+	void drawConverted();
+	// the script made of the document anew
+	void loadScript();
+	void readNames();
+	void followScript();
+	// what the script asks of a name
+	void answerScript(ScriptView::Asked const &asked);
+	void openAt(std::string const &file, std::size_t line);
+	// the record the script's cursor is at; and the script brought to the record
+	std::optional<std::size_t> recordInScript() const;
+	void showInScript(std::size_t record);
+	// the region the node is of, of a map; none for the header and the text it stands for
+	std::optional<std::size_t> regionOf(std::size_t node) const;
+	// the document given what is written in the script; empty, or why it can't take it
+	std::string takeScript();
+	// takeScript(), with why not in the status: what is typed isn't left until the document has it
+	bool scriptDone();
+	// what is to be put right before a save
+	void drawErrorsQuestion();
+	// after a save of an edited template: where it is to be used
+	void askWhereUsed();
+	void drawUsesQuestion();
 	void saveNewest();
 	// whether the text edited may be left: not while the document can't take it, which the status then says
 	bool editorDone();
@@ -179,12 +240,59 @@ private:
 	PrefabView m_prefabView;
 	ProfileView m_profileView;
 	StructureView m_structureView;
+	ScriptView m_scriptView;
+	// when the script was changed last, until the document has it
+	std::optional<std::chrono::steady_clock::time_point> m_scriptChanged;
+	// why the document can't take what is in the script now, empty where it can or hasn't been asked
+	std::string m_scriptRefusal;
+	// the region of a map the script shows (its place in Document::Regions()), and the texts of its fragments when it was shown
+	std::optional<std::size_t> m_scriptRegion;
+	std::string m_scriptName;
+	// the names of the scenarios which use the file, read on a thread of their own, and whose they are; what uses the name asked about
+	Background<SceneryNames> m_names;
+	std::pair<std::filesystem::path, std::string> m_namesOf;
+	Background<std::vector<NameUse>> m_uses;
+	std::vector<NameUse> m_packageUses;
+	bool m_findingUses{false};
+	// the line to go to in the file asked for, once it is open
+	std::size_t m_openLine{0};
+	std::filesystem::path m_openFile;
+	// the script which asked about a name last
+	ScriptView *m_asking{&m_scriptView};
+	bool m_askErrors{false};
+	// the packages which use the template a definition was edited of, how many times, and whether they are to use the new one
+	struct TemplateUses {
+		std::filesystem::path package;
+		std::size_t uses{0};
+		// of an older version of the format, which a save changes
+		bool older{false};
+		bool chosen{false};
+	};
+	std::vector<TemplateUses> m_templateUses;
+	std::vector<ScenarioUse> m_scenarioUses;
+	// how many packages have another definition of the name, and why some of those chosen couldn't take the new one
+	std::size_t m_otherUses{0};
+	std::vector<std::string> m_usesFailures;
+	// the window closes, or the file waiting opens, once the question is answered
+	bool m_goOnAfterUses{false};
+	// the name the new template is to be used by, and those there are
+	std::string m_newTemplate;
+	TemplateNames m_templateNames;
+	bool m_askUses{false};
+	// the statements a save waits for (Document::NewTexts()), as they were when it was asked for last
+	std::vector<std::string> m_toPutRight;
+	bool m_askConvert{false};
+	// the text file converted, which the game reads as long as it is there: told until it is closed
+	std::filesystem::path m_convertedFrom;
+	bool m_showConverted{false};
 
 	bool m_askClose{false};
 	// a save of a package of an older version asks first; answered, it goes on
 	bool m_askFormat{false};
 	bool m_formatAccepted{false};
 	bool m_showNotes{false};
+	// what the last save told of, of the file open or of the maps pointed to a new template
+	Document::SaveNotes m_saveNotes;
 	LeaveQuestion m_leave;
 	// the file to open once the question about the edits not saved is answered
 	std::optional<std::filesystem::path> m_pendingOpen;

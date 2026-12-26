@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "tools/package/packageevents.h"
@@ -87,10 +88,44 @@ struct UseEntry {
 // the instances of the template (of either kind of name, TemplateBase()) in the packages of the folder source/ of the folder of the
 // sceneries, in the order of their folders; the packages which can't be read are left out
 std::vector<UseEntry> FindUses(std::filesystem::path const &sceneryFolder, std::string_view file);
+// a template goes by its name in the window, without the .inc its uses name it with: what it is kept in is no text file. and back, the
+// name as a use has it
+std::string TemplateTitle(std::string_view file);
+std::string TemplateFile(std::string_view title);
+// the body of a template written as text, its parameters as they were declared: a new one of the text gets the type of the fields it is in,
+// one the text no longer has goes, unless its author gave it a name or a value. the reason why no definition can be made of it otherwise
+std::string BodyOfText(std::string text, std::vector<world_source_prefab::Declaration> const &declared, world_source_prefab_records::Body &body);
 // the definition of the edited body written into the store of the prefabs of the folder of the sceneries, unless it is there; its name.
 // the reason why it can't be written otherwise: a record which isn't as its form has it or which the game would read otherwise, a value
 // for none which is no word of a directive
 std::string StoreDefinition(std::filesystem::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name);
+
+// how a package uses a template: how often by the definition given, how often by another one of the same name; whether a file of it is of
+// an older version, which a save writes whole in the newest one
+struct PackageUse {
+	std::filesystem::path package;
+	std::size_t uses{0};
+	std::size_t others{0};
+	bool older{false};
+};
+// the packages of the folder source/ of the folder of the sceneries whose instance records use the template, in the order of their folders
+std::vector<PackageUse> FindPackageUses(std::filesystem::path const &sceneryFolder, std::string_view file, std::uint64_t definition);
+
+// the names the packages and the stored scenarios of a folder of sceneries use templates by, in small letters, each with its definitions
+// (0 for one a scenario uses, whose definition its text doesn't say)
+using TemplateNames = std::unordered_map<std::string, std::vector<std::uint64_t>>;
+TemplateNames ReadTemplateNames(std::filesystem::path const &sceneryFolder);
+// why the definition can't be used by the name: it isn't one of a template, a file has it, which the game would read, or another
+// definition does. empty where it can
+std::string TemplateNameFault(std::filesystem::path const &sceneryFolder, TemplateNames const &names, std::string_view name, std::uint64_t definition);
+// a name for a definition made of a change of the template: its name with the first number which is free (cell-2.inc)
+std::string ProposedTemplateName(std::filesystem::path const &sceneryFolder, TemplateNames const &names, std::string_view file, std::uint64_t definition);
+// the stored scenarios of the folder which include the template themselves, and how many times
+struct ScenarioUse {
+	std::string scenario;
+	std::size_t uses{0};
+};
+std::vector<ScenarioUse> FindScenarioUses(std::filesystem::path const &sceneryFolder, std::string_view file);
 
 // the instances of the templates of the texts of a file, with the templates of their files
 class PrefabIndex {

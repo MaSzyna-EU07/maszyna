@@ -2423,6 +2423,47 @@ it reads and writes exactly what the game does. It is built with the game on Win
   says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
   scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
   on the window) with edits not saved asks first, as closing does.
+- **The script** (the view Script): the statements of a file as the text its author writes in, though the file keeps them as records:
+  a stored file of statements, the regions of a package, a definition of a prefab, and a stored scenario (only to read). The
+  tool edits files of the binary form alone:
+  - *A text file* (`.scn`, `.scm`, `.ctr`, `.inc`) is shown and checked, and can't be changed. "Convert to .eu07" writes a `.ctr` or
+    a `.scm` into its stored file (`source/files/<file>.eu07` of its scenery, where the game looks for it; one which is there is
+    replaced only when asked, and kept as `.bak`, `.bak2` and on) and opens that. The text file is never touched, and the game reads it as long as
+    it is there: the tool says so, with its path. A scenario and a template
+    are converted by the game with their scenery.
+  - *No new text goes into a file.* A save waits while a statement which was typed or changed can't be made a record
+    (`Document::NewTexts()`), and lists what is to be put right; what was written stays in the window. A statement which was text in
+    the file already (a fault of the data the conversion kept) doesn't hold it up, keeps its bytes and is listed as such. Text stay,
+    for want of records of them, an include in a stored file and, before version 8, a statement with a parameter in a stored template.
+  - *The checks* (`tools/package/packagescript.h`) go on as the text is typed: an edit reads again only the statements it touches,
+    and each is read by the game's own reading (`world_source_record::Make()`), so a new type of records needs nothing of the
+    checker. Where the game would read on past a missing end word, the script takes the next statement for one of its own and tells
+    what is missing. A fault is underlined, marked beside the number of its line and listed below, with a proposal where it is
+    clear, taken with a click, or with all those of its kind. An error is what the game doesn't read, a warning what it reads as
+    something else or passes over, a note what does no harm (not listed at first): a word like `none` past the values, a broken
+    Polish letter in a comment, the word a record had before the conversion, which its comment keeps.
+  - *What is shown* of a map (`tools/package/packagescriptshown.h`): the mark of a run (`//$x`) as a heading ("from the layer v2_tory, part 28"), the lists of triangles
+    and lines folded to one line until they are clicked, a track and a span of the catenary with each point on a line of its own
+    and what it is beside it. That is only shown: the text kept is given back from it, untouched statements to the byte. The numbers
+    of the lines are those of the text the file stands for (`eu07-package cat`), which the log of the game and the starters count;
+    a line which is only shown has none. The search and "Go to the line" (Ctrl+G) go by that text too, and open what is folded.
+  - *The keys*: Ctrl+Z and Ctrl+Y, Ctrl+F and F3, Ctrl+G, F8 to the next problem, Ctrl+. for its proposal. An object chosen in the
+    view Objects is the one the script opens at, and the statement at the cursor the one Objects opens with.
+  - *A template* opened from its file (`source/prefabs/`) is saved as a new definition beside it, as a definition is named by its
+    bytes, and the one before stays for what uses it. The window asks for a name (the old one with the next number is proposed; one
+    which a file of the scenery or another definition has is refused) and on which maps of the folder it is to be used
+    (`RepointUses()`); the stored scenarios which use it are listed, but can't be changed yet. The name is that of the uses: a
+    definition nothing uses has none. In the window a template goes without the `.inc` its uses name it with.
+  - *A form or a script*: an object in the views Objects and Events, and a template in the view Prefabs, have a switch "Form | Script"
+    over the same record or body, so that a change in one is there in the other.
+  - *The names* (`tools/package/packagenames.h`): the scenarios which use the file are read on a thread of their own for what their
+    files define, the names the templates make of their parameters among them. Ctrl+Space lists what can stand at the cursor (the
+    keywords, the types of events, the kinds of objects, the names, the missing end word), F12 or Ctrl+click goes to where a name is
+    defined, in another file too, and Shift+F12 lists what uses it. A name nothing in those scenarios has is a warning, for events,
+    memory cells, tracks, models and power sources; a second event of one name is a note, as the game reports it unless its settings
+    join them. Without a scenario which uses the file nothing is said about names.
+  - `eu07-package check <file or folder>` prints the same problems as `<file>:<line>:<column>: error|warning|note: <message>`, with
+    the exit code 1 where there is an error.
 - **The events** (the view Events, for a package or a region file; an event which is a record is edited in the form of the records
   below, and as its text where it isn't one, or where asked in a package of a version before 7): every event statement of the runs, with its
   name, type and run, read by the game's own parser of the events (`make_event()` and `basic_event::deserialize()` of
