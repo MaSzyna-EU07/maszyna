@@ -262,6 +262,12 @@ private:
     // returns true if this definition alone has no sound buffer
     bool
         is_definition_empty() const;
+    // imports the main sound: a single recording, or a set of them
+    void
+        deserialize_main( cParser &Input );
+    // draws the recording for a new playing of the main sound from its set, unless it loops or follows an opening bookend
+    void
+        draw_recording();
     // imports values for initial, main and ending sounds from provided data stream
     void
         deserialize_soundset( cParser &Input );
@@ -353,6 +359,7 @@ private:
     bool m_stop { false }; // indicates active sample instances should be terminated
     bool m_playbeginning { true }; // indicates started sounds should be preceeded by opening bookend if there's one
     std::array<sound_data, 3> m_sounds { {} }; // basic sounds emitted by the source, main and optional bookends
+    std::vector<audio::buffer_handle> m_recordings; // the main sound was given as a set: all recordings of it which were found
     std::vector<soundchunk_pair> m_soundchunks; // table of samples activated when associated variable is within certain range
     bool m_soundchunksempty { true }; // helper, cached check whether sample table is linked with any actual samples
     int m_crossfaderange {}; // range of transition from one chunk to another

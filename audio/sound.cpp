@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "audio/sound.h"
+#include "audio/soundrecordings.h"
 #include "audio/soundvariants.h"
 #include "utilities/parser.h"
 #include "utilities/datanumber.h"
@@ -67,6 +68,7 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     // a definition read again (a key given twice in the .mmd, the last one wins) starts without the inside variant of the
     // one before, in either form: its own inside: block, if it has one, is the only variant
     m_variants.clear();
+    m_recordings.clear();
     if( Input.peek() == "{" ) {
         // block type config
         while( true == deserialize_mapping( Input, Chunkrange ) ) {
@@ -144,7 +146,7 @@ sound_source::deserialize_legacy( cParser &Input, sound_type const Legacytype, i
     switch( Legacytype ) {
         case sound_type::single: {
             // single sample only
-            m_sounds[ main ].buffer = audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) );
+            deserialize_main( Input );
             break;
         }
         case sound_type::multipart: {
@@ -212,7 +214,7 @@ sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
 
     // if not block end then the key is followed by assigned value or sub-block
     if( key == "soundmain:" ) {
-        sound( sound_id::main ).buffer = audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) );
+        deserialize_main( Input );
     }
     else if( key == "soundset:" ) {
         deserialize_soundset( Input );
@@ -386,9 +388,44 @@ sound_source::deserialize_variant( cParser &Input, int const Chunkrange ) {
     m_variants.emplace_back( variant );
 }
 
+// imports the main sound: a single recording, or a set of them. all recordings of a set are loaded, as each playing draws one
+void
+sound_source::deserialize_main( cParser &Input ) {
+
+    m_recordings.clear();
+    for( auto const &file : deserialize_shuffled_set( Input, "\n\r\t ,;" ) ) {
+        m_recordings.emplace_back( audio::renderer.fetch_buffer( file ) );
+    }
+    // the first is the one drawn for the load
+    sound( sound_id::main ).buffer = m_recordings.empty() ? null_handle : m_recordings.front();
+    // a file which isn't there would silence the playing it's drawn for
+    std::erase( m_recordings, null_handle );
+    if( m_recordings.size() < 2 ) {
+        // nothing to draw from
+        m_recordings.clear();
+    }
+}
+
+// draws the recording for a new playing of the main sound from its set
+void
+sound_source::draw_recording() {
+
+    if( false == sound_recordings::drawn_anew(
+            m_recordings.size(),
+            TestFlag( m_flags, sound_flags::looping ),
+            sound( sound_id::begin ).buffer != null_handle ) ) {
+        return;
+    }
+    // not the shared run seed: what the player hears has no say in what the simulation draws
+    sound( sound_id::main ).buffer = m_recordings[ sound_recordings::index( m_recordings.size(), LocalRandom() ) ];
+}
+
 // imports values for initial, main and ending sounds from provided data stream
 void
 sound_source::deserialize_soundset( cParser &Input ) {
+
+    // the three parts belong together, the set stays as drawn
+    m_recordings.clear();
 
     auto const soundset { deserialize_random_set( Input, "\n\r\t ,;" ) };
     // split retrieved set
@@ -445,6 +482,7 @@ sound_source &
 sound_source::copy_sounds( sound_source const &Source ) {
 
     m_sounds = Source.m_sounds;
+    m_recordings = Source.m_recordings;
     m_soundchunks = Source.m_soundchunks;
     m_soundchunksempty = Source.m_soundchunksempty;
     // the playback counters of the provided source aren't copied, see play_counter
@@ -599,6 +637,7 @@ sound_source::play_basic() {
 
     if( false == is_definition_playing() ) {
         // dispatch appropriate sound
+        draw_recording();
         if( true == m_playbeginning
          && sound(sound_id::begin).buffer != null_handle) {
             std::vector sounds { sound_id::begin, sound_id::main };
@@ -613,6 +652,7 @@ sound_source::play_basic() {
         // for single part non-looping samples we allow spawning multiple instances, if not prevented by set flags
         if( (m_flags & (sound_flags::exclusive | sound_flags::looping)) == 0
          && sound(sound_id::begin).buffer == null_handle) {
+            draw_recording();
             insert( sound_id::main );
         }
     }
@@ -1218,6 +1258,7 @@ void
 sound_source::main_buffer( audio::buffer_handle const Buffer ) {
 
     sound( sound_id::main ).buffer = Buffer;
+    m_recordings.clear();
 }
 
 void
