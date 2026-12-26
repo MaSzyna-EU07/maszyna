@@ -186,6 +186,18 @@ TEST_CASE("saved games: only the file of the one chosen is deleted")
 	CHECK(std::filesystem::exists(now.root.path("scenery/a.scn")));
 }
 
+TEST_CASE("saved games: the game started again for the list leaves the scenery behind")
+{
+	using texts = std::vector<std::string>;
+	CHECK(snapshot::list_arguments({}) == texts{"--saved-games"});
+	CHECK(snapshot::list_arguments(texts{"-s", "td.scn", "-v", "ep07-1010", "-seed", "12"}) == texts{"--saved-games"});
+	CHECK(snapshot::list_arguments(texts{"-ini", "my.ini", "-s", "td.scn", "-vr", "-ini", "other.ini"}) == texts{"-ini", "my.ini", "-vr", "-ini", "other.ini", "--saved-games"});
+	CHECK(snapshot::list_arguments(texts{"--saved-games"}) == texts{"--saved-games"});
+	CHECK(snapshot::list_arguments(texts{"--load-snapshot", "a.snapshot", "--snapshot-at", "10", "b.snapshot"}) == texts{"--saved-games"});
+	// one without its file
+	CHECK(snapshot::list_arguments(texts{"-ini"}) == texts{"--saved-games"});
+}
+
 TEST_CASE("saved games: the files a scenario includes")
 {
 	auto const files{snapshot::included_files("include A\\b.scm 1 2 end include c.inc end\n// include no.scm end\nTerrain d.txtf endterrain\ninclude [e.scm f.scm] end\ninclude (p1).scm end\ninclude")};

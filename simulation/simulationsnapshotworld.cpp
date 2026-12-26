@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
@@ -2367,17 +2368,40 @@ background_writer &writer()
 	return instance;
 }
 
+bool &asked_to_save()
+{
+	static auto asked{false};
+	return asked;
+}
+
+saving_state &last_saving()
+{
+	static saving_state instance;
+	return instance;
+}
+
+// the one being written: what last_saving() is once it's there
+saving_state &next_saving()
+{
+	static saving_state instance;
+	return instance;
+}
+
 // tells the player and the log how the writing of a saved game ended
 void tell(written_file const &Written)
 {
-	if (Written.error.empty())
+	auto &last{last_saving()};
+	last.going_on = false;
+	last.failed = false == Written.error.empty();
+	if (false == last.failed)
 	{
+		last = next_saving();
 		WriteLog(std::format("snapshot: \"{}\" written in the background in {:.0f} ms, {} entries", Written.file, Written.milliseconds, Written.entries));
-		ui::Transcripts.AddLine(std::format("Snapshot saved: {}", Written.file), 0.f, 10.f, false);
+		ui::Transcripts.AddLine(STR("Game saved: ") + Written.file, 0.f, 10.f, false);
 		return;
 	}
 	ErrorLog(std::format("snapshot: {}", Written.error));
-	ui::Transcripts.AddLine(std::format("Snapshot not saved, {} can't be written (see errors.txt)", Written.file), 0.f, 10.f, false);
+	ui::Transcripts.AddLine(STR("The game couldn't be saved. The file errors.txt tells why."), 0.f, 10.f, false);
 }
 
 } // namespace
@@ -2547,11 +2571,26 @@ void save_now()
 	auto const start{std::chrono::steady_clock::now()};
 	auto document{capture()};
 	WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), file));
+	next_saving() = {false, false, start, time.wHour, time.wMinute};
+	last_saving().going_on = true;
 	writer().start(file, std::move(document));
+}
+
+void ask_to_save()
+{
+	last_saving().going_on = true;
+	asked_to_save() = true;
+}
+
+saving_state const &saving()
+{
+	return last_saving();
 }
 
 void poll_saving()
 {
+	if (std::exchange(asked_to_save(), false))
+		save_now();
 	if (auto const written{writer().take()}; written.has_value())
 		tell(*written);
 }

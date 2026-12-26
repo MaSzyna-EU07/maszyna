@@ -684,6 +684,10 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
+- **The window of the pause saves the game and opens the list of the saved games** ("Save the game", "Load a game"). A scenery loads
+  once in a run, so for another game the simulator closes and starts again with the list, after a question which can save the game
+  first. A game which couldn't be saved then isn't left. On a computer joined to a network game both are off. Notices: players.
+  Needs: nothing.
 - **Saving a game no longer holds the picture until the file is written.** The state is taken between two frames, and the file is
   put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The log
   says how long both took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.

@@ -125,6 +125,24 @@ std::string saved_games_folder()
 	return Global.snapshot_dir.empty() ? std::string{"snapshots"} : Global.snapshot_dir;
 }
 
+std::vector<std::string> list_arguments(std::span<std::string const> const Arguments)
+{
+	std::vector<std::string> kept;
+	for (std::size_t index{0}; index < Arguments.size(); ++index)
+	{
+		auto const &argument{Arguments[index]};
+		if (argument == "-vr")
+			kept.emplace_back(argument);
+		else if (argument == "-ini" && index + 1 < Arguments.size())
+		{
+			kept.emplace_back(argument);
+			kept.emplace_back(Arguments[++index]);
+		}
+	}
+	kept.emplace_back("--saved-games");
+	return kept;
+}
+
 std::vector<std::string> included_files(std::string_view const Scenario)
 {
 	std::vector<std::string> files;

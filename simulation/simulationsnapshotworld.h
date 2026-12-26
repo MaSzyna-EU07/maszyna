@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationsnapshot.h"
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <vector>
@@ -54,8 +55,19 @@ bool save(std::string const &File);
 // with a key (the snapshotsave command), and is told on the screen where it went. the state is taken at once, and the file is
 // written in the background: poll_saving() tells how it ended
 void save_now();
-// called in each drawn frame, paused or not: tells the player once the game they saved is written
+// has the game saved as above in the next poll_saving(), for the windows of the interface, which are drawn in the middle of a frame
+void ask_to_save();
+// called in each drawn frame, paused or not: saves the game asked for, and tells the player once one is written
 void poll_saving();
+// the last game saved, for the window of the pause
+struct saving_state {
+	bool going_on{false}; // asked for, or being written
+	bool failed{false}; // the last one couldn't be written
+	std::optional<std::chrono::steady_clock::time_point> saved; // when the last one which could be was taken; none in this run yet
+	int hour{0}; // of the clock of the simulation then
+	int minute{0};
+};
+saving_state const &saving();
 // waits for the saved game being written, before the game ends or a new one starts
 void finish_saving();
 
