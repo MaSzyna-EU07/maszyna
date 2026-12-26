@@ -587,11 +587,12 @@ void physics::Vehicle::updateResistorFans(double const Deltatime)
 	// Uproszczona symulacja wentylatorow rezystora hamowania
 
 	// Prad oddawany na rezystor: ten z hamowania, ktory nie wraca do sieci [A]
-	auto const resistorCurrent{std::abs(inductionMotor.state.lineCurrent) - std::abs(Itot)};
+	auto const resistorCurrent{-inductionMotor.state.lineCurrent - std::max(0.0, -lineCurrentReturned())};
 	auto const passiveMaxCurrent{brakes.electrodynamic.resistorPassiveMaxCurrent};
+	auto const braking{inductionMotor.state.lineCurrent < 0 && inductionMotor.braking.resistorMaxPower != 0.0}; // PhRes=0: bez rezystora
 	// Wlacz wentylator jesli prad rezystora przekroczy maksymalny dla jego pasywnego chlodzenia; bez Imaxrpc chodzi przez
 	// cale hamowanie elektrodynamiczne
-	if (inductionMotor.state.lineCurrent < 0 && (passiveMaxCurrent <= 0 || resistorCurrent > passiveMaxCurrent))
+	if (braking && (passiveMaxCurrent <= 0 || resistorCurrent > passiveMaxCurrent))
 	{
 		brakes.electrodynamic.resistorFansTimer = 0;
 		brakes.electrodynamic.resistorFansRunning = true;

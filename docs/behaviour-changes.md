@@ -969,10 +969,12 @@ existing data.
   scenery which gives the command.
 - **The fans of the braking resistors run by the current of the resistors** (feat/br189-physics). Their condition took a
   current [A] from a power [kW] and set the difference against `Imaxrpc`; now it's the current of the drive that doesn't
-  go back to the line. In recuperation, where the resistors take nothing, a vehicle with `Imaxrpc` doesn't start the fans;
-  under a wire that doesn't take the energy they start at `Imaxrpc`, at a lower power than before. Notices: the sound of
-  the fans in vehicles with `Imaxrpc`. Without the key they run through the electrodynamic braking, as before. Needs:
-  nothing.
+  go back to the line. In recuperation, where the resistors take nothing, a vehicle with `Imaxrpc` doesn't start the fans:
+  before, it did from about 220 A at 3.3 kV with `Imaxrpc=500`. Under a wire that doesn't take the energy they start at
+  `Imaxrpc` itself, which is more than before: 500 A and not about 120 A at 4.3 kV. Without `Imaxrpc` they run through the
+  electrodynamic braking, as before, and now under a wire of less than 1 kV too, where they didn't in recuperation; a
+  vehicle without resistors (`PhRes=0`) has none. Notices: the sound of the fans in vehicles with `Imaxrpc` (the Vectron)
+  and in those of 600 and 750 V. Needs: nothing.
 - **Vehicles for more than one supply system** (feat/br189-physics). The sections `SupplySystem1:` .. `SupplySystem4:` of
   a vehicle with induction motors give the voltages of a system and what is different on it: the power, the current, the
   voltages of the motors, the electrodynamic brake and the winding in delta (`Delta=Yes`). The vehicle picks the system by
