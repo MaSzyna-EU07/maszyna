@@ -129,10 +129,10 @@ bool readProperty(cParser &Input, std::string const &Token, TrackPointDefinition
 	return true;
 }
 
-// a value of the data as the entry writes it: in quotes when it has a space, so it's read back whole
+// a value of the data as the entry writes it: in quotes when it has a character which ends a word, so it's read back whole
 std::string valueText(std::string const &Value)
 {
-	if (Value.find_first_of(" \t") != std::string::npos)
+	if (Value.find_first_of(" \t;") != std::string::npos)
 		return std::format("\"{}\"", Value);
 	return Value;
 }
