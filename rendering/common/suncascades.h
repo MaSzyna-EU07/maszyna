@@ -60,11 +60,11 @@ class SunCascades
 	// the map, in texels. with area set (below) the map covers it, within the slice
 	View SetUp(CascadeSlice Slice, glm::vec3 const &Sun, float Depth, float Mapsize);
 
-	// the cascades of a frame begin
+	// the cascades of a frame begin: each keeps its map (state.kept) unless it's Drawn()
 	void Begin(std::array<float, gl::MAX_CASCADES + 1> const &Splits);
 	// whether the map of the cascade stays the one drawn in an earlier frame (gfx.shadow.cascade.interval), from the camera Drawncamera:
 	// it holds what the cascade set up last covers. not for cascades fitted to the depth of the view, which changes with every frame
-	bool Keeps(std::size_t Cascade, unsigned int Frame, opengl_camera const &Drawncamera);
+	bool Keeps(std::size_t Cascade, unsigned int Frame, opengl_camera const &Drawncamera) const;
 	// the cascade set up last is drawn in the frame. Shadows: the map holds shadows (with none it isn't kept: the next frame with them
 	// draws it)
 	void Drawn(std::size_t Cascade, unsigned int Frame, bool Shadows);

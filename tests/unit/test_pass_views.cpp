@@ -199,7 +199,6 @@ TEST_CASE("sun cascades: a far one keeps its map while it holds the slice, the n
 		return count;
 	}};
 	CHECK(kept(1, glm::dvec3{0.0}) > 0);
-	CHECK(cascades.state.kept[1]);
 	CHECK(kept(0, glm::dvec3{0.0}) == 0);
 	// the view moved
 	CHECK(kept(1, glm::dvec3{100.0, 0.0, 0.0}) == 0);
@@ -211,6 +210,9 @@ TEST_CASE("sun cascades: a far one keeps its map while it holds the slice, the n
 	cascades.Forget();
 	CHECK_FALSE(cascades.Keeps(1, 11, drawn));
 	CHECK_FALSE(cascades.Keeps(1, 12, drawn));
+	// the maps kept in a frame are those which weren't drawn
 	cascades.Begin({0.f, 12.f, 60.f, 150.f});
-	CHECK_FALSE(cascades.state.kept[1]);
+	cascades.Drawn(0, 13, true);
+	CHECK_FALSE(cascades.state.kept[0]);
+	CHECK(cascades.state.kept[1]);
 }

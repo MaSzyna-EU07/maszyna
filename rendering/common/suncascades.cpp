@@ -95,21 +95,17 @@ SunCascades::View SunCascades::SetUp(CascadeSlice Slice, glm::vec3 const &Sun, f
 void SunCascades::Begin(std::array<float, gl::MAX_CASCADES + 1> const &Splits)
 {
 	state.splits = Splits;
-	state.kept.fill(false);
+	state.kept.fill(true);
 }
 
-bool SunCascades::Keeps(std::size_t const Cascade, unsigned int const Frame, opengl_camera const &Drawncamera)
+bool SunCascades::Keeps(std::size_t const Cascade, unsigned int const Frame, opengl_camera const &Drawncamera) const
 {
-	if ((false == shadow_fit::keep_cascade(Cascade, Frame, frames[Cascade], Drawncamera, slice, camera, cameras[Cascade])) || (false == SidesHold(Drawncamera.frustum().sides(), receivers, camera, 0.5f * sidemargin)))
-	{
-		return false;
-	}
-	state.kept[Cascade] = true;
-	return true;
+	return shadow_fit::keep_cascade(Cascade, Frame, frames[Cascade], Drawncamera, slice, camera, cameras[Cascade]) && SidesHold(Drawncamera.frustum().sides(), receivers, camera, 0.5f * sidemargin);
 }
 
 void SunCascades::Drawn(std::size_t const Cascade, unsigned int const Frame, bool const Shadows)
 {
+	state.kept[Cascade] = false;
 	state.slice[Cascade] = slicesize;
 	state.drawn[Cascade] = drawnsize;
 	frames[Cascade] = (Shadows ? std::optional<unsigned int>{Frame} : std::nullopt);

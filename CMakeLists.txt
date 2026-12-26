@@ -772,7 +772,24 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46grass.cpp"
             "rendering/opengl46/opengl46snow.cpp"
             "rendering/opengl46/opengl46backend.cpp"
-            "rendering/opengl46/opengl46renderer.cpp")
+            "rendering/opengl46/opengl46renderer.cpp"
+            "rendering/opengl46/opengl46targets.cpp"
+            "rendering/opengl46/opengl46frame.cpp"
+            "rendering/opengl46/opengl46colourpass.cpp"
+            "rendering/opengl46/opengl46shadows.cpp"
+            "rendering/opengl46/opengl46lamps.cpp"
+            "rendering/opengl46/opengl46effects.cpp"
+            "rendering/opengl46/opengl46walkers.cpp"
+            "rendering/opengl46/opengl46indirect.cpp"
+            "rendering/opengl46/opengl46scenerecord.cpp"
+            "rendering/opengl46/opengl46postfx.cpp"
+            "rendering/opengl46/opengl46geometry.cpp"
+            "rendering/opengl46/opengl46materials.cpp"
+            "rendering/opengl46/opengl46textureprefetch.cpp"
+            "rendering/opengl46/opengl46picking.cpp"
+            "rendering/opengl46/opengl46preview.cpp"
+            "rendering/opengl46/opengl46debug.cpp"
+            "rendering/opengl46/opengl46imgui.cpp")
 		set(DEFINITIONS ${DEFINITIONS} "WITH_OPENGL_MODERN")
 endif()
 

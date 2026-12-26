@@ -669,7 +669,7 @@ void scene_walk::renderCellModels(scene::basic_cell const &Cell)
 		( cellnearestdistance * cellnearestdistance )
 		/ ( static_cast<double>( Global.ZoomFactor ) * static_cast<double>( Global.ZoomFactor ) )
 		/ ( m_renderpass.draw_mode == rendermode::reflections ? 1.0 : static_cast<double>( Global.fDistanceFactor ) ) }; // as Render( TAnimModel * )
-	auto const cellinrange { cellnearestdistancesquared <= sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) * drawLimitScale() };
+	auto const cellinrange { cellnearestdistancesquared <= sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) * instanceLimits().DrawLimitScale() };
 	if( cellinrange ) {
 		Queue_Instances( &Cell );
 	}
@@ -958,65 +958,28 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 	}
 }
 
-double scene_walk::drawLimitScale() const
+InstanceLimits scene_walk::instanceLimits() const
 {
-	return m_renderpass.draw_mode == rendermode::reflections ? 1.0 : 1.0 / static_cast<double>(Global.fDistanceFactor);
+	auto const &viewer { m_renderpass.draw_mode == rendermode::shadows ? m_renderpass.viewport_camera : m_renderpass.pass_camera };
+	return {
+		.reflections = ( m_renderpass.draw_mode == rendermode::reflections ),
+		.lightpoints = Keeps_Light_Points( true ),
+		// 'camera' for the light pass is the light source, but we need to draw what the 'real' camera sees
+		.viewer = viewer.position(),
+		.drawrange = m_renderpass.draw_range,
+		.castersize = Shadow_Caster_Radius() };
 }
 
 std::optional<double> scene_walk::instanceSquareDistance(TAnimModel const &Instance) const
 {
-    double distancesquared;
-	switch (m_renderpass.draw_mode)
-	{
-	case rendermode::shadows:
-    {
-        // 'camera' for the light pass is the light source, but we need to draw what the 'real' camera sees
-		distancesquared = glm::length2((Instance.location() - m_renderpass.viewport_camera.position()) / (double)Global.ZoomFactor) / Global.fDistanceFactor;
-		break;
-	}
-    case rendermode::reflections:
-    {
-        // reflection mode draws simplified version of the shapes, by artificially increasing view range
-        // it also ignores zoom settings and distance multipliers
-        // TBD: take into account distance multipliers?
-        distancesquared = glm::length2(Instance.location() - m_renderpass.pass_camera.position()) /* / Global.fDistanceFactor */;
-        // NOTE: arbitrary draw range limit
-        if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) {
-            return std::nullopt;
-        }
-        // TBD, TODO: bind offset value with setting variable?
-        distancesquared += sq(EU07_REFLECTIONFIDELITYOFFSET);
-        break;
-    }
-	default:
-	{
-		distancesquared = glm::length2((Instance.location() - m_renderpass.pass_camera.position()) / (double)Global.ZoomFactor) / Global.fDistanceFactor;
-		break;
-	}
-	}
-	return distancesquared;
+	return instanceLimits().SquareDistance( Instance.location() );
 }
 
 bool scene_walk::instanceInRange(TAnimModel *Instance, double const distancesquared) const
 {
-	if ((distancesquared < Instance->m_rangesquaredmin) || (distancesquared >= Instance->m_rangesquaredmax))
-	{
-		return false;
-	}
-     // crude way to reject early items too far to affect the output (mostly relevant for shadow passes)
-    if( auto const drawdistancethreshold{ m_renderpass.draw_range + 250 }; distancesquared > sq(drawdistancethreshold) * drawLimitScale() ) {
-        return false;
-    }
-   // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
-    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( false == Instance->m_catenary ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
-     && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
-        return false;
-    }
-    // too small for a texel or two of the map of a cascade of the sun shadows
-    if( ( false == Instance->m_catenary ) && ( Instance->radius() < Shadow_Caster_Radius() ) ) {
-        return false;
-    }
-    return true;
+	auto const limits { instanceLimits() };
+	return limits.InRange( distancesquared, Instance->m_rangesquaredmin, Instance->m_rangesquaredmax )
+	    && ( Instance->m_catenary || limits.LargeEnough( distancesquared, Instance->radius(), ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) );
 }
 
 void scene_walk::placeInstance( TAnimModel const &Instance ) const
@@ -1157,7 +1120,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 	auto const distanceoffset { reflections ? sq( static_cast<double>( EU07_REFLECTIONFIDELITYOFFSET ) ) : 0.0 };
 	queue_limits const limits {
 		cameraposition, distancescale, distanceoffset,
-		queueslack * ( reflections ? sq( static_cast<double>( Global.reflectiontune.range_instances ) ) : sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) * drawLimitScale() ) };
+		queueslack * ( reflections ? sq( static_cast<double>( Global.reflectiontune.range_instances ) ) : sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) * instanceLimits().DrawLimitScale() ) };
 	// a bucket whose visible instances all fail the tests of the culling by the bounds of their records (Bucket_Culled()) is left
 	// out of the pass before the culling. the bounds are made with the records, which the editor doesn't let go by
 	auto const buckettests { Global.gfx_gpucull_bucketrange && userecords };
@@ -1304,23 +1267,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 		if( side.x * center.x + side.y * center.y + side.z * center.z + side.w <= -radius ) { return true; }
 	}
 
-	// the same choices as in Render_Instanced(): shadows measure the distance from the real camera, reflections ignore zoom and
-	// distance factor, test the plain distance against their own range and add the fidelity offset
-	auto const reflections { m_renderpass.draw_mode == rendermode::reflections };
-	auto const &distancecamera { m_renderpass.draw_mode == rendermode::shadows ? m_renderpass.viewport_camera : m_renderpass.pass_camera };
-	auto const nearest { std::max( 0.0, glm::length( center - distancecamera.position() ) - ( slack * cache.recordlocationradius + margin ) ) };
-	auto const zoom { static_cast<double>( Global.ZoomFactor ) };
-	auto const scaledsquared { nearest * nearest * ( reflections ? 1.0 : 1.0 / ( zoom * zoom * static_cast<double>( Global.fDistanceFactor ) ) ) };
-	if( reflections && ( scaledsquared > slack * sq( static_cast<double>( Global.reflectiontune.range_instances ) ) ) ) { return true; }
-	auto const distancesquared { scaledsquared + ( reflections ? sq( static_cast<double>( EU07_REFLECTIONFIDELITYOFFSET ) ) : 0.0 ) };
-	if( distancesquared >= slack * cache.rangesquared ) { return true; }
-	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) * drawLimitScale() ) { return true; }
-	// the largest instance at the nearest location takes the largest part of the view
-	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( false == cache.recordkeepsmall ) && ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
-	// all of them too small to cast a sun shadow (Shadow_Caster_Radius())
-	if( ( false == cache.recordkeepsmall ) && ( cache.recordradiusmax * static_cast<float>( slack ) < Shadow_Caster_Radius() ) ) { return true; }
-
-	return false;
+	return instanceLimits().BucketCulled( cache );
 }
 
 // the sphere around the locations of the visible instances of a bucket, with the margin of Bucket_Culled(): their distances
@@ -1347,7 +1294,7 @@ struct scene_walk::instanced_batch
 	bool fades; // the model crossfades its levels
 	bool fadesin; // and its instances in a fade are drawn again by the levels they fade to
 	std::size_t bandcount;
-	float castersize; // the instances too small to cast a sun shadow (Shadow_Caster_Radius())
+	InstanceLimits limits; // of the distance and the size of the instances drawn
 	TAnimModel *instance { nullptr }; // the first instance drawn; its RaPrepare() and material serve the whole bucket
 	material_data const *material { nullptr };
 	float farthest_distancesquared { 0.f };
@@ -1379,32 +1326,14 @@ bool scene_walk::collectInstanceLodBounds( TModel3d const *Model, material_handl
 
 // the squared distance an instance is drawn at in the pass, by its record, or none when it's culled: out of sight, out of its range, or
 // too small
-std::optional<double> scene_walk::visibleInstanceDistance( scene::basic_cell::instance_record const &record, glm::dvec3 const &location, float const castersize ) const
+std::optional<double> scene_walk::visibleInstanceDistance( scene::basic_cell::instance_record const &record, glm::dvec3 const &location, InstanceLimits const &limits ) const
 {
 	if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ location, record.radius } ) ) { return std::nullopt; }
 
-	double distancesquared;
-	switch( m_renderpass.draw_mode ) {
-	case rendermode::shadows:
-		distancesquared = glm::length2( ( location - m_renderpass.viewport_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
-		break;
-	case rendermode::reflections:
-		distancesquared = glm::length2( location - m_renderpass.pass_camera.position() );
-		if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) { return std::nullopt; }
-		distancesquared += sq( EU07_REFLECTIONFIDELITYOFFSET );
-		break;
-	default:
-		distancesquared = glm::length2( ( location - m_renderpass.pass_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
-		break;
-	}
-	if( ( distancesquared < record.rangesquaredmin )
-	 || ( distancesquared >= record.rangesquaredmax ) ) { return std::nullopt; }
-
-	if( auto const drawdistancethreshold { m_renderpass.draw_range + 250 }; distancesquared > sq( drawdistancethreshold ) * drawLimitScale() ) { return std::nullopt; }
-
-	if( auto const radiussquared { record.radius * record.radius }; ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
-	 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { return std::nullopt; }
-	if( ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( record.radius < castersize ) ) { return std::nullopt; }
+	auto const distancesquared { limits.SquareDistance( location ) };
+	if( ( false == distancesquared.has_value() ) || ( false == limits.InRange( *distancesquared, record.rangesquaredmin, record.rangesquaredmax ) ) ) { return std::nullopt; }
+	if( ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 )
+	 && ( false == limits.LargeEnough( *distancesquared, record.radius, ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { return std::nullopt; }
 	return distancesquared;
 }
 
@@ -1462,7 +1391,7 @@ void scene_walk::addInstanceSurvivor( instanced_batch &Batch, queued_instance co
 	if( ( record.flags & scene::basic_cell::instance_instanceable ) == 0 ) { return; }
 	if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { return; }
 	glm::dvec3 const location { queued.bucket->cache->recordorigin + glm::dvec3{ record.position } };
-	auto const drawndistance { visibleInstanceDistance( record, location, Batch.castersize ) };
+	auto const drawndistance { visibleInstanceDistance( record, location, Batch.limits ) };
 	if( false == drawndistance.has_value() ) { return; }
 
 	auto *instance { queued.bucket->instances[ queued.index ] };
@@ -1622,7 +1551,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		.fades = fades,
 		.fadesin = fadesin,
 		.bandcount = bandcount,
-		.castersize = Shadow_Caster_Radius() };
+		.limits = instanceLimits() };
 
 	for( auto const &queued : Instances ) {
 		addInstanceSurvivor( batch, queued );

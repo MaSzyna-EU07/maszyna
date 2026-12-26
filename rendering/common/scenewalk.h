@@ -147,7 +147,7 @@ class scene_walk
 	};
 
 	// how far the reflection pass draws the simplified versions of things, as if they were farther away
-	static int constexpr EU07_REFLECTIONFIDELITYOFFSET{250};
+	static int constexpr EU07_REFLECTIONFIDELITYOFFSET{reflectionFidelityOffset};
 
 	// the walk
 	void Render(scene::basic_region *Region);
@@ -170,12 +170,11 @@ class scene_walk
 	// the view, not cut off by its far plane
 	void renderFarTerrain(scene::basic_region const &Region, float const Range);
 	void Render(TAnimModel *Instance);
+	// which instances the pass draws by their distance and their size
+	InstanceLimits instanceLimits() const;
 	// the steps of Render(TAnimModel *): the square of the distance the instance is drawn at in the pass, scaled as the pass does it,
 	// or none past the range of the reflections; whether it's drawn at that distance, neither out of range nor too small; the draw of
 	// its model at the place, angles and scale of the instance
-	// the squared distances the levels of detail of the instances go by are divided by the distance factor, but for the reflections,
-	// while draw_range is in metres: its square times this is the limit to compare them with
-	double drawLimitScale() const;
 	std::optional<double> instanceSquareDistance(TAnimModel const &Instance) const;
 	bool instanceInRange(TAnimModel *Instance, double const distancesquared) const;
 	void drawInstanceModel(TAnimModel const *Instance, float const distancesquared);
@@ -193,7 +192,7 @@ class scene_walk
 	// pass), an instance culled and placed (visibleInstanceDistance() none: culled), the instances ordered by the bands, a band drawn
 	struct instanced_batch;
 	bool collectInstanceLodBounds(TModel3d const *Model, material_handle const *Skins);
-	std::optional<double> visibleInstanceDistance(scene::basic_cell::instance_record const &record, glm::dvec3 const &location, float const castersize) const;
+	std::optional<double> visibleInstanceDistance(scene::basic_cell::instance_record const &record, glm::dvec3 const &location, InstanceLimits const &limits) const;
 	void prepareInstancedBatch(instanced_batch &Batch, TAnimModel *instance);
 	glm::mat4 instancedModelview(instanced_batch const &Batch, scene::basic_cell::instance_record const &record, glm::dvec3 const &location, std::uint32_t const lightbits) const;
 	void addInstanceSurvivor(instanced_batch &Batch, queued_instance const &queued);

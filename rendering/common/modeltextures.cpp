@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 
 #include <algorithm>
-#include <span>
+#include <iterator>
 
 namespace
 {
