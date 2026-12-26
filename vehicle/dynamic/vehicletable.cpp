@@ -1088,7 +1088,7 @@ vehicle_table::update_steps_in_order( update_frame const &Frame ) {
             set_thread_lazy_random_engine( &engines[ Index ] );
         } };
     auto mark { Frame.counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
-    auto const makestep = [ & ]( bool ( TDynamicObject::*const Step )( double ) ) {
+    auto const makestep = [ & ]( auto const Step ) {
         std::size_t index { 0 };
         for( auto *vehicle : m_items ) {
             if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
@@ -1435,7 +1435,7 @@ vehicle_table::pushOnRails( TDynamicObject const &Vehicle, derail_motion::contac
 
 // every second the most the bodies overlapped by, once more when all of them are at rest
 void
-vehicle_table::log_overlaps( double const Deltatime, double const deepest, std::string const &deepestpair, bool const resting ) {
+vehicle_table::log_overlaps( double const Deltatime, double const deepest, std::string_view const deepestpair, bool const resting ) {
 
     if( deepest > m_overlapmost ) {
         m_overlapmost = deepest;
@@ -1519,8 +1519,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
                 continue;
             }
             // each pair of two off the track once
-            auto const otheroff { other->physics->OffTrack.active() };
-            if( otheroff && otherplace < place ) {
+            if( otherplace < place && other->physics->OffTrack.active() ) {
                 continue;
             }
             // the bounding circles first

@@ -843,7 +843,7 @@ private:
     double Init(
         std::string const &Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name,
         TTrack *Track, double fDist, std::string DriverType, double fVel, std::string_view TrainName,
-        float Load, std::string const &LoadType, bool Reversed, std::string);
+        float Load, std::string const &LoadType, bool Reversed, std::string const &);
     int init_sections( TModel3d const *Model, std::string const &Nameprefix, bool const Overrideselfillum );
     bool init_destination( TModel3d *Model );
     // pairs the animated door wings with their namesakes in the low poly interior
@@ -1711,10 +1711,10 @@ private:
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
     static void
         pushOnRails( TDynamicObject const &Vehicle, derail_motion::contact_body const &Body, TDynamicObject &Other, derail_motion::contact_body const &Otherbody, glm::dvec3 const &Impulse, derail_motion::contact const &Hit, double const Deltatime );
-    void
+    static void
         offTrackContact( TDynamicObject &vehicle, derail_motion::footprint const &print, TDynamicObject &other, double const Deltatime, std::pair<double, std::string> &deepest );
     void
-        log_overlaps( double const Deltatime, double const deepest, std::string const &deepestpair, bool const resting );
+        log_overlaps( double const Deltatime, double const deepest, std::string_view const deepestpair, bool const resting );
     static void
         pushOffTrack( TDynamicObject &vehicle, std::pair<glm::dvec3, double> const &change, bool const struck, glm::dvec3 const &shift, bool const shifted );
     // a contact of update_off_track_contacts() of a vehicle off the track with a road vehicle on its lane

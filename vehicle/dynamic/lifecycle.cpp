@@ -458,6 +458,7 @@ void TDynamicObject::placeOnRoad( TTrack const *Track, bool const driveractive, 
 
 // the submodels of the couplings, the hoses and the lights, and which lights the vehicle has
 void TDynamicObject::findCouplingsAndLights() {
+    using enum VehicleEnd;
     // McZapkie-100402: wyszukiwanie submodeli sprzegów
     btCoupler1.Init( "coupler1", mdModel ); // false - ma być wyłączony
     btCoupler2.Init( "coupler2", mdModel );
@@ -503,33 +504,33 @@ void TDynamicObject::findCouplingsAndLights() {
     m_headsignal22.Init( "headsignal22", mdModel );
     m_headsignal23.Init( "headsignal23", mdModel );
     // informacja, czy ma poszczególne światła
-    iInventory[ VehicleEnd::front ] |= m_endsignal12.Active() ? light::redmarker_right : 0;
-    iInventory[ VehicleEnd::front ] |= m_endsignal13.Active() ? light::redmarker_left : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_endsignal22.Active() ? light::redmarker_right : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_endsignal23.Active() ? light::redmarker_left : 0;
-    iInventory[ VehicleEnd::front ] |= m_endsignals1.Active() ? light::redmarker_left | light::redmarker_right : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_endsignals2.Active() ? light::redmarker_left | light::redmarker_right : 0;
-    iInventory[ VehicleEnd::front ] |= m_endtab1.Active() ? light::rearendsignals : 0; // tabliczki blaszane
-    iInventory[ VehicleEnd::rear ]  |= m_endtab2.Active() ? light::rearendsignals : 0;
-    iInventory[ VehicleEnd::front ] |= m_headlamp11.Active() ? light::headlight_upper : 0;
-    iInventory[ VehicleEnd::front ] |= m_headlamp12.Active() ? light::headlight_right : 0;
-    iInventory[ VehicleEnd::front ] |= m_headlamp13.Active() ? light::headlight_left : 0;
+    iInventory[ front ] |= m_endsignal12.Active() ? light::redmarker_right : 0;
+    iInventory[ front ] |= m_endsignal13.Active() ? light::redmarker_left : 0;
+    iInventory[ rear ]  |= m_endsignal22.Active() ? light::redmarker_right : 0;
+    iInventory[ rear ]  |= m_endsignal23.Active() ? light::redmarker_left : 0;
+    iInventory[ front ] |= m_endsignals1.Active() ? light::redmarker_left | light::redmarker_right : 0;
+    iInventory[ rear ]  |= m_endsignals2.Active() ? light::redmarker_left | light::redmarker_right : 0;
+    iInventory[ front ] |= m_endtab1.Active() ? light::rearendsignals : 0; // tabliczki blaszane
+    iInventory[ rear ]  |= m_endtab2.Active() ? light::rearendsignals : 0;
+    iInventory[ front ] |= m_headlamp11.Active() ? light::headlight_upper : 0;
+    iInventory[ front ] |= m_headlamp12.Active() ? light::headlight_right : 0;
+    iInventory[ front ] |= m_headlamp13.Active() ? light::headlight_left : 0;
 
-    iInventory[VehicleEnd::front] |= m_highbeam11.Active() ? light::highbeamlight_upper : 0;
-    iInventory[VehicleEnd::front] |= m_highbeam12.Active() ? light::highbeamlight_right : 0;
-    iInventory[VehicleEnd::front] |= m_highbeam13.Active() ? light::highbeamlight_left : 0;
+    iInventory[front] |= m_highbeam11.Active() ? light::highbeamlight_upper : 0;
+    iInventory[front] |= m_highbeam12.Active() ? light::highbeamlight_right : 0;
+    iInventory[front] |= m_highbeam13.Active() ? light::highbeamlight_left : 0;
 
-    iInventory[ VehicleEnd::rear ]  |= m_headlamp21.Active() ? light::headlight_upper : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_headlamp22.Active() ? light::headlight_right : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_headlamp23.Active() ? light::headlight_left : 0;
-    iInventory[ VehicleEnd::front ] |= m_headsignal12.Active() ? light::auxiliary_right : 0;
-    iInventory[ VehicleEnd::front ] |= m_headsignal13.Active() ? light::auxiliary_left : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_headsignal22.Active() ? light::auxiliary_right : 0;
-    iInventory[ VehicleEnd::rear ]  |= m_headsignal23.Active() ? light::auxiliary_left : 0;
+    iInventory[ rear ]  |= m_headlamp21.Active() ? light::headlight_upper : 0;
+    iInventory[ rear ]  |= m_headlamp22.Active() ? light::headlight_right : 0;
+    iInventory[ rear ]  |= m_headlamp23.Active() ? light::headlight_left : 0;
+    iInventory[ front ] |= m_headsignal12.Active() ? light::auxiliary_right : 0;
+    iInventory[ front ] |= m_headsignal13.Active() ? light::auxiliary_left : 0;
+    iInventory[ rear ]  |= m_headsignal22.Active() ? light::auxiliary_right : 0;
+    iInventory[ rear ]  |= m_headsignal23.Active() ? light::auxiliary_left : 0;
 
-    iInventory[VehicleEnd::rear] |= m_highbeam21.Active() ? light::highbeamlight_upper : 0;
-    iInventory[VehicleEnd::rear] |= m_highbeam22.Active() ? light::highbeamlight_right : 0;
-    iInventory[VehicleEnd::rear] |= m_highbeam23.Active() ? light::highbeamlight_left : 0;
+    iInventory[rear] |= m_highbeam21.Active() ? light::highbeamlight_upper : 0;
+    iInventory[rear] |= m_highbeam22.Active() ? light::highbeamlight_right : 0;
+    iInventory[rear] |= m_highbeam23.Active() ? light::highbeamlight_left : 0;
 
     btExteriorOnly.Init("external_only", mdModel, false);
 
@@ -702,7 +703,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
                      float Load, // ilość ładunku
                      std::string const &LoadType, // nazwa ładunku
                      bool Reversed, // true, jeśli ma stać odwrotnie w składzie
-                     std::string MoreParams // dodatkowe parametry wczytywane w postaci tekstowej
+                     std::string const &MoreParams // dodatkowe parametry wczytywane w postaci tekstowej
                      )
 { // Ustawienie początkowe pojazdu
     iDirection = Reversed ? 0 : 1; // Ra: 0, jeśli ma być wstawiony jako obrócony tyłem

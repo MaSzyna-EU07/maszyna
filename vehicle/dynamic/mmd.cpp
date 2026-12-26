@@ -862,10 +862,10 @@ void TDynamicObject::bindPantographs() {
 void TDynamicObject::loadPantographFactors( cParser &parser ) {
     // Winger 010304:
     // parametry pantografow
-    double pant1x;
-    double pant2x;
-    double pant1h;
-    double pant2h;
+    double pant1x { 0.0 };
+    double pant2x { 0.0 };
+    double pant1h { 0.0 };
+    double pant2h { 0.0 };
     parser.getTokens( 4, false );
     parser
         >> pant1x

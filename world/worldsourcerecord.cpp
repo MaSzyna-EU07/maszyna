@@ -1465,7 +1465,7 @@ constexpr char const *wordBreaks{"\n\r\t ;"};
 constexpr char const *spaceBreaks{"\n\r\t "};
 
 // the words of the statement as the game's reader of the type takes them, breaks: set to those they are split at if not by the parser
-Written wordsReadBy(Type const &type, Checker const checker, std::string_view const statement, char const *&breaks) {
+template <typename Checker_> Written wordsReadBy(Type const &type, Checker_ const checker, std::string_view const statement, char const *&breaks) {
 	auto written{writtenWords(statement)};
 	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): where the words split at ';' aren't those the game
 	// reads, those split at the white space alone are tried, taken where the game reads as many. a statement the game splits at ';'
@@ -1505,7 +1505,7 @@ std::string refused(Type const &type, std::string_view const statement, Written 
 	return {};
 }
 
-// the comments of a statement ahead of its record; where the line ends are kept (Inline), /* */ without a line end goes on the line of the
+// the comments of a statement ahead of its record; where the line ends are kept (Inline), one between slashes and stars without a line end goes on the line of the
 // statement
 void addComments(Written const &written, bool const Inline, std::string &lead)
 {

@@ -933,6 +933,7 @@ void physics::Vehicle::ComputeMass()
 void physics::Vehicle::updateActivation()
 {
 	using enum wake_cause;
+	using enum VehicleEnd;
 
 	// McZapkie-031103: sprawdzanie czy warto liczyc fizyke i inne updaty
 	// ABu 300105: cos tu mieszalem , dziala teraz troche lepiej, wiec zostawiam
@@ -944,11 +945,11 @@ void physics::Vehicle::updateActivation()
 
 	auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
 
-	auto const movingvehicleahead{Neighbours[VehicleEnd::front].vehicle != nullptr &&
-	                              (Neighbours[VehicleEnd::front].vehicle->physics->Vel > 0.0001 || Neighbours[VehicleEnd::front].vehicle->physics->accelerating())};
+	auto const movingvehicleahead{Neighbours[front].vehicle != nullptr &&
+	                              (Neighbours[front].vehicle->physics->Vel > 0.0001 || Neighbours[front].vehicle->physics->accelerating())};
 
-	auto const movingvehiclebehind{Neighbours[VehicleEnd::rear].vehicle != nullptr &&
-	                               (Neighbours[VehicleEnd::rear].vehicle->physics->Vel > 0.0001 || Neighbours[VehicleEnd::rear].vehicle->physics->accelerating())};
+	auto const movingvehiclebehind{Neighbours[rear].vehicle != nullptr &&
+	                               (Neighbours[rear].vehicle->physics->Vel > 0.0001 || Neighbours[rear].vehicle->physics->accelerating())};
 
 	auto const calculatephysics{vehicleisactive || movingvehicleahead || movingvehiclebehind};
 
