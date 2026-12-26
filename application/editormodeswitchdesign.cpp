@@ -671,6 +671,202 @@ void editor_mode::draw_switch_designer_clicks() const
 	draw_click_marks(projection, drawlist, clicks);
 }
 
+namespace
+{
+
+// a field of the template with its name; true when its value changed
+bool designInput(char const *Label, char const *Id, double &Value, char const *Format)
+{
+	field_row(Label);
+	return ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
+}
+
+// the name and the type of the template; true when one of them changed
+bool editNameAndType(switch_design::design &Entry)
+{
+	if (false == begin_fields("##designfields", 0.5f))
+		return false;
+	bool changed{false};
+	std::array<char, 96> name;
+	*std::format_to_n(name.data(), sizeof(name) - 1, "{}", Entry.name).out = '\0';
+	field_row("Name##designname");
+	if (ImGui::InputText("##designname", name.data(), sizeof(name)))
+	{
+		Entry.name = name.data();
+		changed = true;
+	}
+	item_tooltip("The name of the template, as the switch tool lists it");
+	std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
+	std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
+	int type{0};
+	if (auto const code{std::ranges::find(codes, std::string_view{Entry.type})}; code != codes.end())
+		type = static_cast<int>(code - codes.begin());
+	field_row("Type##designtype");
+	if (ImGui::Combo("##designtype", &type, types.data(), 4))
+	{
+		Entry.type = codes[type];
+		if (type > 0 && Entry.stagger <= 0.0)
+			Entry.stagger = 5.0;
+		changed = true;
+	}
+	item_tooltip("A double switch is laid as two switches: the first one with its diverging track and the main track up to the second one, which starts there with the other diverging track");
+	ImGui::EndTable();
+	return changed;
+}
+
+// the blades of the second switch of a double one, the ones of the first until they are given; true when one of the values changed
+bool editSecondBlades(switch_design::design &Entry)
+{
+	if (false == begin_fields("##design2fields", 0.5f))
+		return false;
+	bool changed{false};
+	if (auto lead2{Entry.lead2 >= 0.0 ? Entry.lead2 : Entry.lead}; designInput("Pre-blade stretch, m##designlead2", "##designlead2", lead2, "%.3f"))
+	{
+		Entry.lead2 = std::max(0.0, lead2);
+		changed = true;
+	}
+	item_tooltip("Of the second switch: from its start to the tip of its blade, in m");
+	if (auto entry2{Entry.entry2 >= 0.0 ? Entry.entry2 : Entry.entry}; designInput("Blade angle, deg##designentry2", "##designentry2", entry2, "%.4f"))
+	{
+		Entry.entry2 = std::max(0.0, entry2);
+		changed = true;
+	}
+	item_tooltip("Of the second switch: the angle at which its blade meets the stock rail, in degrees; 0: tangential");
+	if (auto tip2{Entry.tip2 >= 0.0 ? Entry.tip2 : Entry.tip}; designInput("Tip of a tangent blade, m##designtip2", "##designtip2", tip2, "%.3f"))
+	{
+		Entry.tip2 = std::max(0.0, tip2);
+		changed = true;
+	}
+	item_tooltip("Of the second switch, with the blade angle 0: the tip of its blade from its start, in m");
+	ImGui::EndTable();
+	return changed;
+}
+
+// the second switch of a double one: where it starts and its diverging track; true when something changed
+bool editSecondSwitch(switch_design::design &Entry, bool const Editable, int &Pointing)
+{
+	bool changed{false};
+	ImGui::Separator();
+	if (begin_fields("##staggerfields", 0.5f))
+	{
+		changed |= designInput("Second switch starts at, m##stagger", "##stagger", Entry.stagger, "%.3f");
+		mark(Pointing, value::stagger);
+		item_tooltip("Distance from the start of the first switch to the start of the second one, along the main track");
+		ImGui::EndTable();
+	}
+	bool own{false == Entry.parts2.empty() && Entry.type != "Rps"};
+	if (Entry.type == "Rps")
+		ImGui::TextDisabled("%s", STR_C("The second switch is the mirror image of the first one"));
+	else if (ImGui::Checkbox(STR_C("The second switch has a diverging track of its own"), &own))
+	{
+		Entry.parts2 = own ? Entry.parts : std::vector<switch_design::part>{};
+		changed = true;
+	}
+	if (Entry.type != "Rps")
+		item_tooltip("Otherwise the second switch diverges the same way as the first, to the other side for Rpd, to the same side for Rpj");
+	if (own)
+	{
+		changed |= editSecondBlades(Entry);
+		int unused{-1};
+		changed |= edit_parts(Entry.parts2, "##parts2", Editable, unused, value::part);
+	}
+	else if (Entry.lead2 >= 0.0 || Entry.entry2 >= 0.0 || Entry.tip2 >= 0.0)
+	{
+		Entry.tip2 = -1.0;
+		Entry.entry2 = Entry.tip2;
+		Entry.lead2 = Entry.entry2;
+		changed = true;
+	}
+	return changed;
+}
+
+// the rail and the blades of the template; true when one of the values changed
+bool editBlades(switch_design::design &Entry, int &Pointing)
+{
+	if (false == begin_fields("##designmorefields", 0.5f))
+		return false;
+	bool changed{false};
+	std::array<char, 32> rail;
+	*std::format_to_n(rail.data(), sizeof(rail) - 1, "{}", Entry.rail == "-" ? "" : Entry.rail.c_str()).out = '\0';
+	field_row("Rail##designrail");
+	if (ImGui::InputText("##designrail", rail.data(), sizeof(rail)))
+	{
+		Entry.rail = rail[0] != '\0' ? std::string{rail.data()} : std::string{"-"};
+		changed = true;
+	}
+	item_tooltip("Rail of the switch kept in its record: 60E1, 49E1...");
+	changed |= designInput("Pre-blade stretch, m##designlead", "##designlead", Entry.lead, "%.3f");
+	mark(Pointing, value::lead);
+	item_tooltip("From the start of the switch (the joint before the blades) to the tip of the blade; the diverging track runs along the main one there");
+	changed |= designInput("Blade angle, deg##designentry", "##designentry", Entry.entry, "%.4f");
+	mark(Pointing, value::entry);
+	item_tooltip("The angle at which the blade meets the stock rail at its tip: the diverging track starts there at this angle instead of tangentially. Curved blades a fraction of a degree, straight blades 1 to 2 degrees; 0: tangential");
+	changed |= designInput("Tip of a tangent blade, m##designtip", "##designtip", Entry.tip, "%.3f");
+	mark(Pointing, value::tip);
+	item_tooltip("With the blade angle 0: the tip of the blade from the start of the switch as its scheme gives it, the diverging track is broken there into pieces; 0: where the blade gets 3 mm thick, or 5 mm thick less the 125 mm its nose is planed over, whichever lies further");
+	changed |= designInput("Blade heel, m##designheel", "##designheel", Entry.heel, "%.3f");
+	mark(Pointing, value::heel);
+	item_tooltip("Where the moving blades end, from the start of the switch, as its scheme gives it; the switch keeps it in the scenery. 0: as long as the flangeway of 58 mm behind them needs");
+	changed |= designInput("Blade throw, m##designthrow", "##designthrow", Entry.bladethrow, "%.3f");
+	mark(Pointing, value::blade_throw);
+	item_tooltip("How far the tips of the blades move over between the two paths; 0: the usual 0.160 m");
+	ImGui::EndTable();
+	return changed;
+}
+
+// the length of the main track and a and b of the catalogue; true when one of the values changed
+bool editMainTrack(switch_design::design &Entry, int &Pointing)
+{
+	if (false == begin_fields("##designmainfields", 0.5f))
+		return false;
+	bool changed{false};
+	changed |= designInput("Main track, m##designmain", "##designmain", Entry.main, "%.3f");
+	mark(Pointing, value::main_track);
+	item_tooltip("Length of the main track, 0: as far as the diverging tracks reach");
+	changed |= designInput("a##designa", "##designa", Entry.a, "%.3f");
+	mark(Pointing, value::a);
+	item_tooltip("From the start to the point where the tangents of both tracks meet, in m, as the catalogue gives it; 0: from the geometry");
+	changed |= designInput("b##designb", "##designb", Entry.b, "%.3f");
+	mark(Pointing, value::b);
+	item_tooltip("From the point where the tangents meet to the end, in m, as the catalogue gives it; 0: the main track less a");
+	ImGui::EndTable();
+	return changed;
+}
+
+// what comes out of the template, or why it can't be made
+void showOutcome(switch_design::design const &Entry, switch_design::shape const &Shape, std::string const &Error)
+{
+	if (false == Error.empty())
+		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR(Error).c_str());
+	else
+	{
+		ImGui::Text(STR_C("Angle 1:%.3f (%.4f deg), sharpest R %.1f m, a %.3f m, b %.3f m"), Shape.ratio, glm::degrees(std::atan(1.0 / Shape.ratio)), Shape.radius, Shape.a, Shape.b);
+		if (ImGui::IsItemHovered())
+		{
+			auto const length{format(STR_C("Length %.3f m, the diverging track ends %.3f m beside the main one, in %zu pieces"), Shape.length, Shape.offset, std::max<std::size_t>(1, Shape.paths[1].pieces.size()))};
+			auto const tip{Entry.entry > 0.0 ? format(STR_C("Tip of the blade %.3f m from the start, the diverging track leaves there at %.4f deg"), Shape.tip, Entry.entry)
+			                                 : format(STR_C("Tip of the blade %.3f m from the start, the diverging track leaves tangentially"), Shape.tip)};
+			ImGui::SetTooltip("%s\n%s", length.c_str(), tip.c_str());
+		}
+	}
+}
+
+// the points to click off the view, the one to click now lit
+void listClickSteps(std::size_t const Clicks)
+{
+	std::array const steps{STR_C("1. The start of the switch"), STR_C("2. The end of the switch on the main track"), STR_C("3. The end of the switch on the diverging track"), STR_C("4. A point further on the diverging track, for its way"), STR_C("5. Points along the diverging track, 3 at least, as laying a curve from clicks (optional)")};
+	auto const at{std::min<std::size_t>(Clicks, 4)};
+	for (std::size_t i = 0; i < 5; ++i)
+		if (i == at)
+			ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.25f, 1.0f), "%s", steps[i]);
+		else
+			ImGui::TextDisabled("%s", steps[i]);
+	if (at == 4)
+		ImGui::TextDisabled(STR_C("On the arc: %zu"), Clicks - 4);
+}
+
+} // namespace
+
 void editor_mode::render_switch_designer()
 {
 	auto &designer{m_switch_designer};
@@ -686,6 +882,18 @@ void editor_mode::render_switch_designer()
 		return;
 	}
 	ImGui::BeginChild("##designlist", ImVec2(230.0f, 0.0f), true);
+	renderTemplateList();
+	ImGui::EndChild();
+	ImGui::SameLine();
+	ImGui::BeginChild("##designedit", ImVec2(0.0f, 0.0f), false);
+	renderTemplateEditor();
+	ImGui::EndChild();
+	ImGui::End();
+}
+
+void editor_mode::renderTemplateList()
+{
+	auto &designer{m_switch_designer};
 	ImGui::TextDisabled("%s", STR_C("Catalogue (read only)"));
 	item_tooltip("The catalogue switches start tangentially at the joint before the blades: without the pre-blade stretch and the angle of the blade, which a copy can be given");
 	for (int i = 0; i < static_cast<int>(designer.catalogue.size()); ++i)
@@ -723,28 +931,23 @@ void editor_mode::render_switch_designer()
 		designer.dirty = true;
 	}
 	item_tooltip("A new own template, an Rz 1:9 R190 to start from");
-	auto const save_own = [&designer, this] {
-		std::string problem;
-		if (switch_design::save_own(designer.own, problem))
-		{
-			designer.dirty = false;
-			designer.status = STR("Saved, the templates are on the list of the switch tool");
-			switch_templates_refresh();
-		}
-		else
-			designer.status = problem;
-	};
 	// the button on the right goes with an own template chosen: with one deleted none is, and the last one may be gone
 	auto const chosen{designer.selected >= 0 && std::cmp_less(designer.selected, (designer.from_catalogue ? designer.catalogue : designer.own).size())};
 	if (designer.dirty && (designer.from_catalogue || false == chosen))
 	{
 		if (ImGui::Button(STR_C("Save *")))
-			save_own();
+			listOwnTemplates();
 		item_tooltip("Keeps the own templates in eu07_switch_templates.txt in the configuration directory of the simulator and puts them on the list of the switch tool");
 	}
 	// the right side tells of the saving under a template chosen, the last thing on it
 	if (false == chosen && false == designer.status.empty())
 		ImGui::TextWrapped("%s", designer.status.c_str());
+	renderClickingButton();
+}
+
+void editor_mode::renderClickingButton()
+{
+	auto &designer{m_switch_designer};
 	if (ImGui::Button(designer.picking ? STR_C("Stop clicking") : STR_C("Click off the view...")))
 	{
 		designer.picking = false == designer.picking;
@@ -760,49 +963,218 @@ void editor_mode::render_switch_designer()
 		item_tooltip("The chosen template drawn in the view where the switch was clicked, as it changes: to be compared with the orthophoto under it");
 	}
 	if (designer.picking)
+		renderTemplateClicking();
+}
+
+void editor_mode::renderTemplateClicking()
+{
+	auto &designer{m_switch_designer};
+	listClickSteps(designer.clicks.size());
+	ImGui::TextDisabled("%s", STR_C("Backspace: back, Esc: stop"));
+	if (false == m_orthophoto.enabled())
 	{
-		std::array const steps{STR_C("1. The start of the switch"), STR_C("2. The end of the switch on the main track"), STR_C("3. The end of the switch on the diverging track"), STR_C("4. A point further on the diverging track, for its way"), STR_C("5. Points along the diverging track, 3 at least, as laying a curve from clicks (optional)")};
-		auto const at{std::min<std::size_t>(designer.clicks.size(), 4)};
-		for (std::size_t i = 0; i < 5; ++i)
-			if (i == at)
-				ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.25f, 1.0f), "%s", steps[i]);
-			else
-				ImGui::TextDisabled("%s", steps[i]);
-		if (at == 4)
-			ImGui::TextDisabled(STR_C("On the arc: %zu"), designer.clicks.size() - 4);
-		ImGui::TextDisabled("%s", STR_C("Backspace: back, Esc: stop"));
-		if (false == m_orthophoto.enabled())
-		{
-			if (ImGui::SmallButton(STR_C("Orthophoto...")))
-				m_orthophoto_window = true;
-			item_tooltip("The photo to click the switch off isn't turned on");
-		}
-		auto const back{ImGui::SmallButton(STR_C("Back"))};
-		item_tooltip("Takes back the last point clicked; Backspace does the same");
-		if (back && false == designer.clicks.empty())
-		{
-			designer.clicks.pop_back();
-			switch_designer_measure();
-		}
-		if (false == designer.measured_text.empty())
-			ImGui::TextWrapped("%s", designer.measured_text.c_str());
-		ImGui::SameLine();
-		if (designer.clicks.size() >= 4)
-		{
-			if (ImGui::SmallButton(STR_C("Make the template")))
-				switch_designer_finish();
-			item_tooltip("Makes a new own template of the switch measured from the points clicked");
-		}
+		if (ImGui::SmallButton(STR_C("Orthophoto...")))
+			m_orthophoto_window = true;
+		item_tooltip("The photo to click the switch off isn't turned on");
 	}
-	ImGui::EndChild();
+	auto const back{ImGui::SmallButton(STR_C("Back"))};
+	item_tooltip("Takes back the last point clicked; Backspace does the same");
+	if (back && false == designer.clicks.empty())
+	{
+		designer.clicks.pop_back();
+		switch_designer_measure();
+	}
+	if (false == designer.measured_text.empty())
+		ImGui::TextWrapped("%s", designer.measured_text.c_str());
 	ImGui::SameLine();
-	ImGui::BeginChild("##designedit", ImVec2(0.0f, 0.0f), false);
+	if (designer.clicks.size() >= 4)
+	{
+		if (ImGui::SmallButton(STR_C("Make the template")))
+			switch_designer_finish();
+		item_tooltip("Makes a new own template of the switch measured from the points clicked");
+	}
+}
+
+bool editor_mode::copyCatalogueTemplate(switch_design::design const &Entry)
+{
+	auto const copying{ImGui::Button(STR_C("Copy to own templates"))};
+	item_tooltip("Makes a copy of this catalogue template among the own templates, where it can be changed");
+	if (false == copying)
+		return false;
+	auto &designer{m_switch_designer};
+	auto copy{Entry};
+	copy.own = true;
+	copy.note.clear();
+	copy.name = switch_name_translated(copy.name) + STR(" (copy)");
+	designer.own.push_back(copy);
+	designer.from_catalogue = false;
+	designer.selected = static_cast<int>(designer.own.size()) - 1;
+	designer.dirty = true;
+	return true;
+}
+
+bool editor_mode::renderQuickTemplate(switch_design::design &Entry, int &Pointing)
+{
+	if (false == begin_fields("##quickfields", 0.5f))
+		return false;
+	auto &designer{m_switch_designer};
+	bool changed{false};
+	designInput("R##quickradius", "##quickradius", designer.quick_radius, "%.0f");
+	mark(Pointing, value::radius);
+	item_tooltip("Radius of the diverging track in m, the sharpest of the curve; 10 at least");
+	designInput("1:n##quickratio", "##quickratio", designer.quick_ratio, "%.2f");
+	mark(Pointing, value::ratio);
+	item_tooltip("The angle of the switch as 1:n, as 1:9 or 1:12: the diverging track leaves the main one by 1 m sideways for each n m along it");
+	designInput("a, m##quicka", "##quicka", designer.quick_a, "%.3f");
+	mark(Pointing, value::a);
+	item_tooltip("From the start to the point where the tangents of both tracks meet; with a b differing the curve is made of two arcs; shorter than the tangent of the arc: the blade meets the stock rail at an angle. 0: the tangent of the arc");
+	designInput("b, m##quickb", "##quickb", designer.quick_b, "%.3f");
+	mark(Pointing, value::b);
+	item_tooltip("From the point where the tangents meet to the end of the switch. 0: the tangent of the arc");
+	std::array fits{STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
+	field_row("Rest of the tangents##quickkind");
+	ImGui::Combo("##quickkind", &designer.fit_kind, fits.data(), static_cast<int>(fits.size()));
+	item_tooltip("What makes up where a or b is longer than the tangent of the arc");
+	if (designer.fit_kind == static_cast<int>(switch_design::tangent_fit::arc_straight_arc))
+	{
+		designInput("R of the first arc##quickfirst", "##quickfirst", designer.quick_first, "%.0f");
+		item_tooltip("The radius of the arc before the straight, when it isn't the one after it; 0: the R");
+	}
+	ImGui::TableNextRow();
+	ImGui::TableSetColumnIndex(1);
+	if (ImGui::Button(STR_C("Fill in"), ImVec2(-FLT_MIN, 0.0f)) && designer.quick_radius >= 10.0 && designer.quick_ratio > 1.0)
+	{
+		std::string problem;
+		if (switch_design::fit_tangents(Entry, designer.quick_radius, designer.quick_ratio, designer.quick_a, designer.quick_b, static_cast<switch_design::tangent_fit>(designer.fit_kind), problem, designer.quick_first))
+		{
+			designer.status.clear();
+			changed = true;
+		}
+		else
+			designer.status = problem;
+	}
+	item_tooltip("Replaces the parts with the curve from the start of the switch up to the angle 1:n fitted to a and b, R the sharpest of it: two arcs where a and b differ, else one arc with the straights they ask for");
+	ImGui::EndTable();
+	if (designer.quick_radius >= 10.0 && designer.quick_ratio > 1.0)
+		ImGui::TextDisabled(STR_C("The tangent of the arc alone is %.3f m"), designer.quick_radius * std::tan(std::atan(1.0 / designer.quick_ratio) * 0.5));
+	return changed;
+}
+
+bool editor_mode::renderStraightBlade(switch_design::design &Entry)
+{
+	ImGui::TextDisabled("%s", STR_C("Straight blade:"));
+	if (false == begin_fields("##bladefields", 0.5f))
+		return false;
+	auto &designer{m_switch_designer};
+	bool changed{false};
+	designInput("l, m##bladelength", "##bladelength", designer.blade_length, "%.2f");
+	item_tooltip("Length of the straight blade, in m");
+	designInput("z, m##bladegap", "##bladegap", designer.blade_gap, "%.3f");
+	item_tooltip("The gap between the running edges of the stock rail and the blade at its heel, in m");
+	ImGui::TableNextRow();
+	ImGui::TableSetColumnIndex(1);
+	if (ImGui::Button(STR_C("Angle from l and z"), ImVec2(-FLT_MIN, 0.0f)) && designer.blade_length > 0.1 && designer.blade_gap > 0.0 && designer.blade_gap < designer.blade_length)
+	{
+		Entry.entry = glm::degrees(std::asin(designer.blade_gap / designer.blade_length));
+		changed = true;
+	}
+	item_tooltip("sin angle = z / l: l the length of a straight blade, z the gap between the running edges of the stock rail and the blade at its heel");
+	ImGui::EndTable();
+	return changed;
+}
+
+bool editor_mode::renderTemplateMore(switch_design::design &Entry, bool const Editable, int &Pointing)
+{
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The rail, the blades, the length of the main track and a and b of the catalogue");
+	if (false == more)
+		return false;
+	if (false == Editable)
+		ImGui::BeginDisabled();
+	ImGui::SeparatorText(STR_C("Rail and blades"));
+	item_tooltip("The rail of the switch and its blades: where they start, at what angle, where they end and how far they move");
+	auto changed{editBlades(Entry, Pointing)};
+	if (Editable)
+		changed = renderStraightBlade(Entry) || changed;
+	ImGui::SeparatorText(STR_C("Main track and catalogue lengths"));
+	item_tooltip("The length of the main track, and a and b as the catalogue gives them where they differ from the geometry");
+	changed = editMainTrack(Entry, Pointing) || changed;
+	if (false == Editable)
+		ImGui::EndDisabled();
+	ImGui::TreePop();
+	return changed;
+}
+
+bool editor_mode::saveOwnTemplates()
+{
+	auto &designer{m_switch_designer};
+	std::string problem;
+	if (switch_design::save_own(designer.own, problem))
+	{
+		designer.dirty = false;
+		return true;
+	}
+	designer.status = problem;
+	return false;
+}
+
+void editor_mode::listOwnTemplates()
+{
+	if (false == saveOwnTemplates())
+		return;
+	m_switch_designer.status = STR("Saved, the templates are on the list of the switch tool");
+	switch_templates_refresh();
+}
+
+void editor_mode::renderTemplateKeeping()
+{
+	auto &designer{m_switch_designer};
+	if (ImGui::Button(designer.dirty ? STR_C("Save *") : STR_C("Save")))
+		listOwnTemplates();
+	item_tooltip("Keeps the own templates in eu07_switch_templates.txt in the configuration directory of the simulator and puts them on the list of the switch tool");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Delete")))
+	{
+		designer.own.erase(designer.own.begin() + designer.selected);
+		designer.selected = -1;
+		designer.dirty = true;
+		// what it says is of the template which is gone
+		designer.status.clear();
+	}
+	item_tooltip("Removes the template; Save keeps the change");
+}
+
+void editor_mode::renderTemplatePlacing(switch_design::design const &Entry, bool const Editable)
+{
+	if (ImGui::Button(STR_C("Place this switch")))
+	{
+		if (m_switch_designer.dirty && Editable)
+			saveOwnTemplates();
+		switch_templates_refresh(Entry.name + "  ");
+		show_track_tab(track_tab::turnout);
+		arm_switch();
+	}
+	item_tooltip("Saves the own templates and chooses this one in the switch tool: then click a straight and drag to the side the switch goes");
+}
+
+void editor_mode::renderTemplateDrawing(switch_design::design const &Entry)
+{
+	auto &designer{m_switch_designer};
+	std::string problem;
+	ImGui::Checkbox(STR_C("Stretch across"), &designer.stretched);
+	item_tooltip("Draws the offsets from the main track larger, so the shape of the diverging track can be seen");
+	// what's being clicked while it's clicked: the template chosen isn't changed by it
+	auto const &drawn{designer.picking && designer.measured_ready ? designer.measured : Entry};
+	draw_schematic(drawn, switch_design::build(drawn, problem), designer.pointed, designer.stretched);
+}
+
+void editor_mode::renderTemplateEditor()
+{
+	auto &designer{m_switch_designer};
 	if (auto const &list{designer.from_catalogue ? designer.catalogue : designer.own}; designer.selected < 0 || designer.selected >= static_cast<int>(list.size()))
 	{
 		ImGui::TextWrapped("%s", STR_C("Choose a template on the left; copy a catalogue one to own templates to change it"));
 		item_tooltip("A template is a straight main track and the diverging track from the start of the switch as a chain of straights, arcs and transition curves; a double switch is two switches, the second one starting on the main track of the first");
-		ImGui::EndChild();
-		ImGui::End();
 		return;
 	}
 	bool const editable{false == designer.from_catalogue};
@@ -811,307 +1183,48 @@ void editor_mode::render_switch_designer()
 	auto pointing{designer.pointed_test};
 	if (false == editable)
 	{
-		auto const copying{ImGui::Button(STR_C("Copy to own templates"))};
-		item_tooltip("Makes a copy of this catalogue template among the own templates, where it can be changed");
-		if (copying)
-		{
-			auto copy{entry};
-			copy.own = true;
-			copy.note.clear();
-			copy.name = switch_name_translated(copy.name) + STR(" (copy)");
-			designer.own.push_back(copy);
-			designer.from_catalogue = false;
-			designer.selected = static_cast<int>(designer.own.size()) - 1;
-			designer.dirty = true;
-			ImGui::EndChild();
-			ImGui::End();
+		if (copyCatalogueTemplate(entry))
 			return;
-		}
 		ImGui::SameLine();
 		ImGui::TextDisabled("%s", STR_C("A catalogue template can't be changed"));
 	}
 	if (false == editable)
 		ImGui::BeginDisabled();
-	auto const input = [&](char const *Label, char const *Id, double &Value, char const *Format) {
-		field_row(Label);
-		return ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
-	};
-	if (begin_fields("##designfields", 0.5f))
-	{
-		std::array<char, 96> name;
-		*std::format_to_n(name.data(), sizeof(name) - 1, "{}", entry.name).out = '\0';
-		field_row("Name##designname");
-		if (ImGui::InputText("##designname", name.data(), sizeof(name)))
-		{
-			entry.name = name.data();
-			changed = true;
-		}
-		item_tooltip("The name of the template, as the switch tool lists it");
-		std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
-		std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
-		int type{0};
-		if (auto const code{std::ranges::find(codes, std::string_view{entry.type})}; code != codes.end())
-			type = static_cast<int>(code - codes.begin());
-		field_row("Type##designtype");
-		if (ImGui::Combo("##designtype", &type, types.data(), 4))
-		{
-			entry.type = codes[type];
-			if (type > 0 && entry.stagger <= 0.0)
-				entry.stagger = 5.0;
-			changed = true;
-		}
-		item_tooltip("A double switch is laid as two switches: the first one with its diverging track and the main track up to the second one, which starts there with the other diverging track");
-		ImGui::EndTable();
-	}
+	changed |= editNameAndType(entry);
 	if (false == editable)
 		ImGui::EndDisabled();
 
-	{
-		std::string problem;
-		ImGui::Checkbox(STR_C("Stretch across"), &designer.stretched);
-		item_tooltip("Draws the offsets from the main track larger, so the shape of the diverging track can be seen");
-		// what's being clicked while it's clicked: the template chosen isn't changed by it
-		auto const &drawn{designer.picking && designer.measured_ready ? designer.measured : entry};
-		draw_schematic(drawn, switch_design::build(drawn, problem), designer.pointed, designer.stretched);
-	}
+	renderTemplateDrawing(entry);
 
 	ImGui::Separator();
 	ImGui::TextDisabled("%s", STR_C("Diverging track from the start of the switch"));
-	if (editable && begin_fields("##quickfields", 0.5f))
-	{
-		input("R##quickradius", "##quickradius", designer.quick_radius, "%.0f");
-		mark(pointing, value::radius);
-		item_tooltip("Radius of the diverging track in m, the sharpest of the curve; 10 at least");
-		input("1:n##quickratio", "##quickratio", designer.quick_ratio, "%.2f");
-		mark(pointing, value::ratio);
-		item_tooltip("The angle of the switch as 1:n, as 1:9 or 1:12: the diverging track leaves the main one by 1 m sideways for each n m along it");
-		input("a, m##quicka", "##quicka", designer.quick_a, "%.3f");
-		mark(pointing, value::a);
-		item_tooltip("From the start to the point where the tangents of both tracks meet; with a b differing the curve is made of two arcs; shorter than the tangent of the arc: the blade meets the stock rail at an angle. 0: the tangent of the arc");
-		input("b, m##quickb", "##quickb", designer.quick_b, "%.3f");
-		mark(pointing, value::b);
-		item_tooltip("From the point where the tangents meet to the end of the switch. 0: the tangent of the arc");
-		std::array fits{STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
-		field_row("Rest of the tangents##quickkind");
-		ImGui::Combo("##quickkind", &designer.fit_kind, fits.data(), static_cast<int>(fits.size()));
-		item_tooltip("What makes up where a or b is longer than the tangent of the arc");
-		if (designer.fit_kind == static_cast<int>(switch_design::tangent_fit::arc_straight_arc))
-		{
-			input("R of the first arc##quickfirst", "##quickfirst", designer.quick_first, "%.0f");
-			item_tooltip("The radius of the arc before the straight, when it isn't the one after it; 0: the R");
-		}
-		ImGui::TableNextRow();
-		ImGui::TableSetColumnIndex(1);
-		if (ImGui::Button(STR_C("Fill in"), ImVec2(-FLT_MIN, 0.0f)) && designer.quick_radius >= 10.0 && designer.quick_ratio > 1.0)
-		{
-			std::string problem;
-			if (switch_design::fit_tangents(entry, designer.quick_radius, designer.quick_ratio, designer.quick_a, designer.quick_b, static_cast<switch_design::tangent_fit>(designer.fit_kind), problem, designer.quick_first))
-			{
-				designer.status.clear();
-				changed = true;
-			}
-			else
-				designer.status = problem;
-		}
-		item_tooltip("Replaces the parts with the curve from the start of the switch up to the angle 1:n fitted to a and b, R the sharpest of it: two arcs where a and b differ, else one arc with the straights they ask for");
-		ImGui::EndTable();
-		if (designer.quick_radius >= 10.0 && designer.quick_ratio > 1.0)
-			ImGui::TextDisabled(STR_C("The tangent of the arc alone is %.3f m"), designer.quick_radius * std::tan(std::atan(1.0 / designer.quick_ratio) * 0.5));
-	}
+	if (editable)
+		changed |= renderQuickTemplate(entry, pointing);
 	changed |= edit_parts(entry.parts, "##parts", editable, pointing, value::part);
 	bool const twofold{switch_design::double_switch(entry.type)};
 	if (false == editable)
 		ImGui::BeginDisabled();
 	if (twofold)
-	{
-		ImGui::Separator();
-		if (begin_fields("##staggerfields", 0.5f))
-		{
-			changed |= input("Second switch starts at, m##stagger", "##stagger", entry.stagger, "%.3f");
-			mark(pointing, value::stagger);
-			item_tooltip("Distance from the start of the first switch to the start of the second one, along the main track");
-			ImGui::EndTable();
-		}
-		bool own{false == entry.parts2.empty() && entry.type != "Rps"};
-		if (entry.type == "Rps")
-			ImGui::TextDisabled("%s", STR_C("The second switch is the mirror image of the first one"));
-		else if (ImGui::Checkbox(STR_C("The second switch has a diverging track of its own"), &own))
-		{
-			entry.parts2 = own ? entry.parts : std::vector<switch_design::part>{};
-			changed = true;
-		}
-		if (entry.type != "Rps")
-			item_tooltip("Otherwise the second switch diverges the same way as the first, to the other side for Rpd, to the same side for Rpj");
-		if (own)
-		{
-			if (begin_fields("##design2fields", 0.5f))
-			{
-				if (auto lead2{entry.lead2 >= 0.0 ? entry.lead2 : entry.lead}; input("Pre-blade stretch, m##designlead2", "##designlead2", lead2, "%.3f"))
-				{
-					entry.lead2 = std::max(0.0, lead2);
-					changed = true;
-				}
-				item_tooltip("Of the second switch: from its start to the tip of its blade, in m");
-				if (auto entry2{entry.entry2 >= 0.0 ? entry.entry2 : entry.entry}; input("Blade angle, deg##designentry2", "##designentry2", entry2, "%.4f"))
-				{
-					entry.entry2 = std::max(0.0, entry2);
-					changed = true;
-				}
-				item_tooltip("Of the second switch: the angle at which its blade meets the stock rail, in degrees; 0: tangential");
-				if (auto tip2{entry.tip2 >= 0.0 ? entry.tip2 : entry.tip}; input("Tip of a tangent blade, m##designtip2", "##designtip2", tip2, "%.3f"))
-				{
-					entry.tip2 = std::max(0.0, tip2);
-					changed = true;
-				}
-				item_tooltip("Of the second switch, with the blade angle 0: the tip of its blade from its start, in m");
-				ImGui::EndTable();
-			}
-			int unused{-1};
-			changed |= edit_parts(entry.parts2, "##parts2", editable, unused, value::part);
-		}
-		else if (entry.lead2 >= 0.0 || entry.entry2 >= 0.0 || entry.tip2 >= 0.0)
-		{
-			entry.tip2 = -1.0;
-			entry.entry2 = entry.tip2;
-			entry.lead2 = entry.entry2;
-			changed = true;
-		}
-	}
+		changed |= editSecondSwitch(entry, editable, pointing);
 	if (false == editable)
 		ImGui::EndDisabled();
-	auto const more{ImGui::TreeNode(STR_C("More settings"))};
-	item_tooltip("The rail, the blades, the length of the main track and a and b of the catalogue");
-	if (more)
-	{
-		if (false == editable)
-			ImGui::BeginDisabled();
-		ImGui::SeparatorText(STR_C("Rail and blades"));
-		item_tooltip("The rail of the switch and its blades: where they start, at what angle, where they end and how far they move");
-		if (begin_fields("##designmorefields", 0.5f))
-		{
-			std::array<char, 32> rail;
-			*std::format_to_n(rail.data(), sizeof(rail) - 1, "{}", entry.rail == "-" ? "" : entry.rail.c_str()).out = '\0';
-			field_row("Rail##designrail");
-			if (ImGui::InputText("##designrail", rail.data(), sizeof(rail)))
-			{
-				entry.rail = rail[0] != '\0' ? std::string{rail.data()} : std::string{"-"};
-				changed = true;
-			}
-			item_tooltip("Rail of the switch kept in its record: 60E1, 49E1...");
-			changed |= input("Pre-blade stretch, m##designlead", "##designlead", entry.lead, "%.3f");
-			mark(pointing, value::lead);
-			item_tooltip("From the start of the switch (the joint before the blades) to the tip of the blade; the diverging track runs along the main one there");
-			changed |= input("Blade angle, deg##designentry", "##designentry", entry.entry, "%.4f");
-			mark(pointing, value::entry);
-			item_tooltip("The angle at which the blade meets the stock rail at its tip: the diverging track starts there at this angle instead of tangentially. Curved blades a fraction of a degree, straight blades 1 to 2 degrees; 0: tangential");
-			changed |= input("Tip of a tangent blade, m##designtip", "##designtip", entry.tip, "%.3f");
-			mark(pointing, value::tip);
-			item_tooltip("With the blade angle 0: the tip of the blade from the start of the switch as its scheme gives it, the diverging track is broken there into pieces; 0: where the blade gets 3 mm thick, or 5 mm thick less the 125 mm its nose is planed over, whichever lies further");
-			changed |= input("Blade heel, m##designheel", "##designheel", entry.heel, "%.3f");
-			mark(pointing, value::heel);
-			item_tooltip("Where the moving blades end, from the start of the switch, as its scheme gives it; the switch keeps it in the scenery. 0: as long as the flangeway of 58 mm behind them needs");
-			changed |= input("Blade throw, m##designthrow", "##designthrow", entry.bladethrow, "%.3f");
-			mark(pointing, value::blade_throw);
-			item_tooltip("How far the tips of the blades move over between the two paths; 0: the usual 0.160 m");
-			ImGui::EndTable();
-		}
-		if (editable)
-		{
-			ImGui::TextDisabled("%s", STR_C("Straight blade:"));
-			if (begin_fields("##bladefields", 0.5f))
-			{
-				input("l, m##bladelength", "##bladelength", designer.blade_length, "%.2f");
-				item_tooltip("Length of the straight blade, in m");
-				input("z, m##bladegap", "##bladegap", designer.blade_gap, "%.3f");
-				item_tooltip("The gap between the running edges of the stock rail and the blade at its heel, in m");
-				ImGui::TableNextRow();
-				ImGui::TableSetColumnIndex(1);
-				if (ImGui::Button(STR_C("Angle from l and z"), ImVec2(-FLT_MIN, 0.0f)) && designer.blade_length > 0.1 && designer.blade_gap > 0.0 && designer.blade_gap < designer.blade_length)
-				{
-					entry.entry = glm::degrees(std::asin(designer.blade_gap / designer.blade_length));
-					changed = true;
-				}
-				item_tooltip("sin angle = z / l: l the length of a straight blade, z the gap between the running edges of the stock rail and the blade at its heel");
-				ImGui::EndTable();
-			}
-		}
-		ImGui::SeparatorText(STR_C("Main track and catalogue lengths"));
-		item_tooltip("The length of the main track, and a and b as the catalogue gives them where they differ from the geometry");
-		if (begin_fields("##designmainfields", 0.5f))
-		{
-			changed |= input("Main track, m##designmain", "##designmain", entry.main, "%.3f");
-			mark(pointing, value::main_track);
-			item_tooltip("Length of the main track, 0: as far as the diverging tracks reach");
-			changed |= input("a##designa", "##designa", entry.a, "%.3f");
-			mark(pointing, value::a);
-			item_tooltip("From the start to the point where the tangents of both tracks meet, in m, as the catalogue gives it; 0: from the geometry");
-			changed |= input("b##designb", "##designb", entry.b, "%.3f");
-			mark(pointing, value::b);
-			item_tooltip("From the point where the tangents meet to the end, in m, as the catalogue gives it; 0: the main track less a");
-			ImGui::EndTable();
-		}
-		if (false == editable)
-			ImGui::EndDisabled();
-		ImGui::TreePop();
-	}
+	changed |= renderTemplateMore(entry, editable, pointing);
 
 	std::string error;
 	auto const shape{switch_design::build(entry, error)};
 	ImGui::Separator();
-	if (false == error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR(error).c_str());
-	else
-	{
-		ImGui::Text(STR_C("Angle 1:%.3f (%.4f deg), sharpest R %.1f m, a %.3f m, b %.3f m"), shape.ratio, glm::degrees(std::atan(1.0 / shape.ratio)), shape.radius, shape.a, shape.b);
-		if (ImGui::IsItemHovered())
-		{
-			auto const length{format(STR_C("Length %.3f m, the diverging track ends %.3f m beside the main one, in %zu pieces"), shape.length, shape.offset, std::max<std::size_t>(1, shape.paths[1].pieces.size()))};
-			auto const tip{entry.entry > 0.0 ? format(STR_C("Tip of the blade %.3f m from the start, the diverging track leaves there at %.4f deg"), shape.tip, entry.entry)
-			                                 : format(STR_C("Tip of the blade %.3f m from the start, the diverging track leaves tangentially"), shape.tip)};
-			ImGui::SetTooltip("%s\n%s", length.c_str(), tip.c_str());
-		}
-	}
+	showOutcome(entry, shape, error);
 	designer.pointed = pointing;
 	if (changed)
 		designer.dirty = true;
 	if (editable)
-	{
-		if (ImGui::Button(designer.dirty ? STR_C("Save *") : STR_C("Save")))
-			save_own();
-		item_tooltip("Keeps the own templates in eu07_switch_templates.txt in the configuration directory of the simulator and puts them on the list of the switch tool");
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Delete")))
-		{
-			designer.own.erase(designer.own.begin() + designer.selected);
-			designer.selected = -1;
-			designer.dirty = true;
-			// what it says is of the template which is gone
-			designer.status.clear();
-		}
-		item_tooltip("Removes the template; Save keeps the change");
-	}
+		renderTemplateKeeping();
 	if (error.empty())
 	{
 		if (editable)
 			ImGui::SameLine();
-		if (ImGui::Button(STR_C("Place this switch")))
-		{
-			if (designer.dirty && editable)
-			{
-				std::string problem;
-				if (switch_design::save_own(designer.own, problem))
-					designer.dirty = false;
-				else
-					designer.status = problem;
-			}
-			switch_templates_refresh(entry.name + "  ");
-			show_track_tab(track_tab::turnout);
-			arm_switch();
-		}
-		item_tooltip("Saves the own templates and chooses this one in the switch tool: then click a straight and drag to the side the switch goes");
+		renderTemplatePlacing(entry, editable);
 	}
 	if (false == designer.status.empty())
 		ImGui::TextWrapped("%s", designer.status.c_str());
-	ImGui::EndChild();
-	ImGui::End();
 }

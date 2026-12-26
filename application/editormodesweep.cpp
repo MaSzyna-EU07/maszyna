@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <system_error>
 
 namespace
 {
@@ -225,7 +226,7 @@ void editor_mode::sweep_scan_models()
 					continue;
 				name = std::filesystem::relative(entry->path(), "models", status).generic_string();
 			}
-			catch (std::exception const &)
+			catch (std::system_error const &)
 			{
 				continue;
 			}
@@ -751,7 +752,7 @@ std::set<std::string, std::less<>> texture_variants(std::string_view const Word,
 		{
 			stem = ToLower(entry->path().stem().string());
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			continue;
 		}

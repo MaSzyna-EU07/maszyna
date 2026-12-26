@@ -196,7 +196,7 @@ void Heading(std::string const &kind, std::string const &name, std::string const
 	ImGui::SetTooltip("%s\n%s%s%s", kind.c_str(), name.c_str(), more.empty() ? "" : "\n", more.c_str());
 }
 
-void HeadingWithButtons(std::string const &kind, std::string const &name, std::string const &more, std::span<char const *const> const labels, std::function<void()> const &buttons) {
+void HeadingWithButtons(std::string const &kind, std::string const &name, std::string const &more, std::span<char const *const> const labels, function_ref<void()> const buttons) {
 	auto const &style{ImGui::GetStyle()};
 	auto width{0.f};
 	for (auto const *const label : labels)
@@ -282,7 +282,7 @@ void EndRows() {
 	ImGui::EndChild();
 }
 
-void DrawRows(std::size_t const count, std::optional<std::size_t> const scrollTo, std::function<void(std::size_t)> const &row) {
+void DrawRows(std::size_t const count, std::optional<std::size_t> const scrollTo, function_ref<void(std::size_t)> const row) {
 	ImGuiListClipper clipper;
 	// the height given, a whole number: measured on the first row it would be off by a part of a pixel, and thousands of rows by many
 	clipper.Begin(static_cast<int>(count), RowHeight() + ImGui::GetStyle().ItemSpacing.y);
