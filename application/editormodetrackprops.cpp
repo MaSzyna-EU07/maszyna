@@ -1140,7 +1140,7 @@ bool editor_mode::select_route_between(std::vector<TTrack *> const &Tracks)
 {
 	auto const middle = [](TTrack const &Track) { return bezier{Track.m_paths.front()}.point(0.5); };
 	TTrack *from{nullptr};
-	TTrack *to{nullptr};
+	TTrack const *to{nullptr};
 	double farthest{-1.0};
 	for (std::size_t i = 0; i < Tracks.size(); ++i)
 		for (std::size_t j = i + 1; j < Tracks.size(); ++j)
