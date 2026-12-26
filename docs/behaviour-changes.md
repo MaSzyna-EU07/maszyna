@@ -1067,6 +1067,12 @@ existing data.
   crossing are switched on together and stay together; before, those out of sight stood still and came back out of step.
   Lights blinking since the scenery was loaded, as the green of the automatic block signals, start each at another moment of
   the period instead of all at once. Notices: players, by the look only. Needs: nothing.
+- **Simplified models from afar** (`gfx.models.simplify`, new, off by default). With a value above 0 the models of `.e3d` and
+  `.t3d` get up to four simplified levels of their meshes as they load (meshoptimizer), and are drawn, in the shadows too,
+  with the coarsest one which lies at most that many pixels from the full mesh. For slow graphics cards: 1 is meant not to
+  be seen, 2 and more trades the look for the frame rate. The levels take memory and a little of the loading time. The
+  models of EU07M, the skinned ones and the trees of TreeGenX are drawn as before. Notices: nobody till it's turned on.
+  Needs: nothing.
 - **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
   flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
   `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead

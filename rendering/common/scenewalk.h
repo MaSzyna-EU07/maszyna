@@ -272,6 +272,8 @@ class scene_walk
 	void drawLightPoint(TSubModel *Submodel, glm::vec4 const &Lightcenter, bool const Pointlight);
 	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
 	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
+	// the simplified level of the mesh of a submodel for the distance it is drawn at, or its own mesh (gfx.models.simplify)
+	static gfx::geometry_handle Level_Geometry(TSubModel const &Submodel);
 	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
 	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/Float3d.h"
 #include "rendering/geometrybank.h"
+#include "rendering/meshlevels.h"
 #include "model/material.h"
 #include "model/skinning.h"
 #include "model/clip.h"
@@ -177,6 +178,7 @@ public:
 
     float3 v_TransVector { 0.0f, 0.0f, 0.0f };
     geometry_data m_geometry { /*this,*/ { 0, 0 }, 0, 0, 0, 0 };
+    std::vector<gfx::MeshLevel> m_levels; // the simplified levels of the mesh, from the finest (gfx.models.simplify)
     gfx::vertex_array Vertices;
 	gfx::userdata_array Userdata;
     gfx::index_array Indices;
@@ -315,6 +317,8 @@ public:
     void serialize_geometry( std::ostream &Output, bool const Packed, bool const Indexed, bool const UserData ) const;
     int index_size() const;
     void serialize_indices( std::ostream &Output, int const Size ) const;
+    // the simplified levels of the mesh put in the bank of the model (gfx.models.simplify). once the submodel has its parent and its geometry
+    void make_levels( gfx::geometrybank_handle const &Bank );
     // places contained geometry in provided ground node
 };
 

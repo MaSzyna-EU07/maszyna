@@ -789,6 +789,9 @@ struct global_settings {
     // models, 28 bytes a vertex instead of 48, with their vertices welded where they are the same in every bit (rendering/compactmesh.h).
     // read when a section makes its geometry
     bool gfx_geometry_compact = false;
+    // the models of .e3d and .t3d get simplified levels of their meshes as they load (meshoptimizer, rendering/meshlevels.h), and are drawn
+    // with the coarsest one which lies at most this many pixels from the full mesh. 0: none are made, the models are drawn as they are
+    float gfx_models_simplify = 0.f;
     // with gfx.geometry.compact and world.binary the welded shapes of the sections are kept in the cache of the shapes of the scenario
     // (<scenario>.shapes.eu07 beside the logic cache, scene/shapeblocks.h) and read from it at the next start
     bool gfx_geometry_compact_cache = false;

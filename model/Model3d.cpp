@@ -1425,6 +1425,24 @@ void TSubModel::serialize_indices(std::ostream &Output, int const Size) const
 	}
 };
 
+void TSubModel::make_levels(gfx::geometrybank_handle const &Bank)
+{
+	if ((Global.gfx_models_simplify <= 0.f) || (eType != GL_TRIANGLES) || (m_skin != nullptr) || (m_geometry.handle == null_handle) || (false == GfxRenderer->UserData(m_geometry.handle).empty()))
+		return;
+	// the errors are in metres, the mesh in the units its transforms scale
+	auto scale{1.f};
+	for (auto const *submodel{this}; submodel != nullptr; submodel = submodel->Parent)
+	{
+		if (submodel->fMatrix == nullptr)
+			continue;
+		glm::mat3 const axes{glm::make_mat4(submodel->fMatrix->readArray())};
+		scale *= std::max({glm::length(axes[0]), glm::length(axes[1]), glm::length(axes[2])});
+	}
+	gfx::userdata_array nouserdata;
+	for (auto &level : gfx::MakeMeshLevels(GfxRenderer->Vertices(m_geometry.handle), GfxRenderer->Indices(m_geometry.handle), scale))
+		m_levels.emplace_back(level.error, GfxRenderer->Insert(level.indices, level.vertices, nouserdata, Bank, GL_TRIANGLES));
+}
+
 void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoffset, gfx::geometrybank_handle const &Bank)
 {
 
@@ -1445,6 +1463,7 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 		// conveniently all relevant custom node types use GL_POINTS, or we'd have to determine the type on individual basis
 		auto type = eType < TP_ROTATOR ? eType : GL_POINTS;
 		m_geometry.handle = GfxRenderer->Insert(Indices, Vertices, Userdata, Bank, type);
+		make_levels(Bank);
 	}
 
 	if (m_geometry.handle != 0)
@@ -2728,6 +2747,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 // the submodels read from a file (E3D or EU07M) tied together, their materials looked up and their geometry handed to the renderer
 void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 {
+	std::vector<TSubModel *> plain; // those whose vertices went to the renderer as basic_vertex
 	for (size_t i = 0; (int)i < iSubModelsCount; ++i)
 	{
 		Root[i].BinInit(Root, iSubModelsCount, Matrices.data(), Matrices.size(), &Textures, &Names, dynamic);
@@ -2779,7 +2799,17 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 		{
 			gfx::calculate_tangents(Root[i].Vertices, Root[i].Indices, type);
 		}
+		if ((Global.gfx_models_simplify > 0.f) && (type == GL_TRIANGLES))
+		{
+			gfx::OrderTriangles(Root[i].Indices, Root[i].Vertices.size());
+		}
 		Root[i].m_geometry.handle = GfxRenderer->Insert(Root[i].Indices, Root[i].Vertices, Root[i].Userdata, m_geometrybank, type);
+		plain.emplace_back(&Root[i]);
+	}
+	// once all of them know their parents, whose transforms scale them
+	for (auto *submodel : plain)
+	{
+		submodel->make_levels(m_geometrybank);
 	}
 }
 
