@@ -704,14 +704,10 @@ TController::scanPowerlessSection() {
         return;
     }
     powerlessAhead = powerless_section::Before( powerlessUnderTrain(), 0.0, occupied->Vel );
-    if( powerlessAhead != powerless_section::Running::usual ) { return; }
-    // the table is sorted by distance, and the nearest section counts
+    // a stretch with the pantographs down can follow one without current only, and they need more time to come down
     for( auto const &point : sSpeedTable ) {
         if( false == point.flags.HasAll( SpeedPointFlag::track ) || point.trTrack == nullptr || point.fDist <= 0.0 ) { continue; }
-        if( auto const asked { powerless_section::AskedBy( point.trTrack->fOverhead ) }; asked != powerless_section::Running::usual ) {
-            powerlessAhead = powerless_section::Before( asked, point.fDist, occupied->Vel );
-            return;
-        }
+        powerlessAhead = std::max( powerlessAhead, powerless_section::Before( powerless_section::AskedBy( point.trTrack->fOverhead ), point.fDist, occupied->Vel ) );
     }
 }
 
