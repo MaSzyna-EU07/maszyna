@@ -687,7 +687,7 @@ existing data.
 - **The game saves itself every five minutes of play**, and when it's left, to `autosave_1.snapshot`, `autosave_2.snapshot` and
   `autosave_3.snapshot` in the folder of the saved games: the oldest of the three is written over, whatever scenery it's from. The
   games the player saves are never touched. It doesn't when the player has no vehicle or its train is off the rails, in the editor, with
-  `--test`, on a computer joined to a network game, and on the way out of a game played for less than a minute. Notices: players;
+  `--test` or `--snapshot-at`, on a computer joined to a network game, and on the way out of a game played for less than a minute. Notices: players;
   the list of the saved games. Needs: nothing; `autosave <minutes>` in eu07.ini sets another time, `autosave 0` turns it off.
 - **The window of the pause saves the game and opens the list of the saved games** ("Save the game", "Load a game"). A scenery loads
   once in a run, so for another game the simulator closes and starts again with the list, after a question which can save the game

@@ -2589,6 +2589,15 @@ void save_in_background(std::string const &File)
 	writer().start(File, std::move(document));
 }
 
+// to the next of the files of the games saved by themselves; other games run from this folder may be writing all of them
+void save_itself()
+{
+	if (auto const file{autosave_file(ready_folder())}; false == file.empty())
+		save_in_background(file);
+	else
+		WriteLog("snapshot: the game isn't saved by itself now, other games write to all of its files");
+}
+
 autosave_clock &played()
 {
 	static autosave_clock instance;
@@ -2599,7 +2608,7 @@ autosave_clock &played()
 // pushed out by ones of a game which is over
 bool worth_saving()
 {
-	if (Global.test.enabled || Global.editor_session || false == is_ready || Train == nullptr || Train->Dynamic() == nullptr || saved_game_refused())
+	if (false == is_ready || Train == nullptr || Train->Dynamic() == nullptr || saved_game_refused())
 		return false;
 	return Train->Dynamic()->find_vehicle(CouplingSet{Coupling::coupler}, [](TDynamicObject const *Vehicle) {
 		return Vehicle->physics->DamageFlag.HasAll(VehicleDamage::derailed);
@@ -2610,8 +2619,12 @@ bool worth_saving()
 
 void save_now()
 {
-	// one at a time, and the name of the next one goes by the files which are there
-	finish_saving();
+	// one at a time: with another one being written this one waits for the end of it, not the game
+	if (writer().busy())
+	{
+		ask_to_save();
+		return;
+	}
 	auto const &time{Time.data()};
 	auto scenery{Global.SceneryFile};
 	if (auto const extension{scenery.rfind('.')}; extension != std::string::npos)
@@ -2625,20 +2638,25 @@ void save_now()
 
 void autosave(double const Seconds, bool const Joined)
 {
-	if (false == played().pass(Seconds, Global.autosave_minutes, false == Joined && worth_saving()))
+	if (false == saves_itself(Global, requested().requests))
 		return;
-	// with one still being written this one is left out: the next one comes at its time
-	if (false == writer().busy())
-		save_in_background(autosave_file(ready_folder()));
+	auto const due{played().pass(Seconds, Global.autosave_minutes, false == Joined && worth_saving())};
+	// one left out isn't made up for: the next one comes at its time
+	if (next_save(writer().busy(), asked_to_save(), due) == save_kind::by_itself)
+		save_itself();
 }
 
 void autosave_at_exit(bool const Driving)
 {
-	if (Global.autosave_minutes > 0 && Driving && false == leaving_unsaved() && played().played() >= shortest_game && worth_saving())
+	finish_saving();
+	// one the player asked for while another was being written
+	if (Driving && std::exchange(asked_to_save(), false))
 	{
+		save_now();
 		finish_saving();
-		save_in_background(autosave_file(ready_folder()));
 	}
+	if (Driving && saves_itself(Global, requested().requests) && false == leaving_unsaved() && played().played() >= shortest_game && worth_saving())
+		save_itself();
 	finish_saving();
 }
 
@@ -2660,10 +2678,13 @@ saving_state const &saving()
 
 void poll_saving()
 {
-	if (std::exchange(asked_to_save(), false))
-		save_now();
 	if (auto const written{writer().take()}; written.has_value())
 		tell(*written);
+	if (next_save(writer().busy(), asked_to_save(), false) == save_kind::by_player)
+	{
+		asked_to_save() = false;
+		save_now();
+	}
 }
 
 void finish_saving()

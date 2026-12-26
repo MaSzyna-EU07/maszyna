@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotwriter.h"
 
 #include <chrono>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -40,7 +41,33 @@ written_file write_whole(std::string const &File, document const &Document)
 	return result;
 }
 
+std::filesystem::path beside(std::string const &File)
+{
+	return {File + ".tmp"};
+}
+
 } // namespace
+
+claim claim_file(std::string const &File)
+{
+	auto const path{beside(File)};
+	std::error_code error;
+	if (auto const written{std::filesystem::last_write_time(path, error)}; false == static_cast<bool>(error) && written < std::filesystem::file_time_type::clock::now() - leftover_age)
+		std::filesystem::remove(path, error);
+	// x: only if it isn't there, told by the system in one step
+	if (auto *const file{std::fopen(path.string().c_str(), "wbx")}; file != nullptr)
+	{
+		std::fclose(file);
+		return claim::made;
+	}
+	return std::filesystem::exists(path, error) ? claim::taken : claim::failed;
+}
+
+void give_up_claim(std::string const &File)
+{
+	std::error_code error;
+	std::filesystem::remove(beside(File), error);
+}
 
 background_writer::~background_writer()
 {
@@ -86,7 +113,7 @@ int remove_leftovers(std::string const &Folder)
 {
 	std::error_code error;
 	std::vector<std::filesystem::path> leftovers;
-	auto const old{std::filesystem::file_time_type::clock::now() - std::chrono::hours{1}};
+	auto const old{std::filesystem::file_time_type::clock::now() - leftover_age};
 	std::filesystem::directory_iterator entry{Folder, std::filesystem::directory_options::skip_permission_denied, error};
 	for (; entry != std::filesystem::directory_iterator{}; entry.increment(error))
 	{
