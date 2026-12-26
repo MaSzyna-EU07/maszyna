@@ -303,9 +303,12 @@ void TTrain::OnCommand_pantographtoggleselected(TTrain *Train, command_data cons
 
 	if (Command.action == GLFW_PRESS)
 	{
-		// recalculate pantograph state (hujhujhuj)
-		Train->change_pantograph_selection(1);
-		Train->change_pantograph_selection(-1);
+		// the valves of the pantographs as the selector stands: it may not have been moved since the cab was entered. a cab without
+		// one leaves them to the switches and the cocks of the pantographs, and one with pantvalves_sw: sets them by that
+		if (Train->m_controlmapper.contains("pantselect_sw:") && false == Train->m_controlmapper.contains("pantvalves_sw:"))
+		{
+			Train->update_pantograph_valves();
+		}
 
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const state{Train->pantographUnit->pantographAir.valve.is_enabled || Train->pantographUnit->pantographAir.valve.is_active}; // fallback for impulse switches
