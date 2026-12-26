@@ -300,7 +300,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	// jeśli znaleziony wpis kabiny
 	Cabine[cabindex].Load(parser);
 	// NOTE: the position and angle definitions depend on strict entry order
-	// GE#646: refactor into more flexible arrangement
+	// TODO: refactor into more flexible arrangement
 	parser.getTokens();
 	parser >> token;
 	loadDriverPlace(parser, token, cabindex);
