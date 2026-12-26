@@ -143,6 +143,12 @@ existing data.
   stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
   at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,
   or a signal ahead lets it go. Notices: scripts; an event of a scenery never sends `ShuntVelocity`. Needs: nothing.
+- **A shunting driver whom the signal ahead lets go doesn't turn round for one behind them** (#1336). With a farther
+  signal at stop, the AI took its way ahead for closed and turned to a signal behind it which let it go; there it found
+  the same the other way, and turned there and back every 4 s for good, e.g. told to couple to vehicles past a shunting
+  signal. It now goes on up to that farther signal. Where vehicles just past the signal ahead leave it no way to go, it
+  turns round as before, and no longer turns back at once for the vehicles now behind it. Notices: engines shunting
+  between two signals which both let them go. Needs: nothing.
 - **The W4 of a stop doesn't hold an engine told to shunt there** (#1337). A driver told `Shunt` by a command while
   standing at the W4 of the next stop of their timetable was made one of a train again at once, and waited for the
   departure; so was an engine which had left its coaches elsewhere at the station and came by the W4 on its way round
@@ -705,6 +711,12 @@ existing data.
   log says why. **A track moved under a train now refuses the snapshot** also when nothing else has changed; before, the train
   was put on the moved track. Snapshots taken before, and those taken with `world.regions yes`, are still refused after any
   such change. Notices: players who load saved games, authors of sceneries. Needs: nothing.
+- **A damaged saved game is read more carefully.** A number of a snapshot which isn't finite isn't taken, nor is a list with one in
+  it: what it stands for stays as the scenery has it, and the log names the value. A vehicle whose saved place isn't made of
+  numbers stays where the scenery put it, the state of a driver and what a vehicle does (its speed, its forces, the position of
+  the driver's brake valve) are taken within the ranges the game reaches, a driver said to couple with no vehicle given looks for it again, a region of the logic with numbers its things can't have is left out, a timetable is
+  looked for in the folder of the game only, for the sceneries too, and a file above 128 MB isn't read. Files the game wrote
+  load as before. Notices: players who load saved games. Needs: nothing.
 - **A snapshot of the simulation keeps where the things without a name stand** which it names by their places in the
   scenery ("#12"): tracks, models, wires, power sources and launchers. A model added to a scenery or taken out of it
   doesn't refuse a snapshot, but moved those places, and the lights, the moved parts or the hiding of one model could go
