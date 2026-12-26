@@ -56,11 +56,11 @@ void drawOccupancyCombo(dynamic_desc &Dynamic)
 	    STRN("nobody")
 	};
 
-	if (ImGui::BeginCombo(STR_C("Occupancy"), Translations.lookup_c(Dynamic.drivertype.c_str())))
+	if (ImGui::BeginCombo(STR_C("Occupancy"), Translations().lookup_c(Dynamic.drivertype.c_str())))
 	{
 		for (auto const &str : occupancy_names) {
 			bool is_selected = str == Dynamic.drivertype;
-			if (ImGui::Selectable(Translations.lookup_c(str.c_str()), is_selected))
+			if (ImGui::Selectable(Translations().lookup_c(str.c_str()), is_selected))
 				Dynamic.drivertype = str;
 			if (is_selected)
 				ImGui::SetItemDefaultFocus();
@@ -324,7 +324,7 @@ void ui::scenerylist_panel::draw_summary_tooltip(const dynamic_desc &dyn_desc) c
 
     for (int i = 1; i <= 0x100; i <<= 1) {
 		if (dyn_desc.coupling & i)
-            ImGui::Text("+ %s", Translations.coupling_name(i).c_str());
+            ImGui::Text("+ %s", Translations().coupling_name(i).c_str());
 	}
 }
 
@@ -499,7 +499,7 @@ void ui::dynamic_edit_popup::render_content()
 	for (int i = 1; i <= 0x100; i <<= 1) {
 		bool selected = dynamic.coupling & i;
 
-		if (ImGui::Checkbox(Translations.coupling_name(i).c_str(), &selected))
+		if (ImGui::Checkbox(Translations().coupling_name(i).c_str(), &selected))
 			dynamic.coupling ^= i;
 	}
 }

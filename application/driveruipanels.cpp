@@ -138,7 +138,7 @@ void render_hints( std::list<std::tuple<driver_hint, TController::hintpredicate,
                 colors::uitextgreen :
                 Global.UITextColor ) };
         ImGui::PushStyleColor( ImGuiCol_Text, { hintcolor.r, hintcolor.g, hintcolor.b, hintcolor.a } );
-        ImGui::TextWrapped( Translations.lookup_c(driver_hints_texts[(size_t)std::get<driver_hint>( hint )], true), std::get<float>( hint ) );
+        ImGui::TextWrapped( Translations().lookup_c(driver_hints_texts[(size_t)std::get<driver_hint>( hint )], true), std::get<float>( hint ) );
         ImGui::PopStyleColor();
     }
 }

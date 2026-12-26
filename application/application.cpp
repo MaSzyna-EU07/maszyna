@@ -499,8 +499,8 @@ void eu07_application::DiscordRPCService()
 		{
 			// in launcher mode
 
-			discord_rpc.state = Translations.lookup_c("In main menu");
-			discord_rpc.details = Translations.lookup_c("Browsing scenarios...");
+			discord_rpc.state = Translations().lookup_c("In main menu");
+			discord_rpc.details = Translations().lookup_c("Browsing scenarios...");
 			discord_rpc.largeImageKey = "";
 			discord_rpc.largeImageText = "MaSzyna";
 			// RPC upload
@@ -521,9 +521,9 @@ void eu07_application::DiscordRPCService()
 			}
 
 			// realworld timestamp from datetime
-			static std::string state = Translations.lookup_s("Scenery: ") + rpcScnName;
+			static std::string state = Translations().lookup_s("Scenery: ") + rpcScnName;
 			discord_rpc.state = state.c_str();
-			discord_rpc.details = Translations.lookup_c("Loading scenery...");
+			discord_rpc.details = Translations().lookup_c("Loading scenery...");
 			discord_rpc.largeImageKey = "logo";
 			discord_rpc.largeImageText = "MaSzyna";
 
@@ -552,7 +552,7 @@ void eu07_application::DiscordRPCService()
 				for (auto &c : PlayerVehicle)
 					c = static_cast<char>(toupper(c));
 
-				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
+				PlayerVehicle = Translations().lookup_s("Driving: ") + PlayerVehicle;
 				discord_rpc.details = PlayerVehicle.c_str();
 
 				auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
@@ -560,14 +560,14 @@ void eu07_application::DiscordRPCService()
 				{
 					// ikonka ze jedziemy i nie spimy
 					discord_rpc.smallImageKey = "driving";
-					std::string smallText = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
+					std::string smallText = std::format("{}{} km/h", Translations().lookup_s("Speed: "), playerTrainVelocity);
 					discord_rpc.smallImageText = smallText.c_str();
 				}
 				else
 				{
 					// krecimy postoj
 					discord_rpc.smallImageKey = "halt";
-					discord_rpc.smallImageText = Translations.lookup_c("Stopped");
+					discord_rpc.smallImageText = Translations().lookup_c("Stopped");
 				}
 			}
 
@@ -1929,7 +1929,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 int eu07_application::init_locale()
 {
 
-	Translations.init();
+	Translations().init();
 
 	return 0;
 }

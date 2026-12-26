@@ -365,11 +365,11 @@ bool driver_mode::update()
 						// ready or not, here we go
 						if (inputhints.empty())
 						{
-							set_tooltip(Translations.label_cab_control(controlname));
+							set_tooltip(Translations().label_cab_control(controlname));
 						}
 						else
 						{
-							set_tooltip(Translations.label_cab_control(controlname) + " [" + inputhints + "]");
+							set_tooltip(Translations().label_cab_control(controlname) + " [" + inputhints + "]");
 						}
 					}
 				}
