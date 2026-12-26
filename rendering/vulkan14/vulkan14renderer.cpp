@@ -840,7 +840,7 @@ bool vulkan14_renderer::context::create_core(std::uint32_t const Frames, std::st
 	resources.pending = &pending;
 	resources.background = (Global.gfx_vulkan_asyncresources ? &background : nullptr);
 	resources.raytracing = device.raytracing_enabled();
-	textures = std::make_unique<texture_bank>([this]() -> texture_source * { return new vk14::vulkan14_texture(resources); });
+	textures = std::make_unique<texture_bank>([this]() { return std::make_unique<vk14::vulkan14_texture>(resources); });
 	return imgui.create(resources, shaders, pipelines, ring, Reason);
 }
 

@@ -662,7 +662,7 @@ std::unordered_map<GLint, std::unordered_map<GLint, GLint>> opengl_texture::mapp
                                           { GL_RED,        GL_R8 } } },
 };
 
-texture_bank::texture_bank( std::function<texture_source *()> Make ) :
+texture_bank::texture_bank( texture_maker Make ) :
     m_make( std::move( Make ) ) {
 
     // since index 0 is used to indicate no texture, we put a blank entry in the first texture slot
@@ -675,7 +675,7 @@ texture_bank::~texture_bank() {
 }
 
 texture_manager::texture_manager() :
-    texture_bank( []() -> texture_source * { return new opengl_texture(); } ) {}
+    texture_bank( []() { return std::make_unique<opengl_texture>(); } ) {}
 
 bool
 texture_source::load_file() {
@@ -1962,7 +1962,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     texture->traits = traits;
     texture->components_hint = Formathint;
     auto const textureindex = (texture_handle)m_textures.size();
-    m_textures.emplace_back( texture, std::chrono::steady_clock::time_point() );
+    m_textures.emplace_back( std::move( texture ), std::chrono::steady_clock::time_point() );
     m_texturemappings.add( locator.first, traits, textureindex );
 
     WriteLog( "Created texture object for \"" + locator.first + "\"", logtype::texture );
@@ -2004,7 +2004,6 @@ texture_bank::delete_textures() {
     for( auto const &[ texture, timestamp ] : m_textures ) {
         // usunięcie wszyskich tekstur (bez usuwania struktury)
         texture->destroy();
-        delete texture;
     }
     m_textures.clear();
 }
