@@ -416,6 +416,9 @@ TController::check_route_behind( double const Range ) {
     using enum DriverOrder;
 
     if( VelNext != 0.0 ) { return; } // not if we can move ahead
+    // nor if the signal ahead lets us go up to a farther one at stop: having turned we'd find the same the other way,
+    // the signal left behind letting us go, and would turn there and back for good
+    if( drivingFlags.signalFound && VelSignalNext != 0.0 ) { return; }
     if( drivingFlags.connect ) { return; } // not if we're in middle of coupling operation
 
     if( OrderCurrentGet().Without( shunt | looseShunt | connect ).Empty() ) {
