@@ -71,6 +71,65 @@ TEST_CASE("Dragon: the electrodynamic brake of the E6MST, with all its inverters
 	CHECK(braking(rig, 60.0) == doctest::Approx(102.0).epsilon(0.01));
 }
 
+TEST_CASE("Dragon: the limit brings the whole braking of the E6MST down to that of the air") {
+	// D2 p. 190: 102 kN instead of 150 kN. the train brake, blended: the motors, the cylinders and the sum of the two
+	held_locomotive rig{definition::source(e6mst)};
+	auto &cab{rig.cab()};
+	rig.press(2);
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+	for (auto const speed : {40.0, 60.0, 90.0}) {
+		CAPTURE(speed);
+		rig.hold(speed, 40.0);
+		CHECK(-rig.force() == doctest::Approx(102.0).epsilon(0.01));
+		CHECK(cab.brakes.cylinderPressure < 0.1);
+	}
+	// half of the inverters: their 75 kN, and the air makes it up to about as much
+	rig.keep_inverters(3);
+	rig.hold(60.0, 40.0);
+	CHECK(-rig.force() == doctest::Approx(75.0).epsilon(0.01));
+	// 102 kN at 2.9 bar
+	auto const air{102.0 * cab.brakes.cylinderPressure / 2.9};
+	MESSAGE("half of the inverters with the limit: ", -rig.force(), " kN of the motors, ", cab.brakes.cylinderPressure, " bar");
+	CHECK(-rig.force() + air == doctest::Approx(102.0).epsilon(0.1));
+	// switched off, the whole 150 kN again
+	rig.keep_inverters(6);
+	rig.press(2);
+	rig.hold(60.0, 40.0);
+	CHECK(-rig.force() == doctest::Approx(150.0).epsilon(0.01));
+	CHECK(cab.brakes.cylinderPressure < 0.1);
+}
+
+TEST_CASE("Dragon: the spring brake holds both on 45 per mille") {
+	// D1 p. 47; for the E6MST assumed the same
+	for (auto const *text : {e6act, e6mst}) {
+		held_locomotive rig{definition::source(text)};
+		auto &cab{rig.cab()};
+		REQUIRE(cab.SpringBrakeActivate(true));
+		rig.hold(0.0, 60.0);
+		REQUIRE(cab.brakes.cylinderPressure < 0.1);
+		rig.roll(0.045, 60.0);
+		CHECK(cab.Vel < 0.01);
+		// and the force isn't far over: it slides a third steeper
+		rig.roll(0.06, 60.0);
+		CHECK(cab.Vel > 1.0);
+	}
+}
+
+TEST_CASE("Dragon: a short release doesn't weaken the next braking of the E6MST") {
+	held_locomotive rig{definition::source(e6mst)};
+	auto &cab{rig.cab()};
+	rig.keep_inverters(0);
+	rig.hold(40.0, 120.0);
+	for (int again = 0; again < 3; ++again) {
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+		rig.hold(40.0, 40.0);
+		CHECK(cab.brakePipe.Pressure() == doctest::Approx(3.4).epsilon(0.005));
+		CHECK(cab.brakes.cylinderPressure == doctest::Approx(2.9).epsilon(0.02));
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_RP));
+		rig.hold(40.0, 3.0);
+	}
+}
+
 TEST_CASE("Dragon: the electrodynamic brake of the E6ACT") {
 	held_locomotive rig{definition::source(e6act)};
 	// D1 p. 9, 31: 150 kN and 5000 kW

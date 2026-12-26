@@ -41,6 +41,17 @@ public:
 			}
 		}
 	}
+	// left to itself on a slope for Seconds
+	void roll(double const Gradient, double const Seconds) {
+		constexpr double dt{0.01};
+		auto const steps{std::lround(Seconds / dt)};
+		for (auto step = 0L; step < steps; ++step) {
+			if (step % 100 == 0) {
+				attend();
+			}
+			loco.step({0.15, Gradient, catenary_3kv}, dt);
+		}
+	}
 	// the lever of the electrodynamic brake
 	void lever(double const Setting) {
 		while (cab().DecMainCtrl(1)) {

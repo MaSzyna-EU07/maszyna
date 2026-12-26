@@ -18,10 +18,11 @@ BuffCoupl. CType=Screw kB=9200 DmaxB=0.105 FmaxB=1000 kC=5300 DmaxC=0.15 FmaxC=1
 // 2.9 bar and 102 kN a: as the E6MST's, BCM to give them; Vv with BVV 1200 l, MinCP, MaxCP t D1 p. 9; CompressorSpeed w: one
 // compressor of 2000 l/min; the numbers of the buttons a
 Brake: BrakeValve=EStED NBpA=4 BM=Disk2 MaxBP=2.9 MaxLBP=2.9 BCN=12 BCR=0.100 BCD=0.03 BCS=0.942 BSA=0 BCM=4.057 BRE=0.95 HiPP=5.0 LoPP=3.5 Vv=1.000 BVV=200 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.031 CompressorPower=Converter UBB1=8 UBB2=1
-// w to hold on 45 per mille, D1 p. 47; the pressures a
+// MBF w: 57 kN, to hold on 45 per mille, D1 p. 47, with 2 % over; the game counts Mred into the weight, 126.6 t; the pressures a
 SpringBrake: Volume=10 MBF=3.91 MaxSP=5.5 ResetP=4.8 MinFP=4.5 PressOff=4.5 PressOn=4.0 ValveOnArea=0.0002 ValveOffArea=0.0005 MTC=4
 
-// the positions t D1 p. 46, HGDP1 5.2 bar, OMP 0.4 bar t p. 28; PantAutoValve as the
+// the positions t D1 p. 46, HGDP1 5.2 bar; OMP a: 0.4 bar by p. 28,
+// though p. 47 gives 0.2 bar; LoPP of Brake: 3.5 bar t p. 46, but MHZ_K5P goes to 3.4; PantAutoValve as the
 // E6MST's; OPD, BDelay, the numbers of positions a
 Cntrl. BrakeSystem=Pneumatic BCPN=3 BDelay1=17 BDelay2=4 BDelay3=50 BDelay4=22 BrakeDelays=GP BrakeOpModes=PN ASB=Automatic BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes SplitEDPneumaticBrake=Yes DBPN=10 HAO=No HMO=No HGDP1=0.2 OMP=0.4 OPD=0.002 MCPN=10 SCPN=24 AutoRelay=No EIMCtrlType=0 ConverterStart=Automatic PantCompressorStart=Mixed PantAutoValve=Yes MaxTachoSpeed=140
 -1 0.5 -1 12 Pneumatic
@@ -41,7 +42,7 @@ Power: EnginePower=CurrentCollector CollectorsNo=2 PhysicalLayout=3 PantType=WBL
 
 // Trans t; F0, a1, Pmax c D1 p. 10; Fh, Ph t D1 p. 9, 31, at any speed (a: the curve isn't given); Vh0, Vh1 a: as the E6MST's; the
 // motor w from its rating, D2 p. 28; EDEmergencyOff: the electrodynamic brake off in an emergency braking t D1 p. 46, at 3.0 bar a;
-// EDInverterLoss a: as the E6MST's, each axle has its own inverter (t D1 p. 8)
+// EDInverterLoss a: as the E6MST's, each axle has its own inverter (t D1 p. 9)
 Engine: EngineType=ElectricInductionMotor Trans=100:481 Volt=3000 p=2 cfu=49.09 fcfu=49.09 cim=14.22 dfic=843 dfmax=1.1 icif=0.665 Uzmax=2150 Uzh=2150 DU=20 I0=20 F0=373.8 a1=1.523 Pmax=4892 Imax=1812 Fh=150 Ph=5000 Vh0=5 Vh1=7 abed=1 InvNo=6 EDInverterLoss=Proportional EDEmergencyOff=3.0
 
 // a

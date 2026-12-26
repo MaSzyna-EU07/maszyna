@@ -18,7 +18,7 @@ BuffCoupl. CType=Screw kB=9200 DmaxB=0.105 FmaxB=1000 kC=5300 DmaxC=0.15 FmaxC=1
 // 2.9 bar and 102 kN t D2 p. 190, 214, BCM to give them; Vv, BVV p. 116; MinCP, MaxCP, MinCP2 t p. 113; CompressorSpeed w: one
 // compressor of 2000 l/min. UBB3: the limit of the electrodynamic brake (p. 190); the numbers of the buttons a
 Brake: BrakeValve=EStED NBpA=4 BM=Disk2 MaxBP=2.9 MaxLBP=2.9 BCN=12 BCR=0.100 BCD=0.03 BCS=0.942 BSA=0 BCM=4.057 BRE=0.95 HiPP=5.0 LoPP=3.4 Vv=1.000 BVV=200 MinCP=8.3 MaxCP=10.2 CompressorSpeed=0.0305 CompressorPower=Converter UBB1=8 UBB2=1 UBB3=64 MinCP2=7.5
-// a: as the E6ACT's 45 per mille
+// MBF w: 58 kN, to hold on 45 per mille with 2 % over, a: as the E6ACT's; the game counts Mred into the weight; the pressures a
 SpringBrake: Volume=10 MBF=3.97 MaxSP=5.5 ResetP=4.8 MinFP=4.5 PressOff=4.5 PressOn=4.0 ValveOnArea=0.0002 ValveOffArea=0.0005 MTC=4
 
 // the positions t D2 p. 211-212, HGDP1 5.4 bar p. 211; OMP 0.4 bar by hand, OMPAuto 0.2 bar after a braking, BPFillRate w: 3.5 to
@@ -56,7 +56,7 @@ PmaxList:
 120 4615
 END-PML
 
-// c D2 p. 34: km/h, kN at the wheels; under 64 km/h the 150 kN of the text (Fh) come first
+// c D2 p. 34: km/h, kN at the wheels; under 66 km/h the 150 kN of the text (Fh) come first
 EDFList:
 0 154.6
 60 154.6
