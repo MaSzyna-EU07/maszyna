@@ -81,13 +81,11 @@ bool ui::scenerylist_panel::on_key(int key, int /*action*/)
 	if (!is_open)
 		return false;
 
-	auto it = keyboard_input::keytonamemap.find(key);
-	if (it == keyboard_input::keytonamemap.end())
+	// any other key is left to the interface: F9 shows the log, F10 asks to quit
+	if (key != GLFW_KEY_DELETE || false == Global.ctrlState || selected_trainset == nullptr)
 		return false;
 
-	if (Global.ctrlState && it->second == "delete" && selected_trainset != nullptr)
-		purge_selected_trainset();
-
+	purge_selected_trainset();
 	return true;
 }
 
@@ -449,6 +447,8 @@ void ui::scenerylist_panel::drop_moved_vehicle(trainset_desc &trainset, int cons
 
 void ui::scenerylist_panel::purge_selected_trainset()
 {
+	// a popup open edits one of the vehicles, by a reference to it
+	popups.clear();
 	selected_trainset->vehicles.clear();
 }
 
