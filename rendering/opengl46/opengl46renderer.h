@@ -172,6 +172,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
         Texture( texture_handle const Texture ) const override;
     void
         Unload_Texture( texture_handle const Texture ) override;
+    void
+        Release_Texture( texture_handle const Texture ) override;
     // utility methods
     void
         Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> const & Callback ) override;

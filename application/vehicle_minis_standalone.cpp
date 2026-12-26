@@ -190,7 +190,7 @@ void release_skin(TDynamicObject const &Vehicle)
 		if (auto const *data{GfxRenderer->Material(material)}; data != nullptr)
 		{
 			for (auto const texture : data->GetAllTextures())
-				GfxRenderer->Unload_Texture(texture);
+				GfxRenderer->Release_Texture(texture);
 		}
 	}
 }

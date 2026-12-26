@@ -3838,6 +3838,11 @@ void opengl46_renderer::Unload_Texture(texture_handle const Texture)
 	m_textures.unload(Texture);
 }
 
+void opengl46_renderer::Release_Texture(texture_handle const Texture)
+{
+	m_textures.unload(Texture, true);
+}
+
 void opengl46_renderer::Update_AnimModel(TAnimModel *model) const
 {
 	model->RaAnimate(m_framestamp);
