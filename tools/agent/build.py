@@ -75,8 +75,12 @@ class Summary:
         elif WARNING.search(line):
             self.warnings[line] = self.warnings.get(line, 0) + 1
 
+    def tests_failed(self):
+        # as tests/unit/run_tests.cmake says it; "didn't finish" when a test crashed
+        return any("FAILED" in t or "didn't run" in t or "didn't finish" in t for t in self.tests)
+
     def report(self, limit, failed=False, log_lines=()):
-        tests_failed = any("FAILED" in t or "didn't run" in t for t in self.tests)
+        tests_failed = self.tests_failed()
         if failed and not self.errors and not tests_failed:
             print("FAILED, and no error line recognised; the end of the log:")
             for line in list(log_lines)[-30:]:
@@ -117,7 +121,7 @@ def sum_up_log(args):
     for line in lines:
         summary.take(line)
     summary.report(args.limit)
-    return 1 if summary.errors else 0
+    return 1 if summary.errors or summary.tests_failed() else 0
 
 
 def configured_build(given):
