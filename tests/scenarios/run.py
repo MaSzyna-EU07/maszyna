@@ -39,6 +39,7 @@ import struct
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1572,6 +1573,22 @@ def check_snapshot_round_trip(first: Path, resaved: Path, allow: int = 0):
     return True, "saved again right after loading it's the same" + (f", but for: {shown}" if different else "")
 
 
+def check_snapshot_places(first: Path, resaved: Path):
+    """A snapshot saved right after it was loaded over a changed scenery names the same tracks: their numbers are other
+    ones now, but they stand where those of the loaded one do."""
+    def standing(file: Path) -> list[str]:
+        entries = re.findall(r"\btrackplace \S+\s(.*?)\bendtrackplace\b", read_text(file), re.S)
+        return sorted(" ".join(entry.split()) for entry in entries)
+    before, after = standing(first), standing(resaved)
+    if not before:
+        return False, "the snapshot loaded has no place of any track"
+    if before != after:
+        # with the repeated ones counted: one of two alike may be the one missing
+        lost = sorted((Counter(before) - Counter(after)).elements())
+        return False, f"{len(before)} tracks named before, {len(after)} after; not named any more: {'; '.join(lost[:3])}"
+    return True, f"saved again right after loading it names the same {len(before)} tracks"
+
+
 def check_snapshot_continues(reference: Path, continued: Path, tolerances: dict):
     """The simulation loaded from the snapshot is, at the later time, where the one which ran on is."""
     result = snapshots.compare(snapshots.load(reference), snapshots.load(continued))
@@ -1594,6 +1611,19 @@ def check_snapshot_continues(reference: Path, continued: Path, tolerances: dict)
     if problems:
         return False, summary + " -- " + "; ".join(problems)
     return True, summary
+
+
+def change_scenery(case_name: str, file: Path, changes: list[dict], vehicle: str) -> None:
+    """The scenery of the case as somebody changed it after the snapshot was taken: each text of `changes` once there."""
+    if not changes:
+        return
+    text = file.read_bytes().decode("latin-1").replace("\r\n", "\n")
+    for change in changes:
+        old, new = (change[key].replace("{{vehicle}}", vehicle) for key in ("replace", "with"))
+        if text.count(old) != 1:
+            sys.exit(f"{case_name}: changes: the scenery has {old!r} {text.count(old)} times, not once")
+        text = text.replace(old, new)
+    file.write_bytes(text.encode("latin-1"))
 
 
 def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Path, say, seed: str | None) -> bool:
@@ -1619,8 +1649,13 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
           "--snapshot-at", f"{until:g}", str(files["continued"]))),
     )
     expect = case.get("expect", "timeout")
+    refused = "refused" in spec
     ok = True
     for index, (label, duration, extra) in enumerate(runs, 1):
+        if index == 2:
+            change_scenery(name, game_dir / "scenery" / scenery, spec.get("changes", []), vehicle)
+            if refused:
+                expect = "error"
         result = run_simulator(exe, game_dir, scenery, ini, physicslog, duration, float(case.get("timeout", 600)),
                                False, say, expect_rows=False, extra_args=extra)
         for kind, path in result.logs.items():
@@ -1631,13 +1666,18 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
         passed = got == expect and not result.failure
         say(f"  {'PASS' if passed else 'FAIL'}  run {label}: {result.wall_seconds:.0f}s wall, exit code "
             f"{describe_exit(result.exit_code)}, expected {expect}. {result.verdict or result.failure}")
-        if got in (None, "error") or result.failure:
+        if got in (None, "error") or result.failure or "changes" in spec:
             scenery_cache(game_dir, name).unlink(missing_ok=True)
         if not passed:
             return False
     if any(line.split()[:2] == ["file.binary.terrain", "no"] for line in case.get("ini", [])):
         scenery_cache(game_dir, name).unlink(missing_ok=True)
 
+    if refused:
+        # nothing was loaded, so there's nothing to compare
+        passed, detail = LOG_CHECKS["log_contains"](read_text(out / "log_2.txt"), pattern=spec["refused"])
+        say(f"  {'PASS' if passed else 'FAIL'}  snapshot_refused: {detail}")
+        return passed
     missing = [key for key, path in files.items() if not path.exists()]
     if missing:
         say(f"  FAIL  snapshot(s) not written: {', '.join(missing)}")
@@ -1648,6 +1688,9 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
         ("snapshot_continues", lambda: check_snapshot_continues(files["reference"], files["continued"],
                                                                 spec.get("tolerances", {}))),
     )
+    if "changes" in spec:
+        # the things named by their places in the scenery have other places now
+        checks = (("snapshot_places", lambda: check_snapshot_places(files["first"], files["resaved"])), *checks[1:])
     for kind, check in checks:
         try:
             passed, detail = check()

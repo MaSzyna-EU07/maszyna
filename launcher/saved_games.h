@@ -46,5 +46,8 @@ class savedgames_panel : public ui_panel
 // the window of a saved game which wasn't loaded, as its scenery isn't what it was (simulation::snapshot::saved_game_refused()), drawn
 // over the simulation standing at the start of the scenario
 void draw_refused_saved_game();
+// the window of a saved game which was loaded though its scenery has changed (simulation::snapshot::saved_game_scenery_changed()), drawn
+// over the paused simulation until the player goes on
+void draw_changed_saved_game();
 
 } // namespace ui
