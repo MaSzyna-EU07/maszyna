@@ -137,10 +137,9 @@ void ui::vehicles_bank::parse_texture_info(const std::string &target, const std:
 	if (!mini.empty())
 		group_icons.try_emplace(mini, "textures/mini/" + ToLower(mini) + ".bmp");
 
-	if (!miniplus.empty())
-		set.mini = deferred_image("textures/mini/" + ToLower(miniplus) + ".bmp");
-	else if (!mini.empty())
-		set.mini = deferred_image("textures/mini/" + ToLower(mini) + ".bmp");
+	set.mini_name = ToLower(miniplus.empty() ? mini : miniplus);
+	if (!set.mini_name.empty())
+		set.mini = deferred_image("textures/mini/" + set.mini_name + ".bmp");
 
 	set.skin = ToLower(target);
 	erase_extension(set.skin);

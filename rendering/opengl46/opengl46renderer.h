@@ -214,6 +214,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	  void MakeScreenshot() override;
 	  std::pair<std::size_t, std::size_t> Prewarm_Shaders( double const Milliseconds ) override;
     bool Render_Preview( TAnimModel *Instance, int const Size, int const Margin, bool const Shadows, std::vector<std::uint8_t> &Image ) override;
+    bool Render_Mini( TDynamicObject *Vehicle, int const Height, bool const ToScale, glm::ivec2 &Size, std::vector<std::uint8_t> &Image ) override;
 
 
 
@@ -613,12 +614,29 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// model previews
 	// extends provided bounds with the geometry of the submodel and its siblings and children visible in a preview
 	void Preview_Bounds( TSubModel const *Submodel, glm::dmat4 const &Transform, glm::dvec3 &Min, glm::dvec3 &Max ) const;
-	// prepares the offscreen targets of model previews for square images of specified size
-	bool Preview_Targets( int const Size );
+	// prepares the offscreen targets of model previews for images of specified size
+	bool Preview_Targets( glm::ivec2 const Size );
 	// draws the instance on its own with the current render pass settings
 	void Preview_Model( TAnimModel *Instance, float const Squaredistance, bool const Alpha );
-	// draws the lit instance into the hdr preview target, marking in its stencil the pixels covered by the model
-	void Preview_Color( TAnimModel *Instance, float const Squaredistance, int const Size, glm::dvec3 const &Eye, glm::mat4 const &View, glm::mat4 const &Projection, bool const Shadows );
+	// what a preview shows: draws it with the current render pass settings, the opaque or the translucent parts
+	using preview_draw = std::function<void( bool const Alpha )>;
+	// the camera of a preview, and what it sees where there's no model
+	struct preview_view
+	{
+		glm::ivec2 size { 0 };
+		glm::dvec3 eye { 0.0 };
+		glm::mat4 view { 1.f };
+		glm::mat4 projection { 1.f };
+		float background { 0.f };
+	};
+	// draws the lit model into the hdr preview target, marking in its stencil the pixels covered by the model
+	void Preview_Color( preview_draw const &Draw, preview_view const &View, bool const Shadows );
+	// draws the shadow map of the model within Extent metres of Centre, seen from the sun by a camera at Eye
+	void Preview_Shadows( preview_draw const &Draw, glm::dvec3 const &Centre, float const Extent, glm::dvec3 const &Eye );
+	// the light of a preview: the sun shining towards the model from Tosun
+	void Preview_Light( glm::dvec3 const &Tosun );
+	// the hdr preview target through the tonemapping, into the ldr one
+	void Preview_Tonemap( glm::ivec2 const Size );
 
 	// members
 	GLFWwindow *m_window{nullptr}; // main window
@@ -1135,7 +1153,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// offscreen targets of model previews
 	struct preview_targets
 	{
-		int size { 0 };
+		glm::ivec2 size { 0 };
 		std::unique_ptr<opengl_texture> hdr_tex;
 		std::unique_ptr<gl::renderbuffer> hdr_rbds; // depth and stencil, the stencil marks pixels covered by the model
 		std::unique_ptr<gl::framebuffer> hdr_fb;

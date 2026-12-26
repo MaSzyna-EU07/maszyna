@@ -104,6 +104,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/model/tga.cpp"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the miniatures of the vehicles
+	"${CMAKE_SOURCE_DIR}/rendering/common/vehiclemini.cpp"
 	# and the view the controls are picked along with a vr headset
 	"${CMAKE_SOURCE_DIR}/rendering/common/vrview.cpp"
 	# and the hands of the player with it: how the fingers lie around things, the shapes of a hand

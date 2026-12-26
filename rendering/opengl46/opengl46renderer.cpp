@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/geometrystreamer.h"
+#include "rendering/common/vehiclemini.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46loading.h"
@@ -6736,7 +6737,7 @@ void opengl46_renderer::Preview_Bounds(TSubModel const *Submodel, glm::dmat4 con
 	}
 }
 
-bool opengl46_renderer::Preview_Targets(int const Size)
+bool opengl46_renderer::Preview_Targets(glm::ivec2 const Size)
 {
 	if (m_preview.size == Size)
 	{
@@ -6745,9 +6746,9 @@ bool opengl46_renderer::Preview_Targets(int const Size)
 	m_preview = preview_targets();
 
 	m_preview.hdr_tex = std::make_unique<opengl_texture>();
-	m_preview.hdr_tex->alloc_rendertarget(GL_RGBA16F, GL_RGBA, Size, Size, 1, 1, GL_CLAMP_TO_EDGE);
+	m_preview.hdr_tex->alloc_rendertarget(GL_RGBA16F, GL_RGBA, Size.x, Size.y, 1, 1, GL_CLAMP_TO_EDGE);
 	m_preview.hdr_rbds = std::make_unique<gl::renderbuffer>();
-	m_preview.hdr_rbds->alloc(GL_DEPTH32F_STENCIL8, Size, Size);
+	m_preview.hdr_rbds->alloc(GL_DEPTH32F_STENCIL8, Size.x, Size.y);
 	m_preview.hdr_fb = std::make_unique<gl::framebuffer>();
 	m_preview.hdr_fb->attach(*m_preview.hdr_tex, GL_COLOR_ATTACHMENT0);
 	m_preview.hdr_fb->attach(*m_preview.hdr_rbds, GL_DEPTH_STENCIL_ATTACHMENT);
@@ -6760,7 +6761,7 @@ bool opengl46_renderer::Preview_Targets(int const Size)
 	}
 	// the tonemapping writes srgb values, either by itself or through the srgb target
 	m_preview.ldr_tex = std::make_unique<opengl_texture>();
-	m_preview.ldr_tex->alloc_rendertarget((Global.gfx_shadergamma ? GL_RGBA8 : GL_SRGB8_ALPHA8), GL_RGBA, Size, Size, 1, 1, GL_CLAMP_TO_EDGE);
+	m_preview.ldr_tex->alloc_rendertarget((Global.gfx_shadergamma ? GL_RGBA8 : GL_SRGB8_ALPHA8), GL_RGBA, Size.x, Size.y, 1, 1, GL_CLAMP_TO_EDGE);
 	m_preview.ldr_fb = std::make_unique<gl::framebuffer>();
 	m_preview.ldr_fb->attach(*m_preview.ldr_tex, GL_COLOR_ATTACHMENT0);
 	m_preview.ldr_fb->setup_drawing(1);
@@ -6798,18 +6799,18 @@ void opengl46_renderer::Preview_Model(TAnimModel *Instance, float const Squaredi
 	::glPopMatrix();
 }
 
-void opengl46_renderer::Preview_Color(TAnimModel *Instance, float const Squaredistance, int const Size, glm::dvec3 const &Eye, glm::mat4 const &View, glm::mat4 const &Projection, bool const Shadows)
+void opengl46_renderer::Preview_Color(preview_draw const &Draw, preview_view const &View, bool const Shadows)
 {
 	m_renderpass.draw_mode = rendermode::color;
-	m_renderpass.pass_camera.position() = Eye;
-	m_renderpass.pass_camera.modelview() = View;
-	m_renderpass.pass_camera.projection() = Projection;
-	m_renderpass.viewport_camera.position() = Eye;
+	m_renderpass.pass_camera.position() = View.eye;
+	m_renderpass.pass_camera.modelview() = View.view;
+	m_renderpass.pass_camera.projection() = View.projection;
+	m_renderpass.viewport_camera.position() = View.eye;
 	setup_matrices();
 
 	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{View}});
-	scene_camera_place(scene_ubs, Eye);
+	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{View.view}});
+	scene_camera_place(scene_ubs, View.eye);
 	scene_ubs.time = 0.f;
 	for (auto idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
@@ -6853,8 +6854,8 @@ void opengl46_renderer::Preview_Color(TAnimModel *Instance, float const Squaredi
 	setup_env_map(nullptr);
 
 	m_preview.hdr_fb->bind();
-	glViewport(0, 0, Size, Size);
-	glClearColor(preview_background, preview_background, preview_background, 1.f);
+	glViewport(0, 0, View.size.x, View.size.y);
+	glClearColor(View.background, View.background, View.background, 1.f);
 	glClearStencil(0);
 	glStencilMask(0xFF);
 	m_preview.hdr_fb->clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
@@ -6866,13 +6867,65 @@ void opengl46_renderer::Preview_Color(TAnimModel *Instance, float const Squaredi
 	glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
 
 	setup_drawing(false);
-	Preview_Model(Instance, Squaredistance, false);
+	Draw(false);
 	setup_drawing(true);
-	Preview_Model(Instance, Squaredistance, true);
+	Draw(true);
 	setup_drawing(false);
 
 	glDisable(GL_STENCIL_TEST);
 	setup_shadow_empty_map();
+}
+
+void opengl46_renderer::Preview_Shadows(preview_draw const &Draw, glm::dvec3 const &Centre, float const Extent, glm::dvec3 const &Eye)
+{
+	// one map covering the whole model, seen from the sun
+	m_renderpass.draw_mode = rendermode::shadows;
+	m_renderpass.pass_camera.position() = Centre;
+	m_renderpass.pass_camera.modelview() = glm::mat4{glm::lookAt(Centre, Centre + glm::dvec3{m_sunlight.direction}, glm::dvec3{0.0, 1.0, 0.0})};
+	m_renderpass.pass_camera.projection() = ortho_projection(-Extent, Extent, -Extent, Extent, -Extent, Extent);
+	m_renderpass.viewport_camera.position() = Eye;
+	setup_matrices();
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	scene_ubo->update(scene_ubs);
+
+	glViewport(0, 0, m_shadowbuffersize, m_shadowbuffersize);
+	m_shadow_fb->attach(*m_shadow_tex, GL_DEPTH_ATTACHMENT, 0);
+	m_shadow_fb->clear(GL_DEPTH_BUFFER_BIT);
+	glEnable(GL_DEPTH_TEST);
+	setup_drawing(false);
+	Draw(false);
+	gl::framebuffer::unbind();
+	for (auto &pass : m_shadowpass)
+	{
+		pass = m_renderpass;
+	}
+	// the maps of the cascades hold the model now
+	m_shadowcascadeframes.fill(std::nullopt);
+}
+
+void opengl46_renderer::Preview_Light(glm::dvec3 const &Tosun)
+{
+	m_sunlight.direction = glm::vec3{-Tosun};
+	m_sunlight.diffuse = glm::vec4{1.0f, 0.9686275f, 0.9411765f, 1.f};
+	m_sunlight.ambient = glm::vec4{0.65f, 0.66f, 0.68f, 1.f};
+	m_sunlight.factor = 1.f;
+}
+
+void opengl46_renderer::Preview_Tonemap(glm::ivec2 const Size)
+{
+	glViewport(0, 0, Size.x, Size.y);
+	if (!Global.gfx_shadergamma)
+		glEnable(GL_FRAMEBUFFER_SRGB);
+	// no bloom, no automatic exposure, no white balance
+	model_ubs.param[0] = glm::vec4{0.f, 0.f, 1.f, 0.f};
+	model_ubs.param[1].y = 0.f;
+	model_ubo->update(model_ubs);
+	m_pfx_tonemapping->apply(*m_preview.hdr_tex, m_preview.ldr_fb.get());
+	if (!Global.gfx_shadergamma)
+		glDisable(GL_FRAMEBUFFER_SRGB);
+	opengl_texture::reset_unit_cache();
+	// the post processing binds its own vertex array, which the geometry banks don't know about
+	gfx::opengl46_vaogeometrybank::reset();
 }
 
 bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int const Margin, bool const Shadows, std::vector<std::uint8_t> &Image)
@@ -6896,7 +6949,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 	}
 	auto const supersampling{(Size * 2 <= maxsize ? 2 : 1)};
 	auto const targetsize{Size * supersampling};
-	if (false == Preview_Targets(targetsize))
+	if (false == Preview_Targets(glm::ivec2{targetsize}))
 	{
 		return false;
 	}
@@ -6935,38 +6988,13 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 	auto const forward{glm::normalize(centre - eye)};
 	auto const right{glm::normalize(glm::cross(forward, glm::dvec3{0.0, 1.0, 0.0}))};
 	auto const tosun{glm::normalize(-forward * 0.4 + glm::dvec3{0.0, 1.0, 0.0} - right * 0.9)};
-	m_sunlight.direction = glm::vec3{-tosun};
-	m_sunlight.diffuse = glm::vec4{1.0f, 0.9686275f, 0.9411765f, 1.f};
-	m_sunlight.ambient = glm::vec4{0.65f, 0.66f, 0.68f, 1.f};
-	m_sunlight.factor = 1.f;
+	Preview_Light(tosun);
 
+	preview_draw const draw{[this, Instance, squaredistance](bool const Alpha) { Preview_Model(Instance, squaredistance, Alpha); }};
 	auto const shadows{Shadows && Global.gfx_shadowmap_enabled && (m_shadow_fb != nullptr)};
 	if (shadows)
 	{
-		// one map covering the whole model, seen from the sun
-		m_renderpass.draw_mode = rendermode::shadows;
-		m_renderpass.pass_camera.position() = centre;
-		m_renderpass.pass_camera.modelview() = glm::mat4{glm::lookAt(centre, centre + glm::dvec3{m_sunlight.direction}, glm::dvec3{0.0, 1.0, 0.0})};
-		auto const extent{static_cast<float>(radius * 1.5)};
-		m_renderpass.pass_camera.projection() = ortho_projection(-extent, extent, -extent, extent, -extent, extent);
-		m_renderpass.viewport_camera.position() = eye;
-		setup_matrices();
-		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-		scene_ubo->update(scene_ubs);
-
-		glViewport(0, 0, m_shadowbuffersize, m_shadowbuffersize);
-		m_shadow_fb->attach(*m_shadow_tex, GL_DEPTH_ATTACHMENT, 0);
-		m_shadow_fb->clear(GL_DEPTH_BUFFER_BIT);
-		glEnable(GL_DEPTH_TEST);
-		setup_drawing(false);
-		Preview_Model(Instance, squaredistance, false);
-		gl::framebuffer::unbind();
-		for (auto &pass : m_shadowpass)
-		{
-			pass = m_renderpass;
-		}
-		// the maps of the cascades hold the model now
-		m_shadowcascadeframes.fill(std::nullopt);
+		Preview_Shadows(draw, centre, static_cast<float>(radius * 1.5), eye);
 	}
 
 	// the view is cropped to the part of the image the model covers: a look from a bit further first, to find it,
@@ -6984,7 +7012,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 	for (auto attempt = 0; attempt < 6; ++attempt)
 	{
 		auto const passsize{(tight ? fitsize : std::min(fitsize, 512))};
-		Preview_Color(Instance, squaredistance, passsize, eye, view, cropped(), shadows);
+		Preview_Color(draw, {glm::ivec2{passsize}, eye, view, cropped(), preview_background}, shadows);
 		coverage.resize(static_cast<std::size_t>(passsize) * passsize);
 		m_preview.hdr_fb->bind();
 		glReadPixels(0, 0, passsize, passsize, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, coverage.data());
@@ -7042,20 +7070,8 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 	}
 
 	// the image itself
-	Preview_Color(Instance, squaredistance, targetsize, eye, view, cropped(), shadows);
-	glViewport(0, 0, targetsize, targetsize);
-	if (!Global.gfx_shadergamma)
-		glEnable(GL_FRAMEBUFFER_SRGB);
-	// no bloom, no automatic exposure, no white balance
-	model_ubs.param[0] = glm::vec4{0.f, 0.f, 1.f, 0.f};
-	model_ubs.param[1].y = 0.f;
-	model_ubo->update(model_ubs);
-	m_pfx_tonemapping->apply(*m_preview.hdr_tex, m_preview.ldr_fb.get());
-	if (!Global.gfx_shadergamma)
-		glDisable(GL_FRAMEBUFFER_SRGB);
-	opengl_texture::reset_unit_cache();
-	// the post processing binds its own vertex array, which the geometry banks don't know about
-	gfx::opengl46_vaogeometrybank::reset();
+	Preview_Color(draw, {glm::ivec2{targetsize}, eye, view, cropped(), preview_background}, shadows);
+	Preview_Tonemap(glm::ivec2{targetsize});
 
 	auto const targetpixels{static_cast<std::size_t>(targetsize) * targetsize};
 	std::vector<std::uint8_t> colors(targetpixels * 4);
@@ -7116,6 +7132,116 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 			output[x * 3 + 2] = tosrgb(color.b);
 		}
 	}
+	return true;
+}
+
+bool opengl46_renderer::Render_Mini(TDynamicObject *Vehicle, int const Height, bool const ToScale, glm::ivec2 &Size, std::vector<std::uint8_t> &Image)
+{
+	if ((Vehicle == nullptr) || (Vehicle->mdModel == nullptr) || (Height <= 0))
+	{
+		return false;
+	}
+	gl46::MakeContextCurrent(m_window);
+	opengl_texture::reset_unit_cache();
+	gfx::opengl46_vaogeometrybank::reset();
+
+	// the height of the vehicle, in its own space
+	glm::dvec3 boundsmin{std::numeric_limits<double>::max()};
+	glm::dvec3 boundsmax{std::numeric_limits<double>::lowest()};
+	Preview_Bounds(Vehicle->mdModel->Root, glm::dmat4{1.0}, boundsmin, boundsmax);
+	if (boundsmin.x > boundsmax.x)
+	{
+		return false;
+	}
+	auto const frame{vehicle_mini::MakeFrame(Vehicle->Dimensions().L, boundsmax.y, ToScale, Height)};
+
+	// drawn many times larger and scaled down, as thin things (handrails, pantographs, lettering) are much thinner than a pixel
+	GLint maxtexturesize{0};
+	GLint maxrenderbuffersize{0};
+	std::array<GLint, 2> maxviewport{};
+	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxtexturesize);
+	glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maxrenderbuffersize);
+	glGetIntegerv(GL_MAX_VIEWPORT_DIMS, maxviewport.data());
+	auto const maxsize{std::min({maxtexturesize, maxrenderbuffersize, maxviewport[0], maxviewport[1]})};
+	auto samples{8};
+	while ((samples > 1) && (std::max(frame.size.x, frame.size.y) * samples > maxsize))
+	{
+		samples /= 2;
+	}
+	auto const targetsize{frame.size * samples};
+	if (std::max(targetsize.x, targetsize.y) > maxsize)
+	{
+		ErrorLog(std::format("miniature size {} x {} exceeds the limit of the graphics driver, {}", frame.size.x, frame.size.y, maxsize));
+		return false;
+	}
+	if (false == Preview_Targets(targetsize))
+	{
+		return false;
+	}
+
+	m_previewing = true;
+	// the camera stands on the left of the vehicle, far enough to have it whole in front
+	constexpr auto distance{20.f};
+	auto const up{glm::dvec3{0.0, 1.0, 0.0}};
+	auto const front{Vehicle->VectorFront()};
+	auto const left{glm::normalize(glm::cross(up, front))};
+	auto const extent{glm::vec2{glm::dvec2{frame.size} * frame.metresPerPixel * 0.5}}; // half of what the image shows
+	auto const centre{Vehicle->vPosition + up * (frame.bottom + extent.y)};
+	preview_view view;
+	view.size = targetsize;
+	view.eye = centre + left * static_cast<double>(distance);
+	auto const lookat{glm::lookAt(view.eye, centre, up)};
+	view.view = glm::mat4{lookat};
+	view.projection = ortho_projection(-extent.x, extent.x, -extent.y, extent.y, 0.1f, 2.f * distance);
+	preview_draw const draw{[this, Vehicle, &lookat, &extent](bool const Alpha) {
+		m_renderpass.pass_camera.update_frustum(ortho_frustumtest_projection(-extent.x, extent.x, -extent.y, extent.y, 0.1f, 2.f * distance), lookat);
+		if (Alpha)
+			Render_Alpha(Vehicle);
+		else
+			Render(Vehicle);
+	}};
+	// from above, in front of the side, a little from the front of the vehicle: the roof is the lightest, the running gear isn't black
+	Preview_Light(glm::normalize(left + up * 0.9 + front * 0.35));
+	auto const shadows{Global.gfx_shadowmap_enabled && (m_shadow_fb != nullptr)};
+	if (shadows)
+	{
+		Preview_Shadows(draw, centre, std::max(extent.x, extent.y) + 3.f, view.eye);
+	}
+
+	// over a black background and over a white one: how much of it shows is the transparency, that of the glass and the grilles too
+	auto const pixels{static_cast<std::size_t>(targetsize.x) * targetsize.y};
+	std::vector<float> black(pixels * 4);
+	std::vector<float> white(pixels * 4);
+	auto const drawover = [this, &draw, &view, shadows](float const Background, std::vector<float> &Output) {
+		view.background = Background;
+		Preview_Color(draw, view, shadows);
+		m_preview.hdr_fb->bind();
+		glReadPixels(0, 0, view.size.x, view.size.y, GL_RGBA, GL_FLOAT, Output.data());
+	};
+	drawover(0.f, black);
+	drawover(1.f, white);
+	auto const alpha{vehicle_mini::SplitAlpha(black, white)};
+	if (std::ranges::none_of(alpha, [](float const Value) { return Value > 0.f; }))
+	{
+		// nothing to see
+		m_previewing = false;
+		m_renderpass.draw_mode = rendermode::none;
+		gl::framebuffer::unbind();
+		return false;
+	}
+	// the colours without the background are what the tonemapping gets
+	glTextureSubImage2D(m_preview.hdr_tex->get_id(), 0, 0, 0, targetsize.x, targetsize.y, GL_RGBA, GL_FLOAT, black.data());
+	Preview_Tonemap(targetsize);
+	std::vector<std::uint8_t> colours(pixels * 4);
+	m_preview.ldr_fb->bind();
+	glReadPixels(0, 0, targetsize.x, targetsize.y, GL_RGBA, GL_UNSIGNED_BYTE, colours.data());
+	gl::framebuffer::unbind();
+	glDepthMask(GL_TRUE);
+	m_previewing = false;
+	m_renderpass.draw_mode = rendermode::none;
+
+	Size = frame.size;
+	Image = vehicle_mini::Resolve(colours, alpha, frame.size, samples);
 	return true;
 }
 
