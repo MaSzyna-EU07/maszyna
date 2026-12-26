@@ -103,6 +103,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
+	    entry{"crossinglook", "level crossings the drivers of the cars looked at in the last second: where, when, closed by a train or not"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
 	    entry{"powersource", "traction power sources: voltage, current, admittance now and before, output, fuses, their timer and count"},
 	    entry{"isolated", "isolated sections: axles counted in"},

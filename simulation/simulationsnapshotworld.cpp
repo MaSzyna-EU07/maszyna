@@ -836,6 +836,31 @@ bool apply_crossing(record const &Entry)
 	return true;
 }
 
+// what the drivers of the cars found at the level crossings in the last second, and go by until they look again. each by the
+// point of the crossing and not by its tracks: a track named has to be there for the snapshot to be loaded, and this is little
+void capture_crossing_looks(document &Document)
+{
+	auto index{0};
+	for (auto const &finding : Vehicles.CrossingFindings())
+	{
+		Document.add("crossinglook", std::to_string(++index))
+		    .set("x", finding.point.x)
+		    .set("y", finding.point.y)
+		    .set("z", finding.point.z)
+		    .set("at", finding.checkedAt)
+		    .set("closed", finding.closed ? 1 : 0);
+	}
+}
+
+bool apply_crossing_look(record const &Entry)
+{
+	vehicle_table::CrossingFinding finding;
+	if (false == (Entry.get("x", finding.point.x) && Entry.get("y", finding.point.y) && Entry.get("z", finding.point.z) && Entry.get("at", finding.checkedAt, 0.0, Timer::GetTime())))
+		return false;
+	finding.closed = (Entry.value("closed", 0, 0, 1) == 1);
+	return Vehicles.RestoreCrossingFinding(finding);
+}
+
 // the tracks made on the run, each by the track of the scenery it was made at and the end of it. they come back in
 // the order they were made in, which gives them their places in the table again
 void capture_made_tracks(document &Document)
@@ -2437,6 +2462,7 @@ document capture()
 	gather("passages", result, capture_passages);
 	gather("buffer stops", result, capture_buffer_stops);
 	gather("crossings", result, capture_crossings);
+	gather("level crossings", result, capture_crossing_looks);
 	gather("made tracks", result, capture_made_tracks);
 	gather("power", result, capture_power);
 	gather("events", result, capture_events);
@@ -2502,6 +2528,8 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
+	// after the last track made: the crossings are looked for anew when there are more tracks
+	apply_each(Document, "crossinglook", summary, apply_crossing_look);
 	apply_each(Document, "powersource", summary, [&Document](record const &Entry) { return apply_power(Document, Entry); });
 	auto const left{apply_vehicles(Document, summary)};
 	apply_flank_contacts(Document, left, summary);
