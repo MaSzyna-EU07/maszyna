@@ -1077,6 +1077,24 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 	return Genset.is_enabled != initialstate;
 }
 
+// the limit of the current from the line set to a value, 0 taking it off, in all the locomotives driven together, whose
+// screens show it (a multiple unit of BR 189 has one setting). false without anything to set
+bool physics::Vehicle::SetLineCurrentLimit(double const Current, range_t const Notify)
+{
+	using enum Coupling;
+	auto &limiter{inductionMotor.lineCurrentLimiter};
+	auto const initialsetting{limiter.setting};
+	if (limiter.Fitted())
+	{
+		limiter.Set(Current);
+	}
+	if (Notify != range_t::local)
+	{
+		SendCtrlToNext(VehicleCommand::lineCurrentLimit, limiter.Fitted() ? limiter.setting : Current, CabActive, Notify == range_t::unit ? control | permanent : control);
+	}
+	return limiter.setting != initialsetting;
+}
+
 // the fuel in the tank of the genset of a dual-mode vehicle, as a scenery sets it (GensetFuel); false without a genset
 // or without a tank. a genset which ran dry starts again once it's asked to anew
 bool physics::Vehicle::GensetFuel(double const Litres)

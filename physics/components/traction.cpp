@@ -1321,7 +1321,13 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	}
 	else
 	{
-		inductionMotor.state.powerLimit = std::min(inductionMotor.traction.maxPower, 0.001 * EngineVoltage * (inductionMotor.traction.maxCurrent - inductionMotor.converter.noLoadCurrent) * Pirazy2 * inductionMotor.motor.torquePerCurrent / inductionMotor.motor.polePairs / inductionMotor.motor.voltsPerHertz);
+		// the genset feeds the drive past the line, whose current the driver limits
+		auto const maxCurrent{GensetSelected() ? inductionMotor.traction.maxCurrent : inductionMotor.lineCurrentLimiter.DriveCurrent(inductionMotor.traction.maxCurrent)};
+		inductionMotor.state.powerLimit = std::min(inductionMotor.traction.maxPower, 0.001 * EngineVoltage * (maxCurrent - inductionMotor.converter.noLoadCurrent) * Pirazy2 * inductionMotor.motor.torquePerCurrent / inductionMotor.motor.polePairs / inductionMotor.motor.voltsPerHertz);
+		if (inductionMotor.lineCurrentLimiter.setting > 0.0)
+		{
+			inductionMotor.state.powerLimit = std::max(inductionMotor.state.powerLimit, 0.0); // the auxiliaries may take all the setting
+		}
 		if (GensetSelected())
 		{
 			// on the genset of a dual-mode vehicle the traction takes no more than the genset gives

@@ -962,6 +962,12 @@ existing data.
   lower force, not to `Fh`. The lever of the electrodynamic brake still has all of `Fh`. The blending of a unit
   (`Blending:`, MED) shares its forces by `Fh`, so the section isn't meant for units with it. Notices: nobody without the
   section. Needs: the section.
+- **A limit of the current from the line, set by the driver** (feat/br189-physics). A vehicle with induction motors and
+  `LineCurrentLimit` has a setting of the most current it takes in traction, less `LineCurrentReserve` for the
+  auxiliaries; braking and running on a genset aren't limited. The vehicle command `LineCurrentLimit` [A] sets it, 0 takes
+  it off, and all the locomotives in multiple share it; the screens get it as `line_current_limit`, 0 for none. There's
+  no command of the cab for it yet, and the AI doesn't set it. Notices: nobody without the key. Needs: the key, and a
+  scenery which gives the command.
 
 ## Sound
 
@@ -1274,3 +1280,4 @@ All optional; without the key everything is as before. The data files are in the
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
 | `.fiz` Engine `PhRes` (kW), `RecupOff=Yes`, `RecupVMax` (V) | The power of the braking resistors of induction motors apart from `Ph`, no recuperation, and the voltage up to which the line takes the energy, see Physics and scenery. | BR 189, and other vehicles whose resistors are weaker than their recuperation. | feat/br189-physics |
 | `.fiz` `EimEDLevel:` `GFull`, `GEmerg`, `PFull`, `PEmerg`, `RFull`, `REmerg` (kN) | The most force of the electrodynamic brake of induction motors with the train brake by the setting of the delays; without an `Emerg` key as at `Full`, without a `Full` key `Fh`. | BR 189 (125/90, 125/90, 150/130). | feat/br189-physics |
+| `.fiz` Engine `LineCurrentLimit`, `LineCurrentLimitMin`, `LineCurrentReserve` (A) | The highest and the lowest setting of the limit of the line current, and what of it the auxiliaries take over `I0`. | BR 189, E6ACT. | feat/br189-physics |

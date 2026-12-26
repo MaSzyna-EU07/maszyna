@@ -1865,6 +1865,7 @@ class Vehicle
 	double TractionSourceVoltage() const; // of the vehicle's own source the traction selector picks: the pantographs' or the genset's
 	double TractionSupplyVoltage() const; // what the traction circuit gets: the own source's, or the train's high voltage line's
 	double TractionSupplyMinVoltage() const; // below it the line breaker opens (undervoltage)
+	bool SetLineCurrentLimit(double Current, range_t Notify = range_t::consist); // [A], 0 for no limit
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
 	// whether the main circuit feeds what runs on it (the converter, a compressor, the heating, the motor and resistor
@@ -2362,6 +2363,7 @@ class Vehicle
 	void LoadFIZ_Clima(std::string const &line);
 	void LoadFIZ_Power(std::string const &Line);
 	void LoadFIZ_Genset(std::string const &Line);
+	void LoadFIZ_LineCurrentLimit(std::string const &Input);
 	void LoadFIZ_EimEDLevel(std::string const &line);
 	void LoadFIZ_SpeedControl(std::string const &Line);
 	void LoadFIZ_Engine(std::string const &Input);

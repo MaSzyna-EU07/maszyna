@@ -346,6 +346,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("genset_fuel_capacity", genset.fuel_capacity);
 	dict->insert("genset_fault", static_cast<int>(genset.fault));
 	dict->insert("traction_mode", controlled->GensetSelected() ? 1 : 0);
+	dict->insert("line_current_limit", controlled->inductionMotor.lineCurrentLimiter.setting);
 
 	// induction motor state data
 	std::array<char const *, 10> const TXTT{"fd", "fdt", "fdb", "pd", "pdt", "pdb", "itothv", "1", "2", "3"};

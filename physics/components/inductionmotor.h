@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string_view>
@@ -58,6 +59,24 @@ struct InductionMotorTraction
 	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
 	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
 	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
+};
+
+// the limit of the current from the line the driver sets, LineCurrentLimit of the .fiz; the setting is the state
+struct LineCurrentLimiter
+{
+	double highest = 0.0; // LineCurrentLimit: the highest setting [A]; 0: the vehicle has none to set
+	double lowest = 0.0; // LineCurrentLimitMin: the lowest setting [A]
+	double reserve = 0.0; // LineCurrentReserve: what of the setting the auxiliaries take, over the current of the drive with no load (I0) [A]
+
+	double setting = 0.0; // [A]; 0: no limit
+
+	bool Fitted() const { return highest > 0.0; }
+	// 0 takes the limit off, anything else goes to the nearest setting there is
+	void Set(double const current) { setting = current > 0.0 ? std::clamp(current, lowest, highest) : 0.0; }
+	// what of the current the drive may take, of the most it can
+	double DriveCurrent(double const most) const { return setting > 0.0 ? std::clamp(setting - reserve, 0.0, most) : most; }
+};
+
 // the most force of the electrodynamic brake with the train brake, by the setting of its delays and the kind of the
 // application, the section EimEDLevel: [kN]; 0: the most the brake has (Fh)
 struct ElectrodynamicBrakeLevels
@@ -137,6 +156,7 @@ struct InductionMotor
 	double inverterRatio = 0.0;
 	int inverterControlCouplings = 4; // the couplings needed to control the inverters, the number of InvCtrCplFlag of the .fiz
 	bool logForce = false; // EIMCLogForce
+	LineCurrentLimiter lineCurrentLimiter;
 
 	// the state
 	InductionMotorState state;

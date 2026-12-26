@@ -1628,6 +1628,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.logForce, "eimclf", Input, "");
 	extract_value(inductionMotor.inverterCount, "InvNo", Input, "");
 	extract_value(inductionMotor.inverterControlCouplings, "InvCtrCplFlag", Input, "");
+	LoadFIZ_LineCurrentLimit(Input);
 	extract_value(brakes.electrodynamic.resistorPassiveMaxCurrent, "Imaxrpc", Input, "");
 	extract_value(brakes.electrodynamic.resistorFansSustain, "BRVto", Input, "");
 	extract_value(Flat, "Flat", Input, "");
@@ -1637,6 +1638,20 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 		inductionMotor.inverterCount = 1;
 	}
 	inductionMotor.inverters.resize(inductionMotor.inverterCount);
+}
+
+// Engine: the limit of the current from the line the driver sets (LineCurrentLimiter)
+void physics::Vehicle::LoadFIZ_LineCurrentLimit(std::string const &Input)
+{
+	auto &limiter{inductionMotor.lineCurrentLimiter};
+	ReadNotNegative(limiter.highest, "LineCurrentLimit", Input);
+	if (false == limiter.Fitted())
+	{
+		return;
+	}
+	ReadPositive(limiter.lowest, "LineCurrentLimitMin", Input);
+	limiter.lowest = std::min(limiter.lowest, limiter.highest);
+	ReadNotNegative(limiter.reserve, "LineCurrentReserve", Input);
 }
 
 // EimEDLevel: the most force of the electrodynamic brake of induction motors with the train brake (ElectrodynamicBrakeLevels)
