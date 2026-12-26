@@ -20,8 +20,6 @@ namespace gfx
 namespace
 {
 
-using block_check = bool (*)(std::uint8_t const *Block);
-
 bool rgba8_kept(std::span<std::uint8_t const> const Data)
 {
 	for (std::size_t alpha = 3; alpha < Data.size(); alpha += 4)
@@ -183,7 +181,8 @@ bool bc7_kept(std::uint8_t const *Block)
 	}
 }
 
-bool blocks_kept(std::span<std::uint8_t const> const Data, std::size_t const Size, block_check const Check)
+// every block of Size bytes passes the check
+template <typename Check_> bool blocks_kept(std::span<std::uint8_t const> const Data, std::size_t const Size, Check_ const &Check)
 {
 	for (std::size_t offset = 0; offset + Size <= Data.size(); offset += Size)
 	{

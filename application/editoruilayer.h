@@ -29,6 +29,7 @@ class basic_node;
 
 struct ImGuiDockNode;
 struct ImGuiTabBar;
+struct ImGuiWindow;
 
 class editor_ui : public ui_layer
 {
@@ -338,15 +339,31 @@ class editor_ui : public ui_layer
 	void render_refusal() const;
 	void render_mode_options(nodebank_panel::edit_mode const Mode);
 	// windows of the editor drawn by the user interface itself
+	// saves the scenery with the queued Ctrl+S, once the field being typed in gave what was typed
+	void saveQueued();
+	void renderWorkspacebar() const;
+	void renderToolbar() const;
+	void renderStatusbar() const;
 	void render_tool_options();
+	// the heading of the tool options and the options themselves; Active: the field of work whose options they are, none for those of the mode
+	char const *toolOptionsName(nodebank_panel::edit_mode const Mode, workspace const Active) const;
+	void renderGizmoOptions() const;
+	void renderActiveTools(nodebank_panel::edit_mode const Mode, workspace const Active);
 	void render_inspector();
+	// what the inspector tells of the selection
+	void renderSelection();
 	void render_scene();
+	// the list of the models: those which match the filter, or all by their layers and groups; From, To: a range of the entries
+	void renderSceneMatches(std::string const &Filter);
+	void renderSceneLayers();
+	void renderSceneGroups(std::size_t const From, std::size_t const To);
+	void renderSceneRows(std::size_t const From, std::size_t const To);
 	void scene_rebuild();
 	void scene_row(std::size_t const Entry);
 	void render_menu_contents() override;
 	bool f10_asks_to_quit() const override { return false; }
 	// the buttons of the window at the right end of the menu bar: minimise, full screen or back, close
-	void render_window_buttons();
+	void render_window_buttons() const;
 	// the entry of a menu for a command of the table, drawn and run by the editor mode
 	void command_item(editor_commands::command const Id) const;
 	void render_windows_entries();
@@ -360,13 +377,19 @@ class editor_ui : public ui_layer
 	void build_default_layout(unsigned int const Dockspace) const;
 	// unpinned docks: at the start of the frame the windows are hidden, docked back or placed over the view, at its end the strips and pins are drawn
 	void autohide_begin();
+	bool autohide_toggle_docks();
+	static void autohide_drop_docked();
+	void autohide_put_away();
+	void autohide_hide_rest() const;
 	void autohide_place();
 	void autohide_strips();
+	void autohide_tab_input(unsigned int const Window, bool const Hovered);
 	void autohide_pins();
 	void autohide_show(unsigned int const Window, bool const Focus);
 	void autohide_pin(std::size_t const Group) const;
 	static void autohide_node(ImGuiDockNode *Node);
 	static std::size_t autohide_group_of(unsigned int const Window);
+	static std::vector<ImGuiWindow *> autohide_windows(int const Edge);
 	static void autohide_menu(ImGuiContext *Context, ImGuiDockNode *Node, ImGuiTabBar *TabBar);
 	// members
 	itemproperties_panel m_itempropertiespanel{"Node Properties", true}; // not a window of its own, drawn in the toolset window
@@ -473,6 +496,8 @@ class editor_ui : public ui_layer
 		int depth{0}; // of the column of docks the node was in, in the tree of the dockspace; outer docks are put back first
 		std::vector<unsigned int> windows;
 	};
+	static unsigned int autohide_dock(autohide_group const &Group, ImGuiDockNode const &Central);
+	static void autohide_read(autohide_group &Group, char const *Line);
 	static std::vector<autohide_group> m_autohide;
 	static unsigned int m_dockspace;
 	unsigned int m_autohideshown{0}; // window of an unpinned dock shown over the view

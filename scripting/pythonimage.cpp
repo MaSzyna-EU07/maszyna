@@ -38,6 +38,11 @@ void copyOpaqueRow(std::uint8_t const *Source, char *Target, std::size_t const W
 
 } // namespace
 
+bool IsImage(int const Width, int const Height, std::size_t const Bytes)
+{
+	return Width > 0 && Height > 0 && Bytes >= static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * pixelSize;
+}
+
 std::uint8_t const *FindPixels(ArrowSchema const &Schema, ArrowArray const &Array, int const Width, int const Height)
 {
 	// a list of 4 (+w:4) unsigned bytes (C) for each pixel
@@ -47,8 +52,7 @@ std::uint8_t const *FindPixels(ArrowSchema const &Schema, ArrowArray const &Arra
 	auto const &bytes{*Array.children[0]};
 	if (bytesSchema.format == nullptr || std::string_view{bytesSchema.format} != "C" || bytes.bufferCount != 2)
 		return nullptr;
-	auto const pixelCount{static_cast<std::int64_t>(Width) * Height};
-	if (Array.length != pixelCount || Array.offset != 0 || bytes.length != pixelCount * static_cast<std::int64_t>(pixelSize) || bytes.offset != 0)
+	if (auto const pixelCount{static_cast<std::int64_t>(Width) * Height}; Array.length != pixelCount || Array.offset != 0 || bytes.length != pixelCount * static_cast<std::int64_t>(pixelSize) || bytes.offset != 0)
 		return nullptr;
 	return static_cast<std::uint8_t const *>(bytes.buffers[1]);
 }

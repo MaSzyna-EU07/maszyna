@@ -164,6 +164,8 @@ struct global_settings {
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
     std::vector<std::string> ini_files;
+    // eu07.ini the settings came from: the one of the player's profile, or of the game folder if there is none
+    std::string ini_main{ "eu07.ini" };
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan
@@ -172,6 +174,9 @@ struct global_settings {
     // parser reads, and whether the files of the assets exist, by one listing of their folders. no: every file is read and looked
     // for on the disk each time, as before. test runs keep what they read either way
     bool file_loadcache{ true };
+    // file.openahead: threads open the files the last load of the scenario opened as the next load of it begins
+    // (utilities/filesopenedahead.h), so that the first opening of each, which costs several milliseconds, isn't paid on the loading thread
+    bool file_open_ahead{ true };
     // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
     // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
@@ -386,6 +391,7 @@ struct global_settings {
     int iHiddenEvents{ 1 }; // czy łączyć eventy z torami poprzez nazwę toru
     bool AITrainman{ true }; // virtual assistant performing consist coupling/decoupling and other maintenance tasks
     bool DriverFigureFollowsDirection{ true }; // driverfigure.followsdirection: the player's lowpoly driver figure in a single desk vehicle faces the selected direction, no: the occupied cab as before eu07/maszyna#535
+    bool AISignalScope{ true }; // ai.signalscope: the AI keeps to the speed of a signal written as a statement as far as its aspect says, no: as to any other signal
     bool AIBrakeSettingCw1{ true }; // ai.brakesetting.cw1: the AI wagon inspector sets the brakes (G/P/R/Mg) by the instruction Cw-1, no: as before eu07/maszyna#350
     // ui
     int PythonScreenUpdateRate{ 200 }; // delay between python-based screen updates, in milliseconds
@@ -531,6 +537,7 @@ struct global_settings {
     float fMouseYScale{ 0.2f };
     int iFeedbackMode{ 1 }; // tryb pracy informacji zwrotnej
     int iFeedbackPort{ 0 }; // dodatkowy adres dla informacji zwrotnych
+    int remoteTimetablePort{ 7424 }; // port of the timetable served to phones and tablets ("Phone / tablet" window); taken ones are skipped upwards
     bool InputGamepad{ true }; // whether gamepad support is enabled
     bool InputMouse{ true }; // whether control pick mode can be activated
     bool ConsistViews{ true }; // whether [Shift]+[F4] goes on to the orbit, shunting, coupling and trackside views of the train (eu07/maszyna#551)
@@ -743,6 +750,10 @@ struct global_settings {
     // no, a tree whose model isn't in models/treegenx/ is left out rather than drawn as its quads. the scenario's own binary terrain
     // file (.sbt) is neither read nor written while it's on
     bool treegenx_classic = false;
+    // treegenx.classicmodels: the classic trees placed as model nodes (tree.t3d, tree_small.t3d with the texture of a tree) are drawn
+    // as trees of TreeGenX too, apart from treegenx.classic as a scenery may have several times more of them. a scenery opened for
+    // editing keeps their models, so that saving a changed one doesn't turn it into another tree
+    bool treegenxClassicModels = false;
     // treegenx.shadowlod: the shadows of the trees of TreeGenX near by are cast by their second level of detail rather than the
     // nearest (trees::shadow_square_distance()): softer, of far fewer triangles. off, by the level the colour pass draws
     bool treegenx_shadowlod = false;

@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 
 namespace package_tool {
 
@@ -326,7 +327,8 @@ std::optional<std::uint64_t> notedDefinition(std::string const &file) {
 
 // the writes of a package of version 6 or 7 make its instance records and its records again, as the load which wrote it made them:
 // of the templates whose definitions the records of the package named (world_source_prefab::Noted()), and of the statements of the
-// types of records where the package has records. a package of an older version is written as it was
+// types of records where the package has records. a package of an older version is written as it was. the same for a stored file of
+// version 8 (Document::m_storedVersion); one older is written as it was, without them
 class PiecedWrites {
 public:
 	explicit PiecedWrites(int const version) {
@@ -398,9 +400,11 @@ fs::path FreePath(fs::path const &base, std::string_view const suffix) {
 	std::error_code error;
 	auto path{base};
 	path += suffix;
-	for (auto number = 2; fs::exists(path, error); ++number) {
+	auto number{2};
+	while (fs::exists(path, error)) {
 		path = base;
 		path += std::format("-{}{}", number, suffix);
+		++number;
 	}
 	return path;
 }
@@ -536,6 +540,8 @@ std::string Document::openBinary(std::string const &bytes) {
 	if (type == world_source_binary::file_type) {
 		m_kind = FileKind::stored;
 		m_fileBytes = bytes;
+		if (std::string fields; false == world_source_binary::Unpack(bytes, world_source_binary::file_type, fields, &m_storedVersion).empty())
+			m_storedVersion = 0;
 		if (auto const failure{world_source::UnpackStoredFile(bytes, m_storedName, m_bytes, &m_storedRecords)}; false == failure.empty()) {
 			m_problem = std::format("the stored file can't be read: {}", failure);
 			m_readOnly = m_problem;
@@ -557,9 +563,10 @@ std::string Document::openBinary(std::string const &bytes) {
 		world_source::write_counts counts;
 		auto const copy{temporary.Path() / "stored.eu07"};
 		std::string written;
+		PiecedWrites const pieced{storedWrites()};
 		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts, m_storedRecords)}; false == failure.empty() || false == readBytes(copy, written)
 		    || false == sameContent(bytes, written, world_source_binary::file_type))
-			m_readOnly = "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
+			m_readOnly = storedNotWritten();
 		return {};
 	}
 	if (type == world_source_prefab::definition_type) {
@@ -622,7 +629,7 @@ void Document::openPrefab(std::string const &bytes) {
 		m_problem = std::format("the definition can't be read: {}", failure);
 		return;
 	}
-	m_bytes = std::move(definition.bytes);
+	m_bytes = world_source_prefab_records::TextOf(definition);
 	m_nodes.emplace_back(NodeType::file, 1, "the template", 0);
 	m_firstNode = 1;
 	m_prefabFacts = std::format("parameters: {}, in {} places\nstatements: {}\n", definition.parameters, definition.places.size(), definition.statements.size());
@@ -945,8 +952,7 @@ Document::Contents Document::Count() const {
 
 std::string Document::StoredRegion(std::size_t const region, world_source::StoredRegion &result) const {
 	std::string bytes;
-	auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}};
-	if (false == readBytes(file, bytes))
+	if (auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}}; false == readBytes(file, bytes))
 		return std::format("\"{}\" can't be read", PathText(file));
 	return world_source::ReadStoredRegion(bytes, result);
 }
@@ -1188,10 +1194,27 @@ std::string Document::restoredAfter(std::string const &failure, std::vector<std:
 	return std::format("{}; the files can't all be put back{} (the first copies of this session are beside the file)", failure, unrestored);
 }
 
+int Document::storedWrites() const {
+	return m_storedVersion >= world_source_binary::prefab_record_version ? static_cast<int>(m_storedVersion) : 0;
+}
+
+std::string Document::storedNotWritten() const {
+	// a template of version 8 which includes another: its body is made with the definition of that one, which only a record read names
+	if (m_storedVersion >= world_source_binary::prefab_record_version && m_bytes.find("(p") != std::string::npos) {
+		world_source_prefab::Definition definition;
+		if (auto const failure{world_source_prefab::MakeDefinition(world_source::LfLineEnds(m_bytes), &notedDefinition, definition)}; false == failure.empty())
+			return std::format("the stored file is a template whose definition can't be made without those of the templates it includes, which "
+			                   "no record read names ({}), so a save couldn't write it as the compile did",
+			                   failure);
+	}
+	return "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
+}
+
 std::string Document::saveStored() {
 	if (auto const failure{backUpOnce(m_path, fileBackup(), m_fileBytes)}; false == failure.empty())
 		return failure;
 	world_source::write_counts counts;
+	PiecedWrites const pieced{storedWrites()};
 	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, m_storedRecords)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
 	return {};

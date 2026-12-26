@@ -55,7 +55,7 @@ class swapchain
 	// reflex is on for the swapchain
 	bool low_latency() const
 	{
-		return m_lowlatencyon;
+		return m_lowlatencyon && (false == isLent);
 	}
 	// reflex: the sleep of the driver before the simulation of a frame (once between two presents), Semaphore (a timeline) gets
 	// Value when it's over; false: no sleep, nothing to wait for. the main thread only
@@ -67,6 +67,16 @@ class swapchain
 	// the image of the frame Frame (index of the frame in flight), and Generated more for the frames generated from it, which are
 	// shown before it (as many of them as there is room for, generated_count())
 	acquire_result acquire(std::uint32_t const Frame, std::uint32_t const Generated = 0);
+	// lent to the thread of the loading screen (vulkan14loading.cpp): the renderer has no images of the window until it's back, the
+	// thread acquires them with AcquireLent(). the queue is idle when it goes either way
+	void Lend(bool const Lent)
+	{
+		isLent = Lent;
+	}
+	acquire_result AcquireLent(std::uint32_t const Frame)
+	{
+		return acquireImages(Frame, 0);
+	}
 	// the window has no size to draw into (minimized); the main thread only, as glfw wants
 	bool minimized() const;
 	// the image acquired and its view
@@ -189,6 +199,9 @@ class swapchain
 	std::optional<acquire_result> rebuildForAcquire();
 	// the images of the generated frames of the frame, acquired after the one drawn
 	void acquireGenerated(std::uint32_t Frame, std::uint32_t Generated);
+	acquire_result acquireImages(std::uint32_t Frame, std::uint32_t Generated);
+	// one of them; false: there's none, the ones after it aren't asked for
+	bool acquireGeneratedImage(std::uint32_t Frame, std::uint32_t Index);
 
 	instance const *m_instance{nullptr};
 	device const *m_device{nullptr};
@@ -207,6 +220,7 @@ class swapchain
 	bool m_srgb{false};
 	bool readableImages{false};
 	bool m_rebuild{false};
+	bool isLent{false}; // of the main thread
 	// the surface was lost and is made anew with the swapchain; the device is gone; the swapchain couldn't be had with the last frame
 	// (said in the log once)
 	bool m_surfacelost{false};

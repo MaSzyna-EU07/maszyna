@@ -381,7 +381,7 @@ void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_tra
 			continue;
 		}
 		Removed.erase(gone);
-		std::erase_if(States, [&](auto const &Entry) { return Entry.first == *made; });
+		std::erase_if(States, [made](auto const &Entry) { return Entry.first == *made; });
 		made = Created.erase(made);
 	}
 	if (States.empty() && Created.empty() && Removed.empty())
@@ -1173,7 +1173,7 @@ void editor_mode::sync_track_name(TTrack const &Track, std::string const &curren
 	auto &edit{m_track_name};
 	edit.track = &Track;
 	edit.synced = current;
-	*std::format_to_n(edit.text, sizeof(edit.text) - 1, "{}", current.c_str()).out = '\0';
+	*std::format_to_n(edit.text.data(), edit.text.size() - 1, "{}", current.c_str()).out = '\0';
 	edit.uses = editor_track::uses_of_name(Track);
 }
 
@@ -1181,7 +1181,7 @@ void editor_mode::sync_track_name(TTrack const &Track, std::string const &curren
 void editor_mode::apply_track_name(TTrack &Track, std::string const &current)
 {
 	auto &edit{m_track_name};
-	std::string name{edit.text};
+	std::string name{edit.text.data()};
 	if (std::string reason; false == editor_track::name_valid(Track, name, reason))
 		return;
 	auto const before{editor_track::capture(Track)};
@@ -1199,7 +1199,7 @@ void editor_mode::render_rename_button(TTrack &Track, std::string const &current
 	if (ImGui::SmallButton(warned ? STR_C("Rename anyway") : STR_C("Rename")))
 		apply_track_name(Track, current);
 	std::vector<std::string> notes;
-	if (typed != edit.text)
+	if (typed != edit.text.data())
 		notes.push_back(format(STR_C("Saved as %s: the scenery keeps the names in lower case"), typed.c_str()));
 	if (edit.uses.cells > 0 || edit.uses.includes > 0)
 		notes.push_back(format(STR_C("The new name goes to %d memory cell(s) and %d include(s), the drives of a switch among them"), edit.uses.cells, edit.uses.includes));
@@ -1248,7 +1248,7 @@ void editor_mode::render_track_name(TTrack &Track)
 		sync_track_name(Track, current);
 		edit.status.clear();
 	}
-	else if (edit.synced != current && edit.synced == edit.text)
+	else if (edit.synced != current && edit.synced == edit.text.data())
 		sync_track_name(Track, current);
 
 	if (std::string why; false == scene::Layers.editable(&Track, &why))
@@ -1261,13 +1261,13 @@ void editor_mode::render_track_name(TTrack &Track)
 	if (begin_fields("##tracknamefields", 0.3f))
 	{
 		field_row("Name##trackname");
-		if (ImGui::InputTextWithHint("##trackname", STR_C("(no name)"), edit.text, sizeof(edit.text), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank))
+		if (ImGui::InputTextWithHint("##trackname", STR_C("(no name)"), edit.text.data(), edit.text.size(), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank))
 			apply_track_name(Track, current);
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Enter renames the path, Esc while typing takes the text back.\nThe events, memory cells and the map of the game find the path by its name"));
 		ImGui::EndTable();
 	}
-	std::string typed{edit.text};
+	std::string typed{edit.text.data()};
 	if (typed == edit.synced)
 	{
 		if (false == edit.status.empty())
@@ -1288,7 +1288,7 @@ void editor_mode::render_track_name(TTrack &Track)
 	item_tooltip("Drops the name typed and puts the present name of the path back in the field");
 	if (keep)
 	{
-		*std::format_to_n(edit.text, sizeof(edit.text) - 1, "{}", edit.synced.c_str()).out = '\0';
+		*std::format_to_n(edit.text.data(), edit.text.size() - 1, "{}", edit.synced.c_str()).out = '\0';
 		return;
 	}
 	if (false == valid)
@@ -2545,7 +2545,12 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		hints.emplace(hints.begin() + std::min<std::size_t>(1, hints.size()), "0-9", meaning);
 	if (All)
 	{
-		if (gizmo && m_gizmo_snap > 0.0f)
+		if (gizmo && m_gizmo_op == gizmo_operation::rotate)
+		{
+			if (EditorSettings.turn_step() > 0.0f)
+				hints.emplace_back("Ctrl", format(STR_C("gizmo turns by %.1f degrees"), EditorSettings.turn_step()));
+		}
+		else if (gizmo && m_gizmo_snap > 0.0f)
 			hints.emplace_back("Ctrl", format(STR_C("gizmo snaps by %.2f m"), m_gizmo_snap));
 		hints.emplace_back(editor_commands::key_text(editor_commands::command::tracks_split), "split the path under the cursor, a break of the grade at the height of the ground");
 		hints.emplace_back(editor_commands::key_text(editor_commands::command::top_view), "top view");
@@ -3767,5 +3772,5 @@ void editor_mode::draw_build_overlay() const
 		draw_detour_overlay(projection, drawlist);
 	if ((m_point_drag.moved || (m_track_gizmo_using && m_track_point.valid())) && editor_track::is_end(m_track_point.kind) && m_track_drag_points.empty())
 		if (auto const *track{selected_track()}; track != nullptr)
-			draw_free_ends(track, track->iCategoryFlag & 15, std::vector<TTrack const *>(m_track_drag.begin(), m_track_drag.end()));
+			draw_free_ends(track, track->iCategoryFlag & 15, m_track_drag);
 }

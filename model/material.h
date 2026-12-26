@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "interfaces/IMaterial.h"
 #include "utilities/Classes.h"
+#include "utilities/transparenthash.h"
 #include "model/Texture.h"
 #include "rendering/common/shadersource.h"
 #include "gl/ubo.h"
@@ -83,7 +84,7 @@ struct opengl_material : public IMaterial {
 	  }
 	// members
     struct path_data {
-        std::unordered_map<std::string, int> index_map;
+        std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> index_map;
         std::vector<std::string> data;
     };
     static path_data paths;
@@ -110,6 +111,31 @@ private:
     // fills the alternative texture sets from provided pools, one set per entry of the longest pool
     void
         build_texture_variants( std::vector<variant_binding> const &Bindings, bool const Loadnow );
+    // steps of finalize(): the textures and the shader named in the file, the parameters given in it, the defaults of the shader
+    // for the parameters and the textures left out
+    void
+        bind_textures( bool const Loadnow );
+    void
+        assume_shader();
+    void
+        assign_param( std::string const &Binding, glm::vec4 const &Value );
+    void
+        default_param( std::string const &Name, gfx::shader_param_entry const &Entry );
+    void
+        check_texture( std::string const &Name, gfx::shader_texture_entry const &Entry );
+    void
+        check_legacy_textures();
+    // steps of deserialize_mapping(): the rest of a block, a value with the block it may open, and the attributes
+    void
+        deserialize_block( cParser &Input, int const Priority, bool const Loadnow );
+    void
+        discard_value( cParser &Input, bool const Loadnow );
+    void
+        deserialize_attribute( cParser &Input, std::string const &Key, int const Priority, bool const Loadnow );
+    void
+        deserialize_param( cParser &Input, std::string const &Key, int const Priority );
+    void
+        deserialize_shader( cParser &Input, int const Priority );
         void log_error(const std::string &str) const;
 
 // members
@@ -134,8 +160,8 @@ private:
             glm::vec4 data;
             int priority;
         };
-        std::unordered_map<std::string, tex_def> tex_mapping;
-        std::unordered_map<std::string, param_def> param_mapping;
+        std::unordered_map<std::string, tex_def, transparent_string_hash, std::equal_to<>> tex_mapping;
+        std::unordered_map<std::string, param_def, transparent_string_hash, std::equal_to<>> param_mapping;
     };
     std::unique_ptr<parse_info_s> parse_info;
 };
@@ -149,7 +175,7 @@ public:
         create( std::string const &Filename, bool const Loadnow );
     // material described by provided text (the content of a .mat file), not kept in a file. returns: handle to the material or null_handle
     material_handle
-        create_from_text( std::string const &Name, std::string const &Definition );
+        create_from_text( std::string_view const Name, std::string const &Definition );
     // copy of provided material with its specular highlights and reflections damped. returns: handle to the copy, made once per material
     material_handle
         create_matte( material_handle const Material );
@@ -184,18 +210,12 @@ public:
 private:
 // types
     using material_sequence = std::vector<opengl_material>;
-    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
-    struct name_hash {
-        using is_transparent = void;
-        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
-    };
-    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
     // a blending material: the material of the track, those it blends into at the ends
     using blend_key = std::tuple<material_handle, material_handle, material_handle, material_handle>;
 // methods:
-    // checks whether specified texture is in the texture bank. returns texture id, or npos.
+    // checks whether specified material is in the material bank, asked for with these traits. returns its handle, or null_handle.
     material_handle
-        find_in_databank( std::string const &Materialname ) const;
+        find_in_databank( std::string const &Materialname, std::string_view const Traits ) const;
     // the matte and tinted copies of the materials changed with the weather or the season made again from them, under their handles
     void
         update_variants( bool const Weather );
@@ -223,7 +243,7 @@ private:
 	private:
 	  // members:
     material_sequence m_materials;
-    index_map m_materialmappings;
+    resource_index m_materialmappings;
     std::unordered_map<material_handle, material_handle> m_mattes;
     std::map<std::tuple<material_handle, float, float, float>, material_handle> m_tints;
     std::map<blend_key, material_handle> m_blends;

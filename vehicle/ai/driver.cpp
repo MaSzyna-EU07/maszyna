@@ -273,7 +273,10 @@ double TController::BrakeAccFactor() const
 
     if( fAccThreshold != 0.0
      && AccDesired < 0.0
-     && ( ActualProximityDist > fMinProximityDist
+     && ( ( ActualProximityDist > fMinProximityDist
+         // a train already below the speed asked for at the point ahead has nothing left to lose before it: the
+         // factor grows without bound as the point comes near, and a train held on a descent was braked far too hard
+         && occupied->Vel > VelNext )
        || occupied->Vel > VelDesired + fVelPlus ) ) {
         Factor += fBrakeReaction * (/*occupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * occupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
     }
@@ -309,7 +312,11 @@ void TController::SetDriverPsyche() {
 void
 TController::Update( double const Timedelta ) {
     // uruchamiać przynajmniej raz na sekundę
-    if( false == drivingFlags.primary ) { return; } // pasywny nic nie robi
+    if( false == drivingFlags.primary ) {
+        // pasywny nic nie robi, chyba że popycha
+        if( banks ) { update_banking( Timedelta ); }
+        return;
+    }
     if( false == simulation::is_ready )       { return; }
 
     update_timers( Timedelta );
@@ -509,7 +516,7 @@ std::string TController::TableText( std::size_t const Index ) const
     }
 };
 
-int TController::CrossRoute(TTrack const *tr)
+int TController::CrossRoute(TTrack const *tr) const
 { // zwraca numer segmentu dla skrzyżowania (tr)
     // pożądany numer segmentu jest określany podczas skanowania drogi
     // droga powinna być określona sposobem przejazdu przez skrzyżowania albo współrzędnymi miejsca

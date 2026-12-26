@@ -485,7 +485,7 @@ PlacedSignal signalOf(Record const &record) {
 	for (auto const &told : values[tellsAt].items)
 		signal.tells.push_back(Lowered(std::get<std::string>(told)));
 	for (auto const &group : values[modelsAt].groups)
-		signal.models.push_back({static_cast<SignalPart>(wholeOf(group[0])), Lowered(textOf(group[1]))});
+		signal.models.emplace_back(static_cast<SignalPart>(wholeOf(group[0])), Lowered(textOf(group[1])));
 	definition.overrides = overridesOf(values[overridesAt]);
 	signal.record = record;
 	return signal;

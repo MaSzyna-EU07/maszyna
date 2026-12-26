@@ -36,23 +36,9 @@ int ConversionError = 0;
 // *************************************************************************************************
 // FUNKCJE PARSERA WCZYTYWANIA PLIKU FIZYKI POJAZDU
 // *************************************************************************************************
-bool startBPT;
-bool startMPT;
-bool startMPT0;
-bool startRLIST;
-bool startUCLIST;
-bool startDIZELMOMENTUMLIST;
-bool startDIZELV2NMAXLIST;
-bool startHYDROTCLIST;
-bool startPMAXLIST;
-bool startDLIST;
-bool startFFLIST;
-bool startWWLIST;
-bool startWWLISTEMERGENCY;
-bool startDEGENUI;
-bool startDEGENUIEMERGENCY;
-bool startDEGENUISHUNT;
-bool startDIESELFULLLOAD;
+namespace
+{
+
 // the table of a governor with steps of the fill being read (dieselgovernor.h)
 enum class GovernorTable
 {
@@ -60,18 +46,66 @@ enum class GovernorTable
 	partLoad, // DieselPartLoad:
 	fillSteps, // DieselFillSteps:
 };
-GovernorTable governorTable{GovernorTable::closed};
-bool startCIRCUITLIST; // a list of the main circuit of a diesel-electric (dieselelectricmaincircuit.h)
-bool skipCIRCUITLIST; // the list is one of a main circuit of another model than the vehicle's, left out
-// the lines of the sections of a main circuit, with the rows and the ends of their lists: once the whole definition is
-// read they say the model of the circuit, which reads them then
-std::vector<std::string> circuitLines;
-bool startWiperList;
-bool startDimmerList;
-bool startFFEDLIST;
-bool startLIGHTSLIST;
-bool startCOMPRESSORLIST;
-int LISTLINE;
+
+// the tables of a diesel engine being read
+struct DieselTables
+{
+	bool startDLIST{false};
+	bool startDIZELMOMENTUMLIST{false};
+	bool startDIZELV2NMAXLIST{false};
+	bool startHYDROTCLIST{false};
+	bool startPMAXLIST{false};
+	bool startDIESELFULLLOAD{false};
+	GovernorTable governorTable{GovernorTable::closed};
+};
+
+// the tables of the generator of a diesel-electric being read
+struct GeneratorTables
+{
+	bool startWWLIST{false};
+	bool startWWLISTEMERGENCY{false};
+	bool startDEGENUI{false};
+	bool startDEGENUIEMERGENCY{false};
+	bool startDEGENUISHUNT{false};
+};
+
+// the main circuit of a diesel-electric being read (dieselelectricmaincircuit.h)
+struct CircuitTables
+{
+	bool startCIRCUITLIST{false}; // a list of the circuit
+	bool skipCIRCUITLIST{false}; // the list is one of a main circuit of another model than the vehicle's, left out
+	// the lines of the sections of a main circuit, with the rows and the ends of their lists: once the whole definition is
+	// read they say the model of the circuit, which reads them then
+	std::vector<std::string> circuitLines;
+};
+
+// where the parser is in the definition: the tables being read and the row of the last one. begun anew with each definition
+struct FizTables
+{
+	bool startBPT{false};
+	bool startMPT{false};
+	bool startMPT0{false};
+	bool startRLIST{false};
+	bool startUCLIST{false};
+	bool startFFLIST{false};
+	bool startFFEDLIST{false};
+	bool startWiperList{false};
+	bool startDimmerList{false};
+	bool startLIGHTSLIST{false};
+	bool startCOMPRESSORLIST{false};
+	int LISTLINE{0};
+	DieselTables diesel;
+	GeneratorTables generator;
+	CircuitTables circuit;
+};
+
+FizTables &fizTables()
+{
+	static FizTables tables;
+	return tables;
+}
+
+} // namespace
 
 bool issection(std::string_view Name, std::string_view Input)
 {
@@ -90,7 +124,7 @@ static bool is_valid_mpt_index(int const Index)
 	{
 		return true;
 	}
-	WriteLog(std::format("Read MPT: position {} out of range 0-{} in line {}", Index, MotorParametersArraySize, LISTLINE));
+	WriteLog(std::format("Read MPT: position {} out of range 0-{} in line {}", Index, MotorParametersArraySize, fizTables().LISTLINE));
 	return false;
 }
 
@@ -101,7 +135,7 @@ bool physics::Vehicle::readMPT0(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(7, false))
 	{
-		WriteLog(std::format("Read MPT0: arguments missing in line {}", LISTLINE));
+		WriteLog(std::format("Read MPT0: arguments missing in line {}", fizTables().LISTLINE));
 		return false;
 	}
 	int idx = 0; // numer pozycji
@@ -134,7 +168,7 @@ bool physics::Vehicle::readMPT0(std::string const &line)
 bool physics::Vehicle::readMPT(std::string const &line)
 {
 
-	++LISTLINE;
+	++fizTables().LISTLINE;
 
 	switch (EngineType)
 	{
@@ -164,7 +198,7 @@ bool physics::Vehicle::readMPTElectricSeries(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(5, false))
 	{
-		WriteLog(std::format("Read MPT: arguments missing in line {}", LISTLINE));
+		WriteLog(std::format("Read MPT: arguments missing in line {}", fizTables().LISTLINE));
 		return false;
 	}
 	int idx = 0; // numer pozycji
@@ -193,7 +227,7 @@ bool physics::Vehicle::readMPTDieselElectric(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(7, false))
 	{
-		WriteLog(std::format("Read MPT: arguments missing in line {}", LISTLINE));
+		WriteLog(std::format("Read MPT: arguments missing in line {}", fizTables().LISTLINE));
 		return false;
 	}
 	int idx = 0; // numer pozycji
@@ -213,7 +247,7 @@ bool physics::Vehicle::readMPTDieselEngine(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog(std::format("Read MPT: arguments missing in line {}", LISTLINE));
+		WriteLog(std::format("Read MPT: arguments missing in line {}", fizTables().LISTLINE));
 		return false;
 	}
 	int idx = 0; // numer pozycji
@@ -243,10 +277,10 @@ bool physics::Vehicle::readBPT(std::string const &line)
 	if (false == parser.getTokens(5, false))
 	{
 
-		WriteLog(std::format("Read BPT: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read BPT: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	++LISTLINE;
+	++fizTables().LISTLINE;
 	std::string braketype;
 	int idx = 0;
 	parser >> idx;
@@ -274,10 +308,10 @@ bool physics::Vehicle::readRList(std::string const &Input)
 	if (false == parser.getTokens(5, false))
 	{
 
-		WriteLog(std::format("Read RList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read RList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	auto idx = LISTLINE++;
+	auto idx = fizTables().LISTLINE++;
 	if (idx >= std::size(RList))
 	{
 		WriteLog("Read RList: number of entries exceeded capacity of the data table");
@@ -302,7 +336,7 @@ bool physics::Vehicle::readUCList(std::string const &line)
 
 	cParser parser(line);
 	parser.getTokens(10, false);
-	auto idx = LISTLINE++;
+	auto idx = fizTables().LISTLINE++;
 	if (idx >= std::size(UniCtrlList))
 	{
 		WriteLog("Read UCList: number of entries exceeded capacity of the data table");
@@ -320,7 +354,7 @@ bool physics::Vehicle::readDList(std::string const &line)
 
 	cParser parser(line);
 	parser.getTokens(3, false);
-	auto idx = LISTLINE++;
+	auto idx = fizTables().LISTLINE++;
 	if (idx >= std::size(RList))
 	{
 		WriteLog("Read DList: number of entries exceeded capacity of the data table");
@@ -338,10 +372,10 @@ bool physics::Vehicle::readDMList(std::string const &line)
 	if (false == parser.getTokens(2, false))
 	{
 
-		WriteLog(std::format("Read DMList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read DMList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	++LISTLINE;
+	++fizTables().LISTLINE;
 	double x = 0.0;
 	double y = 0.0;
 	parser >> x >> y;
@@ -358,10 +392,10 @@ bool physics::Vehicle::readV2NMAXList(std::string const &line)
 	if (false == parser.getTokens(2, false))
 	{
 
-		WriteLog(std::format("Read V2nmaxList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read V2nmaxList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	++LISTLINE;
+	++fizTables().LISTLINE;
 	double x = 0.0;
 	double y = 0.0;
 	parser >> x >> y;
@@ -378,10 +412,10 @@ bool physics::Vehicle::readHTCList(std::string const &line)
 	if (false == parser.getTokens(2, false))
 	{
 
-		WriteLog(std::format("Read HTCList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read HTCList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	++LISTLINE;
+	++fizTables().LISTLINE;
 	double x = 0.0;
 	double y = 0.0;
 	parser >> x >> y;
@@ -398,10 +432,10 @@ bool physics::Vehicle::readPmaxList(std::string const &line)
 	if (false == parser.getTokens(2, false))
 	{
 
-		WriteLog(std::format("Read PmaxList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read PmaxList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	++LISTLINE;
+	++fizTables().LISTLINE;
 	double x = 0.0;
 	double y = 0.0;
 	parser >> x >> y;
@@ -417,10 +451,10 @@ bool physics::Vehicle::readFFList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(2, false))
 	{
-		WriteLog(std::format("Read FList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read FList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	int idx = LISTLINE++;
+	int idx = fizTables().LISTLINE++;
 	if (idx >= std::size(FFlist))
 	{
 		WriteLog("Read FList: number of entries exceeded capacity of the data table");
@@ -437,10 +471,10 @@ bool physics::Vehicle::readFFEDList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(2, false))
 	{
-		WriteLog(std::format("Read FList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read FList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	int idx = LISTLINE++;
+	int idx = fizTables().LISTLINE++;
 	if (idx >= std::size(FFEDlist))
 	{
 		WriteLog("Read FList: number of entries exceeded capacity of the data table");
@@ -457,10 +491,10 @@ bool physics::Vehicle::readWiperList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog(std::format("Read WiperList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read WiperList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	int idx = LISTLINE++;
+	int idx = fizTables().LISTLINE++;
 	if (idx >= std::ssize(wipers.config.schemes))
 	{
 		WriteLog("Read WiperList: number of entries exceeded capacity of the data table");
@@ -479,10 +513,10 @@ bool physics::Vehicle::readDimmerList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(3, false))
 	{
-		WriteLog(std::format("Read DimmerList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read DimmerList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	++LISTLINE;
+	++fizTables().LISTLINE;
 
 	dimPosition dps;
 	parser >> dps.isHighBeam >> dps.isDimmed >> dps.isOff;
@@ -494,19 +528,20 @@ bool physics::Vehicle::readDimmerList(std::string const &line)
 // Add: the position of the controller, the current of the generator [A] and its voltage [V]
 bool physics::Vehicle::readGeneratorPoint(std::string const &line, std::string_view const Section, void (DieselGenerator::*Add)(int, dieselelectric::GeneratorPoint))
 {
+	auto &reading{fizTables()};
 	cParser parser(line);
 	if (false == parser.getTokens(3, false))
 	{
-		WriteLog(std::format("Read {}: arguments missing in line {}", Section, LISTLINE + 1));
+		WriteLog(std::format("Read {}: arguments missing in line {}", Section, reading.LISTLINE + 1));
 		return false;
 	}
-	++LISTLINE;
+	++reading.LISTLINE;
 	int position{0};
 	dieselelectric::GeneratorPoint point;
 	parser >> position >> point.current >> point.voltage;
 	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
 	{
-		WriteLog(std::format("Read {}: position {} out of range in line {}", Section, position, LISTLINE));
+		WriteLog(std::format("Read {}: position {} out of range in line {}", Section, position, reading.LISTLINE));
 		return false;
 	}
 	(dieselGenerator.*Add)(position, point);
@@ -526,10 +561,10 @@ bool physics::Vehicle::readWWList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog(std::format("Read WWList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read WWList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	int idx = LISTLINE++;
+	int idx = fizTables().LISTLINE++;
 	if (idx >= std::size(DElist))
 	{
 		WriteLog("Read WWList: number of entries exceeded capacity of the data table");
@@ -554,10 +589,10 @@ bool physics::Vehicle::readWWListEmergency(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog(std::format("Read WWListEmergency: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read WWListEmergency: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	auto const idx{LISTLINE++};
+	auto const idx{fizTables().LISTLINE++};
 	if (idx >= static_cast<int>(MotorDisconnector::positions))
 	{
 		WriteLog("Read WWListEmergency: number of entries exceeded capacity of the data table");
@@ -585,13 +620,14 @@ bool physics::Vehicle::readDEGenUIShunt(std::string const &line)
 // the air burns without boost and, optionally, the moment of its friction [N m]
 bool physics::Vehicle::readDieselFullLoad(std::string const &line)
 {
+	auto &reading{fizTables()};
 	cParser parser(line);
 	if (false == parser.getTokens(3, false))
 	{
-		WriteLog(std::format("Read DieselFullLoad: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read DieselFullLoad: arguments missing in line {}", reading.LISTLINE + 1));
 		return false;
 	}
-	++LISTLINE;
+	++reading.LISTLINE;
 	DieselGovernor::FullLoadPoint point;
 	parser >> point.rpm >> point.fuelMoment >> point.airMoment;
 	if (true == parser.getTokens(1, false))
@@ -601,7 +637,7 @@ bool physics::Vehicle::readDieselFullLoad(std::string const &line)
 	}
 	if (point.rpm <= 0.0 || point.fuelMoment <= 0.0 || point.airMoment <= 0.0)
 	{
-		WriteLog(std::format("Read DieselFullLoad: revolutions and moments have to be over 0, line {} left out", LISTLINE));
+		WriteLog(std::format("Read DieselFullLoad: revolutions and moments have to be over 0, line {} left out", reading.LISTLINE));
 		return false;
 	}
 	auto &table{dieselGovernor.config.fullLoad};
@@ -653,7 +689,7 @@ bool readPartLoad(physics::DieselGovernor::Config &config, std::vector<double> c
 void physics::Vehicle::openGovernorTable(std::string const &partLoadLine)
 {
 	auto &config{dieselGovernor.config};
-	if (governorTable == GovernorTable::fillSteps)
+	if (fizTables().diesel.governorTable == GovernorTable::fillSteps)
 	{
 		config.fillSteps.clear();
 		return;
@@ -681,10 +717,11 @@ void physics::Vehicle::openGovernorTable(std::string const &partLoadLine)
 // a row of the table of the governor being read (GovernorTable)
 bool physics::Vehicle::readGovernorTableRow(std::string const &line)
 {
+	auto &reading{fizTables()};
 	auto const numbers{rowNumbers(line)};
-	++LISTLINE;
+	++reading.LISTLINE;
 	auto read{false};
-	if (governorTable == GovernorTable::partLoad)
+	if (reading.diesel.governorTable == GovernorTable::partLoad)
 	{
 		read = readPartLoad(dieselGovernor.config, numbers);
 	}
@@ -696,7 +733,7 @@ bool physics::Vehicle::readGovernorTableRow(std::string const &line)
 	}
 	if (false == read)
 	{
-		WriteLog(std::format("Read {}: line {} left out, its numbers are missing or out of range", governorTable == GovernorTable::partLoad ? "DieselPartLoad:" : "DieselFillSteps:", LISTLINE));
+		WriteLog(std::format("Read {}: line {} left out, its numbers are missing or out of range", reading.diesel.governorTable == GovernorTable::partLoad ? "DieselPartLoad:" : "DieselFillSteps:", reading.LISTLINE));
 	}
 	return read;
 }
@@ -707,10 +744,10 @@ bool physics::Vehicle::readLightsList(std::string const &Input)
 	cParser parser(Input);
 	if (false == parser.getTokens(2, false))
 	{
-		WriteLog(std::format("Read LightsList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read LightsList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	int idx = LISTLINE++;
+	int idx = fizTables().LISTLINE++;
 	if (idx > 16)
 	{
 		WriteLog("Read LightsList: number of entries exceeded capacity of the data table");
@@ -741,10 +778,10 @@ bool physics::Vehicle::readCompressorList(std::string const &Input)
 	cParser parser(Input);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog(std::format("Read CompressorList: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read CompressorList: arguments missing in line {}", fizTables().LISTLINE + 1));
 		return false;
 	}
-	int idx = LISTLINE++;
+	int idx = fizTables().LISTLINE++;
 	if (idx > 8 - 1)
 	{
 		WriteLog("Read CompressorList: number of entries exceeded capacity of the data table");
@@ -874,33 +911,7 @@ bool physics::Vehicle::LoadFIZ_Text(std::string const &Text)
 
 bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 {
-	LISTLINE = 0;
-	startBPT = false;
-	startMPT = false;
-	startMPT0 = false;
-	startRLIST = false;
-	startUCLIST = false;
-	startDLIST = false;
-	startDIZELMOMENTUMLIST = false;
-	startDIZELV2NMAXLIST = false;
-	startHYDROTCLIST = false;
-	startPMAXLIST = false;
-	startFFLIST = false;
-	startFFEDLIST = false;
-	startWWLIST = false;
-	startWWLISTEMERGENCY = false;
-	startDEGENUI = false;
-	startDEGENUIEMERGENCY = false;
-	startDEGENUISHUNT = false;
-	startDIESELFULLLOAD = false;
-	governorTable = GovernorTable::closed;
-	startCIRCUITLIST = false;
-	skipCIRCUITLIST = false;
-	circuitLines.clear();
-	startWiperList = false;
-	startDimmerList = false;
-	startLIGHTSLIST = false;
-	startCOMPRESSORLIST = false;
+	fizTables() = {};
 
 	ConversionError = 0;
 
@@ -931,7 +942,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 
 		if (inputline.length() == 0)
 		{
-			startBPT = false;
+			fizTables().startBPT = false;
 			continue;
 		}
 
@@ -967,138 +978,139 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 // the end of the table being read; returns whether the line is one
 bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 {
+	auto &reading{fizTables()};
 	// checking if table parsing should be switched off goes first...
 	if (issection("END-MPT", inputline))
 	{
-		startBPT = false;
-		startMPT = false;
-		startMPT0 = false;
+		reading.startBPT = false;
+		reading.startMPT = false;
+		reading.startMPT0 = false;
 		return true;
 	}
 	if (issection("END-RL", inputline))
 	{
-		startBPT = false;
-		startRLIST = false;
+		reading.startBPT = false;
+		reading.startRLIST = false;
 		return true;
 	}
 	if (issection("END-UCL", inputline))
 	{
-		startBPT = false;
-		startUCLIST = false;
+		reading.startBPT = false;
+		reading.startUCLIST = false;
 		return true;
 	}
 	if (issection("END-DL", inputline))
 	{
-		startBPT = false;
-		startDLIST = false;
+		reading.startBPT = false;
+		reading.diesel.startDLIST = false;
 		return true;
 	}
 	if (issection("END-DML", inputline))
 	{
-		startBPT = false;
-		startDIZELMOMENTUMLIST = false;
+		reading.startBPT = false;
+		reading.diesel.startDIZELMOMENTUMLIST = false;
 		return true;
 	}
 	if (issection("END-V2NL", inputline))
 	{
-		startBPT = false;
-		startDIZELV2NMAXLIST = false;
+		reading.startBPT = false;
+		reading.diesel.startDIZELV2NMAXLIST = false;
 		return true;
 	}
 	if (issection("END-HTCL", inputline))
 	{
-		startBPT = false;
-		startHYDROTCLIST = false;
+		reading.startBPT = false;
+		reading.diesel.startHYDROTCLIST = false;
 		return true;
 	}
 	if (issection("END-PML", inputline))
 	{
-		startBPT = false;
-		startPMAXLIST = false;
+		reading.startBPT = false;
+		reading.diesel.startPMAXLIST = false;
 		return true;
 	}
 	if (issection("endff", inputline))
 	{
-		startBPT = false;
-		startFFLIST = false;
-		startFFEDLIST = false;
+		reading.startBPT = false;
+		reading.startFFLIST = false;
+		reading.startFFEDLIST = false;
 		return true;
 	}
 	if (issection("endwl", inputline))
 	{
 		// skonczylismy czytac liste konfiguracji wycieraczek
-		startBPT = false;
-		startWiperList = false;
+		reading.startBPT = false;
+		reading.startWiperList = false;
 		return true;
 	}
 	if (issection("endDimmerList", inputline))
 	{
 		// skonczylismy czytac liste konfiguracji pstryka od przyciemnienia
-		startBPT = false;
-		startDimmerList = false;
+		reading.startBPT = false;
+		reading.startDimmerList = false;
 		return true;
 	}
 	// before END-WWL, which it begins with
 	if (issection("END-WWLE", inputline))
 	{
-		startBPT = false;
-		startWWLISTEMERGENCY = false;
+		reading.startBPT = false;
+		reading.generator.startWWLISTEMERGENCY = false;
 		return true;
 	}
 	if (issection("END-WWL", inputline))
 	{
-		startBPT = false;
-		startWWLIST = false;
+		reading.startBPT = false;
+		reading.generator.startWWLIST = false;
 		return true;
 	}
 	// before END-DGU, which they begin with
 	if (issection("END-DGUE", inputline))
 	{
-		startBPT = false;
-		startDEGENUIEMERGENCY = false;
+		reading.startBPT = false;
+		reading.generator.startDEGENUIEMERGENCY = false;
 		return true;
 	}
 	if (issection("END-DGUS", inputline))
 	{
-		startBPT = false;
-		startDEGENUISHUNT = false;
+		reading.startBPT = false;
+		reading.generator.startDEGENUISHUNT = false;
 		return true;
 	}
 	if (issection("END-DGU", inputline))
 	{
-		startBPT = false;
-		startDEGENUI = false;
+		reading.startBPT = false;
+		reading.generator.startDEGENUI = false;
 		return true;
 	}
 	if (issection("END-DFL", inputline))
 	{
-		startBPT = false;
-		startDIESELFULLLOAD = false;
+		reading.startBPT = false;
+		reading.diesel.startDIESELFULLLOAD = false;
 		return true;
 	}
 	if (issection("END-DPL", inputline) || issection("END-DFS", inputline))
 	{
-		startBPT = false;
-		governorTable = GovernorTable::closed;
+		reading.startBPT = false;
+		reading.diesel.governorTable = GovernorTable::closed;
 		return true;
 	}
-	if (startCIRCUITLIST && IsDieselElectricCircuitListEnd(inputline))
+	if (reading.circuit.startCIRCUITLIST && IsDieselElectricCircuitListEnd(inputline))
 	{
-		circuitLines.push_back(inputline);
-		startBPT = false;
-		startCIRCUITLIST = false;
+		reading.circuit.circuitLines.push_back(inputline);
+		reading.startBPT = false;
+		reading.circuit.startCIRCUITLIST = false;
 		return true;
 	}
 	if (issection("endL", inputline))
 	{
-		startBPT = false;
-		startLIGHTSLIST = false;
+		reading.startBPT = false;
+		reading.startLIGHTSLIST = false;
 		return true;
 	}
 	if (issection("endCL", inputline))
 	{
-		startBPT = false;
-		startCOMPRESSORLIST = false;
+		reading.startBPT = false;
+		reading.startCOMPRESSORLIST = false;
 		return true;
 	}
 	return false;
@@ -1108,14 +1120,15 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 // any model: kept with the rows of its list until the definition is read. returns whether the line is one
 bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline) const
 {
+	auto &reading{fizTables()};
 	auto const kind{DieselElectricCircuitSection(inputline).kind};
 	if (kind == DieselElectricMainCircuit::SectionKind::none)
 	{
 		return false;
 	}
-	startBPT = false;
-	circuitLines.push_back(inputline);
-	startCIRCUITLIST = startCIRCUITLIST || kind == DieselElectricMainCircuit::SectionKind::list;
+	reading.startBPT = false;
+	reading.circuit.circuitLines.push_back(inputline);
+	reading.circuit.startCIRCUITLIST = reading.circuit.startCIRCUITLIST || kind == DieselElectricMainCircuit::SectionKind::list;
 	return true;
 }
 
@@ -1123,44 +1136,46 @@ bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline) const
 // is kept in fizlines by its name
 void physics::Vehicle::loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines)
 {
-	dieselMainCircuit.Set(MakeDieselElectricCircuit(circuitLines));
-	startCIRCUITLIST = false;
-	skipCIRCUITLIST = false;
-	for (auto const &line : std::exchange(circuitLines, {}))
+	auto &reading{fizTables()};
+	dieselMainCircuit.Set(MakeDieselElectricCircuit(reading.circuit.circuitLines));
+	reading.circuit.startCIRCUITLIST = false;
+	reading.circuit.skipCIRCUITLIST = false;
+	for (auto const &line : std::exchange(reading.circuit.circuitLines, {}))
 	{
 		if (false == static_cast<bool>(dieselMainCircuit))
 		{
 			break;
 		}
-		if (startCIRCUITLIST && IsDieselElectricCircuitListEnd(line))
+		if (reading.circuit.startCIRCUITLIST && IsDieselElectricCircuitListEnd(line))
 		{
-			startCIRCUITLIST = false;
-			skipCIRCUITLIST = false;
+			reading.circuit.startCIRCUITLIST = false;
+			reading.circuit.skipCIRCUITLIST = false;
 		}
 		else if (DieselElectricCircuitSection(line).kind != DieselElectricMainCircuit::SectionKind::none)
 		{
 			readFizCircuitSection(line, fizlines);
 		}
-		else if (startCIRCUITLIST && false == skipCIRCUITLIST)
+		else if (reading.circuit.startCIRCUITLIST && false == reading.circuit.skipCIRCUITLIST)
 		{
 			dieselMainCircuit->ReadListRow(line);
 		}
 	}
-	startCIRCUITLIST = false;
-	skipCIRCUITLIST = false;
+	reading.circuit.startCIRCUITLIST = false;
+	reading.circuit.skipCIRCUITLIST = false;
 }
 
 // a section of the vehicle's main circuit; one of values is kept in fizlines by its name
 void physics::Vehicle::readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
 {
+	auto &reading{fizTables()};
 	auto const section{dieselMainCircuit->FindSection(inputline)};
 	if (section.kind == DieselElectricMainCircuit::SectionKind::none)
 	{
 		WriteLog(std::format("{}: a section of the main circuit of another model than the vehicle's, left out", inputline.substr(0, inputline.find(':'))));
 		if (DieselElectricCircuitSection(inputline).kind == DieselElectricMainCircuit::SectionKind::list)
 		{
-			startCIRCUITLIST = true;
-			skipCIRCUITLIST = true;
+			reading.circuit.startCIRCUITLIST = true;
+			reading.circuit.skipCIRCUITLIST = true;
 		}
 		return;
 	}
@@ -1170,9 +1185,9 @@ void physics::Vehicle::readFizCircuitSection(std::string const &inputline, std::
 	}
 	else
 	{
-		startCIRCUITLIST = true;
-		skipCIRCUITLIST = false;
-		LISTLINE = 0;
+		reading.circuit.startCIRCUITLIST = true;
+		reading.circuit.skipCIRCUITLIST = false;
+		reading.LISTLINE = 0;
 	}
 	dieselMainCircuit->ReadSection(inputline);
 }
@@ -1180,10 +1195,11 @@ void physics::Vehicle::readFizCircuitSection(std::string const &inputline, std::
 // a section of the definition giving values, kept in fizlines by its name; returns whether the line is one
 bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
 {
+	auto &reading{fizTables()};
 	// ...then all recognized sections...
 	if (issection("Param.", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Param", inputline);
 		LoadFIZ_Param(inputline);
 		return true;
@@ -1191,7 +1207,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Load:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Load", inputline);
 		LoadFIZ_Load(inputline);
 		return true;
@@ -1199,7 +1215,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Dimensions:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Dimensions", inputline);
 		LoadFIZ_Dimensions(inputline);
 		return true;
@@ -1207,7 +1223,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Wheels:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Wheels", inputline);
 		LoadFIZ_Wheels(inputline);
 		return true;
@@ -1215,7 +1231,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Polach:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Polach", inputline);
 		LoadFIZ_Polach(inputline);
 		return true;
@@ -1223,7 +1239,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("DEMotor:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("DEMotor", inputline);
 		LoadFIZ_DEMotor(inputline);
 		return true;
@@ -1236,7 +1252,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Cooling:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Cooling", inputline);
 		LoadFIZ_Cooling(inputline);
 		return true;
@@ -1244,7 +1260,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Brake:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Brake", inputline);
 		LoadFIZ_Brake(inputline);
 		return true;
@@ -1253,7 +1269,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	if (issection("Doors:", inputline))
 	{
 
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Doors", inputline);
 		LoadFIZ_Doors(inputline);
 		return true;
@@ -1262,7 +1278,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	if (issection("BuffCoupl.", inputline))
 	{
 
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("BuffCoupl", inputline);
 		LoadFIZ_BuffCoupl(inputline, 0);
 		return true;
@@ -1271,7 +1287,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	else if (issection("BuffCoupl1.", inputline))
 	{
 
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("BuffCoupl1", inputline);
 		LoadFIZ_BuffCoupl(inputline, 1);
 		return true;
@@ -1280,16 +1296,23 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	else if (issection("BuffCoupl2.", inputline))
 	{
 
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("BuffCoupl2", inputline);
 		LoadFIZ_BuffCoupl(inputline, 2);
 		return true;
 	}
 
+	return LoadFIZ_ControlSection(inputline, fizlines);
+}
+
+// the sections of LoadFIZ_Section() of the controls, the electric devices and the engines
+bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	auto &reading{fizTables()};
 	if (issection("TurboPos:", inputline))
 	{
 
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("TurboPos", inputline);
 		LoadFIZ_TurboPos(inputline);
 		return true;
@@ -1298,8 +1321,8 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	if (issection("Cntrl.", inputline))
 	{
 
-		startBPT = true;
-		LISTLINE = 0;
+		reading.startBPT = true;
+		reading.LISTLINE = 0;
 		fizlines.try_emplace("Cntrl", inputline);
 		LoadFIZ_Cntrl(inputline);
 		return true;
@@ -1307,7 +1330,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Headlights:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Headlights", inputline);
 		LoadFIZ_Headlights(inputline);
 		return true;
@@ -1316,8 +1339,8 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	if (issection("Blending:", inputline))
 	{
 
-		startBPT = false;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.LISTLINE = 0;
 		fizlines.try_emplace("Blending", inputline);
 		LoadFIZ_Blending(inputline);
 		return true;
@@ -1326,8 +1349,8 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	if (issection("DCEMUED:", inputline))
 	{
 
-		startBPT = false;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.LISTLINE = 0;
 		fizlines.try_emplace("DCEMUED", inputline);
 		LoadFIZ_DCEMUED(inputline);
 		return true;
@@ -1336,8 +1359,8 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	if (issection("SpringBrake:", inputline))
 	{
 
-		startBPT = false;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.LISTLINE = 0;
 		fizlines.try_emplace("SpringBrake", inputline);
 		LoadFIZ_SpringBrake(inputline);
 		return true;
@@ -1346,7 +1369,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	if (issection("Light:", inputline))
 	{
 
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Light", inputline);
 		LoadFIZ_Light(inputline);
 		return true;
@@ -1354,7 +1377,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Security:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Security", inputline);
 		SecuritySystem.load(inputline, vmax);
 		extract_value(EmergencyBrakeWarningSignal, "EmergencyBrakeWarningSignal", inputline, "");
@@ -1370,7 +1393,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	if (issection("Clima:", inputline))
 	{
 
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Clima", inputline);
 		LoadFIZ_Clima(inputline);
 		return true;
@@ -1378,7 +1401,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Power:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Power", inputline);
 		LoadFIZ_Power(inputline);
 		return true;
@@ -1386,7 +1409,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("SpeedControl:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("SpeedControl", inputline);
 		LoadFIZ_SpeedControl(inputline);
 		return true;
@@ -1394,7 +1417,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Engine:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Engine", inputline);
 		LoadFIZ_Engine(inputline);
 		return true;
@@ -1402,7 +1425,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Switches:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Switches", inputline);
 		LoadFIZ_Switches(inputline);
 		return true;
@@ -1410,7 +1433,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("Circuit:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("Circuit", inputline);
 		LoadFIZ_Circuit(inputline);
 		return true;
@@ -1418,7 +1441,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (issection("AI:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("AI", inputline);
 		LoadFIZ_AI(inputline);
 		return true;
@@ -1430,11 +1453,12 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 // a section of the definition opening a table, kept in fizlines by its name; returns whether the line is one
 bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
 {
+	auto &reading{fizTables()};
 	if (issection("MotorParamTable:", inputline))
 	{
-		startBPT = false;
-		startMPT = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.startMPT = true;
+		reading.LISTLINE = 0;
 		fizlines.try_emplace("MotorParamTable", inputline);
 		LoadFIZ_MotorParamTable(inputline);
 		return true;
@@ -1442,161 +1466,161 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 
 	if (issection("MotorParamTable0:", inputline))
 	{
-		startBPT = false;
-		startMPT0 = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.startMPT0 = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("RList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("RList", inputline);
-		startRLIST = true;
-		LISTLINE = 0;
+		reading.startRLIST = true;
+		reading.LISTLINE = 0;
 		LoadFIZ_RList(inputline);
 		return true;
 	}
 
 	if (issection("UCList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("UCList", inputline);
-		startUCLIST = true;
-		LISTLINE = 0;
+		reading.startUCLIST = true;
+		reading.LISTLINE = 0;
 		LoadFIZ_UCList(inputline);
 		return true;
 	}
 
 	if (issection("DList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("DList", inputline);
-		startDLIST = true;
-		LISTLINE = 0;
+		reading.diesel.startDLIST = true;
+		reading.LISTLINE = 0;
 		LoadFIZ_DList(inputline);
 		return true;
 	}
 
 	if (issection("DMList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("DMList", inputline);
-		startDIZELMOMENTUMLIST = true;
-		LISTLINE = 0;
+		reading.diesel.startDIZELMOMENTUMLIST = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("HTCList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("HTCList", inputline);
-		startHYDROTCLIST = true;
-		LISTLINE = 0;
+		reading.diesel.startHYDROTCLIST = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("PmaxList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("PmaxList", inputline);
-		startPMAXLIST = true;
-		LISTLINE = 0;
+		reading.diesel.startPMAXLIST = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("V2NList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("V2NList", inputline);
-		startDIZELV2NMAXLIST = true;
-		LISTLINE = 0;
+		reading.diesel.startDIZELV2NMAXLIST = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("ffList:", inputline))
 	{
-		startBPT = false;
-		startFFLIST = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.startFFLIST = true;
+		reading.LISTLINE = 0;
 		LoadFIZ_FFList(inputline);
 		return true;
 	}
 
 	if (issection("ffBrakeList:", inputline))
 	{
-		startBPT = false;
-		startFFEDLIST = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.startFFEDLIST = true;
+		reading.LISTLINE = 0;
 		LoadFIZ_FFEDList(inputline);
 		return true;
 	}
 
 	if (issection("WWList:", inputline))
 	{
-		startBPT = false;
-		startWWLIST = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.generator.startWWLIST = true;
+		reading.LISTLINE = 0;
 
 		return true;
 	}
 
 	if (issection("WWListEmergency:", inputline))
 	{
-		startBPT = false;
-		startWWLISTEMERGENCY = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.generator.startWWLISTEMERGENCY = true;
+		reading.LISTLINE = 0;
 
 		return true;
 	}
 
 	if (issection("DEGenUI:", inputline))
 	{
-		startBPT = false;
-		startDEGENUI = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.generator.startDEGENUI = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("DEGenUIEmergency:", inputline))
 	{
-		startBPT = false;
-		startDEGENUIEMERGENCY = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.generator.startDEGENUIEMERGENCY = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("DEGenUIShunt:", inputline))
 	{
-		startBPT = false;
-		startDEGENUISHUNT = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.generator.startDEGENUISHUNT = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("DieselFullLoad:", inputline))
 	{
-		startBPT = false;
-		startDIESELFULLLOAD = true;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.diesel.startDIESELFULLLOAD = true;
+		reading.LISTLINE = 0;
 		return true;
 	}
 
 	if (issection("DieselPartLoad:", inputline) || issection("DieselFillSteps:", inputline))
 	{
-		startBPT = false;
-		governorTable = issection("DieselPartLoad:", inputline) ? GovernorTable::partLoad : GovernorTable::fillSteps;
-		LISTLINE = 0;
+		reading.startBPT = false;
+		reading.diesel.governorTable = issection("DieselPartLoad:", inputline) ? GovernorTable::partLoad : GovernorTable::fillSteps;
+		reading.LISTLINE = 0;
 		openGovernorTable(inputline);
 		return true;
 	}
 
 	if (issection("WiperList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("WiperList", inputline);
-		startWiperList = true;
-		LISTLINE = 0;
+		reading.startWiperList = true;
+		reading.LISTLINE = 0;
 		LoadFIZ_WiperList(inputline);
 
 		return true;
@@ -1605,8 +1629,8 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 	if (issection("DimmerList:", inputline))
 	{
 		dimPositions.clear(); // uzywamy customowej listy
-		startBPT = false;
-		startDimmerList = true;
+		reading.startBPT = false;
+		reading.startDimmerList = true;
 		fizlines.try_emplace("DimmerList", inputline);
 		LoadFIZ_DimmerList(inputline);
 		return true;
@@ -1614,20 +1638,20 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 
 	if (issection("LightsList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("LightsList", inputline);
-		startLIGHTSLIST = true;
-		LISTLINE = 0;
+		reading.startLIGHTSLIST = true;
+		reading.LISTLINE = 0;
 		LoadFIZ_LightsList(inputline);
 		return true;
 	}
 
 	if (issection("CompressorList:", inputline))
 	{
-		startBPT = false;
+		reading.startBPT = false;
 		fizlines.try_emplace("CompressorList", inputline);
-		startCOMPRESSORLIST = true;
-		LISTLINE = 0;
+		reading.startCOMPRESSORLIST = true;
+		reading.LISTLINE = 0;
 		LoadFIZ_CompressorList(inputline);
 		return true;
 	}
@@ -1637,123 +1661,124 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 // a row of the table being read
 void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 {
+	auto &reading{fizTables()};
 	// ...and finally, table parsers.
 	// NOTE: once table parsing is enabled it lasts until switched off, when another section is recognized
-	if (true == startBPT)
+	if (true == reading.startBPT)
 	{
 		readBPT(inputline);
 		return;
 	}
-	if (true == startMPT)
+	if (true == reading.startMPT)
 	{
 		readMPT(inputline);
 		return;
 	}
-	if (true == startMPT0)
+	if (true == reading.startMPT0)
 	{
 		readMPT0(inputline);
 		return;
 	}
-	if (true == startRLIST)
+	if (true == reading.startRLIST)
 	{
 		readRList(inputline);
 		return;
 	}
-	if (true == startUCLIST)
+	if (true == reading.startUCLIST)
 	{
 		readUCList(inputline);
 		return;
 	}
-	if (true == startDLIST)
+	if (true == reading.diesel.startDLIST)
 	{
 		readDList(inputline);
 		return;
 	}
-	if (true == startDIZELMOMENTUMLIST)
+	if (true == reading.diesel.startDIZELMOMENTUMLIST)
 	{
 		readDMList(inputline);
 		return;
 	}
-	if (true == startDIZELV2NMAXLIST)
+	if (true == reading.diesel.startDIZELV2NMAXLIST)
 	{
 		readV2NMAXList(inputline);
 		return;
 	}
-	if (true == startHYDROTCLIST)
+	if (true == reading.diesel.startHYDROTCLIST)
 	{
 		readHTCList(inputline);
 		return;
 	}
-	if (true == startPMAXLIST)
+	if (true == reading.diesel.startPMAXLIST)
 	{
 		readPmaxList(inputline);
 		return;
 	}
-	if (true == startFFLIST)
+	if (true == reading.startFFLIST)
 	{
 		readFFList(inputline);
 		return;
 	}
-	if (true == startFFEDLIST)
+	if (true == reading.startFFEDLIST)
 	{
 		readFFEDList(inputline);
 		return;
 	}
-	if (true == startWWLIST)
+	if (true == reading.generator.startWWLIST)
 	{
 		readWWList(inputline);
 		return;
 	}
-	if (true == startWWLISTEMERGENCY)
+	if (true == reading.generator.startWWLISTEMERGENCY)
 	{
 		readWWListEmergency(inputline);
 		return;
 	}
-	if (true == startDEGENUI)
+	if (true == reading.generator.startDEGENUI)
 	{
 		readDEGenUI(inputline);
 		return;
 	}
-	if (true == startDEGENUIEMERGENCY)
+	if (true == reading.generator.startDEGENUIEMERGENCY)
 	{
 		readDEGenUIEmergency(inputline);
 		return;
 	}
-	if (true == startDEGENUISHUNT)
+	if (true == reading.generator.startDEGENUISHUNT)
 	{
 		readDEGenUIShunt(inputline);
 		return;
 	}
-	if (true == startDIESELFULLLOAD)
+	if (true == reading.diesel.startDIESELFULLLOAD)
 	{
 		readDieselFullLoad(inputline);
 		return;
 	}
-	if (governorTable != GovernorTable::closed)
+	if (reading.diesel.governorTable != GovernorTable::closed)
 	{
 		readGovernorTableRow(inputline);
 		return;
 	}
-	if (true == startCIRCUITLIST)
+	if (true == reading.circuit.startCIRCUITLIST)
 	{
-		circuitLines.push_back(inputline);
+		reading.circuit.circuitLines.push_back(inputline);
 		return;
 	}
-	if (true == startWiperList)
+	if (true == reading.startWiperList)
 	{
 		readWiperList(inputline);
 		return;
 	}
-	if (true == startDimmerList)
+	if (true == reading.startDimmerList)
 	{
 		readDimmerList(inputline);
 	}
-	if (true == startLIGHTSLIST)
+	if (true == reading.startLIGHTSLIST)
 	{
 		readLightsList(inputline);
 		return;
 	}
-	if (true == startCOMPRESSORLIST)
+	if (true == reading.startCOMPRESSORLIST)
 	{
 		readCompressorList(inputline);
 		return;

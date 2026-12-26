@@ -83,8 +83,7 @@ std::vector<Literal> literalsOf(std::string const &source) {
 		std::string text;
 		auto const end{readLiteral(source, at, text)};
 		if (source[at] == '"') {
-			auto const joined{last != std::string::npos && source.find_first_not_of(" \t\n", last) == at};
-			if (joined)
+			if (auto const joined{last != std::string::npos && source.find_first_not_of(" \t\n", last) == at}; joined)
 				literals.back().text += text;
 			else
 				literals.emplace_back(source.substr(at < 40 ? 0 : at - 40, std::min<std::size_t>(at, 40)), text);
@@ -153,7 +152,7 @@ std::string missingIn(std::string const &file, bool const window) {
 	return missing;
 }
 
-void addFields(std::span<world_source_record::Field const> const fields, std::set<std::string> &texts) {
+void addFields(std::span<world_source_record::Field const> const fields, std::set<std::string, std::less<>> &texts) {
 	for (auto const &field : fields) {
 		// the three coordinates of a place have a row with the name ahead of them
 		if (field.name.ends_with(" x"))
@@ -178,7 +177,7 @@ TEST_CASE("every text of the window of eu07-package has a Polish translation") {
 }
 
 TEST_CASE("every type, form and field of the records has a Polish name and help") {
-	std::set<std::string> texts;
+	std::set<std::string, std::less<>> texts;
 	for (auto const *const type : world_source_record::Types()) {
 		texts.emplace(type->name);
 		for (auto const &form : type->forms) {

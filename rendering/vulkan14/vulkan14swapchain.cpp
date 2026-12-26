@@ -301,6 +301,7 @@ bool swapchain::build(std::string &Reason)
 	auto const oldswapchain{m_swapchain};
 	if (oldswapchain != VK_NULL_HANDLE)
 	{
+		std::scoped_lock const lock{m_device->queue_mutex()};
 		vkQueueWaitIdle(m_device->graphics_queue());
 		release_images();
 	}
@@ -427,6 +428,41 @@ std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
 	return std::nullopt;
 }
 
+bool swapchain::acquireGeneratedImage(std::uint32_t const Frame, std::uint32_t const Index)
+{
+	// the images held are this frame's: the one drawn and the generated ones so far. past those the swapchain keeps free for
+	// the program, a timeout (the valid usage of vkAcquireNextImageKHR), and none in time leaves the frame with fewer
+	constexpr std::uint64_t wait{50'000'000}; // ns
+	auto const guaranteed{1 + Index < m_acquirable};
+	std::uint32_t image{0};
+	auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, guaranteed ? UINT64_MAX : wait, generated_acquire_semaphore(Frame, Index), VK_NULL_HANDLE, &image)};
+	if ((extra == VK_TIMEOUT) || (extra == VK_NOT_READY))
+	{
+		++m_extratimeouts;
+		if (m_extratimeouts == extra_patience)
+		{
+			log_info(std::format("{}: the swapchain gave no image for a generated frame {} times in a row, it's asked again once in {} frames", m_name, extra_patience, extra_retry));
+		}
+		return false;
+	}
+	if (false == guaranteed)
+	{
+		m_extratimeouts = 0;
+	}
+	if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
+	{
+		m_rebuild = true;
+		return false;
+	}
+	if (extra == VK_SUBOPTIMAL_KHR)
+	{
+		m_rebuild = true;
+	}
+	m_states[image] = image_state{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
+	m_generated.push_back(image);
+	return true;
+}
+
 // the images of the generated frames, shown before the one drawn; the swapchain has one image more for each of them, so the
 // images of a frame can all be acquired. one which can't be had leaves fewer of them
 void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const Generated)
@@ -448,40 +484,19 @@ void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const 
 	}
 	for (std::uint32_t i = 0; i < room; ++i)
 	{
-		// the images held are this frame's: the one drawn and the generated ones so far. past those the swapchain keeps free for
-		// the program, a timeout (the valid usage of vkAcquireNextImageKHR), and none in time leaves the frame with fewer
-		constexpr std::uint64_t wait{50'000'000}; // ns
-		auto const guaranteed{1 + i < m_acquirable};
-		std::uint32_t image{0};
-		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, guaranteed ? UINT64_MAX : wait, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
-		if ((extra == VK_TIMEOUT) || (extra == VK_NOT_READY))
+		if (false == acquireGeneratedImage(Frame, i))
 		{
-			++m_extratimeouts;
-			if (m_extratimeouts == extra_patience)
-			{
-				log_info(std::format("{}: the swapchain gave no image for a generated frame {} times in a row, it's asked again once in {} frames", m_name, extra_patience, extra_retry));
-			}
 			break;
 		}
-		if (false == guaranteed)
-		{
-			m_extratimeouts = 0;
-		}
-		if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
-		{
-			m_rebuild = true;
-			break;
-		}
-		if (extra == VK_SUBOPTIMAL_KHR)
-		{
-			m_rebuild = true;
-		}
-		m_states[image] = image_state{VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE};
-		m_generated.push_back(image);
 	}
 }
 
 swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uint32_t const Generated)
+{
+	return isLent ? acquire_result::skipped : acquireImages(Frame, Generated);
+}
+
+swapchain::acquire_result swapchain::acquireImages(std::uint32_t const Frame, std::uint32_t const Generated)
 {
 	m_generated.clear();
 	if (outdated())
@@ -572,6 +587,7 @@ bool swapchain::restore_surface(std::string &Reason)
 	// the swapchain goes before its surface, once the frames in flight and the presentation are done with its images
 	if (m_swapchain != VK_NULL_HANDLE)
 	{
+		std::scoped_lock const lock{m_device->queue_mutex()};
 		vkQueueWaitIdle(m_device->graphics_queue());
 		release_images();
 		vkDestroySwapchainKHR(device, m_swapchain, nullptr);
@@ -606,7 +622,7 @@ bool swapchain::restore_surface(std::string &Reason)
 
 bool swapchain::latency_sleep(VkSemaphore const Semaphore, std::uint64_t const Value) const
 {
-	if ((false == m_lowlatencyon) || (m_swapchain == VK_NULL_HANDLE) || (vkLatencySleepNV == nullptr))
+	if ((false == low_latency()) || (m_swapchain == VK_NULL_HANDLE) || (vkLatencySleepNV == nullptr))
 	{
 		return false;
 	}
@@ -624,7 +640,7 @@ bool swapchain::latency_sleep(VkSemaphore const Semaphore, std::uint64_t const V
 
 void swapchain::latency_marker(std::uint64_t const PresentId, VkLatencyMarkerNV const Marker) const
 {
-	if ((false == m_lowlatencyon) || (m_swapchain == VK_NULL_HANDLE) || (vkSetLatencyMarkerNV == nullptr))
+	if ((false == low_latency()) || (m_swapchain == VK_NULL_HANDLE) || (vkSetLatencyMarkerNV == nullptr))
 	{
 		return;
 	}

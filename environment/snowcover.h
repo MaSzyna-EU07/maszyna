@@ -156,9 +156,19 @@ class snow_cover
 	float wire_ice() const;
 	float wire_ice_density() const;
 	// the kinds the weather lays on the wires (physics.weather.glaze, .rimehard, .rimesoft, .wetsnow); a kind left out melts away
-	std::array<bool, static_cast<int>(ice_kind::count)> wire_ice_kinds{true, true, true, true};
+	void set_wire_ice_kind(ice_kind const Kind, bool const Laid)
+	{
+		m_wireicekinds[static_cast<int>(Kind)] = Laid;
+	}
 	// the snow goes this many times faster than the time of the simulation (to see it pile up and drift, from the debug window)
-	float time_scale{1.f};
+	float time_scale() const
+	{
+		return m_timescale;
+	}
+	void set_time_scale(float const Scale)
+	{
+		m_timescale = Scale;
+	}
 
   private:
 	void fall(double const Deltatime, snow_weather const &Weather);
@@ -180,4 +190,6 @@ class snow_cover
 	float m_plaster{0.f};
 	glm::vec2 m_plasterwind{0.f, 6.f};
 	std::array<float, static_cast<int>(ice_kind::count)> m_wireice{0.f, 0.f, 0.f, 0.f};
+	std::array<bool, static_cast<int>(ice_kind::count)> m_wireicekinds{true, true, true, true};
+	float m_timescale{1.f};
 };

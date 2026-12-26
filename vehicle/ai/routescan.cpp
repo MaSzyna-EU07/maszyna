@@ -165,16 +165,47 @@ double distanceOnSegment( TSegment const *segment, double segmentPosition, doubl
     return startDistance + segment->GetLength() * segmentPosition;
 }
 
+// the way from the entry of the crossroads to the event beside one of the roads out of it, 0 if there's none beside them.
+// the route through the crossroads isn't picked yet, so the road is the one the event lies by, and the way across is taken straight.
+// Inner is a place on the road we come by a little before its end at Entry
+double distanceBeyondCrossroads( TTrack const &crossroads, glm::dvec3 const &inner, glm::dvec3 const &entry, glm::dvec3 const &eventPosition )
+{
+    // a signal at the corner before the crossroads lies by a road to the side, too, and is to be stopped at before them: the
+    // ones beyond them are well past the end of our road, the way it goes
+    auto const beyond { 3.0 }; // [m]
+    if( auto const ahead { entry - inner };
+        glm::dot( eventPosition - entry, ahead ) < beyond * glm::length( ahead ) ) {
+        return 0.0;
+    }
+    auto const roadside { 15.0 }; // [m] from the axis of a road, how far an event of it may lie
+    auto distance { 0.0 };
+    auto nearest { roadside };
+    auto const &extension { *crossroads.SwitchExtension };
+    for( auto const *road : { extension.pPrevs[ 0 ], extension.pNexts[ 0 ], extension.pPrevs[ 1 ], extension.pNexts[ 1 ] } ) {
+        if( road == nullptr || road->CurrentSegment() == nullptr ) { continue; }
+        auto const segment { road->CurrentSegment() };
+        auto const start { segment->FastGetPoint_0() };
+        auto const end { segment->FastGetPoint_1() };
+        if( std::min( glm::distance( start, entry ), glm::distance( end, entry ) ) < 0.1 ) { continue; } // the road we come by
+        auto const frompoint1 { glm::distance( start, entry ) < glm::distance( end, entry ) };
+        auto const position { segment->find_nearest_point( eventPosition ) };
+        auto const along { ( frompoint1 ? position : 1.0 - position ) * segment->GetLength() };
+        auto const aside { glm::distance( segment->FastGetPoint( position ), eventPosition ) };
+        if( along < 1.0 || aside >= nearest ) { continue; } // on the crossroads or before it, or beside another road
+        nearest = aside;
+        distance = glm::distance( entry, frompoint1 ? start : end ) + along;
+    }
+    return distance;
+}
+
 // the event isn't beside the scanned track: the search goes on along the track connected to it
 double distanceOnNextTrack( TTrack const *track, basic_event const *event, double const scanDirection, double startDistance, int iteration, int const steps, double const segmentLength )
 {
     startDistance += 1 == steps ? 0 : segmentLength;
     if( track != nullptr
      && track->eType == tt_Cross ) {
-        // NOTE: tracing through crossroads currently poses risk of tracing through wrong segment
-        // as it's possible to be performerd before setting a route through the crossroads
-        // as a stop-gap measure we don't trace through crossroads which should be reasonable in most cases
-        // TODO: establish route before the scan, or a way for the function to know which route to pick
+        // the scan is made before the route through the crossroads is picked, so it doesn't go on past the roads out of them
+        // (distanceBeyondCrossroads() adds the way to an event beside one of those)
         return startDistance;
     }
     else {
@@ -200,9 +231,13 @@ double GetDistanceToEvent(TTrack const *track, basic_event const *event, double 
         sd = -sd; // jeśli tylko jeden krok tzn, że event przy poprzednim sprawdzaym torze
     if ((1 == krok || seg_len <= dzielnik || seg_len > 1.0 - dzielnik) && iter < 3)
     { // przejście na inny tor
+        auto const trackend { sd > 0 ? segment->FastGetPoint_1() : segment->FastGetPoint_0() };
+        auto const beforeend { segment->FastGetPoint( sd > 0 ? 1.0 - dzielnik : dzielnik ) };
         track = track->Connected(int(sd), sd);
         double const segmentlength { back ? -segment->GetLength() : segment->GetLength() };
-        return distanceOnNextTrack( track, event, sd, start_dist, iter, krok, segmentlength );
+        auto const crossed { 1 != krok && track != nullptr && track->eType == tt_Cross ? distanceBeyondCrossroads( *track, beforeend, trackend, pos_event ) : 0.0 };
+        // back from the start of the scanned track the distances are negative, and so is the way across
+        return ( back ? -crossed : crossed ) + distanceOnNextTrack( track, event, sd, start_dist, iter, krok, segmentlength );
     }
     else
     { // obliczenie mojego toru
@@ -302,6 +337,8 @@ void TController::traceRouteStart( RouteTraceState &state, TDynamicObject *vehic
         // don't allow potential red light overrun keep us from reversing
         VelSignalLast = -1.0;
     }
+    // the signal the speed is from is of the other direction: the speed no longer waits for the next signal to end it
+    signalSpeedEnd = signal_scope::SpeedEnd::unknown;
     iTableDirection = iDirection; // ustalenie w jakim kierunku jest wypełniana tabelka względem pojazdu
     state.track = vehicle->GetTrack(); // odcinek, na którym stoi
     state.trackLength = vehicle->RaTranslationGet(); // pozycja na tym torze (odległość od Point1)
@@ -454,6 +491,8 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     if (int(state.lastDirection) * sSpeedTable[iLast].LegacyFlagsValue() < 0) {
         state.lastDirection = -state.lastDirection;
     }
+    // read with the track, before the route was picked, it's the length of the way the last vehicle took
+    state.trackLength = TableTrackLength( state.track );
 }
 
 double TController::curveSpeedLimit( TTrack const &Track ) const {

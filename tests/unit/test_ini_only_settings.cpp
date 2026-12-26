@@ -90,6 +90,7 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	settings->motiontelemetry_conf.address = "example.com";
 	settings->iFeedbackMode = 4;
 	settings->iFeedbackPort = 0x378;
+	settings->remoteTimetablePort = 8080;
 	settings->luascreens_enabled = true;
 	settings->wasm_enabled = true;
 	settings->python_enabled = true;
@@ -115,11 +116,12 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	CHECK(settings->motiontelemetry_conf.address.empty());
 	CHECK(settings->iFeedbackMode == 1);
 	CHECK(settings->iFeedbackPort == 0);
+	CHECK(settings->remoteTimetablePort == 7424);
 	CHECK_FALSE(settings->luascreens_enabled);
 	CHECK_FALSE(settings->wasm_enabled);
 	CHECK_FALSE(settings->python_enabled);
 	for (auto const *key : {"execonexit", "extcam.cmd", "extcam.rec", "screenshotsdir", "snapshotsdir", "network.server", "network.client", "motiontelemetry",
-	                        "feedbackmode", "feedbackport", "luascreens.enabled", "wasm.enabled", "python.enabled"}) {
+	                        "feedbackmode", "feedbackport", "remotetimetable.port", "luascreens.enabled", "wasm.enabled", "python.enabled"}) {
 		CAPTURE(key);
 		CHECK(listed(changed, key));
 	}
@@ -189,7 +191,7 @@ TEST_CASE("ini only settings: a scenery's config block doesn't name the files of
 	settings->MultipleLogs = false;
 	ini_only_settings const ini{*settings};
 	// "config fmradio.stations \\host\share\list.txt sceneryfile ../../x multiplelogs yes endconfig" in the .scn
-	settings->fmradio_stations = "\\\\host\\share\\list.txt";
+	settings->fmradio_stations = R"(\\host\share\list.txt)";
 	settings->SceneryFile = "../../x";
 	settings->MultipleLogs = true;
 	auto const changed{ini.restore(*settings)};

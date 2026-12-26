@@ -230,15 +230,16 @@ int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const 
 	for (int faceidx = Startface; faceidx < facecount; ++faceidx)
 	{
 		// pętla po trójkątach, od trójkąta (f)
-		if (Masks[faceidx] & Mask)
+		if ((Masks[faceidx] & Mask) == 0)
 		{
-			// jeśli wspólna maska powierzchni
-			for (int vertexidx = 0; vertexidx < 3; ++vertexidx)
+			continue;
+		}
+		// jeśli wspólna maska powierzchni
+		for (int vertexidx = 0; vertexidx < 3; ++vertexidx)
+		{
+			if (Trianglevertices[3 * faceidx + vertexidx].position == Position)
 			{
-				if (Trianglevertices[3 * faceidx + vertexidx].position == Position)
-				{
-					return 3 * faceidx + vertexidx;
-				}
+				return 3 * faceidx + vertexidx;
 			}
 		}
 	}

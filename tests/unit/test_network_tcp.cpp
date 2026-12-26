@@ -11,13 +11,13 @@
 #include "network/network.h"
 #include "scene/sn_utils.h"
 #include "utilities/Globals.h"
+#include "utilities/functionref.h"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <format>
 #include <fstream>
-#include <functional>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -45,14 +45,14 @@ class game_session {
 	network::client &join() { return *clients.emplace_back(backend().create_client(address)); }
 
 	// one turn of the main loop of both games
-	void turn() {
+	void turn() const {
 		backend().update();
 		for (auto const &client : clients)
 			client->update();
 	}
 
 	// turns until the condition holds, 5 s at the most
-	bool until(std::function<bool()> const &Condition) {
+	bool until(function_ref<bool()> const Condition) {
 		for (auto const end{std::chrono::steady_clock::now() + std::chrono::seconds(5)}; std::chrono::steady_clock::now() < end;) {
 			turn();
 			if (Condition())
@@ -72,7 +72,7 @@ class game_session {
 	// whether the client gets the frames of the server
 	bool gets_frames(network::client const &Client) {
 		auto const before{Client.get_frame_counter()};
-		return until([&] {
+		return until([this, &Client, before] {
 			push_frame();
 			return Client.get_frame_counter() > before;
 		});
@@ -145,7 +145,7 @@ class raw_peer {
 	bool m_closed{false};
 };
 
-network::client_hello hello(std::int32_t const Version = 2) {
+network::client_hello hello(std::int32_t const Version = 3) {
 	network::client_hello message;
 	message.version = Version;
 	return message;
@@ -251,7 +251,7 @@ TEST_CASE("network tcp: the connection of a peer refused is closed") {
 	auto &session{game_session::get()};
 	SUBCASE("another version of the protocol") {
 		raw_peer peer(session.endpoint);
-		peer.send(hello(1));
+		peer.send(hello(2));
 		CHECK(session.until([&] { return peer.closed(); }));
 	}
 	SUBCASE("a hello again") {

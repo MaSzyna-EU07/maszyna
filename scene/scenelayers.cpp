@@ -987,6 +987,48 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 	auto const word{first_word(Text)};
 	return std::ranges::any_of(lookup->second, [&](std::string_view const Known) { return false == Known.empty() && Known == word; });
 }
+
+// a line of a file by its first character which isn't blank and its end, the end of the line included
+struct content_line
+{
+	std::string_view content;
+	std::size_t first{0};
+	std::size_t end{0};
+};
+
+// the text after the mark, if the line starts with it
+bool marked_text(content_line const &Line, std::string_view const Mark, std::string &Text)
+{
+	auto const &[content, first, end]{Line};
+	auto const length{Mark.size()};
+	if (content.compare(first, length, Mark) != 0 || (first + length < end && content[first + length] != ' ' && content[first + length] != '\t' && content[first + length] != '\r' && content[first + length] != '\n'))
+	{
+		return false;
+	}
+	Text = content.substr(first + length, end - first - length);
+	while (false == Text.empty() && (Text.back() == '\n' || Text.back() == '\r'))
+	{
+		Text.pop_back();
+	}
+	Text.erase(0, Text.find_first_not_of(" \t"));
+	return true;
+}
+
+// the mark the line of the editor starts with, null when it isn't one, and the text after it; Moved when the mark had another letter
+// before
+char const *line_mark(content_line const &Line, std::string &Text, bool &Moved)
+{
+	if (auto const mark{std::ranges::find_if(editormarks, [&Line, &Text](char const *Mark) { return marked_text(Line, Mark, Text); })}; mark != editormarks.end())
+	{
+		return editor_line(*mark, Text) ? *mark : nullptr;
+	}
+	if (auto const before{std::ranges::find_if(movedmarks, [&Line, &Text](moved_mark const &Mark) { return marked_text(Line, Mark.before, Text); })}; before != movedmarks.end())
+	{
+		Moved = true;
+		return first_word(Text) == before->word || Text.starts_with(before->note) ? before->now : nullptr;
+	}
+	return nullptr;
+}
 } // namespace
 
 void node_layers::scan(layer_handle const Layer)
@@ -1017,36 +1059,11 @@ void node_layers::scan(layer_handle const Layer, std::string_view const content)
 		auto end{content.find('\n', begin)};
 		end = (end == std::string::npos ? content.size() : end + 1);
 		auto const first{content.find_first_not_of(" \t", begin)};
-		// the text after the mark, if the line starts with it
-		auto const marked_text = [&content, first, end](std::string_view const Mark, std::string &Text) {
-			auto const length{Mark.size()};
-			if (content.compare(first, length, Mark) != 0 || (first + length < end && content[first + length] != ' ' && content[first + length] != '\t' && content[first + length] != '\r' && content[first + length] != '\n'))
-			{
-				return false;
-			}
-			Text = content.substr(first + length, end - first - length);
-			while (false == Text.empty() && (Text.back() == '\n' || Text.back() == '\r'))
-			{
-				Text.pop_back();
-			}
-			Text.erase(0, Text.find_first_not_of(" \t"));
-			return true;
-		};
 		if (first < end)
 		{
 			std::string text;
-			char const *taken{nullptr};
 			bool moved{false};
-			if (auto const mark{std::ranges::find_if(editormarks, [&](char const *Mark) { return marked_text(Mark, text); })}; mark != editormarks.end())
-			{
-				taken = (editor_line(*mark, text) ? *mark : nullptr);
-			}
-			else if (auto const before{std::ranges::find_if(movedmarks, [&](moved_mark const &Moved) { return marked_text(Moved.before, text); })}; before != movedmarks.end())
-			{
-				taken = (first_word(text) == before->word || text.starts_with(before->note) ? before->now : nullptr);
-				moved = true;
-			}
-			if (nullptr != taken)
+			if (auto const *taken{line_mark({content, first, end}, text, moved)}; nullptr != taken)
 			{
 				m_marked[Layer].push_back({taken, {static_cast<std::streamoff>(begin), static_cast<std::streamoff>(end)}, std::move(text), moved});
 			}
@@ -1197,7 +1214,7 @@ void node_layers::removed(instance_handle Instance, bool Removed)
 }
 
 // registers include directive made in the editor, to be written to the file of specified layer on save
-instance_handle node_layers::place(layer_handle Layer, std::string_view const File, std::string const &Directive)
+instance_handle node_layers::place(layer_handle Layer, std::string_view const File, std::string_view const Directive)
 {
 	Layer = resolve(Layer);
 	if (false == accepts(Layer) || m_instances.size() + 1 >= untracked_instance)
@@ -1255,7 +1272,7 @@ void node_layers::forgetDirectives(std::vector<layer_handle> const &layers)
 }
 
 // replaces the directive of specified include, the scenery file receives it on save
-bool node_layers::modify(instance_handle const Instance, std::string const &Directive, std::string_view const File)
+bool node_layers::modify(instance_handle const Instance, std::string_view const Directive, std::string_view const File)
 {
 	if (false == tracked(Instance) || m_instances[Instance - 1].dead || Directive.empty())
 	{

@@ -640,6 +640,21 @@ std::vector<shp_trigger> shp_triggers()
 	return result;
 }
 
+// m along the way before the signal of its point nearest to the trigger, no farther than 2.5 m off and run the way the trigger
+// is; the lowest number for none
+double shp_way_distance(std::vector<station::approach_point> const &Way, shp_trigger const &Trigger)
+{
+	auto before{std::numeric_limits<double>::lowest()};
+	auto nearest{2.5};
+	for (auto const &point : Way)
+		if (auto const gap{geometry::plan_distance(point.point, Trigger.point)}; gap < nearest && glm::dot(point.way, Trigger.way) > 0.7)
+		{
+			nearest = gap;
+			before = point.distance;
+		}
+	return before;
+}
+
 // m before the signal the trains run into the event of an SHP resonator, the one nearest the place wanted within kShpWindow of it;
 // -1 for none
 double shp_before(std::vector<station::approach_point> const &Way, glm::dvec3 const &Signal, glm::dvec3 const &Travel, std::vector<shp_trigger> const &Triggers, double const Wanted)
@@ -654,15 +669,7 @@ double shp_before(std::vector<station::approach_point> const &Way, glm::dvec3 co
 		if (geometry::plan_distance(trigger.point, Signal) < 12.0)
 			before = glm::dot(glm::dvec3{Signal.x - trigger.point.x, 0.0, Signal.z - trigger.point.z}, Travel);
 		else
-		{
-			auto nearest{2.5};
-			for (auto const &point : Way)
-				if (auto const gap{geometry::plan_distance(point.point, trigger.point)}; gap < nearest && glm::dot(point.way, trigger.way) > 0.7)
-				{
-					nearest = gap;
-					before = point.distance;
-				}
-		}
+			before = shp_way_distance(Way, trigger);
 		if (before < -10.0 || std::abs(before - Wanted) > kShpWindow)
 			continue;
 		if (std::abs(before - Wanted) < miss)
@@ -1265,12 +1272,11 @@ void srk_tool::forget(scene::basic_node const *Node)
 	{
 		m_anchor = nullptr;
 		if (m_layout.has_value())
-			for (auto *track : m_layout->switches)
-				if (track != Node)
-				{
-					m_anchor = track;
-					break;
-				}
+		{
+			auto const other{std::ranges::find_if(m_layout->switches, [Node](scene::basic_node const *Track) { return Track != Node; })};
+			if (other != m_layout->switches.end())
+				m_anchor = *other;
+		}
 	}
 	if (m_layout.has_value() && std::ranges::any_of(m_layout->paths, [&](station::path const &Path) { return Path.track == Node; }))
 	{
@@ -1849,8 +1855,7 @@ void srk_tool::render_switches()
 		}
 		item_tooltip("Selects the switch and shows it in the view");
 		ImGui::TableNextColumn();
-		auto const record{switch_store::named(*track)};
-		if (record)
+		if (auto const record{switch_store::named(*track)}; record)
 			ImGui::TextUnformatted(switch_store::label(*record).c_str());
 		else if (track->eType == tt_Switch)
 			ImGui::TextUnformatted(STR_C("switch"));
@@ -3152,8 +3157,8 @@ void srk_tool::number_switches()
 void srk_tool::apply_hand_joints(std::vector<station::joint> &planned) const
 {
 	auto const &hand{m_records[m_record]};
-	std::erase_if(planned, [&](station::joint const &Joint) {
-		return std::ranges::any_of(hand.joints_removed, [&](glm::dvec3 const &Point) { return glm::distance(Point, Joint.point) < kJointSnap; });
+	std::erase_if(planned, [&hand](station::joint const &Joint) {
+		return std::ranges::any_of(hand.joints_removed, [&Joint](glm::dvec3 const &Point) { return glm::distance(Point, Joint.point) < kJointSnap; });
 	});
 	for (auto const &point : hand.joints_added)
 	{
@@ -3811,7 +3816,7 @@ bool srk_tool::lines_of_open(std::vector<standing_signal> const &Standing, std::
 		Problem = STR_C("Set the track circuits first: the signals stand at their joints");
 		return false;
 	}
-	auto const plan{station::signals(*m_layout, tracks, [&](TTrack const &Track) { return inside.contains(&Track); })};
+	auto const plan{station::signals(*m_layout, tracks, [&inside](TTrack const &Track) { return inside.contains(&Track); })};
 	// the lines begin at the entry signals standing
 	for (auto const &planned : plan)
 	{

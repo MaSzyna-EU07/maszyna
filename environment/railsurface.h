@@ -45,10 +45,18 @@ class rail_surface
 	static float leaf_season(int const Yearday);
 
 	// the rails go this many times faster than the time of the simulation (to see them dry and freeze, from the window)
-	float time_scale{1.f};
+	float time_scale() const
+	{
+		return m_timescale;
+	}
+	void set_time_scale(float const Scale)
+	{
+		m_timescale = Scale;
+	}
 
   private:
 	void step(double const Deltatime, snow_weather const &Weather, float const Daylight, float const Leaves);
 
 	weather_physics::railhead m_state;
+	float m_timescale{1.f};
 };
