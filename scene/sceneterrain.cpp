@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "utilities/transparenthash.h"
 #include "utilities/utilities.h"
 
 #include <bit>
@@ -219,6 +220,21 @@ bool read_file(std::string const &Filename, std::string &Data)
 	return static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) == Data.size();
 }
 
+// how much there is to read from the place the stream is at; nothing if it can't be read any more. the sizes a file gives are checked
+// against it before memory is taken for them
+std::size_t bytes_left(std::istream &Input)
+{
+	auto const position{Input.tellg()};
+	if (position < std::istream::pos_type{0})
+	{
+		return 0;
+	}
+	Input.seekg(0, std::ios_base::end);
+	auto const end{Input.tellg()};
+	Input.seekg(position);
+	return (end > position ? static_cast<std::size_t>(end - position) : 0);
+}
+
 // loads the fixed part of binary terrain file header. returns: true if the file can be used, false otherwise
 bool read_header(std::istream &Input, file_header &Header)
 {
@@ -298,7 +314,7 @@ class conversion_renderer : public null_renderer
   private:
 	std::vector<std::unique_ptr<opengl_material>> m_materials;
 	std::vector<std::string> m_names;
-	std::unordered_map<std::string, material_handle> m_lookup;
+	std::unordered_map<std::string, material_handle, transparent_string_hash, std::equal_to<>> m_lookup;
 };
 
 // puts the stand-in renderer in place of the real one for as long as the object lives.
@@ -306,7 +322,7 @@ class conversion_renderer : public null_renderer
 class conversion_scope
 {
   public:
-	conversion_scope() : m_trackbeds(Global.CreateSwitchTrackbeds)
+	conversion_scope()
 	{
 		auto renderer{std::make_unique<conversion_renderer>()};
 		m_materials = renderer.get();
@@ -330,7 +346,7 @@ class conversion_scope
   private:
 	std::unique_ptr<gfx_renderer> m_renderer;
 	conversion_renderer *m_materials{nullptr};
-	bool m_trackbeds;
+	bool m_trackbeds{Global.CreateSwitchTrackbeds};
 };
 
 // collects what the loader needs to know about the material with specified name
@@ -422,8 +438,7 @@ std::string editor_lines(std::string_view const Text)
 	{
 		auto end{Text.find('\n', begin)};
 		end = (end == std::string::npos ? Text.size() : end + 1);
-		auto const first{Text.find_first_not_of(" \t", begin)};
-		if (first < end && Text.compare(first, 3, "//$") == 0)
+		if (auto const first{Text.find_first_not_of(" \t", begin)}; first < end && Text.compare(first, 3, "//$") == 0)
 		{
 			std::string line{Text.substr(first, end - first)};
 			while (false == line.empty() && (line.back() == '\n' || line.back() == '\r'))
@@ -809,10 +824,10 @@ std::string terrain_file::extra(std::string const &Binaryfile)
 	{
 		return {};
 	}
-	std::string text(header.extrasize, '\0');
 	input.seekg(static_cast<std::streamoff>(header.extraoffset));
+	std::string text(std::min<std::size_t>(header.extrasize, bytes_left(input)), '\0');
 	input.read(text.data(), static_cast<std::streamsize>(text.size()));
-	if (static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) != text.size())
+	if (static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) != header.extrasize)
 	{
 		ErrorLog("Bad file: \"" + Binaryfile + "\" is damaged, the editor data it holds can't be read");
 		return {};
@@ -860,7 +875,7 @@ glm::dvec3 place_vertex(glm::dvec3 Position, glm::vec3 const &Rotation, glm::dve
 }
 
 // a node of the text: the triangles of it go to the visitor, anything else is skipped to its end
-void visit_node_triangles(cParser &Input, terrain_file::triangle_visitor const &Visit, glm::vec3 const &Rotation, glm::dvec3 const &Offset, std::size_t &Count)
+void visit_node_triangles(cParser &Input, terrain_file::triangle_visitor const Visit, glm::vec3 const &Rotation, glm::dvec3 const &Offset, std::size_t &Count)
 {
 	node_data nodedata;
 	Input.getTokens(4);
@@ -888,7 +903,7 @@ void visit_node_triangles(cParser &Input, terrain_file::triangle_visitor const &
 	}
 }
 
-bool read_text_triangles(std::string const &Text, terrain_reference const &Reference, terrain_file::triangle_visitor const &Visit, std::string &Message)
+bool read_text_triangles(std::string const &Text, terrain_reference const &Reference, terrain_file::triangle_visitor const Visit, std::string &Message)
 {
 	conversion_scope scope;
 	std::stack<glm::dvec3> offsets;
@@ -945,7 +960,7 @@ bool read_materials(std::istream &Input, std::uint32_t const Count, std::vector<
 }
 
 // goes through the triangles of a single shape. returns: true on success, false if the data is damaged
-bool visit_shape(data_reader &Reader, std::vector<std::string> const &Materials, glm::dvec3 const &Centre, terrain_file::triangle_visitor const &Visit, std::size_t &Count)
+bool visit_shape(data_reader &Reader, std::vector<std::string> const &Materials, glm::dvec3 const &Centre, terrain_file::triangle_visitor const Visit, std::size_t &Count)
 {
 	auto const materialindex{Reader.get<std::uint32_t>()};
 	// cell, ranges, colours, centre and radius
@@ -971,7 +986,7 @@ bool visit_shape(data_reader &Reader, std::vector<std::string> const &Materials,
 }
 
 // goes through the triangles of the section with specified index. returns: true on success, false if the data is damaged
-bool visit_section(data_reader Reader, std::uint32_t const Sectionindex, std::vector<std::string> const &Materials, terrain_file::triangle_visitor const &Visit, std::size_t &Count)
+bool visit_section(data_reader Reader, std::uint32_t const Sectionindex, std::vector<std::string> const &Materials, terrain_file::triangle_visitor const Visit, std::size_t &Count)
 {
 	// the vertices are relative to the centre of their section, see attach()
 	auto const column{static_cast<int>(Sectionindex % EU07_REGIONSIDESECTIONCOUNT)};
@@ -994,7 +1009,7 @@ bool visit_section(data_reader Reader, std::uint32_t const Sectionindex, std::ve
 	return Reader.good();
 }
 
-bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle_visitor const &Visit, std::string &Message)
+bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle_visitor const Visit, std::string &Message)
 {
 	std::string content;
 	if (false == read_file(Binaryfile, content))
@@ -1030,7 +1045,7 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 		auto const offset{directory.get<std::uint64_t>()};
 		auto const size{directory.get<std::uint32_t>()};
 		directory.get<float>();
-		if (false == directory.good() || offset > content.size() || content.size() - offset < size ||
+		if (false == directory.good() || sectionindex >= classic_section_count || offset > content.size() || content.size() - offset < size ||
 		    false == visit_section(data_reader{content.data() + offset, size}, sectionindex, materials, Visit, count))
 		{
 			Message = "the file is damaged";
@@ -1043,7 +1058,7 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 
 } // namespace
 
-bool terrain_file::read_triangles(terrain_reference const &Reference, triangle_visitor const &Visit, std::string *Message, bool *Text)
+bool terrain_file::read_triangles(terrain_reference const &Reference, triangle_visitor const Visit, std::string *Message, bool *Text)
 {
 	auto const textfile{Global.asCurrentSceneryPath + Reference.file + ".txtf"};
 	auto const binaryfile{Global.asCurrentSceneryPath + Reference.file + binary_terrain_extension()};
@@ -1087,18 +1102,16 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 	auto source{std::make_shared<terrain_source>()};
 	source->file = Binaryfile;
 	source->reference = reference_of(Binaryfile);
-	source->materials.reserve(header.materialcount);
-	for (std::uint32_t index{0}; index < header.materialcount; ++index)
+	// with fewer names than there should be the rest of the file was taken for them: none of it is a material, and there's nothing left
+	// for the sections
+	if (std::vector<std::string> names; read_materials(input, header.materialcount, names))
 	{
-		std::string name;
-		if (false == static_cast<bool>(std::getline(input, name, '\0')))
-		{
-			break;
-		}
-		source->materials.emplace_back(fetch_material(name));
+		source->materials.reserve(names.size());
+		std::ranges::transform(names, std::back_inserter(source->materials), fetch_material);
 	}
 
-	std::string data(header.sectioncount * (sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(float)), '\0');
+	std::size_t const entrysize{sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(float)};
+	std::string data(std::min(header.sectioncount * entrysize, bytes_left(input)), '\0');
 	input.read(data.data(), static_cast<std::streamsize>(data.size()));
 	data_reader reader{data.data(), static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount()))};
 
@@ -1145,6 +1158,11 @@ bool read_block(terrain_block const &Block, std::string &Data)
 {
 	std::ifstream input{Block.source->file, std::ios::binary};
 	input.seekg(static_cast<std::streamoff>(Block.offset));
+	if (bytes_left(input) < Block.size)
+	{
+		return false;
+	}
+	Data.resize(Block.size);
 	input.read(Data.data(), static_cast<std::streamsize>(Data.size()));
 	return false == input.fail() && static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) == Data.size();
 }
@@ -1233,7 +1251,7 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 	}
 	auto const &source{*Block.source};
 
-	std::string data(Block.size, '\0');
+	std::string data;
 	if (false == read_block(Block, data))
 	{
 		ErrorLog("Bad file: failed to load terrain section from \"" + source.file + "\"");

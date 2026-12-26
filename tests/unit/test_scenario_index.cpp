@@ -237,7 +237,7 @@ TEST_CASE("the file of the index is read back, a later key passed over and a new
 	CHECK(scenario_index::FileName("scenery/", "l61+l144_tlk.scn") == "scenery/source/l61+l144_tlk.scenario.eu07");
 
 	test::scratch_folder const folder{"scenario_index_file"};
-	auto const file{scenario_index::FileName(folder.path(), "test.scn")};
+	std::filesystem::path const file{scenario_index::FileName(folder.path(), "test.scn")};
 	REQUIRE(scenario_index::Write(file, index).empty());
 	scenario_index::Index read;
 	REQUIRE(scenario_index::Read(file, read).empty());

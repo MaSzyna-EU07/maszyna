@@ -188,7 +188,7 @@ namespace {
 
 // the colour of the material of a node a word of it sets: ambient:, diffuse: or specular:
 glm::vec4 *
-materialColour( lighting_data &lighting, std::string const &word ) {
+materialColour( lighting_data &lighting, std::string_view const word ) {
     if( word == "ambient:" ) { return &lighting.ambient; }
     if( word == "diffuse:" ) { return &lighting.diffuse; }
     if( word == "specular:" ) { return &lighting.specular; }
@@ -317,11 +317,12 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     }
 
     // geometry
-    enum subtype {
+    enum class subtype {
         triangles,
         triangle_strip,
         triangle_fan
     };
+    using enum subtype;
 
     subtype const nodetype = [ &Nodedata ]() {
         if( Nodedata.type == "triangles" ) { return triangles; }
@@ -753,11 +754,12 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     m_data.line_width = std::min( 30.f, m_data.line_width ); // 30 pix equals rougly width of a signal pole viewed from ~1m away
 
     // geometry
-    enum subtype {
+    enum class subtype {
         lines,
         line_strip,
         line_loop
     };
+    using enum subtype;
     
     subtype const nodetype = [ &Nodedata ]() {
         if( Nodedata.type == "lines" ) { return lines; }

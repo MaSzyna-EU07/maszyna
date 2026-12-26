@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -85,7 +86,7 @@ void forget(std::string const &Name);
 // crossings, whose names aren't the names of their parts
 void rename(std::map<std::string, std::string, std::less<>> const &Parts, std::map<std::string, std::string, std::less<>> const &Bases);
 // the number of the switch, slip or crossing of the record of the name, as the lists of the switches give it
-void number(std::string const &Name, std::string const &Number);
+void number(std::string_view Name, std::string_view Number);
 // on save: the records follow the renamed switches, the ones whose paths are gone are dropped
 void tidy();
 // "Rz 60E1-500-1:12 L", as the type is written on the lists of the switches

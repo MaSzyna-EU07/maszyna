@@ -15,6 +15,9 @@ namespace test {
 // the state of the train the uart sends, given by TTrain::get_state()
 TTrain::state_t &trainState();
 
+// the control of the cab under the cursor, by its label in the definition of the cab ("mainctrl:"); none when empty
+std::string &controlUnderCursor();
+
 // what the cab keeps to itself: Cab::sounds() gives it to the cab, and takes it back
 struct CabState
 {

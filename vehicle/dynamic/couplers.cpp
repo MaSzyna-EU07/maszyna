@@ -38,7 +38,6 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -248,7 +247,7 @@ TDynamicObject::remove_coupler_adapter( VehicleEnd const Side ) {
     auto &coupler{ physics->Couplers[ Side ] };
 
     if( coupler.adapter_type == TCouplerType::NoCoupler ) { return false; }
-    // TODO: sanity check(s)
+    // GE#655: sanity check(s)
     if( coupler.Connected != nullptr ) {
         // TBD: disallow instead adapter removal if it's coupled with another vehicle?
         uncouple( Side );

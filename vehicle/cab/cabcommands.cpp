@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -150,6 +149,45 @@ universal_drag::direction TTrain::WiperHandleDragDirection(int const Wiper) cons
 float TTrain::WiperHandlePosition(int const Wiper) const
 {
 	return static_cast<float>(occupied->wipers.Position(Wiper));
+}
+
+// the knob of the reducer valve of a pneumatic wiper: it keeps turning for as long as it is held, see turnWiperReducers()
+void TTrain::OnCommand_wiperreducerincrease(TTrain *Train, command_data const &Command)
+{
+	auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1reducerincrease)};
+	Train->wiperReducerChanges[wiper] = Command.action == GLFW_RELEASE ? 0 : 1;
+}
+
+void TTrain::OnCommand_wiperreducerdecrease(TTrain *Train, command_data const &Command)
+{
+	auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1reducerdecrease)};
+	Train->wiperReducerChanges[wiper] = Command.action == GLFW_RELEASE ? 0 : -1;
+}
+
+// the knob of the reducer of a wiper set to the position in param1, 0 closed .. 1 its full outlet: dragged with the mouse
+// (drag: of its wiperNreducer:), or by an axis of a gamepad
+void TTrain::OnCommand_wiperreducerset(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_RELEASE)
+	{
+		return;
+	}
+	auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1reducerset)};
+	Train->occupied->wipers.SetReducer(wiper, Command.param1);
+}
+
+universal_drag::direction TTrain::WiperReducerDragDirection(int const Wiper) const
+{
+	if (Wiper < 0 || Wiper >= physics::Wipers::controlCount || wiperReducerGauges[Wiper].SubModel == nullptr)
+	{
+		return universal_drag::direction::none;
+	}
+	return wiperReducerGauges[Wiper].drag();
+}
+
+float TTrain::WiperReducerSetting(int const Wiper) const
+{
+	return static_cast<float>(occupied->wipers.ReducerSetting(Wiper));
 }
 
 void TTrain::OnCommand_reverserincrease(TTrain *Train, command_data const &Command)
@@ -345,7 +383,8 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
+		// a passive device (AwareSystem=Passive) is held before the reverser leaves neutral, too
+		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0 || Train->occupied->SecuritySystem.is_passive_device())
 			Train->occupied->SecuritySystem.acknowledge_press();
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -614,7 +653,7 @@ void TTrain::OnCommand_cabactivationenable(TTrain *Train, command_data const &Co
 
 void TTrain::OnCommand_cabactivationdisable(TTrain *Train, command_data const &Command)
 {
-	// TBD, TODO: ewentualnie zablokować z FIZ, np. w samochodach się nie odłącza akumulatora
+	// TBD, GE#673: ewentualnie zablokować z FIZ, np. w samochodach się nie odłącza akumulatora
 	if (Command.action == GLFW_PRESS)
 	{
 		// visual feedback

@@ -40,10 +40,11 @@ public:
 // types
     using bindingsetup_sequence = std::map<user_command, std::tuple<int, std::string>>;
 
-	enum keymodifier : int {
+	// bits added to the code of a key
+	struct keymodifier {
 
-		shift   = 0x10000,
-		control = 0x20000
+		static constexpr int shift { 0x10000 };
+		static constexpr int control { 0x20000 };
 	};
 
 // constructors

@@ -421,6 +421,31 @@ bool sky_light::atmosphere_changed(glm::vec3 const &Sundirection, bool &Medium)
 	return true;
 }
 
+sky_light::sh_coefficients sky_light::domeLight(basic_light const &Sunlight, CSkyDome const &Skydome, glm::vec3 const &Sundirection)
+{
+	if (false == Global.gfx_ambient_sh)
+		return sh_coefficients{};
+	glm::vec3 const oldambient{Sunlight.ambient};
+	glm::vec3 const olddiffuse{Sunlight.diffuse};
+	// the dome changes with the sun, the weather and the light the simulation works out from them
+	if (std::array<glm::vec4, 3> const key{glm::vec4{Sundirection, Sunlight.direction.y}, glm::vec4{oldambient, m_overcast}, glm::vec4{olddiffuse, Global.gfx_ambient_groundalbedo}}; !m_dome_key || *m_dome_key != key)
+	{
+		m_dome_sh = dome_directional(Skydome, oldambient, olddiffuse, -Sunlight.direction.y);
+		m_dome_key = key;
+	}
+	return m_dome_sh;
+}
+
+void sky_light::blendAtmosphere(sh_coefficients &Directional, gl::atmosphere_result const &Result, float const Ambientscale) const
+{
+	auto const evenness{1.f - 0.75f * m_overcast};
+	for (std::size_t c = 1; c < Directional.size(); ++c)
+	{
+		auto const atmosphere{desaturate(glm::vec3{Result.radiance_sh[c]} * m_white_balance * (SH_IRRADIANCE_BAND[SH_BAND[c]] * Ambientscale * evenness), m_greyness)};
+		Directional[c] = glm::mix(Directional[c], atmosphere, m_weight);
+	}
+}
+
 void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome const &Skydome, glm::vec3 const &Sundirection, float const Sunangle)
 {
 	// the light the simulation set, which is kept where the atmosphere is not used
@@ -436,17 +461,7 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 	// the key light is the sun's (not the moon's, which the simulation makes the key light at night)
 	auto const sunkey{glm::dot(-glm::vec3{Sunlight.direction}, Sundirection) > 0.999f};
 
-	sh_coefficients directional{};
-	if (Global.gfx_ambient_sh)
-	{
-		// the dome changes with the sun, the weather and the light the simulation works out from them
-		if (std::array<glm::vec4, 3> const key{glm::vec4{Sundirection, Sunlight.direction.y}, glm::vec4{oldambient, m_overcast}, glm::vec4{olddiffuse, Global.gfx_ambient_groundalbedo}}; !m_dome_key || *m_dome_key != key)
-		{
-			m_dome_sh = dome_directional(Skydome, oldambient, olddiffuse, -Sunlight.direction.y);
-			m_dome_key = key;
-		}
-		directional = m_dome_sh;
-	}
+	auto directional{domeLight(Sunlight, Skydome, Sundirection)};
 
 	m_sunlight = olddiffuse;
 	m_ambient = oldambient;
@@ -500,14 +515,7 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 		m_sun_disc_color = sundisc / std::max({sundisc.r, sundisc.g, sundisc.b, 1e-4f});
 
 		if (Global.gfx_ambient_sh)
-		{
-			auto const evenness{1.f - 0.75f * m_overcast};
-			for (std::size_t c = 1; c < directional.size(); ++c)
-			{
-				auto const atmosphere{desaturate(glm::vec3{result.radiance_sh[c]} * m_white_balance * (SH_IRRADIANCE_BAND[SH_BAND[c]] * ambientscale * evenness), m_greyness)};
-				directional[c] = glm::mix(directional[c], atmosphere, m_weight);
-			}
-		}
+			blendAtmosphere(directional, result, ambientscale);
 
 		Sunlight.diffuse = glm::vec4{m_sunlight, Sunlight.diffuse.a};
 		Sunlight.ambient = glm::vec4{m_ambient, Sunlight.ambient.a};

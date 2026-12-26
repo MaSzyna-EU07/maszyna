@@ -18,9 +18,10 @@ http://mozilla.org/MPL/2.0/.
 // source hash of a logic cache, so the re-stamp refuses it as foreign and the other scenarios keep reading it
 
 #include "scene/scenerytext.h"
+#include "utilities/functionref.h"
 
 #include <cstdint>
-#include <functional>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,7 +30,7 @@ http://mozilla.org/MPL/2.0/.
 namespace scene::cache_stamp {
 
 // the text of a template file, by its name as an include directive gives it; nothing when it can't be read
-using TemplateReader = std::function<std::optional<std::string>( std::string_view File )>;
+using TemplateReader = function_ref<std::optional<std::string>( std::string_view File )>;
 
 // whether the edits of a save leave the cache of the shapes and the height layer as a full build would make them, those edits having
 // been taken into the logic cache already. they do when every edit is a comment line of editor data, or a definition of a node of a kind
@@ -42,7 +43,7 @@ using TemplateReader = std::function<std::optional<std::string>( std::string_vie
 // (world/worldlogicpatch.h), which the edits have passed, lets through nothing but numbers changed with the same tokens: the edit keeps
 // the kind of its node, and a model of 3d terrain edited isn't on the tape, so that the patch refuses it. a logic patch which lets more
 // through needs the old text looked at here too, or the re-stamp keeps shapes a full build would drop
-std::string Refusal( std::span<SaveEdit const> Edits, TemplateReader const &ReadTemplate );
+std::string Refusal( std::span<SaveEdit const> Edits, TemplateReader ReadTemplate );
 
 // what became of a cache file given the new source hash
 enum class Outcome {
@@ -62,7 +63,7 @@ struct Result {
 // sees whole either way; where the file can't be written in place, through a temporary copy next to it which then replaces it. on
 // Windows a file another process holds open for reading (as the game does) is written in place, while a copy can't replace it. a file
 // whose engine hash isn't Engine, of another build, is foreign and left as it is: a load refuses it whatever its source hash
-Result Restamp( std::string const &File, std::uint64_t Engine, std::uint64_t Oldsource, std::uint64_t Newsource );
+Result Restamp( std::filesystem::path const &File, std::uint64_t Engine, std::uint64_t Oldsource, std::uint64_t Newsource );
 
 // both files of the logic cache replaced, given its new source hash (Restamp()). the height layer first, and the cache of the shapes
 // only when that didn't fail: a load re-records the logic cache when the cache of the shapes isn't current and writes both files anew
@@ -99,6 +100,6 @@ struct AfterPatch {
 };
 // the caches tied to the logic cache given its new source hash after the patch (RestampTied()), when the edits of the save leave them
 // as a full build would make them (Refusal()). nothing is done when none is tied
-AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const> Edits, TemplateReader const &ReadTemplate );
+AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const> Edits, TemplateReader ReadTemplate );
 
 } // namespace scene::cache_stamp

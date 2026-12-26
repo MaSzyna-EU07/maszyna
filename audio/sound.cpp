@@ -85,7 +85,6 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
             }
             //  ...and on the other end from the threshold point back into the range of previous chunk
             m_soundchunks.front().second.fadein = static_cast<float>(std::max( 0, m_soundchunks.front().second.threshold ));
-//            m_soundchunks.front().second.fadein = m_soundchunks.front().second.threshold;
             for( std::size_t idx = 1; idx < m_soundchunks.size(); ++idx ) {
                 auto const previouschunkwidth { m_soundchunks[ idx ].second.threshold - m_soundchunks[ idx - 1 ].second.threshold };
                 m_soundchunks[ idx ].second.fadein = static_cast<float>(m_soundchunks[ idx ].second.threshold) - 0.01f * static_cast<float>(m_crossfaderange) * static_cast<float>(previouschunkwidth);
@@ -636,38 +635,42 @@ sound_source::play_combined() {
         if( soundpoint >= chunkdata.fadeout ) { continue; }
         
         if( chunkbuffer.buffer == null_handle || ( (m_flags & (sound_flags::exclusive | sound_flags::looping)) != 0
-           && chunkbuffer.playing > 0 ) ) {
+           && chunkbuffer.playing.value() > 0 ) ) {
             // combined sounds only play looped, single copy of each activated chunk
             continue;
         }
 
-        if( idx > 0 ) {
-            insert( sound_id::chunk | idx );
-        }
-        else {
-            // initial chunk requires some safety checks if the optional bookend is present,
-            // so we don't queue another instance while the bookend is still playing
-            if( sound( sound_id::begin ).buffer == null_handle ) {
-                // no bookend, safe to play the chunk
-                insert( sound_id::chunk | idx );
-            }
-            else {
-                // branches:
-                // beginning requested, not playing; queue beginning and chunk
-                // beginning not requested, not playing; queue chunk
-                // otherwise skip, one instance is already in the audio queue
-                if( sound( sound_id::begin ).playing == 0 ) {
-                    if( true == m_playbeginning ) {
-                        std::vector<sound_handle> sounds{ sound_id::begin, sound_id::chunk | idx };
-                        insert( std::begin( sounds ), std::end( sounds ) );
-                        m_playbeginning = false;
-                    }
-                    else {
-                        insert( sound_id::chunk | idx );
-                    }
-                }
-            }
-        }
+        play_chunk( idx );
+    }
+}
+
+void
+sound_source::play_chunk( std::uint32_t const Index ) {
+
+    if( Index > 0 ) {
+        insert( sound_id::chunk | Index );
+        return;
+    }
+    // initial chunk requires some safety checks if the optional bookend is present,
+    // so we don't queue another instance while the bookend is still playing
+    if( sound( sound_id::begin ).buffer == null_handle ) {
+        // no bookend, safe to play the chunk
+        insert( sound_id::chunk | Index );
+        return;
+    }
+    // branches:
+    // beginning requested, not playing; queue beginning and chunk
+    // beginning not requested, not playing; queue chunk
+    // otherwise skip, one instance is already in the audio queue
+    if( sound( sound_id::begin ).playing.value() != 0 ) { return; }
+
+    if( true == m_playbeginning ) {
+        std::vector<sound_handle> sounds{ sound_id::begin, sound_id::chunk | Index };
+        insert( std::begin( sounds ), std::end( sounds ) );
+        m_playbeginning = false;
+    }
+    else {
+        insert( sound_id::chunk | Index );
     }
 }
 
@@ -722,7 +725,7 @@ sound_source::stop_definition( bool const Skipend ) {
     if( false == Skipend
      && sound(sound_id::end).buffer != null_handle
 	    /*     && ( sound( sound_id::end ).buffer != sound( sound_id::main ).buffer ) */ // end == main can happen in malformed legacy cases
-     && sound(sound_id::end).playing < 2 ) { // allows potential single extra instance to account for longer overlapping sounds
+     && sound(sound_id::end).playing.value() < 2 ) { // allows potential single extra instance to account for longer overlapping sounds
         // spawn potentially defined sound end sample, if the emitter is currently active
         insert( sound_id::end );
     }
@@ -793,76 +796,84 @@ void
 sound_source::update_basic( audio::openal_source &Source ) {
 
     if( true == Source.is_playing ) {
-
-        auto const soundhandle { Source.sounds[ Source.sound_index ] };
-
-        if( sound( sound_id::begin ).buffer != null_handle ) {
-            // potentially a multipart sound
-            // detect the moment when the sound moves from startup sample to the main
-            if( true == Source.sound_change ) {
-                // when it happens update active sample counters, and potentially activate the looping
-                if( soundhandle == sound_id::main ) {
-                    update_counter( sound_id::begin, -1 );
-                }
-                update_counter( soundhandle, 1 );
-                Source.loop( soundhandle == sound_id::main ? TestFlag(m_flags, sound_flags::looping) : false );
-            }
-        }
-
-        if( true == m_stop
-         && soundhandle != sound_id::end ) {
-            // kill the sound if stop was requested, unless it's sound bookend sample
-            update_counter( soundhandle, -1 );
-            Source.stop();
-            m_stop = is_definition_playing(); // end the stop mode when all active sounds are dead
-            return;
-        }
-        // check and update if needed current sound properties
-        update_location();
-        update_soundproofing();
-        Source.sync_with( m_properties );
-        if( Source.sync != sync_state::good ) {
-            // if the sync went wrong we let the renderer kill its part of the emitter, and update our playcounter(s) to match
-            update_counter( soundhandle, -1 );
-        }
-
+        update_basic_playing( Source );
+    }
+    // if the emitter isn't playing it's either done or wasn't yet started
+    // we can determine this from number of processed buffers
+    else if( Source.sound_index != Source.sounds.size() ) {
+        // the emitter wasn't yet started
+        start_basic( Source );
     }
     else {
-        // if the emitter isn't playing it's either done or wasn't yet started
-        // we can determine this from number of processed buffers
-        if( Source.sound_index != Source.sounds.size() ) {
-            // the emitter wasn't yet started
-            auto const soundhandle { Source.sounds[ Source.sound_index ] };
-            // emitter initialization
-            // main sample can be optionally set to loop
-            Source.loop( soundhandle == sound_id::main ? TestFlag(m_flags, sound_flags::looping) : false );
-            Source.range( m_range );
-            Source.pitch( m_pitchvariation );
-            update_location();
-            update_soundproofing();
-            Source.sync_with( m_properties );
-            if( Source.sync == sync_state::good ) {
-                // all set, start playback
-                Source.play();
-                if( false == Source.is_playing ) {
-                    // if the playback didn't start update the state counter
-                    update_counter( soundhandle, -1 );
-                }
-            }
-            else {
-                // if the initial sync went wrong we skip the activation so the renderer can clean the emitter on its end
-                update_counter( soundhandle, -1 );
-            }
+        // the emitter is either all done or was terminated early
+        update_counter( finished_sound( Source ), -1 );
+    }
+}
+
+void
+sound_source::update_basic_playing( audio::openal_source &Source ) {
+
+    auto const soundhandle { Source.sounds[ Source.sound_index ] };
+
+    // potentially a multipart sound
+    // detect the moment when the sound moves from startup sample to the main
+    if( sound( sound_id::begin ).buffer != null_handle
+     && true == Source.sound_change ) {
+        // when it happens update active sample counters, and potentially activate the looping
+        if( soundhandle == sound_id::main ) {
+            update_counter( sound_id::begin, -1 );
         }
-        else {
-            // the emitter is either all done or was terminated early
-            update_counter( finished_sound( Source ), -1 );
-            /*
-            for( auto &soundchunk : m_soundchunks ) {
-                soundchunk.first.playing = 0;
-            }
-            */
+        update_counter( soundhandle, 1 );
+        Source.loop( soundhandle == sound_id::main ? TestFlag(m_flags, sound_flags::looping) : false );
+    }
+
+    if( true == m_stop
+     && soundhandle != sound_id::end ) {
+        // kill the sound if stop was requested, unless it's sound bookend sample
+        update_counter( soundhandle, -1 );
+        Source.stop();
+        m_stop = is_definition_playing(); // end the stop mode when all active sounds are dead
+        return;
+    }
+    // check and update if needed current sound properties
+    update_location();
+    update_soundproofing();
+    Source.sync_with( m_properties );
+    if( Source.sync != sync_state::good ) {
+        // if the sync went wrong we let the renderer kill its part of the emitter, and update our playcounter(s) to match
+        update_counter( soundhandle, -1 );
+    }
+}
+
+void
+sound_source::start_basic( audio::openal_source &Source ) {
+
+    auto const soundhandle { Source.sounds[ Source.sound_index ] };
+    // emitter initialization
+    // main sample can be optionally set to loop
+    Source.loop( soundhandle == sound_id::main ? TestFlag(m_flags, sound_flags::looping) : false );
+    Source.range( m_range );
+    Source.pitch( m_pitchvariation );
+    update_location();
+    update_soundproofing();
+    start_playback( Source, soundhandle );
+}
+
+void
+sound_source::start_playback( audio::openal_source &Source, sound_handle const Sound ) {
+
+    Source.sync_with( m_properties );
+    if( Source.sync == sync_state::good ) {
+        // all set, start playback
+        Source.play();
+        if( false == Source.is_playing ) {
+            // if the playback didn't start update the state counter
+            update_counter( Sound, -1 );
         }
+    }
+    else {
+        // if the initial sync went wrong we skip the activation so the renderer can clean the emitter on its end
+        update_counter( Sound, -1 );
     }
 }
 
@@ -870,101 +881,103 @@ void
 sound_source::update_combined( audio::openal_source &Source ) {
 
     if( true == Source.is_playing ) {
-
-        auto const soundhandle { Source.sounds[ Source.sound_index ] };
-
-        if( sound( sound_id::begin ).buffer != null_handle ) {
-            // potentially a multipart sound
-            // detect the moment when the sound moves from startup sample to the main
-            if( true == Source.sound_change ) {
-                // when it happens update active sample counters, and activate the looping
-                update_counter( sound_id::begin, -1 );
-                update_counter( soundhandle, 1 );
-                Source.loop( true );
-            }
-        }
-
-        if( true == m_stop
-         && soundhandle != sound_id::end ) {
-            // kill the sound if stop was requested, unless it's sound bookend sample
-            Source.stop();
-            update_counter( soundhandle, -1 );
-            if( false == is_definition_playing() ) {
-                m_stop = false;
-            }
-            return;
-        }
-        if( ( soundhandle & sound_id::chunk ) != 0 ) {
-            // for sound chunks, test whether the chunk should still be active given current value of the controlling variable
-            if( ( m_flags & ( sound_flags::exclusive | sound_flags::looping ) ) != 0 ) {
-                auto const soundpoint { compute_combined_point() };
-                auto const &[chunkbuffer, chunkdata]{ m_soundchunks[ soundhandle ^ sound_id::chunk ] };
-                if( soundpoint < chunkdata.fadein
-                 || soundpoint >= chunkdata.fadeout ) {
-                    Source.stop();
-                    update_counter( soundhandle, -1 );
-                    return;
-                }
-            }
-        }
-
-        // check and update if needed current sound properties
-        update_location();
-        update_soundproofing();
-        // pitch and volume are adjusted on per-chunk basis
-        // since they're relative to base values, backup these...
-        auto const baseproperties = m_properties;
-        // ...adjust per-chunk parameters...
-        update_crossfade( soundhandle );
-        // ... pass the parameters to the audio renderer...
-        Source.sync_with( m_properties );
-        if( Source.sync != sync_state::good ) {
-            // if the sync went wrong we let the renderer kill its part of the emitter, and update our playcounter(s) to match
-            update_counter( soundhandle, -1 );
-        }
-        // ...and restore base properties
-        m_properties = baseproperties;
+        update_combined_playing( Source );
+    }
+    // if the emitter isn't playing it's either done or wasn't yet started
+    // we can determine this from number of processed buffers
+    else if( Source.sound_index != Source.sounds.size() ) {
+        // the emitter wasn't yet started
+        start_combined( Source );
     }
     else {
-        // if the emitter isn't playing it's either done or wasn't yet started
-        // we can determine this from number of processed buffers
-        if( Source.sound_index != Source.sounds.size() ) {
-            // the emitter wasn't yet started
-            auto const soundhandle { Source.sounds[ Source.sound_index ] };
-            // emitter initialization
-            if( soundhandle != sound_id::begin
-             && soundhandle != sound_id::end
-             && true == TestFlag(m_flags, sound_flags::looping) ) {
-                // main sample can be optionally set to loop
-                Source.loop( true );
-            }
-            Source.range( m_range );
-            Source.pitch( m_pitchvariation );
-            update_location();
-            update_soundproofing();
-            // pitch and volume are adjusted on per-chunk basis
-            auto const baseproperties = m_properties;
-            update_crossfade( soundhandle );
-            Source.sync_with( m_properties );
-            if( Source.sync == sync_state::good ) {
-                // all set, start playback
-                Source.play();
-                if( false == Source.is_playing ) {
-                    // if the playback didn't start update the state counter
-                    update_counter( soundhandle, -1 );
-                }
-            }
-            else {
-                // if the initial sync went wrong we skip the activation so the renderer can clean the emitter on its end
-                update_counter( soundhandle, -1 );
-            }
-            m_properties = baseproperties;
-        }
-        else {
-            // the emitter is either all done or was terminated early
-            update_counter( finished_sound( Source ), -1 );
-        }
+        // the emitter is either all done or was terminated early
+        update_counter( finished_sound( Source ), -1 );
     }
+}
+
+void
+sound_source::update_combined_playing( audio::openal_source &Source ) {
+
+    auto const soundhandle { Source.sounds[ Source.sound_index ] };
+
+    // potentially a multipart sound
+    // detect the moment when the sound moves from startup sample to the main
+    if( sound( sound_id::begin ).buffer != null_handle
+     && true == Source.sound_change ) {
+        // when it happens update active sample counters, and activate the looping
+        update_counter( sound_id::begin, -1 );
+        update_counter( soundhandle, 1 );
+        Source.loop( true );
+    }
+
+    if( true == m_stop
+     && soundhandle != sound_id::end ) {
+        // kill the sound if stop was requested, unless it's sound bookend sample
+        Source.stop();
+        update_counter( soundhandle, -1 );
+        if( false == is_definition_playing() ) {
+            m_stop = false;
+        }
+        return;
+    }
+    // for sound chunks, test whether the chunk should still be active given current value of the controlling variable
+    if( is_chunk_out_of_range( soundhandle ) ) {
+        Source.stop();
+        update_counter( soundhandle, -1 );
+        return;
+    }
+
+    // check and update if needed current sound properties
+    update_location();
+    update_soundproofing();
+    // pitch and volume are adjusted on per-chunk basis
+    // since they're relative to base values, backup these...
+    auto const baseproperties = m_properties;
+    // ...adjust per-chunk parameters...
+    update_crossfade( soundhandle );
+    // ... pass the parameters to the audio renderer...
+    Source.sync_with( m_properties );
+    if( Source.sync != sync_state::good ) {
+        // if the sync went wrong we let the renderer kill its part of the emitter, and update our playcounter(s) to match
+        update_counter( soundhandle, -1 );
+    }
+    // ...and restore base properties
+    m_properties = baseproperties;
+}
+
+void
+sound_source::start_combined( audio::openal_source &Source ) {
+
+    auto const soundhandle { Source.sounds[ Source.sound_index ] };
+    // emitter initialization
+    if( soundhandle != sound_id::begin
+     && soundhandle != sound_id::end
+     && true == TestFlag(m_flags, sound_flags::looping) ) {
+        // main sample can be optionally set to loop
+        Source.loop( true );
+    }
+    Source.range( m_range );
+    Source.pitch( m_pitchvariation );
+    update_location();
+    update_soundproofing();
+    // pitch and volume are adjusted on per-chunk basis
+    auto const baseproperties = m_properties;
+    update_crossfade( soundhandle );
+    start_playback( Source, soundhandle );
+    m_properties = baseproperties;
+}
+
+bool
+sound_source::is_chunk_out_of_range( sound_handle const Sound ) const {
+
+    if( ( Sound & sound_id::chunk ) == 0
+     || ( m_flags & ( sound_flags::exclusive | sound_flags::looping ) ) == 0 ) {
+        return false;
+    }
+    auto const soundpoint { compute_combined_point() };
+    auto const &[chunkbuffer, chunkdata]{ m_soundchunks[ Sound ^ sound_id::chunk ] };
+    return soundpoint < chunkdata.fadein
+        || soundpoint >= chunkdata.fadeout;
 }
 
 // returns: the sound whose play counter the given emitter holds, for an emitter that has stopped
@@ -1127,12 +1140,12 @@ sound_source::is_playing( bool const /*Includesoundends*/ ) const {
 bool
 sound_source::is_definition_playing() const {
 
-    auto isplaying { sound(sound_id::begin).playing > 0 || sound(sound_id::main).playing > 0 };
+    auto isplaying { sound(sound_id::begin).playing.value() > 0 || sound(sound_id::main).playing.value() > 0 };
     if( false == isplaying
      && false == m_soundchunks.empty() ) {
         // for emitters with sample tables check also if any of the chunks is active
         for( auto const &[chunkbuffer, chunkdata] : m_soundchunks ) {
-            if( chunkbuffer.playing > 0 ) {
+            if( chunkbuffer.playing.value() > 0 ) {
                 isplaying = true;
                 break; // one will do
             }
@@ -1216,13 +1229,13 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
     sound( Sound ).playing += Value;
     if( Value > 0 // a sound which starts, not one of two which ends
      && m_properties.gain > 0.f
-     && sound(Sound).playing == 1 ) {
+     && sound(Sound).playing.value() == 1 ) {
         auto const &buffer { audio::renderer.buffer( sound( Sound ).buffer ) };
         if( false == buffer.caption.empty() ) {
             ui::Transcripts.Add( buffer.caption );
         }
     }
-    if( sound( Sound ).playing < 0 ) {
+    if( sound( Sound ).playing.value() < 0 ) {
         // below zero an emitter gave back a count it didn't hold. the ways found to get here are closed: a sample table
         // whose bookend and chunk were both done within one update took the count off the chunk (finished_sound()),
         // a sound without a buffer kept in the emitter's sequence moved the count to the wrong sound (insert()), and an

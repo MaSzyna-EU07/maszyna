@@ -192,3 +192,18 @@ TEST_CASE("smoke: a vehicle without a genset spawns as before") {
 	vehicle->DirAbsolute = 0;
 	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, source, update) > source.rate * update);
 }
+
+TEST_CASE("smoke: a source has as many particles as it spawns while one fades away, up to the cap") {
+	CHECK(smoke::particle_limit(20.f, -0.25f, 500.f) == 80);
+	CHECK(smoke::particle_limit(20.f, 0.25f, 500.f) == 80);
+	CHECK(smoke::particle_limit(200.f, -0.25f, 500.f) == 500);
+	CHECK(smoke::particle_limit(0.f, -0.25f, 500.f) == 0);
+}
+
+TEST_CASE("smoke: a source without opacity_change has the particles of the cap (eu07/maszyna#603)") {
+	CHECK(smoke::particle_limit(20.f, 0.f, 500.f) == 500);
+	CHECK(smoke::particle_limit(20.f, -0.f, 500.f) == 500);
+	// next to none, a count no int holds
+	CHECK(smoke::particle_limit(20.f, -1e-12f, 500.f) == 500);
+	CHECK(smoke::particle_limit(0.f, 0.f, 500.f) == 0);
+}

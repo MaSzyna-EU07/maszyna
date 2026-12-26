@@ -1,0 +1,25 @@
+{
+  "description": "The road of golf_td_signal_beyond_crossroads (eu07/maszyna#588) with the signal at the corner before the crossroads: at the end of the road the car comes by, 9 m to the side, so that it lies by the road to the side as well. The car stops before the crossroads, 180 m on, not in the middle of them.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_signal_beyond_crossroads.scn",
+  "vars": {
+    "car": "road\\golf none golf",
+    "signal": "-2800.0 60.0 9.0"
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 80,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 10,
+      "min_distance": 165,
+      "max_distance": 182
+    }
+  ]
+}

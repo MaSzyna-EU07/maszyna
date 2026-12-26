@@ -131,7 +131,7 @@ basic_event::event_conditions::Load( std::span<ConditionTest const> const Tests,
             }
             case test_kind::probability: {
                 flags |= flags::probability;
-                probability = test.probability;
+                chance = test.probability;
                 break;
             }
             case test_kind::memCompare:
@@ -200,7 +200,7 @@ basic_event::event_conditions::export_as_text( std::ostream &Output ) const {
         if( ( flags & flags::probability ) != 0 ) {
             Output
                 << "probability "
-                << probability << ' ';
+                << chance << ' ';
         }
         if( ( flags & ( flags::text | flags::value1 | flags::value2 ) ) != 0 ) {
             // NOTE: export doesn't preserve original memcompare condition, these are all upgraded to memcompareex format for simplicity

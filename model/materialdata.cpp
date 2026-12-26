@@ -52,10 +52,11 @@ TextureTest( std::string const &Name ) {
     if( auto const known { lookups.found.find( key ) }; known != lookups.found.end() ) {
         return known->second;
     }
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for
     auto const [path, extension] {
-        FileExists(
+        DataFileExists(
             { Global.asCurrentTexturePath + Name, Name, paths::textures + Name },
-            { ".mat", ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
+            { ".mat", ".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".tex" } ) };
 
     return lookups.found.try_emplace( std::move( key ), path + extension ).first->second;
 }

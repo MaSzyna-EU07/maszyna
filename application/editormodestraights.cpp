@@ -173,8 +173,15 @@ struct editor_mode::straights_drawing
 		if (projection.project(at, screen))
 		{
 			auto const angle{glm::degrees(std::abs(std::asin(std::clamp(line.direction.x * other.direction.y - line.direction.y * other.direction.x, -1.0, 1.0))))};
-			auto const text{highlighted ? (offer.snaps ? format(STR_C("parallel  %.2f m"), offer.spacing) : format("%.2f -> %.2f m  %.1f°", std::abs(lateral), offer.spacing, offer.angle)) :
-			                             (angle > 0.05 ? format("%.2f m  %.1f°", std::abs(lateral), angle) : format("%.2f m", std::abs(lateral)))};
+			std::string text;
+			if (highlighted && offer.snaps)
+				text = format(STR_C("parallel  %.2f m"), offer.spacing);
+			else if (highlighted)
+				text = format("%.2f -> %.2f m  %.1f°", std::abs(lateral), offer.spacing, offer.angle);
+			else if (angle > 0.05)
+				text = format("%.2f m  %.1f°", std::abs(lateral), angle);
+			else
+				text = format("%.2f m", std::abs(lateral));
 			auto const *label{text.c_str()};
 			auto const size{ImGui::CalcTextSize(label)};
 			drawlist->AddRectFilled(ImVec2(screen.x - 4.0f, screen.y - 2.0f), ImVec2(screen.x + size.x + 4.0f, screen.y + size.y + 2.0f), IM_COL32(0, 0, 0, 190), 3.0f);
@@ -197,7 +204,9 @@ struct editor_mode::straights_drawing
 		glm::dvec3 const foot{line.start.x + line.direction.x * middle, line.start.y + line.grade * middle, line.start.z + line.direction.y * middle};
 		glm::dvec3 const target{foot.x + normal.x * lateral, foot.y, foot.z + normal.y * lateral};
 		bool const highlighted{offer.nearby && offer.neighbour == &other};
-		auto const tick{highlighted ? (offer.snaps ? IM_COL32(80, 230, 255, 255) : IM_COL32(255, 210, 60, 255)) : IM_COL32(255, 230, 120, 230)};
+		auto tick{IM_COL32(255, 230, 120, 230)};
+		if (highlighted)
+			tick = offer.snaps ? IM_COL32(80, 230, 255, 255) : IM_COL32(255, 210, 60, 255);
 		if (highlighted)
 			projection.line(drawlist, other.start, other.end, tick, 3.0f);
 		projection.line(drawlist, foot, target, tick, highlighted ? 3.0f : 1.5f);
@@ -263,12 +272,10 @@ void neighbours_in(std::vector<TTrack *> const &paths, editor_track::straight co
 		visited.insert(visited.end(), other.tracks.begin(), other.tracks.end());
 		if (other.tracks.empty() || std::abs(line.direction.x * other.direction.y - line.direction.y * other.direction.x) > std::sin(glm::radians(kParallelFindAngle)))
 			continue;
-		auto const offset{glm::dvec2{(other.start + other.end).x * 0.5 - line.start.x, (other.start + other.end).z * 0.5 - line.start.z}};
-		if (std::abs(glm::dot(offset, normal)) > 60.0)
+		if (glm::dvec2 const offset{(other.start + other.end).x * 0.5 - line.start.x, (other.start + other.end).z * 0.5 - line.start.z}; std::abs(glm::dot(offset, normal)) > 60.0)
 			continue;
 		auto const a0{line.along(other.start)};
-		auto const a1{line.along(other.end)};
-		if (std::max(a0, a1) <= 0.0 || std::min(a0, a1) >= line.length)
+		if (auto const a1{line.along(other.end)}; std::max(a0, a1) <= 0.0 || std::min(a0, a1) >= line.length)
 			continue;
 		neighbours.push_back(std::move(other));
 	}
@@ -287,7 +294,7 @@ void editor_mode::find_neighbour_straights()
 	auto const middle{(line.start + line.end) * 0.5};
 	std::vector<TTrack const *> visited(line.tracks.begin(), line.tracks.end());
 	auto const sections{simulation::Region->sections(middle, static_cast<float>(line.length * 0.5 + 60.0))};
-	for (auto *section : sections)
+	for (auto const *section : sections)
 	{
 		for (auto const &cell : section->m_cells)
 		{
@@ -400,7 +407,7 @@ void editor_mode::render_straights_ui()
 		ImGui::Text(STR_C("%zu straights"), state.found.size());
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputTextWithHint("##straightfilter", STR_C("path name"), state.filter, sizeof(state.filter));
+		ImGui::InputTextWithHint("##straightfilter", STR_C("path name"), state.filter.data(), state.filter.size());
 		item_tooltip("Lists only the straights with a path whose name holds this text");
 		ImGui::BeginChild("##straights", ImVec2(0.0f, 160.0f), true);
 		for (int i = 0; i < static_cast<int>(state.found.size()); ++i)
@@ -408,7 +415,7 @@ void editor_mode::render_straights_ui()
 			auto const &line{state.found[i]};
 			if (line.tracks.empty())
 				continue;
-			if (state.filter[0] != '\0' && std::ranges::none_of(line.tracks, [&](TTrack const *Track) { return Track->name().find(state.filter) != std::string::npos; }))
+			if (state.filter[0] != '\0' && std::ranges::none_of(line.tracks, [&](TTrack const *Track) { return Track->name().find(state.filter.data()) != std::string::npos; }))
 				continue;
 			auto const label{std::format("{}.  {}##straight{}", i + 1, describe(line), i)};
 			auto const picked{ImGui::Selectable(label.c_str(), state.listed == i)};
@@ -433,8 +440,7 @@ void editor_mode::render_straight_tools(editor_track::straight const &line)
 	auto const gap{std::round(ImGui::GetFontSize() * 0.3f)};
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - 2.0f * gap) / 3.0f)};
 	auto const toolbutton = [&state, width](char const *Label, int const Tool, char const *Tooltip, std::function<void(ImDrawList &, ImVec2, ImVec2, ImU32, ImU32)> const &Sketch) {
-		bool const active{state.tool == Tool};
-		if (sketch_tile(Label, Label, active, width, Sketch))
+		if (bool const active{state.tool == Tool}; sketch_tile(Label, Label, active, width, Sketch))
 		{
 			state.tool = active ? 0 : Tool;
 			state.tool_placed = false;
@@ -460,8 +466,8 @@ void editor_mode::render_straight_tools(editor_track::straight const &line)
 		List.AddCircleFilled(at(Low, High, 0.5f, 0.8f), 2.5f, IM_COL32(230, 90, 70, 255));
 	});
 	ImGui::SameLine(0.0f, gap);
-	bool const member{in_straight_set(line)};
-	auto const grouped{sketch_tile("##group", member ? STR_C("Leave the group") : STR_C("Move with others"), member, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+	if (bool const member{in_straight_set(line)};
+	    sketch_tile("##group", member ? STR_C("Leave the group") : STR_C("Move with others"), member, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
 		List.AddLine(at(Low, High, 0.0f, 0.2f), at(Low, High, 1.0f, 0.2f), Line, 2.0f);
 		List.AddLine(at(Low, High, 0.0f, 0.8f), at(Low, High, 1.0f, 0.8f), Line, 2.0f);
 		for (auto const x : {0.3f, 0.7f})
@@ -470,8 +476,7 @@ void editor_mode::render_straight_tools(editor_track::straight const &line)
 			List.AddTriangleFilled(at(Low, High, x - 0.08f, 0.38f), at(Low, High, x + 0.08f, 0.38f), at(Low, High, x, 0.26f), Made);
 			List.AddTriangleFilled(at(Low, High, x - 0.08f, 0.62f), at(Low, High, x + 0.08f, 0.62f), at(Low, High, x, 0.74f), Made);
 		}
-	})};
-	if (grouped)
+	    }))
 	{
 		if (member)
 			std::erase_if(state.set, [&line](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&Member](TTrack const *Track) { return std::ranges::find(Member.tracks, Track) != Member.tracks.end(); }); });
@@ -495,8 +500,7 @@ void editor_mode::render_straight_curves()
 	ImGui::EndGroup();
 	item_tooltip("Common radii in m; 0: automatic, from the speed of the line");
 	ImGui::TextDisabled("%s", STR_C("Transition curves"));
-	int transitions{state.auto_transitions ? 0 : 1};
-	if (segmented("straighttransitions", transitions,
+	if (int transitions{state.auto_transitions ? 0 : 1}; segmented("straighttransitions", transitions,
 	              {{0, STR_C("From the line speed"), "Lengths of the transition curves from the speed of the paths and the limits of the curve design"},
 	               {1, STR_C("Given length"), "The same length of the transition curves at every curve"}}))
 		state.auto_transitions = transitions == 0;
@@ -657,8 +661,8 @@ void editor_mode::straights_apply(std::vector<editor_track::straight> const &Lin
 {
 	auto &state{m_straights};
 	state.status.clear();
-	auto const finite = [](glm::dvec3 const &Point) { return std::isfinite(Point.x) && std::isfinite(Point.y) && std::isfinite(Point.z); };
-	if (std::ranges::any_of(Ends, [&](std::pair<glm::dvec3, glm::dvec3> const &End) {
+	if (auto const finite = [](glm::dvec3 const &Point) { return std::isfinite(Point.x) && std::isfinite(Point.y) && std::isfinite(Point.z); };
+	    std::ranges::any_of(Ends, [&](std::pair<glm::dvec3, glm::dvec3> const &End) {
 		    return false == finite(End.first) || false == finite(End.second) || false == (glm::distance(End.first, End.second) >= 0.1 && glm::distance(End.first, End.second) <= 100000.0);
 	    }))
 	{
@@ -778,8 +782,8 @@ void editor_mode::drag_straight_to(glm::dvec3 const &handled)
 		update_curve_fit(state.preview_start, state.preview_end);
 		return;
 	}
-	for (auto const &entry : state.drag_states)
-		editor_track::apply(*entry.first, entry.second);
+	for (auto const &[track, before] : state.drag_states)
+		editor_track::apply(*track, before);
 	editor_track::move_straights(state.drag_lines, ends);
 	m_track_dirty = true;
 	commit_track_drag(false);
@@ -1039,10 +1043,10 @@ struct reshaped_straight
 	{
 		for (auto *track : splitcreated)
 			editor_track::retire(*track);
-		for (auto const &entry : splitstates)
+		for (auto const &[track, before] : splitstates)
 		{
-			editor_track::apply(*entry.first, entry.second);
-			editor_track::commit({entry.first});
+			editor_track::apply(*track, before);
+			editor_track::commit({track});
 		}
 	}
 
@@ -1071,7 +1075,7 @@ struct reshaped_straight
 			chainpaths.push_back(spans[i].track);
 		auto tracks{editor_track::straight_affected({tail})};
 		for (auto *track : chainpaths)
-			if (std::find(tracks.begin(), tracks.end(), track) == tracks.end())
+			if (std::ranges::find(tracks, track) == tracks.end())
 				tracks.push_back(track);
 		return tracks;
 	}
@@ -1144,8 +1148,8 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	{
 		if (false == m_route.chain.switches.empty())
 			m_route.error = STR_C("The curve would run through a switch");
-		for (auto const &entry : states)
-			editor_track::apply(*entry.first, entry.second);
+		for (auto const &[track, before] : states)
+			editor_track::apply(*track, before);
 		editor_track::commit(tracks);
 		reshaped.undo_split();
 		state.status = refused(m_route.error);
@@ -1155,8 +1159,8 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	route_update();
 	if (false == m_route.result.valid)
 	{
-		for (auto const &entry : states)
-			editor_track::apply(*entry.first, entry.second);
+		for (auto const &[track, before] : states)
+			editor_track::apply(*track, before);
 		editor_track::commit(tracks);
 		reshaped.undo_split();
 		state.status = refused(m_route.result.errors.empty() ? STR_C("The curve can't be fitted") : m_route.result.errors.front());
@@ -1180,8 +1184,8 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	created.insert(created.begin(), reshaped.splitcreated.begin(), reshaped.splitcreated.end());
 	{
 		auto changed{created};
-		for (auto const &entry : states)
-			changed.push_back(entry.first);
+		for (auto const &[track, before] : states)
+			changed.push_back(track);
 		digitize_drawn(changed);
 	}
 	push_track_snapshot(std::move(states), std::move(created));
@@ -1248,7 +1252,8 @@ void editor_mode::apply_straight_tool()
 		double speed{-1.0};
 		for (auto const *track : line.tracks)
 			speed = std::max(speed, editor_track::velocity(*track));
-		auto const transition{state.auto_transitions ? alignment::recommend(speed > 0.0 ? speed : 100.0, radius, laying_norms()).transition : state.transition};
+		auto const designspeed{speed > 0.0 ? speed : 100.0};
+		auto const transition{state.auto_transitions ? alignment::recommend(designspeed, radius, laying_norms()).transition : state.transition};
 		auto const reach{radius * std::tan(std::min(std::abs(angle), 3.0) * 0.5) + transition * 0.5 + 10.0};
 		straight_reshape(line, state.tool_at - reach, state.tool_at + reach,
 			[pivot, angle](glm::dvec3 const &Point) {
@@ -1427,7 +1432,8 @@ void editor_mode::apply_detour()
 	double speed{-1.0};
 	for (auto const *track : line.tracks)
 		speed = std::max(speed, editor_track::velocity(*track));
-	auto const transition{state.auto_transitions ? alignment::recommend(speed > 0.0 ? speed : 100.0, radius, laying_norms()).transition : state.transition};
+	auto const designspeed{speed > 0.0 ? speed : 100.0};
+	auto const transition{state.auto_transitions ? alignment::recommend(designspeed, radius, laying_norms()).transition : state.transition};
 	auto const reach{radius * std::tan(slope * 0.5) + transition * 0.5 + 5.0};
 	auto const from{std::max(0.0, stations[0] - reach)};
 	auto const to{std::min(line.length, stations[3] + reach)};
@@ -1499,10 +1505,10 @@ bool editor_mode::start_curve_fit(editor_track::straight const &Line, int const 
 	state.fit_has_after = curve_at(after, state.fit_after);
 	if (false == state.fit_has_before && false == state.fit_has_after)
 		return false;
-	auto const side_follows = [&](bool const Curve, TTrack const *Neighbour, bool const Pivot) { return Curve || Neighbour == nullptr || Pivot; };
-	if (false == side_follows(state.fit_has_before, before, Handle == 1) || false == side_follows(state.fit_has_after, after, Handle == 0))
+	if (auto const side_follows = [](bool const Curve, TTrack const *Neighbour, bool const Pivot) { return Curve || Neighbour == nullptr || Pivot; };
+	    false == side_follows(state.fit_has_before, before, Handle == 1) || false == side_follows(state.fit_has_after, after, Handle == 0))
 		return false;
-	auto const own_end = [&](glm::dvec3 const &Point) -> TTrack * {
+	auto const own_end = [&Line](glm::dvec3 const &Point) {
 		for (auto *track : Line.tracks)
 			if (editor_track::touches(*track, Point))
 				return track;

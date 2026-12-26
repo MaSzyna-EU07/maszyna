@@ -72,7 +72,7 @@ std::string nodeName(std::tuple<std::string, scene::basic_node *> const &Node) {
 
 std::string EventFieldsForTest::ConditionFields(conditions const &Conditions) {
 	return std::format("conditions: flags {} probability {} text {} value1 {} value2 {} operators {} {} {} pass {} else {}\n", Conditions.flags,
-	                   number(Conditions.probability), Conditions.memcompare_text, number(Conditions.memcompare_value1), number(Conditions.memcompare_value2),
+	                   number(Conditions.chance), Conditions.memcompare_text, number(Conditions.memcompare_value1), number(Conditions.memcompare_value2),
 	                   static_cast<int>(Conditions.memcompare_text_operator), static_cast<int>(Conditions.memcompare_value1_operator),
 	                   static_cast<int>(Conditions.memcompare_value2_operator), static_cast<int>(Conditions.memcompare_pass), Conditions.has_else);
 }
@@ -214,18 +214,22 @@ std::unique_ptr<world_load::Statement> fromRecord(world_source_record::Type cons
 	return statement;
 }
 
-// the event of the text, as state_serializer::deserialize_event() reads it after the keyword, and what it logged
-std::string fromText(std::string const &Statement, std::vector<std::string> &Log) {
+// the event of the text, as state_serializer::deserialize_event() reads it after the keyword with the placement of the scratchpad, and
+// what it logged
+std::string fromText(std::string const &Statement, std::vector<std::string> &Log, scene::scratch_data &Scratchpad) {
 	logged(true);
 	cParser parser{Statement, cParser::buffer_TEXT};
 	parser.getTokens();
-	scene::scratch_data scratchpad;
-	std::unique_ptr<basic_event> const event{make_event(parser, scratchpad)};
+	std::unique_ptr<basic_event> const event{make_event(parser, Scratchpad)};
 	REQUIRE(event != nullptr);
-	event->deserialize(parser, scratchpad);
+	event->deserialize(parser, Scratchpad);
 	CHECK(parser.peek() == "endevent");
 	Log = logged(false);
 	return EventFieldsForTest::Fields(*event);
+}
+std::string fromText(std::string const &Statement, std::vector<std::string> &Log) {
+	scene::scratch_data scratchpad;
+	return fromText(Statement, Log, scratchpad);
 }
 
 // Parameters: the words an instance gives a statement of a template, read in its text and in the slots of its record
@@ -441,4 +445,52 @@ TEST_CASE("a sound made of its record has the place and the file of its text") {
 	CHECK(world_load_logic::NodeOf(*read).range_max == node.range_max);
 	CHECK(world_load_logic::PlaceOf(*read) == place);
 	CHECK(world_load_logic::SoundFileOf(*read) == file);
+}
+
+// the placement of an include, as origin, rotate and scale push it (state_serializer::LoadOrigin() and the others)
+void place(scene::scratch_data &Scratchpad, glm::dvec3 const &Origin, glm::vec3 const &Rotation, glm::vec3 const &Scale) {
+	Scratchpad.location.offset.push(Origin);
+	Scratchpad.location.rotation = Rotation;
+	Scratchpad.location.scale.push(Scale);
+}
+
+std::size_t originsGivenAgain(scene::scratch_data const &Scratchpad) {
+	std::size_t count{0};
+	for (auto const &[file, events] : Scratchpad.origins_given_again)
+		count += events;
+	return count;
+}
+
+TEST_CASE("a putvalues event made of its record in a turned and scaled include is where its text puts it, and one giving the place of its "
+          "include again stays where the text leaves it") {
+	struct Case {
+		std::string statement;
+		std::size_t givenAgain;
+	};
+	// the place relative to the include, turned and scaled with it; the place of the include given once more, which stays as it is
+	std::vector<Case> const cases{{"event p1 putvalues 0 none 10 0 -80 SetVelocity 40 0 endevent", 0},
+	                              {"event p2 putvalues 0 none 100 5 200 SetVelocity 40 0 endevent", 1}};
+	for (auto const &[statement, givenAgain] : cases) {
+		INFO(statement);
+		scene::scratch_data textPlace;
+		place(textPlace, {100.0, 5.0, 200.0}, {0.f, 90.f, 0.f}, {1.f, 1.f, 2.f});
+		std::vector<std::string> textLog;
+		auto const text{fromText(statement, textLog, textPlace)};
+		CHECK(originsGivenAgain(textPlace) == givenAgain);
+
+		scene::scratch_data recordPlace;
+		place(recordPlace, {100.0, 5.0, 200.0}, {0.f, 90.f, 0.f}, {1.f, 1.f, 2.f});
+		auto const record{fromRecord(world_source_events::EventType(), &world_load_logic::ReadEvent, statement)};
+		std::unique_ptr<basic_event> const event{world_load_logic::EventOf(*record, recordPlace)};
+		REQUIRE(event != nullptr);
+		CHECK(EventFieldsForTest::Fields(*event) == text);
+		CHECK(originsGivenAgain(recordPlace) == givenAgain);
+	}
+	// the place in the include turned by a quarter and stretched along it isn't the one the include merely moves
+	scene::scratch_data moved;
+	moved.location.offset.push({100.0, 5.0, 200.0});
+	scene::scratch_data turned;
+	place(turned, {100.0, 5.0, 200.0}, {0.f, 90.f, 0.f}, {1.f, 1.f, 2.f});
+	std::vector<std::string> log;
+	CHECK(fromText(cases[0].statement, log, moved) != fromText(cases[0].statement, log, turned));
 }

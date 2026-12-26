@@ -151,6 +151,20 @@ class ServerTest(unittest.TestCase):
                     for index, crash in enumerate(str(uuid.uuid4()) for _ in range(2))]
         self.assertEqual(statuses, [201, 429], "five an hour from one address")
 
+    def test_uploads_are_limited_in_all(self) -> None:
+        self.service_config.behind_proxy = True
+        self.service_config.limits.total_per_hour = 2
+        statuses = [self.request("PUT", f"/v1/reports/{crash}", package(crash, install=f"install-{index}"),
+                                 headers={"X-Forwarded-For": f"192.0.2.{index}"})[0]
+                    for index, crash in enumerate(str(uuid.uuid4()) for _ in range(3))]
+        self.assertEqual(statuses, [201, 201, 429], "each from an address and an install of its own")
+
+    def test_a_nearly_full_disk_takes_no_reports(self) -> None:
+        self.service_config.limits.min_free_disk = 1 << 62
+        crash = str(uuid.uuid4())
+        self.assertEqual(self.request("PUT", f"/v1/reports/{crash}", package(crash))[0], 507)
+        self.assertEqual(list((self.root / "reports").rglob("*.zip")), [])
+
     def test_a_forwarded_address_counts_only_behind_a_declared_proxy(self) -> None:
         def upload(index: int, forwarded: str) -> int:
             crash = str(uuid.uuid4())

@@ -395,6 +395,14 @@ std::string refusal_of_models(region_objects const &Objects)
 	return {};
 }
 
+// an object the region made anew, shown or hidden as the one let go of was. one the scenery hides was shown by an event, which a
+// simulation snapshot has to know
+void restore_visibility(scene::basic_node &Node, bool const Visible)
+{
+	Node.m_shownbyevent = Visible && false == Node.visible();
+	Node.visible(Visible);
+}
+
 void keep_model(TAnimModel *Model, region_state::model &Kept)
 {
 	for (auto light{0}; light < iMaxNumLights; ++light)
@@ -430,7 +438,7 @@ void restore_model(region_state::model const &Kept, TAnimModel *Model)
 		if (Model->Material()->replacable_skins[skin + 1] != Kept.skins[skin])
 			Model->SkinSet(static_cast<int>(skin + 1), Kept.skins[skin]);
 	}
-	Model->visible(Kept.visible);
+	restore_visibility(*Model, Kept.visible);
 }
 
 } // namespace
@@ -562,10 +570,10 @@ bool restore(region_state const &savedState, region_objects const &Objects)
 			track->SwitchExtension->m_throwrefusaltold = kept.refusaltold;
 			track->SwitchExtension->m_splittold = kept.splittold;
 		}
-		track->visible(kept.visible);
+		restore_visibility(*track, kept.visible);
 	}
 	for (std::size_t index = 0; index < Objects.traction.size(); ++index)
-		Objects.traction[index]->visible(savedState.traction[index]);
+		restore_visibility(*Objects.traction[index], savedState.traction[index]);
 	for (std::size_t index = 0; index < Objects.cells.size(); ++index)
 	{
 		auto *cell{Objects.cells[index]};

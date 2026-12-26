@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/simulationtime.h"
+#include "simulation/yearday.h"
 
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -57,11 +58,10 @@ scenario_time::init(std::time_t timestamp) {
 
     if( requestedhour != -1 ) { m_time.wHour = static_cast<WORD>( std::clamp( requestedhour, 0, 23 ) ); }
     if( requestedminute != -1 ) { m_time.wMinute = static_cast<WORD>( std::clamp( requestedminute, 0, 59 ) ); }
-    // if the time is taken from the local clock leave the seconds intact, otherwise set them to zero
-    if( requestedhour != -1
-     || requestedminute != 1 ) {
+    // if the time is taken from the local clock (state_serializer::init_time()) leave the seconds intact, otherwise set them to zero
+    if( ( false == Global.ScenarioTimeCurrent ) && ( false == live ) ) {
         m_time.wSecond = 0;
-	}
+    }
 
     m_yearday = year_day( m_time.wDay, m_time.wMonth, m_time.wYear );
     // the clock kept with the one of the system: the time can't go faster (weather.live.locktime)
@@ -80,7 +80,7 @@ scenario_time::init(std::time_t timestamp) {
 
     // calculate time zone bias
     // retrieve relevant time zone info from system registry (or fall back on supplied default)
-    // TODO: select timezone matching defined geographic location and/or country
+    // GE#660: select timezone matching defined geographic location and/or country
     struct registry_time_zone_info {
         long Bias;
         long StandardBias;
@@ -169,24 +169,15 @@ scenario_time::year_day( int Day, const int Month, const int Year ) const {
 void
 scenario_time::daymonth( WORD &Day, WORD &Month, WORD const Year, WORD const Yearday ) const {
 
-    std::array<std::array<WORD, 13>, 2> const daytab = {{
-        { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 },
-        { 0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366 }
-    }};
-
-    int const leap { is_leap( Year ) };
-    WORD idx = 1;
-    while( idx < 13 && Yearday >= daytab[leap][idx] ) {
-
-        ++idx;
-    }
-    Month = idx;
-    Day = Yearday - daytab[ leap ][ idx - 1 ];
+    auto const date { calendar::date_of_day( Yearday, is_leap( Year ) ) };
+    Month = static_cast<WORD>( date.month );
+    Day = static_cast<WORD>( date.day );
 }
 
 void scenario_time::set_time(int yearday, int minute) {
-	m_yearday = yearday;
-	daymonth(m_time.wDay, m_time.wMonth, m_time.wYear, static_cast<uint16_t>(m_yearday));
+	daymonth(m_time.wDay, m_time.wMonth, m_time.wYear, static_cast<uint16_t>(std::max(yearday, 0)));
+	// of the date taken: the year may not have the day given
+	m_yearday = year_day(m_time.wDay, m_time.wMonth, m_time.wYear);
 	m_time.wHour = static_cast<uint16_t>(minute / 60);
 	m_time.wMinute = minute % 60;
 }

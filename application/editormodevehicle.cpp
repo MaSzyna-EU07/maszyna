@@ -28,8 +28,10 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <iterator>
 #include <limits>
 #include <format>
+#include <string_view>
 
 namespace
 {
@@ -188,7 +190,7 @@ template <typename Tool, typename Vehicles>
 void describe_placement(Tool &tool, std::string const &head, Vehicles const &vehicles, double const offset, bool const against, std::string const &nodes)
 {
 	auto const trackname{name_of(*tool.track)};
-	auto const behind{static_cast<int>(vehicles.size()) - 1};
+	auto const behind{static_cast<int>(std::size(vehicles)) - 1};
 	tool.status = placed_status(head, behind, trackname);
 	if (tool.write && tool.track->name().empty())
 		tool.status += ". " + std::string{STR_C("The track has no name, the trainset can't be written to the scenery")};
@@ -270,7 +272,7 @@ struct skins_found
 	std::size_t total{0};
 };
 
-bool skin_matches(ui::vehicle_desc const &Vehicle, ui::skin_set const &Skin, std::string const &Text)
+bool skin_matches(ui::vehicle_desc const &Vehicle, ui::skin_set const &Skin, std::string_view const Text)
 {
 	return Text.empty() || ToLower(skin_label(Vehicle, Skin)).find(Text) != std::string::npos || (Skin.meta != nullptr && Skin.meta->search_lowered.find(Text) != std::string::npos);
 }
@@ -312,8 +314,7 @@ void vehicle_tool::render_options()
 {
 	auto &tool{m_vehicle};
 	auto *selected{m_selection.selected_track()};
-	auto const &hover{m_selection.hovered_track()};
-	if (selected != nullptr && selected == tool.track && hover.track == selected && ImGui::IsMouseClicked(0) && false == ImGui::GetIO().WantCaptureMouse)
+	if (auto const &hover{m_selection.hovered_track()}; selected != nullptr && selected == tool.track && hover.track == selected && ImGui::IsMouseClicked(0) && false == ImGui::GetIO().WantCaptureMouse)
 		start(*selected, hover.point);
 	else if (selected != nullptr && selected != tool.track)
 		start(*selected, hover.track == selected ? hover.point : bezier{selected->m_paths.front()}.point(0.5));
@@ -400,7 +401,7 @@ void vehicle_tool::render_train(int &Loads)
 	auto const height{std::round(line * 1.8f)};
 	auto const width_of = [&](ui::skin_set const &Skin) {
 		auto const size{Skin.mini.size()};
-		return size.y > 0 ? std::round(height * size.x / size.y) : height * 3.0f;
+		return size.y > 0 ? std::round(height * static_cast<float>(size.x) / static_cast<float>(size.y)) : height * 3.0f;
 	};
 	float total_width{0.0f};
 	for (auto const &item : tool.consist)
@@ -543,7 +544,7 @@ void vehicle_tool::render_trainsets()
 		ImGui::Text("%s  (%s)", tool.trainsets[i].head.c_str(), tool.trainsets[i].track.c_str());
 		ImGui::PopID();
 	}
-	if (drop)
+	if (drop.has_value())
 		tool.trainsets.erase(tool.trainsets.begin() + static_cast<std::ptrdiff_t>(*drop));
 }
 

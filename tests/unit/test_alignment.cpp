@@ -2,9 +2,11 @@
 #include "doctest.h"
 #include "editor/editorAlignment.hpp"
 
+#include <optional>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <random>
 #include <string>
 
@@ -45,6 +47,20 @@ alignment::design straights(std::vector<double> const &Legs, std::vector<double>
 	return design;
 }
 
+// how far off the line a point clicked on lies, as a share of the noise: to and fro across it
+double offset_share(std::size_t const Count) {
+	if (Count % 3 == 0)
+		return 1.0;
+	return Count % 3 == 1 ? -0.6 : 0.2;
+}
+
+// the weight of the point of Simpson's rule: 1 at both ends, 4 and 2 in turn between them
+double simpson_weight(int const Index, int const Steps) {
+	if (Index == 0 || Index == Steps)
+		return 1.0;
+	return Index % 2 ? 4.0 : 2.0;
+}
+
 // points along the curves of the line every Spacing metres, from 30 m before the first curve to its last one, and two on the straight
 // after it, shifted across by up to Noise
 std::vector<glm::dvec2> traced(alignment::result const &Line, double const Spacing, double const Noise) {
@@ -63,7 +79,7 @@ std::vector<glm::dvec2> traced(alignment::result const &Line, double const Spaci
 	};
 	auto const first{std::max(0.0, from - 30.0)};
 	for (int count = 0; first + count * Spacing <= to; ++count)
-		points.push_back(along(first + count * Spacing, Noise * (count % 3 == 0 ? 1.0 : count % 3 == 1 ? -0.6 : 0.2)));
+		points.push_back(along(first + count * Spacing, Noise * offset_share(static_cast<std::size_t>(count))));
 	points.push_back(along(to + 30.0, Noise * 0.5));
 	points.push_back(along(to + 60.0, -Noise * 0.5));
 	return points;
@@ -83,7 +99,7 @@ line_end walked(std::vector<std::array<double, 3>> const &Segments) {
 		auto const angle = [&, from = from, to = to, length = length](double const S) { return end.heading + from * S + (to - from) * S * S / (2.0 * length); };
 		glm::dvec2 sum{0.0};
 		for (int i = 0; i <= steps; ++i) {
-			double const weight = (i == 0 || i == steps) ? 1.0 : (i % 2 ? 4.0 : 2.0);
+			double const weight = simpson_weight(i, steps);
 			sum += weight * glm::dvec2{std::cos(angle(i * h)), std::sin(angle(i * h))};
 		}
 		end.position += sum * (h / 3.0);
@@ -263,7 +279,8 @@ TEST_CASE("alignment: two transition curves meet with no arc in a design compute
 TEST_CASE("alignment: the radius and the transitions of a curve traced along a known one") {
 	auto truth{straights({500.0, 500.0}, {25.0 * pi / 180.0}, 120.0)};
 	truth.vertices.front().radius = 1000.0;
-	truth.vertices.front().transition_in = truth.vertices.front().transition_out = 120.0;
+	truth.vertices.front().transition_out = 120.0;
+	truth.vertices.front().transition_in = 120.0;
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	auto const points{traced(line, 20.0, 0.03)};
@@ -777,13 +794,37 @@ TEST_CASE("alignment: a curve laid into a curved free end ends at it with its cu
 	CHECK(std::none_of(line.warnings.begin(), line.warnings.end(), [](std::string_view const Warning) { return Warning.find("adjoining track at the end") != std::string::npos; }));
 }
 
+namespace {
+double path_length(segment_data const &Path) { return glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end]); }
+
+// the first of the paths the simulation would take for one of no length: under 5 cm, or with points which aren't numbers
+std::optional<std::size_t> piece_of_no_length(std::vector<segment_data> const &Paths) {
+	for (std::size_t i = 0; i < Paths.size(); ++i) {
+		auto const &points{Paths[i].points};
+		auto const length{path_length(Paths[i])};
+		if (auto const finite{std::isfinite(length) && std::isfinite(points[segment_data::point::control1].x) && std::isfinite(points[segment_data::point::control2].x)}; false == finite || length < 0.05)
+			return i;
+	}
+	return std::nullopt;
+}
+
+std::string arcs_text(alignment::vertex const &Vertex) {
+	std::string text;
+	for (auto const &arc : Vertex.arcs)
+		text += std::format(" [R {:f} L {:f} share {:f}]", arc.radius, arc.transition, arc.share);
+	return text;
+}
+} // namespace
+
 TEST_CASE("alignment: the pieces of a compound curve are never of no length, whatever its arcs and transitions") {
 	std::mt19937 random{20261025}; // NOSONAR: seeded on purpose, so that the test draws the same curves each run; nothing secret is drawn
 	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>(Low, High)(random); };
 	auto const pick = [&](int const Count) { return std::uniform_int_distribution<int>(0, Count - 1)(random); };
 	int bad{0};
 	int valid{0};
-	for (int run = 0; run < 4000 && bad < 5; ++run) {
+	int runs{0};
+	while (runs < 4000 && bad < 5) {
+		++runs;
 		auto design{straights({600.0 + uniform(0.0, 800.0), 600.0 + uniform(0.0, 800.0)}, {uniform(20.0, 110.0) * pi / 180.0}, 100.0)};
 		design.transition_pieces = 1 + pick(2);
 		design.arc_piece_angle = pick(2) == 0 ? 10.0 : 2.0;
@@ -808,21 +849,13 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 			joints.emplace_back(at.position.x, at.position.z);
 		}
 		std::vector<std::size_t> intervals;
-		for (auto const &paths : {alignment::pieces_at(line, design, count, joints, intervals), alignment::pieces(line, design, count)})
-			for (std::size_t i = 0; i < paths.size(); ++i) {
-				auto const &path{paths[i]};
-				auto const length{glm::distance(path.points[segment_data::point::start], path.points[segment_data::point::end])};
-				auto const finite{std::isfinite(length) && std::isfinite(path.points[segment_data::point::control1].x) && std::isfinite(path.points[segment_data::point::control2].x)};
-				// the simulation takes a path under 5 cm for one of no length
-				if (finite && length >= 0.05)
-					continue;
-				++bad;
-				std::string arcs;
-				for (auto const &arc : vertex.arcs)
-					arcs += " [R " + std::to_string(arc.radius) + " L " + std::to_string(arc.transition) + " share " + std::to_string(arc.share) + "]";
-				MESSAGE("piece " << i << " of " << paths.size() << ": " << length << " m; R " << vertex.radius << " L " << vertex.transition_in << " / " << vertex.transition_out << " cant " << vertex.cant << " share " << vertex.share << arcs << ", count " << count << ", pieces " << design.transition_pieces << " angle " << design.arc_piece_angle);
-				break;
-			}
+		for (auto const &paths : {alignment::pieces_at(line, design, count, joints, intervals), alignment::pieces(line, design, count)}) {
+			auto const wrong{piece_of_no_length(paths)};
+			if (false == wrong.has_value())
+				continue;
+			++bad;
+			MESSAGE("piece " << *wrong << " of " << paths.size() << ": " << path_length(paths[*wrong]) << " m; R " << vertex.radius << " L " << vertex.transition_in << " / " << vertex.transition_out << " cant " << vertex.cant << " share " << vertex.share << arcs_text(vertex) << ", count " << count << ", pieces " << design.transition_pieces << " angle " << design.arc_piece_angle);
+		}
 	}
 	MESSAGE(valid << " valid designs");
 	CHECK(bad == 0);
@@ -888,7 +921,7 @@ TEST_CASE("alignment: reverse curves traced in the mode of a curve, with no stra
 		auto points{walked_points(each.segments, 10.0, end)};
 		// off to and fro across the way, as clicks are
 		for (std::size_t i = 0; i < points.size(); ++i)
-			points[i].y += each.noise * (i % 3 == 0 ? 1.0 : i % 3 == 1 ? -0.6 : 0.2);
+			points[i].y += each.noise * offset_share(i);
 		alignment::design base;
 		base.speed = each.speed;
 		base.start = {0.0, 0.0, 0.0};
@@ -961,7 +994,7 @@ TEST_CASE("alignment: curves turning the same way with straights between them, t
 		line_end end;
 		auto points{walked_points(each.segments, 10.0, end)};
 		for (std::size_t i = 0; i < points.size(); ++i)
-			points[i].y += each.noise * (i % 3 == 0 ? 1.0 : i % 3 == 1 ? -0.6 : 0.2);
+			points[i].y += each.noise * offset_share(i);
 		alignment::design base;
 		base.speed = 60.0;
 		base.start = {0.0, 0.0, 0.0};

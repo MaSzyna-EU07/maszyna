@@ -1,0 +1,51 @@
+{
+  "description": "The exit signal stacja1_j written as node ... signal ... endsignal lets the train out at 40 km/h, over the switch zwr02, onto a line with a block signal ahead and with no W5 past the switch (docs/signalling.md): the speed ends once the last coach has left the switch, and the train goes faster well before the block signal. By the rule for the other signals it kept to 40 km/h as long as there was a signal ahead.",
+  "base_scenery": "td.scn",
+  "replace": [
+    [
+      "include ss4zcpbs.inc stacja1_j 2.7 0 1316 180 j-2m end",
+      "origin 2.7 0 1316\nrotate 0 180 0\nnode 1000 0 stacja1_j model 0 0 0 0 sem/ps_4_p_zcpb_ks_ds_03.t3d tabl/j-2m lights  0 1 0 0 endmodel\nrotate 0 0 0\nendorigin\nnode -1 0 stacja1_j signal 2.7 0 1316 180 kind main place exit lamps zcpb model lamps stacja1_j endsignal\nnode -1 0 blok signal 248 0 2022 180 kind block lamps zcp endsignal\nevent onstart_blok multiple 1 none blok_s2 endevent"
+    ],
+    [
+      "event2 lineinfo:stacja1_stacja2\r\n",
+      ""
+    ]
+  ],
+  "track_events": {
+    "tdo_n222": [
+      "event1 blok_sem_info",
+      "event2 blok_sem_info"
+    ]
+  },
+  "time": "10:34",
+  "fragment": "td_timetable.scn",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "duration": 260,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "keeps_moving",
+      "moving_speed": 20,
+      "min_speed": 45,
+      "from_distance": 640,
+      "until_distance": 760
+    },
+    {
+      "type": "max_speed",
+      "limit": 90,
+      "tolerance": 3
+    }
+  ]
+}
