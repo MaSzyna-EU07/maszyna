@@ -41,7 +41,8 @@ genset.
 A line for each system: `Volt`, `MinV` and `MaxVoltage` are needed, `TripVoltage`, `Pmax`, `Imax`, `I0`, `Uzmax`, `Uzh`,
 `Ph`, `PhRes`, `RecupOff`, `RecupVMax` and `LineCurrentReserve` take the place of the keys of `Power:` and `Engine:` while the system is
 selected; a section given again replaces the one before. `Delta=Yes` joins the motors in delta, as a BR 189 does under 1.5 kV (S1 p. 103). The system is picked by the
-voltage of the wire, up to `TripVoltage`, while the line breaker is open; a voltage out of its range opens the breaker first. The screens get
+voltage of the wire, up to `TripVoltage`, while the line breaker is open; a voltage out of its range opens the breaker first (with
+`PantRequiresMain=Yes`, whose breaker holds without voltage, only one over the range does). The screens get
 `supply_voltage_nominal`.
 
 `TripVoltage` of `Power:` is the voltage over which the line breaker opens, 200 V over `MaxVoltage` without it.
@@ -64,6 +65,17 @@ time-time Sifa does (S1 p. 191-193). The button works the other way round: press
 ## What the file assumes
 
 - Under 15 and 25 kV full power from 0.9 of the nominal voltage, the currents from the efficiency of 3 kV.
-- The lowest setting of the current limit (200 A).
+- The lowest and the highest setting of the current limit (200 and 2400 A).
+- The auxiliaries: 180 kW with the drive running (`I0`), 360 kW against a set current (`LineCurrentReserve`).
+- The rotating masses (`Mred`, `AIM`) and the output of the compressor.
 - The running resistance, the brake linings and the return force of the cylinders, taken over from a BR 285 by mass.
 - The parameters of the motors that don't show in the force (`dfmax`, `icif`).
+- `Vh1=5.6` is where the brake into the line has its whole force; on the resistors S1 p. 39 has it from about 3 km/h.
+- `PhRes=2200` under 1.5 kV is the diagram of S1 p. 39 and S2 p. 50; the table of S1 p. 27 says 2400 kW.
+
+## What the SVN needs
+
+`docs/br189_v1/es64f4.fiz` in place of `dynamic/pkp/e189_v1/es64f4.fiz.inc`, once a build with this
+branch is out. An older build
+leaves out the new keys: it then drives the locomotive under 3 kV alone, brakes with 150 kN at every setting and with `Ph`
+on the resistors too.
