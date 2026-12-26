@@ -477,7 +477,10 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	if (pressedNow && (flag & brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDLimit) > 0)
 	{
 		inductionMotor.ToggleBrakingLimit();
-		WriteLog(std::format("{}: the limit of the electrodynamic brake {}", Name, inductionMotor.brakingLimited ? "on" : "off"));
+		if (inductionMotor.braking.driverLimit > 0.0)
+			WriteLog(std::format("{}: the limit of the electrodynamic brake {}", Name, inductionMotor.brakingLimited ? "on" : "off"));
+		else
+			WriteLog(std::format("{}: the button of the limit of the electrodynamic brake does nothing, EDLimitPN isn't given", Name));
 	}
 
 	// if the releaser can be activated by switch
