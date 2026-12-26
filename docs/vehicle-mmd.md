@@ -295,8 +295,11 @@ dividing apply to both.
 `end`:
 
 ```
-wheel_clatter: 100 { -6.0 stuk1 -3.5 stuk2 3.5 stuk1 6.0 stuk2 } end
+wheel_clatter: 100 -6.0 stuk1 -3.5 stuk2 3.5 stuk1 6.0 stuk2 end
 ```
+
+There are no braces around the axles: a `{` there would be read as an axle at 0. The sound of one axle can be a block, for example
+`-0.43 { soundmain: [ a.wav b.wav ] }`.
 
 ### Doors, mirrors and announcements
 

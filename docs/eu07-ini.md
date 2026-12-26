@@ -307,6 +307,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `gfx.catenary.pole_numbers` | yes/no | yes | – | Number plates on the poles |
 | `gfx.catenary.far_supports` | yes/no | no | – | Poles are seen twice as far, to 2000 m |
 | `gfx.catenary.snow` | yes/no | no | – | Snow on the poles in winter |
+| `gfx.railjoints` | yes/no | yes | – | The gaps and fishplates of jointed track are drawn, and the wheels clatter at them |
 
 ### Animals and trees
 
