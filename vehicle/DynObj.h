@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/derailmotion.h"
 #include "vehicle/dynamic/trackmoves.h"
 #include "world/TrkFoll.h"
+#include "world/SwitchJoint.h"
 #include "vehicle/Button.h"
 #include "vehicle/AirCoupler.h"
 #include "interfaces/ITexture.h"
@@ -461,9 +462,14 @@ private:
         double offset; // axle offset from centre of the vehicle
         sound_source clatter; // clatter emitter
         bool atjoints { false }; // distance comes from TTrack::rail_phase
+        TTrack const *rails { nullptr }; // under the axle at the last look, for comparing alone
+        bool inswitch { false }; // those rails are of a switch
+        SwitchJoint switchjoint; // the joint at the end of a switch near it then
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
+    // whether it has just passed the joint at an end of a switch
+    bool axle_passed_switch_end( axle_sounds &Axle ) const;
 
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };
@@ -984,6 +990,7 @@ private:
     void distributeInductionBraking( double dt1 );
     void switchOffMainsWithoutBattery();
     void moveByPhysics( double moveLength, double dt1 );
+    double clatterVolume() const;
     void updateAxleClatter( double dDOMoveLen );
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
@@ -1003,6 +1010,8 @@ public:
     // the vehicle's part of a simulation snapshot (simulation/simulationsnapshotvehicle.cpp): its place, consist, physics and
     // what else it keeps, written to an entry of the snapshot
     void snapshot_save( simulation::snapshot::record &Entry ) const;
+    // what the vehicle is, for a snapshot: the folder and the name of its definition, "dynamic/pkp/sm42_v1/6d"
+    std::string snapshot_type() const;
     // puts the vehicle where the entry has it, or takes it out of the simulation if it was gone by then. returns: false if it can't be done
     // (a track which isn't there, or a place more than a metre from the one in the world the entry gives); the vehicle stays where the scenery put it then
     bool snapshot_place( simulation::snapshot::record const &Entry );

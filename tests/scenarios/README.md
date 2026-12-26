@@ -394,9 +394,15 @@ eu07 [-s <scenery.scn>] [--snapshot-at <seconds> <file>]... [--load-snapshot <fi
 The file is in the syntax of the scenery files: entries of the form
 `<type> <name> <key> <value> ... end<type>`, with the scenery's own comments and quotes. It starts with
 `snapshot <version> scenery <file> ...`, which also holds how many tracks, cells, events and vehicles the
-scenery had and a hash of their names; loaded over a scenery which gives other numbers, the log says which
-ones differ and the snapshot isn't loaded: most tracks have no name and are named by their place in the
-scenery (`#12`), and one added early in a file moves the places of all after it. With
+scenery had and a hash of their names. Most tracks have no name and are named by their place in the scenery (`#12`),
+and one added early in a file moves the places of all after it. So where each track the snapshot names stands is in the
+entries `trackplace`, the other things named by their places are in `modelplace`, `wireplace`, `sourceplace` and
+`launcherplace`, and the events it names in `usedevent`. Loaded over a scenery which gives other numbers, the log says which
+ones differ, and what the snapshot needs is looked for: the tracks where they stood, the vehicles and the events by their
+names, a vehicle of the type it was (`type`). When one isn't there, two tracks stand in the place of one, or a new vehicle stands where one of the snapshot does, the
+snapshot isn't loaded and the log says why. Launchers, sources, wires and models without a name which aren't found are left
+out. A snapshot without `places all` in its header (an older one, or one taken with `world.regions yes`) isn't loaded over a
+scenery with other numbers at all. The number of the models isn't compared. With
 `--load-snapshot-force` it is applied as far as its names lead anywhere. Each vehicle is checked against the
 place in the world its entry gives (`x`, `y`, `z`): one put more than 1 m from it, or on a track which
 isn't there, stays where the scenery put it, isn't coupled to the vehicles put where the snapshot has them,
@@ -812,6 +818,15 @@ line of its own beside td.scn, at x = -3000, with no signal. The script tells it
 (`ShuntVelocity 0 0`) and 80 s after that to go on: it has to stop within some 100 m and to stand until then. Before the fix it
 drove on.
 
+`sm42_td_shunt_past_w4`, `sm42_td_shunt_at_w4`, `sm42_td_shunt_to_w4` and `sm42_td_shunt_next_w4` (fragment
+`td_shunt_w4.scn`) have an SM42 with two coaches on a line of its own beside td.scn, at x = -3000, with a timetable from the
+station whose W4 is there, minutes before the departure. Told to leave the coaches (`Shunt 0 0`) 500 m before the W4 (`past`)
+or standing at it (`at`), the engine has to go by the shunting signals past the W4, up to one at stop; before the fix the W4
+made it a train again, and it waited for the departure. Told nothing (`to`), the train comes to the W4 by the shunting
+signal, becomes a train there and waits. In `sm42_td_shunt_next_w4` the engine, told to leave the coaches, is let go by a
+signal for trains, and then by a shunting signal to the W4 of the next station: it has to stop there and wait, as the order
+given at the first station ended with the run as a train.
+
 `sm42_td_uncouple_past_signal` (fragment `td_uncouple_past_signal.scn`) is the uncoupling of the SM42 at Debica on
 L053 poranek (step 10 of `deb_sm42_stat`) on td.scn. An SM42 with no timetable stands turned at the far end of `tor1k`,
 three wagons loaded with gravel (51 m of train) behind it towards the exit signal `stacja1_j`, which stays at stop (no
@@ -1092,6 +1107,21 @@ first touch, with the whole slide.
 `snapshot_td_model_state` (fragment `td_model_state.scn`) takes its snapshot at 90 s, while the arm of a barrier is
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
 cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
+
+`snapshot_td_switch_dead_end` (fragment `td_off_track.scn`) takes its snapshot after a locomotive ran off the end of a switch thrown
+to a way nothing is joined to, while the way the switch is loaded at goes on: the end is the one of the way it was thrown to.
+
+With `changes` in the section, a list of `{ "replace": ..., "with": ... }`, the scenery is changed between the two runs, as
+its author could change it after a game was saved. Each text has to be in the scenery once. Instead of `snapshot_round_trip`,
+as the things named by their places have other places by then, `snapshot_places` checks that the snapshot saved right after
+loading names the tracks standing where those of the loaded one do. With `refused`, a pattern, the snapshot has to be refused
+for the reason it matches in the log, and nothing else is checked. Seven cases on the fragment `td_changed_scenery.scn` use it,
+a line of tracks without names with a train on it: `snapshot_td_track_added` and `snapshot_td_event_added` load,
+`snapshot_td_track_moved`, `snapshot_td_track_doubled` and `snapshot_td_vehicle_removed` are refused. So is
+`snapshot_td_vehicle_retyped`, another locomotive under the name of the one there was, while `snapshot_td_stub_moved` loads:
+the track moved is one with a buffer stop which no vehicle met. New events which run by themselves at the start (`onstart`, a
+negative delay) don't run in a game loaded so: the queue is the one of the snapshot. `snapshot_linia61_track_added` adds a track before
+the first file of a mission of the game.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
