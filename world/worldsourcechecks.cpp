@@ -356,25 +356,18 @@ bool readShape(cParser &parser) {
 	QuietLog const quiet;
 	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
 		return false;
-	if (auto token{parser.getToken<std::string>()}; token == "material") {
-		glm::vec4 colour;
-		scene::node_words::ReadMaterial(parser, token, [&colour](std::string_view const word) {
-			return word == "ambient:" || word == "diffuse:" || word == "specular:" ? &colour : nullptr;
-		});
-	}
-	return scene::node_words::ReadVertices(parser, [](world_vertex const &) { /* the vertices are only read */ }) && ended(parser);
+	scene::node_words::ShapeSource shape;
+	return scene::node_words::ReadShape(parser, shape) && ended(parser);
 }
 
-// a node of lines as scene::lines_node::import_from() reads it: its colour and width, then its points up to endline
+// a node of lines as scene::node_words::ReadLines() reads it for scene::lines_node::make(): its colour and width, then its points up to endline
 // (scene::node_words, which import_from() calls too)
 bool readLines(cParser &parser) {
 	QuietLog const quiet;
 	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
 		return false;
-	glm::vec4 colour;
-	float width{0.f};
-	scene::node_words::ReadLinesLook(parser, colour, width);
-	return scene::node_words::ReadPoints(parser, [](world_vertex const &) { /* the points are only read */ }) && ended(parser);
+	scene::node_words::LinesSource lines;
+	return scene::node_words::ReadLines(parser, lines) && ended(parser);
 }
 
 // a sound as state_serializer::deserialize_sound() reads it: its place, its file as sound_source::deserialize() reads a single one

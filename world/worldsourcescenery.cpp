@@ -893,4 +893,16 @@ world_source_record::Type const &PlacementType() {
 	return type;
 }
 
+std::string_view ColourWord(std::size_t const colour) {
+	return colour < colour_words.size() ? colour_words[colour] : std::string_view{};
+}
+
+std::size_t ShapeVertexNumbers() {
+	return shape_vertex.size();
+}
+
+std::size_t LineVertexNumbers() {
+	return line_vertex.size();
+}
+
 } // namespace world_source_scenery
