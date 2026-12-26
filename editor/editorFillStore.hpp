@@ -29,6 +29,8 @@ struct area
 	std::string label; // given by the user, shown in the list
 	scene::layer_handle layer{null_handle};
 	std::vector<glm::dvec3> outline; // world space, in the order it was clicked
+	std::vector<std::size_t> rows; // rows of models the spacing apart rather than an area: the point of the outline each of them starts at
+	int at_point{0}; // models at each point of the outline rather than in an area, the spacing apart; 0: an area or rows
 	std::vector<std::string> templates; // the node templates the models were drawn from
 	int set_kind{0}; // the model set the templates came from (model_set_ref): 0 the list of the tool, 1 a user set, 2 a node bank group
 	int set_id{-1};
@@ -43,6 +45,21 @@ struct area
 	std::uint32_t seed{0}; // of the random numbers of the fill: the same seed and settings make the same objects
 	std::size_t objects{0}; // placed by the last fill
 };
+
+// whether the outline is one drawn round an area, not rows or points
+inline bool Enclosed(area const &Area)
+{
+	return Area.rows.empty() && Area.at_point == 0;
+}
+// the points an outline has to have at least
+inline std::size_t LeastPoints(area const &Area)
+{
+	if (Area.at_point > 0)
+		return 1;
+	return Area.rows.empty() ? 3 : 2;
+}
+// the rows of an area of rows, each of them a line
+std::vector<std::vector<glm::dvec3>> RowsOf(area const &Area);
 
 void reset();
 void load();

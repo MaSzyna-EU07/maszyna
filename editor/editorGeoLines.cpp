@@ -184,4 +184,44 @@ std::vector<glm::dvec2> OneOutline(std::vector<std::vector<std::vector<glm::dvec
 	return outline;
 }
 
+std::vector<glm::dvec2> PlacesAlong(std::vector<glm::dvec2> const &Line, double const Step)
+{
+	double length{0.0};
+	for (std::size_t i = 1; i < Line.size(); ++i)
+		length += glm::distance(Line[i - 1], Line[i]);
+	std::vector<glm::dvec2> places;
+	auto const count{Step > 0.0 ? static_cast<std::size_t>(std::round(length / Step)) : 0};
+	if (count == 0)
+		return places;
+	places.reserve(count);
+	auto const even{length / static_cast<double>(count)};
+	double passed{0.0};
+	for (std::size_t i = 1; i < Line.size() && places.size() < count; ++i)
+	{
+		auto const piece{glm::distance(Line[i - 1], Line[i])};
+		for (auto next{(static_cast<double>(places.size()) + 0.5) * even}; places.size() < count && next <= passed + piece; next += even)
+			places.push_back(glm::mix(Line[i - 1], Line[i], piece > 0.0 ? (next - passed) / piece : 0.0));
+		passed += piece;
+	}
+	return places;
+}
+
+std::vector<glm::dvec2> PlacesRound(glm::dvec2 const &Point, std::size_t const Count, double const Step, double const Turn)
+{
+	if (Count == 1)
+		return {Point};
+	// a spiral by the golden angle: every place has about the same room, however many of them there are
+	auto const golden{std::numbers::pi * (3.0 - std::sqrt(5.0))};
+	double constexpr reach{0.6}; // of the step: the nearest places of the spiral come out about the step apart
+	std::vector<glm::dvec2> places;
+	places.reserve(Count);
+	for (std::size_t i = 0; i < Count; ++i)
+	{
+		auto const along{static_cast<double>(i)};
+		auto const angle{Turn + along * golden};
+		places.push_back(Point + reach * Step * std::sqrt(along + 0.5) * glm::dvec2{std::cos(angle), std::sin(angle)});
+	}
+	return places;
+}
+
 } // namespace geo_data

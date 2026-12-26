@@ -42,6 +42,8 @@ class MapImport final : public editor_tool
 	{
 		std::string label;
 		std::vector<glm::dvec2> outline; // x and z of the world
+		std::vector<std::size_t> rows; // of lines planted along, the point of the outline each starts at; none: an area
+		int atPoint{0}; // models at each point of the outline; 0: an area or lines
 		model_set_ref models;
 		float density{0.0f}; // to the hectare
 		float spacing{0.0f};
@@ -119,14 +121,21 @@ class MapImport final : public editor_tool
 		std::vector<geo_data::Feature> tracks;
 		std::string error;
 	};
+	enum class Form // what the map has of a kind, which is how it's planted
+	{
+		areas, // so many to the hectare
+		lines, // the spacing apart
+		points // so many at each
+	};
 	struct Pool // the models of a kind of greenery
 	{
-		char const *kind; // as the database names it
+		char const *kind; // as the database names it, of the lines and the points a name without the Polish letters
 		char const *title;
 		model_set_ref models;
-		float density;
+		float density; // to the hectare, or at a point
 		float spacing;
 		float clearance;
+		Form form{Form::areas};
 	};
 	struct Remark
 	{
@@ -151,6 +160,7 @@ class MapImport final : public editor_tool
 		Greenery order;
 		std::deque<Features> waiting;
 		std::size_t all{0};
+		Form form{Form::areas};
 	};
 
 	std::optional<Rectangle> area() const;
@@ -174,7 +184,9 @@ class MapImport final : public editor_tool
 	void finishLaying();
 	void fillWith(Pool const &Of);
 	void plantNext();
-	double hectaresOf(Pool const &Of) const;
+	Greenery orderFor(Features const &Parts) const; // of the planting on, for a part of it
+	double sizeOfAll(Pool const &Of) const; // hectares, kilometres of lines or the number of points
+	double modelsFor(Pool const &Of) const;
 
 	void drawRoads(screen_projection const &Projection) const;
 	void drawGreenery(screen_projection const &Projection) const;

@@ -22182,6 +22182,27 @@ msgstr "Posadź około %.0f###plant"
 msgid "stopped"
 msgstr "przerwane"
 
+msgid "Rows of trees"
+msgstr "Rzędy drzew"
+
+msgid "Hedges"
+msgstr "Żywopłoty"
+
+msgid "Nothing planted: every place is too near the tracks or the roads"
+msgstr "Nic nie posadzono: wszędzie jest za blisko torów albo dróg"
+
+msgid "Rows and single plants from the map can't be changed here: remove them and plant them anew"
+msgstr "Rzędów i pojedynczych roślin z mapy nie da się tu zmienić: usuń je i posadź od nowa"
+
+msgid "Single trees"
+msgstr "Pojedyncze drzewa"
+
+msgid "Clumps of bushes"
+msgstr "Kępy krzaków"
+
+msgid "at each place"
+msgstr "w każdym miejscu"
+
 msgid "no set chosen"
 msgstr "nie wybrano puli"
 

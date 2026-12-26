@@ -39,4 +39,12 @@ std::vector<Feature> JoinLines(std::vector<Feature> const &Lines, double MostTur
 // change what's inside it by the even-odd rule. The holes go the other way round than the outer rings
 std::vector<glm::dvec2> OneOutline(std::vector<std::vector<std::vector<glm::dvec2>>> const &Areas);
 
+// places along a line the step apart, as near to it as makes them even; the first and the last are half of it from the ends, so
+// lines going on from one another keep it. A line shorter than half the step has none
+std::vector<glm::dvec2> PlacesAlong(std::vector<glm::dvec2> const &Line, double Step);
+
+// places of a clump round a point, about the step apart; the first of them is the point itself when it's the only one.
+// Turn [rad]: how the clump is turned, so that not all of them look the same
+std::vector<glm::dvec2> PlacesRound(glm::dvec2 const &Point, std::size_t Count, double Step, double Turn);
+
 } // namespace geo_data

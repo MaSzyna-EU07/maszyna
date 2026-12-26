@@ -231,6 +231,8 @@ std::string editor_mode::fill_from_map(MapImport::Greenery const &Order)
 		m_streamer.height_at(point.x, point.y, height, true);
 		area.outline.emplace_back(point.x, height, point.y);
 	}
+	area.rows = Order.rows;
+	area.at_point = Order.atPoint;
 	area.id = fill_store::next_id();
 	area.label = Order.label;
 	area.seed = static_cast<std::uint32_t>(LocalRandom(0.0, 4294967295.0));
@@ -247,6 +249,8 @@ std::string editor_mode::fill_from_map(MapImport::Greenery const &Order)
 	std::size_t target{0};
 	std::size_t unsupported{0};
 	area.objects = place_fill_area(area, target, unsupported);
+	if (area.objects == 0 && target > 0)
+		return STR("Nothing planted: every place is too near the tracks or the roads");
 	if (area.objects == 0)
 		return STR("Density too low for this area, nothing to place");
 	auto status{format(STR_C("%s: placed %zu of %zu objects"), area.label.c_str(), area.objects, target)};

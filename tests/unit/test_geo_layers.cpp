@@ -283,6 +283,43 @@ TEST_CASE("geo layers: the poles stand at the ends and the bends of a line and e
 	CHECK(power_data::Poles(line, 0.0).empty());
 }
 
+TEST_CASE("geo data: the places along a line are even, round its bends and from one line to the next")
+{
+	auto const places{geo_data::PlacesAlong({{0.0, 0.0}, {10.0, 0.0}, {10.0, 10.0}}, 4.0)};
+	REQUIRE(places.size() == 5);
+	CHECK(places[0].x == doctest::Approx(2.0));
+	CHECK(places[2].x == doctest::Approx(10.0));
+	CHECK(places[2].y == doctest::Approx(0.0));
+	CHECK(places[4].y == doctest::Approx(8.0));
+	// the last place of one line and the first one of the next are as far apart as the others
+	auto const next{geo_data::PlacesAlong({{10.0, 10.0}, {10.0, 10.0}, {10.0, 22.0}}, 4.0)};
+	REQUIRE(next.size() == 3);
+	CHECK(glm::distance(places[4], next[0]) == doctest::Approx(4.0));
+	CHECK(geo_data::PlacesAlong({{0.0, 0.0}, {1.0, 0.0}}, 4.0).empty());
+	CHECK(geo_data::PlacesAlong({{0.0, 0.0}, {1.0, 0.0}}, 0.0).empty());
+	CHECK(geo_data::PlacesAlong({}, 4.0).empty());
+}
+
+TEST_CASE("geo data: the places of a clump are round its point, none much nearer to another than the step")
+{
+	CHECK(geo_data::PlacesRound({5.0, 6.0}, 1, 2.0, 1.0) == std::vector{glm::dvec2{5.0, 6.0}});
+	CHECK(geo_data::PlacesRound({5.0, 6.0}, 0, 2.0, 1.0).empty());
+	for (std::size_t const count : {2, 5, 12, 40})
+	{
+		auto const places{geo_data::PlacesRound({5.0, 6.0}, count, 2.0, 1.0)};
+		REQUIRE(places.size() == count);
+		auto nearest{100.0};
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			CHECK(glm::distance(places[i], glm::dvec2{5.0, 6.0}) <= 2.0 * std::sqrt(static_cast<double>(count)));
+			for (std::size_t j = i + 1; j < count; ++j)
+				nearest = std::min(nearest, glm::distance(places[i], places[j]));
+		}
+		CHECK(nearest > 1.5);
+		CHECK(nearest < 3.0);
+	}
+}
+
 TEST_CASE("geo data: areas with holes as one outline keep their size and what's inside them")
 {
 	std::vector<glm::dvec2> const outer{{0.0, 0.0}, {10.0, 0.0}, {10.0, 10.0}, {0.0, 10.0}, {0.0, 0.0}};

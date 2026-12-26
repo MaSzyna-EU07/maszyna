@@ -44,6 +44,9 @@ double constexpr seen{2000.0}; // m from the camera what was read is drawn to
 double constexpr leastDrawn{5.0}; // m, a rectangle smaller than this is a slip of the hand
 double constexpr mostModels{15000.0}; // more of them in one go are put a chunk of the terrain at a time
 double constexpr hectare{10000.0};
+double constexpr kilometre{1000.0};
+float constexpr leastStep{0.3f}; // m between the models of a row or a clump
+float constexpr mostAtPoint{100.0f}; // models of a clump
 
 // marked for the translations and looked up where it's shown
 #ifndef STRN
@@ -87,6 +90,21 @@ double lengthOf(std::vector<glm::dvec2> const &Line)
 	for (std::size_t i = 1; i < Line.size(); ++i)
 		length += glm::distance(Line[i - 1], Line[i]);
 	return length;
+}
+
+// the name of the pool of a kind of lines or points of greenery, without the Polish letters of the one of the database; empty: not
+// greenery (the lines the forest is divided by and the rocks are in the same layers)
+std::string poolOf(std::string_view const Kind)
+{
+	if (Kind.ends_with("grupa drzew"))
+		return "drzewa";
+	if (Kind.ends_with(" drzew"))
+		return "rzedy drzew";
+	if (Kind.starts_with("pas krzew"))
+		return "zywoploty";
+	if (Kind.find("pa krzew") != std::string_view::npos)
+		return "kepy krzewow";
+	return {};
 }
 
 // m2, the outer ring less the holes
@@ -296,8 +314,13 @@ bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, 
 		parts.resize(count);
 		into(parts[Index], std::move(Found));
 	};
+	auto const named = [&green](std::string const &Kind, std::size_t const Index, Features &&Found) {
+		if (auto const pool{poolOf(Kind)}; false == pool.empty())
+			green(pool, Index, std::move(Found));
+	};
 	return each("SKJZ_L", wide, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.roadways, std::move(Found)); }) &&
-	       each("SKTR_L", exact, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.tracks, std::move(Found)); }) && each("PTLZ_A", exact, green) && each("PTRK_A", exact, green);
+	       each("SKTR_L", exact, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.tracks, std::move(Found)); }) && each("PTLZ_A", exact, green) && each("PTRK_A", exact, green) &&
+	       each("OIPR_L", exact, named) && each("OIPR_P", exact, named);
 }
 
 MapImport::Reading MapImport::read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
@@ -480,9 +503,19 @@ void MapImport::drawGreenery(screen_projection const &Projection) const
 			points.push_back(swapped(point, m_origin));
 		drawLine(Projection, points, IM_COL32(110, 220, 90, 220), 2.0f);
 	};
+	auto const camera{m_editor.cameraPosition()};
+	auto const dot = [this, &Projection, &camera](glm::dvec2 const &Point) {
+		auto const plan{swapped(Point, m_origin)};
+		auto height{0.0};
+		if (ImVec2 at; glm::distance(plan, {camera.x, camera.z}) < seen && m_editor.height(plan, false, height) && Projection.project({plan.x, height, plan.y}, at))
+			ImGui::GetBackgroundDrawList()->AddCircle(at, 5.0f, IM_COL32(110, 220, 90, 220), 0, 2.0f);
+	};
 	for (auto const &batches : m_greenery | std::views::values)
-		for (auto const &feature : batches | std::views::join)
-			std::ranges::for_each(feature.parts, outline);
+		for (auto const &part : batches | std::views::join | std::views::transform(&geo_data::Feature::parts) | std::views::join)
+			if (part.size() == 1)
+				dot(part.front());
+			else
+				outline(part);
 }
 
 void MapImport::render_windows()
@@ -668,15 +701,32 @@ void MapImport::renderRoads()
 	item_tooltip("The roads with their widths, their junctions and their bends, led over the ground. One Ctrl+Z takes all of them back");
 }
 
-double MapImport::hectaresOf(Pool const &Of) const
+double MapImport::sizeOfAll(Pool const &Of) const
 {
 	auto const found{m_greenery.find(Of.kind)};
 	if (found == m_greenery.end())
 		return 0.0;
 	double size{0.0};
 	for (auto const &feature : found->second | std::views::join)
-		size += sizeOf(feature);
-	return size / hectare;
+		switch (Of.form)
+		{
+		case Form::areas:
+			size += sizeOf(feature) / hectare;
+			break;
+		case Form::lines:
+			size += lengthOf(feature.parts.front()) / kilometre;
+			break;
+		case Form::points:
+			size += 1.0;
+			break;
+		}
+	return size;
+}
+
+double MapImport::modelsFor(Pool const &Of) const
+{
+	auto const size{sizeOfAll(Of)};
+	return Of.form == Form::lines ? size * kilometre / std::max(Of.spacing, leastStep) : size * Of.density;
 }
 
 void MapImport::renderGreenery()
@@ -692,14 +742,17 @@ void MapImport::renderGreenery()
 
 void MapImport::renderPool(Pool &Of)
 {
-	auto const hectares{hectaresOf(Of)};
-	if (m_ready && hectares <= 0.0)
+	auto const size{sizeOfAll(Of)};
+	if (m_ready && size <= 0.0)
 	{
 		ImGui::TextDisabled("%s: %s", STR_C(Of.title), STR_C("None in the area"));
 		return;
 	}
 	ImGui::PushID(Of.kind);
-	ImGui::Text("%s  %.2f ha", STR_C(Of.title), hectares);
+	if (Of.form == Form::points)
+		ImGui::Text("%s  %.0f", STR_C(Of.title), size);
+	else
+		ImGui::Text(Of.form == Form::lines ? "%s  %.2f km" : "%s  %.2f ha", STR_C(Of.title), size);
 	auto changed{m_editor.chooseSet(STR_C("Models"), Of.models)};
 	auto const number = [&changed](char const *Label, float &Value, float const Least, char const *Format) {
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
@@ -707,14 +760,21 @@ void MapImport::renderPool(Pool &Of)
 			Value = std::clamp(Value, Least, 10000.0f);
 		changed = ImGui::IsItemDeactivatedAfterEdit() || changed;
 	};
-	number(STR_C("to the hectare"), Of.density, 1.0f, "%.0f");
-	number(STR_C("m between them"), Of.spacing, 0.0f, "%.1f");
+	if (Of.form == Form::points)
+	{
+		number(STR_C("at each place"), Of.density, 1.0f, "%.0f");
+		Of.density = std::min(std::round(Of.density), mostAtPoint);
+	}
+	else if (Of.form == Form::areas)
+		number(STR_C("to the hectare"), Of.density, 1.0f, "%.0f");
+	number(STR_C("m between them"), Of.spacing, Of.form == Form::areas ? 0.0f : leastStep, "%.1f");
 	number(STR_C("m from the tracks and the roads"), Of.clearance, 0.0f, "%.1f");
 	if (changed)
 		keepPools();
 	auto const models{m_editor.modelsOf(Of.models)};
-	ImGui::BeginDisabled(models == 0 || hectares * Of.density < 1.0);
-	if (ImGui::Button(format(STR_C("Plant about %.0f###plant"), hectares * Of.density).c_str()))
+	auto const wanted{modelsFor(Of)};
+	ImGui::BeginDisabled(models == 0 || wanted < 1.0);
+	if (ImGui::Button(format(STR_C("Plant about %.0f###plant"), wanted).c_str()))
 		fillWith(Of);
 	ImGui::EndDisabled();
 	if (models == 0)
@@ -731,12 +791,15 @@ void MapImport::fillWith(Pool const &Of)
 	auto const found{m_greenery.find(Of.kind)};
 	if (found == m_greenery.end())
 		return;
-	Planting planting{.order = {.label = STR(Of.title), .models = Of.models, .density = Of.density, .spacing = Of.spacing, .clearance = Of.clearance}};
-	if (found->second.size() > 1 || hectaresOf(Of) * Of.density <= mostModels)
+	Planting planting{.order = {.label = STR(Of.title), .models = Of.models, .density = Of.density, .spacing = Of.spacing, .clearance = Of.clearance}, .form = Of.form};
+	if (found->second.size() > 1 || modelsFor(Of) <= mostModels)
 		std::ranges::copy_if(found->second, std::back_inserter(planting.waiting), [](Features const &Batch) { return false == Batch.empty(); });
 	else
 	{
 		// too many for one go: a chunk of the area at a time
+		auto shape{geo_data::Shape::area};
+		if (Of.form != Form::areas)
+			shape = Of.form == Form::lines ? geo_data::Shape::line : geo_data::Shape::point;
 		auto const first{heightmap::chunk_at(m_readFor.first.x, m_readFor.first.y)};
 		auto const last{heightmap::chunk_at(m_readFor.second.x, m_readFor.second.y)};
 		for (auto x{first.first}; x <= last.first; ++x)
@@ -746,7 +809,7 @@ void MapImport::fillWith(Pool const &Of)
 				auto const box{boxOf({corner, corner + heightmap::chunk_size}, m_origin, 0.0)};
 				Features parts;
 				for (auto const &feature : found->second.front())
-					std::ranges::move(geo_data::Cut(feature, geo_data::Shape::area, box), std::back_inserter(parts));
+					std::ranges::move(geo_data::Cut(feature, shape, box), std::back_inserter(parts));
 				if (false == parts.empty())
 					planting.waiting.push_back(std::move(parts));
 			}
@@ -765,18 +828,42 @@ void MapImport::plantNext()
 		m_planting.reset();
 		return;
 	}
+	auto const order{orderFor(planting.waiting.front())};
+	planting.waiting.pop_front();
+	std::size_t least{3};
+	if (planting.form != Form::areas)
+		least = planting.form == Form::lines ? 2 : 1;
+	if (order.outline.size() >= least)
+		m_status = m_editor.fill(order);
+}
+
+MapImport::Greenery MapImport::orderFor(Features const &Parts) const
+{
+	auto order{m_planting->order};
 	std::vector<std::vector<std::vector<glm::dvec2>>> areas;
-	for (auto const &feature : planting.waiting.front())
+	for (auto const &feature : Parts)
 	{
 		auto &area{areas.emplace_back(feature.parts)};
-		for (auto &ring : area)
-			for (auto &point : ring)
-				point = swapped(point, m_origin);
+		for (auto &point : area | std::views::join)
+			point = swapped(point, m_origin);
 	}
-	planting.waiting.pop_front();
-	planting.order.outline = geo_data::OneOutline(areas);
-	if (planting.order.outline.size() >= 3)
-		m_status = m_editor.fill(planting.order);
+	if (m_planting->form == Form::areas)
+	{
+		order.outline = geo_data::OneOutline(areas);
+		return order;
+	}
+	for (auto const &part : areas | std::views::join)
+	{
+		if (m_planting->form == Form::lines)
+			order.rows.push_back(order.outline.size());
+		std::ranges::copy(part, std::back_inserter(order.outline));
+	}
+	if (m_planting->form == Form::points)
+	{
+		order.atPoint = static_cast<int>(order.density);
+		order.density = 0.0f;
+	}
+	return order;
 }
 
 void MapImport::renderTracks()
@@ -856,7 +943,11 @@ void MapImport::loadPools()
 	m_pools = {{"las", STRN("Forest"), {}, 300.0f, 3.0f, 5.0f},
 	           {"zagajnik", STRN("Young forest"), {}, 500.0f, 2.0f, 5.0f},
 	           {"zadrzewienie", STRN("Trees outside the forest"), {}, 120.0f, 4.0f, 5.0f},
-	           {"krzewy", STRN("Bushes"), {}, 300.0f, 1.5f, 3.0f}};
+	           {"krzewy", STRN("Bushes"), {}, 300.0f, 1.5f, 3.0f},
+	           {"rzedy drzew", STRN("Rows of trees"), {}, 0.0f, 8.0f, 2.0f, Form::lines},
+	           {"zywoploty", STRN("Hedges"), {}, 0.0f, 1.5f, 1.5f, Form::lines},
+	           {"drzewa", STRN("Single trees"), {}, 1.0f, 4.0f, 2.0f, Form::points},
+	           {"kepy krzewow", STRN("Clumps of bushes"), {}, 5.0f, 1.5f, 1.5f, Form::points}};
 	for (auto &pool : m_pools)
 		if (auto const kept{EditorSettings.vegetation_pools().find(pool.kind)}; kept != EditorSettings.vegetation_pools().end())
 		{
@@ -941,7 +1032,7 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 	else if (what == "plant" && m_ready)
 	{
 		std::string kind;
-		Words >> kind;
+		std::getline(Words >> std::ws, kind);
 		if (auto const pool{std::ranges::find(m_pools, std::string_view{kind}, [](Pool const &Of) { return std::string_view{Of.kind}; })}; pool != m_pools.end())
 			fillWith(*pool);
 	}
@@ -953,7 +1044,7 @@ editor_selftest_result MapImport::selftest(std::string const &Command, std::istr
 	if (what == "state")
 	{
 		for (auto const &pool : m_pools)
-			WriteLog(std::format("SELFTEST frommap {} {:.2f} ha, {} models", pool.kind, hectaresOf(pool), m_editor.modelsOf(pool.models)));
+			WriteLog(std::format("SELFTEST frommap {} {:.2f}, {} models", pool.kind, sizeOfAll(pool), m_editor.modelsOf(pool.models)));
 		for (auto const &remark : m_remarks)
 			WriteLog(std::format("SELFTEST frommap remark {:.1f} {:.1f} {}", remark.at.x, remark.at.y, remark.text));
 	}

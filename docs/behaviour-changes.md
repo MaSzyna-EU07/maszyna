@@ -1113,9 +1113,10 @@ existing data.
   are laid from the topographic database BDOT10k on the chunk of the terrain under the camera or in a rectangle drawn; the
   whole terrain at once is a separate choice. It works only where the scenery has a heightmap and its origin in PUWG 1992.
   Forests and bushes are filled with models drawn from a set chosen for each kind, with a density, a spacing and a distance
-  kept from the tracks and the roads. *Field photos*: the entry below. The map of a county is fetched once, some tens of
-  megabytes, to the cache of the user. An area filled with a distance kept has a line `clear` in its file, which an older
-  version passes over. Notices: scenery authors. Needs: nothing.
+  kept from the tracks and the roads; rows of trees and hedges with models along their lines, a set distance apart; single trees and clumps of
+  bushes at their points. *Field photos*: the entry below. The map of a county is fetched once, some tens of
+  megabytes, to the cache of the user. An area filled with a distance kept has a line `clear` in its file, rows a line
+  `rows`, single plants a line `points`, which an older version passes over. Notices: scenery authors. Needs: nothing.
 - **Field photos on the scenery** (GeoTools, Field photos). A folder of photos from a phone is read, and
   each photo becomes a small camera where its EXIF says it was taken, looking the way it was taken. A click shows it in a small
   window, a double click puts the camera there with the field of view of the photo. The place, the direction, the tilt and

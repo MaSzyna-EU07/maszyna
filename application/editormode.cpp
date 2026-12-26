@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/application.h"
 #include "editor/editorTrackPoints.hpp"
+#include "editor/editorGeoLines.hpp"
 #include "editor/editorGeoreference.hpp"
 #include "environment/georeference.h"
 #include "editor/editorKilometrage.hpp"
@@ -5967,6 +5968,45 @@ namespace
         }
         return reference / weights;
     }
+
+    // random samples inside the outline, less the ones closer than the minimal spacing to an already accepted point
+    std::vector<glm::dvec2> scatter_in_area(fill_store::area const &Area, glm::dvec2 const &Low, glm::dvec2 const &High, std::size_t const Target, std::mt19937 &Random) // NOSONAR(cpp:S2245) the placement of models, not security: it must repeat from the seed
+    {
+        fill_scatter scatter{std::max(0.0f, Area.spacing)};
+        scatter.points.reserve(Target);
+        for (std::size_t attempt = 0; attempt < Target * 30 && scatter.points.size() < Target; ++attempt)
+        {
+            glm::dvec2 const p(uniform_number(Random, Low.x, High.x), uniform_number(Random, Low.y, High.y));
+            if (point_in_polygon_xz(Area.outline, p.x, p.y))
+                scatter.add(p);
+        }
+        return std::move(scatter.points);
+    }
+
+    // the places of the models of an area of rows
+    std::vector<glm::dvec2> places_in_rows(fill_store::area const &Area, std::size_t const Most)
+    {
+        std::vector<glm::dvec2> places;
+        for (auto const &row : fill_store::RowsOf(Area))
+        {
+            std::vector<glm::dvec2> line;
+            for (auto const &point : row)
+                line.emplace_back(point.x, point.z);
+            std::ranges::copy(geo_data::PlacesAlong(line, Area.spacing), std::back_inserter(places));
+        }
+        places.resize(std::min(places.size(), Most));
+        return places;
+    }
+
+    // the places of the models of an area of points
+    std::vector<glm::dvec2> places_at_points(fill_store::area const &Area, std::size_t const Most, std::mt19937 &Random) // NOSONAR(cpp:S2245) the placement of models, not security: it must repeat from the seed
+    {
+        std::vector<glm::dvec2> places;
+        for (auto const &point : Area.outline)
+            std::ranges::copy(geo_data::PlacesRound({point.x, point.z}, static_cast<std::size_t>(Area.at_point), Area.spacing, uniform_number(Random, 0.0, glm::two_pi<double>())), std::back_inserter(places));
+        places.resize(std::min(places.size(), Most));
+        return places;
+    }
 } // namespace
 
 void editor_mode::pose_fill_model(TAnimModel *cloned, fill_store::area const &Area, double const yaw, double const scale)
@@ -5997,7 +6037,7 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
     Target = 0;
     Unsupported = 0;
     auto const &outline{Area.outline};
-    if (outline.size() < 3 || Area.templates.empty())
+    if (outline.size() < fill_store::LeastPoints(Area) || Area.templates.empty())
         return 0;
 
     // every random number of the fill comes from its seed, so the area filled again with the same settings gets the same objects
@@ -6011,22 +6051,25 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
         bmin = glm::min(bmin, glm::dvec2(p.x, p.z));
         bmax = glm::max(bmax, glm::dvec2(p.x, p.z));
     }
-    double const area = polygon_area_xz(outline);
-    Target = static_cast<std::size_t>(std::min<double>(std::round(area / 10000.0 * std::max(0.0f, Area.density)), max_objects));
+    std::vector<glm::dvec2> points;
+    if (false == fill_store::Enclosed(Area))
+    {
+        points = Area.at_point > 0 ? places_at_points(Area, max_objects, random) : places_in_rows(Area, max_objects);
+        Target = points.size();
+        for (auto const &p : points)
+        {
+            bmin = glm::min(bmin, p);
+            bmax = glm::max(bmax, p);
+        }
+    }
+    else
+    {
+        double const area = polygon_area_xz(outline);
+        Target = static_cast<std::size_t>(std::min<double>(std::round(area / 10000.0 * std::max(0.0f, Area.density)), max_objects));
+        points = scatter_in_area(Area, bmin, bmax, Target, random);
+    }
     if (Target == 0)
         return 0;
-
-    // scatter points: random samples inside the outline, rejecting the ones closer than the minimal spacing
-    // to an already accepted point (checked on a hashed grid with cell size == spacing)
-    fill_scatter scatter{std::max(0.0f, Area.spacing)};
-    auto &points{scatter.points};
-    points.reserve(Target);
-    for (std::size_t attempt = 0; attempt < Target * 30 && points.size() < Target; ++attempt)
-    {
-        glm::dvec2 const p(uniform_number(random, bmin.x, bmax.x), uniform_number(random, bmin.y, bmax.y));
-        if (point_in_polygon_xz(outline, p.x, p.y))
-            scatter.add(p);
-    }
 
     // ground geometry within the area
     std::vector<world_triangle> triangles;
@@ -6160,7 +6203,8 @@ void editor_mode::cancel_area_fill()
 void editor_mode::edit_fill_area(std::string const &Id)
 {
     auto const *area{fill_store::find(Id)};
-    if (area == nullptr)
+    // the tool draws an outline, not rows or points
+    if (area == nullptr || false == fill_store::Enclosed(*area))
         return;
     m_fill_editing = Id;
     m_fill_points = area->outline;
@@ -6416,7 +6460,17 @@ void editor_mode::draw_area_fill_outline() const
         if (area.id == m_fill_editing)
             continue;
         auto const hovered{area.id == m_fill_hover};
-        drawn.draw_edges(area.outline, false, hovered ? IM_COL32(120, 230, 255, 255) : IM_COL32(120, 200, 255, 110), 0, hovered ? 3.0f : 1.5f);
+        auto const colour{hovered ? IM_COL32(120, 230, 255, 255) : IM_COL32(120, 200, 255, 110)};
+        auto const thickness{hovered ? 3.0f : 1.5f};
+        if (fill_store::Enclosed(area))
+            drawn.draw_edges(area.outline, false, colour, 0, thickness);
+        for (auto const &row : fill_store::RowsOf(area))
+            drawn.draw_edges(row, true, colour, 0, thickness);
+        if (area.at_point == 0)
+            continue;
+        for (auto const &point : area.outline)
+            if (auto const c{drawn.to_clip(point)}; c.w >= outline_view::nearw)
+                drawn.drawlist->AddCircle(drawn.to_screen(c), 2.0f + 2.0f * thickness, colour, 0, thickness);
     }
 
     if (m_fill_points.empty())
@@ -6515,10 +6569,13 @@ void editor_mode::render_area_fill()
 
 bool editor_mode::render_fill_area_buttons(fill_store::area const &area, fill_list_choice &Choice)
 {
+    auto const frommap{false == fill_store::Enclosed(area)};
+    ImGui::BeginDisabled(frommap);
     if (ImGui::SmallButton(STR_C("Change")))
         Choice.edit = area.id;
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Its outline and settings back in the tool: move the points, change the models or the density, Enter fills it anew"));
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(frommap ? ImGuiHoveredFlags_AllowWhenDisabled : ImGuiHoveredFlags_None))
+        ImGui::SetTooltip("%s", frommap ? STR_C("Rows and single plants from the map can't be changed here: remove them and plant them anew") : STR_C("Its outline and settings back in the tool: move the points, change the models or the density, Enter fills it anew"));
     auto hovered{ImGui::IsItemHovered()};
     ImGui::SameLine();
     if (ImGui::SmallButton(STR_C("Show")))
@@ -6561,7 +6618,10 @@ bool editor_mode::render_fill_area_row(fill_store::area const &area, fill_list_c
     ImGui::Text("%zu", area.objects);
     hovered = hovered || ImGui::IsItemHovered();
     ImGui::TableNextColumn();
-    ImGui::Text("%.2f", polygon_area_xz(area.outline) / 10000.0);
+    if (fill_store::Enclosed(area))
+        ImGui::Text("%.2f", polygon_area_xz(area.outline) / 10000.0);
+    else
+        ImGui::TextUnformatted("-");
     hovered = hovered || ImGui::IsItemHovered();
     ImGui::TableNextColumn();
     if (auto const overbuttons{render_fill_area_buttons(area, Choice)}; hovered || overbuttons)
