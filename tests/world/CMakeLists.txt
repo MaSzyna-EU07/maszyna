@@ -15,6 +15,8 @@ add_executable(${WORLD_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/RoadPoint.cpp"
 	"${CMAKE_SOURCE_DIR}/world/station.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/sceneterrain.cpp"
+	# how the driver starts the vehicle, with the rest of the driver stood in for (test_engine_preparation_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/vehicle/ai/engine.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorTerrain.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorTerrainStreamer.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorTerrainStreamerCells.cpp"

@@ -301,6 +301,7 @@ bool swapchain::build(std::string &Reason)
 	auto const oldswapchain{m_swapchain};
 	if (oldswapchain != VK_NULL_HANDLE)
 	{
+		std::scoped_lock const lock{m_device->queue_mutex()};
 		vkQueueWaitIdle(m_device->graphics_queue());
 		release_images();
 	}
@@ -492,6 +493,11 @@ void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const 
 
 swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uint32_t const Generated)
 {
+	return isLent ? acquire_result::skipped : acquireImages(Frame, Generated);
+}
+
+swapchain::acquire_result swapchain::acquireImages(std::uint32_t const Frame, std::uint32_t const Generated)
+{
 	m_generated.clear();
 	if (outdated())
 	{
@@ -581,6 +587,7 @@ bool swapchain::restore_surface(std::string &Reason)
 	// the swapchain goes before its surface, once the frames in flight and the presentation are done with its images
 	if (m_swapchain != VK_NULL_HANDLE)
 	{
+		std::scoped_lock const lock{m_device->queue_mutex()};
 		vkQueueWaitIdle(m_device->graphics_queue());
 		release_images();
 		vkDestroySwapchainKHR(device, m_swapchain, nullptr);
@@ -615,7 +622,7 @@ bool swapchain::restore_surface(std::string &Reason)
 
 bool swapchain::latency_sleep(VkSemaphore const Semaphore, std::uint64_t const Value) const
 {
-	if ((false == m_lowlatencyon) || (m_swapchain == VK_NULL_HANDLE) || (vkLatencySleepNV == nullptr))
+	if ((false == low_latency()) || (m_swapchain == VK_NULL_HANDLE) || (vkLatencySleepNV == nullptr))
 	{
 		return false;
 	}
@@ -633,7 +640,7 @@ bool swapchain::latency_sleep(VkSemaphore const Semaphore, std::uint64_t const V
 
 void swapchain::latency_marker(std::uint64_t const PresentId, VkLatencyMarkerNV const Marker) const
 {
-	if ((false == m_lowlatencyon) || (m_swapchain == VK_NULL_HANDLE) || (vkSetLatencyMarkerNV == nullptr))
+	if ((false == low_latency()) || (m_swapchain == VK_NULL_HANDLE) || (vkSetLatencyMarkerNV == nullptr))
 	{
 		return;
 	}
