@@ -204,7 +204,7 @@ class AirCompressor
 		running = ready && enable && (false == locked || config.supply == CompressorSupply::engine) && (running || (enable && Inputs.switchingDelayPassed));
 		step.switched = running != wasrunning;
 
-		secondRunning = running && (secondRunning || ReservoirPressure < listFactor(TCompressorList::cl_MinFactor) * config.secondPressure);
+		secondRunning = running && false == locked && false == pressuretoohigh && (secondRunning || ReservoirPressure < listFactor(TCompressorList::cl_MinFactor) * config.secondPressure);
 		if (false == running)
 		{
 			return step;

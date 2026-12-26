@@ -74,6 +74,23 @@ TEST_CASE("second compressor: both work until the governor stops them, then one 
 	CHECK_FALSE(compressor.IsSecondRunning());
 }
 
+TEST_CASE("second compressor: the governor stops it where the engine drives the first one on, and without a hysteresis") {
+	for (auto const &[supply, least] : {std::pair{"Engine", 8.3}, std::pair{"Main", 10.2}}) {
+		CAPTURE(supply);
+		vehicle loco{compressors(7.5).set("Brake", "CompressorPower", supply).set("Brake", "MinCP", least)};
+		prepare(loco, 7.0);
+		loco->CompressorCheck(0.01);
+		REQUIRE(loco->air.compressor.IsSecondRunning());
+		loco->air.Fill(10.3);
+		loco->CompressorCheck(0.01);
+		CHECK_FALSE(loco->air.compressor.IsSecondRunning());
+		loco->air.Fill(8.0);
+		loco->CompressorCheck(0.01);
+		CHECK(loco->air.compressor.IsRunning());
+		CHECK_FALSE(loco->air.compressor.IsSecondRunning());
+	}
+}
+
 TEST_CASE("second compressor: a snapshot keeps it, only for a vehicle which has one") {
 	vehicle loco{compressors(7.5)};
 	prepare(loco, 7.0);
