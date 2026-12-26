@@ -20,7 +20,7 @@ class scripted_cull : public gfx::instance_cull
 		std::uint64_t total{0};
 		for (auto const count : Counts)
 			total += count;
-		m_cpupasses.emplace_back(Frame, Counts, total);
+		keep_counts(Frame, Counts, total);
 	}
 	// the gpu counted these in a frame
 	void gpu_counted(unsigned int const Frame, std::vector<std::uint32_t> const &Counts)

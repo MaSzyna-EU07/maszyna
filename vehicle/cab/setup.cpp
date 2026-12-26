@@ -959,6 +959,48 @@ void TTrain::clear_cab_controls()
 	ggRearRightEndLightButton.Clear();
 }
 
+cab_state TTrain::CabState() const
+{
+	cab_state state;
+	static_assert(std::tuple_size_v<decltype(state.lights)> == std::tuple_size_v<decltype(Cabine)>);
+	std::ranges::transform(Cabine, state.lights.begin(), [](TCab const &Cab) { return cab_state::light{Cab.bLight, Cab.bLightDim}; });
+	state.instruments = InstrumentLightActive;
+	state.desk = DashboardLightActive;
+	state.timetable = TimetableLightActive;
+	state.radio_volume = m_radiovolume;
+	state.fm_power = m_fmradiopower;
+	state.fm_volume = m_fmradiovolume;
+	if (m_fmradiotuned)
+		state.fm_dial = m_fmradiodial;
+	return state;
+}
+
+void TTrain::CabState(cab_state const &State)
+{
+	for (std::size_t cab{0}; cab < Cabine.size(); ++cab)
+	{
+		Cabine[cab].bLight = State.lights[cab].on;
+		Cabine[cab].bLightDim = State.lights[cab].dimmed;
+	}
+	InstrumentLightActive = State.instruments;
+	DashboardLightActive = State.desk;
+	TimetableLightActive = State.timetable;
+	m_radiovolume = State.radio_volume;
+	m_fmradiopower = State.fm_power;
+	m_fmradiovolume = State.fm_volume;
+	if (State.fm_dial.has_value())
+	{
+		m_fmradiodial = *State.fm_dial;
+		m_fmradiotuned = true;
+	}
+	// the switch of the lamp of the cab and the knobs of the receiver follow their states by themselves
+	ggCabLightDimButton.PutValue(Cabine[iCabn].bLightDim ? 1.f : 0.f);
+	ggInstrumentLightButton.PutValue(InstrumentLightActive ? 1.f : 0.f);
+	ggDashboardLightButton.PutValue(DashboardLightActive ? 1.f : 0.f);
+	ggTimetableLightButton.PutValue(TimetableLightActive ? 1.f : 0.f);
+	ggRadioVolumeSelector.PutValue(m_radiovolume);
+}
+
 // NOTE: we can get rid of this function once we have per-cab persistent state
 void TTrain::set_cab_controls(int const Cab)
 {

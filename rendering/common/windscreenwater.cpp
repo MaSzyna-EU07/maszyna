@@ -383,21 +383,16 @@ bool windscreen_water::wants_glass_requests()
 	});
 }
 
-void windscreen_water::update(double const Seconds)
+void windscreen_water::follow_cab(TDynamicObject const *Vehicle)
 {
-	if (false == available())
-	{
-		return;
-	}
-	auto const *vehicle{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr};
-	auto *cab{vehicle != nullptr ? vehicle->mdKabina : nullptr};
+	auto *cab{Vehicle != nullptr ? Vehicle->mdKabina : nullptr};
 	// a material of the glasses of another kind: the weather changed, the materials have the shaders of the other weather (the
 	// snow comes with the shader of the snow and goes with it)
-	if (auto const changed{std::ranges::any_of(m_kinds, [this](auto const &Kind) { return glass_kind(m_host.material(Kind.first)) != Kind.second; })}; (vehicle != m_vehicle) || (cab != m_cab) || changed)
+	if (auto const changed{std::ranges::any_of(m_kinds, [this](auto const &Kind) { return glass_kind(m_host.material(Kind.first)) != Kind.second; })}; (Vehicle != m_vehicle) || (cab != m_cab) || changed)
 	{
 		// another cab: its glasses dry
 		release();
-		m_vehicle = vehicle;
+		m_vehicle = Vehicle;
 		m_cab = cab;
 		m_bladesbefore = glm::vec4{-1.f};
 		if (cab != nullptr)
@@ -405,6 +400,94 @@ void windscreen_water::update(double const Seconds)
 			build(*cab);
 		}
 	}
+}
+
+namespace
+{
+
+// the blades of the wipers of the vehicle, as the glasses read them (the channels of the mask follow the wipers of the cab
+// the vehicle is driven from, or with CabWipers of the cab the crew is in: TDynamicObject::WiperMaskChannels())
+glm::vec4 blade_places(TDynamicObject const &Vehicle)
+{
+	glm::vec4 blades{-1.f};
+	auto const channels{Vehicle.WiperMaskChannels(Vehicle.WiperMaskCab())};
+	for (int i = 0; i < 4; ++i)
+	{
+		if (channels[i] >= 0)
+		{
+			blades[i] = static_cast<float>(std::clamp(Vehicle.dWiperPos[channels[i]], 0.0, 1.0));
+		}
+	}
+	return blades;
+}
+
+// the drops or flakes coming to a square metre of the ground in a second: Rate mm/h of water, Lambda of the distribution of the drops, 1 / mm
+float landings_on_ground(float const Rate, float const Lambda, bool const Snow)
+{
+	auto const water{Rate / 3600.f * 1e6f}; // mm3 a second on a square metre
+	if (Snow)
+		return water * 0.25f / FLAKE_WATER;
+	// the share of the water in the drops above the least one, and their mean volume
+	auto const x{Lambda * LEAST_DROP};
+	auto const share{std::exp(-x) * (1.f + x + x * x / 2.f + x * x * x / 6.f)};
+	auto const d0{LEAST_DROP};
+	auto const mean{std::numbers::pi_v<float> / 6.f * (d0 * d0 * d0 + 3.f * d0 * d0 / Lambda + 6.f * d0 / (Lambda * Lambda) + 6.f / (Lambda * Lambda * Lambda))};
+	return water * share / mean;
+}
+
+} // namespace
+
+void windscreen_water::bake_masks(gl::water_ubs &Block)
+{
+	// the masks of the wipers baked into the maps once the textures are there
+	for (std::size_t slot = 0; slot < m_glasscount; ++slot)
+	{
+		auto &glass{m_glasses[slot]};
+		if (false == glass.baked)
+		{
+			Block.counts = glm::uvec4{0u, 0u, static_cast<std::uint32_t>(slot), 0u};
+			glass.baked = gpu_bake(slot, glass.mask, Block);
+		}
+	}
+}
+
+void windscreen_water::log_glass(std::size_t const Slot, int const Kind, bool const Snowed)
+{
+	auto const &glass{m_glasses[Slot]};
+	// the state of the glass in the log once it changes: why a glass stays without its water or snow
+	if (auto const state{(glass.baked ? 1 : 0) | (glass.snow ? 2 : 0) | (Kind << 2) | (Snowed ? 16 : 0)}; state != m_logged[Slot])
+	{
+		m_logged[Slot] = state;
+		WriteLog(std::format("windscreen water: glass {}{}{}, its material now {} (0 none, 1 water, 2 snow){}", Slot + 1, glass.baked ? " baked" : " not baked yet (the mask of the wipers not loaded)",
+		                     glass.snow ? ", built as a glass of the snow" : ", built as a glass of the water", Kind, Snowed ? ", its snow simulated" : ""));
+	}
+}
+
+std::uint32_t windscreen_water::land_on_glass(std::size_t const Slot, float const Pace, double const Seconds, gl::water_ubs &Block)
+{
+	auto &glass{m_glasses[Slot]};
+	auto const *material{m_host.material(glass.material)};
+	auto const snowed{glass.baked && glass.snow && is_snow_glass(material)};
+	Block.snow_slots[static_cast<glm::length_t>(Slot)] = (snowed ? 1.f : 0.f);
+	log_glass(Slot, glass_kind(material), snowed);
+	auto const simulated{glass.baked && (false == glass.snow) && is_water_glass(material)};
+	glass.landings += static_cast<double>(Pace * glass.densest) * Seconds;
+	auto const whole{std::floor(glass.landings)};
+	glass.landings -= whole;
+	auto const tries{simulated ? static_cast<std::uint32_t>(std::min<double>(whole, MOST_TRIES)) : 0u};
+	auto const scale{(material != nullptr) && std::isfinite(material->params[SLOT_PARAM].y) ? std::max(material->params[SLOT_PARAM].y, 0.05f) : 1.f};
+	Block.slots[Slot] = glm::vec4{static_cast<float>(tries), 1.f / glass.densest, simulated ? 1.f : 0.f, scale};
+	return tries;
+}
+
+void windscreen_water::update(double const Seconds)
+{
+	if (false == available())
+	{
+		return;
+	}
+	auto const *vehicle{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr};
+	follow_cab(vehicle);
 	if ((vehicle == nullptr) || (m_glasscount == 0))
 	{
 		// no glasses without a cab, which comes with the vehicle
@@ -412,17 +495,7 @@ void windscreen_water::update(double const Seconds)
 	}
 
 	gl::water_ubs block{};
-	// the blades of the wipers of the vehicle, as the glasses read them (the channels of the mask follow the wipers of the cab
-	// the vehicle is driven from, or with CabWipers of the cab the crew is in: TDynamicObject::WiperMaskChannels())
-	glm::vec4 blades{-1.f};
-	auto const channels{vehicle->WiperMaskChannels(vehicle->WiperMaskCab())};
-	for (int i = 0; i < 4; ++i)
-	{
-		if (channels[i] >= 0)
-		{
-			blades[i] = static_cast<float>(std::clamp(vehicle->dWiperPos[channels[i]], 0.0, 1.0));
-		}
-	}
+	auto const blades{blade_places(*vehicle)};
 	// the space of the model of the cab, drawn with the matrix of the vehicle
 	auto const toworld{glm::dmat3{vehicle->mMatrix}};
 	auto const tomodel{glm::inverse(toworld)};
@@ -434,16 +507,7 @@ void windscreen_water::update(double const Seconds)
 	auto const snow{Global.Weather == "snow:"};
 	auto const fall{snow ? SNOW_FALL : RAIN_FALL};
 
-	// the masks of the wipers baked into the maps once the textures are there
-	for (std::size_t slot = 0; slot < m_glasscount; ++slot)
-	{
-		auto &glass{m_glasses[slot]};
-		if (false == glass.baked)
-		{
-			block.counts = glm::uvec4{0u, 0u, static_cast<std::uint32_t>(slot), 0u};
-			glass.baked = gpu_bake(slot, glass.mask, block);
-		}
-	}
+	bake_masks(block);
 	assign(true);
 
 	auto const seconds{std::clamp(Seconds, 0.0, LONGEST_STEP)};
@@ -458,55 +522,21 @@ void windscreen_water::update(double const Seconds)
 	// 1 mm/h to a downpour at 30 mm/h) in the drops of the Marshall-Palmer distribution above the least landing as a drop of its own
 	// (exponential, the mean diameter falling with the rain); a glass gets them in the share it faces the rain coming at it
 	// against the cab (water_spawn.comp)
-	float perground{0.f}; // the drops coming to a square metre of the ground in a second
 	auto const rate{1.f + 29.f * std::pow(heavy, 1.5f)}; // mm/h
 	auto const lambda{4.1f * std::pow(rate, -0.21f)}; // 1 / mm
-	if (heavy > 0.f)
-	{
-		auto const water{rate / 3600.f * 1e6f}; // mm3 a second on a square metre
-		if (snow)
-		{
-			perground = water * 0.25f / FLAKE_WATER;
-		}
-		else
-		{
-			// the share of the water in the drops above the least one, and their mean volume
-			auto const x{lambda * LEAST_DROP};
-			auto const share{std::exp(-x) * (1.f + x + x * x / 2.f + x * x * x / 6.f)};
-			auto const d0{LEAST_DROP};
-			auto const mean{std::numbers::pi_v<float> / 6.f * (d0 * d0 * d0 + 3.f * d0 * d0 / lambda + 6.f * d0 / (lambda * lambda) + 6.f / (lambda * lambda * lambda))};
-			perground = water * share / mean;
-		}
-	}
+	auto const perground{heavy > 0.f ? landings_on_ground(rate, lambda, snow) : 0.f}; // the drops coming to a square metre of the ground in a second
 	// the landings tried on a glass: as if the whole of its uv held the glass at its densest, the ones at the less dense places and
 	// facing the rain less are left out. the share of a landing left over goes to the next step
-	auto const coming{glm::length(air - up * fall)};
+	auto const pace{perground / fall * glm::length(air - up * fall)};
 	std::uint32_t most{0};
 	m_tries = 0;
 	bool anysnow{false};
 	for (std::size_t slot = 0; slot < m_glasscount; ++slot)
 	{
-		auto &glass{m_glasses[slot]};
-		auto const *material{m_host.material(glass.material)};
-		auto const snowed{glass.baked && glass.snow && is_snow_glass(material)};
-		block.snow_slots[static_cast<glm::length_t>(slot)] = (snowed ? 1.f : 0.f);
-		// the state of the glass in the log once it changes: why a glass stays without its water or snow
-		if (auto const state{(glass.baked ? 1 : 0) | (glass.snow ? 2 : 0) | (glass_kind(material) << 2) | (snowed ? 16 : 0)}; state != m_logged[slot])
-		{
-			m_logged[slot] = state;
-			WriteLog(std::format("windscreen water: glass {}{}{}, its material now {} (0 none, 1 water, 2 snow){}", slot + 1, glass.baked ? " baked" : " not baked yet (the mask of the wipers not loaded)",
-			                     glass.snow ? ", built as a glass of the snow" : ", built as a glass of the water", glass_kind(material), snowed ? ", its snow simulated" : ""));
-		}
-		anysnow = anysnow || snowed;
-		auto const simulated{glass.baked && (false == glass.snow) && is_water_glass(material)};
-		glass.landings += static_cast<double>(perground / fall * coming * glass.densest) * seconds;
-		auto const whole{std::floor(glass.landings)};
-		glass.landings -= whole;
-		auto const tries{simulated ? static_cast<std::uint32_t>(std::min<double>(whole, MOST_TRIES)) : 0u};
+		auto const tries{land_on_glass(slot, pace, seconds, block)};
+		anysnow = anysnow || (block.snow_slots[static_cast<glm::length_t>(slot)] > 0.f);
 		most = std::max(most, tries);
 		m_tries += tries;
-		auto const scale{(material != nullptr) && std::isfinite(material->params[SLOT_PARAM].y) ? std::max(material->params[SLOT_PARAM].y, 0.05f) : 1.f};
-		block.slots[slot] = glm::vec4{static_cast<float>(tries), 1.f / glass.densest, simulated ? 1.f : 0.f, scale};
 	}
 
 	block.step = glm::vec4{static_cast<float>(seconds), static_cast<float>(m_time), heavy, snow ? 1.f : 0.f};

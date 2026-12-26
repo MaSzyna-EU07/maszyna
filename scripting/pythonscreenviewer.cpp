@@ -28,6 +28,19 @@ void texture_window_cursor_pos(GLFWwindow *win, double x, double y)
     texwindow->notify_cursor_pos(win, x, y);
 }
 
+// makes the renderer draw the window with its frames. returns: false if it can't
+bool python_screen_viewer::drawByRenderer(window_state &Window, python_rt const &rt, std::string const &surfacename)
+{
+	// set first: a window the renderer can't take is destroyed without an opengl context to clean up
+	Window.drawnByRenderer = true;
+	if (false == GfxRenderer->AddTextureWindow(Window.window, rt.shared_tex, Window.offset, Window.scale))
+	{
+		ErrorLog("python screen \"" + surfacename + "\": the renderer can't draw its window");
+		return false;
+	}
+	return true;
+}
+
 python_screen_viewer::python_screen_viewer(std::shared_ptr<python_rt> rt, std::shared_ptr<std::vector<glm::vec2>> touchlist, std::string const &surfacename)
     : m_rt(rt), m_touchlist(touchlist), m_initialtexture(rt->shared_tex->get_id())
 {
@@ -52,15 +65,9 @@ python_screen_viewer::python_screen_viewer(std::shared_ptr<python_rt> rt, std::s
 				ErrorLog("python screen \"" + surfacename + "\": window couldn't be made");
 				continue;
 			}
-			if (false == glWindows)
+			if (false == glWindows && false == drawByRenderer(*conf, *rt, surfacename))
 			{
-				// set first: a window the renderer can't take is destroyed without an opengl context to clean up
-				conf->drawnByRenderer = true;
-				if (false == GfxRenderer->AddTextureWindow(conf->window, rt->shared_tex, conf->offset, conf->scale))
-				{
-					ErrorLog("python screen \"" + surfacename + "\": the renderer can't draw its window");
-					continue;
-				}
+				continue;
 			}
 
             {
@@ -93,38 +100,113 @@ python_screen_viewer::~python_screen_viewer()
 		m_renderthread->join();
 }
 
+// readies the context of a window for its drawing, on the thread which draws the windows
+void python_screen_viewer::setupWindow(window_state &Window) const
+{
+	glfwMakeContextCurrent(Window.window);
+
+	glfwSwapInterval(Global.python_vsync ? 1 : 0);
+	GLuint v;
+	glGenVertexArrays(1, &v);
+	glBindVertexArray(v);
+
+	glActiveTexture(GL_TEXTURE0);
+
+	if (Global.python_sharectx) {
+		bind_shared_texture();
+	}
+	else {
+		GLuint tex;
+		glGenTextures(1, &tex);
+		glBindTexture(GL_TEXTURE_2D, tex);
+	}
+
+	if (!Global.gfx_shadergamma)
+		glEnable(GL_FRAMEBUFFER_SRGB);
+
+	gl::program::unbind();
+	gl::buffer::unbind();
+
+	Window.ubo = std::make_unique<gl::ubo>(sizeof(gl::scene_ubs), 0, GL_STREAM_DRAW);
+
+	gl::shader vert("texturewindow.vert");
+	gl::shader frag("texturewindow.frag");
+	Window.shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>({vert, frag}));
+}
+
+// draws a window, unless it shows the last image already
+void python_screen_viewer::renderWindow(window_state &Window)
+{
+	unsigned char *image = nullptr;
+	int format;
+	int components;
+	int width;
+	int height;
+
+	if (!Global.python_sharectx) {
+		std::scoped_lock guard(m_rt->mutex);
+
+		if (Window.timestamp == m_rt->timestamp)
+			return;
+
+		Window.timestamp = m_rt->timestamp;
+
+		if (m_rt->image.empty())
+			return;
+
+		format = m_rt->format;
+		components = m_rt->components;
+		width = m_rt->width;
+		height = m_rt->height;
+
+		size_t size = width * height * (components == GL_RGB ? 3 : 4);
+
+		image = new unsigned char[size];
+		memcpy(image, m_rt->image.data(), size);
+	}
+
+	glfwMakeContextCurrent(Window.window);
+	if (Global.python_sharectx)
+		bind_shared_texture();
+	gl::program::unbind();
+	gl::buffer::unbind();
+
+	Window.shader->bind();
+	Window.ubo->bind_uniform();
+
+	m_ubs.projection = glm::mat4(glm::mat3(glm::translate(glm::scale(glm::mat3(), 1.0f / Window.scale), Window.offset)));
+	Window.ubo->update(m_ubs);
+
+	if (image) {
+		glTexImage2D(
+		    GL_TEXTURE_2D, 0,
+		    format,
+		    width, height, 0,
+		    components, GL_UNSIGNED_BYTE, image);
+
+		delete[] image;
+
+		if (Global.python_mipmaps) {
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			glGenerateMipmap(GL_TEXTURE_2D);
+		}
+		else {
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		}
+	}
+
+    glViewport(0, 0, Window.fb_size.x, Window.fb_size.y);
+
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+	glfwSwapBuffers(Window.window);
+}
+
 void python_screen_viewer::threadfunc()
 {
 	for (auto const &window : m_windows) {
-		glfwMakeContextCurrent(window->window);
-
-		glfwSwapInterval(Global.python_vsync ? 1 : 0);
-		GLuint v;
-		glGenVertexArrays(1, &v);
-		glBindVertexArray(v);
-
-		glActiveTexture(GL_TEXTURE0);
-
-		if (Global.python_sharectx) {
-			bind_shared_texture();
-		}
-		else {
-			GLuint tex;
-			glGenTextures(1, &tex);
-			glBindTexture(GL_TEXTURE_2D, tex);
-		}
-
-		if (!Global.gfx_shadergamma)
-			glEnable(GL_FRAMEBUFFER_SRGB);
-
-		gl::program::unbind();
-		gl::buffer::unbind();
-
-		window->ubo = std::make_unique<gl::ubo>(sizeof(gl::scene_ubs), 0, GL_STREAM_DRAW);
-
-		gl::shader vert("texturewindow.vert");
-		gl::shader frag("texturewindow.frag");
-		window->shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>({vert, frag}));
+		setupWindow(*window);
 	}
 
 	while (!m_exit)
@@ -132,71 +214,7 @@ void python_screen_viewer::threadfunc()
 		auto start_time = std::chrono::high_resolution_clock::now();
 
 		for (auto const &window : m_windows) {
-
-			unsigned char *image = nullptr;
-			int format;
-			int components;
-			int width;
-			int height;
-
-			if (!Global.python_sharectx) {
-				std::scoped_lock guard(m_rt->mutex);
-
-				if (window->timestamp == m_rt->timestamp)
-					continue;
-
-				window->timestamp = m_rt->timestamp;
-
-				if (m_rt->image.empty())
-					continue;
-
-				format = m_rt->format;
-				components = m_rt->components;
-				width = m_rt->width;
-				height = m_rt->height;
-
-				size_t size = width * height * (components == GL_RGB ? 3 : 4);
-
-				image = new unsigned char[size];
-				memcpy(image, m_rt->image.data(), size);
-			}
-
-			glfwMakeContextCurrent(window->window);
-			if (Global.python_sharectx)
-				bind_shared_texture();
-			gl::program::unbind();
-			gl::buffer::unbind();
-
-			window->shader->bind();
-			window->ubo->bind_uniform();
-
-			m_ubs.projection = glm::mat4(glm::mat3(glm::translate(glm::scale(glm::mat3(), 1.0f / window->scale), window->offset)));
-			window->ubo->update(m_ubs);
-
-			if (image) {
-				glTexImage2D(
-				    GL_TEXTURE_2D, 0,
-				    format,
-				    width, height, 0,
-				    components, GL_UNSIGNED_BYTE, image);
-
-				delete[] image;
-
-				if (Global.python_mipmaps) {
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-					glGenerateMipmap(GL_TEXTURE_2D);
-				}
-				else {
-					glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-				}
-			}
-
-            glViewport(0, 0, window->fb_size.x, window->fb_size.y);
-
-			glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-
-			glfwSwapBuffers(window->window);
+			renderWindow(*window);
 		}
 
 		auto frametime = std::chrono::high_resolution_clock::now() - start_time;

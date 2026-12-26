@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackBlend.h"
 #include "world/TrackBuckle.h"
 #include "world/TrackUneven.h"
+#include "world/trackpassages.h"
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
@@ -471,6 +472,15 @@ public:
     void wheels_passed( double const Distance );
     // seconds since wheels last went over the place at Distance, negative when none did since the start
     double since_wheels( double const Distance ) const;
+    // what the passages left on the track, for a simulation snapshot
+    track_snow const &snow_passages() const {
+        return m_snow; }
+    void snow_passages( track_snow const &Snow ) {
+        m_snow = Snow; }
+    track_wheels const &wheel_passages() const {
+        return m_wheels; }
+    void wheel_passages( track_wheels const &Wheels ) {
+        m_wheels = Wheels; }
     // a switch has two paths, any other track the one
     int path_count() const;
     TSegment *path_segment( int const Path ) const;
@@ -545,25 +555,8 @@ private:
 // types
     using profiles_array = std::vector<gfx::vertex_array>;
     using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
-    // the snow on the track (snow_at()): the snow brought (snow_cover::brought()) when the track was last cleared all along, and
-    // when the passage going on cleared the stretch from..to of it; that passage goes on while vehicles keep going over it
-    struct snow_state {
-        double before { 0.0 };
-        double now { 0.0 };
-        double from { 1.0 };
-        double to { 0.0 };
-        double touched { -1.0e9 }; // s of the time of the simulation
-    };
-    snow_state m_snow;
-    // the wheels over the track (since_wheels()): when they last went all along it, and when the passage going on went over the
-    // stretch from..to of it, s of the time of the simulation (negative: never)
-    struct wheels_state {
-        double whole { -1.0 };
-        double from { 1.0 };
-        double to { 0.0 };
-        double touched { -1.0 };
-    };
-    wheels_state m_wheels;
+    track_snow m_snow;
+    track_wheels m_wheels;
 // methods
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
