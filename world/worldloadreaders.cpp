@@ -18,7 +18,9 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "simulation/simulationstateserializer.h"
 #include "world/worldsourceevents.h"
+#include "world/worldloadscenario.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
 #include "model/MdlMngr.h"
 #include "utilities/Globals.h"
@@ -259,6 +261,19 @@ std::span<listed_reader const> readers() {
 	    listed_reader{world_source_events::memory_cell_tag, &world_load_logic::ReadMemoryCell},
 	    listed_reader{world_source_scenery::launcher_tag, &world_load_logic::ReadLauncher},
 	    listed_reader{world_source_scenery::sound_tag, &world_load_logic::ReadSound},
+	    listed_reader{world_source_scenario::atmo_tag, &ReadAtmoRecord},
+	    listed_reader{world_source_scenario::camera_tag, &ReadCameraRecord},
+	    listed_reader{world_source_scenario::sky_tag, &ReadSkyRecord},
+	    listed_reader{world_source_scenario::time_tag, &ReadTimeRecord},
+	    listed_reader{world_source_scenario::lua_tag, &ReadLuaRecord},
+	    listed_reader{world_source_scenario::first_init_tag, &ReadFirstInitRecord},
+	    listed_reader{world_source_scenario::config_tag, &ReadConfigRecord},
+	    listed_reader{world_source_scenario::light_tag, &ReadOldRecord},
+	    listed_reader{world_source_scenario::description_tag, &ReadOldRecord},
+	    listed_reader{world_source_scenario::test_tag, &ReadOldRecord},
+	    listed_reader{world_source_scenario::trainset_tag, &ReadTrainsetRecord},
+	    listed_reader{world_source_scenario::trainset_end_tag, &ReadTrainsetEndRecord},
+	    listed_reader{world_source_scenario::vehicle_tag, &ReadVehicleRecord},
 	};
 	return listed;
 }
