@@ -453,8 +453,10 @@ struct sound
 		attachadapter = 1 << 14,
 		/// <summary>Adapter piece removed from coupler.</summary>
 		removeadapter = 1 << 15,
-		/// <summary>Door-open permission signalling.</summary>
-		doorpermit = 1 << 16,
+		/// <summary>Permission to open the doors of the left side granted.</summary>
+		doorpermitleft = 1 << 16,
+		/// <summary>Permission to open the doors of the right side granted.</summary>
+		doorpermitright = 1 << 17,
 	};
 };
 

@@ -497,6 +497,29 @@ TEST_CASE("commands: travel along the train, turned round for a vehicle facing b
 		CHECK_FALSE(consist.middle->Doors.instances[VehicleSide::left].open_permit);
 		CHECK_FALSE(consist.last->Doors.instances[VehicleSide::right].open_permit);
 	}
+	SUBCASE("door permits: heard at the side they were granted for, and only when granted") {
+		auto const soundsOf{[](auto &vehicle) {
+			auto const sounds{vehicle->SoundFlag() & (sound::doorpermitleft | sound::doorpermitright)};
+			vehicle->ClearSoundFlags();
+			return sounds;
+		}};
+		consist.head->PermitDoors(VehicleSide::right, true, range_t::consist);
+		CHECK(soundsOf(consist.head) == sound::doorpermitright);
+		CHECK(soundsOf(consist.middle) == sound::doorpermitleft);
+		CHECK(soundsOf(consist.last) == sound::doorpermitright);
+		// granted already
+		consist.head->PermitDoors(VehicleSide::right, true, range_t::consist);
+		CHECK(soundsOf(consist.head) == sound::none);
+		CHECK(soundsOf(consist.middle) == sound::none);
+		// the other side on top of it
+		consist.head->PermitDoors(VehicleSide::left, true, range_t::consist);
+		CHECK(soundsOf(consist.head) == sound::doorpermitleft);
+		CHECK(soundsOf(consist.middle) == sound::doorpermitright);
+		// revoked
+		consist.head->PermitDoors(VehicleSide::right, false, range_t::consist);
+		CHECK(soundsOf(consist.head) == sound::none);
+		CHECK(soundsOf(consist.middle) == sound::none);
+	}
 	SUBCASE("a pantograph valve: the vehicles past one coupled by its control cable take the other pantograph") {
 		consist.head->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::consist);
 		CHECK(consist.head->pantographs[VehicleEnd::front].valve.is_enabled);

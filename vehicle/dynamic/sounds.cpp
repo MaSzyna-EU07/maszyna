@@ -1126,12 +1126,9 @@ void TDynamicObject::renderPhysicsEventSounds() {
                     0.8f )
             .play();
     }
-    // door permit
-    if( TestFlag( physics->SoundFlag(), sound::doorpermit ) ) {
-        // NOTE: current implementation doesn't discern between permit for left/right side,
-        // which may be undesired in weird setups with doors only on one side
-        // TBD, TODO: rework into dedicated sound event flag for each door location instance?
-        for( auto &door : m_doorsounds ) {
+    // door permit, heard from the doors of the side it was granted for
+    for( auto &door : m_doorsounds ) {
+        if( TestFlag( physics->SoundFlag(), door.placement == VehicleSide::left ? sound::doorpermitleft : sound::doorpermitright ) ) {
             door.permit_granted.play( sound_flags::exclusive );
         }
     }
