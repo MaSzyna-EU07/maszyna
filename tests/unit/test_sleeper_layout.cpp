@@ -22,6 +22,7 @@
 #include <memory>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // where the sleepers and the timbers go under the tracks, as it's worked out today (world/Sleeper*.cpp): the paths they're laid along,
@@ -66,7 +67,7 @@ void check_plan(glm::dvec2 const &Point, glm::dvec2 const &Expected, double cons
 	CHECK(glm::length(Point - Expected) < Tolerance);
 }
 
-std::unique_ptr<TTrack> straight(std::string const &Name, glm::dvec3 const &From, glm::dvec3 const &To) {
+std::unique_ptr<TTrack> straight(std::string_view const Name, glm::dvec3 const &From, glm::dvec3 const &To) {
 	scene::node_data data;
 	data.name = Name;
 	auto track{std::make_unique<TTrack>(data)};
@@ -77,7 +78,7 @@ std::unique_ptr<TTrack> straight(std::string const &Name, glm::dvec3 const &From
 }
 
 // a track along z, so far to the side and so high
-std::unique_ptr<TTrack> along(std::string const &Name, double const Side = 0.0, double const Height = 1.0, double const Length = 10.2) {
+std::unique_ptr<TTrack> along(std::string_view const Name, double const Side = 0.0, double const Height = 1.0, double const Length = 10.2) {
 	return straight(Name, {Side, Height, 0.0}, {Side, Height, Length});
 }
 

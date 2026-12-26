@@ -7,6 +7,7 @@
 #include "world/TractionPower.h"
 
 #include <algorithm>
+#include <format>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -39,7 +40,7 @@ std::unique_ptr<TTraction> loaded(std::string const &Definition, glm::dvec3 cons
 
 // a span of 60 m along z in four sections, the carrier wire hung 1.5 m over the contact ones and 1 m lower in the middle
 std::unique_ptr<TTraction> wires(int const Count) {
-	return loaded("none 3000 800 0.01 cu 1.5 0 0 5.5 0 0 5.5 60 0 7 0 0 7 60 0.5 15 " + std::to_string(Count) + " 0.02 vis endtraction");
+	return loaded(std::format("none 3000 800 0.01 cu 1.5 0 0 5.5 0 0 5.5 60 0 7 0 0 7 60 0.5 15 {} 0.02 vis endtraction", Count));
 }
 
 gfx::vertex_array lines_of(TTraction &Span) {
@@ -48,7 +49,7 @@ gfx::vertex_array lines_of(TTraction &Span) {
 	return lines;
 }
 
-std::unique_ptr<TTraction> named(std::string const &Name) {
+std::unique_ptr<TTraction> named(std::string_view const Name) {
 	scene::node_data data;
 	data.name = Name;
 	auto span{std::make_unique<TTraction>(data)};
@@ -72,7 +73,7 @@ std::vector<TTraction *> insert_loop(traction_table &Table, std::vector<std::str
 }
 
 bool logged(std::vector<std::string> const &Lines, std::string_view const Text) {
-	return std::ranges::any_of(Lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(Lines, [Text](std::string_view const Line) { return Line.find(Text) != std::string_view::npos; });
 }
 
 } // namespace
@@ -234,7 +235,7 @@ TEST_CASE("traction span: joined spans know each other, the last ones and the on
 	CHECK(spans[3]->hvNext[0] == spans[2].get());
 	CHECK(spans[3]->iNext[0] == 0);
 
-	std::vector<int> const places{1, 2, 0, 2, 1};
+	std::vector const places{1, 2, 0, 2, 1};
 	for (std::size_t index{0}; index < spans.size(); ++index) {
 		CAPTURE(index);
 		CHECK(spans[index]->WhereIs() == (places[index] == 1));

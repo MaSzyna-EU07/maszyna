@@ -159,7 +159,9 @@ TEST_CASE("segment: the place and the way along a quarter of a circle") {
 	check_point(position, {radius, 0.0, radius}, 2e-3);
 	CHECK(rotation.z == doctest::Approx(-pi / 2.0).epsilon(1e-3));
 	// each point of the path is about as far along it as asked, and at the radius
-	for (auto distance{5.0}; distance < path.segment.GetLength(); distance += 7.0) {
+	auto const places{static_cast<int>(std::ceil((path.segment.GetLength() - 5.0) / 7.0))};
+	for (int place{0}; place < places; ++place) {
+		auto const distance{5.0 + 7.0 * place};
 		CAPTURE(distance);
 		path.segment.RaPositionGet(distance, position, rotation);
 		CHECK(glm::length(position - glm::dvec3{radius, 0.0, 0.0}) == doctest::Approx(radius).epsilon(1e-3));
