@@ -11,27 +11,25 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include "application/application.h"
 //---------------------------------------------------------------------------
-class TConsoleDevice; // urządzenie podłączalne za pomocą DLL
+class TConsoleDevice; // a device connected through a DLL
 class TPoKeys55;
 class TLPT;
 
 class Console
-{ // Ra: klasa statyczna gromadząca sygnały sterujące oraz informacje zwrotne
-    // Ra: stan wejścia zmieniany klawiaturą albo dedykowanym urządzeniem
-    // Ra: stan wyjścia zmieniany przez symulację (mierniki, kontrolki)
+{ // static class which gathers the control signals and the feedback
+    // the inputs are changed with the keyboard or with a dedicated device,
+    // the outputs (gauges, indicator lights) by the simulation
   private:
-    static int iMode; // tryb pracy
-    static int iConfig; // dodatkowa informacja o sprzęcie (np. numer LPT)
-    static int iBits; // podstawowy zestaw lampek
-    static std::array<TPoKeys55 *, 2> PoKeys55; // może ich być kilka
+    static int iMode; // mode of operation
+    static int iConfig; // additional information on the hardware (e.g. the LPT port)
+    static int iBits; // basic set of indicator lights
+    static std::array<TPoKeys55 *, 2> PoKeys55; // there can be more than one
     static TLPT *LPT;
     static void BitsUpdate(int mask);
-    // zmienne dla trybu "jednokabinowego", potrzebne do współpracy z pulpitem (PoKeys)
-    // używając klawiatury, każdy pojazd powinien mieć własny stan przełączników
-    // bazowym sterowaniem jest wirtualny strumień klawiatury
-    // przy zmianie kabiny z PoKeys, do kabiny są wysyłane stany tych przycisków
-    static std::array<int, 8> iSwitch; // bistabilne w kabinie, załączane z [Shift], wyłączane bez
-    static std::array<int, 8> iButton; // monostabilne w kabinie, załączane podczas trzymania klawisza
+    // the state of the switches of a single cab, for a hardware console (PoKeys)
+    // with the keyboard each vehicle should have its own state of the switches
+    static std::array<int, 8> iSwitch; // latching switches of the cab, turned on with [Shift] and off without it
+    static std::array<int, 8> iButton; // momentary switches of the cab, on while the key is held
   public:
     Console();
     ~Console();
@@ -42,7 +40,7 @@ class Console
     static void Off();
 
 	inline static bool Pressed(int x)
-	{ // na razie tak - czyta się tylko klawiatura
+	{ // for now only the keyboard is read
 	    if (glfwGetKey(Application.window(), x) == GLFW_TRUE)
 	        return true;
 	    else
