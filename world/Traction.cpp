@@ -896,8 +896,7 @@ namespace {
 // podłączonym do zasilacza o nazwie "*" (gwiazka); "none" nie będzie odpowiednie
 void connect_power_source( TTraction *traction ) {
 
-    auto *powersource = simulation::Powergrid.find( traction->asPowerSupplyName );
-    if( powersource ) {
+    if( auto *powersource { simulation::Powergrid.find( traction->asPowerSupplyName ) }; powersource != nullptr ) {
         // jak zasilacz znaleziony to podłączyć do przęsła
         traction->PowerSet( powersource );
         return;
