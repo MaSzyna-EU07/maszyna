@@ -777,7 +777,7 @@ std::optional<std::uint64_t> Noted(std::string const &file) {
 	return found->second.front();
 }
 
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *const definitionRead) {
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *const definitionRead, bool const text) {
 	if (false == name.starts_with(sceneryFolder))
 		return false;
 	std::uint64_t definition{0};
@@ -808,7 +808,8 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 			ErrorLog(std::format(R"(Bad world source: the records of the definition of the prefab "{}" can't be read)", file));
 			return false;
 		}
-		read.bytes = world_source_prefab_records::TextOf(read);
+		if (text)
+			read.bytes = world_source_prefab_records::TextOf(read);
 	}
 	for (auto const &[nestedfile, nesteddefinition] : read.nested)
 		Note(nestedfile, nesteddefinition);

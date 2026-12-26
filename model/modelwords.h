@@ -12,12 +12,26 @@ http://mozilla.org/MPL/2.0/.
 // the words of a model instance after its place as the game reads them: shared by TAnimModel::Load() and by the check of the records
 // of the world source (world/worldsourcechecks.cpp), which links neither the models nor what they reach into
 
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "utilities/parser.h"
 
 namespace model_words {
+
+// the values of a record of the world source after the place of a model instance (world/worldloadreaders.cpp), as the words of the
+// text have them: the model and the skin as written, the states and the colours of the lights as their words, the optional blocks
+struct record_values {
+	std::string model;
+	std::string skin;
+	std::vector<std::string> lights;
+	std::vector<std::string> colours;
+	std::optional<glm::vec3> angles;
+	std::optional<glm::vec3> scale;
+	bool transition{true};
+};
 
 // the words which end the values of lights and lightcolors
 inline bool IsKeyword(std::string_view const token) {

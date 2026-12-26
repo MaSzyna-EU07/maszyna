@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/transparenthash.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
+#include "world/worldload.h"
+#include "model/modelwords.h"
 #include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
@@ -23,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -112,6 +115,13 @@ struct deserializer_state {
 	// whether the load wrote it, which leaves the caches to a load which reads it
 	std::string binaryTerrain;
 	bool binaryTerrainWritten { false };
+	// with world.load.records: the packages whose includes were passed over, read, to be made from their records ahead of the statement
+	// read after them (heldtoken, held while they're made)
+	std::vector<std::unique_ptr<world_load::PackageLoad>> recordpackages;
+	std::optional<std::string> heldtoken;
+	// while they're made: of each model and skin, the instance made first, whose model and skin the next ones take (TAnimModel::Load())
+	std::unordered_map<std::string, TAnimModel const *> modeltwins;
+	bool recordsloaded { false };
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;
@@ -143,6 +153,28 @@ public:
 	// continues deserialization for given context, amount limited by time, returns true if needs to be called again
 	bool
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
+	// a model instance of the values of a record (world/worldloadreaders.cpp), made and inserted as deserialize_node() makes and
+	// inserts one of the words: its node (the ranges and the name, lower case, none as empty), where it is and its turn about the
+	// vertical, before the placement, and what follows them. Place: where it is defined, for the log
+	struct model_record {
+		scene::node_data node;
+		glm::dvec3 location { 0.0 };
+		float angle { 0.f };
+		model_words::record_values values;
+	};
+	void MakeModel( model_record Model, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	// the placement of what follows, of the values of an origin, an endorigin, a scale, an endscale and a rotate, as the text way reads
+	// them (deserialize_origin() and the rest). Place: where the statement is, for the log
+	void LoadOrigin( glm::dvec3 const &Offset, scene::scratch_data &Scratchpad );
+	void LoadEndOrigin( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadEndScale( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadRotate( glm::vec3 const &Rotation, scene::scratch_data &Scratchpad );
+	// the statements of the text, read by the parser as a scenery file holds them, with the placement and the group of the scratchpad:
+	// the text way of a load from records (world/worldload.h), for a record no reader takes, a text of a run, an include
+	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())
+	void
+	    deserialize_text( std::string const &Text, scene::scratch_data &Scratchpad, std::string const &Package, include_substitute::run_place const &Place );
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
@@ -201,6 +233,11 @@ private:
     // Terrainblocks: the shapes are kept in the cache of the shapes rather than on the tape (world.terrain), so the tape is replayed only
     // with that cache current
     static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks, bool const Classicterrain, bool const Worldsource );
+    // with world.load.records: makes the packages the includes of the scenario stand for from their records, ahead of the statement read
+    // after their include, a slice of the time of a step at a time. returns: whether they are made
+    bool make_packages( deserializer_state &State );
+    // binds the functions of the keywords of the statements to the parser and the scratchpad of the state
+    void bind_statements( deserializer_state &State );
     // the statement the keyword begins
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // reads the statements of the scenery one by one, noting them while the tape is recorded. returns: whether the time of the call ran out
@@ -331,7 +368,8 @@ private:
 	// makes the instance of an entry of such a run
 	void place_model_entry( cParser const &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata, scene::model_entry_block const &Block, scene::model_entry const &Entry, model_twins &Twins, model_place const &Place );
 	// makes model instance defined by a scenery file a part of the simulation; Local: where it is in the axes of the scenery
-	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, cParser const &Input, std::size_t Line, scene::source_span const &Span );
+	// Place: where it is defined, for the log
+	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, std::function<std::string()> const &Place, scene::source_span const &Span );
 	// what the statement just read made of the surroundings, while the tape is recorded
 	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
@@ -367,6 +405,8 @@ private:
         bool geometry { false };
         bool cachedShapes { false };
     } m_statementmade;
+    // while the packages are made from their records: the instances whose model and skin the next ones take (make_packages())
+    std::unordered_map<std::string, TAnimModel const *> *m_modeltwins { nullptr };
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
     struct region_source {

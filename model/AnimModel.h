@@ -15,12 +15,15 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <functional>
 #include <optional>
 
+#include <string_view>
 #include <vector>
 #include "utilities/Classes.h"
 #include "utilities/Float3d.h"
 #include "model/Model3d.h"
+#include "model/modelwords.h"
 #include "model/materialdata.h"
 #include "model/partmotion.h"
 #include "model/partposes.h"
@@ -145,6 +148,9 @@ public:
     // Twin: instance set up for the same model and texture, to take them after instead of locating them again; can be nullptr.
     // Angles, Scale: content of the optional blocks of the definition, nullptr for a block which isn't there
     void Load( std::string const &Name, std::string const &Texture, TAnimModel const *Twin, glm::vec3 const *Angles, glm::vec3 const *Scale, bool const Transition );
+    // sets up the instance from the values of a record (model_words::record_values) the way Load(cParser *) does from the words.
+    // Place: where the record is, for the log
+    void Load( model_words::record_values const &Values, std::function<std::string()> const &Place );
     // what a record of a tile of the surroundings keeps of the instance (scene/scenerychunks.h): the model file and the skin the way
     // Load() takes them, and the ranges. nothing if the instance holds more than a record does: lights, a skin it can't name
     struct surroundings_appearance {
