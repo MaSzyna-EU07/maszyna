@@ -58,6 +58,38 @@ TEST_CASE("catenary chain: turned round, what stands in a span stays in it") {
 	CHECK(turned.connections.front().at == doctest::Approx(5.0));
 }
 
+TEST_CASE("catenary chain: past an insulator which gives no supply there is the one of its chain, also turned round, joined and cut") {
+	// west | east | west
+	auto whole{line()};
+	whole.insulators.push_back({.after = "p2", .at = 8.0});
+	CHECK(catenary::chain_power_past(whole, 0) == "west");
+	CHECK(catenary::chain_power_past(whole, 1) == "east");
+	CHECK(catenary::chain_power_past(whole, 2) == "west");
+
+	auto turned{whole};
+	catenary::reverse_chain(turned, lengths);
+	CHECK(turned.power == "west");
+	REQUIRE(turned.insulators.size() == 2);
+	CHECK(turned.insulators.front().after == "p3");
+	CHECK(turned.insulators.front().power == "east");
+	CHECK(turned.insulators.back().after == "p2");
+	CHECK(turned.insulators.back().power.empty());
+
+	chain first;
+	first.name = "b";
+	first.power = "south";
+	first.suspensions = {"q0", "q1"};
+	catenary::append_chain(first, whole);
+	REQUIRE(first.insulators.size() == 2);
+	CHECK(first.insulators.front().power == "east");
+	CHECK(first.insulators.back().power == "west");
+
+	auto const second{catenary::chain_part(whole, 2, 4, false)};
+	CHECK(second.power == "east");
+	REQUIRE(second.insulators.size() == 1);
+	CHECK(second.insulators.front().power == "west");
+}
+
 TEST_CASE("catenary chain: turned round, a distance which isn't given") {
 	auto turned{line()};
 	turned.insulators.front().at = -1.0;

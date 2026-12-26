@@ -40,7 +40,13 @@ inline void sort_insulators(chain &Chain)
 	std::ranges::stable_sort(Chain.insulators, {}, [&Chain](chain::section_insulator const &Insulator) { return chain_position(Chain, Insulator.after); });
 }
 
-// the supply of the wires past the span after the pole on Position: the one of the last insulator up to there which gives any
+// the supply past the insulator: of the chain where the insulator gives none
+inline std::string insulator_power(chain const &Chain, chain::section_insulator const &Insulator)
+{
+	return Insulator.power.empty() ? Chain.power : Insulator.power;
+}
+
+// the supply of the wires past the span after the pole on Position: the one past the last insulator up to there
 inline std::string chain_power_past(chain const &Chain, std::size_t const Position)
 {
 	auto power{Chain.power};
@@ -48,9 +54,9 @@ inline std::string chain_power_past(chain const &Chain, std::size_t const Positi
 	for (auto const &insulator : Chain.insulators)
 	{
 		auto const at{chain_position(Chain, insulator.after)};
-		if (insulator.power.empty() || at > Position || at < last)
+		if (at > Position || at < last)
 			continue;
-		power = insulator.power;
+		power = insulator_power(Chain, insulator);
 		last = at;
 	}
 	return power;
@@ -82,10 +88,10 @@ inline void reverse_chain(chain &Chain, std::span<double const> const Lengths)
 	// the supply past every insulator, then the one before it: the way round the first is the last
 	std::vector<std::string> powers{Chain.power};
 	for (auto const &insulator : Chain.insulators)
-		powers.push_back(insulator.power.empty() ? powers.back() : insulator.power);
+		powers.push_back(insulator_power(Chain, insulator));
 	Chain.power = powers.back();
 	for (std::size_t k = 0; k < Chain.insulators.size(); ++k)
-		Chain.insulators[k].power = powers[k] == powers[k + 1] ? std::string{} : powers[k];
+		Chain.insulators[k].power = powers[k] == Chain.power ? std::string{} : powers[k];
 
 	auto const other_pole = [&Chain, Lengths](std::string &After, double &At, double const Unset) {
 		auto const position{chain_position(Chain, After)};
@@ -126,6 +132,10 @@ inline void append_chain(chain &Chain, chain Second)
 	// the spans to the anchors of the joined ends are gone
 	std::erase_if(Chain.shared, [&Chain](auto const &Shared) { return false == Chain.suspensions.empty() && Shared.first == Chain.suspensions.back(); });
 	std::erase_if(Second.shared, [](auto const &Shared) { return Shared.first == "start"; });
+	// past an insulator which gives no supply there was the one of the second chain
+	for (auto &insulator : Second.insulators)
+		if (insulator.power.empty() && Second.power != Chain.power)
+			insulator.power = Second.power;
 	// two parts of one chain need no connection
 	std::erase_if(Chain.connections, [&Second](auto const &Connection) { return false == connects_feeder(Connection) && Connection.other == Second.name; });
 	std::erase_if(Second.connections, [&Chain](auto const &Connection) { return false == connects_feeder(Connection) && Connection.other == Chain.name; });
@@ -173,6 +183,10 @@ inline chain chain_part(chain const &Before, std::size_t const From, std::size_t
 		// past an insulator which stays in the other part, or goes with the span
 		if (From > 0)
 			result.power = chain_power_past(Before, From - 1);
+		// past an insulator which gives no supply there was the one of the whole chain
+		for (auto &insulator : result.insulators)
+			if (insulator.power.empty() && result.power != Before.power)
+				insulator.power = Before.power;
 	}
 	if (false == has(result.middle))
 		result.middle.clear();

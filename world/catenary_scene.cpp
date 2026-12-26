@@ -6114,11 +6114,17 @@ std::string
 span_power( catenary::chain const &Data, std::size_t const Span ) {
     auto power { Data.power };
     auto const offset { Data.anchor_start.empty() ? 0u : 1u };
+    std::size_t last { 0 };
     for( auto const &insulator : Data.insulators ) {
         auto const found { std::ranges::find( Data.suspensions, insulator.after ) };
-        if( found == Data.suspensions.end() || insulator.power.empty() ) { continue; }
+        if( found == Data.suspensions.end() ) { continue; }
         auto const span { static_cast<std::size_t>( found - Data.suspensions.begin() ) + offset };
-        if( span < Span ) { power = insulator.power; }
+        // the nearest insulator before the span, whatever the order of the entries; one which gives no supply goes back to that of the
+        // chain (catenary::chain::section_insulator), as the editor shows it (catenary_chain_insulators())
+        if( span < Span && span >= last ) {
+            power = ( insulator.power.empty() ? Data.power : insulator.power );
+            last = span;
+        }
     }
     return power;
 }
