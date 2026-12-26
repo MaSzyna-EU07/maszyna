@@ -51,7 +51,7 @@ std::filesystem::path user_config_path(const std::string &filename);
 // %LOCALAPPDATA%\MaSzyna\cache, ~/Library/Caches/MaSzyna, $XDG_CACHE_HOME/MaSzyna or ~/.cache/MaSzyna; empty as user_config_path
 std::filesystem::path user_cache_path(const std::string &filename);
 
-// TODO: Shouldn't this be in globals?
+// GE#671: Shouldn't this be in globals?
 namespace paths
 {
 inline constexpr const char *scenery = "scenery/";
@@ -381,7 +381,7 @@ std::ptrdiff_t len_common_prefix(std::string_view a, std::string_view b);
 bool contains(std::string_view const String, std::string_view Substring);
 bool contains(std::string_view const String, char Character);
 
-// TODO: Ideally unique_ptr should be used instead of this (not safe) inline functions
+// GE#671: Ideally unique_ptr should be used instead of this (not safe) inline functions
 template <typename T> inline void SafeDelete(T* &Pointer)
 {
 	delete Pointer;

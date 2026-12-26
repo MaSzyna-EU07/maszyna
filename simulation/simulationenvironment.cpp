@@ -368,7 +368,7 @@ world_environment::update_wind( float const timedelta ) {
         m_wind.velocity_change = static_cast<float>(Random( -0.2, 0.2 ));
         if( Random() < 0.05 ) {
             // changes in wind direction should be less frequent than changes in wind speed
-            // TBD, TODO: configuration-driven direction change frequency
+            // TBD, GE#662: configuration-driven direction change frequency
             m_wind.azimuth_change = static_cast<float>(Random( -5, 5 ));
         }
         else {

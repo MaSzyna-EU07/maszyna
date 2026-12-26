@@ -299,7 +299,7 @@ node_groups::handle() const {
 void
 node_groups::insert( scene::group_handle const Group, scene::basic_node *Node ) {
 
-    // TBD, TODO: automatically unregister the node from its current group?
+    // TBD, GE#618: automatically unregister the node from its current group?
     auto const previousgroup { Node->group() };
     Node->group( Group );
 
@@ -319,7 +319,7 @@ node_groups::insert( scene::group_handle const Group, scene::basic_node *Node ) 
 void
 node_groups::insert( scene::group_handle const Group, basic_event *Event ) {
 
-    // TBD, TODO: automatically unregister the event from its current group?
+    // TBD, GE#618: automatically unregister the event from its current group?
     auto const previousgroup { Event->group() };
     Event->group( Group );
 
@@ -343,7 +343,7 @@ node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
 			if (node->dirty() != Dirty)
 				continue;
             // HACK: auto-generated memory cells aren't exported, so we check for this
-            // TODO: is_exportable as basic_node method
+            // GE#618: is_exportable as basic_node method
             if( typeid(*node) == typeid(TMemCell)
              && false == static_cast<TMemCell *>(node)->is_exportable ) {
                 continue;
