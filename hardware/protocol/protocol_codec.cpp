@@ -382,8 +382,7 @@ void frame_decoder::decode( std::vector<decoded_packet> &Output )
 		++m_stats.length_errors;
 		return;
 	}
-	auto const checkedsize = m_scratch.size() - protocol_crc_size;
-	if( extract_uint32( m_scratch.data() + checkedsize ) != crc32c( std::span { m_scratch }.first( checkedsize ) ) )
+	if( auto const checkedsize = m_scratch.size() - protocol_crc_size; extract_uint32( m_scratch.data() + checkedsize ) != crc32c( std::span { m_scratch }.first( checkedsize ) ) )
 	{
 		++m_stats.crc_errors;
 		return;

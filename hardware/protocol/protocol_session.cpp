@@ -37,7 +37,8 @@ constexpr std::size_t handles_max = 1024;
 // transaction results which may be different when the same request is repeated a moment later
 bool transient( error_code const Error )
 {
-	return ( Error == error_code::not_ready ) || ( Error == error_code::rate_limited ) || ( Error == error_code::busy );
+	using enum error_code;
+	return ( Error == not_ready ) || ( Error == rate_limited ) || ( Error == busy );
 }
 
 // round trip time is measured this often
@@ -53,8 +54,8 @@ std::uint16_t current_recipient( user_command const Command, std::uint16_t const
 
 std::uint32_t generate_session_id()
 {
-	static std::mt19937 generator( static_cast<std::uint32_t>( std::chrono::steady_clock::now().time_since_epoch().count() ) );
-	auto const value = static_cast<std::uint32_t>( generator() );
+	static std::random_device source;
+	auto const value = static_cast<std::uint32_t>( source() );
 	// zero is reserved for "no session"
 	return ( value != 0 ? value : 1 );
 }
@@ -642,7 +643,7 @@ void protocol_session::handle_hello( decoded_packet const &Packet )
 	writer.write_uint16( static_cast<std::uint16_t>( m_framesize ) );
 	writer.write_uint16( static_cast<std::uint16_t>( m_config.heartbeat_interval_ms ) );
 	// informational, so it gives way to the size of the frame: a device with a small buffer drops a longer one
-	writer.write_string( Global.asVersion.substr( 0, payload_limit() - writer.size() - 1 ) );
+	writer.write_string( std::string_view { Global.asVersion }.substr( 0, payload_limit() - writer.size() - 1 ) );
 	send( message_type::welcome, packetflag_response, writer );
 
 	if( false == rehandshake )
@@ -777,7 +778,7 @@ void protocol_session::handle_query_symbol( decoded_packet const &Packet )
 	writer.write_float32( static_cast<float>( symbol.maximum.value_or( 0.0 ) ) );
 	// the device knows the name, it asked for the symbol by it; cut, if the frame has no room for all of it
 	auto const room = payload_limit() - writer.size() - 2 - symbol.unit.size();
-	writer.write_string( symbol.name.substr( 0, room ) );
+	writer.write_string( std::string_view { symbol.name }.substr( 0, room ) );
 	writer.write_string( symbol.unit );
 	send( message_type::symbol_info, packetflag_response, writer );
 }
