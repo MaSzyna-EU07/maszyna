@@ -155,11 +155,11 @@ compound_curve build_compound(double const Deflection, std::vector<compound_arc>
 	for (std::size_t i = 0; i < Arcs.size(); ++i)
 	{
 		if (i > 0)
-			segments.emplace_back(std::array{curvatures[i - 1], curvatures[i], std::max(0.0, Arcs[i].transition) * f, cant(i - 1), cant(i)});
+			segments.push_back({curvatures[i - 1], curvatures[i], std::max(0.0, Arcs[i].transition) * f, cant(i - 1), cant(i)});
 		auto const share{total > 0.0 ? std::max(0.0, Arcs[i].share) / total : 1.0 / static_cast<double>(Arcs.size())};
-		segments.emplace_back(std::array{curvatures[i], curvatures[i], share * arcs / curvatures[i], cant(i), cant(i)});
+		segments.push_back({curvatures[i], curvatures[i], share * arcs / curvatures[i], cant(i), cant(i)});
 	}
-	segments.emplace_back(std::array{curvatures.back(), Ends.to, Lengthout * f, cant(Arcs.size() - 1), Ends.to_cant});
+	segments.push_back({curvatures.back(), Ends.to, Lengthout * f, cant(Arcs.size() - 1), Ends.to_cant});
 	double x{0.0};
 	double y{0.0};
 	double heading{0.0};
@@ -5301,11 +5301,11 @@ class GoingOnFitter
 		for (std::size_t i = 0; i < Shape.curvatures.size(); ++i)
 		{
 			if (i > 0)
-				segments.emplace_back(std::array{Shape.curvatures[i - 1], Shape.curvatures[i], Shape.between[i - 1]});
-			segments.emplace_back(std::array{Shape.curvatures[i], Shape.curvatures[i], Shape.arcs[i]});
+				segments.push_back({Shape.curvatures[i - 1], Shape.curvatures[i], Shape.between[i - 1]});
+			segments.push_back({Shape.curvatures[i], Shape.curvatures[i], Shape.arcs[i]});
 		}
-		segments.emplace_back(std::array{Shape.curvatures.back(), 0.0, Shape.out});
-		segments.emplace_back(std::array{0.0, 0.0, Shape.straight});
+		segments.push_back({Shape.curvatures.back(), 0.0, Shape.out});
+		segments.push_back({0.0, 0.0, Shape.straight});
 		return segments;
 	}
 	double turnOf(GoingShape const &Shape) const

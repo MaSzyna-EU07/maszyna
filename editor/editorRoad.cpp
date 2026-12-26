@@ -786,71 +786,21 @@ void editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state
 	reshow(dependents, {});
 }
 
-template <class Change_>
-void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<junction_node *> const &Junctions, Change_ Change)
+namespace
 {
-	// the pieces and junctions next to the changed ones keep their shape, but what they're joined with changes.
-	// this takes down the paths made for the joints, so they can be made again once the change is done
-	std::vector<road_node *> affected;
-	std::vector<junction_node *> crossings;
-	// level crossings and traffic points hold on to the lanes, which are about to be replaced
-	simulation::Roadpoints.unbind();
-	// pieces which keep their definitions, but whose barriers go on to the changed ones or end at them
-	std::vector<road_node *> dependents;
-	add_barrier_dependents(dependents, Roads);
-	auto const gather = [&]() {
-		std::vector<road_node *> roads{affected};
-		std::vector<junction_node *> junctions{crossings};
-		for (auto *road : Roads)
-		{
-			add_unique(roads, road);
-			if (road->m_editorremoved)
-				continue;
-			for (auto *neighbour : neighbours(*road))
-				add_unique(roads, neighbour);
-			for (auto const atend : {false, true})
-				for (auto *junction : junctions_at(axis_end(road->definition(), atend)))
-					add_unique(junctions, junction);
-		}
-		for (auto *junction : Junctions)
-			add_unique(junctions, junction);
-		// a junction changes what the roads attached to it do at their ends
-		for (auto const *junction : junctions)
-			if (false == junction->m_editorremoved)
-				for (auto const &arm : junction->definition().arms)
-					for (auto *road : roads_at(arm.position, nullptr))
-						add_unique(roads, road);
-		for (auto *road : roads)
-		{
-			if (std::ranges::find(affected, road) == affected.end())
-			{
-				retire(road->release_turns());
-				affected.emplace_back(road);
-			}
-		}
-		for (auto *junction : junctions)
-		{
-			if (std::ranges::find(crossings, junction) == crossings.end())
-			{
-				retire(junction->release_links());
-				crossings.emplace_back(junction);
-			}
-		}
-	};
-	gather();
-	for (auto *road : Roads)
-	{
-		road->hide();
-		retire(road->release_lanes());
-	}
-	for (auto *junction : Junctions)
-		junction->hide();
 
-	Change();
+// the roads attached to the arms of the junction
+void add_attached_roads(std::vector<road_node *> &Roads, junction_node const &Junction)
+{
+	for (auto const &arm : Junction.definition().arms)
+		for (auto *road : roads_at(arm.position, nullptr))
+			add_unique(Roads, road);
+}
 
-	// the change could have moved things next to other ones
-	gather();
-	add_barrier_dependents(dependents, Roads);
+// the lanes of the changed roads made anew and joined with what they meet: Affected and Crossings, the roads and junctions whose
+// paths for the joints were taken down
+void join_changed(std::vector<road_node *> const &Roads, std::vector<junction_node *> const &Junctions, std::vector<road_node *> const &Affected, std::vector<junction_node *> const &Crossings)
+{
 	std::vector<TTrack *> lanes;
 	for (auto *road : Roads)
 	{
@@ -870,7 +820,7 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 		if (false == junction->m_editorremoved)
 			junction->show();
 	// the image of a junction follows the road of its main arm, so the junctions the changed roads meet are drawn anew as well
-	for (auto *junction : crossings)
+	for (auto *junction : Crossings)
 	{
 		if (junction->m_editorremoved || std::ranges::find(Junctions, junction) != Junctions.end())
 			continue;
@@ -878,12 +828,82 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 		junction->show();
 	}
 	// the junctions take the lanes which end at them, what's left loose after that is closed by the roads
-	for (auto *junction : crossings)
+	for (auto *junction : Crossings)
 		if (false == junction->m_editorremoved)
 			junction->create_links();
-	for (auto *road : affected)
+	for (auto *road : Affected)
 		if (false == road->m_editorremoved)
 			road->close_ends();
+}
+
+} // namespace
+
+void editor_road::take_down_joints(std::vector<road_node *> const &Roads, std::vector<junction_node *> const &Junctions, std::vector<road_node *> &Affected, std::vector<junction_node *> &Crossings)
+{
+	std::vector<road_node *> roads{Affected};
+	std::vector<junction_node *> junctions{Crossings};
+	for (auto *road : Roads)
+	{
+		add_unique(roads, road);
+		if (road->m_editorremoved)
+			continue;
+		for (auto *neighbour : neighbours(*road))
+			add_unique(roads, neighbour);
+		for (auto const atend : {false, true})
+			for (auto *junction : junctions_at(axis_end(road->definition(), atend)))
+				add_unique(junctions, junction);
+	}
+	for (auto *junction : Junctions)
+		add_unique(junctions, junction);
+	// a junction changes what the roads attached to it do at their ends
+	for (auto const *junction : junctions)
+		if (false == junction->m_editorremoved)
+			add_attached_roads(roads, *junction);
+	for (auto *road : roads)
+	{
+		if (std::ranges::find(Affected, road) == Affected.end())
+		{
+			retire(road->release_turns());
+			Affected.emplace_back(road);
+		}
+	}
+	for (auto *junction : junctions)
+	{
+		if (std::ranges::find(Crossings, junction) == Crossings.end())
+		{
+			retire(junction->release_links());
+			Crossings.emplace_back(junction);
+		}
+	}
+}
+
+template <class Change_>
+void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<junction_node *> const &Junctions, Change_ Change)
+{
+	// the pieces and junctions next to the changed ones keep their shape, but what they're joined with changes.
+	// this takes down the paths made for the joints, so they can be made again once the change is done
+	std::vector<road_node *> affected;
+	std::vector<junction_node *> crossings;
+	// level crossings and traffic points hold on to the lanes, which are about to be replaced
+	simulation::Roadpoints.unbind();
+	// pieces which keep their definitions, but whose barriers go on to the changed ones or end at them
+	std::vector<road_node *> dependents;
+	add_barrier_dependents(dependents, Roads);
+	take_down_joints(Roads, Junctions, affected, crossings);
+	for (auto *road : Roads)
+	{
+		road->hide();
+		retire(road->release_lanes());
+	}
+	for (auto *junction : Junctions)
+		junction->hide();
+
+	Change();
+
+	// the change could have moved things next to other ones
+	take_down_joints(Roads, Junctions, affected, crossings);
+	add_barrier_dependents(dependents, Roads);
+	join_changed(Roads, Junctions, affected, crossings);
 	// a barrier ends short of a junction, so the pieces a junction was attached to or taken from count as well
 	for (auto *road : affected)
 		if (false == road->definition().barriers.empty())

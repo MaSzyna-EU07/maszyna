@@ -1318,7 +1318,7 @@ void editor_orthophoto::schedule(tile_key const &Key, tile &Tile, int Level, std
 {
 	{
 		std::scoped_lock lock(m_mutex);
-		std::erase_if(m_queue, [&](job const &Job) { return Job.key == Key; });
+		std::erase_if(m_queue, [&Key](job const &Job) { return Job.key == Key; });
 		m_queue.emplace_back(Key, Level, Alpha, source{m_config.year, m_config.hires, m_config.layer, m_tile, m_config.service, m_config.layers}, m_generation.load());
 	}
 	Tile.requested = Level;

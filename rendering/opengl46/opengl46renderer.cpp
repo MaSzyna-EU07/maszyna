@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/memoryreport.h"
+#include "rendering/opengl46/opengl46loading.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/debugwindows.h"
 #include "rendering/common/castersides.h"
@@ -423,7 +424,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 	if (!init_viewport(default_viewport))
 		return false;
-	glfwMakeContextCurrent(m_window);
+	gl46::MakeContextCurrent(m_window);
 
 	if (Global.gfx_shadowmap_enabled)
 	{
@@ -565,7 +566,7 @@ bool opengl46_renderer::AddViewport(const extraviewport_config &conf)
     vp->draw_range = conf.draw_range;
 
     bool ret = init_viewport(*vp);
-	glfwMakeContextCurrent(m_window);
+	gl46::MakeContextCurrent(m_window);
 
 	return ret;
 }
@@ -575,7 +576,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp) const
     if (vp.initialized)
         return true;
 
-	glfwMakeContextCurrent(vp.window);
+	gl46::MakeContextCurrent(vp.window);
 
 	WriteLog(std::format("init viewport: {} x {}", vp.width, vp.height));
 
@@ -879,7 +880,7 @@ bool opengl46_renderer::Render()
 		Render_pass(*viewport, rendermode::color);
 	}
 
-	glfwMakeContextCurrent(m_window);
+	gl46::MakeContextCurrent(m_window);
 	model_ubo->bind_uniform();
 	Bind_Instance_Stream();
 
@@ -899,12 +900,22 @@ bool opengl46_renderer::Render()
     return true; // for now always succeed
 }
 
+std::unique_ptr<gfx::loading_canvas> opengl46_renderer::Lend_Window()
+{
+	return gl46::LendWindow(m_window);
+}
+
+void opengl46_renderer::Make_Current(GLFWwindow *Window)
+{
+	gl46::MakeContextCurrent(Window);
+}
+
 void opengl46_renderer::SwapBuffers()
 {
 	Timer::subsystem.gfx_swap.start();
 
 	for (auto const &viewport : m_viewports) {
-        if (viewport->window && viewport->real_window)
+        if (viewport->window && viewport->real_window && false == gl46::IsLent(viewport->window))
 			glfwSwapBuffers(viewport->window);
 	}
 
@@ -1637,7 +1648,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		if (m_current_viewport != &vp)
 		{
-			glfwMakeContextCurrent(vp.window);
+			gl46::MakeContextCurrent(vp.window);
 			m_current_viewport = &vp;
 			// the streamed model block and the instance buffer of the frame move with every update, bindings are per context
 			model_ubo->bind_uniform();
@@ -6890,7 +6901,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		return false;
 	}
 
-	glfwMakeContextCurrent(m_window);
+	gl46::MakeContextCurrent(m_window);
 	opengl_texture::reset_unit_cache();
 	gfx::opengl46_vaogeometrybank::reset();
 	m_previewing = true;

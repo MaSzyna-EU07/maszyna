@@ -117,6 +117,7 @@ struct global_settings {
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
     // eu07 -model: the file of the model shown alone in the editor, whole, with / between the folders
     std::string model_view;
+    bool launcher_saved_games{ false }; // --saved-games: the launcher opens with the list of the saved games
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
     bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
@@ -156,7 +157,8 @@ struct global_settings {
         bool reuse_segments{ false };
         // --world-source-only: with --build-caches, the pass of a run with world.terrain which writes the packages of the source only
         bool world_source_only{ false };
-        // the command line of a run of --build-caches (after the program), which its pass writing the packages is started with
+        // the command line (after the program), which the pass of --build-caches writing the packages is started with, and the game which
+        // goes back to the list of the saved games
         std::vector<std::string> arguments;
     };
     test_settings test;
