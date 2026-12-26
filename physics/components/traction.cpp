@@ -1038,6 +1038,8 @@ void physics::Vehicle::ShuntFieldRelaysType46Up()
 
 void physics::Vehicle::InductionMotorTractionForce(double dt)
 {
+	// without the main circuit, or cut off by the train protection, the demand is 0 whatever the driver asks for
+	tractionCut.Follow(Vel, eimicReal <= 0.0 && MainCircuitPowered() && false == atp.Demand().tractionCutOff);
 	if (MainCircuitPowered() && !SecuritySystem.is_engine_blocked())
 	{
 		double PosRatio;
@@ -1184,7 +1186,7 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 	}
 	else
 	{
-		PosRatio = tractionCut.Allow({.speed = Vel, .demand = std::max(eimicReal, 0.0), .shunting = ShuntDriveOn(), .genset = GensetSelected()});
+		PosRatio = tractionCut.Allow({.speed = Vel, .demand = std::max(eimicReal, 0.0), .shunting = ShuntDriveOn(), .genset = GensetSelected(), .logarithmic = inductionMotor.logForce});
 		inductionMotor.state.forceDemand = PosRatio;
 		if (Flat && inductionMotor.traction.startingForce * inductionMotor.state.fullForce > 0)
 			PosRatio = std::min(PosRatio * inductionMotor.traction.startingForce / inductionMotor.state.fullForce, 1.);

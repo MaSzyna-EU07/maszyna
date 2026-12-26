@@ -10,6 +10,8 @@
 // the traction of an induction motor drive cut off over a speed (physics/components/tractioncut.h): the thresholds on
 // their own, then on the game's E6ACT with low ones, so a run reaches them in a few seconds
 
+#include <cmath>
+
 using physics::TractionCut;
 using test::consist;
 using test::definition;
@@ -26,6 +28,12 @@ track const uphill{0.15, -0.03, test::catenary_3kv};
 
 definition locomotive() {
 	return definition::fiz("e6act_v2/e6acta");
+}
+
+// a step of the drive: the demand left to it
+double step(TractionCut &Cut, TractionCut::Step const &Now) {
+	Cut.Follow(Now.speed, Now.demand <= 0.0);
+	return Cut.Allow(Now);
 }
 
 void full_power(physics::Vehicle &Cab) {
@@ -79,7 +87,7 @@ TEST_CASE("traction cut: without its keys it takes nothing away") {
 	TractionCut cut;
 	cut.Limit();
 	for (auto const speed : {0.0, 40.0, 143.0, 400.0}) {
-		CHECK(cut.Allow({.speed = speed, .demand = 0.7, .shunting = true, .genset = true}) == 0.7);
+		CHECK(step(cut, {.speed = speed, .demand = 0.7, .shunting = true, .genset = true}) == 0.7);
 	}
 	CHECK_FALSE(cut.HasShuntMode());
 	CHECK_FALSE(cut.IsTripped());
@@ -93,17 +101,17 @@ TEST_CASE("traction cut: the three thresholds don't depend on each other") {
 	cut.config.gensetSpeed = 40.0;
 	cut.Limit();
 	// neither mode on: only the one which always holds
-	CHECK(cut.Allow({.speed = 124.0, .demand = 1.0}) == 1.0);
-	CHECK(cut.Allow({.speed = 126.0, .demand = 1.0}) == 0.0);
-	CHECK(cut.Allow({.speed = 124.0, .demand = 1.0}) == 1.0);
+	CHECK(step(cut, {.speed = 124.0, .demand = 1.0}) == 1.0);
+	CHECK(step(cut, {.speed = 126.0, .demand = 1.0}) == 0.0);
+	CHECK(step(cut, {.speed = 124.0, .demand = 1.0}) == 1.0);
 	// the genset
-	CHECK(cut.Allow({.speed = 39.0, .demand = 1.0, .genset = true}) == 1.0);
-	CHECK(cut.Allow({.speed = 41.0, .demand = 1.0, .genset = true}) == 0.0);
+	CHECK(step(cut, {.speed = 39.0, .demand = 1.0, .genset = true}) == 1.0);
+	CHECK(step(cut, {.speed = 41.0, .demand = 1.0, .genset = true}) == 0.0);
 	// shunting, with its share of the force
-	CHECK(cut.Allow({.speed = 9.0, .demand = 0.5, .shunting = true}) == doctest::Approx(0.1));
-	CHECK(cut.Allow({.speed = 11.0, .demand = 0.5, .shunting = true}) == 0.0);
+	CHECK(step(cut, {.speed = 9.0, .demand = 0.5, .shunting = true}) == doctest::Approx(0.1));
+	CHECK(step(cut, {.speed = 11.0, .demand = 0.5, .shunting = true}) == 0.0);
 	// both: the lower one
-	CHECK(cut.Allow({.speed = 11.0, .demand = 0.5, .shunting = true, .genset = true}) == 0.0);
+	CHECK(step(cut, {.speed = 11.0, .demand = 0.5, .shunting = true, .genset = true}) == 0.0);
 }
 
 TEST_CASE("traction cut: how the traction comes back is the vehicle's own") {
@@ -111,30 +119,30 @@ TEST_CASE("traction cut: how the traction comes back is the vehicle's own") {
 	cut.config.speed = 143.0;
 	SUBCASE("at the same speed, without the other keys") {
 		cut.Limit();
-		CHECK(cut.Allow({.speed = 143.1, .demand = 1.0}) == 0.0);
-		CHECK(cut.Allow({.speed = 143.0, .demand = 1.0}) == 1.0);
+		CHECK(step(cut, {.speed = 143.1, .demand = 1.0}) == 0.0);
+		CHECK(step(cut, {.speed = 143.0, .demand = 1.0}) == 1.0);
 	}
 	SUBCASE("under a lower speed") {
 		cut.config.resetSpeed = 140.0;
 		cut.Limit();
-		CHECK(cut.Allow({.speed = 143.1, .demand = 1.0}) == 0.0);
-		CHECK(cut.Allow({.speed = 141.0, .demand = 1.0}) == 0.0);
-		CHECK(cut.Allow({.speed = 139.9, .demand = 1.0}) == 1.0);
+		CHECK(step(cut, {.speed = 143.1, .demand = 1.0}) == 0.0);
+		CHECK(step(cut, {.speed = 141.0, .demand = 1.0}) == 0.0);
+		CHECK(step(cut, {.speed = 139.9, .demand = 1.0}) == 1.0);
 		// and on the way up it holds up to the threshold
-		CHECK(cut.Allow({.speed = 142.0, .demand = 1.0}) == 1.0);
+		CHECK(step(cut, {.speed = 142.0, .demand = 1.0}) == 1.0);
 	}
 	SUBCASE("under it, and with no power asked for") {
 		cut.config.resetSpeed = 140.0;
 		cut.config.resetAtZero = true;
 		cut.Limit();
-		CHECK(cut.Allow({.speed = 143.1, .demand = 1.0}) == 0.0);
-		CHECK(cut.Allow({.speed = 120.0, .demand = 1.0}) == 0.0);
+		CHECK(step(cut, {.speed = 143.1, .demand = 1.0}) == 0.0);
+		CHECK(step(cut, {.speed = 120.0, .demand = 1.0}) == 0.0);
 		// the zero counts only under the speed of the return
-		CHECK(cut.Allow({.speed = 142.0, .demand = 0.0}) == 0.0);
-		CHECK(cut.Allow({.speed = 139.0, .demand = 1.0}) == 0.0);
-		CHECK(cut.Allow({.speed = 139.0, .demand = 0.0}) == 0.0);
+		CHECK(step(cut, {.speed = 142.0, .demand = 0.0}) == 0.0);
+		CHECK(step(cut, {.speed = 139.0, .demand = 1.0}) == 0.0);
+		CHECK(step(cut, {.speed = 139.0, .demand = 0.0}) == 0.0);
 		CHECK_FALSE(cut.IsTripped());
-		CHECK(cut.Allow({.speed = 139.0, .demand = 1.0}) == 1.0);
+		CHECK(step(cut, {.speed = 139.0, .demand = 1.0}) == 1.0);
 	}
 	SUBCASE("a speed of the return over the threshold is the threshold") {
 		cut.config.resetSpeed = 150.0;
@@ -217,8 +225,10 @@ TEST_CASE("traction cut: the shunting mode is set by the switch along the train 
 	auto const shunting{locomotive().set("Engine", "ShuntVmax", 10).set("Engine", "ShuntForceRatio", 0.2)};
 	SUBCASE("the switch") {
 		consist train;
-		auto &first{train.add(shunting, 1).physics()};
-		auto &second{train.add(shunting).physics()};
+		// with the coupler for the multiple unit control, which the E6ACT itself has not
+		auto const multiple{definition{shunting}.set("BuffCoupl", "AllowedFlag", 47)};
+		auto &first{train.add(multiple, 1).physics()};
+		auto &second{train.add(multiple).physics()};
 		vehicle plain{locomotive(), 0.0, "plain", 1};
 		CHECK_FALSE(first.ShuntDriveOn());
 		CHECK_FALSE(first.CurrentSwitchOn());
@@ -227,7 +237,8 @@ TEST_CASE("traction cut: the shunting mode is set by the switch along the train 
 		train.run(0.5, wire);
 		CHECK(first.ShuntDriveOn());
 		CHECK(first.CurrentSwitchOn());
-		CHECK(second.ShuntDriveOn() == first.Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control));
+		REQUIRE(first.Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control));
+		CHECK(second.ShuntDriveOn());
 		CHECK_FALSE(plain->ShuntDriveOn());
 		CHECK(first.CurrentSwitch(false));
 		CHECK_FALSE(first.ShuntDriveOn());
@@ -262,5 +273,55 @@ TEST_CASE("traction cut: the shunting mode is set by the switch along the train 
 		snapshot::capture_mover(empty, plain.physics());
 		CHECK_FALSE(empty.has("tractioncut"));
 		CHECK_FALSE(empty.has("shuntdrive"));
+	}
+}
+
+TEST_CASE("traction cut: the share of the shunting mode is one of the force, by the logarithmic characteristic too") {
+	TractionCut cut;
+	cut.config.shuntSpeed = 10.0;
+	cut.config.shuntForceRatio = 0.2;
+	auto const force = [](double const Demand) { return std::log(1.0 + 4.0 * Demand) / std::log(5.0); };
+	for (auto const demand : {0.0, 0.1, 0.5, 1.0}) {
+		CAPTURE(demand);
+		CHECK(force(step(cut, {.speed = 5.0, .demand = demand, .shunting = true, .logarithmic = true})) == doctest::Approx(0.2 * force(demand)));
+	}
+	vehicle loco{locomotive().set("Engine", "ShuntVmax", 10).set("Engine", "ShuntForceRatio", 0.2).set("Engine", "eimclf", "Yes"), 0.0, "test", 1};
+	ready(loco);
+	loco->CurrentSwitch(true);
+	full_power(loco.physics());
+	REQUIRE(loco->inductionMotor.logForce);
+	CHECK(most_force(loco, wire) == doctest::Approx(200.0 * loco->inductionMotor.traction.startingForce).epsilon(0.1));
+}
+
+TEST_CASE("traction cut: the electrodynamic brake and the open line breaker don't hide the speed nor the controller") {
+	vehicle loco{locomotive().set("Engine", "TractionCutSpeed", 30).set("Engine", "TractionCutReset", 25).set("Engine", "TractionCutZero", "Yes"), 0.0, "test", 1};
+	ready(loco);
+	full_power(loco.physics());
+	SUBCASE("no power asked for only while braking") {
+		REQUIRE(run_to(loco, 31.0, true, downhill));
+		REQUIRE(loco->tractionCut.IsTripped());
+		loco->IncLocalBrakeLevel(LocalBrakePosNo);
+		loco.run(1.0, wire);
+		no_power(loco.physics());
+		REQUIRE(loco->brakes.electrodynamic.on);
+		REQUIRE(run_to(loco, 15.0, false));
+		loco.run(1.0, wire);
+		REQUIRE(loco->brakes.electrodynamic.on);
+		CHECK_FALSE(loco->tractionCut.IsTripped());
+		// power again at once, before the electrodynamic brake has let go
+		test::release_brakes(loco.physics());
+		full_power(loco.physics());
+		// on the level only the traction takes it from there
+		CHECK(run_to(loco, 29.0, true));
+	}
+	SUBCASE("the speed passed with the line breaker open") {
+		REQUIRE(run_to(loco, 20.0, true));
+		loco->MainSwitch(false);
+		REQUIRE(run_to(loco, 31.0, true, downhill));
+		REQUIRE_FALSE(loco->lineBreaker.IsClosed());
+		CHECK(loco->tractionCut.IsTripped());
+		// and under the return speed the open line breaker doesn't stand for a controller at zero
+		REQUIRE(run_to(loco, 24.0, false, uphill));
+		CHECK(loco->tractionCut.IsTripped());
 	}
 }

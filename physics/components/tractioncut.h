@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 
 namespace physics
 {
@@ -47,6 +48,7 @@ class TractionCut
 		double demand{0.0}; // the share of the force asked for, 0..1
 		bool shunting{false}; // in the shunting mode
 		bool genset{false}; // fed by the genset
+		bool logarithmic{false}; // the force follows the demand by the logarithmic characteristic of the drive (eimclf)
 	};
 
 	bool HasShuntMode() const { return config.shuntSpeed > 0.0; }
@@ -64,33 +66,41 @@ class TractionCut
 		config.shuntForceRatio = std::clamp(config.shuntForceRatio, 0.0, 1.0);
 	}
 
-	// the share of the force the drive may give in the step
-	double Allow(Step const &Now)
-	{
-		updateTrip(Now);
-		auto const shunting{Now.shunting && HasShuntMode()};
-		if (tripped || (shunting && Now.speed > config.shuntSpeed) || (Now.genset && config.gensetSpeed > 0.0 && Now.speed > config.gensetSpeed))
-		{
-			return 0.0;
-		}
-		return shunting ? Now.demand * config.shuntForceRatio : Now.demand;
-	}
-
-  private:
-	void updateTrip(Step const &Now)
+	// notes the speed [km/h] and whether the driver asks for no power (Released). called in every step, also while the
+	// electrodynamic brake works or the line breaker is open: the driver may well have both behind them at the return speed
+	void Follow(double const Speed, bool const Released)
 	{
 		if (config.speed <= 0.0)
 		{
 			return;
 		}
-		if (Now.speed > config.speed)
+		if (Speed > config.speed)
 		{
 			tripped = true;
 		}
-		else if (Now.speed <= config.resetSpeed && (false == config.resetAtZero || Now.demand <= 0.0))
+		else if (Speed <= config.resetSpeed && (false == config.resetAtZero || Released))
 		{
 			tripped = false;
 		}
+	}
+
+	// the demand left to the drive in the step
+	double Allow(Step const &Now) const
+	{
+		auto const shunting{Now.shunting && HasShuntMode()};
+		if (tripped || (shunting && Now.speed > config.shuntSpeed) || (Now.genset && config.gensetSpeed > 0.0 && Now.speed > config.gensetSpeed))
+		{
+			return 0.0;
+		}
+		return shunting ? shuntDemand(Now) : Now.demand;
+	}
+
+  private:
+	// the demand which gives the share shuntForceRatio of the force. by the logarithmic characteristic the force is
+	// ln(1 + 4 * demand) / ln(5) of the most
+	double shuntDemand(Step const &Now) const
+	{
+		return Now.logarithmic ? 0.25 * (std::pow(1.0 + 4.0 * Now.demand, config.shuntForceRatio) - 1.0) : Now.demand * config.shuntForceRatio;
 	}
 
 	bool tripped{false};

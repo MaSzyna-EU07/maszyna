@@ -703,6 +703,10 @@ bool TController::IncSpeed()
 		}
         break;
     case TEngineType::ElectricInductionMotor:
+        if( mvControlling->ShuntDriveOn() ) {
+            // left on by a player: in the shunting mode of the drive (ShuntVmax) a train gets nowhere
+            mvControlling->CurrentSwitch( false );
+        }
         if( !IsAnyMotorOverloadRelayOpen && (Ready || drivingFlags.press || occupied->ShuntMode) ) {
 			OK = IncSpeedEIM();
 			if (mvControlling->SpeedCtrl() && mvControlling->lineBreaker.IsClosed())
