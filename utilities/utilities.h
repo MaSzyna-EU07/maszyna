@@ -114,7 +114,6 @@ std::uint32_t seed_of(std::string const &Text);
 // an empty text, else seed_of() it, 0 included
 std::optional<std::uint32_t> seed_given(std::string const &Text);
 
-std::string generate_uuid_v4();
 double LocalRandom(double a, double b);
 
 inline double Random()
@@ -137,12 +136,6 @@ inline double LocalRandom(double b)
 	return LocalRandom(0.0, b);
 }
 
-inline double BorlandTime()
-{
-	auto const secondsSinceEpoch{std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
-	return static_cast<double>(secondsSinceEpoch) / (24.0 * 60 * 60);
-}
-
 std::string Now();
 
 double CompareTime(double t1h, double t1m, double t2h, double t2m);
@@ -161,8 +154,6 @@ bool ClearFlag(int &Flag, int const Value);
 
 bool FuzzyLogic(double Test, double Threshold, double Probability);
 /*jesli Test>Threshold to losowanie*/
-bool FuzzyLogicAI(double Test, double Threshold, double Probability);
-/*to samo ale zawsze niezaleznie od DebugFlag*/
 
 /*operacje na stringach*/
 std::vector<std::string> Split(std::string_view s, char delim);
@@ -351,9 +342,6 @@ std::pair<std::string, std::string> DataFileExists(std::vector<std::string> cons
 // data_path_safe(), with a path it rejects written to the log once
 bool DataPathAllowed(std::string_view Path);
 bool DataPathAllowed(std::string_view Folder, std::string_view Name);
-
-// returns time of last modification for specified file
-std::time_t last_modified(std::string const &Filename);
 
 // thread-safe replacements for std::localtime and std::gmtime, which hand out a pointer to shared static storage
 std::tm local_tm(std::time_t Time);
