@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <set>
 #include <span>
@@ -160,6 +161,8 @@ void write_performance_log()
 	static int slow{0};
 	static int stalled{0};
 	static int frames{0};
+	// the frames by their time in whole milliseconds, for the share of the slow ones over a drive (the writes summed)
+	static std::map<int, int> bytime;
 	auto const now{std::chrono::steady_clock::now()};
 	auto const frame{std::chrono::duration<double, std::milli>(now - last).count()};
 	last = now;
@@ -167,12 +170,29 @@ void write_performance_log()
 	slow += (frame > 25.0 ? 1 : 0);
 	stalled += (frame > 50.0 ? 1 : 0);
 	++frames;
+	++bytime[static_cast<int>(frame)];
+	// a frame held long: at once, what of it took the time, which the averages of the next write would hide
+	if (frame > 200.0)
+	{
+		std::ofstream held{"perf.txt", started ? std::ios::app : std::ios::trunc};
+		started = true;
+		auto const &parts{Timer::subsystem};
+		auto const took{[](Timer::stopwatch const &Part) { return Part.last().count() / 1000.0; }};
+		held << std::format("held frame {:.0f} ms at {:.1f} s, camera {:.1f} {:.1f} {:.1f}: render {:.1f} ms (colour {:.1f}, shadows {:.1f}, reflections {:.1f}, gui {:.1f}, animate {:.1f}, swap {:.1f}), simulation {:.1f} ms\n",
+		    frame, Timer::GetTime(), Global.pCamera.Pos.x, Global.pCamera.Pos.y, Global.pCamera.Pos.z, took(parts.gfx_total), took(parts.gfx_color), took(parts.gfx_shadows), took(parts.gfx_reflections),
+		    took(parts.gfx_gui), took(parts.gfx_animate), took(parts.gfx_swap), took(parts.sim_total));
+	}
 	if (now < next)
 		return;
 	next = now + std::chrono::milliseconds(static_cast<long long>(Global.debug_perflog * 1000.f));
 	std::ofstream out{"perf.txt", started ? std::ios::app : std::ios::trunc};
 	started = true;
 	out << std::format("==== {:.1f} s, {} frames, the longest {:.1f} ms, {} over 25 ms, {} over 50 ms\n", Timer::GetTime(), frames, longest, slow, stalled);
+	out << "frames by their time [ms: frames]:";
+	for (auto const &[milliseconds, count] : bytime)
+		out << std::format(" {}:{}", milliseconds, count);
+	out << "\n";
+	bytime.clear();
 	longest = 0.0;
 	slow = 0;
 	stalled = 0;

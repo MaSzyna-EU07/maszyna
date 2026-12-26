@@ -154,7 +154,7 @@ void vulkan14_geometrybank::gpu_compact(geometry_chunk const &Chunk, gfx::positi
 	Positions.insert(Positions.end(), Chunk.positions.begin(), Chunk.positions.end());
 	Attributes.insert(Attributes.end(), Chunk.attributes.begin(), Chunk.attributes.end());
 	gpu_userdata(Chunk, Chunk.positions.size(), Userdata);
-	if ((Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty())
+	if ((Chunk.type == GL_LINE_LOOP) && Chunk.indices.empty() && (false == Chunk.positions.empty()))
 	{
 		// back to the first vertex
 		Positions.push_back(Chunk.positions.front());
@@ -172,8 +172,9 @@ bool vulkan14_geometrybank::build()
 	}
 	release_();
 
-	// the compact layout when every chunk of the bank is of it (an EU07M model); otherwise its chunks go as basic_vertex
-	m_compact = compact_layout_usable() && (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact(); });
+	// the compact layout when every chunk of the bank is of it (an EU07M model); otherwise its chunks go as basic_vertex. a chunk emptied
+	// (geometry_bank::erase(), the shapes of a tile let go of) is of either
+	m_compact = compact_layout_usable() && (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact() || Chunk.vertices.empty(); });
 	if (false == m_compact)
 	{
 		for (auto &chunk : m_chunks)

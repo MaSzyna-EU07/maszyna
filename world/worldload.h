@@ -164,6 +164,9 @@ public:
 	virtual void Make(Context &Load) = 0;
 	// the object only shows: the streaming of the tiles may make it later, and let go of it (a model nothing can name, triangles, lines)
 	virtual bool Shows() const { return false; }
+	// the statement places the ones after it (origin, rotate, scale and their ends): made with the logic and with what only shows alike, as
+	// each needs the place it gives
+	virtual bool Places() const { return false; }
 	// where the statement is, for the log
 	Origin const &Where() const { return where; }
 	// the tag of the type of its record (world_source_record::Type::tag), for the census; 0 for a text of a run
@@ -240,17 +243,21 @@ class PackageLoad {
 public:
 	// whether the package in the folder is of the binary form, which a load from records takes
 	static bool Takes(std::string const &Folder);
-	// reads the package file and all its region files, these on threads; Failure() tells why they couldn't be
-	explicit PackageLoad(std::string Folder);
+	// reads the package file and all its region files, these on threads; Failure() tells why they couldn't be. Surroundings false: the
+	// files of the tiles of the surroundings aren't read, their names are kept (Surroundings()) for the streaming to read them
+	explicit PackageLoad(std::string Folder, bool Surroundings = true);
 	std::string const &Failure() const { return failure; }
 	// makes the part of the statements of the runs, from where it stopped, until Budget runs out: true once all are made
 	bool Make(Context &Load, Part What, std::chrono::steady_clock::duration Budget);
 	// the regions read, for the streaming to keep
 	std::vector<std::unique_ptr<ReadRegion>> &Regions() { return regions; }
+	// the names of the files of the tiles of the surroundings left unread, in the folder of the package
+	std::vector<std::string> const &Surroundings() const { return surroundings; }
 
 private:
 	std::string failure;
 	std::vector<std::unique_ptr<ReadRegion>> regions;
+	std::vector<std::string> surroundings;
 	// the runs in the order of the package: the region and the run in it
 	std::vector<std::pair<ReadRegion const *, std::size_t>> order;
 	std::size_t next{0};
@@ -266,6 +273,12 @@ struct Census {
 void Count(std::uint32_t Tag, bool Loaded);
 Census TakeCensus();
 void Log(Census const &Done);
+
+// the names of the model instances of the logic the streaming makes only around the camera (scenario_index::Name::streamed): their
+// statements only show (Statement::Shows()), like those of the models nothing can name. the load of a scenario sets them, none when it
+// doesn't stream; on the main thread
+void StreamNames(std::vector<std::string> Names);
+bool Streamed(std::string_view Name);
 
 // the float the parser reads of the word written for the double (world_source_record::Word()): the float nearest to the double, but
 // where the double is right between two floats, the one the word reads as

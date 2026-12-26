@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sharedcache.h"
 #include "scene/grassclumps.h"
 #include "scene/grassground.h"
+#include "scene/ownednodes.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
@@ -876,6 +877,75 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
     return true;
 }
 
+namespace {
+
+// lets go of the geometry of a shape or lines let go of (owned_nodes::Drop())
+void
+eraseGeometry( gfx::geometry_handle const &Geometry ) {
+
+    GfxRenderer->Erase( Geometry );
+}
+
+// the geometry of the nodes which have none yet made in the Bank
+template <class Node_>
+void
+makeLateNodes( std::vector<Node_> &Nodes, gfx::geometrybank_handle const &Bank ) {
+
+    for( auto &node : Nodes ) {
+        if( node.data().geometry == null_handle && false == node.data().vertices.empty() ) {
+            node.create_geometry( Bank );
+        }
+    }
+}
+
+// whether a shape of a cell may merge into the Target: the same ranges, close to each other (basic_cell::insert())
+bool
+cellShapesJoin( shape_node::shapenode_data const &Target, shape_node::shapenode_data const &Shape ) {
+
+    return Shape.rangesquared_min == Target.rangesquared_min
+        && Shape.rangesquared_max == Target.rangesquared_max
+        && shape_spill::MergeReach( Shape.area.center, Target.area.center );
+}
+
+// whether lines of a cell may merge into the Target: the same ranges, within 10 m (basic_cell::insert())
+bool
+cellLinesJoin( lines_node::linesnode_data const &Target, lines_node::linesnode_data const &Lines ) {
+
+    return Lines.rangesquared_min == Target.rangesquared_min
+        && Lines.rangesquared_max == Target.rangesquared_max
+        && glm::length2( Lines.area.center - Target.area.center ) < sq( 10.0 );
+}
+
+} // namespace
+
+std::size_t
+basic_cell::DropOwned( std::uint32_t const Owner ) {
+
+    return owned_nodes::Drop( m_shapesopaque, Owner, eraseGeometry ) + owned_nodes::Drop( m_shapestranslucent, Owner, eraseGeometry )
+         + owned_nodes::Drop( m_lines, Owner, eraseGeometry );
+}
+
+void
+basic_cell::Adopt( std::uint32_t const From, std::uint32_t const To ) {
+
+    owned_nodes::Adopt( m_shapesopaque, From, To, cellShapesJoin );
+    owned_nodes::Adopt( m_shapestranslucent, From, To, cellShapesJoin );
+    owned_nodes::Adopt( m_lines, From, To, cellLinesJoin );
+}
+
+void
+basic_cell::MakeLateGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
+
+    // the shapes are made first, the lines last (MakeGeometry())
+    if( made.shapes || made.all ) {
+        makeLateNodes( m_shapesopaque, shapeBank );
+        makeLateNodes( m_shapestranslucent, shapeBank );
+    }
+    if( made.all ) {
+        makeLateNodes( m_lines, Bank );
+    }
+}
+
 bool
 basic_cell::PathMade( TTrack const &Path ) const {
 
@@ -1402,6 +1472,36 @@ basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadlin
         }
     }
     return cellsMade == m_cells.size();
+}
+
+std::size_t
+basic_section::DropOwned( std::uint32_t const Owner ) {
+
+    auto dropped { owned_nodes::Drop( m_shapes, Owner, eraseGeometry ) };
+    for( auto &cell : m_cells ) {
+        dropped += cell.DropOwned( Owner );
+    }
+    return dropped;
+}
+
+void
+basic_section::Adopt( std::uint32_t const From, std::uint32_t const To ) {
+
+    // the large shapes of the section merge into any they can (insert())
+    owned_nodes::Adopt( m_shapes, From, To, []( shape_node::shapenode_data const &, shape_node::shapenode_data const & ) { return true; } );
+    for( auto &cell : m_cells ) {
+        cell.Adopt( From, To );
+    }
+}
+
+void
+basic_section::MakeLateGeometry() {
+
+    if( false == m_geometrycreated ) { return; }
+    makeLateNodes( m_shapes, ShapeBank() );
+    for( std::size_t index = 0; index < cellsMade; ++index ) {
+        m_cells[ index ].MakeLateGeometry( m_geometrybank, ShapeBank() );
+    }
 }
 
 void
@@ -3443,6 +3543,8 @@ basic_region::insert( shape_node const &Shape, scratch_data &Scratchpad, bool co
             }
             auto &target { flat ? flatSection( piece.m_data.area.center ) : section( piece.m_data.area.center ) };
             if( shapeSpill == nullptr ) {
+                piece.Owner( shapeOwner );
+                noteOwned( target );
                 target.insert( piece );
             }
             else {
@@ -3468,6 +3570,58 @@ basic_region::SpillShape( shape_node &Shape, basic_section &Section ) {
         // a full disk: the shapes spilled so far go back into their sections, and the rest goes there as it comes
         ErrorLog( std::format( "Bad file: the spill \"{}\" can't be written, the shapes are held in their sections while the scenery loads", shapeSpill->Path().string() ) );
         RestoreSpilledShapes();
+    }
+}
+
+void
+basic_region::AdoptShapes( std::uint32_t const From, std::uint32_t const To ) {
+
+    auto const found { ownedSections.find( From ) };
+    if( found == ownedSections.end() ) { return; }
+    auto const sections { std::move( found->second ) };
+    ownedSections.erase( found );
+    for( auto *section : sections ) {
+        section->Adopt( From, To );
+        if( To == 0 ) {
+            section->MakeLateGeometry();
+            continue;
+        }
+        if( auto &owned { ownedSections[ To ] }; std::ranges::find( owned, section ) == owned.end() ) {
+            owned.push_back( section );
+        }
+    }
+}
+
+void
+basic_region::MakeOwnedGeometry( std::uint32_t const Owner ) {
+
+    if( auto const found { ownedSections.find( Owner ) }; found != ownedSections.end() ) {
+        for( auto *section : found->second ) {
+            section->MakeLateGeometry();
+        }
+    }
+}
+
+std::size_t
+basic_region::DropShapes( std::uint32_t const Owner ) {
+
+    auto const found { ownedSections.find( Owner ) };
+    if( found == ownedSections.end() ) { return 0; }
+    std::size_t dropped { 0 };
+    for( auto *section : found->second ) {
+        dropped += section->DropOwned( Owner );
+    }
+    ownedSections.erase( found );
+    return dropped;
+}
+
+void
+basic_region::noteOwned( basic_section &Section ) {
+
+    if( shapeOwner == 0 ) { return; }
+    ++ownedInserted;
+    if( auto &owned { ownedSections[ shapeOwner ] }; std::ranges::find( owned, &Section ) == owned.end() ) {
+        owned.push_back( &Section );
     }
 }
 
@@ -3505,7 +3659,10 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     note_insert( Lines.m_data.area.center );
     if( point_inside( Lines.m_data.area.center ) ) {
         // NOTE: nodes placed outside of region boundaries are discarded
-        section( Lines.m_data.area.center ).insert( Lines );
+        auto &target { section( Lines.m_data.area.center ) };
+        Lines.Owner( shapeOwner );
+        noteOwned( target );
+        target.insert( Lines );
     }
     else {
         ErrorLog(

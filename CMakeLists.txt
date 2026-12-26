@@ -381,6 +381,7 @@ set(SOURCES
 "simulation/simulationtime.cpp"
 "simulation/memoryreport.cpp"
 "simulation/scenerychunks.cpp"
+"simulation/tileinstances.cpp"
 "simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"

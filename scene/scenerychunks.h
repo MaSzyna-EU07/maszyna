@@ -17,10 +17,16 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+namespace world_geometry {
+struct scenery_placement;
+}
 
 namespace scene {
 
@@ -111,6 +117,30 @@ private:
     std::size_t m_instances { 0 };
     std::size_t m_loaded { 0 };
 };
+
+// the tiles of the surroundings of a scenario of version 8, and the regions of the logic for what of them only shows, the camera asks for
+// (simulation/scenerychunks.h). a tile is wanted while the nearest point of its square (its side of Sides, centred on its point of
+// Middles) is within Reach of the camera, and let go of past Reach and Margin. the ones to load come by their distance from the camera and from the point Ahead, the mean of the two: the tiles the camera
+// looks at and goes to come before the ones behind it at the same distance
+struct tile_ask {
+    std::vector<std::size_t> load; // tiles wanted and not loaded, the most urgent first
+    std::vector<std::size_t> drop; // tiles loaded and beyond the margin
+};
+// what the camera asked of a tile of version 8. a tile let go of and wanted again while its file is read isn't asked for again: the read
+// under way brings it, and it's made once
+struct tile_request {
+    bool asked { false }; // its file is being read
+    bool loaded { false }; // made, being made, or read to be made: what the camera asked for
+    // the camera wants the tile. returns: whether its file is to be read now
+    bool Want();
+    // its file read. returns: whether it's to be made, the camera wanting it still
+    bool Read();
+};
+// the point of the plane of the scenery the streaming makes the ring of tiles around before the first frame: where the player's vehicle
+// stands, if there is one to take, else the first camera of the scenario (driver_mode::enter()). both are points of the world, which on a
+// scenery put onto a body go back onto its plane through its Placement (nullptr: the scenery stays on the plane)
+glm::dvec3 stream_start( std::optional<glm::dvec3> const &Vehicle, glm::dvec3 const &Camera, world_geometry::scenery_placement const *Placement );
+tile_ask ask_tiles( std::span<glm::dvec3 const> Middles, std::vector<bool> const &Loaded, std::span<double const> Sides, glm::dvec3 const &Camera, glm::dvec3 const &Ahead, double Reach, double Margin );
 
 // the cache file of the surroundings of a scenario, next to its cache of the logic: scenery/<name>.surroundings.eu07
 std::string surroundings_file_name( std::string const &Sceneryfolder, std::string const &Scenariofile );

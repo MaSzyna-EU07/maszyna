@@ -71,6 +71,8 @@ public:
 			break;
 		}
 	}
+	// the groups (forms 5 and 6) are of the logic alone
+	bool Places() const override { return form < 5; }
 
 private:
 	std::uint32_t form{0};
@@ -107,7 +109,7 @@ public:
 	void Make(Context &Load) override {
 		Load.serializer.MakeModel(model, Load.scratchpad, [this]() { return Where().Text(); });
 	}
-	bool Shows() const override { return model.node.name.empty(); }
+	bool Shows() const override { return model.node.name.empty() || Streamed(model.node.name); }
 
 private:
 	simulation::state_serializer::model_record model;

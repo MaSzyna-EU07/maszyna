@@ -236,6 +236,16 @@ TEST_CASE("a package is read into the statements of its runs, each where the tex
 	CHECK(statements.front()->Where().Text() == std::format(R"(file "map/a.scm" in "{}/{}" (line 2))", folder.path("package"), region.file));
 }
 
+TEST_CASE("the names of the models the streaming makes later are known till the next load sets others") {
+	world_load::StreamNames({"semafor_b", "semafor_a"});
+	CHECK(world_load::Streamed("semafor_a"));
+	CHECK(world_load::Streamed("semafor_b"));
+	CHECK_FALSE(world_load::Streamed("semafor_c"));
+	CHECK_FALSE(world_load::Streamed(""));
+	world_load::StreamNames({});
+	CHECK_FALSE(world_load::Streamed("semafor_a"));
+}
+
 namespace test {
 // the readers of the types for the unit tests (engine_stubs.cpp): none unless a test gives its own
 extern world_load::Reader (*readerOf)(std::uint32_t);

@@ -452,7 +452,7 @@ bool inPart(Statement const &statement, Part const what) {
 	case Part::logic:
 		return false == statement.Shows();
 	case Part::shows:
-		return statement.Shows();
+		return statement.Shows() || statement.Places();
 	default:
 		return true;
 	}
@@ -725,7 +725,7 @@ bool PackageLoad::Takes(std::string const &Folder) {
 	return world_source::ReadBytes(std::format("{}/package.eu07", Folder), bytes) && world_source_binary::IsBinary(bytes);
 }
 
-PackageLoad::PackageLoad(std::string Folder) {
+PackageLoad::PackageLoad(std::string Folder, bool const Surroundings) {
 	std::string bytes;
 	world_source::PackageFile package;
 	if (false == world_source::ReadBytes(std::format("{}/package.eu07", Folder), bytes)) {
@@ -735,6 +735,15 @@ PackageLoad::PackageLoad(std::string Folder) {
 	failure = world_source::ReadPackageFile(bytes, package);
 	if (false == failure.empty())
 		return;
+	if (false == Surroundings) {
+		// the runs of the tiles left unread leave gaps in the order of the package: the runs of the logic need none of them
+		std::erase_if(package.regions, [this](std::string const &name) {
+			if (false == name.starts_with("surroundings/"))
+				return false;
+			surroundings.push_back(name);
+			return true;
+		});
+	}
 	regions.resize(package.regions.size());
 	worker_pool pool{std::chrono::microseconds{0}};
 	pool.run(regions.size(), worker_pool::capacity(), [this, &Folder, &package](std::size_t const index) { regions[index] = ReadRegionFile(Folder, package.regions[index]); });
@@ -753,7 +762,7 @@ PackageLoad::PackageLoad(std::string Folder) {
 	}
 	order.reserve(runs.size());
 	for (auto const &[index, run] : runs) {
-		if (index != order.size()) {
+		if (Surroundings && index != order.size()) {
 			failure = std::format("the run {} is missing", order.size());
 			order.clear();
 			return;
@@ -798,6 +807,24 @@ Census TakeCensus() {
 	auto &store{census()};
 	std::scoped_lock const lock{store.lock};
 	return std::exchange(store.done, Census{});
+}
+
+namespace {
+
+std::vector<std::string> &streamedNames() {
+	static std::vector<std::string> names;
+	return names;
+}
+
+} // namespace
+
+void StreamNames(std::vector<std::string> Names) {
+	std::ranges::sort(Names);
+	streamedNames() = std::move(Names);
+}
+
+bool Streamed(std::string_view const Name) {
+	return std::ranges::binary_search(streamedNames(), Name, std::less<>{});
 }
 
 void Log(Census const &Done) {

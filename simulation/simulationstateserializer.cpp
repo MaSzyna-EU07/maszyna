@@ -2113,6 +2113,25 @@ state_serializer::logic_cache_settings( bool const Binaryterrain, bool const Ter
 
 namespace {
 
+// with the streaming, the named model instances of the logic the index of the scenario marks as ones it may make later
+// (scenario_index::Name::streamed): their statements are left to it (world_load::Streamed()), and the events keep what they set of them
+// till they're made (kept_models::Expect()). none otherwise, nor with an index which doesn't mark them
+void stream_named_models( std::string const &Scenariofile ) {
+
+    std::vector<std::string> names;
+    scenario_index::Index index;
+    if( stream_surroundings()
+     && world_load::Enabled()
+     && scenario_index::Read( scenario_index::FileName( Global.asCurrentSceneryPath, Scenariofile ), index ).empty() ) {
+        for( auto const &name : index.names ) {
+            if( name.kind != scenario_index::NameKind::model || false == name.streamed ) { continue; }
+            kept_models::Expect( name.name );
+            names.push_back( name.name );
+        }
+    }
+    world_load::StreamNames( std::move( names ) );
+}
+
 // the state of a load with world.source. Standalone: a package whose map files aren't there is read in place of them
 std::shared_ptr<deserializer_state>
 packages_state( std::string const &Scenariofile, bool const Standalone ) {
@@ -2123,16 +2142,19 @@ packages_state( std::string const &Scenariofile, bool const Standalone ) {
     // with the transformations the loader has at the include (the rotation, the origin and the scale of the blocks of the scenario
     // open there), which the package has to have been made with (the state holds the parser)
     // with world.load.records the packages of the binary form are made from their records (make_packages()) rather than their text
-    auto const records { [ packages = &state->recordpackages ]( std::string const &Folder ) {
+    // the tiles of its surroundings are left to the streaming (simulation/scenerychunks.h), except in the editor
+    stream_named_models( Scenariofile );
+    auto const records { [ packages = &state->recordpackages, streamed = stream_surroundings() ]( std::string const &Folder ) {
         if( false == world_load::Enabled() || false == world_load::PackageLoad::Takes( Folder ) ) {
             return false;
         }
         // its region files read here, on threads: one which can't be read leaves the package to the text way, which says why
-        auto package { std::make_unique<world_load::PackageLoad>( Folder ) };
+        auto package { std::make_unique<world_load::PackageLoad>( Folder, false == streamed ) };
         if( false == package->Failure().empty() ) {
             WriteLog( std::format( R"(World load: the package "{}" is read from its text, its records can't be: {})", Folder, package->Failure() ) );
             return false;
         }
+        add_surroundings( Folder, package->Surroundings() );
         packages->push_back( std::move( package ) );
         return true; } };
     state->input.substituteIncludes( [ settings = world_source::MapSettings(), location = &state->scratchpad.location, Standalone, records ]( std::string const &File, std::string_view const Text ) {
@@ -2389,6 +2411,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     clear_chunks();
     // nor what the events set of the models of the old one the streaming made later
     kept_models::Clear();
+    world_load::StreamNames( {} );
     Application.KeepLoadingScreen();
 
     simulation::State.init_scripting_interface();
@@ -2612,12 +2635,18 @@ state_serializer::make_packages( deserializer_state &State ) {
         ~twins_scope() { twins = nullptr; }
     } const twinsscope { m_modeltwins };
     m_modeltwins = &State.modeltwins;
+    // with the streaming, what only shows of the regions of the logic is made as the camera comes near (add_shows())
+    auto const streamed { stream_surroundings() };
     while( false == State.recordpackages.empty() ) {
         State.recordsloaded = true;
         scene::node_data const node;
         world_load::Context context { *this, State.scratchpad, node };
-        if( false == State.recordpackages.front()->Make( context, world_load::Part::all, until - std::chrono::steady_clock::now() ) ) {
+        auto &package { *State.recordpackages.front() };
+        if( false == package.Make( context, streamed ? world_load::Part::logic : world_load::Part::all, until - std::chrono::steady_clock::now() ) ) {
             return false;
+        }
+        if( streamed ) {
+            add_shows( std::move( package.Regions() ) );
         }
         State.recordpackages.erase( State.recordpackages.begin() );
     }
@@ -3764,6 +3793,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
     finish_chunks( FileOnDiskToWrite( scene::surroundings_file_name( Global.asCurrentSceneryPath, state->scenariofile ) ) );
+    // the tiles of the surroundings of the packages of version 8 made from their records: the ring around the camera
+    finish_surroundings( *this );
 	Application.KeepLoadingScreen();
 
 	// geometry of the roads is generated on each load instead of being kept in the binary terrain file,
@@ -4813,6 +4844,11 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // shapes and lines, for the source of the world format, see made_surroundings()
         m_statementmade.geometry = ( nodedata.type.starts_with( "triangle" ) || nodedata.type.starts_with( "line" ) );
     }
+    if( m_tilemade != nullptr && nodedata.type != "model" && false == nodedata.type.starts_with( "triangle" ) && false == nodedata.type.starts_with( "line" ) ) {
+        // a node of a tile of the surroundings other than a model instance or shapes (3d terrain is made into shapes too, which go with the
+        // tile: basic_region::OwnShapes()) stays in the scene
+        m_tilemade->stays = true;
+    }
     if( nodedata.name == "none" ) { nodedata.name.clear(); }
     // type-based deserialization. not elegant but it'll do
     node_statement const node { Input, Scratchpad, nodedata, inputline, sourcebegin, header };
@@ -4877,6 +4913,21 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
             m_statementmade.name = Instance->name();
         }
     }
+    // a named instance of the logic the streaming makes: into the tables, with what the events set of it while it wasn't made
+    auto const streamednamed { m_tilemade != nullptr && false == Instance->name().empty() && world_load::Streamed( Instance->name() ) };
+    if( m_tilemade != nullptr && false == streamednamed ) {
+        // a tile of the surroundings being made by the streaming: its instances go into the region alone, their names into no table, to be
+        // let go of with it. an instance of another kind stays as one of the scenery file does
+        if( true == tile_instance( *Instance ) ) {
+            simulation::Region->insert( Instance );
+            m_tilemade->models.push_back( Instance );
+            return true;
+        }
+        if( true == keptPart( Instance ) ) { return false; }
+    }
+    else if( streamednamed && false == plain_model( *Instance ) && true == keptPart( Instance ) ) {
+        return false;
+    }
     if( true == chunk_instance( *Instance, Local ) || ( m_reloadchunked && chunk_candidate( *Instance ) ) ) {
         // a region loaded with the scenery and let go of keeps its plain instances in the tiles when it loads anew
         delete Instance;
@@ -4903,7 +4954,25 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
     if( true == Global.editor_session ) {
         scene::Hierarchy[ Instance->uuid.to_string() ] = Instance;
     }
+    if( streamednamed ) {
+        kept_models::ApplyKeptModel( *Instance );
+        // smoke and platforms aren't let go of (plain_model())
+        if( true == plain_model( *Instance ) ) {
+            m_tilemade->named.push_back( Instance );
+        }
+    }
     return true;
+}
+
+bool
+state_serializer::keptPart( TAnimModel *Instance ) {
+
+    if( m_tilemade->again ) {
+        delete Instance;
+        return true;
+    }
+    ++m_tilemade->kept;
+    return false;
 }
 
 void
@@ -5091,7 +5160,7 @@ state_serializer::LoadEndOrigin( scene::scratch_data &Scratchpad, std::function<
     if( false == Scratchpad.location.offset.empty() ) {
         Scratchpad.location.offset.pop();
     }
-    else {
+    else if( false == made_again() ) {
         ErrorLog(std::format("Bad origin: endorigin instruction with empty origin stack in {}", Place()));
     }
     sync_layer_context( Scratchpad );
@@ -5117,7 +5186,9 @@ void
 state_serializer::LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
 
     if( Factor.x <= 0.0f || Factor.y <= 0.0f || Factor.z <= 0.0f ) {
-        ErrorLog( std::format( "Bad scale: non-positive scale factor in {}; scale (1,1,1) used", Place() ) );
+        if( false == made_again() ) {
+            ErrorLog( std::format( "Bad scale: non-positive scale factor in {}; scale (1,1,1) used", Place() ) );
+        }
         Factor = glm::vec3( 1.0f );
     }
     // scales compose component-wise, mirroring how origin offsets compose additively.
@@ -5138,7 +5209,7 @@ state_serializer::LoadEndScale( scene::scratch_data &Scratchpad, std::function<s
     if( false == Scratchpad.location.scale.empty() ) {
         Scratchpad.location.scale.pop();
     }
-    else {
+    else if( false == made_again() ) {
         ErrorLog(std::format("Bad scale: endscale instruction with empty scale stack in {}", Place()));
     }
     sync_layer_context( Scratchpad );

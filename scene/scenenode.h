@@ -218,6 +218,14 @@ public:
     bool
         Restored() const {
             return restored; }
+    // what the shape belongs to: 0 the scenery, otherwise a tile the streaming makes (basic_region::OwnShapes()), whose shapes go with
+    // it. shapes of different owners aren't merged, nor is anything merged into a shape of a tile whose geometry is made
+    std::uint32_t
+        Owner() const {
+            return owner; }
+    void
+        Owner( std::uint32_t const Value ) {
+            owner = Value; }
     std::string const &
         Name() const {
             return m_name; }
@@ -233,6 +241,7 @@ private:
     std::string m_name;
     shapenode_data m_data;
     bool restored { false }; // see Restored()
+    std::uint32_t owner { 0 }; // see Owner()
 };
 
 // set visibility
@@ -338,11 +347,20 @@ public:
     // data access
     linesnode_data const &
         data() const;
+    // what the lines belong to: 0 the scenery, otherwise a tile the streaming makes (basic_region::OwnShapes()), whose lines go with
+    // it. lines of different owners aren't merged, nor is anything merged into lines of a tile whose geometry is made
+    std::uint32_t
+        Owner() const {
+            return owner; }
+    void
+        Owner( std::uint32_t const Value ) {
+            owner = Value; }
 
 private:
 // members
     std::string m_name;
     linesnode_data m_data;
+    std::uint32_t owner { 0 }; // see Owner()
 };
 
 // set visibility
