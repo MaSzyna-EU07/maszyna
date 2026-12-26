@@ -595,7 +595,7 @@ node <max> <min> <name> model <x> <y> <z> <angle> <model> <skin> [options] endmo
 | `scale <x> <y> <z>` | Multiplies the scale of the statement `scale` |
 | `notransition` | The lights change at once |
 
-The skin is `none` or a texture; more of them are joined with `|`. **Unknown words are skipped without a message**, and so are more
+The skin is `none` or a texture; up to four are joined with `|`. **Unknown words are skipped without a message**, and so are more
 lights than the model has and a `scale` with a factor of 0 or less.
 
 ### Models laid along a curve
