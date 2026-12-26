@@ -136,6 +136,8 @@ struct TController::snapshot_members {
 		int brakeTest{0}; // the stage of the running brake test, as the number of DynamicBrakeTest it was
 		int staticBrakeTest{0}; // StaticBrakeTest, which nothing read or wrote and which is gone: 0, read and left
 		int coupler{0}; // the couplings to make when the driver couples next (iCoupler), as the bits of the set
+		int signalSpeedEnd{0}; // where the speed of the last signal ends
+		int signalSwitches{0}; // whether switches were found past it
 		bool uphillStart{false}; // starting uphill: the train brake holds the train until the power does, or is being released
 	};
 
@@ -164,6 +166,8 @@ struct TController::snapshot_members {
 		values.flags = static_cast<int>(bits);
 		values.brakeTest = static_cast<int>(Driver.brakeTest.stage);
 		values.coupler = Driver.iCoupler.Bits();
+		values.signalSpeedEnd = static_cast<int>(Driver.signalSpeedEnd);
+		values.signalSwitches = Driver.signalSwitches.Found() ? 1 : 0;
 		values.uphillStart = Driver.uphillStart.IsActive();
 		return values;
 	}
@@ -181,6 +185,8 @@ struct TController::snapshot_members {
 		Driver.drivingFlags.signalA1 = (bits & (1u << Signal_A1)) != 0;
 		Driver.brakeTest.stage = static_cast<RunningBrakeTest::Stage>(Values.brakeTest);
 		Driver.iCoupler = CouplingSet::FromBits(Values.coupler);
+		Driver.signalSpeedEnd = static_cast<signal_scope::SpeedEnd>(Values.signalSpeedEnd);
+		Driver.signalSwitches.Restore(Values.signalSwitches != 0);
 		// a start uphill was kept as starting or not: one going on goes on, one given in the entry starts holding
 		if (false == Values.uphillStart)
 			Driver.uphillStart.phase = uphill_start::Phase::none;
@@ -291,6 +297,8 @@ struct TController::snapshot_members {
 		Visit("dizelpercentagespeed", D.DizelPercentage_Speed);
 		Visit("helperstate", D.HelperState);
 		Visit("shortfallgrowth", D.brakingShortfall.growth);
+		Visit("signalspeedend", C.signalSpeedEnd, static_cast<int>(signal_scope::SpeedEnd::unknown), static_cast<int>(signal_scope::SpeedEnd::nextSignal));
+		Visit("signalswitches", C.signalSwitches, 0, 1);
 		Visit("dynamicbraketest", C.brakeTest, static_cast<int>(RunningBrakeTest::Stage::waiting), static_cast<int>(RunningBrakeTest::Stage::done));
 		Visit("staticbraketest", C.staticBrakeTest);
 		Visit("radiochannel", D.iRadioChannel);
@@ -322,6 +330,8 @@ struct TController::snapshot_members {
 		Visit("doorneedsopening", D.DoesAnyDoorNeedOpening);
 		// a start that slipped: sanding under power until the train is under way (#494)
 		Visit("sandedstart", D.sandedStart.active);
+		// drives a bank engine in the train of another driver (eu07/maszyna#49)
+		Visit("banks", D.banks);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void texts(Driver_ &D, Converted_ &, Visit_ const &Visit)
@@ -369,6 +379,9 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	Entry.set("orders", join(std::span{OrderList}.first(static_cast<std::size_t>(std::clamp(OrderTop, 0, maxorders)))));
 	// the timetable
 	Entry.set("train", TrainParams.TrainName);
+	// a timetable given as text (TController::PutTimetableText()) has no file to be read again from
+	if (false == TrainParams.sourceText.empty())
+		Entry.set("tttext", TrainParams.sourceText).set("ttshift", TrainParams.sourceShift);
 	Entry.set("station", TrainParams.StationIndex);
 	Entry.set("stationstart", TrainParams.StationStart);
 	Entry.set("nextstation", TrainParams.NextStationName);
@@ -501,18 +514,37 @@ bool TController::snapshot_load_table(simulation::snapshot::record const &Entry)
 	return true;
 }
 
+namespace {
+
+// the timetable: the scenery gave the train the one it started with, which another may have replaced since. one given as
+// text comes back from its text, which the entry holds
+void load_timetable(Mtable::TTrainParameters &params, snapshot::record const &entry, std::string_view const owner)
+{
+	if (auto const *text{entry.find("tttext")}; text != nullptr)
+	{
+		constexpr auto minutesOfDay{24 * 60};
+		auto shift{0};
+		entry.get("ttshift", shift, -minutesOfDay, minutesOfDay);
+		params = Mtable::TTrainParameters("");
+		if (params.LoadTTtext(*text, shift) != 0)
+			ErrorLog(std::format("snapshot: the timetable text of {} can't be read", owner));
+	}
+	else if (auto const train{entry.text("train", params.TrainName)}; train != params.TrainName)
+	{
+		params = Mtable::TTrainParameters(train);
+		if (train != "none" && false == params.LoadTTfile(Global.asCurrentSceneryPath, 0, entry.value("ttvmax", 0.0)))
+			ErrorLog(std::format("snapshot: timetable \"{}\" of {} can't be loaded", train, owner));
+	}
+}
+
+} // namespace
+
 void TController::snapshot_load(simulation::snapshot::record const &Entry, std::function<bool(TDynamicObject const *)> const &Left)
 {
 	using members = snapshot_members;
 	auto converted{members::take(*this)};
 	load_visit const load{Entry};
-	// the timetable: the scenery gave the train the one it started with, which another may have replaced since
-	if (auto const train{Entry.text("train", TrainParams.TrainName)}; train != TrainParams.TrainName)
-	{
-		TrainParams = Mtable::TTrainParameters(train);
-		if (train != "none" && false == TrainParams.LoadTTfile(Global.asCurrentSceneryPath, 0, Entry.value("ttvmax", 0.0)))
-			ErrorLog(std::format("snapshot: timetable \"{}\" of {} can't be loaded", train, OwnerName()));
-	}
+	load_timetable(TrainParams, Entry, OwnerName());
 	// the stations are entries of the table of the timetable, 1..StationCount, and the one after the last
 	auto const laststation{std::clamp(TrainParams.StationCount + 1, 0, Mtable::MaxTTableSize)};
 	Entry.get("station", TrainParams.StationIndex, 0, laststation);
@@ -550,7 +582,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	Entry.get("orderpos", OrderPos, 0, maxorders - 1);
 
 	Entry.get("action", eAction, TAction::actUnknown, TAction::actTrial);
-	Entry.get("stopreason", eStopReason, stopNone, stopError);
+	Entry.get("stopreason", eStopReason, TStopReason::stopNone, TStopReason::stopError);
 	members::numbers(*this, converted, load);
 	members::flags(*this, converted, load);
 	members::speeds(*this, converted, load);
@@ -560,9 +592,9 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	members::put(*this, converted);
 	Entry.get("exchangetime", ExchangeTime);
 	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea0"))}; numbers.size() == std::size(fBrake_a0))
-		std::ranges::copy(numbers, fBrake_a0);
+		std::ranges::copy(numbers, fBrake_a0.begin());
 	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea1"))}; numbers.size() == std::size(fBrake_a1))
-		std::ranges::copy(numbers, fBrake_a1);
+		std::ranges::copy(numbers, fBrake_a1.begin());
 	Entry.get("brakesystem", BrakeSystem, TBrakeSystem::Individual, TBrakeSystem::ElectroPneumatic);
 	Entry.get("doorclosure", DoorClosure, door_closure_t::none, door_closure_t::open);
 	Entry.get("lastannouncement", m_lastannouncement, announcement_t::idle, announcement_t::end);

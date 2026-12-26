@@ -10,17 +10,19 @@ namespace gl
         GLuint id = 0;
 
     public:
-        inline operator GLuint() const
+        // the name opengl gave the object
+        GLuint Handle() const
         {
             return id;
         }
 
-        inline operator GLuint*()
+        // where the name is, for the calls which make, delete or bind several objects at once
+        GLuint *HandleAddress()
         {
             return &id;
         }
 
-        inline operator const GLuint*() const
+        const GLuint *HandleAddress() const
         {
             return &id;
         }

@@ -11,9 +11,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "physics/derailment.h"
 #include "world/TrackUneven.h"
+#include "utilities/functionref.h"
 
 #include <array>
-#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -99,8 +99,8 @@ struct summary {
 	int count(kind const Kind) const { return counts[static_cast<std::size_t>(Kind)]; }
 };
 
-using sink = std::function<void(std::string const &)>;
+using sink = function_ref<void(std::string const &)>;
 // checks the tracks, logs a line for each one found suspicious and the summary
-summary scan(std::vector<track> const &Tracks, sink const &Log, std::vector<reference> const &References = default_references(), settings const &Settings = {});
+summary scan(std::vector<track> const &Tracks, sink Log, std::vector<reference> const &References = default_references(), settings const &Settings = {});
 
 } // namespace track_check

@@ -17,12 +17,12 @@ http://mozilla.org/MPL/2.0/.
 // block with the key. a load takes the shared file through the index, which is re-stamped after an editor save as the whole file was
 // (scene/cachestamp.h), while the shared file, stamped with its key, never is
 
+#include "utilities/functionref.h"
 #include "world/worldcache.h"
 
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <iosfwd>
 #include <string>
 #include <string_view>
@@ -52,13 +52,13 @@ struct Content {
 Content Resolve( std::string const &file, std::uint64_t engine, std::uint64_t source );
 
 // writes the whole cache with its source hash 0 into the stream; throws on a failure
-using Writer = std::function<void( std::ostream & )>;
+using Writer = function_ref<void( std::ostream & )>;
 // writes the cache of a scenario shared: the whole file (writer) into a temporary file of a name of its own in the folder of the shared
 // files, its key (the hash of its bytes) put in as its source hash; then the index of the key with the source hash in place of the file
 // of the scenario, and the temporary file renamed to the shared one (SharedName()). the same key stands for the same
 // bytes, so a shared file another game put in place first, or holds open, is kept. last, the shared files no index of the folder names
 // go (RemoveUnlisted()). returns: the empty string on success, the reason of the failure otherwise; shared: the shared file
-std::string Write( std::string const &file, std::uint64_t source, Writer const &writer, std::string &shared );
+std::string Write( std::string const &file, std::uint64_t source, Writer writer, std::string &shared );
 
 // removes the shared files of the folder of the shared files in the folder which no index in the folder or below it names, of any
 // build, and the temporary files, both once older than staleAge. a folder that can't be read through keeps them all

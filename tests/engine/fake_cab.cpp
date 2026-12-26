@@ -46,6 +46,12 @@ TTrain::state_t &test::trainState()
 	return state;
 }
 
+std::string &test::controlUnderCursor()
+{
+	static std::string label;
+	return label;
+}
+
 // the tracks ---------------------------------------------------------------------------------------------------------------
 
 TTrack::TTrack(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
@@ -88,6 +94,14 @@ void TTrain::DynamicSet(TDynamicObject *d)
 	occupied = controlled;
 }
 bool control_mapper::contains(std::string const &) const { return false; }
+std::string control_mapper::find(TSubModel const *) const { return test::controlUnderCursor(); }
+// no universal control and no wiper of the cab here is dragged with the mouse
+universal_drag::direction TTrain::universal_drag_direction(int const) const { return universal_drag::direction::none; }
+float TTrain::universal_position(int const) const { return 0.f; }
+universal_drag::direction TTrain::WiperHandleDragDirection(int const) const { return universal_drag::direction::none; }
+float TTrain::WiperHandlePosition(int const) const { return 0.f; }
+universal_drag::direction TTrain::WiperReducerDragDirection(int const) const { return universal_drag::direction::none; }
+float TTrain::WiperReducerSetting(int const) const { return 0.f; }
 // of all the cab does in a frame only its sounds are left
 bool TTrain::Update(double const Deltatime)
 {

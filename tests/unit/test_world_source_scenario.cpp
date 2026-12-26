@@ -19,6 +19,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // the records of the statements of a scenario (world/worldsourcescenario.h): config, atmo, time, sky, FirstInit, lua, camera, the
@@ -103,6 +104,15 @@ TEST_CASE("each statement of a scenario becomes a record, which gives back a sta
 	static_cast<void>(made(LightType(), "light -5 5 2 0.43 endlight"));
 	static_cast<void>(made(DescriptionType(), "description a b c enddescription"));
 	static_cast<void>(made(DescriptionType(), "description the first node of the line, a group of trainsets enddescription"));
+	// the ';' of the author's prose stay where they are written
+	auto const prose{made(DescriptionType(), "description Take the train; then stop enddescription")};
+	REQUIRE(prose.values.at(0).items.size() == 5);
+	CHECK(std::get<std::string>(prose.values[0].items[2]) == "train;");
+	CHECK(world_source_record::Statement(prose) == "description Take the train; then stop enddescription");
+	static_cast<void>(made(LightType(), "light 1;2;3 endlight"));
+	static_cast<void>(made(TestType(), "test a ; b endtest"));
+	// the game ends the section at a part of a word between ';': no record
+	CHECK_FALSE(refused(DescriptionType(), "description a;enddescription b enddescription").empty());
 	static_cast<void>(made(TestType(), "test endtest"));
 	static_cast<void>(made(IncludeType(), "include tpl/pole.inc pole_1 10 \"two words\" end"));
 	static_cast<void>(made(IncludeType(), "include map/a.scm end"));
@@ -327,7 +337,7 @@ TEST_CASE("a record of a statement over many lines keeps its lines where they ma
 	auto const again{world_source_record::Text(pieces)};
 	INFO(again);
 	CHECK(std::ranges::count(again, '\n') == std::ranges::count(text, '\n'));
-	auto const lineOf{[](std::string const &Text) { return std::ranges::count(Text.substr(0, Text.find("FirstInit")), '\n'); }};
+	auto const lineOf{[](std::string_view const Text) { return std::ranges::count(Text.substr(0, Text.find("FirstInit")), '\n'); }};
 	CHECK(lineOf(again) == lineOf(text));
 	CHECK(again.starts_with("// ahead\n// the fog\natmo 0 0 0\n"));
 	// a /* */ on a line of the words goes ahead of the statement on its line; one over two lines, whose line end isn't there to take,
@@ -456,6 +466,32 @@ TEST_CASE("the include directives of templates in the stored scenario become ins
 	world_source_prefab::Forget();
 }
 
+TEST_CASE("an editor save of a stored scenario of version 8 without a maker keeps its instance records, so their templates stay noted") {
+	test::scratch_folder const folder{"world_source_scenario_instances_saved"};
+	world_source_checks::Register();
+	auto const stored{folder.path("source/files/main.scn.eu07")};
+	std::string const text{"// the scenario\ninclude tpl/pole.inc P1 5 end\nFirstInit\n"};
+	world_source::write_counts counts;
+	world_source_prefab::Forget();
+	world_source_prefab::MakeDefinitions(&make_pole);
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", text, {}, counts, world_source::StoredRecords::made).empty());
+	world_source_prefab::MakeDefinitions(nullptr);
+	// the editor reads it, with the default settings (no maker), and saves it changed in the newest version
+	world_source_prefab::Forget();
+	std::string back;
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	REQUIRE(world_source_prefab::Noted("tpl/pole.inc").has_value());
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", back + "// changed\n", {}, counts, world_source::StoredRecords::newest).empty());
+	static_cast<void>(world_source_record::TakeCensus());
+	static_cast<void>(world_source_prefab::TakeCensus());
+	// the next load knows the template only from the instance record of the scenario
+	world_source_prefab::Forget();
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	CHECK(back == text + "// changed\n");
+	CHECK(world_source_prefab::Noted("tpl/pole.inc").has_value());
+	world_source_prefab::Forget();
+}
+
 TEST_CASE("the text a package stands for is kept as the records of its include directives where they give it back byte for byte") {
 	world_source_checks::Register();
 	std::vector<world_source_record::Record> records;
@@ -471,7 +507,7 @@ TEST_CASE("the text a package stands for is kept as the records of its include d
 	package.file = "map/a.scm";
 	package.stands_for = text;
 	package.binary = true;
-	package.runs.push_back({0, "node -1 0 t1 track normal endtrack\n", false, "map/a.scm"});
+	package.runs.emplace_back(0, "node -1 0 t1 track normal endtrack\n", false, "map/a.scm");
 	world_source_record::MakeRecords(true);
 	REQUIRE(world_source::write(folder.path("p.eu07"), package).empty());
 	world_source_record::MakeRecords(false);
@@ -545,4 +581,13 @@ TEST_CASE("the index of a scenario is a file of the binary form of fields, read 
 	world_source_binary::FieldWriter newer;
 	newer.U32(scenario_index::layoutVersion + 1);
 	CHECK_FALSE(scenario_index::Decode(world_source_binary::Pack(world_source_binary::index_type, {newer.Bytes()}), read).empty());
+}
+
+TEST_CASE("a vehicle of a trainset without its enddynamic, another statement after it on its line, stays text") {
+	// the game reads node -1 as the destination of the first and passes over the second up to its enddynamic: a record would keep the
+	// second only in a comment
+	auto const reason{refused(TrainsetType(), "trainset t tor 0 0\nnode -1 0 v1 dynamic a b c 0 headdriver 3 0 node -1 0 v2 dynamic a b c 0 nobody 3 0 enddynamic\nendtrainset")};
+	CHECK(reason.find("enddynamic is missing") != std::string::npos);
+	// a destination which is a word of its own still makes a record
+	static_cast<void>(made(TrainsetType(), "trainset t tor 0 0\nnode -1 0 v1 dynamic a b c 0 headdriver 3 0 to Krakow enddynamic\nendtrainset"));
 }

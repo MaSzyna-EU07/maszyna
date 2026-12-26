@@ -70,13 +70,14 @@ class cParser //: public std::stringstream
 {
   public:
     // parameters:
-    enum buffertype
+    enum class buffertype
     {
         buffer_FILE,
         buffer_TEXT
     };
+    using enum buffertype;
     // constructors:
-    explicit cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
+    explicit cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string const &Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
     explicit cParser( parser_tape::reader &Tape );
@@ -101,11 +102,16 @@ class cParser //: public std::stringstream
     // gives the bytes of a file the parsers can't read from the disk (the stored files of the world source, world/worldsource.h),
     // false if it has none; the name as the parser names the file, its folder and its name
     using stored_file_reader = bool ( * )( std::string const &Name, std::string &Bytes );
-    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open
-    static void ReadStoredFiles( stored_file_reader Reader );
+    // whether that reader has the file, as it would answer, without the bytes it would make of it
+    using stored_file_check = bool ( * )( std::string const &Name );
+    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open. the check
+    // answers StoredThere(); without one the reader does
+    static void ReadStoredFiles( stored_file_reader Reader, stored_file_check Check = nullptr );
     // the bytes of a file that isn't on the disk from that reader, for what reads a file of the scenery past the parsers; false if
     // there's no reader or it has none. the name as the parser names the file
     static bool ReadStored( std::string const &Name, std::string &Bytes );
+    // whether ReadStored() gives the bytes of the file, for what only asks whether the parser can read it
+    static bool StoredThere( std::string const &Name );
     // destructor:
     virtual ~cParser();
     // methods:
@@ -164,7 +170,7 @@ class cParser //: public std::stringstream
     int getProgress() const;
     int getFullProgress() const;
     //
-    static std::size_t countTokens( std::string const &Stream, std::string Path = "" );
+    static std::size_t countTokens( std::string const &Stream, std::string const &Path = "" );
     // add custom definition of text which should be ignored when retrieving tokens
     void addCommentStyle( std::string const &Commentstart, std::string const &Commentend );
     // returns name of currently open file, or empty string for text type stream
@@ -278,11 +284,13 @@ class cParser //: public std::stringstream
             items.clear();
             head = 0; }
     };
+	bool includeAllowed(std::string_view includefile) const;
+	bool includeTaken(std::string_view includefile);
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
-	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername);
+	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) const;
 	bool takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters);
 	void openIncludeFile(std::string const &includefile, std::vector<std::string> includeparameters);
-	void openIncludeLayer(std::string const &includefile, std::string const &layername);
+	void openIncludeLayer(std::string const &includefile, std::string const &layername) const;
 	scene::include_site include_site() const;
 	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
 	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);
@@ -366,6 +374,14 @@ class cParser //: public std::stringstream
 	int m_recordDepth { 0 };
 	// the tape this parser replays
 	parser_tape::reader *m_replay { nullptr };
+	// the files included for one the outermost parser reads, that parser's, and what of their limits was told of (includeTaken())
+	struct includes_count {
+		std::size_t opened { 0 };
+		bool deepTold { false };
+		bool manyTold { false };
+	};
+	std::shared_ptr<includes_count> mIncludes;
+	int mIncludeDepth { 0 }; // how many files the one read is included in
 };
 
 
@@ -380,9 +396,7 @@ cParser::parseNumber( std::string_view const Token, Type_ &Output ) {
 
     using type = std::remove_cv_t<Type_>;
     if constexpr(
-#ifdef __cpp_lib_to_chars
         std::is_floating_point_v<type> ||
-#endif
         ( std::is_integral_v<type>
        && false == std::is_same_v<type, bool>
        && false == std::is_same_v<type, char>

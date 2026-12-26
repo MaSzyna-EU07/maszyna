@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -283,7 +282,7 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 	if (true == State)
 	{
 		// when door are put in remote control mode they're automatically open
-		// TBD, TODO: make it dependent on config switch?
+		// TBD, GE#613: make it dependent on config switch?
 		OperateDoors(VehicleSide::left, true);
 		OperateDoors(VehicleSide::right, true);
 	}

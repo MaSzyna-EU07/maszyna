@@ -159,6 +159,24 @@ def wrap_in_namespace(text):
     return text
 
 
+def rename_in(name, check):
+    """Renames in the file of the name; True when that changes it (with check only found out, not written)"""
+    path = Path(name)
+    if not path.exists():
+        return False
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    renamed = rename_file(name, text)
+    if renamed == text:
+        return False
+    if not check:
+        path.write_bytes(renamed.encode("utf-8"))
+    return True
+
+
 def main():
     check = "--check" in sys.argv
     changed = []
@@ -167,19 +185,8 @@ def main():
         if not check:
             subprocess.run(["git", "mv", OLD_HEADER, NEW_HEADER], check=True)
     for name in tracked_files():
-        path = Path(name)
-        if not path.exists():
-            continue
-        raw = path.read_bytes()
-        try:
-            text = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        renamed = rename_file(name, text)
-        if renamed != text:
+        if rename_in(name, check):
             changed.append(name)
-            if not check:
-                path.write_bytes(renamed.encode("utf-8"))
     for name in changed:
         print(name)
     print(f"{len(changed)} file(s) {'to change' if check else 'changed'}")

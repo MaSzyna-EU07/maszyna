@@ -7,8 +7,10 @@
 #include "audio/sound.h"
 #include "input/command.h"
 #include "model/AnimModel.h"
+#include "rendering/common/fargrass.h"
 #include "rendering/common/fieldinsects.h"
 #include "rendering/geometrystreamer.h"
+#include "rendering/renderer.h"
 #include "scene/grassground.h"
 #include "simulation/simulation.h"
 #include "utilities/Timer.h"
@@ -28,21 +30,24 @@ bool simulation::is_ready{false}; // NOSONAR(cpp:S5421)
 int gfx::ModelKind(std::string_view const) { return -1; }
 double Timer::GetDeltaTime() { return 0.0; }
 void scene::ClassicGrassGround::Clear() { /* there's no grass */ } // NOSONAR(cpp:S5817) signature from scene/grassground.h
+void scene::ClassicGrassGround::Publish(glm::dvec3 const &, double, std::vector<gfx::grass_kind> &, std::vector<gfx::grass_chunk> &) { /* there's no grass */ } // NOSONAR(cpp:S5817) signature from scene/grassground.h
+gfx::far_grass_paint gfx::FarGrassPaint(int const, std::uint8_t const *, std::array<int, 4> const &, std::vector<grass_kind> const &) { return {}; }
 
-// the tracks, of which none is in the scene ---------------------------------------------------------------------------------
+// the tracks, which aren't drawn ------------------------------------------------------------------------------------------
 
 double TTrack::ActiveLength() const { return 0.0; }
 void TTrack::ConnectPrevPrev(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::ConnectPrevNext(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::ConnectNextPrev(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::ConnectNextNext(TTrack *, int) { /* no track is loaded into the scene */ } // NOSONAR(cpp:S5817) signature from world/Track.h
-TTrack *TTrack::Next(TTrack *) { return nullptr; } // NOSONAR(cpp:S5817) signature from world/Track.h
+TTrack *TTrack::Next(TTrack const *) { return nullptr; } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::RaAnimListAdd(TTrack *) const { /* nothing moves */ }
 TTrack *TTrack::RaAnimate() { return nullptr; } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::RadioStop() const { /* no vehicle hears it */ }
 void TTrack::RenderDynSounds() const { /* no sound is made */ }
 int TTrack::TestPoint(glm::dvec3 const *) { return -1; } // NOSONAR(cpp:S5817) signature from world/Track.h
-void TTrack::create_geometry(gfx::geometrybank_handle const &) { /* not drawn */ } // NOSONAR(cpp:S5817) signature from world/Track.h
+// not drawn, but a material comes with it, as those of the sleepers and of the blended ballast do
+void TTrack::create_geometry(gfx::geometrybank_handle const &) { GfxRenderer->Fetch_Material("track " + name()); } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::create_map_geometry(std::vector<gfx::basic_vertex> &, gfx::geometrybank_handle const) { /* not drawn */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::get_map_active_paths(map_colored_paths &) const { /* not drawn */ }
 glm::vec3 TTrack::get_nearest_point(glm::dvec3 const &) const { return glm::vec3{0.f}; }

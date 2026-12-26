@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -210,7 +209,6 @@ bool physics::Vehicle::DecMainCtrl(int CtrlSpeed)
 		return false;
 	}
 	bool OK = false;
-	// TBD, TODO: replace with mainctrlpowerpos() check?
 	if (mainCtrlPos > 0)
 	{
 		if (trainType != train_type::et22 || scndCtrlPos == 0) // Ra: ET22 blokuje nastawnik przy boczniku
@@ -366,7 +364,8 @@ bool physics::Vehicle::IncScndCtrl(int CtrlSpeed)
 		// TBD, TODO: diesel electric engine utilize scndctrlactualpos like the other types?
 		if (scndCtrlPos < scndCtrlPosNo && !CoupledCtrl && !IsScndCtrlLockedByMainCtrl() &&
 		    !(EngineType == TEngineType::DieselElectric &&
-		      (IsMainCtrlNoPowerPos() || fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag) != fieldshunting::control::manual || ShuntMode || false == lineBreaker.IsClosed())))
+		      (IsMainCtrlNoPowerPos() || fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag) != fieldshunting::control::manual || ShuntMode || false == lineBreaker.IsClosed() ||
+		       false == fieldShuntButtonCloses())))
 		{
 			scndCtrlPos = shuntRaised(scndCtrlPos, scndCtrlPosNo, CtrlSpeed);
 			OK = true;
@@ -455,6 +454,41 @@ bool physics::Vehicle::DecScndCtrl(int CtrlSpeed)
 	}
 
 	return OK;
+}
+
+// the driver's button of the shunting closes the contactors of its stage: always, without the button of ShuntButtonFirst;
+// with it, on its positions of the master controller, the current relay released, running on all the motors
+bool physics::Vehicle::fieldShuntButtonCloses() const
+{
+	if (false == fieldShuntButton.Enabled())
+	{
+		return true;
+	}
+	return scndCtrlPos == 0 && false == motorDisconnector.IsOn() && fieldShuntButton.Closes(mainCtrlPos, shuntRelay.IsBlocked());
+}
+
+physics::FieldShuntButton::Step physics::Vehicle::FieldShuntButtonStep(FieldShuntButton::Attempt const &Attempt) const
+{
+	using enum FieldShuntButton::Step;
+	if (false == fieldShuntButton.Enabled() || scndCtrlPos > 0 || scndCtrlPosNo <= 0 || ShuntMode || motorDisconnector.IsOn() || false == lineContactors.IsClosed() ||
+	    shuntRelay.IsBlocked() || MPTRelay[0].Iup <= 0.0)
+	{
+		return none;
+	}
+	// the speed he shunts from: higher once the relay has taken the field back
+	auto const shuntingSpeed{(Attempt.refused ? FieldShuntButton::speedAgain : 1.0) * MPTRelay[0].Iup};
+	if (mainCtrlPos > fieldShuntButton.config.lastPosition)
+	{
+		// back to the button only from the last position, once he can't notch further
+		return mainCtrlPos == MainCtrlPosNo && std::abs(Vel) >= shuntingSpeed ? notchBack : none;
+	}
+	if (mainCtrlPos < fieldShuntButton.config.firstPosition || std::abs(Vel) < (Attempt.begun ? FieldShuntButton::speedKept : 1.0) * shuntingSpeed)
+	{
+		return none;
+	}
+	// with the engine still at the revolutions of a higher position the generator gives more than the position's voltage,
+	// and the motors shunted then would take the current the relay picks up at
+	return 60.0 * enrot <= DElist[mainCtrlPos].RPM + DieselGenerator::raiseSpeedBand ? press : wait;
 }
 
 bool physics::Vehicle::IsScndCtrlLockedByMainCtrl() const

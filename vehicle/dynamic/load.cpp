@@ -57,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/continuousload.h"
+#include "vehicle/loadoffset.h"
 #include <memory>
 #include <mutex>
 
@@ -178,7 +179,7 @@ closeDoorsAfterExchange( physics::Vehicle &vehicle ) {
 // update state of load exchange operation
 void TDynamicObject::update_exchange( double const Deltatime ) {
 
-    // TODO: move offset calculation after initial check, when the loading system is all unified
+    // GE#684: move offset calculation after initial check, when the loading system is all unified
     update_load_offset();
 
     if( m_exchange.unload_count < 0.01 && m_exchange.load_count < 0.01 ) { return; }
@@ -225,7 +226,7 @@ void TDynamicObject::LoadUpdate() {
         // bieżąca ścieżka do tekstur to dynamic/...
         Global.asCurrentTexturePath = asBaseDir;
         mdLoad = LoadMMediaFile_mdload( physics->LoadType.name );
-        // TODO: discern from vehicle component which merely uses vehicle directory and has no animations, so it can be initialized outright
+        // GE#684: discern from vehicle component which merely uses vehicle directory and has no animations, so it can be initialized outright
         // and actual vehicles which get their initialization after their animations are set up
         if( mdLoad != nullptr ) {
             mdLoad->Init();
@@ -248,7 +249,7 @@ TDynamicObject::update_load_sections() {
 
         if( section.load != nullptr ) {
             // create entry for each load model chunk assigned to the section
-            // TBD, TODO: store also pointer to chunk submodel and control its visibility more directly, instead of per-section visibility flag?
+            // TBD, GE#684: store also pointer to chunk submodel and control its visibility more directly, instead of per-section visibility flag?
             auto loadchunkcount { section.load->count_children() };
             while( loadchunkcount-- ) {
                 SectionLoadOrder.push_back( &section );
@@ -425,8 +426,8 @@ TDynamicObject::continuousLoadRow() {
     for( auto const *vehicle : row ) {
         names.push_back( vehicle->name() );
     }
-    auto const sameBothWays { std::ranges::equal( names, std::views::reverse( names ) ) };
-    if( sameBothWays ?
+    if( auto const sameBothWays { std::ranges::equal( names, std::views::reverse( names ) ) };
+        sameBothWays ?
             std::less<TDynamicObject const *>{}( row.back(), row.front() ) :
             continuous_load::TakenFromRear( names ) ) {
         std::ranges::reverse( row );
@@ -511,14 +512,7 @@ TDynamicObject::update_load_visibility() {
 void
 TDynamicObject::update_load_offset() {
 
-    if( physics->LoadType.offset_min == 0.f ) { return; }
-
-    auto const loadpercentage { (
-        physics->MaxLoad() == 0.f ?
-            0.0 :
-            100.0 * physics->LoadAmount() / physics->MaxLoad() ) };
-
-    LoadOffset = static_cast<float>( std::lerp( physics->LoadType.offset_min, 0.f, safe_clamp( 0.0, 1.0, loadpercentage * 0.01 ) ) );
+    LoadOffset = load_offset( *physics );
 }
 
 void

@@ -422,6 +422,18 @@ commanddescription_sequence const Commands_descriptions = {
     {"wiper2handleset", command_target::vehicle, command_mode::oneoff},
     {"wiper3handleset", command_target::vehicle, command_mode::oneoff},
     {"wiper4handleset", command_target::vehicle, command_mode::oneoff},
+    {"wiper1reducerincrease", command_target::vehicle, command_mode::continuous},
+    {"wiper2reducerincrease", command_target::vehicle, command_mode::continuous},
+    {"wiper3reducerincrease", command_target::vehicle, command_mode::continuous},
+    {"wiper4reducerincrease", command_target::vehicle, command_mode::continuous},
+    {"wiper1reducerdecrease", command_target::vehicle, command_mode::continuous},
+    {"wiper2reducerdecrease", command_target::vehicle, command_mode::continuous},
+    {"wiper3reducerdecrease", command_target::vehicle, command_mode::continuous},
+    {"wiper4reducerdecrease", command_target::vehicle, command_mode::continuous},
+    {"wiper1reducerset", command_target::vehicle, command_mode::oneoff},
+    {"wiper2reducerset", command_target::vehicle, command_mode::oneoff},
+    {"wiper3reducerset", command_target::vehicle, command_mode::oneoff},
+    {"wiper4reducerset", command_target::vehicle, command_mode::oneoff},
     {"lightsset", command_target::vehicle, command_mode::oneoff},
     {"fmradiotoggle", command_target::vehicle, command_mode::oneoff},
     {"fmradiovolumeincrease", command_target::vehicle, command_mode::oneoff},
@@ -484,6 +496,29 @@ commanddescription_sequence const Commands_descriptions = {
     {"watershutterstoggle", command_target::vehicle, command_mode::oneoff},
     {"oilshutterstoggle", command_target::vehicle, command_mode::oneoff},
     {"radiatorfantoggle", command_target::vehicle, command_mode::oneoff},
+    {"tempomatdisable", command_target::vehicle, command_mode::oneoff},
+    // the event keys are the player's own as well, only the queueevent they give goes to the other machines (input/eventkeys.h)
+    {"eventkey0", command_target::entity, command_mode::oneoff},
+    {"eventkey1", command_target::entity, command_mode::oneoff},
+    {"eventkey2", command_target::entity, command_mode::oneoff},
+    {"eventkey3", command_target::entity, command_mode::oneoff},
+    {"eventkey4", command_target::entity, command_mode::oneoff},
+    {"eventkey5", command_target::entity, command_mode::oneoff},
+    {"eventkey6", command_target::entity, command_mode::oneoff},
+    {"eventkey7", command_target::entity, command_mode::oneoff},
+    {"eventkey8", command_target::entity, command_mode::oneoff},
+    {"eventkey9", command_target::entity, command_mode::oneoff},
 };
+
+// after the names in this file: made from them at the start
+std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap = [] {
+	std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> result;
+	result.reserve(Commands_descriptions.size() + 1);
+	for (std::size_t index = 0; index < Commands_descriptions.size(); ++index)
+		result.try_emplace(Commands_descriptions[index].name, static_cast<user_command>(index));
+	// the name the screens have had for trainsetmove
+	result.try_emplace("dynamicmove", user_command::dynamicmove);
+	return result;
+}();
 
 } // namespace simulation

@@ -488,6 +488,15 @@ double step_time( std::vector<std::uint8_t> const &Coarse, std::size_t const Ind
     return ( ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ) ) ? Totaltime : Deltatime;
 }
 
+// what keeps the steps of vehicle_table::update() in one thread, for the debug panel; empty when nothing does
+std::string single_thread_reason( bool const Network, std::size_t const Threads ) {
+
+    if( false == Global.performance_multithreading ) { return "performance.multithreading off"; }
+    if( Network ) { return "network session"; }
+    if( Threads <= 1 ) { return "too little work"; }
+    return {};
+}
+
 // the loops over all the vehicles of the table on the threads of worker_pool go by parts of VEHICLES_PER_PART vehicles, with a thread
 // for each VEHICLES_PER_THREAD vehicles, up to all the cores: with fewer, waking the threads takes longer than the work
 std::size_t constexpr VEHICLES_PER_PART { 16 };
@@ -1074,17 +1083,11 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         network ?
             1 :
             worker_pool::worth( work, STEPS_PER_THREAD ) ) };
-    // what keeps them in one thread, for the debug panel
     counts.capacity = static_cast<unsigned int>( worker_pool::capacity() );
-    counts.singlethread = (
-        false == Global.performance_multithreading ? std::string{ "performance.multithreading off" } :
-        network ? std::string{ "network session" } :
-        threads <= 1 ? std::string{ "too little work" } :
-        std::string{} );
+    counts.singlethread = single_thread_reason( network, threads );
     counts.threads = 1;
     // with the engines of their own the groups are made with one thread too: the draws are the same whether it is one or more
-    auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };
-    if( parallel ) {
+    if( auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) }; parallel ) {
         counts.threads = static_cast<unsigned int>( std::min( threads, worker_pool::capacity() ) );
     }
     else {
@@ -1360,8 +1363,8 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             }
             // the bounding circles first
             auto const apart { world_geometry::plan_vector( other->GetPosition() - vehicle->GetPosition() ) };
-            auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
-            if( glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
+            if( auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
+                glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
                 continue;
             }
             auto const otherprint { footprint_of( *other ) };
@@ -1620,7 +1623,7 @@ vehicle_table::log_foul_vehicles() const {
 }
 
 void
-vehicle_table::tracks_changed() {
+vehicle_table::tracks_changed() const {
 
     if( m_flankzones != nullptr ) {
         m_flankzones->invalidate();
@@ -1629,6 +1632,38 @@ vehicle_table::tracks_changed() {
         roadZones->Invalidate();
     }
 }
+
+namespace {
+
+// each pair once, in the order of the table; placeOf: the place of a vehicle in the table
+template <typename PlaceOf>
+void order_pairs( std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs, PlaceOf const placeOf ) {
+
+    for( auto &[ first, second ] : pairs ) {
+        if( placeOf( second ) < placeOf( first ) ) {
+            std::swap( first, second );
+        }
+    }
+    std::ranges::sort( pairs, {}, [ &placeOf ]( auto const &pair ) { return std::pair { placeOf( pair.first ), placeOf( pair.second ) }; } );
+    auto const repeated { std::ranges::unique( pairs ) };
+    pairs.erase( repeated.begin(), repeated.end() );
+}
+
+// whether the contact ended, and tells of it in the log
+bool contact_over( flank_zones::contact const &contact, bool const acting ) {
+
+    if( contact.seen ) { return false; }
+    if( false == acting ) {
+        WriteLog( std::format( "flank collision monitor: {} apart again, overlapped by up to {:.2f} m", contact.names, contact.depth ) );
+        return true;
+    }
+    WriteLog( std::format(
+        "flank collision: {} apart again, overlapped by up to {:.2f} m, {:.0f} kN at most, Y/Q up to {:.2f} / {:.2f}",
+        contact.names, contact.depth, contact.force / 1000.0, std::min( contact.ratio1, 99.0 ), std::min( contact.ratio2, 99.0 ) ) );
+    return true;
+}
+
+} // namespace
 
 void
 vehicle_table::update_flank_contacts( double const Deltatime ) {
@@ -1661,14 +1696,7 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         return;
     }
     // each pair once, in the order of the table: the same in every run
-    for( auto &[ first, second ] : m_flankpairs ) {
-        if( second->m_tableindex < first->m_tableindex ) {
-            std::swap( first, second );
-        }
-    }
-    std::ranges::sort( m_flankpairs, {}, []( auto const &Pair ) { return std::pair { Pair.first->m_tableindex, Pair.second->m_tableindex }; } );
-    auto const repeated { std::ranges::unique( m_flankpairs ) };
-    m_flankpairs.erase( repeated.begin(), repeated.end() );
+    order_pairs( m_flankpairs, []( TDynamicObject const *Vehicle ) { return Vehicle->m_tableindex; } );
     for( auto &[ vehicles, contact ] : contacts ) {
         contact.seen = false;
     }
@@ -1676,17 +1704,7 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         flank_contact( *first, *second, Deltatime, acting );
     }
     // the contacts which ended: told in the log
-    std::erase_if( contacts, [ acting ]( auto const &Entry ) {
-        auto const &contact { Entry.second };
-        if( contact.seen ) { return false; }
-        if( false == acting ) {
-            WriteLog( std::format( "flank collision monitor: {} apart again, overlapped by up to {:.2f} m", contact.names, contact.depth ) );
-            return true;
-        }
-        WriteLog( std::format(
-            "flank collision: {} apart again, overlapped by up to {:.2f} m, {:.0f} kN at most, Y/Q up to {:.2f} / {:.2f}",
-            contact.names, contact.depth, contact.force / 1000.0, std::min( contact.ratio1, 99.0 ), std::min( contact.ratio2, 99.0 ) ) );
-        return true; } );
+    std::erase_if( contacts, [ acting ]( auto const &Entry ) { return contact_over( Entry.second, acting ); } );
 }
 
 flank_zones &
@@ -1712,6 +1730,17 @@ void pair_on( TDynamicObject *Vehicle, std::vector<TTrack const *> const &Tracks
     }
 }
 
+// the vehicle with those on the switch on another way of it; onOtherWay: tells it of a vehicle
+template <typename OnOtherWay>
+void pair_on_other_way( TDynamicObject *vehicle, TTrack const &track, OnOtherWay const onOtherWay, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs ) {
+
+    for( auto *other : track.Dynamics ) {
+        if( other != vehicle && onOtherWay( *other ) ) {
+            pairs.emplace_back( vehicle, other );
+        }
+    }
+}
+
 } // namespace
 
 void
@@ -1725,11 +1754,8 @@ vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pai
             auto const way { zone.path >= 0 ? zone.path : axle->GetPath() };
             if( way < 0 ) { continue; }
             // the vehicles on the switch on the other way, and on the tracks of the other way
-            for( auto *other : zone.track->Dynamics ) {
-                if( other != Vehicle && other->path_on( zone.track ) != way ) {
-                    Pairs.emplace_back( Vehicle, other );
-                }
-            }
+            auto const onotherway = [ track = zone.track, way ]( TDynamicObject const &Other ) { return Other.path_on( track ) != way; };
+            pair_on_other_way( Vehicle, *zone.track, onotherway, Pairs );
             pair_on( Vehicle, m_flankzones->tracks_of( zone.track, 1 - way ), Pairs );
         }
     }
@@ -2200,24 +2226,23 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
 
     for( int attempts = 0; attempts < 30; ++attempts ) {
         // sanity check. shouldn't happen in theory, but did happen in practice
-        if( Pantograph.hvPowerWire == nullptr ) { break; }
+        if( Pantograph.hvPowerWire == nullptr ) { return; }
 
         // powtarzane aż do znalezienia odpowiedniego odcinka na liście dwukierunkowej
         if( Pantograph.hvPowerWire->iLast & 0x3 ) {
             // dla ostatniego i przedostatniego przęsła wymuszamy szukanie innego
             // nie to, że nie ma, ale trzeba sprawdzić inne
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
         if( Pantograph.hvPowerWire->hvParallel ) {
             // jeśli przęsło tworzy bieżnię wspólną, to trzeba sprawdzić pozostałe
             // nie to, że nie ma, ale trzeba sprawdzić inne
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
         // obliczamy wyraz wolny równania płaszczyzny (to miejsce nie jest odpowienie)
         // podstawiamy równanie parametryczne drutu do równania płaszczyzny pantografu
-        // TODO: investigate this routine with reardriver/negative speed, does it picks the right wire?
         auto const fRaParam =
             -( glm::dot( Pantograph.hvPowerWire->pPoint1, vFront ) - glm::dot( pant0, vFront ) )
              / glm::dot( Pantograph.hvPowerWire->vParametric, vFront );
@@ -2246,7 +2271,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
         if( fHorizontal <= 0.0 ) {
             // koniec pętli, aktualny drut pasuje
             Pantograph.PantTraction = fVertical;
-            break;
+            return;
         }
         else {
             // the wire is outside contact area and as of now we don't have good detection of parallel sections
@@ -2254,7 +2279,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
             // therefore we don't bother checking if the wire is still within range of guide horns
             // but simply force area search for potential better option
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
     }
 }
@@ -2263,7 +2288,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
 
 // legacy method, checks for presence and height of traction wire for specified vehicle
 void
-vehicle_table::update_traction( TDynamicObject *Vehicle ) {
+vehicle_table::update_traction( TDynamicObject *Vehicle ) const {
 	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
 	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
 	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
