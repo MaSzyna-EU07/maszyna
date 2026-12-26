@@ -194,6 +194,8 @@ struct InductionMotor
 		auto const curve{braking.forceBySpeed.IsDefined() ? braking.forceBySpeed.At(Speed) : std::numeric_limits<double>::infinity()};
 		return brakingLimited && braking.driverLimit > 0.0 && inverterRatio > 0.0 ? std::min(curve, braking.driverLimit / inverterRatio) : curve;
 	}
+	// the force of the electrodynamic brake which takes the place of all the air: the most it gives, or the driver's limit [kN]
+	double BlendingForce() const { return brakingLimited && braking.driverLimit > 0.0 ? std::min(braking.maxForce, braking.driverLimit) : braking.maxForce; }
 	// the driver switches the limit over, on a vehicle which has it
 	void ToggleBrakingLimit() { brakingLimited = braking.driverLimit > 0.0 && false == brakingLimited; }
 
