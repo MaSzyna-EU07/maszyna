@@ -445,6 +445,9 @@ public:
 		Item->m_tableplace = static_cast<std::uint32_t>(m_items.size());
 		return basic_table::insert(Item);
 	}
+	// they would leave the instance without its place
+	bool insert(TAnimModel *Item, std::string Name) = delete;
+	bool insert_unborn(TAnimModel *Item) = delete;
 	// the place of the instance in the table, or the size of the table for one which isn't there. the instances keep it themselves: a
 	// map of all of them would take over a hundred megabytes in the largest sceneries
 	std::size_t place_of(TAnimModel const *Item);
