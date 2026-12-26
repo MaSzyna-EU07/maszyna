@@ -34449,6 +34449,9 @@ msgstr "Toru tych pasów już tu nie ma"
 msgid "The track was changed since the strips were laid: check the section before laying them again"
 msgstr "Tor zmienił się od ułożenia pasów: sprawdź odcinek, zanim ułożysz je ponownie"
 
+msgid "The templates of the signals are being read: lay the strips again in a moment"
+msgstr "Wczytują się szablony sygnalizatorów: ułóż pasy za chwilę jeszcze raz"
+
 msgid "Recipe %s kept"
 msgstr "Przepis %s zapisany"
 

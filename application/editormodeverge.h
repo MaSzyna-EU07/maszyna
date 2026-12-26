@@ -55,7 +55,8 @@ class VergeTool final : public editor_tool
 		std::function<std::optional<Line>(glm::dvec3 const &By)> lineBy;
 		std::function<std::vector<track_bed::Axis>(Line const &)> beds; // the track beds near the line
 		std::function<Taken(Line const &)> taken;
-		std::function<Taken(Line const &, VergeRoom const &)> tooNear; // where no models may stand
+		std::function<Taken(Line const &, VergeRoom const &)> tooNear; // where no models may stand; waits for the templates of the signals
+		std::function<bool()> signalsRead; // whether they're read already, started in the background when they aren't
 		std::function<std::optional<double>(glm::dvec2 const &Plan)> height; // of the ground there, none where none is loaded
 		std::function<std::vector<std::string>()> materials; // the palette of the terrain
 		std::function<std::vector<std::string>()> grassKinds; // the palette, then the presets it doesn't have
@@ -90,6 +91,7 @@ class VergeTool final : public editor_tool
 	void start(Line Of); // the beds, the places taken and the preview of the line
 	void lay();
 	void remove(std::string const &Id);
+	bool waitsForSignals() const;
 	void apply(VergeRecipe const &Recipe);
 	void keepRecipe();
 	double stationOf(glm::dvec2 const &Place) const;
@@ -126,6 +128,7 @@ class VergeTool final : public editor_tool
 	bool m_preview{true};
 	bool m_previewDue{false};
 	bool m_roomDue{false};
+	bool m_modelsWait{false}; // the preview has yet to show the models: the templates of the signals are being read
 	glm::dvec2 m_previewOf{0.0}; // where the camera was
 	std::vector<track_bed::Axis> m_beds; // as the line was taken
 	Taken m_taken;

@@ -13,7 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <iterator>
+#include <map>
+#include <numeric>
 #include <ranges>
 #include <set>
 #include <span>
@@ -45,14 +48,6 @@ void dropEmpty(Sheet &sheet)
 		sheet.samples = 0;
 }
 
-// the entries of the sheet with anything at the sample
-template <typename Take_> void eachAt(Sheet const &sheet, std::size_t const sample, Take_ const &take)
-{
-	for (auto const &[index, values] : sheet.of)
-		if (values[sample] > 0)
-			take(index);
-}
-
 struct SheetBack
 {
 	Sheet sheet;
@@ -66,6 +61,7 @@ struct PutBackOrder
 	std::size_t most; // entries a chunk has room for
 	std::function<bool(glm::dvec2 const &)> const &taken;
 	bool keep;
+	bool whole; // the shares of a sample add up to the whole ground
 };
 
 // the samples to go back to what was there before the strip; the others changed since are kept
@@ -85,6 +81,68 @@ std::vector<std::size_t> samplesBack(Sheet const &now, Trace const &trace, PutBa
 	return back;
 }
 
+// the entries the sheet can have with the samples put back: those it still uses, and of the ones to come in the ones covering the most.
+// The first is the one which stands in for those with no room
+struct Room
+{
+	std::vector<std::uint16_t> entries;
+	bool Holds(std::uint16_t const index) const { return std::ranges::find(entries, index) != entries.end(); }
+};
+Room roomOf(Sheet const &left, Sheet const &before, std::vector<std::size_t> const &back, std::size_t const most)
+{
+	std::map<std::uint16_t, std::size_t> weights;
+	for (auto const &[index, values] : before.of)
+		if (auto const weight{std::accumulate(back.begin(), back.end(), std::size_t{0}, [&values](std::size_t const sum, std::size_t const sample) { return sum + values[sample]; })}; weight > 0)
+			weights[index] = weight;
+	std::set<std::uint16_t> used;
+	for (auto const &[index, values] : left.of)
+		if (std::ranges::any_of(values, [](std::uint8_t const value) { return value > 0; }))
+			used.insert(index);
+	std::vector<std::uint16_t> wanted;
+	std::ranges::copy(std::views::keys(weights), std::back_inserter(wanted));
+	std::ranges::stable_sort(wanted, std::greater{}, [&weights](std::uint16_t const index) { return weights.at(index); });
+	Room room;
+	auto free{most - std::min(most, used.size())};
+	for (auto const index : wanted)
+	{
+		if (false == used.contains(index) && free == 0)
+			continue;
+		free -= used.contains(index) ? 0 : 1;
+		room.entries.push_back(index);
+	}
+	if (room.entries.empty())
+		room.entries.assign(used.begin(), used.end());
+	return room;
+}
+
+// the sample as it was before, but for the entries with no room. whole: the shares add up to the whole ground (the textures), so the
+// share of those goes to the largest one there; returns whether there were any
+bool putSample(Sheet &sheet, Sheet const &before, std::size_t const sample, Room const &room, bool const whole)
+{
+	std::uint8_t lost{0};
+	std::uint8_t largest{0};
+	auto to{room.entries.empty() ? std::uint16_t{0} : room.entries.front()};
+	for (auto const &[index, values] : before.of)
+	{
+		if (sample >= values.size() || values[sample] == 0)
+			continue;
+		if (false == room.Holds(index))
+		{
+			lost = static_cast<std::uint8_t>(lost + values[sample]); // the shares of a sample never add up to more than 255
+			continue;
+		}
+		sheet.Put(index, sample, values[sample]);
+		if (values[sample] > largest)
+		{
+			largest = values[sample];
+			to = index;
+		}
+	}
+	if (lost > 0 && whole)
+		sheet.Put(to, sample, static_cast<std::uint8_t>(largest + lost));
+	return lost > 0;
+}
+
 SheetBack putBack(Sheet const &now, Trace const &trace, PutBackOrder const &order)
 {
 	SheetBack result{now, {order.corner, now.samples}};
@@ -94,22 +152,9 @@ SheetBack putBack(Sheet const &now, Trace const &trace, PutBackOrder const &orde
 	auto const back{samplesBack(now, trace, order, result.kept)};
 	for (auto const sample : back)
 		result.sheet.Clear(sample);
-	// what the ground had before may have to go in beside what was painted since: with no room for all of it the chunk stays as it is
-	std::set<std::uint16_t> used;
-	for (auto const &[index, values] : result.sheet.of)
-		if (std::ranges::any_of(values, [](std::uint8_t const value) { return value > 0; }))
-			used.insert(index);
+	auto const room{roomOf(result.sheet, trace.before, back, order.most)};
 	for (auto const sample : back)
-		eachAt(trace.before, sample, [&used](std::uint16_t const index) { used.insert(index); });
-	if (used.size() > order.most)
-	{
-		result.sheet = now;
-		result.full = true;
-		std::ranges::for_each(back, [&result](std::size_t const sample) { result.kept.Keep(sample); });
-		return result;
-	}
-	for (auto const sample : back)
-		result.sheet.Copy(trace.before, sample);
+		result.full = putSample(result.sheet, trace.before, sample, room, order.whole) || result.full;
 	return result;
 }
 
@@ -176,7 +221,7 @@ template <std::size_t Most_> std::vector<std::uint8_t> slotsOf(Sheet const &shee
 		if (std::ranges::find(order, index) == order.end())
 			order.push_back(index);
 	slots.fill(heightmap::no_layer);
-	std::ranges::copy(order, slots.begin()); // no more than there's room for: putBack() sees to it
+	std::ranges::copy(order, slots.begin()); // no more than there's room for: roomOf() sees to it
 	std::vector<std::uint8_t> planes;
 	for (auto const index : order)
 		planes.insert(planes.end(), sheet.of.at(index).begin(), sheet.of.at(index).end());
@@ -387,12 +432,16 @@ void Sheet::Copy(Sheet const &from, std::size_t const sample)
 	Clear(sample);
 	for (auto const &[index, values] : from.of)
 	{
-		if (sample >= values.size() || values[sample] == 0)
-			continue;
-		auto &own{of[index]};
-		own.resize(Count(), 0);
-		own[sample] = values[sample];
+		if (sample < values.size() && values[sample] > 0)
+			Put(index, sample, values[sample]);
 	}
+}
+
+void Sheet::Put(std::uint16_t const index, std::size_t const sample, std::uint8_t const share)
+{
+	auto &own{of[index]};
+	own.resize(Count(), 0);
+	own[sample] = share;
 }
 
 Sheet PaintOf(heightmap::chunk_data const &chunk)
@@ -455,8 +504,8 @@ TakenBack TakeBack(heightmap::chunk_data const &now, ChunkMemory const &memory, 
 	result.data = std::make_shared<heightmap::chunk_data>(now);
 	if (memory.Empty())
 		return result;
-	auto paint{putBack(PaintOf(now), memory.paint, {now.corner(), heightmap::max_chunk_layers, taken, keep})};
-	auto grass{putBack(GrassOf(now), memory.grass, {now.corner(), heightmap::max_chunk_grass, taken, keep})};
+	auto paint{putBack(PaintOf(now), memory.paint, {now.corner(), heightmap::max_chunk_layers, taken, keep, true})};
+	auto grass{putBack(GrassOf(now), memory.grass, {now.corner(), heightmap::max_chunk_grass, taken, keep, false})};
 	setPaint(*result.data, std::move(paint.sheet));
 	setGrass(*result.data, std::move(grass.sheet));
 	result.paint = std::move(paint.kept);
@@ -468,8 +517,8 @@ TakenBack TakeBack(heightmap::chunk_data const &now, ChunkMemory const &memory, 
 ChunkMemory Remembered(TakenBack const &start, heightmap::chunk_data const &laid, ChunkMemory const &old, std::function<bool(glm::dvec2 const &)> const &taken)
 {
 	auto const corner{laid.corner()};
-	return {remembered(PaintOf(*start.data), PaintOf(laid), old.paint, start.paint, {corner, heightmap::max_chunk_layers, taken, true}),
-	        remembered(GrassOf(*start.data), GrassOf(laid), old.grass, start.grass, {corner, heightmap::max_chunk_grass, taken, true})};
+	return {remembered(PaintOf(*start.data), PaintOf(laid), old.paint, start.paint, {corner, heightmap::max_chunk_layers, taken, true, true}),
+	        remembered(GrassOf(*start.data), GrassOf(laid), old.grass, start.grass, {corner, heightmap::max_chunk_grass, taken, true, false})};
 }
 
 Palette PaletteOf(heightmap::manifest const &manifest)

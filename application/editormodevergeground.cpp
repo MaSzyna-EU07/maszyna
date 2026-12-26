@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodevergeline.h"
 #include "application/editoruilayer.h"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorIncludeInfo.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorTrackPoints.hpp"
 #include "utilities/Logs.h"
@@ -139,7 +140,7 @@ class VergeLayer
 		auto memory{verge::Remembered(start, *laid, old, m_taken)};
 		if (false == (verge::PaintOf(*found) == verge::PaintOf(*laid)) || false == (verge::GrassOf(*found) == verge::GrassOf(*laid)))
 			++m_changed;
-		m_kept += start.full ? 0 : std::max(start.paint.Count(), start.grass.Count());
+		m_kept += std::max(start.paint.Count(), start.grass.Count());
 		return memory;
 	}
 
@@ -446,6 +447,7 @@ std::string editor_mode::verge_remove(std::string const &Id, bool const Keep)
 	terrain_history_step();
 	auto const nowhere = [](glm::dvec2 const &) { return false; };
 	std::size_t left{0};
+	std::size_t full{0};
 	if (strip->memory != nullptr)
 		for (auto const &[key, memory] : *strip->memory)
 		{
@@ -454,6 +456,7 @@ std::string editor_mode::verge_remove(std::string const &Id, bool const Keep)
 				continue;
 			auto back{verge::TakeBack(chunk->data(), memory, nowhere, Keep)};
 			left += std::max(back.paint.Count(), back.grass.Count());
+			full += back.full ? 1 : 0;
 			m_streamer.CoverChunk(key, std::move(back.data));
 		}
 	verge_ground_step(known);
@@ -465,6 +468,8 @@ std::string editor_mode::verge_remove(std::string const &Id, bool const Keep)
 	auto status{STR("The strips removed, the ground is as it was before them. Ctrl+Z brings them back")};
 	if (left + models > 0)
 		status += "\n" + format(STR_C("Changed by hand and left so: about %zu m\xC2\xB2 of the ground, %zu models moved or removed"), left, models);
+	if (full > 0)
+		status += "\n" + format(STR_C("On %zu chunks there was no room for a texture: a chunk holds 8 of them"), full);
 	return status;
 }
 
@@ -532,6 +537,10 @@ VergeTool::Host editor_mode::verge_host()
 		return names;
 	};
 	host.tooNear = [this](VergeTool::Line const &Line, VergeRoom const &Room) { return verge_too_near(Line, Room); };
+	host.signalsRead = [] {
+		EditorIncludes.start();
+		return EditorIncludes.scanned();
+	};
 	host.chooseModels = [this](char const *Label, VergeCover::Models &Models) {
 		auto set{verge_set(Models)};
 		if (false == ui()->nodebank().set_combo(Label, set, STR_C("no set chosen")))

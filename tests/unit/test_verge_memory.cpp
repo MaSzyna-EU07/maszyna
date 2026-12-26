@@ -8,6 +8,10 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <numeric>
 #include <random>
 #include <string>
 #include <utility>
@@ -79,6 +83,14 @@ Laid lay(heightmap::chunk_data const &on, verge::ChunkMemory const &old, std::ve
 			chunk.grass_density[sample] = 0;
 	auto memory{verge::Remembered(start, chunk, old, nowhere)};
 	return {std::move(chunk), std::move(memory)};
+}
+
+// so many textures, from 2 on
+std::vector<std::uint16_t> texturesByHand(std::size_t const many)
+{
+	std::vector<std::uint16_t> textures(many);
+	std::iota(textures.begin(), textures.end(), std::uint16_t{2});
+	return textures;
 }
 
 bool sameGround(heightmap::chunk_data const &one, heightmap::chunk_data const &other)
@@ -181,45 +193,53 @@ TEST_CASE("verge memory: grass grown by hand where the strip cut it stays")
 	CHECK(again.chunk.grass_density[6] == 0);
 }
 
-TEST_CASE("verge memory: with no room for what was there before, the chunk stays as it is")
+TEST_CASE("verge memory: with no room for a texture there was before, another one of the chunk stands in for it")
 {
-	auto const laid{lay(ground(), {}, [] {
-		                std::vector<std::size_t> all;
-		                for (std::size_t sample = 0; sample < count; ++sample)
-			                all.push_back(sample);
-		                return all;
-	                }())};
-	auto full{laid.chunk};
-	full.compact_layers();
-	// the eight textures of a chunk painted since, none of them the one which was there
-	for (std::uint16_t texture = 2; texture < 2 + heightmap::max_chunk_layers; ++texture)
-		if (full.layer_count() < heightmap::max_chunk_layers)
-			paint(full, {texture}, texture);
-	paint(full, {20}, 1);
-	auto const back{verge::TakeBack(full, laid.memory, nowhere, true)};
-	REQUIRE(verge::PaintOf(full).of.size() == heightmap::max_chunk_layers);
-	CHECK_FALSE(verge::PaintOf(full).of.contains(0));
-	SUBCASE("seven by hand and the old one fit once the strip is gone")
+	// the strip over two textures, the whole of 0 and a little of 9
+	auto before{ground()};
+	paint(before, {30, 31}, 9);
+	std::vector<std::size_t> all(count);
+	std::iota(all.begin(), all.end(), std::size_t{0});
+	auto laid{lay(before, {}, all)};
+	laid.chunk.compact_layers();
+	// by hand since: textures of its own, up to as many as leave room for one
+	auto const byHand{texturesByHand(heightmap::max_chunk_layers - 1)};
+	for (auto const texture : byHand)
+		paint(laid.chunk, {texture}, texture);
+	auto const back{verge::TakeBack(laid.chunk, laid.memory, nowhere, true)};
+	CHECK(back.full);
+	CHECK(back.paint.Count() == byHand.size());
+	auto const sheet{verge::PaintOf(*back.data)};
+	CHECK(sheet.of.size() == heightmap::max_chunk_layers);
+	CHECK_FALSE(sheet.of.contains(1)); // nothing of the strip is left
+	CHECK(textureAt(*back.data, 50) == 0);
+	CHECK(textureAt(*back.data, 30) == 0); // in place of 9
+	for (auto const texture : byHand)
+		CHECK(textureAt(*back.data, texture) == texture);
+	for (std::size_t sample = 0; sample < count; ++sample)
 	{
-		CHECK_FALSE(back.full);
-		CHECK(textureAt(*back.data, 30) == 0);
+		auto const whole{std::accumulate(sheet.of.begin(), sheet.of.end(), 0, [sample](int const sum, auto const &entry) { return sum + entry.second[sample]; })};
+		CHECK(whole == 255);
 	}
-	SUBCASE("eight by hand don't")
-	{
-		paint(full, {21}, 1);
-		for (std::size_t sample = 0; sample < count; ++sample)
-			if (textureAt(full, sample) == 1 && sample != 40)
-				paint(full, {sample}, 2);
-		// the last sample of the strip changed to an eighth texture
-		full.layers[static_cast<std::size_t>(full.slot_of(1))] = 30;
-		paint(full, {41}, 30);
-		auto stuck{laid.memory};
-		// one sample is still as the strip made it
-		stuck.paint.made.Copy(verge::PaintOf(full), 50);
-		auto const left{verge::TakeBack(full, stuck, nowhere, true)};
-		CHECK(left.full);
-		CHECK(verge::PaintOf(*left.data) == verge::PaintOf(full));
-	}
+}
+
+TEST_CASE("verge memory: with all the room taken by hand, the ground of the strip goes to one of those textures")
+{
+	std::vector<std::size_t> all(count);
+	std::iota(all.begin(), all.end(), std::size_t{0});
+	auto laid{lay(ground(), {}, all)};
+	laid.chunk.compact_layers();
+	auto const byHand{texturesByHand(heightmap::max_chunk_layers - 1)};
+	for (auto const texture : byHand)
+		paint(laid.chunk, {texture}, texture);
+	// the texture of the strip itself, painted by hand at one more place where the strip had made another
+	laid.memory.paint.made.Put(1, 40, 0);
+	laid.memory.paint.made.Put(3, 40, 255);
+	auto const back{verge::TakeBack(laid.chunk, laid.memory, nowhere, true)};
+	CHECK(back.full);
+	CHECK(verge::PaintOf(*back.data).of.size() == heightmap::max_chunk_layers);
+	CHECK(textureAt(*back.data, 50) != heightmap::no_layer);
+	CHECK(textureAt(*back.data, 40) == 1);
 }
 
 TEST_CASE("verge memory: written and read, with a palette in another order")

@@ -229,6 +229,13 @@ void VergeTool::lay()
 	WriteLog("Editor: green strips - " + m_status);
 }
 
+// reading the templates can take a minute from a cold disk, too long for the window to stand still
+bool VergeTool::waitsForSignals() const
+{
+	auto const planted{std::ranges::any_of(m_covers, [](VergeCover const &Cover) { return Cover.shape.density > 0.0 && Cover.models.source != 0; })};
+	return planted && m_room.signals && false == m_editor.signalsRead();
+}
+
 void VergeTool::remove(std::string const &Id)
 {
 	m_status = m_editor.remove(Id, m_keep);
@@ -283,7 +290,12 @@ void VergeTool::RenderPage()
 	item_tooltip("Laid again or removed, the strips leave the ground painted by hand since, and the models moved or removed. Off, those go too");
 	ImGui::BeginDisabled(false == m_line.has_value() || m_section.to <= m_section.from);
 	if (main_button(m_strip.empty() ? STR_C("Lay the strips") : STR_C("Lay the strips again"), ImVec2(-FLT_MIN, tall_button_height())))
-		lay();
+	{
+		if (waitsForSignals())
+			m_status = STR("The templates of the signals are being read: lay the strips again in a moment");
+		else
+			lay();
+	}
 	ImGui::EndDisabled();
 	item_tooltip("Ctrl+Z takes it back in one step");
 	if (false == m_status.empty())
@@ -498,6 +510,9 @@ void VergeTool::renderModels(VergeCover &Cover)
 
 void VergeTool::previewModels(verge::Strip const &Strip, glm::dvec2 const &Low)
 {
+	m_modelsWait = waitsForSignals();
+	if (m_modelsWait)
+		return;
 	if (m_roomDue)
 		m_tooNear = m_editor.tooNear(*m_line, m_room);
 	m_roomDue = false;
@@ -550,6 +565,8 @@ void VergeTool::render_windows()
 	if (false == m_open || false == m_preview || false == m_line.has_value())
 		return;
 	auto const camera{m_editor.cameraPosition()};
+	if (m_modelsWait && false == waitsForSignals())
+		m_previewDue = true;
 	if (m_previewDue || glm::distance(m_previewOf, glm::dvec2{camera.x, camera.z}) > previewMoved)
 		makePreview();
 	screen_projection const projection;

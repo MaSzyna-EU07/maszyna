@@ -41,6 +41,7 @@ struct Sheet
 	bool SameAt(Sheet const &other, std::size_t sample) const;
 	void Copy(Sheet const &from, std::size_t sample);
 	void Clear(std::size_t sample);
+	void Put(std::uint16_t index, std::size_t sample, std::uint8_t share);
 	bool operator==(Sheet const &) const = default;
 };
 Sheet PaintOf(heightmap::chunk_data const &chunk);
@@ -87,7 +88,9 @@ struct TakenBack
 	std::shared_ptr<heightmap::chunk_data> data;
 	Kept paint; // changed by hand since, left as found
 	Kept grass;
-	bool full{false}; // no room for the textures or the grass there was before, beside those put there since: nothing taken back
+	// there wasn't room for all the textures or the grass there was before beside those put there since: another texture of the
+	// chunk stands in for the ones left out, and that grass is gone
+	bool full{false};
 };
 // taken: where a field, a road or water lies now. There the ground isn't put back once it was changed, and isn't told as kept.
 // keep: whether the samples changed by hand are left; without it all of them go back to what was there before the strip
