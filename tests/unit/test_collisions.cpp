@@ -848,6 +848,33 @@ TEST_CASE("collisions: SetDamage taking the derailment off clears the collision'
 	CHECK_FALSE(wagon->DamageFlag.HasAll(VehicleDamage::derailed));
 }
 
+TEST_CASE("collisions: SetDamage taking the derailment off puts the torn brake hoses together") {
+	consist train;
+	train.add(definition::fiz("3wl_v2/3wl"));
+	auto &wagon{train.add(definition::fiz("3wl_v2/3wl"))};
+	wagon->derail_in_collision(COLLISION_PUSHED_OFF, "test");
+	REQUIRE(wagon->brakes.alarmChain);
+
+	SUBCASE("the brake pipe holds the air again") {
+		wagon->RunCommand(VehicleCommand::setDamage, DamageSet{VehicleDamage::derailed}.Bits(), -1);
+		CHECK_FALSE(wagon->brakes.alarmChain);
+	}
+	SUBCASE("not with a broken coupler, whose hose is torn still") {
+		wagon->Couplers[VehicleEnd::front].broken = true;
+		wagon->RunCommand(VehicleCommand::setDamage, DamageSet{VehicleDamage::derailed}.Bits(), -1);
+		CHECK(wagon->brakes.alarmChain);
+	}
+}
+
+TEST_CASE("collisions: the emergency brake pulled before a derailment which tears no hoses stays pulled") {
+	vehicle wagon{definition::fiz("3wl_v2/3wl")};
+	wagon->AlarmChainSwitch(true);
+	wagon->DamageFlag.Set(VehicleDamage::derailed);
+	wagon->RunCommand(VehicleCommand::setDamage, DamageSet{VehicleDamage::derailed}.Bits(), -1);
+	CHECK_FALSE(wagon->DamageFlag.HasAll(VehicleDamage::derailed));
+	CHECK(wagon->brakes.alarmChain);
+}
+
 // ---- the model of eu07.ini
 
 TEST_CASE("collisions: the legacy rule with physics.collisions old, the crush with new") {

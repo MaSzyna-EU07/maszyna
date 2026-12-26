@@ -1072,6 +1072,12 @@ void physics::Vehicle::derail(derailment::verdict const &Verdict, derailment::ve
 void physics::Vehicle::rerail()
 {
 	DamageFlag.Clear(VehicleDamage::derailed);
+	// the brake hoses its derailment tore (tear_brake_hoses()) are whole again; the ones of a broken coupler wait for the
+	// repair of the coupler
+	if (derailOutcome != derailment::outcome::none && std::ranges::none_of(Couplers, [](auto const &Coupler) { return Coupler.broken; }))
+	{
+		brakes.alarmChain = false;
+	}
 	derailOutcome = derailment::outcome::none;
 	derailedBy = derailment::reason::none;
 	derailVelocity = 0.0;
