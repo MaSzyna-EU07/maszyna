@@ -741,7 +741,7 @@ void register_mast_pole( block_reader const &Reader, gantry_mast const &Mast, st
     if( false == Poles.try_emplace( Mast.name, pole ).second ) { Reader.report( Reader.entry, "has the name of a pole, it can't carry cantilevers" ); }
 }
 
-// konstrukcje bramek: mast <nazwa> model … endmast
+// structures of portals: mast <name> model … endmast
 bool parse_mast( block_reader &Reader, std::map<std::string, gantry_mast, std::less<>> &Masts, std::map<std::string, gantry_beam, std::less<>> &Beams, std::map<std::string, cantilever_pole, std::less<>> &Poles ) {
     gantry_mast mast;
     if( false == Reader.name( "mast", mast.name ) ) { return false; }
@@ -763,7 +763,7 @@ constexpr auto kBeamKeys { std::to_array<item_key<gantry_beam>>( {
     { "turn", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.number( Beam.turn, Good ); } },
 } ) };
 
-// konstrukcje bramek: beam <nazwa> model … endbeam
+// structures of portals: beam <name> model … endbeam
 bool parse_beam( block_reader &Reader, std::map<std::string, gantry_beam, std::less<>> &Beams ) {
     gantry_beam beam;
     if( false == Reader.name( "beam", beam.name ) ) { return false; }
@@ -839,7 +839,7 @@ bool parse_models( block_reader &Reader, std::string &Models ) {
 }
 
 void rules_pulloff_drop( block_reader &Reader, cantilever_rules &Rules, bool &Good ) {
-    // pulloff_drop <liczba par> a b a b ...
+    // pulloff_drop <number of pairs> a b a b ...
     double pairs { 0.0 };
     Reader.number( pairs, Good );
     Rules.pulloff_drop.clear();
@@ -1305,7 +1305,7 @@ struct platform_frame {
         auto const score { std::abs( Drop ) + 0.2 * tilt };
         if( p.ok && hanging.z < 0.0 && score < Best.score ) { Best = { score, p, Drop, Station, Hole }; }
     }
-    // szukane miejsca zerowe f(drop) w -1,0 .. 2,5 m
+    // looks for the zeros of f(drop) within -1.0 .. 2.5 m
     void search( double const Station, double const Stay, int const Hole, platform_choice &Best ) const {
         double previous { -1.0 };
         double fprevious { excess( previous, Station, Stay ) };
