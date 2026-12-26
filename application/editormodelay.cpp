@@ -3221,6 +3221,9 @@ void editor_mode::lay_finish_on_ground(editor_track::snap_target const &End)
 {
 	auto &tool{m_lay};
 	lay_settle_heights();
+	// the model is placed by the growing of the terrain, every half a second: the points clicked and Enter pressed sooner wait as well
+	if (m_nmt_state.grow)
+		nmt_locate();
 	// a point clicked before the terrain under it came, the terrain still on its way: laid once it's there, not at the height guessed
 	if (lay_terrain_coming())
 	{
