@@ -7,6 +7,7 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <string_view>
 
 // the table of the commands of the cab (vehicle/cab/commandtable.cpp): a command which has its handler in the cab but no entry in
 // the table does nothing, with no word of it anywhere. occupiedcarcouplingdisconnectback was left out, so the rear coupler switch
@@ -25,10 +26,10 @@ std::string textOf(std::string const &File)
 }
 
 // the first group of the expression, of each place of the text it matches
-std::set<std::string> namesIn(std::string const &Text, std::string const &Expression)
+std::set<std::string, std::less<>> namesIn(std::string const &Text, std::string_view const Expression)
 {
-	std::regex const expression{Expression};
-	std::set<std::string> names;
+	std::regex const expression{Expression.begin(), Expression.end()};
+	std::set<std::string, std::less<>> names;
 	for (std::sregex_iterator match{Text.begin(), Text.end(), expression}, end; match != end; ++match)
 		names.insert((*match)[1].str());
 	return names;

@@ -35,17 +35,17 @@ TEST_CASE("pantograph selector: the switch of the selected pantographs leaves th
 TEST_CASE("pantograph selector: the switch of the selected pantographs sets the valves by the selector, which stays in its place") {
 	using enum VehicleEnd;
 	vehicle car{definition::fiz("vectron_v1/wariant_7w")};
-	auto &presets{car->pantographCircuit.presets};
-	presets.first = "0132";
+	auto &[setups, places]{car->pantographCircuit.presets};
+	setups = "0132";
 	for (auto place = 0; place < 4; ++place) {
 		CAPTURE(place);
-		presets.second[front] = place;
+		places[front] = place;
 		pantograph_selector::selected_switch_pressed(car.physics(), front, true, false);
 		CHECK(enabled(car, front) == (place == 1 || place == 2));
 		CHECK(enabled(car, rear) == (place == 2 || place == 3));
-		CHECK(presets.second[front] == place);
+		CHECK(places[front] == place);
 		// the setups are seen from the cab: from the rear one the other pantograph is the first
-		presets.second[rear] = place;
+		places[rear] = place;
 		pantograph_selector::selected_switch_pressed(car.physics(), rear, true, false);
 		CHECK(enabled(car, rear) == (place == 1 || place == 2));
 		CHECK(enabled(car, front) == (place == 2 || place == 3));
