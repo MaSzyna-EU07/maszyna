@@ -662,7 +662,7 @@ as its `.fiz` the `e6acta.fiz.inc` that `e6actad.fiz` includes (`fiz_from`), wit
 `Cntrl.` line and `GensetPower=520 GensetVoltage=3000 GensetIdleRPM=700 GensetMaxRPM=1800 GensetStartTime=8
 GensetSpinUpTime=3 GensetPmaxRatio=0.85` to the `Power:` line. `event0` of the start track gives the standing vehicle, once,
 `PutValues` `MainSwitch 0`, `TractionMode 1` (the selector on the genset) and `GensetSwitch 1`, a second apart, as the
-vehicle holds one command at a time. The AI knows nothing of the genset: it closes the line breaker once the genset runs
+vehicle holds one command at a time. The AI leaves a genset selected by the scenery alone: it closes the line breaker once the genset runs
 and drives the timetable on it, at most 520 kW x 0.85 = 442 kW at the wheels (`traction_power`).
 `e6actad_catenary_td_timetable` is the same variant without the events: it stays on the catenary and takes several
 times that, which shows the check tells the two apart.
@@ -675,6 +675,9 @@ check where the train ends.
 Its `.mmd` is the `e6acta.mmd.inc` that `e6actad.mmd` includes (`mmd_from`), with `(p1)` replaced by `e6actad` and the
 sounds of a genset (`genset:`, `gensetinc:`, `gensetignition:`, `gensetshutdown:`, samples of the BR285's MTU engines)
 put before `endsounds` (`mmd_replace`). The test mode plays no sound, so the case checks only that they load.
+`e6actad_genset_takeover` (fragment `td_genset_takeover.scn`) is the AI taking the genset by itself: the same E6ACTad, with
+three coaches, stands past the end of the overhead wire with nobody switching it. It waits for the voltage, goes over to
+the genset, drives 1600 m to a signal at stop under a wire and goes back to the catenary there.
 
 ### Heavy trains
 

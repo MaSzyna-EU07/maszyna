@@ -331,6 +331,15 @@ existing data.
   position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
   Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
   without the key are driven as before. Needs: nothing.
+- **The AI goes on with the genset of a dual-mode vehicle where the wire gives no voltage** (feat/gama-physics). Standing
+  for 10 s with the pantographs up and no voltage, or where they have to stay down, the AI driving a vehicle with
+  `GensetPower`, fuel in it and no fault opens the line breaker, turns the traction selector to the genset, starts it,
+  lowers the pantographs and drives on with the power it gives. At a stop under a wire it raises them, and with voltage
+  there goes back to the catenary and stops the genset; a wire without voltage is tried for 20 s, once at each stop. Both
+  times are assumptions. It takes the genset only standing: a train losing the wire on the move coasts to a stop first. A
+  genset selected by the scenery or a player is left as it is. The AI doesn't lower its speed to `GensetVmax`, the train
+  just gets no traction over it. The log says of each change. Before, such a train stood until the voltage was back.
+  Notices: trains of vehicles with `GensetPower` past the end of the wire. The others are driven as before. Needs: nothing.
 
 ## Cab controls
 

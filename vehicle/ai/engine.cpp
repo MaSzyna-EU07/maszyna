@@ -255,16 +255,21 @@ bool TController::PrepareEngine()
         + 0.1 }; // leeway margin
 
     if( pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
-     && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
+     && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0
+     && false == m_gensettakeover.KeepsPantographsDown() ) {
         prepare_pantographs( sufficientpantographpressure );
     }
 
+    // from the wire, or from the genset of a dual-mode vehicle with its traction selector there
     auto const ispoweravailable =
         mvControlling->EnginePowerSource.SourceType != TPowerSource::CurrentCollector
-     || std::max(mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.SupplyVoltage()) > mvControlling->EnginePowerSource.CollectorParameters.MinV;
-    // standing with the pantographs up and no voltage, nothing the driver does starts the vehicle. it says so, and keeps
-    // trying: towed back under the wire, or with the power switched on, the vehicle gets prepared after all
-    report_power_stall( ispoweravailable, sufficientpantographpressure );
+     || mvControlling->TractionSupplyVoltage() > mvControlling->TractionSupplyMinVoltage();
+    // standing with the pantographs up and no voltage, nothing the driver does starts the vehicle, unless it has a genset.
+    // it says so, and keeps trying: towed back under the wire, or with the power switched on, the vehicle gets prepared
+    // after all
+    auto const stall { power_stall( ispoweravailable, sufficientpantographpressure ) };
+    report_power_stall( stall );
+    control_genset( stall );
 
     bool isready = false;
 
@@ -288,14 +293,16 @@ bool TController::PrepareEngine()
     return iEngineActive;
 }
 
-// tells in the log, once, of standing with the pantographs up and no voltage at them, past the end of the overhead
-// wire or under a wire switched off (eu07/maszyna#421). Poweravailable is what PrepareEngine() found, Pantographpressure
-// the air the pantographs need to rise
-void
-TController::report_power_stall( bool const Poweravailable, double const Pantographpressure ) {
+// standing with the pantographs up and no voltage at them, past the end of the overhead wire or under a wire switched off
+// (eu07/maszyna#421). Poweravailable is what PrepareEngine() found, Pantographpressure the air the pantographs need to rise
+ai_power::stall
+TController::power_stall( bool const Poweravailable, double const Pantographpressure ) const {
 
     ai_power::state state;
-    state.collector = mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector;
+    // on its genset the vehicle doesn't wait for the wire
+    state.collector =
+        mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
+     && false == mvControlling->GensetSelected();
     state.power = Poweravailable;
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
     if( pantographUnit->pantographAir.Pressure() >= Pantographpressure ) {
@@ -314,8 +321,15 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
             }
         }
     }
+    return ai_power::check( state );
+}
+
+// tells of it in the log, once
+void
+TController::report_power_stall( ai_power::stall const Stall ) {
+
     // a user driving the vehicle sees the voltmeters for themselves
-    if( auto const stall { m_powerstall.update( aiControlled ? ai_power::check( state ) : ai_power::stall::waiting, ElapsedTime ) };
+    if( auto const stall { m_powerstall.update( aiControlled ? Stall : ai_power::stall::waiting, ElapsedTime ) };
         stall.has_value() ) {
         ErrorLog( ai_power::message( *stall, pVehicle->asName, pVehicle->GetPosition() ), logtype::traction );
     }
@@ -352,6 +366,10 @@ bool TController::ReleaseEngine() {
     cue_action( converteroff );
     // line breaker/engine
     cue_action( linebreakeropen );
+    // the genset it runs on by its own choice; the selector moves once the line breaker is open
+    if( aiControlled && m_gensettakeover.HasTaken() ) {
+        switch_traction_source( false );
+    }
     // pantographs
     cue_action( frontpantographvalveoff );
     cue_action( rearpantographvalveoff );
