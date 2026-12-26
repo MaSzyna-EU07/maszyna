@@ -139,7 +139,7 @@ The map: one for each stop point of a passenger train (W4), a `putvalues` event 
 | type    | field                                                                         |
 |---------|-------------------------------------------------------------------------------|
 | `u32`   | number of the stop point                                                      |
-| `text`  | name of the station as the scenery gives it; what follows a `#` tells the stop points of one station apart |
+| `text`  | name of the station, of an event with no Polish letters and with `_` for a space, as in the station records, of a memory cell as the scenery gives it; what follows a `#` tells the stop points of one station apart |
 | `dvec3` | position                                                                      |
 | `f32`   | where the train is to stop, the first value of the cell: below 0 its head that many metres before the W4, above 0 the middle of the train that many metres before it |
 | `f32`   | the second value of the cell: above 0 the length of the platform [m], below 0 the stop is for trains shorter than that (W32), 0 not given |
@@ -272,8 +272,10 @@ The flags:
 | 0x40 | the alarm chain was pulled                                      |
 
 What is switched on: the radio, the horn, the doors and the spring brake are those of the
-vehicle the user is in; the battery is on if it is in either; the rest, and the pressures, the voltage and the revolutions, of the vehicle
-whose motors the cab drives (the motor car of a unit).
+vehicle the user is in; the battery is on if it is in either; the rest of the vehicle whose motors the cab drives (the motor car of a unit).
+So are the positions of the controllers and of the reverser, the acceleration along the track, the current, the voltage and the revolutions, the main
+reservoir pressure and all of the diesel engine. The brake valve, the local and the hand brake, the pressures of the brake cylinder, of the
+brake pipe and of the main reservoir pipe, and the odometer, are of the vehicle the user is in.
 
 | bit    | meaning                              |
 |--------|--------------------------------------|
@@ -548,7 +550,8 @@ vehicles of a coupling see it; the one with the lower number tells it.
 
 What is coupled: 0x01 the coupler, 0x02 the brake pipe, 0x04 the control (multiple unit), 0x08 the high
 voltage, 0x10 the gangway, 0x20 the main reservoir pipe, 0x40 the train heating, 0x80 a coupling not to be
-undone in shunting (between the cars of a unit).
+undone in shunting (between the cars of a unit). The couplings of the low voltage (24 V, 110 V, 3x400 V) aren't in it: when only one of them
+changes, the record has the same value now and before.
 
 ### 0x38 derailment
 
@@ -572,13 +575,15 @@ track: no offset, no roll, nothing travelled.
 | `f32`   | roll [rad] of its body, to the left positive: about 1.57 on its side           |
 | `f32`   | distance [m] it went on the ground since it left the rails                     |
 | `u8`    | 1 lying on its side, 0 upright                                                 |
-| `u8`    | what derailed it, finer: the code of the cause of the memory cell `__simulation.derailment` (tests/scenarios/README.md): 1 the flange climbed, 2 overturned, 3 the end of the track, 4 pulled off, 5 a collision (the legacy model), 6 a buckle, 7 overriding, 8 pushed off, 9 too fast in a curve (the legacy draw), 10 the gauge, 11 a track of another kind, 12 a trailed switch, 13 something else, 14 it ran through a switch set the other way too fast, 15 a switch run through before split it (both `physics.derailment new`, 15 with `physics.derailment.runthrough yes`, world/switchfork.h), 16 a flank collision. In phases 0 and 1 too |
-| `str`   | name of the track it derailed on, empty for a track without a name                |
+| `u8`    | what derailed it, finer: the code of the cause of the memory cell `__simulation.derailment` (tests/scenarios/README.md): 1 the flange climbed, 2 overturned, 3 the end of the track, 4 pulled off, 5 a collision (the legacy model), 6 a buckle, 7 overriding, 8 pushed off, 9 too fast in a curve (the legacy draw), 10 the gauge, 11 a track of another kind, 12 a trailed switch, 13 something else, 14 it ran through a switch set the other way too fast, 15 a switch run through before split it (both `physics.derailment new`, 15 with `physics.derailment.runthrough yes`, world/switchfork.h), 16 a flank collision, 17 a road vehicle wrecked in a road collision. In phases 0 and 1 too |
+| `text`  | name of the track it derailed on, empty for a track without a name                |
 
 The last two came later: a reader of an older file finds the record shorter. The finer cause is 0 when the
 simulator didn't know it yet. The cause before them stays one of 1-5, the closest one: a buckle 1 or 2, the
-way the vehicle went; overriding and pushing off 5; a trailed switch, the legacy draw in a curve, the gauge,
-the kind of track and something else, and the two of a switch run through, 1.
+way the vehicle went; overriding, pushing off, a flank and a road collision 5; a trailed switch, the legacy draw in a curve, the gauge,
+the kind of track and something else, and the two of a switch run through, 1. Older recordings have 1 for a
+flank and a road collision in phase 2, and 4 for a flank collision in phases 0 and 1: go by the finer cause,
+16 or 17, which is right in them.
 
 ### 0x3F end
 
