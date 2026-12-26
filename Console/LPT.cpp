@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "LPT.h"
 #include "utilities/Logs.h"
 
-// LPT na USB:
+// LPT on USB:
 // USB\VID_067B&PID_2305&REV_0200
 //{9d7debbc-c85d-11d1-9eb4-006008c3a19a}
 // USB\VID_067B&PID_2305\5&1E41AFF0&0&2
@@ -27,7 +27,7 @@ bool TLPT::Connect(int port)
 {
 	WriteLog("lpt: trying to connect lpt, port " + std::to_string(port));
 
-    // ladowanie dll-ki
+    // load the DLL
     hDLL = LoadLibrary("inpout32.dll");
     if (hDLL)
     {
@@ -41,15 +41,15 @@ bool TLPT::Connect(int port)
 		return false;
 	}
     address = port;
-    switch (address) // nie dotyczy 0x3BC
+    switch (address) // doesn't concern 0x3BC
     {
     case 0x0378:
     case 0x0278:
-        OutPort(address + 0x402, 0); // SPP, czyli jednokierunkowe wyjście
+        OutPort(address + 0x402, 0); // SPP, i.e. a one-way output
         break;
     case 0xBC00:
     case 0xBD00:
-        OutPort(address + 0x006, 0); // 0xBC06? czysta improwizacja
+        OutPort(address + 0x006, 0); // 0xBC06? pure improvisation
     }
 
 	WriteLog("lpt: port opened successfully");
@@ -58,6 +58,6 @@ bool TLPT::Connect(int port)
 };
 
 void TLPT::Out(int x)
-{ // wysłanie bajtu do portu
+{ // sends a byte to the port
     OutPort(address, x);
 };

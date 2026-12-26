@@ -17,44 +17,14 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 
 //---------------------------------------------------------------------------
-// Ra: klasa statyczna gromadząca sygnały sterujące oraz informacje zwrotne
-// Ra: stan wejścia zmieniany klawiaturą albo dedykowanym urządzeniem
-// Ra: stan wyjścia zmieniany przez symulację (mierniki, kontrolki)
+// static class which gathers the control signals and the feedback
+// the inputs are changed with the keyboard or with a dedicated device,
+// the outputs (gauges, indicator lights) by the simulation
 
-/*******************************
-Do klawisza klawiatury przypisana jest maska bitowa oraz numer wejścia.
-Naciśnięcie klawisza powoduje wywołanie procedury ustawienia bitu o podanej
-masce na podanym wejściu. Zwonienie klawisza analogicznie wywołuje zerowanie
-bitu wg maski. Zasadniczo w masce ustawiony jest jeden bit, ale w razie
-potrzeby może być ich więcej.
+// The outputs are bits of a single mask, iBits. BitsSet() and BitsClear() change the bits given in
+// their mask, and the ones which really changed go to the device chosen with ModeSet(), see BitsUpdate().
 
-Oddzielne wejścia są wprowadzone po to, by można było używać więcej niż 32
-bity do sterowania. Podział na wejścia jest również ze względów organizacyjnych,
-np. sterowanie światłami może mieć oddzielny numer wejścia niż przełączanie
-radia, ponieważ nie ma potrzeby ich uzależniać (tzn. badać wspólną maskę bitową).
-
-Do każdego wejścia podpięty jest skrypt binarny, charakterystyczny dla danej
-konstrukcji pojazdu. Sprawdza on zależności (w tym uszkodzenia) za pomocą
-operacji logicznych na maskach bitowych. Do każdego wejścia jest przypisana
-jedna, oddzielna maska 32 bit, ale w razie potrzeby istnieje też możliwość
-korzystania z masek innych wejść. Skrypt może też wysyłać maski na inne wejścia,
-ale należy unikać rekurencji.
-
-Definiowanie wejść oraz przeznaczenia ich masek jest w gestii konstruktora
-skryptu. Każdy pojazd może mieć inny schemat wejść i masek, ale w miarę możliwości
-należy dążyć do unifikacji. Skrypty mogą również używać dodatkowych masek bitowych.
-Maski bitowe odpowiadają stanom przełączników, czujników, styczników itd.
-
-Działanie jest następujące:
-- na klawiaturze konsoli naciskany jest przycisk
-- naciśnięcie przycisku zamieniane jest na maskę bitową oraz numer wejścia
-- wywoływany jest skrypt danego wejścia z ową maską
-- skrypt sprawdza zależności i np. modyfikuje własności fizyki albo inne maski
-- ewentualnie do wyzwalacza czasowego dodana jest maska i numer wejścia
-
-/*******************************/
-
-// Ra: bajer do migania LED-ami w klawiaturze
+// a gimmick: blinks the LEDs of the keyboard
 void SetLedState( unsigned char Code, bool bOn ) {
 #ifdef _WIN32
     if( bOn != ( ::GetKeyState( Code ) != 0 ) ) {
@@ -66,20 +36,20 @@ void SetLedState( unsigned char Code, bool bOn ) {
 
 //---------------------------------------------------------------------------
 
-int Console::iBits = 0; // zmienna statyczna - obiekt Console jest jednen wspólny
+int Console::iBits = 0; // static, there is one common console
 int Console::iMode = 0;
 int Console::iConfig = 0;
 std::array<std::unique_ptr<TPoKeys55>, 2> Console::PoKeys55;
 std::unique_ptr<TLPT> Console::LPT;
-std::array<int, 8> Console::iSwitch; // bistabilne w kabinie, załączane z [Shift], wyłączane bez
-std::array<int, 8> Console::iButton; // monostabilne w kabinie, załączane podczas trzymania klawisza
+std::array<int, 8> Console::iSwitch; // latching switches of the cab, turned on with [Shift] and off without it
+std::array<int, 8> Console::iButton; // momentary switches of the cab, on while the key is held
 
 Console::Console()
 {
     for (int i = 0; i < 8; ++i)
-    { // zerowanie przełączników
-        iSwitch[i] = 0; // bity 0..127 - bez [Ctrl], 128..255 - z [Ctrl]
-        iButton[i] = 0; // bity 0..127 - bez [Shift], 128..255 - z [Shift]
+    { // clear the switches
+        iSwitch[i] = 0; // bits 0..127 - without [Ctrl], 128..255 - with [Ctrl]
+        iButton[i] = 0; // bits 0..127 - without [Shift], 128..255 - with [Shift]
     }
 };
 
@@ -89,30 +59,30 @@ Console::~Console()
 };
 
 void Console::ModeSet(int m, int h)
-{ // ustawienie trybu pracy
+{ // sets the mode of operation
     iMode = m;
     iConfig = h;
 };
 
 int Console::On()
-{ // załączenie konsoli (np. nawiązanie komunikacji)
-    iSwitch[0] = iSwitch[1] = iSwitch[2] = iSwitch[3] = 0; // bity 0..127 - bez [Ctrl]
-    iSwitch[4] = iSwitch[5] = iSwitch[6] = iSwitch[7] = 0; // bity 128..255 - z [Ctrl]
+{ // turns the console on (e.g. connects to the device)
+    iSwitch[0] = iSwitch[1] = iSwitch[2] = iSwitch[3] = 0; // bits 0..127 - without [Ctrl]
+    iSwitch[4] = iSwitch[5] = iSwitch[6] = iSwitch[7] = 0; // bits 128..255 - with [Ctrl]
 	switch (iMode)
     {
-    case 1: // kontrolki klawiatury
-    case 2: // kontrolki klawiatury
-        iConfig = 0; // licznik użycia Scroll Lock
+    case 1: // keyboard LEDs
+    case 2: // keyboard LEDs
+        iConfig = 0; // counts the uses of Scroll Lock
         break;
     case 3: // LPT
-        LPT = std::make_unique<TLPT>(); // otwarcie inpout32.dll
+        LPT = std::make_unique<TLPT>(); // opens inpout32.dll
         if (LPT->Connect(iConfig))
-        { // wysłać 0?
-            BitsUpdate(-1); // aktualizacjia stanów, bo przy wczytywaniu mogło być nieaktywne
+        { // send 0?
+            BitsUpdate(-1); // update the states, as the device could be inactive during loading
             WriteLog("Feedback Mode 3: InpOut32.dll OK");
         }
         else
-        { // połączenie nie wyszło, ma być NULL
+        { // no connection, has to be null
             LPT.reset();
         }
         break;
@@ -121,10 +91,10 @@ int Console::On()
         if (PoKeys55[0]->Connect())
         {
             WriteLog("Found " + PoKeys55[0]->Version());
-            BitsUpdate(-1); // aktualizacjia stanów, bo przy wczytywaniu mogło być nieaktywne
+            BitsUpdate(-1); // update the states, as the device could be inactive during loading
         }
         else
-        { // połączenie nie wyszło, ma być NULL
+        { // no connection, has to be null
             PoKeys55[0].reset();
 			WriteLog("PoKeys not found!");
         }
@@ -135,13 +105,13 @@ int Console::On()
 };
 
 void Console::Off()
-{ // wyłączenie informacji zwrotnych (reset pulpitu)
+{ // turns the feedback off (resets the console)
     BitsClear(-1);
     if ((iMode == 1) || (iMode == 2))
-        if (iConfig & 1) // licznik użycia Scroll Lock
-        { // bez sensu to jest, ale mi się samo włącza
-            SetLedState(VK_SCROLL, true); // przyciśnięty
-            SetLedState(VK_SCROLL, false); // zwolniony
+        if (iConfig & 1) // counts the uses of Scroll Lock
+        { // makes no sense, but it turns itself on
+            SetLedState(VK_SCROLL, true); // pressed
+            SetLedState(VK_SCROLL, false); // released
         }
     PoKeys55[0].reset();
     PoKeys55[1].reset();
@@ -149,12 +119,12 @@ void Console::Off()
 };
 
 void Console::BitsSet(int mask, int entry)
-{ // ustawienie bitów o podanej masce (mask) na wejściu (entry)
-    if ((iBits & mask) != mask) // jeżeli zmiana
+{ // sets the bits of (mask) on the input (entry)
+    if ((iBits & mask) != mask) // if anything changes
     {
-        int old = iBits; // poprzednie stany
+        int old = iBits; // previous states
         iBits |= mask;
-        BitsUpdate(old ^ iBits); // 1 dla bitów zmienionych
+        BitsUpdate(old ^ iBits); // 1 for each changed bit
         if (iMode == 4)
             WriteLog("PoKeys::BitsSet: mask: " + std::to_string(mask) +
                      " iBits: " + std::to_string(iBits));
@@ -162,77 +132,77 @@ void Console::BitsSet(int mask, int entry)
 };
 
 void Console::BitsClear(int mask, int entry)
-{ // zerowanie bitów o podanej masce (mask) na wejściu (entry)
-    if (iBits & mask) // jeżeli zmiana
+{ // clears the bits of (mask) on the input (entry)
+    if (iBits & mask) // if anything changes
     {
-        int old = iBits; // poprzednie stany
+        int old = iBits; // previous states
         iBits &= ~mask;
-        BitsUpdate(old ^ iBits); // 1 dla bitów zmienionych
+        BitsUpdate(old ^ iBits); // 1 for each changed bit
     }
 };
 
 void Console::BitsUpdate(int mask)
-{ // aktualizacja stanu interfejsu informacji zwrotnej; (mask) - zakres zmienianych bitów
+{ // updates the feedback device; (mask) - the bits which changed
     switch (iMode)
     {
-    case 1: // sterowanie światełkami klawiatury: CA/SHP+opory
+    case 1: // keyboard LEDs: vigilance or SHP, and resistors
         if( mask & 3 ) {
-            // gdy SHP albo CA
+            // SHP or vigilance
             SetLedState( VK_CAPITAL, ( iBits & 3 ) != 0 );
         }
         if (mask & 4) {
-            // gdy jazda na oporach
+            // running on resistors
             SetLedState( VK_SCROLL, ( iBits & 4 ) != 0 );
-            ++iConfig; // licznik użycia Scroll Lock
+            ++iConfig; // counts the uses of Scroll Lock
         }
         break;
-    case 2: // sterowanie światełkami klawiatury: CA+SHP
+    case 2: // keyboard LEDs: vigilance and SHP
         if( mask & 2 ) {
-            // gdy CA
+            // vigilance
             SetLedState( VK_CAPITAL, ( iBits & 2 ) != 0 );
         }
         if (mask & 1) {
-            // gdy SHP
+            // SHP
             SetLedState( VK_SCROLL, ( iBits & 1 ) != 0 );
-            ++iConfig; // licznik użycia Scroll Lock
+            ++iConfig; // counts the uses of Scroll Lock
         }
         break;
-    case 3: // LPT Marcela z modyfikacją (jazda na oporach zamiast brzęczyka)
+    case 3: // Marcel's LPT device, modified (running on resistors in place of the buzzer)
         if (LPT)
             LPT->Out(iBits);
         break;
-    case 4: // PoKeys55 wg Marcela - wersja druga z końca 2012
+    case 4: // Marcel's PoKeys55 device, second version from the end of 2012
         if (PoKeys55[0])
-        { // pewnie trzeba będzie to dodatkowo buforować i oczekiwać na potwierdzenie
-            if (mask & 0x0001) // b0 gdy SHP
+        { // this will probably need buffering and waiting for a confirmation
+            if (mask & 0x0001) // b0 SHP
                 PoKeys55[0]->Write(0x40, 23 - 1, (iBits & 0x0001) ? 1 : 0);
-            if (mask & 0x0002) // b1 gdy zmieniony CA
+            if (mask & 0x0002) // b1 vigilance
                 PoKeys55[0]->Write(0x40, 24 - 1, (iBits & 0x0002) ? 1 : 0);
-            if (mask & 0x0004) // b2 gdy jazda na oporach
+            if (mask & 0x0004) // b2 running on resistors
                 PoKeys55[0]->Write(0x40, 32 - 1, (iBits & 0x0004) ? 1 : 0);
-            if (mask & 0x0008) // b3 Lampka WS (wyłącznika szybkiego)
+            if (mask & 0x0008) // b3 light of the line breaker
                 PoKeys55[0]->Write(0x40, 25 - 1, (iBits & 0x0008) ? 1 : 0);
-            if (mask & 0x0010) // b4 Lampka przekaźnika nadmiarowego silników trakcyjnych
+            if (mask & 0x0010) // b4 light of the overload relay of the traction motors
                 PoKeys55[0]->Write(0x40, 27 - 1, (iBits & 0x0010) ? 1 : 0);
-            if (mask & 0x0020) // b5 Lampka styczników liniowych
+            if (mask & 0x0020) // b5 light of the line contactors
                 PoKeys55[0]->Write(0x40, 29 - 1, (iBits & 0x0020) ? 1 : 0);
-            if (mask & 0x0040) // b6 Lampka poślizgu
+            if (mask & 0x0040) // b6 light of the wheel slip
                 PoKeys55[0]->Write(0x40, 30 - 1, (iBits & 0x0040) ? 1 : 0);
-            if (mask & 0x0080) // b7 Lampka "przetwornicy"
+            if (mask & 0x0080) // b7 light of the converter
                 PoKeys55[0]->Write(0x40, 28 - 1, (iBits & 0x0080) ? 1 : 0);
-            if (mask & 0x0100) // b8 Kontrolka przekaźnika nadmiarowego sprężarki
+            if (mask & 0x0100) // b8 light of the overload relay of the compressor
                 PoKeys55[0]->Write(0x40, 33 - 1, (iBits & 0x0100) ? 1 : 0);
-            if (mask & 0x0200) // b9 Kontrolka sygnalizacji wentylatorów i oporów
+            if (mask & 0x0200) // b9 light of the fans and resistors
                 PoKeys55[0]->Write(0x40, 26 - 1, (iBits & 0x0200) ? 1 : 0);
-            if (mask & 0x0400) // b10 Kontrolka wysokiego rozruchu
+            if (mask & 0x0400) // b10 light of the high start-up current
                 PoKeys55[0]->Write(0x40, 31 - 1, (iBits & 0x0400) ? 1 : 0);
-            if (mask & 0x0800) // b11 Kontrolka ogrzewania pociągu
+            if (mask & 0x0800) // b11 light of the train heating
                 PoKeys55[0]->Write(0x40, 34 - 1, (iBits & 0x0800) ? 1 : 0);
-            if (mask & 0x1000) // b12 Ciśnienie w cylindrach do odbijania w haslerze
+            if (mask & 0x1000) // b12 pressure in the brake cylinders, for the marks of the Hasler speed recorder
                 PoKeys55[0]->Write(0x40, 52 - 1, (iBits & 0x1000) ? 1 : 0);
-            if (mask & 0x2000) // b13 Prąd na silnikach do odbijania w haslerze
+            if (mask & 0x2000) // b13 current of the motors, for the marks of the Hasler speed recorder
                 PoKeys55[0]->Write(0x40, 53 - 1, (iBits & 0x2000) ? 1 : 0);
-            if (mask & 0x4000) // b14 Brzęczyk SHP lub CA
+            if (mask & 0x4000) // b14 buzzer of SHP or vigilance
                 PoKeys55[0]->Write(0x40, 16 - 1, (iBits & 0x4000) ? 1 : 0);
         }
         break;
@@ -240,7 +210,7 @@ void Console::BitsUpdate(int mask)
 };
 
 void Console::ValueSet(int x, double y)
-{ // ustawienie wartości (y) na kanale analogowym (x)
+{ // sets the analog channel (x) to the value (y)
     if( iMode != 4 )  { return; }
 
     if (PoKeys55[0])
@@ -255,7 +225,7 @@ void Console::ValueSet(int x, double y)
             if( Global.iCalibrateOutDebugInfo == x ) {
                 WriteLog( " cutted=" + std::to_string( y ) );
             }
-            // sprowadzenie do <0,1> jeśli podana maksymalna wartość
+            // scale to <0,1> if the maximum value is given
             y = y / Global.fCalibrateOutMax[x];
             if( Global.iCalibrateOutDebugInfo == x ) {
                 WriteLog( " fraction=" + std::to_string( y ) );
@@ -267,7 +237,7 @@ void Console::ValueSet(int x, double y)
             + Global.fCalibrateOut[x][3]) * y
             + Global.fCalibrateOut[x][2]) * y
             + Global.fCalibrateOut[x][1]) * y
-            + Global.fCalibrateOut[x][0]; // zakres <0;1>
+            + Global.fCalibrateOut[x][0]; // range <0;1>
         if( Global.iCalibrateOutDebugInfo == x ) {
             WriteLog( " calibrated=" + std::to_string( temp ) );
         }
@@ -276,24 +246,24 @@ void Console::ValueSet(int x, double y)
 };
 
 void Console::Update()
-{ // funkcja powinna być wywoływana regularnie, np. raz w każdej ramce ekranowej
+{ // should be called regularly, e.g. once per frame
     if (iMode == 4)
         if (PoKeys55[0])
             if (PoKeys55[0]->Update((Global.iPause & 8) > 0))
-            { // wykrycie przestawionych przełączników?
+            { // detect moved switches?
                 Global.iPause &= ~8;
             }
             else
-            { // błąd komunikacji - zapauzować symulację?
-                if (!(Global.iPause & 8)) // jeśli jeszcze nie oflagowana
-                    Global.iTextMode = GLFW_KEY_F1; // pokazanie czasu/pauzy
-                Global.iPause |= 8; // tak???
-                PoKeys55[0]->Connect(); // próba ponownego podłączenia
+            { // communication error - pause the simulation?
+                if (!(Global.iPause & 8)) // if not flagged yet
+                    Global.iTextMode = GLFW_KEY_F1; // show the time and the pause
+                Global.iPause |= 8; // really???
+                PoKeys55[0]->Connect(); // try to connect again
             }
 };
 
 float Console::AnalogCalibrateGet(int x)
-{ // pobranie i kalibracja wartości analogowej, jeśli nie ma PoKeys zwraca NULL
+{ // reads and calibrates an analog value, returns -1 without PoKeys
     if (iMode == 4 && PoKeys55[0])
     {
 		float b = PoKeys55[0]->fAnalog[x];
@@ -308,38 +278,38 @@ float Console::AnalogCalibrateGet(int x)
 		if (x == 1) return b/10;
 		else return b;
 	}
-    return -1.0; // odcięcie
+    return -1.0; // cut-off
 };
 
 void Console::OnKeyDown(int k)
-{ // naciśnięcie klawisza z powoduje wyłączenie, a
-    if (k & 0x10000) // jeśli [Shift]
-    { // ustawienie bitu w tabeli przełączników bistabilnych
-        if (k & 0x20000) // jeśli [Ctrl], to zestaw dodatkowy
-            iSwitch[4 + (char(k) >> 5)] |= 1 << (k & 31); // załącz bistabliny dodatkowy
+{ // a key pressed alone turns the switch off, with [Shift] turns it on
+    if (k & 0x10000) // with [Shift]
+    { // set a bit in the table of latching switches
+        if (k & 0x20000) // with [Ctrl] it is the additional set
+            iSwitch[4 + (char(k) >> 5)] |= 1 << (k & 31); // turn on the additional latching switch
         else
-        { // z [Shift] włączenie bitu bistabilnego i dodatkowego monostabilnego
-            iSwitch[char(k) >> 5] |= 1 << (k & 31); // załącz bistabliny podstawowy
-            iButton[4 + (char(k) >> 5)] |= (1 << (k & 31)); // załącz monostabilny dodatkowy
+        { // [Shift] turns on the latching bit and the additional momentary one
+            iSwitch[char(k) >> 5] |= 1 << (k & 31); // turn on the basic latching switch
+            iButton[4 + (char(k) >> 5)] |= (1 << (k & 31)); // turn on the additional momentary switch
         }
     }
     else
-    { // zerowanie bitu w tabeli przełączników bistabilnych
-        if (k & 0x20000) // jeśli [Ctrl], to zestaw dodatkowy
-            iSwitch[4 + (char(k) >> 5)] &= ~(1 << (k & 31)); // wyłącz bistabilny dodatkowy
+    { // clear a bit in the table of latching switches
+        if (k & 0x20000) // with [Ctrl] it is the additional set
+            iSwitch[4 + (char(k) >> 5)] &= ~(1 << (k & 31)); // turn off the additional latching switch
         else
         {
-            iSwitch[char(k) >> 5] &= ~(1 << (k & 31)); // wyłącz bistabilny podstawowy
-            iButton[char(k) >> 5] |= 1 << (k & 31); // załącz monostabilny podstawowy
+            iSwitch[char(k) >> 5] &= ~(1 << (k & 31)); // turn off the basic latching switch
+            iButton[char(k) >> 5] |= 1 << (k & 31); // turn on the basic momentary switch
         }
     }
 };
 
 void Console::OnKeyUp(int k)
-{ // puszczenie klawisza w zasadzie nie ma znaczenia dla iSwitch, ale zeruje iButton
-    if ((k & 0x20000) == 0) // monostabilne tylko bez [Ctrl]
-        if (k & 0x10000) // jeśli [Shift]
-            iButton[4 + (char(k) >> 5)] &= ~(1 << (k & 31)); // wyłącz monostabilny dodatkowy
+{ // releasing a key means nothing for iSwitch, but clears iButton
+    if ((k & 0x20000) == 0) // the momentary ones only without [Ctrl]
+        if (k & 0x10000) // with [Shift]
+            iButton[4 + (char(k) >> 5)] &= ~(1 << (k & 31)); // turn off the additional momentary switch
         else
-            iButton[char(k) >> 5] &= ~(1 << (k & 31)); // wyłącz monostabilny podstawowy
+            iButton[char(k) >> 5] &= ~(1 << (k & 31)); // turn off the basic momentary switch
 };
