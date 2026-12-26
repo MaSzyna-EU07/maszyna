@@ -51,6 +51,19 @@ TEST_CASE("georeference: a file of the scenery is read from the folder of the sc
 	CHECK(text_of(up + "part.inc").empty());
 }
 
+TEST_CASE("georeference: the scenario itself may be given by its full path")
+{
+	test::scratch_folder const folder{"georeference_scenario"};
+	auto const scenario{folder.write("elsewhere/main.scn", "//$g PUWG1992 552 720\n")};
+	scenery_folder const scenery{folder.path() + "scenery/"};
+	CHECK(georeference::MainFileGeoreference(scenario).grid == world_geometry::SceneryGrid::puwg1992);
+	CHECK(text_of(scenario).empty());
+	auto const before{Global.SceneryFile};
+	Global.SceneryFile = scenario;
+	CHECK_FALSE(text_of(scenario).empty());
+	Global.SceneryFile = before;
+}
+
 TEST_CASE("georeference: a plain include is looked into, in any case and after any whitespace")
 {
 	georeference::IncludeScanner scanner;
