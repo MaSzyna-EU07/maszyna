@@ -1,22 +1,34 @@
 #include "stdafx.h"
 #include "utilities/headtrack.h"
 #include "utilities/Globals.h"
+#include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 headtrack::headtrack() = default;
 
 void headtrack::find_joy() {
+    // a name written without quotes comes from eu07.ini in small letters
+    auto const wanted { ToLower( Global.headtrack_conf.joy ) };
+    std::string present;
     for (size_t i = GLFW_JOYSTICK_1; i <= GLFW_JOYSTICK_LAST; i++) {
         if (!glfwJoystickPresent(static_cast<int>(i)))
             continue;
 
         std::string name(glfwGetJoystickName(static_cast<int>(i)));
-        if (name == Global.headtrack_conf.joy) {
+        if (ToLower(name) == wanted) {
             joy_id = static_cast<int>(i);
             return;
         }
+        present += (present.empty() ? "\"" : ", \"") + name + "\"";
     }
 
     joy_id = -1;
+    if (present.empty())
+        present = "none";
+    if (present != reported) {
+        reported = present;
+        WriteLog("Head tracking: no joystick \"" + Global.headtrack_conf.joy + "\" of the headtrack entry of eu07.ini, the ones plugged in: " + present);
+    }
 }
 
 float headtrack::get_axis(std::span<float const> data, int axis, float mul) const {
