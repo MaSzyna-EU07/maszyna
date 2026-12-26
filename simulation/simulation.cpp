@@ -745,7 +745,8 @@ void run_command(command_data const &Command) {
 		send_ai_command(Command);
 		break;
 	case snapshotsave:
-		if (Command.action == GLFW_PRESS)
+		// the command comes to each computer of a network game: its server saves for all
+		if (Command.action == GLFW_PRESS && false == Application.is_client())
 			snapshot::save_now();
 		break;
 	case quitsimulation:

@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -2577,16 +2578,26 @@ std::string ready_folder()
 	return folder;
 }
 
-// takes the state, and has it written to the file in the background
+// takes the state, and has it written to the file in the background. a state which can't be taken (no memory for it, say) is told of as
+// a file which can't be written, and neither ends the game nor cuts its closing short
 void save_in_background(std::string const &File)
 {
 	auto const &time{Time.data()};
 	auto const start{std::chrono::steady_clock::now()};
-	auto document{capture()};
-	WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), File));
-	next_saving() = {false, false, start, time.wHour, time.wMinute};
-	last_saving().going_on = true;
-	writer().start(File, std::move(document));
+	try
+	{
+		auto document{capture()};
+		WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), File));
+		next_saving() = {false, false, start, time.wHour, time.wMinute};
+		last_saving().going_on = true;
+		writer().start(File, std::move(document));
+	}
+	catch (std::exception const &Error)
+	{
+		if (is_autosave(File))
+			give_up_claim(File);
+		tell({File, std::format("the simulation couldn't be taken for \"{}\": {}", File, Error.what())});
+	}
 }
 
 // to the next of the files of the games saved by themselves; other games run from this folder may be writing all of them
