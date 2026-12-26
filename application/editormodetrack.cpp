@@ -1187,10 +1187,9 @@ void editor_mode::render_track_guide()
 		auto const at{ImGui::GetCursorScreenPos()};
 		auto const line{ImGui::GetTextLineHeight()};
 		auto const height{std::max(gesture, line)};
-		list->PushClipRect(at, ImVec2(at.x + column, at.y + height), true);
 		gesture_draw(*list, ImVec2(at.x, at.y + std::round((height - gesture) * 0.5f)), gesture, drawn[i], ImGui::GetColorU32(ImGuiCol_Text));
-		list->PopClipRect();
-		ImGui::Dummy(ImVec2(column, height));
+		// a picture wider than the column (Ctrl + Shift + the wheel) moves its own text along
+		ImGui::Dummy(ImVec2(std::max(column, gesture_width(gesture, drawn[i])), height));
 		ImGui::SameLine(0.0f, pad);
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((height - line) * 0.5f));
 		auto const text_left{ImGui::GetCursorPosX()};

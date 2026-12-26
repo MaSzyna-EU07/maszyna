@@ -8561,7 +8561,7 @@ void editor_mode::render_tutorial_goals(tutorial_lesson const &Lesson)
 	for (auto const &entry : Lesson.goals)
 	{
 		bool const reached{m_first_steps_done[static_cast<std::size_t>(entry.step)]};
-		ImGui::TextColored(reached ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", reached ? "[x]" : "[ ]");
+		ImGui::TextColored(reached ? ui_style::Ink(ImVec4(0.4f, 0.9f, 0.4f, 1.0f)) : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", reached ? "[x]" : "[ ]");
 		ImGui::SameLine();
 		auto const text{translated_with_keys(entry.text)};
 		if (reached)

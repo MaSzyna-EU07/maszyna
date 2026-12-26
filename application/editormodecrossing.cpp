@@ -1273,7 +1273,8 @@ editor_mode::selftest_result editor_mode::selftest_crossing(std::string const &c
 	}
 	if (command == "crossingpanels")
 	{
-		for (auto const &panel : editor_road::crossing_panels(glm::dvec2{-1e9}, glm::dvec2{1e9}))
+		// 100 km around: the region on the plane goes through every section of the square
+		for (auto const &panel : editor_road::crossing_panels(glm::dvec2{-1e5}, glm::dvec2{1e5}))
 		{
 			glm::dvec2 low{1e9}, high{-1e9};
 			for (auto const &corner : panel.outline)
