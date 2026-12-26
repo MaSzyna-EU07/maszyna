@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 #include "physics/derailment.h"
 #include "vehicle/Driver.h"
+#include "vehicle/blackboxcab.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
 #include "widgets/map_objects.h"
@@ -441,20 +442,9 @@ void blackbox_recorder::write_stop_points() {
 
 namespace {
 
-// cab_flags of the sample
-std::uint8_t cab_flags_of(TController const *Owner, physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
-	return static_cast<std::uint8_t>((FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (Owner != nullptr && Owner->is_active() ? blackbox::cab_flags::ai_valid : 0) |
-	                                 (Occupied.SecuritySystem.is_blinking() ? blackbox::cab_flags::alerter_blinking : 0) |
-	                                 (Occupied.SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (Controlling.SlippingWheels() ? blackbox::cab_flags::wheel_slip : 0) |
-	                                 (Occupied.RadioStopFlag() ? blackbox::cab_flags::radio_stop : 0) | (Occupied.brakes.alarmChain ? blackbox::cab_flags::alarm_chain : 0));
-}
-
-// security_flags of the sample
-std::uint8_t security_flags_of(TSecuritySystem const &Security) {
-	namespace flag = blackbox::security_flags;
-	return static_cast<std::uint8_t>((Security.is_vigilance_blinking() ? flag::vigilance : 0) | (Security.is_cabsignal_blinking() ? flag::cabsignal : 0) |
-	                                 (Security.is_beeping() ? flag::vigilance_beeping : 0) | (Security.is_cabsignal_beeping() ? flag::cabsignal_beeping : 0) |
-	                                 (Security.is_braking() ? flag::braking : 0));
+// cab_flags of the sample which the user and the driver tell; those of the vehicles are added by blackbox::take_vehicles()
+std::uint8_t cab_flags_of(TController const *Owner) {
+	return static_cast<std::uint8_t>((FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (Owner != nullptr && Owner->is_active() ? blackbox::cab_flags::ai_valid : 0));
 }
 
 // the brakes of the whole train: the highest of its cylinders, from the head to the tail
@@ -490,9 +480,6 @@ void blackbox_recorder::write_cab() {
 	auto const *powered{train->Dynamic()->FindPowered()};
 	auto const facing{powered->DirectionGet() * vehicle->DirectionGet()};
 	sample.wheel_speed_kmh = static_cast<float>(facing * std::numbers::pi * powered->physics->WheelDiameter() * powered->physics->nrot() * 3.6);
-	// of the occupied one, as the speed: the one with the motors may face the other way
-	sample.acceleration = static_cast<float>(occupied->AccS());
-	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {
 		sample.movement = movement_of(owner->order_current());
 		sample.light_hint_head = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::front));
@@ -500,7 +487,8 @@ void blackbox_recorder::write_cab() {
 	}
 	sample.odometer_km = static_cast<float>(occupied->DistCounter());
 	sample.driving = driver_of(*vehicle);
-	sample.flags = cab_flags_of(owner, *occupied, *controlling);
+	sample.flags = cab_flags_of(owner);
+	blackbox::take_vehicles(sample, *occupied, *controlling);
 	sample.main_controller = static_cast<std::int8_t>(controlling->MainCtrlPos());
 	sample.scnd_controller = static_cast<std::int8_t>(controlling->ScndCtrlPos());
 	sample.reverser = static_cast<std::int8_t>(controlling->DirActive);
@@ -520,8 +508,6 @@ void blackbox_recorder::write_cab() {
 	sample.lights_tail = outward_lights(owner != nullptr ? owner->Vehicle(VehicleEnd::rear) : vehicle, false);
 	sample.equipped_head = outward_lamps(owner != nullptr ? owner->Vehicle(VehicleEnd::front) : vehicle, true);
 	sample.equipped_tail = outward_lamps(owner != nullptr ? owner->Vehicle(VehicleEnd::rear) : vehicle, false);
-	// only the train protection of the vehicle driven from is on (CabActivisation())
-	sample.security = security_flags_of(occupied->SecuritySystem);
 	sample.cab = static_cast<std::int8_t>(occupied->CabOccupied());
 	// what drives the train, the setting of the brakes, the radio, the engine's oil and temperatures
 	sample.engine = engine_of(*controlling);
