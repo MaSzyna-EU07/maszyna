@@ -445,8 +445,11 @@ has a fixed order:
 | 1 | `cablight:`, optional | 9 numbers, not used here. The vehicle reads the same entry, see above |
 | 2 | the box of the cab | x1 y1 z1 x2 y2 z2 [m]: the space the driver can walk in. The first corner has the lower numbers, the second one the higher |
 | 3 | `driver<N>angle:`, optional | Where the driver looks: to the side and up [deg] |
-| 4 | `driver<N>pos:`, optional | Where the driver stands [m] |
-| 5 | `driver<N>sitpos:`, optional | Where the driver sits [m]. Without it the same as standing |
+| 3 | `driver<N>pos:`, optional | Where the driver stands [m] |
+| 3 | `driver<N>sitpos:`, optional | Where the driver sits [m]. Without it the same as standing |
+
+The three entries of the driver go in any order. One with the number of another cab, or further in the definition, is left out without a
+message.
 
 A word in place of the first number of the box is reported and taken as 0. The rest of the definition may go in any order:
 
