@@ -588,8 +588,13 @@ void physics::Vehicle::updateResistorFans(double const Deltatime)
 
 	// Prad oddawany na rezystor
 
+	if (dieselCircuitTakesEffort())
+	{
+		// a main circuit which takes the effort set brakes with its motors itself, and the fans are those of its resistor
+		brakes.electrodynamic.resistorFansRunning = dieselMainCircuit->BrakingResistorFanStage() > 0;
+	}
 	// Wlacz wentylator jesli prad rekuperacji przekroczy maksymalny dla pasywnego chlodzenia rezystora
-	if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0)
+	else if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0)
 	{
 		brakes.electrodynamic.resistorFansTimer = 0;
 		brakes.electrodynamic.resistorFansRunning = true;
@@ -870,6 +875,15 @@ void physics::Vehicle::ComputeConstans(void)
 	Ff = TotalMassxg * (BearingF + RollF * travelSpeed * travelSpeed / 10.0) / 1000.0;
 	// dorobic liczenie temperatury lozyska!
 	FrictConst1 = TotalMassxg * RollF / 10000.0;
+	// the weight the file's running resistance is for: of the vehicle with its load, without the masses turning
+	auto const loadedWeight{(totalMass - mred) * g};
+	if (runningResistanceSquare >= 0.0)
+	{
+		// the part with the square of the speed from the file (Dimensions: Rb) in place of the one by the bearings and the
+		// driven axles, and nothing else: a damaged bearing adds what it adds to that one, by the same weight
+		FrictConst1 = (loadedWeight * runningResistanceSquare + TotalMassxg * BearingF / 2000.0) * 0.001;
+		Ff = (TotalMassxg * BearingF + FrictConst1 * 1000.0 * travelSpeed * travelSpeed) / 1000.0;
+	}
 	// drag calculation
 	{
 		// NOTE: draft effect of previous vehicle is simplified and doesn't have much to do with reality
@@ -897,6 +911,14 @@ void physics::Vehicle::ComputeConstans(void)
 	// opór składu na łuku (youBy): +(500*TrackW/R)*TotalMassxg*0.001 do FrictConst2s/d
 	FrictConst2s = TotalMassxg * (500.0 * TrackW * Curvature + 2.5 - HideModifier + 2 * BearingF / 4.0) * 0.001;
 	FrictConst2d = TotalMassxg * (500.0 * TrackW * Curvature + 2.0 - HideModifier + BearingF / 4.0) * 0.001;
+	if (runningResistanceConstant >= 0.0)
+	{
+		// the part which doesn't change with the speed from the file (Dimensions: Ra) in place of the 2 N/kN, and nothing
+		// else: the curve, a damaged bearing and the 0.5 N/kN more of a vehicle standing as before, by the same weight
+		auto const fromFile{loadedWeight * runningResistanceConstant * 0.001};
+		FrictConst2s = TotalMassxg * (500.0 * TrackW * Curvature + 0.5 - HideModifier + 2 * BearingF / 4.0) * 0.001 + fromFile;
+		FrictConst2d = TotalMassxg * (500.0 * TrackW * Curvature - HideModifier + BearingF / 4.0) * 0.001 + fromFile;
+	}
 }
 
 // *************************************************************************************************
@@ -1053,6 +1075,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	}
 
 	UpdateBrakeWeather(dt);
+	UpdateBrakeHeat(dt);
 	brakingForce = BrakeForce(RunningTrack);
 	// poslizg
 	if (wheelsetAdhesion.config.enabled && nAxles > 0)
@@ -1141,6 +1164,26 @@ double physics::Vehicle::BrakeForceP(double press, double velocity) const
 	K *= static_cast<double>(brakes.config.cylinders.count) / (nAxles * std::max(1, brakes.config.blocksPerAxle));
 	BFP = brakes.distributor->GetFC(velocity, K) * K * (nAxles * std::max(1, brakes.config.blocksPerAxle)) * 1000;
 	return BFP;
+}
+
+// the pressure for a force, by the force of the greatest pressure of the cylinders and the pressure their springs and the
+// slack adjuster take before the pads press at all: exact where the friction doesn't change with the force on a pad
+double physics::Vehicle::brakePressureForForce(double const force) const
+{
+	if (force <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const &cylinders{brakes.config.cylinders};
+	auto const full{brakes.config.maxCylinderPressure[3]};
+	auto const fullForce{BrakeForceP(full, Vel)};
+	if (brakes.config.pressureToForce <= 0.0 || cylinders.leverRatio[0] <= 0.0 || fullForce <= 0.0)
+	{
+		// no force by the pressure to count with: the valve isn't held
+		return full;
+	}
+	auto const idle{(cylinders.slackAdjusterForce / cylinders.leverRatio[0] + cylinders.springForce) / brakes.config.pressureToForce};
+	return idle + (full - idle) * force / fullForce;
 }
 
 // *************************************************************************************************
@@ -1268,6 +1311,16 @@ void physics::Vehicle::UpdateBrakeWeather(double const dt)
 	brakes.distributor->weather_factor(weather_physics::brake_factor(settings, brakes.distributor->material(), brakeWeather));
 }
 
+void physics::Vehicle::UpdateBrakeHeat(double const dt)
+{
+	auto *const circuit{dieselMainCircuit.Get()};
+	if (brakes.distributor == nullptr || circuit == nullptr)
+		return;
+	// the heat of the braking of the previous step, as the weather of the brakes takes it
+	circuit->UpdateBrakeHeat({.power = std::abs(brakingForce * travelSpeed), .speed = travelSpeed, .ambient = Global.AirTemperature, .dt = dt});
+	brakes.distributor->SetHeatFactor(circuit->BrakeHeatFactor());
+}
+
 double physics::Vehicle::FrictionForce() const
 {
 	double FF = 0;
@@ -1345,8 +1398,16 @@ void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
 // held to what the rails take, shared as the slip of the vehicle as a whole does
 void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 {
-	auto rail{wheelsetAdhesion.Rail(RunningTrack.friction, sandDose)};
-	rail.mu0 *= wheelsetAdhesion.SpeedFactor(travelSpeed);
+	auto const speedFactor{wheelsetAdhesion.SpeedFactor(travelSpeed)};
+	// the sand as the main circuit's type has it (DieselElectricMainCircuit::Sand()): with a gain of the wheelsets behind
+	// the leading one, it goes before that one, the others run on what it leaves
+	auto const sand{dieselMainCircuit ? dieselMainCircuit->Sand() : DieselElectricMainCircuit::SandGains{}};
+	auto const sandLeading{sandDose && sand.trailing > 0.0};
+	auto rail{sandLeading ? wheelsetAdhesion.Rail(RunningTrack.friction, true, sand.trailing) : wheelsetAdhesion.Rail(RunningTrack.friction, sandDose, sand.gain)};
+	rail.mu0 *= speedFactor;
+	auto leadingRail{wheelsetAdhesion.Rail(RunningTrack.friction, true, sand.gain)};
+	leadingRail.mu0 *= speedFactor;
+	auto const forward{travelSpeed != 0.0 ? travelSpeed > 0.0 : DirAbsolute >= 0};
 	WheelsetAdhesion::Inputs const inputs{
 	    .speed = travelSpeed,
 	    .radius = 0.5 * wheelDiameter,
@@ -1357,6 +1418,8 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	    .tractiveForce = FTrain,
 	    .brakeForce = brakingForce,
 	    .rail = rail,
+	    .leading = sandLeading ? WheelsetAdhesion::LeadingWheelset(nAxles, forward) : 0u,
+	    .leadingRail = leadingRail,
 	    .dt = dt,
 	    .pivotBase = bDist,
 	    .bogieBase = aDist,

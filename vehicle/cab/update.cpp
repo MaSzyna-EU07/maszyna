@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Train.h"
+#include "input/heldcontrols.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/genset.h"
@@ -411,6 +412,7 @@ bool TTrain::Update(double const Deltatime)
 	UpdateCab();
 
 	returnMasterController(Deltatime);
+	returnSprungControls(Deltatime);
 	updateTachometer(Deltatime);
 	updateVoltagesAndCurrents();
 	updateUnitStates();
@@ -617,6 +619,7 @@ void TTrain::processReceivedCommands()
 	while (simulation::Commands.pop(commanddata, static_cast<std::size_t>(command_target::vehicle) | id()))
 	{
 		simulation::Blackbox.command(DynamicObject, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2);
+		noteHeldControls(commanddata);
 
 		auto lookup = m_commandhandlers.find(commanddata.command);
 		if (lookup != m_commandhandlers.end())
@@ -644,6 +647,74 @@ void TTrain::returnMasterController(double const Deltatime)
 		{
 			m_mastercontrollerreturndelay = EU07_CONTROLLER_BASERETURNDELAY;
 			stepMasterControllerBack(occupied);
+		}
+	}
+}
+
+// the controls held by their commands: pressed or repeated, until the command is let go. a notch of the mouse wheel has
+// no release: the control it moved is let go with it, its time counting from the notch
+void TTrain::noteHeldControls(command_data const &Command)
+{
+	auto const note{[&Command](bool &isHeld, physics::springs::Release &release) {
+		auto const after{input::AfterCommand(input::HoldOf(Command.action, Command.param2), isHeld)};
+		isHeld = after.held;
+		if (after.letGoNow)
+		{
+			release.LetGo();
+		}
+	}};
+	switch (input::HeldControlOf(Command.command))
+	{
+		using enum input::HeldControl;
+	case masterController:
+		note(masterControllerHeld, masterControllerRelease);
+		break;
+	case trainBrake:
+		note(trainBrakeHeld, trainBrakeRelease);
+		break;
+	case independentBrake:
+		note(independentBrakeHeld, independentBrakeRelease);
+		break;
+	case none:
+		break;
+	}
+}
+
+// the controls which spring back (the master controller by UCList ReturnPositions, the driver's brake valve by
+// BrakeHandleSprings, the independent brake by LocBrakeHandleSprings) go back once let go for a while; never while the
+// AI drives, which sets them as it needs
+void TTrain::returnSprungControls(double const Deltatime)
+{
+	masterControllerRelease.Update(masterControllerHeld, Deltatime);
+	trainBrakeRelease.Update(trainBrakeHeld, Deltatime);
+	independentBrakeRelease.Update(independentBrakeHeld, Deltatime);
+	if (DynamicObject->Mechanik == nullptr || DynamicObject->Mechanik->AIControllFlag())
+	{
+		return;
+	}
+	if (masterControllerRelease.Due())
+	{
+		if (auto const position{controlled->MainCtrlReturnPos()}; position != controlled->MainCtrlPos())
+		{
+			set_master_controller(position);
+		}
+	}
+	auto &brakes{occupied->brakes};
+	if (brakes.config.driverValveSprings && brakes.driverValve && trainBrakeRelease.Due())
+	{
+		auto const now{brakes.HandlePositionSmooth()};
+		if (auto const position{physics::springs::TrainBrakeHandle(*brakes.driverValve, now)}; position != now)
+		{
+			set_train_brake(position);
+		}
+	}
+	if (brakes.config.independentSprings && independentBrakeRelease.Due())
+	{
+		auto const now{brakes.IndependentPosition()};
+		if (auto const position{physics::springs::IndependentBrake(now)}; position != now)
+		{
+			brakes.SetIndependentPosition(position);
+			occupied->wake_for_brake();
 		}
 	}
 }
@@ -813,6 +884,22 @@ void TTrain::updateUnitStates()
 				fDieselParams[1 + in][7] = p->physics->OilPump.pressure;
 				fDieselParams[1 + in][8] = p->physics->diesel.heat.Ts;
 				fDieselParams[1 + in][9] = static_cast<float>(p->physics->retarder.fill);
+				// a main circuit with a control of its own fills the row of the force of an induction motor
+				if (auto const drive{p->physics->DieselCircuitDrive()})
+				{
+					auto &row{fEIMParams[1 + in]};
+					row[0] = static_cast<float>(drive->given * 0.001);
+					row[1] = std::max(row[0], 0.f);
+					row[2] = -std::min(row[0], 0.f);
+					row[3] = static_cast<float>(drive->full > 0.0 ? drive->given / drive->full : 0.0);
+					row[4] = std::max(row[3], 0.f);
+					row[5] = -std::min(row[3], 0.f);
+					row[6] = static_cast<float>(p->physics->Im);
+					row[7] = 0.f; // no voltage of the motors modelled
+					row[8] = static_cast<float>(drive->current);
+					row[9] = static_cast<float>(p->physics->EngineVoltage);
+					fEIMParams[0][6] += row[8];
+				}
 				bMains[in] = p->physics->lineBreaker.IsClosed();
 				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.BatteryVoltage());
 				bFuse[in] = p->physics->FuseFlag;
@@ -859,8 +946,17 @@ void TTrain::completeUnitStates(int const in)
 	fEIMParams[0][3] = static_cast<float>(occupied->EimicReal());
 	fEIMParams[0][4] = std::max(fEIMParams[0][3], 0.f);
 	fEIMParams[0][5] = -std::min(fEIMParams[0][3], 0.f);
-	fEIMParams[0][1] = static_cast<float>(fEIMParams[0][4] * controlled->inductionMotor.state.fullForce);
-	fEIMParams[0][2] = static_cast<float>(fEIMParams[0][5] * controlled->inductionMotor.state.fullForce);
+	if (auto const drive{controlled->DieselCircuitDrive()})
+	{
+		// the force its control asks for [kN]
+		fEIMParams[0][1] = static_cast<float>(std::max(drive->asked, 0.0) * 0.001);
+		fEIMParams[0][2] = static_cast<float>(-std::min(drive->asked, 0.0) * 0.001);
+	}
+	else
+	{
+		fEIMParams[0][1] = static_cast<float>(fEIMParams[0][4] * controlled->inductionMotor.state.fullForce);
+		fEIMParams[0][2] = static_cast<float>(fEIMParams[0][5] * controlled->inductionMotor.state.fullForce);
+	}
 	fEIMParams[0][0] = fEIMParams[0][1] - fEIMParams[0][2];
 	fEIMParams[0][7] = 0;
 	fEIMParams[0][8] = 0;

@@ -438,6 +438,36 @@ existing data.
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
   Needs: nothing.
+- **Controls which spring back when let go, the BR 285's the first** (#1004). Three new keys, each off
+  when not given, so no other vehicle changes: `UCList: ReturnPositions=Yes` makes the master controller of a
+  universal controller (`EIMCtrlType=3`) go back to the position the 8th number of its line gives (`ReturnPosition`,
+  read before and used by nothing); `Cntrl. BrakeHandleSprings=Yes` makes the driver's brake valve go back from the
+  filling stroke to running and from the positions between running and the lap and between the lap and the emergency
+  one to the lap; `Cntrl. LocBrakeHandleSprings=Yes` gives the independent brake of the Traxx kind five positions,
+  released, less, const, more and applied (0, 1/4, 1/2, 3/4, 1), a press of a key moving it to the next one, and less
+  and more go back to const. A control goes back 0.5 s after no command of its own holds it (a key, the mouse, a
+  lever set by a command), so pressing a key twice within it passes over a position which springs back; never while
+  the AI drives. A notch of the mouse wheel is a press which no release follows: it moves such a control and lets it
+  go at once, so the control goes back 0.5 s after the notch; two notches within 0.5 s pass over a position which
+  springs back as two presses of a key do (the BR 285 from Tconst over T+ to Tmax, which stays). A lever set by a
+  command which is never let go (a desk over the UART or ZMQ, an axis of a gamepad, a Python or Lua screen) holds its
+  control as before, and the wheel doesn't let go what such a command or a key holds. The press of a notch carries 1 as its second parameter
+  for the commands of the master controller, of the train brake and of the independent brake, none of which reads it;
+  for every other command it stays 0. Nothing else changes with the wheel: the master controllers of the ET40, of the
+  EP05 and of the vehicles with a camshaft, which step back by themselves once a key is let go, still don't after the
+  wheel. The BR 285 has all three, after the operating manual of the E186 D-A-PL (tables 3-10 and 3-11, the
+  same TRAXX cab): its master controller has eight positions now (`MCPN=7`), EB+, EBconst, EB-, 0, T-, Tconst, T+ and
+  Tmax, where it had EBmax, EBconst, EB-, 0, T-, Tconst and Tmax all held where left; EB+, EB-, T- and T+ spring back to
+  their const, so the effort moves only while the driver holds them, and there is no EBmax, which the TRAXX doesn't
+  have. Its handle of the train brake springs back from >5 bar to 5 bar and from B- and B+ to const; to reach 5 bar or
+  SOS from const by the keyboard press twice quickly or use the keys of running and of the emergency application.
+  The button on the head of the master controller, which the TRAXX needs pressed to go from 0 into traction and to
+  raise the force, is taken as always pressed (no control of its own). The button on the head of the brake handle is
+  the first universal brake button of the BR 285 (`UBB1=32`, a new flag `ub_EDPriority`, see Physics and scenery).
+  Notices: drivers
+  of the BR 285 hold the keys of the controller and of the brakes for as long as they want the effort or the pressure
+  to change. The cab of the BR 285 in the SVN (`.mmd`) animates the master controller by its positions and needs an
+  eighth; until it has, the lever shows the new positions on the old marks. Needs: the cab model of the BR 285.
 - **The off button of the cruise control (`tempomatoff_sw:`) only switches it off.** It sent the command of the on/off button,
   so pressed with the cruise control off it switched it on. It has a command of its own now, `tempomatdisable`, without a key;
   the key of `tempomattoggle` works both ways as before. Notices: players in the 36WEa, the only vehicles with that button.
@@ -951,6 +981,449 @@ existing data.
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
   goes on (the node takes what was read). Valid files load as before. Needs: nothing.
 
+- **The BR 285 apart from the other vehicles, on purpose** (#1004). The BR 285's physics is a model of its
+  own in `physics/components/br285/` (namespace `physics::br285`), read only from sections of its own (`TraxxDrive:`,
+  `TraxxLoadLine:`, `TraxxBrakeResistor:`, `TraxxSlipControl:`, `TraxxMotors:`, `TraxxInverters:`, `TraxxBrakeDiscs:`,
+  `TraxxCooling:`), as the SM41, ST43, ST44 and SP32 have theirs. Its cooling (`physics::br285::EngineCooling`,
+  `TraxxCooling:`), its emergency start (`TraxxDrive: EmergencyStartTime, EmergencyStartTemp`) and its sand before the
+  outer wheelsets (`TraxxSlipControl: SandMu0Gain, SandMu0GainTrailing`) are its own too: the shared `Cooling:`, `Engine:` and `Polach:`, which the ST44 and every vehicle with the law of Polach read, `dieselengine.h` and `devices.h` are as on `staging`, and `dieselcooling.cpp` only takes the formulas of its heat exchangers from `physics/components/heatexchange.h`, where the BR 285's cooling takes them too, unchanged.
+  The shared code has only hooks which do nothing for any other vehicle: `physics::EngineCooling`, the interface the
+  vehicle steps and reads a cooling by, which the shared `DieselCooling` implements as it was, and `OwnCooling()`,
+  `UpdateStart()`, `StartsCold()` and `Sand()` of `DieselElectricMainCircuit`. Why: the diesels differ from the
+  electrics and from each other (the heat of their engines, their losses, their pumps and fans), and a law shared by
+  all of them, fitted to one, moves the numbers of another; a fix to one type of locomotive is a change of its own directory and leaves the others as they were. What the BR 285 still has in shared code, and why, is listed in
+  `docs/br285-physics.md` ("The BR 285 apart from the other vehicles"). The BR 285's own snapshot record
+  `dieselcircuit` has 44 numbers (the state of its cooling at the end); the shared record `cooling` is never
+  written for it. Notices: nobody; every number of the BR 285 is as it was, every other vehicle runs as before
+  (the golden traces of the base of this branch match exactly). Needs: `docs/br285_v1/br285.fiz`.
+- **BR 285 (TRAXX F140 DE): a main circuit driven by the effort set, not by positions** (#1004): a
+  diesel-electric whose `.fiz` has `TraxxDrive:`, `TraxxLoadLine:`, `TraxxBrakeResistor:`, `TraxxSlipControl:`,
+  `TraxxMotors:`, `TraxxInverters:` or `TraxxBrakeDiscs:` gets the main circuit `physics::br285::MainCircuit`
+  (`physics/components/br285`): the integrated controller (`EIMCtrlType` over 0, here 3 with `UCList:`) sets a tractive
+  effort, the circuit gives the force at the rims by the envelope `F0 + Fslope * v` and `Pwheel`, loads the engine
+  along `TraxxLoadLine:` and sets its revolutions by the power asked for; the DC link has `Udc` at the rated
+  revolutions and never under `UdcMin`. The force changes by `ForceRate`; `EtaConv` and `EtaMotor` are the efficiencies
+  of the converters and the motors, `AuxPower`, `ConverterPower` and the fans of the motors (`MotorFanHigh` over
+  `MotorFanForce`, else `MotorFanLow`) are taken from the DC link, `LineMargin` and `Anticipation` set how the engine
+  is led up its load line (every key with its unit and default in the table "Data keys that need new data"). There
+  is no `WWList` and no `MotorParamTable`; the engine is that of `DieselTorqueModel=Yes` with `DieselFullLoad:`. Such
+  a circuit is in charge with the integrated controller too (`DieselCircuitInCharge()`), which no other model is.
+  The numbers of the drive are those of the file alone: left without one of its sections, without `F0`, `Pwheel`,
+  `ForceRate`, `EtaConv`, `EtaMotor` or `Udc`, or with a load line which doesn't rise, the circuit logs one line
+  naming what it needs and the vehicle has no tractive force; the drive by the table of the positions is not taken
+  in its place. The engine then idles at the revolutions of the first row of `TraxxLoadLine:`, and without any row
+  it has no idling revolutions and is not run. With the effort under 0 the motors brake (the dynamic brake): the
+  force, against the motion whichever way the reverser is set, is the share the controller sets of the envelope
+  `DynBrakeForce` (from `DynBrakeFullSpeed` up, falling evenly to none at rest under it) and `DynBrakePower`, times
+  the share of their rated power the braking resistors can take; it changes by `ForceRate` like the tractive force,
+  and there is none with the engine stopped, the line breaker open or the reverser in neutral, and none standing. A
+  force which would drive the vehicle is never kept while the brake is asked for: with the reverser turned round at
+  speed the force of the brake starts again from none, against the motion. What the motors give
+  the DC link feeds its auxiliaries first, the rest goes to the braking resistor of `TraxxBrakeResistor:`, the chopper
+  holding the link at `Udc`; the rectifier then gives nothing and the engine idles, carrying only the fan of its
+  cooling (and what the auxiliaries still miss where the motors give less than they take). Each of the `Branches` of
+  the resistor warms by its power (`Capacity`) and is cooled by the one fan of the resistor, of two speeds (`UA`, `UALow`, `UAStill`; fast
+  over `FanHighPower` or `FanHighTemp`, slow over `FanLowPower` or `FanLowTemp`, stopping under `FanStopTemp`, taking
+  `FanHighDraw` or `FanLowDraw` from the DC link, once for all the branches); its resistance is `R20` rising by `Alpha`, and between `Tderate` and
+  `Tmax` the power it may take, and the force of the brake with it, is taken back to nothing. Rolling against the
+  reverser with a tractive effort set the force at the rims stays that of the envelope from rest, the motors give its
+  power back the same way, and the force is no more than the resistors and the auxiliaries take the power of (217.7 kN
+  at 30 km/h); this limit is an assumption, the maker's papers and the reference model say nothing of this case. A
+  file with `DynBrakeForce` and no `DynBrakeFullSpeed`, or no `TraxxBrakeResistor:`, or with that section without `Branches`,
+  `R20`, `Power`, `Tmax`, `Capacity` or `UA`, leaves the circuit undefined with the one line in the log; with neither
+  the vehicle drives and has no dynamic brake. While the motors brake by the effort the vehicle's dynamic brake shows
+  as on (`brakes.electrodynamic.on`: the lamps `i-dynamicbrake:` and `i-braking:`, and the engine voltmeter of the cab,
+  which shows 5 times the motor current then, as for every vehicle), and the sound `brakingresistorventilator:` plays
+  while the fans of the resistor run, at either speed; for both the vehicle asks its circuit
+  (`DieselElectricMainCircuit::IsDynamicBraking()`, `BrakingResistorFanStage()`), and only a circuit which takes the
+  effort is asked. The motors brake by the train brake too (the entry on the friction brake of the BR 285 below); the
+  control of the slip holds it back as it does the tractive force (the entry on the adhesion of the BR 285 below). Where this departs from the maker's papers and from the reference model: the
+  model sends all the 1451.9 kW of the full brake to the resistors and counts the auxiliaries nowhere, here they and the
+  fan of the resistor (12 + 4 + 2.2 or 14, and 16 kW: one fan for both branches) are taken off it, so the resistors get
+  1417.7 kW and settle at 250.4 deg C in air of 20 deg C (model 255.9); the pace of the effort is that of `UCList:` (0.25 a second) and of
+  `ForceRate`, with no separate pace of the brake. No vehicle in the game changes: a circuit says it takes the effort
+  (`DieselElectricMainCircuit::TakesEffort()`), and only this one does. The data is `docs/br285_v1/br285.fiz`, which
+  goes to the SVN in place of the BR 285's old file; tests `tests/unit/test_br285.cpp`, `tests/unit/test_br285_brake.cpp`
+  (`br285: dynamic brake envelope`, `br285: the dynamic brake by the effort set ...`, `br285: braking resistor`,
+  `br285: long descent on the dynamic brake`). Notices: nobody until `dynamic` in the SVN takes that file. The whole
+  model, its numbers against the maker's papers and the physics model, and where it departs from them are in
+  `docs/br285-physics.md`; what the `.mmd` of the BR 285 takes from it is in `docs/br285_v1/br285.mmd`.
+
+- **Running resistance from the file: `Dimensions:` `Ra`, `Rb`** (#1004): a vehicle of any kind may give the
+  rolling part of its running resistance on a straight level track instead of having it by the kind of its bearings and
+  its driven axles. `Ra` [N for each kN of weight] is the part that doesn't change with the speed, in place of the
+  2 N/kN; `Rb` [N for each kN of weight and each (km/h)^2] the part that goes with the square of the speed, in place of
+  the 0.0015 (roller bearings) or 0.005 (plain ones) N/kN per (m/s)^2, with 0.0025 more for a vehicle with driven axles.
+  The weight is that of the vehicle with its load (`M` and the load, times 9.81 m/s2); the masses turning (`Mred`), which
+  the resistance by the bearings counts as weight, are not in it. Each key stands for its own part and for nothing
+  else, so one may be given without the other; 0 is a value (a text that isn't a number reads as 0, as for every key),
+  one under 0 is told in the log and left out. What stays as it was, on top of both and by the weight the code has
+  always taken it by (with `Mred` in it): the 0.5 N/kN more of a vehicle standing, the resistance of a curve
+  (`500 Tw / R` N/kN), what a damaged bearing adds (0.5 N/kN moving, 1 N/kN standing, 0.001 N/kN per (m/s)^2), and the
+  drag of the air (`Cx` times the area, less behind another vehicle), so a file whose `Rb` has the air in it
+  (a formula `w = a + b v^2` of a whole vehicle) gives `Cx=0`, and such a vehicle then has no wind in the weather
+  physics. Without the keys nothing changes for any vehicle. `docs/br285_v1/br285.fiz` uses them (3.669 kN +
+  3.842e-4 kN per (km/h)^2 of the maker's charts); tests `br285: the running resistance ...`, `br285: without the keys
+  ...`, `br285: a curve, a damaged bearing and standing ...`, `br285: balancing speeds`, `br285: balancing speeds on a
+  gradient ...`, `br285: start of 1000 t` in `tests/unit/test_br285.cpp`. Seen while testing, not changed: the force of
+  a gradient is taken by the weight with `Mred` in it, for every vehicle, while the maker's charts take it by the mass.
+  With wagons without masses turning the BR 285 keeps 92.74 / 61.74 / 59.81 km/h with 1000 t on 2.5 and 7.5 per mille
+  and 2000 t on 2.5 per mille (charts 92.9 / 62.0 / 59.9: -0.17 / -0.42 / -0.15 %, the locomotive's own 6694 kg); with
+  wagons of 4 % of masses turning 92.04 / 60.43 / 59.08 km/h (-0.93 / -2.53 / -1.36 %). On a level track the speeds
+  don't depend on it. Notices: nobody until a file has the keys.
+
+- **Brake data from the file: `Brake:` `DiskMuV`, `KEFillG`, `KEFillPR`, `KEReleaseG`, `KEReleasePR`; `Cntrl.`
+  `LocalBrakeTraxxRate`** (#1004). `DiskMuV` is the share of its friction at rest which the friction pair of
+  the brake (blocks or pads, whatever `BM`) loses with each km/h, on top of what the material has itself: the
+  coefficient is multiplied by `1 - DiskMuV * v`, not under 0. The four `KE...` keys are the nozzles of the impulse
+  chamber of a `BrakeValve=KE` distributor valve, in the unit its flows are counted in, which set the times its
+  cylinders fill and empty in: `KEFillG` and `KEReleaseG` are those of G, `KEFillPR` and `KEReleasePR` open beside
+  them in P and R (the inshot under 0.5 bar stays as it is). `LocalBrakeTraxxRate` is the pace of an independent brake
+  with `LocalBrakeTraxx=Yes`, the share of its whole it goes up or down by in a second. Without a key everything is as
+  it was: no loss with the speed, the nozzles 0.113 / 0.636 / 0.139 / 0.283 the valve always had, the pace 0.17 a
+  second; a value which can't be (under 0, or 0 for a nozzle of G and for the pace) is told in the log and left out.
+  `DiskMuV` counts where the vehicle itself takes the friction of its brake; the blending of the brakes of a multiple
+  unit (`ConsistBrakeBlending`) hands `TBrake::GetFC` the force on a block where the speed belongs, as it did before
+  the key, so a vehicle braked that way shouldn't be given `DiskMuV` until that is put right. The latches of a `KE`
+  valve in a snapshot are the five numbers they were; the limit described below is kept under a key of its own,
+  `brakeownlimit`, written only while a valve is held, so the entry of every other vehicle is the one it was and a
+  snapshot taken before reads as it did. `docs/br285_v1/br285.fiz` uses all of them; tests `br285: the brake of the
+  file is the one of the papers`,
+  `br285: without the new keys of the brake a vehicle has the brake it had` in `tests/unit/test_br285_pneumatic.cpp`.
+  Notices: nobody until a file has the keys.
+
+- **The BR 285 brakes with its motors by the train brake, and its friction brake is the one of the papers** (#1004). With the keys `TrainBrakeForceR`, `TrainBrakeForcePG` [kN], `TrainBrakeMinDrop` [bar],
+  `EmergencyBrakeForce` [kN], `EmergencyPipePressure` [bar] of `TraxxDrive:` the locomotive brakes by the brake pipe
+  with the share of 130 kN (distributor valve in R) or 100 kN (P, G) which the drop of the pipe is of the drop to the
+  full service application (`HiPP` to `LoPP` of `Brake:`), once the drop is over 0.15 bar. The motors give of it what
+  the dynamic brake can at the speed and with the resistors as hot as they are; the friction brake gives the rest: the
+  distributor valve is held to the cylinder pressure of that force (a new limit of the `KE` valve,
+  `TBrake::SetOwnPressureLimit()`, which no other valve takes), never over what the valve would give by itself. So at
+  the full application with cool resistors the cylinders stay empty from about 9 to 44 km/h in R and from about 7 to
+  58 km/h in P and G (under that the dynamic brake fades to none at rest), and have 2.45 bar (R) or 1.36 bar (P, G) at
+  80 km/h. The limit is taken off as soon as the motors don't brake: standing, with the line breaker open or
+  the reverser in neutral, with the engine stopped, and in an emergency application (the pipe under 2.5 bar), where the
+  motors give 30 kN beside the whole friction brake. The independent brake and the anti-slip brake are never held. The file has `Cntrl. ASB=Yes`, the anti-slip brake
+  of the game (the wheel slide protection of the short description 5.6): while a wheelset slides under the braked
+  vehicle moving over 1 km/h, its cylinders are let out. Without it (`Automatic` does nothing by itself) the
+  wheelsets of a BR 285 alone lock under a full service application from 100 km/h on a rail of fallen leaves, for 37 s
+  (P) and 43 s (R); with it the deepest slip is under 3 km/h and it stops in 630 m instead of 720 (P) and in 605 m
+  instead of 755 (R). On a wet rail the same stop in R with the motors braking is 340 m instead of 319 (test
+  `br285: the anti-slip brake keeps the wheels turning under the train brake on a slippery rail`).
+  While the train brake asks the motors to brake the controller gives no tractive force, and of the brake set by the
+  controller and that of the train brake the greater holds. As the brake is let go the motors go on braking until the
+  pipe is within 0.15 bar of its 5 bar; the distributor valve has the pressure of the application for longer (17 s in
+  P and R, 50 s in G), so cylinders the motors held stay held, with nothing, from then until the train brake is applied
+  anew or an emergency application is made: letting the brake go never fills them. Applied anew while the motors
+  can't brake, the valve is its own again. A part of the service application standing, or with the motors out, is the
+  valve's own: the share of its greatest pressure, which is less force than the share of the 130 or 100 kN (29 kN
+  against 52 kN in P with the pipe at 4.16 bar). Without the keys the brake pipe does nothing to the drive, as before. The
+  friction brake itself: 32.57 kN/bar at the rims over 0.573 bar at rest, falling to 30.23 kN/bar at 120 km/h
+  (`DiskMuV=6.0e-4`, `BCM=4.8 BCS=1.8`), fitted to the 21 stopping distances of the maker (it was the reference model's
+  29.99 kN/bar over 0.338 bar, falling to 26.22, which left P from 50 km/h 6.7 % short); cylinders 3.6 bar in R and
+  2.55 bar in P and G; in an emergency application they reach 95 % in 2.95 s (P), 3.04 s (R), 17.8 s (G) (papers 3 s
+  and 18 s) and from a full service application they are down to 0.4 bar in 16.4 s (P), 18.2 s (R), 50.0 s (G) (papers
+  17 s and 50 s). The spring brake holds with 36.1 kN at the rims (`SpringBrake: MBF=3.484`, kN for each bar its
+  cylinders miss to `MinFP`, on a pad), the force of the cylinders in P at rest by the braked weights, 46 t against
+  82 t. Let go, its springs are wholly released at 4.8 bar (`MinFP`) after 28.0 s (`ValveOnArea=0.000013`,
+  the operating manual 4-2: up to about 30 s; it was 1.9 s): a BR 285 set ready in a scenery, whose spring cylinders
+  start empty as every vehicle's do, stands braked by its springs for that long. A full service application fills them in 7.1 s in P and
+  R, because the driver's valve `MHZ_6P`, which this step doesn't change, takes 6.7 s to bring the pipe down to 3.4 bar.
+  Emergency stops of the locomotive alone without the dynamic brake are within 4.3 % of the maker's: from 80 km/h
+  514 m in G, 359 m in P, 254 m in R; from 140 km/h 1299 / 1038 / 728 m. The independent brake
+  goes up and down with the time its handle is held, all of it in 5 s. The compressor is an electric one
+  (`CompressorPower=Converter`, `CompressorSpeed=0.0449`): it fills the main reservoir from 8.5 to 10 bar in 30.0 s whatever the revolutions of
+  the engine, stops at 10 bar and starts under 8.5 bar, and takes its 26.1 kW from the DC link while it runs, at any revolutions (`TraxxDrive: CompressorDraw`, see the entry of the BR 285's engine). With the universal controller of `UCList:` the handle of the independent brake also sets the dynamic brake of the controller for every vehicle with `EIMCtrlType=3`; the BR 285's doesn't (`LocalBrakeED=No`, see the entry of its interlocks). Tests `br285: dynamic brake from the train brake`, `br285: emergency braking
+  adds 30 kN of dynamic brake`, `br285: emergency stopping distances`, `br285: brake cylinder fill and release times`,
+  `br285: main reservoir 8.5 to 10 bar`, `br285: letting the train brake go never brings the friction brake back`,
+  `br285: the spring brake holds with the force of its braked weight` and those beside them in
+  `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
+  until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+- **The first stage of the MHZ_6P, the watch over the independent brake of the Traxx kind** (#1004). New
+  optional keys of `Cntrl.`, each off without it, so every vehicle without them is as before.
+  `BrakeHandleFirstStage=<bar>`: the MHZ_6P set to braking takes its control pressure at once that much under the
+  working pressure, then further while held (the operating manual of the E186 D-A-PL, 4.1.2: 0.4 bar).
+  `LocalBrakeTraxxSpeed`, `LocalBrakeTraxxTime`, `LocalBrakeTraxxDistance`, `LocalBrakeTraxxWarning`: the independent
+  brake of the Traxx kind applied (over 4 %) while running brakes the vehicle by itself, as its emergency application,
+  after the time over the speed and after the distance under it; the braking holds until the vehicle stands. The warning distance is read and kept by the watch (`IndependentBrakeWatch::IsWarning()`), but nothing in the cab shows or sounds it yet (9.2.6: 4 s over 60 km/h, 700 m under, the warning after 500 m; a new part
+  `physics/components/independentwatch.h`, its state in the snapshot of the brake). `LocalBrakeTraxxAck=<s>`: the
+  traction the brake applied holds (as before) is let have for that long after the controller is moved from 0 into
+  traction (2 min). The BR 285 has them all. The AI brakes a light engine with the watch (`LocalBrakeTraxxSpeed` given)
+  with the train brake, not with its independent brake, except in loose shunting; without the key it brakes it as before
+  (test `br285: the independent brake applied while running`). Notices: its full service application fills the cylinders in 5.8 s, not
+  7.15 s; a player who drives with its independent brake applied gets an emergency application, and has to move the
+  controller to 0 and back to pull against it. Tests `br285: the first stage of
+  the train brake`, `independent brake watch: the brake computer of the TRAXX over its independent brake`, `br285: the
+  independent brake applied while running`.
+- **The sand of the BR 285 before the leading wheelset of the locomotive, and at the emergency braking** (#1004). `TraxxSlipControl: SandMu0GainTrailing=<gain>`, the BR 285's own: with it the sand goes before the leading
+  wheelset of the vehicle in the direction of travel (the first wheelset going forward, the last going back), which
+  takes `SandMu0Gain` of the same section, and the other wheelsets run on what it leaves at this gain; without it all
+  the wheelsets take `SandMu0Gain`. No shared section has these keys: no other vehicle can have them. The BR 285 has four sanders of 60 l, whatever the direction of travel, and its sand goes
+  only before the outer wheelsets (the description S2 5.7, the data sheet S5). `TraxxSlipControl: SandPipe=<bar>`: the BR 285
+  sands, with the switch of the automatic sanding on, whenever its brake pipe is under it, whatever the speed: the
+  rapid, the emergency and the automatic braking (the E186 D-A-PL, table 3-10; the BR 285's operating manual S1 3,
+  the switch of the sanding, position R). The BR 285: 1.25 and 1.12 (the reference model's numbers, which had been
+  1.25 for every wheelset), `SandPipe=2.5`. Notices: 1000 t start on the wet rail later, 104.3 / 171.0 / 276.1 /
+  496.2 s to 40 / 60 / 80 / 100 km/h (99.3 / 163.7 / 268.5 / 488.6 s with the leading wheelset of each bogie sanded,
+  95.9 / 158.5 / 263.3 / 483.4 s with every wheelset at 1.25); the sand runs out at an emergency stop unless the
+  switch is put off.
+- **The cold start of a diesel engine, the Webasto, the heat of an engine standing** (#1004). New optional
+  keys of the BR 285's own sections, so no other vehicle has them. `TraxxDrive: EmergencyStartTime=<s>
+  EmergencyStartTemp=<deg C>` (the BR 285's circuit counts the start held, `DieselElectricMainCircuit::UpdateStart()`
+  and `StartsCold()`, which do nothing for any other circuit): an engine
+  whose water is only too cold for it to start (`WaterMinTemperature`) starts when its start is held that long, with
+  its water no colder than the second (a start asked for at every step of the cab without a break of 0.5 s is held).
+  `TraxxCooling: HeaterOwnPump=Yes`: the water heater runs its water by a pump of its own, without the water pump, and
+  isn't damaged without it. `TraxxCooling: WaterThermostatOpen, WaterThermostatFull` [deg C]: the thermostat lets the
+  engine's water to its radiator only from the one temperature, wholly from the other. `TraxxCooling: StandingFlow`
+  [share, default 0.05]: the flow of the pumps driven from the engine with the engine stopped. `TraxxCooling:
+  BlockOilConductance` [W/K]: the heat between the block and the oil in it. `TraxxCooling: BlockCapacity` [J/K,
+  default 0: the block is in the heat capacity of the water], `BlockConductance` [W/K]: the block of the engine as a
+  heat capacity of its own, which the water warms and cools through the conductance; the losses of the engine to the
+  air and the heat to the oil are then taken from the block, and the water heater warms the water alone (its
+  temperature in the snapshot record `dieselcircuit` of the BR 285). `TraxxCooling:` is the BR 285's own cooling
+  (`physics::br285::EngineCooling`), see the entry "The BR 285 apart from the other vehicles"; the shared `Cooling:` of
+  `CoolingModel=HeatBalance` (the ST44) has none of these keys. The BR 285 (the operating manual of the
+  BR 285, 7.10, 9.15, 3.3.7): its engine starts from 25 deg C of its water (it was 7), under 40 deg C held to 800 rpm
+  as before, from 7 deg C by the emergency start held 5 s; the Webasto of 35 kW (it was the code's 30 kW with the water
+  pump) between 40 and 45 deg C with its own pump; the thermostat 79 to 92 deg C; the water of the engine
+  `EngineCapacity=1.368e6` as before and its block of 7900 kg apart (`BlockCapacity=3.792e6`, 0.48 kJ/(kg K),
+  `BlockConductance=400`, fitted to the Webasto's "about 10 deg C in 10 min" of the operating manual 6-1), the oil of
+  330 l (`OilCapacity=0.58e6`, it was 0.7e6), the losses of the engine 200 W/K (were 20), the pumps still with the
+  engine stopped, the oil coupled to the block by 300 W/K. The Webasto brings the water from 10 to 40 deg C in 24 min
+  and from -20 deg C in 60 min, and then holds it while the block and the oil warm behind it; the engine standing at
+  0 deg C from 80 deg C has its water at 75.2 / 59.0 / 39.6 deg C after 1 / 3 / 6 h. Notices: a BR 285 placed with no temperature has its water, its oil and the metal of its
+  engine at 50 deg C, warm; one whose water is at 20 deg C doesn't start until the Webasto has warmed it to 25 deg C or
+  the start is held 5 s; the AI warms it with the heater, as it does
+  any engine whose water is under its least temperature, and waits; the engine of the BR 285 warms up more slowly
+  after the start. Tests `br285: the engine started cold`, `br285: the Webasto warms the standing engine`, `br285:
+  the standing engine cools by the air`.
+- **The BR 285's button of the precedence of the dynamic brake** (#1004). A new action of the universal
+  brake buttons, `ub_EDPriority` (32 in `UBB1`..`UBB3` of `Brake:`): each press of the button, with the master
+  controller at 0, turns off the precedence of the dynamic brake over the train brake, and a press again turns it on
+  (the operating manual of the E186 D-A-PL, table 3-11 and 4.3). With it off the motors of the BR 285 don't brake by
+  the train brake and the friction brake takes the whole of it. Only the BR 285's circuit reads it; the state goes
+  through its snapshot. The BR 285 has it on its first button (`UBB1=32`), which has no key
+  by default: bind `universalbrakebutton1` or click `universalbrake1_bt:` in the cab. Notices: nothing changes until
+  the button is pressed. Tests `br285: the button on the head of the brake handle turns the precedence of the dynamic
+  brake off`.
+- **The BR 285's interlocks of the traction, its engine held cold, its train protection over 145 km/h and an
+  independent brake of air alone** (#1004). New keys of `TraxxDrive:`, each doing nothing when it isn't
+  there: `MainReservoirOff`, `MainReservoirOn` [bar] (no tractive force from the main reservoir under the first until it
+  is back at the second; the state goes through the snapshot of the circuit), `BrakedTractionSpeed` [km/h] (no tractive force from the handle of the train brake set off running, at B-, the lap
+  (const), B+ or SOS, at any speed, until the handle is back at running (5 bar) or at the filling stroke with the
+  controller at 0 or on the side of the dynamic brake, which acknowledges it; nor with the train brake applied over that
+  speed; up to it, the handle at running, the locomotive pulls against the train brake still releasing to start on a
+  gradient, and the motors then leave the train brake to the friction brake. The interlock of the handle goes through
+  the snapshot. Before, only B+ and SOS held the traction, and with the handle at the lap the locomotive pulled against
+  an applied brake up to 3 km/h; the operating manual of the E186 D-A-PL 4.3 and 9.3.1, the same TRAXX cab and brake,
+  and the drivers have the traction held at B-, const, B+ and SOS),
+  `ColdEngineTemp` [deg C], `ColdEngineRpm` (the set revolutions held to the second while the water of the engine is
+  under the first; not latched), `OverspeedBrakeSpeed` [km/h] (the train protection vents the brake pipe from that speed
+  and stops under it, as the alerter does). The BR 285 has 6.0 / 7.5 bar, 3 km/h, 40 deg C / 800 rpm and 145 km/h
+  (papers: the operating manual 9-6, 9-7, 9-37 and the short description 1-68). The brake pipe under 3.0 bar takes the
+  tractive force away by the pressure switch of the game (`Engine: PressureSwitchOff=3.0
+  PressureSwitchBrakeCylinder=No`), which the circuit of the BR 285 honours as no tractive force while the brake still
+  works; the spring brake by the existing cut-off of the drive. Rolling against the reverser has no interlock: the
+  papers give none, and the motors give back only what the braking resistors take (assumed). In multiple traction a
+  unit coupled for control goes by the brake handle of the unit with the master desk, not by its own, which stays at
+  the lap with no driver and would hold its traction for good; the handle set off running holds every unit, and a
+  unit driven from another one has the precedence of the dynamic brake as the button on the head of that handle has
+  set it in the unit with the master desk, not by a button of its own (assumed: the papers don't say how the button
+  goes over the control line). Shared code: the circuit
+  of a diesel-electric is given the pressure of the main reservoir, the temperature of the water of the engine and
+  whether the handle of the train brake is at running or at the filling stroke
+  (`DieselElectricMainCircuit::Inputs`, read only by the BR 285's), and may ask for the emergency application
+  (`DieselElectricMainCircuit::BrakesForOverspeed()`, false for every other circuit) as one more cause of
+  `ownemergency`. New key `LocalBrakeED` of `UCList:` (Yes when not given, as before): with `No` the handle of the
+  independent brake doesn't set the dynamic brake of the universal controller, unless `SplitFromPneumatic` asks for it.
+  Every other vehicle with `EIMCtrlType=3` keeps it. The BR 285 has `No`: its independent brake at 40 km/h is 3.6 bar
+  in the cylinders and no force of the motors, where it was 144 kN of them before; with the train brake applied too the
+  motors give the 100 kN of the train brake (P), not 144 kN. Every cause the vehicle has for holding the excitation (the pressure switch, and also the relay of the oil pressure and the load shedding at the temperature of the water) takes the BR 285's tractive force away in the same way. Driven over 5 km/h with its spring brake applied the BR 285 brakes by itself (the existing key `SpringBrakeDriveEmergencyVel=5` of `Cntrl.`, the operating manual 9-4, 9-6). The independent brake holds the traction by the existing rule of `LocalBrakeTraxx` (any application over 4 %), acknowledged for 2 min from 0, and brakes by itself after 700 m under 60 km/h and after 4 s over it (see the watch over the independent brake). Not modelled (assumed): the train protection at 145 km/h works in every BR 285 whose circuit takes the effort, also a second one of a multiple unit, not only the one driven from. Notice for players: a BR 285 whose entry in the scenery gives
+  no temperature starts with the water of its engine at 50 deg C, warm; one set there to the temperature of the air,
+  when that is under 40 deg C, is held to 800 rpm until its water is at 40 deg C. The AI starting a train uphill with a
+  locomotive whose circuit holds the traction by the handle of the train brake
+  (`DieselElectricMainCircuit::IsTractionHeldByBrakeHandle()`, false for every other circuit) doesn't wait for the power
+  to hold the train before it releases the train brake: it releases first, keeps the controller at 0 until the
+  interlock lets go, and then puts the power on against the brake still releasing. Every other vehicle starts uphill as
+  before (test `uphill start: the train brake is released once the power holds the train`). Tests `br285: traction interlocks`, `br285: cold engine is held to 800 rpm`,
+  `br285: the train protection brakes at 145 km/h`, `br285: the independent brake is the air brake alone`, `br285: the
+  controller table` and those beside them in `tests/unit/test_br285_controls.cpp`. Notices: nobody until `dynamic` in
+  the SVN takes `docs/br285_v1/br285.fiz`.
+- **The BR 285's engine: its fuel by a map, its two circuits of the cooling with the charge air, the power it may give
+  by the air, the height and the charge air, its protections, and its compressor on the DC link** (#1004).
+  `docs/br285_v1/br285.fiz` gets `DieselPartLoad:` (199 / 196 / 205 g/kWh at 1000 / 1500 / 2400 kW on its load line,
+  within 1.6 % of the physics model from 100 kW up, 11.25 kg/h idling with its auxiliaries; the moments of the map lie
+  on the line of the governor without it, so the engine runs as before), a `Cooling:` of two circuits (the HT one of
+  the engine, the NT one of the charge air and the oil, 920 / 540 kW at full power, one hydrostatic fan of 55 kW turned
+  by the thermostats from 88 / 48 deg C, full at 95 / 53 deg C; in air of 40 deg C at full power for 30 min: HT 96.4,
+  NT 52.9, charge air 77.9 deg C) and `WaterMinTemperature=7` (the engine doesn't start with its water under 7 deg C).
+  Keys of the BR 285's own `TraxxCooling:` (the keys of the shared `Cooling:` and these): `OilThermostat=Water` (the shutters and the
+  fan of the second circuit go by its water, not by the oil), `ChargeAirRise` [K] (the charge air that much over the
+  water of the second circuit at the rated power, in proportion to the power; without it the charge air is that
+  water; it goes through the snapshot record `dieselcircuit` of the BR 285) and `HydrostaticFan=Yes` (the fan gets the speed its thermostats ask for at any
+  revolutions of the running engine, not in proportion to them; the BR 285 has it, so idling with a hot engine its
+  fan takes up to its whole 55 kW, as the physics model's does). New
+  optional keys of `TraxxDrive:`: `CompressorDraw` [kW] (the auxiliary converter takes it from the DC link while the
+  compressor runs, at any revolutions; the BR 285 26.1 kW: idling the engine gives 45.5 kW with the compressor working, 18.7 kW without), `DerateAlt` [m], `DerateTemp` [deg C], `DerateSlope` [m/K], `DeratePer100m`, `DerateLeast` (the whole power up
+  to 1200 m in air of 30 deg C, 80 m less for each degree over it, 1 % less for each 100 m over that, no less than
+  half: in air of 50 deg C the BR 285 has 0.96 of its power, 2319 kW at the shaft; the height of the track is taken
+  as 0 m, the game has none of its own), `ChargeAirLimit`, `ChargeAirReset` [deg C], `ChargeAirDerate` (0.8 of the
+  power from 81 deg C of the charge air until it is under 76; the state goes through the snapshot of the circuit). Shared code: the protections of the engine
+  (`LoadSheddingWaterTemperature` and the safety governor) worked only for a vehicle with an emergency excitation; now
+  also for one whose circuit asks for them (`DieselElectricMainCircuit::GuardsEngine()`, true only for the BR 285's),
+  so the BR 285 idles from 99 deg C of its HT water until it is under 95 (forced idle: no tractive force, 600 rpm; the
+  dynamic brake stays); every other vehicle as before. The circuit of a diesel-electric is given the charge air, the
+  height, whether the compressor runs and whether the load is shed (`DieselElectricMainCircuit::Inputs`, read only by
+  the BR 285's). Tests `br285: power and DC link at full load` (T2: 1772.1 rpm and 2333.0 kW where the
+  physics model has 1773.0 and 2335.3, as the game's NT water warms through the oil and lags 0.7 K at 40 s; held within
+  0.1 % and 0.2 % of the model) in
+  `tests/unit/test_br285.cpp`; `br285: fuel consumption on the load line`, `br285: power derating with heat and
+  altitude`, `br285: cooling at +40 deg C full power`, `br285: charge air alarm and forced idle` and those beside them in
+  `tests/unit/test_br285_engine.cpp`; `br285: the compressor takes its power from the DC link ...`, `br285: what the
+  compressor takes of the engine idling` in `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody until `dynamic` in
+  the SVN takes `docs/br285_v1/br285.fiz`.
+
+- **The BR 285's adhesion, its control of the slip and its sand; the sand of a dry rail by a Polach key; the engine's
+  revolutions held at full power** (#1004). `docs/br285_v1/br285.fiz`: `Polach:` `DryMu0=0.3525` (with the
+  shared law and its loads the locomotive starts with 270.0 kN on a dry rail without sand, the reference model 270.53),
+  `WetMu0=0.2243` (0.70 of the 1.10 of a dry rail, Z-26), `CouplerHeight=1.06`,
+  `PivotHeight=0.30`; and a new section `TraxxSlipControl:` ... `END-TSC` with `SlipTarget=0.85 SlipGain=1.5
+  SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60` and rows of the speed
+  [km/h] and the slip [km/h] at which the rail gives the most: the reference model's own (Z-28) 0.6 (its dry rail) at
+  rest and 0.9 (its wet rail) at 10 km/h, and from 20 km/h on the slip at which the dry rail of the file gives the
+  most by the shared law, which is more there: `0 0.6`, `10 0.9`, `20 0.91`, `40 1.29`, `80 1.80`, `140 2.28`. The
+  control doesn't see the rail; the dry rail of the file gives the most at 0.27 km/h at rest and 0.64 km/h at 10 km/h
+  by the shared law, so up to 10 km/h the control aims past that. The rail's own peak moves with the speed (the creep
+  is the slip over the speed; the wet rail's at 2.36 km/h at 10 km/h and 4.79 km/h at 40 km/h), so the reference
+  model's constant 0.9 km/h beyond 10 km/h took less and less of it (0.76 of a wet rail at 40 km/h, 0.66 at 80 km/h). The control (`physics::br285::SlipController`, the converter of each bogie on its own): the slip of the
+  bogie is that of its wheelset which slips the most in the direction of its force (braking: the one which slides the
+  most); the share of the force of the bogie falls by `SlipGain` [1/s for each km/h] for each km/h of that slip over
+  `SlipTarget` times the slip of the row for the speed, and rises again no faster than `SlipRecovery` [1/s], never under
+  `SlipLeast`; the force of the motors, the tractive one and that of the dynamic brake, and the power the circuit
+  takes for them, go by it. It asks for the sand when the slip of a bogie is over `SandSlip` [km/h] or its share under
+  `SandRelease`, under `SandMaxSpeed` [km/h] only, and keeps it while the effort set is no less than it was when it
+  asked (the train starting on a dry rail keeps its sand, it doesn't sand on and off), then `SandHold` [s] more. The
+  vehicle sands for it as its automatic sanding (`SandDoseAuto`), where that is allowed in the cab and there is sand;
+  without the section there is no control of the slip and nothing sands by it, and a section without its four keys,
+  with no row, with the speeds not rising or a slip not over 0 leaves the circuit undefined, with one line in the log.
+  Its state goes through the snapshot of the circuit (the shares of the two bogies, whether it sands, the time left and the effort it sands for). With all this the BR 285 starts 1000 t
+  on a dry rail with its sand to 40 / 60 / 80 / 100 km/h in 58.3 / 114.6 / 216.5 / 436.7 s (the reference model
+  58.25 / 115.0 / 216.7 / 436.9), its wheels slipping no more than 0.81 km/h, the sand on for 110.9 s; from rest it
+  gives 300.09 kN with the sand (the envelope), 257.9 kN without (the reference model 270.53; 270.0 kN with rows of the
+  dry rail's own slips, which took only 0.849 of a wet rail), the wheels slipping up to 2.02 km/h on the way; on a wet
+  rail at 10 km/h the control takes 0.908 of what the rail can give (the reference model 0.883 with its own law of the
+  slip; the plan asks 0.85), the slip 0.765 km/h on the mean, 1.45 km/h at the most; at 20 / 40 / 80 km/h it takes
+  0.826 / 0.821 / 0.836 of a wet rail and 0.997 of a dry one. 1000 t start on that wet rail with the sand to 40 / 60 /
+  80 / 100 km/h in 95.9 / 158.5 / 263.3 / 483.4 s (the reference model 87.9 / 146.65 / 248.35 / 468.55), the sand on
+  for 156.0 s. `TraxxSlipControl:` `SandMu0Gain=1.25` (over 0, default 1; the BR 285's own, `DieselElectricMainCircuit::Sand()`): with the sand the rail gets at least that many times its mu0, a dry
+  one too; any other vehicle's sand helps as before (`SandMu0Add`, never past a dry rail). `DieselElectricMainCircuit::SandRequested()` (false but for the BR 285's): a circuit which takes the effort
+  and asks for the sand switches the automatic sanding of the vehicle on and off (`SandboxAuto`), and off when the
+  vehicle can't drive. The governor of the revolutions: for a circuit which takes the effort (only the BR 285's) the
+  ramp coming down stops at the revolutions asked for, as going up, instead of a whole step of 4.5 rpm under them,
+  which the next step took back: the BR 285 at full power held 1773.4 and 1768.9 rpm by turns, now 1773.45 rpm for 20
+  min; the ramp of every other vehicle is as it was (it still comes down a step under where a vehicle's revolutions
+  asked for change by less than a step; seen, not changed). Not modelled: the adhesion falling with the speed by its
+  own key (`SpeedMu`), the reference model's sand of 1.25 on the leading wheelset and 1.12 on the others (the law has
+  one rail for the vehicle: 1.25, as the leading wheelset of the leading bogie decides). The loads of the wheelsets
+  are those of the shared law, 189.2 / 223.9 / 211.2 / 245.8 kN at 300 kN, where the reference model has 168.5 /
+  203.1 / 199.1 / 233.7 (its force at the couplers, without `Mred`, and the height of the pivots counted twice; the
+  shared law isn't changed for it). Tests `br285: starting force needs sand`, `br285: axle loads under 300 kN`, `br285:
+  slip control on wet rail` and those beside them in `tests/unit/test_br285_adhesion.cpp`, `br285: start of 1000 t` in
+  `tests/unit/test_br285.cpp`, `br285: the engine at full power stays at its revolutions for 20 minutes` in
+  `tests/unit/test_br285_engine.cpp`. Notices: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+
+- **The BR 285's traction motors and converters warm, hot motors take the force back, and a converter too hot switches
+  its bogie off** (#1004). Two new sections of `docs/br285_v1/br285.fiz`, each making the circuit the BR
+  285's as the other `Traxx` sections do. `TraxxMotors:` (`physics::br285::MotorHeat`, the four motors as one body):
+  `ContinuousForce` [kN] at `ContinuousSpeed` [km/h] with the fans fast brings the motors `ContinuousRise` [K] over the
+  air, of whose losses `CopperShare` go with the square of the force and the rest with the speed (held from
+  `LossSpeedMax` [km/h], half of them with the force up to the continuous one); `HeatTime` [s] to come to their
+  temperature, `LowFanCooling` the share of the heat the fans take away slow (they run fast over `MotorFanForce` of
+  `TraxxDrive:`); between `DerateFrom` and `DerateTo` [deg C] the force asked for is taken back evenly to
+  `ContinuousForce` at rest, the whole envelope by the same share, the dynamic brake not. The BR 285: 240 kN, 150 K,
+  50 km/h, 0.7, 140 km/h, 660 s, 0.6, 180 / 190 deg C: at 240 kN and 30.64 km/h (the fastest it gives 240 kN at) in air
+  of 30 deg C the motors come to 162.6 deg C; at 300 kN and 10 km/h to 203 deg C, 180 deg C after 1330 s, and at 190
+  deg C the locomotive gives 0.8 of its envelope, 239.6 kN from rest and 98.0 kN at 60 km/h. `TraxxInverters:`
+  (`physics::br285::InverterHeat`, the converter of each bogie): it loses `1 - EtaConv` of the power of its bogie, is
+  `BogieRise` [K] over the air at `BogiePower` [kW], comes to it in `HeatTime` [s], keeps `UncooledShare` of its cooling
+  without it, switches its bogie off at `TripTemp` and on again under `ResetTemp` [deg C]. The BR 285: 1125 kW, 45 K,
+  240 s, 0.1, 155 / 100 deg C: 85 deg C at 1125 kW in air of 40 deg C. With one bogie off the drive has half its
+  envelope of the power the engine may give (61.3 kN at 60 km/h; 49.3 kN with the alarm of the charge air, which leaves
+  it 0.8 of its power; half the power of its load line at 800 rpm cold), not of the power it gives at the moment, so
+  that it can come up to give it, and half its dynamic brake (48 kN at 60 km/h); as a converter switches off the force
+  is at once that of the bogie left; the motors of the bogie off give nothing and the other two the whole force; of the
+  train brake the motors take what the bogie left gives and the friction brake the rest (R, full service, 60 km/h: 48 +
+  81.9 kN). In air of 40 deg C at full effort and 60 km/h the converters come to 80.8 deg C. A section without its keys
+  (`DerateFrom`, `DerateTo`, `TripTemp` and `ResetTemp` among them) leaves the circuit undefined, with one line in the
+  log; without the sections
+  nothing warms and nothing is taken back. Not modelled: anything in the vehicle which stops the cooling of the
+  converters (a test switches it off); the friction brake of the bogie off alone at its full pressure (the vehicle has
+  one brake cylinder pressure; the reference model shares it too). The temperatures go through the snapshot (the
+  entry below). No shared code changes. Tests `br285: traction motors temperature`, `br285: overheated motors limit the force to
+  the continuous one`, `br285: inverter trips and resets` and those beside them in `tests/unit/test_br285_heat.cpp`.
+  Notices: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+- **The BR 285's whole state goes through a snapshot; the current of a phase of its motors, the screens of its cab, its
+  smoke and the AI's started engine** (#1004). The record `dieselcircuit` of the BR 285's circuit keeps, besides the control, the DC link, the braking resistor and the control of the slip,
+  the temperature of the traction motors, those of the two converters and whether each has switched its bogie off,
+  the engine held cold and the share of the power it may give, the train protection braking over its speed, and the
+  slips of the two bogies the control of the slip went by. A vehicle restored from it runs on the same as the one
+  saved, step for step (1000 steps braking with the motors at 80 km/h with the resistor at about 250 deg C, and driving
+  with a converter switched off and the motors hot). A record of another length (the vehicle's record takes the circuit's numbers and then exactly the shares of the force, with or without the fuse), or with a mark other than
+  0 or 1, a share of the power outside 0 to 1 or a temperature of the resistor, the motors or a converter under
+  -273.15 deg C or over 1000 deg C, restores nothing. The
+  current of the vehicle's motors (`Im`, the dictionary's `im`, the lamps by it) is with `TraxxMotors:` `RatedMoment`
+  [N m] and `PhaseCurrent` [A] (both or neither) the current of a phase of the motor with the greatest moment, in
+  proportion to it, under 0 while they brake: the BR 285 250 A at 7088 N m, 250 A at 240 kN; without the keys the
+  share of a motor in the current the converters take from the DC link, as before. The fan of the braking resistor
+  stands while the DC link has no voltage (it takes its power from it): a hot resistor of a BR 285 whose main switch
+  opens cools by the air alone. New keys of the dictionary of the Python screens for a main circuit which has
+  indications of its own (`DieselElectricMainCircuit::Indications()`, none but for the BR 285's), only while it is in
+  charge: `engine_power_limit` (the share of its rated power the engine may give), `t_motor`, `t_inverter1`,
+  `t_inverter2`, `t_brake_resistor` [deg C], `brake_resistor_fan` (0 standing, 1 slow, 2 fast), `slip_bogie1`,
+  `slip_bogie2` [km/h], and of its engine `t_nt`, `t_charge_air` [deg C] (with `CoolingModel=HeatBalance`) and
+  `fuel_rate_lh` [l/h]. Such a circuit with a control of its own fills the cab's row of the force as a vehicle with
+  induction motors does (`DieselElectricMainCircuit::DriveIndications()`, none but for the BR 285's): `eimp_t_fd`,
+  `_fdt`, `_fdb` the force asked for [kN] in place of the effort times the full force of induction motors, which a
+  diesel-electric hasn't (they were 0), and of its unit `eimp_cN_fr*` the force at the rims, `_pr*` its share of the
+  force at full effort, `_im`, `_ihv` (and `eimp_t_itothv`) and `_uhv` of its DC link; every other vehicle's
+  dictionary is as it was. The smoke of a diesel-electric's engine goes up
+  to the revolutions its drive rates it against (`TractionDrive::SmokeRatedRpm()`), which are those of its last
+  position as before but for a circuit which sets the revolutions itself (the BR 285's, 1800 rpm, with no `WWList`);
+  the AI takes such a vehicle's engine as started over 0.8 of the idling revolutions its drive gives
+  (`TractionDrive::AiIdleRevolutions()`): those of the load line (600 rpm), where it took the empty first position's 0;
+  every other vehicle's as before (a diesel engine its `nmin`, any other the first row of `DElist`). An engine counts
+  as starting (`diesel.spinningUp`, by which the smoke and the exhaust of a start go) until 0.95 of the same
+  revolutions: the BR 285's until 570 rpm, where against the empty first position it stopped counting in the step it
+  began; every other vehicle's until the revolutions it did before. The smoke of an
+  engine under load goes with the square root of the size of the motors' current (`|Im|`), so it goes on while the
+  motors brake: with `Im` under 0 (the BR 285 braking with its motors, and any diesel-electric whose DC link feeds its
+  braking resistors) the root was not a number, and the engine of such a vehicle stopped smoking from the first step
+  of the braking until its source stopped. Where `Im` is 0 or over, the smoke is as it was, to the bit.
+  Not done (for later): a fuel tank and `fuel_level_*`, `tractionacmotor:` and
+  `inverter:` sounds for a diesel-electric, a second fan sound of the resistor. Tests `br285: snapshot round trip` and
+  those beside it in `tests/unit/test_br285_snapshot.cpp`. Notices: nobody until `dynamic` in the SVN takes
+  `docs/br285_v1/br285.fiz`; the TRAXX screen script (SVN) may read the new keys.
+- **The BR 285's brake discs warm, and hot they take a share of the friction of its brake** (#1004). With
+  `TraxxBrakeDiscs:` (the BR 285's circuit, `physics::br285::DiscHeat`) the rings of the discs are two bodies: a layer
+  `SurfaceLayer` deep under the faces, which takes `HeatShare` of the power of the friction brake of the step before
+  (the force of the brake at the rims times the speed, as the weather of the brakes takes it), and the core behind it,
+  which the layer passes its heat to; the faces give it the air by `Convection + ConvectionSpeed * v ^
+  ConvectionExponent` [W/(m2 K)], v in km/h, and by their glow (`Emissivity`). Between `FadeFrom` and `FadeTo` [deg C]
+  of the faces the pads lose evenly up to `FadeLoss` of their friction, by a second factor of the friction of the
+  distributor valve beside that of the weather (`TBrake::SetHeatFactor()`, 1 unless the vehicle's circuit has discs).
+  The vehicle hands its circuit the power of the brake every step, whatever the drive does
+  (`DieselElectricMainCircuit::UpdateBrakeHeat()` and `BrakeHeatFactor()`, nothing and 1 but for the BR 285's). The BR
+  285: 16 rings of 1040 by 660 by 25 mm of cast iron (92.59 kg each), 3 mm, 0.93, 10 + 3.5 * v ^ 0.8, 0.6, 300 to 450
+  deg C, 0.15. Two emergency stops from 140 km/h in R on the friction brake alone with 60 s standing between them warm
+  the core to 128.8 deg C by the end of the second (the reference model with the same 0.93: 129.0), far under the 400
+  deg C the discs may have, and the faces to 154.0 deg C at the most (the reference model: 154.0), so the brake loses
+  no friction by its heat in them. `FadeFrom` and `FadeTo` are both needed with the section. The ice on the discs is
+  not this part's: it stays with the weather of the brakes (`physics.weather.brakes`). The record `dieselcircuit`
+  grows from 30 to 33 numbers (the temperatures of the faces and of the core and whether they are the discs' own yet);
+  a record of 30 restores nothing. Tests `br285: disc temperature after two stops from 140 km/h` and those beside it
+  in `tests/unit/test_br285_discs.cpp`. Notice: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+
 ## Sound
 
 - **The output device can be chosen in a run** (#73). The menu at the top of the window has a new entry, Windows > Sound, with the devices of
@@ -1244,3 +1717,16 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Engine `DEExcitation:`, `DEExcitationSettings:` ... `END-DXS`, `DEMotors:`, `Cooling:`, `CoolingModel=HeatBalance`; Engine `RelayType=4`, `ShuntResistanceOn/Off/Delay`, `PressureSwitchOff/On/Excitation`, `OilExcitationPressure`, `LoadShedding*Temperature`, `EngineOverspeedRpm`, `Starter*`, `Cranking*`, `OwnNeedsCubicPower`, `OwnNeedsLinearPower`, `OwnNeedsCompressorPower`, `OwnNeedsCompressorLightShare`; Polach `SpeedMuA/B/C`; `.mmd` `emergencyexcitation_sw:`, `coolingauto_sw:`, `watershutters_sw:`, `oilshutters_sw:`, `radiatorfan_sw:`, `i-loadoff:` | The ST44 (M62) by its book: the generator excited by the amplistat, a branch of the circuit and a current for each motor on its own wheelset, field shunting by U/I of the generator (about 38 and 54-57 km/h on position 15 instead of fixed speeds), slip relays that take the excitation off at the limit of adhesion, the pressure switch of the brake pipe taking the excitation under 3.0 bar (back over 4.5), the load taken off over 93 degrees of the water or 73 of the oil, the engine started by the generator on the battery for about 12 s, the radiators by the heat balance and, with the automatic control off, by hand from the desk. On position 15 the force is 7 and 16 % under the present file's at 12 and 16 km/h, within 6 % of it from 20 km/h up, and within 3 % of the book's fig. 1-2 from 20 km/h up (docs/st44-physics.md). With `PressureSwitchOff/On` on a vehicle that also watches its brake cylinders, the hysteresis holds only the pipe's own trip, not one by the cylinders. In `Cooling:` a radiator with no air through it (`NaturalFlow=0`, the fan and the vehicle standing) or with no conductance gives no heat. `AmplistatMin` over `AmplistatMax` is logged and both take their defaults (0.5 and 8.5). Without `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`, `DieselTorqueModel=Yes` and `DEExcitationSettings:` up to the last position all together, the log says what is missing and the vehicle runs as before. A build without these keys drives the new file by `WWList`, `MotorParamTable` and the relay speeds. | `dynamic/pkp/st44_v2/st44.fiz.inc` and `st44.mmd.inc` (the files of `docs/st44_v2/`), after a build with it is out; `lang/*.po` for the five new switches. | #769 |
 | model submodels `highbeam11_*`, `highbeam21_*` (`_on`, `_off`, `_xon`) | The upper high beam, front and rear. With a high beam position of the `DimmerList` it is lit when the upper headlamp is switched on, and `headlamp11` / `headlamp21` goes dark then, as the lower headlamps do; a vehicle without it keeps the upper headlamp lit. The model needs the upper headlamp too. | EMUs with an upper high beam (Impuls). | #1099 |
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
+| `.fiz` `TraxxDrive:` with `F0` [kN], `Pwheel` [kW], `ForceRate` [kN/s], `EtaConv`, `EtaMotor` (over 0 to 1), `Udc` [V] (all needed, each over 0), `Fslope` [kN per km/h, at most 0, default 0], `UdcMin` [V, default 0: not held], `AuxPower`, `ConverterPower`, `MotorFanHigh`, `MotorFanLow` [kW, default 0], `MotorFanForce` [kN, default 0], `LineMargin`, `Anticipation` [kW, default 0], `DynBrakeForce` [kN, default 0: no dynamic brake], `DynBrakePower` [kW, default 0: the force not held under a power], `DynBrakeFullSpeed` [km/h, over 0, needed with `DynBrakeForce`]; `TraxxLoadLine:` ... `END-TLL`; `TraxxBrakeResistor:` with `Branches`, `R20` [ohm], `Power` [kW], `Tmax` [deg C, over 20], `Capacity` [kJ/K], `UA` [kW/K] (all needed with the section, each over 0), `Alpha` [1/K, default 0], `Tderate` [deg C, default `Tmax`], `UALow`, `UAStill` [kW/K, default `UA`], `FanHighPower`, `FanLowPower` [kW], `FanHighTemp`, `FanLowTemp` [deg C] (without one its condition never holds), `FanStopTemp` [deg C, default: the fan stops at once], `FanHighDraw`, `FanLowDraw` [kW, of the one fan of all the branches, default 0] | The main circuit of the BR 285 (TRAXX F140 DE), driven by the effort of the integrated controller, see Physics and scenery. A row of the load line is the share of the rated power of the engine and the revolutions [rpm] it is given at, two rows or more, both rising. Any of the sections `TraxxDrive:`, `TraxxLoadLine:`, `TraxxBrakeResistor:`, `TraxxSlipControl:`, `TraxxMotors:`, `TraxxInverters:`, `TraxxBrakeDiscs:` makes the vehicle's circuit this one; without a needed key it is left undefined, with one line in the log. The powers and the heat of `TraxxBrakeResistor:` are those of one branch, but for `FanHighDraw` and `FanLowDraw`. | `docs/br285_v1/br285.fiz` in place of the BR 285's file. | none yet |
+| `.fiz` Dimensions `Ra` [N per kN of the weight with the load, without `Mred`], `Rb` [the same for each (km/h)^2] (each optional, at least 0; without it the part by the bearings and the driven axles as before) | The rolling part of the running resistance from the file, see Physics and scenery; the curve, the standing vehicle, a damaged bearing (all three by the weight with `Mred`, as before) and the drag (`Cx`) stay on top. | `docs/br285_v1/br285.fiz` (`Cx=0 Ra=4.5605 Rb=4.7763e-4`); wagons meant to match the maker's charts would take `Cx=0 Ra=2.5016 Rb=2.4999e-4`. | #1004 |
+| `.fiz` Brake `DiskMuV` [1/(km/h), at least 0, default 0], `KEFillG`, `KEReleaseG` [over 0, defaults 0.113, 0.139], `KEFillPR`, `KEReleasePR` [at least 0, defaults 0.636, 0.283]; Cntrl `LocalBrakeTraxxRate` [1/s, over 0, default 0.17] | The friction of the brake falling with the speed; the nozzles of the impulse chamber of a `KE` valve, which set the times of its cylinders; the pace of an independent brake with `LocalBrakeTraxx=Yes`. See Physics and scenery. | `docs/br285_v1/br285.fiz` (`DiskMuV=6.0e-4 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225`, `LocalBrakeTraxxRate=0.20`). | #1004 |
+| `.fiz` `TraxxDrive:` `TrainBrakeForceR`, `TrainBrakeForcePG` [kN, default 0: the motors don't brake by the train brake], `TrainBrakeMinDrop` [bar, default 0], `EmergencyBrakeForce` [kN, default 0], `EmergencyPipePressure` [bar, default 0: no emergency application seen] | The BR 285 braking with its motors by the brake pipe, the friction brake for the rest, see Physics and scenery. Needs `DynBrakeForce` and `HiPP` over `LoPP` to do anything. | `docs/br285_v1/br285.fiz` (`TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5`; also `Brake:` `CompressorPower=Converter CompressorSpeed=0.0449`, `Cntrl.` `LocalBrakeTraxx=Yes`). | #1004 |
+| `.fiz` `TraxxCooling:` (the keys of `Cooling:` and) `OilThermostat=Water` (any case), `ChargeAirRise` [K at the rated power, at least 0, default 0], `HydrostaticFan=Yes`; `TraxxDrive:` `CompressorDraw` [kW], `DerateAlt` [m], `DerateTemp` [deg C], `DerateSlope` [m/K], `DeratePer100m`, `DerateLeast` [0 to 1], `ChargeAirLimit`, `ChargeAirReset` [deg C], `ChargeAirDerate` [0 to 1] | The second circuit of the cooling by its own water and the charge air over it, a fan whose speed doesn't go with the revolutions of the engine; the BR 285's compressor on the DC link, its power by the air and the height and by its charge air, see Physics and scenery. `ChargeAirLimit` needs `ChargeAirReset`, and `DeratePer100m` needs `DerateAlt` and `DerateTemp` (each over 0): without them the circuit is left undefined, with one line in the log. | `docs/br285_v1/br285.fiz`. | #1004 |
+| `.fiz` `Cntrl.` `BrakeHandleFirstStage` [bar], `LocalBrakeTraxxSpeed` [km/h], `LocalBrakeTraxxTime` [s], `LocalBrakeTraxxDistance`, `LocalBrakeTraxxWarning` [m], `LocalBrakeTraxxAck` [s] | The first stage of the MHZ_6P; the watch over the independent brake of the Traxx kind and the acknowledging of its traction lock. See Physics and scenery. | `docs/br285_v1/br285.fiz`; the other TRAXX (E186, EU47 and the like in `e186_v2`): `0.4`, `60`, `4`, `700`, `500`, `120`. | #1004 |
+| `.fiz` `TraxxSlipControl:` `SandMu0GainTrailing` [at least 0, default 0], `SandPipe` [bar] | The sand before the leading wheelset of the vehicle; the sand at the emergency braking. See Physics and scenery. | `docs/br285_v1/br285.fiz`. | #1004 |
+| `.fiz` `TraxxDrive:` `EmergencyStartTime` [s], `EmergencyStartTemp` [deg C]; `TraxxCooling:` `HeaterOwnPump`, `WaterThermostatOpen`, `WaterThermostatFull`, `StandingFlow`, `BlockOilConductance`, `BlockCapacity`, `BlockConductance` [J/K, W/K] | The emergency start of a cold engine, the Webasto with its own pump, the thermostat, the heat of a standing engine and the block of the engine apart from its water. See Physics and scenery. | `docs/br285_v1/br285.fiz`. | #1004 |
+| `.fiz` `UCList:` `ReturnPositions` [Yes/No, default No]; `Cntrl.` `BrakeHandleSprings`, `LocBrakeHandleSprings` [Yes/No, default No] | The positions of the master controller, of the driver's brake valve and of the independent brake of the Traxx kind which spring back when let go. See Cab controls. | `docs/br285_v1/br285.fiz` (all three `Yes`, `MCPN=7` with eight lines of `UCList:`). | #1004 |
+| `.fiz` `TraxxDrive:` `MainReservoirOff`, `MainReservoirOn` [bar], `BrakedTractionSpeed` [km/h], `ColdEngineTemp` [deg C], `ColdEngineRpm` [rpm], `OverspeedBrakeSpeed` [km/h] (each default 0: not done); `UCList:` `LocalBrakeED` [Yes/No, default Yes] | The BR 285's interlocks of the traction, its engine held cold, its train protection over a speed; the handle of the independent brake of the universal controller without the dynamic brake. See Physics and scenery. | `docs/br285_v1/br285.fiz` (`6.0`, `7.5`, `3`, `40`, `800`, `145`; `LocalBrakeED=No`). | #1004 |
+| `.fiz` `TraxxSlipControl:` `SandMu0Gain` [over 0, default 1], with `SlipTarget` [over 0], `SlipGain` [1/s per km/h, over 0], `SlipRecovery` [1/s, over 0], `SlipLeast` [over 0 to 1] (all needed with the section), `SandSlip` [km/h, default 0: no sand], `SandRelease` [0 to 1, default 1], `SandHold` [s, default 0], `SandMaxSpeed` [km/h, default 0: no sand], rows of the speed [km/h, rising from 0] and the slip [km/h, over 0] ... `END-TSC` | The sand of any rail by a factor of its mu0; the BR 285's control of the slip and its sand, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | #1004 |
+| `.fiz` `TraxxMotors:` with `ContinuousForce` [kN], `ContinuousRise` [K], `ContinuousSpeed` [km/h], `CopperShare` [0 to 1], `LossSpeedMax` [km/h], `HeatTime` [s], `LowFanCooling` [0 to 1], `DerateFrom`, `DerateTo` [deg C] (all needed with the section), `RatedMoment` [N m] and `PhaseCurrent` [A] (both or neither); `TraxxInverters:` with `BogiePower` [kW], `BogieRise` [K], `HeatTime` [s], `UncooledShare` [0 to 1], `TripTemp`, `ResetTemp` [deg C] (all needed with the section) | The heat of the BR 285's traction motors and converters and the current of a phase of its motors, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | #1004 |
+| `.fiz` `TraxxBrakeDiscs:` with `Rings`, `OuterDiameter`, `Thickness`, `SurfaceLayer` [m], `Density` [kg/m3], `SpecificHeat` [J/(kg K)], `Conductivity` [W/(m K)], `HeatShare` [over 0 to 1], `FadeFrom`, `FadeTo` [deg C] (all needed with the section, `OuterDiameter` over `InnerDiameter`, `Thickness` over `SurfaceLayer`, `FadeTo` over `FadeFrom`), `InnerDiameter` [m, default 0], `Convection` [W/(m2 K)], `ConvectionSpeed` [W/(m2 K) per (km/h)^`ConvectionExponent`], `ConvectionExponent` [default 0], `Emissivity`, `FadeLoss` [0 to 1, default 0] | The heat of the BR 285's brake discs and the friction it takes, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | #1004 |

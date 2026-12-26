@@ -258,7 +258,9 @@ void physics::Vehicle::CreateBrakeValve()
 	case TBrakeValve::KE:
 	{
 		WriteLog("XBT WKE");
-		brakes.distributor = std::make_shared<TKE>(brakes.config.maxCylinderPressure[3], brakes.config.cylinders.radius, brakes.config.cylinders.stroke, brakes.config.valveVolume, brakes.config.cylinders.count, brakes.config.availableDelays, brakes.config.method, nAxles, brakes.config.blocksPerAxle);
+		auto const valve{std::make_shared<TKE>(brakes.config.maxCylinderPressure[3], brakes.config.cylinders.radius, brakes.config.cylinders.stroke, brakes.config.valveVolume, brakes.config.cylinders.count, brakes.config.availableDelays, brakes.config.method, nAxles, brakes.config.blocksPerAxle)};
+		valve->SetChamberNozzles(brakes.config.chamberNozzles);
+		brakes.distributor = valve;
 		brakes.distributor->SetRM(brakes.config.rapidRatio);
 		if (brakes.config.maxPressureMass < 2) // jesli przystawka wazaca
 			brakes.distributor->SetLP(0, brakes.config.maxCylinderPressure[3], 0);
@@ -335,6 +337,7 @@ void physics::Vehicle::CreateBrakeValve()
 	}
 
 	brakes.distributor->SetASBP(brakes.config.maxCylinderPressure[4]);
+	brakes.distributor->SetFrictionSpeedFade(brakes.config.frictionSpeedFade);
 	brakes.distributor->SetRV(brakes.config.rapidSpeed);
 	if (brakes.config.rapidOnSpeed > 0.0)
 	{
@@ -386,6 +389,7 @@ void physics::Vehicle::CreateBrakeHandles()
 		brakes.driverValve = std::make_shared<TDriverHandle>();
 	}
 	brakes.driverValve->SetParams(brakes.config.driverValveSettings.automaticOverload, brakes.config.driverValveSettings.manualOverload, brakes.config.driverValveSettings.genericParameter1, brakes.config.driverValveSettings.genericParameter2, brakes.config.driverValveSettings.overloadMaxPressure, brakes.config.driverValveSettings.overloadPressureDecrease);
+	brakes.driverValve->SetFirstStage(brakes.config.driverValveFirstStage);
 
 	switch (brakes.config.independentValveType)
 	{

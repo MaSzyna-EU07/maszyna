@@ -190,8 +190,15 @@ void TController::control_tractive_force() {
     control_uphill_start();
 
     auto const velocity { DirectionalVel() };
+    // an interlock of the locomotive which holds the tractive force off by the handle of the train brake lets go only
+    // with the controller at 0 and the handle back at running: no power is asked for until then
+    auto const tractionheld { mvControlling->TractionHeldByBrakeHandle() };
+    if( tractionheld ) {
+        cue_action( driver_hint::mastercontrollersetzerospeed );
+    }
     // jeśli przyspieszenie pojazdu jest mniejsze niż żądane oraz...
-    if( AccDesired > EU07_AI_NOACCELERATION // don't add power if not asked for actual speed-up
+    if( false == tractionheld
+     && AccDesired > EU07_AI_NOACCELERATION // don't add power if not asked for actual speed-up
 	    && (AbsAccS < AccDesired /*- std::min( 0.05, 0.01 * iDriverFailCount )*/ || occupied->SpeedCtrlUnit.IsActive && velocity < occupied->SpeedCtrlUnit.FullPowerVelocity) &&
 	    false == drivingFlags.press &&
 	    // starting uphill against the releasing brake, no more power than holds the train
@@ -273,7 +280,8 @@ void TController::control_uphill_start() {
         .tractive_force = uphillStart.tractiveForce,
         .grade_force = uphillStart.holdingForce,
         .consist_released = IsConsistReleased,
-        .consist_charged = IsConsistCharged };
+        .consist_charged = IsConsistCharged,
+        .traction_held = mvControlling->TractionHeldByBrakeHandle() };
     if( false == uphillStart.IsActive() ) {
         if( false == uphill_start::begins( now ) ) {
             return;

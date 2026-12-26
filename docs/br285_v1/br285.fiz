@@ -1,0 +1,328 @@
+// BR 285 (Bombardier TRAXX F140 DE), diesel-electric, Bo'Bo', 2400 kW, 140 km/h.
+// the vehicle by its own parts: the main circuit physics/components/br285 (TraxxDrive:, TraxxLoadLine:,
+// TraxxBrakeResistor:, TraxxSlipControl:, TraxxMotors:, TraxxInverters:, TraxxBrakeDiscs:), the engine by the balance
+// of its moments (DieselTorqueModel, DieselFullLoad:), no table of the positions (WWList) and no MotorParamTable. the
+// control of the drive takes a tractive effort from the integrated controller (EIMCtrlType=3, UCList:) and sets the
+// revolutions of the engine itself; under 0 the effort is that of the dynamic brake
+//
+// where the numbers come from, each line's comment says by a letter:
+//   A  the maker's papers: the operating manual 3EGK000001N0607, the short description 3EGK000051N0607, MTU and VEM data
+//   I  identified from the maker's charts (the tractive effort charts ANDI-2011, the Bombardier presentations)
+//   L  literature
+//   W  worked out from numbers of the other kinds, the way the comment says
+//   Z  assumed, with the reason (the register of assumptions Z-xx of the physics model)
+// a key with no letter is one of the controls or of the conventions of the game's files, not a number of the vehicle;
+// the physics is described in docs/br285-physics.md. this file goes to the SVN in place of
+// dynamic/pkp/br285_v1/br285.fiz once a build with the BR 285's circuit is out: an older build can't drive it
+//
+// every section is one line; a comment is a line of its own
+
+// A: mass in working order 82.0 t (M), 140 km/h (Vmax), 2400 kW (PWR). I: Mred, the rotating masses as a mass at the
+// rims, 6.69 t. Z: SandCap, four boxes of 60 l at about 1.5 kg/l
+Param. Category=train M=82000 Mred=6694 Vmax=140 PWR=2400 SandCap=360 Type=br285
+
+// A: length over buffers 18.9 m, height 4.264 m, width 2.978 m. I: the running resistance the maker drew the charts of
+// the tractive effort with, 3.669 kN + 3.842e-4 kN per (km/h)^2, the air in it: Ra [N per kN of the weight of the 82
+// t], Rb [the same for each (km/h)^2], W: both over the weight of the 82 t; and so no drag of its own (Cx=0, W)
+Dimensions: L=18.9 H=4.264 W=2.978 Cx=0 Ra=4.5605 Rb=4.7763e-4
+
+// A: wheels 1250 mm new, 1170 mm worn, the charts drawn for the mean 1210 mm; bogie wheelbase 2.6 m, pivots 10.39 m,
+// least curve 100 m, roller bearings, standard gauge (Tw). W: AIM, of all four wheelsets with what turns with them [kg
+// m2]: Mred at the radius 0.605 m
+Wheels: D=1.21 AIM=2450 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 Rmin=100 AdhesionModel=Polach
+
+// the adhesion: the shape of the law the one the code has without keys (Polach, table 2). I: DryMu0 gives 270.5 kN at
+// the rails from rest on a dry rail without sand with the control of the slip (the reference model, Z-26: mu 0.3646 of
+// the 82 t, which the game takes with Mred); Z-26: the wet rail is 0.70/1.10 of the dry one, where the shape is wholly
+// that of a wet rail (WetMu0). Z-26: the sand gives the leading wheelset 1.25 times its mu0 and the others 1.12; the
+// law has one rail for all the wheelsets, and with the force of the two bogies alike the leading one decides, whose
+// lighter wheelset is the leading one. A (S2 5.7, S5): four sanders of 60 l, whatever the direction of travel, the sand
+// only before the outer wheelsets, so before the leading wheelset of the locomotive, 1.25 (SandMu0Gain), the others on
+// what it leaves, 1.12 (the E186 has eight, before both bogies, which a driver on the forum told of)
+// (SandMu0GainTrailing; both of TraxxSlipControl:, the BR 285's own; SandMu0Add 0, nothing more on a slippery rail). A: the height of the couplers 1.06 m. Z-27: the height the bogie pulls the body at
+Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 CouplerHeight=1.06 PivotHeight=0.30
+
+// A: Knorr KE-GPR-E mZ, discs on the wheels, cylinders 3.6 bar in R and 2.55 bar in P and G (RM is their ratio), brake
+// pipe 5.0 bar and 3.4 bar at full service, compressor between 8.5 and 10 bar, main reservoirs 800 l, 2 x 75 l for the
+// brake (Vv [m3], BVV [l]), a disc on each wheel (NBpA, two to an axle). W: RM, 3.6 over 2.55. I: the braking force of
+// the locomotive at the rims 30.226 kN/bar over 0.573 bar at 120 km/h, greater by 7.76 % at rest: 32.571 kN/bar at
+// rest, which BCN BCR BCM BCS give with the 0.27 of the pads Disk2 and no loss in the rigging (BRE left at 1), and
+// DiskMuV, the share of the friction at rest lost with each km/h (0.0776/1.0776/120), fitted in the game to the 21
+// stopping distances of the locomotive alone in G, P and R (A: S5 p. 23), each within 4.3 %. the reference model's
+// 26.22 kN/bar over 0.338 bar and 14.39 % left the stop in P from 50 km/h 6.7 % short. the nozzles of the impulse
+// chamber of the valve KEFillG, KEFillPR, KEReleaseG, KEReleasePR set the times of the cylinders: in an emergency
+// application to 95 % in 3 s (P, R) and 18 s (G), let go from a full service application down to 0.4 bar in 17 s (P)
+// and 50 s (G). Z: BCR, BCD (the size of a cylinder isn't in the papers). I: CompressorSpeed for 8.5 to 10 bar in 30 s;
+// the compressor is an electric one of the auxiliary converter (CompressorPower=Converter), which runs at the same pace
+// whatever the revolutions of the engine
+// A (the operating manual of the E186 D-A-PL, table 3-11, 4.3): the button on the head of the brake handle turns the
+// precedence of the dynamic brake over the train brake off (the controller at 0) and on again: the first universal
+// brake button (UBB1=32, ub_EDPriority), which has no key of its own; the player binds universalbrakebutton1 or
+// clicks universalbrake1_bt: of the cab
+// A (S2 5.6): the wheel slide protection acts on each wheelset, on the pneumatic and the electric brake (ASB=Yes of the
+// line Cntrl.: the cylinders let out as a wheelset slides under them; the game has one for the whole vehicle, and
+// ASB=Manual and Automatic don't act by themselves). the electric brake's is the control of the slip
+// (TraxxSlipControl:)
+Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.8 BCS=1.8 BM=Disk2 DiskMuV=6.0e-4 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0449 CompressorPower=Converter UBB1=32
+
+// A: spring brake, released from 4.8 bar, 46 t of braked weight. I: its force at the rims, 36.1 kN, the 64.4 kN of
+// the cylinders in P at rest by the braked weights, 46 t against the 82 t of P (the papers give no force). MBF is
+// what the springs press with for each bar their cylinders miss to MinFP [kN/bar], counted on a pad like the force of
+// a brake cylinder: empty, MinFP * MBF * 0.27 of the pads * 8 pads = 36.1 kN at the rims. A (S1 4-2): released, it
+// takes up to about 30 s to reach the 4.8 bar at which it is wholly released (MinFP): I, the area of its filling valve
+// (ValveOnArea) fitted to 28 s. Z, none of it in the papers: the volume of its cylinders 10 l, the area of its dumping
+// valve; MaxSP, the pressure its cylinders are filled to (over the 4.8 bar, which they would never quite reach
+// otherwise)
+SpringBrake: Volume=10 MBF=3.484 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.000013 ValveOffArea=0.0002
+
+// A: screw couplers and buffers of category A (EN 15551): 105 mm (DmaxB), 1000 kN at the end of the stroke (FmaxB), 30
+// kJ each, 0.70 of the force given back (beta). W: kB [kN/m], the two buffers as one even spring taking their 2 x 30 kJ
+// over the 105 mm. L: the 850 kN of a UIC screw coupler (FmaxC). Z: the draw gear 600 kN at 60 mm (DmaxC; W: kC, the
+// one over the other)
+BuffCoupl. CType=Screw kB=10900 DmaxB=0.105 FmaxB=1000 kC=10000 DmaxC=0.06 FmaxC=850 beta=0.70 AllowedFlag=39
+
+// A: the driver's brake valve is a time handle (MHZ_6P), the independent brake an electric one which goes up and down
+// with the time its handle is held (LocalBrakeTraxx), Z: all of it in 5 s (LocalBrakeTraxxRate, the share in a second);
+// the master controller is the integrated one of the TRAXX, here the universal controller of UCList: with its 8
+// positions (MCPN=7). the rows are those of the handle: running, the two of holding, full service, emergency.
+// A (the operating manual of the E186 D-A-PL, table 3-11): the handle of the train brake >5 bar (S), 5 bar (Z), B- (S),
+// const (Z), B+ (S), SOS (Z), the ones marked S springing back to 5 bar and to const (BrakeHandleSprings); the handle of
+// the independent brake released (Z), less (S), const (Z), more (S), applied (Z), the S ones back to const
+// (LocBrakeHandleSprings). A (4.1.2): set to B+ from running the brake pipe falls at once by 0.4 bar, the first stage
+// (BrakeHandleFirstStage [bar]). A (4.1.1, 9.2.6): the independent brake applied holds the traction, which the controller
+// moved from 0 into traction lets have for 2 min (LocalBrakeTraxxAck [s]); applied while running it brakes by itself
+// after 4 s over 60 km/h and after 700 m under it, warning after 500 m (LocalBrakeTraxxSpeed [km/h],
+// LocalBrakeTraxxTime [s], LocalBrakeTraxxDistance, LocalBrakeTraxxWarning [m]; a driver on the forum gave 55 km/h,
+// the manual has 60)
+// A (S1 9-4, 9-6): driven over 5 km/h with the spring brake applied the locomotive brakes by itself
+// (SpringBrakeDriveEmergencyVel). Z: IniCDelay 0, the effort starts to move as soon as the controller does, as the
+// papers' 4 s from none to full and the reference model have it. the other keys of the line are of the controls of the
+// cab
+Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 BrakeHandleSprings=Yes LocBrakeHandleSprings=Yes BrakeHandleFirstStage=0.4 LocalBrakeTraxxAck=120 LocalBrakeTraxxSpeed=60 LocalBrakeTraxxTime=4 LocalBrakeTraxxDistance=700 LocalBrakeTraxxWarning=500 ASB=Yes MCPN=7 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic SpringBrakeDriveEmergencyVel=5
+-1 0.50 -1 20 Pneumatic
+ 0 0.50 -1 2 Pneumatic
+ 1 0.50 -1 2 Pneumatic
+ 2 0.42 -1 2 Pneumatic
+ 3 0.34 -1 2 Pneumatic
+ 4 0.00 -1 40 Pneumatic
+
+// A: Sifa, time-time: held over 30 s a lamp, 2.5 s later the sound, 2.5 s later the brake; SHP with the sound after
+// 2.5 s; radio stop
+Security: AwareSystem=Active,CabSignal AwareDelay=30 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 MaxHoldTime=30 RadioStop=Yes
+
+// A: the 110 V battery, charged from the auxiliary converter while the engine runs, from idling (600 rpm) to the rated
+// revolutions (1800 rpm). Z: LMaxCurrent
+Light: Light=Generator LGeneratorEngine=Main LGeneratorMinVoltage=110 LGeneratorMaxVoltage=110 LGeneratorMinRPM=600 LGeneratorMaxRPM=1800 LMaxVoltage=110 LMaxCurrent=110
+
+// a freight locomotive: no train heating
+Clima: Heating=NotDefined
+
+// the engine MTU 16V 4000 R43L. A: 2400 kW at 1800 rpm, idling 600 rpm; the gear 22:115 of 0.98; the generator VEM
+// DREBZ4514-6A of 0.9728; 205 g/kWh at 2400 kW; oil 5.7 bar, 2.7 bar idling (the keys OilMinPressure, OilMaxPressure
+// are in MPa and of the model of the oil pump, as the note of the gaps has them); the alarm of the water at 99 deg C.
+// I: EngineInertia 95 kg m2 of the engine with the generator, FuelIdle. W: nmax, the greatest revolutions of a motor
+// (3318 rpm, A) [1/s]. Z: AIM and RPMDecRate, the revolutions set change by 450 rpm a second; TurboTime, BoostRatio and
+// the gains of the governor, fitted to the engine reaching its power as the reference model does (the transient test of
+// tests/unit/test_br285.cpp); CrankingRpm, CrankingTime, SmokeDelay of two 24 V starters. AuxiliaryPower=0: the
+// auxiliaries are those of TraxxDrive:, counted once, the compressor among them (CompressorDraw), and the fan of the
+// cooling those of TraxxCooling:. with DieselPartLoad: the fuel goes by its map, not by FuelSFC and FuelIdle. Z: the HT
+// water lets the engine take load again under 95 deg C (LoadSheddingHysteresis). A: no tractive force with the brake
+// pipe under 3.0 bar (the pressure switch of the vehicle, PressureSwitchOff [bar]); the brake cylinders don't take it
+// away (PressureSwitchBrakeCylinder=No: up to 3 km/h the locomotive may pull against its applied brake, to start on a
+// gradient). A (the operating manual of the BR 285, 7.10, 9.15): the engine starts from 25 deg C of its water
+// (WaterMinTemperature [deg C]), under 40 deg C a cold start the control holds to 800 rpm (ColdEngineTemp of the
+// circuit); colder, down to 7 deg C, only by the emergency start, the start held 5 s (EmergencyStartTime [s],
+// EmergencyStartTemp [deg C] of TraxxDrive:; the manual holds the start and the excitation together, the game has one control for
+// both). the manual's chapter 10 asks for 40 deg C before the start, 9.15 lets the control start the engine from 25.
+// A (3.3.7, 10): the Webasto heater warms the water with a circulation pump of its own (HeaterOwnPump of TraxxCooling:) and keeps it
+// between its switching points, Z 40 and 45 deg C (the film: to 45 deg C; HeaterMinTemperature,
+// HeaterMaxTemperature); its power and its pump in TraxxCooling:
+Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4 PressureSwitchOff=3.0 PressureSwitchBrakeCylinder=No WaterMinTemperature=25 HeaterMinTemperature=40 HeaterMaxTemperature=45
+
+// the full load of the engine: rpm, the moment at full fuel, the moment its air burns without boost, the moment of its
+// friction [N m]. L: the second column, the usual full-load curve of such an engine as shares 0.55, 0.80, 0.95, 1, 1 of
+// the rated 12732.4 N m. Z: the third (MTU gives no such curve; with TurboTime and BoostRatio it is fitted as above)
+// and the fourth, 0.08 of the rated moment at the rated revolutions, going with their square root
+DieselFullLoad:
+600 7003.0 6680.0 588
+900 10186.0 6680.0 720
+1200 12095.0 6680.0 832
+1400 12732.4 6680.0 898
+1800 12732.4 6680.0 1019
+END-DFL
+
+// the map of the fuel: the fills of the rack, then the rows of the revolutions with the net moment at each fill [N m]
+// and the fuel for the work at each fill and at the full one [g/kWh]. the moments lie on the straight line from the
+// friction with no fuel to the full load of DieselFullLoad: (the governor works as without the map). L/A: 199, 196 and
+// 205 g/kWh at 1000, 1500 and 2400 kW on the load line (DSO, Bombardier's chart of the R43; MTU), the engine idling
+// unloaded 7.6 kg/h (L, 30 kg/h at 1500 rpm, as n^1.5). I: the fuel at each point of the map by the reference model's
+// a*n^1.5 + b(P)*P, the fills chosen so that the load line keeps within 1.6 % of it from 100 to 2400 kW
+DieselPartLoad: Fill1=0.114 Fill2=0.225 Fill3=0.375 Fill4=0.65
+600 277.4 1120.0 2258.6 4346.2 612.6 284.9 230.6 204.9 194.3
+700 359.3 1324.6 2629.0 5020.4 540.2 275.6 226.7 203.1 193.3
+800 441.3 1529.2 2999.4 5694.7 493.1 268.3 223.6 201.6 192.4
+900 523.3 1733.8 3369.8 6368.9 459.8 262.4 221.0 200.3 191.6
+1000 562.7 1848.1 3585.0 6769.5 454.2 261.5 220.6 200.1 191.6
+1100 602.2 1962.3 3800.3 7170.0 448.7 260.4 220.1 199.9 191.6
+1200 641.7 2076.6 4015.6 7570.6 443.3 259.3 219.6 199.6 191.8
+1300 648.8 2122.7 4114.5 7766.2 451.1 260.8 220.3 200.0 194.1
+1400 655.9 2168.8 4213.4 7961.8 458.4 262.2 220.9 200.4 196.5
+1500 629.1 2145.4 4194.5 7951.2 480.7 266.1 222.6 201.3 198.6
+1600 602.3 2122.0 4175.6 7940.6 504.6 270.0 224.3 202.2 200.8
+1700 575.5 2098.5 4156.7 7930.0 530.4 274.0 226.0 203.1 202.9
+1800 548.7 2075.1 4137.8 7919.4 558.4 277.9 227.6 203.9 205.0
+END-DPL
+
+// the two circuits of the MTU 16V 4000 R43L, the engine's (HT) and the low temperature one (NT), which cools the charge
+// air and the oil and whose water the thermostat of its shutters goes by (OilThermostat=Water), one hydrostatic fan for
+// both. A (the short description 3EGK000051N0607, 1-34/35): the fan's pump is driven by the engine, its piston motor
+// has a regulator and no steps; Z: the regulator gives the fan the speed the thermostats ask for at any revolutions of
+// the engine (HydrostaticFan=Yes). A: 920 kW to the HT circuit and 540 kW to the NT one at 2400 kW (WaterShare,
+// OilShare of the 3447 kW of the fuel, 42.8 MJ/kg (L), not turned into work, W; under full power the NT circuit gets
+// more than the reference model gives it, whose NT heat goes with the root of the power: 214 against 141 kW at 1000 kW,
+// 18 against 1 kW idling); the fan 55 kW (W: FanPower 0.95 of it, as the code takes 1/0.95 of FanPower from the shaft).
+// A: the NT water out of the radiator no warmer than 53 deg C, the charge air no warmer than 81 deg C. Z: the fan
+// begins with the HT water at 88 and is full at 95 deg C, with the NT water at 48 and full at 53 deg C (the thermostats
+// of the shutters); A: the HT thermostat lets the water to its radiator from 79 and wholly from 92 deg C
+// (WaterThermostatOpen, WaterThermostatFull), under it the water goes round the engine alone and the engine standing
+// cools only by the engine room; the charge air 25 K over the NT water at the rated power (ChargeAirRise). Z: the
+// capacities [J/K] of 380 kg of the HT water, 450 kg of the NT water with the charge air cooler, of glycol water of 3.6 kJ/(kg K), and of the oil, A: 330 l at the
+// first filling, 290 kg of 0.88 kg/l, Z: of 2.0 kJ/(kg K); the metal of the engine a body of its own (BlockCapacity),
+// A: 7900 kg dry (S4 5), Z: of 0.48 kJ/(kg K), warmed by its water through 400 W/K (BlockConductance), so that the
+// Webasto warms the water by about 10 K in 10 min, as the BR 285's operating manual gives it (S1 6-1: "ok. 10 C na
+// 10 min"): from 10 deg C to 40 deg C in about 25 min, from -20 deg C in about an hour, the metal and the oil behind; the
+// radiators [W/K] and the air of the fan [m3/s] fitted so that at full power in air of 40 deg C the HT water stays
+// under 97 and the NT water at 53 deg C (the reference model: 94.95 and 53.0). Z: the losses of the metal of the engine to the
+// air 200 W/K (its 25 m2 or so at 8 W/(m2 K), the engine room open to the air), so that standing it cools from 80 deg C
+// to about 30 deg C overnight in the frost, those of the oil 20 W/K; the oil warmed by the block it stands in, 300 W/K
+// (BlockOilConductance, Z: some 3 m2 of the sump and the galleries at 100 W/(m2 K)). L: the pumps of the MTU 4000 are
+// on the engine, the engine stopped they don't turn (StandingFlow=0), the Webasto turns the water round the engine
+// with its own pump. A
+// (Bombardier): the HT circuit's pump gives 2.9 kg/s, the NT circuit's 7.7 kg/s, but the code has one WaterFlow for the
+// pumps of both circuits, so neither is given: WaterFlow, OilFlow and Exchanger keep the code's defaults (20.8 and 13.6
+// kg/s and 60 kW/K, the numbers it has from the ST44's book), Z, with which the radiators above were fitted; the papers
+// have no number for the oil and its exchanger. FanRpm keeps the code's too, which only the sound goes by. Z: the Webasto
+// 35 kW (HeaterPower; the papers give no power: a Thermo 300 or 350, 30 or 35 kW by the batch, fed from the fuel
+// tank and the 24 V of the batteries)
+TraxxCooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e6 OilCapacity=0.58e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 HydrostaticFan=Yes ShutterHysteresis=2 HeaterPower=35 WaterThermostatOpen=79 WaterThermostatFull=92 StandingFlow=0 BlockOilConductance=300 BlockCapacity=3.792e6 BlockConductance=400 EngineLoss=200 OilLoss=20 ChargeAirRise=25 HeaterOwnPump=Yes
+
+// the drive. I: the envelope of the tractive effort at the rims F0 [kN] + Fslope [kN per km/h] * v, then Pwheel [kW]
+// (they meet at 27.08 km/h). A: the converters 0.985 (EtaConv, Z-06); the DC link behind a diode rectifier, 1800 V at
+// 1800 rpm (Udc [V]) and not under 1409 V (UdcMin [V], A/Z-05). I: EtaMotor, which with the gear, the converters and
+// the generator gives Pwheel from the 2400 kW. Z: ForceRate [kN/s]; AuxPower, ConverterPower [kW] taken from the DC
+// link all the time, the fans of the motors MotorFanHigh over MotorFanForce [kN], else MotorFanLow [kW] (4 x 3.5 and 4
+// x 0.55 kW in the papers); LineMargin [kW], how much over its load line the engine is loaded, and Anticipation [kW],
+// how far ahead of the power of the force the revolutions are set. A: the dynamic brake, 150 kN at the rims from 10
+// km/h up (DynBrakeForce [kN], DynBrakeFullSpeed [km/h]; under it falling evenly to none at rest) and no more than 1600
+// kW (DynBrakePower [kW]), which is 41.1 kN at 140 km/h; the controller sets the share of it. A: by the train brake the
+// locomotive brakes with 130 kN at the full service application in R and 100 kN in P and G (TrainBrakeForceR,
+// TrainBrakeForcePG [kN]), the motors first and the friction brake for the rest; Z: from a drop of the brake pipe over
+// TrainBrakeMinDrop [bar]. A: in an emergency application, I: the pipe under EmergencyPipePressure [bar], the motors
+// give 30 kN (EmergencyBrakeForce [kN]) beside the whole friction brake. A: no tractive force from the main reservoir
+// under 6.0 bar until it is back at 7.5 bar (MainReservoirOff, MainReservoirOn [bar]), nor with the handle of the train
+// brake at B+ or SOS, nor with the train brake applied over 3 km/h (BrakedTractionSpeed [km/h]); the engine started
+// with its water under 40 deg C is held to 800 rpm (ColdEngineTemp [deg C], ColdEngineRpm [rpm]), Z: for as long as the
+// water is under it; the train protection vents the brake pipe from 145 km/h, and stops again under it
+// (OverspeedBrakeSpeed [km/h]). A: the compressor takes 26.1 kW from the auxiliary converter while it runs
+// (CompressorDraw [kW]). A (MTU): the whole power up to 1200 m above the sea in air of 30 deg C (DerateAlt [m],
+// DerateTemp [deg C]) and up to 400 m in air of 40 deg C (DerateSlope [m/K]); Z: 1 % of the power less for each 100 m
+// over that (DeratePer100m), no less than half of it (DerateLeast). A: the charge air over 81 deg C leaves the engine
+// 0.8 of its power (ChargeAirLimit [deg C], ChargeAirDerate); Z: until it is under 76 deg C again (ChargeAirReset)
+TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10 TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5 MainReservoirOff=6.0 MainReservoirOn=7.5 BrakedTractionSpeed=3 ColdEngineTemp=40 ColdEngineRpm=800 OverspeedBrakeSpeed=145 CompressorDraw=26.1 DerateAlt=1200 DerateTemp=30 DerateSlope=80 DeratePer100m=0.01 DerateLeast=0.5 ChargeAirLimit=81 ChargeAirReset=76 ChargeAirDerate=0.8 EmergencyStartTime=5 EmergencyStartTemp=7
+
+// the braking resistor. A: two branches of 800 kW, 2.77 ohm cold and 3.8 ohm warm, for -40 to +300 deg C, 545 kg
+// together, one fan of two speeds for both (3500 and 1750 rpm) taking about 16 and 2 kVA. Z: Alpha, the 3.8 ohm taken
+// as that of 300 deg C; Capacity [kJ/K], 0.6 of the mass as steel of 500 J/(kg K), half of it a branch; UA [kW/K], the
+// 800 kW given away at 300 deg C in air of 40 deg C, UALow half of it at half the speed, UAStill a twentieth with the
+// fan standing; Tderate, the power taken back evenly over the last 20 K; the fan fast over 400 kW a branch or 200 deg
+// C, slow over 20 kW or 80 deg C, stopping under 60 deg C; FanHighDraw, FanLowDraw [kW] of the one fan, the kVA taken
+// as kW
+TraxxBrakeResistor: Branches=2 R20=2.77 Alpha=1.328e-3 Power=800 Tmax=300 Tderate=280 Capacity=81.75 UA=3.077 UALow=1.5385 UAStill=0.15385 FanHighPower=400 FanHighTemp=200 FanLowPower=20 FanLowTemp=80 FanStopTemp=60 FanHighDraw=16 FanLowDraw=2
+
+// the heat of the four traction motors 4FIA 6956 H as one body. A: their continuous moment 7088 N m, 240 kN at the
+// rims (ContinuousForce [kN]), insulation of class H, the fans 1.6 and 0.8 m3/s. Z-29: at 240 kN and 50 km/h
+// (ContinuousSpeed [km/h]) with the fans fast the motors are 150 K over air of 30 deg C (ContinuousRise [K]), at the
+// 180 deg C of class H; of the losses then 0.7 those of the copper with the square of the force (CopperShare), the rest
+// those of the iron with the speed, held from 140 km/h (LossSpeedMax [km/h]); the fans slow take 0.6 of the heat away
+// (LowFanCooling). L: 11 min to come to their temperature (HeatTime [s]), as the BR 232's motors. Z-30: from 180 deg C
+// the control takes the force it asks for back, evenly to the continuous 240 kN at rest at 190 deg C (DerateFrom,
+// DerateTo [deg C]), the whole envelope by the same share; the dynamic brake isn't taken back. the fans fast over
+// MotorFanForce of TraxxDrive:. the current of a phase of a motor shown in the cab goes with its moment: A: 7088 N m
+// (RatedMoment [N m]); 250 A at it (PhaseCurrent [A]) as the specification gives it. only a check of it: the 520 kW of
+// a motor at 1403 V (A) with the platform's cos phi 0.91 (A, of the 1080 kW motor) and the identified EtaMotor 0.94 of
+// TraxxDrive: (I) give 520 / (1.732 * 1.403 * 0.91 * 0.94) = 250.1 A; with the rated efficiency 0.955 (Z) 246.3 A
+TraxxMotors: ContinuousForce=240 ContinuousRise=150 ContinuousSpeed=50 CopperShare=0.7 LossSpeedMax=140 HeatTime=660 LowFanCooling=0.6 DerateFrom=180 DerateTo=190 RatedMoment=7088 PhaseCurrent=250
+
+// the heat of the traction converters, one for each bogie, IGBT cooled by water. A: the cooling circuit of the
+// converters takes 45 kW away. Z-31: a converter loses 1 - EtaConv of TraxxDrive: of the power of its bogie, and at
+// half the 2251 kW of the DC link (BogiePower [kW]) it is 45 K over the air (BogieRise [K]), 85 deg C in air of 40;
+// 4 min to come to it (HeatTime [s]); without its pump or fan its cooling takes 0.1 of the heat away (UncooledShare).
+// L (as the BR 245): it switches its bogie off at 155 deg C and on again under 100 deg C (TripTemp, ResetTemp
+// [deg C]); one bogie off, the drive has half its envelope and half its dynamic brake, and the friction brake gives
+// what the motors leave of the train brake
+TraxxInverters: BogiePower=1125 BogieRise=45 HeatTime=240 UncooledShare=0.1 TripTemp=155 ResetTemp=100
+
+// the heat of the brake discs on the wheels, as two bodies: a layer under the faces the pads rub, which takes the heat
+// of the friction brake, and the core of the rings behind it. A: discs of cast iron on the wheels of 1040 mm, pads of
+// Becorit B36. Z-34: 16 rings (Rings), 1040 by 660 mm, 25 mm thick (OuterDiameter, InnerDiameter, Thickness [m]),
+// 92.59 kg each by that geometry (the register's 74 kg would be a ring 20 mm thick); the layer 3 mm deep (SurfaceLayer
+// [m]). L (Sawczuk, Szkoda): cast iron of 7300 kg/m3, 615 J/(kg K), 37.2 W/(m K) (Density, SpecificHeat,
+// Conductivity). L: of the heat of the braking the rings take e_disc / (e_disc + e_pad) by the effusivities of the
+// iron and of an organic pad, 0.93 (HeatShare). Z-34: the faces of both sides give the air 10 + 3.5 * v ^ 0.8 W/(m2 K)
+// with v in km/h (Convection, ConvectionSpeed, ConvectionExponent) and glow with an emissivity of 0.6 (Emissivity, L:
+// it counts from 300 deg C). Z-34 (L: UIC 541-3): the pads lose up to 15 % of their friction, evenly between 300 and
+// 450 deg C of the faces (FadeFrom, FadeTo [deg C], FadeLoss). the ice on the discs isn't theirs: the weather of the
+// brakes of the game has it
+TraxxBrakeDiscs: Rings=16 OuterDiameter=1.04 InnerDiameter=0.66 Thickness=0.025 Density=7300 SpecificHeat=615 Conductivity=37.2 SurfaceLayer=0.003 HeatShare=0.93 Convection=10 ConvectionSpeed=3.5 ConvectionExponent=0.8 Emissivity=0.6 FadeFrom=300 FadeTo=450 FadeLoss=0.15
+
+// the control of the slip (KSR, A: one converter for the two motors of a bogie), Z-28: the slip held at 0.85 of the one
+// at which the rail gives the most (SlipTarget), the share of the force of a bogie falling by 1.5 1/s for each km/h of
+// the slip over that (SlipGain) and rising again at 0.10 1/s at the most (SlipRecovery), never under 0.05 (SlipLeast).
+// Z-26/Z-28: the sand asked for with the slip over 1.5 km/h (SandSlip) or the force of a bogie held back (its share
+// under SandRelease), then for as long as the effort set asks for as much (the KSR sands while the effort asks for
+// more than the rail gives without sand, which gives less with the speed), and for 3 s after (SandHold), under 60 km/h
+// (SandMaxSpeed). the rows: the speed [km/h] and the slip at which the rail gives the most [km/h], the reference
+// model's own (Z-28) up to 10 km/h: 0.6 of a dry rail at rest, where the start on a dry rail is decided (W15), 0.9 of a
+// wet one at 10 km/h, the speed of its wet rail (W16); from 20 km/h on that of the dry rail of the Polach: line, which
+// is more there (its peak moves with the speed, the creep being the slip over the speed). the control doesn't see the
+// rail; the dry rail of the Polach: line gives the most at 0.27 km/h at rest and at 0.64 km/h at 10 km/h. A (S1 3,
+// the switch of the sand {1}; the operating manual of the E186 D-A-PL, table 3-10): the switch of the sand at automatic (the switch of the automatic
+// sanding of the cab) sands at the rapid, the emergency and the automatic braking, at any speed: Z, with the brake pipe
+// under 2.5 bar, under the 3.4 bar of the full service brake (SandPipe [bar])
+TraxxSlipControl: SlipTarget=0.85 SlipGain=1.5 SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60 SandPipe=2.5 SandMu0Gain=1.25 SandMu0GainTrailing=1.12
+0 0.6
+10 0.9
+20 0.91
+40 1.29
+80 1.80
+140 2.28
+END-TSC
+
+// the load line of the engine: the share of its rated power, the revolutions it is given at [rpm]. Z, the usual line
+// of such a set between the documented 600 and 1800 rpm
+TraxxLoadLine:
+0.00 600
+0.15 900
+0.40 1200
+0.70 1500
+1.00 1800
+END-TLL
+
+// the positions of the master controller: number, mode, the least and the greatest effort, the effort set, the pace up
+// and down [1/s], the position it springs back to, the next ones of a fast move. A (the operating manual of the E186
+// D-A-PL, table 3-10, the same TRAXX cab): EB+ (S), EBconst (Z), EB- (S), 0 (Z), T- (S), Tconst (Z), T+ (S), Tmax (Z);
+// a position which springs back (S) goes to its const when let go (ReturnPositions=Yes). Z: the button on the head
+// of the controller, which the TRAXX needs pressed to go from 0 into traction and to raise the force (T+, Tmax), is
+// taken as always pressed: it has no control of its own in the game. A: the effort goes from none
+// to full in 4 s (0.25 a second). A: the handle of the independent brake is that of its air brake alone, not of the
+// dynamic brake of the controller (LocalBrakeED=No)
+UCList: Size=7 IntegratedBrakePN=no IntegratedLocBrake=no IntegratedBrake=no LocalBrakeED=No ReturnPositions=Yes
+0 0 -1 0 -1 0.25 0.25 1 1 1
+1 0 -1 0 0 0.00 0.00 1 3 0
+2 0 -1 0 0 0.25 0.00 1 3 1
+3 0 0 0 0 0.00 0.00 3 5 1
+4 0 0 1 0 0.00 0.25 5 5 3
+5 0 0 1 0 0.00 0.00 5 7 3
+6 0 0 1 1 0.25 0.25 5 7 5
+7 0 0 1 1 0.25 0.25 7 7 5
+END-UCL

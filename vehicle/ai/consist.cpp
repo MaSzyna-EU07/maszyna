@@ -46,8 +46,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 #include <ranges>
+#include "physics/components/drive.h"
 #include "vehicle/ai/internal.h"
-
 
 void TController::Activation()
 { // umieszczenie obsady w odpowiednim członie, wykonywane wyłącznie gdy steruje AI
@@ -975,7 +975,7 @@ TController::determine_consist_state() {
 
             Ready = vehicle->Vel > EU07_AI_MOVEMENT // already moving
 			        || false == vehicle->lineBreaker.IsClosed() // deadweight vehicle
-			        || vehicle->enrot > 0.8 * (vehicle->EngineType == TEngineType::DieselEngine ? vehicle->diesel.minRevolutions : vehicle->DElist[0].RPM / 60.0);
+			        || vehicle->enrot > 0.8 * vehicle->Drive().AiIdleRevolutions(*vehicle);
         }
         p = p->Next(); // pojazd podłączony z tyłu (patrząc od czoła)
     }

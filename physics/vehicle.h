@@ -811,8 +811,19 @@ class Vehicle
 	// (physics/components/dieselelectricmaincircuit.h); none without them
 	DieselElectricMainCircuit const *DieselCircuit() const { return dieselMainCircuit.Get(); }
 	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
-	// controller (EIMCtrlType) takes them
+	// controller (EIMCtrlType) takes them, unless the circuit is one driven by the effort that controller sets
+	// (DieselElectricMainCircuit::TakesEffort())
 	bool DieselCircuitInCharge() const;
+	// a main circuit in charge holds the tractive force off by the handle of the train brake
+	// (DieselElectricMainCircuit::IsTractionHeldByBrakeHandle()); no other does
+	bool TractionHeldByBrakeHandle() const { return DieselCircuitInCharge() && dieselMainCircuit->IsTractionHeldByBrakeHandle(); }
+	// what the screens of the cab show of a main circuit in charge which has indications of its own
+	// (DieselElectricMainCircuit::Indications()): those, and with them its engine's NT water t_nt and charge air
+	// t_charge_air [deg C] by CoolingModel=HeatBalance, and the fuel it burns fuel_rate_lh [l/h]; none for any other
+	std::vector<DieselElectricMainCircuit::Indication> DieselCircuitIndications() const;
+	// the force a main circuit in charge with a control of its own sets and gives, at the speed of the vehicle
+	// (DieselElectricMainCircuit::DriveIndications()); none for any other
+	std::optional<DieselElectricMainCircuit::DriveIndication> DieselCircuitDrive() const;
 	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
 	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
 	// the SM41 after its S
@@ -832,6 +843,9 @@ class Vehicle
 	DieselCooling const &Cooling() const { return dieselCooling; }
 	// the temperatures of CoolingModel=HeatBalance set outright, for a test in the conditions of a measurement [degrees C]
 	void SetCoolingForTest(double const Water, double const Oil, double const OilWater) { auto state{dieselCooling.Save()}; state.engineWater = Water; state.oil = Oil; state.oilWater = OilWater; dieselCooling.Restore(state); }
+	// the cooling of the engine the vehicle steps: that of its main circuit's own type, if it has one
+	// (DieselElectricMainCircuit::OwnCooling()), or its own of CoolingModel=HeatBalance; nullptr, by neither
+	EngineCooling const *CoolingInUse() const;
 	// the protections of the engine of DEExcitation: the oil pressure taking the excitation, the temperatures taking the load,
 	// the speed of the engine stopping it
 	struct EngineGuardConfig
@@ -889,6 +903,9 @@ class Vehicle
 	bool CoolingSwitch(CoolingSwitchKind Which, bool State);
 	// the main circuit has an emergency excitation the switch on the desk acts on (the ST44's)
 	bool HasEmergencyExcitation() const { return dieselMainCircuit && dieselMainCircuit->IsDefined() && dieselMainCircuit->HasEmergencyExcitation(); }
+	// the protections of the engine (engineGuard) act: with the emergency excitation of the ST44, or the main circuit asks
+	// for them
+	bool HasEngineGuard() const { return HasEmergencyExcitation() || (dieselMainCircuit && dieselMainCircuit->IsDefined() && dieselMainCircuit->GuardsEngine()); }
 	// the current of the starter [A], the generator turning the engine over
 	double StarterCurrent() const { return starterCurrent; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
@@ -1536,6 +1553,9 @@ class Vehicle
 	bool IsMainCtrlNoPowerPos() const; // whether the master controller is set to position which won't generate any extra power
 	bool IsMainCtrlMaxPowerPos() const;
 	int MainCtrlNoPowerPos() const; // highest setting of master controller which won't cause engine to generate extra power
+	// the position the universal controller springs back to when let go (UCList ReturnPositions=Yes); the one it is at
+	// without it
+	int MainCtrlReturnPos() const;
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
@@ -1715,6 +1735,9 @@ class Vehicle
 	double WeatherDragForce() const;
 	// a step of the water and the ice on the brakes, and the friction of the brakes they leave (physics.weather.brakes)
 	void UpdateBrakeWeather(double dt);
+	// a step of the heat of the discs of the main circuit of a diesel-electric which has them, by the power of the friction brake of
+	// the step before, and the friction of the brakes it leaves; nothing for a vehicle without such a circuit
+	void UpdateBrakeHeat(double dt);
 	double BrakeForceR(double ratio, double velocity) const;
 	double BrakeForceP(double press, double velocity) const;
 	double BrakeForce(const TTrackParam &Track);
@@ -2075,6 +2098,18 @@ class Vehicle
 	void dieselControlFieldShunting(double tmpV, double PosRatio, double tmp, double dt);
 	// the parts of DieselElectricCircuitStep()
 	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
+	// the vehicle has a main circuit driven by the effort set, defined or not: it sets the revolutions of the engine and
+	// gives their idling and rated ones, and the table of the positions (WWList) is never driven by
+	bool dieselCircuitTakesEffort() const;
+	// the pressure of the brake cylinders which gives the force of the friction brake at the rims at the speed there is
+	// [bar], none for no force
+	double brakePressureForForce(double force) const;
+	void dieselCircuitWithoutDrive();
+	void dieselCircuitEffortInputs(DieselElectricMainCircuit::Inputs &inputs) const;
+	// the vehicle whose desk the locomotives coupled for control are driven from: this one with its desk the master
+	// (CabMaster()), else the one of them which has it; this one where none has
+	Vehicle const &vehicleOfControlDesk() const;
+	void dieselCircuitBrakeAndSand(DieselElectricMainCircuit const &circuit);
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;
 	void dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit const &circuit, double force);
@@ -2166,6 +2201,12 @@ class Vehicle
 	weather_physics::brake_state brakeWeather; // the water and the ice on its brakes
 	double FrictConst2s = 0.0;
 	double FrictConst2d = 0.0;
+	// the running resistance of the vehicle as its file gives it (Dimensions: Ra, Rb) in place of the one by the kind of its
+	// bearings and its driven axles; under 0 for a key not given. for each kN of the weight of the vehicle with its load,
+	// the masses turning (Mred) not counted: the part which doesn't change with the speed [N], and the part which goes with
+	// the square of the speed [N per (m/s)^2] (the file gives this one per (km/h)^2)
+	double runningResistanceConstant = -1.0;
+	double runningResistanceSquare = -1.0;
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
 	bool modernDimmerCanCycle{false};
 	plc::basic_controller m_plc;
@@ -2233,7 +2274,10 @@ class Vehicle
 	// the protections of the engine of DEExcitation in the step
 	void selectiveEngineGuard();
 	// the cooling by the heat balance in the step
-	void heatBalanceCooling(double dt);
+	void heatBalanceCooling(EngineCooling &cooling, double dt);
+	EngineCooling *coolingInUse();
+	// the water heater runs its water by a pump of its own (EngineCooling::HeaterOwnPump())
+	bool heaterOwnPump() const;
 	// the shaft power of the engine's own needs at the revolutions [W]
 	double selectiveAuxiliaryPower(double Rpm) const;
 	// the relays of ShuntResistanceOn checked once the definition is read; told in the log, a stage that can't work is left out
@@ -2256,6 +2300,12 @@ class Vehicle
 	int derailSide{0};
 	horn_supply hornSupply{horn_supply::air};
 	bool uniCtrlIntegratedLocalBrakeCtrl = false;
+	// UCList LocalBrakeED: the universal controller, without the brakes built in, takes the handle of the independent
+	// brake for its dynamic brake too; No, the independent brake is the air brake alone
+	bool uniCtrlLocalBrakeED = true;
+	// UCList ReturnPositions: Yes, each position springs back in the cab to the one its line gives (ReturnPosition);
+	// No, as before, the column is read and nothing moves the controller by it
+	bool uniCtrlReturnPositions = false;
 	double windingRes = 0.0;
 	// what the vehicle works out or is defined with, which the rest of the simulator only reads
 	double brakingForce = 0.0;

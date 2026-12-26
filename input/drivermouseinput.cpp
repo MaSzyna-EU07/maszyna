@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "input/drivermouseinput.h"
+#include "input/heldcontrols.h"
 #ifdef __APPLE__
 #include "input/scrollstep.h"
 #endif
@@ -356,10 +357,11 @@ drivermouse_input::scroll( double const /*Xoffset*/, double const Yoffset ) {
                     m_wheelbindings.up :
                     m_wheelbindings.down ) };
 
+        // no release follows a notch: a control which springs back when let go is told so
         m_relay.post(
             command,
             0,
-            0,
+            input::NotchParam2( command ),
             GLFW_PRESS,
             // TODO: pass correct entity id once the missing systems are in place
             0 );

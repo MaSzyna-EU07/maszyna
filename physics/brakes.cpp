@@ -419,7 +419,10 @@ void TBrake::Init(double const PP, double const HPP, double const LPP, double co
 // pobranie wspolczynnika tarcia materialu
 double TBrake::GetFC(double const Vel, double const N) const
 {
-	return FM->GetFC(N, Vel) * WeatherFactor;
+	// the weather and the heat of the discs each leave a share of it
+	auto const friction{FM->GetFC(N, Vel) * WeatherFactor * HeatFactor};
+	// the friction pair which loses a share of its friction with each km/h (Brake: DiskMuV)
+	return FrictionSpeedFade > 0.0 ? friction * std::max(0.0, 1.0 - FrictionSpeedFade * std::abs(Vel)) : friction;
 }
 
 /// <summary>Returns the gauge pressure inside the brake cylinder.</summary>
@@ -2920,9 +2923,9 @@ double TKE::GetPF(double const PP, double const dt, double const Vel)
 	if ((BrakeStatus & b_hld) == b_off)
 	{
 		if ((BrakeDelayFlag & bdelay_G) == 0)
-			temp = 0.283 + 0.139;
+			temp = ImpulseNozzles.releasePR + ImpulseNozzles.releaseG;
 		else
-			temp = 0.139;
+			temp = ImpulseNozzles.releaseG;
 		dv = PF(0, IMP, 0.001 * temp) * dt;
 	}
 	else
@@ -2932,9 +2935,9 @@ double TKE::GetPF(double const PP, double const dt, double const Vel)
 	// przeplyw ZP <-> silowniki
 	if ((BrakeStatus & b_on) == b_on && IMP < MaxBP)
 	{
-		temp = 0.113;
+		temp = ImpulseNozzles.fillG;
 		if ((BrakeDelayFlag & bdelay_G) == 0)
-			temp = temp + 0.636;
+			temp = temp + ImpulseNozzles.fillPR;
 		if (BCP < 0.5)
 			temp = temp + 0.785;
 		dv = PF(BVP, IMP, 0.001 * temp) * dt;
@@ -2988,18 +2991,26 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 	else
 		temp = 1;
 	temp = temp / LoadC;
+	// what the distributor gives by the brake pipe, for the cylinders held to what a dynamic brake leaves it
+	// (SetOwnPressureLimit()); the valve itself goes on by the pressure it would give
+	auto const own{IMP / temp};
+	auto const floor{std::max(LBP, ASBP * int((BrakeStatus & b_asb) == b_asb))};
 	// luzowanie CH
-	IMP = std::max(IMP / temp, std::max(LBP, ASBP * int((BrakeStatus & b_asb) == b_asb)));
+	IMP = std::max(own, floor);
+	auto held{OwnLimit >= 0.0 ? std::max(std::min(own, OwnLimit), floor) : IMP};
 	if (ASBP < 0.1 && (BrakeStatus & b_asb) == b_asb)
+	{
 		IMP = 0;
+		held = 0;
+	}
 	// luzowanie CH
-	if (BCP > IMP + 0.005 || std::max(ImplsRes->P(), 8 * LBP) < 0.25)
-		dv = PFVd(BCP, 0, 0.05, IMP) * dt;
+	if (BCP > held + 0.005 || std::max(ImplsRes->P(), 8 * LBP) < 0.25)
+		dv = PFVd(BCP, 0, 0.05, held) * dt;
 	else
 		dv = 0;
 	BrakeCyl->Flow(-dv);
-	if (BCP < IMP - 0.005 && std::max(ImplsRes->P(), 8 * LBP) > 0.3)
-		dv = PFVa(BVP, BCP, 0.05, IMP) * dt;
+	if (BCP < held - 0.005 && std::max(ImplsRes->P(), 8 * LBP) > 0.3)
+		dv = PFVa(BVP, BCP, 0.05, held) * dt;
 	else
 		dv = 0;
 	BrakeRes->Flow(-dv);
@@ -4043,7 +4054,14 @@ double TMHZ_6P::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 	if (EQ(i_bcp, 2)) // odcięcie - nie rób nic
 		LimCP = CP;
 	else if (i_bcp > 2.5) // hamowanie
+	{
 		LimCP = 3.4;
+		// the first stage: the control pressure at once FirstStage under the working pressure, then down as held
+		if (FirstStage > 0.0)
+		{
+			CP = std::min(CP, 5.0 - FirstStage);
+		}
+	}
 	else // luzowanie
 		LimCP = 5.0;
 	LimCP = std::min(LimCP, HP); // pozycja + czasowy lub zasilanie

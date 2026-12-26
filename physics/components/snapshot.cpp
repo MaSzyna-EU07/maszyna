@@ -651,7 +651,7 @@ struct physics::Vehicle::snapshot_members
 	// of ShuntResistanceOn, CoolingModel=HeatBalance, the starter of StarterFluxA); its main circuit keeps its own record
 	static void capture_selective(snap::record &Entry, Vehicle const &V)
 	{
-		if (V.HasEmergencyExcitation())
+		if (V.HasEngineGuard())
 		{
 			Entry.set("engineguard", snap::numbers_text(std::vector<double>{V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0, V.engineOverspeed ? 1.0 : 0.0}));
 		}
@@ -720,7 +720,7 @@ struct physics::Vehicle::snapshot_members
 
 	static void apply_selective(Vehicle &V, snap::record const &Entry)
 	{
-		if (auto const values{snap::text_numbers(Entry.text("engineguard"))}; values.size() == 3 && V.HasEmergencyExcitation())
+		if (auto const values{snap::text_numbers(Entry.text("engineguard"))}; values.size() == 3 && V.HasEngineGuard())
 		{
 			V.emergencyExcitation = values[0] != 0.0;
 			V.loadShed = values[1] != 0.0;
@@ -1033,6 +1033,10 @@ struct physics::Vehicle::snapshot_members
 			Entry.set("releaser", valve->Releaser());
 			// the latches of its inner valves, the step of its rapid relay
 			Entry.set("brakelatches", snap::numbers_text(valve->latches()));
+			// the pressure a dynamic brake holds its cylinders to, only while it does: an entry of a valve not held is
+			// the one it always was
+			if (auto const limit{valve->OwnPressureLimit()}; limit >= 0.0)
+				Entry.set("brakeownlimit", limit);
 			auto index{0};
 			for (auto const *reservoir : valve->reservoirs())
 			{
@@ -1056,6 +1060,17 @@ struct physics::Vehicle::snapshot_members
 		Entry.set("springbrakepress", spring.pressure);
 		if (spring.cylinder != nullptr)
 			capture_reservoir(Entry, "springbrakevolume", *spring.cylinder);
+		// the watch over the independent brake of the Traxx kind, only where it has counted something, and the traction
+		// it acknowledged, only where there is some
+		auto const watch{V.brakes.independentWatch.Save()};
+		if (watch.time > 0.0 || watch.distance > 0.0 || watch.braking)
+		{
+			Entry.set("locbrakewatchtime", watch.time).set("locbrakewatchdistance", watch.distance).set("locbrakewatchbraking", watch.braking);
+		}
+		if (watch.ackLeft > 0.0 || watch.tractionAsked)
+		{
+			Entry.set("localbrakeackleft", watch.ackLeft).set("localbrakeasked", watch.tractionAsked);
+		}
 	}
 
 	static void apply_brake_valve(TBrake &Valve, Vehicle const &V, snap::record const &Entry)
@@ -1087,6 +1102,8 @@ struct physics::Vehicle::snapshot_members
 		// of the same kind of valve only: another kind has other latches
 		if (auto const latches{snap::text_numbers(Entry.text("brakelatches"))}; latches.size() == Valve.latches().size())
 			Valve.latches(latches);
+		// not held without the key, as in every entry of before there was one
+		Valve.SetOwnPressureLimit(Entry.value("brakeownlimit", -1.0, 0.0, 100.0));
 		if (auto releaser{false}; Entry.get("releaser", releaser) && releaser != Valve.Releaser())
 			Valve.Releaser(releaser ? 1 : 0);
 	}
@@ -1127,6 +1144,13 @@ struct physics::Vehicle::snapshot_members
 		Entry.get("springbrakepress", spring.pressure);
 		if (spring.cylinder != nullptr)
 			apply_reservoir(*spring.cylinder, Entry, "springbrakevolume");
+		physics::IndependentBrakeWatch::State watch{};
+		Entry.get("locbrakewatchtime", watch.time);
+		Entry.get("locbrakewatchdistance", watch.distance);
+		Entry.get("locbrakewatchbraking", watch.braking);
+		Entry.get("localbrakeackleft", watch.ackLeft);
+		Entry.get("localbrakeasked", watch.tractionAsked);
+		V.brakes.independentWatch.Restore(watch);
 	}
 
 	// the load changes the mass, and with it what the brakes are set for

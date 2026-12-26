@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 
+#include "physics/components/br285/maincircuit.h"
 #include "physics/components/sp32/maincircuit.h"
 #include "physics/components/sm41/maincircuit.h"
 #include "physics/components/st43/maincircuit.h"
@@ -48,6 +49,7 @@ constexpr std::array models{
     modelOf<physics::st43::MainCircuit>(),
     modelOf<physics::sp32::MainCircuit>(),
     modelOf<physics::st44::MainCircuit>(),
+    modelOf<physics::br285::MainCircuit>(),
 };
 
 } // namespace

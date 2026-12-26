@@ -244,6 +244,15 @@ void insertCarBrakeStates(dictionary_source &Dict, std::array<std::array<float, 
 		}
 	}
 }
+
+// what the main circuit of a diesel-electric shows of itself and of its engine, if it shows anything
+void insertCircuitIndications(dictionary_source &Dict, physics::Vehicle const &Controlled)
+{
+	for (auto const &[key, value] : Controlled.DieselCircuitIndications())
+	{
+		Dict.insert(std::string{key}, value);
+	}
+}
 } // namespace
 
 std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const &Extraparameters)
@@ -334,6 +343,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("epfuse", occupied->EpFuse());
 	dict->insert("power_drawn", occupied->EnergyMeter.first);
 	dict->insert("power_returned", occupied->EnergyMeter.second);
+	insertCircuitIndications(*dict, *controlled);
 	// the genset and the traction selector of a dual-mode vehicle
 	auto const &genset{controlled->Genset};
 	dict->insert("genset_fitted", genset.fitted());

@@ -66,6 +66,16 @@ double TractionDrive::EngineMaxRpm(physics::Vehicle const & /*vehicle*/) const
 	return std::numeric_limits<double>::max();
 }
 
+double TractionDrive::SmokeRatedRpm(physics::Vehicle const &vehicle) const
+{
+	return vehicle.DElist[vehicle.MainCtrlPosNo].RPM;
+}
+
+double TractionDrive::AiIdleRevolutions(physics::Vehicle const &vehicle) const
+{
+	return vehicle.DElist[0].RPM / 60.0;
+}
+
 double TractionDrive::UpdateEngineRevolutions(physics::Vehicle &vehicle, double /*dt*/, double & /*transmission*/, double & /*moment*/) const
 {
 	vehicle.enrot = vehicle.Transmision.Ratio * vehicle.nrot();
@@ -422,6 +432,10 @@ public:
 	{
 		return vehicle.diesel.maxRevolutions * 60;
 	}
+	double AiIdleRevolutions(physics::Vehicle const &vehicle) const override
+	{
+		return vehicle.diesel.minRevolutions;
+	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
 		return vehicle.lowVoltage.Is24vAvailable();
@@ -528,15 +542,41 @@ public:
 	}
 	double EngineRpmRatio(physics::Vehicle const &vehicle) const override
 	{
+		if (setsRevolutions(vehicle))
+		{
+			auto const rated{vehicle.DieselCircuit()->RatedRevolutions()};
+			return rated > 0.0 ? std::clamp(60.0 * std::abs(vehicle.enrot) / rated, 0.0, 1.0) : 0.0;
+		}
 		return std::clamp(60.0 * std::abs(vehicle.enrot) / vehicle.DElist[vehicle.MainCtrlPosNo].RPM, 0.0, 1.0);
 	}
 	double EngineIdleRpm(physics::Vehicle const &vehicle) const override
 	{
+		if (setsRevolutions(vehicle))
+		{
+			return vehicle.DieselCircuit()->IdleRevolutions();
+		}
 		return vehicle.DElist[vehicle.MainCtrlNoPowerPos()].RPM;
 	}
 	double EngineMaxRpm(physics::Vehicle const &vehicle) const override
 	{
+		if (setsRevolutions(vehicle))
+		{
+			return vehicle.DieselCircuit()->RatedRevolutions();
+		}
 		return vehicle.DElist[vehicle.MainCtrlPosNo].RPM;
+	}
+	double SmokeRatedRpm(physics::Vehicle const &vehicle) const override
+	{
+		// those of the last position too, unless the main circuit sets the revolutions itself
+		return EngineMaxRpm(vehicle);
+	}
+	double AiIdleRevolutions(physics::Vehicle const &vehicle) const override
+	{
+		if (setsRevolutions(vehicle))
+		{
+			return vehicle.DieselCircuit()->IdleRevolutions() / 60.0;
+		}
+		return TractionDrive::AiIdleRevolutions(vehicle);
 	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
@@ -568,6 +608,13 @@ public:
 		auto const relay{vehicle.dizel_Update(dt)};
 		vehicle.DieselElectricFuel(dt);
 		return relay;
+	}
+
+private:
+	// a main circuit driven by the effort set gives the revolutions of the engine, with no table of the positions (WWList)
+	static bool setsRevolutions(physics::Vehicle const &vehicle)
+	{
+		return vehicle.DieselCircuit() != nullptr && vehicle.DieselCircuit()->TakesEffort();
 	}
 };
 

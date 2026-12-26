@@ -87,7 +87,13 @@ class WheelsetAdhesion
 
 	// the parameters of the law for the friction of the track: mu0 in proportion to it, the shape from that of a wet rail
 	// at the friction of WetMu0 to that of a dry one at the friction of a dry rail; with the sand mu0 more
-	polach::Parameters Rail(double Friction, bool Sand) const;
+	polach::Parameters Rail(double Friction, bool Sand) const { return Rail(Friction, Sand, 1.0); }
+	// with the sand mu0 besides at least Gain times what it is without, on a dry rail too (a main circuit's own sand,
+	// DieselElectricMainCircuit::Sand()); 1, as without it
+	polach::Parameters Rail(double Friction, bool Sand, double Gain) const;
+	// the wheelset which leads the vehicle by the way it goes, the first one at the front of the vehicle bit 0: one which
+	// takes the sand before it alone
+	static unsigned LeadingWheelset(int Wheelsets, bool Forward);
 
 	// what a step of the wheelsets goes by
 	struct Inputs
@@ -101,6 +107,9 @@ class WheelsetAdhesion
 		double tractiveForce{0.0}; // of the motors together at the rims [N], along the axis of the vehicle
 		double brakeForce{0.0}; // of the brakes together at the rims [N], against the turning
 		polach::Parameters rail{};
+		// the wheelsets of the bits of leading run on leadingRail instead of rail, the first one bit 0
+		unsigned leading{0};
+		polach::Parameters leadingRail{};
 		double dt{0.0}; // [s]
 		double pivotBase{0.0}; // of the vehicle, Bd, taken without PivotBase; 0 as well, no transfer of the load
 		double bogieBase{0.0}; // of the vehicle, Ad, taken without BogieBase
@@ -129,6 +138,8 @@ class WheelsetAdhesion
 	std::span<double const> CreepForces() const { return forces; }
 
   private:
+	// the rail a wheelset runs on in the step
+	static polach::Parameters const &railOf(Inputs const &In, std::size_t Wheelset);
 	// the normal loads by the tractive force
 	void updateLoads(Inputs const &In);
 	// the slip velocity of a wheelset after the step

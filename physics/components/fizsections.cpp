@@ -186,6 +186,15 @@ void physics::Vehicle::LoadFIZ_Dimensions(std::string const &line)
 	extract_value(CentreOfGravity, "CoGH", line, "");
 
 	extract_value(Cx, "Cx", line, "0.3");
+	// the running resistance from the file, see runningResistanceConstant: Ra [N per kN of the weight], Rb [N per kN of the
+	// weight for each (km/h)^2], as the formulas of the railways w = a + b v^2 have them; kept per (m/s)^2
+	physics::fiz::ReadNotNegative(runningResistanceConstant, "Ra", line);
+	auto square{-1.0};
+	physics::fiz::ReadNotNegative(square, "Rb", line);
+	if (square >= 0.0)
+	{
+		runningResistanceSquare = square * 3.6 * 3.6;
+	}
 	if (Dim.H <= 2.0)
 	{
 		// gdyby nie było parametru, lepsze to niż zero
@@ -291,6 +300,14 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 	// at RV and doesn't read them
 	extract_value(brakes.config.rapidOnSpeed, "RapidOnSpeed", line, "");
 	extract_value(brakes.config.rapidOffSpeed, "RapidOffSpeed", line, "");
+	// the friction of the pair falling with the speed, as that of the pads of a disc brake does [1/(km/h)]
+	physics::fiz::ReadNotNegative(brakes.config.frictionSpeedFade, "DiskMuV", line);
+	// the nozzles of the impulse chamber of a KE valve, which set the times its cylinders fill and empty in: that of G and
+	// the one which opens beside it in P and R, in the unit of the valve's flows
+	physics::fiz::ReadPositive(brakes.config.chamberNozzles.fillG, "KEFillG", line);
+	physics::fiz::ReadNotNegative(brakes.config.chamberNozzles.fillPR, "KEFillPR", line);
+	physics::fiz::ReadPositive(brakes.config.chamberNozzles.releaseG, "KEReleaseG", line);
+	physics::fiz::ReadNotNegative(brakes.config.chamberNozzles.releasePR, "KEReleasePR", line);
 }
 
 } // namespace
@@ -906,6 +923,17 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	extract_value(EIMCtrlType, "EIMCtrlType", line, "");
 	EIMCtrlType = std::clamp(EIMCtrlType, 0, 3);
 	extract_value(brakes.config.independentTraxx, "LocalBrakeTraxx", line, "");
+	// the pace of the independent brake of the Traxx kind, the share of its whole in a second
+	physics::fiz::ReadPositive(brakes.config.independentTraxxRate, "LocalBrakeTraxxRate", line);
+	// the handles which spring back in the cab; no by default, as before
+	extract_value(brakes.config.driverValveSprings, "BrakeHandleSprings", line, "");
+	extract_value(brakes.config.independentSprings, "LocBrakeHandleSprings", line, "");
+	extract_value(brakes.config.driverValveFirstStage, "BrakeHandleFirstStage", line, "");
+	extract_value(brakes.config.independentTraxxAck, "LocalBrakeTraxxAck", line, "");
+	extract_value(brakes.independentWatch.config.speed, "LocalBrakeTraxxSpeed", line, "");
+	extract_value(brakes.independentWatch.config.time, "LocalBrakeTraxxTime", line, "");
+	extract_value(brakes.independentWatch.config.distance, "LocalBrakeTraxxDistance", line, "");
+	extract_value(brakes.independentWatch.config.warning, "LocalBrakeTraxxWarning", line, "");
 	extract_value(EIMCtrlAdditionalZeros, "EIMCtrlAddZeros", line, "");
 	extract_value(eimCtrlEmergency, "EIMCtrlEmergency", line, "");
 	// Elf (EIMCtrlType 2): an emergency brake position below the controller's position 0, which shifts the other positions up by one
@@ -1814,6 +1842,8 @@ void physics::Vehicle::LoadFIZ_UCList(std::string const &Input)
 	extract_value(UniCtrlIntegratedBrakeCtrl, "IntegratedBrake", Input, "");
 	extract_value(uniCtrlIntegratedLocalBrakeCtrl, "IntegratedLocBrake", Input, "");
 	extract_value(UniCtrlIntegratedBrakePNCtrl, "IntegratedBrakePN", Input, "");
+	extract_value(uniCtrlLocalBrakeED, "LocalBrakeED", Input, "");
+	extract_value(uniCtrlReturnPositions, "ReturnPositions", Input, "");
 	extract_value(uniCtrlValStep, "CtrlValStep", Input, "");
 	uniCtrlValStep = std::max(uniCtrlValStep, 0.0);
 }

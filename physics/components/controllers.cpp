@@ -316,6 +316,15 @@ int physics::Vehicle::MainCtrlNoPowerPos() const
 	}
 }
 
+int physics::Vehicle::MainCtrlReturnPos() const
+{
+	if (EIMCtrlType != 3 || false == uniCtrlReturnPositions || mainCtrlPos < 0 || mainCtrlPos > MainCtrlPosNo)
+	{
+		return mainCtrlPos;
+	}
+	return std::clamp(UniCtrlList[mainCtrlPos].ReturnPosition, 0, MainCtrlPosNo);
+}
+
 int physics::Vehicle::MainCtrlPowerPos() const
 {
 
@@ -1174,7 +1183,9 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 	}
 	if (brakes.distributor->GetEDBCP() > 0.3 && eimic < 0 && !uniCtrlIntegratedLocalBrakeCtrl) // when braking with pneumatic brake
 		eimic = 0; // shut off retarder
-	if (UniCtrlIntegratedBrakeCtrl == false && uniCtrlIntegratedLocalBrakeCtrl == false)
+	// with LocalBrakeED=No the handle of the independent brake is left to the air brake; a lever of the dynamic brake
+	// of its own (SplitEDPneumaticBrake) asks for it all the same
+	if (UniCtrlIntegratedBrakeCtrl == false && uniCtrlIntegratedLocalBrakeCtrl == false && (uniCtrlLocalBrakeED || brakes.electrodynamic.splitFromPneumatic))
 	{
 		// w trybie SplitEDPneumaticBrake hamowanie ED przychodzi z osobnego nastawnika,
 		// LocalBrake operuje wylacznie pneumatycznym hamulcem lokomotywy
@@ -1209,12 +1220,12 @@ void physics::Vehicle::EIMICTraxxLocalBrake(double dt)
 {
 	if (LocalBrakeRatio() < 0.4) // pozycja 0, odhamowywanie
 	{
-		eim_localbrake -= dt * 0.17;
+		eim_localbrake -= dt * brakes.config.independentTraxxRate;
 	}
 
 	if (LocalBrakeRatio() > 0.6) // pozycja 2, zahamowywanie
 	{
-		eim_localbrake += dt * 0.17;
+		eim_localbrake += dt * brakes.config.independentTraxxRate;
 		eim_localbrake = std::max(eim_localbrake, brakes.cylinderPressure / brakes.config.maxCylinderPressure[0]);
 	}
 	else // pozycja 1, utrzymanie cisnienia
@@ -1223,8 +1234,11 @@ void physics::Vehicle::EIMICTraxxLocalBrake(double dt)
 			eim_localbrake = 0;
 	}
 	eim_localbrake = std::clamp(eim_localbrake, 0.0, 1.0);
-	if (eim_localbrake > 0.04 && eimic > 0)
+	auto const applied{eim_localbrake > 0.04};
+	// LocalBrakeTraxxAck: the controller moved from 0 into traction acknowledges the brake applied, for a while
+	if (brakes.independentWatch.UpdateTractionAck(applied, eimic > 0, brakes.config.independentTraxxAck, dt))
 		eimic = 0;
+	brakes.independentWatch.Update(applied, Vel / 3.6, dt);
 }
 
 // the value limited by the power, the spring brake, the pipe lock, the direction and the doors' permits
