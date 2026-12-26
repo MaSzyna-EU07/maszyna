@@ -202,6 +202,20 @@ existing data.
   at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
   the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
   a depot by its timetable. Needs: nothing.
+- **The ESt3 distributor brakes as it did before #263 again** (#734, #732). bb43f559e and 6374e2d32, which came with
+  #263 and #264 on 2026-11-07 and had no entry here, are reverted. For every vehicle with ESt3, ESt3AL2, ESt4 or NESt3:
+  - a light application brakes harder: without the 0.21 bar spring preload and the 0.28 bar minimum stage, a drop of
+    the pipe of 0.4 bar gives about 0.9 bar in a freight cylinder (MaxBP 3.8) instead of about 0.55 bar, and a drop
+    of 0.05-0.21 bar brakes a little instead of not at all;
+  - the automatic releaser empties the control reservoir in about 5.6 s instead of about 23 s;
+  - wagons with the AL2 load relay fill and release more slowly: in G 32.8-35.4 s and 43.0-55.9 s instead of
+    21.2-22.8 s and 33.9-44.0 s, in P 5.9-6.3 s and 14.6-18.9 s instead of 3.6-3.8 s and 11.0-14.2 s (a step of the
+    pipe from 5 to 0 bar and back, `tests/unit/test_est3al2_relay.cpp`);
+  - the AI predicts their brake force in proportion to the handle again (`BrakeForceR()`), so with ESt3 freight it
+    counts on a stronger light application and starts braking for a stop later.
+
+  Notices: drivers of trains with these distributors; AI freight trains on descents and before stops. Needs:
+  nothing. No eu07.ini switch, as it brings back the earlier behaviour.
 - **The pressure switch of the pantographs of a multiple unit switches the heating off too** (eu07/maszyna#620), not only the
   converter. It comes back on its own once the pantographs have 4.6 bar again, its switch isn't moved. It's the heating of the
   car with the pantographs; cars fed through the train line keep theirs. Notices: players of electric multiple units low on

@@ -184,5 +184,5 @@ TEST_CASE("collision detect characterisation: two vehicles meeting in every sett
 	// the vehicles derailed or wrecked at the end of the meetings, the wagon derailed before them among them
 	CHECK(total > 0);
 	// the state of the vehicles at the end of every meeting
-	CHECK(std::format("{:016x}", fnv(state)) == "c747d84a8583ba64");
+	CHECK(std::format("{:016x}", fnv(state)) == "d519b44075680917");
 }
