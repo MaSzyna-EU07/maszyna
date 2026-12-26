@@ -319,7 +319,8 @@ struct TController::snapshot_members {
 		Visit("overheaddown", D.iOverheadDown);
 		Visit("universalbrakebuttons", D.UniversalBrakeButtons);
 		Visit("dizelpercentage", D.DizelPercentage, -100, 100);
-		Visit("dizelpercentagespeed", D.DizelPercentage_Speed, -100, 100);
+		// 101: the last position kept to start with, on the unit which holds the speed (vehicle/ai/controls.cpp)
+		Visit("dizelpercentagespeed", D.DizelPercentage_Speed, -100, 101);
 		Visit("helperstate", D.HelperState);
 		Visit("shortfallgrowth", D.brakingShortfall.growth, 0, 1000000);
 		Visit("signalspeedend", C.signalSpeedEnd, static_cast<int>(signal_scope::SpeedEnd::unknown), static_cast<int>(signal_scope::SpeedEnd::nextSignal));

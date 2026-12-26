@@ -1657,9 +1657,8 @@ section_counts standing_axles()
 	return counts;
 }
 
-// how many axles each isolated section counts. in a running simulation it's the vehicles on its tracks, but not only:
-// the vehicles of a consist which follow its first one out through a portal leave the simulation where they are, and
-// stay counted there. a snapshot keeps the counts as they are
+// how many axles each isolated section counts. in a running simulation it's the vehicles on its tracks. a snapshot keeps the
+// counts as they are: one taken before a portal counted out the vehicles of a consist which follow its first one has more
 void capture_isolated(document &Document)
 {
 	auto const standing{standing_axles()};

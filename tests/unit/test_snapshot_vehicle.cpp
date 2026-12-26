@@ -543,6 +543,20 @@ TEST_CASE("snapshot: what no vehicle does isn't taken from a damaged file, and w
 	CHECK_MESSAGE(after == before, differences(before, after));
 }
 
+TEST_CASE("snapshot: the friction which holds a vehicle derailed the legacy way is saved as a force the reader takes")
+{
+	snapshot::take_refusals();
+	vehicle first{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	first->FStand = 5e23;
+	auto const saved{through_text(state_of(first.physics()))};
+	vehicle second{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(snapshot::take_refusals().empty());
+	CHECK(second->FStand == 1e9);
+	auto const again{state_of(second.physics())};
+	CHECK_MESSAGE(again == saved, differences(saved, again));
+}
+
 TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding brake come back")
 {
 	// nobody in it: a vehicle with a cab taken isn't prepared for being hauled
