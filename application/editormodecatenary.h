@@ -884,6 +884,7 @@ struct catenary_editor
 	// the disconnectors and the connections of the file which name chain Old, on chain New from now on; a part of the step of the undo
 	// being made. OnNew: of a chain cut in two, what is on the part which got the new name; none: all of them
 	void catenary_disconnectors_repoint(std::string_view const File, std::string_view const Old, std::string_view const New, catenary::chain const *OnNew);
+	void catenary_disconnectors_follow(std::string_view File, std::string_view Name, catenary::chain const &Before, bool Reversed);
 	void catenary_connections_repoint(std::string_view const File, std::string_view const Old, std::string_view const New, catenary::chain const *OnNew);
 	void catenary_connect_second_net(int const result, bool const secondfrom, bool const secondto, connect_ends const &ends) const;
 	int catenary_gantry_hit() const;

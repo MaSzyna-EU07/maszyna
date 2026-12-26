@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <span>
@@ -120,6 +121,22 @@ inline void reverse_chain(chain &Chain, std::span<double const> const Lengths)
 	std::swap(Chain.isolated[0], Chain.isolated[1]);
 	std::swap(Chain.isolated_at[0], Chain.isolated_at[1]);
 	std::swap(Chain.isolated_hidden[0], Chain.isolated_hidden[1]);
+}
+
+// "from_at" / "to_at" of a disconnector whose lead is on Point of Chain, for the lead to stay in its span once the chain is joined
+// (Reversed: turned round first). Without a sign it goes past the pole, below zero to the span before it, and where the pole has one
+// span only, to that one
+inline double lead_distance(chain const &Chain, std::string_view const Point, double const At, bool const Reversed)
+{
+	auto const position{chain_position(Chain, Point)};
+	auto const before{position > 0 || false == Chain.anchor_start.empty()};
+	auto const after{position + 1 < Chain.suspensions.size() || false == Chain.anchor_end.empty()};
+	if (position >= Chain.suspensions.size() || (false == before && false == after))
+		return At;
+	auto const onwards{after && (At >= 0.0 || false == before)};
+	// nearer than that no lead is clamped on, and a zero has no sign
+	auto const distance{std::max(std::abs(At), 0.3)};
+	return onwards == Reversed ? -distance : distance;
 }
 
 // Second put on at the end of Chain, with what stands in its spans; its wires are supplied from the source of Chain, but for the

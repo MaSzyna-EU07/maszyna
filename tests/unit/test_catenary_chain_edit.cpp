@@ -92,6 +92,28 @@ TEST_CASE("catenary chain: past an insulator which gives no supply there is the 
 	CHECK(second.insulators.front().power == "west");
 }
 
+TEST_CASE("catenary chain: joined, the lead of a disconnector stays in its span") {
+	auto const chain{line()};
+	// in the middle the sign says the span: the one past the pole, or the one before it
+	CHECK(catenary::lead_distance(chain, "p1", 1.5, false) == doctest::Approx(1.5));
+	CHECK(catenary::lead_distance(chain, "p1", -2.0, false) == doctest::Approx(-2.0));
+	CHECK(catenary::lead_distance(chain, "p1", 1.5, true) == doctest::Approx(-1.5));
+	CHECK(catenary::lead_distance(chain, "p1", -2.0, true) == doctest::Approx(2.0));
+	// at the ends there is one span, whatever the sign, and the chain joined there brings another one
+	CHECK(catenary::lead_distance(chain, "p3", 1.5, false) == doctest::Approx(-1.5));
+	CHECK(catenary::lead_distance(chain, "p3", 1.5, true) == doctest::Approx(1.5));
+	CHECK(catenary::lead_distance(chain, "p0", -1.5, false) == doctest::Approx(1.5));
+	CHECK(catenary::lead_distance(chain, "p0", 1.5, true) == doctest::Approx(-1.5));
+	// the span to an anchor counts as well
+	auto anchored{chain};
+	anchored.anchor_end = "k";
+	CHECK(catenary::lead_distance(anchored, "p3", 1.5, false) == doctest::Approx(1.5));
+	CHECK(catenary::lead_distance(anchored, "p3", 1.5, true) == doctest::Approx(-1.5));
+	// a zero has no sign, a pole of another chain is left as it is
+	CHECK(catenary::lead_distance(chain, "p1", 0.0, true) < 0.0);
+	CHECK(catenary::lead_distance(chain, "x", 1.5, true) == doctest::Approx(1.5));
+}
+
 TEST_CASE("catenary chain: turned round, a distance which isn't given") {
 	auto turned{line()};
 	turned.insulators.front().at = -1.0;

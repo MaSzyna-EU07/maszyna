@@ -134,8 +134,9 @@ struct catenary_move_result {
     std::size_t anchors { 0 };
     std::size_t gantries { 0 };
     std::size_t earthings { 0 };
+    std::size_t disconnectors { 0 };
     std::size_t renamed { 0 };          // wpisy, które w pliku docelowym dostały nową nazwę
-    std::size_t total() const { return suspensions + chains + anchors + gantries + earthings; }
+    std::size_t total() const { return suspensions + chains + anchors + gantries + earthings + disconnectors; }
 };
 catenary_move_result catenary_scene_move( std::size_t Index, std::string const &File, bool Apply );
 // zapisuje zmienione pliki sieci do katalogu scenerii. Message: co zapisano albo co poszło źle

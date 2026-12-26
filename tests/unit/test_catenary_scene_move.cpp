@@ -83,6 +83,7 @@ TEST_CASE("catenary scene: a chain goes to another file with its disconnectors a
 		auto const moved{catenary_scene_move(0, "other.txt", true)};
 		CHECK(moved.suspensions == 6);
 		CHECK(moved.chains == 2);
+		CHECK(moved.disconnectors == 2);
 		CHECK(moved.renamed == 0);
 		CHECK(catenary_chain_file(0) == "other.txt");
 		CHECK(catenary_chain_file(1) == "other.txt");

@@ -13883,6 +13883,7 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
     result.anchors = entries.anchors.size();
     result.gantries = entries.gantries.size();
     result.earthings = entries.earthings.size();
+    result.disconnectors = entries.disconnectors.size();
     result.renamed = renames.count;
     if( false == Apply ) { return result; }
     if( file_named( File ) == nullptr ) {
