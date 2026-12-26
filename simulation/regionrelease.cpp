@@ -167,7 +167,7 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 	for (auto const *vehicle : Vehicles.sequence())
 	{
 		// one gone for good is let go of the tracks as the region goes (detach_gone()). a car of a road spawn point
-		// taken off the road isn't: it's put on the road again, and its axles count themselves out of the tracks they were on
+		// taken off the road isn't: it's put on the road again, and its axles still know the tracks they were on
 		if (vehicle == nullptr || left_for_good(*vehicle))
 			continue;
 		// either axle, and the track it's listed on, which may be another one than that of its leading axle
@@ -181,7 +181,7 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 
 // the vehicles gone for good refusal_of_vehicles() lets be: kept on the list of the vehicles, their axles are on the tracks they were
 // last on and their drivers know the route they scanned last. they don't drive again, but one put on a track by hand (consistteleport)
-// has its axles count themselves out of the tracks they're on (TTrackFollower::SetCurrentTrack()), and the multiplayer list of the
+// has its axles look at the tracks they're on (TTrackFollower::Place()), and the multiplayer list of the
 // trains reads the section of the track of each driver (multiplayer::WyslijObsadzone()), so they're taken off the tracks which go,
 // both axles
 void detach_gone(object_sets const &Sets)
