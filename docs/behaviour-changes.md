@@ -1121,6 +1121,22 @@ existing data.
   now and the session goes on without that glass: no snow, water, insects or reflections on it, the view through it stays clear.
   `errors.txt` tells of it, `driver_crashes.txt` in the cache of the renderer lists it, and another version of the driver is tried
   again. Notices: players whose game ended as the cab was drawn first. Needs: nothing.
+- **Jointed track with its gaps and fishplates** (feat/rail-joints), turned off with `gfx.railjoints no` (new, `yes` by default). A plain
+  rail track whose sound distance, the one the wheels clatter by, is over 6 m and up to 60 m has a joint every so many metres,
+  running on through the tracks joined with the same distance. Other distances (`-1`, `0`, `999`) and tracks with `cwr` are
+  welded. The gap goes by the temperature of the rails (the air, up to 17 K more in full sun): rails of 25 m stand about 7 mm
+  apart at 20 C, meet at 45 C and open no wider than 20 mm. The figures are assumed, not of an instruction. The wheels clatter
+  where the gaps are; before, tracks without `uneven` had the clatter wherever each axle's own count put it. It is the louder the
+  wider the gap: as before at 7 mm, half of it with the gap closed in the heat, up to twice in a hard frost. No joints are
+  drawn within rails cut by a crossing, on grooved rails without room for fishplates and where a fishplate would lie over the tip
+  of a blade, as by the start of all the switches without `frogs`. Switches clatter by the sound distance of their entry (before,
+  every 10 m whatever it said), so one with `-1` has no clatter of its own. A switch whose sound distance is over 6 m and up to 60 m has a
+  joint at each of its ends and where its blades end in the rigid rail, and past them at every such distance: the wheels clatter
+  there and not along the blades (before, wherever each axle's count put it). The joints at its ends are drawn where the track
+  beside it is jointed. The parts of a double slip have none inside of the slip. Notices:
+  everyone, on such tracks; those a scenery gives 25 or 30 for the sound, though they are welded, get joints too. Needs: the
+  model `models/tory/elementy/lubek_60e1_sruby.t3d` in the SVN, a fishplate with its bolts; without it plainer ones made by the
+  code are drawn.
 
 ## Editor
 
