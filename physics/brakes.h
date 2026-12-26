@@ -1200,7 +1200,7 @@ class TDriverHandle
 	/// What the valve keeps of the release SetRelease() gives it, empty without one. Apart from pressures(), so that a
 	/// snapshot from before the vehicle had it still fits them.
 	/// </summary>
-	virtual std::vector<double *> release_state() { return {}; }
+	virtual std::vector<double *> ReleaseState() { return {}; }
 	/// <summary>Returns the control-reservoir / equalising pressure displayed on the cab gauge.</summary>
 	virtual double GetCP();
 	/// <summary>Returns the EP brake intensity reported by the handle (0 by default).</summary>
@@ -1397,6 +1397,8 @@ class TMHZ_K5P : public TDriverHandle
 {
 
   private:
+	/// <summary>How fast the overcharge comes in, by the button and by itself, and goes out in a braking [bar/s].</summary>
+	static constexpr double ChargeRate{0.03};
 	/// <summary>Lets the overcharge of a release after a braking in, and out again.</summary>
 	void ChargeAfterBraking(bool Releasing, double dt);
 	/// <summary>The overcharge let in by itself after a braking [bar], 0 for none (OMPAuto).</summary>
@@ -1449,7 +1451,7 @@ class TMHZ_K5P : public TDriverHandle
 	/// <summary>Configures handle parameters (auto/manual overcharge, over-pressure, filling-stroke factor, overcharge dynamics).</summary>
 	void SetParams(bool AO, bool MO, double, double, double OMP, double OPD) override;
 	/// <summary>The overcharge let in by itself and whether it's due, with OMPAuto only.</summary>
-	std::vector<double *> release_state() override;
+	std::vector<double *> ReleaseState() override;
 	/// <summary>Sets the overcharge let in after a braking and the rate of the release (OMPAuto, BPFillRate).</summary>
 	bool SetRelease(double Overcharge, double FillRate) override;
 

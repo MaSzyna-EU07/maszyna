@@ -3169,7 +3169,7 @@ std::vector<double *> TMHZ_K5P::pressures()
 	return {&CP, &TP, &RedAdj, &UnbrakeOverPressure};
 }
 
-std::vector<double *> TMHZ_K5P::release_state()
+std::vector<double *> TMHZ_K5P::ReleaseState()
 {
 	if (ReleaseOvercharge > 0.0)
 	{
@@ -3920,7 +3920,7 @@ double TMHZ_K5P::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 
 	if (((EQ(i_bcp, -1) && AutoOvrld) || (i_bcp < 0.5 && UniversalFlag & TUniversalBrake::ub_Overload)) && TP < OverloadMaxPressure)
 	{
-		TP = TP + 0.03 * dt;
+		TP = TP + ChargeRate * dt;
 	}
 
 	if (EQ(i_bcp, 3))
@@ -4031,15 +4031,14 @@ void TMHZ_K5P::ChargeAfterBraking(bool Releasing, double dt)
 {
 	if (ReleaseOvercharge <= 0.0)
 		return;
-	auto constexpr chargerate{0.03}; // [bar/s], of the button too
 	if (CP < 4.9)
 	{
 		ReleaseOverchargeDue = 1.0;
-		ReleaseCharge = std::max(0.0, ReleaseCharge - chargerate * dt);
+		ReleaseCharge = std::max(0.0, ReleaseCharge - ChargeRate * dt);
 	}
 	else if (Releasing && ReleaseOverchargeDue > 0.5)
 	{
-		ReleaseCharge = std::min(ReleaseCharge + chargerate * dt, ReleaseOvercharge);
+		ReleaseCharge = std::min(ReleaseCharge + ChargeRate * dt, ReleaseOvercharge);
 		if (ReleaseCharge >= ReleaseOvercharge)
 			ReleaseOverchargeDue = 0.0;
 	}

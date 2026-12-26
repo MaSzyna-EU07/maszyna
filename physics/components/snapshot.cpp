@@ -48,7 +48,7 @@ void capture_handle(snap::record &Entry, std::string_view const Name, TDriverHan
 	for (auto const *pressure : Handle.pressures())
 		values.emplace_back(*pressure);
 	Entry.set(Name, snap::numbers_text(values));
-	if (auto const release{Handle.release_state()}; false == release.empty())
+	if (auto const release{Handle.ReleaseState()}; false == release.empty())
 	{
 		values.clear();
 		for (auto const *value : release)
@@ -71,7 +71,7 @@ void apply_numbers(snap::record const &Entry, std::string_view const Key, std::v
 void apply_handle(snap::record const &Entry, std::string_view const Name, TDriverHandle &Handle)
 {
 	apply_numbers(Entry, Name, Handle.pressures());
-	apply_numbers(Entry, std::format("{}release", Name), Handle.release_state());
+	apply_numbers(Entry, std::format("{}release", Name), Handle.ReleaseState());
 	if (auto time{0}; Entry.get(std::format("{}time", Name), time))
 	{
 		Handle.Time = (time & 1) != 0;

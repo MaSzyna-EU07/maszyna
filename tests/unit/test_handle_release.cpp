@@ -171,7 +171,7 @@ TEST_CASE("K5P release: a snapshot keeps the overcharge, and one from before the
 	auto const state{[](test::vehicle &Vehicle) {
 		auto &valve{*Vehicle->brakes.driverValve};
 		std::vector<double> values;
-		for (auto const &places : {valve.pressures(), valve.release_state()}) {
+		for (auto const &places : {valve.pressures(), valve.ReleaseState()}) {
 			for (auto const *place : places) {
 				values.emplace_back(*place);
 			}
@@ -185,7 +185,7 @@ TEST_CASE("K5P release: a snapshot keeps the overcharge, and one from before the
 	*pressures[0] = 4.95;
 	*pressures[1] = 0.3;
 	*pressures[3] = 0.4;
-	auto const automatic{valve.release_state()};
+	auto const automatic{valve.ReleaseState()};
 	*automatic[0] = 0.125;
 	*automatic[1] = 1.0;
 	test::vehicle second{overcharged, 0.0, "test", 1};
@@ -205,7 +205,7 @@ TEST_CASE("K5P release: the keys of the .fiz, only for this handle") {
 	test::log_capture log;
 	auto e6act{definition::fiz("e6act_v2/e6acta").set("Cntrl", "OMPAuto", 0.2).set("Cntrl", "BPFillRate", 0.28)};
 	test::vehicle loco{e6act};
-	CHECK(loco->brakes.driverValve->release_state().size() == 2);
+	CHECK(loco->brakes.driverValve->ReleaseState().size() == 2);
 	CHECK_FALSE(test::Logged(log, "OMPAuto and BPFillRate ignored"));
 	test::vehicle other{definition::fiz("4e_v1/4e").set("Cntrl", "OMPAuto", 0.2)};
 	CHECK(test::Logged(log, "OMPAuto and BPFillRate ignored"));
