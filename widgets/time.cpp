@@ -93,8 +93,13 @@ void ui::time_panel::render_contents()
 	if (ImGui::Button(STR_C("Apply")))
 	{
 		auto const year{static_cast<int>(simulation::Time.data().wYear)};
-		if (false == Global.ClockLocked)
+		// only a time or a date set here: the clock went on since the window was opened, and a change of the weather alone doesn't turn it back
+		if (false == Global.ClockLocked && (time_edited || date_edited))
+		{
 			m_relay.post(user_command::setdatetime, static_cast<double>(year_day(day, month, year)), static_cast<double>(minute), 1, 0);
+			time_edited = false;
+			date_edited = false;
+		}
 		if (false == shared && (weather_edited || snow_edited || kind > 0))
 			apply_weather();
 	}
@@ -102,15 +107,16 @@ void ui::time_panel::render_contents()
 
 void ui::time_panel::render_time()
 {
+	follow_clock();
 	auto const clock{clock_text(minute)};
-	ImGui::SliderInt(STR_C("Time"), &minute, 0, 1439, clock.c_str(), ImGuiSliderFlags_AlwaysClamp);
+	time_edited |= ImGui::SliderInt(STR_C("Time"), &minute, 0, 1439, clock.c_str(), ImGuiSliderFlags_AlwaysClamp);
 
 	std::array<char const *, 12> const months{STR_C("January"), STR_C("February"), STR_C("March"),     STR_C("April"),   STR_C("May"),      STR_C("June"),
 	                                          STR_C("July"),    STR_C("August"),   STR_C("September"), STR_C("October"), STR_C("November"), STR_C("December")};
-	ImGui::Combo(STR_C("Month"), &month, months.data(), static_cast<int>(months.size()));
+	date_edited |= ImGui::Combo(STR_C("Month"), &month, months.data(), static_cast<int>(months.size()));
 	auto const length{days_in(month, static_cast<int>(simulation::Time.data().wYear))};
 	day = std::clamp(day, 1, length);
-	ImGui::SliderInt(STR_C("Day"), &day, 1, length, "%d", ImGuiSliderFlags_AlwaysClamp);
+	date_edited |= ImGui::SliderInt(STR_C("Day"), &day, 1, length, "%d", ImGuiSliderFlags_AlwaysClamp);
 }
 
 void ui::time_panel::render_weather()
@@ -212,12 +218,23 @@ void ui::time_panel::read_weather()
 	snow_edited = false;
 }
 
-void ui::time_panel::open()
+void ui::time_panel::follow_clock()
 {
 	auto const &data = simulation::Time.data();
-	minute = data.wHour * 60 + data.wMinute;
-	month = std::clamp(static_cast<int>(data.wMonth), 1, 12) - 1;
-	day = static_cast<int>(data.wDay);
+	if (false == time_edited)
+		minute = data.wHour * 60 + data.wMinute;
+	if (false == date_edited)
+	{
+		month = std::clamp(static_cast<int>(data.wMonth), 1, 12) - 1;
+		day = static_cast<int>(data.wDay);
+	}
+}
+
+void ui::time_panel::open()
+{
+	time_edited = false;
+	date_edited = false;
+	follow_clock();
 	read_weather();
 	is_open = true;
 }
