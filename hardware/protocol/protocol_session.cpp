@@ -41,6 +41,14 @@ bool transient( error_code const Error )
 // round trip time is measured this often
 constexpr double ping_interval = 5.0;
 
+// the recipient command_relay::post() would send the command to at this moment
+std::uint16_t current_recipient( user_command const Command, std::uint16_t const Recipient )
+{
+	bool const player = ( Recipient == 0 ) && ( simulation::Train != nullptr )
+	 && ( simulation::Commands_descriptions[ static_cast<std::size_t>( Command ) ].target == command_target::vehicle );
+	return ( player ? simulation::Train->id() : Recipient );
+}
+
 std::uint32_t generate_session_id()
 {
 	static std::mt19937 generator( static_cast<std::uint32_t>( std::chrono::steady_clock::now().time_since_epoch().count() ) );
@@ -134,6 +142,7 @@ void protocol_session::reset()
 
 	m_uptime = 0.0;
 	m_lastreceived = 0.0;
+	m_received = false;
 	m_heartbeattimer = 0.0;
 	m_collecttimer = 0.0;
 	m_pingtimer = 0.0;
@@ -170,9 +179,69 @@ void protocol_session::release_held_commands()
 {
 	for( auto const &held : m_heldcommands )
 	{
-		m_relay.post( held.command, 0.0, 0.0, GLFW_RELEASE, held.recipient );
+		m_relay.post( held.command, 0.0, 0.0, GLFW_RELEASE, held.target );
 	}
 	m_heldcommands.clear();
+}
+
+std::vector<protocol_session::held_command>::const_iterator protocol_session::find_held( user_command const Command, std::uint16_t const Recipient ) const
+{
+	return std::ranges::find_if( m_heldcommands, [ Command, Recipient ]( held_command const &Held ) { return ( Held.command == Command ) && ( Held.recipient == Recipient ); } );
+}
+
+std::uint16_t protocol_session::track_held( user_command const Command, command_action const Action, std::uint16_t const Recipient )
+{
+	auto const held = find_held( Command, Recipient );
+	bool const known = ( held != m_heldcommands.end() );
+	auto const previous = ( known ? held->target : Recipient );
+
+	if( Action == command_action::repeat )
+	{
+		return previous;
+	}
+	if( true == known )
+	{
+		m_heldcommands.erase( held );
+	}
+	if( Action == command_action::release )
+	{
+		return previous;
+	}
+
+	auto const target = current_recipient( Command, Recipient );
+	if( ( true == known ) && ( target != previous ) )
+	{
+		// pressed anew in another vehicle, its release would never get to the one before
+		m_relay.post( Command, 0.0, 0.0, GLFW_RELEASE, previous );
+	}
+	m_heldcommands.emplace_back( held_command { Command, Recipient, target } );
+	return target;
+}
+
+bool protocol_session::releases_held( decoded_packet const &Packet ) const
+{
+	if( ( Packet.header.type != message_type::command_event ) || ( m_state != session_state::ready ) || ( Packet.header.session_id != m_sessionid ) )
+	{
+		return false;
+	}
+	payload_reader reader( Packet.payload );
+	reader.read_uint32(); // transaction
+	auto const handle = reader.read_uint16();
+	auto const action = reader.read_uint8();
+	reader.read_float32();
+	reader.read_float32();
+	auto const recipient = static_cast<std::uint16_t>( reader.read_uint32() );
+	if( ( false == reader.ok() ) || ( action != static_cast<std::uint8_t>( command_action::release ) ) )
+	{
+		return false;
+	}
+	auto const symbolindex = symbol_of_handle( handle );
+	if( ( symbolindex == symbol_registry::npos ) || ( symbol_registry::instance().entries()[ symbolindex ].kind != symbol_kind::command ) )
+	{
+		return false;
+	}
+	auto const &descriptor = command_registry::instance().entries()[ symbol_registry::instance().entries()[ symbolindex ].source_index ];
+	return find_held( descriptor.command, recipient ) != m_heldcommands.end();
 }
 
 void protocol_session::farewell()
@@ -330,9 +399,9 @@ void protocol_session::handle_packet( decoded_packet const &Packet )
 {
 	++m_diagnostics.rx_frames;
 	m_rxrate.add();
-	m_lastreceived = m_uptime;
+	m_received = true;
 
-	if( false == consume_frame_budget( Packet.payload.size() ) )
+	if( ( false == consume_frame_budget( Packet.payload.size() ) ) && ( false == releases_held( Packet ) ) )
 	{
 		++m_diagnostics.rate_limited;
 		return;
@@ -849,7 +918,7 @@ void protocol_session::handle_command_event( decoded_packet const &Packet )
 	{
 		result = error_code::not_ready;
 	}
-	else if( false == consume_command_budget() )
+	else if( ( false == consume_command_budget() ) && ( false == releases_held( Packet ) ) )
 	{
 		++m_diagnostics.rate_limited;
 		result = error_code::rate_limited;
@@ -1024,16 +1093,9 @@ error_code protocol_session::execute_command( std::size_t const SymbolIndex, com
 	}
 
 	// the levers have no release, anything else pressed stays so until the device lets go
-	if( held_command const held { descriptor.command, Recipient }; ( false == descriptor.continuous ) && ( Action != command_action::repeat ) )
-	{
-		std::erase( m_heldcommands, held );
-		if( Action == command_action::press )
-		{
-			m_heldcommands.emplace_back( held );
-		}
-	}
+	auto const recipient = ( descriptor.continuous ? Recipient : track_held( descriptor.command, Action, Recipient ) );
 
-	m_relay.post( descriptor.command, parameter, Parameter2, glfw_action( Action ), Recipient );
+	m_relay.post( descriptor.command, parameter, Parameter2, glfw_action( Action ), recipient );
 	++m_diagnostics.commands_executed;
 
 	return error_code::none;
@@ -1298,6 +1360,12 @@ void protocol_session::update( double const Deltatime, state_snapshot const &Sna
 {
 	m_snapshot = Snapshot;
 	m_uptime += Deltatime;
+	if( true == m_received )
+	{
+		// counted from the end of the frame, or a single long one would look like the silence of a device which is there
+		m_lastreceived = m_uptime;
+		m_received = false;
+	}
 
 	m_rxrate.update( Deltatime );
 	m_txrate.update( Deltatime );

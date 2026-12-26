@@ -361,21 +361,91 @@ TEST_CASE("hardware protocol: a command refused for the moment gets its chance w
 	Device device{config};
 	device.greet();
 	auto const horn{device.resolve("command.hornlowactivate")};
+	auto const whistle{device.resolve("command.hornhighactivate")};
 	device.ready();
-	device.command(1, horn, 0);
+	device.command(1, whistle, 0);
 	CHECK(device.line.take(message_type::ack).size() == 1);
-	device.command(2, horn, 1);
+	device.command(2, horn, 0);
 	CHECK(device.line.take(message_type::nack).size() == 1);
-	test::takeJournal();
+	CHECK_FALSE(has(test::takeJournal(), hornPressed));
 	device.frame(1.0);
 	device.line.sent.clear();
-	device.command(2, horn, 1);
+	device.command(2, horn, 0);
 	CHECK(device.line.take(message_type::ack).size() == 1);
-	CHECK(has(test::takeJournal(), hornReleased));
+	CHECK(has(test::takeJournal(), hornPressed));
 	// repeated once more, it's answered and not done again
-	device.command(2, horn, 1);
+	device.command(2, horn, 0);
 	CHECK(device.line.take(message_type::ack).size() == 1);
+	CHECK_FALSE(has(test::takeJournal(), hornPressed));
+}
+
+TEST_CASE("hardware protocol: the limits don't keep a held command pressed")
+{
+	hardware::config config;
+	SUBCASE("of the commands") { config.max_commands_per_second = 1; }
+	// the greeting, the name, the device ready and the press
+	SUBCASE("of the frames") { config.max_frames_per_second = 4; }
+	Device device{config};
+	device.greet();
+	auto const horn{device.resolve("command.hornlowactivate")};
+	device.ready();
+	device.command(1, horn, 0);
+	CHECK(has(test::takeJournal(), hornPressed));
+	device.command(2, horn, 1);
+	CHECK(has(test::takeJournal(), hornReleased));
+	// one with nothing to let go of is refused as any other
+	device.command(3, horn, 1);
 	CHECK_FALSE(has(test::takeJournal(), hornReleased));
+	CHECK(device.session.diagnostics().rate_limited == 1);
+}
+
+TEST_CASE("hardware protocol: a held command is released in the vehicle it was pressed in")
+{
+	Device device;
+	device.greet();
+	auto const horn{device.resolve("command.hornlowactivate")};
+	device.ready();
+	test::trainId() = 5;
+	device.command(1, horn, 0);
+	CHECK(has(test::takeJournal(), "hornlowactivate 0 0 action 1 to 5"));
+	// the player moves to another vehicle
+	test::trainId() = 6;
+
+	SUBCASE("by the device") { device.command(2, horn, 1); }
+	SUBCASE("at the end of the session") { device.session.reset(); }
+	SUBCASE("before it's pressed in the other one")
+	{
+		device.command(2, horn, 0);
+		auto const journal{test::takeJournal()};
+		CHECK(has(journal, "hornlowactivate 0 0 action 0 to 5"));
+		CHECK(has(journal, "hornlowactivate 0 0 action 1 to 6"));
+		device.command(3, horn, 1);
+		CHECK(has(test::takeJournal(), "hornlowactivate 0 0 action 0 to 6"));
+		// for the check common to the cases
+		test::trainId() = 5;
+		device.command(4, horn, 0);
+		device.command(5, horn, 1);
+	}
+	auto const journal{test::takeJournal()};
+	CHECK(has(journal, "hornlowactivate 0 0 action 0 to 5"));
+	CHECK_FALSE(has(journal, "to 6"));
+	test::trainId() = 0;
+}
+
+TEST_CASE("hardware protocol: a long frame of the simulation isn't the silence of the device")
+{
+	hardware::config config;
+	config.heartbeat_interval_ms = 100;
+	Device device{config};
+	device.greet();
+	device.ready();
+	device.frame(0.5);
+	CHECK(device.session.state() == hardware::session_state::ready);
+	device.frame(0.5);
+	CHECK(device.session.state() == hardware::session_state::ready);
+	// nothing came during this one
+	device.session.update(0.5, {});
+	CHECK(device.session.state() == hardware::session_state::waiting_for_hello);
 }
 
 TEST_CASE("hardware protocol: the last position of a lever moved too fast still arrives")
@@ -536,6 +606,33 @@ TEST_CASE("hardware serial port: a frame goes to the port in one piece, and a hi
 	CHECK(port.last_error() == "read failed");
 	port.disconnect();
 	test::serial() = {};
+	test::takeJournal();
+}
+
+TEST_CASE("hardware manager: a port slow to open doesn't hold up the exit")
+{
+	test::serial() = {};
+	auto &opening{test::slowOpening()};
+	opening.wanted = true;
+	hardware::config config;
+	config.serial_links.emplace_back("COM3", 115200);
+	auto manager{std::make_unique<hardware::hardware_manager>(config)};
+	auto const waitFor = [&opening](int const Count) {
+		for (int step = 0; step < 2000 && opening.underWay != Count; ++step)
+		{
+			std::this_thread::sleep_for(1ms);
+		}
+		return opening.underWay == Count;
+	};
+	REQUIRE(waitFor(1));
+	auto const start{std::chrono::steady_clock::now()};
+	manager.reset();
+	CHECK(std::chrono::steady_clock::now() - start < 3s);
+	CHECK(opening.underWay == 1);
+	// the opening ends after the manager, and its worker with it
+	opening.wanted = false;
+	CHECK(waitFor(0));
+	std::this_thread::sleep_for(50ms);
 	test::takeJournal();
 }
 

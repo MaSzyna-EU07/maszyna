@@ -93,8 +93,8 @@ private:
 	struct held_command
 	{
 		user_command command = user_command::none;
-		std::uint16_t recipient = 0;
-		bool operator==( held_command const & ) const = default;
+		std::uint16_t recipient = 0; // as sent by the device, zero for the vehicle of the player
+		std::uint16_t target = 0; // the vehicle it was pressed in, which the player may have left since
 	};
 
 	// the last value of a control which came over the limit of commands
@@ -109,6 +109,11 @@ private:
 	// forgets everything which belongs to the current session
 	void clear_session();
 	void release_held_commands();
+	std::vector<held_command>::const_iterator find_held( user_command const Command, std::uint16_t const Recipient ) const;
+	// notes what the device presses and lets go, returns the recipient the command goes to
+	std::uint16_t track_held( user_command const Command, command_action const Action, std::uint16_t const Recipient );
+	// true if the packet lets go of a held command. the limits don't concern it, as without it the command would stay pressed
+	bool releases_held( decoded_packet const &Packet ) const;
 	void apply_control( deferred_control const &Control );
 	void apply_deferred_controls();
 	// the largest payload which fits the frame agreed on with the device
@@ -183,6 +188,7 @@ private:
 
 	double m_uptime = 0.0;
 	double m_lastreceived = 0.0;
+	bool m_received = false; // whether anything came since the last update
 	double m_heartbeattimer = 0.0;
 	double m_collecttimer = 0.0; // since the subscribed values were last collected
 	double m_pingtimer = 0.0;

@@ -38,6 +38,8 @@ constexpr auto idle_interval = 20ms;
 constexpr auto close_limit = 300ms;
 // the bytes still in the buffers of a usb converter when the port is closed get lost
 constexpr auto close_linger = 20ms;
+// how long the end of the simulation waits for the links to close their ports
+constexpr auto exit_limit = 1s;
 // the worker keeps a session alive on its own for this long, then the simulation counts as hung
 constexpr auto keepalive_limit = 60s;
 // a device heard before and silent for this long gets its port opened again, and one never heard since the port was
@@ -49,6 +51,24 @@ constexpr int silence_doublings = 3;
 constexpr auto port_scan_interval = 2s;
 constexpr auto port_scan_demand = 1s;
 constexpr auto port_scan_poll = 100ms;
+
+// destroys the links whose workers end in time. one in the middle of opening its port can't be interrupted, and may take
+// many seconds, so such a link is left to its worker for the rest of the process
+void finish( std::vector<std::unique_ptr<hardware_link>> &Links, std::chrono::steady_clock::time_point const Deadline )
+{
+	for( auto &link : Links )
+	{
+		while( ( false == link->stopped() ) && ( std::chrono::steady_clock::now() < Deadline ) )
+		{
+			std::this_thread::sleep_for( 1ms );
+		}
+		if( false == link->stopped() )
+		{
+			static_cast<void>( link.release() ); // NOSONAR: its worker still uses it, the end of the process frees it
+		}
+	}
+	Links.clear();
+}
 
 } // anonymous namespace
 
@@ -463,6 +483,9 @@ hardware_manager::~hardware_manager()
 		link->session().farewell();
 		link->stop();
 	}
+	auto const deadline = std::chrono::steady_clock::now() + exit_limit;
+	finish( m_links, deadline );
+	finish( m_retired, deadline );
 }
 
 void hardware_manager::add_link( std::string const &Port, int const Baud )

@@ -77,6 +77,9 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	settings->luascreens_enabled = false;
 	settings->wasm_enabled = false;
 	settings->python_enabled = false;
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	settings->hardware_conf.serial_links.emplace_back("COM3", 115200);
+#endif
 	ini_only_settings const ini{*settings};
 
 	settings->exec_on_exit = "cmd /c del something";
@@ -97,6 +100,11 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 #ifdef WITH_UART
 	settings->uart_conf.enable = true;
 	settings->uart_conf.port = "COM1";
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	// "config uart2 COM4 9600 endconfig" in the .scn adds a link to those of eu07.ini
+	settings->hardware_conf.serial_links.emplace_back("COM4", 9600);
+	settings->hardware_conf.max_commands_per_second = 1;
 #endif
 #ifdef WITH_ZMQ
 	settings->zmq_address = "tcp://*:5555";
@@ -129,6 +137,11 @@ TEST_CASE("ini only settings: a scenery runs no program, opens no connection and
 	CHECK_FALSE(settings->uart_conf.enable);
 	CHECK(settings->uart_conf.port.empty());
 	CHECK(listed(changed, "uart"));
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	CHECK(settings->hardware_conf.serial_links == std::vector<hardware::serial_link_config>{{"COM3", 115200}});
+	CHECK(settings->hardware_conf.max_commands_per_second == 100);
+	CHECK(listed(changed, "uart2"));
 #endif
 #ifdef WITH_ZMQ
 	CHECK(settings->zmq_address.empty());

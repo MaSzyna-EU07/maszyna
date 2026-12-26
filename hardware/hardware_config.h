@@ -25,6 +25,7 @@ struct serial_link_config
 {
 	std::string port;
 	int baud = 115200;
+	bool operator==( serial_link_config const & ) const = default;
 };
 
 struct config

@@ -46,6 +46,9 @@ ini_only_settings::ini_only_settings(global_settings const &Settings)
 #ifdef WITH_UART
       m_uart{Settings.uart_conf},
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+      m_hardware{Settings.hardware_conf},
+#endif
       m_feedback_mode{Settings.iFeedbackMode}, m_feedback_port{Settings.iFeedbackPort}, m_remote_timetable_port{Settings.remoteTimetablePort},
       m_python_enabled{Settings.python_enabled},
       m_luascreens_enabled{Settings.luascreens_enabled}, m_lua_fulllibraries{Settings.lua_fulllibraries}, m_wasm_enabled{Settings.wasm_enabled},
@@ -85,6 +88,16 @@ std::vector<std::string_view> ini_only_settings::restore(global_settings &Settin
 			changed.emplace_back("uart");
 		}
 		current = m_uart;
+	}
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	{
+		auto &current{Settings.hardware_conf};
+		if (current.serial_links != m_hardware.serial_links)
+		{
+			changed.emplace_back("uart2");
+		}
+		current = m_hardware;
 	}
 #endif
 	keep(Settings.iFeedbackMode, m_feedback_mode, "feedbackmode", changed);

@@ -7,11 +7,13 @@
 #ifdef WITH_UART
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <format>
 #include <memory>
 #include <span>
 #include <string_view>
+#include <thread>
 
 struct sp_port
 {
@@ -56,6 +58,12 @@ test::Serial &test::serial()
 	return serial;
 }
 
+test::SlowOpening &test::slowOpening()
+{
+	static SlowOpening opening;
+	return opening;
+}
+
 sp_return sp_list_ports(sp_port ***list_ptr)
 {
 	auto &made{listed()};
@@ -88,6 +96,16 @@ void sp_free_port(sp_port *port) { std::unique_ptr<sp_port>{port}.reset(); }
 
 sp_return sp_open(sp_port *port, sp_mode)
 {
+	if (auto &opening{test::slowOpening()}; opening.wanted)
+	{
+		++opening.underWay;
+		while (opening.wanted)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds{1});
+		}
+		--opening.underWay;
+		return SP_ERR_FAIL;
+	}
 	test::note(std::format("port {} opened", port->name));
 	return outcome("open");
 }
