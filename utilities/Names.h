@@ -199,6 +199,8 @@ public:
 
 		detach(Name);
 	}
+	// the item of the name leaves the table, and is the caller's from now on. its place stays, empty: the names lead to the items by
+	// their places, and the ids handed out are places too, so closing it up would move every item after it. take_out() does close up
 	void detach (std::string const &Name)
 	{
 		auto lookup = m_itemmap.find( Name );
@@ -206,8 +208,6 @@ public:
 			return;
 
 		m_items[lookup->second] = nullptr;
-		// TBD, GE#708: remove from m_items?
-
 		m_itemmap.erase(lookup);
 	}
 	uint32_t find_id( std::string const &Name) const {
