@@ -143,8 +143,8 @@ std::string missingIn(std::string const &file, bool const window) {
 			auto const end{std::min(text.find('\n', from), text.size())};
 			auto const line{text.substr(from, end - from)};
 			from = end + 1;
-			auto const word{line.find_first_not_of(' ') != std::string::npos && line.find(' ', line.find_first_not_of(' ')) == std::string::npos};
-			if (false == says(line) || line.find("##") != std::string::npos || line.find("\\x") != std::string::npos || notTexts.contains(line) || (word && false == window) || HasTranslation(line))
+			if (auto const word{line.find_first_not_of(' ') != std::string::npos && line.find(' ', line.find_first_not_of(' ')) == std::string::npos};
+			    false == says(line) || line.find("##") != std::string::npos || line.find("\\x") != std::string::npos || notTexts.contains(line) || (word && false == window) || HasTranslation(line))
 				continue;
 			missing += std::format("{}: {}\n", file, line);
 		}

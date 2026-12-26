@@ -63,7 +63,7 @@ LoadingPicture ReadLoadingPicture(std::string const &name)
 	return std::async(std::launch::async, &decode, name).get();
 }
 
-void LoadingScene::MakeImages(ImageMaker const &maker)
+void LoadingScene::MakeImages(ImageMaker const maker)
 {
 	gradient = maker(gradientPicture(), false);
 	wheel.clear();

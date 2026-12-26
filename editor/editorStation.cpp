@@ -481,7 +481,7 @@ std::optional<double> switchKm(TTrack const &Switch, glm::dvec3 const &Start)
 
 using KmMarks = std::vector<std::pair<double, double>>; // the chainage and the km, in m
 
-KmMarks kmMarks(layout const &Layout, std::vector<TTrack *> const &Switches)
+KmMarks kmMarks(layout const &Layout, std::span<TTrack *const> const Switches)
 {
 	KmMarks marks;
 	for (auto const *track : Switches)
@@ -637,7 +637,7 @@ std::vector<std::pair<std::size_t, glm::dvec2>> leavingLines(layout const &Layou
 }
 
 // the run from the line on along the main paths of the switches is the other main track
-void takeSecond(layout &Layout, std::vector<TTrack *> const &Line, std::unordered_set<TTrack const *> const &Axis, std::unordered_set<TTrack const *> const &Switches, double const Approach)
+void takeSecond(layout &Layout, std::span<TTrack *const> const Line, std::unordered_set<TTrack const *> const &Axis, std::unordered_set<TTrack const *> const &Switches, double const Approach)
 {
 	// the run goes in from the end of the line at the station
 	auto &first{*Line.front()};
@@ -1636,7 +1636,7 @@ void gatherCircuit(circuit &Entry, std::vector<glm::dvec3> const &Joints, std::u
 }
 
 // the unit the first of the tracks which belongs to one is a part of, -1 for none
-int unitOf(std::vector<TTrack *> const &Tracks, std::unordered_map<TTrack const *, std::size_t> const &Units)
+int unitOf(std::span<TTrack *const> const Tracks, std::unordered_map<TTrack const *, std::size_t> const &Units)
 {
 	for (auto const *track : Tracks)
 		if (auto const found{Units.find(track)}; found != Units.end())
@@ -2216,7 +2216,7 @@ class SignalPlacer
 	}
 
 	// the signal by the end of a station track: an exit one of the name, else a shunting one
-	void placeAt(track_end const &End, bool const Exit, std::string const &Name)
+	void placeAt(track_end const &End, bool const Exit, std::string_view const Name)
 	{
 		if (End.track == nullptr || End.free)
 			return;

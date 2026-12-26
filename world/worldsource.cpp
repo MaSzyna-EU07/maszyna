@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "utilities/Logs.h"
+#include "utilities/functionref.h"
 #include "utilities/parsertape.h"
 #include "utilities/utilities.h"
 #include "utilities/workerpool.h"
@@ -1894,7 +1895,7 @@ std::optional<std::string> storedRecord(std::string_view const Fields) {
 // the parts of a stored scenario (Path: its stored file on the disk), a package as the text it stands for, read from the folder of the
 // sceneries the stored file is in. Part: what's done with each, its kind, the part (the text, or the folder of the package) and the text
 // the package stands for
-std::string stored_scenario_parts(std::string const &Path, std::string_view const Fields, std::function<void(stored_part, std::string_view, std::string const &)> const &Part) {
+std::string stored_scenario_parts(std::string const &Path, std::string_view const Fields, function_ref<void(stored_part, std::string_view, std::string const &)> const Part) {
 	world_source_binary::FieldReader reader{Fields};
 	auto const name{reader.Text()};
 	auto path{Path};
@@ -1952,7 +1953,7 @@ std::string stored_scenario_text(std::string const &Path, std::string_view const
 }
 
 // the file of the folder of the sceneries is there
-bool on_disk(std::string const &File, disk_path const &OnDisk) {
+bool on_disk(std::string const &File, function_ref<std::string(std::string const &)> const OnDisk) {
 	std::error_code error;
 	return std::filesystem::exists(OnDisk(File), error);
 }

@@ -101,8 +101,8 @@ std::optional<glm::mat4> GripPose(bool const Left, hand_joints const &Joints)
 
 std::optional<glm::mat4> PointerPose(glm::vec3 const &Knuckle, glm::vec3 const &Tip, glm::mat4 const &Grip)
 {
-    constexpr float shortest{0.01f}; // m
-    if (false == (glm::distance(Knuckle, Tip) > shortest))
+    if (constexpr float shortest{0.01f}; // m
+        false == (glm::distance(Knuckle, Tip) > shortest))
         return std::nullopt;
     auto const ahead{glm::normalize(Tip - Knuckle)};
     // the thumb is up, unless the finger points along it

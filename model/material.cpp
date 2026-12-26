@@ -495,13 +495,13 @@ opengl_material::deserialize_shader( cParser &Input, int const Priority ) {
 }
 
 void
-opengl_material::deserialize_attribute( cParser &Input, std::string const &Key, int const Priority, bool const Loadnow ) {
+opengl_material::deserialize_attribute( cParser &Input, std::string_view const Key, int const Priority, bool const Loadnow ) {
 
     if (Key.starts_with("texture")) {
-        deserialize_texture_mapping( Input, Key.substr( 7 ), Priority );
+        deserialize_texture_mapping( Input, std::string{ Key.substr( 7 ) }, Priority );
     }
     else if (Key.starts_with("param")) {
-        deserialize_param( Input, Key.substr( 5 ), Priority );
+        deserialize_param( Input, std::string{ Key.substr( 5 ) }, Priority );
     }
     else if (Key == "shader:" &&
             (!shader || Priority > m_shader_priority))

@@ -152,7 +152,7 @@ std::string put_back_scenario(scenario_state const &State)
 		{
 			if (auto error{write_file(FileOnDiskToWrite(Global.asCurrentSceneryPath + file), [&State](std::ostream &Output) { Output << State.text; })}; false == error.empty())
 				return error;
-			WriteLog(std::format("snapshot: the scenario \"{}\" isn't what it was, it's written as \"{}\" the way the snapshot has it", State.file, file));
+			WriteLog(std::format(R"(snapshot: the scenario "{}" isn't what it was, it's written as "{}" the way the snapshot has it)", State.file, file));
 		}
 	}
 	Global.SceneryFile = file;

@@ -12,13 +12,14 @@ http://mozilla.org/MPL/2.0/.
 
 bool
 driverkeyboard_input::init() {
+    using enum user_command;
 
     default_bindings();
     recall_bindings();
     // the flashlight came after the players wrote their bindings: it takes no key from a command of their file
-    yield_default( user_command::flashlighttoggle );
+    yield_default( flashlighttoggle );
     // and so did the event keys
-    for( auto command { static_cast<int>( user_command::eventkey0 ) }; command <= static_cast<int>( user_command::eventkey9 ); ++command ) {
+    for( auto command { static_cast<int>( eventkey0 ) }; command <= static_cast<int>( eventkey9 ); ++command ) {
         yield_default( static_cast<user_command>( command ) );
     }
 	bind();

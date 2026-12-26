@@ -12,7 +12,7 @@ class hand_model
 public:
     hand_model();
     // puts the bones at the joints
-    void Place(hand_joints const &Joints);
+    void Place(hand_joints const &Joints) const;
     TModel3d *Model() const { return model.get(); }
 
 private:

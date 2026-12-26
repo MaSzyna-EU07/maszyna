@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "input/command.h"
 #include "utilities/comparison.h"
+#include "utilities/functionref.h"
 #include "utilities/transparenthash.h"
 #include "world/whoismode.h"
 #include "world/eventnames.h"
@@ -889,7 +890,7 @@ public:
     // to them; the names lead to the rest as before. the events are the caller's to delete, and none of them may be in the queue.
     // returns: them, in their order
     std::vector<basic_event *>
-        take_out( std::function<bool( basic_event const * )> const &Taken );
+        take_out( function_ref<bool( basic_event const * )> Taken );
     // world.regions: takes the launchers Taken picks out of the collections, and out of the queue of the global ones. the
     // launchers are the caller's to delete. returns: them
     std::vector<TEventLauncher *>

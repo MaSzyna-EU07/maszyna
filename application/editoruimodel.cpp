@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
+#include "utilities/functionref.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
@@ -1773,7 +1774,7 @@ namespace
 {
 
 // the rows of the list of the files which are seen; place is given the one clicked
-void modelFileRows(ImGuiListClipper const &clipper, std::vector<std::string> const &files, std::vector<std::size_t> const &found, std::function<void(std::string const &)> const &place)
+void modelFileRows(ImGuiListClipper const &clipper, std::vector<std::string> const &files, std::vector<std::size_t> const &found, function_ref<void(std::string const &)> const place)
 {
 	for (auto idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx)
 	{

@@ -683,8 +683,12 @@ std::string PhonePage(std::string_view const scanAgain)
 		page += part;
 	// a '<' as \u003c, so that no translation can end the script
 	auto text{nlohmann::json(scanAgain).dump()};
-	for (auto at{text.find('<')}; at != std::string::npos; at = text.find('<'))
+	auto at{text.find('<')};
+	while (at != std::string::npos)
+	{
 		text.replace(at, 1, "\\u003c");
+		at = text.find('<');
+	}
 	page += "</script>\n<script>const scanAgain = " + text + ";</script>\n";
 	page += pageScript;
 	page += pageLink;

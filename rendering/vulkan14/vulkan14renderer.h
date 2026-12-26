@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/light.h"
 #include "rendering/lightarray.h"
 #include "utilities/Globals.h"
+#include "utilities/functionref.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/glassinsects.h"
 #include "rendering/common/scenewalk.h"
@@ -327,7 +328,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool walk_groups_parallel(std::size_t const Groups) override;
 	void walk_groups_run(std::size_t const Tasks, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work) override;
 	// the Work of a task by its helper; what it threw, if it did, goes to Failure, guarded by Mutex
-	void runHelper(std::size_t const Task, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work, std::mutex &Mutex, std::exception_ptr &Failure);
+	void runHelper(std::size_t Task, function_ref<void(gfx::scene_walk &Helper, std::size_t Task)> Work, std::mutex &Mutex, std::exception_ptr &Failure);
 	// the chunk with its data on the gpu (vk14::vulkan14_geometrybank::source()), its bank marked as used
 	bool chunk_of(gfx::geometry_handle const &Geometry, vk14::chunk_source &Chunk);
 	bool walk_blending_enabled() const override;
@@ -463,7 +464,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void take_helper_state(vulkan14_renderer const &Walk);
 	// a walker of a pass or a helper of the walk of groups takes the state of the thread of the main renderer that was copied to it
 	void adopt_fork_state() const;
-	void walk_forked(std::function<void(vulkan14_renderer &)> const &Job, vk14::command_stream &Stream);
+	void walk_forked(function_ref<void(vulkan14_renderer &)> Job, vk14::command_stream &Stream);
 	// the helpers of the walks of this renderer (M3)
 	std::vector<std::unique_ptr<vulkan14_renderer>> m_helpers;
 	// for the panel: the groups the helpers walked in the last frame; the groups of the walk under way
@@ -526,6 +527,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	static void startThreads(context &ctx);
 	// what the renderer prepares for the frames once it's there: the viewport of the main window, the common textures and geometry
 	void init_frame_data();
+	// the swapchain of the main window. returns: whether it is there, with the reason if it isn't
+	bool startMainWindow(GLFWwindow *Window, std::uint32_t const Framesinflight, std::string &Reason);
 	// the vr headset (vulkan14vr.cpp): the backend with what the renderer gives up for it (startVr()), the eyes as the viewports,
 	// the area of an eye the headset doesn't show drawn over first, and the images of the eyes copied to those of the headset at the
 	// end of the frame
@@ -1078,7 +1081,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// viewport (opengl46_renderer::Render_cluster_heatmap())
 	void draw_debug_ui();
 	void draw_debug_headlights();
-	void draw_debug_light_clusters();
+	void draw_debug_light_clusters() const;
 	void draw_debug_sun_shadows();
 	void draw_debug_particles() const;
 	void draw_debug_sky();

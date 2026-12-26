@@ -52,7 +52,7 @@ class game_session {
 	}
 
 	// turns until the condition holds, 5 s at the most
-	bool until(function_ref<bool()> const Condition) {
+	bool until(function_ref<bool()> const Condition) const {
 		for (auto const end{std::chrono::steady_clock::now() + std::chrono::seconds(5)}; std::chrono::steady_clock::now() < end;) {
 			turn();
 			if (Condition())
@@ -156,7 +156,7 @@ network::client_hello hello(std::int32_t const Version = 3) {
 TEST_CASE("network tcp: a client joins, gets the frames and its commands are taken") {
 	ready_to_load const ready;
 	auto &session{game_session::get()};
-	auto &client{session.join()};
+	auto const &client{session.join()};
 	REQUIRE(session.gets_frames(client));
 
 	client.send_commands(one_command());

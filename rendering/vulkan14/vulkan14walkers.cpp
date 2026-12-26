@@ -178,7 +178,7 @@ void vulkan14_renderer::fork_walk(std::function<void(vulkan14_renderer &)> Job, 
 }
 
 // the pass of a walker on its thread, with the state of the thread of the main renderer at the moment it handed the pass over
-void vulkan14_renderer::walk_forked(std::function<void(vulkan14_renderer &)> const &Job, vk14::command_stream &Stream)
+void vulkan14_renderer::walk_forked(function_ref<void(vulkan14_renderer &)> const Job, vk14::command_stream &Stream)
 {
 	adopt_fork_state();
 	try
@@ -343,7 +343,7 @@ void vulkan14_renderer::take_helper_state(vulkan14_renderer const &Walk)
 	draw.used_textures.clear();
 }
 
-void vulkan14_renderer::runHelper(std::size_t const Task, std::function<void(gfx::scene_walk &Helper, std::size_t const Task)> const &Work, std::mutex &Mutex, std::exception_ptr &Failure)
+void vulkan14_renderer::runHelper(std::size_t const Task, function_ref<void(gfx::scene_walk &Helper, std::size_t Task)> const Work, std::mutex &Mutex, std::exception_ptr &Failure)
 {
 	// covered by the hold of the walk waiting for it
 	gfx::walk_sync::borrowed_scope scope;

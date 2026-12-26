@@ -644,7 +644,7 @@ TEST_CASE("a record of an older layout of its type is read without the fields ad
 	older.U32(1);
 	older.U8(0);
 	older.Text("b");
-	auto const olderBytes{older.Bytes()};
+	auto const &olderBytes{older.Bytes()};
 	world_source_binary::FieldWriter newer;
 	newer.U8(0);
 	newer.Text("a");
@@ -657,7 +657,7 @@ TEST_CASE("a record of an older layout of its type is read without the fields ad
 	newer.U8(1);
 	newer.U8(0);
 	newer.U8(1);
-	auto const newerBytes{newer.Bytes()};
+	auto const &newerBytes{newer.Bytes()};
 
 	std::vector<Value> values;
 	REQUIRE(ReadValues(olderBytes, fields, 1, values));

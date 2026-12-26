@@ -71,7 +71,9 @@ public:
 		bool seen{false}; // in the contact in this update
 	};
 	// by the pair, the vehicles in the order of the table
-	std::map<std::pair<TDynamicObject const *, TDynamicObject const *>, contact> contacts;
+	using contact_map = std::map<std::pair<TDynamicObject const *, TDynamicObject const *>, contact>;
+	contact_map &contacts() { return m_contacts; }
+	contact_map const &contacts() const { return m_contacts; }
 
 private:
 	struct ways
@@ -83,6 +85,7 @@ private:
 	};
 	std::unordered_map<TTrack const *, std::vector<zone>> m_bytrack;
 	std::unordered_map<TTrack const *, ways> m_switches;
+	contact_map m_contacts;
 	std::size_t m_trackcount{0};
 	bool m_built{false};
 };

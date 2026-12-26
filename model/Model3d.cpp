@@ -1358,6 +1358,14 @@ void TSubModel::serialize_geometry(std::ostream &Output, bool const Packed, bool
 	}
 };
 
+// the bytes the index of a mesh of so many indices takes
+static int indexBytes(std::size_t const Count)
+{
+	if (Count >= 1 << 16)
+		return 4;
+	return Count >= 1 << 8 ? 2 : 1;
+}
+
 int TSubModel::index_size() const
 {
 
@@ -1368,8 +1376,7 @@ int TSubModel::index_size() const
 	}
 	if (size < 4 && m_geometry.handle != null_handle)
 	{
-		auto const indexcount{GfxRenderer->Indices(m_geometry.handle).size()};
-		size = std::max(size, indexcount >= 1 << 16 ? 4 : indexcount >= 1 << 8 ? 2 : 1);
+		size = std::max(size, indexBytes(GfxRenderer->Indices(m_geometry.handle).size()));
 	}
 	if (size < 4 && Next)
 	{

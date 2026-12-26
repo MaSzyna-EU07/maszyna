@@ -109,8 +109,7 @@ std::string rideOf(Mtable::TTrainParameters const &table, int const row)
 	if (row < 2)
 		return {};
 	auto const &station{table.TimeTable[row]};
-	auto const &previous{table.TimeTable[row - 1]};
-	if (previous.Dh < 0 || (station.Ah < 0 && station.Dh < 0))
+	if (auto const &previous{table.TimeTable[row - 1]}; previous.Dh < 0 || (station.Ah < 0 && station.Dh < 0))
 		return {};
 	auto text{to_minutes_str(static_cast<float>(table.RideMinutes(row)), false, 3)};
 	text.erase(text.find_last_not_of(' ') + 1);

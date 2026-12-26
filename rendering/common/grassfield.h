@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "scene/scenenode.h"
+#include "utilities/functionref.h"
 
 namespace gfx
 {
@@ -158,7 +159,7 @@ class grass_field
 	// Nearest: the distance of its first tile seen
 	chunk_draw &begin_chunk(std::uint64_t Id, chunk const &Chunk, prepare_pass const &Pass, float Nearest);
 	// the draws of the tiles of a chunk seen, added to those of prepare()
-	void prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, std::function<bool(scene::bounding_area const &)> const &Visible);
+	void prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, function_ref<bool(scene::bounding_area const &)> const Visible);
 	void upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk const &Source);
 	void release(std::uint64_t const Id, chunk &Chunk);
 

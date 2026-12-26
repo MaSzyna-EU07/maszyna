@@ -102,8 +102,10 @@ pair_outcome hit_pair(cl::end_state First, cl::end_state Second, double const Ma
 	pair_outcome result;
 	result.velocity1 = Velocity;
 	auto hitting{true};
-	for (int step = 0; hitting && step < 1000000; ++step) {
+	int step{0};
+	while (hitting && step < 1000000) {
 		hitting = hitPairStep(First, Second, result, Mass1, Mass2, Springs, Dt);
+		++step;
 	}
 	result.crush1 = First.crush;
 	result.crush2 = Second.crush;
@@ -1242,8 +1244,10 @@ bool crushStep(TwoMasses &masses, double const dt) {
 void checkCrushOfTwoMasses(double const mass1, double const mass2, double const speed, double const dt) {
 	TwoMasses masses{.mass1 = mass1, .mass2 = mass2, .velocity1 = speed * kmh};
 	auto hitting{true};
-	for (int step = 0; hitting && step < 100000; ++step) {
+	int step{0};
+	while (hitting && step < 100000) {
 		hitting = crushStep(masses, dt);
+		++step;
 	}
 	auto const available{std::max(0.0, 0.5 * masses.reduced() * (speed * kmh) * (speed * kmh) - TwoMasses::capacity)};
 	auto const crushed{locomotive_curve.energy(0.0, masses.first.crush) + wagon_curve.energy(0.0, masses.second.crush)};

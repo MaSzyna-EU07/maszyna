@@ -1082,21 +1082,22 @@ TEST_CASE("driver hints: a coupling adapter is waited for at the end it was aske
 
 TEST_CASE("driver hints: the vehicles to push are to be released while they hold the train in loose shunting") {
 	using enum driver_hint;
+	using enum DriverOrder;
 	settingsKept const settings;
 	bench panel{trainSetups().front()};
 	panel.base(false);
-	panel.holdByPushedConsist(true, DriverOrder::looseShunt);
+	panel.holdByPushedConsist(true, looseShunt);
 	panel.cue(pushedconsistrelease, 0.f);
 	REQUIRE(panel.waiting() == 1);
 	panel.update();
 	CHECK(panel.waiting() == 1);
-	panel.holdByPushedConsist(false, DriverOrder::looseShunt); // released
+	panel.holdByPushedConsist(false, looseShunt); // released
 	panel.update();
 	CHECK(panel.waiting() == 0);
-	panel.holdByPushedConsist(true, DriverOrder::looseShunt);
+	panel.holdByPushedConsist(true, looseShunt);
 	panel.cue(pushedconsistrelease, 0.f);
 	REQUIRE(panel.waiting() == 1);
-	panel.holdByPushedConsist(true, DriverOrder::shunt); // another order came first
+	panel.holdByPushedConsist(true, shunt); // another order came first
 	panel.update();
 	CHECK(panel.waiting() == 0);
 }

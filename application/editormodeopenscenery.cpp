@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -640,8 +641,9 @@ void editor_mode::open_scenery_scan()
 		{
 			name = entry->path().filename().string();
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
+			// the name can't be put in the characters of the system
 			continue;
 		}
 		std::error_code status;
