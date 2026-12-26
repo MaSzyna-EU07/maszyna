@@ -304,6 +304,11 @@ public:
     // seen in perspective from the front, side and above and filling the image less Margin pixels at each edge.
     // Image receives rgb rows, top row first. returns false if the backend can't make previews or there's nothing to draw
     virtual auto Render_Preview( TAnimModel *Instance, int const Size, int const Margin, bool const Shadows, std::vector<std::uint8_t> &Image ) -> bool { return false; }
+    // draws a vehicle standing on a level track from its left side, its front to the left, into an image Height pixels high and as
+    // wide as the vehicle is long (vehicle_mini::MakeFrame()), on a transparent background. ToScale: in the common scale of the
+    // miniatures of rail vehicles. Image receives rgba rows, bottom row first. returns false if the backend can't make them or
+    // there's nothing to draw
+    virtual auto Render_Mini( TDynamicObject *Vehicle, int const Height, bool const ToScale, glm::ivec2 &Size, std::vector<std::uint8_t> &Image ) -> bool { return false; }
     // runs the post-processing of the script screens (image:led_post, image:resize) on the gpu. nullptr when the backend
     // can't; the screens then do it on the cpu
     virtual auto Screen_post_processor() -> script_screens::post_processor * { return nullptr; }

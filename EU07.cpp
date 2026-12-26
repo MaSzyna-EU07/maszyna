@@ -74,6 +74,7 @@ namespace eu07m {
 int run_command_line(int Argc, char *Argv[]);
 }
 int generate_nodebank_previews(int Argc, char *Argv[]);
+int generate_vehicle_minis(int Argc, char *Argv[]);
 
 namespace
 {
@@ -314,6 +315,14 @@ std::optional<int> runTool(int argc, char **argv)
 	if (argc >= 2 && std::string(argv[1]) == "-generate-nodebank-previews")
 	{
 		auto const result{generate_nodebank_previews(argc, argv)};
+		fflush(stdout);
+		fflush(stderr);
+		std::_Exit(result);
+	}
+	// standalone generation of the miniatures of the vehicles: -generate-vehicle-minis [options]
+	if (argc >= 2 && std::string_view{argv[1]} == "-generate-vehicle-minis")
+	{
+		auto const result{generate_vehicle_minis(argc, argv)};
 		fflush(stdout);
 		fflush(stderr);
 		std::_Exit(result);
