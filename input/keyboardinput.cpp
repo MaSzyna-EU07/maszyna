@@ -472,23 +472,34 @@ keyboard_input::is_movement_held( int const Binding ) const {
     return key == Binding && false == m_modsforkeys.contains( key );
 }
 
+bool
+keyboard_input::speeds_up( int const Modifier, std::initializer_list<int> const Movements ) const {
+
+    if( false == ( Modifier == keymodifier::shift ? Global.shiftState : Global.ctrlState ) ) { return false; }
+
+    return std::ranges::none_of( Movements, [ this, Modifier ]( int const Binding ) {
+        return ( Binding & Modifier ) != 0 && is_movement_held( Binding ); } );
+}
+
 void
 keyboard_input::poll() {
 
     auto const isheld { [ this ]( int const Binding ) { return is_movement_held( Binding ); } };
+    std::initializer_list<int> const horizontal { m_bindingscache.forward, m_bindingscache.back, m_bindingscache.left, m_bindingscache.right };
+    auto const horizontalrate { speeds_up( keymodifier::shift, horizontal ) ? 1.f : 2.0f / 3.0f };
 
     glm::vec2 const movementhorizontal {
         // x-axis
-        ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
+        horizontalrate *
         input::movement_axis( isheld, m_bindingscache.left, -1.f, m_bindingscache.right, 1.f ),
         // z-axis
-        ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
+        horizontalrate *
         input::movement_axis( isheld, m_bindingscache.forward, 1.f, m_bindingscache.back, -1.f ) };
 
     if( movementhorizontal.x != 0.f || movementhorizontal.y != 0.f
      || m_movementhorizontal.x != 0.f || m_movementhorizontal.y != 0.f ) {
         m_relay.post(
-            true == Global.ctrlState ? user_command::movehorizontalfast : user_command::movehorizontal,
+            speeds_up( keymodifier::control, horizontal ) ? user_command::movehorizontalfast : user_command::movehorizontal,
             movementhorizontal.x,
             movementhorizontal.y,
             GLFW_PRESS,
@@ -497,15 +508,16 @@ keyboard_input::poll() {
 
     m_movementhorizontal = movementhorizontal;
 
+    std::initializer_list<int> const vertical { m_bindingscache.up, m_bindingscache.down };
     float const movementvertical {
         // y-axis
-        ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
+        ( speeds_up( keymodifier::shift, vertical ) ? 1.f : 2.0f / 3.0f ) *
         input::movement_axis( isheld, m_bindingscache.up, 1.f, m_bindingscache.down, -1.f ) };
 
     if( movementvertical != 0.f
      || m_movementvertical != 0.f ) {
         m_relay.post(
-            true == Global.ctrlState ? user_command::moveverticalfast : user_command::movevertical,
+            speeds_up( keymodifier::control, vertical ) ? user_command::moveverticalfast : user_command::movevertical,
             movementvertical,
             0,
             GLFW_PRESS,

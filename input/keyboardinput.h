@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <unordered_map>
 #include <array>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include "input/command.h"
@@ -104,6 +105,10 @@ protected:
     // the camera is moved by the movement of the Binding: its key is held, and was pressed with the modifiers it's bound with
     bool
         is_movement_held( int const Binding ) const;
+    // the Modifier held makes the Movements faster: it doesn't when one of them is held which is bound with it, as it's a part of the
+    // key then
+    bool
+        speeds_up( int const Modifier, std::initializer_list<int> Movements ) const;
 
 // members
 	bindingsetup_sequence m_bindingsetups;
