@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <iterator>
 #include <numeric>
+#include <ranges>
 #include <span>
 #include <sstream>
 #include <string_view>
@@ -183,6 +184,16 @@ class CameraFigure
 	glm::dvec3 m_up{0.0};
 };
 
+// the names of the photos left out, the first few of them
+std::string namesOf(std::vector<std::string> const &Names)
+{
+	std::size_t constexpr most{5};
+	std::string text;
+	for (auto const &name : Names | std::views::take(most))
+		text += (text.empty() ? "" : ", ") + name;
+	return Names.size() > most ? text + "..." : text;
+}
+
 void warning(char const *Text)
 {
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.75f, 0.3f, 1.0f));
@@ -291,6 +302,7 @@ void FieldPhotosTool::keep()
 void FieldPhotosTool::startScan()
 {
 	m_status.clear();
+	m_leftOut.clear();
 	m_scan = std::async(std::launch::async, [folder = std::string{m_folder.data()}] { return field_photos::ScanFolder(folder); });
 }
 
@@ -307,9 +319,11 @@ void FieldPhotosTool::finishScan()
 	auto const found{scan.photos.size()};
 	auto const added{field_photos::Merge(m_photos, std::move(scan.photos))};
 	m_pins.resize(m_photos.size());
-	m_status = format(STR_C("Photos in the folder: %zu, new ones: %zu"), found, added);
+	m_status = format(STR_C("Photos read: %zu, new ones: %zu"), found, added);
+	if (false == scan.placeless.empty())
+		m_leftOut = format(STR_C("Left out, no place (GPS) in them: %zu"), scan.placeless.size()) + " (" + namesOf(scan.placeless) + ")\n" + STR("Turn the location on in the camera of the phone and copy the originals: messengers take the place out");
 	if (scan.unreadable > 0)
-		m_status += "\n" + format(STR_C("Not read: %zu (HEIC, or broken). Set the phone to save photos as JPEG"), scan.unreadable);
+		m_leftOut += (m_leftOut.empty() ? "" : "\n") + format(STR_C("Not read: %zu (HEIC, or broken). Set the phone to save photos as JPEG"), scan.unreadable);
 	if (found > 0)
 		keep();
 }
@@ -453,36 +467,31 @@ void FieldPhotosTool::render_windows()
 	if (m_origin.has_value())
 		renderPins();
 	drawOverPicture();
-	renderList();
 	renderPanel();
-	if (false == m_open)
-		SetOpen(false); // closed with its cross
 	if (false == m_panelOpen)
 		RestoreView();
 }
 
-void FieldPhotosTool::renderList()
+void FieldPhotosTool::RenderPage()
 {
-	auto const low{editor_ui::view_min()};
-	ImGui::SetNextWindowPos(ImVec2(low.x + listAt.x, low.y + listAt.y), ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize(listSize, ImGuiCond_FirstUseEver);
-	if (ImGui::Begin(STR_C("Field photos###fieldphotos"), &m_open))
+	if (auto shown{m_open}; ImGui::Checkbox(STR_C("Show the photos in the view"), &shown))
+		SetOpen(shown);
+	item_tooltip("The pins and the window of the photo, in the other fields of work too");
+	if (false == m_open)
+		return;
+	if (m_broken)
+		warning(STR_C("The file of the photos kept next to the scenery (.zdjecia) can't be read. It's left as it is: mend it or move it away, then open the scenery again"));
+	else if (false == m_origin.has_value())
+		warning(STR_C("The origin of the scenery in PUWG 1992 isn't known, so the photos can't be put on it. It's set in Terrain, Terrain model, Location"));
+	else
 	{
-		if (m_broken)
-			warning(STR_C("The file of the photos kept next to the scenery (.zdjecia) can't be read. It's left as it is: mend it or move it away, then open the scenery again"));
-		else if (false == m_origin.has_value())
-			warning(STR_C("The origin of the scenery in PUWG 1992 isn't known, so the photos can't be put on it. It's set in Terrain, Terrain model, Location"));
-		else
-		{
-			renderFolder();
-			renderPhotos();
-			if (m_selected < m_photos.size())
-				renderCorrection(m_selected);
-		}
-		if (m_unsaved)
-			warning(STR_C("The photos can't be written next to the scenery: the corrections are lost once the editor is left"));
+		renderFolder();
+		renderPhotos();
+		if (m_selected < m_photos.size())
+			renderCorrection(m_selected);
 	}
-	ImGui::End();
+	if (m_unsaved)
+		warning(STR_C("The photos can't be written next to the scenery: the corrections are lost once the editor is left"));
 }
 
 void FieldPhotosTool::renderFolder()
@@ -512,6 +521,8 @@ void FieldPhotosTool::renderFolder()
 		ImGui::TextDisabled("%s", STR_C("Reading the photos..."));
 	else if (false == m_status.empty())
 		ImGui::TextWrapped("%s", m_status.c_str());
+	if (false == m_leftOut.empty())
+		warning(m_leftOut.c_str());
 }
 
 void FieldPhotosTool::renderPhotos()
@@ -528,9 +539,7 @@ void FieldPhotosTool::renderPhotos()
 		{
 			auto const &photo{m_photos[index]};
 			auto label{shortName(photo)};
-			if (false == photo.pose.place.has_value())
-				label += std::format(" ({})", STR("no place"));
-			else if (photo.Corrected())
+			if (photo.Corrected())
 				label += std::format(" ({})", STR("corrected"));
 			else if (false == photo.directed)
 				label += std::format(" ({})", STR("no direction"));
@@ -553,10 +562,8 @@ void FieldPhotosTool::renderCorrection(std::size_t const Index)
 {
 	auto &photo{m_photos[Index]};
 	auto &pose{photo.pose};
-	ImGui::BeginDisabled(false == pose.place.has_value());
 	if (ImGui::Button(STR_C("Look from here##photo")))
 		lookFrom(Index);
-	ImGui::EndDisabled();
 	item_tooltip(STR_C("The camera stands where the photo was taken and looks the same way"));
 	same_line_if_fits(STR_C("Set from the camera"));
 	ImGui::BeginDisabled(Global.EditorOrtho);
@@ -564,27 +571,17 @@ void FieldPhotosTool::renderCorrection(std::size_t const Index)
 		setFromCamera(Index);
 	ImGui::EndDisabled();
 	item_tooltip(STR_C("Move the camera until the view is like the photo, then press it: the photo takes the place, the direction and the height of the camera"));
-	if (pose.place.has_value())
-	{
-		// from where the phone put it, or from where it stands now for a photo without a place of its own
-		auto const from{photo.measured.place.value_or(*pose.place)};
-		auto shift{*pose.place - from};
-		auto done{false};
-		if (photo.measured.place.has_value())
-		{
-			done = numberField(STR_C("m to the east##photo"), shift.x, 0.05f, "%.2f");
-			done = numberField(STR_C("m to the north##photo"), shift.y, 0.05f, "%.2f") || done;
-			pose.place = from + shift;
-		}
-		done = numberField(STR_C("degrees, the direction##photo"), pose.azimuth, 0.2f, "%.1f") || done;
-		done = numberField(STR_C("degrees up or down##photo"), pose.pitch, 0.1f, "%.1f") || done;
-		pose.pitch = std::clamp(pose.pitch, -89.0, 89.0);
-		done = numberField(STR_C("m over the ground##photo"), pose.height, 0.02f, "%.2f") || done;
-		if (done)
-			keep();
-	}
-	else
-		ImGui::TextWrapped("%s", STR_C("The photo doesn't tell where it was taken: stand there with the camera and press Set from the camera"));
+	// from where the phone put it
+	auto shift{*pose.place - *photo.measured.place};
+	auto done{numberField(STR_C("m to the east##photo"), shift.x, 0.05f, "%.2f")};
+	done = numberField(STR_C("m to the north##photo"), shift.y, 0.05f, "%.2f") || done;
+	pose.place = *photo.measured.place + shift;
+	done = numberField(STR_C("degrees, the direction##photo"), pose.azimuth, 0.2f, "%.1f") || done;
+	done = numberField(STR_C("degrees up or down##photo"), pose.pitch, 0.1f, "%.1f") || done;
+	pose.pitch = std::clamp(pose.pitch, -89.0, 89.0);
+	done = numberField(STR_C("m over the ground##photo"), pose.height, 0.02f, "%.2f") || done;
+	if (done)
+		keep();
 	ImGui::BeginDisabled(false == photo.Corrected());
 	if (ImGui::Button(STR_C("Back to what the phone wrote")))
 	{
@@ -795,7 +792,7 @@ void FieldPhotosTool::dragPin(std::size_t const Index, screen_projection const &
 
 void FieldPhotosTool::selftestState() const
 {
-	WriteLog(std::format("SELFTEST photos {} selected {} reading {} picture {}x{} over {:.2f} view {:.2f}", m_photos.size(), m_selected == none ? -1 : static_cast<int>(m_selected), m_scan.valid(), m_size.x, m_size.y, m_over, Global.FieldOfView));
+	WriteLog(std::format("SELFTEST photos {} left out \"{}\" selected {} reading {} picture {}x{} over {:.2f} view {:.2f}", m_photos.size(), m_leftOut, m_selected == none ? -1 : static_cast<int>(m_selected), m_scan.valid(), m_size.x, m_size.y, m_over, Global.FieldOfView));
 	screen_projection const projection;
 	for (auto const &photo : m_photos)
 	{

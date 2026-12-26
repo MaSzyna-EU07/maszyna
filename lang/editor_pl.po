@@ -22011,23 +22011,20 @@ msgstr "Okno, które przenosi kamerę do punktu klikniętego na mapie Polski, do
 
 # the photos taken in the field (GeoTools, Field photos)
 
-msgid "Field photos###fieldphotos"
-msgstr "Zdjęcia z terenu###fieldphotos"
-
 msgid "GeoTools"
 msgstr "GeoToolsy"
-
-msgid "Field photos..."
-msgstr "Zdjęcia z terenu..."
-
-msgid "The photos taken with a phone along the line, as pins where they were taken. A photo opens in a small window, with the camera standing in the same place and looking the same way."
-msgstr "Zdjęcia zrobione telefonem przy linii, jako pinezki tam, gdzie powstały. Zdjęcie otwiera się w małym oknie, a kamera staje w tym samym miejscu i patrzy w tę samą stronę."
 
 msgid "The folder can't be opened"
 msgstr "Nie można otworzyć folderu"
 
-msgid "Photos in the folder: %zu, new ones: %zu"
-msgstr "Zdjęcia w folderze: %zu, nowe: %zu"
+msgid "Photos read: %zu, new ones: %zu"
+msgstr "Wczytane zdjęcia: %zu, w tym nowe: %zu"
+
+msgid "Left out, no place (GPS) in them: %zu"
+msgstr "Pominięte, bez pozycji (GPS): %zu"
+
+msgid "Turn the location on in the camera of the phone and copy the originals: messengers take the place out"
+msgstr "Włącz lokalizację w aparacie telefonu i skopiuj oryginały: komunikatory usuwają pozycję ze zdjęć"
 
 msgid "Not read: %zu (HEIC, or broken). Set the phone to save photos as JPEG"
 msgstr "Niewczytane: %zu (HEIC albo uszkodzone). Ustaw w telefonie zapis zdjęć jako JPEG"
@@ -22047,6 +22044,408 @@ msgstr "Folder ze zdjęciami..."
 msgid "Choose the folder..."
 msgstr "Wybierz folder..."
 
+msgid "The maps and what is made from them: the layers of the map services, the roads, the forests and the tracks laid from the map, the photos taken in the field"
+msgstr "Mapy i to, co się z nich robi: warstwy usług mapowych, drogi, lasy i tory układane z mapy, zdjęcia zrobione w terenie"
+
+msgid "Show the photos in the view"
+msgstr "Pokaż zdjęcia w widoku"
+
+msgid "The pins and the window of the photo, in the other fields of work too"
+msgstr "Pinezki i okno ze zdjęciem, także w innych działach"
+
+msgid "Map layers"
+msgstr "Warstwy mapy"
+
+msgid "Maps shown on the ground: roads, tracks, forests, parcels, networks, old maps, the relief"
+msgstr "Mapy pokazane na terenie: drogi, tory, lasy, działki, sieci, stare mapy, rzeźba terenu"
+
+msgid "Insert from the map"
+msgstr "Wstaw z mapy"
+
+msgid "Roads, forests, bushes and tracks laid from the map on the chunk under the camera or in an area drawn"
+msgstr "Drogi, lasy, krzaki i tory układane z mapy na chunku pod kamerą albo na zaznaczonym obszarze"
+
+msgid "Field photos"
+msgstr "Zdjęcia z terenu"
+
+msgid "The photos taken with a phone along the line, as pins where they were taken"
+msgstr "Zdjęcia zrobione telefonem wzdłuż linii, jako pinezki tam, gdzie powstały"
+
+msgid "The field of work of the maps: the layers of the map services shown on the ground, the roads, the forests and the tracks laid from the map, the photos taken in the field with a phone."
+msgstr "Dział map: warstwy usług mapowych pokazane na terenie, drogi, lasy i tory układane z mapy, zdjęcia zrobione w terenie telefonem."
+
+msgid "The origin of the scenery in PUWG 1992 isn't known, so the map can't be laid on it. It's set in Terrain, Terrain model, Location"
+msgstr "Nie wiadomo, gdzie w PUWG 1992 leży punkt 0,0,0 scenerii, więc nie da się nałożyć mapy. Ustawia się to w: Teren, Model terenu, Położenie"
+
+msgid "The scenery has no heightmap. Make the terrain first: Terrain, Terrain model"
+msgstr "Sceneria nie ma heightmapy. Najpierw zrób teren: Teren, Model terenu"
+
+msgid "Draw the area first"
+msgstr "Najpierw zaznacz obszar"
+
+msgid "There's no heightmap under the camera. Make the terrain there first: Terrain, Terrain model"
+msgstr "Pod kamerą nie ma heightmapy. Najpierw zrób tam teren: Teren, Model terenu"
+
+msgid "A part of the area drawn has no heightmap. Make the terrain there first, or draw the area smaller"
+msgstr "Część zaznaczonego obszaru nie ma heightmapy. Najpierw zrób tam teren albo zaznacz mniejszy obszar"
+
+msgid "there's no county of Poland there"
+msgstr "nie ma tam żadnego polskiego powiatu"
+
+msgid "Where to lay it"
+msgstr "Gdzie wstawiać"
+
+msgid "The chunk under the camera"
+msgstr "Chunk pod kamerą"
+
+msgid "The square of the terrain, 250 m a side, the camera is over: drawn yellow. The map follows the camera to the next one"
+msgstr "Kwadrat terenu o boku 250 m, nad którym jest kamera: zaznaczony na żółto. Mapa idzie za kamerą na następny"
+
+msgid "An area I draw"
+msgstr "Obszar, który zaznaczę"
+
+msgid "A rectangle drawn on the ground with the left button held down"
+msgstr "Prostokąt zaznaczony na terenie z wciśniętym lewym przyciskiem myszy"
+
+msgid "Drag over the ground..."
+msgstr "Przeciągnij po terenie..."
+
+msgid "Draw anew"
+msgstr "Zaznacz od nowa"
+
+msgid "The whole terrain at once (the option for dummies)"
+msgstr "Cały teren naraz (opcja dla debili)"
+
+msgid "Everything on every chunk of the terrain in one go. It takes long, nobody looks at what comes out of it, and it's a lot to put right afterwards"
+msgstr "Wszystko na każdym chunku terenu za jednym zamachem. Trwa długo, nikt nie patrzy, co z tego wychodzi, a potem jest masa poprawiania"
+
+msgid "Looking up the county..."
+msgstr "Sprawdzam powiat..."
+
+msgid "Fetching the map of the county: %.0f MB"
+msgstr "Pobieram mapę powiatu: %.0f MB"
+
+msgid "Sorting the map of the county..."
+msgstr "Porządkuję mapę powiatu..."
+
+msgid "Reading the map of the area..."
+msgstr "Czytam mapę obszaru..."
+
+msgid "Stop##map"
+msgstr "Przerwij##map"
+
+msgid "The map can't be read: %s"
+msgstr "Nie da się odczytać mapy: %s"
+
+msgid "Read the map of the area"
+msgstr "Wczytaj mapę obszaru"
+
+msgid "The topographic database BDOT10k of GUGiK, free to use with its source named. The first time in a county the whole of it is fetched, some tens of megabytes; then it's read from the disk"
+msgstr "Baza obiektów topograficznych BDOT10k z GUGiK, darmowa, trzeba podać źródło. Za pierwszym razem pobiera się cały powiat, kilkadziesiąt megabajtów; potem czyta się z dysku"
+
+msgid "Roads##frommap"
+msgstr "Drogi##frommap"
+
+msgid "None in the area"
+msgstr "W tym obszarze nie ma żadnych"
+
+msgid "A click on a road in the view picks it too, or leaves it out"
+msgstr "Kliknięcie drogi w widoku też ją wybiera albo odznacza"
+
+msgid "Lay the roads picked (%d)###layroads"
+msgstr "Ułóż wybrane drogi (%d)###layroads"
+
+msgid "The roads with their widths, their junctions and their bends, led over the ground. One Ctrl+Z takes all of them back"
+msgstr "Drogi z szerokościami, skrzyżowaniami i łukami, poprowadzone po terenie. Jedno Ctrl+Z cofa wszystkie"
+
+msgid "Forests and bushes##frommap"
+msgstr "Lasy i krzaki##frommap"
+
+msgid "Make a set of models..."
+msgstr "Zrób pulę modeli..."
+
+msgid "The sets are the pools the models are drawn from: name one and put the trees or the bushes in it. They're shared with the area fill and the brush"
+msgstr "Zestawy to pule, z których losowane są modele: nazwij zestaw i wrzuć do niego drzewa albo krzaki. Są wspólne z wypełnianiem obszaru i pędzlem"
+
+msgid "to the hectare"
+msgstr "na hektar"
+
+msgid "m between them"
+msgstr "m odstępu"
+
+msgid "m from the tracks and the roads"
+msgstr "m od torów i dróg"
+
+msgid "Plant about %.0f###plant"
+msgstr "Posadź około %.0f###plant"
+
+msgid "stopped"
+msgstr "przerwane"
+
+msgid "no set chosen"
+msgstr "nie wybrano puli"
+
+msgid "pick a set of models first"
+msgstr "najpierw wybierz pulę modeli"
+
+msgid "%s: planted on %zu chunks, each of them a step of its own for Ctrl+Z"
+msgstr "%s: posadzone na %zu chunkach, każdy cofa się osobnym Ctrl+Z"
+
+msgid "Tracks##frommap"
+msgstr "Tory##frommap"
+
+msgid "%.2f km of tracks"
+msgstr "%.2f km torów"
+
+msgid "Design the tracks..."
+msgstr "Zaprojektuj tory..."
+
+msgid "Hands the tracks of the area over to the window which designs them by the norms: there they're looked at and laid. It makes no switches"
+msgstr "Przekazuje tory z obszaru do okna, które projektuje je według norm: tam się je ogląda i układa. Rozjazdów nie robi"
+
+msgid "To look at (%zu), a click takes the camera there:"
+msgstr "Do obejrzenia (%zu), kliknięcie przenosi tam kamerę:"
+
+msgid "Forest"
+msgstr "Las"
+
+msgid "Young forest"
+msgstr "Zagajnik"
+
+msgid "Trees outside the forest"
+msgstr "Zadrzewienie"
+
+msgid "Bushes"
+msgstr "Krzaki"
+
+msgid "Everything a service has"
+msgstr "Wszystko, co ma dana usługa"
+
+msgid "Shown now: order and opacity"
+msgstr "Teraz pokazane: kolejność i krycie"
+
+msgid "Choose a service..."
+msgstr "Wybierz usługę..."
+
+msgid "The tracks can't be written to the folder of the terrain"
+msgstr "Nie da się zapisać torów w folderze terenu"
+
+msgid "The tracks are in the window From data: look at them there and lay them"
+msgstr "Tory są w oknie Z danych: tam je obejrzyj i ułóż"
+
+msgid "The road there has another number of lanes: join them by hand"
+msgstr "Tamta droga ma inną liczbę pasów: połącz je ręcznie"
+
+msgid "Not joined with the road there: "
+msgstr "Niepołączona z tamtejszą drogą: "
+
+msgid "there's none to join"
+msgstr "nie ma z czym połączyć"
+
+msgid "Left out: there's no terrain under the road"
+msgstr "Pominięta: pod drogą nie ma terenu"
+
+msgid "More than four roads meet: one ends before the junction"
+msgstr "Schodzi się więcej niż cztery drogi: jedna kończy się przed skrzyżowaniem"
+
+msgid "Two roads part at too sharp an angle: one ends before the junction"
+msgstr "Dwie drogi rozchodzą się pod zbyt ostrym kątem: jedna kończy się przed skrzyżowaniem"
+
+msgid "Left out: too short for a road between its junctions"
+msgstr "Pominięta: za krótka na drogę między skrzyżowaniami"
+
+msgid "A bend tighter than the road should have"
+msgstr "Łuk ciaśniejszy, niż droga powinna mieć"
+
+msgid "Crosses the tracks: put a level crossing or a viaduct there"
+msgstr "Przecina tory: postaw tam przejazd albo wiadukt"
+
+msgid "Nothing to lay: the roads picked are there already, or none of them goes through the area"
+msgstr "Nie ma czego układać: wybrane drogi już są albo żadna nie idzie przez ten obszar"
+
+msgid "Laid %.2f km of roads in %zu pieces, with %zu junctions. Ctrl+Z takes it back"
+msgstr "Ułożone %.2f km dróg w %zu kawałkach, skrzyżowań: %zu. Ctrl+Z to cofa"
+
+msgid "Topographic objects (BDOT10k)"
+msgstr "Obiekty topograficzne (BDOT10k)"
+
+msgid "Parcels and buildings (EGiB)"
+msgstr "Działki i budynki (EGiB)"
+
+msgid "Underground and overhead networks (GESUT)"
+msgstr "Sieci podziemne i napowietrzne (GESUT)"
+
+msgid "Addresses and streets"
+msgstr "Adresy i ulice"
+
+msgid "Local development plans"
+msgstr "Miejscowe plany zagospodarowania"
+
+msgid "Forest data bank (BDL)"
+msgstr "Bank Danych o Lasach (BDL)"
+
+msgid "Shaded relief"
+msgstr "Cieniowana rzeźba terenu"
+
+msgid "Heights in colours"
+msgstr "Wysokości w kolorach"
+
+msgid "Topographic map, scanned"
+msgstr "Mapa topograficzna, skan"
+
+msgid "OpenStreetMap"
+msgstr "OpenStreetMap"
+
+msgid "Whole maps"
+msgstr "Całe mapy"
+
+msgid "Land and water"
+msgstr "Teren i woda"
+
+msgid "Buildings and parcels"
+msgstr "Budynki i działki"
+
+msgid "Networks"
+msgstr "Sieci"
+
+msgid "The shape of the ground from the laser scan: embankments, cuttings, ditches, old formations of tracks taken up"
+msgstr "Kształt terenu ze skaningu laserowego: nasypy, wykopy, rowy, ślady po rozebranych torach"
+
+msgid "The ground coloured by its height"
+msgstr "Teren pokolorowany według wysokości"
+
+msgid "The paper maps: sidings and buildings which are gone now"
+msgstr "Papierowe mapy: bocznice i budynki, których już nie ma"
+
+msgid "The map of OpenStreetMap, as the minimap has it"
+msgstr "Mapa OpenStreetMap, ta sama co na minimapie"
+
+msgid "Fields, meadows and wasteland"
+msgstr "Pola, łąki i nieużytki"
+
+msgid "What covers the ground outside the forests and the buildings"
+msgstr "Co pokrywa teren poza lasami i zabudową"
+
+msgid "Forests, bushes and orchards"
+msgstr "Lasy, krzaki i sady"
+
+msgid "The outlines of the forests, the bushes and the orchards"
+msgstr "Obrysy lasów, krzaków i sadów"
+
+msgid "Forest divisions"
+msgstr "Oddziały leśne"
+
+msgid "The divisions of the state forests and their parts, from the forest data bank"
+msgstr "Oddziały i wydzielenia lasów państwowych, z Banku Danych o Lasach"
+
+msgid "Water and ditches"
+msgstr "Woda i rowy"
+
+msgid "Rivers, streams, ditches, ponds and lakes"
+msgstr "Rzeki, strumienie, rowy, stawy i jeziora"
+
+msgid "Embankments and cuttings"
+msgstr "Nasypy i wykopy"
+
+msgid "The earthworks: embankments, dikes, cuttings"
+msgstr "Budowle ziemne: nasypy, wały, wykopy"
+
+msgid "The tracks of the lines and of the stations, the narrow gauge ones, the closed ones, the trams"
+msgstr "Tory szlakowe i stacyjne, wąskotorowe, nieczynne, tramwajowe"
+
+msgid "Platforms and ramps"
+msgstr "Perony i rampy"
+
+msgid "The platforms and the loading ramps of the stations"
+msgstr "Perony i rampy ładunkowe na stacjach"
+
+msgid "Bridges, tunnels and culverts"
+msgstr "Mosty, tunele i przepusty"
+
+msgid "Of the tracks and of the roads"
+msgstr "Na torach i na drogach"
+
+msgid "Squares and car parks"
+msgstr "Place i parkingi"
+
+msgid "The paved areas beside the roads"
+msgstr "Utwardzone powierzchnie przy drogach"
+
+msgid "The roads, from the tracks between the fields to the motorways"
+msgstr "Drogi, od polnych po autostrady"
+
+msgid "Paths and stairs"
+msgstr "Ścieżki i schody"
+
+msgid "Paths, alleys and stairs"
+msgstr "Ścieżki, alejki i schody"
+
+msgid "Road numbers and street names"
+msgstr "Numery dróg i nazwy ulic"
+
+msgid "The numbers of the roads and the names of the streets"
+msgstr "Numery dróg i nazwy ulic"
+
+msgid "Buildings by what they are"
+msgstr "Budynki według przeznaczenia"
+
+msgid "The buildings coloured by their use: houses, blocks of flats, factories, churches, barns"
+msgstr "Budynki pokolorowane według funkcji: domy, bloki, fabryki, kościoły, stodoły"
+
+msgid "Buildings of the land register"
+msgstr "Budynki z ewidencji"
+
+msgid "The outlines of the buildings, the most exact ones"
+msgstr "Obrysy budynków, najdokładniejsze"
+
+msgid "Parcels"
+msgstr "Działki"
+
+msgid "The parcels with their numbers: the land of the railway is seen by them"
+msgstr "Działki z numerami: widać po nich teren kolejowy"
+
+msgid "Addresses"
+msgstr "Adresy"
+
+msgid "The numbers of the houses and the streets"
+msgstr "Numery domów i ulice"
+
+msgid "Development plans"
+msgstr "Plany zagospodarowania"
+
+msgid "What the plan of the commune has there"
+msgstr "Co przewiduje tam plan gminy"
+
+msgid "Overhead power and telephone lines"
+msgstr "Napowietrzne linie energetyczne i telefoniczne"
+
+msgid "The power lines of the medium voltage and up, and the telephone lines"
+msgstr "Linie od średniego napięcia w górę i linie telefoniczne"
+
+msgid "Masts, chimneys and tanks"
+msgstr "Maszty, kominy i zbiorniki"
+
+msgid "The tall structures, the tanks and the pipelines"
+msgstr "Wysokie budowle, zbiorniki i rurociągi"
+
+msgid "Power network"
+msgstr "Sieć energetyczna"
+
+msgid "The cables and the lines of every voltage, the low one too"
+msgstr "Kable i linie wszystkich napięć, także niskiego"
+
+msgid "Devices of the networks"
+msgstr "Urządzenia sieci"
+
+msgid "Poles, lamps, manholes, cabinets"
+msgstr "Słupy, latarnie, studzienki, szafki"
+
+msgid "Water, sewers, gas, heat and telecom"
+msgstr "Woda, kanalizacja, gaz, ciepło i telekom"
+
+msgid "The rest of the networks"
+msgstr "Pozostałe sieci"
+
 msgid "Read the photos"
 msgstr "Wczytaj zdjęcia"
 
@@ -22055,9 +22454,6 @@ msgstr "Odczytuje, gdzie powstało każde zdjęcie i w którą stronę patrzy. Z
 
 msgid "Reading the photos..."
 msgstr "Wczytywanie zdjęć..."
-
-msgid "no place"
-msgstr "bez pozycji"
 
 msgid "corrected"
 msgstr "poprawione"
@@ -22094,9 +22490,6 @@ msgstr "stopni w górę lub w dół##photo"
 
 msgid "m over the ground##photo"
 msgstr "m nad terenem##photo"
-
-msgid "The photo doesn't tell where it was taken: stand there with the camera and press Set from the camera"
-msgstr "Zdjęcie nie ma zapisanej pozycji: stań tam kamerą i naciśnij Ustaw z kamery"
 
 msgid "Back to what the phone wrote"
 msgstr "Wróć do zapisu z telefonu"

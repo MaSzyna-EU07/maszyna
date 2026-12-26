@@ -160,6 +160,11 @@ enum class icon
 	repository,
 	// View / Context card on right click
 	context_card,
+	// the maps: the field of work, its pages
+	work_geotools,
+	map_layers,
+	map_insert,
+	field_photos,
 	count
 };
 

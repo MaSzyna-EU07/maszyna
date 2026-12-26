@@ -386,11 +386,15 @@ Scan ScanFolder(std::string const &Folder)
 		auto const jpeg{extension == ".jpg" || extension == ".jpeg"};
 		if (false == jpeg && extension != ".heic" && extension != ".heif")
 			continue;
-		if (auto const exif{jpeg ? ReadExif(readBytes(path, exifReach)) : std::nullopt}; exif.has_value())
-			scan.photos.push_back(FromExif(TextOf(path), *exif));
-		else
+		auto const exif{jpeg ? ReadExif(readBytes(path, exifReach)) : std::nullopt};
+		if (false == exif.has_value())
 			++scan.unreadable;
+		else if (false == exif->degrees.has_value())
+			scan.placeless.push_back(TextOf(path.filename()));
+		else
+			scan.photos.push_back(FromExif(TextOf(path), *exif));
 	}
+	std::ranges::sort(scan.placeless);
 	std::ranges::sort(scan.photos, [](Photo const &Left, Photo const &Right) { return std::tie(Left.taken, Left.file) < std::tie(Right.taken, Right.file); });
 	return scan;
 }
@@ -427,7 +431,8 @@ std::optional<std::vector<Photo>> Read(std::string_view const Text)
 			photo.directed = entry.at("directed").get<bool>();
 			photo.measured = poseOf(entry.at("measured"));
 			photo.pose = entry.contains("corrected") ? poseOf(entry.at("corrected")) : photo.measured;
-			photos.push_back(std::move(photo));
+			if (photo.measured.place.has_value() && photo.pose.place.has_value())
+				photos.push_back(std::move(photo));
 		}
 		return photos;
 	}

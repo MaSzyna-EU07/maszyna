@@ -282,3 +282,32 @@ TEST_CASE("geo layers: the poles stand at the ends and the bends of a line and e
 	CHECK(power_data::Poles({power_data::Voltage::medium, {{0.0, 0.0}}}, 100.0).empty());
 	CHECK(power_data::Poles(line, 0.0).empty());
 }
+
+TEST_CASE("geo data: areas with holes as one outline keep their size and what's inside them")
+{
+	std::vector<glm::dvec2> const outer{{0.0, 0.0}, {10.0, 0.0}, {10.0, 10.0}, {0.0, 10.0}, {0.0, 0.0}};
+	std::vector<glm::dvec2> const hole{{4.0, 4.0}, {6.0, 4.0}, {6.0, 6.0}, {4.0, 6.0}, {4.0, 4.0}};
+	// the second area goes the other way round
+	std::vector<glm::dvec2> const other{{30.0, 0.0}, {30.0, 5.0}, {35.0, 5.0}, {35.0, 0.0}, {30.0, 0.0}};
+	auto const outline{geo_data::OneOutline({{outer, hole}, {other}})};
+
+	double twice{0.0};
+	auto const inside = [&outline](glm::dvec2 const &Point) {
+		auto in{false};
+		for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++)
+			if ((outline[i].y > Point.y) != (outline[j].y > Point.y) && Point.x < (outline[j].x - outline[i].x) * (Point.y - outline[i].y) / (outline[j].y - outline[i].y) + outline[i].x)
+				in = false == in;
+		return in;
+	};
+	for (std::size_t i = 0; i < outline.size(); ++i)
+	{
+		auto const &next{outline[(i + 1) % outline.size()]};
+		twice += outline[i].x * next.y - next.x * outline[i].y;
+	}
+	CHECK(0.5 * twice == doctest::Approx(100.0 - 4.0 + 25.0));
+	CHECK(inside({2.0, 3.0}));
+	CHECK_FALSE(inside({5.0, 5.1}));
+	CHECK(inside({32.0, 2.0}));
+	CHECK_FALSE(inside({20.0, 3.0}));
+	CHECK(geo_data::OneOutline({}).empty());
+}

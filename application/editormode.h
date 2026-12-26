@@ -30,6 +30,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeatp.h"
 #include "application/editormodekm.h"
 #include "application/editormodephotos.h"
+#include "editor/editorMapCatalogue.hpp"
+#include "application/editormodefrommap.h"
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
 #include "application/editorsourcecompile.h"
@@ -145,7 +147,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the commands of the table (editor/editorCommands.hpp): the scopes they work in now, run one, whether one can be run now and
 	// whether what it switches is on; a key pressed with the modifiers held runs the command it belongs to. returns: false if the
 	// command can't be run now (run_command), or no command has the key (command_key)
-	std::uint8_t command_scopes() const;
+	std::uint16_t command_scopes() const;
 	bool run_command(editor_commands::command const Id);
 	bool command_enabled(editor_commands::command const Id) const;
 	bool command_on(editor_commands::command const Id) const;
@@ -1605,7 +1607,29 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	wms_adding m_wms_adding;
 	// the orthophoto and the WMS layers of the user's at the bottom of the layers window, with their settings
 	void render_base_layers();
+	void render_wms_list();
 	void render_wms_adding();
+	static void read_wms_service(wms_adding &Adding, std::string const &Url);
+	// GeoTools (application/editormodegeotools.cpp): the maps to show, picked by what they show, what's laid from their data, the photos
+	enum class geotools_page
+	{
+		layers,
+		insert,
+		photos
+	};
+	geotools_page m_geotools_page{geotools_page::layers};
+	wms_adding m_wms_service; // the service whose layers are listed on the page of the layers
+	void choose_geotools_page(geotools_page Page);
+	void geotools_tools(std::vector<editor_tool_button> &Buttons);
+	void render_geotools_options();
+	void render_map_layers();
+	void render_map_set(std::size_t Index);
+	void render_map_service();
+	void render_map_service_layers(map_catalogue::Service const &Of, editor_orthophoto::service_info const &Info);
+	// Lowest: a service not shown yet goes under the others rather than over them
+	void turn_map_layers(char const *Url, char const *Title, std::string_view Layers, bool On, bool Lowest);
+	std::string fill_from_map(MapImport::Greenery const &Order);
+	std::string tracks_from_map(std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within);
 	// the WMS layers as the settings have them, laid out by the origin and on the ground of the orthophoto, around the camera
 	void update_wms_layers();
 	// the ground the imagery is fitted onto, the same for the orthophoto and the WMS layers
@@ -1801,7 +1825,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		terrain,
 		catenary, // the catenary tool of the tracks, as a field of work of its own
 		models,   // the EU07M models of the scenery and of the vehicles
-		power     // the power lines (energetyka), by their voltage: nN, SN, WN
+		power,    // the power lines (energetyka), by their voltage: nN, SN, WN
+		geotools  // the maps: their layers, what's laid from their data, the photos taken in the field
 	};
 	work_area current_work_area() const;
 	// colour of a work mode as 0xRRGGBB, for the accents of the light or the dark palette
@@ -4451,6 +4476,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	friend struct power_editor;
 	std::shared_ptr<power_editor> m_power_editor;
 	bool m_power_open{false}; // the power lines are the field of work
+	bool m_geotools_open{false}; // the maps are
 	power_editor &power_tool();
 	void power_update(); // the hover and what's drawn over the view, each frame while it's the field of work
 	void power_click(); // LMB in the view
@@ -5100,7 +5126,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	minimap_tool m_minimap{*this, *this, m_ride};
 	FieldPhotosTool::Host field_photos_host();
 	FieldPhotosTool m_photos{field_photos_host()};
-	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap, &m_photos};
+	MapImport::Host map_import_host();
+	MapImport m_mapimport{map_import_host()};
+	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap, &m_photos, &m_mapimport};
 
 	void infra_rebase();
 	void render_infra_search();

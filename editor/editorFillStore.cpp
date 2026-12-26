@@ -46,6 +46,7 @@ bool &storeLoaded()
 // format of the lines, coordinates in the space of the file:
 //   area <id> seed <seed> density <per ha> spacing <m> scale <min> <max> rotation <random|fixed> <deg> ground <0|1>
 //     set <kind> <id> objects <count> label <text to the end of the line>
+//   clear <m from the tracks and the roads>, only where some is kept; an older version passes it over
 //   outline <count> <x y z>...
 //   template <node template to the end of the line>
 //   end
@@ -75,6 +76,8 @@ void mark(scene::layer_handle const Layer)
 		header += format(" scale %.3f %.3f rotation %s %.3f", entry.scale_min, entry.scale_max, entry.random_rotation ? "random" : "fixed", entry.rotation);
 		header += format(" ground %d set %d %d objects %zu label %s", entry.models_as_ground ? 1 : 0, entry.set_kind, entry.set_id, entry.objects, entry.label.c_str());
 		lines.push_back(std::move(header));
+		if (entry.clearance > 0.0f)
+			lines.push_back(std::format("clear {:.3f}", entry.clearance));
 		auto outline{format("outline %zu", entry.outline.size())};
 		for (auto const &point : entry.outline)
 		{
@@ -163,6 +166,8 @@ struct AreaReader
 		line >> keyword;
 		if (keyword == "area")
 			readArea(line);
+		else if (keyword == "clear" && open)
+			line >> entry.clearance;
 		else if (keyword == "outline" && open)
 			readOutline(line);
 		else if (keyword == "template" && open)

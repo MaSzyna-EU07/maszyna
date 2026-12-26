@@ -1,0 +1,225 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include "application/editoruipanels.h"
+#include "application/editortool.h"
+#include "editor/editorGeoData.hpp"
+#include "editor/editorRoad.hpp"
+#include "editor/editorRoadData.hpp"
+#include "scene/heightmapterrain.h"
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <future>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+class screen_projection; // application/editorprojection.h
+
+// GeoTools, Insert from the map: what the topographic database (BDOT10k) has in an area is laid in the scenery. The area is the
+// chunk of the terrain under the camera, or a rectangle drawn on the ground, or, for the brave, the whole terrain; it has to have
+// a heightmap under it. The roads are laid with their junctions, the forests and the bushes are filled with models of a set each,
+// the tracks go to the tool which designs them by the norms
+class MapImport final : public editor_tool
+{
+  public:
+	// woods or bushes of one kind to be filled with the models of a set
+	struct Greenery
+	{
+		std::string label;
+		std::vector<glm::dvec2> outline; // x and z of the world
+		model_set_ref models;
+		float density{0.0f}; // to the hectare
+		float spacing{0.0f};
+		float clearance{0.0f}; // m from the axes of the tracks and the edges of the roads
+	};
+	// what the tool asks of the editor
+	struct Host
+	{
+		std::function<glm::dvec3()> cameraPosition;
+		std::function<void(glm::dvec3 const &Place)> lookAt;
+		std::function<std::optional<glm::dvec2>()> cursor; // the place on the ground under it
+		std::function<std::vector<heightmap::chunk_key>()> chunks; // all of the terrain
+		std::function<bool(heightmap::chunk_key const &Key)> chunkThere;
+		std::function<bool(glm::dvec2 const &Plan, bool Load, double &Height)> height; // of the heightmap; Load: from its file when it isn't in memory
+		std::function<float()> roadOffset; // m over the ground the roads are laid at
+		std::function<void(editor_road::record Record)> keepRoads; // as a step to take back
+		std::function<bool(char const *Label, model_set_ref &Set)> chooseSet;
+		std::function<std::size_t(model_set_ref const &Set)> modelsOf;
+		std::function<void()> openSets;
+		std::function<std::string(Greenery const &Order)> fill; // returns what was done
+		std::function<std::string(std::vector<geo_data::Feature> const &Tracks, geo_data::Box const &Within)> layTracks;
+	};
+
+	explicit MapImport(Host Editor) : m_editor{std::move(Editor)} {}
+	~MapImport() override;
+	MapImport(MapImport const &) = delete;
+	MapImport &operator=(MapImport const &) = delete;
+
+	void update() override;
+	void render_windows() override;
+	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
+
+	void Show(bool Shown) { m_shown = Shown; } // what was read of the map is drawn over the ground
+	void Render();
+	// the left button at a place on the ground, pressed or let go
+	void Click(glm::dvec2 const &Plan, bool Pressed);
+
+  private:
+	using Rectangle = std::pair<glm::dvec2, glm::dvec2>; // of the world, x and z, the low corner first
+	using Features = std::vector<geo_data::Feature>;
+	// the woods and the bushes by their kind, of each kind the ones of the area, or of each chunk of the whole terrain
+	using GreeneryOf = std::map<std::string, std::vector<Features>, std::less<>>;
+	enum class Scope
+	{
+		chunk,
+		drawn,
+		whole
+	};
+	enum class Stage
+	{
+		counties,
+		fetching,
+		converting,
+		reading
+	};
+	struct MapRoad
+	{
+		road_data::Road about;
+		std::vector<glm::dvec2> axis; // in the world
+		std::size_t group{0};
+		bool wanted{false};
+		double length{0.0};
+	};
+	struct Group // the roads of one class, paved or not
+	{
+		std::string roadClass;
+		bool paved{true};
+		double length{0.0};
+	};
+	// what was read of the map in the background
+	struct Reading
+	{
+		std::vector<geo_data::Feature> roadways;
+		GreeneryOf greenery;
+		std::vector<geo_data::Feature> tracks;
+		std::string error;
+	};
+	struct Pool // the models of a kind of greenery
+	{
+		char const *kind; // as the database names it
+		char const *title;
+		model_set_ref models;
+		float density;
+		float spacing;
+		float clearance;
+	};
+	struct Remark
+	{
+		std::string text;
+		glm::dvec2 at{0.0};
+		bool crossing{false}; // of a road with the tracks
+	};
+	// the roads being laid, a chunk of the terrain a frame
+	struct Laying
+	{
+		std::deque<Rectangle> waiting;
+		std::size_t all{0};
+		editor_road::record record;
+		std::size_t pieces{0};
+		std::size_t junctions{0};
+		double length{0.0};
+	};
+
+	// an order carried out a chunk a frame
+	struct Planting
+	{
+		Greenery order;
+		std::deque<Features> waiting;
+		std::size_t all{0};
+	};
+
+	std::optional<Rectangle> area() const;
+	void choose(Scope Which);
+	std::string trouble() const; // why nothing can be laid in the area, empty when it can
+	bool landed(Rectangle const &Of) const;
+	void startReading(Rectangle const &Of);
+	void finishReading();
+	// Chunks: the ones to read, of the whole terrain; none: all of the rectangle
+	Reading read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks);
+	bool readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out);
+	bool findCounties(std::vector<glm::dvec2> const &Places, std::vector<std::string> &Out, std::string &Error);
+	bool fetchCounty(std::string const &Teryt, std::string &Error);
+	void takeRoads(std::vector<geo_data::Feature> const &Roadways);
+
+	void startLaying();
+	void layNext();
+	void layRoads(Rectangle const &Within);
+	void remark(std::string Text, glm::dvec2 const &At);
+	void noteCrossings(std::vector<road_node *> const &Roads);
+	void finishLaying();
+	void fillWith(Pool const &Of);
+	void plantNext();
+	double hectaresOf(Pool const &Of) const;
+
+	void drawRoads(screen_projection const &Projection) const;
+	void drawGreenery(screen_projection const &Projection) const;
+	void drawLine(screen_projection const &Projection, std::vector<glm::dvec2> const &Points, unsigned int Colour, float Thickness) const;
+	std::size_t roadAt(glm::dvec2 const &Plan) const;
+	bool busy() const { return m_reading.valid() || working(); }
+	bool working() const { return m_laying.has_value() || m_planting.has_value(); }
+
+	void renderArea();
+	void renderReading();
+	void renderRoads();
+	void renderGreenery();
+	void renderPool(Pool &Of);
+	void renderTracks();
+	void renderRemarks();
+	void loadPools();
+	void keepPools() const;
+
+	Host m_editor;
+	bool m_shown{false};
+	Scope m_scope{Scope::chunk};
+	std::optional<glm::dvec2> m_corner; // of the rectangle being drawn
+	bool m_drawing{false}; // the next drag draws the rectangle
+	std::optional<Rectangle> m_drawn;
+	std::vector<heightmap::chunk_key> m_chunks; // of the whole terrain, listed as it's chosen
+
+	bool m_asked{false}; // the map was asked for once: it's read anew as the area changes
+	std::future<Reading> m_reading;
+	std::atomic<bool> m_stop{false};
+	std::atomic<Stage> m_stage{Stage::counties};
+	std::atomic<double> m_fetched{0.0};
+	std::map<std::pair<int, int>, std::string> m_counties; // of the places asked, used by the reading alone
+	Rectangle m_readFor{};
+	bool m_ready{false};
+	std::string m_error;
+
+	glm::dvec2 m_origin{0.0}; // of the scenery: east and north
+	std::vector<MapRoad> m_roads;
+	std::vector<Group> m_groups;
+	GreeneryOf m_greenery;
+	std::vector<geo_data::Feature> m_tracks;
+
+	std::vector<Pool> m_pools;
+	std::optional<Laying> m_laying;
+	std::optional<Planting> m_planting;
+	std::vector<Remark> m_remarks;
+	std::string m_status;
+};

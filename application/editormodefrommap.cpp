@@ -1,0 +1,961 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "application/editormodefrommap.h"
+#include "application/editormodeshared.h"
+#include "application/editorprojection.h"
+#include "editor/editorGeoLines.hpp"
+#include "editor/editorHttp.hpp"
+#include "editor/editorSettings.hpp"
+#include "environment/georeference.h"
+#include "utilities/Logs.h"
+#include "utilities/translation.h"
+#include "utilities/utilities.h"
+#include "imgui/imgui_internal.h"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <limits>
+#include <ranges>
+#include <set>
+#include <sstream>
+#include <string_view>
+#include <thread>
+
+// what the map has in the area: read in the background, shown over the ground, chosen from. The roads are laid by
+// application/editormoderoadsfrommap.cpp
+
+namespace
+{
+
+double constexpr margin{100.0}; // m round the area the roads are read in too: where they go on past its edge
+double constexpr seen{2000.0}; // m from the camera what was read is drawn to
+double constexpr leastDrawn{5.0}; // m, a rectangle smaller than this is a slip of the hand
+double constexpr mostModels{15000.0}; // more of them in one go are put a chunk of the terrain at a time
+double constexpr hectare{10000.0};
+
+// marked for the translations and looked up where it's shown
+#ifndef STRN
+#define STRN(x) x
+#endif
+
+struct Look
+{
+	std::string_view begins; // of the class of the road
+	ImU32 colour;
+};
+// the class names of the database that need no Polish letters to be told apart
+constexpr std::array looks{Look{"autostrada", IM_COL32(70, 120, 255, 255)},  Look{"droga eks", IM_COL32(70, 120, 255, 255)}, Look{"droga g", IM_COL32(255, 80, 70, 255)}, Look{"droga zb", IM_COL32(255, 160, 40, 255)},
+                           Look{"droga lok", IM_COL32(255, 230, 70, 255)}, Look{"droga doj", IM_COL32(255, 255, 255, 255)}, Look{"droga wew", IM_COL32(200, 200, 215, 255)}};
+ImU32 constexpr dirtColour{IM_COL32(190, 135, 80, 255)};
+
+ImU32 colourOf(std::string_view const RoadClass, bool const Paved)
+{
+	if (false == Paved)
+		return dirtColour;
+	auto const found{std::ranges::find_if(looks, [RoadClass](Look const &Candidate) { return RoadClass.starts_with(Candidate.begins); })};
+	return found == looks.end() ? IM_COL32(200, 200, 215, 255) : found->colour;
+}
+
+double fromLine(glm::dvec2 const &Point, std::vector<glm::dvec2> const &Line)
+{
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t i = 1; i < Line.size(); ++i)
+	{
+		auto const along{Line[i] - Line[i - 1]};
+		auto const square{glm::dot(along, along)};
+		auto const t{square > 0.0 ? std::clamp(glm::dot(Point - Line[i - 1], along) / square, 0.0, 1.0) : 0.0};
+		nearest = std::min(nearest, glm::distance(Point, Line[i - 1] + along * t));
+	}
+	return nearest;
+}
+
+double lengthOf(std::vector<glm::dvec2> const &Line)
+{
+	double length{0.0};
+	for (std::size_t i = 1; i < Line.size(); ++i)
+		length += glm::distance(Line[i - 1], Line[i]);
+	return length;
+}
+
+// m2, the outer ring less the holes
+double sizeOf(geo_data::Feature const &Area)
+{
+	double size{0.0};
+	for (std::size_t ring = 0; ring < Area.parts.size(); ++ring)
+	{
+		auto const &points{Area.parts[ring]};
+		double twice{0.0};
+		for (std::size_t i = 1; i < points.size(); ++i)
+			twice += points[i - 1].x * points[i].y - points[i].x * points[i - 1].y;
+		size += (ring == 0 ? 0.5 : -0.5) * std::abs(twice);
+	}
+	return size;
+}
+
+// the world and the map: x of the world runs to the west of the origin (east, north), z to the north
+glm::dvec2 swapped(glm::dvec2 const &Point, glm::dvec2 const &Origin)
+{
+	return {Origin.x - Point.x, Point.y - Origin.y};
+}
+
+glm::dvec2 onMap(glm::dvec2 const &World, glm::dvec2 const &Origin)
+{
+	return {Origin.x - World.x, World.y + Origin.y};
+}
+
+geo_data::Box boxOf(std::pair<glm::dvec2, glm::dvec2> const &World, glm::dvec2 const &Origin, double const Wider)
+{
+	auto const one{onMap(World.first, Origin)};
+	auto const other{onMap(World.second, Origin)};
+	return {.low = glm::min(one, other) - Wider, .high = glm::max(one, other) + Wider};
+}
+
+// the counties turned into files are kept with the other downloads of the user, for every scenery
+std::string mapFolder()
+{
+	auto const path{user_cache_path("bdot10k").u8string()};
+	return {path.begin(), path.end()};
+}
+
+void warning(std::string const &Text)
+{
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.75f, 0.2f, 1.0f));
+	ImGui::TextWrapped("%s", Text.c_str());
+	ImGui::PopStyleColor();
+}
+
+// the county from the answer of the service: its status, 0, then teryt|name
+std::string countyOf(std::string_view const Answer)
+{
+	auto const line{Answer.find('\n')};
+	if (false == Answer.starts_with("0") || line == std::string_view::npos)
+		return {};
+	auto const code{Answer.substr(line + 1, 4)};
+	return geo_data::TerytValid(code) ? std::string{code} : std::string{};
+}
+
+} // namespace
+
+MapImport::~MapImport()
+{
+	m_stop = true;
+	if (m_reading.valid())
+		m_reading.wait();
+}
+
+std::optional<MapImport::Rectangle> MapImport::area() const
+{
+	if (m_scope == Scope::drawn)
+		return m_drawn;
+	if (m_scope == Scope::chunk)
+	{
+		auto const camera{m_editor.cameraPosition()};
+		auto const corner{heightmap::chunk_corner(heightmap::chunk_at(camera.x, camera.z))};
+		return Rectangle{corner, corner + heightmap::chunk_size};
+	}
+	if (m_chunks.empty())
+		return std::nullopt;
+	Rectangle all{glm::dvec2{std::numeric_limits<double>::max()}, glm::dvec2{std::numeric_limits<double>::lowest()}};
+	for (auto const &key : m_chunks)
+	{
+		auto const corner{heightmap::chunk_corner(key)};
+		all.first = glm::min(all.first, corner);
+		all.second = glm::max(all.second, corner + heightmap::chunk_size);
+	}
+	return all;
+}
+
+void MapImport::choose(Scope const Which)
+{
+	m_scope = Which;
+	m_drawing = Which == Scope::drawn && false == m_drawn.has_value();
+	m_ready = false;
+	m_readFor = {};
+	m_chunks = Which == Scope::whole ? m_editor.chunks() : std::vector<heightmap::chunk_key>{};
+}
+
+bool MapImport::landed(Rectangle const &Of) const
+{
+	auto const first{heightmap::chunk_at(Of.first.x, Of.first.y)};
+	auto const last{heightmap::chunk_at(Of.second.x - 0.01, Of.second.y - 0.01)};
+	for (auto x{first.first}; x <= last.first; ++x)
+		for (auto z{first.second}; z <= last.second; ++z)
+			if (false == m_editor.chunkThere({x, z}))
+				return false;
+	return true;
+}
+
+std::string MapImport::trouble() const
+{
+	if (false == georeference::scenery_origin().has_value())
+		return STR_C("The origin of the scenery in PUWG 1992 isn't known, so the map can't be laid on it. It's set in Terrain, Terrain model, Location");
+	auto const wanted{area()};
+	if (m_scope == Scope::whole)
+		return wanted.has_value() ? std::string{} : std::string{STR_C("The scenery has no heightmap. Make the terrain first: Terrain, Terrain model")};
+	if (false == wanted.has_value())
+		return STR_C("Draw the area first");
+	if (false == landed(*wanted))
+		return m_scope == Scope::chunk ? STR_C("There's no heightmap under the camera. Make the terrain there first: Terrain, Terrain model") :
+		                                 STR_C("A part of the area drawn has no heightmap. Make the terrain there first, or draw the area smaller");
+	return {};
+}
+
+// ---- the reading, in the background
+
+// Places: on the map, east and north
+bool MapImport::findCounties(std::vector<glm::dvec2> const &Places, std::vector<std::string> &Out, std::string &Error)
+{
+	m_stage = Stage::counties;
+	std::set<std::string> found;
+	editor_http::client client;
+	for (auto const &point : Places)
+	{
+		std::pair const place{static_cast<int>(std::lround(point.x)), static_cast<int>(std::lround(point.y))};
+		auto known{m_counties.find(place)};
+		if (known == m_counties.end())
+		{
+			std::vector<std::uint8_t> body;
+			if (false == client.get(std::format("https://uldk.gugik.gov.pl/?request=GetCountyByXY&xy={},{}&result=teryt,county", place.first, place.second), body, Error, [this]() { return m_stop.load(); }))
+				return false;
+			known = m_counties.try_emplace(place, countyOf(std::string{body.begin(), body.end()})).first;
+		}
+		if (false == known->second.empty())
+			found.insert(known->second);
+	}
+	Out.assign(found.begin(), found.end());
+	if (Out.empty())
+		Error = STR("there's no county of Poland there");
+	return false == Out.empty();
+}
+
+bool MapImport::fetchCounty(std::string const &Teryt, std::string &Error)
+{
+	if (geo_data::Converted(mapFolder(), Teryt))
+		return true;
+	geo_data::Fetch fetch;
+	fetch.Start(mapFolder(), Teryt);
+	while (fetch.Running())
+	{
+		m_stage = fetch.Now() == geo_data::Fetch::Stage::converting ? Stage::converting : Stage::fetching;
+		m_fetched = fetch.FetchedMb();
+		if (m_stop)
+			fetch.Stop();
+		std::this_thread::sleep_for(std::chrono::milliseconds{50});
+	}
+	Error = fetch.Error();
+	return fetch.Now() == geo_data::Fetch::Stage::done;
+}
+
+bool MapImport::readCounty(std::string const &County, glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks, Reading &Out)
+{
+	m_stage = Stage::reading;
+	auto const each = [this, &Out, &County](std::string_view const Code, std::vector<geo_data::Box> const &Boxes, auto const &Take) {
+		auto const path{geo_data::LayerPath(mapFolder(), County, Code)};
+		std::error_code error;
+		if (false == std::filesystem::exists(path, error))
+			return true; // the county has none of it
+		geo_data::Contents contents;
+		if (false == geo_data::ReadContents(path, contents, Out.error))
+			return false;
+		for (auto const &[kind, count] : contents.kinds)
+			for (std::size_t index = 0; index < Boxes.size() && false == m_stop; ++index)
+			{
+				Features found;
+				if (false == geo_data::Query(path, kind, Boxes[index], found, Out.error))
+					return false;
+				if (false == found.empty())
+					Take(kind, index, std::move(found));
+			}
+		return true;
+	};
+	std::vector<geo_data::Box> exact;
+	for (auto const &key : Chunks)
+	{
+		auto const corner{heightmap::chunk_corner(key)};
+		exact.push_back(boxOf({corner, corner + heightmap::chunk_size}, Origin, 0.0));
+	}
+	if (exact.empty())
+		exact.push_back(boxOf(Of, Origin, 0.0));
+	// the roads whole, to tell where they meet: not cut at the edges of the chunks
+	std::vector const wide{boxOf(Of, Origin, margin)};
+	auto const into = [](Features &Where, Features &&Found) { std::ranges::move(Found, std::back_inserter(Where)); };
+	auto const green = [&Out, &into, count = exact.size()](std::string const &Kind, std::size_t const Index, Features &&Found) {
+		auto &parts{Out.greenery[Kind]};
+		parts.resize(count);
+		into(parts[Index], std::move(Found));
+	};
+	return each("SKJZ_L", wide, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.roadways, std::move(Found)); }) &&
+	       each("SKTR_L", exact, [&Out, &into](std::string const &, std::size_t, Features &&Found) { into(Out.tracks, std::move(Found)); }) && each("PTLZ_A", exact, green) && each("PTRK_A", exact, green);
+}
+
+MapImport::Reading MapImport::read(glm::dvec2 const &Origin, Rectangle const &Of, std::vector<heightmap::chunk_key> const &Chunks)
+{
+	Reading made;
+	std::vector<glm::dvec2> places;
+	if (Chunks.empty())
+	{
+		// the crossings of a grid over the area and round it
+		auto const box{boxOf(Of, Origin, margin)};
+		auto const extent{glm::max(box.high.x - box.low.x, box.high.y - box.low.y)};
+		auto const step{std::max(1000.0, std::ceil(extent / 8000.0) * 1000.0)};
+		for (auto x{std::floor(box.low.x / step)}; x <= std::ceil(box.high.x / step); x += 1.0)
+			for (auto y{std::floor(box.low.y / step)}; y <= std::ceil(box.high.y / step); y += 1.0)
+				places.emplace_back(x * step, y * step);
+	}
+	else
+	{
+		// a chunk of each block of them
+		int constexpr side{12};
+		std::set<heightmap::chunk_key> blocks;
+		for (auto const &[x, z] : Chunks)
+			if (blocks.emplace(static_cast<int>(std::floor(static_cast<double>(x) / side)), static_cast<int>(std::floor(static_cast<double>(z) / side))).second)
+				places.push_back(onMap(heightmap::chunk_corner({x, z}) + 0.5 * heightmap::chunk_size, Origin));
+	}
+	std::vector<std::string> counties;
+	if (false == findCounties(places, counties, made.error))
+		return made;
+	for (auto const &county : counties)
+		if (false == fetchCounty(county, made.error) || false == readCounty(county, Origin, Of, Chunks, made))
+			return made;
+	if (m_stop)
+		made.error = STR("stopped");
+	else if (false == Chunks.empty())
+	{
+		// of the roads of the rectangle round the terrain only the ones on it
+		std::set<heightmap::chunk_key> const there{Chunks.begin(), Chunks.end()};
+		std::erase_if(made.roadways, [&there, &Origin](geo_data::Feature const &Road) {
+			return std::ranges::none_of(Road.parts, [&there, &Origin](std::vector<glm::dvec2> const &Line) {
+				return std::ranges::any_of(Line, [&there, &Origin](glm::dvec2 const &Point) {
+					auto const place{swapped(Point, Origin)};
+					return there.contains(heightmap::chunk_at(place.x, place.y));
+				});
+			});
+		});
+	}
+	return made;
+}
+
+void MapImport::startReading(Rectangle const &Of)
+{
+	auto const origin{georeference::scenery_origin()};
+	if (false == origin.has_value() || busy())
+		return;
+	m_origin = {origin->y, origin->x};
+	m_readFor = Of;
+	m_ready = false;
+	m_error.clear();
+	m_stop = false;
+	m_reading = std::async(std::launch::async, [this, at = m_origin, Of, chunks = m_chunks]() { return read(at, Of, chunks); });
+}
+
+void MapImport::finishReading()
+{
+	if (false == m_reading.valid() || m_reading.wait_for(std::chrono::seconds{0}) != std::future_status::ready)
+		return;
+	auto made{m_reading.get()};
+	m_error = made.error;
+	m_ready = made.error.empty();
+	if (false == m_ready)
+	{
+		// not asked again by itself: the button is there for that
+		m_asked = false;
+		made = {};
+	}
+	m_greenery = std::move(made.greenery);
+	m_tracks = std::move(made.tracks);
+	takeRoads(made.roadways);
+	WriteLog(std::format("Editor: the map read: {} roads, {} kinds of greenery, {} tracks {}", m_roads.size(), m_greenery.size(), m_tracks.size(), m_error));
+}
+
+void MapImport::takeRoads(std::vector<geo_data::Feature> const &Roadways)
+{
+	// the groups ticked before stay so in another place
+	std::set<std::pair<std::string, bool>> wanted;
+	for (std::size_t group = 0; group < m_groups.size(); ++group)
+		if (std::ranges::all_of(m_roads, [group](MapRoad const &Road) { return Road.group != group || Road.wanted; }))
+			wanted.emplace(m_groups[group].roadClass, m_groups[group].paved);
+	m_roads.clear();
+	m_groups.clear();
+	std::map<std::tuple<int, bool, std::string>, std::vector<MapRoad>> sorted;
+	for (auto &about : road_data::RoadsOf(Roadways))
+	{
+		MapRoad road;
+		for (auto const &point : about.axis)
+			road.axis.push_back(swapped(point, m_origin));
+		road.length = lengthOf(road.axis);
+		auto const found{std::ranges::find_if(looks, [&about](Look const &Candidate) { return about.roadClass.starts_with(Candidate.begins); })};
+		road.about = std::move(about);
+		sorted[{static_cast<int>(found - looks.begin()), false == road.about.paved, road.about.roadClass}].push_back(std::move(road));
+	}
+	for (auto &[about, roads] : sorted)
+	{
+		auto const &[place, dirt, name]{about};
+		Group group{.roadClass = name, .paved = false == dirt};
+		for (auto &road : roads)
+		{
+			group.length += road.length;
+			road.group = m_groups.size();
+			road.wanted = wanted.contains({name, false == dirt});
+			m_roads.push_back(std::move(road));
+		}
+		m_groups.push_back(std::move(group));
+	}
+}
+
+void MapImport::update()
+{
+	finishReading();
+	if (m_laying.has_value())
+	{
+		layNext();
+		return;
+	}
+	if (m_planting.has_value())
+	{
+		plantNext();
+		return;
+	}
+	if (false == m_shown || false == m_asked || m_reading.valid() || m_scope == Scope::whole || m_corner.has_value())
+		return;
+	// the camera over another chunk, or another rectangle drawn
+	if (auto const wanted{area()}; wanted.has_value() && *wanted != m_readFor && trouble().empty())
+		startReading(*wanted);
+}
+
+// ---- over the ground
+
+void MapImport::drawLine(screen_projection const &Projection, std::vector<glm::dvec2> const &Points, ImU32 const Colour, float const Thickness) const
+{
+	auto const camera{m_editor.cameraPosition()};
+	auto const place = [this, &camera](glm::dvec2 const &Point) {
+		auto height{camera.y};
+		if (false == m_editor.height(Point, false, height))
+			height = 0.0;
+		return glm::dvec3{Point.x, height + 0.4, Point.y};
+	};
+	double constexpr step{10.0}; // m, for the line to go with the ground
+	for (std::size_t i = 1; i < Points.size(); ++i)
+	{
+		if (fromLine({camera.x, camera.z}, {Points[i - 1], Points[i]}) > seen)
+			continue;
+		auto const steps{std::clamp(static_cast<int>(std::ceil(glm::distance(Points[i - 1], Points[i]) / step)), 1, 50)};
+		auto before{place(Points[i - 1])};
+		for (int k = 1; k <= steps; ++k)
+		{
+			auto const next{place(glm::mix(Points[i - 1], Points[i], static_cast<double>(k) / steps))};
+			Projection.line(ImGui::GetBackgroundDrawList(), before, next, Colour, Thickness);
+			before = next;
+		}
+	}
+}
+
+void MapImport::drawRoads(screen_projection const &Projection) const
+{
+	for (auto const &road : m_roads)
+	{
+		auto const colour{colourOf(road.about.roadClass, road.about.paved)};
+		if (road.wanted)
+			drawLine(Projection, road.axis, IM_COL32(0, 0, 0, 200), 7.0f);
+		drawLine(Projection, road.axis, colour, road.wanted ? 4.0f : 1.5f);
+	}
+}
+
+void MapImport::drawGreenery(screen_projection const &Projection) const
+{
+	auto const outline = [this, &Projection](std::vector<glm::dvec2> const &Ring) {
+		std::vector<glm::dvec2> points;
+		for (auto const &point : Ring)
+			points.push_back(swapped(point, m_origin));
+		drawLine(Projection, points, IM_COL32(110, 220, 90, 220), 2.0f);
+	};
+	for (auto const &batches : m_greenery | std::views::values)
+		for (auto const &feature : batches | std::views::join)
+			std::ranges::for_each(feature.parts, outline);
+}
+
+void MapImport::render_windows()
+{
+	if (false == m_shown || false == georeference::scenery_origin().has_value())
+		return;
+	screen_projection const projection;
+	auto const frame = [this, &projection](Rectangle const &Of) {
+		drawLine(projection, {Of.first, {Of.second.x, Of.first.y}, Of.second, {Of.first.x, Of.second.y}, Of.first}, IM_COL32(255, 225, 60, 255), 3.0f);
+	};
+	if (m_corner.has_value())
+	{
+		// being drawn
+		if (auto const other{m_editor.cursor()}; other.has_value())
+			frame({*m_corner, *other});
+		return;
+	}
+	if (auto const wanted{area()}; wanted.has_value() && m_scope != Scope::whole)
+		frame(*wanted);
+	if (false == m_ready)
+		return;
+	drawGreenery(projection);
+	drawRoads(projection);
+}
+
+std::size_t MapImport::roadAt(glm::dvec2 const &Plan) const
+{
+	double constexpr reach{4.0};
+	auto nearest{std::numeric_limits<double>::max()};
+	auto found{m_roads.size()};
+	for (std::size_t i = 0; i < m_roads.size(); ++i)
+		if (auto const away{fromLine(Plan, m_roads[i].axis)}; away < nearest && away < std::max(reach, 0.5 * m_roads[i].about.width + 1.0))
+		{
+			nearest = away;
+			found = i;
+		}
+	return found;
+}
+
+void MapImport::Click(glm::dvec2 const &Plan, bool const Pressed)
+{
+	if (m_drawing || m_corner.has_value())
+	{
+		if (Pressed)
+		{
+			m_corner = Plan;
+			return;
+		}
+		if (false == m_corner.has_value())
+			return;
+		Rectangle const drawn{glm::min(*m_corner, Plan), glm::max(*m_corner, Plan)};
+		m_corner.reset();
+		if (auto const size{drawn.second - drawn.first}; std::min(size.x, size.y) < leastDrawn)
+			return;
+		m_drawn = drawn;
+		m_drawing = false;
+		return;
+	}
+	if (false == Pressed || false == m_ready || working())
+		return;
+	if (auto const index{roadAt(Plan)}; index < m_roads.size())
+		m_roads[index].wanted = false == m_roads[index].wanted;
+}
+
+// ---- the page
+
+void MapImport::Render()
+{
+	loadPools();
+	renderArea();
+	auto const problem{trouble()};
+	if (false == problem.empty())
+		warning(problem);
+	ImGui::BeginDisabled(false == problem.empty() || working());
+	renderReading();
+	ImGui::BeginDisabled(false == m_ready || m_reading.valid());
+	renderRoads();
+	renderGreenery();
+	renderTracks();
+	ImGui::EndDisabled();
+	ImGui::EndDisabled();
+	renderRemarks();
+}
+
+void MapImport::renderArea()
+{
+	ImGui::BeginDisabled(busy());
+	ImGui::TextUnformatted(STR_C("Where to lay it"));
+	auto const button = [this](char const *Label, Scope const Which) {
+		if (ImGui::RadioButton(Label, m_scope == Which))
+			choose(Which);
+	};
+	button(STR_C("The chunk under the camera"), Scope::chunk);
+	item_tooltip("The square of the terrain, 250 m a side, the camera is over: drawn yellow. The map follows the camera to the next one");
+	button(STR_C("An area I draw"), Scope::drawn);
+	item_tooltip("A rectangle drawn on the ground with the left button held down");
+	if (m_scope == Scope::drawn)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(m_drawing ? STR_C("Drag over the ground...") : STR_C("Draw anew")))
+			m_drawing = false == m_drawing;
+	}
+	button(STR_C("The whole terrain at once (the option for dummies)"), Scope::whole);
+	item_tooltip("Everything on every chunk of the terrain in one go. It takes long, nobody looks at what comes out of it, and it's a lot to put right afterwards");
+	ImGui::EndDisabled();
+	ImGui::Separator();
+}
+
+void MapImport::renderReading()
+{
+	if (m_reading.valid())
+	{
+		switch (m_stage.load())
+		{
+		case Stage::counties:
+			ImGui::TextUnformatted(STR_C("Looking up the county..."));
+			break;
+		case Stage::fetching:
+			ImGui::Text(STR_C("Fetching the map of the county: %.0f MB"), m_fetched.load());
+			break;
+		case Stage::converting:
+			ImGui::TextUnformatted(STR_C("Sorting the map of the county..."));
+			break;
+		case Stage::reading:
+			ImGui::TextUnformatted(STR_C("Reading the map of the area..."));
+			break;
+		}
+		if (ImGui::SmallButton(STR_C("Stop##map")))
+			m_stop = true;
+		return;
+	}
+	if (false == m_error.empty())
+		warning(format(STR_C("The map can't be read: %s"), m_error.c_str()));
+	if (m_ready)
+		return;
+	if (main_button(STR_C("Read the map of the area"), ImVec2(-FLT_MIN, tall_button_height())))
+	{
+		m_asked = true;
+		if (auto const wanted{area()}; wanted.has_value())
+			startReading(*wanted);
+	}
+	item_tooltip("The topographic database BDOT10k of GUGiK, free to use with its source named. The first time in a county the whole of it is fetched, some tens of megabytes; then it's read from the disk");
+}
+
+void MapImport::renderRoads()
+{
+	if (false == ImGui::CollapsingHeader(STR_C("Roads##frommap"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+	if (m_ready && m_groups.empty())
+		ImGui::TextDisabled("%s", STR_C("None in the area"));
+	for (std::size_t index = 0; index < m_groups.size(); ++index)
+	{
+		auto const &group{m_groups[index]};
+		std::size_t all{0};
+		std::size_t wanted{0};
+		for (auto const &road : m_roads)
+			if (road.group == index)
+			{
+				++all;
+				wanted += road.wanted ? 1 : 0;
+			}
+		ImGui::PushID(static_cast<int>(index));
+		auto ticked{wanted == all};
+		ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, wanted > 0 && wanted < all);
+		if (ImGui::Checkbox("##wanted", &ticked))
+			for (auto &road : m_roads)
+				if (road.group == index)
+					road.wanted = ticked;
+		ImGui::PopItemFlag();
+		ImGui::SameLine();
+		ImGui::ColorButton("##colour", ImGui::ColorConvertU32ToFloat4(colourOf(group.roadClass, group.paved)), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop, ImVec2(ImGui::GetFontSize(), ImGui::GetFontSize()));
+		ImGui::SameLine();
+		ImGui::Text("%s, %s  %.2f km", group.roadClass.c_str(), group.paved ? STR_C("paved") : STR_C("dirt"), group.length / 1000.0);
+		ImGui::PopID();
+	}
+	auto const count{std::ranges::count(m_roads, true, &MapRoad::wanted)};
+	if (false == m_groups.empty())
+		ImGui::TextDisabled("%s", STR_C("A click on a road in the view picks it too, or leaves it out"));
+	ImGui::BeginDisabled(count == 0);
+	if (main_button(format(STR_C("Lay the roads picked (%d)###layroads"), static_cast<int>(count)).c_str(), ImVec2(-FLT_MIN, tall_button_height())))
+		startLaying();
+	ImGui::EndDisabled();
+	item_tooltip("The roads with their widths, their junctions and their bends, led over the ground. One Ctrl+Z takes all of them back");
+}
+
+double MapImport::hectaresOf(Pool const &Of) const
+{
+	auto const found{m_greenery.find(Of.kind)};
+	if (found == m_greenery.end())
+		return 0.0;
+	double size{0.0};
+	for (auto const &feature : found->second | std::views::join)
+		size += sizeOf(feature);
+	return size / hectare;
+}
+
+void MapImport::renderGreenery()
+{
+	if (false == ImGui::CollapsingHeader(STR_C("Forests and bushes##frommap"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+	for (auto &pool : m_pools)
+		renderPool(pool);
+	if (ImGui::SmallButton(STR_C("Make a set of models...")))
+		m_editor.openSets();
+	item_tooltip("The sets are the pools the models are drawn from: name one and put the trees or the bushes in it. They're shared with the area fill and the brush");
+}
+
+void MapImport::renderPool(Pool &Of)
+{
+	auto const hectares{hectaresOf(Of)};
+	if (m_ready && hectares <= 0.0)
+	{
+		ImGui::TextDisabled("%s: %s", STR_C(Of.title), STR_C("None in the area"));
+		return;
+	}
+	ImGui::PushID(Of.kind);
+	ImGui::Text("%s  %.2f ha", STR_C(Of.title), hectares);
+	auto changed{m_editor.chooseSet(STR_C("Models"), Of.models)};
+	auto const number = [&changed](char const *Label, float &Value, float const Least, char const *Format) {
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+		if (ImGui::InputFloat(Label, &Value, 0.0f, 0.0f, Format))
+			Value = std::clamp(Value, Least, 10000.0f);
+		changed = ImGui::IsItemDeactivatedAfterEdit() || changed;
+	};
+	number(STR_C("to the hectare"), Of.density, 1.0f, "%.0f");
+	number(STR_C("m between them"), Of.spacing, 0.0f, "%.1f");
+	number(STR_C("m from the tracks and the roads"), Of.clearance, 0.0f, "%.1f");
+	if (changed)
+		keepPools();
+	auto const models{m_editor.modelsOf(Of.models)};
+	ImGui::BeginDisabled(models == 0 || hectares * Of.density < 1.0);
+	if (ImGui::Button(format(STR_C("Plant about %.0f###plant"), hectares * Of.density).c_str()))
+		fillWith(Of);
+	ImGui::EndDisabled();
+	if (models == 0)
+	{
+		ImGui::SameLine();
+		ImGui::TextDisabled("%s", STR_C("pick a set of models first"));
+	}
+	ImGui::PopID();
+	ImGui::Separator();
+}
+
+void MapImport::fillWith(Pool const &Of)
+{
+	auto const found{m_greenery.find(Of.kind)};
+	if (found == m_greenery.end())
+		return;
+	Planting planting{.order = {.label = STR(Of.title), .models = Of.models, .density = Of.density, .spacing = Of.spacing, .clearance = Of.clearance}};
+	if (found->second.size() > 1 || hectaresOf(Of) * Of.density <= mostModels)
+		std::ranges::copy_if(found->second, std::back_inserter(planting.waiting), [](Features const &Batch) { return false == Batch.empty(); });
+	else
+	{
+		// too many for one go: a chunk of the area at a time
+		auto const first{heightmap::chunk_at(m_readFor.first.x, m_readFor.first.y)};
+		auto const last{heightmap::chunk_at(m_readFor.second.x, m_readFor.second.y)};
+		for (auto x{first.first}; x <= last.first; ++x)
+			for (auto z{first.second}; z <= last.second; ++z)
+			{
+				auto const corner{heightmap::chunk_corner({x, z})};
+				auto const box{boxOf({corner, corner + heightmap::chunk_size}, m_origin, 0.0)};
+				Features parts;
+				for (auto const &feature : found->second.front())
+					std::ranges::move(geo_data::Cut(feature, geo_data::Shape::area, box), std::back_inserter(parts));
+				if (false == parts.empty())
+					planting.waiting.push_back(std::move(parts));
+			}
+	}
+	planting.all = planting.waiting.size();
+	m_planting = std::move(planting);
+}
+
+void MapImport::plantNext()
+{
+	auto &planting{*m_planting};
+	if (planting.waiting.empty())
+	{
+		if (planting.all > 1)
+			m_status = format(STR_C("%s: planted on %zu chunks, each of them a step of its own for Ctrl+Z"), planting.order.label.c_str(), planting.all);
+		m_planting.reset();
+		return;
+	}
+	std::vector<std::vector<std::vector<glm::dvec2>>> areas;
+	for (auto const &feature : planting.waiting.front())
+	{
+		auto &area{areas.emplace_back(feature.parts)};
+		for (auto &ring : area)
+			for (auto &point : ring)
+				point = swapped(point, m_origin);
+	}
+	planting.waiting.pop_front();
+	planting.order.outline = geo_data::OneOutline(areas);
+	if (planting.order.outline.size() >= 3)
+		m_status = m_editor.fill(planting.order);
+}
+
+void MapImport::renderTracks()
+{
+	if (false == ImGui::CollapsingHeader(STR_C("Tracks##frommap"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+	if (m_tracks.empty())
+	{
+		if (m_ready)
+			ImGui::TextDisabled("%s", STR_C("None in the area"));
+		return;
+	}
+	double length{0.0};
+	for (auto const &track : m_tracks)
+		length += lengthOf(track.parts.front());
+	ImGui::Text(STR_C("%.2f km of tracks"), length / 1000.0);
+	if (ImGui::Button(STR_C("Design the tracks...")))
+		m_status = m_editor.layTracks(m_tracks, boxOf(m_readFor, m_origin, 0.0));
+	item_tooltip("Hands the tracks of the area over to the window which designs them by the norms: there they're looked at and laid. It makes no switches");
+}
+
+void MapImport::remark(std::string Text, glm::dvec2 const &At)
+{
+	// told once of a place, however many roads it's true of
+	if (std::ranges::none_of(m_remarks, [&Text, &At](Remark const &Other) { return Other.text == Text && glm::distance(Other.at, At) < 1.0; }))
+		m_remarks.push_back({std::move(Text), At});
+}
+
+void MapImport::renderRemarks()
+{
+	if (working())
+	{
+		auto const all{m_laying.has_value() ? m_laying->all : m_planting->all};
+		auto const left{m_laying.has_value() ? m_laying->waiting.size() : m_planting->waiting.size()};
+		ImGui::ProgressBar(1.0f - static_cast<float>(left) / static_cast<float>(std::max<std::size_t>(all, 1)), ImVec2(-FLT_MIN, 0.0f));
+		// what's done already stays, to be taken back or not
+		if (ImGui::SmallButton(STR_C("Stop##map")))
+		{
+			if (m_laying.has_value())
+				m_laying->waiting.clear();
+			else
+			{
+				m_planting->all -= m_planting->waiting.size();
+				m_planting->waiting.clear();
+			}
+		}
+	}
+	if (false == m_status.empty())
+		ImGui::TextWrapped("%s", m_status.c_str());
+	if (m_remarks.empty())
+		return;
+	ImGui::Text(STR_C("To look at (%zu), a click takes the camera there:"), m_remarks.size());
+	ImGui::BeginChild("##remarks", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * static_cast<float>(std::min<std::size_t>(m_remarks.size(), 8) + 1)), true);
+	ImGuiListClipper clipper;
+	clipper.Begin(static_cast<int>(m_remarks.size()));
+	while (clipper.Step())
+		for (auto index{clipper.DisplayStart}; index < clipper.DisplayEnd; ++index)
+		{
+			auto const &remark{m_remarks[static_cast<std::size_t>(index)]};
+			ImGui::PushID(index);
+			if (ImGui::Selectable(remark.text.c_str()))
+			{
+				auto height{0.0};
+				m_editor.height(remark.at, true, height);
+				m_editor.lookAt({remark.at.x, height, remark.at.y});
+			}
+			ImGui::PopID();
+		}
+	ImGui::EndChild();
+}
+
+void MapImport::loadPools()
+{
+	if (false == m_pools.empty())
+		return;
+	// how dense they come to start with is a guess to be set by the eye, not a measure of a real forest
+	m_pools = {{"las", STRN("Forest"), {}, 300.0f, 3.0f, 5.0f},
+	           {"zagajnik", STRN("Young forest"), {}, 500.0f, 2.0f, 5.0f},
+	           {"zadrzewienie", STRN("Trees outside the forest"), {}, 120.0f, 4.0f, 5.0f},
+	           {"krzewy", STRN("Bushes"), {}, 300.0f, 1.5f, 3.0f}};
+	for (auto &pool : m_pools)
+		if (auto const kept{EditorSettings.vegetation_pools().find(pool.kind)}; kept != EditorSettings.vegetation_pools().end())
+		{
+			auto const &[source, set, density, spacing, clearance]{kept->second};
+			pool.models = {.kind = static_cast<model_set_ref::source>(std::clamp(source, 0, 2)), .id = set};
+			pool.density = density;
+			pool.spacing = spacing;
+			pool.clearance = clearance;
+		}
+}
+
+void MapImport::keepPools() const
+{
+	for (auto const &pool : m_pools)
+		EditorSettings.vegetation_pools()[pool.kind] = {static_cast<int>(pool.models.kind), pool.models.id, pool.density, pool.spacing, pool.clearance};
+	EditorSettings.save();
+}
+
+editor_selftest_result MapImport::selftest(std::string const &Command, std::istringstream &Words)
+{
+	if (Command != "frommap")
+		return editor_selftest_result::unhandled;
+	std::string what;
+	Words >> what;
+	loadPools();
+	if (what == "area")
+	{
+		// two corners in the world (x, z), or none: the chunk under the camera
+		Rectangle drawn;
+		choose(Words >> drawn.first.x >> drawn.first.y >> drawn.second.x >> drawn.second.y ? Scope::drawn : Scope::chunk);
+		if (m_scope == Scope::drawn)
+			m_drawn = drawn;
+	}
+	else if (what == "drag")
+	{
+		// as the left button draws the area from one place to another
+		glm::dvec2 from{0.0};
+		glm::dvec2 to{0.0};
+		Words >> from.x >> from.y >> to.x >> to.y;
+		choose(Scope::drawn);
+		m_drawing = true;
+		Click(from, true);
+		Click(to, false);
+	}
+	else if (what == "whole")
+	{
+		// a number: no more chunks than it, the nearest ones to the camera
+		choose(Scope::whole);
+		auto most{m_chunks.size()};
+		Words >> most;
+		if (most > 0 && most < m_chunks.size())
+		{
+			auto const camera{m_editor.cameraPosition()};
+			std::ranges::sort(m_chunks, {}, [&camera](heightmap::chunk_key const &Key) { return glm::distance(heightmap::chunk_corner(Key) + 0.5 * heightmap::chunk_size, glm::dvec2{camera.x, camera.z}); });
+			m_chunks.resize(most);
+		}
+	}
+	else if (what == "read")
+	{
+		m_asked = true;
+		if (auto const wanted{area()}; wanted.has_value() && trouble().empty())
+			startReading(*wanted);
+	}
+	else if (what == "pick")
+	{
+		// every road, or the ones paved or not
+		std::string which;
+		Words >> which;
+		for (auto &road : m_roads)
+			road.wanted = which == "all" || road.about.paved == (which == "paved");
+	}
+	else if (what == "roads" && m_ready)
+		startLaying();
+	else if (what == "set" && m_pools.size() > 3)
+	{
+		// the group of the node bank every kind is planted with
+		int group{0};
+		Words >> group;
+		for (auto &pool : m_pools)
+			pool.models = {.kind = model_set_ref::source::nodebank, .id = group};
+	}
+	else if (what == "plant" && m_ready)
+	{
+		std::string kind;
+		Words >> kind;
+		if (auto const pool{std::ranges::find(m_pools, std::string_view{kind}, [](Pool const &Of) { return std::string_view{Of.kind}; })}; pool != m_pools.end())
+			fillWith(*pool);
+	}
+	else if (what == "tracks" && m_ready)
+		m_status = m_editor.layTracks(m_tracks, boxOf(m_readFor, m_origin, 0.0));
+	else if (what == "wait" && busy())
+		return editor_selftest_result::again;
+	WriteLog(std::format("SELFTEST frommap {}: trouble \"{}\" ready {} roads {} groups {} tracks {} remarks {} status \"{}\" error \"{}\"", what, trouble(), m_ready, m_roads.size(), m_groups.size(), m_tracks.size(), m_remarks.size(), m_status, m_error));
+	if (what == "state")
+	{
+		for (auto const &pool : m_pools)
+			WriteLog(std::format("SELFTEST frommap {} {:.2f} ha, {} models", pool.kind, hectaresOf(pool), m_editor.modelsOf(pool.models)));
+		for (auto const &remark : m_remarks)
+			WriteLog(std::format("SELFTEST frommap remark {:.1f} {:.1f} {}", remark.at.x, remark.at.y, remark.text));
+	}
+	return editor_selftest_result::handled;
+}

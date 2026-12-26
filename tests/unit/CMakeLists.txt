@@ -123,6 +123,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoLines.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRailSource.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadNetwork.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorMapCatalogue.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorPowerData.cpp"
 	# and the towns and villages of Poland found by name (test_places.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"

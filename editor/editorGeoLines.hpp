@@ -35,4 +35,8 @@ std::string_view DetailOf(Feature const &Of, std::string_view Name);
 // would be joined into a line that turns back; a limit of the turn keeps those apart. Without one any two are joined
 std::vector<Feature> JoinLines(std::vector<Feature> const &Lines, double MostTurn = std::numbers::pi);
 
+// areas as one closed outline: their rings one after another, joined by lines there and back, which neither add to its area nor
+// change what's inside it by the even-odd rule. The holes go the other way round than the outer rings
+std::vector<glm::dvec2> OneOutline(std::vector<std::vector<std::vector<glm::dvec2>>> const &Areas);
+
 } // namespace geo_data

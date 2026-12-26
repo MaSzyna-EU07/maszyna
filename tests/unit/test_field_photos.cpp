@@ -251,7 +251,7 @@ TEST_CASE("field photos: the place is in PUWG 1992, the direction from the north
 	// the compass points east of the true north in Poland
 	exif.magnetic = true;
 	CHECK(field_photos::FromExif("a.jpg", exif).measured.azimuth == doctest::Approx(photo.measured.azimuth + field_photos::Declination({52.0, 21.0})));
-	// a photo without a place or a direction is kept, and says so
+	// a photo without a place or a direction says so
 	auto const blank{field_photos::FromExif("b.jpg", field_photos::Exif{})};
 	CHECK_FALSE(blank.measured.place.has_value());
 	CHECK_FALSE(blank.directed);
@@ -282,7 +282,7 @@ TEST_CASE("field photos: the field of view of a picture lying and standing")
 	CHECK(field_photos::FieldOfView(0.0, 2400.0, 3600.0) == doctest::Approx(45.0));
 }
 
-TEST_CASE("field photos: the file gives back what was kept, a broken one gives nothing")
+TEST_CASE("field photos: the file gives back what was kept but for a photo without a place, a broken one gives nothing")
 {
 	std::vector photos{photoAt("D:/zdj\xC4\x99" "cia/\"a\" b.jpg", 591234.125, 579876.5), photoAt("D:/b.jpg", 1.0, 2.0)};
 	photos[0].pose.place->x += 3.0;
@@ -291,13 +291,11 @@ TEST_CASE("field photos: the file gives back what was kept, a broken one gives n
 	photos[1].pose.place.reset();
 	auto const read{field_photos::Read(field_photos::Write(photos))};
 	REQUIRE(read.has_value());
-	REQUIRE(read->size() == 2);
+	REQUIRE(read->size() == 1);
 	CHECK((*read)[0].file == photos[0].file);
 	CHECK((*read)[0].Corrected());
 	CHECK(((*read)[0].pose == photos[0].pose));
 	CHECK(((*read)[0].measured == photos[0].measured));
-	CHECK_FALSE((*read)[1].Corrected());
-	CHECK_FALSE((*read)[1].pose.place.has_value());
 	CHECK_FALSE(field_photos::Read("").has_value());
 	CHECK_FALSE(field_photos::Read(R"({"version":2,"photos":[]})").has_value());
 	CHECK_FALSE(field_photos::Read(R"({"version":1,"photos":[{"file":"a"}]})").has_value());
@@ -309,9 +307,12 @@ TEST_CASE("field photos: a folder read again adds the new photos only and keeps 
 	auto const first{folder.write("old/IMG_1.jpg", textOf(phonePhoto(true)))};
 	folder.write("old/IMG_2.heic", "not read");
 	folder.write("old/notes.txt", "no photo");
+	folder.write("old/sent b.jpeg", textOf(Bytes{0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xD9})); // as a messenger leaves it
+	folder.write("old/IMG_4.jpg", textOf(applePhoto(true, {1, 2, 3, 4, 5}))); // EXIF without a place
 	auto const scan{field_photos::ScanFolder(folder.path("old"))};
 	CHECK(scan.opened);
 	CHECK(scan.unreadable == 1);
+	CHECK(scan.placeless == std::vector<std::string>{"IMG_4.jpg", "sent b.jpeg"});
 	REQUIRE(scan.photos.size() == 1);
 	CHECK(scan.photos[0].file == first);
 

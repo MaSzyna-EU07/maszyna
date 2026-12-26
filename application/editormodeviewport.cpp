@@ -276,6 +276,17 @@ void editor_mode::power_tools(std::vector<tool_button> &Buttons)
 	Buttons.back().description = STR_C(editor_commands::of(editor_commands::command::power_wire).description);
 }
 
+void editor_mode::geotools_tools(std::vector<tool_button> &Buttons)
+{
+	using enum geotools_page;
+	Buttons.emplace_back(icon::map_layers, STR_C("Map layers"), nullptr, STR_C("Maps shown on the ground: roads, tracks, forests, parcels, networks, old maps, the relief"), m_geotools_page == layers,
+	                     [this]() { choose_geotools_page(layers); });
+	Buttons.emplace_back(icon::map_insert, STR_C("Insert from the map"), nullptr, STR_C("Roads, forests, bushes and tracks laid from the map on the chunk under the camera or in an area drawn"), m_geotools_page == insert,
+	                     [this]() { choose_geotools_page(insert); });
+	Buttons.emplace_back(icon::field_photos, STR_C("Field photos"), nullptr, STR_C("The photos taken with a phone along the line, as pins where they were taken"), m_geotools_page == photos,
+	                     [this]() { choose_geotools_page(photos); });
+}
+
 void editor_mode::surroundingsTools(std::vector<tool_button> &Buttons)
 {
 	struct mode
@@ -469,6 +480,9 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		break;
 	case power:
 		power_tools(Buttons);
+		break;
+	case geotools:
+		geotools_tools(Buttons);
 		break;
 	case roads:
 		roadTools(Buttons);
@@ -759,7 +773,7 @@ void editor_mode::render_mode_plate()
 		char const *description;
 	};
 	// the descriptions as those of the row of the work modes of the flat palettes, see render_workspaces()
-	std::array<area, 7> const areas{{
+	std::array<area, 8> const areas{{
 	    {STR_C("Surroundings"), work_area::surroundings, icon::work_surroundings, editor_commands::key_text(editor_commands::command::area_surroundings), STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
 	    {STR_C("Tracks"), work_area::tracks, icon::work_tracks, editor_commands::key_text(editor_commands::command::area_tracks), STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
 	    {STR_C("Roads"), work_area::roads, icon::work_roads, editor_commands::key_text(editor_commands::command::area_roads), STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
@@ -767,6 +781,7 @@ void editor_mode::render_mode_plate()
 	    {STR_C("Catenary"), work_area::catenary, icon::work_catenary, editor_commands::key_text(editor_commands::command::area_catenary), STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
 	    {STR_C("Models"), work_area::models, icon::work_models, editor_commands::key_text(editor_commands::command::area_models), STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts")},
 	    {STR_C("Power lines"), work_area::power, icon::work_power, editor_commands::key_text(editor_commands::command::area_power), STR_C("The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors")},
+	    {STR_C("GeoTools"), work_area::geotools, icon::work_geotools, editor_commands::key_text(editor_commands::command::area_geotools), STR_C("The maps and what is made from them: the layers of the map services, the roads, the forests and the tracks laid from the map, the photos taken in the field")},
 	}};
 	auto const s{scale()};
 	auto const dark{EditorSettings.palette() == 3};

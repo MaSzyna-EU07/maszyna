@@ -157,4 +157,31 @@ std::vector<Feature> JoinLines(std::vector<Feature> const &Lines, double const M
 	return joined;
 }
 
+std::vector<glm::dvec2> OneOutline(std::vector<std::vector<std::vector<glm::dvec2>>> const &Areas)
+{
+	std::vector<glm::dvec2> outline;
+	std::vector<glm::dvec2> starts; // the first point of each ring, the way back goes by them
+	for (auto const &area : Areas)
+	{
+		for (std::size_t index = 0; index < area.size(); ++index)
+		{
+			auto ring{area[index]};
+			if (ring.size() < 3)
+				continue;
+			if (ring.front() != ring.back())
+				ring.push_back(ring.front());
+			double twice{0.0};
+			for (std::size_t i = 1; i < ring.size(); ++i)
+				twice += ring[i - 1].x * ring[i].y - ring[i].x * ring[i - 1].y;
+			if ((twice > 0.0) != (index == 0))
+				std::ranges::reverse(ring);
+			starts.push_back(ring.front());
+			outline.insert(outline.end(), ring.begin(), ring.end());
+		}
+	}
+	for (auto i{starts.size()}; i > 1; --i)
+		outline.push_back(starts[i - 2]);
+	return outline;
+}
+
 } // namespace geo_data

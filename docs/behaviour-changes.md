@@ -1107,11 +1107,21 @@ existing data.
 
 ## Editor
 
-- **Field photos on the scenery** (new window: Map, GeoTools, Field photos). A folder of photos from a phone is read, and
+- **GeoTools, a new field of work of the editor** (F10, or its button beside the other fields). Three pages. *Map layers*: the
+  maps of the public WMS services (roads, tracks, forests, parcels, networks, the relief, scanned maps) are turned on by
+  what they show, with no address to type. *Insert from the map*: roads with their junctions, forests, bushes and tracks
+  are laid from the topographic database BDOT10k on the chunk of the terrain under the camera or in a rectangle drawn; the
+  whole terrain at once is a separate choice. It works only where the scenery has a heightmap and its origin in PUWG 1992.
+  Forests and bushes are filled with models drawn from a set chosen for each kind, with a density, a spacing and a distance
+  kept from the tracks and the roads. *Field photos*: the entry below. The map of a county is fetched once, some tens of
+  megabytes, to the cache of the user. An area filled with a distance kept has a line `clear` in its file, which an older
+  version passes over. Notices: scenery authors. Needs: nothing.
+- **Field photos on the scenery** (GeoTools, Field photos). A folder of photos from a phone is read, and
   each photo becomes a small camera where its EXIF says it was taken, looking the way it was taken. A click shows it in a small
   window, a double click puts the camera there with the field of view of the photo. The place, the direction, the tilt and
   the height over the ground can be corrected. Kept next to the scenery in `<scenery>.zdjecia`; the photos are only read,
-  and nothing goes into the scenery files. Needs: a scenery with its origin in PUWG 1992, photos in JPEG. A direction told
+  and nothing goes into the scenery files. Needs: a scenery with its origin in PUWG 1992, photos in JPEG with the place
+  (GPS) in them: those without it are left out, and the window names them. A direction told
   from the magnetic north is turned by an approximate declination for Poland, good to about a degree.
 - **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
   buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power

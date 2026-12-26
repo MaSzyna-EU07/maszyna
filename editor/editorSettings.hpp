@@ -60,6 +60,17 @@ public:
 	};
 	std::vector<wms_layer> &wms_layers() { return m_wms_layers; }
 
+	// the models each kind of forests and bushes of a map is filled with (GeoTools), by the name of the kind
+	struct vegetation_pool
+	{
+		int source{0}; // model_set_ref: 0 none, 1 a user set, 2 a node bank group
+		int set{-1};
+		float density{0.f}; // to the hectare
+		float spacing{0.f};
+		float clearance{0.f}; // m from the tracks and the roads
+	};
+	std::map<std::string, vegetation_pool, std::less<>> &vegetation_pools() { return m_vegetation_pools; }
+
 	// terrain model from the sheets in a folder instead of the service, kept per scenery
 	struct nmt_sheets
 	{
@@ -189,6 +200,7 @@ private:
 	double m_nmt_shallower{0.0};
 	std::map<int, std::pair<float, float>> m_terrain_brushes;
 	std::vector<wms_layer> m_wms_layers;
+	std::map<std::string, vegetation_pool, std::less<>> m_vegetation_pools;
 	double m_platform_edge{1.725};
 	double m_signal_offset{2.25};
 	int m_signal_plate_look{1};

@@ -39,6 +39,7 @@ struct area
 	bool random_rotation{true};
 	float rotation{0.0f}; // yaw of all objects without the random rotation, degrees
 	bool models_as_ground{true};
+	float clearance{0.0f}; // m kept free from the axes of the tracks and the edges of the roads, 0: none
 	std::uint32_t seed{0}; // of the random numbers of the fill: the same seed and settings make the same objects
 	std::size_t objects{0}; // placed by the last fill
 };

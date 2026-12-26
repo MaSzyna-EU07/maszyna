@@ -1407,6 +1407,8 @@ char const *editor_ui::toolOptionsName(nodebank_panel::edit_mode const Mode, wor
 		return STR_C("Models");
 	if (Active == workspace::power)
 		return STR_C("Power lines");
+	if (Active == workspace::geotools)
+		return STR_C("GeoTools");
 	switch (Mode)
 	{
 	case nodebank_panel::ADD:
@@ -1455,7 +1457,7 @@ void editor_ui::render_tool_options()
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
-	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || ((m_workspace == workspace::roads || m_workspace == workspace::power) && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || ((m_workspace == workspace::roads || m_workspace == workspace::power || m_workspace == workspace::geotools) && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
 	// a field of work without tool options of its own has the window left out
 	if ((active != workspace::none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
 	{

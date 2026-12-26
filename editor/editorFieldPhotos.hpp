@@ -84,14 +84,15 @@ std::size_t Merge(std::vector<Photo> &Kept, std::vector<Photo> Found);
 
 struct Scan
 {
-	std::vector<Photo> photos; // by the time they were taken
+	std::vector<Photo> photos; // by the time they were taken, each with its place
+	std::vector<std::string> placeless; // the names of the photos left out, as they don't tell where they were taken
 	std::size_t unreadable{0}; // pictures of a kind which isn't read (HEIC), or broken
 	bool opened{false}; // the folder is there
 };
 // the JPEG files of the folder, not of the folders inside
 Scan ScanFolder(std::string const &Folder);
 
-// the text of the file the photos are kept in, and the photos of it; none for a text which isn't one
+// the text of the file the photos are kept in, and the photos of it, but for those without a place; none for a text which isn't one
 std::string Write(std::vector<Photo> const &Photos);
 std::optional<std::vector<Photo>> Read(std::string_view Text);
 // written under another name and renamed, so a write broken off leaves the old file whole

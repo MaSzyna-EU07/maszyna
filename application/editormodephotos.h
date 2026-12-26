@@ -48,8 +48,10 @@ class FieldPhotosTool final : public editor_tool
 	void render_windows() override;
 	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
 
-	bool Open() const { return m_open; }
+	// the pins shown over the view, and the photo in its window
 	void SetOpen(bool Open);
+	// the page of GeoTools: the folder, the list, the corrections
+	void RenderPage();
 	// the field of view of the camera as it was before a photo was looked through; called as the editor is left too
 	void RestoreView();
 
@@ -77,7 +79,6 @@ class FieldPhotosTool final : public editor_tool
 	glm::dvec2 placeOf(glm::dvec2 const &Plan) const;
 	double groundOf(std::size_t Index);
 
-	void renderList();
 	void renderFolder();
 	void renderPhotos();
 	void renderCorrection(std::size_t Index);
@@ -106,6 +107,7 @@ class FieldPhotosTool final : public editor_tool
 
 	std::array<char, 1024> m_folder{};
 	std::future<field_photos::Scan> m_scan;
+	std::string m_leftOut; // what of the folder read isn't on the list, and why
 	std::string m_status;
 
 	std::future<field_photos::Picture> m_loading;

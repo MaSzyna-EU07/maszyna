@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorprojection.h"
 
 #include "application/application.h"
+#include "editor/editorTrackPoints.hpp"
 #include "editor/editorGeoreference.hpp"
 #include "environment/georeference.h"
 #include "editor/editorKilometrage.hpp"
@@ -659,6 +660,7 @@ editor_mode::editor_mode() {
 	ui()->set_workspace_options(editor_ui::workspace::roads, [this]() { render_road_tool_options(); }, [this]() { render_road_selection(); });
 	ui()->set_workspace_options(editor_ui::workspace::terrain, [this]() { render_terrain_tool_options(); });
 	ui()->set_workspace_options(editor_ui::workspace::power, [this]() { render_power_tool_options(); }, [this]() { render_power_selection(); });
+	ui()->set_workspace_options(editor_ui::workspace::geotools, [this]() { render_geotools_options(); });
 	ui()->set_workspace_bank(editor_ui::workspace::terrain, [this]() { render_texture_browser(); }, STR("Textures"));
 	// the models have no tool options of their own: the model, its parts and their settings are all in the inspector
 	ui()->set_workspace_options(editor_ui::workspace::models, {}, [this]() {
@@ -699,6 +701,7 @@ editor_mode::editor_mode() {
 		}
 		m_track_window_open = false;
 		m_power_open = false;
+		m_geotools_open = false;
 		ui()->set_mode(nodebank_panel::MODIFY);
 		m_node = Node;
 		ui()->set_node(m_node);
@@ -763,6 +766,7 @@ editor_mode::~editor_mode()
 	editor_track::observe(nullptr);
 	// the capabilities of a WMS service being read are given up rather than waited for to their timeouts
 	m_wms_adding.closing = true;
+	m_wms_service.closing = true;
 }
 
 namespace
@@ -1811,6 +1815,8 @@ void editor_mode::tell_workspace()
         ui()->set_workspace(terrain);
     else if (m_power_open)
         ui()->set_workspace(power);
+    else if (m_geotools_open)
+        ui()->set_workspace(geotools);
     else
         ui()->set_workspace(m_roadtool.window ? roads : none);
 }
@@ -1989,6 +1995,9 @@ bool editor_mode::update()
     m_minimap.render_windows();
     m_photos.update();
     m_photos.render_windows();
+    m_mapimport.Show(m_geotools_open && m_geotools_page == geotools_page::insert);
+    m_mapimport.update();
+    m_mapimport.render_windows();
     render_track_names_window();
     render_orthophoto_window();
 
@@ -5222,13 +5231,7 @@ void editor_mode::render_map_menu()
     command_menu_item(orthophoto_first);
     command_menu_item(orthophoto_settings);
     ImGui::Separator();
-    if (ImGui::BeginMenu(STR_C("GeoTools")))
-    {
-        if (ImGui::MenuItem(STR_C("Field photos..."), nullptr, m_photos.Open()))
-            m_photos.SetOpen(false == m_photos.Open());
-        ui::rest_description(STR_C("The photos taken with a phone along the line, as pins where they were taken. A photo opens in a small window, with the camera standing in the same place and looking the same way."));
-        ImGui::EndMenu();
-    }
+    command_menu_item(area_geotools);
     ImGui::EndMenu();
 }
 
@@ -5367,7 +5370,7 @@ void editor_mode::render_orthophoto_row()
     ImGui::PopID();
 }
 
-void editor_mode::render_base_layers()
+void editor_mode::render_wms_list()
 {
     auto &stored{EditorSettings.wms_layers()};
     // the WMS layers of the user's, the top one first, each drawn over the ones under it
@@ -5379,6 +5382,11 @@ void editor_mode::render_base_layers()
     arrange_wms_layers(moved, change.removed);
     if (change.save || moved >= 0 || change.removed >= 0)
         EditorSettings.save();
+}
+
+void editor_mode::render_base_layers()
+{
+    render_wms_list();
 
     // the orthophoto at the bottom, its settings in a window of their own
     render_orthophoto_row();
@@ -5491,6 +5499,16 @@ void editor_mode::render_wms_offer()
         add_wms_layer(info, layers);
 }
 
+void editor_mode::read_wms_service(wms_adding &Adding, std::string const &Url)
+{
+    Adding.info.reset();
+    Adding.ticked.clear();
+    Adding.service = Url;
+    std::packaged_task<editor_orthophoto::service_info()> reading{[url = Url, closing = &Adding.closing]() { return editor_orthophoto::describe(url, [closing]() { return closing->load(); }); }};
+    Adding.reading = reading.get_future();
+    Adding.worker = std::jthread{std::move(reading)};
+}
+
 void editor_mode::render_wms_adding()
 {
     auto &adding{m_wms_adding};
@@ -5508,12 +5526,7 @@ void editor_mode::render_wms_adding()
     auto const entered{ImGui::InputTextWithHint("##url", "https://...", adding.url.data(), adding.url.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
     if (std::string const url{adding.url.data()}; (ImGui::Button(STR_C("Read the layers")) || entered) && false == adding.reading.valid() && false == url.empty())
     {
-        adding.info.reset();
-        adding.ticked.clear();
-        adding.service = url;
-        std::packaged_task<editor_orthophoto::service_info()> reading{[url, closing = &adding.closing]() { return editor_orthophoto::describe(url, [closing]() { return closing->load(); }); }};
-        adding.reading = reading.get_future();
-        adding.worker = std::jthread{std::move(reading)};
+        read_wms_service(adding, url);
     }
     if (adding.reading.valid())
     {
@@ -5785,7 +5798,10 @@ void editor_mode::terrain_workspace(bool const Open)
 {
     m_terrain_open = Open;
     if (Open)
+    {
         m_models_open = false;
+        m_geotools_open = false;
+    }
     // the terrain takes the place of the power lines as the field of work
     if (Open && m_power_open)
     {
@@ -6018,6 +6034,18 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
     triangle_grid const ground(std::move(triangles), bmin, bmax);
     auto const terrains = active_terrains();
 
+    // where some room is kept round the tracks and the roads
+    track_points rails;
+    track_points roads;
+    if (Area.clearance > 0.0f)
+    {
+        rails.gather(1, 4.0);
+        roads.gather(2, 4.0);
+    }
+    auto const in_the_way = [&rails, &roads, &Area](glm::dvec2 const &Point) {
+        return Area.clearance > 0.0f && std::min(rails.distance(Point.x, Point.y, Area.clearance), roads.distance(Point.x, Point.y, Area.clearance)) < Area.clearance;
+    };
+
     std::size_t placed{0};
     std::size_t number{0};
     for (auto const &p : points)
@@ -6026,6 +6054,8 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
         auto const pick{uniform_number(random, 0.0, 1.0)};
         auto const yaw{uniform_number(random, 0.0, 360.0)};
         auto const scale{uniform_number(random, 0.0, 1.0)};
+        if (in_the_way(p))
+            continue;
 
         double const reference = outline_height(outline, p);
         double const ceiling = reference + height_tolerance;
@@ -6083,6 +6113,7 @@ void editor_mode::finish_area_fill()
     {
         area.id = before->id;
         area.label = before->label;
+        area.clearance = before->clearance;
         // its own rotation, unless the rotation of the Functions panel was changed since it was picked up
         if (false == area.random_rotation && false == before->random_rotation && static_cast<int>(ui()->rot_mode()) == m_fill_editing_panel_mode &&
             ui()->rot_val() == m_fill_editing_panel_value)
@@ -6972,6 +7003,7 @@ void editor_mode::choose_edit_mode(nodebank_panel::edit_mode const Mode)
 	m_models_open = false;
 	m_roadtool.window = false;
 	m_power_open = false;
+	m_geotools_open = false;
 	power_leave();
 	terrain_workspace(false);
 	if (Mode != nodebank_panel::MODIFY)
@@ -7262,6 +7294,8 @@ editor_mode::work_area editor_mode::current_work_area() const
 		return work_area::terrain;
 	if (m_power_open)
 		return work_area::power;
+	if (m_geotools_open)
+		return work_area::geotools;
 	if (m_track_window_open)
 		return m_track_tab == track_tab::catenary ? work_area::catenary : work_area::tracks;
 	if (m_roadtool.window)
@@ -7287,6 +7321,8 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 		return ui_style::violet.On(Dark);
 	case power:
 		return ui_style::gold.On(Dark);
+	case geotools:
+		return ui_style::sky.On(Dark);
 	case models:
 		return ui_style::pink.On(Dark);
 	default:
@@ -7303,6 +7339,7 @@ void editor_mode::choose_work_area(work_area const Area)
 		m_power_open = false;
 		power_leave();
 	}
+	m_geotools_open = false;
 	switch (Area)
 	{
 	case work_area::surroundings:
@@ -7340,6 +7377,13 @@ void editor_mode::choose_work_area(work_area const Area)
 		terrain_workspace(false);
 		m_power_open = true;
 		break;
+	case work_area::geotools:
+		m_track_window_open = false;
+		m_roadtool.window = false;
+		m_models_open = false;
+		terrain_workspace(false);
+		m_geotools_open = true;
+		break;
 	}
 }
 
@@ -7362,6 +7406,7 @@ void editor_mode::render_workspaces()
 	    area{STR_C("Catenary"), work_area::catenary, editor_icons::icon::work_catenary, STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains"), editor_commands::command::area_catenary},
 	    area{STR_C("Models"), work_area::models, editor_icons::icon::work_models, STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"), editor_commands::command::area_models},
 	    area{STR_C("Power lines"), work_area::power, editor_icons::icon::work_power, STR_C("The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors"), editor_commands::command::area_power},
+	    area{STR_C("GeoTools"), work_area::geotools, editor_icons::icon::work_geotools, STR_C("The maps and what is made from them: the layers of the map services, the roads, the forests and the tracks laid from the map, the photos taken in the field"), editor_commands::command::area_geotools},
 	};
 	auto const current{current_work_area()};
 	auto const &style{ImGui::GetStyle()};
@@ -9743,6 +9788,14 @@ bool editor_mode::workspace_takes_left(int const Action, int const Mods)
 {
     if (ui()->mode() == nodebank_panel::TRACK)
         return false;
+
+    // the maps: a road of the map is picked, or the area to lay is drawn
+    if (m_geotools_open)
+    {
+        if (glm::dvec3 world; m_geotools_page == geotools_page::insert && cursor_on_ground(world))
+            m_mapimport.Click({world.x, world.z}, is_press(Action));
+        return true;
+    }
 
     // with the power lines the field of work the left button works their tools
     if (m_power_open)
