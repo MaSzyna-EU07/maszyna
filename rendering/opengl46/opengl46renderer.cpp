@@ -784,8 +784,7 @@ std::unique_ptr<gl::program> opengl46_renderer::make_shader(std::string const &v
 {
 	gl::shader vert(v);
 	gl::shader frag(f);
-	auto *prog = new gl::program({vert, frag});
-	return std::unique_ptr<gl::program>(prog);
+	return std::make_unique<gl::program>(std::vector<std::reference_wrapper<gl::shader const>>{vert, frag});
 }
 
 bool opengl46_renderer::Render()
