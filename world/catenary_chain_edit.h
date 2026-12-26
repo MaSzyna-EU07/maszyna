@@ -122,8 +122,8 @@ inline void reverse_chain(chain &Chain, std::span<double const> const Lengths)
 	std::swap(Chain.isolated_hidden[0], Chain.isolated_hidden[1]);
 }
 
-// Second put on at the end of Chain, with what stands in its spans; the wires of its first section are supplied as those they are
-// joined to
+// Second put on at the end of Chain, with what stands in its spans; its wires are supplied from the source of Chain, but for the
+// sections which its insulators give another source than its own
 inline void append_chain(chain &Chain, chain Second)
 {
 	auto const append = [](auto &To, auto const &From) { To.insert(To.end(), From.begin(), From.end()); };
@@ -132,10 +132,11 @@ inline void append_chain(chain &Chain, chain Second)
 	// the spans to the anchors of the joined ends are gone
 	std::erase_if(Chain.shared, [&Chain](auto const &Shared) { return false == Chain.suspensions.empty() && Shared.first == Chain.suspensions.back(); });
 	std::erase_if(Second.shared, [](auto const &Shared) { return Shared.first == "start"; });
-	// past an insulator which gives no supply there was the one of the second chain
+	// its own source goes with it, also from the insulators written with it: left there, it would go on past them with the chain
+	// showing another one
 	for (auto &insulator : Second.insulators)
-		if (insulator.power.empty() && Second.power != Chain.power)
-			insulator.power = Second.power;
+		if (insulator.power == Second.power)
+			insulator.power.clear();
 	// two parts of one chain need no connection
 	std::erase_if(Chain.connections, [&Second](auto const &Connection) { return false == connects_feeder(Connection) && Connection.other == Second.name; });
 	std::erase_if(Second.connections, [&Chain](auto const &Connection) { return false == connects_feeder(Connection) && Connection.other == Chain.name; });

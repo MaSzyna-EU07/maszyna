@@ -81,8 +81,10 @@ TEST_CASE("catenary chain: past an insulator which gives no supply there is the 
 	first.suspensions = {"q0", "q1"};
 	catenary::append_chain(first, whole);
 	REQUIRE(first.insulators.size() == 2);
+	// the source of the chain joined goes, no insulator is given one it didn't have
 	CHECK(first.insulators.front().power == "east");
-	CHECK(first.insulators.back().power == "west");
+	CHECK(first.insulators.back().power.empty());
+	CHECK(catenary::chain_power_past(first, first.suspensions.size() - 1) == "south");
 
 	auto const second{catenary::chain_part(whole, 2, 4, false)};
 	CHECK(second.power == "east");
@@ -122,6 +124,7 @@ TEST_CASE("catenary chain: joined with another one, it takes over what stands in
 	second.anchor_end = "k2";
 	second.middle = "q1";
 	second.insulators.push_back({.after = "q0", .power = "north", .at = 3.0});
+	second.insulators.push_back({.after = "q1", .power = "south", .at = 9.0});
 	second.connections.push_back({.after = "q1", .card = "0642", .other = "a", .at = 5.0});
 	second.connections.push_back({.after = "q1", .card = "0650", .other = "feeder", .at = 7.0});
 	second.shared = {{"start", true}, {"q1", true}};
@@ -130,9 +133,12 @@ TEST_CASE("catenary chain: joined with another one, it takes over what stands in
 	CHECK(joined.suspensions == std::vector<std::string>{"p0", "p1", "p2", "p3", "q0", "q1", "q2"});
 	CHECK(joined.anchor_end == "k2");
 	CHECK(joined.middle == "q1");
-	REQUIRE(joined.insulators.size() == 2);
-	CHECK(joined.insulators.back().after == "q0");
-	CHECK(joined.insulators.back().power == "north");
+	REQUIRE(joined.insulators.size() == 3);
+	CHECK(joined.insulators[1].after == "q0");
+	CHECK(joined.insulators[1].power == "north");
+	// written with the source of its own chain, it takes that of the chain it's in now
+	CHECK(joined.insulators.back().after == "q1");
+	CHECK(joined.insulators.back().power.empty());
 	// the connection of the two parts is gone, the one to the feeder stays
 	REQUIRE(joined.connections.size() == 2);
 	CHECK(joined.connections.back().other == "feeder");
