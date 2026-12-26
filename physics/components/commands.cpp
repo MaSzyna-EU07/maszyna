@@ -747,8 +747,9 @@ void physics::Vehicle::HoldLoadExchange()
 	if (Vel >= 0.1)
 	{
 		// left before the end: the exchange under way stops. a standing vehicle may be exchanging passengers
-		// (TDynamicObject::update_exchange()) with the command still waiting
-		loadStatus = 0;
+		// (TDynamicObject::update_exchange()) with the command still waiting. one which has just ended (4) stays until
+		// TDynamicObject::LoadUpdate() takes it up with the model of the load
+		loadStatus &= 4;
 	}
 }
 
