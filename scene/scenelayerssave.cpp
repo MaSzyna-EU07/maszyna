@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorFormat.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <format>
 #include <iterator>
@@ -2033,8 +2034,9 @@ class node_layers::save_state::Bookkeeping
 			layers.m_sources.erase(node);
 		}
 	}
-	// binary terrain file still holds geometry of the dropped layer, have it rebuilt on the next load
-	void removeTerrain() const
+	// the binary terrain files of the scenery: the one of the unbounded world the game reads by default (world.binary), and the one
+	// of the classic square, which stands in for it where it's missing
+	std::array<std::string, 2> terrainFiles() const
 	{
 		auto terrainfile{layers.layer(rootLayer).name};
 		while (terrainfile.starts_with('$'))
@@ -2042,7 +2044,19 @@ class node_layers::save_state::Bookkeeping
 			terrainfile.erase(0, 1);
 		}
 		erase_extension(terrainfile);
-		if (std::error_code failure; std::filesystem::remove(FileOnDisk(Global.asCurrentSceneryPath + terrainfile + ".sbt"), failure))
+		terrainfile = Global.asCurrentSceneryPath + terrainfile;
+		return {FileOnDisk(terrainfile + ".unbounded.sbt"), FileOnDisk(terrainfile + ".sbt")};
+	}
+	// they still hold geometry of the dropped layer, have them rebuilt on the next load
+	void removeTerrain() const
+	{
+		auto removed{false};
+		for (auto const &file : terrainFiles())
+		{
+			std::error_code failure;
+			removed |= std::filesystem::remove(file, failure);
+		}
+		if (removed)
 		{
 			WriteLog("Scenery save: binary terrain file removed, it'll be generated again on the next load");
 		}

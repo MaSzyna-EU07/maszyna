@@ -1822,6 +1822,23 @@ TEST_CASE("scenery layers save: a file which loses its ground is kept beside the
 	compareWithKept(record);
 }
 
+TEST_CASE("scenery layers save: the binary terrain goes with a layer which had a part in it, the unbounded one too")
+{
+	Record record{"terrain_files", {}}; // compared with nothing kept, the files are looked at here
+	auto const shape{std::string{"node -1 0 none triangles 7 0 0 0 endtri\n"}};
+	FileTexts const files{{"root.scn", modelText("m1") + "\ninclude ground.scm end\ninclude plain.scm end\n"}, {"ground.scm", shape}, {"plain.scm", modelText("b1") + "\n"}, {"root.sbt", "the terrain"}, {"root.unbounded.sbt", "the terrain"}, {"other.unbounded.sbt", "of another scenery"}};
+	Scenery scenery{record, "terrain", files};
+	REQUIRE(Layers.remove(layerNamed("plain.scm")));
+	scenery.save("a file with no ground");
+	CHECK(fs::exists(scenery.path("root.sbt")));
+	CHECK(fs::exists(scenery.path("root.unbounded.sbt")));
+	REQUIRE(Layers.remove(layerNamed("ground.scm")));
+	scenery.save("a file with the ground");
+	CHECK_FALSE(fs::exists(scenery.path("root.sbt")));
+	CHECK_FALSE(fs::exists(scenery.path("root.unbounded.sbt")));
+	CHECK(fs::exists(scenery.path("other.unbounded.sbt")));
+}
+
 // the files written -----------------------------------------------------------------------------------------------------------
 
 TEST_CASE("scenery layers save: the files held by packages, and the faults of writing")
