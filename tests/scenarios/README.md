@@ -879,6 +879,10 @@ the car: it has to keep its speed.
 road is 40 m long, on a way of about 23 m, and has to stop at the signal at stop past them. The AI used to measure the crossroads
 by the way the last vehicle over them took, so the car stopped 11 m past the signal.
 
+`golf_td_junction_way` and `golf_td_junction_way_planet` (fragment `td_road_junction_way.scn`): a Golf runs straight on over a
+junction of roads made of lanes (`node ... road`, `node ... junction`), on the plane and with `world.planet yes`. On the planet the
+ways through the junction were once laid far from the roads.
+
 `eu07_td_hauls_dead_vectron` is the timetable run with a dead locomotive in the train: behind the EU07 a
 Vectron with nobody in it, coupled with the hook and the brake hose alone (the EU07's coupling `3`) and
 prepared for hauling, the parameter `H` after its own coupling (`0.H`: the pullee mode of
@@ -1215,6 +1219,9 @@ the row instead, logged by builds from this branch on.
   cut out stops slower.
 - `moves` `vehicle`, `min_speed`, optional `direction` (`front`, or `rear`): the black box has the
   vehicle reach `min_speed` with that end leading (the physicslog speed has no direction).
+- `no_jumps` `vehicle`, optional `max_jump` (5 m): from each state of the vehicle in the black box to the next it goes no
+  farther than its speed takes it, give or take `max_jump`. `on_track` can't tell a track which lies in a wrong place: the
+  vehicle is on it all the same.
 - `traction` `from_distance`, `to_distance`, and one or more of `reaches`, `at_most`, `at_least`: the
   traction force in kN (the physicslog has it in N, whatever its header says) while the vehicle runs between
   the two distances (metres travelled, as in `distance`): its highest there reaches `reaches`, e.g. the power
