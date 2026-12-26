@@ -46,6 +46,12 @@ TTrain::state_t &test::trainState()
 	return state;
 }
 
+std::uint16_t &test::trainId()
+{
+	static std::uint16_t id{0};
+	return id;
+}
+
 std::string &test::controlUnderCursor()
 {
 	static std::string label;
@@ -98,6 +104,7 @@ std::string control_mapper::find(TSubModel const *) const { return test::control
 // no universal control and no wiper of the cab here is dragged with the mouse
 universal_drag::direction TTrain::universal_drag_direction(int const) const { return universal_drag::direction::none; }
 float TTrain::universal_position(int const) const { return 0.f; }
+uint16_t TTrain::id() { return test::trainId(); }
 universal_drag::direction TTrain::WiperHandleDragDirection(int const) const { return universal_drag::direction::none; }
 float TTrain::WiperHandlePosition(int const) const { return 0.f; }
 universal_drag::direction TTrain::WiperReducerDragDirection(int const) const { return universal_drag::direction::none; }

@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 // the settings only eu07.ini sets. a scenery's config block is read by the parser of eu07.ini
 // (state_serializer::deserialize_config, global_settings::ConfigParse), and with these keys it would run a program
 // (execonexit, extcam.cmd, extcam.rec), write the screenshots or the snapshots elsewhere (screenshotsdir, snapshotsdir), open connections and ports
-// (network.server, network.client, zmq.address, motiontelemetry, uart, feedbackmode, feedbackport, remotetimetable.port), switch back on a
+// (network.server, network.client, zmq.address, motiontelemetry, uart, uart2, feedbackmode, feedbackport, remotetimetable.port), switch back on a
 // script runtime the player switched off (python.enabled, luascreens.enabled, wasm.enabled), take its own scripts
 // out of the sandbox (lua.fulllibraries), drop the odometer states the player keeps (odometer.expiry), change
 // what a test run loads while it loads (test.noassets, test.roadtraffic), read the list of the radio stations from
@@ -51,6 +51,9 @@ class ini_only_settings
 	motiontelemetry::conf_t m_motiontelemetry;
 #ifdef WITH_UART
 	uart_config m_uart;
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	hardware::config m_hardware;
 #endif
 	int m_feedback_mode;
 	int m_feedback_port;

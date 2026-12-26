@@ -7,11 +7,13 @@
 #ifdef WITH_UART
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <format>
 #include <memory>
 #include <span>
 #include <string_view>
+#include <thread>
 
 struct sp_port
 {
@@ -56,6 +58,12 @@ test::Serial &test::serial()
 	return serial;
 }
 
+test::SlowOpening &test::slowOpening()
+{
+	static SlowOpening opening;
+	return opening;
+}
+
 sp_return sp_list_ports(sp_port ***list_ptr)
 {
 	auto &made{listed()};
@@ -88,6 +96,16 @@ void sp_free_port(sp_port *port) { std::unique_ptr<sp_port>{port}.reset(); }
 
 sp_return sp_open(sp_port *port, sp_mode)
 {
+	if (auto &opening{test::slowOpening()}; opening.wanted)
+	{
+		++opening.underWay;
+		while (opening.wanted)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds{1});
+		}
+		--opening.underWay;
+		return SP_ERR_FAIL;
+	}
 	test::note(std::format("port {} opened", port->name));
 	return outcome("open");
 }
@@ -113,6 +131,8 @@ sp_return sp_set_config_flowcontrol(sp_port_config *, sp_flowcontrol) { return S
 sp_return sp_set_config_bits(sp_port_config *, int) { return SP_OK; }
 sp_return sp_set_config_stopbits(sp_port_config *, int) { return SP_OK; }
 sp_return sp_set_config_parity(sp_port_config *, sp_parity) { return SP_OK; }
+sp_return sp_set_config_rts(sp_port_config *, sp_rts) { return SP_OK; }
+sp_return sp_set_config_dtr(sp_port_config *, sp_dtr) { return SP_OK; }
 sp_return sp_set_config(sp_port *port, sp_port_config const *config)
 {
 	test::note(std::format("port {} at {}", port->name, config->baud));
@@ -120,6 +140,8 @@ sp_return sp_set_config(sp_port *port, sp_port_config const *config)
 }
 sp_return sp_flush(sp_port *, sp_buffer) { return outcome("flush"); }
 sp_return sp_drain(sp_port *) { return SP_OK; }
+char *sp_last_error_message() { return nullptr; }
+void sp_free_error_message(char *) { /* none is ever given */ }
 
 sp_return sp_input_waiting(sp_port *)
 {

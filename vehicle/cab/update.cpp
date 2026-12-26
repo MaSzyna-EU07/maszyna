@@ -105,32 +105,6 @@ void tripConverterOverload(physics::Vehicle *controlled)
 		controlled->MainSwitch(false, range_t::local);
 }
 
-// the voltage across the motors shown by its gauge
-void updateEngineVoltage(TGauge &gauge, physics::Vehicle const *controlled)
-{
-	if (controlled->brakes.electrodynamic.on)
-	{
-		gauge.UpdateValue(static_cast<float>(std::abs(controlled->Im * 5)));
-	}
-	else
-	{
-		int x;
-		if (controlled->TrainType() == train_type::et42 && controlled->Imax == controlled->ImaxHi())
-			x = 1;
-		else
-			x = 2;
-		if (controlled->RList[controlled->MainCtrlActualPos].Mn > 0 && std::abs(controlled->Im) > 0)
-		{
-			gauge.UpdateValue(static_cast<float>(x * (std::abs(controlled->EngineVoltage) - controlled->RList[controlled->MainCtrlActualPos].R * std::abs(controlled->Im)) /
-			                            controlled->RList[controlled->MainCtrlActualPos].Mn));
-		}
-		else
-		{
-			gauge.UpdateValue(0);
-		}
-	}
-}
-
 // the gauge of the gear of a diesel engine
 void updateMainGearStatus(TGauge &gauge, physics::Vehicle const *controlled)
 {
@@ -997,7 +971,7 @@ void TTrain::updateEngineGauges()
 	// youBy - napiecie na silnikach
 	if (ggEngineVoltage.SubModel)
 	{
-		updateEngineVoltage(ggEngineVoltage, controlled);
+		ggEngineVoltage.UpdateValue(static_cast<float>(EngineVoltage()));
 		ggEngineVoltage.Update();
 	}
 

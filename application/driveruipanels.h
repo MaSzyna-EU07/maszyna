@@ -129,6 +129,13 @@ private:
 #ifdef WITH_UART
     void update_section_uart( std::vector<text_line> &Output ) const;
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    void update_section_hardware( std::vector<text_line> &Output );
+    // interactive part of the hardware section: connect, disconnect, diagnostics
+    void render_section_hardware();
+    // message box a controller asked the simulator to show; rendered as its own window
+    void render_hardware_prompt();
+#endif
     // section update helpers
     std::string update_vehicle_coupler( VehicleEnd const Side );
     std::string update_vehicle_brake() const;
@@ -165,6 +172,15 @@ private:
     };
     coupler_pick m_coupler;
     bool m_couplerbothends { true }; // changes to the parameters apply to the end of the other vehicle of the pair too
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+    std::vector<text_line> m_hardwarelines;
+    // debug panel state for the hardware protocol section
+    std::vector<int> m_hardwarefunction; // selected diagnostic function, per link
+    std::vector<char const *> m_hardwareports; // port names for the combo, valid for one frame
+    std::vector<std::string> m_hardwareportnames;
+    int m_hardwareport { -1 };
+    int m_hardwarebaud { 4 }; // 115200
+#endif
 
 	double last_time = std::numeric_limits<double>::quiet_NaN();
 
