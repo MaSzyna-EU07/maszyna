@@ -1839,6 +1839,38 @@ TEST_CASE("scenery layers save: the binary terrain goes with a layer which had a
 	CHECK(fs::exists(scenery.path("other.unbounded.sbt")));
 }
 
+TEST_CASE("scenery layers save: the binary terrain goes with a change of an include whose template has shapes")
+{
+	Record record{"terrain_templates", {}}; // compared with nothing kept, the files are looked at here
+	FileTexts const files{{"root.scn", "include hill.inc 1 0 0 end\ninclude lamp.inc 2 0 0 end\n"}, {"lamp.inc", modelText("lamp") + "\n"}, {"hill.inc", "include slope.inc end\n"}, {"slope.inc", "node -1 0 none triangles 7 0 0 0 endtri\n"}};
+	Scenery scenery{record, "templates", files};
+	auto const putTerrain = [&scenery]() { writeFile(scenery.path("root.unbounded.sbt"), "the terrain"); };
+	auto const terrainLeft = [&scenery]() { return fs::exists(scenery.path("root.unbounded.sbt")); };
+
+	putTerrain();
+	CHECK(Layers.place(1, "lamp.inc", "include lamp.inc 3 0 0 end") != 0);
+	scenery.save("a lamp placed");
+	CHECK(terrainLeft());
+
+	auto const hill{Layers.place(1, "hill.inc", "include hill.inc 4 0 0 end")};
+	REQUIRE(hill != 0);
+	scenery.save("a hill placed");
+	CHECK_FALSE(terrainLeft());
+
+	putTerrain();
+	scenery.save("nothing more");
+	CHECK(terrainLeft());
+
+	REQUIRE(Layers.modify(hill, "include hill.inc 5 0 0 end", {}));
+	scenery.save("the hill moved");
+	CHECK_FALSE(terrainLeft());
+
+	putTerrain();
+	Layers.removed(hill, true);
+	scenery.save("the hill removed");
+	CHECK_FALSE(terrainLeft());
+}
+
 // the files written -----------------------------------------------------------------------------------------------------------
 
 TEST_CASE("scenery layers save: the files held by packages, and the faults of writing")

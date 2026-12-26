@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Event.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
@@ -1895,6 +1896,26 @@ class node_layers::save_state::FileWriter
 	std::vector<std::pair<std::string, std::string>> storebefore;
 };
 
+namespace
+{
+
+// tells whether a template, or one it includes, defines shapes or lines, which the game keeps in the binary terrain of the scenery
+bool definesTerrain(std::string const &File)
+{
+	std::set<std::string, std::less<>> const terrain{"triangles", "triangle_strip", "triangle_fan", "lines", "line_strip", "line_loop"};
+	cParser parser{File, cParser::buffer_FILE, Global.asCurrentSceneryPath, false};
+	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>())
+	{
+		if (terrain.contains(token))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+} // namespace
+
 // the last stage: the scenery files now match the scene, the bookkeeping is updated to reflect it
 class node_layers::save_state::Bookkeeping
 {
@@ -1918,9 +1939,10 @@ class node_layers::save_state::Bookkeeping
 			// from the text written, not read back from the disk
 			layers.scan(output, state.texts[output].text);
 		}
+		collectRemovedTemplates();
 		forgetChanges();
 		layers.m_shapeserased = false;
-		if (removedterrain)
+		if (removedterrain || templatesChangeTerrain())
 		{
 			removeTerrain();
 		}
@@ -1956,6 +1978,11 @@ class node_layers::save_state::Bookkeeping
 			auto &included{layers.m_instances[place.instance - 1]};
 			included.layer = Output;
 			included.span = place.span;
+			if (false == included.directive.empty() && included.file != nullptr)
+			{
+				// placed or changed in the editor
+				templates.insert(*included.file);
+			}
 			included.directive.clear();
 		}
 		for (auto const &place : Text.sites)
@@ -2008,6 +2035,26 @@ class node_layers::save_state::Bookkeeping
 			layer.anchor = null_handle;
 		}
 		return removedterrain;
+	}
+	void collectRemovedTemplates()
+	{
+		for (auto const &included : layers.m_instances)
+		{
+			if (included.removed && false == included.dead && included.file != nullptr)
+			{
+				templates.insert(*included.file);
+			}
+		}
+	}
+	// the binary terrain doesn't know of the shapes of the templates placed, and holds the ones of those moved or removed where they were
+	bool templatesChangeTerrain() const
+	{
+		auto const files{terrainFiles()};
+		auto const present{std::ranges::any_of(files, [](std::string const &File) {
+			std::error_code failure;
+			return std::filesystem::exists(File, failure);
+		})};
+		return present && std::ranges::any_of(templates, definesTerrain);
 	}
 	// the changes are in the files, nothing awaits the save
 	void forgetChanges()
@@ -2064,6 +2111,7 @@ class node_layers::save_state::Bookkeeping
 
 	save_state &state;
 	node_layers &layers;
+	std::set<std::string, std::less<>> templates; // of the includes placed, changed or removed since the last save
 };
 
 bool node_layers::save_state::prepare(Statements const &Lines, node_blocks const *Blocks)
