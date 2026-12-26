@@ -226,10 +226,8 @@ TTrack &test::Railway::straight(std::string const &Name, glm::dvec3 const &From,
 TTrack &test::Railway::curve(std::string const &Name, std::array<glm::dvec3, 4> const &Points)
 {
 	auto &track{add(Name)};
-	auto from{Points.front()};
-	auto to{Points.back()};
 	track.Segment = std::make_shared<TSegment>(&track);
-	track.Segment->Init(from, Points[1], Points[2], to, 5.0);
+	track.Segment->Init(Points.front(), Points[1], Points[2], Points.back(), 5.0);
 	return track;
 }
 
@@ -237,11 +235,9 @@ TTrack &test::Railway::turnout(std::string const &Name, glm::dvec3 const &Points
 {
 	auto &track{add(Name, tt_Switch)};
 	track.SwitchExtension = std::make_shared<TSwitchExtension>(&track, 2);
-	auto from{Points};
-	auto to{Diverging};
 	auto const way{(Straight - Points) / 3.0};
 	track.SwitchExtension->Segments[0]->Init(Points, Straight, 5.0);
-	track.SwitchExtension->Segments[1]->Init(from, Points + way, Diverging - way, to, 5.0);
+	track.SwitchExtension->Segments[1]->Init(Points, Points + way, Diverging - way, Diverging, 5.0);
 	set_switch(track, 0);
 	return track;
 }

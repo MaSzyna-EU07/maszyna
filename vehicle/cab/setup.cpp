@@ -1219,8 +1219,9 @@ void TTrain::setLightControls(int const Cab)
 void TTrain::setDoorControls()
 {
 	// doors permits
-	auto const &leftdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]};
-	auto const &rightdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]};
+	using enum VehicleSide;
+	auto const &leftdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? left : right]};
+	auto const &rightdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? right : left]};
 	if (false == ggDoorLeftPermitButton.is_push())
 	{
 		ggDoorLeftPermitButton.PutValue(onOffPosition(leftdoor.open_permit));
@@ -1319,18 +1320,20 @@ void TTrain::setPumpControls()
 
 void TTrain::setMotorFanControls()
 {
+	using enum TGaugeType;
+	using enum VehicleEnd;
 	// traction motor fans
-	if (ggMotorBlowersFrontButton.type() != TGaugeType::push)
+	if (ggMotorBlowersFrontButton.type() != push)
 	{
-		ggMotorBlowersFrontButton.PutValue(onOffPosition(controlled->MotorBlowers[VehicleEnd::front].is_enabled));
+		ggMotorBlowersFrontButton.PutValue(onOffPosition(controlled->MotorBlowers[front].is_enabled));
 	}
-	if (ggMotorBlowersRearButton.type() != TGaugeType::push)
+	if (ggMotorBlowersRearButton.type() != push)
 	{
-		ggMotorBlowersRearButton.PutValue(onOffPosition(controlled->MotorBlowers[VehicleEnd::rear].is_enabled));
+		ggMotorBlowersRearButton.PutValue(onOffPosition(controlled->MotorBlowers[rear].is_enabled));
 	}
-	if (ggMotorBlowersAllOffButton.type() != TGaugeType::push)
+	if (ggMotorBlowersAllOffButton.type() != push)
 	{
-		ggMotorBlowersAllOffButton.PutValue(onOffPosition(controlled->MotorBlowers[VehicleEnd::front].is_disabled || controlled->MotorBlowers[VehicleEnd::rear].is_disabled));
+		ggMotorBlowersAllOffButton.PutValue(onOffPosition(controlled->MotorBlowers[front].is_disabled || controlled->MotorBlowers[rear].is_disabled));
 	}
 }
 

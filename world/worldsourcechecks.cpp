@@ -102,9 +102,11 @@ bool atEnd(cParser &parser) {
 
 // the parser past the end word, token by token as skip_until() reads them; false where it isn't there
 bool skipPast(cParser &parser, std::string_view const end) {
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == end)
 			return true;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -225,9 +227,11 @@ bool readVehicleWords(cParser &parser, bool const inTrainset) {
 	if (parser.getToken<std::string>() == "enddynamic")
 		return true;
 	static_cast<void>(parser.getToken<std::string>());
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "enddynamic")
 			return true;
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }
@@ -576,9 +580,11 @@ bool readCatenaryFile(cParser &parser) {
 	readKeyword(parser);
 	if (auto const file{parser.getToken<std::string>(false)}; file.empty() || file == "endcatenary")
 		return false;
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "endcatenary")
 			return parser.getToken<std::string>().empty();
+		token = parser.getToken<std::string>();
 	}
 	return false;
 }

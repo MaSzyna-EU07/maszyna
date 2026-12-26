@@ -689,8 +689,8 @@ TEST_CASE("the fields of every type came in with a layout no later than its own,
 }
 
 TEST_CASE("every kind of a node the loader reads has its end word known to the scan, and a type of records") {
-	// the kinds state_serializer::deserialize_node() reads, from its source, and the kinds of the points of the roads
-	// (roadpoint_node::is_keyword())
+	// the kinds state_serializer::deserialize_node() reads, from the table of its readers in the source, and the kinds
+	// of the points of the roads (roadpoint_node::is_keyword())
 	auto const root{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".."};
 	auto const read{[](std::filesystem::path const &file) {
 		std::ifstream stream{file, std::ios::binary};
@@ -702,7 +702,7 @@ TEST_CASE("every kind of a node the loader reads has its end word known to the s
 	REQUIRE(begin != std::string::npos);
 	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
 	std::set<std::string, std::less<>> kinds;
-	std::regex const kind{R"re(nodedata\.type == "([a-z_]+)")re"};
+	std::regex const kind{R"re(\{ "([a-z_]+)", &state_serializer::read_)re"};
 	for (std::sregex_iterator found{body.begin(), body.end(), kind}, end; found != end; ++found)
 		kinds.insert((*found)[1].str());
 	auto const points{read(root / "world" / "RoadPoint.cpp")};

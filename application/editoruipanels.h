@@ -66,6 +66,11 @@ class itemproperties_panel : public ui_panel
   private:
 	// methods
 	void update_group();
+	// adds the lines about the node which are special to a model and to a track
+	void describeModel(TAnimModel const &Model);
+	void describeTrack(TTrack const &Track);
+	// gives the model the name typed in, or says why it can't have it
+	void rename(TAnimModel &Picked);
 	// called after each field of the transform; Changed: the field has a new value, about to be given to the model. tells of it,
 	// once for the drag or the typing it's a part of, and returns Changed
 	bool edited(TAnimModel &Model, bool const Changed);
@@ -197,7 +202,30 @@ class nodebank_panel : public ui_panel
 
 
   private:
+	// a group of the node bank: its name, its templates and how many of them match the search
+	struct bank_group
+	{
+		std::string const *name;
+		std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> entries;
+		int matches{0};
+	};
 	// methods:
+	// gives the window its place and size, returns its flags; Island: drawn as an island of the editor
+	int place_window(bool const Island) const;
+	// the content of the window: the bank with its settings and the search, or what stands in for it
+	void render_bank();
+	void render_stand_in(int const Flags, bool const Island) const;
+	// what's under More settings: reloading and the size of the cards
+	void render_settings(bool const Previews);
+	void update_previews();
+	// the groups in the order of the file; Ungrouped: the name of the one without a header, which has to outlive them
+	std::vector<bank_group> listed_groups(std::string const &Ungrouped, std::string const &Filter) const;
+	// the two panes: the groups, and the templates of the chosen one or those found, under the names of their groups
+	void render_panes(bool const Previews);
+	void render_groups(std::vector<bank_group> const &Groups, std::string_view const Filter);
+	void render_entries(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews);
+	void render_found(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews);
+	void render_group_entries(std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> const &Entries, bool const Previews);
 	std::string generate_node_label(std::string const &Input) const;
 	void render_sets_window();
 	// the parts of that window: the sets at the left with the button making a new one, the buttons of the set chosen (they return
@@ -211,6 +239,7 @@ class nodebank_panel : public ui_panel
 	// finds the preview images of the entries, in the order of the file, as the generator names them
 	void index_previews();
 	// entries of a group as cards with their previews, in rows as many as fit the width
+	void render_card(std::pair<std::string, std::shared_ptr<std::string>> const &Entry, ImVec2 const &Cell, float const Side);
 	void render_cards(std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> const &Entries);
 	// the same entries as a list, for when the previews are off
 	void render_list(std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> const &Entries);
@@ -280,7 +309,16 @@ class layers_panel : public ui_panel
 	void render_merge_button(bool const Selected, bool const Removed);
 	void render_status() const;
 	void render_list();
+	// the boxes before the name of the layer: visible, locked, active
+	void render_layer_flags(scene::layer_handle const Handle, bool const Active, bool const Removed);
+	void render_catenary_files(scene::layer_handle const Handle);
 	void render_popups();
+	void renderNewLayer();
+	void renderParentChoice();
+	void renderRemoval();
+	void renderMerge();
+	// Reason: why the last layer asked about can't take the content
+	void renderTargetChoice(std::string &Reason);
 	void report(std::string_view const Status, bool const Error = false);
 	// members
 	scene::layer_handle m_selected{null_handle}; // layer the buttons act on

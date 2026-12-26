@@ -2146,6 +2146,130 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
     return false;
 }
 
+namespace
+{
+
+// the value of "debuglog"
+int writeLogLevel(std::string const &value)
+{
+    if (value == "yes")
+        return 3;
+    if (value == "no")
+        return 0;
+    return stol_def(value, 3);
+}
+
+// the number of a row of the calibration, a wrong one is the last one
+int calibrationRow(cParser& parser, int const last)
+{
+    parser.getTokens(1, false);
+
+    int row = 0;
+    parser >> row;
+
+    if (row < 0 || row > last)
+        row = last;
+
+    return row;
+}
+
+// the keys of the console connected to the computer: the calibration of its inputs and outputs, and its PWM outputs
+bool parseConsoleHardware(global_settings& settings, cParser& parser, std::string_view const token)
+{
+    if (token == "calibratein")
+    {
+        int const in = calibrationRow(parser, 5);
+
+        parser.getTokens(4, false);
+        parser >> settings.fCalibrateIn[in][0]
+               >> settings.fCalibrateIn[in][1]
+               >> settings.fCalibrateIn[in][2]
+               >> settings.fCalibrateIn[in][3];
+
+        settings.fCalibrateIn[in][4] = 0.0;
+        settings.fCalibrateIn[in][5] = 0.0;
+        return true;
+    }
+
+    if (token == "calibrate5din")
+    {
+        int const in = calibrationRow(parser, 5);
+
+        parser.getTokens(6, false);
+        parser >> settings.fCalibrateIn[in][0]
+               >> settings.fCalibrateIn[in][1]
+               >> settings.fCalibrateIn[in][2]
+               >> settings.fCalibrateIn[in][3]
+               >> settings.fCalibrateIn[in][4]
+               >> settings.fCalibrateIn[in][5];
+        return true;
+    }
+
+    if (token == "calibrateout")
+    {
+        int const out = calibrationRow(parser, 6);
+
+        parser.getTokens(4, false);
+        parser >> settings.fCalibrateOut[out][0]
+               >> settings.fCalibrateOut[out][1]
+               >> settings.fCalibrateOut[out][2]
+               >> settings.fCalibrateOut[out][3];
+
+        settings.fCalibrateOut[out][4] = 0.0;
+        settings.fCalibrateOut[out][5] = 0.0;
+        return true;
+    }
+
+    if (token == "calibrate5dout")
+    {
+        int const out = calibrationRow(parser, 6);
+
+        parser.getTokens(6, false);
+        parser >> settings.fCalibrateOut[out][0]
+               >> settings.fCalibrateOut[out][1]
+               >> settings.fCalibrateOut[out][2]
+               >> settings.fCalibrateOut[out][3]
+               >> settings.fCalibrateOut[out][4]
+               >> settings.fCalibrateOut[out][5];
+        return true;
+    }
+
+    if (token == "calibrateoutmaxvalues")
+    {
+        parser.getTokens(7, false);
+        parser >> settings.fCalibrateOutMax[0]
+               >> settings.fCalibrateOutMax[1]
+               >> settings.fCalibrateOutMax[2]
+               >> settings.fCalibrateOutMax[3]
+               >> settings.fCalibrateOutMax[4]
+               >> settings.fCalibrateOutMax[5]
+               >> settings.fCalibrateOutMax[6];
+        return true;
+    }
+
+    if (token == "calibrateoutdebuginfo")
+    {
+        ParseOne(parser, settings.iCalibrateOutDebugInfo, 1, false);
+        return true;
+    }
+
+    if (token == "pwm")
+    {
+        parser.getTokens(2, false);
+
+        int pwm_out = 0;
+        int pwm_no = 0;
+        parser >> pwm_out >> pwm_no;
+
+        if (false == set_pwm_channel(settings.iPoKeysPWM, pwm_out, pwm_no))
+            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(settings.iPoKeysPWM) - 1));
+        return true;
+    }
+
+    return false;
+}
+} // namespace
+
 bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const token)
 {
     if (token == "debugmode")
@@ -2170,14 +2294,7 @@ bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const t
     {
         std::string value;
         ParseOne(Parser, value);
-
-        if (value == "yes")
-            iWriteLogEnabled = 3;
-        else if (value == "no")
-            iWriteLogEnabled = 0;
-        else
-            iWriteLogEnabled = stol_def(value, 3);
-
+        iWriteLogEnabled = writeLogLevel(value);
         return true;
     }
 
@@ -2255,121 +2372,7 @@ bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const t
         return true;
     }
 
-    if (token == "calibratein")
-    {
-        Parser.getTokens(1, false);
-
-        int in = 0;
-        Parser >> in;
-
-        if (in < 0 || in > 5)
-            in = 5;
-
-        Parser.getTokens(4, false);
-        Parser >> fCalibrateIn[in][0]
-               >> fCalibrateIn[in][1]
-               >> fCalibrateIn[in][2]
-               >> fCalibrateIn[in][3];
-
-        fCalibrateIn[in][4] = 0.0;
-        fCalibrateIn[in][5] = 0.0;
-        return true;
-    }
-
-    if (token == "calibrate5din")
-    {
-        Parser.getTokens(1, false);
-
-        int in = 0;
-        Parser >> in;
-
-        if (in < 0 || in > 5)
-            in = 5;
-
-        Parser.getTokens(6, false);
-        Parser >> fCalibrateIn[in][0]
-               >> fCalibrateIn[in][1]
-               >> fCalibrateIn[in][2]
-               >> fCalibrateIn[in][3]
-               >> fCalibrateIn[in][4]
-               >> fCalibrateIn[in][5];
-        return true;
-    }
-
-    if (token == "calibrateout")
-    {
-        Parser.getTokens(1, false);
-
-        int out = 0;
-        Parser >> out;
-
-        if (out < 0 || out > 6)
-            out = 6;
-
-        Parser.getTokens(4, false);
-        Parser >> fCalibrateOut[out][0]
-               >> fCalibrateOut[out][1]
-               >> fCalibrateOut[out][2]
-               >> fCalibrateOut[out][3];
-
-        fCalibrateOut[out][4] = 0.0;
-        fCalibrateOut[out][5] = 0.0;
-        return true;
-    }
-
-    if (token == "calibrate5dout")
-    {
-        Parser.getTokens(1, false);
-
-        int out = 0;
-        Parser >> out;
-
-        if (out < 0 || out > 6)
-            out = 6;
-
-        Parser.getTokens(6, false);
-        Parser >> fCalibrateOut[out][0]
-               >> fCalibrateOut[out][1]
-               >> fCalibrateOut[out][2]
-               >> fCalibrateOut[out][3]
-               >> fCalibrateOut[out][4]
-               >> fCalibrateOut[out][5];
-        return true;
-    }
-
-    if (token == "calibrateoutmaxvalues")
-    {
-        Parser.getTokens(7, false);
-        Parser >> fCalibrateOutMax[0]
-               >> fCalibrateOutMax[1]
-               >> fCalibrateOutMax[2]
-               >> fCalibrateOutMax[3]
-               >> fCalibrateOutMax[4]
-               >> fCalibrateOutMax[5]
-               >> fCalibrateOutMax[6];
-        return true;
-    }
-
-    if (token == "calibrateoutdebuginfo")
-    {
-        ParseOne(Parser, iCalibrateOutDebugInfo, 1, false);
-        return true;
-    }
-
-    if (token == "pwm")
-    {
-        Parser.getTokens(2, false);
-
-        int pwm_out = 0;
-        int pwm_no = 0;
-        Parser >> pwm_out >> pwm_no;
-
-        if (false == set_pwm_channel(iPoKeysPWM, pwm_out, pwm_no))
-            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(iPoKeysPWM) - 1));
-        return true;
-    }
-
-    return false;
+    return parseConsoleHardware(*this, Parser, token);
 }
 
 void global_settings::ConfigParse(cParser& Parser, config_source const Source)

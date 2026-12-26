@@ -1513,11 +1513,11 @@ std::optional<world_source_record::MemberUse> MemberUse(Field const &group, Grou
 	if ((false == attribute && group.members != tail_members.data()) || member == 0 || values.empty() || values.front().items.empty())
 		return std::nullopt;
 	auto const *const chosen{std::get_if<std::int64_t>(&values.front().items.front())};
-	auto const count{attribute ? attribute_takes.size() : tail_takes.size()};
-	if (chosen == nullptr || *chosen < 0 || static_cast<std::size_t>(*chosen) >= count)
+	if (auto const count{attribute ? attribute_takes.size() : tail_takes.size()};
+	    chosen == nullptr || *chosen < 0 || static_cast<std::size_t>(*chosen) >= count)
 		return std::nullopt;
-	auto const takes{attribute ? attribute_takes[static_cast<std::size_t>(*chosen)] : tail_takes[static_cast<std::size_t>(*chosen)]};
-	if (std::ranges::none_of(takes, [member](char const digit) { return static_cast<std::size_t>(hexDigit(digit)) == member; }))
+	if (auto const takes{attribute ? attribute_takes[static_cast<std::size_t>(*chosen)] : tail_takes[static_cast<std::size_t>(*chosen)]};
+	    std::ranges::none_of(takes, [member](char const digit) { return static_cast<std::size_t>(hexDigit(digit)) == member; }))
 		return unused;
 	// the end of an entry noy may be left out
 	return false == attribute && *chosen == no_y ? optional : needed;

@@ -756,11 +756,26 @@ template <> bool extract_value(bool &Variable, std::string const &Key, std::stri
 
 namespace load_cache {
 namespace {
-std::mutex lock;
-// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
-std::atomic<bool> active{false};
-std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
-std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
+// what the load read and looked for so far
+struct cache
+{
+	std::mutex lock;
+	// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
+	std::atomic<bool> active{false};
+	std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
+	std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
+#ifdef _WIN32
+	// the names in a folder of the assets, in lowercase: one listing of the folder answers whether any of its files exists, where a
+	// look at the disk for each name took ~0.1 ms (the sounds of a vehicle are looked for in five formats, in its folder and the
+	// common one)
+	std::unordered_map<std::string, std::unordered_set<std::string, string_hash, std::equal_to<>>, string_hash, std::equal_to<>> folders;
+#endif
+};
+cache &kept()
+{
+	static cache instance;
+	return instance;
+}
 
 // the name with its ASCII letters in lowercase and / between its folders, as Windows finds it in any case
 std::string asciiLowered(std::string_view const Name)
@@ -786,8 +801,8 @@ constexpr std::array written_kinds{std::string_view{".ng3d"}, std::string_view{"
 // or of a kind they write
 bool written(std::string_view const Name)
 {
-	auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
-	if (std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
+	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
+	    std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
 		return true;
 	// TModel3d::Init() writes the binary copy of a text model where convertmodels has its first bit
 	return (Global.iConvertModels & 1) != 0 && Name.ends_with(".e3d");
@@ -800,10 +815,6 @@ bool answered(std::string_view const Name)
 }
 
 #ifdef _WIN32
-// the names in a folder of the assets, in lowercase: one listing of the folder answers whether any of its files exists, where a look
-// at the disk for each name took ~0.1 ms (the sounds of a vehicle are looked for in five formats, in its folder and the common one)
-std::unordered_map<std::string, std::unordered_set<std::string, string_hash, std::equal_to<>>, string_hash, std::equal_to<>> folders;
-
 // whether a name the cache answers for is one the listing of its folder answers for too: of ASCII only (Windows folds the case of
 // other letters by rules of its own), without a part of a path the listing wouldn't match (.., a drive, a folder at the end)
 bool listable(std::string_view const Name)
@@ -819,7 +830,7 @@ bool listable(std::string_view const Name)
 // nothing listable() lets through can match them
 std::unordered_set<std::string, string_hash, std::equal_to<>> const &listing(std::string const &Folder)
 {
-	auto const [entry, fresh]{folders.try_emplace(Folder)};
+	auto const [entry, fresh]{kept().folders.try_emplace(Folder)};
 	if (false == fresh)
 		return entry->second;
 	std::error_code error;
@@ -853,52 +864,56 @@ bool ForLoad()
 
 void enable(bool const Enable)
 {
-	std::scoped_lock guard{lock};
-	active = Enable;
-	files.clear();
-	existing.clear();
+	auto &cached{kept()};
+	std::scoped_lock guard{cached.lock};
+	cached.active = Enable;
+	cached.files.clear();
+	cached.existing.clear();
 #ifdef _WIN32
-	folders.clear();
+	cached.folders.clear();
 #endif
 }
 
 bool enabled()
 {
-	return active;
+	return kept().active;
 }
 
 std::shared_ptr<std::string const> file(std::string const &Name)
 {
-	if (false == active)
+	auto &cached{kept()};
+	if (false == cached.active)
 		return {};
-	std::scoped_lock guard{lock};
-	if (false == active)
+	std::scoped_lock guard{cached.lock};
+	if (false == cached.active)
 		return {};
-	auto const found{files.find(Name)};
-	return found != files.end() ? found->second : nullptr;
+	auto const found{cached.files.find(Name)};
+	return found != cached.files.end() ? found->second : nullptr;
 }
 
 void keep_file(std::string const &Name, std::string const &Content)
 {
-	if (false == active || Content.size() > kept_file_size || written(asciiLowered(Name)))
+	auto &cached{kept()};
+	if (false == cached.active || Content.size() > kept_file_size || written(asciiLowered(Name)))
 		return;
-	auto kept{std::make_shared<std::string const>(Content)};
-	std::scoped_lock guard{lock};
-	if (active)
-		files.insert_or_assign(Name, std::move(kept));
+	auto content{std::make_shared<std::string const>(Content)};
+	std::scoped_lock guard{cached.lock};
+	if (cached.active)
+		cached.files.insert_or_assign(Name, std::move(content));
 }
 
 std::optional<bool> exists(std::string const &Name)
 {
-	if (false == active)
+	auto &cached{kept()};
+	if (false == cached.active)
 		return std::nullopt;
 	auto const name{asciiLowered(Name)};
 	if (false == answered(name))
 		return std::nullopt;
-	std::scoped_lock guard{lock};
-	if (false == active)
+	std::scoped_lock guard{cached.lock};
+	if (false == cached.active)
 		return std::nullopt;
-	if (auto const found{existing.find(Name)}; found != existing.end())
+	if (auto const found{cached.existing.find(Name)}; found != cached.existing.end())
 		return found->second;
 #ifdef _WIN32
 	return listed(name);
@@ -909,11 +924,12 @@ std::optional<bool> exists(std::string const &Name)
 
 void keep_exists(std::string const &Name, bool const Exists)
 {
-	if (false == active || false == answered(asciiLowered(Name)))
+	auto &cached{kept()};
+	if (false == cached.active || false == answered(asciiLowered(Name)))
 		return;
-	std::scoped_lock guard{lock};
-	if (active)
-		existing.insert_or_assign(Name, Exists);
+	std::scoped_lock guard{cached.lock};
+	if (cached.active)
+		cached.existing.insert_or_assign(Name, Exists);
 }
 } // namespace load_cache
 
@@ -970,8 +986,6 @@ struct cased_folder
 	std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> names;
 };
 
-std::mutex cased_mutex;
-std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> cased_folders;
 // a folder by the name it's given with (parts split by '/', a '/' at the end): as it's named on the disk, or missing in any case
 // since the time given
 struct cased_path
@@ -980,7 +994,18 @@ struct cased_path
 	bool missing{false};
 	std::chrono::steady_clock::time_point checked{};
 };
-std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> cased_paths;
+// the folders read and the names of folders found so far
+struct cased_names
+{
+	std::mutex mutex;
+	std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> folders;
+	std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> paths;
+};
+cased_names &found_cased()
+{
+	static cased_names kept;
+	return kept;
+}
 // transparent hasher, so the names can be looked up with any string type without a temporary std::string
 struct cased_hash
 {
@@ -1014,12 +1039,12 @@ void read_cased_folder(cased_folder &Cached, std::filesystem::path const &Folder
 // the name in the folder matching the one given in any case, empty when there's none. the folder is read again once it was
 // changed, as the editor writes files while it runs, the time of the change looked at once a second at most, which keeps a
 // missing file as cheap as a single check; a name missing from a folder changed shortly before it was read is looked for again,
-// the time of the change being as coarse as the clock of the file system. to be called with cased_mutex held
+// the time of the change being as coarse as the clock of the file system. to be called with the mutex of found_cased() held
 std::string cased_name(std::string const &Folder, std::string const &Name)
 {
 	std::filesystem::path const folder{Folder.empty() ? std::string{"."} : Folder};
 	std::error_code error;
-	auto &cached{cased_folders[Folder]};
+	auto &cached{found_cased().folders[Folder]};
 	auto const now{std::chrono::steady_clock::now()};
 	auto changed{cached.changed};
 	if ((false == cached.read) || (now - cached.checked >= std::chrono::seconds{1}))
@@ -1028,8 +1053,8 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 		if (error)
 		{
 			// a folder found before may have been renamed or removed since
-			cased_folders.erase(Folder);
-			cased_paths.clear();
+			found_cased().folders.erase(Folder);
+			found_cased().paths.clear();
 			return {};
 		}
 		cached.checked = now;
@@ -1051,7 +1076,7 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 // Cased; false when it's missing
 bool keep_cased_path(std::string const &Folder, std::string_view const Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
 {
-	auto &path{cased_paths[Folder]};
+	auto &path{found_cased().paths[Folder]};
 	path.name = Name;
 	path.missing = Name.empty();
 	path.checked = Now;
@@ -1061,7 +1086,7 @@ bool keep_cased_path(std::string const &Folder, std::string_view const Name, std
 
 // the folder as it's named on the disk into Cased, from the one given with '/' between its parts and at its end ("" the current
 // folder); false when it's missing in any case. the folders found are kept, and the missing ones for a second, so a file missing
-// costs a check of its folder alone. to be called with cased_mutex held
+// costs a check of its folder alone. to be called with the mutex of found_cased() held
 bool cased_folder_path(std::string const &Folder, std::string &Cased)
 {
 	if (Folder.empty() || (Folder == "/"))
@@ -1070,7 +1095,7 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 		return true;
 	}
 	auto const now{std::chrono::steady_clock::now()};
-	if (auto const found{cased_paths.find(Folder)}; found != cased_paths.end())
+	if (auto const found{found_cased().paths.find(Folder)}; found != found_cased().paths.end())
 	{
 		if (false == found->second.missing)
 		{
@@ -1164,7 +1189,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 	std::string cased;
 	auto const asked{folder + file};
 	{
-		std::scoped_lock const lock{cased_mutex};
+		std::scoped_lock const lock{found_cased().mutex};
 		if (false == cased_folder_path(folder, cased))
 			return {};
 		auto const name{((file == ".") || (file == "..")) ? file : cased_name(cased, file)};
@@ -1179,7 +1204,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 		// counted once it's known to be there, and written to the log outside of the lock
 		bool first{false};
 		{
-			std::scoped_lock const lock{cased_mutex};
+			std::scoped_lock const lock{found_cased().mutex};
 			first = cased_reported().insert(asked).second;
 		}
 		// the parser asks for the names in lowercase, so these are mostly the files not named in lowercase on the disk. as they load
@@ -1319,7 +1344,7 @@ std::size_t FilesInAnotherCase()
 #ifdef _WIN32
 	return 0;
 #else
-	std::scoped_lock const lock{cased_mutex};
+	std::scoped_lock const lock{found_cased().mutex};
 	return cased_reported().size();
 #endif
 }
