@@ -490,6 +490,40 @@ TEST_CASE("axle: over the crossroads after the other axle of the vehicle and the
 	test::check_golden_text("track_follower_crossroads_shared", text);
 }
 
+TEST_CASE("axle: going back in the middle of the crossroads it gets on the road it came by")
+{
+	for (auto const roads : {3, 4})
+	{
+		test::reset_engine();
+		Crossing crossing{roads};
+		Car car{"car"};
+		car.runs(10.0);
+		auto &axle{car.object().Axle0};
+		auto const ways{roads == 4 ? 6 : 3};
+		for (auto end = 0; end < roads; ++end)
+		{
+			for (auto way = -ways; way <= ways; ++way)
+			{
+				CAPTURE(roads);
+				CAPTURE(end);
+				CAPTURE(way);
+				test::wish_way(car, way);
+				crossing.approach(axle, car, end);
+				auto const place{axle.pPosition};
+				auto const direction{axle.GetDirection()};
+				CHECK(axle.Move(8.0, true));
+				CHECK(axle.GetTrack() == crossing.crossing);
+				CHECK(axle.Move(-8.0, true));
+				CHECK(axle.GetTrack() == crossing.roads[end]);
+				CHECK(axle.GetDirection() == direction);
+				CHECK(glm::distance(axle.pPosition, place) < 0.01);
+				car.object().MyTrack->Dynamics.clear();
+				test::take_journal();
+			}
+		}
+	}
+}
+
 TEST_CASE("axle: past the end of the tracks, onto a track which takes the vehicles away, and with no track at all")
 {
 	std::string text;
