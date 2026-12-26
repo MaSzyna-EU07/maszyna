@@ -1,0 +1,26 @@
+# Who GitHub asks for a review of a pull request, by the files it changes. The request blocks nothing: the rulesets don't
+# require the review of a code owner (CONTRIBUTING.md). The last pattern that matches a file wins, and an owner needs write
+# access to the repository. GitHub reads this file from the branch the pull request targets.
+
+*                          @maj00r @jerrrrycho
+
+/physics/                  @jerrrrycho @maj00r
+/vehicle/                  @jerrrrycho @maj00r
+
+/rendering/                @Hirek193 @maj00r
+/shaders/                  @Hirek193 @maj00r
+/gl/                       @Hirek193 @maj00r
+
+/scene/                    @maj00r
+/world/                    @maj00r
+/editor/                   @maj00r
+/application/editormode*   @maj00r
+
+/audio/                    @jerrrrycho @maj00r
+
+/scripting/                @Hirek193 @maj00r
+/launcher/                 @Hirek193 @maj00r
+
+/.github/                  @maj00r @jerrrrycho
+/CMakeLists.txt            @maj00r @jerrrrycho
+/tools/                    @maj00r @jerrrrycho
