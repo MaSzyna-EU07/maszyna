@@ -21,8 +21,8 @@ http://mozilla.org/MPL/2.0/.
 namespace Mtable
 {
 
-// Ra: pozycja zerowa rozkładu chyba nie ma sensu
-// Ra: numeracja przystanków jest 1..StationCount
+// the entry 0 of the timetable is a technical one
+// the stops are numbered 1..StationCount
 
 // a station of the timetable as the file gives it (TMTableEntry, world/timetablereader.h), with its name announcement
 struct TMTableLine : TMTableEntry
@@ -40,27 +40,27 @@ class TTrainParameters
     std::string TrainLabel;
     double TTVmax;
     std::string Relation1;
-    std::string Relation2; // nazwy stacji danego odcinka
+    std::string Relation2; // names of the stations of the given section
     // the two as the timetable spells them, with their letters (see TMTableEntry::StationLabel)
     std::string RelationLabel1;
     std::string RelationLabel2;
     double BrakeRatio;
-    std::string LocSeries; // seria (typ) pojazdu
+    std::string LocSeries; // series (type) of the vehicle
     double LocLoad;
     TMTable TimeTable; // TimeTable[0].flags holds the service flags of the whole train
-    int StationCount; // ilość przystanków (0-techniczny)
-    int StationIndex; // numer najbliższego (aktualnego) przystanku
-    int StationStart; // numer pierwszej stacji pokazywanej na podglądzie rozkładu
+    int StationCount; // number of the stops (0 is the technical one)
+    int StationIndex; // number of the nearest (current) stop
+    int StationStart; // number of the first station shown in the view of the timetable
     std::string NextStationName;
     double LastStationLatency;
     std::shared_ptr<timetable::Card const> card; // the drawing of the timetable, if its file has one
-    int Direction; /*kierunek jazdy w/g kilometrazu*/
+    int Direction; /*direction of the run by the kilometres of the line*/
     // the text the timetable was read from by LoadTTtext(), for a snapshot to read it again; empty for a timetable
     // of a file, which is read again from its file
     std::string sourceText;
     int sourceShift{ 0 }; // the shift of the times it was read with [min]
     double CheckTrainLatency() const;
-    /*todo: str hh:mm to int i z powrotem*/
+    /*todo: str hh:mm to int and back*/
     std::string ShowRelation() const;
     // the relation and the name of given station for the player: utf-8, with the letters the timetable has
     std::string relation_caption() const;
@@ -68,8 +68,8 @@ class TTrainParameters
     double RideMinutes(int Row) const;
     std::string station_caption( std::string const &Name ) const;
     std::string NextStop() const;
-    // wpis rozkladu Offset pozycji za StationIndex (Offset>=1); poza zakresem 1..StationCount
-    // zwraca techniczny wpis zerowy (TimeTable[0], StationName=="nowhere", Ah==-1)
+    // entry of the timetable Offset places after StationIndex (Offset>=1); outside 1..StationCount
+    // returns the technical entry 0 (TimeTable[0], StationName=="nowhere", Ah==-1)
     TMTableLine const &TimeTableEntryAhead( int Offset ) const;
     sound_source next_stop_sound() const;
     sound_source last_stop_sound() const;

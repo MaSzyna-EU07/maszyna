@@ -26,20 +26,20 @@ static int const MaxTTableSize = 100; // można by to robić dynamicznie
 
 // one station of a timetable, as the file gives it
 struct TMTableEntry {
-	float km{0.f}; // kilometraz linii
-	float vmax{-1.f}; // predkosc rozkladowa przed przystankiem
-	// nazwa stacji ('_' zamiast spacji), bez ogonków: the form the station is matched, looked up and handed over by
+	float km{0.f}; // kilometre of the line
+	float vmax{-1.f}; // timetable speed before the stop
+	// name of the station ('_' in place of a space), without Polish letters: the form the station is matched, looked up and handed over by
 	// (the W4 stop points, the announcement files, the scenery events, the scripts)
 	std::string StationName{"nowhere"};
 	// the name as the timetable spells it, in windows-1250 with its letters: for showing (timetable::station_caption())
 	std::string StationLabel{"nowhere"};
-	std::string StationWare; // typ i wyposazenie stacji, oddz. przecinkami, bez flag obsługi
-	int TrackNo{1}; // ilosc torow szlakowych
+	std::string StationWare; // kind and equipment of the station, separated with commas, without the service flags
+	int TrackNo{1}; // number of the tracks of the line
 	int Ah{-1};
-	float Am{-1.f}; // godz. i min. przyjazdu, -1 gdy bez postoju
+	float Am{-1.f}; // hour and minute of the arrival, -1 without a stop
 	int Dh{-1};
-	float Dm{-1.f}; // godz. i min. odjazdu
-	float tm{0.f}; // czas jazdy do tej stacji w min. (z kolumny)
+	float Dm{-1.f}; // hour and minute of the departure
+	float tm{0.f}; // time of the ride to this station in minutes (from the column)
 	bool is_maintenance{false};
 	int radio_channel{-1};
 	// the service flags which hold from this station on: the header's, changed by this and the earlier stations.
