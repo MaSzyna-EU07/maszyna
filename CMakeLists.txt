@@ -389,6 +389,7 @@ set(SOURCES
 "simulation/simulationsnapshotworld.cpp"
 "simulation/signals.cpp"
 "simulation/regionrelease.cpp"
+"simulation/regiontrack.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
 "simulation/simulationsnapshotdriver.cpp"
 "scene/sceneeditor.cpp"

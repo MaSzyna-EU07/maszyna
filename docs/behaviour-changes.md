@@ -641,8 +641,9 @@ existing data.
   speed limits, memory cells, lights, visibility, launcher timers) is kept; when a vehicle comes near again the region
   loads anew from the logic cache, gets that state back, and its `onstart` events don't run again. A region is kept,
   with the reason in the log, while anything outside it points at it: a vehicle or a driver's scan on its tracks, an
-  event in the queue, an outside event, launcher, track or wire referring to it, a moving track, an isolated section
-  shared with outside tracks. Nothing is let go of while a Lua script of the scenery runs. The log gets the lines
+  event in the queue, an outside event, launcher, track or wire referring to it, an outside model whose movement ends
+  with its event, a moving track, a lane of a road, an isolated section shared with outside tracks. Nothing
+  is let go of while a Lua script of the scenery runs. The log gets the lines
   `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
   synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
 - **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,

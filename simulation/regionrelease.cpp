@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulation.h"
 #include "simulation/logicregions.h"
+#include "simulation/regiontrack.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -269,25 +270,6 @@ std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Trac
 			return std::format("the switch \"{}\" outside it sets off its events", Track->name());
 		if (Sets.tracks.contains(extension->pNextAnim) || (Track->eType == tt_Table && Sets.models.contains(extension->pModel)))
 			return std::format("the track \"{}\" outside it moves with its track or model", Track->name());
-	}
-	return {};
-}
-
-// what a track in the region has on it or belongs to: a road, a vehicle, a movement, an isolated section it shares with the tracks
-// outside
-std::string refusal_of_inside_track(TTrack const *Track, std::unordered_set<TIsolated const *> const &Sharedsections)
-{
-	// the road stays in the table of the roads, and its junctions keep the lanes they join
-	if (Track->m_road != nullptr)
-		return std::format("its track \"{}\" is a lane of a road", Track->name());
-	if (false == Track->Dynamics.empty())
-		return std::format("a vehicle stands on its track \"{}\"", Track->name());
-	if (Track->InMovement() || (Track->SwitchExtension != nullptr && Track->SwitchExtension->pNextAnim != nullptr))
-		return std::format("its track \"{}\" is moving", Track->name());
-	for (auto const *isolated : Track->Isolated)
-	{
-		if (Sharedsections.contains(isolated))
-			return std::format("its isolated section \"{}\" reaches tracks outside it", isolated->asName);
 	}
 	return {};
 }
