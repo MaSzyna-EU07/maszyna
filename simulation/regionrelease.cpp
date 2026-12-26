@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "scene/scenelayers.h"
 #include "scene/scenenodegroups.h"
+#include "simulation/blackboxrecorder.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/EvLaunch.h"
@@ -541,6 +542,7 @@ std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t co
 	}
 	// the road points stay too: those tied to its rails or its memory cells tie themselves anew to what is left, and again as it loads
 	Roadpoints.let_go(sets.tracks, sets.cells);
+	Blackbox.scenery_released(sets.tracks, sets.cells);
 	// the thread laying out the sleepers reads the links of the tracks with no lock
 	track_sleepers::settle_background();
 	release_events(Objects, LogicRegion);

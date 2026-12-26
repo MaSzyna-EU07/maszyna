@@ -799,8 +799,20 @@ void blackbox_recorder::look_at_vehicles(bool const Keyframe) {
 		m_writer->vehicles(m_time, Keyframe, states);
 }
 
+void blackbox_recorder::scenery_released(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells) {
+	std::scoped_lock lock{m_mutex};
+	for (auto &entry : m_switches)
+		if (Tracks.contains(entry.track))
+			entry.track = nullptr;
+	for (auto &entry : m_signals)
+		if (Cells.contains(entry.cell))
+			entry.cell = nullptr;
+}
+
 void blackbox_recorder::look_at_switches() {
 	for (auto &entry : m_switches) {
+		if (entry.track == nullptr)
+			continue;
 		auto const state{entry.track->GetSwitchState()};
 		if (state == entry.state || state < 0)
 			continue;
@@ -812,6 +824,8 @@ void blackbox_recorder::look_at_switches() {
 void blackbox_recorder::look_at_signals() {
 	for (std::size_t i = 0; i < m_signals.size(); ++i) {
 		auto &entry{m_signals[i]};
+		if (entry.cell == nullptr)
+			continue;
 		auto const speed1{static_cast<float>(entry.cell->Value1())};
 		auto const speed2{static_cast<float>(entry.cell->Value2())};
 		auto const &command{entry.cell->Text()};
@@ -882,6 +896,8 @@ std::uint32_t blackbox_recorder::known_id(TDynamicObject const *Vehicle) {
 }
 
 std::uint32_t blackbox_recorder::signal_of(TMemCell const *Cell) const {
+	if (Cell == nullptr)
+		return blackbox::no_signal;
 	// by the memory cell, not by its position: two signals can have their cells at one point
 	auto const found{std::ranges::find(m_signals, Cell, &signal_entry::cell)};
 	if (found == m_signals.end())
