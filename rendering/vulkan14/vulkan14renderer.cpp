@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/debugwindows.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "rendering/common/drawdistance.h"
 #include "rendering/nullrenderer.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
@@ -1523,37 +1524,6 @@ float vulkan14_renderer::Framerate()
 
 // maintenance
 
-namespace
-{
-
-// the draw ranges made longer or shorter by how the frame rate the work alone would allow compares with the wanted one
-void adjustDistanceFactor(float const Workframerate)
-{
-	if (Global.targetfps != 0.0f)
-	{
-		float fps_diff = Global.targetfps - Workframerate;
-		if (fps_diff > 0.0f)
-			Global.fDistanceFactor = std::max(0.5f, Global.fDistanceFactor - 0.05f);
-		else
-			Global.fDistanceFactor = std::min(Global.gfx_distance_factor_max, Global.fDistanceFactor + 0.05f);
-	}
-	// legacy framerate parameters
-	else if (Global.fFpsAverage != 0.f)
-	{
-		auto const fps_diff = Workframerate - Global.fFpsAverage;
-		if (fps_diff < -Global.fFpsDeviation)
-		{
-			Global.fDistanceFactor = std::min(std::max(1.0f, Global.fDistanceFactor - 0.05f), Global.gfx_distance_factor_max);
-		}
-		else if (fps_diff > Global.fFpsDeviation)
-		{
-			Global.fDistanceFactor = std::min(std::min(3.0f, Global.fDistanceFactor + 0.05f), Global.gfx_distance_factor_max);
-		}
-	}
-}
-
-} // namespace
-
 void vulkan14_renderer::updateEnvironment()
 {
 	// update resources if there was environmental change
@@ -1601,7 +1571,7 @@ void vulkan14_renderer::Update(double const Deltatime)
 	auto const workframerate{1000.f / Timer::subsystem.mainloop_total.average()};
 
 	// adjust draw ranges etc, based on recent performance (opengl46_renderer::Update())
-	adjustDistanceFactor(workframerate);
+	gfx::AdjustDistanceFactor(workframerate);
 
 	if (Global.UpdateMaterials)
 	{

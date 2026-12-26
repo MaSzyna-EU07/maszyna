@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/memoryreport.h"
 #include "rendering/vulkan14/vulkan14context.h"
+#include "rendering/common/materialparams.h"
+#include "rendering/common/smokebillboards.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14drawhelpers.h"
 #include "rendering/common/walksync.h"
@@ -27,7 +29,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "rendering/common/glarefade.h"
 #include "rendering/common/texturealpha.h"
-#include "utilities/color.h"
 #include "utilities/utilities.h"
 
 #include <algorithm>
@@ -122,10 +123,10 @@ vk14::vertex_layout layout_of(vk14::vertex_kind const Kind)
 		break;
 	case vk14::vertex_kind::particle:
 		// position, colour, texture coordinates
-		layout.bindings = {{0, sizeof(vk14::particle_vertex), VK_VERTEX_INPUT_RATE_VERTEX}};
-		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, position))},
-		                     {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, color))},
-		                     {2, 0, VK_FORMAT_R32G32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, texture))}};
+		layout.bindings = {{0, sizeof(gfx::SmokeVertex), VK_VERTEX_INPUT_RATE_VERTEX}};
+		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::SmokeVertex, position))},
+		                     {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::SmokeVertex, color))},
+		                     {2, 0, VK_FORMAT_R32G32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::SmokeVertex, texture))}};
 		break;
 	case vk14::vertex_kind::position_uv:
 		layout.bindings = {{0, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(glm::vec2), VK_VERTEX_INPUT_RATE_VERTEX}};
@@ -1039,7 +1040,7 @@ bool vulkan14_renderer::initWindscreenWater(std::string &Reason)
 		return false;
 	}
 	scene.water.set_host({[this](material_handle const Material) { return &m_materials.material(Material); }});
-	m_wipermasks.SetHost([this](std::size_t const Material) { return &m_materials.material(static_cast<material_handle>(Material)); });
+	glassWeather.masks.SetHost([this](std::size_t const Material) { return &m_materials.material(static_cast<material_handle>(Material)); });
 	return true;
 }
 
@@ -1927,67 +1928,6 @@ void vulkan14_renderer::walkInvalidMaterial(material_handle const Material)
 	}
 }
 
-namespace
-{
-// the colour a parameter of a material defaults to: one of the three, or Other for the parameters which take none of them
-glm::vec4 defaultColour(gfx::shader_param_default const Parameter, glm::vec4 const &Ambient, glm::vec4 const &Diffuse, glm::vec4 const &Specular, glm::vec4 const &Other)
-{
-	switch (Parameter)
-	{
-	case gfx::shader_param_default::ambient:
-		return Ambient;
-	case gfx::shader_param_default::diffuse:
-		return Diffuse;
-	case gfx::shader_param_default::specular:
-		return Specular;
-	default:
-		return Other;
-	}
-}
-} // namespace
-
-// the parameters of the material in the model block, the ones left to their defaults from the submodel, the lighting and the material
-void vulkan14_renderer::setMaterialParams(opengl_material const &material, TSubModel const *walked, lighting_data const *Lighting)
-{
-	std::memcpy(&model_ubs.param[0], &material.params[0], sizeof(model_ubs.param));
-	for (auto const &entry : material.params_state)
-	{
-		glm::vec4 src(1.0f);
-		// submodel-based parameters
-		if (walked)
-		{
-			src = defaultColour(entry.defaultparam, walked->f4Ambient, walked->f4Diffuse, walked->f4Specular, src);
-		}
-		if (Lighting)
-		{
-			src = defaultColour(entry.defaultparam, Lighting->ambient, Lighting->diffuse, Lighting->specular, src);
-		}
-		// material-based parameters
-		if (entry.defaultparam == gfx::shader_param_default::glossiness)
-		{
-			src = glm::vec4{material.glossiness};
-		}
-		if (entry.size == 1)
-		{
-			// HACK: convert color to luminosity, if it's passed as single value
-			src = glm::vec4{colors::RGBtoHSV(glm::vec3{src}).z};
-		}
-		for (size_t j = 0; j < entry.size; j++)
-		{
-			model_ubs.param[entry.location][static_cast<glm::vec4::length_type>(entry.offset + j)] = src[static_cast<glm::vec4::length_type>(j)];
-		}
-	}
-	if (material.opacity.has_value())
-	{
-		model_ubs.opacity = (m_draw->blending ? -material.opacity.value() : material.opacity.value());
-	}
-	else
-	{
-		model_ubs.opacity = (m_draw->blending ? 0.0f : 0.5f);
-	}
-	model_ubs.alpha_mult = (walked ? walked->fVisible : 1.0f);
-}
-
 // whether the alpha test can read the texture. it's asked for when it isn't there yet
 bool vulkan14_renderer::alphaTextureReady(texture_handle const Texture)
 {
@@ -2083,7 +2023,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		return;
 	}
 
-	setMaterialParams(material, m_draw->replaying ? nullptr : Submodel, Lighting);
+	gfx::SetMaterialParams(model_ubs, material, m_draw->replaying ? nullptr : Submodel, Lighting, m_draw->blending);
 	if (m_indirectrecording)
 	{
 		// the walk of the groups of the gpu culling only notes what would be bound, it's bound when the draw is made
@@ -2463,19 +2403,9 @@ void vulkan14_renderer::walk_sunlight(float const Factor)
 
 void vulkan14_renderer::walk_environment(TEnvironmentType const Environment)
 {
-	switch (Environment)
+	if (auto const share{gfx::EnvironmentSunlight(Environment)}; share.has_value())
 	{
-	case e_flat:
-		setup_sunlight_intensity();
-		break;
-	case e_canyon:
-		setup_sunlight_intensity(0.4f);
-		break;
-	case e_tunnel:
-		setup_sunlight_intensity(0.2f);
-		break;
-	default:
-		break;
+		setup_sunlight_intensity(*share);
 	}
 }
 
@@ -2503,9 +2433,7 @@ glm::vec4 vulkan14_renderer::walk_sun_ambient() const
 void vulkan14_renderer::setup_sunlight_intensity(float const Factor)
 {
 	m_sunlight.factor = Factor;
-	light_data.lights[0].intensity = m_sunlight.factor * (1.0f - Global.Overcast * 0.33f);
-	light_data.ambient = m_sunlight.ambient * m_sunlight.factor;
-	light_data.sky_ambient_factor = (Global.gfx_ambient_sh ? m_sunlight.factor : 0.f);
+	gfx::SetSunlight(light_data, m_sunlight, m_sunlight.factor);
 	upload_light_header();
 }
 
@@ -3583,12 +3511,6 @@ int vulkan14_renderer::prepass_class(material_handle const Material)
 		return lookup->second;
 	}
 	// names the programs are fetched by: mat_<name>.frag
-	static gfx::string_set const alphatested{"default",           "default_1",           "default_2",    "default_detail",        "default_specgloss",
-	                                                         "detail_normalmap",  "detail_normalmap_specgloss", "normalmap", "normalmap_specgloss", "reflmap",
-	                                                         "reflmap_specgloss", "shadowlessnormalmap", "shadowlessnormalmap_specgloss", "sunlessnormalmap", "sunlessnormalmap_specgloss",
-	                                                         "trackblend",        "trackblend_normalmap", "trackblend_specgloss", "pbr", "pbr_detail", "pbr_coat",
-	                                                         "leaves"};
-	static gfx::string_set const solid{"colored", "default_0", "terrain", "water", "water_specgloss", "invalid"};
 	auto prepassclass{0};
 	for (auto const &[programName, program] : scene.materials)
 	{
@@ -3596,18 +3518,7 @@ int vulkan14_renderer::prepass_class(material_handle const Material)
 		{
 			continue;
 		}
-		if (alphatested.contains(programName))
-		{
-			prepassclass = 2;
-		}
-		else if (solid.contains(programName))
-		{
-			prepassclass = 1;
-		}
-		else
-		{
-			prepassclass = 0;
-		}
+		prepassclass = gfx::PrepassClass(programName);
 		break;
 	}
 	scene.prepass_classes.emplace(material.shader.get(), prepassclass);

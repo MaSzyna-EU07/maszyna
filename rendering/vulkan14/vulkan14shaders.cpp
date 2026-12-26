@@ -263,6 +263,10 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 	auto const version{glslang::GetVersion()};
 	m_compilerversion = std::format("glslang {}.{}.{} vulkan1.4 spirv1.6", version.major, version.minor, version.patch);
 	m_cachedir = user_cache_dir("shaders");
+	if (auto const missing{gfx::MissingCommonShadersNote(gfx::shader_api::vulkan14)}; false == missing.empty())
+	{
+		ErrorLog("vulkan: shaders: " + missing, logtype::shader);
+	}
 	if (auto const unused{gfx::UnusedShadersNote(gfx::shader_api::vulkan14)}; false == unused.empty())
 	{
 		log_info("shaders: " + unused);

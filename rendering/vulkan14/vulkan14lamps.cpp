@@ -317,14 +317,9 @@ void vulkan14_renderer::render_headlight_shadows()
 		{
 			continue;
 		}
-		glm::dvec3 projector;
-		glm::mat3 rotation;
-		glm::mat4 projection;
-		float nearplane;
-		float fieldofview;
-		headlight_projector(*light, projector, rotation, projection, nearplane, fieldofview);
+		gfx::HeadlightProjector const projector{*light};
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
-		if (auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == lamps.headlight_wanted(idx, moved, m_framestamp))
+		if (auto const moved{(glm::length(projector.position - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == lamps.headlight_wanted(idx, moved, m_framestamp))
 		{
 			continue;
 		}
@@ -346,13 +341,8 @@ void vulkan14_renderer::render_headlight_shadows()
 void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab)
 {
 	auto &lamps{m_context->scene.lamps};
-	glm::dvec3 projector;
-	glm::mat3 rotation;
-	glm::mat4 projection;
-	float nearplane;
-	float fieldofview;
-	headlight_projector(Light, projector, rotation, projection, nearplane, fieldofview);
-	auto const reach{nearplane + Global.gfx_lights_shadows_headlights_range};
+	gfx::HeadlightProjector const projector{Light};
+	auto const reach{projector.nearplane + Global.gfx_lights_shadows_headlights_range};
 	// the shadow pass from the projector of the beam, with its projection. the distances which pick the details of the models
 	// are measured from the real camera, as in the shadows of the sun
 	m_renderpass = m_colorpass;
@@ -361,22 +351,18 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	m_renderpass.draw_stats = {};
 	auto &camera{m_renderpass.pass_camera};
 	// the projection goes on to the infinity, what the shadows are cast by ends at their reach
-	camera.SetProjectorView(projector, rotation, projection, glm::perspective(fieldofview, 1.f, nearplane, reach));
+	camera.SetProjectorView(projector.position, projector.rotation, projector.projection, glm::perspective(projector.fieldofview, 1.f, projector.nearplane, reach));
 	setup_matrices();
 	auto const colorprojection{scene_ubs.projection};
-	auto const colorinvview{scene_ubs.inv_view};
-	auto const colorcamerahi{scene_ubs.camera_hi};
-	auto const colorcameralo{scene_ubs.camera_lo};
-	auto const colorworldframe{scene_ubs.world_frame};
-	scene_ubs.projection = projection;
+	gfx::SceneCamera const colorcamera{scene_ubs};
+	scene_ubs.projection = projector.projection;
 	// the rotation and the place of the projector, as the ones of the sun in its shadows (walk_cascade())
-	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{camera.modelview()}});
-	gl::set_camera_place(scene_ubs, camera.position());
-	lamps.begin_headlight(Slot, projector, rotation, projection, Light.direction, m_framestamp);
+	gfx::SetSceneCamera(scene_ubs, camera);
+	lamps.begin_headlight(Slot, projector.position, projector.rotation, projector.projection, Light.direction, m_framestamp);
 	begin_local_shadow_rendering();
 	// the instances culled on the gpu, each slot with a culling of its own; the occupied cab, within the reach
 	auto *cull{light_shadow_cull(m_context->scene.cull.headlights, Slot, Global.gfx_gpucull_shadows_headlights)};
-	auto const *cab{((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector) <= reach + Cab->radius())) ? Cab : nullptr};
+	auto const *cab{((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector.position) <= reach + Cab->radius())) ? Cab : nullptr};
 	auto const *owner{Light.owner};
 	if (walks_wanted())
 	{
@@ -393,10 +379,7 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 		lamps.end_headlight(static_cast<std::uint32_t>(m_renderpass.draw_stats.drawcalls));
 	}
 	scene_ubs.projection = colorprojection;
-	scene_ubs.inv_view = colorinvview;
-	scene_ubs.camera_hi = colorcamerahi;
-	scene_ubs.camera_lo = colorcameralo;
-	scene_ubs.world_frame = colorworldframe;
+	colorcamera.PutBack(scene_ubs);
 	m_renderpass = m_colorpass;
 }
 

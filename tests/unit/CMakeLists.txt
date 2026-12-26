@@ -181,6 +181,23 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the cascades of the sun shadows, with the cameras they're drawn from (test_shadow_fit.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadowfit.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/openglcamera.cpp"
+	# and the projections and the cameras of the passes, the cascades set up with them (test_pass_views.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/passprojection.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/passcamera.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/suncascades.cpp"
+	# and the sun, the moon and the colour of the shadows (test_celestial.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/celestial.cpp"
+	# and the point of the scene under the cursor of the editor (test_cursor_point.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/cursorpoint.cpp"
+	# and the draw ranges following the frame rate (test_draw_distance.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/drawdistance.cpp"
+	# and the parameters of the materials in the model block (test_material_params.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/materialparams.cpp"
+	# and the lights in the light buffer, with the shadow maps they read (test_light_block.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/lightblock.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/localshadows.cpp"
+	# and the cone of the rain and the snow (test_precipitation_cone.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/precipitationcone.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it

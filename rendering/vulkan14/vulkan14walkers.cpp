@@ -85,7 +85,7 @@ void vulkan14_renderer::take_state(vulkan14_renderer const &Main)
 	m_lightheaders = Main.m_lightheaders;
 	m_cabambient = Main.m_cabambient;
 	m_envmap_bound = Main.m_envmap_bound;
-	m_headlightconfig = Main.m_headlightconfig;
+	headlightConfig = Main.headlightConfig;
 	m_raytracingon = Main.m_raytracingon;
 	m_rtfoliage = Main.m_rtfoliage;
 	m_rtgather = false;

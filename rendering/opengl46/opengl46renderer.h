@@ -52,12 +52,17 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46hiz.h"
 #include "rendering/opengl46/opengl46timbers.h"
 #include "rendering/opengl46/opengl46shadowfit.h"
-#include "rendering/common/wiperrubber.h"
-#include "rendering/common/glassinsects.h"
+#include "rendering/common/glassweather.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/temporalaa.h"
 #include "rendering/common/freecameramotion.h"
 #include "rendering/common/screenreflections.h"
+#include "rendering/common/lightblock.h"
+#include "rendering/common/cursorpoint.h"
+#include "rendering/common/modeltextures.h"
+#include "rendering/common/overlaylines.h"
+#include "rendering/common/sceneblock.h"
+#include "rendering/common/suncascades.h"
 #include "rendering/common/settledsize.h"
 
 #include <cstdint>
@@ -380,8 +385,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void setup_shadow_empty_map();
     void setup_shadow_bind_map();
     void setup_shadow_color( glm::vec4 const &Shadowcolor );
-    // the wind swaying the trees of TreeGenX, in the world, and the time they sway by (tree_sway.glsl): once a frame
-    void setup_tree_wind();
     void setup_env_map(gl::cubemap const *tex);
 	void setup_environment_light(TEnvironmentType const Environment = e_flat);
     void setup_sunlight_intensity( float const Factor = 1.f);
@@ -393,8 +396,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	bool Render_reflections(viewport_config &vp);
 	// draws the cube shadow maps of the lamps which need it in this frame (the cab lamp: the cab)
 	void Render_local_shadows();
-	// the occupied vehicle whose cab is drawn in the colour pass, nullptr when there's none (the conditions of Render_cab())
-	TDynamicObject *Cab_Probe_Vehicle() const;
 	// draws the probe of the occupied cab when it needs it in this frame
 	void Render_cab_probe();
 	// draws the parts of the cube shadow maps of the scenery lamps which need it in this frame
@@ -410,10 +411,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	opengl46_instance_cull *Light_Shadow_Cull(std::vector<std::unique_ptr<opengl46_instance_cull>> &Culls, std::size_t const Index, bool const Enabled);
 	// the rows of these cullings for the debug panel: their timings (Times) or their counts
 	std::string Light_Shadow_Cull_Info(bool const Times);
-	// the projector of the beam of a set of headlights: a narrow frustum along the vehicle, from behind it, its near plane at the
-	// end of the vehicle. the beam texture is projected with it (Update_Lights()) and the shadow map of the headlights drawn with it.
-	// Position in world space, Rotation from world axes to its axes; Near is the distance of the near plane from the projector
-	void Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const;
 	bool Render(world_environment const *Environment);
 	// places supplied modelview matrices in the instance buffer of the frame. returns: base instance of the first of them
 	std::uint32_t Upload_Instance_Modelviews( glm::mat4 const *Modelviews, std::size_t const Count );
@@ -532,28 +529,19 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// resolves the depth drawn so far in the colour pass of the viewport for the soft particles (gfx.particles.soft) and binds it
 	// to gl::SCENE_DEPTH_TEX; false when the viewport has no such depth
 	bool Setup_Particles_Depth( viewport_config &Viewport ) const;
-	// the direction the sun shadows are cast in (the sun, its height capped by gfx.shadow.angle.min), and the rotation from
-	// the world to the space of the light of the cascades: x and y across the maps, z along the light
-	glm::vec3 Shadow_Light_Vector() const;
-	glm::mat3 Shadow_Light_Rotation() const;
 	// the distances the fixed cascades of the sun shadows go from and to (shadowtune)
 	std::array<float, gl::MAX_CASCADES + 1> Shadow_Fixed_Splits() const;
 	// why the cascades of the sun shadows can't be fitted to the depth of the viewport (gfx.shadow.sdsm), null if they can
 	char const *Shadow_Fit_Unavailable( viewport_config const &Viewport ) const;
 	// the cascades of the frame fitted to the latest measurement of the depth of the view (gfx.shadow.sdsm): the distances
 	// they go from and to, and for each cascade the corners of the area its map is to cover, camera-relative world space
-	// (none: the whole slice of the view). false: the fixed cascades. fills m_shadowfitstate
+	// (none: the whole slice of the view). false: the fixed cascades. fills the state of sunCascades
 	bool Shadow_Fit( viewport_config const &Viewport, std::array<float, gl::MAX_CASCADES + 1> &Splits,
 	                 std::array<std::optional<std::array<glm::vec3, 8>>, gl::MAX_CASCADES> &Areas );
 	// whether the depth pass of the whole scene draws the material bound last (Bind_Material()) and the geometry
 	bool Scene_Depth_Draws( gfx::geometry_handle const &Geometry ) const;
 	// releases gl textures used only by vehicles farther than gfx.textures.releasedistance times the draw range
 	void Update_Texture_Release();
-	// the textures of a model, and of a replaceable skin with its variants, marked as needed or not
-	void markModelTextures( TModel3d *Model, bool const Needed );
-	void markSkinTextures( material_handle const Skin, bool const Needed );
-	// textures used by materials of the sub-models of specified model, replaceable skins excluded
-	std::vector<texture_handle> const &Model_Textures( TModel3d *Model );
 	// has the data of the textures read ahead of the camera, with gfx.textures.streaming
 	void Update_Texture_Prefetch();
 	// the parts of the read ahead of textures
@@ -585,8 +573,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// Clustered tells the shading to take the headlights from the lists of the clusters (see Cull_Lights()) and not to go through the first few.
 	// with Headlights and Clustered the cab lamp (first) and the lamps of models and vehicles (after the headlights) are written as well
 	void Update_Lights(light_array &Lights, bool const Headlights = true, bool const Clustered = false);
-	// writes a light of a model or a vehicle, or the cab lamp, to the slot of the light buffer, in the view space of the pass
-	void Write_Local_Light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const;
 	// brings the light cluster grid of the viewport up to date with the projection of the color pass being drawn.
 	// Targetsize is the size in pixels of what the pass draws to, which gl_FragCoord of the shading counts in
 	void Update_Clusters(viewport_config &vp, glm::ivec2 const &Targetsize);
@@ -709,8 +695,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	float m_specularopaquescalefactor{1.f};
     float m_speculartranslucentscalefactor{1.f};
 
-	// textures used by vehicle models, for the release of far textures
-	std::unordered_map<TModel3d const *, std::vector<texture_handle>> m_modeltextures;
+	gfx::ModelTextures modelTextures; // for the release and the read ahead of textures
 	// the read ahead of textures (Update_Texture_Prefetch()): the cell it goes on with
 	std::size_t m_prefetchcursor { 0 };
 	std::chrono::steady_clock::time_point m_prefetchvehicletime;
@@ -737,23 +722,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	opengl46_timbers m_timbers; // the instances of the sleepers and timbers of the tracks on the gpu
 	// the cascades of the sun shadows fitted to the depth of the main view (Global.gfx_shadow_sdsm)
 	opengl46_shadow_fit m_shadowfit;
-	// with a cascade fitted: the corners of the area its map is to cover, for setup_pass()
-	std::array<glm::vec3, 8> const *m_shadowfitarea { nullptr };
-	// what the last shadow pass did, for the debug panel
-	gfx::shadow_fit::fit_state m_shadowfitstate;
-	// the sizes setup_pass() found for the last shadow pass: of the whole slice of the view and as drawn
-	float m_shadowslicesize { 0.f };
-	float m_shadowdrawnsize { 0.f };
-	// the corners of the slice of the view of the last shadow pass (setup_pass(), around m_shadowslicecamera in world axes), and
-	// the frames the maps of the cascades were drawn in, none for a map which holds nothing to keep (gfx::shadow_fit::keep_cascade())
-	std::vector<glm::vec4> m_shadowslice;
-	glm::dvec3 m_shadowslicecamera { 0.0 };
-	// the corners of the view up to the far end of the cascade of the last shadow pass (around m_shadowslicecamera), and how far out
-	// of their outline the sides its casters are left out by lie (gfx::shadow_fit::caster_sides())
-	std::vector<glm::vec4> m_shadowreceivers;
-	float m_shadowsidemargin{ 0.f };
-	std::array<std::optional<unsigned int>, 3> m_shadowcascadeframes;
-	std::array<glm::dvec3, 3> shadowCascadeCameras{}; // the view the far cascades were drawn for last (keep_cascade())
+	gfx::SunCascades sunCascades;
 	// cpu time of the parts of the culling and the draws of the instances of the main view (Render_Instances_Indirect() and
 	// _Pending()), for the panel: the depth of the recorded walk of the scene drawn before the culling, the depth pyramids, the
 	// culling passes, the walks with putting the draws in order, the depth and the colour of the instances
@@ -920,20 +889,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     glm::dvec3 m_worldmouseposition { 0.0 };
     bool m_mouseknown { false }; // whether the cursor hit anything yet
     bool m_mousehit { false };
-    // the depths around the cursor asked of the gpu: where they lie in the image, whether they come from the depth pass of the
-    // scene (drawn a little farther than it lies), and the view they were drawn in
-    glm::ivec2 m_cursorposition { 0 };
-    glm::ivec2 m_cursorblockcorner { 0 };
-    glm::ivec2 m_cursorblocksize { 0 };
-    bool m_cursorbiased { false };
-    glm::mat4 m_cursorview { 1.f };
-    glm::mat4 m_cursorprojection { 1.f };
-    glm::dvec3 m_cursorcamera { 0.0 };
-    glm::vec4 m_cursorviewport { 0.f };
-    // the parts of Update_Mouse_Position(): the point under the cursor from the depths read back, and the depths of the block of the
-    // image at Blockcorner asked for
+    gfx::CursorBlock cursorBlock; // the depths around the cursor asked of the gpu
+    // the parts of Update_Mouse_Position(): the point under the cursor from the depths read back, and the depths of the block asked for
     void readCursorDepths();
-    void requestCursorDepths( glm::ivec2 const &Blockcorner, glm::ivec2 const &Blocksize );
+    void requestCursorDepths( gfx::CursorBlock const &Block );
 #ifdef EU07_USE_DEBUG_CAMERA
 	renderpass_config m_worldcamera; // debug item
 #endif
@@ -988,13 +947,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the snow lying around the camera, from the maps above
 	opengl46_snow m_snow;
 
-    double m_precipitationrotation;
+    double m_precipitationrotation{ 0.0 };
 
-    glm::mat4 perspective_projection_raw(float fovy, float aspect, float znear, float zfar) const;
-	glm::mat4 perspective_projection(const viewport_proj_config &c, float n, float f, glm::mat4 &frustum) const;
-    glm::mat4 ortho_projection(float left, float right, float bottom, float top, float z_near, float z_far) const;
-    glm::mat4 ortho_frustumtest_projection(float left, float right, float bottom, float top, float z_near, float z_far) const;
-	void editor_ortho_projection(viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum) const;
 
     std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_requests;
     std::vector<std::function<void(scene::basic_node *)>> m_node_pick_requests;
@@ -1014,23 +968,13 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// persistently mapped with Global.gfx_bufferstreaming
 	std::unique_ptr<gl::frame_stream> m_instancestream;
 	gl::scene_ubs scene_ubs{};
-	// the vehicle whose wipers the timers of the blades in scene_ubs (wiper_timer_out / wiper_timer_return) follow
-	TDynamicObject const *m_wipervehicle{nullptr};
-	// the insects the glasses of that vehicle met and the memory of the blades of each of its cabs
-	gfx::GlassInsects m_glassinsects;
-	gfx::wiper_rubber::Masks m_wipermasks; // the masks of the wipers of the glasses of the cab from the rubbers of the blades
-	// the rain the glass met so far and how wet it is (scene_ubs::rain_state)
-	double m_wiperrain{0.0};
-	double m_glasswet{0.0};
-	double m_glasssteptime{-1.0}; // the time of the frame the glass last met the insects and the rain in
+	gfx::GlassWeather glassWeather; // the rain, the snow and the insects on the glasses of the vehicle, and what its wipers left of them
 	gl::light_data light_data;
 
 	gfx::string_map<std::shared_ptr<gl::program>> m_shaders;
 
 	std::unique_ptr<gl::program> m_line_shader;
-	gfx::geometrybank_handle m_editor_overlay_bank;
-	std::vector<gfx::geometry_handle> m_editor_overlay_geometry;
-	unsigned int m_editor_overlay_revision{0};
+	gfx::OverlayLines overlayLines;
 	gfx::geometrybank_handle m_arcing_bank;
 	std::vector<gfx::geometry_handle> m_arcing_geometry; // smugi wg temperatury iskier, ostatnia: rdzenie łuków
 	std::size_t m_arcing_revision{0};
@@ -1085,9 +1029,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::unique_ptr<gl::postfx> m_pfx_motionblur;
 	std::unique_ptr<gl::postfx> m_pfx_taa;
 	gfx::temporal_aa m_taa;
-	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
-	glm::vec4 m_treewindlast{0.f};
-	glm::vec4 windGustLast{-1.f};
+	gfx::WindHistory windHistory;
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
 	glm::vec3 freeCameraMovement{0.f}; // of the frame, for the other eye of the headset too
@@ -1131,19 +1073,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     bool m_blendingenabled;
 	bool m_twosidedculled { false }; // the culling walk_two_sided() turned off, turned on again with it
 
-	struct headlight_config_s
-	{
-		float in_cutoff = 1.005f;
-		float out_cutoff = 0.993f;
-
-		float falloff_linear = 0.15f;
-		float falloff_quadratic = 0.15f;
-
-		float intensity = 1.0f;
-		float ambient = 0.0f;
-	};
-
-	headlight_config_s headlight_config;
+	gfx::HeadlightConfig headlightConfig;
 
     std::unique_ptr<vr_interface> vr;
     // the headset shows the eyes; otherwise the window is drawn and worked as without it

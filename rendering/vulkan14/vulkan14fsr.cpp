@@ -204,8 +204,8 @@ struct Fsr::State
 		failed = true;
 	}
 
-	// the colour of the scene is linear (hdr), the depth is reverse z with an infinite far plane (perspective_projection() of
-	// vulkan14frame.cpp); the exposure is the one of the tonemapping where it's given
+	// the colour of the scene is linear (hdr), the depth is reverse z with an infinite far plane (gfx::PerspectiveProjection());
+	// the exposure is the one of the tonemapping where it's given
 	static std::uint32_t flagsFor(bool const Exposure)
 	{
 		return FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_DEPTH_INVERTED | FFX_UPSCALE_ENABLE_DEPTH_INFINITE |

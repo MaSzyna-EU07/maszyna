@@ -67,8 +67,8 @@ std::string sourcePath(std::string const &basedir, std::string const &name)
 	return std::filesystem::is_regular_file(common, error) ? common : basedir + name;
 }
 
-// what the message about a missing shader file adds when the common directory isn't there at all: most of the shaders are in it
-std::string missingCommonNote(std::string const &basedir)
+// what's said when the common directory isn't there at all, empty when it is
+std::string missingCommon(std::string const &basedir)
 {
 	auto const common{commonDirectory(basedir)};
 	std::error_code error;
@@ -76,7 +76,14 @@ std::string missingCommonNote(std::string const &basedir)
 	{
 		return {};
 	}
-	return "; the directory " + common + " isn't there, most of the shaders are in it: the whole shaders directory of this version of the game has to be copied";
+	return "the directory " + common + " isn't there, most of the shaders are in it: the whole shaders directory of this version of the game has to be copied";
+}
+
+// the same as what a message about a missing shader file adds
+std::string missingCommonNote(std::string const &basedir)
+{
+	auto const note{missingCommon(basedir)};
+	return note.empty() ? note : "; " + note;
 }
 
 std::string read_file(std::string const &Path, std::string const &Basedir)
@@ -498,6 +505,13 @@ std::string MissingShaderMessage(shader_api const api, std::string const &name, 
 {
 	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
 	return "cannot read shader: " + directory + name + missingCommonNote(directory);
+}
+
+std::string MissingCommonShadersNote(shader_api const api, std::string const &basedir)
+{
+	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
+	auto const note{missingCommon(directory)};
+	return note.empty() ? note : note + ". The files in " + directory + " are those of an older version, if it has them all";
 }
 
 std::string ShaderSourcePath(shader_api const api, std::string const &name, std::string const &basedir)

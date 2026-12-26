@@ -9,13 +9,17 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/geometrystreamer.h"
-#include "rendering/common/wiperrubber.h"
 #include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46loading.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/debugwindows.h"
-#include "rendering/common/castersides.h"
-#include "rendering/common/cursordepths.h"
+#include "rendering/common/celestial.h"
+#include "rendering/common/debugpanels.h"
+#include "rendering/common/drawdistance.h"
+#include "rendering/common/materialparams.h"
+#include "rendering/common/passcamera.h"
+#include "rendering/common/passprojection.h"
+#include "rendering/common/precipitationcone.h"
 #include "rendering/common/exposure.h"
 #include "rendering/common/vrview.h"
 #include "world/catenary_arcing.h"
@@ -51,7 +55,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/texturealpha.h"
 #include "utilities/crashdump.h"
 #include "utilities/hardwareinfo.h"
-#include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <algorithm>
 #include <array>
@@ -61,18 +64,6 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <utility>
 #include <vector>
-
-namespace
-{
-// the camera of a pass in the world for the scene block (gl::scene_ubs::camera_hi, camera_lo)
-void scene_camera_place(gl::scene_ubs &Ubs, glm::dvec3 const &Place)
-{
-	auto const high{glm::floor(Place / 64.0) * 64.0};
-	Ubs.camera_hi = glm::vec4{glm::vec3{high}, 0.f};
-	Ubs.camera_lo = glm::vec4{glm::vec3{Place - high}, 0.f};
-	Ubs.world_frame = glm::mat4{glm::mat3{world_geometry::local_frame(world_geometry::current_body(), Place)}};
-}
-} // namespace
 
 int constexpr EU07_PICKBUFFERSIZE{ 1024 }; // size of (square) textures bound with the pick framebuffer
 
@@ -189,7 +180,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 	gl::glsl_common_setup();
 	m_windscreenwater.set_host({[this](material_handle const Material) { return &m_materials.material(Material); }});
-	m_wipermasks.SetHost([this](std::size_t const Material) { return &m_materials.material(static_cast<material_handle>(Material)); });
+	glassWeather.masks.SetHost([this](std::size_t const Material) { return &m_materials.material(static_cast<material_handle>(Material)); });
 
 	if (true == Global.ScaleSpecularValues)
 	{
@@ -877,13 +868,12 @@ bool opengl46_renderer::Render()
 	{
 		m_sunlight = Global.DayLight;
 		// the wind swaying the trees of TreeGenX, the same in every pass of the frame
-		setup_tree_wind();
+		gfx::SetSceneWind(scene_ubs);
 		// what the tonemapping makes of the image, which the script screens drawn as displays undo
 		scene_ubs.screen_display = gfx::exposure_settings::screen_display();
 		scene_ubs.screen_white_balance = glm::vec4{Global.gfx_skippipeline ? glm::vec3{0.f} : gfx::exposure_settings::white_balance(), 0.f};
 		// quantize sun angle to reduce shadow crawl
-		auto const quantizationstep{0.004f};
-		m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
+		m_sunlight.direction = gfx::SteppedSunlight(m_sunlight.direction);
 		// the light of the sky for the render: colours of the sun, ambient light and fog from the atmosphere where it is
 		// used, the directional part of the ambient light
 		m_fogcolor = Global.FogColor;
@@ -905,10 +895,7 @@ bool opengl46_renderer::Render()
 			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params(), wakeview.clearBox);
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
 		}
-		// the sky and the weather above take the sun in the local axes of the body at the camera; its light shades the world, whose
-		// axes those are only on the plane
-		if (auto const &body{world_geometry::current_body()}; body.curved())
-			m_sunlight.direction = glm::vec3{glm::transpose(world_geometry::local_frame(body, Global.pCamera.Pos)) * glm::dvec3{m_sunlight.direction}};
+		m_sunlight.direction = gfx::SunlightInWorld(m_sunlight.direction, Global.pCamera.Pos);
 		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
 		if ((false == Global.gfx_skiprendering) && (simulation::Region != nullptr))
 			m_locallights.gather(Global.pCamera.Pos, *simulation::Region, m_geometry, m_framestamp);
@@ -1254,43 +1241,13 @@ void opengl46_renderer::SwapBuffers()
     // the cascades which kept the map of an earlier frame drew nothing in this one
     debug_stats shadowstats;
     for( std::size_t cascade = 0; cascade < m_shadowpass.size(); ++cascade ) {
-        if( ( cascade >= m_shadowfitstate.kept.size() ) || ( false == m_shadowfitstate.kept[ cascade ] ) ) {
+        if( ( cascade >= sunCascades.state.kept.size() ) || ( false == sunCascades.state.kept[ cascade ] ) ) {
             shadowstats += m_shadowpass[ cascade ].draw_stats;
         }
     }
 
     // the cascades of the sun shadows: where they end and the size of a texel of their maps, fixed or fitted to the depth
-    std::string shadowcascadestext;
-    if( Global.gfx_shadowmap_enabled && ( m_shadowbuffersize > 0 ) ) {
-        auto const &fit { m_shadowfitstate };
-        shadowcascadestext = " sun shadow cascades to";
-        for( std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade ) {
-            shadowcascadestext += " " + to_string( fit.splits[ cascade + 1 ], 1 );
-        }
-        shadowcascadestext += " m, texels";
-        for( std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade ) {
-            shadowcascadestext += " " + to_string( 100.f * fit.drawn[ cascade ] / static_cast<float>( m_shadowbuffersize ), 1 );
-        }
-        shadowcascadestext += " cm";
-        if( Global.gfx_shadow_cascade_interval > 1 ) {
-            shadowcascadestext += std::format( ", maps of an earlier frame {}{}{}", fit.kept[ 0 ] ? "1" : "-", fit.kept[ 1 ] ? "2" : "-", fit.kept[ 2 ] ? "3" : "-" );
-        }
-        if( Global.gfx_shadow_sdsm ) {
-            if( fit.fitted ) {
-                shadowcascadestext += " (whole slices";
-                for( std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade ) {
-                    shadowcascadestext += " " + to_string( 100.f * fit.slice[ cascade ] / static_cast<float>( m_shadowbuffersize ), 1 );
-                }
-                shadowcascadestext += std::format(
-                    "), fitted to pixels {}-{} m {} frames ago, view turned {} deg since", to_string( fit.depthmin, 2 ), to_string( fit.depthmax, 1 ), fit.age,
-                    to_string( fit.turn, 1 ) );
-            }
-            else {
-                shadowcascadestext += ", fixed: " + std::string{ fit.reason != nullptr ? fit.reason : "" };
-            }
-        }
-        shadowcascadestext += "\n";
-    }
+    auto const shadowcascadestext { gfx::SunShadowsInfo( sunCascades.state, m_shadowbuffersize ) };
 
     // the lines which are there only with their setting on
     std::string scenedepthtext;
@@ -1540,17 +1497,7 @@ void opengl46_renderer::draw_debug_ui()
     {
     	if (ImGui::Begin("Headlight config", &gfx::debug_window("Headlight config")))
 		{
-			ImGui::SetWindowSize(ImVec2(0, 0));
-
-			headlight_config_s &conf = headlight_config;
-			ImGui::SliderFloat("in_cutoff", &conf.in_cutoff, 0.9f, 1.1f);
-			ImGui::SliderFloat("out_cutoff", &conf.out_cutoff, 0.9f, 1.1f);
-
-			ImGui::SliderFloat("falloff_linear", &conf.falloff_linear, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
-			ImGui::SliderFloat("falloff_quadratic", &conf.falloff_quadratic, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
-
-			ImGui::SliderFloat("ambient", &conf.ambient, 0.0f, 3.0f);
-			ImGui::SliderFloat("intensity", &conf.intensity, 0.0f, 10.0f);
+			gfx::HeadlightsPanel(headlightConfig);
 		}
 		ImGui::End();
     }
@@ -1564,25 +1511,16 @@ void opengl46_renderer::draw_debug_ui()
     	    ImGui::Checkbox("beams of vehicle headlights (gfx.lights.headlights)", &Global.gfx_lights_headlights);
     	    if (auto const &clusters{m_viewports.front()->clusters})
     	    {
-    	        auto const &params{clusters->params()};
-    	        ImGui::Text("grid %u x %u x %u, %s", gl::CLUSTER_GRID_X, gl::CLUSTER_GRID_Y, gl::CLUSTER_GRID_Z, params.valid ? "built" : "none (orthographic view)");
-    	        ImGui::Text("near %.3f m, far %.1f m", params.znear, params.zfar);
-    	        ImGui::Text("headlights %u, %u over capacity of %u", m_lights_lit, m_lights_dropped, static_cast<unsigned>(gl::MAX_LIGHTS - 1));
-    	        if (auto const cullstats = clusters->stats())
-    	        {
-    	            ImGui::Text("index list %u of %u", cullstats->index_count, gl::CLUSTER_COUNT * gl::MAX_LIGHTS_PER_CLUSTER);
-    	            ImGui::Text("overflow: %u lights dropped from full clusters (limit %u each), peak %u", cullstats->overflow_count, gl::MAX_LIGHTS_PER_CLUSTER, cullstats->overflow_peak);
-    	        }
+    	        auto const read{clusters->stats()};
+    	        gfx::ClusterStats const stats{read ? gfx::ClusterStats{read->index_count, read->overflow_count, read->overflow_peak} : gfx::ClusterStats{}};
+    	        gfx::LightClustersPanel(clusters->params(), m_lights_lit, m_lights_dropped, read ? &stats : nullptr);
     	    }
     	    ImGui::Separator();
     	    m_locallights.draw_debug_ui();
     	    ImGui::Separator();
     	    m_localshadows.draw_debug_ui();
     	    ImGui::Separator();
-    	    std::array<char const *, 4> const contactlevels{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
-    	    ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels.data(), static_cast<int>(contactlevels.size()));
-    	    ImGui::SliderFloat("length of their rays, m (gfx.contactshadows.length)", &Global.gfx_contactshadows_length, 0.05f, 5.f, "%.2f", ImGuiSliderFlags_Logarithmic);
-    	    ImGui::SliderFloat("distance they reach, m (gfx.contactshadows.range)", &Global.gfx_contactshadows_range, 1.f, 1000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
+    	    gfx::ContactShadowsPanel();
     	}
     	ImGui::End();
     }
@@ -1592,21 +1530,7 @@ void opengl46_renderer::draw_debug_ui()
     	if (ImGui::Begin("Sun shadows", &gfx::debug_window("Sun shadows")))
     	{
     	    ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
-    	    ImGui::SliderFloat("splits, 0 equal lengths .. 1 equal ratios (gfx.shadow.sdsm.split)", &Global.gfx_shadow_sdsm_split, 0.f, 1.f, "%.2f");
-    	    auto const &fit{m_shadowfitstate};
-    	    if (Global.gfx_shadow_sdsm)
-    	    {
-    	        if (fit.fitted)
-    	            ImGui::Text("fitted to pixels %.2f - %.1f m, measured %u frames ago, view turned %.1f deg since", fit.depthmin, fit.depthmax, fit.age, fit.turn);
-    	        else
-    	            ImGui::Text("fixed cascades: %s", fit.reason != nullptr ? fit.reason : "");
-    	    }
-    	    if (m_shadowbuffersize > 0)
-    	    {
-    	        for (std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade)
-    	            ImGui::Text("cascade %d: to %.1f m, map %.1f m across (whole slice %.1f m), texel %.1f cm", static_cast<int>(cascade + 1), fit.splits[cascade + 1],
-    	                        fit.drawn[cascade], fit.slice[cascade], 100.f * fit.drawn[cascade] / static_cast<float>( m_shadowbuffersize ));
-    	    }
+    	    gfx::SunShadowsPanel(sunCascades.state, m_shadowbuffersize);
     	}
     	ImGui::End();
     }
@@ -1624,16 +1548,7 @@ void opengl46_renderer::draw_debug_ui()
     {
     	if (ImGui::Begin("Particles", &gfx::debug_window("Particles")))
     	{
-    	    ImGui::Checkbox("smoke simulated and drawn on the gpu (gfx.smoke.gpu)", &Global.gfx_smoke_gpu);
-    	    if (Global.gfx_smoke_gpu)
-    	        ImGui::Checkbox("smoke lit by the sun, the sky and the lamps (gfx.smoke.lighting)", &Global.gfx_smoke_lighting);
-    	    ImGui::Checkbox("rain and snow as particles of the gpu (gfx.precipitation.gpu)", &Global.gfx_precipitation_gpu);
-    	    if (Global.gfx_precipitation_gpu)
-    	        ImGui::SliderInt("particles of the heaviest rain or snow (gfx.precipitation.particles)", &Global.gfx_precipitation_particles, 0, 262144);
-    	    ImGui::SliderFloat("soft particles, share of their size, 0: off (gfx.particles.soft)", &Global.gfx_particles_soft, 0.f, 4.f, "%.2f");
-    	    auto const info{m_gpuparticles.info()};
-    	    if (!info.empty())
-    	        ImGui::TextUnformatted(info.c_str() + 1);
+    	    gfx::ParticlesPanel(m_gpuparticles.info());
     	}
     	ImGui::End();
     }
@@ -1643,21 +1558,11 @@ void opengl46_renderer::draw_debug_ui()
     	if (ImGui::Begin("Sky and exposure", &gfx::debug_window("Sky and exposure")))
     	{
     	    m_sky.draw_debug_ui();
-    	    ImGui::SliderFloat("sun disc, 1 = physical (gfx.sun.disc)", &Global.gfx_sun_disc, 0.f, 2.f);
-    	    ImGui::SliderFloat("moon disc (gfx.moon.disc)", &Global.gfx_moon_disc, 0.f, 8.f);
-    	    ImGui::SliderFloat("moonlight on the scenery (gfx.moonlight)", &Global.gfx_moonlight, 0.f, 10.f);
-    	    {
-    	        // where the sun and the moon are: azimuth from the north to the east (the sky has x to the west, z to the north)
-    	        auto const azimuth = [](glm::vec3 const &Direction) { return glm::degrees(std::atan2(-Direction.x, Direction.z)) + (Direction.x > 0.f ? 360.f : 0.f); };
-    	        auto const &sun{simulation::Environment.sun()};
-    	        auto const &moon{simulation::Environment.moon()};
-    	        ImGui::Text("sun: elevation %.1f, azimuth %.1f", sun.getAngle(), azimuth(sun.getDirection()));
-    	        ImGui::Text("moon: elevation %.1f, azimuth %.1f, lit %.0f%%, age %.1f d", moon.getAngle(), azimuth(moon.getDirection()), 100.f * moon.getIllumination(), moon.getPhase());
-    	    }
+    	    gfx::SunAndMoonPanel();
     	    ImGui::Separator();
     	    m_exposure.draw_debug_ui();
     	    ImGui::Separator();
-    	    m_ao.draw_debug_ui(!m_viewports.empty() && m_viewports.front()->ssao_tex != nullptr);
+    	    gfx::AmbientOcclusionPanel(!m_viewports.empty() && m_viewports.front()->ssao_tex != nullptr);
     	    m_cabprobe.draw_debug_ui();
     	    ImGui::Separator();
     	    m_skyocclusion.draw_debug_ui();
@@ -1671,41 +1576,11 @@ void opengl46_renderer::draw_debug_ui()
     {
     	if (ImGui::Begin("Instance culling", &gfx::debug_window("Instance culling")))
     	{
-    	    std::array<char const *, 3> const modes{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
-    	    ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes.data(), static_cast<int>(modes.size()));
-    	    if (Global.gfx_gpucull == 1)
-    	    {
-    	        ImGui::Checkbox("leave out instances hidden behind the depth drawn before them (gfx.gpucull.occlusion)", &Global.gfx_gpucull_occlusion);
-    	        if (Global.gfx_gpucull_occlusion)
-    	            ImGui::Checkbox("draw the instances seen in the last frame first, to hide the others (gfx.gpucull.occlusion.instances)", &Global.gfx_gpucull_occlusion_instances);
-    	        ImGui::Checkbox("draw the depth of the instances before their colour (gfx.depthprepass)", &Global.gfx_depthprepass);
-    	        if (m_drawblockstream)
-    	            ImGui::Checkbox("draw the instances of the same material and model with one multi draw (gfx.gpucull.multidraw)", &Global.gfx_gpucull_multidraw);
-    	        else
-    	            ImGui::TextUnformatted("(multi draws not available, see the log)");
-    	    }
-    	    if (Global.gfx_gpucull != 0)
-    	    {
-    	        ImGui::Checkbox("the same for the cascades of the sun shadows (gfx.gpucull.shadows)", &Global.gfx_gpucull_shadows);
-    	        ImGui::Checkbox("the same for the shadow maps of headlights (gfx.gpucull.shadows.headlights)", &Global.gfx_gpucull_shadows_headlights);
-    	        ImGui::Checkbox("the same for the scenery of the shadow maps of lamps, when it's drawn next (gfx.gpucull.shadows.lamps)", &Global.gfx_gpucull_shadows_lamps);
-    	        ImGui::Checkbox("the same for the sleepers of the tracks of the view (gfx.gpucull.sleepers)", &Global.gfx_gpucull_sleepers);
-    	        ImGui::Checkbox("the same for the models drawn on their own, with lights, animations or skins of their own (gfx.gpucull.models)", &Global.gfx_gpucull_models);
-    	        ImGui::Checkbox("leave out the models of a cell lying wholly out of view, beyond their range or too small before the culling (gfx.gpucull.bucketrange)", &Global.gfx_gpucull_bucketrange);
-    	        ImGui::Checkbox("keep the walks of the submodel trees of the instances from frame to frame (gfx.gpucull.walkcache)", &Global.gfx_gpucull_walkcache);
-    	    }
-    	    ImGui::Checkbox("draw the depth of the whole scene before its colour (gfx.depthprepass.scene)", &Global.gfx_depthprepass_scene);
+    	    gfx::InstanceCullingPanel(m_drawblockstream != nullptr);
     	    if (Global.gfx_contactshadows > 0)
     	        ImGui::TextUnformatted("(drawn anyway for the contact shadows, gfx.contactshadows)");
     	    ImGui::Checkbox("walk the scene once for its depth and colour, drawing both from a record (gfx.depthprepass.replay)", &Global.gfx_depthprepass_replay);
-    	    ImGui::Checkbox("grass of the heightmap terrain (gfx.grass)", &Global.gfx_grass);
-    	    if (Global.gfx_grass)
-    	    {
-    	        ImGui::SliderFloat("the grass drawn whole up to, m (gfx.grass.distance)", &Global.gfx_grass_distance, 10.f, 300.f, "%.0f");
-    	        ImGui::SliderFloat("thinning out up to, m (gfx.grass.fadedistance)", &Global.gfx_grass_fadedistance, 10.f, 350.f, "%.0f");
-    	        ImGui::SliderFloat("density of the grass (gfx.grass.density)", &Global.gfx_grass_density, 0.1f, 2.f, "%.2f");
-    	        ImGui::SliderFloat("reach of the crops, times; 0: no crops (gfx.grass.crops)", &Global.gfx_grass_crops, 0.f, 2.f, "%.2f");
-    	    }
+    	    gfx::GrassPanel();
     	    auto info{m_instancecull.info()};
     	    if (Global.gfx_gpucull_shadows)
     	    {
@@ -1774,25 +1649,21 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		m_cabfuture = glm::mat4{1.f};
 		if (taa)
 		{
-			auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
+			auto const *cab{gfx::OccupiedVehicle()};
 			m_renderpass.pass_camera.projection() = m_taa.begin_frame(
 			    m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height});
 			m_cabfuture = m_taa.cab_future();
 		}
-		// the velocities point to the last frame with the temporal anti-aliasing, where the trees swayed as its wind took them;
-		// without it, or without a last frame, the sway gives no velocity
-		scene_ubs.tree_wind_past = (taa && m_taa.history_valid()) ? m_treewindlast : scene_ubs.tree_wind;
-		scene_ubs.wind_gust = gl::WindGustPast(scene_ubs.wind_gust, (taa && m_taa.history_valid()) ? windGustLast : glm::vec4{-1.f});
+		windHistory.SetPast(scene_ubs, taa && m_taa.history_valid());
 		if (vp.main)
 		{
-			m_treewindlast = scene_ubs.tree_wind;
-			windGustLast = scene_ubs.wind_gust;
+			windHistory.Keep(scene_ubs);
 		}
 		// the screen space reflections: where the points the rays hit were in the image of the history
 		m_ssrframe = Ssr_View(vp);
 		if (m_ssrframe)
 		{
-			auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
+			auto const *cab{gfx::OccupiedVehicle()};
 			m_ssr.begin_frame(
 			    m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height}, vp.ssr_levels);
 		}
@@ -1808,77 +1679,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		};
 
 		scene_ubs.time = static_cast<float>(Timer::GetTime());
-		{
-			auto percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
-			scene_ubs.rain_params.x = percipitation_intensity; // % amount of droplets
-			scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity)); // Regeneration time
-			scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
-			scene_ubs.rain_params.w = Global.AirTemperature; // how fast the flakes melt
-			{
-				// the air the drops on the glass are blown with: the wind as the particles drift with it, less the velocity of the
-				// vehicle (V is along the front of the vehicle)
-				glm::dvec3 air{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()} * 0.5)};
-				if (TDynamicObject const *owner = Global.pCamera.m_owner)
-					air -= owner->VectorFront() * owner->Speed();
-				scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
-			}
-			// the wipers of the vehicle the camera is in, or of the train driven when the camera is outside it: the moments the blades
-			// were at the ends of their sweep (the drops on the glass come back from then) are kept while the camera is away, so the glass
-			// looks as the blades left it when it's back in the cab. they're forgotten only for another vehicle. the views from outside
-			// (freefly, the views of the consist) put the camera at any vehicle of the train, one with an active cab of its own too: they
-			// follow the train driven, so going round them doesn't wipe the insects and the memory of the blades
-			TDynamicObject const *owner = FreeFlyModeFlag ? nullptr : Global.pCamera.m_owner;
-			if ((owner == nullptr) || (owner->ActiveCab() == 0))
-				owner = (simulation::Train != nullptr) ? simulation::Train->Dynamic() : nullptr;
-			if (owner != m_wipervehicle)
-			{
-				m_wipervehicle = owner;
-				m_glassinsects.Forget(scene_ubs);
-			}
-			// the insects the vehicle meets (mat_bugs_windscreen): none below 20 km/h, above it the more the faster, counted in seconds of
-			// driving at 100 km/h. none in winter, and the rain or the snow washes them off: once it stops (and out of winter) the glass
-			// gets them anew from none, and what the blades left of them before is forgotten
-			// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
-			auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
-			m_glasssteptime = scene_ubs.time;
-			auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
-			m_glassinsects.Frame(scene_ubs, insects, (owner != nullptr) ? owner->Speed() : 0.0, (owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0}, glassstep);
-			// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
-			// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
-			// it rains, and is clear at once when it doesn't (the rain stopped, or the glass holds snow)
-			{
-				constexpr double fill_rate{0.3};      // per second of the heaviest rain: 95% full in 10 s (20 s at cloud cover 1.5)
-				constexpr double fill_speed{1.5};     // at 100 km/h and more the glass meets x (1 + fill_speed) as much rain
-				auto const dt{glassstep};
-				auto const speed{(owner != nullptr) ? std::min(std::abs(owner->Speed()) * 3.6 / 100.0, 1.0) : 0.0};
-				auto const meet{static_cast<double>(percipitation_intensity) * (1.0 + fill_speed * speed)};
-				m_wiperrain += dt * meet;
-				if ((percipitation_intensity > 0.f) && (Global.Weather == "rain:"))
-					m_glasswet += (1.0 - m_glasswet) * (1.0 - std::exp(-fill_rate * dt * meet));
-				else
-					m_glasswet = 0.0;
-				// w: the cells of the rain worked out in this frame (set again once they are, below), the glasses read them only then
-				scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), m_windscreenwater.rain_cells_valid() ? 1.f : 0.f};
-			}
-			// the masks of the wipers of the glasses of the cab of the train from the rubbers of the blades, seen from the place of the
-			// driver (worked out again when the driver moves in the cab)
-			if (m_wipermasks.Update(((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr))
-			{
-				// the water of the glasses bakes the masks the materials read now
-				m_windscreenwater.masks_changed();
-			}
-			if (owner != nullptr)
-			{
-				// the blades for the glasses: the rain where they went, their places, the moments they left their ends
-				// the blades seen from the cab the crew is in, or the activated one when nobody is in the vehicle (as the insects take it)
-				auto const maskcab{gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab())};
-				m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, maskcab, owner->WiperMaskChannels(maskcab != 0 ? maskcab : 1), static_cast<float>(m_wiperrain));
-			}
-			else
-			{
-				scene_ubs.wiper_pos = glm::vec4{0.};
-			}
-		}
+		glassWeather.Update(scene_ubs, m_windscreenwater, m_windscreenwater.rain_cells_valid());
 		// the reflections: the ground below the horizon of the environment map, and the screen space ones set up for the colour
 		// pass of the main view only. and how the water of the scenery is drawn (gfx.water.realistic, water_surface.glsl)
 		scene_ubs.env_params = glm::vec4{Global.gfx_ambient_groundalbedo, 0.f, Global.gfx_interior_bounce, (Global.gfx_water_realistic ? 1.f : 0.f)};
@@ -1888,8 +1689,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// the dust on the poles and the fittings of the catenary, its noise placed by the camera of the view
 		catenary_dust::setup_scene(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-        scene_ubs.inv_view = glm::inverse( glm::mat4{ glm::mat3{ m_colorpass.pass_camera.modelview() } } );
-        scene_camera_place( scene_ubs, m_colorpass.pass_camera.position() );
+		gfx::SetSceneCamera(scene_ubs, m_colorpass.pass_camera);
         scene_ubo->update(scene_ubs);
 		scene_ubo->bind_uniform();
 		// the water on the windscreens of the cab: a step of its simulation once a frame, its storage for the glasses of every view
@@ -1987,11 +1787,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// picture in its drops and its haze (mat_rain_windscreen, mat_bugs_windscreen, mat_snow_windscreen), standing still, with the
 		// motion blur off and with any anti-aliasing: the motion is then blurred by 0. with neither the velocities aren't drawn
 		// (but for the taa), the pass is left out
-		auto const moving{
-		    Global.gfx_postfx_motionblur_enabled
-		    && (m_vehiclesmoved
-		        || (freecameramovement != glm::vec3{0.f})
-		        || ((Global.pCamera.m_owner != nullptr) && (Global.pCamera.m_owner->get_future_movement() != glm::dvec3{0.0})))};
+		auto const moving{Global.gfx_postfx_motionblur_enabled && gfx::ViewMoves(m_vehiclesmoved, freecameramovement)};
 		auto const motionblur{Global.gfx_motion_vectors() && (vp.main_texv != nullptr) && (moving || m_windscreenwater.wants_glass_requests())};
 
 		if (!Global.gfx_skippipeline)
@@ -2041,23 +1837,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
         m_renderpass.draw_stats = {};
 
 		model_ubs.future = glm::mat4();
-        glm::mat4 future;
-		if (taa)
-		{
-			future = m_taa.world_future();
-		}
-		else if (Global.pCamera.m_owner != nullptr)
-		{
-			auto const *vehicle = Global.pCamera.m_owner;
-			glm::mat4 mv = OpenGLMatrices.data(GL_MODELVIEW);
-			future = glm::translate(mv, -glm::vec3(vehicle->get_future_movement())) * glm::inverse(mv);
-		}
-		else if (freecameramovement != glm::vec3{0.f})
-		{
-			// with the temporal anti-aliasing the velocities to the last frame hold the movement of the camera already
-			glm::mat4 mv = OpenGLMatrices.data(GL_MODELVIEW);
-			future = glm::translate(mv, -freecameramovement) * glm::inverse(mv);
-		}
+		auto const future{taa ? m_taa.world_future() : gfx::WorldFuture(OpenGLMatrices.data(GL_MODELVIEW), freecameramovement)};
 
         // the cluster grid and its lists of lights are kept up only while something reads them: the shading or the heatmap.
         // the lists exist for a perspective view; without them the shading goes through the first few lights, as does the pass
@@ -2094,8 +1874,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		else
 			scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		// back to the rotation of the camera after the faces of the environment map, which are drawn with their own
-		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
-		scene_camera_place(scene_ubs, m_colorpass.pass_camera.position());
+		gfx::SetSceneCamera(scene_ubs, m_colorpass.pass_camera);
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
@@ -2107,7 +1886,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// the probe of the cab, which the parts of the cab drawn in the colour pass of the main view read
 		if (vp.sceneView())
 		{
-			auto const *cab{Cab_Probe_Vehicle()};
+			auto const *cab{gfx::CabProbeVehicle()};
 			m_cabprobe.setup_scene(scene_ubs, cab, m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()});
 			m_cabprobelit = (scene_ubs.cab_probe_box.w > 0.f);
 			if (m_cabprobelit)
@@ -2161,14 +1940,14 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		{
 			// without rain/snow we can render the cab early to limit the overdraw
 			// precipitation happens when overcast is in 1-2 range
-			if (!FreeFlyModeFlag && Global.Overcast <= 1.0f && Global.render_cab)
+			if (!FreeFlyModeFlag && Global.Overcast <= 1.0f && Global.render_cab && (simulation::Train != nullptr))
 			{
 				glDebug("render opaque cab");
 	            model_ubs.future = m_cabfuture;
 	            auto const *vehicle{ simulation::Train->Dynamic() };
 	            // the lamp lighting the shadows of the sun, unless it is a light of its own
-	            if( ( vehicle->InteriorLightLevel > 0.f ) && ( false == m_cablamplit ) ) {
-	                setup_shadow_color( glm::min( colors::white, m_shadowcolor + glm::vec4( vehicle->InteriorLight * vehicle->InteriorLightLevel, 1.f ) ) );
+	            if( auto const lit{ gfx::CabShadowColour( *vehicle, m_shadowcolor, m_cablamplit ) }; lit.has_value() ) {
+	                setup_shadow_color( *lit );
 	            }
 	            Render_cab( vehicle, vehicle->InteriorLightLevel, false );
 			}
@@ -2221,12 +2000,12 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		Render_precipitation();
 
 		// cab render
-		if (false == FreeFlyModeFlag && Global.render_cab)
+		if (false == FreeFlyModeFlag && Global.render_cab && (simulation::Train != nullptr))
 		{
 			model_ubs.future = m_cabfuture;
             auto *vehicle { simulation::Train->Dynamic() };
-            if( ( vehicle->InteriorLightLevel > 0.f ) && ( false == m_cablamplit ) ) {
-                setup_shadow_color( glm::min( colors::white, m_shadowcolor + glm::vec4( vehicle->InteriorLight * vehicle->InteriorLightLevel, 1.f ) ) );
+            if( auto const lit{ gfx::CabShadowColour( *vehicle, m_shadowcolor, m_cablamplit ) }; lit.has_value() ) {
+                setup_shadow_color( *lit );
             }
 			if (Global.Overcast > 1.0f)
 			{
@@ -2259,11 +2038,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			m_contactshadows = false;
 			m_ssractive = false;
 			m_cabprobelit = false;
-			scene_ubs.contact_shadow_params = glm::vec4{0.f};
-			scene_ubs.contact_shadow_lamps = glm::vec4{0.f};
-			scene_ubs.ao_params = glm::vec4{0.f};
-			gfx::screen_reflections::clear(scene_ubs);
-			gfx::cab_probe::clear_scene(scene_ubs);
+			gfx::ForgetViewDepth(scene_ubs);
 			scene_ubo->update(scene_ubs);
 		}
 
@@ -2349,7 +2124,7 @@ if (!Global.gfx_skippipeline)
 				    m_colorpass.pass_camera.position(),
 				    m_colorpass.pass_camera.projection(),
 				    glm::mat3{m_colorpass.pass_camera.modelview()},
-				    Shadow_Light_Rotation(),
+				    gfx::shadow_fit::light_rotation(m_sunlight.direction),
 				    Shadow_Fixed_Splits().back()};
 				m_shadowfit.measure(resolved ? vp.main_texd->id : 0, vp.msaa_fb->Handle(), vp.width, vp.height, view, m_framestamp);
 			}
@@ -2471,18 +2246,13 @@ if (!Global.gfx_skippipeline)
 
 		glViewport(0, 0, m_shadowbuffersize, m_shadowbuffersize);
 		auto csmstageboundaries { Shadow_Fixed_Splits() };
-		// the rotation of the camera of the view, given back to the scene block after the cascades
-		auto const colorinvview { scene_ubs.inv_view };
-		auto const colorcamerahi { scene_ubs.camera_hi };
-		auto const colorcameralo { scene_ubs.camera_lo };
-		auto const colorworldframe { scene_ubs.world_frame };
+		gfx::SceneCamera const colorcamera { scene_ubs };
 		// the cascades fitted to the depth of the view (gfx.shadow.sdsm) go between the distances of its pixels, each map
 		// covering the area of the pixels its cascade takes
 		std::array<std::optional<std::array<glm::vec3, 8>>, gl::MAX_CASCADES> fitareas;
 		auto const fitted { Shadow_Fit( vp, csmstageboundaries, fitareas ) };
 		scene_ubs.shadow_fit = glm::vec4{ fitted ? 1.f : 0.f, 0.f, Global.gfx_shadow_blend, 0.f };
-		m_shadowfitstate.splits = csmstageboundaries;
-		m_shadowfitstate.kept.fill( false );
+		sunCascades.Begin( csmstageboundaries );
 
         for( auto idx = 0; idx < m_shadowpass.size(); ++idx ) {
 
@@ -2492,39 +2262,32 @@ if (!Global.gfx_skippipeline)
             m_gputimeline.next( gpuparts[ idx ] );
             m_cputimeline.next( gpuparts[ idx ] );
 
-            m_shadowfitarea = ( fitareas[ idx ] ? &( *fitareas[ idx ] ) : nullptr );
+            sunCascades.area = ( fitareas[ idx ] ? &( *fitareas[ idx ] ) : nullptr );
             // the map holds the end of the cascade before it too, which goes over into this one (gfx.shadow.blend)
             auto const blended { idx > 0 ? Global.gfx_shadow_blend : 0.f };
             setup_pass( vp, m_renderpass, rendermode::shadows, csmstageboundaries[ idx ] * ( 1.f - blended ), csmstageboundaries[ idx + 1 ] );
-            m_shadowfitarea = nullptr;
+            sunCascades.area = nullptr;
             auto const csmstagezfar {
                 (csmstageboundaries[ idx + 1 ])
               + ( m_shadowpass.size() - idx ) }; // we can fairly safely add some extra padding in the early stages
             scene_ubs.cascade_end[ idx ] = csmstagezfar * csmstagezfar; // store squared to allow semi-optimized length2 comparisons in the shader
             // a far cascade keeps the map of an earlier frame while it holds the slice of the view (gfx.shadow.cascade.interval):
             // its pass stays the one it was drawn with, which setup_shadow_bind_map() makes the matrix of its map of
-            if( ( false == fitted ) && gfx::shadow_fit::keep_cascade( static_cast<std::size_t>( idx ), m_framestamp, m_shadowcascadeframes[ idx ], m_shadowpass[ idx ].pass_camera, m_shadowslice, m_shadowslicecamera, shadowCascadeCameras[ idx ] )
-             && gfx::SidesHold( m_shadowpass[ idx ].pass_camera.frustum().sides(), m_shadowreceivers, m_shadowslicecamera, 0.5f * m_shadowsidemargin ) ) {
+            if( ( false == fitted ) && sunCascades.Keeps( static_cast<std::size_t>( idx ), m_framestamp, m_shadowpass[ idx ].pass_camera ) ) {
                 m_renderpass = m_shadowpass[ idx ];
-                m_shadowfitstate.kept[ idx ] = true;
                 continue;
             }
 
             m_shadow_fb->attach( *m_shadow_tex, GL_DEPTH_ATTACHMENT, idx );
             m_shadow_fb->clear( GL_DEPTH_BUFFER_BIT );
             m_shadowpass[ idx ] = m_renderpass; // store pass config for reference in other stages
-            m_shadowfitstate.slice[ idx ] = m_shadowslicesize;
-            m_shadowfitstate.drawn[ idx ] = m_shadowdrawnsize;
-            // a map of no shadows (the shadow colour white) isn't kept: the next frame with shadows draws it
-            m_shadowcascadeframes[ idx ] = ( m_shadowcolor != colors::white ? std::optional<unsigned int>{ m_framestamp } : std::nullopt );
-            shadowCascadeCameras[ idx ] = m_shadowslicecamera;
+            sunCascades.Drawn( static_cast<std::size_t>( idx ), m_framestamp, m_shadowcolor != colors::white );
 
             setup_matrices();
             scene_ubs.projection = OpenGLMatrices.data( GL_PROJECTION );
             // the rotation of the camera of this pass (the sun's): the shaders which put the model in the world (mat_vat.vert, the
             // moment of the animation of every one of the people from its turn) see the same turn as in the color pass
-            scene_ubs.inv_view = glm::inverse( glm::mat4{ glm::mat3{ m_renderpass.pass_camera.modelview() } } );
-            scene_camera_place( scene_ubs, m_renderpass.pass_camera.position() );
+            gfx::SetSceneCamera( scene_ubs, m_renderpass.pass_camera );
             scene_ubo->update( scene_ubs );
 
             if( m_shadowcolor != colors::white ) {
@@ -2532,17 +2295,14 @@ if (!Global.gfx_skippipeline)
                 Render( simulation::Region );
                 m_shadowcascade = -1;
                 if( idx > 0 ) { continue; } // render cab only in the closest csm stage
-                if( !FreeFlyModeFlag && Global.render_cab ) {
+                if( !FreeFlyModeFlag && Global.render_cab && ( simulation::Train != nullptr ) ) {
                     Render_cab( simulation::Train->Dynamic(), 0.0f, false );
                     Render_cab( simulation::Train->Dynamic(), 0.0f, true );
                 }
             }
         }
 		gl::framebuffer::unbind();
-		scene_ubs.inv_view = colorinvview;
-		scene_ubs.camera_hi = colorcamerahi;
-		scene_ubs.camera_lo = colorcameralo;
-		scene_ubs.world_frame = colorworldframe;
+		colorcamera.PutBack( scene_ubs );
 		scene_ubo->update( scene_ubs );
 
 		glDebug("rendermode::shadows end");
@@ -2579,8 +2339,7 @@ if (!Global.gfx_skippipeline)
         setup_shadow_empty_map();
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		// world space directions of the shading of the face (the sky, the directional ambient light)
-		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_renderpass.pass_camera.modelview()}});
-		scene_camera_place(scene_ubs, m_renderpass.pass_camera.position());
+		gfx::SetSceneCamera(scene_ubs, m_renderpass.pass_camera);
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
 		// the passes after this one expect the state the opaque scenery left behind (depth writes on, no blending)
@@ -2696,103 +2455,6 @@ bool opengl46_renderer::Render_reflections(viewport_config &vp)
 	return true;
 }
 
-// based on
-// https://csc.lsu.edu/~kooima/articles/genperspective/index.html
-glm::mat4 opengl46_renderer::perspective_projection(const viewport_proj_config &c,
-                                                  float n, float f, glm::mat4 &frustum) const
-{
-	glm::vec3 screenright;
-	glm::vec3 vu;
-	glm::vec3 vn;
-	screenright = glm::normalize(c.pb - c.pa);
-	vu = glm::normalize(c.pc - c.pa);
-	vn = glm::normalize(glm::cross(screenright, vu));
-
-	glm::mat4 M;
-	M[0] = glm::vec4(screenright, 0.0f);
-	M[1] = glm::vec4(vu, 0.0f);
-	M[2] = glm::vec4(vn, 0.0f);
-	M = glm::transpose(M);
-
-	glm::vec3 va;
-	glm::vec3 vb;
-	glm::vec3 vc;
-	va = c.pa - c.pe;
-	vb = c.pb - c.pe;
-	vc = c.pc - c.pe;
-
-	float l;
-	float r;
-	float b;
-	float t;
-	float d;
-	d = -glm::dot(va, vn);
-
-	l = glm::dot(screenright, va) * n / d;
-	r = glm::dot(screenright, vb) * n / d;
-	b = glm::dot(vu, va) * n / d;
-	t = glm::dot(vu, vc) * n / d;
-
-	frustum = glm::frustum(l, r, b, t, n, f);
-	glm::mat4 R = frustum;
-    frustum = glm::translate(frustum * M, -c.pe);
-
-	// clip_control: projection matrix with 1..0 Z range and infinite zfar
-	R[2][2] = -1.0f;
-	R[3][2] = -2.0f * n;
-	R = glm::mat4( //
-	           1.0f, 0.0f, 0.0f, 0.0f, //
-	           0.0f, 1.0f, 0.0f, 0.0f, //
-	           0.0f, 0.0f, -0.5f, 0.0f, //
-	           0.0f, 0.0f, 0.5f, 1.0f //
-	           ) * R;
-
-	return glm::translate(R * M, -c.pe);
-}
-
-glm::mat4 opengl46_renderer::perspective_projection_raw(float fovy, float aspect, float znear, float) const
-{
-    const float f = 1.0f / std::tan(fovy / 2.0f);
-
-    // clip_control: projection matrix with 1..0 Z range and infinite zfar
-    return glm::mat4( //
-        f / aspect, 0.0f, 0.0f, 0.0f, //
-        0.0f, f, 0.0f, 0.0f, //
-        0.0f, 0.0f, 0.0f, -1.0f, //
-        0.0f, 0.0f, znear, 0.0f //
-    );
-}
-
-glm::mat4 opengl46_renderer::ortho_projection(float l, float r, float b, float t, float znear, float zfar) const
-{
-	glm::mat4 proj = glm::ortho(l, r, b, t, znear, zfar);
-	// clip_control: projection matrix with 1..0 Z range
-	return glm::mat4( //
-	           1.0f, 0.0f, 0.0f, 0.0f, //
-	           0.0f, 1.0f, 0.0f, 0.0f, //
-	           0.0f, 0.0f, -0.5f, 0.0f, //
-	           0.0f, 0.0f, 0.5f, 1.0f //
-	           ) *
-	       proj;
-}
-
-glm::mat4 opengl46_renderer::ortho_frustumtest_projection(float l, float r, float b, float t, float znear, float zfar) const
-{
-	// for frustum calculation, use standard opengl matrix
-	return glm::ortho(l, r, b, t, znear, zfar);
-}
-
-// the main viewport of the editor in the orthographic view replaces the perspective projection
-void opengl46_renderer::editor_ortho_projection(viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum) const
-{
-	if (false == (EditorModeFlag && Global.EditorOrtho && Viewport.main))
-		return;
-	auto const height{Global.EditorOrthoExtent};
-	auto const width{height * Global.window_size.x / std::max(1.f, static_cast<float>(Global.window_size.y))};
-	Projection = ortho_projection(-width, width, -height, height, -Zfar, Zfar);
-	Frustum = ortho_frustumtest_projection(-width, width, -height, height, -Zfar, Zfar);
-}
-
 void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config &Config, rendermode const Mode,
                                  float const Znear, float const Zfar, bool const Ignoredebug)
 {
@@ -2826,16 +2488,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	case rendermode::color:
     {
         if ((Viewport.proj_type == viewport_config::vp_type::normal && Viewport.main) || (Viewport.eye() && (false == headsetRuns()))) {
-            float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
-
-            // setup virtual screen
-            glm::vec2 screen_h = glm::vec2(Global.window_size) / 2.0f;
-            float const dist = screen_h.y / glm::tan(fovy / 2.0f);
-
-            Viewport.projection.pa = glm::vec3(-screen_h.x, -screen_h.y, -dist);
-            Viewport.projection.pb = glm::vec3( screen_h.x, -screen_h.y, -dist);
-            Viewport.projection.pc = glm::vec3(-screen_h.x,  screen_h.y, -dist);
-            Viewport.projection.pe = glm::vec3(0.0f, 0.0f, 0.0f);
+            Viewport.projection = gfx::WindowScreen(Global.window_size, glm::radians(Global.FieldOfView / Global.ZoomFactor));
         }
 
         if (headsetRuns() && Viewport.eye()) {
@@ -2847,31 +2500,18 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
         if (Global.headtrack_conf.magic_window)
             Viewport.projection.pe = Global.viewport_move;
 
-        TCamera const *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
-        camera.position() = cam->Pos;
-        cam->SetMatrix(viewmatrix);
-
-        if (!Global.headtrack_conf.magic_window || vr) {
-            camera.position() += Global.viewport_move * glm::mat3(viewmatrix);
-            viewmatrix = glm::dmat4(glm::inverse(Global.viewport_rotate)) * viewmatrix;
-        }
-
-        // optimization: don't bother drawing things completely blended with the background
-        // but ensure at least 2 km range to account for signals and lights
-        Config.draw_range = std::min( Config.draw_range, m_fogrange * 2 );
-        Config.draw_range = std::max( 2000.f, Config.draw_range );
+        gfx::PlaceColourCamera(camera, viewmatrix, Ignoredebug, vr != nullptr);
 
 		// projection
-		auto zfar  = ( Zfar  > 1.f ? Zfar : Config.draw_range * Zfar );
-		auto const relativeznear = ( Znear > 0.f ? Znear * zfar : 0.1f * Global.ZoomFactor );
-		auto const znear = ( Znear > 1.f ? Znear : relativeznear );
+		auto depths{gfx::ColourRange(Config.draw_range, m_fogrange, Znear, Zfar)};
 		if (EditorModeFlag && Viewport.main)
-			zfar = editor_track_view_range(zfar, true);
-		Config.znear = znear;
-		Config.zfar = zfar;
+			depths.farplane = editor_track_view_range(depths.farplane, true);
+		Config.draw_range = depths.range;
+		Config.znear = depths.nearplane;
+		Config.zfar = depths.farplane;
 
-		camera.projection() = perspective_projection(Viewport.projection, znear, zfar, frustumtest_proj);
-		editor_ortho_projection(Viewport, zfar, camera.projection(), frustumtest_proj);
+		camera.projection() = gfx::PerspectiveProjection(Viewport.projection, Config.znear, Config.zfar, frustumtest_proj);
+		gfx::EditorOrthoProjection(Viewport.main, Config.zfar, camera.projection(), frustumtest_proj);
 		break;
 	}
 	case rendermode::shadows:
@@ -2882,10 +2522,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 //        auto const zfar = ( Zfar > 1.f ? Zfar * std::max( 1.f, Global.ZoomFactor * 0.5f ) : Zfar );
         auto const zfar = ( Zfar > 1.f ? Zfar : Zfar * Global.shadowtune.range * std::max( Zfar, Global.ZoomFactor * 0.5f ) );
 
-        size_t bounding_viewports_count = 0;
-        std::vector<glm::vec4> frustumchunkshapepoints;
-        std::vector<glm::vec4> receivers;
-        glm::dvec3 pass_camera;
+        gfx::CascadeSlice slice;
 
         for (std::unique_ptr<viewport_config> const &conf : m_viewports) {
             if (!conf->shadow)
@@ -2894,68 +2531,18 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
             renderpass_config worldview;
             setup_pass(*conf, worldview, rendermode::color, Znear, zfar, true);
 
-            auto &points = worldview.pass_camera.frustum_points();
-            frustumchunkshapepoints.insert(frustumchunkshapepoints.end(), points.begin(), points.end());
             // the view from the camera to the far end of the cascade, with the metres past it its map is read for (cascade_end)
             renderpass_config receiverview;
             setup_pass(*conf, receiverview, rendermode::color, 0.f, zfar + static_cast<float>(gl::MAX_CASCADES), true);
-            auto &receiverpoints = receiverview.pass_camera.frustum_points();
-            receivers.insert(receivers.end(), receiverpoints.begin(), receiverpoints.end());
-
-            pass_camera += worldview.pass_camera.position();
-            bounding_viewports_count++;
+            slice.Add(worldview.pass_camera, receiverview.pass_camera);
         }
-        pass_camera /= bounding_viewports_count;
 
-		// ...a cascade fitted to the depth of the view (gfx.shadow.sdsm) covers the area of the pixels it takes, within the
-		// slice of the view...
-		auto quantizationstep{gfx::shadow_fit::fit_slice(frustumchunkshapepoints, m_shadowfitarea, Shadow_Light_Rotation(), m_shadowslicesize)};
-		// the slice the cascade is to hold, for the map of an earlier frame (gfx::shadow_fit::keep_cascade())
-		m_shadowslice = frustumchunkshapepoints;
-		m_shadowslicecamera = pass_camera;
-
-		// ...modelview matrix: determine the centre of frustum chunk in world space...
-		glm::vec3 frustumchunkmin;
-		glm::vec3 frustumchunkmax;
-		bounding_box(frustumchunkmin, frustumchunkmax, std::begin(frustumchunkshapepoints), std::end(frustumchunkshapepoints));
-		auto const frustumchunkcentre = (frustumchunkmin + frustumchunkmax) * 0.5f;
-		// ...cap the vertical angle to keep shadows from getting too long...
-		auto const lightvector = Shadow_Light_Vector();
-		// ...place the light source at the calculated centre and setup world space light view matrix...
-        camera.position() = pass_camera + glm::dvec3{frustumchunkcentre};
-		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{gfx::shadow_fit::light_up()});
-		// ...projection matrix: calculate boundaries of the frustum chunk in light space...
-		auto const lightviewmatrix = glm::translate(glm::mat4{glm::mat3{viewmatrix}}, -frustumchunkcentre);
-		for (auto &point : frustumchunkshapepoints)
-		{
-			point = lightviewmatrix * point;
-		}
-		bounding_box(frustumchunkmin, frustumchunkmax, std::begin(frustumchunkshapepoints), std::end(frustumchunkshapepoints));
-		// quantize the frustum points and add some padding, to reduce shadow shimmer on scale changes
-        auto const frustumchunkdepth { zfar - ( Znear > 1.f ? Znear : 0.f ) };
-		if (quantizationstep <= 0.f)
-			quantizationstep = std::min(frustumchunkdepth, 50.f);
-		frustumchunkmin = quantizationstep * glm::floor(frustumchunkmin * (1.f / quantizationstep));
-		frustumchunkmax = quantizationstep * glm::ceil(frustumchunkmax * (1.f / quantizationstep));
-		m_shadowdrawnsize = std::max(frustumchunkmax.x - frustumchunkmin.x, frustumchunkmax.y - frustumchunkmin.y);
-		// ...use the dimensions to set up light projection boundaries...
-		// NOTE: since we only have one cascade map stage, we extend the chunk forward/back to catch areas normally covered by other stages
-		camera.projection() = ortho_projection(frustumchunkmin.x, frustumchunkmax.x, frustumchunkmin.y, frustumchunkmax.y, frustumchunkmin.z - 500.f, frustumchunkmax.z + 500.f);
-		frustumtest_proj = ortho_frustumtest_projection(frustumchunkmin.x, frustumchunkmax.x, frustumchunkmin.y, frustumchunkmax.y, frustumchunkmin.z - 500.f, frustumchunkmax.z + 500.f);
-		// ... and adjust the projection to sample complete shadow map texels:
-		// get coordinates for a sample texel...
-		auto shadowmaptexel = glm::vec2{camera.projection() * glm::mat4{viewmatrix} * glm::vec4{0.f, 0.f, 0.f, 1.f}};
-		// ...convert result from clip space to texture coordinates, and calculate adjustment...
-		shadowmaptexel *= static_cast<float>(m_shadowbuffersize) * 0.5f;
-		auto shadowmapadjustment = glm::round(shadowmaptexel) - shadowmaptexel;
-		// ...transform coordinate change back to homogenous light space...
-		shadowmapadjustment /= static_cast<float>(m_shadowbuffersize) * 0.5f;
-		// ... and bake the adjustment into the projection matrix
-		camera.projection() = glm::translate(glm::mat4{1.f}, glm::vec3{shadowmapadjustment, 0.f}) * camera.projection();
-		// the casters whose shadows can't fall on that view are left out, with the map of an earlier frame kept only while they hold it
-		m_shadowreceivers = std::move(receivers);
-		m_shadowsidemargin = gfx::CasterMargin(m_shadowdrawnsize, static_cast<float>(m_shadowbuffersize));
-		castersides = gfx::CasterSides(m_shadowreceivers, pass_camera, Shadow_Light_Rotation(), m_shadowsidemargin, cFrustum::max_sides);
+		auto cascade{sunCascades.SetUp(std::move(slice), m_sunlight.direction, zfar - (Znear > 1.f ? Znear : 0.f), static_cast<float>(m_shadowbuffersize))};
+		camera.position() = cascade.position;
+		viewmatrix = cascade.modelview;
+		camera.projection() = cascade.projection;
+		frustumtest_proj = cascade.frustum;
+		castersides = std::move(cascade.sides);
 
 		break;
 	}
@@ -2981,29 +2568,13 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
             proj = pick.projection;
         }
 
-        camera.projection() = perspective_projection(proj, znear, zfar, frustumtest_proj);
-		editor_ortho_projection(Viewport, zfar, camera.projection(), frustumtest_proj);
+        camera.projection() = gfx::PerspectiveProjection(proj, znear, zfar, frustumtest_proj);
+		gfx::EditorOrthoProjection(Viewport.main, zfar, camera.projection(), frustumtest_proj);
 		break;
 	}
 	case rendermode::reflections:
 	{
-		// modelview
-		// the faces of the map are drawn over a few frames. each is drawn from the place the camera was at
-		// when the update began, so they fit together along the edges when the camera moves in the meantime
-		camera.position() = m_environmentupdatelocation;
-		std::array<glm::dvec3, 6> const cubefacetargetvectors{{{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}}};
-		std::array<glm::dvec3, 6> const cubefaceupvectors{{{0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}, {0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}}};
-		auto const cubefaceindex = static_cast<std::size_t>(m_environmentcubetextureface);
-		viewmatrix *= glm::lookAt(camera.position(), camera.position() + cubefacetargetvectors[cubefaceindex], cubefaceupvectors[cubefaceindex]);
-		// projection
-		float znear = 0.1f * Global.ZoomFactor;
-		float zfar = Config.draw_range;
-
-		viewport_proj_config proj({{ -0.5f, -0.5f, -0.5f },
-		                           {  0.5f, -0.5f, -0.5f },
-		                           { -0.5f,  0.5f, -0.5f },
-		                           { 0.0f, 0.0f, 0.0f }});
-		camera.projection() = perspective_projection(proj, znear, zfar, frustumtest_proj);
+		gfx::SetReflectionFace(camera, viewmatrix, frustumtest_proj, m_environmentcubetextureface, m_environmentupdatelocation, Config.draw_range);
 		break;
 	}
 	default:
@@ -3082,46 +2653,11 @@ void opengl46_renderer::setup_shadow_bind_map()
 
     m_shadow_tex->bind(gl::SHADOW_TEX);
 
-	glm::mat4 coordmove;
-
-	// transform 1..-1 NDC xy coordinates to 1..0 (with clip_control z is already 1..0)
-	coordmove = glm::mat4( //
-		0.5, 0.0, 0.0, 0.0, //
-		0.0, 0.5, 0.0, 0.0, //
-		0.0, 0.0, 1.0, 0.0, //
-		0.5, 0.5, 0.0, 1.0 //
-	);
-
-    for( auto idx = 0; idx < m_shadowpass.size(); ++idx ) {
-
-        glm::mat4 depthproj = m_shadowpass[ idx ].pass_camera.projection();
-        // NOTE: we strip transformations from camera projections to remove jitter that occurs
-        // with large (and unneded as we only need the offset) transformations back and forth
-        auto const depthcam{ glm::mat3{ m_shadowpass[ idx ].pass_camera.modelview()} };
-        auto const worldcam{ glm::mat3{ m_renderpass.pass_camera.modelview()} };
-
-        scene_ubs.lightview[ idx ] =
-            coordmove
-            * depthproj
-            * glm::translate(
-                glm::mat4{ depthcam },
-                glm::vec3{ m_renderpass.pass_camera.position() - m_shadowpass[ idx ].pass_camera.position() } )
-            * glm::mat4{ glm::inverse( worldcam ) };
+    for( std::size_t idx = 0; idx < m_shadowpass.size(); ++idx ) {
+        auto const &camera { m_shadowpass[ idx ].pass_camera };
+        scene_ubs.lightview[ idx ] = gfx::ShadowMapMatrix( camera.projection(), glm::mat3{ camera.modelview() }, camera.position(), m_renderpass.pass_camera );
     }
 	scene_ubo->update(scene_ubs);
-}
-
-void opengl46_renderer::setup_tree_wind() {
-
-    // the wind of the simulation is in the local axes of the body, the trees sway in the world's (tree_sway.glsl)
-    auto const wind { Global.treegenx_wind ? glm::vec3{ world_geometry::from_local( Global.pCamera.Pos, glm::dvec3{ simulation::Environment.wind() } ) } : glm::vec3{ 0.f } };
-    // the time of the simulation (it stands while the game is paused), wrapped where the sway begins anew: after hours of a
-    // session a float no longer tells the frames apart, and the leaves would flutter in steps
-    scene_ubs.tree_wind = glm::vec4{ wind, static_cast<float>( std::fmod( Timer::GetTime(), static_cast<double>( trees::sway_period ) ) ) };
-    // no velocity of the sway until the colour pass of a view with the temporal anti-aliasing says otherwise (Render_pass())
-    scene_ubs.tree_wind_past = scene_ubs.tree_wind;
-    scene_ubs.vegetation = glm::vec4{ Global.gfx_grass_light ? 1.f : 0.f, 0.f, 0.f, 0.f };
-    scene_ubs.wind_gust = gl::WindGust( Global.gfxWindGusts, simulation::Environment.GustScroll() );
 }
 
 void opengl46_renderer::setup_shadow_color( glm::vec4 const &Shadowcolor ) {
@@ -3156,37 +2692,14 @@ void opengl46_renderer::setup_env_map(gl::cubemap const *tex)
 
 void opengl46_renderer::setup_environment_light(TEnvironmentType const Environment)
 {
-
-	switch (Environment)
-	{
-	case e_flat:
-	{
-        setup_sunlight_intensity();
-		break;
-	}
-	case e_canyon:
-	{
-		setup_sunlight_intensity(0.4f);
-		break;
-	}
-	case e_tunnel:
-	{
-		setup_sunlight_intensity(0.2f);
-		break;
-	}
-	default:
-	{
-		break;
-	}
-	}
+	if (auto const share{gfx::EnvironmentSunlight(Environment)}; share.has_value())
+		setup_sunlight_intensity(*share);
 }
 
 void opengl46_renderer::setup_sunlight_intensity( float const Factor ) {
 
     m_sunlight.apply_intensity( Factor );
-    light_data.lights[ 0 ].intensity = m_sunlight.factor * (1.0f - Global.Overcast * 0.33f);
-    light_data.ambient = m_sunlight.ambient * m_sunlight.factor;
-    light_data.sky_ambient_factor = ( Global.gfx_ambient_sh ? m_sunlight.factor : 0.f );
+    gfx::SetSunlight( light_data, m_sunlight, m_sunlight.factor );
     upload_light_header();
 }
 
@@ -3244,9 +2757,7 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 
 	// the sun, the moon and the stars are in the local axes of the body at the camera: on a curved body the view of the world is
 	// turned to them
-	glm::mat4 modelview{OpenGLMatrices.data(GL_MODELVIEW)};
-	if (auto const &body{world_geometry::current_body()}; body.curved())
-		modelview *= glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, m_renderpass.pass_camera.position()))}};
+	auto const modelview{gfx::LocalAxesView(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)}, m_renderpass.pass_camera.position())};
 
     // stars of the catalogue, turned by the sidereal time; the fog and the clouds go over them
     m_weather.draw_stars(modelview, Environment->m_sun.getAngle(), Environment->m_sun.getSiderealTime(), Environment->m_sun.getLatitude());
@@ -3258,128 +2769,20 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 	// the bodies give their colour premultiplied, and as alpha how much of the sky behind them they hide (celestial.frag)
 	::glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-    // the fog and the clouds laid over the sky hide the sun and the moon; without the clouds the overcast fades them
-    auto const overcastfactor{m_weather.clouds_drawn() ? 1.f : std::clamp(1.5f - Global.Overcast, 0.f, 1.f)};
-	float const duskfactor = 1.0f - std::clamp(std::abs(Environment->m_sun.getAngle()), 0.0f, 12.0f) / 12.0f;
-	glm::vec3 suncolor = glm::mix(glm::vec3(1.0f, 242.0f / 255.0f, 231.0f / 255.0f), glm::vec3(235.0f / 255.0f, 140.0f / 255.0f, 36.0f / 255.0f), duskfactor);
-	suncolor = m_sky.sun_disc_color(suncolor);
-
-	// the vertical of the sky on the quads of the bodies, which lie in the plane of the view
-	glm::vec2 zenith{glm::mat3{modelview} * glm::vec3{0.f, 1.f, 0.f}};
-	zenith = (glm::length(zenith) > 1e-3f ? glm::normalize(zenith) : glm::vec2{0.f, 1.f});
-	// a disc low over the horizon is flattened by the refraction: its lower edge is lifted more than the upper one (refraction
-	// after Bennett, for the apparent elevation). height over width of the disc
-	auto const flattening = [](float const Elevation, float const Radius) {
-		auto const refraction = [](float const Height) {
-			auto const height{std::max(Height, -2.f)};
-			return 1.f / std::tan(glm::radians(height + 7.31f / (height + 4.4f))); // arc minutes
-		};
-		auto const radius{glm::degrees(Radius)};
-		return std::clamp(1.f - (refraction(Elevation - radius) - refraction(Elevation + radius)) / (2.f * radius * 60.f), 0.5f, 1.f);
-	};
-	// the view of the frame gets the sun as bright as it is, which gives the glare of the bloom; the other views (the
-	// environment map, mirrors) keep the old dim disc, the reflections of the sun on surfaces come from their shading
 	auto const mainview{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->sceneView()};
-	std::array<glm::vec4, 3> body{};
-
-	// sun
-	{
-		// the true size of the disc, 0.533 degrees across, the quad a little larger for a smooth edge
-		float const sunradius{glm::radians(0.2666f)};
-		float const quadmargin{1.25f};
-		// limb darkening per channel (linear law): the edge of the disc is darker and redder than its centre. the centre is
-		// this many times as bright as the disc on average
-		glm::vec3 const limbdarkening{0.50f, 0.60f, 0.75f};
-		float const limbpeak{1.f / (1.f - 0.75f / 3.f)};
-		// the brightest the centre of the disc gets: within the range of the half floats of the image, with the sky added
-		float const radiancemax{60000.f};
-
-		auto const sunvector = Environment->m_sun.getDirection();
-		glm::vec3 radiance{suncolor * overcastfactor};
-		if (mainview)
-		{
-			// radiance of the disc: the illuminance of its sunlight over its solid angle. the shading lights a surface facing
-			// the sun with the diffuse colour times SUN_DIFFUSE_SCALE (1.5) and has no 1/pi in its lambert term
-			// (light_common.glsl), so its surfaces are pi times as bright as physical ones; the disc is put in the same units.
-			// the overcast without the clouds drawn hides the sun, where it only faded the old disc
-			auto const solidangle{2.f * glm::pi<float>() * (1.f - std::cos(sunradius))};
-			auto const hidden{m_weather.clouds_drawn() ? 0.f : glm::smoothstep(0.5f, 1.f, Global.Overcast)};
-			auto const physical{glm::vec3{m_sunlight.diffuse} * (1.5f * glm::pi<float>() / solidangle * Global.gfx_sun_disc)};
-			radiance = glm::mix(physical, radiance, hidden);
-			auto const peak{std::max({radiance.r, radiance.g, radiance.b}) * limbpeak};
-			if (peak > radiancemax)
-				radiance *= radiancemax / peak;
-		}
-		body[0] = glm::vec4{zenith, flattening(Environment->m_sun.getAngle(), sunradius), 1.f / quadmargin};
-		body[1] = glm::vec4{0.f};
-		body[2] = glm::vec4{limbdarkening, 0.f};
-		glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(body.size()), glm::value_ptr(body[0]));
-		model_ubs.param[0] = glm::vec4{radiance, 1.f};
-		model_ubs.param[1] = glm::vec4(glm::vec3(modelview * glm::vec4(sunvector, 1.0f)), std::tan(sunradius) * quadmargin);
-		model_ubs.param[2] = glm::vec4(0.f, 0.f, 0.f, 1.f);
+	gfx::CelestialBodies bodies{modelview, m_weather.clouds_drawn(), mainview};
+	auto const sun{gfx::PlaceOf(Environment->sun())};
+	auto const moon{gfx::PlaceOf(Environment->moon())};
+	auto const drawbody{[this, &bodies]() {
+		glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(bodies.body.size()), glm::value_ptr(bodies.body[0]));
 		model_ubo->update(model_ubs);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-	}
-	// moon
-	{
-		// the disc of the full moon in the picture of the phases (fx/moon, 3x3): centre and radius in texture units
-		glm::vec2 const discposition{0.5f, 0.5f};
-		float const discradius{0.1635f};
-		float const quadmargin{1.1f};
-		// light of the earth on the dark part of the moon, against the light of the sun on the lit part, at the new moon
-		float const earthshine{0.005f};
-		// extinction of the air per air mass (natural log), red, green and blue
-		glm::vec3 const extinction{0.10f, 0.17f, 0.30f};
-
-		Bind_Texture(0, m_moontexture);
-    	glm::vec3 mooncolor(1.0f, 0.9490196f, 0.9058824f);
-		// fade the moon if it's near the sun in the sky, especially during the day
-		float visibility = std::max<float>(0.f, static_cast<float>(1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(Environment->m_sun.getDirection(), Environment->m_moon.getDirection())))) * overcastfactor;
-		if (mainview && (false == Global.gfx_skippipeline))
-		{
-			// in the image of the frame the moon is as bright as its surface in the sunlight: about the diffuse colour of the
-			// sun (1.0 .. 1.45) times SUN_DIFFUSE_SCALE (1.5, light_common.glsl), taken down by the albedo of the real moon (0.12)
-			// against that of the picture (about 0.19). it is laid over the sky, which hides it by day only as much as the real
-			// sky does: a pale moon by day, a bright one at night
-			visibility = 1.4f * overcastfactor;
-		}
-
-		auto const moonvector = Environment->m_moon.getDirection();
-		auto const moonradius{Environment->m_moon.getAngularRadius()};
-		auto const moonelevation{Environment->m_moon.getAngle()};
-		auto const moonview{glm::vec3(modelview * glm::vec4(moonvector, 1.0f))};
-
-		if (Environment->m_moon.getPhase() == 50)
-		{
-			// 9th slot of the picture used for easter egg, drawn as it is
-			model_ubs.param[0] = glm::vec4(mooncolor, visibility);
-			model_ubs.param[1] = glm::vec4(moonview, std::tan(moonradius) * (0.1665f / discradius));
-			model_ubs.param[2] = glm::vec4(0.66f, 1.0f - 0.667f, 0.333f, 0.f);
-		}
-		else
-		{
-			// the air dims and reddens the moon low over the horizon (air mass after Kasten and Young 1989), against its colour
-			// high in the sky
-			auto const zenithangle{90.f - std::max(moonelevation, -1.f)};
-			auto const airmass{1.f / (std::cos(glm::radians(zenithangle)) + 0.50572f * std::pow(std::max(96.07995f - zenithangle, 0.1f), -1.6364f))};
-			auto const transmittance{glm::exp(-extinction * (airmass - 1.f))};
-			// the dark part of the moon hides the stars behind it. the sky behind it isn't hidden in the twilight (its light is
-			// scattered in front of the moon), so this waits until the sky is dark
-			auto const night{1.f - glm::smoothstep(-15.f, -9.f, Environment->m_sun.getAngle())};
-			// the moon is lit from the direction of the sun, which shapes its phase; the earth, full at the new moon, lights its
-			// dark part a little
-			auto const earthphase{0.5f * (1.f - std::cos(glm::radians(Environment->m_moon.getPhaseAngle())))};
-			body[0] = glm::vec4{zenith, flattening(moonelevation, moonradius), 1.f / quadmargin};
-			body[1] = glm::vec4{glm::normalize(glm::mat3{modelview} * Environment->m_sun.getDirection()), earthshine * earthphase};
-			body[2] = glm::vec4{0.f};
-			glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(body.size()), glm::value_ptr(body[0]));
-			model_ubs.param[0] = glm::vec4(mooncolor * transmittance * (visibility * Global.gfx_moon_disc), night * overcastfactor);
-			model_ubs.param[1] = glm::vec4(moonview, std::tan(moonradius) * quadmargin);
-			model_ubs.param[2] = glm::vec4(discposition, discradius, 2.f);
-		}
-		model_ubo->update(model_ubs);
-		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-	}
+	}};
+	bodies.SetSun(sun, m_sky.sun_disc_color(gfx::CelestialBodies::SunColour(sun.elevation)), glm::vec3{m_sunlight.diffuse}, model_ubs);
+	drawbody();
+	Bind_Texture(0, m_moontexture);
+	bodies.SetMoon(sun, moon, mainview && (false == Global.gfx_skippipeline), model_ubs);
+	drawbody();
 
     ::glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
 
@@ -3401,18 +2804,7 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 	m_sunlight.apply_intensity();
 
     // calculate shadow tone, based on positions of celestial bodies
-	m_shadowcolor = glm::mix(glm::vec4{colors::shadow}, glm::vec4{colors::white}, std::clamp(-Environment->m_sun.getAngle(), 0.f, 6.f) / 6.f);
-	if ((Environment->m_sun.getAngle() < -18.f) && (Environment->m_moon.getAngle() > 0.f))
-	{
-		// turn on moon shadows after astronomical twilight, if the moon is actually up. they come in with the moonlight
-		// (simulation/simulationenvironment.cpp) and are as deep as it is strong: full from the gibbous moon, faint from a crescent
-		auto const moonshadow{std::clamp(4.f * Environment->m_moon.getBrightness() * Global.gfx_moonlight, 0.f, 1.f) * std::clamp((-18.f - Environment->m_sun.getAngle()) / 2.f, 0.f, 1.f) *
-		                      std::clamp(Environment->m_moon.getAngle() / 5.f, 0.f, 1.f)};
-		m_shadowcolor = glm::mix(glm::vec4{colors::white}, glm::vec4{colors::shadow}, moonshadow);
-	}
-	// soften shadows depending on sky overcast factor, unless the shadows of the clouds hold back the sun where they fall
-	if (false == m_weather.cloud_shadows())
-		m_shadowcolor = glm::min(colors::white, m_shadowcolor + ((colors::white - colors::shadow) * Global.Overcast));
+	m_shadowcolor = gfx::ShadowColour(sun, moon, m_weather.cloud_shadows());
 
     setup_shadow_color( m_shadowcolor);
 
@@ -3637,84 +3029,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
             return;
         }
 
-		memcpy(&model_ubs.param[0], &material.params[0], sizeof(model_ubs.param));
-
-		for( auto const &entry : material.params_state )
-		{
-			glm::vec4 src(1.0f);
-
-            // submodel-based parameters
-			if (sm)
-			{
-                using enum gfx::shader_param_default;
-                switch( entry.defaultparam ) {
-                    case gl::shader::defaultparam_e::ambient: {
-                        src = sm->f4Ambient;
-                        break;
-                    }
-                    case gl::shader::defaultparam_e::diffuse: {
-                        src = sm->f4Diffuse;
-                        break;
-                    }
-                    case gl::shader::defaultparam_e::specular: {
-                        src = sm->f4Specular;
-                        break;
-                    }
-                    default: {
-                        break;
-                    }
-                }
-			}
-            if( lighting )                 
-            {
-                using enum gfx::shader_param_default;
-                switch( entry.defaultparam ) {
-                    case gl::shader::defaultparam_e::ambient: {
-                        src = lighting->ambient;
-                        break;
-                    }
-                    case gl::shader::defaultparam_e::diffuse: {
-                        src = lighting->diffuse;
-                        break;
-                    }
-                    case gl::shader::defaultparam_e::specular: {
-                        src = lighting->specular;
-                        break;
-                    }
-                    default: {
-                        break;
-                    }
-                }
-            }
-            // material-based parameters
-            if( entry.defaultparam == gl::shader::defaultparam_e::glossiness ) {
-                src = glm::vec4 { material.glossiness };
-            }
-
-            if( entry.size == 1 ) {
-                // HACK: convert color to luminosity, if it's passed as single value
-                src = glm::vec4 { colors::RGBtoHSV( glm::vec3 { src } ).z };
-            }
-			for (size_t j = 0; j < entry.size; j++)
-				model_ubs.param[entry.location][static_cast<glm::length_t>(entry.offset + j)] = src[static_cast<glm::length_t>(j)];
-		}
-        if( material.opacity.has_value() ) {
-            model_ubs.opacity = (
-                m_blendingenabled ?
-                    -material.opacity.value() :
-                     material.opacity.value() );
-        }
-        else {
-            model_ubs.opacity = (
-                m_blendingenabled ?
-                     0.0f :
-                     0.5f );
-        }
-
-		if (sm)
-			model_ubs.alpha_mult = sm->fVisible;
-		else
-			model_ubs.alpha_mult = 1.0f;
+		gfx::SetMaterialParams(model_ubs, material, sm, lighting, m_blendingenabled);
 
 		if (m_indirectrecording)
 		{
@@ -4044,26 +3359,10 @@ int opengl46_renderer::Prepass_Class( material_handle const Material )
 	if( auto const lookup { m_prepassclasses.find( static_cast<gl::program const *>( material.shader.get() ) ) }; lookup != m_prepassclasses.end() ) { return lookup->second; }
 
 	// names the programs are fetched by: mat_<name>.frag
-	static gfx::string_set const alphatested {
-		"default", "default_1", "default_2", "default_detail", "default_specgloss",
-		"detail_normalmap", "detail_normalmap_specgloss", "normalmap", "normalmap_specgloss",
-		"reflmap", "reflmap_specgloss", "shadowlessnormalmap", "shadowlessnormalmap_specgloss",
-		"sunlessnormalmap", "sunlessnormalmap_specgloss",
-		"trackblend", "trackblend_normalmap", "trackblend_specgloss",
-		"pbr", "pbr_detail", "pbr_coat", "leaves" };
-	static gfx::string_set const solid { "colored", "default_0", "terrain", "water", "water_specgloss", "invalid" };
 	auto prepassclass { 0 };
 	for( auto const &[shadername, shaderprogram] : m_shaders ) {
 		if( shaderprogram.get() != material.shader.get() ) { continue; }
-		if( alphatested.contains( shadername ) ) {
-			prepassclass = 2;
-		}
-		else if( solid.contains( shadername ) ) {
-			prepassclass = 1;
-		}
-		else {
-			prepassclass = 0;
-		}
+		prepassclass = gfx::PrepassClass( shadername );
 		break;
 	}
 	m_prepassclasses.emplace( static_cast<gl::program const *>( material.shader.get() ), prepassclass );
@@ -4675,11 +3974,11 @@ void opengl46_renderer::Render_Scene_Depth( glm::mat4 const &Future, bool const 
 			m_scenedepthlimit = reach + 0.3f + 4.f * pixel + 1.f;
 		}
 
-		if( ( false == FreeFlyModeFlag ) && ( Global.Overcast <= 1.0f ) && ( Global.render_cab ) ) {
+		if( ( false == FreeFlyModeFlag ) && ( Global.Overcast <= 1.0f ) && ( Global.render_cab ) && ( simulation::Train != nullptr ) ) {
 			model_ubs.future = m_cabfuture;
 			auto const *vehicle { simulation::Train->Dynamic() };
-			if( ( vehicle->InteriorLightLevel > 0.f ) && ( false == m_cablamplit ) ) {
-				setup_shadow_color( glm::min( colors::white, m_shadowcolor + glm::vec4( vehicle->InteriorLight * vehicle->InteriorLightLevel, 1.f ) ) );
+			if( auto const lit { gfx::CabShadowColour( *vehicle, m_shadowcolor, m_cablamplit ) }; lit.has_value() ) {
+				setup_shadow_color( *lit );
 			}
 			Render_cab( vehicle, vehicle->InteriorLightLevel, false );
 		}
@@ -4695,7 +3994,7 @@ void opengl46_renderer::Render_Scene_Depth( glm::mat4 const &Future, bool const 
 	else {
 		// the cab first, also in the rain: the colour pass draws it after the rain then (the rain inside it hidden), but with its depth
 		// here nothing the cab hides is shaded by the opaque pass
-		if( ( false == FreeFlyModeFlag ) && ( Global.render_cab ) ) {
+		if( ( false == FreeFlyModeFlag ) && ( Global.render_cab ) && ( simulation::Train != nullptr ) ) {
 			model_ubs.future = m_cabfuture;
 			auto const *vehicle { simulation::Train->Dynamic() };
 			Render_cab( vehicle, vehicle->InteriorLightLevel, false );
@@ -5100,8 +4399,7 @@ bool opengl46_renderer::Contact_Shadows_Wanted( viewport_config const &Viewport 
 	if( ( Global.gfx_contactshadows <= 0 ) || ( false == Viewport.screenEffectsView() ) || Global.bWireFrame || Global.gfx_skippipeline || ( Viewport.msaa_fb == nullptr ) ) {
 		return false;
 	}
-	auto const &projection { scene_ubs.projection };
-	return ( projection[ 2 ][ 3 ] != 0.f ) && ( projection[ 2 ][ 2 ] == 0.f ) && ( projection[ 3 ][ 2 ] > 0.f );
+	return gfx::DepthGivesDistance( scene_ubs.projection );
 }
 
 void opengl46_renderer::Setup_Contact_Shadows( viewport_config &Viewport )
@@ -5122,12 +4420,7 @@ void opengl46_renderer::Setup_Contact_Shadows( viewport_config &Viewport )
 	::glBindTextureUnit( gl::SCENE_DEPTH_TEX, Viewport.clusters_depth_tex->id );
 	m_contactshadowstimer.end();
 
-	// steps of the ray towards the sun, of the rays towards lamps and headlights, and how many of those a pixel traces
-	struct contact_level { float sunsteps; float lampsteps; float lamps; };
-	static constexpr std::array levels { contact_level{ 8.f, 0.f, 0.f }, contact_level{ 12.f, 8.f, 2.f }, contact_level{ 16.f, 12.f, 4.f } };
-	auto const &level { levels[ static_cast<std::size_t>( std::clamp( Global.gfx_contactshadows, 1, 3 ) - 1 ) ] };
-	scene_ubs.contact_shadow_params = glm::vec4{ Global.gfx_contactshadows_length, Global.gfx_contactshadows_range, level.sunsteps, level.lampsteps };
-	scene_ubs.contact_shadow_lamps = glm::vec4{ level.lamps, 0.f, 0.f, 0.f };
+	gfx::SetContactShadows( scene_ubs );
 	scene_ubo->update( scene_ubs );
 	m_contactshadows = true;
 }
@@ -5141,8 +4434,7 @@ bool opengl46_renderer::Ao_Lighting_Wanted( viewport_config const &Viewport ) co
 	 || ( Viewport.msaa_fb == nullptr ) || ( Viewport.ssao_tex == nullptr ) || ( Viewport.ssao_blur_tex == nullptr ) ) {
 		return false;
 	}
-	auto const &projection { scene_ubs.projection };
-	return ( projection[ 2 ][ 3 ] != 0.f ) && ( projection[ 2 ][ 2 ] == 0.f ) && ( projection[ 3 ][ 2 ] > 0.f );
+	return gfx::DepthGivesDistance( scene_ubs.projection );
 }
 
 void opengl46_renderer::Setup_Ao_Lighting( viewport_config &Viewport )
@@ -5167,41 +4459,9 @@ void opengl46_renderer::Setup_Ao_Lighting( viewport_config &Viewport )
 	// the compute passes leave the units of the textures to be bound anew
 	::glBindTextureUnit( gl::SCENE_DEPTH_TEX, Viewport.clusters_depth_tex->id );
 	::glBindTextureUnit( gl::SCENE_AO_TEX, Viewport.ssao_blur_tex->id );
-	scene_ubs.ao_params = glm::vec4{ 1.f, Global.gfx_postfx_ao_strength, Global.gfx_postfx_ao_cab, 0.f };
+	gfx::SetAmbientOcclusion( scene_ubs );
 	scene_ubo->update( scene_ubs );
 	m_aolighting = true;
-}
-
-void opengl46_renderer::markModelTextures(TModel3d *Model, bool const Needed)
-{
-	if (Model == nullptr)
-	{
-		return;
-	}
-	for (auto const texture : Model_Textures(Model))
-	{
-		m_textures.mark_as_needed(texture, Needed);
-	}
-}
-
-void opengl46_renderer::markSkinTextures(material_handle const Skin, bool const Needed)
-{
-	if (Skin <= 0)
-	{
-		return;
-	}
-	auto const &material{m_materials.material(Skin)};
-	for (auto const texture : material.textures)
-	{
-		m_textures.mark_as_needed(texture, Needed);
-	}
-	for (auto const &variant : material.texture_variants)
-	{
-		for (auto const texture : variant)
-		{
-			m_textures.mark_as_needed(texture, Needed);
-		}
-	}
 }
 
 // Renders the per-track sleeper instances (TTrack::m_sleeper_local_transforms) using the
@@ -5221,30 +4481,7 @@ void opengl46_renderer::Update_Texture_Release()
 	{
 		return;
 	}
-	auto const releaseRange{static_cast<double>(Global.gfx_texture_releasedistance) * m_colorpass.draw_range};
-	auto const camera{m_colorpass.pass_camera.position()};
-
-	m_textures.begin_release_scan();
-	for (auto *vehicle : simulation::Vehicles.sequence())
-	{
-		if (vehicle == nullptr)
-		{
-			continue;
-		}
-		bool const isnear{glm::length(vehicle->vPosition - camera) - vehicle->radius() <= releaseRange};
-		markModelTextures(vehicle->mdModel, isnear);
-		markModelTextures(vehicle->mdLowPolyInt, isnear);
-		markModelTextures(vehicle->mdLoad, isnear);
-		for (auto *attachment : vehicle->mdAttachments)
-		{
-			markModelTextures(attachment, isnear);
-		}
-		for (auto const skin : vehicle->m_materialdata.replacable_skins)
-		{
-			markSkinTextures(skin, isnear);
-		}
-	}
-	m_textures.release_unneeded();
+	modelTextures.ReleaseFar(m_textures, m_materials, m_colorpass.pass_camera.position(), m_colorpass.draw_range);
 }
 
 // with gfx.textures.streaming the data of a texture is read when it's going to be drawn, not with the scenery: the textures of the
@@ -5351,7 +4588,7 @@ void opengl46_renderer::Prefetch_Model(TModel3d *Model, glm::dvec3 const &Camera
 	{
 		return;
 	}
-	for (auto const texture : Model_Textures(Model))
+	for (auto const texture : modelTextures.Of(Model, m_materials))
 	{
 		m_textures.prefetch(texture, Camera);
 	}
@@ -5443,65 +4680,6 @@ void opengl46_renderer::Prefetch_Vehicles(glm::dvec3 const &Camera, double const
 			Prefetch_Material(skin, Camera);
 		}
 	}
-}
-
-namespace
-{
-
-// the textures of a set of a material added to the list, the empty places of the set left out
-void addTextures(opengl_material::texture_set const &Set, std::vector<texture_handle> &Textures)
-{
-	for (auto const texture : Set)
-	{
-		if (texture > 0)
-		{
-			Textures.emplace_back(texture);
-		}
-	}
-}
-
-} // namespace
-
-// textures used by materials of the sub-models of specified model, replaceable skins excluded
-std::vector<texture_handle> const &opengl46_renderer::Model_Textures(TModel3d *Model)
-{
-	if (auto const lookup{m_modeltextures.find(Model)}; lookup != m_modeltextures.end())
-	{
-		return lookup->second;
-	}
-	auto &textures{m_modeltextures[Model]};
-	std::vector<TSubModel *> submodels;
-	if (Model->GetSMRoot() != nullptr)
-	{
-		submodels.emplace_back(Model->GetSMRoot());
-	}
-	while (false == submodels.empty())
-	{
-		auto *submodel{submodels.back()};
-		submodels.pop_back();
-		if (submodel->NextGet() != nullptr)
-		{
-			submodels.emplace_back(submodel->NextGet());
-		}
-		if (submodel->ChildGet() != nullptr)
-		{
-			submodels.emplace_back(submodel->ChildGet());
-		}
-		// negative material is one of replaceable skins of the vehicle, these are handled with the vehicle
-		if (submodel->GetMaterial() <= 0)
-		{
-			continue;
-		}
-		auto const &material{m_materials.material(submodel->GetMaterial())};
-		addTextures(material.textures, textures);
-		for (auto const &variant : material.texture_variants)
-		{
-			addTextures(variant, textures);
-		}
-	}
-	std::ranges::sort(textures);
-	textures.erase(std::ranges::unique(textures).begin(), textures.end());
-	return textures;
 }
 
 // the draws of the shared walk of the scene (gfx::scene_walk), made at once
@@ -5910,13 +5088,7 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 		return;
 	glDebug("render grass");
 	// the blades bring their colour, the lights do the rest
-	model_ubs.future = Future;
-	model_ubs.param[0] = glm::vec4(1.f);
-	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
-	model_ubs.param[2] = glm::vec4(0.f);
-	model_ubs.emission = 0.f;
-	model_ubs.alpha_mult = 1.f;
-	model_ubs.opacity = 0.5f;
+	gfx::SetPlainMaterial(model_ubs, Future, {1.f, 1.f, 0.f, 1.f});
 	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
 	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
 	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, modelview)};
@@ -5968,13 +5140,7 @@ void opengl46_renderer::renderMoths(glm::mat4 const &future)
 	}
 	glDebug("render moths");
 	// as a model of a plain material (Diffuse 255, Specular 0)
-	model_ubs.future = future;
-	model_ubs.param[0] = glm::vec4(1.f);
-	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
-	model_ubs.param[2] = glm::vec4(0.f);
-	model_ubs.emission = 0.f;
-	model_ubs.alpha_mult = 1.f;
-	model_ubs.opacity = 0.5f;
+	gfx::SetPlainMaterial(model_ubs, future, {1.f, 0.f, 0.f, 1.f});
 	// the atlas at unit 4 (insects.frag)
 	m_textures.bind(4, atlas);
 	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
@@ -5998,13 +5164,7 @@ void opengl46_renderer::renderInsectPlaces(glm::mat4 const &future)
 	}
 	glDebug("render insects");
 	// as the grass: they bring their colour, the lights do the rest
-	model_ubs.future = future;
-	model_ubs.param[0] = glm::vec4(1.f);
-	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
-	model_ubs.param[2] = glm::vec4(0.f);
-	model_ubs.emission = 0.f;
-	model_ubs.alpha_mult = 1.f;
-	model_ubs.opacity = 0.5f;
+	gfx::SetPlainMaterial(model_ubs, future, {1.f, 1.f, 0.f, 1.f});
 	if (atlas != null_handle)
 	{
 		m_textures.bind(4, atlas);
@@ -6021,13 +5181,7 @@ void opengl46_renderer::Render_snow(glm::mat4 const &Future)
 		return;
 	glDebug("render snow");
 	// the snow brings its colour, the lights do the rest
-	model_ubs.future = Future;
-	model_ubs.param[0] = glm::vec4(1.f);
-	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
-	model_ubs.param[2] = glm::vec4(0.f);
-	model_ubs.emission = 0.f;
-	model_ubs.alpha_mult = 1.f;
-	model_ubs.opacity = 0.5f;
+	gfx::SetPlainMaterial(model_ubs, Future, {1.f, 1.f, 0.f, 1.f});
 	model_ubs.cab_interior = 0.f;
 	glm::mat4 view{OpenGLMatrices.data(GL_MODELVIEW)};
 	// the surface is laid out in the axes of the maps, which a curved body turns from the world's
@@ -6082,7 +5236,7 @@ bool opengl46_renderer::Setup_Particles_Depth(viewport_config &Viewport) const
 	// the fading works out the distance from the depth as the contact shadows do (Contact_Shadows_Wanted())
 	if (Global.gfx_skippipeline || Global.bWireFrame || (Viewport.msaa_fb == nullptr))
 		return false;
-	if (auto const &projection{scene_ubs.projection}; (projection[2][3] == 0.f) || (projection[2][2] != 0.f) || (projection[3][2] <= 0.f))
+	if (false == gfx::DepthGivesDistance(scene_ubs.projection))
 		return false;
 	if (false == Resolved_Depth_Target(Viewport))
 		return false;
@@ -6126,43 +5280,7 @@ void opengl46_renderer::Render_precipitation()
 	}
 
 	::glPushMatrix();
-	// the cone falls along the vertical: on a curved body it is drawn in the local axes of the body at the camera, the vectors of the
-	// world taken into them
-	if (auto const &body{world_geometry::current_body()}; body.curved())
-		::glMultMatrixd(glm::value_ptr(glm::dmat4{glm::transpose(world_geometry::local_frame(body, Global.pCamera.Pos))}));
-	// tilt the precipitation cone against the velocity vector for crude motion blur
-	// include current wind vector while at it
-	if (auto const velocity {
-			world_geometry::to_local(Global.pCamera.Pos, simulation::Environment.m_precipitation.m_cameramove * -1.0)
-			+ glm::dvec3{ simulation::Environment.wind() } * 0.5 };
-		glm::length2(velocity) > 0.0)
-	{
-		auto const forward{glm::normalize(velocity)};
-		auto left{glm::cross(forward, {0.0, 1.0, 0.0})};
-		auto const rotationangle{std::min(45.0, ((FreeFlyModeFlag || simulation::Train == nullptr) ?
-			5 * glm::length(velocity) : simulation::Train->Dynamic()->GetVelocity() * 0.2))};
-		::glRotated(rotationangle, left.x, 0.0, left.z);
-	}
-	if (false == FreeFlyModeFlag)
-	{
-		// counter potential vehicle roll
-		auto const roll{0.5 * glm::degrees(simulation::Train->Dynamic()->Roll())};
-		if (roll != 0.0)
-		{
-			auto const forward{world_geometry::to_local(Global.pCamera.Pos, simulation::Train->Dynamic()->VectorFront())};
-			::glRotated(roll, forward.x, 0.0, forward.z);
-		}
-	}
-	if (!Global.iPause)
-	{
-		if (Global.Weather == "rain:")
-			// oddly enough random streaks produce more natural looking rain than ones the eye can follow
-			m_precipitationrotation = LocalRandom() * 360;
-		else
-			m_precipitationrotation = 0.0;
-	}
-
-	::glRotated(m_precipitationrotation, 0.0, 1.0, 0.0);
+	gfx::TurnPrecipitation(m_precipitationrotation);
 
 	model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
 	model_ubs.param[0] = glm::mix(0.5f * (Global.DayLight.diffuse + Global.DayLight.ambient), colors::white, 0.5f * std::clamp((float)Global.fLuminance, 0.f, 1.f));
@@ -6182,28 +5300,7 @@ void opengl46_renderer::Render_editor_overlay()
 		return;
 	glDebug("Render_editor_overlay");
 
-	if (m_editor_overlay_revision != EditorOverlay.revision)
-	{
-		m_editor_overlay_revision = EditorOverlay.revision;
-		if (m_editor_overlay_bank == null_handle)
-			m_editor_overlay_bank = Create_Bank();
-		auto const &batches{EditorOverlay.batches};
-		for (std::size_t i = 0; i < batches.size(); ++i)
-		{
-			gfx::vertex_array vertices;
-			vertices.reserve(batches[i].points.size());
-			for (auto const &point : batches[i].points)
-				vertices.emplace_back(point, glm::vec3(0.f, 1.f, 0.f), glm::vec2());
-			gfx::userdata_array userdata;
-			if (i >= m_editor_overlay_geometry.size())
-				m_editor_overlay_geometry.emplace_back();
-			auto &geometry{m_editor_overlay_geometry[i]};
-			if (geometry != null_handle)
-				m_geometry.replace(vertices, userdata, geometry);
-			else if (false == vertices.empty())
-				geometry = m_geometry.create_chunk(vertices, userdata, m_editor_overlay_bank, batches[i].type);
-		}
-	}
+	overlayLines.Update(*this, m_geometry);
 
 	::glPushMatrix();
 	auto const origin{EditorOverlay.origin - m_renderpass.pass_camera.position()};
@@ -6215,12 +5312,13 @@ void opengl46_renderer::Render_editor_overlay()
 	model_ubs.param[1] = glm::vec4(0.f);
 	model_ubs.param[2] = glm::vec4(0.f);
 	auto const &batches{EditorOverlay.batches};
-	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
+	auto const &chunks{overlayLines.Chunks()};
+	for (std::size_t i = 0; i < batches.size() && i < chunks.size(); ++i)
 	{
-		if (batches[i].points.empty() || m_editor_overlay_geometry[i] == null_handle)
+		if (batches[i].points.empty() || chunks[i] == null_handle)
 			continue;
 		model_ubs.param[0] = batches[i].color;
-		draw(m_editor_overlay_geometry[i]);
+		draw(chunks[i]);
 		++m_renderpass.draw_stats.drawcalls;
 	}
 	// as the pass has it (setup_drawing()): the particles drawn next don't write the depth
@@ -6372,15 +5470,8 @@ void opengl46_renderer::Update_Pick_Control()
 
 		if (!m_control_pick_requests.empty())
 		{
-            glm::vec2 mousepos = Global.cursor_pos;
-            mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
-
-			glm::ivec2 pickbufferpos;
-            pickbufferpos = glm::ivec2(mousepos * glm::vec2(EU07_PICKBUFFERSIZE) / glm::vec2(Global.window_size));
-
-            if (headsetRuns())
-                pickbufferpos = glm::ivec2(EU07_PICKBUFFERSIZE / 2 + 1, EU07_PICKBUFFERSIZE / 2 + 1);
-			pickbufferpos = glm::clamp(pickbufferpos, glm::ivec2(0, 0), glm::ivec2(EU07_PICKBUFFERSIZE - 1, EU07_PICKBUFFERSIZE - 1));
+            // with a vr headset the middle of the view along the pointer of the controller (gfx::VrPickView())
+            auto const pickbufferpos{headsetRuns() ? glm::ivec2(EU07_PICKBUFFERSIZE / 2 + 1) : gfx::CursorPixel(glm::ivec2(EU07_PICKBUFFERSIZE))};
 
 			Render_pass(*m_viewports.front().get(), rendermode::pickcontrols);
 			m_pick_fb->bind();
@@ -6423,12 +5514,7 @@ void opengl46_renderer::Update_Pick_Node()
 		if (!m_node_pick_requests.empty())
 		{
 			// determine point to examine
-            glm::vec2 mousepos = Global.cursor_pos;
-            mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
-
-            glm::ivec2 pickbufferpos;
-            pickbufferpos = glm::ivec2(mousepos * glm::vec2(EU07_PICKBUFFERSIZE) / glm::vec2(Global.window_size));
-			pickbufferpos = glm::clamp(pickbufferpos, glm::ivec2(0, 0), glm::ivec2(EU07_PICKBUFFERSIZE - 1, EU07_PICKBUFFERSIZE - 1));
+            auto const pickbufferpos{gfx::CursorPixel(glm::ivec2(EU07_PICKBUFFERSIZE))};
 
 			Render_pass(*m_viewports.front().get(), rendermode::pickscenery);
 			m_pick_fb->bind();
@@ -6455,53 +5541,44 @@ void opengl46_renderer::Pick_Node_Callback(std::function<void(scene::basic_node 
 void opengl46_renderer::readCursorDepths()
 {
 	// the depths asked for before, around where the cursor was then
-	auto const count{m_cursorblocksize.x * m_cursorblocksize.y};
-	gfx::CursorDepths block{{}, m_cursorblocksize};
-	if ((count <= 0) || (count > static_cast<int>(block.depths.size())) || (false == m_depth_pointer_pbo->read_data(m_cursorblocksize.x, m_cursorblocksize.y, block.depths.data(), 4)))
+	auto const &size{cursorBlock.size};
+	auto const count{size.x * size.y};
+	gfx::CursorDepths block{{}, size};
+	if ((count <= 0) || (count > static_cast<int>(block.depths.size())) || (false == m_depth_pointer_pbo->read_data(size.x, size.y, block.depths.data(), 4)))
 	{
 		return;
 	}
-	auto const centre{m_cursorposition - m_cursorblockcorner};
-	auto pointdepth{block.at(centre)};
-	if (m_cursorbiased && (pointdepth > 0.f))
-	{
-		// read in the depth pass of the scene (Render_Scene_Depth()), which draws everything a little farther than it lies
-		// (glPolygonOffset(-1, -1)), so the colour pass passes on the same surface. the slope of the depth grows towards the
-		// horizon, and the ground seen at a grazing angle came out a pixel's worth of ground farther than it lies, metres off
-		// some way from the camera. the slope is taken back as in the vulkan renderer: the pixels next to it on the same triangle
-		// are moved by the same bias, so their difference is the slope; of the two sides the smaller, which is less likely
-		// to lie on another surface, and the larger of the two axes, the one implementations use for m. then the unit, r
-		pointdepth += std::max(block.slope(centre, pointdepth, {1, 0}), block.slope(centre, pointdepth, {0, 1})) + std::ldexp(1.f, std::ilogb(pointdepth) - 23);
-	}
-	m_mousehit = pointdepth > 0.0f;
+	auto const point{cursorBlock.Point(block)};
+	m_mousehit = point.has_value();
 	if (m_mousehit)
 	{
-		auto const offset{glm::unProjectZO(glm::vec3(m_cursorposition, pointdepth), m_cursorview, m_cursorprojection, m_cursorviewport)};
-		m_worldmouseposition = m_cursorcamera + glm::dvec3{offset};
+		m_worldmouseposition = *point;
 		m_mouseknown = true;
 	}
 }
 
-void opengl46_renderer::requestCursorDepths(glm::ivec2 const &Blockcorner, glm::ivec2 const &Blocksize)
+void opengl46_renderer::requestCursorDepths(gfx::CursorBlock const &Block)
 {
+	auto const &corner{Block.corner};
+	auto const &size{Block.size};
 	if (!Global.iMultisampling)
 	{
-		m_depth_pointer_pbo->request_read(Blockcorner.x, Blockcorner.y, Blocksize.x, Blocksize.y, 4, GL_DEPTH_COMPONENT, GL_FLOAT);
+		m_depth_pointer_pbo->request_read(corner.x, corner.y, size.x, size.y, 4, GL_DEPTH_COMPONENT, GL_FLOAT);
 	}
 	else if (Global.gfx_skippipeline)
 	{
-		gl::framebuffer::blit(nullptr, m_depth_pointer_fb.get(), Blockcorner.x, Blockcorner.y, Blocksize.x, Blocksize.y, GL_DEPTH_BUFFER_BIT, 0);
+		gl::framebuffer::blit(nullptr, m_depth_pointer_fb.get(), corner.x, corner.y, size.x, size.y, GL_DEPTH_BUFFER_BIT, 0);
 
 		m_depth_pointer_fb->bind();
-		m_depth_pointer_pbo->request_read(0, 0, Blocksize.x, Blocksize.y, 4, GL_DEPTH_COMPONENT, GL_FLOAT);
+		m_depth_pointer_pbo->request_read(0, 0, size.x, size.y, 4, GL_DEPTH_COMPONENT, GL_FLOAT);
 		gl::framebuffer::unbind();
 	}
 	else
 	{
-		gl::framebuffer::blit(m_viewports.front()->msaa_fb.get(), m_depth_pointer_fb.get(), Blockcorner.x, Blockcorner.y, Blocksize.x, Blocksize.y, GL_DEPTH_BUFFER_BIT, 0);
+		gl::framebuffer::blit(m_viewports.front()->msaa_fb.get(), m_depth_pointer_fb.get(), corner.x, corner.y, size.x, size.y, GL_DEPTH_BUFFER_BIT, 0);
 
 		m_depth_pointer_fb->bind();
-		m_depth_pointer_pbo->request_read(0, 0, Blocksize.x, Blocksize.y, 4, GL_DEPTH_COMPONENT, GL_FLOAT);
+		m_depth_pointer_pbo->request_read(0, 0, size.x, size.y, 4, GL_DEPTH_COMPONENT, GL_FLOAT);
 		m_viewports.front()->msaa_fb->bind();
 	}
 }
@@ -6515,25 +5592,13 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 		readCursorDepths();
 
 		// ask for the depths around where the cursor is now
-		glm::vec2 mousepos = Global.cursor_pos;
-		mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
-		glm::ivec2 const extent{Global.gfx_framebuffer_width, Global.gfx_framebuffer_height};
-		auto bufferpos{glm::ivec2(mousepos * glm::vec2(extent) / glm::max(glm::vec2(Global.window_size), glm::vec2(1.f)))};
-		bufferpos = glm::clamp(bufferpos, glm::ivec2(0, 0), extent - 1);
-		// the pixels around the one under the cursor too, for the slope of the depth there
-		auto const blocksize{glm::clamp(extent, glm::ivec2(1), glm::ivec2(3))};
-		auto const blockcorner{glm::clamp(bufferpos - 1, glm::ivec2(0), extent - blocksize)};
-
-		requestCursorDepths(blockcorner, blocksize);
 		// and the view it's drawn in, for when the depths come back
-		m_cursorposition = bufferpos;
-		m_cursorblockcorner = blockcorner;
-		m_cursorblocksize = blocksize;
-		m_cursorbiased = m_scenedepthpass;
-		m_cursorview = glm::mat4(glm::mat3(m_colorpass.pass_camera.modelview()));
-		m_cursorprojection = m_colorpass.pass_camera.projection();
-		m_cursorcamera = m_colorpass.pass_camera.position();
-		m_cursorviewport = glm::vec4(0, 0, extent.x, extent.y);
+		cursorBlock = gfx::CursorBlock::Around({Global.gfx_framebuffer_width, Global.gfx_framebuffer_height});
+		requestCursorDepths(cursorBlock);
+		cursorBlock.biased = m_scenedepthpass;
+		cursorBlock.view = glm::mat4(glm::mat3(m_colorpass.pass_camera.modelview()));
+		cursorBlock.projection = m_colorpass.pass_camera.projection();
+		cursorBlock.camera = m_colorpass.pass_camera.position();
 	}
 
 	return m_colorpass.pass_camera.position() + Mouse_Position();
@@ -6541,28 +5606,6 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 
 namespace
 {
-
-// the draw ranges made longer or shorter by how the frame rate the work alone would allow compares with the wanted one
-void adjustDistanceFactor(float const Workframerate)
-{
-	if (Global.targetfps != 0.0f) {
-		float fps_diff = Global.targetfps - Workframerate;
-		if (fps_diff > 0.0f)
-			Global.fDistanceFactor = std::max(0.5f, Global.fDistanceFactor - 0.05f);
-		else
-			Global.fDistanceFactor = std::min(Global.gfx_distance_factor_max, Global.fDistanceFactor + 0.05f);
-	}
-	// legacy framerate parameters
-	else if (Global.fFpsAverage != 0.f) {
-		auto const fps_diff = Workframerate - Global.fFpsAverage;
-		if (fps_diff < -Global.fFpsDeviation) {
-			Global.fDistanceFactor = std::min(std::max(1.0f, Global.fDistanceFactor - 0.05f), Global.gfx_distance_factor_max);
-		}
-		else if (fps_diff > Global.fFpsDeviation) {
-			Global.fDistanceFactor = std::min(std::min(3.0f, Global.fDistanceFactor + 0.05f), Global.gfx_distance_factor_max);
-		}
-	}
-}
 
 std::string_view glErrorName(GLenum const Error)
 {
@@ -6651,7 +5694,7 @@ void opengl46_renderer::Update(double const Deltatime)
 
 	// adjust draw ranges etc, based on recent performance
 
-	adjustDistanceFactor(workframerate);
+	gfx::AdjustDistanceFactor(workframerate);
 
     if( Global.UpdateMaterials ) {
         updateEnvironment();
@@ -6913,8 +5956,7 @@ void opengl46_renderer::Preview_Color(TAnimModel *Instance, float const Squaredi
 	setup_matrices();
 
 	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{View}});
-	scene_camera_place(scene_ubs, Eye);
+	gfx::SetSceneCamera(scene_ubs, m_renderpass.pass_camera);
 	scene_ubs.time = 0.f;
 	for (auto idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
@@ -7032,7 +6074,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 	// the sphere is given some slack for parts which aren't where their vertices are, like billboards turning to the camera
 	auto const znear{static_cast<float>(std::max(distance - radius * 1.5, distance * 0.05))};
 	auto const zfar{static_cast<float>(distance + radius * 1.5)};
-	auto const projection{perspective_projection_raw(fieldofview, 1.f, znear, zfar)};
+	auto const projection{gfx::PerspectiveProjection(fieldofview, 1.f, znear)};
 	// level of detail as seen from the camera, like in Render(TAnimModel *)
 	auto const squaredistance{static_cast<float>(glm::length2(Instance->location() - eye) / Global.fDistanceFactor)};
 
@@ -7053,7 +6095,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		m_renderpass.pass_camera.position() = centre;
 		m_renderpass.pass_camera.modelview() = glm::mat4{glm::lookAt(centre, centre + glm::dvec3{m_sunlight.direction}, glm::dvec3{0.0, 1.0, 0.0})};
 		auto const extent{static_cast<float>(radius * 1.5)};
-		m_renderpass.pass_camera.projection() = ortho_projection(-extent, extent, -extent, extent, -extent, extent);
+		m_renderpass.pass_camera.projection() = gfx::OrthoProjection(-extent, extent, -extent, extent, -extent, extent);
 		m_renderpass.viewport_camera.position() = eye;
 		setup_matrices();
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
@@ -7071,7 +6113,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 			pass = m_renderpass;
 		}
 		// the maps of the cascades hold the model now
-		m_shadowcascadeframes.fill(std::nullopt);
+		sunCascades.Forget();
 	}
 
 	// the view is cropped to the part of the image the model covers: a look from a bit further first, to find it,
@@ -7234,190 +6276,31 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
 	auto const camera = m_colorpass.pass_camera.position();
 	if (Headlights)
 	{
-		std::ranges::sort(
-			Lights.data,
-			[&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
-				// move lights which are off at the end...
-				if (Left.intensity  == 0.f) { return false; }
-				if (Right.intensity == 0.f) { return true; }
-				// ...otherwise prefer closer and/or brigher light sources
-				return (glm::length2(camera - Left.position) / Left.intensity) < (glm::length2(camera - Right.position) / Right.intensity);
-			});
+		gfx::SortHeadlights(Lights, camera);
 	}
 
-    // set up helpers
-   	glm::mat4 coordmove;
-	// transform 1..-1 NDC xy coordinates to 1..0 (with clip_control z is already 1..0)
-	coordmove = glm::mat4( //
-		0.5, 0.0, 0.0, 0.0, //
-		0.0, 0.5, 0.0, 0.0, //
-		0.0, 0.0, 1.0, 0.0, //
-		0.5, 0.5, 0.0, 1.0 //
-	);
-    glm::mat4 mv = OpenGLMatrices.data( GL_MODELVIEW );
-
-    // fill vehicle headlights data, for every light which is on
-    // the light is worked out in a scratch object, nothing of it is kept for the next one
-    opengl46_light renderlight;
-    renderlight.is_directional = false;
-    size_t light_i = 1;
-    m_lights_dropped = 0;
-
-    // the lights other than the headlights are only taken from the lists of the clusters. the lights of the occupied cab go first:
-    // they are next to the camera, and they are not to be the ones left out of a full cluster
-    auto const locallights{Headlights && Clustered};
-    m_cablamplit = false;
-    m_cablamps = 0;
-    if( locallights ) {
-        auto const *vehicle{ m_locallights.cab_lamp_vehicle() };
-        for( auto const &cablight : m_locallights.cab_lights() ) {
-            if( light_i >= gl::MAX_LIGHTS ) {
-                break;
-            }
-            auto &light{ light_data.lights[ light_i++ ] };
-            Write_Local_Light( light, cablight.source, camera, mv );
-            ++m_cablamps;
-            if( auto const slot{ m_localshadows.cab_slot_of( vehicle, cablight ) }; slot >= 0 ) {
-                // view space to the space of the map: the space of the cab model, with the light at the origin. the vehicle is
-                // where it is now, the map stays right as it moves
-                auto const toworld{ glm::dmat4{ glm::transpose( glm::mat3{ mv } ) } };
-                auto const tomap{
-                    glm::translate( glm::dmat4{ 1.0 }, -glm::dvec3{ m_localshadows.cab( static_cast<std::size_t>( slot ) ).lamp } )
-                    * glm::inverse( vehicle->mMatrix )
-                    * glm::translate( glm::dmat4{ 1.0 }, camera - vehicle->GetPosition() )
-                    * toworld };
-                light.headlight_projection = glm::mat4{ tomap };
-                light.headlight_weights = m_localshadows.weights( static_cast<std::size_t>( slot ) );
-            }
-        }
-        m_cablamplit = ( m_cablamps > 0 );
-    }
-    auto const headlightsstart{light_i};
-
-    for (auto const &scenelight : Lights.data)
+	glm::mat4 const mv{OpenGLMatrices.data(GL_MODELVIEW)};
+	gfx::LightBlock lights{light_data, scene_ubs, m_renderpass.pass_camera, mv, camera};
+	// the lights other than the headlights are only taken from the lists of the clusters
+	auto const locallights{Headlights && Clustered};
+	if (locallights)
 	{
-		if (!Headlights || !Global.gfx_lights_headlights || scenelight.intensity == 0.f) {
-			// all lights past this one are bound to be off (or the beams of the headlights are turned off altogether)
-			break;
-		}
-		auto const lightoffset = glm::vec3{scenelight.position - camera};
-		if (glm::length2(lightoffset) > sq(1000.f)) {
-			// we don't care about lights past arbitrary limit of 1 km.
-			// but there could still be weaker lights which are closer, so keep looking
-			continue;
-		}
-		if (light_i >= gl::MAX_LIGHTS) {
-			// the buffer is full, and the lights come in the order of importance
-			++m_lights_dropped;
-			continue;
-		}
-		// if the light passed tests so far, it's good enough
-		renderlight.position = lightoffset;
-		renderlight.direction = scenelight.direction;
-
-		// adjust luminance level based on vehicle's location, e.g. tunnels
-		auto const luminance = static_cast<float>(Global.fLuminance) * gfx::vehicle_light_level(scenelight.owner);
-		renderlight.diffuse = glm::vec4{glm::max(glm::vec3{colors::none}, scenelight.color - glm::vec3{luminance}), renderlight.diffuse[3]};
-		renderlight.ambient = glm::vec4{glm::max(glm::vec3{colors::none}, scenelight.color * glm::vec3{scenelight.intensity} - glm::vec3{luminance}), renderlight.ambient[3]};
-
-		renderlight.apply_intensity( static_cast<float>( ( scenelight.count * 0.5 ) * ( scenelight.owner->DimHeadlights ? 0.5 : 1.0 ) ) );
-		renderlight.apply_angle();
-
-		gl::light_element *light = &light_data.lights[light_i];
-
-		light->pos = mv * glm::vec4(renderlight.position, 1.0f);
-		light->dir = mv * glm::vec4(renderlight.direction, 0.0f);
-		light->type = gl::light_element::type_e::HEADLIGHTS;
-		light->in_cutoff = headlight_config.in_cutoff;
-		light->out_cutoff = headlight_config.out_cutoff;
-		light->color = renderlight.diffuse * renderlight.factor;
-		light->linear = headlight_config.falloff_linear / 10.0f;
-		light->quadratic = headlight_config.falloff_quadratic / 100.0f;
-		light->ambient = headlight_config.ambient;
-		light->intensity = headlight_config.intensity;
-        // headlights-to-world projection
-        // NOTE: we strip transformations from camera projections to remove jitter that occurs
-        // with large (and unneded as we only need the offset) transformations back and forth
-        auto const worldcam{ glm::mat3{ m_renderpass.pass_camera.modelview() } };
-        {
-            // headlight projection is 1 km long box aligned with vehicle rotation and aimed slightly downwards
-            glm::dvec3 projector;
-            glm::mat3 lightcam;
-            glm::mat4 depthproj;
-            float nearplane;
-            float fieldofview;
-            Headlight_Projector( scenelight, projector, lightcam, depthproj, nearplane, fieldofview );
-            // calculate world->headlight space projection matrix
-            light->headlight_projection =
-                coordmove
-                * depthproj
-                * glm::translate(
-                    glm::mat4{ lightcam },
-                    glm::vec3{ m_renderpass.pass_camera.position() - projector } )
-                * glm::mat4{ glm::inverse( worldcam ) };
-        }
-        // headlights weights
-        light->headlight_weights = { scenelight.state, 0.f };
-        // the shadow map of the headlights, if they have one: the same projection, from where the projector was when it was drawn
-        if( auto const shadowmap{ m_localshadows.headlight_map( scenelight.owner, scenelight.index ) }; shadowmap >= 0 ) {
-            auto const &slot{ m_localshadows.headlight( static_cast<std::size_t>( shadowmap ) ) };
-            scene_ubs.headlight_shadow[ shadowmap ] =
-                coordmove
-                * slot.projection
-                * glm::translate(
-                    glm::mat4{ slot.rotation },
-                    glm::vec3{ m_renderpass.pass_camera.position() - slot.projector } )
-                * glm::mat4{ glm::inverse( worldcam ) };
-            scene_ubs.headlight_shadow_params[ shadowmap ] = m_localshadows.headlight_params( static_cast<std::size_t>( shadowmap ) );
-            light->headlight_weights.w = static_cast<float>( shadowmap + 1 );
-        }
-
-		++light_i;
+		lights.AddCabLamps(m_locallights, m_localshadows);
 	}
-    m_lights_lit = static_cast<uint32_t>(light_i - headlightsstart);
-    // lamps of models and vehicles, the most important first, those which may be seen lighting something in this view
-    if( locallights ) {
-        auto const toworld{ glm::dmat4{ glm::transpose( glm::mat3{ mv } ) } };
-        uint32_t placed{ 0 };
-        uint32_t dropped{ 0 };
-        for( auto const &local : m_locallights.lights() ) {
-            if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ local.position, local.range } ) ) {
-                continue;
-            }
-            if( light_i >= gl::MAX_LIGHTS ) {
-                ++dropped;
-                continue;
-            }
-            auto &light{ light_data.lights[ light_i++ ] };
-            Write_Local_Light( light, local, camera, mv );
-            std::size_t slot;
-            if( auto const *lamp{ m_localshadows.lamp( local, slot ) } ) {
-                // view space to the space of the map: world axes with the lamp at the origin
-                light.headlight_projection = glm::mat4{ glm::translate( glm::dmat4{ 1.0 }, camera - lamp->position ) * toworld };
-                light.headlight_weights = m_localshadows.lamp_weights( slot );
-                // the map is in the array of the scenery lamps
-                light.linear = 1.0f;
-            }
-            ++placed;
-        }
-        m_locallights.placed( placed, dropped );
-    }
-    // every light is there for the clusters to be culled from, while the shading loop over the lights keeps to the number
-    // of headlights it always went through (without the clusters only the headlights are written, from the first slot on)
-    light_data.lights_total = static_cast<uint32_t>(light_i);
-    light_data.lights_count = 1 + std::min<uint32_t>(m_lights_lit, static_cast<uint32_t>(std::max(Global.DynamicLightCount, 0)));
-    light_data.lights_clustered = Clustered ? 1 : 0;
-    light_data.env_ggx = ( Global.gfx_envmap_ggx && m_envmap_bound ) ? 1 : 0;
-    // fill sunlight data
-    light_data.ambient = m_sunlight.ambient * m_sunlight.factor;
-    light_data.sky_ambient_factor = ( Global.gfx_ambient_sh ? m_sunlight.factor : 0.f );
-	light_data.lights[0].type = gl::light_element::type_e::DIR;
-	light_data.lights[0].dir = mv * glm::vec4(m_sunlight.direction, 0.0f);
-	light_data.lights[0].color = m_sunlight.diffuse * m_sunlight.factor * simulation::Environment.light_intensity();
-	light_data.lights[0].ambient = 0.0f;
-	light_data.lights[0].intensity = 1.0f;
+	if (Headlights && Global.gfx_lights_headlights)
+	{
+		lights.AddHeadlights(Lights, headlightConfig, m_localshadows);
+	}
+	if (locallights)
+	{
+		lights.AddLocalLights(m_locallights, m_localshadows);
+	}
+	lights.Finish(m_sunlight, m_sunlight.factor, m_fogcolor, Clustered, m_envmap_bound);
+	m_cablamps = lights.CabLamps();
+	m_cablamplit = (m_cablamps > 0);
+	m_lights_lit = lights.Headlights();
+	m_lights_dropped = lights.Dropped();
     // fill fog data
-	light_data.fog_color = m_fogcolor;
 	if (Global.fFogEnd > 0)
 	{
 		// the fog of the weather; the regular density is a reference the shading scales the fog of a draw with
@@ -7431,32 +6314,7 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
     // ship config data to the gpu
 	model_ubo->update(model_ubs);
 	// the header and the lights in use, the rest of the buffer is not read
-	light_ssbo->update(&light_data, 0, offsetof(gl::light_data, lights) + sizeof(gl::light_element) * light_i);
-}
-
-void opengl46_renderer::Write_Local_Light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const
-{
-	// a cone wider than a half of the space is no limit for the culling, but the shading still fades the light out of it
-	Light.type = gl::light_element::type_e::SPOT;
-	Light.pos = View * glm::vec4(glm::vec3{Source.position - Camera}, 1.0f);
-	Light.dir = glm::normalize(glm::vec3{View * glm::vec4(Source.direction, 0.0f)});
-	Light.in_cutoff = Source.cos_inner;
-	Light.out_cutoff = Source.cos_outer;
-	if (Source.cos_outer <= -1.f)
-	{
-		// all around
-		Light.type = gl::light_element::type_e::POINT;
-	}
-	Light.color = Source.color;
-	Light.intensity = 1.0f;
-	// the sphere the light shines from, see gl::light_element
-	Light.ambient = (Source.soft_falloff ? -Source.radius : Source.radius);
-	// the shading takes the light to end at 1 / sqrt(quadratic)
-	Light.linear = 0.0f;
-	Light.quadratic = 1.0f / sq(std::max(Source.range, 0.01f));
-	Light.headlight_projection = glm::mat4{1.0f};
-	// no shadow map; a light which casts no shadows has no contact shadows either
-	Light.headlight_weights = glm::vec4{-1.0f, (Source.cast_shadows ? 0.0f : 1.0f), 0.0f, 0.0f};
+	light_ssbo->update(&light_data, 0, offsetof(gl::light_data, lights) + sizeof(gl::light_element) * lights.Count());
 }
 
 void opengl46_renderer::Render_local_shadows()
@@ -7488,19 +6346,9 @@ void opengl46_renderer::Render_local_shadows()
 	glPolygonMode(GL_FRONT_AND_BACK, Global.bWireFrame ? GL_LINE : GL_FILL);
 }
 
-TDynamicObject *opengl46_renderer::Cab_Probe_Vehicle() const
-{
-	if (FreeFlyModeFlag || (false == Global.render_cab) || (simulation::Train == nullptr))
-		return nullptr;
-	auto *vehicle{simulation::Train->Dynamic()};
-	if ((vehicle == nullptr) || (false == vehicle->bDisplayCab) || (vehicle->mdKabina == nullptr) || (vehicle->mdKabina == vehicle->mdModel))
-		return nullptr;
-	return vehicle;
-}
-
 void opengl46_renderer::Render_cab_probe()
 {
-	auto *vehicle{Cab_Probe_Vehicle()};
+	auto *vehicle{gfx::CabProbeVehicle()};
 	glm::vec3 center{0.f};
 	glm::vec3 extent{0.f};
 	if ((vehicle != nullptr) && (false == m_locallights.cab_bounds(vehicle->mdKabina, m_geometry, center, extent)))
@@ -7634,23 +6482,6 @@ void opengl46_renderer::Render_lamp_shadow(std::size_t const Slot, bool const Ve
 	glPolygonMode(GL_FRONT_AND_BACK, Global.bWireFrame ? GL_LINE : GL_FILL);
 }
 
-void opengl46_renderer::Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const
-{
-	auto const &ownerdimensions{Light.owner->Dimensions()};
-	auto const up{Light.owner->VectorUp()};
-	auto const size{static_cast<float>(std::max(ownerdimensions.W, ownerdimensions.H) * 1.0)}; // ensure square ratio
-	auto const cone{5.f};
-	auto const offset{75.f * (5.f / cone)};
-	Position = Light.owner->GetPosition() - glm::dvec3(Light.direction * offset) + up * (size * 0.5);
-	Near = static_cast<float>(ownerdimensions.L * 0.5 + offset - 0.25);
-	Fieldofview = glm::radians(cone);
-	Projection = perspective_projection_raw(Fieldofview, 1.0, Near, 1000.0f);
-	glm::dmat4 viewmatrix{1.0};
-	// the roll of the map by the vertical of the body there: the y of the world is nearly along the beam on a curved body
-	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, world_geometry::from_local(Position, glm::dvec3{0.0, 1.0, 0.0}));
-	Rotation = glm::mat3{glm::mat4{viewmatrix}};
-}
-
 void opengl46_renderer::Render_headlight_shadows()
 {
 	// the headlights which shine, the most important first (in the order of Update_Lights()), whose beam may be seen within the
@@ -7680,14 +6511,9 @@ void opengl46_renderer::Render_headlight_shadows()
 		}
 		if (light == nullptr)
 			continue;
-		glm::dvec3 projector;
-		glm::mat3 rotation;
-		glm::mat4 projection;
-		float nearplane;
-		float fieldofview;
-		Headlight_Projector(*light, projector, rotation, projection, nearplane, fieldofview);
+		gfx::HeadlightProjector const projector{*light};
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
-		if (auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == m_localshadows.headlight_wanted(idx, moved, m_framestamp))
+		if (auto const moved{(glm::length(projector.position - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == m_localshadows.headlight_wanted(idx, moved, m_framestamp))
 			continue;
 		if (false == timing)
 		{
@@ -7703,13 +6529,8 @@ void opengl46_renderer::Render_headlight_shadows()
 void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab)
 {
 	glDebug("render headlight shadows");
-	glm::dvec3 projector;
-	glm::mat3 rotation;
-	glm::mat4 projection;
-	float nearplane;
-	float fieldofview;
-	Headlight_Projector(Light, projector, rotation, projection, nearplane, fieldofview);
-	auto const reach{nearplane + Global.gfx_lights_shadows_headlights_range};
+	gfx::HeadlightProjector const projector{Light};
+	auto const reach{projector.nearplane + Global.gfx_lights_shadows_headlights_range};
 	// the shadow pass from the projector of the beam, with its projection. the distances which pick the details of the models
 	// are measured from the real camera, as in the shadows of the sun
 	m_renderpass = m_colorpass;
@@ -7718,36 +6539,29 @@ void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_ar
 	m_renderpass.draw_stats = {};
 	auto &camera{m_renderpass.pass_camera};
 	// the projection goes on to the infinity, what the shadows are cast by ends at their reach
-	camera.SetProjectorView(projector, rotation, projection, glm::perspective(fieldofview, 1.f, nearplane, reach));
+	camera.SetProjectorView(projector.position, projector.rotation, projector.projection, glm::perspective(projector.fieldofview, 1.f, projector.nearplane, reach));
 	setup_matrices();
 	auto const colorprojection{scene_ubs.projection};
-	auto const colorinvview{scene_ubs.inv_view};
-	auto const colorcamerahi{scene_ubs.camera_hi};
-	auto const colorcameralo{scene_ubs.camera_lo};
-	auto const colorworldframe{scene_ubs.world_frame};
-	scene_ubs.projection = projection;
+	gfx::SceneCamera const colorcamera{scene_ubs};
+	scene_ubs.projection = projector.projection;
 	// the rotation and the place of the projector, as the ones of the sun in its shadows (see rendermode::shadows)
-	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{camera.modelview()}});
-	scene_camera_place(scene_ubs, camera.position());
+	gfx::SetSceneCamera(scene_ubs, camera);
 	scene_ubo->update(scene_ubs);
 
-	m_localshadows.begin_headlight(Slot, projector, rotation, projection, Light.direction, m_framestamp);
+	m_localshadows.begin_headlight(Slot, projector.position, projector.rotation, projector.projection, Light.direction, m_framestamp);
 	m_shadowskipvehicle = Light.owner;
 	// the instances culled on the gpu, each slot with a culling of its own
 	m_lightshadowcull = Light_Shadow_Cull(m_headlightcull, Slot, Global.gfx_gpucull_shadows_headlights);
 	Render(simulation::Region);
 	m_lightshadowcull = nullptr;
-	if ((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector) <= reach + Cab->radius()))
+	if ((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector.position) <= reach + Cab->radius()))
 	{
 		Render_cab(Cab, 0.0f, false);
 	}
 	m_shadowskipvehicle = nullptr;
 	m_localshadows.end_headlight(static_cast<std::uint32_t>(m_renderpass.draw_stats.drawcalls));
 	scene_ubs.projection = colorprojection;
-	scene_ubs.inv_view = colorinvview;
-	scene_ubs.camera_hi = colorcamerahi;
-	scene_ubs.camera_lo = colorcameralo;
-	scene_ubs.world_frame = colorworldframe;
+	colorcamera.PutBack(scene_ubs);
 	scene_ubo->update(scene_ubs);
 	m_renderpass = m_colorpass;
 	glPolygonMode(GL_FRONT_AND_BACK, Global.bWireFrame ? GL_LINE : GL_FILL);
@@ -7858,8 +6672,7 @@ bool opengl46_renderer::Ssr_View(viewport_config const &vp) const
 		return false;
 	if ((vp.proj_type == viewport_config::vp_type::vr_left) || (vp.proj_type == viewport_config::vp_type::vr_right))
 		return false;
-	auto const &projection{m_renderpass.pass_camera.projection()};
-	return (projection[2][3] != 0.f) && (projection[2][2] == 0.f) && (projection[3][2] > 0.f);
+	return gfx::DepthGivesDistance(m_renderpass.pass_camera.projection());
 }
 
 void opengl46_renderer::Setup_Screen_Reflections(viewport_config &vp, bool const Temporal)
@@ -7978,16 +6791,6 @@ bool opengl46_renderer::Resolved_Depth_Target(viewport_config &vp) const
 	return true;
 }
 
-glm::vec3 opengl46_renderer::Shadow_Light_Vector() const
-{
-	return gfx::shadow_fit::light_vector(m_sunlight.direction);
-}
-
-glm::mat3 opengl46_renderer::Shadow_Light_Rotation() const
-{
-	return gfx::shadow_fit::light_rotation(m_sunlight.direction);
-}
-
 std::array<float, gl::MAX_CASCADES + 1> opengl46_renderer::Shadow_Fixed_Splits() const
 {
 	return gfx::shadow_fit::fixed_splits();
@@ -8008,7 +6811,7 @@ bool opengl46_renderer::Shadow_Fit(viewport_config const &Viewport, std::array<f
 		// takes in what came back
 		m_shadowfit.latest();
 	}
-	return m_shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, m_shadowfitstate);
+	return m_shadowfit.fit(m_framestamp, m_colorpass.pass_camera, unavailable, Splits, Areas, sunCascades.state);
 }
 
 void opengl46_renderer::Render_cluster_heatmap(viewport_config &vp, gl::framebuffer *Target, glm::ivec2 const &Targetsize)

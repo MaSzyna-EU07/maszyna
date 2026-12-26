@@ -27,7 +27,8 @@ the one of the renderer it is compiled for.
 * For the same reason a file never moves back from `common/`, nor is one with the name of a file `common/` had put into the
   directory of a renderer: an old copy of it would win. What has to differ between the renderers goes into a new file of the
   same name in both `ogl46/` and `vk14/`, which the file of `common/` includes (as `insects.vert` includes `insects_draw.glsl`).
-* Without `common/` nothing can be drawn; the log then says the directory isn't there.
+* Without `common/` the log has an error at the start which says so. The game then draws with the shaders an older version left in
+  `ogl46/` or `vk14/`, where there are all of them, and can't start the renderer otherwise.
 
 ## Compiling to SPIR-V
 
@@ -89,9 +90,14 @@ It includes it right after the defines of its stage and layout (an included file
 
 `common.glsl` and `settings.glsl` of the renderers stay apart: they are the interface of each. So do the shaders which are made
 differently (the cube maps with a geometry shader or with multiview, the parameters of the grass, the clouds and the fog which leave
-out what the scenery hides in Vulkan), `clouds_common.glsl` and the files which shade with the light of the sun (`light_common.glsl`,
-`particle_light.glsl`, `water_surface.glsl`, `grass_canopy.glsl`, `mat_clouds.frag`, `mat_rain_windscreen.frag`,
-`mat_snow_windscreen.frag`): a change to one of these goes into both directories.
+out what the scenery hides in Vulkan).
+
+Not merged yet, only because open pull requests change them: `clouds_common.glsl` (#1353) and `light_common.glsl`,
+`particle_light.glsl`, `water_surface.glsl`, `grass_canopy.glsl`, `mat_clouds.frag`, `mat_rain_windscreen.frag` and
+`mat_snow_windscreen.frag` (#1295). They differ in little more than their bindings (`grass_canopy.glsl` in nothing), `light_common.glsl`
+and `water_surface.glsl` also in the ray traced reflections. They can move to `common/` once those are merged.
+
+A change to any file which is in both directories goes into both.
 
 ## vk14
 

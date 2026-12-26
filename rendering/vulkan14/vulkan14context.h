@@ -77,14 +77,6 @@ enum class vertex_kind : std::uint8_t
 	scene_compact // the compact streams of the EU07M models: positions, user data, tangent quaternions with texture coordinates
 };
 
-// the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
-struct particle_vertex
-{
-	glm::vec3 position;
-	glm::vec4 color;
-	glm::vec2 texture;
-};
-static_assert(sizeof(particle_vertex) == 36, "the layout of the vertices of the particles");
 
 // the push constants of the pipelines of the scene and of the post-processing (shaders/vk14/common.glsl, draw_constants_block)
 struct draw_constants
@@ -304,7 +296,6 @@ struct readback
 	std::shared_ptr<buffer> data;
 	std::uint64_t value{0}; // of the timeline
 	bool pending{false};
-	glm::ivec2 position{0};
 };
 
 // the light of the sky on the gpu (the stage P1, opengl46_sky): the buffers the shading reads (the directional ambient light,

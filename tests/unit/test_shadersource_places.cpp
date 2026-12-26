@@ -94,7 +94,11 @@ TEST_CASE("shader places: a missing file, and the common directory missing") {
 	CHECK(holds(errorOf("main.frag", basedir), "; the directory " + common + " isn't there"));
 	CHECK(holds(gfx::MissingShaderMessage(opengl46, "nothere.frag", basedir), common + " isn't there"));
 
+	// at the start too, when the directory of the renderer has all the shaders of an older version
+	CHECK(gfx::MissingCommonShadersNote(opengl46, basedir).starts_with("the directory " + common + " isn't there"));
+
 	folder.write("common/other.glsl", "// other\n");
+	CHECK(gfx::MissingCommonShadersNote(opengl46, basedir).empty());
 	CHECK(errorOf("nothere.frag", basedir) == "cannot read shader: " + basedir + "nothere.frag");
 	CHECK_FALSE(holds(errorOf("main.frag", basedir), "the directory"));
 }

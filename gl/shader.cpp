@@ -79,6 +79,8 @@ std::string program_log(GLuint const Program)
 bool decide_shader_binaries()
 {
     using enum logtype;
+    if (auto const missing{gfx::MissingCommonShadersNote(gfx::shader_api::opengl46)}; false == missing.empty())
+        ErrorLog("shaders: " + missing, shader);
     if (auto const unused{gfx::UnusedShadersNote(gfx::shader_api::opengl46)}; false == unused.empty())
         WriteLog("shaders: " + unused, shader);
     if (false == Global.gfx_shader_binaries)

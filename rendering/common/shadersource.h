@@ -163,6 +163,9 @@ std::vector<std::string> ShaderSourceNames(shader_api api, std::string const &ba
 // what to say of the files in the directory of the api which aren't used, as the common directory has files of the same names: left
 // by an older version of the game this one was copied over, or changed there by someone who doesn't know they moved. empty: none
 std::string UnusedShadersNote(shader_api api, std::string const &basedir = {});
+// what to say when the common directory isn't there: the shaders an older version left in the directory of the api would be drawn
+// with, or some are missing. empty: it's there
+std::string MissingCommonShadersNote(shader_api api, std::string const &basedir = {});
 // what's said of a shader which isn't there, and of the common directory when that is what is missing
 std::string MissingShaderMessage(shader_api api, std::string const &name, std::string const &basedir = {});
 // the stage of a file by its extension (.vert, .frag, .geom, .comp). throws shader_exception for another one

@@ -47,8 +47,6 @@ class opengl46_ao
 	void end_timing();
 	// lines for the gpu times of the debug panel
 	std::string info_times();
-	// controls of the debug window. Available: the targets were made, so the mode can be changed
-	void draw_debug_ui(bool const Available) const;
 
   private:
 	std::unique_ptr<gl::program> m_main_program;
