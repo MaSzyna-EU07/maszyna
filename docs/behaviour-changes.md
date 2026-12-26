@@ -423,7 +423,8 @@ existing data.
   programs which connect to `network.server`. Needs: nothing.
 - **The commands of a network session keep to their ranges.** An obstacle is deleted from the map only if it was put in from the
   map, the weather, the clock and the moves of a consist take the values the windows of the game offer, or a little beyond them,
-  and frames sent faster than the connection takes them come whole and in their order. An address of `network.server` or
+  and frames sent faster than the connection takes them come whole and in their order. Commands of the clients above what one
+  frame can take wait for the next frames. An address of `network.server` or
   `network.client` which isn't a number of an address and a port stops the start with a text which says so. Notices: players of
   networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
 - **A WebAssembly screen has the limits of a Lua one.** Its memory goes up to 128 MB, and the image functions and the files read in

@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_power_scene.h"
 #include "physics/vehicle.h"
 #include "input/commandbounds.h"
+#include "input/commandmodels.h"
 
 #include <cmath>
 #include <format>
@@ -556,10 +557,8 @@ void set_datetime(command_data const &Command) {
 	Environment.update_moon();
 }
 
-// the models put in by a command (the obstacles of the map), by their names: only these are taken out by one. the model of an entry may
-// be gone, or the scenery it was in: it counts only as long as its name leads to it
-std::unordered_map<std::string, TAnimModel const *> &inserted_models() {
-	static std::unordered_map<std::string, TAnimModel const *> models;
+command_models<TAnimModel> &inserted_models() {
+	static command_models<TAnimModel> models;
 	return models;
 }
 
@@ -572,18 +571,13 @@ void insert_model(command_data const &Command) {
 	auto const *model{State.create_model(data, name, Command.location)};
 	if (model == nullptr)
 		return;
-	inserted_models().insert_or_assign(name, model);
+	inserted_models().put_in(name, model);
 	State.create_eventlauncher("node -1 0 launcher eventlauncher 0 0 0 0.8 none -10000.0 obstacle_collision traintriggered end", name + "_snd", Command.location);
 }
 
 void remove_model(command_data const &Command) {
-	auto const inserted{inserted_models().find(Command.payload)};
-	if (inserted == inserted_models().end())
-		return;
-	auto *model{Instances.find(Command.payload)};
-	auto const there{model != nullptr && model == inserted->second};
-	inserted_models().erase(inserted);
-	if (false == there)
+	auto *model{inserted_models().take_out(Command.payload, Instances.find(Command.payload))};
+	if (model == nullptr)
 		return;
 	State.delete_model(model);
 	if (auto *launcher{Events.FindEventlauncher(Command.payload + "_snd")}; launcher != nullptr)

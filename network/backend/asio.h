@@ -17,6 +17,7 @@ namespace network::tcp
 {
     const uint32_t NETWORK_MAGIC = 0x37305545;
 	const uint32_t MAX_MSG_SIZE = 100000;
+	static_assert(MAX_FRAME_COMMANDS < MAX_MSG_SIZE);
 	// the most which waits to be sent to a peer: above it the peer is dropped, and may join again
 	const std::size_t MAX_OUTGOING_SIZE = 64 * 1024 * 1024;
 

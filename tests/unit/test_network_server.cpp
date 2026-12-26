@@ -160,6 +160,66 @@ TEST_CASE("network server: a command with a parameter which isn't a finite numbe
 	CHECK(taken.at(0).size() == 2);
 }
 
+// commands with a text of the length given, for a recipient of their own
+network::request_command long_commands(std::uint32_t const Recipient, std::size_t const Length) {
+	network::request_command message;
+	command_data command{};
+	command.command = user_command::queueevent;
+	command.payload = std::string(Length, 'x');
+	message.commands[Recipient].push_back(command);
+	return message;
+}
+
+TEST_CASE("network server: more commands than a frame can take wait for the next ones, in their order") {
+	ready_to_load const ready;
+	test_server server;
+	auto const peer{std::make_shared<test_connection>()};
+	server.receive(peer, hello());
+	auto const other{std::make_shared<test_connection>()};
+	server.receive(other, hello());
+
+	for (std::uint32_t message{0}; message < 10; ++message)
+		server.receive(message % 2 == 0 ? peer : other, long_commands(message, 25'000));
+
+	std::uint32_t next{0};
+	for (auto frame{0}; frame < 5; ++frame) {
+		network::frame_info sent;
+		sent.commands = server.pop_commands();
+		CHECK(sent.commands.size() == 2);
+		for (auto count{sent.commands.size()}; count > 0; --count)
+			CHECK(sent.commands.contains(next++));
+		std::ostringstream stream;
+		network::serialize_message(sent, stream);
+		CHECK(stream.str().size() < 100'000);
+	}
+	CHECK(server.pop_commands().empty());
+	CHECK(peer->accepted());
+}
+
+TEST_CASE("network server: commands which no frame can take, or beyond what may wait, are passed over") {
+	ready_to_load const ready;
+	test_server server;
+	auto const peer{std::make_shared<test_connection>()};
+	server.receive(peer, hello());
+
+	server.receive(peer, long_commands(1, network::MAX_FRAME_COMMANDS));
+	CHECK(server.pop_commands().empty());
+	// those after them are taken
+	server.receive(peer, commands());
+	CHECK(server.pop_commands().size() == 1);
+
+	for (std::uint32_t message{0}; message < 100; ++message)
+		server.receive(peer, long_commands(message, 50'000));
+	std::size_t taken{0};
+	for (auto frame{0}; frame < 200; ++frame)
+		taken += server.pop_commands().size();
+	CHECK(taken == 19);
+	CHECK(peer->accepted());
+	// once they are out there is room again
+	server.receive(peer, commands());
+	CHECK(server.pop_commands().size() == 1);
+}
+
 TEST_CASE("network server: a peer refused is heard no more") {
 	ready_to_load const ready;
 	test_server server;
