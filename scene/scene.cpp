@@ -919,7 +919,7 @@ takeClumpsOf( shape_node &shape, std::vector<shape_node> &planes ) {
     auto parts { shape.SplitOff( [ kind ]( world_vertex const *triangle ) -> std::optional<std::int64_t> {
         auto const plane { ClassicGrassClumps::PlaneOf( triangle ) };
         if( false == plane.has_value() ) { return std::nullopt; }
-        GrassClumps.Add( plane->foot, kind );
+        GrassClumps().Add( plane->foot, kind );
         return ClassicGrassClumps::Square( plane->foot ); } ) };
     if( true == parts.empty() ) { return false; }
     for( auto &part : parts ) {
@@ -2340,8 +2340,8 @@ basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
 
-    GrassClumps.Clear();
-    GrassGround.Clear();
+    GrassClumps().Clear();
+    GrassGround().Clear();
 
     for( auto const &[ key, section ] : m_sections ) { delete section; }
     // no section waits on a damaged file any more, and the next start writes it anew

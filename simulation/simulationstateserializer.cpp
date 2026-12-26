@@ -2059,7 +2059,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // drop any streamed editor terrain from a previously loaded scenery before the old region (and
     // its sections, which those chunks referenced) is destroyed below
     EditorTerrain.reset();
-    scene::FarTerrain.Close();
+    scene::FarTerrain().Close();
     // and the map of the water around the camera, made of the shapes of that region
     gfx::water_surroundings::instance().clear();
     scene::terrain_file::references().clear();
@@ -3355,7 +3355,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		state->census.reset();
 		if( true == Global.gfx_terrain_far ) {
 			// the height layer made with the cache of the shapes, now or before, drawn beyond the sections
-			scene::FarTerrain.Open(
+			scene::FarTerrain().Open(
 				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
 		}
 	}

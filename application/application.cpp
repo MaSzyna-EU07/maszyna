@@ -1035,14 +1035,14 @@ int eu07_application::run()
 			std::vector<gfx::grass_kind> kinds;
 			std::vector<gfx::grass_chunk> chunks;
 			if (scene::ClassicGrassClumps::Wanted())
-				scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+				scene::GrassClumps().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			if (scene::ClassicGrassGround::Wanted())
-				scene::GrassGround.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+				scene::GrassGround().Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			GfxRenderer->Terrain_Grass(kinds, chunks);
 		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
-		if (simulation::is_ready && scene::FarTerrain.Active())
-			scene::FarTerrain.Update();
+		if (simulation::is_ready && scene::FarTerrain().Active())
+			scene::FarTerrain().Update();
 		// and the map of the water around the camera, for the fog over the water (gfx.water.fog)
 		if (simulation::is_ready)
 			gfx::water_surroundings::instance().update(simulation::Region, Global.pCamera.Pos);
