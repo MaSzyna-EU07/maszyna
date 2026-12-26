@@ -53,7 +53,7 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
     while( index < count ) {
         auto const &key { Tokens[ index++ ] };
         if( key == "span" ) {
-            // span <symbol> <strefa I> <strefa II>
+            // span <symbol> <zone I> <zone II>
             double first { 0.0 };
             double second { 0.0 };
             if( index + 3 <= count && to_number( Tokens[ index + 1 ], first ) && to_number( Tokens[ index + 2 ], second ) ) {
@@ -66,7 +66,7 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
             }
         }
         else if( key == "curve_messenger" ) {
-            // curve_messenger <promień> <przesunięcie liny na zewnątrz łuku>
+            // curve_messenger <radius> <shift of the messenger wire to the outside of the curve>
             double radius { 0.0 };
             double outward { 0.0 };
             if( index + 2 <= count && to_number( Tokens[ index ], radius ) && to_number( Tokens[ index + 1 ], outward ) && radius > 0.0 ) {
@@ -124,7 +124,7 @@ bool line_tables::parse_row( std::string const &Row ) {
         return true;
     }
     if( key != "line" && key != "type" ) { return false; }
-    // numer linii albo symbol sieci, a dalej tekst do końca wiersza
+    // number of a line or symbol of a catenary, and then the text to the end of the line
     std::string name;
     std::string text;
     words >> name;
@@ -229,9 +229,9 @@ double plan_radius( double const A[ 2 ], double const B[ 2 ], double const C[ 2 
     auto const ab { std::hypot( B[ 0 ] - A[ 0 ], B[ 1 ] - A[ 1 ] ) };
     auto const bc { std::hypot( C[ 0 ] - B[ 0 ], C[ 1 ] - B[ 1 ] ) };
     auto const ca { std::hypot( A[ 0 ] - C[ 0 ], A[ 1 ] - C[ 1 ] ) };
-    // podwójne pole trójkąta
+    // double area of the triangle
     auto const area2 { std::abs( ( B[ 0 ] - A[ 0 ] ) * ( C[ 1 ] - A[ 1 ] ) - ( B[ 1 ] - A[ 1 ] ) * ( C[ 0 ] - A[ 0 ] ) ) };
-    // prawie prosta: promień ponad 20 km traktowany jak prosta
+    // almost straight: a radius over 20 km is treated as a straight line
     if( area2 < 1e-9 ) { return 0.0; }
     auto const radius { ab * bc * ca / ( 2.0 * area2 ) };
     return ( radius > 20000.0 ? 0.0 : radius );

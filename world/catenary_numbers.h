@@ -1,8 +1,8 @@
 #pragma once
 
-// tablica numerowa konstrukcji wsporczej (BN-69/9317-75, karta 23-0092; użytkownik 2026-12-17): żółte tło 120 x 200 mm, czarne
-// cyfry pisma BN-67/9310-03, w górnym wierszu kilometr linii, w dolnym kolejny numer konstrukcji na nim. Malowana wprost na czole
-// konstrukcji od toru: bryła tła i cyfr w płaszczyźnie podanej z zewnątrz
+// number plate of a support (BN-69/9317-75, card 23-0092; user 2026-12-17): yellow background 120 x 200 mm, black
+// digits of the typeface BN-67/9310-03, the kilometre of the line in the upper row, the consecutive number of the support in it in the lower one. Painted right on the face
+// of the support on the side of the track: the solid of the background and of the digits in a plane given from outside
 
 #include "world/catenary_network.h"
 #include "world/catenary_suspension.h"
@@ -13,12 +13,12 @@ namespace catenary {
 
 inline constexpr double kNumberPlateWidth { 0.120 };
 inline constexpr double kNumberPlateHeight { 0.200 };
-inline constexpr double kNumberDigitHeight { 0.070 };   // najwyżej; wiersz, który się nie mieści, ma niższe (oba wiersze tak samo)
-inline constexpr double kNumberDigitGap { 0.15 };       // odstęp cyfr w wysokości cyfry
-inline constexpr double kNumberPlateMargin { 0.006 };   // od brzegów tablicy do cyfr, w bok
-inline constexpr double kNumberDigitLift { 0.001 };     // cyfry przed tłem
+inline constexpr double kNumberDigitHeight { 0.070 };   // at most; a row which doesn't fit has lower ones (both rows the same)
+inline constexpr double kNumberDigitGap { 0.15 };       // distance of the digits in heights of a digit
+inline constexpr double kNumberPlateMargin { 0.006 };   // from the edges of the plate to the digits, sideways
+inline constexpr double kNumberDigitLift { 0.001 };     // digits before the background
 
-// płaszczyzna tablicy: środek, w prawo i w górę patrząc na nią, i jej normalna (do patrzącego); wektory jednostkowe
+// plane of the plate: its middle, right and up looking at it, and its normal (towards who looks); unit vectors
 struct number_plate_frame {
     vec3 center;
     vec3 right;
@@ -26,10 +26,10 @@ struct number_plate_frame {
     vec3 normal;
 };
 
-// trójkąty tła (Plate) i cyfr (Digits) tablicy z numerem Number; nic, gdy numeru nie ma
+// triangles of the background (Plate) and of the digits (Digits) of a plate with the number Number; nothing when there is no number
 void build_number_plate( pole_number const &Number, number_plate_frame const &Frame, std::vector<solid_vertex> &Plate, std::vector<solid_vertex> &Digits );
 
-// wysokość cyfr tablicy z numerem Number: kNumberDigitHeight albo mniej, tak żeby dłuższy wiersz zmieścił się w szerokości tablicy
+// height of the digits of a plate with the number Number: kNumberDigitHeight or less, so that the longer row fits in the width of the plate
 double number_digit_height( pole_number const &Number );
 
 } // namespace catenary

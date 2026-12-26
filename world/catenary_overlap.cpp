@@ -76,7 +76,7 @@ overlap_card::fits( int const Network ) const {
 
 namespace {
 
-// tekst bez odstępów na końcach
+// text without spaces at its ends
 std::string
 trimmed( std::string_view const Text ) {
     auto const first { Text.find_first_not_of( " \t\r" ) };
@@ -84,7 +84,7 @@ trimmed( std::string_view const Text ) {
     return first == std::string_view::npos ? std::string() : std::string( Text.substr( first, last - first + 1 ) );
 }
 
-// czyta karty przęseł naprężenia, wiersz po wierszu
+// reads the cards of overlaps, line by line
 class overlap_reader {
 public:
     overlap_reader( std::string const &Source, std::vector<overlap_card> &Output, std::vector<std::string> &Errors ) : source( Source ), output( Output ), errors( Errors ) {}
@@ -106,9 +106,9 @@ public:
         if( false == open ) { fail( "\"" + key + "\" outside of an overlap" ); return; }
         if( key == "endoverlap" ) { end_card(); return; }
         if( key == "pole" ) { read_pole(); return; }
-        // pary klucz - liczba (kilka w jednej linii); anchor ma dwie liczby
+        // pairs key - number (several in a single line); anchor has two numbers
         std::size_t index { 0 };
-        while( index < words.size() && read_value( index ) ) { /* następna para */ }
+        while( index < words.size() && read_value( index ) ) { /* the next pair */ }
     }
     void finish() {
         if( open ) { fail( "the file ends inside overlap " + card.name ); }
@@ -153,7 +153,7 @@ private:
         card.poles.push_back( pole );
     }
     bool number_at( std::size_t const At, double &Value ) const { return At < words.size() && to_number( words[ At ], Value ); }
-    // wpis od słowa Index; false, gdy jest zły i reszta wiersza przepada
+    // entry from the word Index; false when it is wrong and the rest of the line is lost
     bool read_value( std::size_t &index ) {
         auto const &name { words[ index ] };
         if( name == "anchor" ) {
@@ -178,8 +178,8 @@ private:
     overlap_card card;
     bool open { false };
     bool good { true };
-    std::size_t number { 0 };           // czytany wiersz
-    std::vector<std::string> words;     // i jego słowa
+    std::size_t number { 0 };           // line being read
+    std::vector<std::string> words;     // and its words
 };
 
 } // namespace
