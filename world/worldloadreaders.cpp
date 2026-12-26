@@ -15,9 +15,11 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldloadlogic.h"
 
 #include "audio/sound.h"
+#include "scene/nodewords.h"
 #include "scene/scene.h"
 #include "scene/scenenodegroups.h"
 #include "simulation/simulationstateserializer.h"
+#include "utilities/Globals.h"
 #include "world/TractionTail.h"
 #include "world/catenary_scene.h"
 #include "world/worldloadscenario.h"
@@ -29,13 +31,13 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcescenery.h"
 #include "world/worldsourcetracks.h"
 #include "model/MdlMngr.h"
-#include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "world/trees/treepool.h"
 
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <format>
 #include <condition_variable>
 #include <deque>
 #include <fstream>
@@ -455,6 +457,133 @@ std::unique_ptr<Statement> readCatenaryFile(std::uint32_t const Form, std::uint3
 	return Form == 0 ? readCatenaryWord(Values, Version, Where, true) : nullptr;
 }
 
+// the head of a node as the text way reads it (state_serializer::deserialize_node()): the ranges, the name in lower case, none for none
+scene::node_data readNodeHead(Fields &Values, std::string_view const Type) {
+	scene::node_data node;
+	node.range_max = Values.Real();
+	node.range_min = Values.Real();
+	node.name = Values.Lowered();
+	if (node.name == "none")
+		node.name.clear();
+	node.type = Type;
+	return node;
+}
+
+// the node with the layer and the instance of a template the load gives it
+scene::node_data placedNode(scene::node_data Node, Context const &Load) {
+	Node.layer = Load.node.layer;
+	Node.instance = Load.node.instance;
+	return Node;
+}
+
+// the file the text way reads a node of from: the template of the instance where the record is in its definition, the file of the map
+// otherwise
+std::string_view sourceFile(Origin const &Where) {
+	return Where.templateFile.empty() ? Where.file : Where.templateFile;
+}
+
+// a node of triangles (world_source_scenery::ShapeType()), of the form triangles, triangle_strip or triangle_fan
+class shape_statement final : public Statement {
+public:
+	shape_statement(Origin const &Where, scene::node_data Node, scene::node_words::ShapeSource Source) : Statement{Where}, node{std::move(Node)}, source{std::move(Source)} {}
+
+	void Make(Context &Load) override { Load.serializer.LoadShape(source, placedNode(node, Load), Load.scratchpad, sourceFile(Where())); }
+	bool Shows() const override { return true; }
+
+private:
+	scene::node_data node;
+	scene::node_words::ShapeSource source;
+};
+
+std::unique_ptr<Statement> readShape(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	static constexpr std::array<std::string_view, 3> types{"triangles", "triangle_strip", "triangle_fan"};
+	if (Version != 1 || Form >= types.size())
+		return nullptr;
+	auto node{readNodeHead(Values, types[Form])};
+	scene::node_words::ShapeSource source;
+	if (false == world_source_scenery::ReadShapeSource(Values, source))
+		return nullptr;
+	return std::make_unique<shape_statement>(Where, std::move(node), std::move(source));
+}
+
+// a node of lines (world_source_scenery::LinesType()), of the form lines, line_strip or line_loop
+class lines_statement final : public Statement {
+public:
+	lines_statement(Origin const &Where, scene::node_data Node, scene::node_words::LinesSource Source) : Statement{Where}, node{std::move(Node)}, source{std::move(Source)} {}
+
+	void Make(Context &Load) override { Load.serializer.LoadLines(source, placedNode(node, Load), Load.scratchpad, Where().Text()); }
+	bool Shows() const override { return true; }
+
+private:
+	scene::node_data node;
+	scene::node_words::LinesSource source;
+};
+
+std::unique_ptr<Statement> readLines(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	static constexpr std::array<std::string_view, 3> types{"lines", "line_strip", "line_loop"};
+	if (Version != 1 || Form >= types.size())
+		return nullptr;
+	auto node{readNodeHead(Values, types[Form])};
+	scene::node_words::LinesSource source;
+	world_source_scenery::ReadLinesSource(Values, source);
+	return std::make_unique<lines_statement>(Where, std::move(node), std::move(source));
+}
+
+// what follows a terrain directive for a text terrain file of it: the file made of the records of its stored file, or the text way where
+// it can't be (the file on the disk); the editor data its binary file holds, as text
+void makeFollowup(simulation::terrain_followup const &Followup, Context &Load, Origin const &Where) {
+	if (Followup.file.empty() && Followup.text.empty())
+		return;
+	std::string reason;
+	std::unique_ptr<Statement> statement;
+	if (false == Followup.file.empty())
+		statement = IncludeOfRecords(Followup.file, Where, reason);
+	if (statement == nullptr && Followup.file.empty())
+		statement = TextStatement(Where, Followup.text, world_source_scenery::terrain_tag, "the editor data of its binary terrain file");
+	else if (statement == nullptr)
+		statement = TextStatement(Where, std::format("include \"{}{}\" end", Global.asCurrentSceneryPath, Followup.file), world_source_scenery::terrain_tag, reason);
+	statement->Make(Load);
+	Count(*statement);
+}
+
+// a terrain directive (world_source_scenery::TerrainType()): the binary terrain (.sbt) and the binary files of the text terrain files
+// (.txtf, .btf) loaded as the text way loads them, followed by what the text way gives the parser after it
+class terrain_statement final : public Statement {
+public:
+	terrain_statement(Origin const &Where, std::vector<std::string> Files) : Statement{Where}, files{std::move(Files)} {}
+
+	void Make(Context &Load) override {
+		for (auto const &followup : Load.serializer.LoadTerrain(files, Load.scratchpad, nullptr))
+			makeFollowup(followup, Load, Where());
+	}
+
+private:
+	std::vector<std::string> files;
+};
+
+std::unique_ptr<Statement> readTerrain(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	if (Version != 1 || Form != 0)
+		return nullptr;
+	return std::make_unique<terrain_statement>(Where, world_source_scenery::ReadTerrainFiles(Values));
+}
+
+// a heightmap_terrain directive (world_source_scenery::HeightmapTerrainType()): its words as written, the name the first of them
+class heightmap_statement final : public Statement {
+public:
+	heightmap_statement(Origin const &Where, std::vector<std::string> Words) : Statement{Where}, words{std::move(Words)} {}
+
+	void Make(Context &Load) override { Load.serializer.LoadHeightmapTerrain(words, Load.scratchpad, nullptr); }
+
+private:
+	std::vector<std::string> words;
+};
+
+std::unique_ptr<Statement> readHeightmap(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	if (Version != 1 || Form != 0)
+		return nullptr;
+	return std::make_unique<heightmap_statement>(Where, world_source_scenery::ReadHeightmapWords(Values));
+}
+
 // a model instance (world_source_scenery::ModelType()), as deserialize_node() reads its words: the ranges and the place as doubles, the
 // turns and the scales as floats, the name, the model and the colours in lower case, the skin as written
 class model_statement final : public Statement {
@@ -641,6 +770,11 @@ std::span<listed_reader const> readers() {
 	    listed_reader{world_source_scenario::trainset_tag, &ReadTrainsetRecord},
 	    listed_reader{world_source_scenario::trainset_end_tag, &ReadTrainsetEndRecord},
 	    listed_reader{world_source_scenario::vehicle_tag, &ReadVehicleRecord},
+	    listed_reader{world_source_scenario::include_tag, &ReadIncludeRecord},
+	    listed_reader{world_source_scenery::shape_tag, &readShape},
+	    listed_reader{world_source_scenery::lines_tag, &readLines},
+	    listed_reader{world_source_scenery::terrain_tag, &readTerrain},
+	    listed_reader{world_source_scenery::heightmap_tag, &readHeightmap},
 	};
 	return listed;
 }

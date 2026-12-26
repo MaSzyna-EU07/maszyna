@@ -1298,6 +1298,8 @@ set(CORE_SOURCES
 "world/worldsourcescenery.cpp"
 # and the signals, whose loader reads them with the same fields
 "world/worldsourcesignal.cpp"
+# and their values read by the loader, apart so that eu07-package, which uses the types alone, doesn't link the loader
+"world/worldsourcescenerysources.cpp"
 # the load of a scenario of version 8 straight from its records into the objects, the text way shared by type
 "world/worldload.cpp"
 # the fields of the records of the tracks, the catenary and the isolated circuits read into what the game's readers read of their text
