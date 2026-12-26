@@ -46,16 +46,16 @@ class swapchain
 	// for, and the low latency mode of reflex (0 off, 1 on, 2 boost; where the device has VK_NV_low_latency2)
 	void set_generated(std::uint32_t const Count)
 	{
-		m_generatedcapacity = Count;
+		m_extra.capacity = Count;
 	}
 	void set_low_latency(int const Mode)
 	{
-		m_lowlatency = Mode;
+		m_reflex.mode = Mode;
 	}
 	// reflex is on for the swapchain
 	bool low_latency() const
 	{
-		return m_lowlatencyon && (false == isLent);
+		return m_reflex.on && (false == isLent);
 	}
 	// reflex: the sleep of the driver before the simulation of a frame (once between two presents), Semaphore (a timeline) gets
 	// Value when it's over; false: no sleep, nothing to wait for. the main thread only
@@ -96,12 +96,12 @@ class swapchain
 	// the semaphore signalled when the image of the frame Frame is acquired
 	VkSemaphore acquire_semaphore(std::uint32_t const Frame) const
 	{
-		return m_acquiresemaphores[Frame * (1 + m_generatedcapacity)];
+		return m_semaphores.acquire[Frame * (1 + m_extra.capacity)];
 	}
 	// the semaphore the presentation of the acquired image waits for
 	VkSemaphore present_semaphore() const
 	{
-		return m_presentsemaphores[m_image];
+		return m_semaphores.present[m_image];
 	}
 	VkSwapchainKHR handle() const
 	{
@@ -122,36 +122,36 @@ class swapchain
 	// the most images of the generated frames it can acquire with an image (as made, within what the program may hold at once)
 	std::uint32_t generated_room() const
 	{
-		return std::min(m_generatedcapacity, generatedLimit() - 1);
+		return std::min(m_extra.capacity, generatedLimit() - 1);
 	}
 	// the images acquired for the generated frames of the frame, in the order they are shown
 	std::uint32_t generated_count() const
 	{
-		return static_cast<std::uint32_t>(m_generated.size());
+		return static_cast<std::uint32_t>(m_extra.images.size());
 	}
 	VkImage generated_image(std::uint32_t const Index) const
 	{
-		return m_images[m_generated[Index]];
+		return m_images[m_extra.images[Index]];
 	}
 	VkImageView generated_view(std::uint32_t const Index) const
 	{
-		return m_views[m_generated[Index]];
+		return m_views[m_extra.images[Index]];
 	}
 	std::uint32_t generated_index(std::uint32_t const Index) const
 	{
-		return m_generated[Index];
+		return m_extra.images[Index];
 	}
 	image_use generated_use(std::uint32_t const Index, VkImageLayout Layout, VkPipelineStageFlags2 Stage, VkAccessFlags2 Access)
 	{
-		return image_use{m_images[m_generated[Index]], VK_IMAGE_ASPECT_COLOR_BIT, &m_states[m_generated[Index]], Layout, Stage, Access};
+		return image_use{m_images[m_extra.images[Index]], VK_IMAGE_ASPECT_COLOR_BIT, &m_states[m_extra.images[Index]], Layout, Stage, Access};
 	}
 	VkSemaphore generated_acquire_semaphore(std::uint32_t const Frame, std::uint32_t const Index) const
 	{
-		return m_acquiresemaphores[Frame * (1 + m_generatedcapacity) + 1 + Index];
+		return m_semaphores.acquire[Frame * (1 + m_extra.capacity) + 1 + Index];
 	}
 	VkSemaphore generated_present_semaphore(std::uint32_t const Index) const
 	{
-		return m_presentsemaphores[m_generated[Index]];
+		return m_semaphores.present[m_extra.images[Index]];
 	}
 
 	GLFWwindow *window() const
@@ -160,19 +160,19 @@ class swapchain
 	}
 	VkExtent2D extent() const
 	{
-		return m_extent;
+		return m_made.extent;
 	}
 	VkFormat format() const
 	{
-		return m_format;
+		return m_made.format;
 	}
 	VkPresentModeKHR present_mode() const
 	{
-		return m_presentmode;
+		return m_made.presentmode;
 	}
 	bool srgb() const
 	{
-		return m_srgb;
+		return m_made.srgb;
 	}
 	// the images can be copied from (a screenshot of the window as shown)
 	bool Readable() const
@@ -181,7 +181,7 @@ class swapchain
 	}
 
   private:
-	// false: no swapchain, Reason says why (m_devicelost: the device is gone, anything else may be tried again); a minimized window
+	// false: no swapchain, Reason says why (m_lost.device: the device is gone, anything else may be tried again); a minimized window
 	// gives true with no swapchain
 	bool build(std::string &Reason);
 	// the surface of the window made anew after it was lost, the swapchain of the old one gone with it
@@ -209,57 +209,76 @@ class swapchain
 	std::string m_name;
 	VkSurfaceKHR m_surface{VK_NULL_HANDLE};
 	VkSwapchainKHR m_swapchain{VK_NULL_HANDLE};
-	VkFormat m_format{VK_FORMAT_UNDEFINED};
-	VkColorSpaceKHR m_colorspace{VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-	VkPresentModeKHR m_presentmode{VK_PRESENT_MODE_FIFO_KHR};
-	VkExtent2D m_extent{0, 0};
-	// the size of the window the swapchain was made for; the swapchain itself may be clamped to the limits of the surface
-	glm::ivec2 m_framebuffer{0, 0};
-	// the settings the swapchain was made for
-	bool m_vsync{false};
-	bool m_srgb{false};
+	struct made_state
+	{
+		VkFormat format{VK_FORMAT_UNDEFINED};
+		VkColorSpaceKHR colorspace{VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
+		VkPresentModeKHR presentmode{VK_PRESENT_MODE_FIFO_KHR};
+		VkExtent2D extent{0, 0};
+		// the size of the window the swapchain was made for; the swapchain itself may be clamped to the limits of the surface
+		glm::ivec2 framebuffer{0, 0};
+		// the settings the swapchain was made for
+		bool vsync{false};
+		bool srgb{false};
+	};
+	made_state m_made;
 	bool readableImages{false};
 	bool m_rebuild{false};
 	bool isLent{false}; // of the main thread
-	// the surface was lost and is made anew with the swapchain; the device is gone; the swapchain couldn't be had with the last frame
-	// (said in the log once)
-	bool m_surfacelost{false};
-	bool m_devicelost{false};
-	bool m_failing{false};
+	struct lost_state
+	{
+		// the surface was lost and is made anew with the swapchain; the device is gone; the swapchain couldn't be had with the last frame
+		// (said in the log once)
+		bool surface{false};
+		bool device{false};
+		bool failing{false};
+	};
+	lost_state m_lost;
 
 	std::vector<VkImage> m_images;
 	// the states of the images for the barriers of the passes
 	std::vector<image_state> m_states;
 	std::vector<VkImageView> m_views;
-	// one per image: a semaphore given to the presentation can be reused only once the image comes back
-	std::vector<VkSemaphore> m_presentsemaphores;
-	// those of the swapchains before this one: a wait of the queue doesn't say the presentation is done with them (that only
-	// VK_KHR_swapchain_maintenance1 tells, which the device isn't made with), an image of this one acquired twice does. the images
-	// acquired from this one so far
-	std::vector<VkSemaphore> m_retiredsemaphores;
-	std::size_t m_acquired{0};
-	// one per frame in flight (and one more for each generated frame): free again once the frame which waited for it is done
-	std::vector<VkSemaphore> m_acquiresemaphores;
+	struct semaphore_lists
+	{
+		// one per image: a semaphore given to the presentation can be reused only once the image comes back
+		std::vector<VkSemaphore> present;
+		// those of the swapchains before this one: a wait of the queue doesn't say the presentation is done with them (that only
+		// VK_KHR_swapchain_maintenance1 tells, which the device isn't made with), an image of this one acquired twice does
+		std::vector<VkSemaphore> retired;
+		// one per frame in flight (and one more for each generated frame): free again once the frame which waited for it is done
+		std::vector<VkSemaphore> acquire;
+	};
+	semaphore_lists m_semaphores;
+	std::size_t m_acquired{0}; // the images acquired from this swapchain so far
 	std::uint32_t m_image{0};
-	// the generated frames: room for them, the images acquired for them in this frame
-	std::uint32_t m_generatedcapacity{0};
-	std::uint32_t m_acquirable{1};
-	// the images a frame may hold with the generated ones: past m_acquirable (moltenvk has 3 images, 2 of them the least it keeps) an
+	struct generated_images
+	{
+		// the generated frames: room for them, the images acquired for them in this frame
+		std::uint32_t capacity{0};
+		std::uint32_t acquirable{1};
+		std::uint32_t timeouts{0};
+		std::uint32_t skipped{0};
+		std::vector<std::uint32_t> images;
+	};
+	generated_images m_extra;
+	// the images a frame may hold with the generated ones: past m_extra.acquirable (moltenvk has 3 images, 2 of them the least it keeps) an
 	// acquire may wait without end, so those are acquired with a timeout, and one image is always left to the presentation
 	std::uint32_t generatedLimit() const
 	{
-		return std::max(m_acquirable, m_images.size() > 1 ? static_cast<std::uint32_t>(m_images.size()) - 1 : 1u);
+		return std::max(m_extra.acquirable, m_images.size() > 1 ? static_cast<std::uint32_t>(m_images.size()) - 1 : 1u);
 	}
-	// the acquires past m_acquirable which timed out in a row; from extra_patience on they are tried once in extra_retry frames
+	// the acquires past m_extra.acquirable which timed out in a row; from extra_patience on they are tried once in extra_retry frames
 	// (acquireGenerated())
 	static constexpr std::uint32_t extra_patience{8};
 	static constexpr std::uint32_t extra_retry{120};
-	std::uint32_t m_extratimeouts{0};
-	std::uint32_t m_extraskipped{0};
-	std::vector<std::uint32_t> m_generated;
-	// reflex: asked for, and on for the swapchain made
-	int m_lowlatency{0};
-	bool m_lowlatencyon{false};
+	struct reflex_state
+	{
+		// reflex: asked for, and on for the swapchain made
+		int mode{0};
+		bool on{false};
+	};
+	reflex_state m_reflex;
 };
 
 } // namespace vk14

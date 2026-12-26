@@ -324,7 +324,7 @@ void device::addExtensions(std::vector<std::string> const &Wanted, std::vector<c
 		extensions.push_back("VK_KHR_portability_subset");
 	}
 	// the allocator keeps to the budget of the memory heaps where the driver tells it
-	m_memory_budget = m_capabilities.ext_memory_budget;
+	m_memory_budget = m_capabilities.extensions.memory_budget;
 	if (m_memory_budget)
 	{
 		extensions.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
@@ -507,7 +507,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	acceleration.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
 	VkPhysicalDeviceRayQueryFeaturesKHR rayquery{};
 	rayquery.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
-	m_raytracing = Global.gfx_raytracing && m_capabilities.ray_query;
+	m_raytracing = Global.gfx_raytracing && m_capabilities.rays.query;
 	if (m_raytracing)
 	{
 		extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
