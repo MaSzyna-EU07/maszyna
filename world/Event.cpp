@@ -1311,6 +1311,23 @@ std::vector<scene::basic_node *> basic_event::target_nodes() const {
     return result;
 }
 
+void basic_event::forget(scene::basic_node const *Node) {
+    for (auto &target : m_targets) {
+        if (std::get<scene::basic_node *>(target) == Node) {
+            std::get<scene::basic_node *>(target) = nullptr;
+        }
+    }
+}
+
+void event_manager::forget(scene::basic_node const *Node) const {
+    for (auto *first : m_events) {
+        // with the events which share its name
+        for (auto *event = first; event != nullptr; event = event->m_sibling) {
+            event->forget(Node);
+        }
+    }
+}
+
 void
 basic_event::collect_references( references &References ) const {
 

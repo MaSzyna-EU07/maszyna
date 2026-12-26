@@ -4648,6 +4648,20 @@ path_table::InitTracks( std::size_t const First ) {
     }
 }
 
+void
+path_table::forget( TAnimModel const *Model ) const {
+
+    for( auto const *track : m_items ) {
+        // the model shares its place with the fields of the switches and of the crossroads
+        if( track != nullptr
+         && track->eType == tt_Table
+         && track->SwitchExtension != nullptr
+         && track->SwitchExtension->pModel == Model ) {
+            track->SwitchExtension->pModel = nullptr;
+        }
+    }
+}
+
 std::vector<TTrack *>
 path_table::release( std::unordered_set<TTrack const *> const &Released ) {
 
@@ -4663,7 +4677,11 @@ path_table::release( std::unordered_set<TTrack const *> const &Released ) {
             continue;
         }
         auto changed { drop( track->trPrev ) };
-        changed = drop( track->trNext ) || changed;
+        if( drop( track->trNext ) ) {
+            // nothing to narrow or widen to any more: the drawing of the track takes the next one for there with this bit
+            track->iTrapezoid &= ~2;
+            changed = true;
+        }
         if( track->SwitchExtension != nullptr ) {
             for( auto &link : track->SwitchExtension->pPrevs ) {
                 changed = drop( link ) || changed;

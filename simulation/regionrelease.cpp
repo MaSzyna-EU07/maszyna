@@ -332,6 +332,8 @@ void release_events(region_objects const &Objects, std::uint64_t const LogicRegi
 
 void release_paths(region_objects const &Objects)
 {
+	// the tracks the heat can buckle are looked for again among those left
+	TTrack::reset_buckling();
 	for (auto *track : Objects.tracks)
 	{
 		track_sleepers::forget_layout(*track);
