@@ -994,6 +994,14 @@ existing data.
   screen that switches Spaces rather than the display mode, and a sharper or softer image by the resolution picked.
   Other systems don't change. Needs: nothing; the starter has the switch (MaSzyna-EU07/StarterNG#88).
 
+- **The materials of the `pbr` shaders look matte where they are matte** (`pbr`, `pbr_detail`, `pbr_parallax`, `pbr_coat`). In the
+  occupied cab with its probe (`gfx.cabprobe`) a rough surface reflects the windows and the walls as blurred as its roughness makes
+  them, where it showed them nearly sharp, and its ambient light comes from the side it faces (the windows and the bright walls give
+  more of it than the dark ones), where it was the same all around. Outside, a surface of a roughness above 0.3 reflects what the
+  screen holds close to it (`gfx.ssr`, up to `gfx.ssr.roughness`), where it reflected the sky even under the body of a vehicle. The
+  snow and the water lying on such a surface (`gfx.snow`, `gfx.wetsurfaces`) change its roughness, and the snow covers the varnish
+  of `pbr_coat`. Notices: the vehicles with these materials, such as the EU200. Other materials don't change. Needs: nothing.
+
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
   `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
   in its light. That covers every material with a `*parallax*` shader (`parallax`, `parallax_specgloss`,

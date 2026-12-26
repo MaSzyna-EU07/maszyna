@@ -9,6 +9,22 @@ layout(binding = SSR_HISTORY_TEX) uniform sampler2D ssr_history;
 // the steps of a ray that found something are refined this many times, halving the step
 const int SSR_REFINE_STEPS = 5;
 
+#ifdef PBR_SURFACE
+// a ray follows the mirror direction alone: the sharp image of a polished surface, where a rough one shows the surroundings blurred.
+// the pbr materials hand the reflection of the scene over to the environment map and the probe of the cab, which the roughness blurs,
+// between these perceptual roughnesses. a rougher surface keeps what the screen holds close to it (the ground under a vehicle, its
+// frame), which would show the sky otherwise: up to where its lobe is about this wide, m
+const float SCENE_REFLECTION_ROUGHNESS_START = 0.1;
+const float SCENE_REFLECTION_ROUGHNESS_END = 0.3;
+const float SCENE_REFLECTION_CONTACT = 0.15;
+
+// 1: the surface shows the sharp image of the scene, 0: only what is close to it
+float scene_reflection_sharpness(float roughness)
+{
+	return 1.0 - smoothstep(SCENE_REFLECTION_ROUGHNESS_START, SCENE_REFLECTION_ROUGHNESS_END, roughness);
+}
+#endif
+
 // a value 0 .. 1 different for the neighbouring pixels (interleaved gradient noise), and from frame to frame with the temporal
 // anti-aliasing, which blends the steps of the rays into a smooth image
 float ssr_noise()
@@ -141,11 +157,16 @@ vec4 ssr_trace(vec3 position, vec3 normal, vec3 direction, float roughness)
 	share *= 1.0 - smoothstep(ssr_params.z * 0.7, ssr_params.z, roughness);
 	// a ray towards the camera meets the backs of what the image shows
 	share *= 1.0 - smoothstep(0.4, 0.9, direction.z);
+	float alpha = roughness * roughness;
+#ifdef PBR_SURFACE
+	// what is farther than the contact is left to the blurred surroundings: its colour could be blurred, not its outline
+	float width = 2.0 * travelled * alpha / SCENE_REFLECTION_CONTACT;
+	share *= mix(1.0 / (1.0 + width * width), 1.0, scene_reflection_sharpness(roughness));
+#endif
 	if (share <= 0.0)
 		return vec4(0.0);
 
 	// the lobe of a rough surface covers more of the image the farther the point hit is: a blurrier level of the history
-	float alpha = roughness * roughness;
 	float hitpixel = max((projection * vec4(hit, 1.0)).w, near) * pixelscale;
 	float lod = clamp(log2(max(2.0 * travelled * alpha / hitpixel, 1.0)), 0.0, ssr_params2.x);
 	vec3 color = textureLod(ssr_history, coords, lod).rgb;

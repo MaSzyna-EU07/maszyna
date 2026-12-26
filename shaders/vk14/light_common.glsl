@@ -822,37 +822,27 @@ vec3 reflection_surroundings(vec3 fragnormal, float roughness)
 const float REFLECTION_SCENE_WEIGHT = 0.004;
 const float REFLECTION_RAY_WEIGHT = 0.012;
 
-#ifdef PBR_SURFACE
-// the screen and the rays follow the mirror direction alone: the sharp image of a polished surface, where a rough one shows the
-// surroundings blurred. the scene hands the reflection over to the environment map and the probe of the cab, which the
-// roughness blurs, between these perceptual roughnesses
-const float SCENE_REFLECTION_ROUGHNESS_START = 0.1;
-const float SCENE_REFLECTION_ROUGHNESS_END = 0.3;
-#endif
-
 // the reflection of the scene in a surface of the given perceptual roughness: the colour times how much of the reflection the
 // scene gives (rgb), and that share (a), the rest is left to reflection_surroundings()
 vec4 reflection_scene(vec3 fragnormal, float roughness, float weight)
 {
-#ifdef PBR_SURFACE
-    float sharpness = 1.0 - smoothstep(SCENE_REFLECTION_ROUGHNESS_START, SCENE_REFLECTION_ROUGHNESS_END, roughness);
-    if (sharpness <= 0.0)
-        return vec4(0.0);
-    weight *= sharpness;
-#endif
     vec3 direction = normalize(reflect(f_pos.xyz, fragnormal));
     vec4 result = ssr_trace(f_pos.xyz, normalize(f_normal), direction, roughness);
 #ifdef REFLECTION_RAYS_ACTIVE
+#ifdef PBR_SURFACE
+    float sharpness = scene_reflection_sharpness(roughness);
+    weight *= sharpness;
+#endif
     // what the screen doesn't hold is traced through the scenery (shaders/vk14/rt_reflections.glsl)
     if ((weight * (1.0 - result.a) > REFLECTION_RAY_WEIGHT) && (ssr_params2.z > 0.0) && (roughness <= ssr_params.z))
     {
         vec4 traced = rt_trace(f_pos.xyz, normalize(f_normal), direction, roughness);
+#ifdef PBR_SURFACE
+        traced *= sharpness;
+#endif
         result.rgb += traced.rgb * (1.0 - result.a);
         result.a += traced.a * (1.0 - result.a);
     }
-#endif
-#ifdef PBR_SURFACE
-    result *= sharpness;
 #endif
     return result;
 }
@@ -955,11 +945,42 @@ vec3 cab_probe_reflection(vec3 surroundings, vec3 fragnormal, float roughness, v
     vec3 far = max((cab_probe_box.xyz - position) * invdir, (-cab_probe_box.xyz - position) * invdir);
     float reach = max(min(min(far.x, far.y), far.z), 0.0);
     vec3 lookup = position + direction * reach;
+#ifdef PBR_SURFACE
+    // the lobe of a surface widens fast with the roughness: at 0.4, the matte plastic of a desk, it is some 25 degrees wide, a texel of
+    // the last levels but two. a level linear in the roughness shows the windows there nearly sharp, as in a varnish
+    float level = sqrt(roughness) * cab_probe_params.z;
+#else
     float level = roughness * cab_probe_params.z;
+#endif
     vec4 light = textureLod(cab_probe_light, lookup, level);
     vec4 albedo = textureLod(cab_probe_albedo, lookup, level);
     return surroundings * (1.0 - albedo.a) + light.rgb + albedo.rgb * ambientlight;
 }
+
+#ifdef PBR_SURFACE
+// what the cab makes of its ambient light for a surface facing the view space Fragnormal: more of it comes from the windows and the
+// bright walls than from the dark ones. the light from the sides of the cab the surface faces (the sky through the windows, the albedo
+// of the cab elsewhere) relative to the one from all around, so the cab is as bright as it was on the whole. the sides are the faces of
+// the probe at its last level, a texel each, weighed by the normal: filtered across their edges they'd show a seam with opengl
+vec3 cab_probe_ambient(vec3 fragnormal)
+{
+    vec3 direction = normalize(mat3(cab_probe_view) * fragnormal);
+    vec3 weights = direction * direction;
+    vec3 facing = vec3(0.0);
+    vec3 around = vec3(0.0);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        vec3 side = vec3(axis == 0, axis == 1, axis == 2);
+        vec4 ahead = textureLod(cab_probe_albedo, side, cab_probe_params.z);
+        vec4 behind = textureLod(cab_probe_albedo, -side, cab_probe_params.z);
+        vec3 aheadlight = ahead.rgb + 1.0 - ahead.a;
+        vec3 behindlight = behind.rgb + 1.0 - behind.a;
+        facing += weights[axis] * (direction[axis] > 0.0 ? aheadlight : behindlight);
+        around += (aheadlight + behindlight) / 6.0;
+    }
+    return facing / max(around, vec3(1e-3));
+}
+#endif
 
 #ifdef PBR_COAT
 // what the varnish of a material reflects of the surroundings, with Coatspec the share of them it reflects: the ambient light
@@ -1097,6 +1118,10 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     if (display_surface)
         return screen_display_color(texturecolor * emission);
 #ifndef NO_SNOW
+#ifdef PBR_SURFACE
+    // the snow and the water change the glossiness: they get the roughness of the material as one
+    glossiness = snow_glossiness(pbr_roughness);
+#endif
     // not inside the cabs and the interiors of the vehicles, under their roofs
     // a sunless surface takes none, but the leaves of the trees drawn so (no sun on their crossed planes), never in a cab
     float snowcover = 0.0;
@@ -1105,6 +1130,13 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     // the water and the ice on the surfaces in the open: the ones the snow is laid on (not the water, the glass, the drifts)
     if ((false == sunless) && snow_receiver && (cab_interior < 0.5) && (surface_state.x + surface_state.y > 0.01))
         apply_wet(fragnormal, snowcover, texturecolor, reflectivity, specularity);
+#ifdef PBR_SURFACE
+    pbr_roughness = 1.0 - glossiness / max(abs(param[1].w), 1.0);
+#endif
+#ifdef PBR_COAT
+    // the snow lies over the varnish
+    coat_weight *= 1.0 - snowcover;
+#endif
 #endif
     float polished = 0.0;
     if (sunless)
@@ -1170,6 +1202,10 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     // the light of the lamps the cab reflects, which lights the cab again (the probe of the cab), joins the ambient light
     bool cabprobe = cab_probe_active();
     vec3 cabambient = fragcolor;
+#ifdef PBR_SURFACE
+    if (cabprobe)
+        fragcolor *= cab_probe_ambient(fragnormal);
+#endif
     if (cabprobe)
         fragcolor += cab_probe_bounce(fragnormal);
     // the ambient occlusion of the view holds back the ambient light of the diffuse layer (with the light coming back from more
