@@ -273,7 +273,7 @@ bool olderPackage(std::filesystem::path const &folder, world_source::package con
 	return std::ranges::any_of(package.runs, [&folder, &changed](world_source::run const &run) {
 		if (changed.contains({run.surroundings, run.region}))
 			return false;
-		auto const name{run.surroundings ? world_source::surroundings_file_name(run.region, true) : world_source::region_file_name(run.region, true)};
+		std::filesystem::path const name{run.surroundings ? world_source::surroundings_file_name(run.region, true) : world_source::region_file_name(run.region, true)};
 		auto const version{world_source_binary::FileHeaderVersion(folder / name, world_source_binary::region_type)};
 		return false == version.has_value() || *version < world_source_binary::NewestVersion(world_source_binary::region_type);
 	});
@@ -653,7 +653,7 @@ std::optional<std::vector<std::string>> MapStore::storedFiles(std::optional<std:
 
 std::string MapStore::writeScenario(std::string const &text, std::vector<Snapshot> &snapshots, std::string &storedAs) {
 	auto const stored{FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario))};
-	auto const indexFile{FileOnDisk(scenario_index::FileName(m_sceneryFolder, m_scenario))};
+	std::filesystem::path const indexFile{FileOnDisk(scenario_index::FileName(m_sceneryFolder, m_scenario))};
 	std::vector<world_source::stored_run> runs;
 	if (auto const failure{world_source::StoredScenarioRuns(stored, runs)}; false == failure.empty())
 		return failure;
@@ -677,7 +677,7 @@ std::string MapStore::writeScenario(std::string const &text, std::vector<Snapsho
 		index.stored = storedFiles(earlier.stored);
 	}
 	Snapshot snapshot{noPackage, {}, {}};
-	for (auto const &file : {std::filesystem::path{stored}, std::filesystem::path{indexFile}}) {
+	for (auto const &file : {std::filesystem::path{stored}, indexFile}) {
 		if (auto const failure{snapshotFile(file, snapshot.files)}; false == failure.empty())
 			return std::format(R"(the scenario "{}" isn't saved, its files can't be kept for a take-back: {})", m_scenario, failure);
 	}

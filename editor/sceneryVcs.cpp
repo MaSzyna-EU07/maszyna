@@ -68,7 +68,7 @@ bool succeeded(ChildProcessRun const &run, std::string_view const what, std::str
 // the paths are UTF-8 text, as git and svn write them and the editor shows them; the file system is given them as such
 fs::path utf8Path(std::string_view const name)
 {
-	return fs::path{std::u8string{reinterpret_cast<char8_t const *>(name.data()), name.size()}};
+	return fs::path{std::u8string(name.begin(), name.end())};
 }
 
 std::string utf8Name(fs::path const &path)

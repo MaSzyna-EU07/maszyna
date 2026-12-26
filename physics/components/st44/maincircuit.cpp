@@ -84,9 +84,9 @@ void readMotors(TractionCircuit &motors, std::string const &line)
 {
 	auto &config{motors.config};
 	config.enabled = true;
-	ReadPositive(config.fluxA, "FluxA", line);
-	ReadPositive(config.fluxB, "FluxB", line);
-	ReadNotNegative(config.fluxC, "FluxC", line);
+	ReadPositive(config.flux.a, "FluxA", line);
+	ReadPositive(config.flux.b, "FluxB", line);
+	ReadNotNegative(config.flux.c, "FluxC", line);
 	if (auto const shares{extract_value("FieldShare", line)}; false == shares.empty())
 	{
 		auto const fields{Split(shares, '|')};
@@ -118,8 +118,8 @@ void readMotors(TractionCircuit &motors, std::string const &line)
 	ReadPositive(config.motorTime, "MotorHeatTime", line);
 	ReadNotNegative(config.generatorCapacity, "GenHeatCapacity", line);
 	ReadNotNegative(config.generatorConductance, "GenHeatConductance", line);
-	ReadNotNegative(config.slipRelayVoltage, "SlipRelayVoltage", line);
-	ReadNotNegative(config.slipRelayReturn, "SlipRelayReturn", line);
+	ReadNotNegative(config.slipRelay.voltage, "SlipRelayVoltage", line);
+	ReadNotNegative(config.slipRelay.dropout, "SlipRelayReturn", line);
 }
 
 } // namespace
@@ -206,10 +206,10 @@ void physics::st44::MainCircuit::ReadListRow(std::string const &line)
 void physics::st44::MainCircuit::Complete(Definition const &vehicle)
 {
 	motorCount = std::min(static_cast<std::size_t>(std::max(vehicle.wheelsets, 0)), DieselElectricMainCircuit::maxMotors);
-	if (motors.config.slipRelayReturn <= 0.0 || motors.config.slipRelayReturn > 1.0)
+	if (motors.config.slipRelay.dropout <= 0.0 || motors.config.slipRelay.dropout > 1.0)
 	{
-		WriteLog(std::format("DEMotors: SlipRelayReturn={} is not over 0 and up to 1, 0.85 taken", motors.config.slipRelayReturn));
-		motors.config.slipRelayReturn = 0.85;
+		WriteLog(std::format("DEMotors: SlipRelayReturn={} is not over 0 and up to 1, 0.85 taken", motors.config.slipRelay.dropout));
+		motors.config.slipRelay.dropout = 0.85;
 	}
 	if (auto &config{excitation.config}; config.outputMin > config.outputMax)
 	{

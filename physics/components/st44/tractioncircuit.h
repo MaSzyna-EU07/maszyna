@@ -38,10 +38,14 @@ class TractionCircuit
 	struct Config
 	{
 		bool enabled{false}; // the section DEMotors:
-		// the magnetisation of a motor at full field
-		double fluxA{4.4895};
-		double fluxB{250.2};
-		double fluxC{0.003474};
+		// the magnetisation of a motor at full field: a tanh(I / b) + c I
+		struct Flux
+		{
+			double a{4.4895};
+			double b{250.2};
+			double c{0.003474};
+		};
+		Flux flux;
 		// the field at each stage of shunting, 0 full: given outright (FieldShare), or, where the resistances of the shunts are
 		// given (ShuntRes), as they divide the current with the field at its temperature
 		std::array<double, 3> fieldShare{1.0, 0.486, 0.281};
@@ -65,8 +69,12 @@ class TractionCircuit
 		double generatorCapacity{1021200.0};
 		double generatorConductance{1600.0}; // [W/K]
 		// the slip relays: the voltage of the bridge of a pair they pick up at [V], the share of it they drop out at
-		double slipRelayVoltage{0.0}; // 0, none
-		double slipRelayReturn{0.85};
+		struct SlipRelay
+		{
+			double voltage{0.0}; // 0, none
+			double dropout{0.85};
+		};
+		SlipRelay slipRelay;
 	};
 	Config config;
 

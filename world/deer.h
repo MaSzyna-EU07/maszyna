@@ -110,6 +110,13 @@ class deer_herd
 		stop
 	};
 	static constexpr std::size_t Boarclips{5};
+	// the way of a boar off the track, every Veerstep seconds since the time of the boar
+	struct boar_way
+	{
+		std::vector<glm::dvec3> places; // with the height of the ground
+		std::vector<glm::dvec3> headings;
+		std::vector<double> metres; // along the way
+	};
 	struct boar
 	{
 		TAnimModel *model{nullptr}; // the one shown, of models
@@ -128,11 +135,7 @@ class deer_herd
 		double pitch{0.0}; // up the slope it runs on, degrees
 		double moved{0.0}; // the time of the simulation it was last moved at, seconds
 		double retry{0.0}; // no way to veer: looked for again from this time on
-		// the way off the track: places (with the height of the ground) and headings every Veerstep seconds since time, the slowing
-		// down from brake seconds on
-		std::vector<glm::dvec3> veer;
-		std::vector<glm::dvec3> veerheading;
-		std::vector<double> veerway; // metres along it
+		boar_way veer; // the slowing down from brake seconds on
 		double brake{0.0};
 		bool stopping{false};
 	};

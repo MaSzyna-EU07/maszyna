@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translationcatalogue.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <istream>
 #include <sstream>
@@ -222,7 +223,7 @@ void appendEscaped(char const c, std::istream &stream, std::string &out)
 			n2 -= 7;
 		if (n2 > 16)
 			n2 -= 32;
-		out += static_cast<char>(n1 << 4 | n2);
+		out += static_cast<char>(static_cast<std::byte>(n1) << 4 | static_cast<std::byte>(n2));
 	}
 }
 

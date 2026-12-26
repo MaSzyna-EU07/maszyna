@@ -224,7 +224,7 @@ void cab_hands::listScreens()
     if ((parts.size() == screens.size()) && std::ranges::equal(parts, screens, {}, &TSubModel::screen_touch_list, &screen::touches))
         return;
     screens.clear();
-    for (auto *part : parts)
+    for (auto const *part : parts)
     {
         auto const &geometry{part->m_geometry.handle};
         if (geometry == null_handle)
@@ -683,10 +683,12 @@ void cab_hands::updatePush(hand_state &Hand, hand const &Input, state &Output)
     if (false == Hand.pushed.has_value())
     {
         auto found{false};
-        for (std::size_t i = 0; (i < parts.size() * samples) && (false == found); ++i)
+        for (std::size_t i = 0; i < parts.size() * samples; ++i)
         {
             auto const part{i / samples};
             found = pushes(part, Input.shape) && touches(Hand, part, onWay(before[part], parts[part], i % samples));
+            if (found)
+                break;
         }
         if (false == found)
             return;
