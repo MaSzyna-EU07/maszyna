@@ -544,6 +544,28 @@ void editor_mode::switch_designer_measure()
 	designer.measured_ready = true;
 }
 
+namespace
+{
+// the name, with a number after it if an own template has it already: the switch tool finds the template by its name
+std::string freeName(std::vector<switch_design::design> const &Own, std::string const &Name)
+{
+	auto const taken = [&Own](std::string const &Wanted) { return std::ranges::any_of(Own, [&Wanted](switch_design::design const &Entry) { return Entry.name == Wanted; }); };
+	auto result{Name};
+	for (int number = 2; taken(result); ++number)
+		result = std::format("{} {}", Name, number);
+	return result;
+}
+
+// the name of a new template, the first number not taken
+std::string newName(std::vector<switch_design::design> const &Own)
+{
+	std::string result;
+	for (auto number{Own.size() + 1}; result.empty() || freeName(Own, result) != result; ++number)
+		result = format("%s %zu", STR_C("Switch"), number);
+	return result;
+}
+} // namespace
+
 void editor_mode::switch_designer_finish()
 {
 	auto &designer{m_switch_designer};
@@ -555,7 +577,7 @@ void editor_mode::switch_designer_finish()
 		return;
 	}
 	auto entry{designer.measured};
-	entry.name = format("%s %zu", STR_C("Switch"), designer.own.size() + 1);
+	entry.name = newName(designer.own);
 	designer.own.push_back(entry);
 	designer.from_catalogue = false;
 	designer.selected = static_cast<int>(designer.own.size()) - 1;
@@ -922,7 +944,7 @@ void editor_mode::renderTemplateList()
 	{
 		switch_design::design entry;
 		entry.own = true;
-		entry.name = format("%s %zu", STR_C("Switch"), designer.own.size() + 1);
+		entry.name = newName(designer.own);
 		auto const angle{std::atan(1.0 / 9.0)};
 		entry.parts = {{190.0 * angle, 190.0, 190.0}, {6.0, 0.0, 0.0}};
 		designer.own.push_back(entry);
@@ -1005,7 +1027,7 @@ bool editor_mode::copyCatalogueTemplate(switch_design::design const &Entry)
 	auto copy{Entry};
 	copy.own = true;
 	copy.note.clear();
-	copy.name = switch_name_translated(copy.name) + STR(" (copy)");
+	copy.name = freeName(designer.own, switch_name_translated(copy.name) + STR(" (copy)"));
 	designer.own.push_back(copy);
 	designer.from_catalogue = false;
 	designer.selected = static_cast<int>(designer.own.size()) - 1;
