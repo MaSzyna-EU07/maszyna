@@ -93,7 +93,6 @@ speed_target::position TController::tableTargetPosition( TSpeedPos const &point,
     position.is_passenger_stop = point.flags.HasAll( passengerStop );
     // speed limits generally extend through these
     position.carries_limit = point.flags.HasAny( switchTrack | passengerStop | pointSpeed );
-    position.is_railway_end = point.flags.HasAll( trackEnd ) && is_train();
     // 2014-02: jeśli stoi, a ma do przejechania kawałek, to niech jedzie
     // ma podjechać bliżej - czy na pewno w tym miejscu taki warunek?
     position.is_drawn_up_to =
@@ -132,6 +131,12 @@ bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const i
 
     auto &point { sSpeedTable[ idx ] };
 
+    if( point.IsTrackEnd() ) {
+        if( is_train() ) {
+            speed_target::take_track_end( state.target, point.fDist + point.fPointDist, state.train );
+        }
+        return tableUpdateNextSignal( state, point );
+    }
     if( point.flags.HasAll(passengerStop) && TableUpdateStopPoint( state.command, point, state.signalDistance ) ) { return false; }
     auto velocity { point.fVelNext }; // odczyt prędkości do zmiennej pomocniczej
     if( point.flags.HasAll(switchTrack) ) {
@@ -145,8 +150,7 @@ bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const i
     }
 
     // pozycje z prędkością -1 można spokojnie pomijać
-    if( auto const position { tableTargetPosition( point, velocity ) };
-        ( velocity >= 0.0 || position.is_railway_end ) && speed_target::take( state.target, position, state.train ) ) { return false; }
+    if( velocity >= 0.0 && speed_target::take( state.target, tableTargetPosition( point, velocity ), state.train ) ) { return false; }
     // finding a point which doesn't impose speed limit means any potential active speed limit can't extend through entire scan table
     // NOTE: we test actual speed value for the given point, as events may receive (v = -1) as a way to disable them in irrelevant modes
     if( point.fVelNext < 0 && false == point.flags.HasAny(switchTrack | passengerStop | pointSpeed) ) {
@@ -1433,10 +1437,16 @@ void TController::TableSort() {
         // we skip last slot and no point in checking if there's only one other entry
         return;
     }
-    // the last slot holds the track the scan stopped at and stays where it is.
+    // the last slot holds the track the scan stopped at and stays where it is, as does the end of the railway with the last
+    // track before it.
     // a single bubble pass is not enough: TableTraceRoute() adds the events of a track before the
     // track itself, so a track with k scanned events lands k places too far and needs k passes
-    auto const sortedcount { static_cast<std::size_t>( iLast ) };
+    auto const &beforelast { sSpeedTable[ sSpeedTable.size() - 2 ] };
+    auto const islasttrackkept {
+        sSpeedTable.back().IsTrackEnd()
+     && beforelast.flags.HasAll( SpeedPointFlag::track )
+     && beforelast.trTrack == sSpeedTable.back().trTrack };
+    auto const sortedcount { static_cast<std::size_t>( islasttrackkept ? iLast - 1 : iLast ) };
     auto const inrange = [&]( std::size_t const Index ) {
         return Index < sortedcount; };
     // the placements point at semaphor entries; remember which ones, the sort moves them around

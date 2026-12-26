@@ -40,7 +40,6 @@ struct position {
     bool is_point_limit { false }; // the speed holds at the place only (PointVelocity)
     bool is_passenger_stop { false };
     bool carries_limit { false }; // a speed limit reaches through it: switches, passenger stops and point limits
-    bool is_railway_end { false }; // no track follows this one, and the train can't go on without
     bool is_drawn_up_to { false }; // a standing train is to draw up to this passenger stop
     bool is_drawing_up_free { false }; // it does so with the acceleration it has the way for
 };
@@ -82,8 +81,7 @@ inline void approach( state &State, position const &Position, train const &Train
 // a track the head of the train is on or past. returns true when there's nothing more to take from the position
 inline bool track_behind( state &State, position const &Position, train const &Train ) {
     if( State.velocity >= 1.0
-     && State.distance + Position.track_length < -Train.length
-     && false == Position.is_railway_end ) { // an EU06 used to hang after running to the end of a stabling track
+     && State.distance + Position.track_length < -Train.length ) {
         // the whole train is past it
         return true;
     }
@@ -96,7 +94,7 @@ inline bool track_behind( state &State, position const &Position, train const &T
         // the limit can still start farther on, so it isn't marked as broken too soon
         State.is_limit_continuous = false;
     }
-    return false == Position.is_railway_end;
+    return true;
 }
 
 // the acceleration a position with a speed asks for. returns true when there's nothing more to take from the position
@@ -123,19 +121,6 @@ inline bool take_acceleration( state &State, position const &Position, train con
            -2.0;
     }
     return false;
-}
-
-// the end of the railway, Length [m] past the place State is at, as a place to stop at
-inline void take_track_end( state &State, double const Length, train const &Train ) {
-    auto const stopacceleration { track_end::stop_acceleration( Train.velocity, State.distance + Length ) };
-    // a standing train takes the end as well, see track_end::is_target()
-    if( false == track_end::is_target( stopacceleration, State.acceleration ) ) { return; }
-    State.acceleration = stopacceleration;
-    State.velocity = 0.0;
-    State.distance += Length;
-    if( State.distance < Train.proximity ) {
-        State.desired_velocity = 0.0;
-    }
 }
 
 // makes the position the target, if it asks for more than the positions before it
@@ -167,18 +152,36 @@ inline void take_limit_end( state &State, position const &Position, train const 
     }
 }
 
-// goes through a position with a speed, or with the end of the railway. returns true when there's nothing more to take
-// from the position
+// goes through a position with a speed. returns true when there's nothing more to take from the position
 inline bool take( state &State, position const &Position, train const &Train ) {
     State.velocity = Position.velocity;
     State.distance = Position.distance;
     if( State.velocity >= 0.0 && take_acceleration( State, Position, Train ) ) { return true; }
-    if( Position.is_railway_end ) {
-        take_track_end( State, Position.track_length, Train );
-    }
     take_target( State, Position.is_passenger_stop );
     take_limit_end( State, Position, Train );
     return false;
+}
+
+// goes through the end of the railway, Distance [m] ahead of the head of the train, as a place to stop at
+inline void take_track_end( state &State, double const Distance, train const &Train ) {
+    auto const stopacceleration { track_end::stop_acceleration( Train.velocity, Distance ) };
+    // a standing train takes the end as well, see track_end::is_target()
+    if( false == track_end::is_target( stopacceleration, State.acceleration ) ) { return; }
+    State.acceleration = stopacceleration;
+    State.velocity = 0.0;
+    State.distance = Distance;
+    if( Distance < Train.proximity ) {
+        State.desired_velocity = 0.0;
+    }
+    take_target( State, false );
+    // a limit in force up to the end reaches there with the whole train
+    if( State.speed_limit.first > 0.0
+     && ( Distance < 0.0 || State.speed_limit.second > 0.0 ) ) {
+        State.speed_limit.second = Distance + Train.length;
+    }
+    else {
+        State.is_limit_continuous = false;
+    }
 }
 
 } // namespace speed_target

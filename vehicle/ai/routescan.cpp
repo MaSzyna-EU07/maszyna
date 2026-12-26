@@ -398,9 +398,13 @@ bool TController::traceRouteContinue( RouteTraceState &state ) {
         }
     }
 
-    auto const &lastspeedpoint = sSpeedTable[ iLast ];
+    auto &lastspeedpoint = sSpeedTable[ iLast ];
     state.track = lastspeedpoint.trTrack;
     assert( state.track != nullptr );
+    if( lastspeedpoint.flags.HasAll( SpeedPointFlag::track ) && ( state.track->iCategoryFlag & 1 ) != 0 ) {
+        // a simulation saved before the end of the railway had an entry of its own has it as a flag of the last track
+        lastspeedpoint.flags = lastspeedpoint.flags.Without( SpeedPointFlag::trackEnd );
+    }
     // flaga ustawiona, gdy Point2 toru jest blizej
     state.lastDirection = lastspeedpoint.flags.HasAny(SpeedPointFlag::reverse) ? -1.0 : 1.0;
     state.currentDistance = lastspeedpoint.fDist; // aktualna odleglosc do jego Point1
@@ -574,6 +578,11 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
 
 // the scan moved on to the next track: the track left behind goes into the speed table where the speed limit rises
 void TController::traceRouteNextTrack( RouteTraceState &state ) {
+    if( iLast != -1 && sSpeedTable[ iLast ].IsTrackEnd() ) {
+        // the railway doesn't end there any more, a turntable has joined it or a switch was thrown
+        sSpeedTable.pop_back();
+        --iLast;
+    }
     if( tLast != nullptr && tLast->VelocityGet() > 0 && (tLast->VelocityGet() < state.track->VelocityGet() || state.track->VelocityGet() < 0) ) {
 using enum SpeedPointFlag;
 
@@ -597,9 +606,39 @@ using enum SpeedPointFlag;
     state.trackLength = TableTrackLength( state.track );
 }
 
-// no track follows: the last one is the end of the track
+// no track follows the last one of the railway: the end gets an entry of its own past it, as the place to stop at
+void TController::traceRouteRailwayEnd( RouteTraceState const &state ) {
+    using enum SpeedPointFlag;
+    if( iLast != -1 && sSpeedTable[ iLast ].IsTrackEnd() ) {
+        // known already. a switch with nothing past either of its ways may have been thrown
+        sSpeedTable[ iLast ].fPointDist = tLast->Length();
+        return;
+    }
+    auto const isreversed { state.lastDirection < 0 };
+    if( iLast != -1 && sSpeedTable[ iLast ].trTrack == tLast ) {
+        // portals aren't exactly track ends, but teleport devices
+        if( TestFlag( tLast->iCategoryFlag, 0x100 ) ) { return; }
+        sSpeedTable[ iLast ].flags |= enabled;
+    }
+    else {
+        TableAddNew();
+        sSpeedTable[ iLast ].Set(
+            tLast, state.currentDistance - state.trackLength, // by now the current distance points past the last track
+            isreversed ? enabled | reverse : enabled );
+    }
+    sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
+    auto const lasttrackdistance { sSpeedTable[ iLast ].fDist };
+    TableAddNew();
+    sSpeedTable[ iLast ].SetTrackEnd( tLast, lasttrackdistance, isreversed );
+}
+
+// no track follows: a railway ends with an entry of its own, a road with its last track
 void TController::traceRouteEnd( RouteTraceState const &state ) {
     using enum SpeedPointFlag;
+    if( ( tLast->iCategoryFlag & 1 ) != 0 ) {
+        traceRouteRailwayEnd( state );
+        return;
+    }
     if( iLast == -1
      || ( false == sSpeedTable[iLast].flags.HasAll(enabled | trackEnd)
        && sSpeedTable[iLast].trTrack != tLast ) ) {
@@ -609,9 +648,7 @@ void TController::traceRouteEnd( RouteTraceState const &state ) {
         sSpeedTable[iLast].Set(
             tLast, state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track,
             state.lastDirection < 0 ? enabled | trackEnd | reverse : enabled | trackEnd);
-        if( tLast != nullptr ) {
-            sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
-        }
+        sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
     }
     else if( sSpeedTable[iLast].trTrack == tLast && false == TestFlag(sSpeedTable[iLast].trTrack->iCategoryFlag, 0x100) ) {
         // otherwise just mark the last added track as the final one

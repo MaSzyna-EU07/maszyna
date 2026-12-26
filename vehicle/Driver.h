@@ -129,7 +129,7 @@ enum class SpeedPointFlag : unsigned
     switchTrack = 0x8, // to zwrotnica
     switchState = 0x10, // stan zwrotnicy
     elapsed = 0x20, // pozycja minięta przez pojazd
-    trackEnd = 0x40, // koniec
+    trackEnd = 0x40, // koniec; without the track flag: the end of the railway, an entry of its own past the last track
     curve = 0x80, // łuk
     event = 0x100, // event
     shuntSignal = 0x200, // tarcza manewrowa
@@ -157,7 +157,7 @@ class TSpeedPos
     double fDist{ 0.0 }; // aktualna odległość (ujemna gdy minięte)
     double fVelNext{ -1.0 }; // prędkość obowiązująca od tego miejsca
     double fSectionVelocityDist{ 0.0 }; // długość ograniczenia prędkości
-    double fPointDist{ 0.0 }; // PointVelocity: o ile dalej od wpisu leży punkt, w którym czoło ma mieć fVelNext
+    double fPointDist{ 0.0 }; // PointVelocity: o ile dalej od wpisu leży punkt, w którym czoło ma mieć fVelNext; the end of the railway: the length of the last track
     SpeedPointFlags flags; // flagi typu wpisu do tabelki
     int crossRoute{ 0 }; // the segment of a crossing the route takes, -8..7, the sign the direction (in the top 4 bits of the flags before)
 	bool bMoved{ false }; // czy przesunięty (dotyczy punktu zatrzymania w peronie)
@@ -195,6 +195,11 @@ class TSpeedPos
     // Standing: the train stands, so an event found behind its head wasn't passed by it
     bool Set(basic_event *e, double d, double length, DriverOrders order = DriverOrder::waitForOrders, bool Standing = false);
     void Set(TTrack *t, double d, SpeedPointFlags f);
+    // the end of the railway past the given last track, which starts at the given distance
+    void SetTrackEnd( TTrack *lastTrack, double dist, bool reversed );
+    // the end of the railway, not the last track itself. a road ends with the flag on its last track, which stops nobody
+    bool IsTrackEnd() const {
+        return flags.HasAll( SpeedPointFlag::trackEnd ) && false == flags.HasAny( SpeedPointFlag::track ); }
     // the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its own, negative for none
     void LimitCurve( double Limit );
     std::string TableText() const;
@@ -768,6 +773,7 @@ private:
     // sets the limits of curveSpeedLimit() on the track points of the speed table anew, for the consist and driver it has now
     void limitCurves();
     void traceRouteNextTrack( RouteTraceState &state );
+    void traceRouteRailwayEnd( RouteTraceState const &state );
     void traceRouteEnd( RouteTraceState const &state );
     void tableRescanFrom( int const index, double const scanDistance );
     void tableCheckPassedPoint( int const index );

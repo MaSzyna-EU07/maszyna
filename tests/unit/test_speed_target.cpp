@@ -7,7 +7,8 @@
 #include <vector>
 
 // what the AI makes for when the railway ends ahead of it: the speed table gone through as TController::TableUpdate()
-// does it, with tracks alone. the numbers are those of the code before the rules were moved out of the driver
+// does it, with the end past the last track. the numbers are those from before the end got a position of its own, when
+// it was worked out along with the last track, but for the two cases which tell of it
 
 namespace {
 
@@ -44,24 +45,28 @@ speed_target::position track(double const Distance, double const Length, double 
 	return position;
 }
 
+struct speed_table {
+	std::vector<speed_target::position> positions;
+	double railway_end; // ahead of the head of the train [m]
+};
+
 // the last track, with nothing past it
-std::vector<speed_target::position> last_track(double const Distance, double const Length, double const Velocity, speed_target::train const &Train) {
-	auto position{track(Distance, Length, Velocity, Train)};
-	position.is_railway_end = true;
-	return {position};
+speed_table last_track(double const Distance, double const Length, double const Velocity, speed_target::train const &Train) {
+	return {{track(Distance, Length, Velocity, Train)}, Distance + Length};
 }
 
-result go_through(std::vector<speed_target::position> const &Table, speed_target::train const &Train) {
+result go_through(speed_table const &Table, speed_target::train const &Train) {
 	result result;
 	speed_target::state state{result.desired, result.distance, result.velocity, result.acceleration, result.limit, result.passenger_stop};
-	for (auto const &position : Table) {
-		if (position.velocity < 0.0 && false == position.is_railway_end) {
+	for (auto const &position : Table.positions) {
+		if (position.velocity < 0.0) {
 			continue;
 		}
 		if (false == speed_target::take(state, position, Train) && result.velocity == 0.0) {
-			break;
+			return result;
 		}
 	}
+	speed_target::take_track_end(state, Table.railway_end, Train);
 	return result;
 }
 
@@ -118,24 +123,24 @@ TEST_CASE("speed target: a lower speed of the last track, close ahead, comes bef
 	CHECK(target.acceleration == doctest::Approx((40.0 * 40.0 - 80.0 * 80.0) / (25.92 * 100.0)));
 }
 
-TEST_CASE("speed target: a limit before the last track is lost when that track has no speed of its own") {
-	// not as it should be, but how it is: the last track takes the place of the limit with no speed at all, 300 m ahead
+TEST_CASE("speed target: a limit before the last track holds when that track has no speed of its own") {
+	// the last track used to take the place of the limit with no speed at all, 300 m ahead
 	auto const train{running(80.0)};
 	auto table{last_track(300.0, 600.0, no_limit, train)};
-	table.insert(table.begin(), track(100.0, 200.0, 40.0, train));
+	table.positions.insert(table.positions.begin(), track(100.0, 200.0, 40.0, train));
 	auto const target{go_through(table, train)};
-	CHECK(target.velocity == no_limit);
-	CHECK(target.distance == doctest::Approx(300.0));
+	CHECK(target.velocity == 40.0);
+	CHECK(target.distance == doctest::Approx(100.0));
 	CHECK(target.acceleration == doctest::Approx((40.0 * 40.0 - 80.0 * 80.0) / (25.92 * 100.0)));
 }
 
 TEST_CASE("speed target: a closed last track") {
-	// from afar the end of it is the target, though the train is to stop at its beginning
+	// the train is to stop at its beginning, and has the way for it. it used to make for the end of the track from afar
 	auto const train{running(40.0)};
 	auto const afar{go_through(last_track(700.0, 200.0, 0.0, train), train)};
 	CHECK(afar.velocity == 0.0);
-	CHECK(afar.distance == doctest::Approx(900.0));
-	CHECK(afar.acceleration == doctest::Approx(braking_to_stop(40.0, 900.0)));
+	CHECK(afar.distance == doctest::Approx(700.0));
+	CHECK(afar.acceleration == doctest::Approx(preferred));
 	// once it has to brake for it, its beginning
 	auto const close_by{go_through(last_track(100.0, 200.0, 0.0, train), train)};
 	CHECK(close_by.velocity == 0.0);
@@ -149,12 +154,19 @@ TEST_CASE("speed target: a stop before the end of the railway comes first") {
 	speed_target::position stop;
 	stop.distance = 200.0;
 	stop.velocity = 0.0;
-	stop.braking_distance = table.front().braking_distance;
+	stop.braking_distance = table.positions.front().braking_distance;
 	stop.is_passenger_stop = true;
 	stop.carries_limit = true;
-	table.insert(table.begin(), stop); // the events of a track are before it in the table
+	table.positions.insert(table.positions.begin(), stop); // the events of a track are before it in the table
 	auto const target{go_through(table, train)};
 	CHECK(target.distance == doctest::Approx(200.0));
 	CHECK(target.velocity == 0.0);
 	CHECK(target.passenger_stop);
+}
+
+TEST_CASE("speed target: a limit in force up to the end of the railway reaches there") {
+	auto const train{running(40.0)};
+	auto const target{go_through(last_track(-150.0, 250.0, 40.0, train), train)};
+	// the limit of 100 km/h the driver holds is above the 40 of the track; it lasts until the train is at the end
+	CHECK(target.limit.second == doctest::Approx(100.0 + 100.0));
 }
