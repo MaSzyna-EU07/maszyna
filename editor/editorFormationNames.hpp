@@ -72,8 +72,7 @@ inline carried carry(std::vector<heightmap::modifier> const &Formations, std::ma
 	std::vector<std::pair<std::string, std::string>> moving;
 	for (auto const &formation : Formations)
 	{
-		std::string_view const name{formation.name};
-		if (name.starts_with(prefix) && is_lying(name.substr(prefix.size())))
+		if (std::string_view const name{formation.name}; name.starts_with(prefix) && is_lying(name.substr(prefix.size())))
 		{
 			auto const rest{name.substr(prefix.size())};
 			auto const track{rest.substr(0, rest.find(' '))};

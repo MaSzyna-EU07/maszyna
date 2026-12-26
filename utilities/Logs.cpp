@@ -28,7 +28,8 @@ struct log_streams
 {
 	std::ofstream output; // standardowy "log.txt", można go wyłączyć
 	std::ofstream errors; // lista błędów "errors.txt", zawsze działa
-} streams;
+};
+log_streams streams;
 } // namespace
 
 std::string filename_date() {

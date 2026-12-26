@@ -80,7 +80,7 @@ hand_model::hand_model() : model{std::make_unique<TModel3d>()}
     model->GetSMRoot()->ReplaceMatrix(glm::mat4{1.f});
 }
 
-void hand_model::Place(hand_joints const &Joints)
+void hand_model::Place(hand_joints const &Joints) const
 {
     for (auto const &bone : bones)
     {

@@ -1184,7 +1184,7 @@ void readGrass(YAML::Node const &entry, std::vector<grass_def> &kinds)
 }
 
 // the entries of a sequence of the manifest, each read into the list; anything but a sequence is left out
-template <typename Item_> void readEntries(YAML::Node const &Node, std::vector<Item_> &Items, void (*Read)(YAML::Node const &, std::vector<Item_> &))
+template <typename Item_, typename Read_> void readEntries(YAML::Node const &Node, std::vector<Item_> &Items, Read_ const &Read)
 {
 	if (Node && Node.IsSequence())
 		for (auto const &entry : Node)
@@ -1356,7 +1356,7 @@ void writeGrass(YAML::Emitter &out, grass_def const &kind)
 }
 
 // a list of the manifest under its key, left out where it's empty
-template <typename Item_> void writeEntries(YAML::Emitter &out, char const *Key, std::vector<Item_> const &Items, void (*Write)(YAML::Emitter &, Item_ const &))
+template <typename Item_, typename Write_> void writeEntries(YAML::Emitter &out, char const *Key, std::vector<Item_> const &Items, Write_ const &Write)
 {
 	if (Items.empty())
 		return;
@@ -1379,7 +1379,7 @@ void writeInlinePatches(YAML::Emitter &out, std::vector<surface_patch> const &Pa
 	out << YAML::EndSeq;
 }
 
-bool failWith(std::string *Error, std::string const &Message)
+bool failWith(std::string *Error, std::string_view const Message)
 {
 	if (Error != nullptr)
 		*Error = Message;

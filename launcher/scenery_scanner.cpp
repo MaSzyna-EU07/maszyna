@@ -13,7 +13,7 @@ namespace
 {
 
 // the skin of the vehicle by the name of its file, none for one the vehicle doesn't have
-std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::string const &Name)
+std::shared_ptr<ui::skin_set> skinNamed(ui::vehicle_desc const &Vehicle, std::string_view const Name)
 {
 	for (const std::shared_ptr<ui::skin_set> &vehicle_skin : Vehicle.matching_skinsets) {
 		if (vehicle_skin->skin == Name)

@@ -3486,10 +3486,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.sleepheld", physics_sleepheld );
     export_as_text( Output, "physics.snow", physics_snow );
     for( auto const &parameter : weather_physics::bool_parameters ) {
-        export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
+        export_as_text( Output, parameter.key, physics_weather.*parameter.member );
     }
     for( auto const &parameter : weather_physics::float_parameters ) {
-        export_as_text( Output, std::string{ parameter.key }, physics_weather.*parameter.member );
+        export_as_text( Output, parameter.key, physics_weather.*parameter.member );
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
