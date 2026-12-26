@@ -54,7 +54,7 @@ struct world_vertex {
 // methods
     void serialize( std::ostream& ) const;
     void deserialize( std::istream& );
-    // wyliczenie współrzędnych i mapowania punktu na środku odcinka v1<->v2
+    // sets the coordinates and the mapping of the point in the middle of the section v1<->v2
     void
         set_half( world_vertex const &Vertex1, world_vertex const &Vertex2 ) {
             *this =
@@ -62,7 +62,7 @@ struct world_vertex {
                     Vertex1,
                     Vertex2,
                     0.5 ); }
-    // wyliczenie współrzędnych i mapowania punktu na odcinku v1<->v2
+    // sets the coordinates and the mapping of a point of the section v1<->v2
     void
         set_from_x( world_vertex const &Vertex1, world_vertex const &Vertex2, double const X ) {
             *this =
@@ -70,7 +70,7 @@ struct world_vertex {
                     Vertex1,
                     Vertex2,
                     ( X - Vertex1.position.x ) / ( Vertex2.position.x - Vertex1.position.x ) ); }
-    // wyliczenie współrzędnych i mapowania punktu na odcinku v1<->v2
+    // sets the coordinates and the mapping of a point of the section v1<->v2
     void
         set_from_z( world_vertex const &Vertex1, world_vertex const &Vertex2, double const Z ) {
             *this =

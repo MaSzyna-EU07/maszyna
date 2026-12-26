@@ -18,9 +18,9 @@ http://mozilla.org/MPL/2.0/.
 
 struct material_data {
 
-    int textures_alpha{ 0x30300030 }; // maska przezroczystości tekstur. default: tekstury wymienne nie mają przezroczystości
-    material_handle replacable_skins[ 5 ] = { null_handle, null_handle, null_handle, null_handle, null_handle }; // McZapkie:zmienialne nadwozie
-    int multi_textures{ 0 }; //<0 tekstury wskazane wpisem, >0 tekstury z przecinkami, =0 jedna
+    int textures_alpha{ 0x30300030 }; // mask of the transparency of the textures. default: the replaceable textures have none
+    material_handle replacable_skins[ 5 ] = { null_handle, null_handle, null_handle, null_handle, null_handle }; // McZapkie: replaceable body
+    int multi_textures{ 0 }; // <0 textures given in the entry, >0 textures with commas, =0 a single one
 
     // assigns specified texture or a group of textures to replacable texture slots
     void assign( std::string const &Replacableskin );
