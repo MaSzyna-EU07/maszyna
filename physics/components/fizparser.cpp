@@ -1346,6 +1346,16 @@ bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std:
 		return true;
 	}
 
+	if (issection("EimEDLevel:", inputline))
+	{
+
+		reading.startBPT = false;
+		reading.LISTLINE = 0;
+		fizlines.try_emplace("EimEDLevel", inputline);
+		LoadFIZ_EimEDLevel(inputline);
+		return true;
+	}
+
 	if (issection("DCEMUED:", inputline))
 	{
 

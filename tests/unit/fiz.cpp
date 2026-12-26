@@ -74,6 +74,7 @@ std::array const sections{
     section{"Headlights", ':'},
     section{"Blending", ':'},
     section{"DCEMUED", ':'},
+    section{"EimEDLevel", ':'},
     section{"SpringBrake", ':'},
     section{"Light", ':'},
     section{"Security", ':'},

@@ -1699,6 +1699,8 @@ class Vehicle
 	void InductionMotorDrive(double dt);
 	void InductionMotorForceLimits();
 	// the braking energy of the induction motors, shared between the line and the braking resistors
+	double electrodynamicLevelShare() const;
+	double electrodynamicForceDemanded(double edBCP) const;
 	double brakingResistorShare() const;
 	double electrodynamicPowerLimit() const;
 	void updateBrakingResistorShare(double dt);
@@ -2360,6 +2362,7 @@ class Vehicle
 	void LoadFIZ_Clima(std::string const &line);
 	void LoadFIZ_Power(std::string const &Line);
 	void LoadFIZ_Genset(std::string const &Line);
+	void LoadFIZ_EimEDLevel(std::string const &line);
 	void LoadFIZ_SpeedControl(std::string const &Line);
 	void LoadFIZ_Engine(std::string const &Input);
 	void LoadFIZ_EngineDiesel(std::string const &Input);

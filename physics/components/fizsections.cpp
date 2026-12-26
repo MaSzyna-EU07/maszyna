@@ -1639,6 +1639,22 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	inductionMotor.inverters.resize(inductionMotor.inverterCount);
 }
 
+// EimEDLevel: the most force of the electrodynamic brake of induction motors with the train brake (ElectrodynamicBrakeLevels)
+void physics::Vehicle::LoadFIZ_EimEDLevel(std::string const &line)
+{
+	auto &levels{inductionMotor.braking.levels};
+	ReadPositive(levels.goods.full, "GFull", line);
+	ReadPositive(levels.passenger.full, "PFull", line);
+	ReadPositive(levels.rapid.full, "RFull", line);
+	// without its own figure an emergency application has the one of the full
+	levels.goods.emergency = levels.goods.full;
+	levels.passenger.emergency = levels.passenger.full;
+	levels.rapid.emergency = levels.rapid.full;
+	ReadPositive(levels.goods.emergency, "GEmerg", line);
+	ReadPositive(levels.passenger.emergency, "PEmerg", line);
+	ReadPositive(levels.rapid.emergency, "REmerg", line);
+}
+
 // Engine: what both kinds of diesels have, their heat among it
 void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 {

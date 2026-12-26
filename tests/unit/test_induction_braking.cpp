@@ -116,3 +116,17 @@ TEST_CASE("induction braking: RecupVMax moves the voltage from which the line ta
 	CHECK(std::abs(early.current) < none);
 	CHECK(early.power == doctest::Approx(plain.power).epsilon(0.01));
 }
+
+TEST_CASE("induction braking: EimEDLevel, the most force by the setting of the delays and the kind of the application") {
+	auto const levels{dragon().set("Cntrl", "BrakeDelays", "GPR").set("EimEDLevel", "GFull", 120).set("EimEDLevel", "GEmerg", 80).set("EimEDLevel", "PFull", 130).set("EimEDLevel", "PEmerg", 90).set("EimEDLevel", "RFull", 160)};
+	double const slow{40.0}; // Ph gives 270 kN here
+	auto const force{[&levels, slow](int const Delays, int const Handle) {
+		return brake_at(levels, slow, quiet, Delays, Handle).power / (slow / 3.6);
+	}};
+	CHECK(force(bdelay_G, bh_FB) == doctest::Approx(120.0).epsilon(0.02));
+	CHECK(force(bdelay_G, bh_EB) == doctest::Approx(80.0).epsilon(0.02));
+	CHECK(force(bdelay_P, bh_FB) == doctest::Approx(130.0).epsilon(0.02));
+	CHECK(force(bdelay_P, bh_EB) == doctest::Approx(90.0).epsilon(0.02));
+	CHECK(force(bdelay_R, bh_FB) == doctest::Approx(160.0).epsilon(0.02));
+	CHECK(force(bdelay_R, bh_EB) == doctest::Approx(160.0).epsilon(0.02)); // without REmerg as at RFull
+}

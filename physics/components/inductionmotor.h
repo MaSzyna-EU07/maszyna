@@ -58,6 +58,20 @@ struct InductionMotorTraction
 	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
 	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
 	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
+// the most force of the electrodynamic brake with the train brake, by the setting of its delays and the kind of the
+// application, the section EimEDLevel: [kN]; 0: the most the brake has (Fh)
+struct ElectrodynamicBrakeLevels
+{
+	struct Level
+	{
+		double full = 0.0; // a full service application
+		double emergency = 0.0; // an emergency one, as at the full one without the key
+	};
+	Level goods; // GFull, GEmerg
+	Level passenger; // PFull, PEmerg
+	Level rapid; // RFull, REmerg
+
+	bool Defined() const { return goods.full > 0.0 || passenger.full > 0.0 || rapid.full > 0.0; }
 };
 
 // the electrodynamic brake of the drive (the p_ entries of eimc before)
@@ -72,6 +86,9 @@ struct InductionMotorBraking
 	bool recuperationOff = false; // RecupOff: nothing goes back to the line
 	double recuperationMaxVoltage = 0.0; // RecupVMax: from this voltage up the line takes no more energy back [V]; 0 (without the key): from MaxVoltage of the pantographs
 	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
+
+	ElectrodynamicBrakeLevels levels;
+
 	// whether the definition says where the braking energy goes
 	bool DefinesEnergyShare() const { return resistorMaxPower >= 0.0 || recuperationOff || recuperationMaxVoltage > 0.0; }
 };

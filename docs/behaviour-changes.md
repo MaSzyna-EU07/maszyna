@@ -956,6 +956,12 @@ existing data.
   within `PhRes`. `PhRes=0` is a vehicle without resistors, whose brake fades as the line stops taking the energy.
   `RecupOff=Yes` sends nothing back, and `RecupVMax` is the voltage from which the line takes no more (`MaxVoltage`
   before). Notices: nobody without the keys, whose vehicles brake as before. Needs: the keys.
+- **The electrodynamic brake of induction motors by the setting of the brake delays** (feat/br189-physics). The section
+  `EimEDLevel:` gives the most force the train brake may ask of it at G, P and R, in a full service application and in an
+  emergency one, told by the brake pipe 0.5 bar under the pressure of the full service. The air brake fills up to the
+  lower force, not to `Fh`. The lever of the electrodynamic brake still has all of `Fh`. The blending of a unit
+  (`Blending:`, MED) shares its forces by `Fh`, so the section isn't meant for units with it. Notices: nobody without the
+  section. Needs: the section.
 
 ## Sound
 
@@ -1267,3 +1273,4 @@ All optional; without the key everything is as before. The data files are in the
 | model submodels `highbeam11_*`, `highbeam21_*` (`_on`, `_off`, `_xon`) | The upper high beam, front and rear. With a high beam position of the `DimmerList` it is lit when the upper headlamp is switched on, and `headlamp11` / `headlamp21` goes dark then, as the lower headlamps do; a vehicle without it keeps the upper headlamp lit. The model needs the upper headlamp too. | EMUs with an upper high beam (Impuls). | #1099 |
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
 | `.fiz` Engine `PhRes` (kW), `RecupOff=Yes`, `RecupVMax` (V) | The power of the braking resistors of induction motors apart from `Ph`, no recuperation, and the voltage up to which the line takes the energy, see Physics and scenery. | BR 189, and other vehicles whose resistors are weaker than their recuperation. | feat/br189-physics |
+| `.fiz` `EimEDLevel:` `GFull`, `GEmerg`, `PFull`, `PEmerg`, `RFull`, `REmerg` (kN) | The most force of the electrodynamic brake of induction motors with the train brake by the setting of the delays; without an `Emerg` key as at `Full`, without a `Full` key `Fh`. | BR 189 (125/90, 125/90, 150/130). | feat/br189-physics |
