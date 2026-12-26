@@ -268,3 +268,24 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 	stop(scenario);
 	scenario.check();
 }
+
+TEST_CASE("traction: the power of the induction motors is that of the inverters working") {
+	scenario scenario{"traction/21we inverters", motion() + traction()};
+	scenario.add("elf_v1/21we-a", 1).add("elf_v1/21we-b").add("elf_v1/21we-c");
+	auto &car{scenario.cab()};
+	REQUIRE(car.inductionMotor.inverterCount == 2);
+	REQUIRE(scenario.start_up());
+	scenario.get_going();
+	scenario.full_power(40.0);
+	for (auto const working : {2, 1}) {
+		CAPTURE(working);
+		car.SwitchInverter(1, working == 2);
+		scenario.wait(3.0);
+		REQUIRE(car.inductionMotor.inverterRatio == doctest::Approx(0.5 * working));
+		REQUIRE(car.EnginePower > 0.0);
+		// the same power as the current taken from the line gives, less the converters' own
+		auto const &motor{car.inductionMotor};
+		auto const line{(motor.state.lineCurrent - motor.converter.noLoadCurrent) * (car.EngineVoltage - motor.converter.voltageDrop) / 1000.0};
+		CHECK(car.EnginePower == doctest::Approx(std::abs(line)).epsilon(0.01));
+	}
+}
