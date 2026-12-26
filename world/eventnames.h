@@ -25,6 +25,42 @@ keeps_first_only( std::string_view const Name ) {
         || Name.ends_with( "_warning" )
         || Name.ends_with( "_shp" ); }
 
+// the event the queue takes when Event is called (event_manager::AddToQuery()). one run at once instead of going through the queue is
+// given to Run here, unless it is ignored, and the call goes on to the next event of its name which can be queued. returns: the event to
+// queue with its own delay; nullptr when none is. an ignored event isn't queued, so the events after it in its name aren't reached either
+template <class Event_, class Run_>
+Event_ *
+event_to_queue( Event_ *Event, Run_ const &Run ) {
+    if( Event->is_instant() ) {
+        if( false == Event->Ignored() ) {
+            Run( *Event );
+        }
+        // NOTE: a called event may have queued the next ones already, so the bad events are discarded
+        // TODO: refactor this arrangement, it's hardly optimal
+        do {
+            Event = Event->m_sibling;
+        } while( Event != nullptr
+              && ( Event->m_passive
+                || Event->m_inqueue > 0 ) );
+    }
+    return ( Event != nullptr && false == Event->Ignored() ) ? Event : nullptr; }
+
+// the head of the queue once Event, its first one, is taken out of it (event_manager::CheckQuery()): the next event of the same name,
+// which takes over the time and the vehicle of Event rather than any delay of its own, or else the next one in the queue
+template <class Event_>
+Event_ *
+queue_past( Event_ &Event ) {
+    auto *const follower { Event.m_sibling };
+    if( follower == nullptr ) {
+        return Event.m_next;
+    }
+    follower->m_next = Event.m_next;
+    follower->m_launchtime = Event.m_launchtime; // czas musi być ten sam, bo nie jest aktualizowany
+    follower->m_activator = Event.m_activator; // pojazd aktywujący
+    follower->m_inqueue = 1;
+    follower->m_lostcalllogged = false;
+    return follower; }
+
 // the events of a repeated name (event_manager::insert()): they follow in the order of their statements in the scenery file, whatever
 // order the regions of the logic load in and are let go of (world.regions). the first of them in the file leads: it doesn't run, the
 // events appended to it do, unless the events are joined (doczepka, taki wirtualny multiple bez warunków). while it isn't loaded, none

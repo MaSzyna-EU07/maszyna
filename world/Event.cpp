@@ -2887,22 +2887,10 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
 
     // kolejka eventów jest posortowana względem (fStartTime)
     Event->m_activator = Owner;
-    if( Event->is_instant() ) {
-        // eventy AddValues trzeba wykonywać natychmiastowo, inaczej kolejka może zgubić jakieś dodawanie
-        if( false == Event->Ignored() ) {
-            Event->run();
-        }
-        // jeśli jest kolejny o takiej samej nazwie, to idzie do kolejki (and if there's no joint event it'll be set to null and processing will end here)
-        do {
-            Event = Event->m_sibling;
-            // NOTE: we could've received a new event from joint event above, so we need to check conditions just in case and discard the bad events
-            // TODO: refactor this arrangement, it's hardly optimal
-        } while( Event != nullptr
-              && ( Event->m_passive
-                || Event->m_inqueue > 0 ) );
-    }
-    if( Event != nullptr
-     && false == Event->Ignored() ) {
+    // eventy AddValues trzeba wykonywać natychmiastowo, inaczej kolejka może zgubić jakieś dodawanie
+    // jeśli jest kolejny o takiej samej nazwie, to idzie do kolejki
+    Event = event_to_queue( Event, []( basic_event &Instant ) { Instant.run(); } );
+    if( Event != nullptr ) {
         // standardowe dodanie do kolejki
         Event->m_activator = Owner; // a joint event reached above still holds the vehicle of its previous run
         Event->m_lostcalllogged = false;
@@ -2958,18 +2946,9 @@ event_manager::CheckQuery() {
         && QueryRootEvent->m_launchtime < Timer::GetTime() )
     { // eventy są posortowana wg czasu wykonania
         m_workevent = QueryRootEvent; // wyjęcie eventu z kolejki
-        if (QueryRootEvent->m_sibling) // jeśli jest kolejny o takiej samej nazwie
-        { // to teraz on będzie następny do wykonania
-            QueryRootEvent = QueryRootEvent->m_sibling; // następny będzie ten doczepiony
-            QueryRootEvent->m_next = m_workevent->m_next; // pamiętając o następnym z kolejki
-            QueryRootEvent->m_launchtime = m_workevent->m_launchtime; // czas musi być ten sam, bo nie jest aktualizowany
-            QueryRootEvent->m_activator = m_workevent->m_activator; // pojazd aktywujący
-            QueryRootEvent->m_inqueue = 1;
-            QueryRootEvent->m_lostcalllogged = false;
-            // w sumie można by go dodać normalnie do kolejki, ale trzeba te połączone posortować wg czasu wykonania
-        }
-        else // a jak nazwa jest unikalna, to kolejka idzie dalej
-            QueryRootEvent = QueryRootEvent->m_next; // NULL w skrajnym przypadku
+        // jeśli jest kolejny o takiej samej nazwie, to teraz on będzie następny do wykonania, a jak nazwa jest unikalna, to kolejka idzie dalej
+        // w sumie można by go dodać normalnie do kolejki, ale trzeba te połączone posortować wg czasu wykonania
+        QueryRootEvent = queue_past( *m_workevent );
         if( false == m_workevent->Ignored() && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
