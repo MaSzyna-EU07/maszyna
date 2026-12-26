@@ -212,12 +212,12 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `physics.weather.wetsnow` | yes/no | yes | – | Wet snow on the wires |
 | `physics.weather.wet` | 0.3–1 | 0.75 | – | Adhesion, wet rail |
 | `physics.weather.emulsion` | 0.3–1 | 0.6 | – | Adhesion, first water on a dirty rail |
-| `physics.weather.ice` | 0.1–1 | 0 | – | Adhesion, ice on the rail |
+| `physics.weather.ice` | 0.1–1 | 0.3 | – | Adhesion, ice on the rail |
 | `physics.weather.snow` | 0.1–1 | 0.5 | – | Adhesion, snow on the rail |
 | `physics.weather.leavesdry` | 0.1–1 | 0.5 | – | Adhesion, leaves, dry |
 | `physics.weather.leaveswet` | 0.05–1 | 0.25 | – | Adhesion, leaves, wet |
 | `physics.weather.minimum` | 0.05–0.5 | 0.12 | – | Adhesion, the least |
-| `physics.weather.leaves` | 0–2 | 0 | – | Leaves falling in the autumn |
+| `physics.weather.leaves` | 0–2 | 1 | – | Leaves falling in the autumn |
 | `physics.weather.passrecovery` | 30–7200 | 600 | – | Rail cleaned by the wheels, s |
 | `physics.weather.sand` | 0–1 | 0.8 | – | Sand restores, share of the dry rail |
 | `physics.weather.brakewetcastiron` | 0.3–1 | 0.7 | – | Brake friction wet, cast iron |
@@ -683,6 +683,15 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `uarttachoscale` | number | 1 | – | Multiplier of the speed sent **(ini only)** |
 | `uartmainpercentage` | yes/no | no | – | The main controller is sent as a percentage **(ini only)** |
 | `uartdebug` | yes/no | no | yes | What goes through the port is logged **(ini only)** |
+| `uart2` | port baud | none | – | A device of the hardware protocol v2 on a serial port. Each entry adds one; `uart` works beside it, on another port. This key and the next ones are there only in a build with the protocol, on by default **(ini only)** |
+| `uart2framesize` | 64–4096 | 1024 | – | The largest frame, bytes **(ini only)** |
+| `uart2heartbeat` | 50–10000 ms | 500 | – | How often the connection is confirmed **(ini only)** |
+| `uart2timeout` | 2–100 | 5 | – | The connection is dropped after so many confirmations missed **(ini only)** |
+| `uart2ratelimit` | 3 numbers | 500 262144 100 | – | The most taken from a device in a second: frames, bytes, commands; from 1, 1024 and 1 **(ini only)** |
+| `uart2pollinterval` | 1–100 ms | 1 | – | How often the ports are read **(ini only)** |
+| `uart2reconnect` | 0.1–60 s | 1 | – | The time between two attempts to connect again **(ini only)** |
+| `uart2debug` | yes/no | no | – | The messages of the protocol are logged **(ini only)** |
+| `uart2debugframes` | yes/no | no | – | Each frame too: a very long log **(ini only)** |
 | `motiontelemetry` | 8 values | none | – | A motion platform: `tcp` or `udp`, address, port, seconds, gravity yes/no, forward from the position yes/no, sideways from the position yes/no, scale of the bumps **(ini only)** |
 | `zmq.address` | address | none | – | Only in a build with ZMQ, off by default **(ini only)** |
 

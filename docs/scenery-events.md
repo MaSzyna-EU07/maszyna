@@ -357,6 +357,8 @@ node -1 0 <name> eventlauncher <x> <y> <z> <radius> <key> <time> <event1> [event
 | `traintriggered` | The front of the player's train has to be within the radius, not the camera |
 
 - The launchers of the whole scenery and those of the radio launch `event1` only.
+- The text of `condition` is read in lower case and compared with the case of its letters, so a cell with a capital letter in its
+  text, such as `SetVelocity`, never passes. Leave the text out with `*` and check the values, or keep that text in lower case.
 - The hour moves with the time offset of the scenario (`scenario.time.offset`).
 - A cell or an event which doesn't exist: `Bad scenario: event launcher "..." can't find memcell "..."`, `... can't find event "..."`.
 

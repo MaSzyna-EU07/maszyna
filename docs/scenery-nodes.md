@@ -182,7 +182,7 @@ node <max> <min> <name> track <kind> <length> <width> <friction> <sound> <qualit
 | `length` | | Read and not used: the length comes from the path |
 | `width` | 1.435 | The gauge of rails, the width of a road or a river |
 | `friction` | 0.15 | Adhesion |
-| `sound` | -1 | Distance between the joints of the rails. -1: no joints. For a switch always 10 |
+| `sound` | -1 | Distance between the joints of the rails. -1: no joints. For a switch 10 in place of the number, with `gfx.railjoints no` |
 | `quality` | 20 | Quality of the track |
 | `damage` | 0 | A sum of flags. 128: the vehicles derail here, and the speed limit is 0 |
 | `environment` | | `flat`, `mountains` or `mountain`, `canyon`, `tunnel`, `bridge`, `bank`. Another word: `Unknown track environment` |

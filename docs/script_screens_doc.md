@@ -189,7 +189,7 @@ vehicle with both induction motors and a diesel engine takes two numbers in a ro
 | `eimp_t_1`, `eimp_t_2`, `eimp_t_3` | f | always 0 |
 | `eimp_c<n>_fr`, `_frt`, `_frb` | f | the force of the motors [kN], its driving and its braking part |
 | `eimp_c<n>_pr`, `_prt`, `_prb` | f | the same as a share of the most it can give now |
-| `eimp_c<n>_im`, `_vm` | f | the current [A] and the voltage [V] of the motors |
+| `eimp_c<n>_im`, `_vm` | f | the field current of the motors [A] and their voltage [V] |
 | `eimp_c<n>_ihv`, `_uhv` | f | the current taken from the wire [A] and the voltage of the motor circuit [V] |
 | `eimp_c<n>_ms` | b | the line breaker is closed |
 | `eimp_c<n>_cv` | f | the voltage of the battery [V] |

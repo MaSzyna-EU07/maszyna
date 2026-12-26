@@ -189,7 +189,7 @@ start, the middle (looped) and the end. The numbers always go in this order, and
 
 | Numbers | Meaning |
 | --- | --- |
-| range | How far the sound is heard [m] |
+| range | How far the sound is heard [m]. −1: everywhere. Another number below 0: equally loud up to that distance, then it fades |
 | amplitude | Two numbers, a factor and an offset: volume = factor × value + offset |
 | frequency | Two numbers, a factor and an offset: pitch = factor × value + offset |
 
@@ -288,8 +288,8 @@ dividing apply to both.
 | `brakingresistorventilator:` | three part | range | The fan of the braking resistors |
 | `heater:`, `battery:` | single | none | The train heating and the battery |
 | `pantographup:`, `pantographdown:` | single | none | The pantograph reaching the wire and lowered. Need `pantfactors:` |
-| `pantographarc:` | single | none | The arc between the pantograph and the wire. Without the key a generated sound is played |
-| `unloading:`, `loading:` | single | none | The load exchange |
+| `pantographarc:` | single | none | The arc between the pantograph and the wire. Without the key a generated sound is played. Range 250 m |
+| `unloading:`, `loading:` | single | none | The load exchange. Range minus half the length of the vehicle |
 
 `wheel_clatter:` takes the range, then for each axle its position (negative = ahead of the middle) and its sound, and the word
 `end`:
@@ -406,8 +406,9 @@ the default. The columns are the same as in the `soundproofing:` of a single sou
 `vehicle/cab/setup.cpp`: `LoadMMediaFile()`
 
 They are read from `internaldata:` to the end of the file, so they may stand before or between the definitions of the cabs. All of
-them are single, inside the vehicle, with the range of 7.5 m unless stated otherwise. A sound without an `offset:` of its own is
-placed at the control it belongs to, and without one in the middle of the cab.
+them are single, inside the vehicle. The range is 7.5 m; that of `brakesound:`, `runningnoise:`, `resonancenoise:`, `windsound:`,
+`huntingnoise:` and `rainsound:` is −1, heard everywhere. A sound without an `offset:` of its own is placed at the control it
+belongs to, and without one in the middle of the cab.
 
 | Key | Numbers | Meaning |
 | --- | --- | --- |
