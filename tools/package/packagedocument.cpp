@@ -1081,6 +1081,20 @@ void Document::noteOwn() const {
 	noteRepointed();
 }
 
+std::string Document::StoreDefinition(world_source_prefab_records::Body const &body, std::uint64_t &name) const {
+	if (HoldsRecords())
+		noteOwn();
+	else if (m_kind == FileKind::package) {
+		// one of an older version keeps no records whose definitions could be kept: read again
+		world_source_prefab::Forget();
+		world_source::package read;
+		if (auto const failure{world_source::ReadPackage(native(m_folder), read)}; false == failure.empty())
+			return std::format("the package can't be read again before the save: {}", failure);
+		noteRepointed();
+	}
+	return package_tool::StoreDefinition(SceneryFolder(), body, name);
+}
+
 std::string Document::changedOnDisk() const {
 	auto constexpr changed{"the file changed on the disk since it was opened (another program wrote it): open it again, the edits aren't saved"};
 	if (m_kind != FileKind::package)

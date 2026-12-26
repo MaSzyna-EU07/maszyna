@@ -252,6 +252,9 @@ public:
 	// the instances pointed to it all at once: the index of the prefabs, which every edit of a run drops, is made anew once. nothing
 	// changes where one of them can't be
 	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition);
+	// a template edited stored as a definition of its own (package_tool::StoreDefinition()), the templates it includes by the definitions
+	// this package names, not by those of another one read since
+	std::string StoreDefinition(world_source_prefab_records::Body const &body, std::uint64_t &name) const;
 	// whether a text typed into one of the bytes is written in Windows-1250, as an edit of a run is
 	bool TextIsCp1250(std::string_view bytes) const { return isCp1250(bytes); }
 	// the folder of the sceneries the package is in, empty for none
