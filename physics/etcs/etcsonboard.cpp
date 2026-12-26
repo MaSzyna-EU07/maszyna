@@ -352,14 +352,6 @@ void EtcsOnboard::transitions(AtpInputs const &Inputs, double const dt)
 		ask(EtcsAcknowledgement::runaway);
 }
 
-void EtcsOnboard::callRadioBlockCentre(int const Number)
-{
-	radioBlockCentre = Number;
-	radio = EtcsRadio::connecting;
-	radioTimer = 0.0;
-	say("rbc_connecting");
-}
-
 void EtcsOnboard::connectRadio(double const dt)
 {
 	if (radio != EtcsRadio::connecting)
@@ -394,12 +386,6 @@ void EtcsOnboard::superviseAcknowledgements()
 
 void EtcsOnboard::superviseContact()
 {
-	// a train out of level 2, or shunting with its session closed, waits for no message: none would come to release the brake
-	if (contactLost && (level != EtcsLevel::level2 || mode == EtcsMode::shunting))
-	{
-		contactLost = false;
-		unsay("communication_error");
-	}
 	// the time runs while the train has a session of level 2 out of a radio hole (3.16.3.4.1)
 	if (auto const supervised{RadioSession() && level == EtcsLevel::level2 && running(mode) && mode != EtcsMode::postTrip}; false == supervised)
 	{
@@ -955,7 +941,10 @@ void EtcsOnboard::announce(EtcsLevelTransition const &Order)
 	askTransitionAcknowledgement();
 	if (chosen.level == EtcsLevel::level2 && radio != EtcsRadio::connected)
 	{
-		callRadioBlockCentre(chosen.rbc.empty() ? std::max(radioBlockCentre, 1) : std::atoi(chosen.rbc.c_str()));
+		radioBlockCentre = chosen.rbc.empty() ? std::max(radioBlockCentre, 1) : std::atoi(chosen.rbc.c_str());
+		radio = EtcsRadio::connecting;
+		radioTimer = 0.0;
+		say("rbc_connecting");
 	}
 }
 
@@ -1253,9 +1242,6 @@ void EtcsOnboard::startMission()
 	case level2:
 		// the authority asked for: it takes the train into full supervision, the staff responsible mode is offered meanwhile
 		authorityRequested = true;
-		// the shunting closed the session, and its end leads straight to Start: the radio block centre is called again
-		if (radio == EtcsRadio::none)
-			callRadioBlockCentre(std::max(radioBlockCentre, 1));
 		if (RadioSession() && hasAuthority)
 		{
 			authorityRequested = false;
@@ -1293,7 +1279,10 @@ void EtcsOnboard::selectLevel(EtcsLevel const Level)
 	storedLevel = Level;
 	if (Level == EtcsLevel::level2 && radio != EtcsRadio::connected)
 	{
-		callRadioBlockCentre(std::max(radioBlockCentre, 1));
+		radio = EtcsRadio::connecting;
+		radioTimer = 0.0;
+		radioBlockCentre = std::max(radioBlockCentre, 1);
+		say("rbc_connecting");
 	}
 	startMission();
 	say("level_" + levelCode(Level), false, true, etcsvalues::messageTime);
@@ -1429,10 +1418,7 @@ void EtcsOnboard::expireMessages()
 			return false;
 		return (Stored.until >= 0.0 && clock >= Stored.until) || (Stored.endAt >= 0.0 && odometer >= Stored.endAt);
 	});
-	// an acknowledgement answers one text: while another waits for its own, it's asked for again
-	if (std::ranges::any_of(messages, [](StoredMessage const &Stored) { return Stored.shown.acknowledge; }))
-		ask(EtcsAcknowledgement::text);
-	else
+	if (std::ranges::none_of(messages, [](StoredMessage const &Stored) { return Stored.shown.acknowledge; }))
 		drop(EtcsAcknowledgement::text);
 }
 
