@@ -1178,8 +1178,27 @@ void editor_mode::render_treegenx_actions()
 		ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.24f, 1.0f), "%s", m_treegenx_status.c_str());
 }
 
+void editor_mode::treegenx_survey_finish()
+{
+	treegenx_survey_take();
+	if (false == m_treegenx_plant_after || m_treegenx_survey.running())
+		return;
+	m_treegenx_plant_after = false;
+	if (m_treegenx_survey.finished())
+	{
+		treegenx_load();
+		treegenx_plant(&m_treegenx_kept);
+		// with the window closed it's told of in the status line
+		if (false == m_treegenx_open)
+			ui()->set_status("TreeGenX: " + m_treegenx_status);
+	}
+	m_treegenx_kept.reset();
+	m_treegenx_centre.reset();
+}
+
 void editor_mode::render_treegenx_window()
 {
+	treegenx_survey_finish();
 	if (false == m_treegenx_open)
 	{
 		m_treegenx_outlining = false;
@@ -1187,16 +1206,6 @@ void editor_mode::render_treegenx_window()
 		return;
 	}
 	treegenx_load();
-	// Plant waiting for the forest data of the area: planted once they've come
-	treegenx_survey_take();
-	if (m_treegenx_plant_after && false == m_treegenx_survey.running())
-	{
-		m_treegenx_plant_after = false;
-		if (m_treegenx_survey.finished())
-			treegenx_plant(&m_treegenx_kept);
-		m_treegenx_kept.reset();
-		m_treegenx_centre.reset();
-	}
 	ImGui::SetNextWindowSize(ImVec2(460.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
 	if (false == ImGui::Begin("TreeGenX###treegenx", &m_treegenx_open, ImGuiWindowFlags_NoCollapse))
 	{

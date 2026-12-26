@@ -96,6 +96,8 @@
 	void treegenx_survey_start(bool PlantAfter);
 	// the forest data taken over from the survey once it's ended, whoever asked them
 	void treegenx_survey_take();
+	// Plant waiting for the forest data of the area: planted once they've come, whether the window is open or not
+	void treegenx_survey_finish();
 	// Plant: the forest data asked first, if they're used
 	void treegenx_plant_area();
 	// where a tree stands, for the choice of its species
