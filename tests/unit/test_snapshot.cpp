@@ -14,6 +14,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -947,6 +948,17 @@ TEST_CASE("snapshot: a file is written whole or not at all")
 			Output.setstate(std::ios::badbit);
 		})};
 		CHECK_FALSE(error.empty());
+		CHECK(file_text(file) == snapshot::to_text(other));
+		CHECK_FALSE(std::filesystem::exists(temporary));
+	}
+	SUBCASE("an exception ends the writing: it gets to the caller, the file stays as it was, and nothing's left beside it")
+	{
+		CHECK_THROWS_AS(snapshot::write_file(file.string(),
+		                                     [](std::ostream &Output) {
+			                                     Output << "snapshot 1 scenery td.scn endsnapshot\nmemcell a te";
+			                                     throw std::runtime_error{"out of memory"};
+		                                     }),
+		                std::runtime_error);
 		CHECK(file_text(file) == snapshot::to_text(other));
 		CHECK_FALSE(std::filesystem::exists(temporary));
 	}
