@@ -111,7 +111,6 @@ TDynamicObject::TDynamicObject() :
 TDynamicObject::~TDynamicObject() {
     SafeDelete( Mechanik );
     SafeDelete( physics );
-    SafeDeleteArray( pAnimated ); // lista animowanych submodeli
 }
 
 void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)

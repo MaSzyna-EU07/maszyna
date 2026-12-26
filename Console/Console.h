@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 #include <array>
+#include <memory>
 #include "application/application.h"
 //---------------------------------------------------------------------------
 class TConsoleDevice; // urządzenie podłączalne za pomocą DLL
@@ -23,8 +24,8 @@ class Console
     static int iMode; // tryb pracy
     static int iConfig; // dodatkowa informacja o sprzęcie (np. numer LPT)
     static int iBits; // podstawowy zestaw lampek
-    static std::array<TPoKeys55 *, 2> PoKeys55; // może ich być kilka
-    static TLPT *LPT;
+    static std::array<std::unique_ptr<TPoKeys55>, 2> PoKeys55; // może ich być kilka
+    static std::unique_ptr<TLPT> LPT;
     static void BitsUpdate(int mask);
     // zmienne dla trybu "jednokabinowego", potrzebne do współpracy z pulpitem (PoKeys)
     // używając klawiatury, każdy pojazd powinien mieć własny stan przełączników

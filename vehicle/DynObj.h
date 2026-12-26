@@ -319,7 +319,7 @@ public:
 private:
     int iAnimations { 0 }; // liczba obiektów animujących
     std::vector<TAnim> pAnimations;
-    TSubModel ** pAnimated { nullptr }; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
+    std::vector<TSubModel *> pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     std::array<double, 3> dWheelAngle; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
     void UpdateAxle(TAnim *pAnim); // animacja osi
     void UpdateDoorTranslate(TAnim const *pAnim) const; // animacja drzwi - przesuw

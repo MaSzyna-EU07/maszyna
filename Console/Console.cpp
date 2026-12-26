@@ -69,14 +69,13 @@ void SetLedState( unsigned char Code, bool bOn ) {
 int Console::iBits = 0; // zmienna statyczna - obiekt Console jest jednen wspólny
 int Console::iMode = 0;
 int Console::iConfig = 0;
-std::array<TPoKeys55 *, 2> Console::PoKeys55{nullptr, nullptr};
-TLPT *Console::LPT = nullptr;
+std::array<std::unique_ptr<TPoKeys55>, 2> Console::PoKeys55;
+std::unique_ptr<TLPT> Console::LPT;
 std::array<int, 8> Console::iSwitch; // bistabilne w kabinie, załączane z [Shift], wyłączane bez
 std::array<int, 8> Console::iButton; // monostabilne w kabinie, załączane podczas trzymania klawisza
 
 Console::Console()
 {
-    PoKeys55[0] = PoKeys55[1] = nullptr;
     for (int i = 0; i < 8; ++i)
     { // zerowanie przełączników
         iSwitch[i] = 0; // bity 0..127 - bez [Ctrl], 128..255 - z [Ctrl]
@@ -106,29 +105,27 @@ int Console::On()
         iConfig = 0; // licznik użycia Scroll Lock
         break;
     case 3: // LPT
-        LPT = new TLPT(); // otwarcie inpout32.dll
-        if (LPT ? LPT->Connect(iConfig) : false)
+        LPT = std::make_unique<TLPT>(); // otwarcie inpout32.dll
+        if (LPT->Connect(iConfig))
         { // wysłać 0?
             BitsUpdate(-1); // aktualizacjia stanów, bo przy wczytywaniu mogło być nieaktywne
             WriteLog("Feedback Mode 3: InpOut32.dll OK");
         }
         else
         { // połączenie nie wyszło, ma być NULL
-            delete LPT;
-            LPT = nullptr;
+            LPT.reset();
         }
         break;
     case 4: // PoKeys
-        PoKeys55[0] = new TPoKeys55();
-        if (PoKeys55[0] ? PoKeys55[0]->Connect() : false)
+        PoKeys55[0] = std::make_unique<TPoKeys55>();
+        if (PoKeys55[0]->Connect())
         {
             WriteLog("Found " + PoKeys55[0]->Version());
             BitsUpdate(-1); // aktualizacjia stanów, bo przy wczytywaniu mogło być nieaktywne
         }
         else
         { // połączenie nie wyszło, ma być NULL
-            delete PoKeys55[0];
-            PoKeys55[0] = nullptr;
+            PoKeys55[0].reset();
 			WriteLog("PoKeys not found!");
         }
         break;
@@ -146,9 +143,9 @@ void Console::Off()
             SetLedState(VK_SCROLL, true); // przyciśnięty
             SetLedState(VK_SCROLL, false); // zwolniony
         }
-    SafeDelete( PoKeys55[0] );
-    SafeDelete( PoKeys55[1] );
-    SafeDelete( LPT );
+    PoKeys55[0].reset();
+    PoKeys55[1].reset();
+    LPT.reset();
 };
 
 void Console::BitsSet(int mask, int entry)
