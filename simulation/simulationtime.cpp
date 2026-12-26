@@ -128,6 +128,7 @@ scenario_time::update( double const Deltatime ) {
         ++m_time.wHour;
         m_time.wMinute -= 60;
     }
+    auto const newday { m_time.wHour >= 24 };
     while( m_time.wHour >= 24 ) {
 
         ++m_time.wDay;
@@ -149,6 +150,9 @@ scenario_time::update( double const Deltatime ) {
             leap = is_leap( m_time.wYear );
             m_time.wMonth -= 12;
         }
+    }
+    if( newday ) {
+        m_yearday = year_day( m_time.wDay, m_time.wMonth, m_time.wYear );
     }
 }
 
