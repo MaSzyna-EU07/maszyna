@@ -95,12 +95,12 @@ float TDynamicObject::LoadExchangeSpeed() const {
     // platforms (1:left, 2:right, 3:both)
     // with exchange performed on both sides waiting times are halved
     auto exchangespeedfactor { 0.f };
-    auto const lewe { DirectionGet() > 0 ? 1 : 2 };
-    auto const prawe { 3 - lewe };
-    if( m_exchange.platforms & lewe ) {
+    auto const leftside { DirectionGet() > 0 ? 1 : 2 };
+    auto const rightside { 3 - leftside };
+    if( m_exchange.platforms & leftside ) {
         exchangespeedfactor += physics->Doors.instances[VehicleSide::left].is_open ? 1.f : 0.f;
     }
-    if( m_exchange.platforms & prawe ) {
+    if( m_exchange.platforms & rightside ) {
         exchangespeedfactor += physics->Doors.instances[VehicleSide::right].is_open ? 1.f : 0.f;
     }
 
@@ -114,14 +114,14 @@ void
 openDoorsForExchange( physics::Vehicle &vehicle, TDynamicObject::exchange_data const &exchange, int const direction ) {
 
     using enum VehicleSide;
-    auto const lewe { direction > 0 ? 1 : 2 };
-    auto const prawe { 3 - lewe };
-    if( exchange.platforms & lewe
+    auto const leftside { direction > 0 ? 1 : 2 };
+    auto const rightside { 3 - leftside };
+    if( exchange.platforms & leftside
      && false == (vehicle.Doors.instances[left].is_open || vehicle.Doors.instances[left].is_opening) ) {
         // try to open left door
         vehicle.OperateDoors( left, true, range_t::local );
     }
-    if( exchange.platforms & prawe
+    if( exchange.platforms & rightside
      && false == (vehicle.Doors.instances[right].is_open || vehicle.Doors.instances[right].is_opening) ) {
         // try to open right door
         vehicle.OperateDoors( right, true, range_t::local );
@@ -219,11 +219,11 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
 
 void TDynamicObject::LoadUpdate() {
 
-    physics->AcknowledgeLoadExchange(); // po zakończeniu będzie równe zero
-    // przeładowanie modelu ładunku
+    physics->AcknowledgeLoadExchange(); // will be zero after the end
+    // reload the model of the load
     // whether we succeed or not don't try more than once
     if( physics->TakeLoadTypeChange() ) {
-        // bieżąca ścieżka do tekstur to dynamic/...
+        // the present path of the textures is dynamic/...
         Global.asCurrentTexturePath = asBaseDir;
         mdLoad = LoadMMediaFile_mdload( physics->LoadType.name );
         // a load has no animations to be set up first, unlike the vehicle itself, so its model is initialized right after it's loaded;
@@ -233,7 +233,7 @@ void TDynamicObject::LoadUpdate() {
         }
         // update bindings between lowpoly sections and potential load chunks placed inside them
         update_load_sections();
-        // z powrotem defaultowa sciezka do tekstur
+        // back to the default path of the textures
         Global.asCurrentTexturePath = std::string( paths::textures );
     }
     // the pieces of a new model start hidden, and the commands Load= and UnLoad= of the scenery change the amount without the steps of an

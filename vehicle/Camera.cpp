@@ -183,7 +183,7 @@ void TCamera::Update()
         OnCommand( command );
     }
 
-    auto const deltatime { Timer::GetDeltaRenderTime() }; // czas bez pauzy
+    auto const deltatime { Timer::GetDeltaRenderTime() }; // time without the pause
 
     // update rotation
     auto const rotationfactor { std::min( 1.0, 20 * deltatime ) };
@@ -202,7 +202,7 @@ void TCamera::Update()
      || false == Global.ctrlState
      || true == DebugCameraFlag ) {
         // ctrl is used for mirror view, so we ignore the controls when in vehicle if ctrl is pressed
-        // McZapkie-170402: poruszanie i rozgladanie we free takie samo jak w follow
+        // McZapkie-170402: moving and looking around in free works the same as in follow
         UpdateVelocityAxis(Velocity.x, m_moverate.x, deltatime);
         UpdateVelocityAxis(Velocity.y, m_moverate.y, deltatime);
         UpdateVelocityAxis(Velocity.z, m_moverate.z, deltatime);
@@ -238,9 +238,9 @@ bool TCamera::SetMatrix( glm::dmat4 &Matrix ) const {
     // the roll (z) is multiplied in first, so it acts last, about the line of sight: the sway of the cab tilts the view
     // the same way wherever the head is turned, as it did in 26.05. the order matters only with a roll (the cab shake,
     // or the angles of a camera entry of the scenery)
-    Matrix = glm::rotate(Matrix, -(double)Angle.z, glm::dvec3(0, 0, 1)); // po wyłączeniu tego kręci się pojazd, a sceneria nie
+    Matrix = glm::rotate(Matrix, -(double)Angle.z, glm::dvec3(0, 0, 1)); // without this the vehicle turns, but the scenery doesn't
     Matrix = glm::rotate(Matrix, -(double)Angle.x, glm::dvec3(1, 0, 0));
-	Matrix = glm::rotate(Matrix, -(double)Angle.y, glm::dvec3(0, 1, 0)); // w zewnętrznym widoku: kierunek patrzenia
+	Matrix = glm::rotate(Matrix, -(double)Angle.y, glm::dvec3(0, 1, 0)); // in an external view: the direction of looking
 
     if( m_owner != nullptr && false == DebugCameraFlag ) {
 
@@ -252,26 +252,26 @@ bool TCamera::SetMatrix( glm::dmat4 &Matrix ) const {
         if( auto const &body { world_geometry::current_body() }; body.curved() ) {
             Matrix *= glm::dmat4 { world_geometry::local_frame( body, Pos ) };
         }
-        Matrix = glm::translate( Matrix, -Pos ); // nie zmienia kierunku patrzenia
+        Matrix = glm::translate( Matrix, -Pos ); // doesn't change the direction of looking
     }
 
     return true;
 }
 
 void TCamera::RaLook()
-{ // zmiana kierunku patrzenia - przelicza Yaw
-    auto where = LookAt - Pos /*+ Math3D::vector3(0, 3, 0)*/; // trochę w górę od szyn
+{ // change of the direction of looking - computes the yaw
+    auto where = LookAt - Pos /*+ Math3D::vector3(0, 3, 0)*/; // a little up from the rails
     // the angles are of the free camera, so on a curved body they're in the local axes of the body at the camera (SetMatrix())
     if( auto const &body { world_geometry::current_body() }; body.curved() ) {
         where = world_geometry::local_frame( body, Pos ) * where;
     }
     if( where.x != 0.0 || where.z != 0.0 ) {
-        Angle.y = static_cast<float>(atan2( -where.x, -where.z )); // kąt horyzontalny
+        Angle.y = static_cast<float>(atan2( -where.x, -where.z )); // horizontal angle
         m_rotationoffsets.y = 0.0;
     }
     double l = glm::length(where);
     if( l > 0.0 ) {
-        Angle.x = static_cast<float>(asin( where.y / l )); // kąt w pionie
+        Angle.x = static_cast<float>(asin( where.y / l )); // vertical angle
         m_rotationoffsets.x = 0.0;
     }
 };
