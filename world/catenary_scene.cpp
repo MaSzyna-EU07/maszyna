@@ -6373,6 +6373,53 @@ overlap_span( glm::dvec3 const &A, glm::dvec3 const &B, std::size_t const Except
     return crossing;
 }
 
+// A shortened tension overlap on a curve (Jan 2026-12-26, lk61: 4.5 m between the two crossing poles): the wires pass each other
+// askew, so by the distances alone it looks like the wires of a switch. What tells it apart: both chains leave to their anchors
+// here, the spans are the first ones from those anchors, and from here the chains go opposite ways
+double constexpr kOppositeWays { -0.87 };   // the cosine of the angle between the ways of the chains, at most (150 degrees)
+
+// the ways into the chain, in plan, from its anchors the span is the first one from (after the span to the anchor itself)
+std::vector<glm::dvec2>
+ways_from_anchors( scene_chain const &Chain, std::size_t const Span, glm::dvec3 const &A, glm::dvec3 const &B ) {
+    std::vector<glm::dvec2> ways;
+    glm::dvec2 const way { B.x - A.x, B.z - A.z };
+    if( glm::length( way ) < 1.0 ) { return ways; }
+    if( false == Chain.data.anchor_start.empty() && Span == 1 ) { ways.push_back( glm::normalize( way ) ); }
+    if( false == Chain.data.anchor_end.empty() && Span + 2 == Chain.spans.size() ) { ways.push_back( -glm::normalize( way ) ); }
+    return ways;
+}
+
+bool
+opposite_ways( std::vector<glm::dvec2> const &First, std::vector<glm::dvec2> const &Second ) {
+    return std::ranges::any_of( First, [ &Second ]( glm::dvec2 const &Way ) {
+        return std::ranges::any_of( Second, [ &Way ]( glm::dvec2 const &Other ) { return glm::dot( Way, Other ) < kOppositeWays; } ); } );
+}
+
+// the span of another chain in a shortened tension overlap with this span, whose wire goes from A to B; null: none
+TTraction *
+short_overlap_span( scene_chain const &Chain, std::size_t const Span, glm::dvec3 const &A, glm::dvec3 const &B ) {
+    auto const ways { ways_from_anchors( Chain, Span, A, B ) };
+    if( ways.empty() ) { return nullptr; }
+    for( auto const &other : Chains ) {
+        if( &other == &Chain || other.removed || other.data.dismantled > 0 || spans_apart( other, A, B ) ) { continue; }
+        for( std::size_t index = 0; index < other.spans.size(); ++index ) {
+            auto *span { other.spans[ index ] };
+            if( span == nullptr ) { continue; }
+            auto const &from { span->SceneryPoint( 0 ) };
+            auto const &to { span->SceneryPoint( 1 ) };
+            if( opposite_ways( ways, ways_from_anchors( other, index, from, to ) ) && crossing_ends( A, B, from, to ) ) { return span; }
+        }
+    }
+    return nullptr;
+}
+
+// the span of another chain in a tension overlap with this span, a shortened one too
+TTraction *
+shared_span( scene_chain const &Chain, std::size_t const Span, glm::dvec3 const &A, glm::dvec3 const &B ) {
+    auto *found { overlap_span( A, B, static_cast<std::size_t>( &Chain - Chains.data() ) ) };
+    return found != nullptr ? found : short_overlap_span( Chain, Span, A, B );
+}
+
 // przęsło bieżni wspólnej dla przęsła k łańcucha: podane w łańcuchu albo wykryte w przęśle naprężenia; puste gdy brak.
 // Przy wczytywaniu scenerii (przed inicjalizacją) przęsła łańcuchów łączy raz catenary_scene_loaded()
 std::string
@@ -7703,7 +7750,7 @@ runs_beside( scene_chain const &Chain, std::size_t const From, scene_chain const
     std::array<double, 3> r1;
     bool anchored0;
     if( bool anchored1; From + 1 >= chain_points( Chain ) || false == chain_point( Chain, From, w0.data(), r0.data(), anchored0 ) || false == chain_point( Chain, From + 1, w1.data(), r1.data(), anchored1 ) ) { return false; }
-    auto const *span { overlap_span( glm::dvec3 { w0[ 0 ], w0[ 1 ], w0[ 2 ] }, glm::dvec3 { w1[ 0 ], w1[ 1 ], w1[ 2 ] }, static_cast<std::size_t>( &Chain - Chains.data() ) ) };
+    auto const *span { shared_span( Chain, From, glm::dvec3 { w0[ 0 ], w0[ 1 ], w0[ 2 ] }, glm::dvec3 { w1[ 0 ], w1[ 1 ], w1[ 2 ] } ) };
     return span != nullptr && std::ranges::find( Other.spans, span ) != Other.spans.end();
 }
 
@@ -7890,8 +7937,9 @@ overlap_connector( scene_chain const &Chain, std::size_t const Span, std::vector
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
     glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
     // przęsło wspólne z innym łańcuchem
-    auto const *shared { overlap_span( a, b, index ) };
+    auto const *shared { shared_span( Chain, Span, a, b ) };
     if( shared == nullptr ) { return; }
+    auto const shortened { overlap_span( a, b, index ) == nullptr };
     auto const [ otherchain, otherspan ] { chain_of_span( shared ) };
     if( otherchain >= Chains.size() || otherchain > index ) { return; }   // rysuje łańcuch o wyższym numerze (przy wczytaniu ten drugi już jest)
     auto const &other { Chains[ otherchain ] };
@@ -7901,6 +7949,12 @@ overlap_connector( scene_chain const &Chain, std::size_t const Span, std::vector
     if( common.high - common.low < 2.0 * kConnectorFromPole ) { return; }
     auto &mine { *Chain.spans[ Span ] };
     overlap_drawing const drawing { Chain, other, a, b, mine, catenary_span_code( mine ), Solid, Clamps };
+    // a shortened overlap: one connector halfway between the crossing poles, two of them 1.5 m from each would be on top of each other
+    // (ZAŁOŻENIE; Jan 2026-12-26: the disconnector which joins the feeders there is halfway too)
+    if( shortened ) {
+        draw_overlap_connector( drawing, 0.5 * ( common.low + common.high ) / length );
+        return;
+    }
     if( one_overlap_connector( Chain, drawing.code ) ) {
         if( middle_shared_span( Chain, Span, other ) ) { draw_overlap_connector( drawing, 0.5 * ( common.low + common.high ) / length ); }
         return;
@@ -9161,6 +9215,7 @@ struct overlap_pair {
     std::size_t pole_a;
     std::size_t pole_b;
     std::size_t chain;
+    std::vector<glm::dvec2> ways;   // from the anchors the pair is the first one from (ways_from_anchors)
 };
 
 // numer z mapy nazw; rozmiar Suspensions - nie ma
@@ -9184,8 +9239,13 @@ overlap_pairs( catenary::chain const &Data, std::size_t const Chain, poles_by_na
         if( ea >= Suspensions.size() || eb >= Suspensions.size() || false == Suspensions[ ea ].data.has_at || false == Suspensions[ eb ].data.has_at ) { continue; }
         auto const &at { Suspensions[ ea ].data.at };
         auto const &bt { Suspensions[ eb ].data.at };
-        Pairs.emplace_back( glm::dvec3 { at[ 0 ], at[ 1 ], at[ 2 ] }, glm::dvec3 { bt[ 0 ], bt[ 1 ], bt[ 2 ] },
-                            named_index( Standing, names[ k ] ), named_index( Standing, names[ k + 1 ] ), Chain );
+        glm::dvec3 const from { at[ 0 ], at[ 1 ], at[ 2 ] };
+        glm::dvec3 const to { bt[ 0 ], bt[ 1 ], bt[ 2 ] };
+        glm::dvec2 const way { to.x - from.x, to.z - from.z };
+        std::vector<glm::dvec2> ways;
+        if( k == 0 && false == Data.anchor_start.empty() && glm::length( way ) >= 1.0 ) { ways.push_back( glm::normalize( way ) ); }
+        if( k + 1 == count && false == Data.anchor_end.empty() && glm::length( way ) >= 1.0 ) { ways.push_back( -glm::normalize( way ) ); }
+        Pairs.emplace_back( from, to, named_index( Standing, names[ k ] ), named_index( Standing, names[ k + 1 ] ), Chain, ways );
     }
 }
 
@@ -9204,6 +9264,13 @@ link_overlap( overlap_pair const &Mine, overlap_pair const &Theirs, std::map<std
     }
 }
 
+// the pairs run side by side, or pass each other in a shortened tension overlap
+bool
+pairs_overlap( overlap_pair const &First, overlap_pair const &Second ) {
+    return overlap_ends( First.a, First.b, Second.a, Second.b )
+        || ( opposite_ways( First.ways, Second.ways ) && crossing_ends( First.a, First.b, Second.a, Second.b ) );
+}
+
 void
 earthing_graph_overlaps( std::vector<catenary::chain const *> const &Listed, poles_by_name const &Standing,
                          poles_by_name const &Entries, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
@@ -9213,7 +9280,7 @@ earthing_graph_overlaps( std::vector<catenary::chain const *> const &Listed, pol
     }
     for( std::size_t i = 0; i < pairs.size(); ++i ) {
         for( std::size_t j = i + 1; j < pairs.size(); ++j ) {
-            if( pairs[ i ].chain != pairs[ j ].chain && overlap_ends( pairs[ i ].a, pairs[ i ].b, pairs[ j ].a, pairs[ j ].b ) ) { link_overlap( pairs[ i ], pairs[ j ], Graph ); }
+            if( pairs[ i ].chain != pairs[ j ].chain && pairs_overlap( pairs[ i ], pairs[ j ] ) ) { link_overlap( pairs[ i ], pairs[ j ], Graph ); }
         }
     }
 }
@@ -11937,9 +12004,8 @@ span_fitted_parts( scene_chain const &Chain, std::size_t const Span ) {
     bool anchoredb;
     if( false == chain_point( Chain, Span, wa.data(), ra.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wb.data(), rb.data(), anchoredb ) ) { return false; }
     if( double along { 0.0 }; overlap_insulator_at( Chain, Span, wa.data(), wb.data(), along ) ) { return true; }
-    auto const index { static_cast<std::size_t>( &Chain - Chains.data() ) };
     return ( false == anchoreda && false == anchoredb && false == Chain.data.power.empty()
-          && overlap_span( glm::dvec3 { wa[ 0 ], wa[ 1 ], wa[ 2 ] }, glm::dvec3 { wb[ 0 ], wb[ 1 ], wb[ 2 ] }, index ) != nullptr );
+          && shared_span( Chain, Span, glm::dvec3 { wa[ 0 ], wa[ 1 ], wa[ 2 ] }, glm::dvec3 { wb[ 0 ], wb[ 1 ], wb[ 2 ] } ) != nullptr );
 }
 
 // odłącznik, połączenie z innym łańcuchem albo linka odgromnika na przęśle Span: przed powiązaniem scenerii przęsło ich nie stawia
@@ -12440,6 +12506,11 @@ overlap_in_cell( std::vector<std::pair<std::size_t, TTraction *>> const &Cell, s
         if( otherchain == Chain ) { continue; }
         if( overlap_ends( Span.SceneryPoint( 0 ), Span.SceneryPoint( 1 ), other->SceneryPoint( 0 ), other->SceneryPoint( 1 ) ) ) { return other; }
         if( Crossing == nullptr && crossing_ends( Span.SceneryPoint( 0 ), Span.SceneryPoint( 1 ), other->SceneryPoint( 0 ), other->SceneryPoint( 1 ) ) ) { Crossing = other; }
+    }
+    // a shortened tension overlap comes before the other spans in reach there, such as the ones to the anchors
+    auto const &chain { Chains[ Chain ] };
+    if( auto const index { std::ranges::find( chain.spans, &Span ) }; index != chain.spans.end() ) {
+        if( auto *found { short_overlap_span( chain, static_cast<std::size_t>( index - chain.spans.begin() ), Span.SceneryPoint( 0 ), Span.SceneryPoint( 1 ) ) }; found != nullptr ) { Crossing = found; }
     }
     return nullptr;
 }
@@ -14319,7 +14390,7 @@ catenary_chain_overlaps( std::size_t const Index ) {
     for( std::size_t span = 0; span < chain.spans.size(); ++span ) {
         auto const *own { chain.spans[ span ] };
         if( own == nullptr ) { continue; }
-        auto const *other { overlap_span( own->SceneryPoint( 0 ), own->SceneryPoint( 1 ), Index ) };
+        auto const *other { shared_span( chain, span, own->SceneryPoint( 0 ), own->SceneryPoint( 1 ) ) };
         if( other == nullptr ) { continue; }
         auto const [ otherchain, otherspan ] { chain_holding_span( other ) };
         if( otherchain == Chains.size() ) { continue; }
