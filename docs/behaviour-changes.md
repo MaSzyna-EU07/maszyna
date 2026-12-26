@@ -950,6 +950,13 @@ existing data.
   ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
   goes on (the node takes what was read). Valid files load as before. Needs: nothing.
+- **Braking, an induction motor drive gives back less than the wheels lose, not more** (feat/36wea-physics). The
+  current of its electrodynamic brake was worked out as if driving, with the motors' losses added to the power of the
+  shaft, so the line got some 4% more than the brake took off the wheels. It gets less by the same share now: the
+  efficiency of the motor is the one its constants (`cim`, `cfu`, `p`) already give for driving. Notices: every vehicle
+  with `EngineType=ElectricInductionMotor`, some 8% less energy returned (an Impuls 31WE, an Elf, an EN57AKL, a
+  Traxx, a Dragon), on the energy meter and in the voltage of the line. The braking and the distances are as before.
+  Needs: nothing.
 
 ## Sound
 

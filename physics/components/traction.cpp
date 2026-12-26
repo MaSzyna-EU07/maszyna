@@ -1312,7 +1312,15 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	inductionMotor.state.torqueCurrent = (inductionMotor.state.supplyFrequency - DirAbsolute * enrot * inductionMotor.motor.polePairs) * inductionMotor.motor.currentPerSlip * inductionMotor.state.flux;
 	inductionMotor.state.fieldCurrent = inductionMotor.state.torqueCurrent * inductionMotor.motor.fieldCurrentRatio;
 	inductionMotor.state.torque = inductionMotor.state.flux * inductionMotor.state.torqueCurrent * inductionMotor.motor.torquePerCurrent;
-	inductionMotor.state.lineCurrent = inductionMotor.state.torqueCurrent * nPoweredAxles * inductionMotor.inverterRatio * inductionMotor.state.voltage / (EngineVoltage - inductionMotor.converter.voltageDrop) + inductionMotor.converter.noLoadCurrent;
+	auto activeCurrent{inductionMotor.state.torqueCurrent * nPoweredAxles * inductionMotor.inverterRatio * inductionMotor.state.voltage / (EngineVoltage - inductionMotor.converter.voltageDrop)};
+	if (activeCurrent < 0.0)
+	{
+		// the constants of the motor (cim, cfu, p) give its losses as what it takes over the power of its shaft. a motor which
+		// gives power back loses the same share of it, so it returns less than the shaft takes, not more
+		auto const motorEfficiency{std::min(1.0, Pirazy2 * inductionMotor.motor.torquePerCurrent / (inductionMotor.motor.polePairs * inductionMotor.motor.voltsPerHertz))};
+		activeCurrent *= square(motorEfficiency);
+	}
+	inductionMotor.state.lineCurrent = activeCurrent + inductionMotor.converter.noLoadCurrent;
 	inductionMotor.state.mechanicalPower = DirActive * inductionMotor.state.torque * nPoweredAxles * inductionMotor.inverterRatio * enrot * Pirazy2 / 1000;
 	inductionMotor.state.electricalPower = inductionMotor.state.lineCurrent * EngineVoltage / 1000;
 	inductionMotor.state.efficiency = inductionMotor.state.mechanicalPower / inductionMotor.state.electricalPower;
