@@ -1327,6 +1327,8 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	auto activeCurrent{inductionMotor.state.torqueCurrent * nPoweredAxles * inductionMotor.inverterRatio * inductionMotor.state.voltage / (EngineVoltage - inductionMotor.converter.voltageDrop)};
 	if (activeCurrent < 0.0)
 	{
+		// the converter drops its voltage on the way to the line as well, so the same power gives less current
+		activeCurrent *= (EngineVoltage - inductionMotor.converter.voltageDrop) / (EngineVoltage + inductionMotor.converter.voltageDrop);
 		// the constants of the motor (cim, cfu, p) give its losses as what it takes over the power of its shaft. a motor which
 		// gives power back loses the same share of it, so it returns less than the shaft takes, not more
 		auto const motorEfficiency{std::min(1.0, Pirazy2 * inductionMotor.motor.torquePerCurrent / (inductionMotor.motor.polePairs * inductionMotor.motor.voltsPerHertz))};

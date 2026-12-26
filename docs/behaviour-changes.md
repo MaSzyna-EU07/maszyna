@@ -953,9 +953,11 @@ existing data.
 - **Braking, an induction motor drive gives back less than the wheels lose, not more** (feat/36wea-physics). The
   current of its electrodynamic brake was worked out as if driving, with the motors' losses added to the power of the
   shaft, so the line got some 4% more than the brake took off the wheels. It gets less by the same share now: the
-  efficiency of the motor is the one its constants (`cim`, `cfu`, `p`) already give for driving. Notices: every vehicle
-  with `EngineType=ElectricInductionMotor`, some 8% less energy returned (an Impuls 31WE, an Elf, an EN57AKL, a
-  Traxx, a Dragon), on the energy meter and in the voltage of the line. The braking and the distances are as before.
+  efficiency of the motor is the one its constants (`cim`, `cfu`, `p`) already give for driving, and the drop of the
+  converter (`DU`) takes its part too. Notices: every vehicle
+  with `EngineType=ElectricInductionMotor`, some 8 to 10% less energy returned (an Impuls 31WE, an Elf, an EN57AKL, a
+  Traxx, a Dragon), on the energy meter and in the voltage of the line; the fans of the braking resistor of a Vectron
+  (`Imaxrpc`) start at a braking power higher by as much. The braking and the distances are as before.
   Needs: nothing.
 - **The gear's losses help the electrodynamic brake of an induction motor drive** (feat/36wea-physics). With `TransEff`
   under 1 the losses were taken off the braking force, as they are off the driving one, so the wheels braked under the
