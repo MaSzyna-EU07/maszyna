@@ -1,0 +1,7 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a terrain file of a kind which isn't read
+terrain autotest_terrain.scm endterrain
+
+// the train under test stands on track 2 of Stacja1, its driver has nothing to do
+trainset none tor2k 30.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset

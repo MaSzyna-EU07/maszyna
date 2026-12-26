@@ -1,0 +1,19 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a junction beside the line, of three arms with no
+// roads, with a colour of markings and a kind of median there aren't, and one whose words are all right
+node -1 0 autotest_junction_bad junction -2800.0 60.0 0.0
+arm -2810.0 60.0 0.0 -1 0 1 1 3.5
+arm -2790.0 60.0 0.0 1 0 1 1 3.5
+arm -2800.0 60.0 10.0 0 1 1 1 3.5
+markings whtie median isalnd none
+endjunction
+node -1 0 autotest_junction_good junction -2800.0 60.0 100.0
+arm -2810.0 60.0 100.0 -1 0 1 1 3.5
+arm -2790.0 60.0 100.0 1 0 1 1 3.5
+arm -2800.0 60.0 110.0 0 1 1 1 3.5
+markings white median island none
+endjunction
+
+// the train under test stands on track 2 of Stacja1, its driver has nothing to do
+trainset none tor2k 30.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset

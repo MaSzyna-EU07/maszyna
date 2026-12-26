@@ -1,0 +1,18 @@
+{
+  "description": "A terrain directive which names a file that is none of .txtf, .btf and .sbt: the log has to tell that it's left out. It used to be left out silently.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_terrain_file_kind.scn",
+  "needs_models": "a run without the assets leaves out every terrain file before it looks at its kind",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 5,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Bad scenario: the terrain file \"autotest_terrain\\.scm\" named in file .* it's left out"
+    }
+  ]
+}

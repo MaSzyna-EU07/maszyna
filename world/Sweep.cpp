@@ -663,11 +663,17 @@ constexpr std::array<flag_property, 6> flag_properties{{
 constexpr std::array<std::string_view, 5> side_anchors{"origin", "near", "far", "centre", "point"};
 constexpr std::array<std::string_view, 5> height_anchors{"origin", "bottom", "top", "edge", "point"};
 
-// the number of the anchor, the origin for a name there isn't
-int anchor_number(std::array<std::string_view, 5> const &Names, std::string_view const Name)
+// the number of the anchor read next, the origin for a name there isn't
+int read_anchor(std::array<std::string_view, 5> const &Names, cParser &Input)
 {
-	auto const found{std::ranges::find(Names, Name)};
-	return found != Names.end() ? static_cast<int>(found - Names.begin()) : 0;
+	auto const name{Input.getToken<std::string>()};
+	auto const found{std::ranges::find(Names, name)};
+	if (found == Names.end())
+	{
+		ErrorLog(std::format(R"(Bad sweep: unknown anchor "{}" in file "{}" (line {}), the origin is taken)", name, Input.Name(), Input.Line()));
+		return 0;
+	}
+	return static_cast<int>(found - Names.begin());
 }
 
 // returns: whether the property is one of those given by their names alone
@@ -707,8 +713,8 @@ bool import_model_property(cParser &Input, std::string_view const Property, swee
 	}
 	else if (Property == "anchor")
 	{
-		State.side_anchor = anchor_number(side_anchors, Input.getToken<std::string>());
-		State.height_anchor = anchor_number(height_anchors, Input.getToken<std::string>());
+		State.side_anchor = read_anchor(side_anchors, Input);
+		State.height_anchor = read_anchor(height_anchors, Input);
 	}
 	else if (Property == "point")
 	{

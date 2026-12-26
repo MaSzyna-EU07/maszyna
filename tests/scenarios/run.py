@@ -1178,6 +1178,23 @@ def check_moves(box, vehicle, min_speed, direction="front"):
     return True, f"{vehicle} runs {direction} end leading: {min_speed} km/h at t={first.time:.1f}s, up to {sign * fastest.speed:.1f} km/h"
 
 
+def check_no_jumps(box, vehicle, max_jump=5.0):
+    """The vehicle is never farther from the place it had in the state before than its speed takes it, by more than
+    `max_jump` metres: a track laid somewhere else than the ones it joins carries the vehicle off and back."""
+    states, why = _vehicle_states(box, vehicle)
+    if states is None:
+        return False, why
+    if len(states) < 2:
+        return False, f"the black box has a single state of {vehicle}"
+    worst = (-math.inf, None, None)
+    for before, after in zip(states, states[1:]):
+        way = max(abs(before.speed), abs(after.speed)) / 3.6 * (after.time - before.time)
+        worst = max(worst, (math.dist(before.position, after.position) - way, before.time, after.time))
+    jump, start, end = worst
+    detail = f"{vehicle} moves at most {jump:.1f} m more than its speed takes it, t={start:.1f}-{end:.1f}s"
+    return jump <= max_jump, detail + ("" if jump <= max_jump else f": over {max_jump} m")
+
+
 def check_leaves_track(box, vehicle, cause=None, min_offset=None, max_offset=None, min_distance=None, max_distance=None,
                        lying=None):
     """The vehicle leaves the track (physics.derailment new) and comes to rest off it: what derailed it, how far from
@@ -1434,6 +1451,7 @@ BLACKBOX_CHECKS = {
     "driver_changes": check_driver_changes,
     "stops_driverless": check_stops_driverless,
     "moves": check_moves,
+    "no_jumps": check_no_jumps,
     "on_track": check_on_track,
 }
 
