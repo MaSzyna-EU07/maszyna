@@ -139,7 +139,7 @@ existing data.
   get another speed/power curve, so running times in timetables can change. The same PR makes the first move of the
   SM42/SP42 switch set the shunt mode at once. Needs: nothing.
 - **A Connect first order releases the hand brake** (#339).
-- **A shunting driver whom the signal ahead lets go doesn't turn round for one behind them** (#TBD). With a farther signal at
+- **A shunting driver whom the signal ahead lets go doesn't turn round for one behind them** (#1336). With a farther signal at
   stop, the AI took its way ahead for closed and turned to a signal behind it which let it go; there it found the same the other
   way, and turned there and back every 4 s for good, e.g. told to couple to vehicles past a shunting signal. It now goes on up to
   that farther signal. Notices: engines shunting between two signals which both let them go. Needs: nothing.
