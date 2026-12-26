@@ -4465,17 +4465,18 @@ double editor_track::nearest_parameter(TTrack const &Track, glm::dvec3 const &Po
 	return best;
 }
 
-TTrack *editor_track::split_path(TTrack &Track, double const T, std::string const &Name)
+namespace
 {
-	if (Track.eType != tt_Normal || Track.m_paths.empty() || T <= 0.001 || T >= 0.999)
-		return nullptr;
-	auto const path{Track.m_paths.front()};
-	auto const p0{path.points[segment_data::point::start]};
-	auto const p3{path.points[segment_data::point::end]};
-	segment_data first{path};
-	segment_data second{path};
-	auto const roll{static_cast<float>(path.rolls[0] + (path.rolls[1] - path.rolls[0]) * T)};
-	if (path.points[segment_data::point::control1] == glm::dvec3{} && path.points[segment_data::point::control2] == glm::dvec3{})
+
+// the path cut in two at the parameter
+std::pair<segment_data, segment_data> split_segment(segment_data const &Path, double const T)
+{
+	auto const p0{Path.points[segment_data::point::start]};
+	auto const p3{Path.points[segment_data::point::end]};
+	segment_data first{Path};
+	segment_data second{Path};
+	auto const roll{static_cast<float>(Path.rolls[0] + (Path.rolls[1] - Path.rolls[0]) * T)};
+	if (Path.points[segment_data::point::control1] == glm::dvec3{} && Path.points[segment_data::point::control2] == glm::dvec3{})
 	{
 		// the parameter is the one of the cubic with the controls at the ends, as everywhere else, not a share of the length
 		auto const u{1.0 - T};
@@ -4485,8 +4486,8 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	}
 	else
 	{
-		auto const p1{p0 + path.points[segment_data::point::control1]};
-		auto const p2{p3 + path.points[segment_data::point::control2]};
+		auto const p1{p0 + Path.points[segment_data::point::control1]};
+		auto const p2{p3 + Path.points[segment_data::point::control2]};
 		auto const p01{glm::mix(p0, p1, T)};
 		auto const p12{glm::mix(p1, p2, T)};
 		auto const p23{glm::mix(p2, p3, T)};
@@ -4502,6 +4503,71 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	}
 	first.rolls[1] = roll;
 	second.rolls[0] = roll;
+	return {first, second};
+}
+
+// the events stay where the trains run into them: those of the runs towards the end at the start, in the original,
+// those of the runs towards the start at the end, in the new piece; those of a stop in both. the ones bound
+// by the name of the path stay with it
+void share_events(TTrack &Track, TTrack &Created)
+{
+	for (auto const index : {0, 3})
+		for (auto const &event : editor_track::events(Track, index))
+			if (false == event.first.empty())
+				editor_track::events(Created, index).push_back(event);
+	for (auto const index : {1, 4})
+	{
+		auto &own{editor_track::events(Track, index)};
+		for (auto const &event : own)
+			if (false == event.first.empty())
+				editor_track::events(Created, index).push_back(event);
+		std::erase_if(own, [](auto const &Event) { return false == Event.first.empty(); });
+	}
+}
+
+// the piece nearer to the point the event reads, when it reads one by the path: 0 the original, 1 the new one, -1 neither
+int nearer_piece(std::pair<std::string, basic_event *> const &Event, TTrack const &Track, TTrack const &Created)
+{
+	if (Event.first.empty() || Event.second == nullptr || false == Event.second->m_passive || Event.second->Ignored())
+		return -1;
+	double constexpr reach{50.0};
+	auto const point{Event.second->input_location()};
+	auto const gap = [&point](TTrack const &Piece) { return geometry::plan_distance(editor_track::point_at(Piece, editor_track::nearest_parameter(Piece, point)), point); };
+	auto const firstGap{gap(Track)};
+	auto const secondGap{gap(Created)};
+	if (std::min(firstGap, secondGap) > reach)
+		return -1;
+	return secondGap < firstGap ? 1 : 0;
+}
+
+// a read the trains scan for (a passive event: a signal, a stop, a speed) in event1 or event2 goes to the piece by the point it
+// is read at: a train measures the way to that point along a few paths only, so the read has to stay by it.
+// one read far off the path, at the station building or nowhere, keeps the piece of its list; the trains don't scan the eventall lists
+void share_reads(TTrack &Track, TTrack &Created)
+{
+	for (auto const index : {1, 2})
+	{
+		auto &own{editor_track::events(Track, index)};
+		auto &theirs{editor_track::events(Created, index)};
+		std::vector<std::pair<std::string, basic_event *>> kept;
+		std::vector<std::pair<std::string, basic_event *>> given;
+		for (auto const &event : own)
+			(nearer_piece(event, Track, Created) == 1 ? given : kept).push_back(event);
+		for (auto const &event : theirs)
+			(nearer_piece(event, Track, Created) == 0 ? kept : given).push_back(event);
+		own = std::move(kept);
+		theirs = std::move(given);
+	}
+}
+
+} // namespace
+
+TTrack *editor_track::split_path(TTrack &Track, double const T, std::string const &Name)
+{
+	if (Track.eType != tt_Normal || Track.m_paths.empty() || T <= 0.001 || T >= 0.999)
+		return nullptr;
+	auto const path{Track.m_paths.front()};
+	auto const [first, second]{split_segment(path, T)};
 	auto *created{create_path(Track, second, Name)};
 	created->iDamageFlag = Track.iDamageFlag;
 	created->iAction |= Track.iAction & 0x80;
@@ -4509,53 +4575,8 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	created->fVerticalRadius = Track.fVerticalRadius;
 	created->m_friction = Track.m_friction;
 	Track.m_paths.front() = first;
-	// the events stay where the trains run into them: those of the runs towards the end at the start, in the original,
-	// those of the runs towards the start at the end, in the new piece; those of a stop in both. the ones bound
-	// by the name of the path stay with it
-	for (auto const index : {0, 3})
-		for (auto const &event : events(Track, index))
-			if (false == event.first.empty())
-				events(*created, index).push_back(event);
-	for (auto const index : {1, 4})
-	{
-		auto &own{events(Track, index)};
-		for (auto const &event : own)
-			if (false == event.first.empty())
-				events(*created, index).push_back(event);
-		std::erase_if(own, [](auto const &Event) { return false == Event.first.empty(); });
-	}
-	// a read the trains scan for (a passive event: a signal, a stop, a speed) in event1 or event2 goes to the piece by the point it
-	// is read at: a train measures the way to that point along a few paths only, so the read has to stay by it.
-	// one read far off the path, at the station building or nowhere, keeps the piece of its list; the trains don't scan the eventall lists
-	double constexpr reach{50.0};
-	auto const gap = [](TTrack const &Piece, glm::dvec3 const &Point) { return geometry::plan_distance(point_at(Piece, nearest_parameter(Piece, Point)), Point); };
-	auto const scanned = [](std::pair<std::string, basic_event *> const &Event) {
-		return false == Event.first.empty() && Event.second != nullptr && Event.second->m_passive && false == Event.second->Ignored();
-	};
-	// the piece nearer to the point the event reads, when it reads one by the path: 0 the original, 1 the new one, -1 neither
-	auto const nearer = [&](std::pair<std::string, basic_event *> const &Event) {
-		if (false == scanned(Event))
-			return -1;
-		auto const point{Event.second->input_location()};
-		auto const firstGap{gap(Track, point)};
-		auto const secondGap{gap(*created, point)};
-		if (std::min(firstGap, secondGap) > reach)
-			return -1;
-		return secondGap < firstGap ? 1 : 0;
-	};
-	for (auto const index : {1, 2})
-	{
-		auto &own{events(Track, index)};
-		auto &theirs{events(*created, index)};
-		std::vector<std::pair<std::string, basic_event *>> kept;
-		std::vector<std::pair<std::string, basic_event *>> given;
-		for (auto const &event : own)
-			(nearer(event) == 1 ? given : kept).push_back(event);
-		for (auto const &event : theirs)
-			(nearer(event) == 0 ? kept : given).push_back(event);
-		own = std::move(kept);
-		theirs = std::move(given);
-	}
+	share_events(Track, *created);
+	share_reads(Track, *created);
 	std::string missing;
 	bind_events(Track, missing);
 	bind_events(*created, missing);

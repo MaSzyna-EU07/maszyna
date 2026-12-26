@@ -405,7 +405,7 @@ editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack
 	return link;
 }
 
-void editor_mode::track_gizmo_take_switches(TTrack &Track)
+void editor_mode::track_gizmo_take_switches(TTrack const &Track)
 {
 	auto &drag{m_track_gizmo_drag};
 	auto const movable = [this, &Track](TTrack const *Other) { return Other != &Track && Other->eType == tt_Switch && Other->m_paths.size() == 2 && editable(*Other) && false == track_gizmo_clustered(Other); };
@@ -421,7 +421,7 @@ void editor_mode::track_gizmo_take_switches(TTrack &Track)
 				drag.switches.push_back(track_gizmo_link(Track, own, connection, movable));
 }
 
-void editor_mode::track_gizmo_take_double(TTrack &Track)
+void editor_mode::track_gizmo_take_double(TTrack const &Track)
 {
 	auto const set{double_of(Track)};
 	if (false == set.has_value() || Track.eType != tt_Switch)
