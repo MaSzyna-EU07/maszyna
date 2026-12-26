@@ -961,6 +961,11 @@ std::string Document::StoredRegion(std::size_t const region, world_source::Store
 	return world_source::ReadStoredRegion(bytes, result);
 }
 
+void Document::keepDefinition(world_source_record::Piece const &piece) {
+	if (piece.instance.has_value())
+		m_definitions.try_emplace(piece.instance->file, piece.instance->definition);
+}
+
 std::string Document::readPieces() {
 	if (m_kind != FileKind::package || false == HoldsRecords())
 		return {};
@@ -976,8 +981,7 @@ std::string Document::readPieces() {
 				return std::format("the run {} is missing", run.index);
 			auto &pieces{m_package.runs[run.index].pieces};
 			for (auto &piece : run.pieces) {
-				if (piece.piece.instance.has_value())
-					m_definitions.try_emplace(piece.piece.instance->file, piece.piece.instance->definition);
+				keepDefinition(piece.piece);
 				// a text which holds statements of types of records, of an earlier version or an older build: as the save writes it
 				if (piece.piece.record.has_value() || piece.piece.instance.has_value() || false == GameReads(piece.piece.text)) {
 					pieces.push_back(std::move(piece.piece));

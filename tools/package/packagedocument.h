@@ -325,6 +325,8 @@ private:
 	// a statement put into the run at the place, as a record in a package which keeps them
 	std::string addText(std::size_t run, std::size_t place, std::string_view bytes);
 	std::string readPieces();
+	// the definition an instance record names, of those noteOwn() notes
+	void keepDefinition(world_source_record::Piece const &piece);
 	std::string saveChanges();
 	// a text as the pieces a save of the newest version makes of it: its statements as records, the directives of the prefabs noted as
 	// their instances. Notes: where what was made of it is told, if anywhere

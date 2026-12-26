@@ -729,7 +729,9 @@ TEST_CASE("a stored file of version 8 is edited and saved with its instance reco
 	// a directive which stayed text, its template having no definition then, doesn't take the one a package read before had
 	auto const plain{scratch.path / "files" / "b.scm.eu07"};
 	REQUIRE(world_source::StoreFile(plain.string(), "b.scm", text, counts, world_source::StoredRecords::newest).empty());
-	world_source_prefab::Note("tpl/pole.inc", *makeTemplate("tpl/pole.inc"));
+	auto const pole{makeTemplate("tpl/pole.inc")};
+	REQUIRE(pole.has_value());
+	world_source_prefab::Note("tpl/pole.inc", pole.value_or(0));
 	package_tool::Document unnoted;
 	REQUIRE(unnoted.Open(plain) == "");
 	CHECK(unnoted.ReadOnly().empty());
