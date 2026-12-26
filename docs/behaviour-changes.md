@@ -695,8 +695,8 @@ existing data.
   such change. Notices: players who load saved games, authors of sceneries. Needs: nothing.
 - **A damaged saved game is read more carefully.** A number of a snapshot which isn't finite isn't taken, nor is a list with one in
   it: what it stands for stays as the scenery has it, and the log names the value. A vehicle whose saved place isn't made of
-  numbers stays where the scenery put it, the state of a driver is taken within the ranges the game reaches and one said to
-  couple with no vehicle given looks for it again, a region of the logic with numbers its things can't have is left out, a timetable is
+  numbers stays where the scenery put it, the state of a driver and what a vehicle does (its speed, its forces, the position of
+  the driver's brake valve) are taken within the ranges the game reaches, a driver said to couple with no vehicle given looks for it again, a region of the logic with numbers its things can't have is left out, a timetable is
   looked for in the folder of the game only, for the sceneries too, and a file above 128 MB isn't read. Files the game wrote
   load as before. Notices: players who load saved games. Needs: nothing.
 - **A snapshot of the simulation keeps where the things without a name stand** which it names by their places in the

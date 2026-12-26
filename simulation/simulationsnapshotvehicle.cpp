@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 
 // the part of a simulation snapshot kept by a vehicle of the scenery: where its axles are on the tracks, which way it
@@ -358,7 +359,9 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	{
 		Entry.get("offtracktime", m_offtracktotal);
 		Entry.get("offtracklog", m_offtracklogdue);
-		Entry.get("offtrackaxles", m_offtrackaxles);
+		// a move still to be made along the track, by its axles one track after another
+		constexpr decltype(m_offtrackaxles) most_move{1000};
+		Entry.get("offtrackaxles", m_offtrackaxles, -most_move, most_move);
 		if (auto const from{Entry.numbers("offtrackfrom")}; from.size() == 3)
 			m_offtrackfrom = {from[0], from[1], from[2]};
 		else
@@ -466,8 +469,13 @@ bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
 		// a vehicle off the track: its axles go along the track beside it, its body is where its motion on the ground has it
 		if (Entry.has("offtrack"))
 		{
-			if (physics->OffTrack.state(Entry.numbers("offtrack")) && physics->OffTrack.active())
+			// faster than any vehicle goes [m/s] isn't a motion to go on with
+			constexpr double most_speed{1000.0};
+			if (auto motion{physics->OffTrack}; motion.state(Entry.numbers("offtrack")) && motion.active() && std::abs(motion.speed()) <= most_speed)
+			{
+				physics->OffTrack = motion;
 				place_off_track();
+			}
 			else
 				Entry.refuse("offtrack", "it isn't the motion of a vehicle off the track");
 		}
