@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/simulationtime.h"
+#include "simulation/scenarioshift.h"
 #include "simulation/yearday.h"
 
 #include "utilities/Globals.h"
@@ -33,7 +34,7 @@ scenario_time::init(std::time_t timestamp) {
     m_monthdaycounts = monthdaycounts;
 
     // potentially adjust scenario clock
-    auto const requestedtime { clamp_circular<int>( static_cast<int>(m_time.wHour * 60 + m_time.wMinute + Global.ScenarioTimeOffset * 60), 24 * 60 ) };
+    auto const requestedtime { clamp_circular<int>( m_time.wHour * 60 + m_time.wMinute + scenario_shift::Minutes( Global.ScenarioTimeOffset ), 24 * 60 ) };
     auto const requestedhour { requestedtime / 60 % 24 };
     auto const requestedminute { requestedtime % 60 };
     // cache requested elements, if any
@@ -127,6 +128,7 @@ scenario_time::update( double const Deltatime ) {
         ++m_time.wHour;
         m_time.wMinute -= 60;
     }
+    auto const newday { m_time.wHour >= 24 };
     while( m_time.wHour >= 24 ) {
 
         ++m_time.wDay;
@@ -148,6 +150,9 @@ scenario_time::update( double const Deltatime ) {
             leap = is_leap( m_time.wYear );
             m_time.wMonth -= 12;
         }
+    }
+    if( newday ) {
+        m_yearday = year_day( m_time.wDay, m_time.wMonth, m_time.wYear );
     }
 }
 
