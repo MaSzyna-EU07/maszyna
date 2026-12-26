@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
 #include "vehicle/odometer.h"
+#include "vehicle/parameternumber.h"
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
@@ -104,7 +105,6 @@ TDynamicObject::TDynamicObject() {
 TDynamicObject::~TDynamicObject() {
     SafeDelete( Mechanik );
     SafeDelete( physics );
-    SafeDeleteArray( pAnimated ); // lista animowanych submodeli
 }
 
 void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
@@ -302,15 +302,6 @@ void TDynamicObject::readBrakeParameters( std::string const &ActPar ) {
     }
 }
 
-// the number after the key the parameter starts with; both are taken off it
-static int take_number( std::string &Parameter ) {
-    auto const indexstart { 1 };
-    auto const indexend { Parameter.find_first_not_of( "1234567890", indexstart ) };
-    auto const number { std::atoi( Parameter.substr( indexstart, indexend ).c_str() ) };
-    Parameter.erase( 0, indexend );
-    return number;
-}
-
 // the flat spots and the hunting of the wheels in the additional parameters of the vehicle
 void TDynamicObject::readWheelParameters( std::string ActPar ) {
     // wheel
@@ -321,8 +312,10 @@ void TDynamicObject::readWheelParameters( std::string ActPar ) {
     auto flatchance { 100 };
 
     while( false == ActPar.empty() ) {
-        // TODO: convert this whole copy and paste mess to something more elegant one day
-        switch( ActPar.front() ) {
+        // one letter, a number after it where the key has one; an unrecognized letter is passed over
+        auto const key { ActPar.front() };
+        ActPar.erase( 0, 1 );
+        switch( key ) {
             case 'F': {
                 // fixed flat size
                 fixedflatsize = take_number( ActPar );
@@ -345,8 +338,6 @@ void TDynamicObject::readWheelParameters( std::string ActPar ) {
                 break;
             }
             default: {
-                // unrecognized key
-                ActPar.erase( 0, 1 );
                 break;
             }
         }
@@ -380,18 +371,8 @@ void TDynamicObject::readTemperatureParameters( std::string ActPar ) {
 void TDynamicObject::readLoadParameters( std::string ActPar ) {
     // load
     ActPar.erase( 0, 1 );
-    // immediately followed by max load override
-    // TBD: make it instead an optional sub-parameter?
-    {
-        auto const indexstart { 0 };
-        auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-        physics->SetMaxLoad(static_cast<float>( std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) ));
-        ActPar.erase( 0, indexend );
-    }
-    while( false == ActPar.empty() ) {
-        // unrecognized key
-        ActPar.erase( 0, 1 );
-    }
+    // immediately followed by max load override, nothing else of it is read
+    physics->SetMaxLoad( static_cast<float>( take_number( ActPar ) ) );
 }
 
 // the additional parameters the scenery gives the vehicle, separated by dots

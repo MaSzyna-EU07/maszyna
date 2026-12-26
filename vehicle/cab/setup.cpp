@@ -319,7 +319,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		loadCabKeyword(parser, token, cabindex);
 		// btLampkaUnknown`"unknown",mdKabina,false);
 	} while (token != ""
-	         // TODO: enable full per-cab deserialization when/if .mmd files get proper per-cab switch configuration
+	         // GE#646: enable full per-cab deserialization when/if .mmd files get proper per-cab switch configuration
 	         //               && ( token != "cab1definition:" )
 	         //               && ( token != "cab2definition:" )
 	         && token != "cab0definition:");
@@ -498,7 +498,7 @@ void TTrain::loadPythonScreen(cParser &parser)
 
 	tex->create(true); // make the surface static so it doesn't get destroyed by garbage
 	                   // collector if the user spends long time outside cab
-	// TBD, TODO: keep texture handles around, so we can undo the static switch when the
+	// TBD, GE#711: keep texture handles around, so we can undo the static switch when the
 	// user changes cabs?
 	auto rt = std::make_shared<python_rt>();
 	rt->shared_tex = tex;
@@ -670,7 +670,7 @@ void TTrain::clear_cab_controls()
 	// Jeśli ustawiamy nową wartość dla PoKeys wolna jest 15
 
 	// other cab controls
-	// TODO: arrange in more readable manner, and eventually refactor
+	// GE#626: arrange in more readable manner, and eventually refactor
 	ggJointCtrl.Clear();
 	ggMainCtrl.Clear();
 	ggMainCtrlAct.Clear();
@@ -1053,7 +1053,7 @@ void TTrain::set_cab_controls(int const Cab)
 	setInverterControls();
 
 	// we reset all indicators, as they're set during the update pass
-	// TODO: when cleaning up break setting indicator state into a separate function, so we can reuse it
+	// GE#626: when cleaning up break setting indicator state into a separate function, so we can reuse it
 }
 
 void TTrain::setLineBreakerControls()
@@ -1351,7 +1351,7 @@ void TTrain::setInverterControls()
 }
 
 // initializes a button matching provided label. returns: true if the label was found, false otherwise
-// TODO: refactor the cabin controls into some sensible structure
+// GE#626: refactor the cabin controls into some sensible structure
 bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int const Cabindex)
 {
 
@@ -1484,7 +1484,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 			return true;
 		}
 	}
-	// TODO: move viable dedicated lights to the automatic light array
+	// GE#626: move viable dedicated lights to the automatic light array
 	std::unordered_map<std::string, bool const *, transparent_string_hash, std::equal_to<>> const autolights = {
 	    {"i-doors:", &m_doors},
 	    {"i-doorpermit_left:", &m_doorspermitleft},
@@ -1549,7 +1549,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 }
 
 // initializes a gauge matching provided label. returns: true if the label was found, false otherwise
-// TODO: refactor the cabin controls into some sensible structure
+// GE#626: refactor the cabin controls into some sensible structure
 bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex)
 {
 	return initializeMappedGauge(Parser, Label) ||
@@ -1801,8 +1801,8 @@ bool TTrain::initializeMappedGauge(cParser &Parser, std::string const &Label)
 // dedicated gauges with state-driven optional submodel
 bool TTrain::initializeStateGauge(cParser &Parser, std::string const &Label)
 {
-	// TODO: move viable gauges here
-	// TODO: convert dedicated gauges to auto-allocated ones, replace dedicated references in command handlers to mapper lookups
+	// GE#626: move viable gauges here
+	// GE#626: convert dedicated gauges to auto-allocated ones, replace dedicated references in command handlers to mapper lookups
 	std::unordered_map<std::string, std::tuple<TGauge &, bool const *>, transparent_string_hash, std::equal_to<>> const stategauges = {
 	    {"tempomat_sw:", {ggScndCtrlButton, &occupied->SpeedCtrlUnit.IsActive}},
 	    {"tempomatoff_sw:", {ggScndCtrlOffButton, &occupied->SpeedCtrlUnit.IsActive}},
@@ -1844,7 +1844,7 @@ bool TTrain::initializeStateGauge(cParser &Parser, std::string const &Label)
 
 bool TTrain::initializeBoolGauge(cParser &Parser, std::string const &Label, int const Cabindex)
 {
-	// TODO: move viable dedicated gauges to the automatic array
+	// GE#626: move viable dedicated gauges to the automatic array
 	std::unordered_map<std::string, bool const *, transparent_string_hash, std::equal_to<>> const autoboolgauges = {
 	    {"doormode_sw:", &occupied->Doors.remote_only},
 	    {"coolingfans_sw:", &controlled->RVentForceOn()},
@@ -1876,7 +1876,7 @@ bool TTrain::initializeBoolGauge(cParser &Parser, std::string const &Label, int 
 
 bool TTrain::initializeIntGauge(cParser &Parser, std::string const &Label, int const Cabindex)
 {
-	// TODO: move viable dedicated gauges to the automatic array
+	// GE#626: move viable dedicated gauges to the automatic array
 	std::unordered_map<std::string, int const *, transparent_string_hash, std::equal_to<>> const autointgauges = {
 	    {"manualbrake:", &occupied->brakes.HandBrakePosition()},
 	    {"pantselect_sw:", &occupied->pantographCircuit.presets.second[cab_to_end()]},

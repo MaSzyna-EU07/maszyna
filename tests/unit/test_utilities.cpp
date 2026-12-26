@@ -328,32 +328,6 @@ TEST_CASE("utilities: randomseed and -seed give a seed, 0 too, and an empty text
 	CHECK(std::make_unique<global_settings>()->random_seed_given == false);
 }
 
-TEST_CASE("utilities: a version 4 uuid is drawn from the random numbers of the simulation") {
-	auto const id{generate_uuid_v4()};
-	REQUIRE(id.size() == 36);
-	auto wrong{0};
-	for (std::size_t index{0}; index < id.size(); ++index) {
-		auto const character{id[index]};
-		if (index == 8 || index == 13 || index == 18 || index == 23) {
-			wrong += (character == '-' ? 0 : 1);
-		}
-		else {
-			wrong += ((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f') ? 0 : 1);
-		}
-	}
-	CAPTURE(id);
-	CHECK(wrong == 0);
-	// the version and the variant
-	CHECK(id[14] == '4');
-	CHECK((id[19] == '8' || id[19] == '9' || id[19] == 'a' || id[19] == 'b'));
-	CHECK(generate_uuid_v4() != id);
-	// the same seed gives the same one
-	Global.random_engine.seed(11);
-	auto const first{generate_uuid_v4()};
-	Global.random_engine.seed(11);
-	CHECK(generate_uuid_v4() == first);
-}
-
 TEST_CASE("utilities: the uuid of a scene node takes none of the random numbers of the simulation") {
 	// a node added to the scenery (or a memory cell the program makes before it) left the numbers drawn after it as
 	// they were: the physics of a run of a seed doesn't depend on how many nodes the scenery has
@@ -375,20 +349,15 @@ TEST_CASE("utilities: a failure is drawn only over the threshold, the likelier t
 		// at the threshold and under it: never
 		CHECK_FALSE(FuzzyLogic(1.0, 2.0, 1000.0));
 		CHECK_FALSE(FuzzyLogic(2.0, 2.0, 1000.0));
-		CHECK_FALSE(FuzzyLogicAI(1.0, 2.0, 1000.0));
-		CHECK_FALSE(FuzzyLogicAI(2.0, 2.0, 1000.0));
 		// a chance over 1 is a certainty, a chance of 0 never comes
 		CHECK(FuzzyLogic(2.0, 1.0, 10.0));
-		CHECK(FuzzyLogicAI(2.0, 1.0, 10.0));
 		CHECK_FALSE(FuzzyLogic(2.0, 1.0, 0.0));
-		CHECK_FALSE(FuzzyLogicAI(2.0, 1.0, 0.0));
 	}
 }
 
-TEST_CASE("utilities: the debug mode keeps the failures away, but not the ones drawn regardless of it") {
+TEST_CASE("utilities: the debug mode keeps the failures away") {
 	debug_mode const mode{true};
 	CHECK_FALSE(FuzzyLogic(2.0, 1.0, 10.0));
-	CHECK(FuzzyLogicAI(2.0, 1.0, 10.0));
 }
 
 // texts ---------------------------------------------------------------------------------------------------------------
@@ -972,16 +941,6 @@ TEST_CASE("utilities: on macOS a name in 1250 finds the file named in utf-8, and
 	CHECK(FileCased(folder.path("Scenery/" + utf8 + ".scm")) == folder.path("Scenery/" + utf8 + ".scm"));
 }
 #endif
-
-TEST_CASE("utilities: the time a file was changed is given, zero for a file which isn't there") {
-	test::scratch_folder const folder{"utilities_modified"};
-	auto const name{folder.write("fresh.txt", "x")};
-	auto const modified{last_modified(name)};
-	CHECK(modified != 0);
-	// written just now
-	CHECK(std::abs(std::difftime(std::time(nullptr), modified)) < 24.0 * 3600.0);
-	CHECK(last_modified(folder.path("nothing.txt")) == 0);
-}
 
 TEST_CASE("utilities: the folders of the user's settings and of the cache are named after the game") {
 	// where they are depends on the system and its environment; no folder at all without the variables

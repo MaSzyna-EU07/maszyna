@@ -505,9 +505,9 @@ void TDynamicObject::loadAnimationCounts( cParser &parser ) {
         }
     if (sm) // o ile są bardziej złożone animacje
     {
-        pAnimated = new TSubModel *[sm]; // tabela na animowane submodele
+        pAnimated.assign( sm, nullptr ); // tabela na animowane submodele
         for (k = 0; k < iAnimations; ++k)
-            pAnimations[k].smElement = pAnimated + pAnimations[k].iShift; // przydzielenie wskaźnika do tabelki
+            pAnimations[k].smElement = pAnimated.data() + pAnimations[k].iShift; // przydzielenie wskaźnika do tabelki
     }
 }
 

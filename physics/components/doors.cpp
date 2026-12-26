@@ -281,8 +281,8 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 
 	if (true == State)
 	{
-		// when door are put in remote control mode they're automatically open
-		// TBD, GE#613: make it dependent on config switch?
+		// when door are put in remote control mode they're automatically open, on both sides, as in the EN57AL and its family,
+		// the only vehicles with the switch (doormode_sw:)
 		OperateDoors(VehicleSide::left, true);
 		OperateDoors(VehicleSide::right, true);
 	}

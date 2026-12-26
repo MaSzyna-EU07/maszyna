@@ -147,7 +147,7 @@ bool TSegment::Init(glm::dvec3 const &NewPoint1, glm::dvec3 NewCPointOut, glm::d
     if (fLength <= 0) {
 
         ErrorLog( "Bad track: zero length spline \"" + pOwner->name() + "\" (location: " + to_string( glm::dvec3{ Point1 } ) + ")" );
-        fLength = 0.01; // crude workaround TODO: fix this properly
+        fLength = 0.01; // crude workaround GE#678: fix this properly
     }
 
     fStoop = std::atan2(Point2.y - Point1.y, fLength); // pochylenie toru prostego, żeby nie liczyć wielokrotnie
@@ -778,7 +778,7 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
             parallel2 = glm::vec3{ world_geometry::view_vector( m_setting.joints[ 1 ]->second ) };
         }
 
-        // TODO: refactor the loop, there's no need to calculate starting points for each segment when we can copy the end points of the previous one
+        // GE#678: refactor the loop, there's no need to calculate starting points for each segment when we can copy the end points of the previous one
         loft_section const start { pos1, parallel1, jmm1, m1, tv1, s - step };
         loft_section const end { pos2, parallel2, jmm2, m2, tv2, s };
         if( Transition ) {
