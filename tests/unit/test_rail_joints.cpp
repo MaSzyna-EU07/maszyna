@@ -70,8 +70,8 @@ TEST_CASE("rail joints: an axle passes the joint at an end of a switch once, eit
 {
 	// only told apart, never looked into
 	std::array<char, 2> places{};
-	auto const *one{reinterpret_cast<TTrack const *>(&places[0])};
-	auto const *other{reinterpret_cast<TTrack const *>(&places[1])};
+	auto const *one{static_cast<TTrack const *>(static_cast<void const *>(&places[0]))};
+	auto const *other{static_cast<TTrack const *>(static_cast<void const *>(&places[1]))};
 	SwitchJoint const ahead{one, 0, -0.4};
 	SwitchJoint const past{one, 0, 0.3};
 	CHECK(past.PassedSince(ahead));

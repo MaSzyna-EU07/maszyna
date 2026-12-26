@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <map>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include "utilities/parser.h"
@@ -359,7 +360,7 @@ public:
     void
         center( glm::dvec3 Center );
     // the paths of the cell
-    std::vector<TTrack *> const &
+    std::span<TTrack *const>
         paths() const {
             return m_paths; }
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank

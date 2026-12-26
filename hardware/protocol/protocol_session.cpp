@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "vehicle/Train.h"
 
+#include <format>
+
 namespace hardware
 {
 
@@ -52,38 +54,39 @@ std::uint16_t current_recipient( user_command const Command, std::uint16_t const
 std::uint32_t generate_session_id()
 {
 	static std::mt19937 generator( static_cast<std::uint32_t>( std::chrono::steady_clock::now().time_since_epoch().count() ) );
-	std::uint32_t const value = generator();
+	auto const value = static_cast<std::uint32_t>( generator() );
 	// zero is reserved for "no session"
 	return ( value != 0 ? value : 1 );
 }
 
 void write_state_value( payload_writer &Writer, state_value const &Value )
 {
+	using enum value_type;
 	switch( Value.type )
 	{
-		case value_type::boolean:
-		case value_type::uint8:
-		case value_type::int8:
-		case value_type::enumeration:
+		case boolean:
+		case uint8:
+		case int8:
+		case enumeration:
 			Writer.write_uint8( static_cast<std::uint8_t>( Value.numeric ) );
 			break;
-		case value_type::uint16:
-		case value_type::int16:
+		case uint16:
+		case int16:
 			Writer.write_uint16( static_cast<std::uint16_t>( Value.numeric ) );
 			break;
-		case value_type::uint32:
-		case value_type::int32:
-		case value_type::bitfield:
+		case uint32:
+		case int32:
+		case bitfield:
 			Writer.write_uint32( static_cast<std::uint32_t>( Value.numeric ) );
 			break;
-		case value_type::uint64:
-		case value_type::int64:
+		case uint64:
+		case int64:
 			Writer.write_uint64( static_cast<std::uint64_t>( Value.numeric ) );
 			break;
-		case value_type::float64:
+		case float64:
 			Writer.write_float64( Value.numeric );
 			break;
-		case value_type::utf8_string:
+		case utf8_string:
 			Writer.write_string( Value.text );
 			break;
 		default:
@@ -255,26 +258,27 @@ void protocol_session::farewell()
 
 link_state protocol_session::link_condition() const
 {
+	using enum link_state;
 	if( m_state == session_state::waiting_for_hello )
 	{
-		return link_state::connecting;
+		return connecting;
 	}
 	if( m_diagnostics.missed_heartbeats <= 2 )
 	{
-		return link_state::healthy;
+		return healthy;
 	}
 	if( m_diagnostics.missed_heartbeats <= 4 )
 	{
-		return link_state::degraded;
+		return degraded;
 	}
-	return link_state::error;
+	return error;
 }
 
 void protocol_session::add_frame_errors( frame_decoder::counters const &Delta )
 {
-	m_diagnostics.crc_errors += Delta.crc_errors;
-	m_diagnostics.frame_errors += Delta.frame_errors;
-	m_diagnostics.length_errors += Delta.length_errors;
+	m_diagnostics.errors.crc += Delta.crc_errors;
+	m_diagnostics.errors.frame += Delta.frame_errors;
+	m_diagnostics.errors.length += Delta.length_errors;
 }
 
 void protocol_session::send( message_type const Type, std::uint8_t const Flags, payload_writer const &Payload )
@@ -293,7 +297,7 @@ void protocol_session::send( message_type const Type, std::uint8_t const Flags, 
 
 	if( true == debug_flags.log_frames )
 	{
-		WriteLog( "hardware: tx " + std::string( to_string( Type ) ) + ", " + std::to_string( Payload.size() ) + " bytes" );
+		WriteLog( std::format( "hardware: tx {}, {} bytes", to_string( Type ), Payload.size() ) );
 	}
 }
 
@@ -317,7 +321,7 @@ void protocol_session::send_nack( std::uint32_t const Transaction, message_type 
 
 	if( true == debug_flags.log_messages )
 	{
-		WriteLog( "hardware: nack " + std::string( to_string( Type ) ) + ", " + std::string( to_string( Error ) ) );
+		WriteLog( std::format( "hardware: nack {}, {}", to_string( Type ), to_string( Error ) ) );
 	}
 }
 
@@ -332,8 +336,7 @@ std::size_t protocol_session::symbol_of_handle( std::uint16_t const Handle ) con
 
 std::uint16_t protocol_session::handle_of_symbol( std::size_t const SymbolIndex )
 {
-	auto const lookup = m_handlelookup.find( SymbolIndex );
-	if( lookup != m_handlelookup.end() )
+	if( auto const lookup = m_handlelookup.find( SymbolIndex ); lookup != m_handlelookup.end() )
 	{
 		return lookup->second;
 	}
@@ -397,6 +400,7 @@ protocol_session::transaction_result const *protocol_session::recall_transaction
 
 void protocol_session::handle_packet( decoded_packet const &Packet )
 {
+	using enum message_type;
 	++m_diagnostics.rx_frames;
 	m_rxrate.add();
 	m_received = true;
@@ -409,42 +413,39 @@ void protocol_session::handle_packet( decoded_packet const &Packet )
 
 	if( Packet.header.protocol_major != protocol_version_major )
 	{
-		++m_diagnostics.version_errors;
-		if( Packet.header.type == message_type::hello )
+		++m_diagnostics.errors.version;
+		if( Packet.header.type == hello )
 		{
-			send_nack( 0, message_type::hello, error_code::unsupported_version );
+			send_nack( 0, hello, error_code::unsupported_version );
 		}
 		return;
 	}
 
-	if( true == m_sequenceseen )
+	if( ( true == m_sequenceseen ) && ( Packet.header.sequence != m_lastreceivedsequence + 1 ) )
 	{
-		if( Packet.header.sequence != m_lastreceivedsequence + 1 )
-		{
-			++m_diagnostics.sequence_gaps;
-		}
+		++m_diagnostics.sequence_gaps;
 	}
 	m_lastreceivedsequence = Packet.header.sequence;
 	m_sequenceseen = true;
 
 	if( true == debug_flags.log_frames )
 	{
-		WriteLog( "hardware: rx " + std::string( to_string( Packet.header.type ) ) + ", " + std::to_string( Packet.payload.size() ) + " bytes" );
+		WriteLog( std::format( "hardware: rx {}, {} bytes", to_string( Packet.header.type ), Packet.payload.size() ) );
 	}
 
-	if( Packet.header.type == message_type::hello )
+	if( Packet.header.type == hello )
 	{
 		handle_hello( Packet );
 		return;
 	}
 
-	if( Packet.header.type == message_type::ping )
+	if( Packet.header.type == ping )
 	{
 		payload_reader reader( Packet.payload );
 		auto const token = reader.read_uint32();
 		payload_writer writer;
 		writer.write_uint32( token );
-		send( message_type::pong, packetflag_response, writer );
+		send( pong, packetflag_response, writer );
 		return;
 	}
 
@@ -457,15 +458,14 @@ void protocol_session::handle_packet( decoded_packet const &Packet )
 
 	switch( Packet.header.type )
 	{
-		case message_type::heartbeat:
+		case heartbeat:
 			handle_heartbeat( Packet );
 			break;
 
-		case message_type::pong:
+		case pong:
 		{
 			payload_reader reader( Packet.payload );
-			auto const token = reader.read_uint32();
-			if( ( true == m_pingpending ) && ( token == m_pingtoken ) )
+			if( auto const token = reader.read_uint32(); ( true == m_pingpending ) && ( token == m_pingtoken ) )
 			{
 				m_diagnostics.round_trip_time_ms = ( m_uptime - m_pingsent ) * 1000.0;
 				m_pingpending = false;
@@ -473,76 +473,76 @@ void protocol_session::handle_packet( decoded_packet const &Packet )
 			break;
 		}
 
-		case message_type::device_ready:
+		case device_ready:
 			m_state = session_state::ready;
 			if( true == debug_flags.log_messages )
 			{
-				WriteLog( "hardware: device '" + m_devicename + "' is ready" );
+				WriteLog( std::format( "hardware: device '{}' is ready", m_devicename ) );
 			}
 			break;
 
-		case message_type::device_diagnostics:
+		case device_diagnostics:
 			handle_device_diagnostics( Packet );
 			break;
 
-		case message_type::device_log:
+		case device_log:
 			handle_device_log( Packet );
 			break;
 
-		case message_type::diagnostic_functions:
+		case diagnostic_functions:
 			handle_diagnostic_functions( Packet );
 			break;
 
-		case message_type::diagnostic_status:
+		case diagnostic_status:
 			handle_diagnostic_status( Packet );
 			break;
 
-		case message_type::diagnostic_prompt:
+		case diagnostic_prompt:
 			handle_diagnostic_prompt( Packet );
 			break;
 
-		case message_type::ack:
+		case ack:
 			handle_device_answer( Packet, true );
 			break;
 
-		case message_type::nack:
+		case nack:
 			handle_device_answer( Packet, false );
 			break;
 
-		case message_type::resolve_symbols:
+		case resolve_symbols:
 			handle_resolve_symbols( Packet );
 			break;
 
-		case message_type::query_symbol:
+		case query_symbol:
 			handle_query_symbol( Packet );
 			break;
 
-		case message_type::subscribe:
+		case subscribe:
 			handle_subscribe( Packet );
 			break;
 
-		case message_type::unsubscribe:
+		case unsubscribe:
 			handle_unsubscribe( Packet );
 			break;
 
-		case message_type::command_event:
+		case command_event:
 			handle_command_event( Packet );
 			break;
 
-		case message_type::control_set:
+		case control_set:
 			handle_control_set( Packet );
 			break;
 
-		case message_type::control_claim:
-		case message_type::control_release:
-		case message_type::property_read:
-		case message_type::property_write:
+		case control_claim:
+		case control_release:
+		case property_read:
+		case property_write:
 			// reserved for a later revision
 			send_nack( 0, Packet.header.type, error_code::unsupported_operation );
 			break;
 
 		default:
-			++m_diagnostics.unknown_messages;
+			++m_diagnostics.unknown.messages;
 			if( ( Packet.header.flags & packetflag_ack_required ) != 0 )
 			{
 				send_nack( 0, Packet.header.type, error_code::unknown_message );
@@ -572,14 +572,14 @@ void protocol_session::handle_hello( decoded_packet const &Packet )
 
 	if( false == reader.ok() )
 	{
-		++m_diagnostics.length_errors;
+		++m_diagnostics.errors.length;
 		send_nack( 0, message_type::hello, error_code::invalid_length );
 		return;
 	}
 
 	if( major != protocol_version_major )
 	{
-		++m_diagnostics.version_errors;
+		++m_diagnostics.errors.version;
 		send_nack( 0, message_type::hello, error_code::unsupported_version );
 		return;
 	}
@@ -647,16 +647,16 @@ void protocol_session::handle_hello( decoded_packet const &Packet )
 
 	if( false == rehandshake )
 	{
-		WriteLog( "hardware: session " + std::to_string( m_sessionid ) + " established with '" + m_devicename + "' (" + m_devicerole + ")" );
+		WriteLog( std::format( "hardware: session {} established with '{}' ({})", m_sessionid, m_devicename, m_devicerole ) );
 	}
 	else if( true == debug_flags.log_messages )
 	{
 		// repeated greetings say the welcome isn't getting through; the panel counts them
-		WriteLog( "hardware: device '" + m_devicename + "' repeated its greeting, session " + std::to_string( m_sessionid ) + " kept" );
+		WriteLog( std::format( "hardware: device '{}' repeated its greeting, session {} kept", m_devicename, m_sessionid ) );
 	}
 }
 
-void protocol_session::handle_heartbeat( decoded_packet const &Packet )
+void protocol_session::handle_heartbeat( decoded_packet const &Packet ) const
 {
 	payload_reader reader( Packet.payload );
 	// the fields are informational; a device is free to send an empty heartbeat
@@ -682,7 +682,7 @@ void protocol_session::handle_device_diagnostics( decoded_packet const &Packet )
 
 	if( false == reader.ok() )
 	{
-		++m_diagnostics.length_errors;
+		++m_diagnostics.errors.length;
 		return;
 	}
 
@@ -725,7 +725,7 @@ void protocol_session::handle_resolve_symbols( decoded_packet const &Packet )
 		auto const symbolindex = symbol_registry::instance().find( name );
 		if( symbolindex == symbol_registry::npos )
 		{
-			++m_diagnostics.unknown_symbols;
+			++m_diagnostics.unknown.symbols;
 			// handle zero tells the device the symbol isn't available in this simulator build
 			writer.write_uint16( 0 );
 			writer.write_uint8( 0 );
@@ -759,7 +759,7 @@ void protocol_session::handle_query_symbol( decoded_packet const &Packet )
 	auto const symbolindex = symbol_of_handle( handle );
 	if( symbolindex == symbol_registry::npos )
 	{
-		++m_diagnostics.unknown_handles;
+		++m_diagnostics.unknown.handles;
 		send_nack( transaction, message_type::query_symbol, error_code::unknown_handle );
 		return;
 	}
@@ -772,7 +772,7 @@ void protocol_session::handle_query_symbol( decoded_packet const &Packet )
 	writer.write_uint8( static_cast<std::uint8_t>( symbol.kind ) );
 	writer.write_uint8( static_cast<std::uint8_t>( symbol.type ) );
 	writer.write_uint8( symbol.access );
-	writer.write_uint8( static_cast<std::uint8_t>( ( symbol.minimum ? 0x01 : 0x00 ) | ( symbol.maximum ? 0x02 : 0x00 ) ) );
+	writer.write_uint8( static_cast<std::uint8_t>( ( symbol.minimum.has_value() ? 0x01 : 0x00 ) | ( symbol.maximum.has_value() ? 0x02 : 0x00 ) ) );
 	writer.write_float32( static_cast<float>( symbol.minimum.value_or( 0.0 ) ) );
 	writer.write_float32( static_cast<float>( symbol.maximum.value_or( 0.0 ) ) );
 	// the device knows the name, it asked for the symbol by it; cut, if the frame has no room for all of it
@@ -819,10 +819,9 @@ void protocol_session::handle_subscribe( decoded_packet const &Packet )
 		}
 
 		auto result = error_code::none;
-		auto const symbolindex = symbol_of_handle( handle );
-		if( symbolindex == symbol_registry::npos )
+		if( auto const symbolindex = symbol_of_handle( handle ); symbolindex == symbol_registry::npos )
 		{
-			++m_diagnostics.unknown_handles;
+			++m_diagnostics.unknown.handles;
 			result = error_code::unknown_handle;
 		}
 		else if( symbols[ symbolindex ].kind != symbol_kind::state )
@@ -886,7 +885,7 @@ void protocol_session::handle_command_event( decoded_packet const &Packet )
 
 	if( false == reader.ok() )
 	{
-		++m_diagnostics.length_errors;
+		++m_diagnostics.errors.length;
 		if( true == acknowledge )
 		{
 			send_nack( transaction, message_type::command_event, error_code::invalid_length );
@@ -936,7 +935,7 @@ void protocol_session::handle_command_event( decoded_packet const &Packet )
 		auto const symbolindex = symbol_of_handle( handle );
 		if( symbolindex == symbol_registry::npos )
 		{
-			++m_diagnostics.unknown_handles;
+			++m_diagnostics.unknown.handles;
 			result = error_code::unknown_handle;
 		}
 		else if( symbol_registry::instance().entries()[ symbolindex ].kind != symbol_kind::command )
@@ -975,7 +974,7 @@ void protocol_session::handle_control_set( decoded_packet const &Packet )
 
 	if( false == reader.ok() )
 	{
-		++m_diagnostics.length_errors;
+		++m_diagnostics.errors.length;
 		return;
 	}
 
@@ -986,19 +985,16 @@ void protocol_session::handle_control_set( decoded_packet const &Packet )
 	}
 
 	// updates are idempotent, so a late one is simply dropped
-	auto const previous = m_controlsequence.find( handle );
-	if( previous != m_controlsequence.end() )
+	if( auto const previous = m_controlsequence.find( handle );
+	    ( previous != m_controlsequence.end() ) && ( static_cast<std::int32_t>( sequence - previous->second ) <= 0 ) )
 	{
-		if( static_cast<std::int32_t>( sequence - previous->second ) <= 0 )
-		{
-			return;
-		}
+		return;
 	}
 
 	auto const symbolindex = symbol_of_handle( handle );
 	if( symbolindex == symbol_registry::npos )
 	{
-		++m_diagnostics.unknown_handles;
+		++m_diagnostics.unknown.handles;
 		send_nack( 0, message_type::control_set, error_code::unknown_handle );
 		return;
 	}
@@ -1024,7 +1020,7 @@ void protocol_session::handle_control_set( decoded_packet const &Packet )
 	}
 
 	// values outside the declared range are rejected rather than silently clipped
-	if( ( descriptor.minimum && ( value < *descriptor.minimum ) ) || ( descriptor.maximum && ( value > *descriptor.maximum ) ) )
+	if( ( descriptor.minimum.has_value() && ( value < *descriptor.minimum ) ) || ( descriptor.maximum.has_value() && ( value > *descriptor.maximum ) ) )
 	{
 		send_nack( 0, message_type::control_set, error_code::out_of_range );
 		return;
@@ -1110,7 +1106,7 @@ void protocol_session::handle_device_log( decoded_packet const &Packet )
 
 	if( ( false == reader.ok() ) || ( true == text.empty() ) )
 	{
-		++m_diagnostics.length_errors;
+		++m_diagnostics.errors.length;
 		return;
 	}
 
@@ -1128,7 +1124,7 @@ void protocol_session::handle_device_log( decoded_packet const &Packet )
 	// also goes to the simulator log
 	if( ( severity != log_severity::debug ) || ( true == debug_flags.log_messages ) )
 	{
-		auto const line = "hardware: [" + m_devicename + "] " + std::string( to_string( severity ) ) + ": " + text;
+		auto const line = std::format( "hardware: [{}] {}: {}", m_devicename, to_string( severity ), text );
 		if( severity == log_severity::error )
 		{
 			ErrorLog( line );
@@ -1171,7 +1167,7 @@ void protocol_session::handle_diagnostic_functions( decoded_packet const &Packet
 	m_functions = std::move( functions );
 	if( true == debug_flags.log_messages )
 	{
-		WriteLog( "hardware: device '" + m_devicename + "' offers " + std::to_string( m_functions.size() ) + " diagnostic function(s)" );
+		WriteLog( std::format( "hardware: device '{}' offers {} diagnostic function(s)", m_devicename, m_functions.size() ) );
 	}
 }
 
@@ -1185,7 +1181,7 @@ void protocol_session::handle_diagnostic_status( decoded_packet const &Packet )
 
 	if( ( false == reader.ok() ) || ( state > diagnostic_state::failed ) )
 	{
-		++m_diagnostics.length_errors;
+		++m_diagnostics.errors.length;
 		return;
 	}
 
@@ -1198,7 +1194,7 @@ void protocol_session::handle_diagnostic_status( decoded_packet const &Packet )
 	{
 		// a routine which ended cannot be waiting for an answer any more
 		m_prompt = diagnostic_prompt {};
-		WriteLog( "hardware: device '" + m_devicename + "' diagnostic " + std::to_string( function ) + " " + std::string( to_string( state ) ) + ( message.empty() ? "" : ": " + message ) );
+		WriteLog( std::format( "hardware: device '{}' diagnostic {} {}{}{}", m_devicename, function, to_string( state ), message.empty() ? "" : ": ", message ) );
 	}
 }
 
@@ -1244,7 +1240,7 @@ void protocol_session::handle_device_answer( decoded_packet const &Packet, bool 
 
 	if( false == reader.ok() )
 	{
-		++m_diagnostics.length_errors;
+		++m_diagnostics.errors.length;
 		return;
 	}
 
@@ -1252,7 +1248,7 @@ void protocol_session::handle_device_answer( decoded_packet const &Packet, bool 
 	{
 		m_diagnostic.state = diagnostic_state::failed;
 		m_diagnostic.message = to_string( error );
-		WriteLog( "hardware: device '" + m_devicename + "' refused to start the diagnostic: " + std::string( to_string( error ) ) );
+		WriteLog( std::format( "hardware: device '{}' refused to start the diagnostic: {}", m_devicename, to_string( error ) ) );
 	}
 }
 
@@ -1262,7 +1258,7 @@ bool protocol_session::start_diagnostic( std::uint8_t const Function )
 	{
 		return false;
 	}
-	auto const function = std::find_if( m_functions.begin(), m_functions.end(), [ Function ]( diagnostic_function const &Entry ) { return Entry.id == Function; } );
+	auto const function = std::ranges::find( m_functions, Function, &diagnostic_function::id );
 	if( function == m_functions.end() )
 	{
 		return false;
@@ -1278,7 +1274,7 @@ bool protocol_session::start_diagnostic( std::uint8_t const Function )
 	m_diagnostic.state = diagnostic_state::running;
 	m_diagnostic.progress = 0;
 	m_diagnostic.message = "requested";
-	WriteLog( "hardware: device '" + m_devicename + "' asked to run diagnostic '" + function->name + "'" );
+	WriteLog( std::format( "hardware: device '{}' asked to run diagnostic '{}'", m_devicename, function->name ) );
 	return true;
 }
 
@@ -1323,8 +1319,7 @@ void protocol_session::send_state_update( std::vector<state_item> const &Items, 
 
 	for( auto const &item : Items )
 	{
-		std::size_t const itemsize = 2 + 1 + 1 + state_value_size( item.value );
-		if( ( count > 0 ) && ( writer.size() + itemsize > budget ) )
+		if( std::size_t const itemsize = 2 + 1 + 1 + state_value_size( item.value ); ( count > 0 ) && ( writer.size() + itemsize > budget ) )
 		{
 			writer.patch_uint16( 0, count );
 			send( message_type::state_update, flags, writer );
@@ -1394,7 +1389,7 @@ void protocol_session::update( double const Deltatime, state_snapshot const &Sna
 
 	if( m_diagnostics.missed_heartbeats >= m_config.heartbeat_timeout_count )
 	{
-		WriteLog( "hardware: device '" + m_devicename + "' stopped responding, session closed" );
+		WriteLog( std::format( "hardware: device '{}' stopped responding, session closed", m_devicename ) );
 		reset();
 		return;
 	}
@@ -1453,10 +1448,10 @@ void protocol_session::update( double const Deltatime, state_snapshot const &Sna
 
 void protocol_session::fill_report( link_report &Report ) const
 {
-	Report.device_name = m_devicename;
-	Report.device_role = m_devicerole;
-	Report.device_id = m_deviceid;
-	Report.firmware_version = m_firmwareversion;
+	Report.identity.name = m_devicename;
+	Report.identity.role = m_devicerole;
+	Report.identity.id = m_deviceid;
+	Report.identity.firmware_version = m_firmwareversion;
 	Report.session = m_state;
 	Report.session_id = m_sessionid;
 	Report.protocol_major = m_peermajor;
