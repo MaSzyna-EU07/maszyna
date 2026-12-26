@@ -96,6 +96,13 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		Genset = genset_device{};
 	}
 
+	// the brakes of a consist are blended only with induction motors: elsewhere nothing would brake with the brake pipe charged
+	if (false == eimCtrlEmergencyVent && EngineType != TEngineType::ElectricInductionMotor)
+	{
+		WriteLog("EIMCtrlEmergencyVent=No ignored: it works only with EngineType=ElectricInductionMotor");
+		eimCtrlEmergencyVent = true;
+	}
+
 	// NOTE: legacy compatibility behaviour for vehicles without defined heating power source
 	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector && HeatingPowerSource.SourceType == TPowerSource::NotDefined)
 	{

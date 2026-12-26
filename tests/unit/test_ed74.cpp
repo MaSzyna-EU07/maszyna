@@ -14,8 +14,8 @@
 
 // the ED74 (Pesa 16WEk) as this branch proposes it for the SVN: docs/ed74_v1/*.fiz themselves, read through the parser of the
 // game, and the two parts it needs which nothing had: the emergency brake position of the universal controller
-// (EIMCtrlMainEmergency of the EIMCtrlType 3) and the most power of the whole train (TrainPmax). the figures and their
-// sources are in docs/ed74-physics.md
+// (EIMCtrlMainEmergency of the EIMCtrlType 3) and the most power of the whole train (TrainPmax). where the figures come
+// from, and which of them are assumed, is in docs/ed74-physics.md
 
 using test::definition;
 
@@ -93,6 +93,14 @@ struct ed74_train {
 		}
 		return sum;
 	}
+	// what the friction brakes give [kN]
+	double friction_force() const {
+		auto sum{0.0};
+		for (auto const *car : cars) {
+			sum += std::abs(car->Fb()) * 0.001;
+		}
+		return sum;
+	}
 	// what the train takes from the line [kW]
 	double line_power() const {
 		auto sum{0.0};
@@ -134,15 +142,10 @@ TEST_CASE("ed74: a universal controller has an emergency brake position only wit
 	CHECK_FALSE(fitted->IsMainCtrlEmergencyLoop()); // it vents the brake pipe, as the Elf's does
 	fitted->SetMainCtrlPos(1);
 	CHECK_FALSE(fitted->IsMainCtrlEmergencyPos());
-
-	// the other keys of the position work for the Elf's controller too
-	test::vehicle elf{definition::fiz("elf_v1/21we-a").set("Cntrl", "EIMCtrlMainEmergency", "Yes").set("Cntrl", "EIMCtrlEmergencyVent", "No"), 0.0, "elf", 1};
-	REQUIRE(elf->EIMCtrlType == 2);
-	elf->SetMainCtrlPos(0);
-	CHECK(elf->IsMainCtrlEmergencyLoop());
 }
 
-TEST_CASE("ed74: EIMCtrlEmergencyVent decides whether the emergency brake position empties the brake pipe") {
+TEST_CASE("ed74: a diesel with an emergency brake position vents the brake pipe, EIMCtrlEmergencyVent=No or not") {
+	// its brakes aren't blended: with the pipe charged nothing would brake
 	for (auto const *vent : {"Yes", "No"}) {
 		CAPTURE(vent);
 		// its own controller works the train brake as well (IntegratedBrakePN), which would vent the pipe either way
@@ -151,17 +154,50 @@ TEST_CASE("ed74: EIMCtrlEmergencyVent decides whether the emergency brake positi
 		test::release_brakes(railcar.physics());
 		railcar->SetMainCtrlPos(railcar->MainCtrlNoPowerPos());
 		test::drive(test::driving(railcar), {}, 120.0);
-		auto const charged{railcar->brakePipe.Pressure()};
-		REQUIRE(charged > 4.5);
+		REQUIRE(railcar->brakePipe.Pressure() > 4.5);
 		railcar->SetMainCtrlPos(0);
+		CHECK_FALSE(railcar->IsMainCtrlEmergencyLoop());
 		test::drive(test::driving(railcar), {}, 5.0);
-		if (vent == std::string{"Yes"}) {
-			CHECK(railcar->brakePipe.Pressure() < 1.0);
-		}
-		else {
-			CHECK(railcar->brakePipe.Pressure() == doctest::Approx(charged).epsilon(0.05));
-		}
+		CHECK(railcar->brakePipe.Pressure() < 1.0);
+		CHECK(railcar->brakes.cylinderPressure > 2.0);
 	}
+}
+
+TEST_CASE("ed74: with EIMCtrlEmergencyVent=No the emergency brake position of the Elf brakes with the brake pipe charged") {
+	// the one which vents it is in test_elf_controller.cpp
+	test::consist unit;
+	for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
+		unit.add(definition::fiz(car).set("Cntrl", "EIMCtrlMainEmergency", "Yes").set("Cntrl", "EIMCtrlEmergencyVent", "No"), unit.size() == 0 ? 1 : 0);
+	}
+	test::track const line{0.3, 0.0, test::catenary_3kv};
+	REQUIRE(test::start_up(test::driving(unit), line));
+	auto &cab{unit[0].physics()};
+	test::release_brakes(cab);
+	std::vector<physics::Vehicle *> const cars{&unit[0].physics(), &unit[1].physics(), &unit[2].physics()};
+	physics::ConsistBrakeBlending blending;
+	auto const run_at_100 = [&](double const Seconds) {
+		for (auto left{std::lround(Seconds * 100.0)}; left > 0; --left) {
+			for (auto *car : cars) {
+				car->SetV(100.0 / 3.6);
+				car->Vel = 100.0;
+			}
+			unit.step(line);
+			blending.Update(cab, cars, {}, 0.01);
+		}
+	};
+	cab.SetMainCtrlPos(cab.MainCtrlNoPowerPos());
+	run_at_100(20.0);
+	auto const charged{cab.brakePipe.Pressure()};
+	REQUIRE(charged > 4.5);
+	cab.SetMainCtrlPos(0);
+	REQUIRE(cab.IsMainCtrlEmergencyLoop());
+	run_at_100(5.0);
+	CHECK(cab.brakePipe.Pressure() == doctest::Approx(charged).epsilon(0.05));
+	auto friction{0.0};
+	for (auto const *car : cars) {
+		friction += std::abs(car->Fb()) * 0.001;
+	}
+	CHECK(friction > 100.0);
 }
 
 TEST_CASE("ed74: R brakes with the friction brake in full at once, without the motors and with the brake pipe charged") {
@@ -193,6 +229,16 @@ TEST_CASE("ed74: R brakes with the friction brake in full at once, without the m
 		CAPTURE(car->Name);
 		CHECK(car->brakes.cylinderPressure > 2.5);
 	}
+
+	// the brakes give what is asked of them
+	CHECK(unit.friction_force() == doctest::Approx(unit.blending.Figures()[2]).epsilon(0.1));
+
+	// the train brake on top of it takes nothing of the emergency brake away
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+	unit.run_at(100.0, 5.0);
+	CHECK(cab.eimic == doctest::Approx(-1.0));
+	CHECK(unit.friction_force() > 1.05 * service);
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_RP));
 
 	// it is a stable position, and the way out of it is J, which takes the braking off
 	CHECK(cab.MainCtrlPos() == emergency);
@@ -270,6 +316,38 @@ TEST_CASE("ed74: the power of the inverters cut out goes to the others") {
 	CHECK(train.cars[3]->Ft() > 1.1 * 44800.0);
 	CHECK(train.cars[0]->Ft() / train.cars[3]->Ft() == doctest::Approx(0.5).epsilon(0.1));
 	CHECK(train.line_power() == doctest::Approx(4000.0).epsilon(0.02));
+}
+
+TEST_CASE("ed74: a unit with its line breaker open takes nothing of the power of the train") {
+	ed74_train train{3};
+	REQUIRE(train.ready);
+	train.cab().SetMainCtrlPos(driveMore);
+	train.run_at(60.0, 15.0);
+	for (std::size_t const car : {8, 11}) {
+		train.cars[car]->MainSwitch(false, range_t::local);
+	}
+	train.run_at(60.0, 5.0);
+	REQUIRE_FALSE(train.cars[8]->lineBreaker.IsClosed());
+	CHECK(train.cars[0]->Ft() * 0.001 == doctest::Approx(48.3).epsilon(0.03)); // as in a train of two
+	CHECK(train.line_power() == doctest::Approx(4000.0).epsilon(0.02));
+}
+
+TEST_CASE("ed74: a train coupled into a ring is counted once") {
+	ed74_train train{2};
+	REQUIRE(train.ready);
+	auto const open{train.cars[0]->TrainTractionPowerLimit()};
+	auto &first{train.cars.front()->Couplers[VehicleEnd::front]};
+	auto &last{train.cars.back()->Couplers[VehicleEnd::rear]};
+	first.Connected = train.cars.back();
+	first.ConnectedNr = 1;
+	first.CouplingFlag = Coupling::control;
+	last.Connected = train.cars.front();
+	last.ConnectedNr = 0;
+	last.CouplingFlag = Coupling::control;
+	CHECK(train.cars[0]->TrainTractionPowerLimit() == doctest::Approx(open));
+	CHECK(train.cars[4]->TrainTractionPowerLimit() == doctest::Approx(open));
+	first.Connected = nullptr;
+	last.Connected = nullptr;
 }
 
 TEST_CASE("ed74: without TrainPmax there is no limit of the train") {

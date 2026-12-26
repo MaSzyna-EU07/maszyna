@@ -21,13 +21,13 @@ http://mozilla.org/MPL/2.0/.
 namespace {
 
 // what the vehicles which keep to the limit have together
-struct train_power
+struct TrainPower
 {
 	double limit{std::numeric_limits<double>::max()}; // the lowest TrainPmax of them [kW]
 	double available{0.0}; // the traction power of their working inverters [kW]
 	double noLoad{0.0}; // what they take from the line without driving, their motors cut out or not [kW]
 
-	void add(physics::Vehicle const &Vehicle)
+	void Add(physics::Vehicle const &Vehicle)
 	{
 		if (Vehicle.inductionMotor.traction.trainMaxPower <= 0.0)
 		{
@@ -35,18 +35,26 @@ struct train_power
 		}
 		limit = std::min(limit, Vehicle.inductionMotor.traction.trainMaxPower);
 		available += Vehicle.WorkingTractionPower();
-		noLoad += 0.001 * Vehicle.EngineVoltage * Vehicle.inductionMotor.converter.noLoadCurrent;
+		if (Vehicle.MainCircuitPowered())
+		{
+			noLoad += 0.001 * Vehicle.EngineVoltage * Vehicle.inductionMotor.converter.noLoadCurrent;
+		}
 	}
-	// the vehicles coupled by control beyond the given end of the vehicle
-	void addBeyond(physics::Vehicle const &Vehicle, VehicleEnd const End)
+	// the vehicles coupled by control beyond the given end of the vehicle; false when they come round to it again
+	bool AddBeyond(physics::Vehicle const &Vehicle, VehicleEnd const End)
 	{
 		auto const *coupler{&Vehicle.Couplers[End]};
 		while (coupler->Connected != nullptr && coupler->CouplingFlag.HasAll(Coupling::control))
 		{
 			auto const &next{*coupler->Connected};
-			add(next);
+			if (&next == &Vehicle)
+			{
+				return false;
+			}
+			Add(next);
 			coupler = &next.Couplers[coupler->ConnectedNr == 0 ? VehicleEnd::rear : VehicleEnd::front];
 		}
+		return true;
 	}
 };
 
@@ -73,10 +81,12 @@ double physics::Vehicle::TrainTractionPowerLimit() const
 	{
 		return std::numeric_limits<double>::max();
 	}
-	train_power train;
-	train.add(*this);
-	train.addBeyond(*this, VehicleEnd::front);
-	train.addBeyond(*this, VehicleEnd::rear);
+	TrainPower train;
+	train.Add(*this);
+	if (train.AddBeyond(*this, VehicleEnd::front))
+	{
+		train.AddBeyond(*this, VehicleEnd::rear);
+	}
 
 	auto const &motor{inductionMotor.motor};
 	// of the wheels to the line, as in the limit of the most current (Imax)

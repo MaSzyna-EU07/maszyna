@@ -177,11 +177,11 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) ||
         Lead.brakes.emergencyValve.flow > 0)
         state.Fzad = state.amax * state.masa; //pętla bezpieczeństwa - pełne służbowe
-    // the emergency brake position of a controller which leaves the brake pipe charged: all the friction brakes give, without the
-    // limit of the service braking (MED_amax)
     if (Lead.IsMainCtrlEmergencyLoop())
+        // the emergency brake position of a controller which leaves the brake pipe charged: the friction brakes without the limit of
+        // the service braking (MED_amax)
         state.Fzad = std::max(state.Fzad, state.FmaxPN / state.masamax * state.masa);
-    if (Lead.ScndS &&
+    else if (Lead.ScndS &&
         Lead.Vel > Lead.inductionMotor.braking.fullSpeed && state.FmaxED > 0)
     {
         state.Fzad = std::min(state.LBR * state.FmaxED, state.FfulED);
@@ -291,7 +291,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
 
         PrzekrF[i] = false;
         FzED[i] = static_cast<float>(state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0);
-        vehicle->SetAnPos(Lead.ScndS ? state.LBR : FzED[i]);
+        vehicle->SetAnPos(Lead.ScndS && false == Lead.IsMainCtrlEmergencyLoop() ? state.LBR : FzED[i]);
         FzEP[ i ] = static_cast<float>( state.FzadPN * vehicle->NAxles() ) / static_cast<float>( state.osie );
         ++i;
         vehicle->ShuntMode = Lead.ShuntMode;

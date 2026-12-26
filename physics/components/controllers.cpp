@@ -339,7 +339,8 @@ bool physics::Vehicle::IsMainCtrlEmergencyPos() const
 
 int physics::Vehicle::MainCtrlPosForCoupled() const
 {
-	// the emergency brake itself reaches the train through the brake pipe, vented by the vehicle driven from
+	// the emergency brake itself reaches the train from the vehicle driven from: through the brake pipe it vents, or through the
+	// blending of the brakes of the consist (EIMCtrlEmergencyVent=No)
 	return std::max(0, mainCtrlPos - EIMCtrlEmergencyPositions());
 }
 
@@ -1163,12 +1164,8 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 	{
 		// the emergency brake position (EIMCtrlMainEmergency) brakes in full at once, whatever the steps of its row
 		eimic = -1.0;
-		MainCtrlActualPos = mainCtrlPos;
-		lineContactors.RestartSwitchTimer();
-		return;
 	}
-
-	if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
+	else if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)
 	{
 		auto const &position{UniCtrlList[mainCtrlPos]};
 		double ramped{eimic};
@@ -1185,6 +1182,10 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 	{
 		lineContactors.RestartSwitchTimer();
 		MainCtrlActualPos = mainCtrlPos;
+	}
+	if (IsMainCtrlEmergencyLoop())
+	{
+		return; // the demand is the emergency brake itself, whatever the pneumatic brake or the local one does
 	}
 	if (brakes.distributor->GetEDBCP() > 0.3 && eimic < 0 && !uniCtrlIntegratedLocalBrakeCtrl) // when braking with pneumatic brake
 		eimic = 0; // shut off retarder
