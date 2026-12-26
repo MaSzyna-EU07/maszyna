@@ -139,10 +139,14 @@ existing data.
   get another speed/power curve, so running times in timetables can change. The same PR makes the first move of the
   SM42/SP42 switch set the shunt mode at once. Needs: nothing.
 - **A Connect first order releases the hand brake** (#339).
-- **`ShuntVelocity 0 0` stops a shunting train on the move** (#1335). A script (`dynobj_putvalues`) can tell a driver who shunts to
-  stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
-  at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,
-  or a signal ahead lets it go. Notices: scripts; an event of a scenery never sends `ShuntVelocity`. Needs: nothing.
+- **`ShuntVelocity 0 0` stops a shunting train on the move** (#1335). A script (`dynobj_putvalues`) can tell a driver who
+  shunts to stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of
+  shunting was taken anew at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt`
+  or `Change_direction` comes, or a signal ahead lets it go. A shunting signal ahead which lets it go already does so at
+  once, at the next look of the driver at the way ahead: only with none in sight, or one at stop, does the train stand.
+  Notices: scripts, and sceneries which send `ShuntVelocity` to a train by an event of their own (`updatevalues` or
+  `copyvalues` of a memory cell with a track); the events of signals are only read by the drivers who come up to them.
+  Needs: nothing.
 - **The AI's wagon inspector sets G/P/R by Cw-1 par. 18-19 and cuts out the brake of wagons without G in a G train**
   (#282 and its review commits). A cut-out skipped on the run is done once the train stands. `ai.brakesetting.cw1 no`
   in eu07.ini restores the earlier behaviour (default yes). Notices: another brake setting of formed freight and
