@@ -52,7 +52,6 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <iterator>
-#include <locale>
 #include <memory>
 #include <sstream>
 #include <system_error>
@@ -213,6 +212,10 @@ struct scene_chain {
     catenary::chain data;
     std::string file;
     std::vector<TTraction *> spans;     // przęsło k: od podwieszenia k do k+1; nullptr gdy nie dało się go zrobić
+    // the box in plan all the spans lie in (measure_spans()), y without a meaning: a search over the spans of all the chains skips
+    // the chains far away by it. May be too large, never too small; low above high: no spans yet
+    glm::dvec3 spans_low { std::numeric_limits<double>::max() };
+    glm::dvec3 spans_high { std::numeric_limits<double>::lowest() };
     bool removed { false };
     // kotwienie środkowe: części na słupach sąsiednich podwieszeń, bryły (lina, V, zaciski) dla przęsła przed i za środkowym
     std::vector<TAnimModel *> middle_parts;
@@ -681,7 +684,7 @@ gantry_rail( scene_gantry const &Gantry, int const Mast, std::string_view const 
     Search.consider( Gantry.data.points[ Mast ] );
 }
 
-// the poles in plan while a catenary file is added or its cantilevers are assembled (pole_grid_scope). rail_near() and
+// the poles in plan while a catenary file is added or its cantilevers are assembled, also anew (pole_grid_scope). rail_near() and
 // pole_group() look for the poles near a point for every part and every cantilever; a scan of all suspensions, anchors and
 // gantries each time made loading O(N^2). The poles don't move meanwhile and gantries and anchors are only appended
 // (add_gantry(), add_anchor() right after), so the grid holds every pole the scans would see. Outside a scope they scan
@@ -1002,12 +1005,7 @@ layout() {
 std::string
 text_number( double const Value, int const Precision = 4 ) {
 
-    std::ostringstream stream;
-    stream.imbue( std::locale::classic() );
-    stream.setf( std::ios::fixed );
-    stream.precision( Precision );
-    stream << Value;
-    return stream.str();
+    return std::format( "{:.{}f}", Value, Precision );
 }
 
 // składa wysięgnik podwieszenia z części katalogowych i wstawia części do scenerii jako egzemplarze modeli.
@@ -2883,6 +2881,18 @@ passes_on( cantilever_drawing const &Drawing, glm::dvec3 const &At, glm::dvec3 c
         return glm::length( Other.at - At ) < 0.02 && glm::dot( Other.into, Into ) < 0.0; } );
 }
 
+// whether Other is a pull-off which goes on from the suspension. Its "pull_from" is looked at first: almost no suspension has one, and
+// this is asked of all of them for every suspension
+bool
+pulled_from( scene_suspension const &Other, scene_suspension const &Suspension ) {
+    return false == Other.data.pull_from.empty() && Other.data.pull_from == Suspension.data.name && false == Other.removed && Other.file == Suspension.file;
+}
+
+bool
+pulled_further( scene_suspension const &Suspension ) {
+    return std::ranges::any_of( Suspensions, [ &Suspension ]( scene_suspension const &Other ) { return pulled_from( Other, Suspension ); } );
+}
+
 void
 see_pulloff( cantilever_job const &Job, cantilever_drawing &Drawing ) {
     auto const &Suspension { Job.suspension };
@@ -2891,8 +2901,7 @@ see_pulloff( cantilever_job const &Job, cantilever_drawing &Drawing ) {
     Drawing.pulloff = pulloffscheme != nullptr && pulloffscheme->assembly.rfind( "pulloff", 0 ) == 0;
     if( false == Drawing.pulloff ) { return; }
     // odciąg pośredni: lina idzie dalej (inny odciąg ma "pull_from" na ten) - na linie nośnej zacisk 5640 zamiast owinięcia
-    if( false == data.name.empty() && std::ranges::any_of( Suspensions, [ &Suspension, &data ]( scene_suspension const &Other ) {
-        return false == Other.removed && Other.file == Suspension.file && Other.data.pull_from == data.name; } ) ) { Drawing.passlift = pass_clamp_lift(); }
+    if( pulled_further( Suspension ) ) { Drawing.passlift = pass_clamp_lift(); }
     Drawing.passfrom = false == data.pull_from.empty() && false == data.has_pole && pass_clamp_lift() > 0.0;
 }
 
@@ -6281,13 +6290,45 @@ crossing_ends( glm::dvec3 const &A1, glm::dvec3 const &A2, glm::dvec3 const &B1,
     return false;
 }
 
+// whether the wires from A1 to A2 and from B1 to B2 can't come within Reach of each other in plan, by their bounding boxes.
+// Neither overlap_ends() nor crossing_ends() holds for such: both need a point of one wire that close to the other
+bool
+apart_in_plan( glm::dvec3 const &A1, glm::dvec3 const &A2, glm::dvec3 const &B1, glm::dvec3 const &B2, double const Reach ) {
+    return std::max( A1.x, A2.x ) + Reach < std::min( B1.x, B2.x ) || std::min( A1.x, A2.x ) - Reach > std::max( B1.x, B2.x )
+        || std::max( A1.z, A2.z ) + Reach < std::min( B1.z, B2.z ) || std::min( A1.z, A2.z ) - Reach > std::max( B1.z, B2.z );
+}
+
+// a margin over the reaches of both
+double constexpr kApartReach { std::max( kOverlapReach, kCrossingReach ) + 1.0 };
+
+// no span of the chain can overlap or cross the wire from A to B
+bool
+spans_apart( scene_chain const &Chain, glm::dvec3 const &A, glm::dvec3 const &B ) {
+    return apart_in_plan( A, B, Chain.spans_low, Chain.spans_high, kApartReach );
+}
+
+// the box of the spans as they are now, after one of them was made or read anew
+void
+measure_spans( scene_chain &Chain ) {
+    Chain.spans_low = glm::dvec3 { std::numeric_limits<double>::max() };
+    Chain.spans_high = glm::dvec3 { std::numeric_limits<double>::lowest() };
+    for( auto const *span : Chain.spans ) {
+        if( span == nullptr ) { continue; }
+        for( auto const end : { 0, 1 } ) {
+            Chain.spans_low = glm::min( Chain.spans_low, span->SceneryPoint( end ) );
+            Chain.spans_high = glm::max( Chain.spans_high, span->SceneryPoint( end ) );
+        }
+    }
+}
+
 // przęsła innych łańcuchów, które w planie zbliżają się do przewodu danego przęsła (skrzyżowania nad rozjazdami, ogranicznik 33-0561;
 // sam ogranicznik i warunek wysokości 0-3 cm liczy przęsło z prawdziwego przebiegu przewodów)
 std::vector<TTraction *>
 crossing_candidates( TTraction const &Span ) {
     std::vector<TTraction *> result;
     for( auto const &chain : Chains ) {
-        if( chain.removed || chain.data.dismantled > 0 || std::ranges::find( chain.spans, &Span ) != chain.spans.end() ) { continue; }
+        if( chain.removed || chain.data.dismantled > 0 || spans_apart( chain, Span.SceneryPoint( 0 ), Span.SceneryPoint( 1 ) )
+         || std::ranges::find( chain.spans, &Span ) != chain.spans.end() ) { continue; }
         for( auto *other : chain.spans ) {
             if( other == nullptr ) { continue; }
             if( crossing_ends( Span.SceneryPoint( 0 ), Span.SceneryPoint( 1 ), other->SceneryPoint( 0 ), other->SceneryPoint( 1 ) ) ) { result.push_back( other ); }
@@ -6297,28 +6338,18 @@ crossing_candidates( TTraction const &Span ) {
 }
 bool const CrossingCandidatesSet { []() { catenary_crossing_hook() = &crossing_candidates; return true; }() };
 
-// whether the wires from A1 to A2 and from B1 to B2 can't come within Reach of each other in plan, by their bounding boxes.
-// Neither overlap_ends() nor crossing_ends() holds for such: both need a point of one wire that close to the other
-bool
-apart_in_plan( glm::dvec3 const &A1, glm::dvec3 const &A2, glm::dvec3 const &B1, glm::dvec3 const &B2, double const Reach ) {
-    return std::max( A1.x, A2.x ) + Reach < std::min( B1.x, B2.x ) || std::min( A1.x, A2.x ) - Reach > std::max( B1.x, B2.x )
-        || std::max( A1.z, A2.z ) + Reach < std::min( B1.z, B2.z ) || std::min( A1.z, A2.z ) - Reach > std::max( B1.z, B2.z );
-}
-
 // przęsło innego łańcucha biegnące przy przewodzie od A do B (przęsło naprężenia) albo krzyżujące się z nim w zasięgu ślizgu (rozjazd);
 // nullptr gdy żadne. Except: łańcuch, którego się nie bierze. Crossing: także krzyżujące się (dla bieżni wspólnej; przęsła wyłączone
 // ręcznie "shared ... off" pomijane); bez niego tylko przęsła naprężenia (łączniki, panel)
 TTraction *
 overlap_span( glm::dvec3 const &A, glm::dvec3 const &B, std::size_t const Except, bool const Crossing = false ) {
-    // a margin over both reaches: every span is compared with this one, and most are far away
-    auto constexpr reach { std::max( kOverlapReach, kCrossingReach ) + 1.0 };
     TTraction *crossing { nullptr };
     for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
-        if( chain == Except || Chains[ chain ].removed || Chains[ chain ].data.dismantled > 0 ) { continue; }
+        if( chain == Except || Chains[ chain ].removed || Chains[ chain ].data.dismantled > 0 || spans_apart( Chains[ chain ], A, B ) ) { continue; }
         for( std::size_t index = 0; index < Chains[ chain ].spans.size(); ++index ) {
             auto *span { Chains[ chain ].spans[ index ] };
             if( span == nullptr || ( Crossing && span_shared( Chains[ chain ], index ) == 0 ) ) { continue; }
-            if( apart_in_plan( A, B, span->SceneryPoint( 0 ), span->SceneryPoint( 1 ), reach ) ) { continue; }
+            if( apart_in_plan( A, B, span->SceneryPoint( 0 ), span->SceneryPoint( 1 ), kApartReach ) ) { continue; }
             if( overlap_ends( A, B, span->SceneryPoint( 0 ), span->SceneryPoint( 1 ) ) ) { return span; }
             if( Crossing && crossing == nullptr && crossing_ends( A, B, span->SceneryPoint( 0 ), span->SceneryPoint( 1 ) ) ) { crossing = span; }
         }
@@ -11677,6 +11708,7 @@ make_span( scene_chain &Chain, std::size_t const Span ) {
         Chain.spans[ Span ] = catenary_span_create( span_name( Chain, Span ), Chain.data.range_max, Chain.data.range_min, body, loading().initialized );
         if( false == loading().initialized ) { loadTiming().spans += seconds_since( spanstart ); }
     }
+    measure_spans( Chain );
     return Chain.spans[ Span ] != nullptr;
 }
 
@@ -12186,7 +12218,7 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
     while( true ) {
         auto token { Input.getToken<std::string>( false ) };
         if( token.empty() ) {
-            ErrorLog( std::format( R"fmt(Bad scenario: {} "{}" without "{}" in file "{}" (line {}))fmt", Type, Name, closing, Input.Name(), line ) );
+            ErrorLog( std::format( R"fmt(Bad scenario: {} "{}" without "{}" in {})fmt", Type, Name, closing, Input.Place(line)) );
             return;
         }
         auto lower { token };
@@ -12239,7 +12271,7 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
 
     auto const skin { Input.getToken<std::string>( false ) };
     if( skin.empty() ) {
-        ErrorLog( std::format( R"(Bad scenario: "skin" without a texture name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
+        ErrorLog( std::format( R"(Bad scenario: "skin" without a texture name in {})", Input.Place(Input.Line())) );
         return;
     }
     if( false == Global.bLoadTraction ) { return; }
@@ -12445,7 +12477,7 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
     // nazwa pliku z zachowaniem wielkości liter, potem reszta dyrektywy do endcatenary
     auto const filename { Input.getToken<std::string>( false ) };
     if( filename.empty() || filename == "endcatenary" ) {
-        ErrorLog( std::format( R"(Bad scenario: "catenary" without a file name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
+        ErrorLog( std::format( R"(Bad scenario: "catenary" without a file name in {})", Input.Place(Input.Line())) );
         return;
     }
     {
@@ -12832,11 +12864,8 @@ reassemble( std::size_t const Index ) {
     drop_parts( suspension );
     assemble_alone( Index, *catalog );
     // odciągi wielotorowe idące dalej od tego: ich liny zaczynają się na nim
-    if( false == suspension.data.name.empty() ) {
-        for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
-            auto const &other { Suspensions[ index ] };
-            if( index != Index && false == other.removed && other.file == Suspensions[ Index ].file && other.data.pull_from == Suspensions[ Index ].data.name ) { reassemble( index ); }
-        }
+    for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
+        if( index != Index && pulled_from( Suspensions[ index ], Suspensions[ Index ] ) ) { reassemble( index ); }
     }
 }
 
@@ -13930,6 +13959,7 @@ void
 catenary_chain_refresh( std::size_t const Index ) {
     if( Index >= Chains.size() || Chains[ Index ].removed ) { return; }
     auto &chain { Chains[ Index ] };
+    pole_grid_scope const poles;
     std::set<std::size_t> done;
     for( auto const &name : chain.data.suspensions ) {
         auto const index { suspension_named( chain.file, name ) };
@@ -13948,6 +13978,7 @@ catenary_chain_refresh( std::size_t const Index ) {
 // łańcuchami, uszynienia. Długo przy dużej scenerii
 void
 catenary_scene_refresh() {
+    pole_grid_scope const poles;
     std::set<std::size_t> done;
     for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
         if( Suspensions[ index ].removed || done.contains( index ) ) { continue; }
@@ -15367,9 +15398,7 @@ anchor_tension_changed( scene_anchor const &Before, scene_anchor const &After ) 
 void
 temperature_turn( std::size_t const Index ) {
     auto &suspension { Suspensions[ Index ] };
-    auto const pulled { false == suspension.data.name.empty() && std::ranges::any_of( Suspensions, [ &suspension ]( scene_suspension const &Other ) {
-        return false == Other.removed && Other.file == suspension.file && Other.data.pull_from == suspension.data.name; } ) };
-    if( pulled || false == turn_suspension( suspension ) ) { reassemble( Index ); }
+    if( pulled_further( suspension ) || false == turn_suspension( suspension ) ) { reassemble( Index ); }
 }
 
 // nowa temperatura łańcucha: kotwienia, a wysięgniki po jednym od następnego kawałka; false - ta sama co przedtem

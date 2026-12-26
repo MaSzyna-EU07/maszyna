@@ -1660,8 +1660,8 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	// the whole per-instance culling and the batched draws in every shadow pass, only for every submodel
 	// to be skipped in Render(TSubModel*)
 	auto const *frontinstance { Instances.front().bucket->instances[ Instances.front().index ] };
-	auto const *skins { frontinstance != nullptr && frontinstance->Material() != nullptr ? frontinstance->Material()->replacable_skins : nullptr };
-	if( false == collectInstanceLodBounds( Model, skins ) ) { return; }
+	if( auto const *skins { frontinstance != nullptr && frontinstance->Material() != nullptr ? frontinstance->Material()->replacable_skins : nullptr };
+	    false == collectInstanceLodBounds( Model, skins ) ) { return; }
 	std::ranges::sort( m_instance_lodbounds );
 	m_instance_lodbounds.erase(std::ranges::unique(m_instance_lodbounds).begin(), m_instance_lodbounds.end());
 	auto const bandcount { m_instance_lodbounds.size() + 1 };
@@ -1985,7 +1985,7 @@ scene_walk::timber_bucket &scene_walk::timberBucket( track_sleepers::beam_model 
 }
 
 // a run of instances of a track for the bucket; the reference to it goes with the next bucket added
-void scene_walk::addTimberRun( timber_gather const &Gather, timber_bucket &Bucket, std::vector<glm::mat4> const &Transforms, std::uint32_t const From, std::uint32_t const Source, std::uint32_t const Count )
+void scene_walk::addTimberRun( timber_gather const &Gather, timber_bucket &Bucket, std::vector<glm::mat4> const &Transforms, std::uint32_t const From, std::uint32_t const Source, std::uint32_t const Count ) const
 {
 	if( Gather.gpu ) {
 		Bucket.runs.push_back( { Source, Count, 0, Gather.origin } );
@@ -2724,7 +2724,7 @@ bool scene_walk::placeSubmodel(TSubModel *Submodel)
 	return true;
 }
 
-void scene_walk::bindSubmodelMaterial(TSubModel *Submodel)
+void scene_walk::bindSubmodelMaterial(TSubModel const *Submodel)
 {
 	if (Submodel->m_material < 0)
 	{ // zmienialne skóry
@@ -3257,17 +3257,18 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 	// fourth pass: per-track sleeper models (sleepermodel optional directive).
 	// drawn after rails/trackbeds so depth pre-pass culling is favourable, and only in passes
 	// where Render_Sleepers actually does work (it gates itself on draw mode / distance).
+	using enum rendermode;
 	switch( m_renderpass.draw_mode ) {
-	case rendermode::color:
-	case rendermode::reflections: {
+	case color:
+	case reflections: {
 		if( editor_sleepers_hidden() ) { break; }
 		renderPathSleepers( First, Last );
-		if( m_renderpass.draw_mode == rendermode::color ) {
+		if( m_renderpass.draw_mode == color ) {
 			Render_Timbers( First, Last );
 		}
 		break;
 	}
-	case rendermode::shadows: {
+	case shadows: {
 		Render_Timbers( First, Last );
 		break;
 	}
@@ -3276,7 +3277,7 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 	}
 
 	// post-render reset
-	if (m_renderpass.draw_mode == rendermode::shadows)
+	if (m_renderpass.draw_mode == shadows)
 	{
 		// restore standard face cull mode
 		walk_cull_face(true);
@@ -3484,7 +3485,7 @@ bool hasSolids(catenary_solid const &Solid)
 
 } // namespace
 
-void scene_walk::drawSpanSolids(TTraction &Traction, catenary_solid const &Solid)
+void scene_walk::drawSpanSolids(TTraction const &Traction, catenary_solid const &Solid)
 {
 	// the solids are opaque, so they're drawn without blending and write the depth; otherwise they'd cover one another by the order they're drawn in
 	auto const blending{walk_blending_enabled()};
@@ -4064,8 +4065,7 @@ void scene_walk::drawFreeSpotlight(TSubModel *Submodel)
 	auto const pointlight{Submodel->fCosFalloffAngle <= -1.f};
 
 	// only bother if the viewer is inside the visibility cone
-	auto const seen{pointlight || (Submodel->fCosViewAngle > Submodel->fCosFalloffAngle)};
-	if (false == seen)
+	if (auto const seen{pointlight || (Submodel->fCosViewAngle > Submodel->fCosFalloffAngle)}; false == seen)
 		return;
 	if (Global.fLuminance < Submodel->fLight || Global.Overcast > 1.0f)
 		drawLightGlare(Submodel, lightcenter, pointlight);

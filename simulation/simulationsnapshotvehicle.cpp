@@ -439,11 +439,8 @@ bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
 		// the scenery counted its axles in the isolated sections of the tracks it put it on, the run the snapshot comes
 		// from counted them out as the train drove off. the events are held while a snapshot is put back, and the saved
 		// cells and queue carry what followed from it
-		for (auto const *axle : {&Axle0, &Axle1})
-		{
-			if (auto const *track{axle->GetTrack()}; track != nullptr)
-				track->AxleCounter(-1, this);
-		}
+		Axle0.CountOut();
+		Axle1.CountOut();
 		// nobody's in charge of it: its driver, if it had one, doesn't go on (apply_drivers())
 		ctOwner = nullptr;
 		bEnabled = false;

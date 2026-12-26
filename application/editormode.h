@@ -75,6 +75,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorRailDesign.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
+#include "utilities/functionref.h"
 #include "utilities/transparenthash.h"
 
 #include <array>
@@ -146,6 +147,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// command can't be run now (run_command), or no command has the key (command_key)
 	std::uint8_t command_scopes() const;
 	bool run_command(editor_commands::command const Id);
+	void undo_command();
+	void redo_command();
+	void delete_command();
 	bool command_enabled(editor_commands::command const Id) const;
 	bool command_on(editor_commands::command const Id) const;
 	bool command_key(int const Key, int const Mods);
@@ -2262,7 +2266,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool place_straight_tool();
 	void apply_straight_tool();
 	double straight_tool_radius(editor_track::straight const &Line) const;
-	void straight_reshape(editor_track::straight const &Line, double const From, double const To, std::function<glm::dvec3(glm::dvec3 const &)> const &Tail, double const Radius);
+	void straight_reshape(editor_track::straight const &Line, double const From, double const To, function_ref<glm::dvec3(glm::dvec3 const &)> const Tail, double const Radius);
 	void straight_refresh() override;
 	bool start_curve_fit(editor_track::straight const &Line, int const Handle);
 	void update_curve_fit(glm::dvec3 const &Start, glm::dvec3 const &End);

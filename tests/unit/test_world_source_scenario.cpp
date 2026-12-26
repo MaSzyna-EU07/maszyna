@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -382,6 +383,28 @@ TEST_CASE("the stored scenario holds the statements of the scenario as records, 
 	auto const original{world_source::LfLineEnds(scenario)};
 	INFO(text);
 	CHECK(std::ranges::count(text, '\n') == std::ranges::count(original, '\n'));
+	// each statement on the line it was written on, which the log names (cParser::Place()): a line which opens with a word opens with
+	// the same one in the text written
+	auto const lines{[](std::string_view const Text) {
+		std::vector<std::string> result;
+		for (auto const line : std::views::split(Text, '\n')) {
+			std::string_view const whole{line.begin(), line.end()};
+			auto const start{whole.find_first_not_of(" \t")};
+			auto const word{start == std::string_view::npos ? std::string_view{} : whole.substr(start)};
+			result.emplace_back(word.substr(0, word.find_first_of(" \t\r")));
+		}
+		return result;
+	}};
+	auto const written{lines(text)};
+	auto const originalLines{lines(original)};
+	REQUIRE(written.size() == originalLines.size());
+	for (std::size_t line = 0; line < written.size(); ++line) {
+		if (written[line].empty() || written[line].starts_with("//"))
+			continue;
+		auto const lineNumber{line + 1};
+		INFO(lineNumber);
+		CHECK(written[line] == originalLines[line]);
+	}
 	// the starters read the same of it
 	auto const fromRecords{scenario_index::ReadText(text, "main.scn")};
 	auto const fromText{scenario_index::ReadText(original, "main.scn")};

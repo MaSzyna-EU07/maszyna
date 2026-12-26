@@ -66,9 +66,11 @@ class itemproperties_panel : public ui_panel
   private:
 	// methods
 	void update_group();
-	// adds the lines about the node which are special to a model and to a track
+	// adds the lines about the node which are special to its kind: to a model, a track and a memory cell.
+	// they are here and not in the classes of the nodes, which know nothing of the translated texts of the panels
 	void describeModel(TAnimModel const &Model);
 	void describeTrack(TTrack const &Track);
+	void describeMemCell(TMemCell const &Cell);
 	// gives the model the name typed in, or says why it can't have it
 	void rename(TAnimModel &Picked);
 	// called after each field of the transform; Changed: the field has a new value, about to be given to the model. tells of it,
@@ -222,7 +224,7 @@ class nodebank_panel : public ui_panel
 	std::vector<bank_group> listed_groups(std::string const &Ungrouped, std::string const &Filter) const;
 	// the two panes: the groups, and the templates of the chosen one or those found, under the names of their groups
 	void render_panes(bool const Previews);
-	void render_groups(std::vector<bank_group> const &Groups, std::string const &Filter);
+	void render_groups(std::vector<bank_group> const &Groups, std::string_view const Filter);
 	void render_entries(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews);
 	void render_found(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews);
 	void render_group_entries(std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> const &Entries, bool const Previews);

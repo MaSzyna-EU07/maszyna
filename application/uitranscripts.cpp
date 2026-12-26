@@ -1,8 +1,8 @@
 #include "stdafx.h"
 #include "application/uitranscripts.h"
 
-#include "utilities/Globals.h"
 #include "utilities/parser.h"
+#include "utilities/Timer.h"
 #include "utilities/utilities.h"
 
 namespace ui {
@@ -15,15 +15,11 @@ TTranscripts::AddLine( std::string_view txt, float show, float hide, bool it ) {
 
     if( show == hide ) { return; } // komentarz jest ignorowany
 
-    // GE#718: replace the timeangledeg mess with regular time points math
-    show = static_cast<float>(Global.fTimeAngleDeg + show / 240.0); // jeśli doba to 360, to 1s będzie równe 1/240
-    hide = static_cast<float>(Global.fTimeAngleDeg + hide / 240.0);
-
     TTranscript transcript;
 	transcript.asText = txt;
 	std::ranges::replace(transcript.asText, '|', ' '); // NOTE: legacy transcript lines use | as new line mark
-    transcript.fShow = show;
-    transcript.fHide = hide;
+    transcript.fShow = Timer::GetTime() + show;
+    transcript.fHide = Timer::GetTime() + hide;
     transcript.bItalic = it;
     aLines.emplace_back( transcript );
     // set the next refresh time while at it
@@ -61,39 +57,19 @@ TTranscripts::Add( std::string const &txt, bool /*backgorund*/ ) {
 void
 TTranscripts::Update() {
 
-    // HACK: detect day change
-    if( fRefreshTime - Global.fTimeAngleDeg > 180 ) {
-        fRefreshTime -= 360;
-    }
+    auto const now { Timer::GetTime() };
+    if( now < fRefreshTime ) { return; } // nie czas jeszcze na zmiany
 
-    if( Global.fTimeAngleDeg < fRefreshTime ) { return; } // nie czas jeszcze na zmiany
-
-    TakeToCurrentDay();
     // remove expired lines, wherever they are: with sounds overlapping a later line can end before an earlier one
-    std::erase_if( aLines, []( TTranscript const &line ) { return line.fHide < Global.fTimeAngleDeg; } );
+    std::erase_if( aLines, [ now ]( TTranscript const &line ) { return line.fHide < now; } );
     UpdateRefreshTime();
-}
-
-// the times of the lines added before midnight count from the start of the day which came since
-void
-TTranscripts::TakeToCurrentDay() {
-
-    for( auto &line : aLines ) {
-        // HACK: detect day change
-        if( line.fHide - Global.fTimeAngleDeg > 180 ) {
-            line.fShow -= 360;
-            line.fHide -= 360;
-        }
-    }
 }
 
 // the next refresh comes with the end of the line which ends first
 void
 TTranscripts::UpdateRefreshTime() {
 
-    // a line added after midnight, ahead of the refresh, is compared with those of the day before
-    TakeToCurrentDay();
-    fRefreshTime = 360.0f;
+    fRefreshTime = std::numeric_limits<double>::max();
     for( auto const &line : aLines ) {
         fRefreshTime = std::min( fRefreshTime, line.fHide );
     }

@@ -121,7 +121,7 @@ struct Hub
 	std::string Text(std::string_view const plain) { return secrets.key.empty() ? std::string{plain} : phone_crypto::Base64(Binary(plain)); }
 	std::string Event(std::string_view name, std::string_view plain);
 	void Count();
-	void Broadcast(std::string const &message);
+	void Broadcast(std::string const &message) const;
 	// false for a touch which isn't from a device watching the screen, or was taken before
 	bool Touch(std::string_view message);
 	void Failed(std::string reason);
@@ -495,7 +495,7 @@ void Hub::Count()
 	watched = screensWatched;
 }
 
-void Hub::Broadcast(std::string const &message)
+void Hub::Broadcast(std::string const &message) const
 {
 	// a copy: a session dropped for not keeping up leaves the list
 	auto const watching{streams};

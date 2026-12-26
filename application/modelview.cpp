@@ -71,9 +71,8 @@ bool staysInside(std::string_view const Folder, std::string_view const Name)
 	for (std::size_t start{0}; start < path.size();)
 	{
 		auto const end{std::min(path.find_first_of("/\\", start), path.size())};
-		auto const part{std::string_view{path}.substr(start, end - start)};
 		// Windows drops the dots and the spaces at the end of a name: ".. " is a step up there as well
-		if (part.find_first_not_of(". ") != std::string_view::npos)
+		if (auto const part{std::string_view{path}.substr(start, end - start)}; part.find_first_not_of(". ") != std::string_view::npos)
 			++depth;
 		else if (std::ranges::count(part, '.') >= 2)
 		{
@@ -263,8 +262,7 @@ std::string GuessedSkin(std::filesystem::path const &Model)
 {
 	auto const folder{TextureFolder(Model)};
 	auto const skin{default_skin::Guess(SceneryName(Model) + ".t3d", fileNames(folder))};
-	auto const root{DataRoot(Model)};
-	if (root.has_value() && folder.starts_with((*root / "textures").generic_string() + '/'))
+	if (auto const root{DataRoot(Model)}; root.has_value() && folder.starts_with((*root / "textures").generic_string() + '/'))
 		return skin;
 	return std::filesystem::path{skin}.filename().generic_string();
 }
@@ -380,8 +378,8 @@ int RegisterModels(std::wstring const &Classes, bool const Register)
 {
 	auto const association{ModelAssociation(Program())};
 	// the program which opened the files before stays on their menu as Edytuj, the name Explorer gives that verb in Polish
-	auto const error{Register ? file_association::Register(Classes, association, L"Edytuj") : file_association::Unregister(Classes, association)};
-	if (false == error.empty())
+	if (auto const error{Register ? file_association::Register(Classes, association, L"Edytuj") : file_association::Unregister(Classes, association)};
+	    false == error.empty())
 	{
 		std::cerr << error << '\n';
 		return 1;

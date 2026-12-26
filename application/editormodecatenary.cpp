@@ -3583,12 +3583,42 @@ catenary_editor::composed_scheme catenary_editor::catenary_compose_scheme(catena
 	return composed;
 }
 
+namespace
+{
+// the paths of all the tracks with their boxes, in the order of the tracks: a search for the track by each of many poles goes over
+// these rather than over the curves
+std::vector<catenary_editor::path_box> path_boxes()
+{
+	std::vector<catenary_editor::path_box> boxes;
+	boxes.reserve(simulation::Paths.sequence().size());
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
+		{
+			// the curve lies within the box of its control points
+			bezier const curve{track->m_paths[path]};
+			boxes.emplace_back(glm::min(glm::min(plan_of(curve.p0), plan_of(curve.p1)), glm::min(plan_of(curve.p2), plan_of(curve.p3))),
+			    glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3))), track, path);
+		}
+	}
+	return boxes;
+}
+} // namespace
+
 // where the suspension stands by the track: the place it was put at in this session, or the nearest path to its wires
 catenary_editor::catenary_spot const *catenary_editor::catenary_spot_of(std::size_t const Index)
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	if (auto const found{tool.spots.find(Index)}; found != tool.spots.end())
 		return &found->second;
+	return catenary_spot_find(Index, path_boxes());
+}
+
+catenary_editor::catenary_spot const *catenary_editor::catenary_spot_find(std::size_t const Index, std::vector<path_box> const &Paths)
+{
+	auto &tool{m_catenary};
 	auto const *data{catenary_scene_get(Index)};
 	if (data == nullptr || false == data->has_at)
 		return nullptr;
@@ -3597,22 +3627,16 @@ catenary_editor::catenary_spot const *catenary_editor::catenary_spot_of(std::siz
 	TTrack *nearest{nullptr};
 	int nearestpath{0};
 	auto best{12.0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const &[low, high, track, path] : Paths)
 	{
-		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
+		if (wire.x < low.x - best || wire.x > high.x + best || wire.z < low.y - best || wire.z > high.y + best)
 			continue;
-		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
+		auto const distance{geometry::plan_distance(bezier{track->m_paths[path]}.point(nearest_parameter(*track, path, wire)), wire)};
+		if (distance < best)
 		{
-			bezier const curve{track->m_paths[path]};
-			if (geometry::plan_distance(curve.point(0.5), wire) > curve.plan_length() * 0.5 + best)
-				continue;
-			auto const distance{geometry::plan_distance(curve.point(nearest_parameter(*track, path, wire)), wire)};
-			if (distance < best)
-			{
-				best = distance;
-				nearest = track;
-				nearestpath = path;
-			}
+			best = distance;
+			nearest = track;
+			nearestpath = path;
 		}
 	}
 	if (nearest == nullptr)
@@ -4399,16 +4423,43 @@ bool catenary_editor::catenary_drop_beam(std::size_t const Index, glm::dvec3 &Fr
 std::vector<catenary_editor::drop_place> catenary_editor::catenary_drops_of(std::vector<std::size_t> const &Spans)
 {
 	std::vector<drop_place> drops;
+	auto const paths{path_boxes()};
 	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
 	{
 		auto const span{catenary_drop_gantry(index)};
 		if (false == span.has_value() || std::ranges::find(Spans, *span) == Spans.end())
 			continue;
-		m_catenary.spots.erase(index);
-		if (auto const *spot{catenary_spot_of(index)}; spot != nullptr)
-			drops.emplace_back(index, *span, *spot);
+		if (auto const drop{catenary_drop_place(index, *span, paths)}; drop.has_value())
+			drops.push_back(*drop);
 	}
 	return drops;
+}
+
+// ... and the drops of the chain, on whichever beams they hang: the place by the track isn't looked for of any others
+std::vector<catenary_editor::drop_place> catenary_editor::catenary_chain_drops(std::size_t const Chain)
+{
+	// each once, in the order catenary_drops_of() gives them
+	auto const members{catenary_chain_members(Chain)};
+	std::set<std::size_t> const indexes(members.begin(), members.end());
+	std::vector<drop_place> drops;
+	auto const paths{path_boxes()};
+	for (auto const index : indexes)
+	{
+		auto const span{catenary_drop_gantry(index)};
+		if (false == span.has_value())
+			continue;
+		if (auto const drop{catenary_drop_place(index, *span, paths)}; drop.has_value())
+			drops.push_back(*drop);
+	}
+	return drops;
+}
+
+// the drop on the beam of the span, its place by the track found anew; nothing without a track near
+std::optional<catenary_editor::drop_place> catenary_editor::catenary_drop_place(std::size_t const Index, std::size_t const Span, std::vector<path_box> const &Paths)
+{
+	m_catenary.spots.erase(Index);
+	auto const *spot{catenary_spot_find(Index, Paths)};
+	return spot != nullptr ? std::optional{drop_place{Index, Span, *spot}} : std::nullopt;
 }
 
 namespace
@@ -11147,12 +11198,7 @@ void catenary_editor::render_chain_recompute()
 	if (ImGui::Button(STR_C("Recompute the chain")))
 	{
 		// the drops which came off their beams hung on them again first
-		std::vector<std::size_t> spans(catenary_gantry_size());
-		std::iota(spans.begin(), spans.end(), std::size_t{0});
-		auto drops{catenary_drops_of(spans)};
-		auto const members{catenary_chain_members(static_cast<std::size_t>(tool.chain_selected))};
-		std::erase_if(drops, [&members](drop_place const &Drop) { return std::ranges::find(members, Drop.index) == members.end(); });
-		catenary_drops_hang(drops, ++tool.group, false);
+		catenary_drops_hang(catenary_chain_drops(static_cast<std::size_t>(tool.chain_selected)), ++tool.group, false);
 		catenary_chain_refresh(static_cast<std::size_t>(tool.chain_selected));
 		tool.status = STR("The chain recomputed");
 	}
