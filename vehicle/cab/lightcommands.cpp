@@ -1422,13 +1422,7 @@ void TTrain::OnCommand_compartmentlightsenable(TTrain *Train, command_data const
 
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->CompartmentLightsSwitch(true);
-		// withdraw the off request, unless a push type control in the cab withdraws it when released
-		if (compartment_lights_switch::withdraws_other_request(Train->m_controlmapper.contains("compartmentlights_sw:"), Train->ggCompartmentLightsButton.is_toggle(),
-		                                                       Train->m_controlmapper.contains("compartmentlightsoff_sw:")))
-		{
-			Train->occupied->CompartmentLightsSwitchOff(false);
-		}
+		compartment_lights_switch::request(*Train->occupied, true);
 		// visual feedback
 		if (Train->m_controlmapper.contains("compartmentlights_sw:"))
 		{
@@ -1461,13 +1455,7 @@ void TTrain::OnCommand_compartmentlightsdisable(TTrain *Train, command_data cons
 
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->CompartmentLightsSwitchOff(true);
-		// withdraw the on request, unless a push type control in the cab withdraws it when released
-		if (compartment_lights_switch::withdraws_other_request(Train->m_controlmapper.contains("compartmentlights_sw:"), Train->ggCompartmentLightsButton.is_toggle(),
-		                                                       Train->m_controlmapper.contains("compartmentlightson_sw:")))
-		{
-			Train->occupied->CompartmentLightsSwitch(false);
-		}
+		compartment_lights_switch::request(*Train->occupied, false);
 		// visual feedback
 		if (Train->m_controlmapper.contains("compartmentlights_sw:"))
 		{
