@@ -1248,7 +1248,8 @@ void TTrain::setHeatingAndBrakeControls()
 	// heating
 	if (false == ggTrainHeatingButton.is_push() && false == occupied->trainHeating.config.switchImpulse)
 	{
-		ggTrainHeatingButton.PutValue(onOffPosition(controlled->trainHeating.IsOn()));
+		// as it was switched, not whether the heating has power: with the line voltage gone the switch stays on
+		ggTrainHeatingButton.PutValue(onOffPosition(controlled->trainHeating.IsAllowed()));
 	}
 	// brake acting time
 	if (ggBrakeProfileCtrl.SubModel != nullptr)
