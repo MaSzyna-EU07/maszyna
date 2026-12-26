@@ -9,8 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// the end of the railway track the AI's speed table ends with, as a place to stop at
-// (TController::tableUpdateTrackEnd)
+// the end of the railway the AI's speed table ends with, as a place to stop at
+// (speed_target::take_track_end)
 namespace track_end {
 
 // the acceleration [m/s2] that brings a train running at Velocity [km/h] to a stop at the end of the track,
