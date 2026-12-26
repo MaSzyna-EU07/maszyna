@@ -1,0 +1,46 @@
+# 36WEa (Newag Impuls): the files of the vehicle and where their figures come from
+
+`docs/36wea/36wea-a.fiz`, `-b`, `-c` are the physics proposed for the three cars of the unit: a motor car at each end and
+a trailer between them on two shared bogies (Bo'2'2'Bo'), 4 x 400 kW, 3 kV, 160 km/h. The source is its technical and
+operating documentation, DTR NS/36WEa/2509/14 (02.2014), given by the page; no figure comes from the files of the game.
+The lights, the sounds, the speed control and the AI of each variant stay in its own file.
+
+The comments of the files mark each figure: A the text of the DTR, W worked out of it, L the internet (the card of the
+motor by TSA), Z assumed. The assumed ones, by their numbers there:
+
+| No. | Assumed | What it goes by |
+|---|---|---|
+| Z-01, Z-02 | The masses of the cars (28.8/49.4/28.8 t of the 107 t), the people by car (61/223/61), the inertia of the wheelsets | Equal loads of the axles at 135 t; the usual figures for 840 mm wheels |
+| Z-03 to Z-07 | The efficiencies of the gear (0.97), the motor (0.94) and the inverter, the slip, the voltage drop | Typical; 400 kW has to be there at 160 km/h |
+| Z-08 | The ED brake: 100 kN and 1600 kW on the wheels of the unit | The power of the drive and an adhesion of 0.15; the DTR has no figure |
+| Z-09 to Z-15 | The pressures and the forces of the friction, parking and holding brakes | The limits of the DTR: at most 1.2 m/s2 in an emergency (p. 9), 40 per mille at 135 t (p. 40) |
+| Z-16, Z-17, Z-22 | The compressor (600 l/min), the main reservoir (250 l), the reservoirs of the brakes | Its annexes aren't at hand |
+| Z-18 to Z-21, Z-23 to Z-26 | The fan, the pantographs, the vigilance device, the resistance, the couplers, the sand, the spring brake | Typical |
+| Z-27 | The opening the main pipe is fed through while hauled | The DTR has the cock D13 and the check valve D14 (p. 36-37), not their size |
+| Z-28 | The ED brake handed over at 0.7 m/s3, the EP one 0.2 s ahead | The DTR has one gradient for both, a limited jerk and the dead time of the friction brake (p. 39), not their figures. The time is what the cylinders of this simulator take, for the deceleration to stay even |
+| Z-29 | The holding brake lets go at 1.1 times the pull of the grade | The DTR has it wait for a torque enough not to roll back (p. 39) |
+
+## The keys which came with these files
+
+- `Blending:` `EdFadeRate`, `EdFadeDelay`: the ED brake handed over to the EP one by time. It starts under `Vh1`
+  (8 km/h; the DTR has some 5 to 8 km/h). The demand of the EP brake grows from the first moment, that of the ED brake
+  falls after the delay, both by the rate times the mass of the unit. The ED brake then stays out until the braking ends
+  or the unit is faster than `Vh1` again. The rate can't be faster than the drive takes its own force off, 1.2 of its most a second.
+- `Cntrl.` `HoldingSpeed`, `HoldingRelease`: the holding brake from 1 km/h, let go of once the motors hold the grade.
+- `Brake:` `HaulSupply`, `SuspVolume`, `SuspMinPress`: hauled with the brake pipe alone (car a); the reservoir of the air
+  springs of each car, 75 l, filled over 6.2 bar (p. 45). `SuspArea`, the opening of its valve, is left at its default.
+  The springs only take air; what they use on the way isn't there.
+
+All of them are read by any vehicle; `docs/behaviour-changes.md` has their defaults. `Fh` and `Ph` are the force and the
+power on the wheels.
+
+## What the tests hold
+
+`tests/unit/test_36wea.cpp` runs the unit with these files: the tractive force on the wheels (155.7 kN from 3073 Nm of
+the gear and its ratio, then 1600 kW less the gear), the ED brake, the time to 50 km/h, the service braking to the stop,
+a start with 345 people on 40 per mille and the emergency braking from 160 km/h.
+
+## Not there
+
+- Two distributors for the three cars, the ED and the EP brake by the bogie, the load the shared bogies take of both cars.
+- The curve of the tractive force of the maker, and the voltage of the line it depends on (`PvsU`).

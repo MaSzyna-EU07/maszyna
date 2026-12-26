@@ -977,6 +977,10 @@ existing data.
   hauling (the parameter `H`) through a check valve. With `SuspVolume` the main pipe fills the reservoir of the air
   springs, over `SuspMinPress` only, so the brakes fill first. Notices: nobody without the keys. Needs: the keys in the
   .fiz of the vehicles.
+- **Files for the Newag Impuls 36WEa by its documentation** (feat/36wea-physics). `docs/36wea/` has the physics of its
+  three cars, with the figures of its technical and operating documentation and the assumed ones marked, see
+  `docs/36wea-physics.md`. Notices: nobody until the files of the variants in `dynamic/` take them. Needs: a merge of
+  each with the lights, the sounds and the AI of its variant.
 
 ## Sound
 
