@@ -30,6 +30,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/aipower.h"
 #include "vehicle/ainotching.h"
 
+namespace speed_target { struct position; }
+
 auto const EU07_AI_ACCELERATION = 0.05;
 auto const EU07_AI_NOACCELERATION = -0.05;
 auto const EU07_AI_BRAKINGTESTACCELERATION = -0.06;
@@ -787,14 +789,7 @@ private:
     bool TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPos &Point, double &Signaldistance, int const Pointindex );
     // the parts of TableUpdate(), TableUpdateStopPoint() and TableUpdateEvent()
     struct TableUpdateState;
-    void tableUpdateApproach( TableUpdateState &state, bool const isPointLimit ) const;
-    void tableUpdatePointAhead( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit ) const;
-    bool tableUpdateTrackBehind( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd );
-    bool tableUpdatePointAcceleration( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit, bool const railwayTrackEnd );
-    void tableUpdateTrackEnd( TableUpdateState &state, TSpeedPos const &point ) const;
-    void tableUpdateTarget( TableUpdateState &state, TSpeedPos const &point );
-    void tableUpdateSpeedLimitEnd( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit );
-    bool tableUpdatePointSpeed( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd );
+    speed_target::position tableTargetPosition( TSpeedPos const &point, double velocity ) const;
     bool tableUpdateNextSignal( TableUpdateState const &state, TSpeedPos const &point );
     bool tableUpdatePoint( TableUpdateState &state, std::size_t const idx );
     void tableUpdateOtherStopPoint( TSpeedPos &point );

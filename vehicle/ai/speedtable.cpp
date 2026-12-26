@@ -29,7 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
 #include "vehicle/timetableservice.h"
-#include "vehicle/trackend.h"
+#include "vehicle/speedtarget.h"
 #include "world/mtable.h"
 #include "world/stationnames.h"
 #include "vehicle/DynObj.h"
@@ -72,198 +72,49 @@ auto const passengerstopmaxdistance { 400.0 }; // maximum allowed distance betwe
 
 // what TableUpdate() has made of the positions of the speed table it went through so far
 struct TController::TableUpdateState {
-    double &desiredVelocity; // prędkość zadana
-    double &targetDistance; // dystans w jakim należy rozważyć ruch
-    double &targetVelocity; // prędkość na końcu tego dystansu
-    double &targetAcceleration; // zalecane przyspieszenie w chwili obecnej - kryterium wyboru dystansu
-    double acceleration { 0.0 }; // przyspieszenie
-    double velocity { 0.0 }; // prędkość
-    double distance { 0.0 }; // droga
+    speed_target::state target; // the speed to hold and the place to make for
+    speed_target::train train;
     double signalDistance { 10000.0 }; //ustaiwamy na pewno dalej niż widzi AI
     TCommandType command { TCommandType::cm_Unknown };
-    bool speedLimitIsContinuous { true }; // stays true if potential active speed limit is unbroken to the last (relevant) point in scan table
 };
 
-// the acceleration towards a position ahead, and the speed held down close to it
-void TController::tableUpdateApproach( TableUpdateState &state, bool const isPointLimit ) const {
-    // przyspieszenie: ujemne, gdy trzeba hamować
-    if( state.velocity >= 0.0 ) {
-        state.acceleration = ( state.velocity * state.velocity - occupied->Vel * occupied->Vel ) / ( 25.92 * state.distance );
-        if( occupied->Vel < state.velocity
-         || state.velocity == 0.0 ) {
-            // if we're going slower than the target velocity and there's enough room for safe stop, speed up
-            auto const brakingdistance { 1.2 * fBrakeDist * braking_distance_multiplier( static_cast<float>( state.velocity ) ) };
-            if( brakingdistance > 0.0 ) {
-                // maintain desired acc while we have enough room to brake safely, when close enough start paying attention
-                // try to make a smooth transition instead of sharp change
-                state.acceleration = std::lerp( state.acceleration, AccPreferred, std::clamp( ( state.distance - brakingdistance ) / brakingdistance, 0.0, 1.0 ) );
-            }
-        }
-        if( state.distance < ( isPointLimit && state.velocity > 0.0 ? point_limit_approach() : fMinProximityDist )
-         && state.velocity < state.desiredVelocity ) {
-            // jak jest już blisko, ograniczenie aktualnej prędkości
-            state.desiredVelocity = state.velocity;
-        }
-    }
-}
-
-// a position ahead of the head of the train
-void TController::tableUpdatePointAhead( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit ) const {
-    using SpeedPointFlag::enabled;
-    using SpeedPointFlag::passengerStop;
-    // sygnał lub ograniczenie z przodu (+32=przejechane)
-    // 2014-02: jeśli stoi, a ma do przejechania kawałek, to niech jedzie
-    if( occupied->Vel < 0.01
-     && true == point.flags.HasAll(enabled | SpeedPointFlag::event | passengerStop)
-     && false == IsAtPassengerStop ) {
-        // ma podjechać bliżej - czy na pewno w tym miejscu taki warunek?
-        state.acceleration = state.distance > passengerstopmaxdistance || drivingFlags.stopCloser ? state.targetAcceleration : 0.0;
-    }
-    else {
-        tableUpdateApproach( state, isPointLimit );
-    }
-}
-
-// a track behind the head of the train. returns true when there's nothing more to take from the position
-bool TController::tableUpdateTrackBehind( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd ) {
-    using SpeedPointFlag::switchTrack;
-    using SpeedPointFlag::passengerStop;
-    if( state.velocity >= 1.0 && state.distance + point.trTrack->Length() < -fLength && false == railwayTrackEnd ) { // EU06 się zawieszało po dojechaniu na koniec toru postojowego
-        // zapętlenie, jeśli już wyjechał za ten odcinek
-        return true;
-    }
-    if( state.velocity < state.desiredVelocity ) {
-        // ograniczenie aktualnej prędkości aż do wyjechania za ograniczenie
-        state.desiredVelocity = state.velocity;
-    }
-    if( state.velocity < VelLimitLastDist.first ) {
-        VelLimitLastDist.second = state.distance + point.trTrack->Length() + fLength;
-    }
-    else if( VelLimitLastDist.second > 0 && false == point.flags.HasAny(switchTrack | passengerStop) ) { // the speed limit can potentially start afterwards, so don't mark it as broken too soon
-        state.speedLimitIsContinuous = false;
-    }
-    if( false == railwayTrackEnd ) {
-        return true; // i tyle wystarczy
-    }
-    return false;
-}
-
-// the acceleration a position with a speed asks for. returns true when there's nothing more to take from the position
-bool TController::tableUpdatePointAcceleration( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit, bool const railwayTrackEnd ) {
-    using SpeedPointFlag::track;
-    using SpeedPointFlag::elapsed;
-    // points located in front of us can potentially affect our acceleration and target speed
-    if( state.distance > 0.0
-     && ( false == point.flags.HasAll(elapsed) || isPointLimit ) ) {
-        tableUpdatePointAhead( state, point, isPointLimit );
-    }
-    // points located behind can affect our current speed, but little else
-    else if ( point.flags & track) // jeśli tor
-    { // tor ogranicza prędkość, dopóki cały skład nie przejedzie,
-        if( tableUpdateTrackBehind( state, point, railwayTrackEnd ) ) { return true; }
-    }
-    else {
-        // event trzyma tylko jeśli VelNext=0, nawet po przejechaniu (nie powinno dotyczyć samochodów?)
-        if( state.velocity > 0.0 ) {
-            state.acceleration = state.targetAcceleration;
-        }
-        else {
-            state.acceleration = occupied->Vel < 0.01 ?
-                0.0 : // already standing still so no need to bother with brakes
-               -2.0; // ruszanie albo hamowanie
-        }
-    }
-    return false;
-}
-
-// the end of the railway track as a place to stop at
-void TController::tableUpdateTrackEnd( TableUpdateState &state, TSpeedPos const &point ) const {
-    // if the railway track ends here set the velnext accordingly as well
-    // TODO: test this with turntables and such
-    auto const stopatendacceleration { track_end::stop_acceleration( occupied->Vel, state.distance + point.trTrack->Length() ) };
-    // a standing train takes the end as well, see track_end::is_target()
-    if( track_end::is_target( stopatendacceleration, state.acceleration ) ) {
-        state.acceleration = stopatendacceleration;
-        state.velocity = 0.0;
-        state.distance += point.trTrack->Length();
-        if( state.distance < fMinProximityDist ) {
-            // jak jest już blisko, ograniczenie aktualnej prędkości
-            state.desiredVelocity = state.velocity;
-        }
-    }
-}
-
-// takes the position for the target of the driving, if it asks for more than the positions before it
-void TController::tableUpdateTarget( TableUpdateState &state, TSpeedPos const &point ) {
-    using SpeedPointFlag::passengerStop;
-    if( ( state.acceleration <= state.targetAcceleration
-       && ( state.velocity < state.targetVelocity || state.targetVelocity < 0 ) ) // filter out consecutive, farther out blocks with the same speed limit; they'd make us accelerate slower due to their lower a value
-     // we'll pick first scanned target speed as our goal
-     // farther scan table points can override it through previous clause, if they require lower acceleration or speed reduction
-     || ( state.acceleration > 0 && state.acceleration <= state.targetAcceleration && state.velocity >= 0 && state.targetVelocity < 0 ) ) {
-        // mniejsze przyspieszenie to mniejsza możliwość rozpędzenia się albo konieczność hamowania
-        // jeśli droga wolna, to może być a>1.0 i się tu nie załapuje
-        state.targetAcceleration = state.acceleration; // zalecane przyspieszenie (nie musi być uwzględniane przez AI)
-        state.targetVelocity = state.velocity; // istotna jest prędkość na końcu tego odcinka
-        state.targetDistance = state.distance; // dlugość odcinka
-        bStopTargetIsPassengerStop = ( state.velocity == 0.0 ) && ( point.flags.HasAny(passengerStop) );
-    }
-}
-
-// how far the speed limit in force reaches, and whether it reaches through the whole table
-void TController::tableUpdateSpeedLimitEnd( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit ) {
-    using SpeedPointFlag::track;
-    using SpeedPointFlag::switchTrack;
-    using SpeedPointFlag::passengerStop;
-    using SpeedPointFlag::pointSpeed;
-    // potentially update our current speed limit
-    // a point limit binds only the head at its point, it neither extends nor breaks a limit over a stretch of the line
-    if( false == isPointLimit
-     && state.velocity < VelLimitLastDist.first
-     && ( state.distance < 0 // the point counts as part of last speed limit either if it's behind us
-       || VelLimitLastDist.second > 0 ) ) { // or if we already have the last limit ongoing
-        VelLimitLastDist.second = state.distance + fLength;
-        if( point.flags.HasAny(track) ) {
-            VelLimitLastDist.second += point.trTrack->Length();
-        }
-    }
-    else if( false == point.flags.HasAny(switchTrack | passengerStop | pointSpeed) ) {
-        // if we found a point which isn't part of the current speed limit mark the limit as broken
-        // NOTE: we exclude switches from this rule, as speed limits generally extend through these
-        state.speedLimitIsContinuous = false;
-    }
-}
-
-// a position with a speed, or the end of the railway track. returns true when there's nothing more to take from it
-bool TController::tableUpdatePointSpeed( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd ) {
-    using SpeedPointFlag::pointSpeed;
+// the position the way the choice of the target sees it. Velocity: what it allows, which for an event may differ from its fVelNext
+speed_target::position TController::tableTargetPosition( TSpeedPos const &point, double const velocity ) const {
+    using enum SpeedPointFlag;
+    speed_target::position position;
     // a PointVelocity limit lies fPointDist beyond its entry and stays ahead of us until the head passes it
-    auto const isPointLimit { point.flags.HasAll(pointSpeed) };
-    state.distance = point.fDist + point.fPointDist;
-
-    if( state.velocity >= 0.0 && tableUpdatePointAcceleration( state, point, isPointLimit, railwayTrackEnd ) ) { return true; }
-    // track can potentially end, which creates another virtual point of interest with speed limit of 0 at the end of it
-    // TBD, TODO: when tracing the route create a dedicated table entry for it, to simplify the code?
-    if( railwayTrackEnd ) {
-        tableUpdateTrackEnd( state, point );
-    }
-
-    tableUpdateTarget( state, point );
-    tableUpdateSpeedLimitEnd( state, point, isPointLimit );
-    return false;
+    position.distance = point.fDist + point.fPointDist;
+    position.velocity = velocity;
+    position.braking_distance = 1.2 * fBrakeDist * braking_distance_multiplier( static_cast<float>( velocity ) );
+    position.is_track = point.flags.HasAll( track );
+    position.track_length = position.is_track ? point.trTrack->Length() : 0.0;
+    position.is_passed = point.flags.HasAll( elapsed );
+    position.is_point_limit = point.flags.HasAll( pointSpeed );
+    position.is_passenger_stop = point.flags.HasAll( passengerStop );
+    // speed limits generally extend through these
+    position.carries_limit = point.flags.HasAny( switchTrack | passengerStop | pointSpeed );
+    position.is_railway_end = point.flags.HasAll( trackEnd ) && is_train();
+    // 2014-02: jeśli stoi, a ma do przejechania kawałek, to niech jedzie
+    // ma podjechać bliżej - czy na pewno w tym miejscu taki warunek?
+    position.is_drawn_up_to =
+        occupied->Vel < 0.01
+     && point.flags.HasAll( enabled | event | passengerStop )
+     && false == IsAtPassengerStop;
+    position.is_drawing_up_free = position.distance > passengerstopmaxdistance || drivingFlags.stopCloser;
+    return position;
 }
 
 // the signal the speed target comes from. returns true when the positions after this one don't matter any more
 bool TController::tableUpdateNextSignal( TableUpdateState const &state, TSpeedPos const &point ) {
     using SpeedPointFlag::enabled;
     using SpeedPointFlag::pointSpeed;
-    if (state.targetVelocity >= 0.0)
+    if (state.target.target_velocity >= 0.0)
     { // jeśli ograniczenie
         if( (point.flags & (enabled | SpeedPointFlag::event)) == (enabled | SpeedPointFlag::event) && false == point.flags.HasAny(pointSpeed) && eSignNext == nullptr ) { // tylko sygnał przypisujemy (a point limit isn't one)
             // jeśli jeszcze nic nie zapisane tam
             eSignNext = point.evEvent; // dla informacji
         }
-        if( state.targetVelocity == 0.0 ) {
+        if( state.target.target_velocity == 0.0 ) {
             return true; // nie ma sensu analizować tabelki dalej
         }
     }
@@ -274,7 +125,6 @@ bool TController::tableUpdateNextSignal( TableUpdateState const &state, TSpeedPo
 bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const idx ) {
     using SpeedPointFlag::enabled;
     using SpeedPointFlag::switchTrack;
-    using SpeedPointFlag::trackEnd;
     using SpeedPointFlag::passengerStop;
     using SpeedPointFlag::pointSpeed;
     // o ile dana pozycja tabelki jest istotna
@@ -283,25 +133,26 @@ bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const i
     auto &point { sSpeedTable[ idx ] };
 
     if( point.flags.HasAll(passengerStop) && TableUpdateStopPoint( state.command, point, state.signalDistance ) ) { return false; }
-    state.velocity = point.fVelNext; // odczyt prędkości do zmiennej pomocniczej
+    auto velocity { point.fVelNext }; // odczyt prędkości do zmiennej pomocniczej
     if( point.flags.HasAll(switchTrack) ) {
         // zwrotnice są usuwane z tabelki dopiero po zjechaniu z nich
         drivingFlags.switchFound = true; // rozjazd z przodu/pod ogranicza np. sens skanowania wstecz
         SwitchClearDist = point.fDist + point.trTrack->Length() + fLength;
     }
-    else if ( point.flags.HasAll(SpeedPointFlag::event) && TableUpdateEvent(state.velocity, state.command, point, state.signalDistance, static_cast<int>(idx)) ) // W4 może się deaktywować
+    else if ( point.flags.HasAll(SpeedPointFlag::event) && TableUpdateEvent(velocity, state.command, point, state.signalDistance, static_cast<int>(idx)) ) // W4 może się deaktywować
     { // jeżeli event, może być potrzeba wysłania komendy, aby ruszył
         return false;
     }
 
-    if( auto const railwayTrackEnd { true == point.flags.HasAll(trackEnd) && is_train() }; ( state.velocity >= 0.0 // pozycje z prędkością -1 można spokojnie pomijać
-     || railwayTrackEnd ) && tableUpdatePointSpeed( state, point, railwayTrackEnd ) ) { return false; }
+    // pozycje z prędkością -1 można spokojnie pomijać
+    if( auto const position { tableTargetPosition( point, velocity ) };
+        ( velocity >= 0.0 || position.is_railway_end ) && speed_target::take( state.target, position, state.train ) ) { return false; }
     // finding a point which doesn't impose speed limit means any potential active speed limit can't extend through entire scan table
     // NOTE: we test actual speed value for the given point, as events may receive (v = -1) as a way to disable them in irrelevant modes
     if( point.fVelNext < 0 && false == point.flags.HasAny(switchTrack | passengerStop | pointSpeed) ) {
         // NOTE: we exclude switches from this rule, as speed limits generally extend through these
         // and point limits, which say nothing of the line they lie on
-        state.speedLimitIsContinuous = false;
+        state.target.is_limit_continuous = false;
     }
     return tableUpdateNextSignal( state, point );
 }
@@ -312,7 +163,9 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
     // fDist - dystans w jakim należy rozważyć ruch
     // fNext - prędkość na końcu tego dystansu
     // fAcc - zalecane przyspieszenie w chwili obecnej - kryterium wyboru dystansu
-    TableUpdateState state { fVelDes, fDist, fNext, fAcc };
+    TableUpdateState state {
+        .target = { fVelDes, fDist, fNext, fAcc, VelLimitLastDist, bStopTargetIsPassengerStop },
+        .train = { occupied->Vel, fLength, AccPreferred, fMinProximityDist, point_limit_approach() } };
     eSignNext = nullptr;
     IsAtPassengerStop = false;
     bStopTargetIsPassengerStop = false;
@@ -345,7 +198,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
     }
     // if there's unbroken speed limit through our scan table take a note of it
     if( VelLimitLastDist.second > 0
-     && state.speedLimitIsContinuous ) {
+     && state.target.is_limit_continuous ) {
         VelLimitLastDist.second = EU07_AI_SPEEDLIMITEXTENDSBEYONDSCANRANGE;
     }
     // take into account the effect switches have on duration of signal-imposed speed limit, in calculation of speed limit end point
