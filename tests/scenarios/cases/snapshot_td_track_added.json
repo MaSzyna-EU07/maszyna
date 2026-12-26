@@ -1,0 +1,30 @@
+{
+  "description": "A line of tracks without names with an SM42 running along it at 60 s, a launcher without a name counting ticks and an event in the queue. The scenery changes after the snapshot is taken: a new track comes before them in the file, so the numbers of all the tracks after it move. The snapshot has to find them where they stood.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_changed_scenery.scn",
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "snapshot": {
+    "at": 60,
+    "until": 180,
+    "changes": [
+      {
+        "replace": "// --- a place for something new, before the tracks of the line",
+        "with": "// --- a place for something new, before the tracks of the line\nnode -1 0 none track normal 100.0 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n1330.4 0.2 736.111  0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n1330.4 0.2 836.111  0.0\n0\nendtrack"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "everything the snapshot needs is where it was"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "0 left out"
+    }
+  ],
+  "timeout": 600
+}
