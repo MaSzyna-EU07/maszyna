@@ -571,7 +571,7 @@ private:
     void loadMaterials( track_reading::Statement const &statement );
     void loadStraightVelocity( track_reading::Attribute const &attribute );
     bool loadRunningAttribute( track_reading::Attribute const &attribute );
-    bool loadSwitchAttribute( track_reading::Attribute const &attribute );
+    bool loadSwitchAttribute( track_reading::Attribute const &attribute ) const;
     bool loadRailAttribute( track_reading::Attribute const &attribute );
     bool loadMakeupAttribute( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
     void loadBlend( track_reading::Attribute const &attribute );
@@ -589,7 +589,7 @@ private:
     bool animate_switch();
     bool animate_turntable();
     // lays the blades of the switch again, where they moved over to
-    void relay_blades();
+    void relay_blades() const;
     // locates specified profile in the profile database, potentially loading it from a file
     static std::pair<std::string, int> fetch_track_rail_profile( std::string const &Profile );
     // loads content of specified file and converts it into a vertex array: the profile of the name: its text, or where that isn't there its file of the binary form (world/RailProfileFile.h)
@@ -694,7 +694,7 @@ private:
     void createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
     void createWholeRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
     void createJointRail( GeometryJob const &job, int const path, gfx::vertex_array const &rail, float const texturelength, gfx::vertex_array &vertices );
-    void loftStrip( GeometryJob const &job, gfx::vertex_array const &profile, float const texturelength, geometryhandle_sequence &geometry );
+    void loftStrip( GeometryJob const &job, gfx::vertex_array const &profile, float const texturelength, geometryhandle_sequence &geometry ) const;
     void createRoadGeometry( GeometryJob const &job );
     void createCrossroadsGeometry( GeometryJob const &job );
     // points: where the edge of the surface goes on being written to, null where it's known

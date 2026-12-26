@@ -110,7 +110,6 @@ private:
 	void drawStatement();
 	void drawTypeFilter(std::vector<RecordEntry> const &records);
 	std::optional<ViewStatus> drawButtons(Document &document);
-	void drawTypes(world_source_record::Type const &type);
 	void drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form);
 	void drawFormChoice(world_source_record::Type const &type, world_source_record::Form const &form);
 	void drawCheck(Document const &document);

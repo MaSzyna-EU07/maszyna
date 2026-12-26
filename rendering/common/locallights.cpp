@@ -227,7 +227,7 @@ void gather_catenary_arcs(glm::dvec3 const &Camera, float const Range, std::vect
 
 } // namespace
 
-void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp)
+void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp)
 {
 	auto const start{std::chrono::steady_clock::now()};
 

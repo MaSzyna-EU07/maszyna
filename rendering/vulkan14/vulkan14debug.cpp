@@ -263,7 +263,7 @@ void vulkan14_renderer::draw_debug_headlights()
 
 void vulkan14_renderer::draw_debug_light_clusters()
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	ImGui::Checkbox("clustered lights (off: the first dynamiclights headlights)", &Global.gfx_lights_clustered);
 	ImGui::Checkbox("heatmap", &Global.gfx_lights_clusterheatmap);
 	ImGui::Checkbox("beams of vehicle headlights (gfx.lights.headlights)", &Global.gfx_lights_headlights);

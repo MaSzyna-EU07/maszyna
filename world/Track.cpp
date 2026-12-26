@@ -215,7 +215,7 @@ TIsolated::AssignEvents() {
 namespace {
 
 // no axle is left in the isolated section: its event, the word to the network and its memory cell
-void section_freed( TIsolated const &section, TDynamicObject *vehicle ) {
+void section_freed( TIsolated const &section, TDynamicObject const *vehicle ) {
 
     // jeśli po zmianie nie ma żadnej osi na odcinku izolowanym
     if( section.evFree != nullptr ) {
@@ -233,19 +233,18 @@ void section_freed( TIsolated const &section, TDynamicObject *vehicle ) {
 }
 
 // the first axle came into the isolated section: its event, the word to the network and its memory cell
-void section_taken( TIsolated const &section, TDynamicObject *vehicle ) {
+void section_taken( TIsolated const &section, TDynamicObject const *vehicle ) {
 
     if( section.evBusy )
         simulation::Events.AddToQuery( section.evBusy, vehicle ); // dodanie zajętości do kolejki
     if( Global.iMultiplayer ) // jeśli multiplayer
     {
         auto const *owner = vehicle->Mechanik != nullptr && vehicle->Mechanik->primary() ? vehicle->Mechanik : vehicle->ctOwner;
-        auto textline = owner != nullptr ? Bezogonkow( owner->TrainName(), true ) : "none";
-        if( "none" != textline && Global.bIsolatedTrainName ) {
-            textline = ":" + Bezogonkow( owner->TrainName(), true );
-        }
-        else {
-            textline = "";
+        std::string textline;
+        if( owner != nullptr && Global.bIsolatedTrainName ) {
+            if( auto const trainname { Bezogonkow( owner->TrainName(), true ) }; trainname != "none" ) {
+                textline = ":" + trainname;
+            }
         }
         multiplayer::WyslijString( section.asName + textline, 11 ); // wysłanie pakietu o zajęciu
     }
@@ -674,10 +673,9 @@ bool TTrack::loadRunningAttribute( track_reading::Attribute const &attribute ) {
 }
 
 // the attributes of a switch alone, passed over on another track
-bool TTrack::loadSwitchAttribute( track_reading::Attribute const &attribute ) {
+bool TTrack::loadSwitchAttribute( track_reading::Attribute const &attribute ) const {
 
-    auto const &str { attribute.keyword };
-    if( str == "trackbed" ) {
+    if( auto const &str { attribute.keyword }; str == "trackbed" ) {
         // switch trackbed texture
         if( eType == tt_Switch ) {
             SwitchExtension->m_material3 = GfxRenderer->Fetch_Material( attribute.word );
@@ -711,8 +709,7 @@ bool TTrack::loadSwitchAttribute( track_reading::Attribute const &attribute ) {
 // the attributes of the rails and their state
 bool TTrack::loadRailAttribute( track_reading::Attribute const &attribute ) {
 
-    auto const &str { attribute.keyword };
-    if( str == "railprofile" ) {
+    if( auto const &str { attribute.keyword }; str == "railprofile" ) {
         // rail profile
         if( iCategoryFlag == 1 ) {
             m_profile1 = fetch_track_rail_profile( attribute.word );
@@ -750,8 +747,7 @@ bool TTrack::loadRailAttribute( track_reading::Attribute const &attribute ) {
 // the attributes of the timbers, the sleepers and the blends, and the parts of the paths
 bool TTrack::loadMakeupAttribute( track_reading::Attribute const &attribute, glm::dvec3 const &origin ) {
 
-    auto const &str { attribute.keyword };
-    if( str == "timbermodel" ) {
+    if( auto const &str { attribute.keyword }; str == "timbermodel" ) {
         // timbermodel <model> <skin>: the model of the timbers under the switch or the crossing the track is part of, put together
         // from its submodels begin, main and end, or drawn whole; skin none: the textures of the model
         auto modelpath { attribute.word };
@@ -1901,7 +1897,7 @@ void TTrack::createJointRail( GeometryJob const &job, int const path, gfx::verte
 }
 
 // a profile of a road or a river along the track
-void TTrack::loftStrip( GeometryJob const &job, gfx::vertex_array const &profile, float const texturelength, geometryhandle_sequence &geometry ) {
+void TTrack::loftStrip( GeometryJob const &job, gfx::vertex_array const &profile, float const texturelength, geometryhandle_sequence &geometry ) const {
 
     gfx::vertex_array vertices;
     Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
@@ -2563,7 +2559,7 @@ void TTrack::loft_blade( int const Path, gfx::vertex_array const &Rail, gfx::ver
 }
 
 // lays the blades of the switch again, where they moved over to
-void TTrack::relay_blades()
+void TTrack::relay_blades() const
 {
     gfx::userdata_array empty_userdata;
     // iglice liczone tylko dla zwrotnic
@@ -3023,11 +3019,12 @@ void export_sleeper_models( std::ostream &output, TTrack const &track ) {
 // how far the rails and the ballast blend into those of the tracks joined, where it isn't the usual length
 void export_blends( std::ostream &output, std::array<std::array<float, 3>, 2> const &blend ) {
 
-    for( auto const kind : { track_blend::kind::rails, track_blend::kind::ballast } ) {
+    using enum track_blend::kind;
+    for( auto const kind : { rails, ballast } ) {
         auto const &lengths { blend[ static_cast<int>( kind ) ] };
         for( std::size_t end = 0; end < lengths.size(); ++end ) {
             if( lengths[ end ] != track_blend::default_length ) {
-                output << ( kind == track_blend::kind::rails ? "blendrails " : "blendballast " ) << end + 1 << ' ' << lengths[ end ] << ' ';
+                output << ( kind == rails ? "blendrails " : "blendballast " ) << end + 1 << ' ' << lengths[ end ] << ' ';
             }
         }
     }

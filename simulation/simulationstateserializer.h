@@ -205,7 +205,7 @@ private:
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // reads the statements of the scenery one by one, noting them while the tape is recorded. returns: whether the time of the call ran out
     // before the last of them
-    bool deserialize_statements( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
+    bool deserialize_statements( deserializer_state &Loading, std::chrono::steady_clock::time_point const Started );
     // replays the statements of the tape in the order of the state
     bool deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
     // replays the statement of the table of the state, of the given index
