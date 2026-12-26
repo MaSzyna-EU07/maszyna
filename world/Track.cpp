@@ -904,7 +904,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     if( auto const i { m_name.find("@") }; i != std::string::npos && i < m_name.length() )
     {
         Isolated.push_back(TIsolated::Find(m_name.substr(i + 1, m_name.length())));
-        m_name = m_name.substr(0, i - 1); // usunięcie z nazwy
+        m_name = m_name.substr(0, i); // usunięcie z nazwy
     }
 
     if( CurrentSegment() == nullptr ) {
