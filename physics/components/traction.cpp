@@ -1402,7 +1402,9 @@ void physics::Vehicle::updateBrakingResistorShare(double const dt)
 {
 	auto const &braking{inductionMotor.braking};
 	auto const maxVoltage{braking.recuperationMaxVoltage > 0.0 ? braking.recuperationMaxVoltage : EnginePowerSource.CollectorParameters.MaxV};
-	if (inductionMotor.state.lineCurrent >= 0)
+	// a vehicle without resistors follows the voltage alone: its brake given way, the current is gone while the line is as full
+	auto const refused{braking.resistorMaxPower == 0.0 && std::abs(EngineVoltage) >= maxVoltage};
+	if (inductionMotor.state.lineCurrent >= 0 && false == refused)
 		Vadd *= 1.0 - 2.0 * dt;
 	else if (GensetSelected() || braking.recuperationOff)
 		Vadd = 1.0; // the genset of a dual-mode vehicle takes nothing back: all the braking energy to the resistors

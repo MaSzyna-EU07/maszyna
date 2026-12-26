@@ -4,6 +4,7 @@
 
 #include "physics/brakes.h"
 
+#include <algorithm>
 #include <cmath>
 
 // where the energy of the electrodynamic brake of induction motors goes: PhRes, RecupOff and RecupVMax of the Engine
@@ -92,6 +93,31 @@ TEST_CASE("induction braking: PhRes=0 is a vehicle without resistors, whose brak
 	CHECK(line.power == doctest::Approx(3000.0).epsilon(0.01));
 	CHECK(line.current == doctest::Approx(line.motor_current).epsilon(0.001));
 	CHECK(refused.power < 100.0);
+}
+
+TEST_CASE("induction braking: PhRes=0 gives way without swinging as the voltage nears the trip") {
+	vehicle locomotive{dragon().set("Engine", "PhRes", 0), 0.0, "test", 1};
+	auto &cab{locomotive.physics()};
+	auto driver{test::driving(locomotive)};
+	REQUIRE(test::start_up(driver, {0.3, 0.0, quiet}));
+	test::release_brakes(cab);
+	test::await_release(driver, {0.3, 0.0, quiet});
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
+	auto least{1e9};
+	auto most{-1e9};
+	for (auto step = 0; step < 3000; ++step) {
+		cab.SetSpeedForTest(speed);
+		locomotive.step({0.3, 0.0, high});
+		if (step % 100 == 0 && cab.SecuritySystem.is_blinking()) {
+			cab.SecuritySystemReset();
+		}
+		if (step >= 2500) {
+			least = std::min(least, cab.Ft());
+			most = std::max(most, cab.Ft());
+		}
+	}
+	REQUIRE(cab.lineBreaker.IsClosed());
+	CHECK(most - least < 500.0); // [N]
 }
 
 TEST_CASE("induction braking: RecupOff sends nothing back, the resistors take it all") {
