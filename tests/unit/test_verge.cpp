@@ -324,3 +324,26 @@ TEST_CASE("verge: an axis with no length, no zones and settings which aren't num
 	for (auto const &plant : strip.Plants({0.0, 0.0}, {50.0, 20.0}))
 		CHECK(std::isfinite(plant.at.x + plant.at.y));
 }
+
+TEST_CASE("verge: a place on the axis and the station of a place go one way and back")
+{
+	auto const axis{bend(100.0)};
+	for (auto const station : {0.0, 12.3, 80.0, axis.station.back()})
+		CHECK(verge::StationOf(axis, verge::PointAt(axis, station)) == doctest::Approx(station).epsilon(1e-6));
+	CHECK(verge::PointAt(axis, -5.0) == axis.points.front());
+	CHECK(glm::distance(verge::PointAt(axis, 1e6), axis.points.back()) < 1e-9);
+	CHECK(verge::StationOf(straight(100.0), {40.0, 25.0}) == doctest::Approx(40.0));
+	CHECK(verge::PointAt({}, 5.0) == glm::dvec2{0.0});
+}
+
+TEST_CASE("verge: a model stands in sight of a signal only off the lines from the driver to it")
+{
+	std::vector<verge::Sight> const sights{{{0.0, 5.0}, {{200.0, 0.0}, {100.0, 0.0}}}};
+	CHECK(verge::InSight(sights, {50.0, 2.5}, 1.5)); // on the line from the nearer place
+	CHECK(verge::InSight(sights, {100.0, 3.5}, 1.5)); // by the one from the farther
+	CHECK_FALSE(verge::InSight(sights, {100.0, 4.5}, 1.5));
+	CHECK_FALSE(verge::InSight(sights, {-2.0, 5.0}, 1.5)); // behind the signal
+	CHECK_FALSE(verge::InSight({}, {50.0, 2.5}, 1.5));
+	CHECK(verge::SightWanted("main") > verge::SightWanted("warning"));
+	CHECK(verge::SightWanted("warning") > verge::SightWanted("shunt"));
+}

@@ -8,14 +8,18 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // GeoTools, Green strips: what the tool (application/editormodeverge.cpp) asks of the editor. The line by the camera and the track
-// beds near it, the places left free, and the textures and the 3D grass of the zones laid on the terrain
+// beds near it, the places left free, and the textures and the 3D grass of the zones laid on the terrain. The models of the zones
+// are in application/editormodevergeplants.cpp
 
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/editormodeshared.h"
+#include "application/editormodevergeline.h"
+#include "application/editoruilayer.h"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorTrackPoints.hpp"
+#include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/Track.h"
 
@@ -31,96 +35,11 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
-double constexpr axisStep{5.0}; // m between the points of the axes
+using namespace verge_line;
+
 double constexpr lineReach{200.0}; // m from the camera to a line at most
 double constexpr walkMost{10000.0}; // m along the tracks each way from the camera, a line with no kilometrage
 double constexpr roadMargin{0.5}; // m past the edge of a road
-
-glm::dvec2 planOf(glm::dvec3 const &point)
-{
-	return {point.x, point.z};
-}
-
-std::vector<glm::dvec2> pointsAlong(TTrack const &track, std::size_t const path)
-{
-	geometry::bezier const curve{track.m_paths[path]};
-	auto const steps{std::max(1, static_cast<int>(std::ceil(curve.plan_length() / axisStep)))};
-	std::vector<glm::dvec2> points;
-	for (int i = 0; i <= steps; ++i)
-		points.push_back(planOf(curve.point(static_cast<double>(i) / steps)));
-	return points;
-}
-
-// the way a line of points ends
-glm::dvec2 endWay(std::vector<glm::dvec2> const &points)
-{
-	auto const way{points.back() - points[points.size() - 2]};
-	auto const length{glm::length(way)};
-	return length > 1e-9 ? way / length : glm::dvec2{0.0, 1.0};
-}
-
-// the path of the track which goes on straightest from the end of the points, turned to start there; empty for none
-std::vector<glm::dvec2> pathOnward(TTrack const &track, std::vector<glm::dvec2> const &points)
-{
-	double constexpr joined{0.5}; // m between the ends of two tracks which meet
-	auto const way{endWay(points)};
-	std::vector<glm::dvec2> best;
-	auto straightest{0.5};
-	for (std::size_t path = 0; path < track.m_paths.size(); ++path)
-	{
-		auto next{pointsAlong(track, path)};
-		if (glm::distance(next.back(), points.back()) < glm::distance(next.front(), points.back()))
-			std::ranges::reverse(next);
-		if (glm::distance(next.front(), points.back()) > joined)
-			continue;
-		auto const chord{next[1] - next[0]};
-		auto const straight{glm::dot(chord, way) / std::max(1e-9, glm::length(chord))};
-		if (straight <= straightest)
-			continue;
-		straightest = straight;
-		best = std::move(next);
-	}
-	return best;
-}
-
-// the points carried on over the tracks joined to the last one, straight on through the switches
-void walkOn(TTrack const *track, std::vector<glm::dvec2> &points)
-{
-	std::set<TTrack const *> passed{track};
-	auto length{0.0};
-	while (track != nullptr && length < walkMost)
-	{
-		TTrack const *onward{nullptr};
-		std::vector<glm::dvec2> next;
-		for (auto const *joined : {track->CurrentNext(), track->CurrentPrev()})
-		{
-			if (joined == nullptr || joined->m_editorremoved || passed.contains(joined))
-				continue;
-			if (auto path{pathOnward(*joined, points)}; false == path.empty())
-			{
-				onward = joined;
-				next = std::move(path);
-				break;
-			}
-		}
-		if (onward != nullptr)
-		{
-			passed.insert(onward);
-			for (std::size_t i = 1; i < next.size(); ++i)
-				length += glm::distance(next[i - 1], next[i]);
-			points.insert(points.end(), next.begin() + 1, next.end());
-		}
-		track = onward;
-	}
-}
-
-track_bed::Axis measuredAxis(std::vector<glm::dvec2> const &points)
-{
-	std::vector<track_bed::AxisPoint> made;
-	for (auto const &point : points)
-		made.emplace_back(point, 0.0, 0.0);
-	return track_bed::Resampled(made, axisStep);
-}
 
 std::optional<VergeTool::Line> lineWithKm(std::string const &name)
 {
@@ -129,7 +48,7 @@ std::optional<VergeTool::Line> lineWithKm(std::string const &name)
 		return std::nullopt;
 	std::vector<glm::dvec2> points;
 	std::ranges::transform(found->points, std::back_inserter(points), planOf);
-	VergeTool::Line line{format(STR_C("Line %s"), name.c_str()), measuredAxis(points)};
+	VergeTool::Line line{format(STR_C("Line %s"), name.c_str()), measuredAxis(points), {}};
 	// kept as numbers: the axis found goes with the next change of the tracks
 	std::vector<double> km;
 	for (std::size_t k = 0; k < line.axis.Size(); ++k)
@@ -149,32 +68,14 @@ std::optional<VergeTool::Line> lineAlongTracks(glm::dvec3 const &by)
 		return std::nullopt;
 	auto points{pointsAlong(*track, static_cast<std::size_t>(path))};
 	std::ranges::reverse(points);
-	walkOn(track, points);
+	walkOn(track, points, walkMost);
 	std::ranges::reverse(points);
-	walkOn(track, points);
+	walkOn(track, points, walkMost);
 	auto axis{measuredAxis(points)};
 	if (axis.Size() < 2)
 		return std::nullopt;
-	return VergeTool::Line{format(STR_C("Along the track %s"), track->name().c_str()), std::move(axis)};
+	return VergeTool::Line{format(STR_C("Along the track %s"), track->name().c_str()), std::move(axis), {}};
 }
-
-// whether a place of a bed is within reach of the line
-class NearLine
-{
-  public:
-	explicit NearLine(track_bed::Axis const &axis)
-	{
-		for (auto const &point : axis.points)
-			for (int around = 0; around < 9; ++around)
-				m_cells.insert({cellOf(point.x) + around % 3 - 1, cellOf(point.y) + around / 3 - 1});
-	}
-	bool Holds(glm::dvec2 const &place) const { return m_cells.contains({cellOf(place.x), cellOf(place.y)}); }
-
-  private:
-	static int cellOf(double const value) { return static_cast<int>(std::floor(value / 200.0)); } // the farthest a strip reaches across, and a bed beyond
-
-	std::set<std::pair<int, int>> m_cells;
-};
 
 // the outline of a field or a water, told quickly for a place far from it
 struct Outline
@@ -222,25 +123,42 @@ class VergeLayer
 		}
 	}
 
-	void Lay(Key const &key)
+	// what the strip made of the chunk before is taken back first; returns what to remember of it now
+	verge::ChunkMemory Lay(Key const &key, verge::ChunkMemory const &old, bool const keep)
 	{
-		auto changed{false};
-		for (std::size_t zone = 0; zone < m_covers.size(); ++zone)
-			if (m_painted[zone])
-				changed |= paint(key, zone);
-		changed |= clearGrass(key);
-		for (std::size_t zone = 0; zone < m_covers.size(); ++zone)
-			if (m_covers[zone].grass == VergeCover::Grass::grown)
-				changed |= grow(key, zone);
-		if (changed)
+		auto const found{m_streamer.chunk(key, true)->shared()};
+		auto const start{verge::TakeBack(*found, old, m_taken, keep)};
+		m_keptPaint = start.paint;
+		m_keptGrass = start.grass;
+		if (start.full)
+			m_noTexture.insert(key);
+		if (false == old.Empty())
+			m_streamer.CoverChunk(key, start.data);
+		layZones(key);
+		auto const laid{m_streamer.chunk(key, true)->shared()};
+		auto memory{verge::Remembered(start, *laid, old, m_taken)};
+		if (false == (verge::PaintOf(*found) == verge::PaintOf(*laid)) || false == (verge::GrassOf(*found) == verge::GrassOf(*laid)))
 			++m_changed;
+		m_kept += start.full ? 0 : std::max(start.paint.Count(), start.grass.Count());
+		return memory;
 	}
 
 	std::size_t Changed() const { return m_changed; }
+	std::size_t Left() const { return m_kept; } // samples changed by hand, about a square metre each
 	std::set<Key> const &NoTexture() const { return m_noTexture; }
 	std::set<Key> const &NoGrass() const { return m_noGrass; }
 
   private:
+	void layZones(Key const &key)
+	{
+		for (std::size_t zone = 0; zone < m_covers.size(); ++zone)
+			if (m_painted[zone])
+				paint(key, zone);
+		clearGrass(key);
+		for (std::size_t zone = 0; zone < m_covers.size(); ++zone)
+			if (m_covers[zone].grass == VergeCover::Grass::grown)
+				grow(key, zone);
+	}
 	std::uint16_t layerOf(VergeCover const &cover)
 	{
 		// the palette may have the texture turned or repeated its own way: that one is meant when it was picked by its name
@@ -269,52 +187,52 @@ class VergeLayer
 				return true;
 		return false;
 	}
-	bool paint(Key const &key, std::size_t const zone)
+	void paint(Key const &key, std::size_t const zone)
 	{
 		auto const amount = [this, zone](double const x, double const z) {
 			glm::dvec2 const at{x, z};
 			auto const share{verge::PaintAmount(m_strip.Shares(at), m_painted, zone)};
-			return share > 0.0 && false == m_taken(at) ? share : 0.0;
+			return share > 0.0 && false == m_keptPaint.Holds(x, z) && false == m_taken(at) ? share : 0.0;
 		};
 		if (false == reaches(key, amount))
-			return false;
+			return;
 		auto const &data{m_streamer.chunk(key, true)->data()};
 		if (data.slot_of(m_layers[zone]) < 0 && data.layer_count() >= heightmap::max_chunk_layers)
 		{
 			m_noTexture.insert(key);
-			return false;
+			return;
 		}
-		return m_streamer.PaintChunk(key, m_layers[zone], amount);
+		m_streamer.PaintChunk(key, m_layers[zone], amount);
 	}
 	// the grass there was gives way to the zones which have it their own way
-	bool clearGrass(Key const &key)
+	void clearGrass(Key const &key)
 	{
-		return m_streamer.GrassChunk(key, 0, true, [this](double const x, double const z) {
+		m_streamer.GrassChunk(key, 0, true, [this](double const x, double const z) {
 			glm::dvec2 const at{x, z};
 			auto const shares{m_strip.Shares(at)};
 			auto cleared{0.0};
 			for (std::size_t zone = 0; zone < shares.size(); ++zone)
 				if (m_covers[zone].grass != VergeCover::Grass::left)
 					cleared += shares[zone];
-			return cleared > 0.0 && false == m_taken(at) ? cleared : 0.0;
+			return cleared > 0.0 && false == m_keptGrass.Holds(x, z) && false == m_taken(at) ? cleared : 0.0;
 		});
 	}
-	bool grow(Key const &key, std::size_t const zone)
+	void grow(Key const &key, std::size_t const zone)
 	{
 		auto const amount = [this, zone](double const x, double const z) {
 			glm::dvec2 const at{x, z};
 			auto const growth{m_strip.Growth(zone, at) * m_covers[zone].fullness};
-			return growth > 0.0 && false == m_taken(at) ? growth : 0.0;
+			return growth > 0.0 && false == m_keptGrass.Holds(x, z) && false == m_taken(at) ? growth : 0.0;
 		};
 		if (false == reaches(key, amount))
-			return false;
+			return;
 		auto const &data{m_streamer.chunk(key, true)->data()};
 		if (data.grass_slot_of(m_kinds[zone]) < 0 && data.grass_count() >= heightmap::max_chunk_grass)
 		{
 			m_noGrass.insert(key);
-			return false;
+			return;
 		}
-		return m_streamer.GrassChunk(key, m_kinds[zone], false, amount);
+		m_streamer.GrassChunk(key, m_kinds[zone], false, amount);
 	}
 
 	terrain_streamer &m_streamer;
@@ -324,7 +242,10 @@ class VergeLayer
 	std::vector<bool> m_painted;
 	std::vector<std::uint16_t> m_layers;
 	std::vector<std::uint16_t> m_kinds;
+	verge::Kept m_keptPaint; // of the chunk being laid
+	verge::Kept m_keptGrass;
 	std::size_t m_changed{0};
+	std::size_t m_kept{0};
 	std::set<Key> m_noTexture;
 	std::set<Key> m_noGrass;
 };
@@ -399,27 +320,151 @@ VergeTool::Taken editor_mode::verge_taken(VergeTool::Line const &Line) const
 	return [obstacles = std::move(obstacles)](glm::dvec2 const &Place) { return (*obstacles)(Place); };
 }
 
-std::string editor_mode::verge_lay(VergeTool::Order const &Order)
+std::shared_ptr<VergeBook const> editor_mode::verge_book()
+{
+	if (m_streamer.active() && m_vergeOf != m_streamer.directory())
+	{
+		m_vergeOf = m_streamer.directory();
+		std::string trouble;
+		m_vergeBook = std::make_shared<VergeBook const>(verge::LoadBook(FileOnDisk(m_vergeOf), verge::PaletteOf(m_streamer.manifest()), trouble));
+		m_vergeSaved = m_vergeBook;
+		if (false == trouble.empty())
+			ErrorLog("Editor: green strips - " + m_vergeOf + trouble);
+	}
+	return m_vergeBook;
+}
+
+bool editor_mode::verge_save(std::string &Error)
+{
+	auto const book{verge_book()};
+	if (book == m_vergeSaved)
+		return true;
+	if (auto const trouble{verge::SaveBook(FileOnDisk(m_vergeOf), *book, verge::PaletteOf(m_streamer.manifest()))})
+	{
+		Error = *trouble;
+		return false;
+	}
+	m_vergeSaved = book;
+	return true;
+}
+
+void editor_mode::verge_ground_step(std::shared_ptr<VergeBook const> Before)
+{
+	auto const last{m_history.empty() ? 0 : m_history.back().serial};
+	terrain_history_step();
+	if (m_history.empty() || m_history.back().serial == last)
+	{
+		// the ground stayed as it was
+		EditorSnapshot step;
+		step.action = EditorSnapshot::Action::Terrain;
+		step.node_name = STR("terrain");
+		trim_history();
+		m_history.push_back(std::move(step));
+		g_redo.clear();
+	}
+	m_history.back().verge = std::move(Before);
+}
+
+VergeTool::Laid editor_mode::verge_lay(VergeTool::Order const &Order)
 {
 	if (false == m_streamer.active())
-		return STR("The scenery has no terrain to lay the strips on");
+		return {{}, STR("The scenery has no terrain to lay the strips on")};
+	if (nmt_busy())
+		return {{}, STR("The terrain is being loaded from the model: lay the strips once it's done")};
+	auto const book{verge_book()};
+	terrain_history_step();
+	auto const *old{book->Find(Order.id)};
+	VergeStrip laid{.id = old != nullptr ? old->id : book->NextId(), .label = old != nullptr ? old->label : Order.line.name};
+	laid.sides = Order.section.sides;
+	laid.across = Order.section.across;
+	laid.covers = Order.covers;
+	laid.room = Order.room;
+	laid.seed = old != nullptr ? old->seed : static_cast<std::uint32_t>(LocalRandom(0.0, 4294967295.0));
+	if (old != nullptr)
+		laid.plants = old->plants;
+	auto const &axis{Order.line.axis};
+	laid.at = Order.line.at;
+	laid.from = verge::PointAt(axis, Order.section.from);
+	laid.to = verge::PointAt(axis, Order.section.to);
+
 	std::vector<verge::Zone> zones;
 	std::ranges::transform(Order.covers, std::back_inserter(zones), &VergeCover::shape);
-	verge::Strip const strip{Order.line.axis, verge_beds(Order.line), Order.section, std::move(zones), 0};
+	verge::Strip const strip{axis, verge_beds(Order.line), Order.section, std::move(zones), laid.seed};
 	auto const taken{verge_taken(Order.line)};
-	terrain_history_step();
 	VergeLayer layer{m_streamer, Order, strip, taken};
-	for (auto const &key : chunksAlong(Order.line.axis, Order.section))
+	static verge::Memory const nothing;
+	auto const &before{old != nullptr && old->memory != nullptr ? *old->memory : nothing};
+	auto keys{chunksAlong(axis, Order.section)};
+	auto const along{keys};
+	std::ranges::transform(before, std::inserter(keys, keys.end()), &verge::Memory::value_type::first);
+	auto memory{std::make_shared<verge::Memory>()};
+	for (auto const &key : keys)
+	{
+		if (m_streamer.chunk(key, true) == nullptr)
+			continue;
+		auto const known{before.find(key)};
+		if (auto now{layer.Lay(key, known != before.end() ? known->second : verge::ChunkMemory{}, Order.keep)}; false == now.Empty())
+			memory->try_emplace(key, std::move(now));
+	}
+	laid.memory = memory;
+	verge_ground_step(book);
+
+	verge_planting planting{.covers = Order.covers, .label = laid.label, .keep = Order.keep};
+	auto const tooNear{verge_too_near(Order.line, Order.room)};
+	for (auto const &key : along)
 		if (m_streamer.chunk(key, true) != nullptr)
-			layer.Lay(key);
-	terrain_history_step();
-	if (layer.Changed() == 0 && layer.NoTexture().empty() && layer.NoGrass().empty())
-		return STR("Nothing changed: no terrain along the section, or it's laid so already");
-	auto status{format(STR_C("Laid on %zu chunks of the terrain. Ctrl+Z takes it back"), layer.Changed())};
+			std::ranges::copy_if(strip.Plants(heightmap::chunk_corner(key), heightmap::chunk_corner(key) + heightmap::chunk_size), std::back_inserter(planting.plants), [&taken, &tooNear](verge::Plant const &Plant) { return false == taken(Plant.at) && false == tooNear(Plant.at); });
+	auto const left{verge_plant(planting, laid.plants)};
+
+	auto after{*book};
+	auto const id{laid.id};
+	std::size_t planted{0};
+	for (auto const &area : laid.plants)
+		if (auto const *of{fill_store::find(area)}; of != nullptr)
+			planted += of->objects;
+	after.Put(std::move(laid));
+	m_vergeBook = std::make_shared<VergeBook const>(std::move(after));
+
+	auto status{format(STR_C("Laid on %zu chunks of the terrain, with %zu models. Ctrl+Z takes it back"), layer.Changed(), planted)};
+	if (layer.Left() + left > 0)
+		status += "\n" + format(STR_C("Changed by hand and left so: about %zu m\xC2\xB2 of the ground, %zu models moved or removed"), layer.Left(), left);
 	if (false == layer.NoTexture().empty())
 		status += "\n" + format(STR_C("On %zu chunks there was no room for a texture: a chunk holds 8 of them"), layer.NoTexture().size());
 	if (false == layer.NoGrass().empty())
 		status += "\n" + format(STR_C("On %zu chunks there was no room for a kind of grass: a chunk holds 4 of them"), layer.NoGrass().size());
+	if (std::ranges::any_of(Order.covers, [this](VergeCover const &Cover) { return Cover.shape.density > 0.0 && verge_templates(Cover.models).empty(); }))
+		status += "\n" + STR("A zone has no models to plant: pick a set of them");
+	return {id, status};
+}
+
+std::string editor_mode::verge_remove(std::string const &Id, bool const Keep)
+{
+	auto const known{verge_book()};
+	auto const *strip{known->Find(Id)};
+	if (strip == nullptr || nmt_busy())
+		return STR("The strips can't be removed now");
+	terrain_history_step();
+	auto const nowhere = [](glm::dvec2 const &) { return false; };
+	std::size_t left{0};
+	if (strip->memory != nullptr)
+		for (auto const &[key, memory] : *strip->memory)
+		{
+			auto const *chunk{m_streamer.chunk(key, true)};
+			if (chunk == nullptr)
+				continue;
+			auto back{verge::TakeBack(chunk->data(), memory, nowhere, Keep)};
+			left += std::max(back.paint.Count(), back.grass.Count());
+			m_streamer.CoverChunk(key, std::move(back.data));
+		}
+	verge_ground_step(known);
+	auto areas{strip->plants};
+	auto const models{verge_plant({.keep = Keep}, areas)};
+	auto after{*known};
+	after.Remove(Id);
+	m_vergeBook = std::make_shared<VergeBook const>(std::move(after));
+	auto status{STR("The strips removed, the ground is as it was before them. Ctrl+Z brings them back")};
+	if (left + models > 0)
+		status += "\n" + format(STR_C("Changed by hand and left so: about %zu m\xC2\xB2 of the ground, %zu models moved or removed"), left, models);
 	return status;
 }
 
@@ -456,9 +501,13 @@ VergeTool::Host editor_mode::verge_host()
 {
 	VergeTool::Host host;
 	host.cameraPosition = [] { return Camera.Pos; };
-	host.lineByCamera = [] {
-		auto line{lineWithKm(kilometrage::line_at(Camera.Pos, lineReach))};
-		return line.has_value() ? line : lineAlongTracks(Camera.Pos);
+	host.lineBy = [](glm::dvec3 const &By) {
+		auto line{lineWithKm(kilometrage::line_at(By, lineReach))};
+		if (false == line.has_value())
+			line = lineAlongTracks(By);
+		if (line.has_value())
+			line->at = verge::PointAt(line->axis, verge::StationOf(line->axis, planOf(By)));
+		return line;
 	};
 	host.beds = [this](VergeTool::Line const &Line) { return verge_beds(Line); };
 	host.taken = [this](VergeTool::Line const &Line) { return verge_taken(Line); };
@@ -482,6 +531,26 @@ VergeTool::Host editor_mode::verge_host()
 				names.push_back(preset.name);
 		return names;
 	};
+	host.tooNear = [this](VergeTool::Line const &Line, VergeRoom const &Room) { return verge_too_near(Line, Room); };
+	host.chooseModels = [this](char const *Label, VergeCover::Models &Models) {
+		auto set{verge_set(Models)};
+		if (false == ui()->nodebank().set_combo(Label, set, STR_C("no set chosen")))
+			return false;
+		Models.source = static_cast<int>(set.kind);
+		Models.set = set.id;
+		auto const groups{ui()->nodebank().group_names()};
+		auto const named{set.kind == model_set_ref::source::nodebank && set.id >= 0 && set.id < std::ssize(groups)};
+		Models.group = named ? groups[static_cast<std::size_t>(set.id)] : std::string{};
+		return true;
+	};
+	host.modelsOf = [this](VergeCover::Models const &Models) { return verge_templates(Models).size(); };
+	host.textureThere = [this](std::string const &Material) {
+		auto const named{std::ranges::any_of(m_streamer.manifest().layers, [&Material](heightmap::layer_def const &Layer) { return Layer.material == Material; })};
+		return named || FileExists("textures/" + Material + ".mat") || FileExists("textures/" + Material + ".dds");
+	};
+	host.book = [this] { return verge_book(); };
+	host.remove = [this](std::string const &Id, bool const Keep) { return verge_remove(Id, Keep); };
+	host.check = [this](std::string const &Id) { return verge_check(Id); };
 	host.lay = [this](VergeTool::Order const &Order) { return verge_lay(Order); };
 	host.describe = [this](glm::dvec2 const &Plan) { return verge_describe(Plan); };
 	return host;

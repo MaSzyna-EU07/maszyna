@@ -193,6 +193,8 @@ class terrain_streamer
 	// for what is laid chunk by chunk
 	bool PaintChunk(chunk_key const &Key, std::uint16_t Layer, function_ref<double(double X, double Z)> Amount);
 	bool GrassChunk(chunk_key const &Key, std::uint16_t Kind, bool Erase, function_ref<double(double X, double Z)> Amount);
+	// the textures and the grass of the chunk as those of the data given, which is a copy of the chunk with these two changed
+	void CoverChunk(chunk_key const &Key, heightmap::chunk_ptr Data);
 	// the grass palette
 	std::vector<heightmap::grass_def> const &grass_kinds() const { return m_manifest.grass; }
 	// adds a kind to the grass palette; returns: its index

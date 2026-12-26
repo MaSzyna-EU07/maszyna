@@ -70,6 +70,8 @@ public:
 		float clearance{0.f}; // m from the tracks and the roads
 	};
 	std::map<std::string, vegetation_pool, std::less<>> &vegetation_pools() { return m_vegetation_pools; }
+	// the recipes of the green strips the user kept (GeoTools), each as verge::WriteRecipe() gives it
+	std::vector<std::string> &verge_recipes() { return m_verge_recipes; }
 
 	// terrain model from the sheets in a folder instead of the service, kept per scenery
 	struct nmt_sheets
@@ -201,6 +203,7 @@ private:
 	std::map<int, std::pair<float, float>> m_terrain_brushes;
 	std::vector<wms_layer> m_wms_layers;
 	std::map<std::string, vegetation_pool, std::less<>> m_vegetation_pools;
+	std::vector<std::string> m_verge_recipes;
 	double m_platform_edge{1.725};
 	double m_signal_offset{2.25};
 	int m_signal_plate_look{1};

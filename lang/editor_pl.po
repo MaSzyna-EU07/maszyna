@@ -34425,17 +34425,125 @@ msgstr "warunek, który czytały stare wersje; ta go pomija"
 msgid "Green strips"
 msgstr "Pasy zieleni"
 
-msgid "The textures of the ground and the 3D grass along a line, in zones from the edge of the track bed"
-msgstr "Tekstury terenu i trawa 3D wzdłuż linii, w strefach od krawędzi torowiska"
-
-msgid "The textures of the ground and the 3D grass along a line, in zones side by side from the edge of the track bed. Fields, roads, water and other tracks are left as they are"
-msgstr "Tekstury terenu i trawa 3D wzdłuż linii, w strefach jedna obok drugiej od krawędzi torowiska. Pola, drogi, woda i sąsiednie tory zostają bez zmian"
-
 msgid "Take the line by the camera"
 msgstr "Weź linię przy kamerze"
 
 msgid "No track near the camera"
 msgstr "Nie ma toru w pobliżu kamery"
+
+msgid "Main line, mown"
+msgstr "Linia główna, koszona"
+
+msgid "Side line, overgrown"
+msgstr "Linia boczna, zarośnięta"
+
+msgid "Dry embankment"
+msgstr "Suchy nasyp"
+
+msgid "Edge of a wood"
+msgstr "Skraj lasu"
+
+msgid "The track of these strips isn't there any more"
+msgstr "Toru tych pasów już tu nie ma"
+
+msgid "The track was changed since the strips were laid: check the section before laying them again"
+msgstr "Tor zmienił się od ułożenia pasów: sprawdź odcinek, zanim ułożysz je ponownie"
+
+msgid "Recipe %s kept"
+msgstr "Przepis %s zapisany"
+
+msgid "The textures of the ground, the 3D grass and the bushes along a line, in zones side by side from the edge of the track bed. Fields, roads, water and other tracks are left as they are"
+msgstr "Tekstury gruntu, trawa 3D i krzaki wzdłuż linii, w strefach obok siebie od krawędzi torowiska. Pola, drogi, woda i inne tory zostają, jak są"
+
+msgid "Leave what was changed by hand##verge"
+msgstr "Zostaw to, co poprawione ręcznie##verge"
+
+msgid "Laid again or removed, the strips leave the ground painted by hand since, and the models moved or removed. Off, those go too"
+msgstr "Pasy ułożone ponownie albo usunięte zostawiają grunt pomalowany od tego czasu ręcznie oraz modele przesunięte lub usunięte. Po wyłączeniu te poprawki też znikają"
+
+msgid "Lay the strips again"
+msgstr "Ułóż pasy ponownie"
+
+msgid "Ctrl+Z takes it back in one step"
+msgstr "Ctrl+Z cofa to jednym krokiem"
+
+msgid "Strips laid: %zu"
+msgstr "Ułożone pasy: %zu"
+
+msgid "Remove##verge"
+msgstr "Usuń##verge"
+
+msgid "The ground goes back to what it was before the strips and their models are removed; what was changed by hand stays"
+msgstr "Grunt wraca do stanu sprzed pasów, a ich modele znikają; to, co poprawione ręcznie, zostaje"
+
+msgid "Take the zones of a recipe..."
+msgstr "Weź strefy z przepisu..."
+
+msgid "The ready ones are a start, to be fitted by the eye. A texture the game doesn't have is left out"
+msgstr "Gotowe przepisy to punkt wyjścia do dopasowania na oko. Tekstura, której gra nie ma, jest pomijana"
+
+msgid "name of a recipe"
+msgstr "nazwa przepisu"
+
+msgid "Keep as a recipe"
+msgstr "Zapisz jako przepis"
+
+msgid "The zones below under this name, for the other lines and sceneries"
+msgstr "Strefy poniżej pod tą nazwą, do innych linii i scenerii"
+
+msgid "Where no models stand"
+msgstr "Gdzie nie stoją modele"
+
+msgid "From the outermost rail##verge"
+msgstr "Od skrajnej szyny##verge"
+
+msgid "The regulation of 7 August 2008 (Dz.U. 2020 item 1247), § 1a: trees and bushes 6 m from the outermost rail at least; by an embankment, a cutting or ditches 6 m from their edge, which has to be added here. Lines left to themselves are often overgrown nearer"
+msgstr "Rozporządzenie z 7 sierpnia 2008 r. (Dz.U. 2020 poz. 1247), § 1a: drzewa i krzewy co najmniej 6 m od skrajnej szyny; przy nasypie, przekopie lub rowach 6 m od ich krawędzi, co trzeba tu doliczyć. Zaniedbane linie bywają zarośnięte bliżej"
+
+msgid "From the edge of a road##verge"
+msgstr "Od krawędzi drogi##verge"
+
+msgid "Keep the signals in sight##verge"
+msgstr "Nie zasłaniaj sygnałów##verge"
+
+msgid "No model between a signal and a train coming up to it, from as far as WTB-E10 § 9 asks at least: 400 m for semaphores, 200 m for block and warning signals, 50 m for shunting and stop signals. Only for the signals whose track is known"
+msgstr "Żaden model nie stoi między sygnalizatorem a nadjeżdżającym pociągiem, od odległości najmniejszej według WTB-E10 § 9: 400 m dla semaforów, 200 m dla blokady i tarcz ostrzegawczych, 50 m dla tarcz manewrowych i zaporowych. Tylko dla sygnalizatorów, których tor jest znany"
+
+msgid "Models##verge"
+msgstr "Modele##verge"
+
+msgid "Bushes, trees and other models planted in the zone: a set of models or a group of the node bank. Each is one of them picked at random"
+msgstr "Krzaki, drzewa i inne modele sadzone w strefie: zestaw modeli albo grupa banku obiektów. Każdy jest wylosowany z zestawu"
+
+msgid "On 100 m²##verge"
+msgstr "Na 100 m²##verge"
+
+msgid "Apart##verge"
+msgstr "Odstęp##verge"
+
+msgid "Scale##verge"
+msgstr "Skala##verge"
+
+msgid "The terrain is being loaded from the model: lay the strips once it's done"
+msgstr "Teren wczytuje się właśnie z modelu: ułóż pasy, gdy skończy"
+
+msgid "Laid on %zu chunks of the terrain, with %zu models. Ctrl+Z takes it back"
+msgstr "Ułożono na %zu kaflach terenu, z %zu modelami. Ctrl+Z to cofa"
+
+msgid "Changed by hand and left so: about %zu m² of the ground, %zu models moved or removed"
+msgstr "Poprawione ręcznie i zostawione: około %zu m² gruntu, %zu modeli przesuniętych lub usuniętych"
+
+msgid "A zone has no models to plant: pick a set of them"
+msgstr "Strefa nie ma modeli do posadzenia: wybierz ich zestaw"
+
+msgid "The strips can't be removed now"
+msgstr "Teraz nie można usunąć pasów"
+
+msgid "The strips removed, the ground is as it was before them. Ctrl+Z brings them back"
+msgstr "Pasy usunięte, grunt jest taki jak przed nimi. Ctrl+Z je przywraca"
+
+msgid "%s, zone %zu"
+msgstr "%s, strefa %zu"
 
 msgid "Zones, from the track outwards"
 msgstr "Strefy, od toru na zewnątrz"
@@ -34454,9 +34562,6 @@ msgstr "Pokaż strefy na terenie##verge"
 
 msgid "Lay the strips"
 msgstr "Ułóż pasy"
-
-msgid "Ctrl+Z takes it back in one step. Laid again over the same place, the strips go over what was changed there by hand"
-msgstr "Ctrl+Z cofa całość jednym krokiem. Pasy ułożone drugi raz w tym samym miejscu zamalują to, co było tam poprawione ręcznie"
 
 msgid "From##verge"
 msgstr "Od##verge"
@@ -34541,9 +34646,6 @@ msgstr "Sceneria nie ma terenu, na którym można ułożyć pasy"
 
 msgid "Nothing changed: no terrain along the section, or it's laid so already"
 msgstr "Nic się nie zmieniło: wzdłuż odcinka nie ma terenu albo pasy już tak leżą"
-
-msgid "Laid on %zu chunks of the terrain. Ctrl+Z takes it back"
-msgstr "Ułożone na %zu kaflach terenu. Ctrl+Z cofa"
 
 msgid "On %zu chunks there was no room for a texture: a chunk holds 8 of them"
 msgstr "Na %zu kaflach zabrakło miejsca na teksturę: kafel mieści ich 8"

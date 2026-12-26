@@ -1,0 +1,111 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+#pragma once
+
+// What the green strips laid on a terrain leave behind, so they can be laid again without going over what was changed by hand: of
+// each sample of the textures and of the 3D grass, what was there before and what the strip made of it. A sample which isn't as the
+// strip left it was changed by hand. Nothing here knows of the editor; tests/unit/test_verge_memory.cpp
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "scene/heightmapterrain.h"
+
+namespace verge
+{
+
+// the shares of the textures or of the kinds of grass at the samples of a chunk, by their index in the palette; what isn't there
+// has none anywhere
+using Shares8 = std::map<std::uint16_t, std::vector<std::uint8_t>>;
+struct Sheet
+{
+	int samples{0}; // along a side, less one; 0: none
+	Shares8 of;
+
+	std::size_t Count() const { return samples > 0 ? static_cast<std::size_t>(samples + 1) * (samples + 1) : 0; }
+	bool SameAt(Sheet const &other, std::size_t sample) const;
+	void Copy(Sheet const &from, std::size_t sample);
+	void Clear(std::size_t sample);
+	bool operator==(Sheet const &) const = default;
+};
+Sheet PaintOf(heightmap::chunk_data const &chunk);
+Sheet GrassOf(heightmap::chunk_data const &chunk);
+
+// of the samples where the two are the same nothing is remembered: they hold nothing
+struct Trace
+{
+	Sheet before;
+	Sheet made;
+	bool operator==(Trace const &) const = default;
+};
+struct ChunkMemory
+{
+	Trace paint;
+	Trace grass;
+	bool Empty() const;
+	bool operator==(ChunkMemory const &) const = default;
+};
+using Memory = std::map<heightmap::chunk_key, ChunkMemory>;
+
+// the samples a strip laid again leaves as they are
+class Kept
+{
+  public:
+	Kept() = default;
+	Kept(glm::dvec2 const &corner, int samples) : m_corner{corner}, m_samples{samples} {}
+	void Keep(std::size_t sample);
+	bool At(std::size_t sample) const { return sample < m_at.size() && m_at[sample]; }
+	bool Holds(double x, double z) const;
+	std::size_t Count() const { return m_count; }
+	int Samples() const { return m_samples; }
+
+  private:
+	glm::dvec2 m_corner{0.0};
+	int m_samples{0};
+	std::vector<bool> m_at; // empty: none
+	std::size_t m_count{0};
+};
+
+// a chunk with what a strip made taken back from it
+struct TakenBack
+{
+	std::shared_ptr<heightmap::chunk_data> data;
+	Kept paint; // changed by hand since, left as found
+	Kept grass;
+	bool full{false}; // no room for the textures or the grass there was before, beside those put there since: nothing taken back
+};
+// taken: where a field, a road or water lies now. There the ground isn't put back once it was changed, and isn't told as kept.
+// keep: whether the samples changed by hand are left; without it all of them go back to what was there before the strip
+TakenBack TakeBack(heightmap::chunk_data const &now, ChunkMemory const &memory, std::function<bool(glm::dvec2 const &)> const &taken, bool keep);
+// what to remember of the chunk laid: start as TakeBack() gave it, laid as it is now. Of the samples kept the old memory stays, so
+// they're told as changed by hand the next time too; but not where the place is taken now
+ChunkMemory Remembered(TakenBack const &start, heightmap::chunk_data const &laid, ChunkMemory const &old, std::function<bool(glm::dvec2 const &)> const &taken);
+
+// the palette of the terrain by names, so a memory is read right with a palette in another order
+struct Palette
+{
+	std::vector<std::string> paint;
+	std::vector<std::string> grass;
+};
+Palette PaletteOf(heightmap::manifest const &manifest);
+// the memories of the strips by their ids, as the bytes of a file and back; none for bytes which aren't one. A chunk with a texture
+// the palette doesn't have any more is left out
+std::vector<std::uint8_t> WriteMemories(std::map<std::string, Memory> const &memories, Palette const &palette);
+std::optional<std::map<std::string, Memory>> ReadMemories(std::vector<std::uint8_t> const &bytes, Palette const &palette);
+
+} // namespace verge

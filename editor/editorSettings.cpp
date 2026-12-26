@@ -399,6 +399,8 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 	}
 	else if (Key == "vegetation_pool")
 		readPool(m_vegetation_pools, Value);
+	else if (Key == "verge_recipe")
+		m_verge_recipes.push_back(decoded(Value));
 	else if (Key.starts_with(origin_prefix))
 	{
 		if (auto const origin{readOrigin(Value)})
@@ -465,6 +467,8 @@ void editorSettings::writeTopView(std::ostream &Stream) const
 	Stream << "laying_heights " << heightsName(m_heights) << "\n";
 	for (auto const &[kind, pool] : m_vegetation_pools)
 		Stream << "vegetation_pool " << encoded(kind) << ";" << pool.source << ";" << pool.set << ";" << pool.density << ";" << pool.spacing << ";" << pool.clearance << "\n";
+	for (auto const &recipe : m_verge_recipes)
+		Stream << "verge_recipe " << encoded(recipe) << "\n";
 	for (auto const &layer : m_wms_layers)
 		Stream << "wms_layer " << (layer.visible ? 1 : 0) << ";" << layer.opacity << ";" << encoded(layer.url) << ";" << encoded(layer.layers) << ";" << encoded(layer.title) << ";" << encoded(layer.terms) << "\n";
 }

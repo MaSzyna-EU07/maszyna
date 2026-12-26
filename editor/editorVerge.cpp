@@ -120,6 +120,55 @@ double MostDensity(double const spacing)
 	return 100.0 * (1.0 - std::exp(-candidatesPerCell * std::numbers::pi)) / circle;
 }
 
+glm::dvec2 PointAt(track_bed::Axis const &axis, double const station)
+{
+	if (axis.Size() < 2)
+		return axis.Size() == 1 ? axis.points.front() : glm::dvec2{0.0};
+	auto const after{std::clamp<std::ptrdiff_t>(std::ranges::upper_bound(axis.station, station) - axis.station.begin(), 1, std::ssize(axis.points) - 1)};
+	auto const next{static_cast<std::size_t>(after)};
+	auto const length{axis.station[next] - axis.station[next - 1]};
+	auto const share{length > 0.0 ? std::clamp((station - axis.station[next - 1]) / length, 0.0, 1.0) : 0.0};
+	return axis.points[next - 1] + share * (axis.points[next] - axis.points[next - 1]);
+}
+
+double StationOf(track_bed::Axis const &axis, glm::dvec2 const &place)
+{
+	auto nearest{std::numeric_limits<double>::max()};
+	double station{0.0};
+	for (std::size_t k = 0; k + 1 < axis.Size(); ++k)
+	{
+		auto const way{axis.points[k + 1] - axis.points[k]};
+		auto const length2{glm::dot(way, way)};
+		auto const share{length2 > 0.0 ? std::clamp(glm::dot(place - axis.points[k], way) / length2, 0.0, 1.0) : 0.0};
+		if (auto const distance{glm::distance(place, axis.points[k] + share * way)}; distance < nearest)
+		{
+			nearest = distance;
+			station = std::lerp(axis.station[k], axis.station[k + 1], share);
+		}
+	}
+	return station;
+}
+
+double SightWanted(std::string_view const kind)
+{
+	if (kind == "main")
+		return 400.0; // it may be an entry signal
+	if (kind == "shunt" || kind == "stop")
+		return 50.0;
+	return 200.0;
+}
+
+bool InSight(std::vector<Sight> const &sights, glm::dvec2 const &place, double const room)
+{
+	auto const between = [&place, room](glm::dvec2 const &eye, glm::dvec2 const &signal) {
+		auto const way{signal - eye};
+		auto const length2{glm::dot(way, way)};
+		auto const share{length2 > 0.0 ? std::clamp(glm::dot(place - eye, way) / length2, 0.0, 1.0) : 0.0};
+		return glm::distance(place, eye + share * way) < room;
+	};
+	return std::ranges::any_of(sights, [&between](Sight const &sight) { return std::ranges::any_of(sight.eyes, [&between, &sight](glm::dvec2 const &eye) { return between(eye, sight.signal); }); });
+}
+
 Strip::Strip(track_bed::Axis const &line, std::vector<track_bed::Axis> const &beds, Section const &section, std::vector<Zone> zones, std::uint32_t const seed)
     : m_section{section}, m_zones{std::move(zones)}, m_seed{seed}
 {

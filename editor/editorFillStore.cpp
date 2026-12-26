@@ -49,6 +49,8 @@ bool &storeLoaded()
 //   clear <m from the tracks and the roads>, only where some is kept; an older version passes it over
 //   rows <count> <index of a point of the outline>..., only of rows of models: where each of them starts
 //   points <count>, only of models at each point of the outline: how many
+//   plants <count> <number pick turn size yaw scale gone>..., only of models whose places are given one by one: the one at each
+//     point of the outline
 //   outline <count> <x y z>...
 //   template <node template to the end of the line>
 //   end
@@ -89,6 +91,13 @@ void mark(scene::layer_handle const Layer)
 		}
 		if (entry.at_point > 0)
 			lines.push_back(std::format("points {}", entry.at_point));
+		if (false == entry.plants.empty())
+		{
+			auto plants{std::format("plants {}", entry.plants.size())};
+			for (auto const &plant : entry.plants)
+				plants += std::format(" {} {:.6f} {:.6f} {:.6f} {:.3f} {:.4f} {}", plant.number, plant.pick, plant.turn, plant.size, plant.yaw, plant.scale, plant.gone ? 1 : 0);
+			lines.push_back(std::move(plants));
+		}
 		auto outline{format("outline %zu", entry.outline.size())};
 		for (auto const &point : entry.outline)
 		{
@@ -149,6 +158,15 @@ struct AreaReader
 			entry.rows.push_back(start);
 	}
 
+	void readPlants(std::istringstream &line)
+	{
+		std::size_t count{0};
+		line >> count;
+		fill_store::plant plant;
+		while (entry.plants.size() < count && line >> plant.number >> plant.pick >> plant.turn >> plant.size >> plant.yaw >> plant.scale >> plant.gone)
+			entry.plants.push_back(plant);
+	}
+
 	void readOutline(std::istringstream &line)
 	{
 		std::size_t count{0};
@@ -175,6 +193,8 @@ struct AreaReader
 	void readEnd()
 	{
 		open = false;
+		if (entry.plants.size() != entry.outline.size())
+			entry.plants.clear();
 		if (entry.outline.size() >= LeastPoints(entry))
 			storedAreas().push_back(std::move(entry));
 	}
@@ -192,6 +212,8 @@ struct AreaReader
 			readRows(line);
 		else if (keyword == "points" && open)
 			line >> entry.at_point;
+		else if (keyword == "plants" && open)
+			readPlants(line);
 		else if (keyword == "outline" && open)
 			readOutline(line);
 		else if (keyword == "template" && open)

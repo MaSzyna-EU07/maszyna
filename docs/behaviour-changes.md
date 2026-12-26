@@ -1122,12 +1122,22 @@ existing data.
   of a stream goes on under it. *Field photos*: the entry below. The map of a county is fetched once, some tens of
   megabytes, to the cache of the user. An area filled with a distance kept has a line `clear` in its file, rows a line
   `rows`, single plants a line `points`, which an older version passes over. Notices: scenery authors. Needs: nothing.
-- **Green strips along a line** (GeoTools, Green strips). The textures of the ground and the 3D grass are laid along a section
-  of a line in zones, side by side from the edge of the track bed outwards: each with its width, texture, kind of grass,
-  transition and uneven border. The line is taken by the camera: with the km where it has a kilometrage, else along the tracks
-  joined to the nearest one. Fields and other surfaces drawn by hand, roads, water, other tracks and the ground under the
-  bridges of the tracks are left. Laid only by its button, one step of the undo; it goes into the terrain as painted by hand,
-  with nothing new in the files. Notices: scenery authors. Needs: a scenery with a heightmap.
+- **Green strips along a line** (GeoTools, Green strips). The textures of the ground, the 3D grass and bushes or trees are laid
+  along a section of a line in zones, side by side from the edge of the track bed outwards: each with its width, texture, kind of
+  grass, models, transition and uneven border. The line is taken by the camera: with the km where it has a kilometrage, else along
+  the tracks joined to the nearest one. Fields and other surfaces drawn by hand, roads, water, other tracks and the ground under
+  the bridges of the tracks are left. Four recipes are ready to start from (they use the groups Krzaki and Male drzewka of the
+  node bank where it has them), and the user's own are kept in the settings of the editor.
+  The models keep off the rails (6 m from the outermost one by default, as § 1a of the regulation of 7 August 2008, Dz.U. 2020
+  item 1247, asks on level ground), off the roads (3 m, a choice of our own) and out of the lines of sight to the signals whose
+  track is known (400, 200 or 50 m by their kind, after § 9 of WTB-E10; 1.5 m to each side of the line is a choice of our own).
+  The edge of an embankment, a cutting or a ditch, the fire breaks in the woods and the sight at level crossings aren't worked out.
+  Laid only by its button, one step of the undo. Strips laid can be opened, laid again or removed: the ground goes back to what it
+  was before them, and what was changed by hand since stays (the ground painted, the models moved, turned, scaled or removed),
+  unless that is turned off. For that the strips are kept beside the terrain in `terrain/<name>/verge.yaml` and `verge.mem`, which
+  only the editor reads and which aren't there without strips; the models are areas of the area fill with a line `plants` in their
+  file, which an older version passes over. Without the two files the strips are only ground and models like any other.
+  Notices: scenery authors. Needs: a scenery with a heightmap.
 - **Field photos on the scenery** (GeoTools, Field photos). A folder of photos from a phone is read, and
   each photo becomes a small camera where its EXIF says it was taken, looking the way it was taken. A click shows it in a small
   window, a double click puts the camera there with the field of view of the photo. The place, the direction, the tilt and

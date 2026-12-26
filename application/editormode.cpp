@@ -1199,6 +1199,8 @@ bool editor_mode::restore_whole_step(EditorSnapshot &snap, bool const Undone)
     using enum EditorSnapshot::Action;
     if (snap.action == Terrain)
     {
+        if (snap.verge.has_value())
+            std::swap(*snap.verge, m_vergeBook);
         restore_terrain(snap);
         return true;
     }
@@ -4173,7 +4175,7 @@ bool editor_mode::save_heightmap(save_pass &Pass, std::string &Error)
 {
     if (false == m_streamer.active())
         return true;
-    if (false == m_streamer.save(&Error))
+    if (false == m_streamer.save(&Error) || false == verge_save(Error))
         return false;
     if (false == scene::Layers.terrain_directive())
     {
@@ -6041,6 +6043,11 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
     auto const &outline{Area.outline};
     if (outline.size() < fill_store::LeastPoints(Area) || Area.templates.empty())
         return 0;
+    if (Area.plants.size() == outline.size())
+    {
+        Target = Area.plants.size();
+        return place_fill_plants(Area, layer);
+    }
 
     // every random number of the fill comes from its seed, so the area filled again with the same settings gets the same objects
     std::mt19937 random{Area.seed}; // NOSONAR(cpp:S2245) the placement of models, not security: it must repeat from the seed
@@ -6239,6 +6246,29 @@ void editor_mode::edit_fill_area(std::string const &Id)
     m_fill_status = format(STR_C("%s picked up: change the outline or the settings, Enter fills it anew, Esc leaves it as it was"), area->label.c_str());
 }
 
+std::size_t editor_mode::place_fill_plants(fill_store::area const &Area, scene::layer_handle const Layer)
+{
+    std::unordered_set<std::string> standing;
+    for (auto const *model : fill_area_models(Area.id))
+        standing.insert(model->name());
+    auto placed{standing.size()};
+    for (std::size_t i = 0; i < Area.plants.size(); ++i)
+    {
+        auto const &plant{Area.plants[i]};
+        auto const name{fill_store::model_name(Area.id, plant.number)};
+        auto const &location{Area.outline[i]};
+        if (plant.gone || standing.contains(name) || false == simulation::Region->point_inside(location))
+            continue;
+        auto const pick{std::min(Area.templates.size() - 1, static_cast<std::size_t>(plant.pick * static_cast<double>(Area.templates.size())))};
+        auto *model{simulation::State.create_model(Area.templates[pick], name, location, Layer)};
+        if (model == nullptr)
+            continue;
+        pose_fill_model(model, Area, 360.0 * plant.turn, plant.size);
+        ++placed;
+    }
+    return placed;
+}
+
 void editor_mode::remove_fill_area(std::string const &Id)
 {
     auto const *area{fill_store::find(Id)};
@@ -6329,6 +6359,8 @@ void editor_mode::restore_fill(EditorSnapshot const &Snapshot, bool const Back)
     // or the steps which removed or moved them would be taken back onto models which aren't as they left them
     if (Back)
         area.objects = keep_fill_models(change.id, change.models);
+    else if (false == change.laid.empty())
+        area.objects = keep_fill_models(change.id, change.laid);
     fill_store::put(area);
     m_fill_status = format(STR_C("%s back as it was, %zu objects"), area.label.c_str(), area.objects);
 }

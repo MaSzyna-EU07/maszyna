@@ -1,0 +1,332 @@
+#include "stdafx.h"
+
+#include "doctest.h"
+
+#include "editor/editorVergeMemory.hpp"
+#include "editor/editorVergeStore.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+// what a green strip made of the ground told from what was changed by hand since (editor/editorVergeMemory.cpp), and the files the
+// strips are kept in (editor/editorVergeStore.cpp)
+
+namespace
+{
+
+int constexpr samples{10};
+std::size_t constexpr count{static_cast<std::size_t>(samples + 1) * (samples + 1)};
+
+bool nowhere(glm::dvec2 const &)
+{
+	return false;
+}
+
+// a chunk of the texture 0 alone, with grass of the kind 0 at a half
+heightmap::chunk_data ground()
+{
+	auto chunk{*heightmap::chunk_data::make_flat({0, 0}, 25.0f, 0.0f)};
+	chunk.layers[0] = 0;
+	chunk.ensure_paint(samples);
+	chunk.grass = samples;
+	chunk.grass_kinds[0] = 0;
+	chunk.grass_density.assign(count, 100);
+	return chunk;
+}
+
+// the texture painted over the samples fully, whichever slots the chunk has
+void paint(heightmap::chunk_data &chunk, std::vector<std::size_t> const &at, std::uint16_t const texture)
+{
+	chunk.ensure_paint(samples);
+	if (chunk.slot_of(texture) < 0)
+	{
+		chunk.layers[chunk.layer_count()] = texture;
+		chunk.weights.resize(chunk.weights.size() + count, 0);
+	}
+	for (auto const sample : at)
+		for (std::size_t slot = 0; slot < chunk.layer_count(); ++slot)
+			chunk.weights[slot * count + sample] = chunk.layers[slot] == texture ? 255 : 0;
+}
+
+std::uint16_t textureAt(heightmap::chunk_data const &chunk, std::size_t const sample)
+{
+	auto const sheet{verge::PaintOf(chunk)};
+	auto const found{std::ranges::find_if(sheet.of, [sample](auto const &entry) { return entry.second[sample] == 255; })};
+	return found != sheet.of.end() ? found->first : heightmap::no_layer;
+}
+
+struct Laid
+{
+	heightmap::chunk_data chunk;
+	verge::ChunkMemory memory;
+};
+
+// the strip of the texture 1 with its grass cut, over the samples
+Laid lay(heightmap::chunk_data const &on, verge::ChunkMemory const &old, std::vector<std::size_t> const &at, bool const keep = true)
+{
+	auto const start{verge::TakeBack(on, old, nowhere, keep)};
+	auto chunk{*start.data};
+	std::vector<std::size_t> own;
+	std::ranges::copy_if(at, std::back_inserter(own), [&start](std::size_t const sample) { return false == start.paint.At(sample); });
+	paint(chunk, own, 1);
+	for (auto const sample : at)
+		if (chunk.grass > 0 && false == start.grass.At(sample))
+			chunk.grass_density[sample] = 0;
+	auto memory{verge::Remembered(start, chunk, old, nowhere)};
+	return {std::move(chunk), std::move(memory)};
+}
+
+bool sameGround(heightmap::chunk_data const &one, heightmap::chunk_data const &other)
+{
+	return verge::PaintOf(one) == verge::PaintOf(other) && verge::GrassOf(one) == verge::GrassOf(other);
+}
+
+VergeStrip someStrip()
+{
+	VergeCover cover;
+	cover.shape.width = 4.5;
+	cover.shape.density = 2.5;
+	cover.material = "grass: \"odd\" # name";
+	cover.grass = VergeCover::Grass::grown;
+	cover.grassKind = "meadow";
+	cover.models = {.source = 2, .set = 7, .group = "Krzaki", .scaleLeast = 0.5f, .scaleMost = 1.5f};
+	VergeStrip strip{.id = "verge1", .label = "km 1,2"};
+	strip.at = {5.5, -6.25};
+	strip.from = {123456.789, -654321.125};
+	strip.to = {1.0, 2.0};
+	strip.sides = {true, false};
+	strip.seed = 4000000000U;
+	strip.covers = {cover, VergeCover{}};
+	strip.room.signals = false;
+	strip.plants = {"fill3", ""};
+	return strip;
+}
+
+} // namespace
+
+TEST_CASE("verge memory: a strip taken back leaves the ground as it was")
+{
+	auto const before{ground()};
+	auto const laid{lay(before, {}, {5, 6, 7})};
+	CHECK(textureAt(laid.chunk, 6) == 1);
+	CHECK(laid.memory.paint.made.of.contains(1));
+	auto const back{verge::TakeBack(laid.chunk, laid.memory, nowhere, true)};
+	CHECK(sameGround(*back.data, before));
+	CHECK(back.paint.Count() == 0);
+	CHECK(back.grass.Count() == 0);
+}
+
+TEST_CASE("verge memory: laid again elsewhere, the strip leaves nothing behind")
+{
+	auto const before{ground()};
+	auto const first{lay(before, {}, {5, 6, 7})};
+	auto const second{lay(first.chunk, first.memory, {7, 8})};
+	CHECK(sameGround(second.chunk, lay(before, {}, {7, 8}).chunk));
+	CHECK(second.memory == lay(before, {}, {7, 8}).memory);
+}
+
+TEST_CASE("verge memory: the ground painted by hand stays, however many times the strip is laid again")
+{
+	auto laid{lay(ground(), {}, {5, 6, 7})};
+	paint(laid.chunk, {6}, 2);
+	for (int time = 0; time < 3; ++time)
+	{
+		laid = lay(laid.chunk, laid.memory, {5, 6, 7});
+		CHECK(textureAt(laid.chunk, 5) == 1);
+		CHECK(textureAt(laid.chunk, 6) == 2);
+	}
+	auto const kept{verge::TakeBack(laid.chunk, laid.memory, nowhere, true)};
+	CHECK(kept.paint.Count() == 1);
+	CHECK(kept.paint.At(6));
+	CHECK(textureAt(*kept.data, 5) == 0);
+	CHECK(textureAt(*kept.data, 6) == 2);
+	SUBCASE("unless it's asked to go")
+	{
+		auto const all{verge::TakeBack(laid.chunk, laid.memory, nowhere, false)};
+		CHECK(sameGround(*all.data, ground()));
+	}
+	SUBCASE("a field laid there since isn't touched, and isn't told as kept")
+	{
+		auto const field = [](glm::dvec2 const &) { return true; };
+		auto const over{verge::TakeBack(laid.chunk, laid.memory, field, false)};
+		CHECK(textureAt(*over.data, 6) == 2);
+		auto const memory{verge::Remembered(over, *over.data, laid.memory, field)};
+		CHECK(memory.Empty());
+	}
+}
+
+TEST_CASE("verge memory: a place painted back by hand is still told as such when nothing else is left on the chunk")
+{
+	auto laid{lay(ground(), {}, {5, 6, 7})};
+	paint(laid.chunk, {6}, 0);
+	auto const again{lay(laid.chunk, laid.memory, {5, 6, 7})};
+	CHECK(textureAt(again.chunk, 5) == 1);
+	CHECK(textureAt(again.chunk, 6) == 0);
+	auto const back{verge::TakeBack(again.chunk, again.memory, nowhere, true)};
+	CHECK(back.paint.At(6));
+	CHECK(back.paint.Count() == 1);
+}
+
+TEST_CASE("verge memory: grass grown by hand where the strip cut it stays")
+{
+	auto laid{lay(ground(), {}, {5, 6})};
+	laid.chunk.grass_density[5] = 200;
+	auto const again{lay(laid.chunk, laid.memory, {5, 6})};
+	CHECK(again.chunk.grass_density[5] == 200);
+	CHECK(again.chunk.grass_density[6] == 0);
+}
+
+TEST_CASE("verge memory: with no room for what was there before, the chunk stays as it is")
+{
+	auto const laid{lay(ground(), {}, [] {
+		                std::vector<std::size_t> all;
+		                for (std::size_t sample = 0; sample < count; ++sample)
+			                all.push_back(sample);
+		                return all;
+	                }())};
+	auto full{laid.chunk};
+	full.compact_layers();
+	// the eight textures of a chunk painted since, none of them the one which was there
+	for (std::uint16_t texture = 2; texture < 2 + heightmap::max_chunk_layers; ++texture)
+		if (full.layer_count() < heightmap::max_chunk_layers)
+			paint(full, {texture}, texture);
+	paint(full, {20}, 1);
+	auto const back{verge::TakeBack(full, laid.memory, nowhere, true)};
+	REQUIRE(verge::PaintOf(full).of.size() == heightmap::max_chunk_layers);
+	CHECK_FALSE(verge::PaintOf(full).of.contains(0));
+	SUBCASE("seven by hand and the old one fit once the strip is gone")
+	{
+		CHECK_FALSE(back.full);
+		CHECK(textureAt(*back.data, 30) == 0);
+	}
+	SUBCASE("eight by hand don't")
+	{
+		paint(full, {21}, 1);
+		for (std::size_t sample = 0; sample < count; ++sample)
+			if (textureAt(full, sample) == 1 && sample != 40)
+				paint(full, {sample}, 2);
+		// the last sample of the strip changed to an eighth texture
+		full.layers[static_cast<std::size_t>(full.slot_of(1))] = 30;
+		paint(full, {41}, 30);
+		auto stuck{laid.memory};
+		// one sample is still as the strip made it
+		stuck.paint.made.Copy(verge::PaintOf(full), 50);
+		auto const left{verge::TakeBack(full, stuck, nowhere, true)};
+		CHECK(left.full);
+		CHECK(verge::PaintOf(*left.data) == verge::PaintOf(full));
+	}
+}
+
+TEST_CASE("verge memory: written and read, with a palette in another order")
+{
+	std::map<std::string, verge::Memory> memories;
+	memories["verge1"].try_emplace({-3, 4}, lay(ground(), {}, {5, 6}).memory);
+	auto const bytes{verge::WriteMemories(memories, {{"old", "new"}, {"lawn"}})};
+	REQUIRE_FALSE(bytes.empty());
+
+	auto const same{verge::ReadMemories(bytes, {{"old", "new"}, {"lawn"}})};
+	REQUIRE(same.has_value());
+	CHECK(*same == memories);
+
+	auto const turned{verge::ReadMemories(bytes, {{"new", "other", "old"}, {"x", "lawn"}})};
+	REQUIRE(turned.has_value());
+	auto const &chunk{turned->at("verge1").at({-3, 4})};
+	CHECK(chunk.paint.before.of.contains(2));
+	CHECK(chunk.paint.made.of.contains(0));
+	CHECK(chunk.grass.before.of.contains(1));
+
+	auto const lost{verge::ReadMemories(bytes, {{"old"}, {"lawn"}})};
+	REQUIRE(lost.has_value());
+	CHECK(lost->at("verge1").empty());
+
+	auto broken{bytes};
+	broken.resize(broken.size() / 2);
+	CHECK_FALSE(verge::ReadMemories(broken, {{"old", "new"}, {"lawn"}}).has_value());
+	CHECK_FALSE(verge::ReadMemories({}, {}).has_value());
+	CHECK_FALSE(verge::ReadMemories({'n', 'o'}, {}).has_value());
+}
+
+TEST_CASE("verge store: the strips and the recipes come back as they were written")
+{
+	VergeBook book;
+	book.Put(someStrip());
+	auto const read{verge::ReadStrips(verge::WriteStrips(book))};
+	REQUIRE(read.has_value());
+	REQUIRE(read->strips.size() == 1);
+	auto const &strip{read->strips.front()};
+	auto const wanted{someStrip()};
+	CHECK(strip.id == wanted.id);
+	CHECK(strip.label == wanted.label);
+	CHECK(glm::distance(strip.at, wanted.at) < 0.001);
+	CHECK(glm::distance(strip.from, wanted.from) < 0.001);
+	CHECK(strip.sides == wanted.sides);
+	CHECK(strip.seed == wanted.seed);
+	CHECK(strip.covers == wanted.covers);
+	CHECK(strip.room == wanted.room);
+	CHECK(strip.plants == wanted.plants);
+
+	VergeRecipe const recipe{"mine: #1", wanted.covers, wanted.room};
+	auto const text{verge::WriteRecipe(recipe)};
+	CHECK(text.find('\n') == std::string::npos);
+	CHECK(verge::ReadRecipe(text) == recipe);
+
+	for (auto const *wrong : {"", "strips", "strips: 4", "strips: [{id: a}]", "strips: [{id: a, ends: [1, 2], sides: [true, true]}]", "{"})
+	{
+		CAPTURE(wrong);
+		CHECK_FALSE(verge::ReadStrips(wrong).has_value());
+		CHECK_FALSE(verge::ReadRecipe(wrong).has_value());
+	}
+}
+
+TEST_CASE("verge store: the ids aren't given twice, a strip of the same id is replaced")
+{
+	VergeBook book;
+	CHECK(book.NextId() == "verge1");
+	book.Put(someStrip());
+	CHECK(book.NextId() == "verge2");
+	auto other{someStrip()};
+	other.label = "other";
+	book.Put(other);
+	REQUIRE(book.strips.size() == 1);
+	CHECK(book.Find("verge1")->label == "other");
+	book.Remove("verge1");
+	CHECK(book.Find("verge1") == nullptr);
+}
+
+TEST_CASE("verge store: the files of a terrain")
+{
+	namespace fs = std::filesystem;
+	auto const folder{fs::temp_directory_path() / ("eu07_verge_test_" + std::to_string(std::random_device{}()))}; // NOSONAR: a folder of a random name, removed after the test
+	fs::create_directories(folder);
+	verge::Palette const palette{{"old", "new"}, {"lawn"}};
+	std::string trouble;
+	CHECK(verge::LoadBook(folder, palette, trouble).strips.empty());
+	CHECK(trouble.empty());
+
+	auto strip{someStrip()};
+	verge::Memory memory;
+	memory.try_emplace({1, 2}, lay(ground(), {}, {5}).memory);
+	strip.memory = std::make_shared<verge::Memory const>(memory);
+	VergeBook book;
+	book.Put(strip);
+	CHECK_FALSE(verge::SaveBook(folder, book, palette).has_value());
+	auto const read{verge::LoadBook(folder, palette, trouble)};
+	CHECK(trouble.empty());
+	REQUIRE(read.strips.size() == 1);
+	REQUIRE(read.strips.front().memory != nullptr);
+	CHECK(*read.strips.front().memory == memory);
+
+	std::ofstream{folder / "verge.mem", std::ios::binary | std::ios::trunc} << "broken";
+	CHECK(verge::LoadBook(folder, palette, trouble).strips.size() == 1);
+	CHECK_FALSE(trouble.empty());
+
+	CHECK_FALSE(verge::SaveBook(folder, {}, palette).has_value());
+	CHECK(fs::is_empty(folder));
+	CHECK(verge::SaveBook(folder / "none", book, palette).has_value());
+	fs::remove_all(folder);
+}

@@ -250,8 +250,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			// the models of the area as they stood before the step, with what was removed or moved since it was filled: the seed
 			// gives back the ones it was filled with, as they were placed
 			std::vector<fill_model> models;
+			// the same as the step left them, where some of the models changed by hand stayed; empty: as the area places them
+			std::vector<fill_model> laid;
 		};
 		std::optional<fill_change> fill;
+		std::optional<std::shared_ptr<VergeBook const>> verge; // the green strips changed too, these were the ones before
 		std::uint64_t serial{next_serial()}; // of each step made, for the revision of the history
 		static std::uint64_t next_serial()
 		{
@@ -1754,6 +1757,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	fill_store::area fill_settings() const;
 	// the models the area is filled with, from its seed: the same each time for the same area. returns how many were placed
 	std::size_t place_fill_area(fill_store::area const &Area, std::size_t &Target, std::size_t &Unsupported);
+	// the same of an area whose models are given one by one: those which stand already stay as they are
+	std::size_t place_fill_plants(fill_store::area const &Area, scene::layer_handle Layer);
 	std::vector<TAnimModel *> fill_area_models(std::string const &Id) const;
 	std::size_t erase_fill_area_models(std::string const &Id);
 	std::vector<glm::dvec3> m_fill_points; // outline vertices (world space) in click order
@@ -5148,7 +5153,36 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	VergeTool::Host verge_host();
 	std::vector<track_bed::Axis> verge_beds(VergeTool::Line const &Line) const;
 	VergeTool::Taken verge_taken(VergeTool::Line const &Line) const;
-	std::string verge_lay(VergeTool::Order const &Order);
+	VergeTool::Taken verge_too_near(VergeTool::Line const &Line, VergeRoom const &Room);
+	VergeTool::Laid verge_lay(VergeTool::Order const &Order);
+	std::string verge_remove(std::string const &Id, bool Keep);
+	// the strips laid in the scenery, read with its terrain and saved with it
+	std::shared_ptr<VergeBook const> verge_book();
+	bool verge_save(std::string &Error);
+	// the change of the ground made since the last step becomes one of the history, the book as it was with it. The steps of the models
+	// after it are joined to it, so all of it is taken back at once
+	void verge_ground_step(std::shared_ptr<VergeBook const> Before);
+	// the models of the strip laid again, zone by zone: those moved, turned or scaled by hand stay, and none comes back where one was
+	// removed. Areas: those of the models by the zones, before and after; returns how many changed by hand were left
+	struct verge_planting
+	{
+		std::vector<VergeCover> covers;
+		std::vector<verge::Plant> plants;
+		std::string label;
+		bool keep{true};
+	};
+	std::size_t verge_plant(verge_planting const &Order, std::vector<std::string> &Areas);
+	// the parts of it: the models of an area taken away but for those changed by hand, whose places go to ByHand with the m round them
+	// where nothing new is planted; the plants added to the area; the area given the models of the zone, false where it has none
+	fill_store::area verge_clear_plants(std::string const &Id, bool Keep, std::vector<std::pair<glm::dvec2, double>> &ByHand);
+	std::size_t verge_add_plants(fill_store::area &Area, std::vector<verge::Plant> const &Plants, std::size_t Most);
+	bool verge_dress(fill_store::area &Area, VergeCover const &Cover) const;
+	std::vector<std::string> verge_templates(VergeCover::Models const &Models) const;
+	model_set_ref verge_set(VergeCover::Models const &Models) const;
+	std::string verge_check(std::string const &Id);
+	std::shared_ptr<VergeBook const> m_vergeBook{std::make_shared<VergeBook const>()};
+	std::shared_ptr<VergeBook const> m_vergeSaved; // as it's in the files
+	std::string m_vergeOf; // the folder of the terrain it was read from
 	std::string verge_describe(glm::dvec2 const &Plan);
 	VergeTool m_verge{verge_host()};
 	MapImport::Host map_import_host();

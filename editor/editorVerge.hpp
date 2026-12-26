@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -43,6 +44,7 @@ struct Zone
 	// the models
 	double density{0.0}; // models a 100 m², 0: none
 	double spacing{1.0}; // m between two of them at least
+	bool operator==(Zone const &) const = default;
 };
 
 // the part of the line the strip runs along, and the sides of it
@@ -87,6 +89,23 @@ struct Plant
 double PaintAmount(std::vector<double> const &shares, std::vector<bool> const &painted, std::size_t zone);
 // the most models a 100 m² which can stand Spacing apart, placed at random
 double MostDensity(double spacing);
+
+// the place on the axis Station m along it, within its ends
+glm::dvec2 PointAt(track_bed::Axis const &axis, double station);
+// m along the axis to the point of it nearest to the place
+double StationOf(track_bed::Axis const &axis, glm::dvec2 const &place);
+
+// what has to stay in sight of a train coming up to a signal
+struct Sight
+{
+	glm::dvec2 signal{0.0}; // x, z
+	std::vector<glm::dvec2> eyes; // where the driver looks at it from, along the track
+};
+// how far ahead a signal is to be seen, m, by its kind as the templates of the signals name it. The least of WTB-E10, § 9 item 2
+// (Technical guidelines for signalling installations of PKP), for trains up to 80 km/h, and up to 120 km/h at an entry signal
+double SightWanted(std::string_view kind);
+// whether something at the place, as wide as Room each way, comes in between
+bool InSight(std::vector<Sight> const &sights, glm::dvec2 const &place, double room);
 
 class Strip
 {

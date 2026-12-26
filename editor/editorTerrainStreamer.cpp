@@ -2241,6 +2241,15 @@ bool terrain_streamer::PaintChunk(chunk_key const &Key, std::uint16_t const Laye
 	return painted != nullptr && paint_chunk(*painted, low, low + heightmap::chunk_size, Layer, Amount);
 }
 
+void terrain_streamer::CoverChunk(chunk_key const &Key, heightmap::chunk_ptr Data)
+{
+	auto *covered{chunk(Key, true)};
+	if (covered == nullptr)
+		return;
+	remember(*covered);
+	covered->replace(std::move(Data), false, true, true);
+}
+
 bool terrain_streamer::GrassChunk(chunk_key const &Key, std::uint16_t const Kind, bool const Erase, function_ref<double(double X, double Z)> const Amount)
 {
 	auto *grown{chunk(Key, true)};

@@ -11,33 +11,17 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/editortool.h"
 #include "editor/editorVerge.hpp"
+#include "editor/editorVergeStore.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
-// what one zone of a green strip puts on the ground
-struct VergeCover
-{
-	enum class Grass
-	{
-		left, // as it grows
-		away,
-		grown
-	};
-	verge::Zone shape;
-	std::string material; // empty: the ground keeps the texture it has
-	float size{0.0f}; // m the texture repeats at, 0: as the material has it
-	float rotation{0.0f}; // degrees
-	Grass grass{Grass::left};
-	std::string grassKind; // its name in the grass palette or among the presets
-	double fullness{1.0}; // of the grass, 0 to 1
-};
-
-// GeoTools, Green strips: the textures and the 3D grass along a line, laid in zones from the edge of the track bed outwards
+// GeoTools, Green strips: the textures, the 3D grass and the bushes along a line, laid in zones from the edge of the track bed outwards
 // (editor/editorVerge)
 class VergeTool final : public editor_tool
 {
@@ -47,25 +31,41 @@ class VergeTool final : public editor_tool
 	{
 		std::string name;
 		track_bed::Axis axis; // with km where the line has a kilometrage
+		glm::dvec2 at{0.0}; // the place on it by which it was found: found by the same one, it's the same line
 	};
 	struct Order
 	{
 		Line line;
 		verge::Section section;
 		std::vector<VergeCover> covers;
+		VergeRoom room;
+		std::string id; // of the strip laid again, empty: a new one
+		bool keep{true}; // what was changed by hand since it was laid
 	};
-	// where nothing is laid: the fields, the roads, the water
+	struct Laid
+	{
+		std::string id; // of the strip, empty where none was laid
+		std::string status; // to be shown
+	};
+	// where nothing is laid: the fields, the roads, the water; or nothing is planted
 	using Taken = std::function<bool(glm::dvec2 const &Place)>;
 	struct Host
 	{
 		std::function<glm::dvec3()> cameraPosition;
-		std::function<std::optional<Line>()> lineByCamera;
+		std::function<std::optional<Line>(glm::dvec3 const &By)> lineBy;
 		std::function<std::vector<track_bed::Axis>(Line const &)> beds; // the track beds near the line
 		std::function<Taken(Line const &)> taken;
+		std::function<Taken(Line const &, VergeRoom const &)> tooNear; // where no models may stand
 		std::function<std::optional<double>(glm::dvec2 const &Plan)> height; // of the ground there, none where none is loaded
 		std::function<std::vector<std::string>()> materials; // the palette of the terrain
 		std::function<std::vector<std::string>()> grassKinds; // the palette, then the presets it doesn't have
-		std::function<std::string(Order const &)> lay; // returns what came of it, to be shown
+		std::function<bool(char const *Label, VergeCover::Models &)> chooseModels; // the combo of the sets of models
+		std::function<std::size_t(VergeCover::Models const &)> modelsOf; // how many there are in the set
+		std::function<bool(std::string const &Material)> textureThere;
+		std::function<std::shared_ptr<VergeBook const>()> book; // the strips laid in the scenery
+		std::function<Laid(Order const &)> lay;
+		std::function<std::string(std::string const &Id, bool Keep)> remove; // returns what came of it, to be shown
+		std::function<std::string(std::string const &Id)> check; // how the models of the strip stand, for the self-test
 		std::function<std::string(glm::dvec2 const &Plan)> describe; // what the ground has there, for the self-test
 	};
 
@@ -86,29 +86,49 @@ class VergeTool final : public editor_tool
 
 	void forgetOther();
 	void takeLine();
+	void open(VergeStrip const &Strip);
+	void start(Line Of); // the beds, the places taken and the preview of the line
 	void lay();
+	void remove(std::string const &Id);
+	void apply(VergeRecipe const &Recipe);
+	void keepRecipe();
+	double stationOf(glm::dvec2 const &Place) const;
+	bool onLine(glm::dvec2 const &Place) const;
 	double cameraStation() const;
 	std::string stationText(double Station) const;
+	void renderStrips();
+	void renderRecipes();
 	void renderSection();
+	void renderZones();
 	void renderZone(std::size_t Index);
 	void renderGround(VergeCover &Cover) const;
 	void renderPlants(VergeCover &Cover) const;
+	void renderModels(VergeCover &Cover);
+	void renderRoom();
 	void makePreview();
+	void previewModels(verge::Strip const &Strip, glm::dvec2 const &Low);
 	void selftestZone(std::istringstream &Words);
+	void selftestStrip(std::string const &What, std::istringstream &Words);
 	glm::dvec2 placeAt(double Station, double Offset) const; // Offset: m to the right of the axis
 
 	Host m_editor;
 	bool m_open{false};
 	std::string m_of; // the scenery the line is of
 	std::optional<Line> m_line;
+	std::string m_strip; // the id of the one laid already which is open, empty: a new one
 	verge::Section m_section;
 	std::vector<VergeCover> m_covers;
+	VergeRoom m_room;
+	bool m_keep{true};
+	std::string m_recipeName;
 	std::string m_status;
 
 	bool m_preview{true};
 	bool m_previewDue{false};
+	bool m_roomDue{false};
 	glm::dvec2 m_previewOf{0.0}; // where the camera was
 	std::vector<track_bed::Axis> m_beds; // as the line was taken
 	Taken m_taken;
+	Taken m_tooNear;
 	std::vector<Dot> m_dots;
 };
