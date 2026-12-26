@@ -657,13 +657,22 @@ std::optional<double> height_over(span_wire const &Span, std::vector<TTraction c
 	return least;
 }
 
-// why the conductor can't cross the catenary Over (m, height_over()) its wires; empty when it can, or crosses none
-std::string crossing_problem(powerline::Conductor const &Wire, std::optional<double> const Over)
+// the span is of a medium or a high voltage line: between two towers, or two poles with a crossarm. Any other is of a low voltage
+// one, whatever its conductor
+bool over_low_voltage(powerline::PoleSpec const &Before, powerline::PoleSpec const &Next)
+{
+	auto const towers{Before.family == powerline::PoleFamily::lattice && Next.family == powerline::PoleFamily::lattice};
+	return towers || (Before.fitting == powerline::Fitting::crossarm && Next.fitting == powerline::Fitting::crossarm);
+}
+
+// why the conductor can't cross the catenary Over (m, height_over()) its wires; empty when it can, or crosses none. High: the span is
+// over_low_voltage()
+std::string crossing_problem(powerline::Conductor const &Wire, bool const High, std::optional<double> const Over)
 {
 	if (false == Over.has_value())
 		return {};
 	// an overhead low voltage line doesn't cross the wires of the catenary (PKP PLK Iet-107, 2.4.2)
-	if (Wire.kind == powerline::ConductorKind::bundle)
+	if (false == High || Wire.kind == powerline::ConductorKind::bundle)
 		return STR("An overhead low voltage line doesn't cross the catenary (Iet-107, 2.4.2): under an electrified track it goes as a cable");
 	if (*Over <= 0.0)
 		return STR("The conductor would hang as low as the wires of the catenary it crosses, or lower: higher poles are needed there");
@@ -896,6 +905,7 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 	else
 		wires = run_wires(m_run, ends, ties_off(before.Definition().spec), tower);
 	auto const catenary{catenary_by(wires)};
+	auto const high{over_low_voltage(before.Definition().spec, Target.spec)};
 	std::optional<double> over_catenary; // m, the least height of the conductors over it
 	std::optional<powerline::LowSpan> lowered;
 	std::vector<powerline::Pull> on_before;
@@ -903,7 +913,7 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 	for (auto const &span : wires)
 	{
 		auto const over{height_over(span, catenary)};
-		auto problem{crossing_problem(span.wire, over)};
+		auto problem{crossing_problem(span.wire, high, over)};
 		if (problem.empty())
 			problem = sag_problem(span, ground_before, Target.foot.y, powerline::GroundClearance(PowerlineCatalogue(), span.wire, tower));
 		if (false == problem.empty())

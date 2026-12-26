@@ -99,17 +99,20 @@ TEST_CASE("power line tower: each one has a model as high as it is, of a bounded
 		auto const built{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::lattice, .code = pole.info.code})};
 		REQUIRE(built.error.empty());
 		CHECK(built.attachments.size() == powerline::LatticeFixings(pole).size());
-		std::size_t points{0};
+		std::size_t points{0}; // seen from afar
+		std::size_t sheds{0}; // of the insulators, near by only
 		auto top{0.0};
 		for (auto const &mesh : built.model.Meshes())
 		{
-			points += mesh.points.size();
+			(mesh.maxDistance > 0.0 ? sheds : points) += mesh.points.size();
 			for (auto const &point : mesh.points)
 				top = std::max(top, point.y);
 		}
 		CHECK(top == doctest::Approx(powerline::LatticeHeight(pole)).epsilon(0.02));
 		CAPTURE(points);
 		CHECK(points / 3 < 12000);
+		CAPTURE(sheds);
+		CHECK(sheds / 3 < 13000);
 		CHECK(catalogue.FindConductor(pole.phaseWire) != nullptr);
 		CHECK(catalogue.FindConductor(pole.earthWire) != nullptr);
 		CHECK(catalogue.ClearanceHeight(std::format("ground_{}", pole.voltage)).has_value());
@@ -218,15 +221,37 @@ TEST_CASE("power line tower: it takes no fitting, lamp nor depth, and one that i
 
 TEST_CASE("power line tower: its entry is read and written back, no word of it a directive")
 {
-	std::string const text{"powerpole 1.0000 2.0000 3.0000 45.0000 family lattice code B2-P-14 lights 3 endpowerpole"};
+	// a code with a decimal comma is one word too
+	for (std::string const code : {"B2-P-14", "B2-P-16,5"})
+	{
+		CAPTURE(code);
+		auto const text{"powerpole 1.0000 2.0000 3.0000 45.0000 family lattice code " + code + " lights 3 endpowerpole"};
+		cParser parser{text + " node"};
+		REQUIRE(parser.getToken<std::string>() == "powerpole");
+		powerline::PoleEntry pole;
+		std::string error;
+		REQUIRE(powerline::ReadPole(parser, glm::dvec3{0.0}, pole, error));
+		CHECK(pole.spec.family == powerline::PoleFamily::lattice);
+		CHECK(pole.spec.code == code);
+		CHECK(powerline::PoleText(pole, glm::dvec3{0.0}) == text);
+		CHECK(test::DirectivesIn(text).empty());
+	}
+}
+
+TEST_CASE("power line tower: an earth wire whose code has a decimal comma is written and read back")
+{
+	auto const catalogue{realCatalogue()};
+	powerline::LineDefinition line;
+	line.wire = *catalogue.FindConductor("AFL-1,7_70");
+	line.points = {{glm::dvec3{0.0, 25.0, 0.0}, "a", true}, {glm::dvec3{300.0, 25.0, 0.0}, "b", true}};
+	auto const text{powerline::LineText(line, glm::dvec3{0.0})};
 	cParser parser{text + " node"};
-	REQUIRE(parser.getToken<std::string>() == "powerpole");
-	powerline::PoleEntry pole;
+	REQUIRE(parser.getToken<std::string>() == "powerline");
+	powerline::LineDefinition again;
 	std::string error;
-	REQUIRE(powerline::ReadPole(parser, glm::dvec3{0.0}, pole, error));
-	CHECK(pole.spec.family == powerline::PoleFamily::lattice);
-	CHECK(powerline::PoleText(pole, glm::dvec3{0.0}) == text);
-	CHECK(test::DirectivesIn(text).empty());
+	REQUIRE(powerline::ReadLine(parser, glm::dvec3{0.0}, again, error));
+	CHECK(again.wire.info.code == "AFL-1,7_70");
+	CHECK(powerline::LineText(again, glm::dvec3{0.0}) == text);
 }
 
 TEST_CASE("power line catalogue: a broken line of a tower is reported and left out")
@@ -328,7 +353,45 @@ TEST_CASE("power line tower: the strings of the phase at the body of a tension t
 	// the body there, between its waist and its top: narrower than at the waist
 	auto const half{0.5 * std::lerp(pole.waist, pole.top, pole.phases.front().up / (pole.phases.front().up + pole.armDepth))};
 	CHECK(half < 0.5 * pole.waist);
-	CHECK(nearestTo("insulators", 0.2) == doctest::Approx(half));
+	CHECK(nearestTo("fittings", 0.2) == doctest::Approx(half));
+}
+
+TEST_CASE("power line tower: a string is made of long rods with their sheds, plain ones from afar")
+{
+	auto const catalogue{realCatalogue()};
+	// one rod to a string of 110 kV, two of 220 kV, three to the longest one
+	for (auto const &[code, rods] : {std::pair{"B2-P-14", 1}, std::pair{"H52-P-26,5", 2}, std::pair{"E33-P-36,5", 3}})
+	{
+		CAPTURE(code);
+		auto const &pole{tower(catalogue, code)};
+		auto const built{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::lattice, .code = code})};
+		REQUIRE(built.error.empty());
+		auto const mesh = [&built](std::string_view const Name) -> t3d::MeshPart const & {
+			auto const found{std::ranges::find(built.model.Meshes(), Name, &t3d::MeshPart::name)};
+			REQUIRE(found != built.model.Meshes().end());
+			return *found;
+		};
+		auto const &sheds{mesh("insulators")};
+		auto const &plain{mesh("insulators_far")};
+		CHECK(sheds.minDistance == 0.0);
+		CHECK(sheds.maxDistance > 0.0);
+		CHECK(plain.minDistance == sheds.maxDistance);
+		CHECK(plain.maxDistance < 0.0);
+		// the rims of the sheds of the first phase, by their height
+		auto const &phase{pole.phases.front()};
+		auto const top{pole.hang + phase.up};
+		std::vector<double> rims;
+		for (auto const &point : sheds.points)
+		{
+			auto const off{std::hypot(point.x, point.z - phase.across)};
+			if (off > 0.0751 || point.y > top || point.y < top - pole.insulator)
+				continue;
+			CHECK(off > 0.037);
+			if (off > 0.0749 && std::ranges::none_of(rims, [&point](double const Rim) { return std::abs(Rim - point.y) < 0.001; }))
+				rims.push_back(point.y);
+		}
+		CHECK(rims.size() == static_cast<std::size_t>(22 * rods));
+	}
 }
 
 TEST_CASE("power line tower: the texture of the entry is that of the bars")

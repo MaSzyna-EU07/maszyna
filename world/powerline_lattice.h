@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // Power lines: the lattice towers of the high and the highest voltage (110, 220, 400 kV), from their entry in the catalogue
 // (pole_lattice, world/powerline_catalog.h). The silhouette is the catalogue's: where the conductors hang, how wide the
 // tower is. The bars between are laid out here, as such towers have them, not read off a workshop drawing; the strings of
-// insulators are plain rods of the length of the string.
+// insulators are porcelain long rods with their sheds, one to three to a string by its length, drawn plain from afar.
 // A suspension tower has its strings hanging, the conductors under them. A tension tower has them along the line, one
 // each way, and the conductors are tied off at its arms. A conductor is drawn on to the arm itself, through its strings: there are
 // no jumpers round the tower, so where the line turns the wire leaves the strings aside, and the top phase of the B2 towers

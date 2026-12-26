@@ -970,8 +970,8 @@ void Catalog::addEmbedment(Line &Entry)
 {
 	Embedment embedment;
 	embedment.info = Entry.info();
-	// a steel pole is set as deep as its maker says (pole_steel depth=), so an embedment of its family would be read past
-	// and a lattice tower stands on its foundations
+	// a steel pole is set as deep as its maker says (pole_steel depth=), so an embedment of its family would be read past;
+	// one of a lattice tower too, which stands on its foundations. Both are refused
 	if (auto const family{familyOf(embedment.info.code)}; family.has_value() && *family != PoleFamily::steel && *family != PoleFamily::lattice)
 	{
 		embedment.family = *family;

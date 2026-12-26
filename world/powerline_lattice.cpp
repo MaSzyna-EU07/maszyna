@@ -37,9 +37,26 @@ double constexpr footOver{0.25};
 double constexpr footUnder{0.5};
 // and deeper under a wide tower, by its width, so that none stands in the air on a slope: up to 1 in 5 across it
 double constexpr footSlope{0.2};
-// a string of insulators drawn as a rod (metres)
-double constexpr stringRadius{0.10};
-int constexpr stringSides{6};
+// a string of insulators (metres): porcelain long rods LP 75/22/1250, a core of 75 mm with 22 sheds, 1250 mm between the ends of
+// its two caps, as the lines of these voltages have them. The sheds are 150 mm wide: E.ON NUT-091021-019, table of the rods
+// (https://www.eon.se/content/dam/eon-se/swe-documents/leverantorer/swe-tb-nut-091021-019-porcelain-longrod-insulators.pdf).
+// The caps and the links between the rods are drawn by eye
+double constexpr rodLength{1.25};
+double constexpr rodCore{0.0375};
+double constexpr rodShed{0.075};
+int constexpr rodSheds{22};
+double constexpr capLength{0.09};
+double constexpr capRadius{0.055};
+double constexpr linkRadius{0.018};
+double constexpr leastLink{0.15};
+// how much of a shed is its upper side, sloping out to the rim; the rest is the under side, back to the core
+double constexpr shedSlope{0.7};
+int constexpr rodSides{8};
+int constexpr linkSides{4};
+// farther than this from the camera a shed is a fraction of a pixel, and the rod is drawn plain
+double constexpr shedsSeen{120.0};
+double constexpr plainRadius{0.06};
+int constexpr plainSides{6};
 // the length of a bay of an arm or of a beam (metres)
 double constexpr armBay{1.6};
 // an arm is made for a phase this far out of the body (metres)
@@ -262,20 +279,54 @@ void buildPortal(Bars const &With, LatticePole const &Pole)
 	}
 }
 
+// what the strings are made of: the sheds seen near by, the plain rods from afar, the steel between and at the ends of the rods
+struct StringParts
+{
+	t3d::Builder sheds;
+	t3d::Builder plain;
+	t3d::Builder steel;
+};
+
+// a rod of insulators of the Length with its caps, From its end at the tower on along the Way
+void buildRod(StringParts const &Parts, glm::dvec3 const &From, glm::dvec3 const &Way, double const Length)
+{
+	auto const cap{capLength * Length / rodLength};
+	for (auto const at : {0.0, Length - cap})
+		Parts.steel.Frustum({.base = From + Way * at, .axis = Way, .length = cap, .baseRadius = capRadius, .topRadius = capRadius, .segments = rodSides, .uRepeat = 1.0, .caps = true});
+	auto const porcelainLength{Length - 2.0 * cap};
+	Parts.plain.Frustum({.base = From + Way * cap, .axis = Way, .length = porcelainLength, .baseRadius = plainRadius, .topRadius = plainRadius, .segments = plainSides, .uRepeat = 1.0, .caps = false});
+	auto const pitch{porcelainLength / rodSheds};
+	for (int i = 0; i < rodSheds; ++i)
+	{
+		auto const start{From + Way * (cap + pitch * i)};
+		Parts.sheds.Frustum({.base = start, .axis = Way, .length = shedSlope * pitch, .baseRadius = rodCore, .topRadius = rodShed, .segments = rodSides, .uRepeat = 1.0, .caps = false});
+		Parts.sheds.Frustum({.base = start + Way * (shedSlope * pitch), .axis = Way, .length = (1.0 - shedSlope) * pitch, .baseRadius = rodShed, .topRadius = rodCore, .segments = rodSides, .uRepeat = 1.0, .caps = false});
+	}
+}
+
+// a string of the Length: as many rods as go into it, one after another, with links of one length between them and at its ends
+void buildString(StringParts const &Parts, glm::dvec3 const &From, glm::dvec3 const &Way, double const Length)
+{
+	Parts.steel.Frustum({.base = From, .axis = Way, .length = Length, .baseRadius = linkRadius, .topRadius = linkRadius, .segments = linkSides, .uRepeat = 1.0, .caps = true});
+	auto const rods{std::max(1, static_cast<int>(Length / (rodLength + leastLink)))};
+	// a string shorter than a rod with its links has a rod as much shorter
+	auto const rod{std::min(rodLength, Length * rodLength / (rodLength + 2.0 * leastLink))};
+	auto const link{(Length - rods * rod) / (rods + 1)};
+	for (int i = 0; i < rods; ++i)
+		buildRod(Parts, From + Way * (link + i * (rod + link)), Way, rod);
+}
+
 // the strings of a phase: one hanging, or one each way along the line, from Out of the axis of the tower
-void buildStrings(t3d::Builder const &Builder, LatticePole const &Pole, LatticePoint const &Phase, double const Out)
+void buildStrings(StringParts const &Parts, LatticePole const &Pole, LatticePoint const &Phase, double const Out)
 {
 	glm::dvec3 const point{0.0, Pole.hang + Phase.up, Phase.across};
-	auto const string = [&Builder, &Pole](glm::dvec3 const &From, glm::dvec3 const &Way) {
-		Builder.Frustum({.base = From, .axis = Way, .length = Pole.insulator, .baseRadius = stringRadius, .topRadius = stringRadius, .segments = stringSides, .uRepeat = 1.0, .caps = true});
-	};
 	if (false == Pole.tension)
 	{
-		string(point, {0.0, -1.0, 0.0});
+		buildString(Parts, point, {0.0, -1.0, 0.0}, Pole.insulator);
 		return;
 	}
 	for (auto const way : bothSides)
-		string(point + glm::dvec3{way * Out, 0.0, 0.0}, {way, 0.0, 0.0});
+		buildString(Parts, point + glm::dvec3{way * Out, 0.0, 0.0}, {way, 0.0, 0.0}, Pole.insulator);
 }
 
 // where the conductors of a phase are round its middle, across the line and up: one, two side by side, or three in a
@@ -384,7 +435,11 @@ void BuildLattice(t3d::Model &Model, LatticePole const &Pole, std::string_view c
 		buildMast(bars, Pole);
 	else
 		buildPortal(bars, Pole);
-	t3d::Builder const strings{Model.Mesh("insulators", "pole", {}, porcelain), 1.0};
+	auto &sheds{Model.Mesh("insulators", "pole", {}, porcelain)};
+	sheds.maxDistance = shedsSeen;
+	auto &plain{Model.Mesh("insulators_far", "pole", {}, porcelain)};
+	plain.minDistance = shedsSeen;
+	StringParts const strings{t3d::Builder{sheds, 1.0}, t3d::Builder{plain, 1.0}, t3d::Builder{Model.Mesh("fittings", "pole", {}, galvanised), 1.0}};
 	for (auto const &phase : Pole.phases)
 	{
 		// a phase tied off at the body itself has its strings out of the faces of the body
