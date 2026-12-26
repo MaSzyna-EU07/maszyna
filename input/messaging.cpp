@@ -104,7 +104,7 @@ named_vehicle( std::string const &Name ) {
 
 // command 2: an event queued
 void
-queueEvent( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+queueEvent( MessageFrame const &Frame, std::span<char const> const Content ) {
 
     auto const name { received_text( Frame.iComm, Content, 0 ) };
     if( false == name.has_value() ) { return; }
@@ -125,7 +125,7 @@ queueEvent( DaneRozkaz const &Frame, std::span<char const> const Content ) {
 
 // command 3: an order for the driver of a vehicle
 void
-orderDriver( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+orderDriver( MessageFrame const &Frame, std::span<char const> const Content ) {
 
     auto const order { received_text( Frame.iComm, Content, 8 ) }; // first string (two floats before it)
     if( false == order.has_value() ) { return; }
@@ -147,7 +147,7 @@ orderDriver( DaneRozkaz const &Frame, std::span<char const> const Content ) {
 
 // command 4: whether a track is free
 void
-reportFreeTrack( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+reportFreeTrack( MessageFrame const &Frame, std::span<char const> const Content ) {
 
     auto const name { received_text( Frame.iComm, Content, 0 ) };
     if( false == name.has_value() ) { return; }
@@ -162,7 +162,7 @@ reportFreeTrack( DaneRozkaz const &Frame, std::span<char const> const Content ) 
 
 // command 5: the time and the pause set
 void
-setParameters( DaneRozkaz const &Frame ) {
+setParameters( MessageFrame const &Frame ) {
 
 	CommLog(std::format("{} {} params {} rcvd", Now(), Frame.iComm, Frame.iPar[0]));
     if ((Frame.iPar[0] & 1) && Global.ClockLocked)
@@ -190,7 +190,7 @@ setParameters( DaneRozkaz const &Frame ) {
 
 // command 6: the state of a vehicle, or the names of all of them for no name
 void
-reportVehicle( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+reportVehicle( MessageFrame const &Frame, std::span<char const> const Content ) {
 
     // 2014-12: this has to work for vehicles without a crew too
     auto const name { received_text( Frame.iComm, Content, 0 ) };
@@ -211,7 +211,7 @@ reportVehicle( DaneRozkaz const &Frame, std::span<char const> const Content ) {
 
 // command 10: whether an isolated section is occupied
 void
-reportIsolated( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+reportIsolated( MessageFrame const &Frame, std::span<char const> const Content ) {
 
     auto const name { received_text( Frame.iComm, Content, 0 ) };
     if( false == name.has_value() ) { return; }
@@ -221,7 +221,7 @@ reportIsolated( DaneRozkaz const &Frame, std::span<char const> const Content ) {
 
 // command 13: the damage of the vehicles of a consist
 void
-damageConsist( DaneRozkaz const &Frame, std::span<char const> const Content ) {
+damageConsist( MessageFrame const &Frame, std::span<char const> const Content ) {
 
     auto const name { received_text( Frame.iComm, Content, 1 ) };
     if( false == name.has_value() ) { return; }
@@ -256,58 +256,58 @@ OnCommandGet(std::span<char const> const Message)
         ErrorLog( std::format( "Bad message: ignored, {} bytes received are less than its header", Message.size() ) );
         return;
     }
-    auto const *pRozkaz { &*frame };
+    auto const *received { &*frame };
     auto const content { Message.subspan( commandHeaderSize ) }; // the texts are read from here, as far as they came
-    if (pRozkaz->iSygn == EU07_MESSAGEHEADER )
-        switch (pRozkaz->iComm)
+    if (received->iSignature == EU07_MESSAGEHEADER )
+        switch (received->iComm)
         {
         case 0: // send back the version
-			CommLog(std::format("{} {} version rcvd", Now(), pRozkaz->iComm));
+			CommLog(std::format("{} {} version rcvd", Now(), received->iComm));
             WyslijString(Global.asVersion, 0); // introduce itself
             break;
         case 1: // send back the name of the scenery
-			CommLog(std::format("{} {} scenery rcvd", Now(), pRozkaz->iComm));
+			CommLog(std::format("{} {} scenery rcvd", Now(), received->iComm));
             WyslijString(Global.SceneryFile, 1); // name of the scenery
             break;
         case 2: // event
-            queueEvent( *pRozkaz, content );
+            queueEvent( *received, content );
             break;
         case 3: // order for the AI
             if (Global.iMultiplayer)
             {
-                orderDriver( *pRozkaz, content );
+                orderDriver( *received, content );
             }
             break;
         case 4: // check if a track is occupied
-            reportFreeTrack( *pRozkaz, content );
+            reportFreeTrack( *received, content );
             break;
         case 5: // set parameters
-            setParameters( *pRozkaz );
+            setParameters( *received );
             break;
         case 6: // get the parameters of the motion of a vehicle
             if (Global.iMultiplayer) {
-                reportVehicle( *pRozkaz, content );
+                reportVehicle( *received, content );
             }
             break;
         case 8: // send the information on the occupied tracks again
-			CommLog(std::format("{} {} all busy track rcvd", Now(), pRozkaz->iComm));
+			CommLog(std::format("{} {} all busy track rcvd", Now(), received->iComm));
             simulation::Paths.TrackBusyList();
             break;
         case 9: // send the information on the occupied isolated sections again
-			CommLog(std::format("{} {} all busy isolated rcvd", Now(), pRozkaz->iComm));
+			CommLog(std::format("{} {} all busy isolated rcvd", Now(), received->iComm));
             simulation::Paths.IsolatedBusyList();
             break;
         case 10: // check if a single isolated section is occupied
-            reportIsolated( *pRozkaz, content );
+            reportIsolated( *received, content );
             break;
         case 11: // set the parameters of the motion of a vehicle
             break;
 		case 12: // short frame with the parameters of the AI vehicles (all of them!!)
-			CommLog(std::format("{} {} obsadzone rcvd", Now(), pRozkaz->iComm));
+			CommLog(std::format("{} {} obsadzone rcvd", Now(), received->iComm));
             WyslijObsadzone();
 			break;
 		case 13: // frame with the damage and other states of a vehicle, e.g. turning off the vigilance system, turning on the manual control etc.
-            damageConsist( *pRozkaz, content );
+            damageConsist( *received, content );
 			break;
         default:
             break;
@@ -318,8 +318,8 @@ void
 WyslijEvent([[maybe_unused]] std::string_view const e, [[maybe_unused]] std::string_view const d)
 { // still to be cleaned up
 #ifdef _WIN32
-    DaneRozkaz r;
-    r.iSygn = EU07_MESSAGEHEADER;
+    MessageFrame r;
+    r.iSignature = EU07_MESSAGEHEADER;
     r.iComm = 2; // 2 - event
     // the name of the event, then the one of the activator, each with its length before it and a zero after it
     auto const i { put_string( r.cString.data() + 1, r.cString.size() - 3, e ) }; // room left for the second length and zero
@@ -339,8 +339,8 @@ void
 WyslijUszkodzenia([[maybe_unused]] std::string_view const t, [[maybe_unused]] char fl)
 { // sends information as a single text
 #ifdef _WIN32
-    DaneRozkaz r;
-    r.iSygn = EU07_MESSAGEHEADER;
+    MessageFrame r;
+    r.iSignature = EU07_MESSAGEHEADER;
 	r.iComm = 13; // number of the message
 	r.cString[0] = char(fl);
 	auto const i { put_string( r.cString.data() + 2, r.cString.size() - 2, t ) }; // with the closing zero
@@ -358,8 +358,8 @@ void
 WyslijString([[maybe_unused]] std::string_view const t, [[maybe_unused]] int n)
 { // sends information as a single text
 #ifdef _WIN32
-    DaneRozkaz r;
-    r.iSygn = EU07_MESSAGEHEADER;
+    MessageFrame r;
+    r.iSignature = EU07_MESSAGEHEADER;
     r.iComm = n; // number of the message
     auto const i { put_string( r.cString.data() + 1, r.cString.size() - 1, t ) }; // with the closing zero
     r.cString[0] = char(i);
@@ -382,8 +382,8 @@ void
 WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
 { // sends the information on a vehicle - (float), the frame will get longer as needed
 #ifdef _WIN32
-    DaneRozkaz r;
-    r.iSygn = EU07_MESSAGEHEADER;
+    MessageFrame r;
+    r.iSignature = EU07_MESSAGEHEADER;
     r.iComm = 7; // 7 - data of a vehicle
 	int i = 32;
     r.iPar[0] = i; // number of the numeric values
@@ -455,8 +455,8 @@ void
 WyslijObsadzone()
 {   // sends the information on the vehicles with a crew
 #ifdef _WIN32
-    DaneRozkaz2 r;
-    r.iSygn = EU07_MESSAGEHEADER;
+    LongMessageFrame r;
+    r.iSignature = EU07_MESSAGEHEADER;
 	r.iComm = 12;   // code 12
 	for (int i=0; i<1984; ++i) r.cString[i] = 0;
 
@@ -505,8 +505,8 @@ void
 WyslijParam([[maybe_unused]] int nr, [[maybe_unused]] int fl)
 { // sends the parameters of the simulation in the frame (nr) with the flags (fl)
 #ifdef _WIN32
-    DaneRozkaz r;
-    r.iSygn = EU07_MESSAGEHEADER;
+    MessageFrame r;
+    r.iSignature = EU07_MESSAGEHEADER;
     r.iComm = nr; // usually 5
     r.iPar[0] = fl; // flags which tell which of the following parameters matter
     int i = 0; // no data by default

@@ -19,8 +19,8 @@ class TDynamicObject;
 
 namespace multiplayer {
 
-struct DaneRozkaz { // structure for the communication with EU07.EXE
-    int iSygn; // signature 'EU07'
+struct MessageFrame { // structure for the communication with EU07.EXE
+    int iSignature; // signature 'EU07'
     int iComm; // order/status (code of the frame)
     union {
         std::array<float, 62> fPar;
@@ -29,8 +29,8 @@ struct DaneRozkaz { // structure for the communication with EU07.EXE
     };
 };
 
-struct DaneRozkaz2 {              // structure for the communication with EU07.EXE
-    int iSygn; // signature 'EU07'
+struct LongMessageFrame {              // structure for the communication with EU07.EXE
+    int iSignature; // signature 'EU07'
     int iComm; // order/status (code of the frame)
     union {
         std::array<float, 496> fPar;
@@ -41,7 +41,7 @@ struct DaneRozkaz2 {              // structure for the communication with EU07.E
 
 void Navigate( std::string const &ClassName, UINT Msg, WPARAM wParam, LPARAM lParam );
 
-// Message: the bytes of a DaneRozkaz as they came, possibly fewer than the whole of it
+// Message: the bytes of a MessageFrame as they came, possibly fewer than the whole of it
 void OnCommandGet( std::span<char const> Message );
 
 void WyslijEvent( std::string_view e, std::string_view d );
