@@ -19,13 +19,18 @@ public:
 
 	// Time: the simulation time of the sample, s. Vehicle: the driven one, a change of which starts the samples anew, as nothing says
 	// how fast the player got from one to the other. Yaw: rad. returns: the motion since the sample before, none for the first one, and
-	// no acceleration for the second one, which only gives the speed
+	// no acceleration for the second one, which only gives the speed. With no time since the sample before (a picture drawn between two
+	// steps of the simulation, physics.fixedstep, or the game paused) the vehicle hasn't moved either, and the motion is still that one
 	motion add(double const Time, Vehicle_ const *Vehicle, glm::dvec3 const &Position, double const Yaw)
 	{
 		motion result;
-		if (auto const passed{Time - time}; (count == 0) || (Vehicle != vehicle) || (passed <= 0.0))
+		if (auto const passed{Time - time}; (count == 0) || (Vehicle != vehicle) || (passed < 0.0))
 		{
 			count = 1;
+		}
+		else if (passed <= 0.0)
+		{
+			return last;
 		}
 		else
 		{
@@ -43,6 +48,7 @@ public:
 		vehicle = Vehicle;
 		position = Position;
 		yaw = Yaw;
+		last = result;
 		return result;
 	}
 
@@ -53,4 +59,5 @@ private:
 	glm::dvec3 position{0.0};
 	glm::dvec3 velocity{0.0};
 	double yaw{0.0};
+	motion last; // what the sample before gave
 };

@@ -56,11 +56,32 @@ TEST_CASE("motion samples: the heading passes the half turn the shorter way") {
 	CHECK(samples.add(2.0, &vehicle, {}, 179.0 * deg).yawSpeed == doctest::Approx(-4.0 * deg));
 }
 
-TEST_CASE("motion samples: no time between two samples gives no motion") {
+TEST_CASE("motion samples: with no time between two samples the motion stays") {
 	motion_samples<int> samples;
 	int const vehicle{0};
-	samples.add(1.0, &vehicle, {}, 0.0);
-	auto const motion{samples.add(1.0, &vehicle, {5.0, 0.0, 0.0}, 1.0)};
+	// the first sample tells nothing yet
+	samples.add(10.0, &vehicle, {50.0, 0.0, 0.0}, 0.0);
+	CHECK(samples.add(10.0, &vehicle, {50.0, 0.0, 0.0}, 0.0).acceleration.x == 0.0);
+	// two pictures to each step of the simulation
+	for (auto const time : {10.1, 10.2, 10.3, 10.4})
+	{
+		for (auto const picture : {0, 1})
+		{
+			CAPTURE(time);
+			CAPTURE(picture);
+			auto const motion{samples.add(time, &vehicle, {0.5 * time * time, 0.0, 0.0}, 0.2 * (time - 10.0))};
+			CHECK(motion.acceleration.x == doctest::Approx(time < 10.15 ? 0.0 : 1.0));
+			CHECK(motion.yawSpeed == doctest::Approx(0.2));
+		}
+	}
+}
+
+TEST_CASE("motion samples: the time going back starts them anew") {
+	motion_samples<int> samples;
+	int const vehicle{0};
+	samples.add(5.0, &vehicle, {}, 0.0);
+	samples.add(5.1, &vehicle, {1.0, 0.0, 0.0}, 0.0);
+	auto const motion{samples.add(1.0, &vehicle, {900.0, 0.0, 0.0}, 1.0)};
 	CHECK(glm::length(motion.acceleration) == 0.0);
 	CHECK(motion.yawSpeed == 0.0);
 }
