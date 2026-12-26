@@ -1049,7 +1049,7 @@ class Vehicle
 	bool const &SandDose() const { return sandDose; } /*! poslizg kol, sypanie piasku*/
 	bool SandDoseManual = false; /*piaskowanie reczne*/
 	bool SandDoseAuto = false; /*piaskowanie automatyczne*/
-	bool sandsBySlip{true}; // AutoSand: slipping wheels get sand by themselves; a vehicle without it sands by the driver's button only
+	bool SandsBySlip() const { return sandsBySlip; } // slipping wheels get sand by themselves (AutoSand); otherwise by the driver's button only
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/
@@ -2176,6 +2176,7 @@ class Vehicle
 	double totalMass = 0.0;
 	double ft = 0.0;
 	int scndCtrlPosNo = 0;
+	bool sandsBySlip{true}; // AutoSand
 	bool slippingWheels = false;
 	int nAxles = 0;
 	bool speedCtrl = false;

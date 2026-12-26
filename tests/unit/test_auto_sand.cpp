@@ -55,6 +55,6 @@ TEST_CASE("sand: the vehicles of the game sand by themselves as before") {
 	for (auto const &path : test::real_vehicles()) {
 		CAPTURE(path);
 		test::vehicle vehicle{definition::fiz(path)};
-		CHECK(vehicle->sandsBySlip);
+		CHECK(vehicle->SandsBySlip());
 	}
 }
