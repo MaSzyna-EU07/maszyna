@@ -306,6 +306,10 @@ train standing at a station from one still braking there.
 `eu07.events.isolated_getlength(name)` gives the length of the isolated circuit of that name in metres: the sum of the lengths of
 the pieces of track in it, e.g. to tell whether a train fits on a station track. It gives `nil` when no track is in that circuit.
 
+`eu07.events.model_settexture_n(name, index, texture)` puts a texture on the model of that name in the scenery, in place of its
+replaceable skin of that index (`1` to `4`), as an event of type `texture` does, but with a texture the script works out when it runs,
+e.g. for a departure board. The texture is given as in the scenery, a `make:` one too. A missing model goes to the error log.
+
 Instead of `io`, a scenery script reads and writes files through `eu07`, as the Lua screens read theirs:
 
 | function                         | meaning                                                                                  |
