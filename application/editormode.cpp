@@ -9188,6 +9188,7 @@ void editor_mode::exit()
 
     // drop selection so a stale/dangling node pointer isn't used on the next editor session
     m_node = nullptr;
+    m_selection.clear();
     select_include(0);
     m_gizmo_using = false;
     ui()->set_node(nullptr);
