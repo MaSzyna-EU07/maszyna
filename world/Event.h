@@ -240,6 +240,11 @@ protected:
         TMemCell * data_cell();
     };
 
+// methods
+    // writes the input data to the target memory cells, with an entry in the log, and sends the content of the cells
+    // to the drivers of the vehicles on the tracks of the cells
+    void write_targets( std::string_view Type );
+
 // members
     input_data m_input;
 
