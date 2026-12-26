@@ -365,7 +365,7 @@ TEST_CASE("the templates of directives which stay text are counted as text uses,
 	// use the census can't tell
 	world_source_prefab::Census counted;
 	world_source_prefab::CountTextUses("node -1 0 a memcell 0 0 0 t 1 2 none endmemcell\nINCLUDE TPL\\Base.inc end\n", counted);
-	CHECK(counted.textUses == std::set<std::string>{world_source_prefab::TextUseName("tpl/base.inc")});
+	CHECK(counted.textUses == std::set<std::string, std::less<>>{world_source_prefab::TextUseName("tpl/base.inc")});
 	CHECK_FALSE(counted.unnamedTextUse);
 	world_source_prefab::CountTextUses("include tpl/(p2).inc end\n", counted);
 	CHECK(counted.unnamedTextUse);

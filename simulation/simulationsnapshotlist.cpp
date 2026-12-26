@@ -234,7 +234,8 @@ std::string delete_saved_game(saved_game const &Game)
 	std::error_code error;
 	if (false == Game.file.ends_with(extension) || false == std::filesystem::equivalent(path.parent_path(), saved_games_folder(), error) || error)
 		return std::format("\"{}\" isn't a file of the saved games", Game.file);
-	if (std::filesystem::remove(path, error); error)
+	std::filesystem::remove(path, error);
+	if (error)
 		return std::format("\"{}\" can't be deleted: {}", Game.file, error.message());
 	return {};
 }

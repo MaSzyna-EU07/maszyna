@@ -868,7 +868,7 @@ SlopeBand slopeBandOf(modifier const &Modifier, double const Offset, SlopeProbe 
 } // namespace
 
 double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
-                      std::function<std::optional<SlopeProbe>(double)> const &Probe)
+                      function_ref<std::optional<SlopeProbe>(double)> const Probe)
 {
 	auto const soften{std::max(0.0, Modifier.natural.soften)};
 	double kept{0.0};

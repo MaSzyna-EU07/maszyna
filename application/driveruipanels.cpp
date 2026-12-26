@@ -318,20 +318,20 @@ ImVec2
 drivingaid_panel::repair_size() const {
     auto const &style { ImGui::GetStyle() };
     auto const row { ImGui::GetFrameHeight() }; // of the title too
-    ImVec2 size {
+    ImVec2 needed {
         2.f * ( style.WindowPadding.x + style.FramePadding.x ) + ImGui::CalcTextSize( STR_C( "Repair coupler" ) ).x,
         2.f * ( style.WindowPadding.y + row ) };
     if( autopilot_driver() != nullptr ) {
-        size.y += style.ItemSpacing.y + row;
+        needed.y += style.ItemSpacing.y + row;
     }
     else {
-        size.x += row + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
+        needed.x += row + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
     }
     if( false == text_lines.empty() ) {
         // the lines below don't have to fit, and bring the scroll bar
-        size.x += style.ScrollbarSize;
+        needed.x += style.ScrollbarSize;
     }
-    return { std::ceil( size.x ), std::ceil( size.y ) };
+    return { std::ceil( needed.x ), std::ceil( needed.y ) };
 }
 
 void

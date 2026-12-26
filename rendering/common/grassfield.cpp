@@ -375,7 +375,7 @@ grass_field::chunk_draw &grass_field::begin_chunk(std::uint64_t const Id, chunk 
 	return m_chunkdraws.emplace_back(draw);
 }
 
-void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, std::function<bool(scene::bounding_area const &)> const &Visible)
+void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, function_ref<bool(scene::bounding_area const &)> const Visible)
 {
 	// the kinds of the chunk, the share of the blades of each against its densest, and the plants and the distances of each
 	chunk_kinds const kinds(m_kinds, Chunk.kinds, m_frame.lod);

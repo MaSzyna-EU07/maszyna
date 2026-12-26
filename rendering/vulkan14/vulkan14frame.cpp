@@ -669,9 +669,9 @@ void target_maker::makeBloom(VkFormat const Bloomformat) const
 	auto const sizes{gfx::exposure_settings::bloom_sizes(static_cast<int>(targets.output_extent.width), static_cast<int>(targets.output_extent.height))};
 	auto bloomok{true};
 	// after a level which can't be made no other is
-	for (std::size_t level = 0; level < sizes.size(); ++level)
+	for (auto const &size : sizes)
 	{
-		bloomok = bloomok && makeLevel(targets.bloom_down, sizes[level], Bloomformat, "bloom down");
+		bloomok = bloomok && makeLevel(targets.bloom_down, size, Bloomformat, "bloom down");
 	}
 	for (std::size_t level = 0; level + 1 < sizes.size(); ++level)
 	{

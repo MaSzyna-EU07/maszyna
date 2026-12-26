@@ -109,7 +109,7 @@ bool passes_chance( float const chance ) {
 }
 
 // whether there's a vehicle on each of the tracks
-bool tracks_busy( std::vector<TTrack *> const &tracks ) {
+bool tracks_busy( std::span<TTrack *const> const tracks ) {
 
     auto trackbusyresult { true };
     std::string trackbusylog { "Test: Track busy - " };
@@ -136,7 +136,7 @@ bool tracks_busy( std::vector<TTrack *> const &tracks ) {
 }
 
 // whether there's no vehicle on any of the tracks
-bool tracks_free( std::vector<TTrack *> const &tracks ) {
+bool tracks_free( std::span<TTrack *const> const tracks ) {
 
     auto trackfreeresult { true };
     std::string trackfreelog{ "Test: Track free - " };
@@ -3065,7 +3065,7 @@ event_manager::defer_region( std::vector<std::string> const &Names, std::uint64_
 }
 
 std::vector<basic_event *>
-event_manager::take_out( std::function<bool( basic_event const * )> const &Taken ) {
+event_manager::take_out( function_ref<bool( basic_event const * )> const Taken ) {
 
     std::vector<basic_event *> out;
     auto constexpr gone { static_cast<std::size_t>( -1 ) };
