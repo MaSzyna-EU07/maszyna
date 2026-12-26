@@ -109,7 +109,7 @@ int region_index_high(int const Index) { return Index; }
 basic_section *basic_region::find_section(section_key const Key) const
 {
 	auto const found{m_sections.find(Key)};
-	return found != m_sections.end() ? found->second : nullptr;
+	return found != m_sections.end() ? found->second.get() : nullptr;
 }
 
 // all of them, whatever the point: the sections test their cells themselves
@@ -118,7 +118,7 @@ void basic_region::sections(glm::dvec3 const &, float const, std::vector<basic_s
 	Sections.clear();
 	for (auto const &[key, section] : m_sections)
 	{
-		Sections.push_back(section);
+		Sections.push_back(section.get());
 	}
 }
 

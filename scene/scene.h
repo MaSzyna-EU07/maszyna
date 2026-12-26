@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <unordered_map>
 #include <map>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -1045,7 +1046,7 @@ public:
         find_section( int const Row, int const Column ) const {
             return find_section( section_key { Row, Column } ); }
     // every section the region has, row by row
-    std::map<section_key, basic_section *> const &
+    std::map<section_key, std::unique_ptr<basic_section>> const &
         all_sections() const {
             return m_sections; }
 	gfx::geometrybank_handle
@@ -1055,7 +1056,7 @@ public:
 
 //private:
 // types
-    using section_array = std::map<section_key, basic_section *>;
+    using section_array = std::map<section_key, std::unique_ptr<basic_section>>;
 
     struct region_scratchpad {
 

@@ -2343,7 +2343,7 @@ basic_region::~basic_region() {
     GrassClumps.Clear();
     GrassGround.Clear();
 
-    for( auto const &[ key, section ] : m_sections ) { delete section; }
+    m_sections.clear();
     // no section waits on a damaged file any more, and the next start writes it anew
     for( auto const &file : damaged_region_files() ) {
         remove_damaged_region_file( file );
@@ -2355,7 +2355,7 @@ basic_section *
 basic_region::find_section( section_key const Key ) const {
 
     auto const found { m_sections.find( Key ) };
-    return found != m_sections.end() ? found->second : nullptr;
+    return found != m_sections.end() ? found->second.get() : nullptr;
 }
 
 // potentially activates event handler with the same name as provided node, and within handler activation range
@@ -2557,8 +2557,8 @@ basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile )
         auto const key { classic_section_key( sectionindex ) };
         auto &target { m_sections[ key ] };
         if( target == nullptr ) {
-            target = section.release();
-            index_section( key, target );
+            target = std::move( section );
+            index_section( key, target.get() );
         }
         else {
             target->merge( std::move( *section ) );
@@ -2609,7 +2609,7 @@ makeShapeBlock( std::span<shape_node *const> const Shapes, MaterialNames &Names,
 // read apart and go on waiting, so their vertices aren't kept for the rest of the session; the others (which hold shapes of their
 // own already) have their waiting geometry loaded for it. returns: whether it was written
 bool
-writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+writeShapeBlocks( std::map<section_key, std::unique_ptr<basic_section>> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
 
     auto const start { std::chrono::steady_clock::now() };
     std::vector<std::pair<world_geometry::tile_id, shape_blocks::SectionBlock>> blocks;
@@ -2620,7 +2620,7 @@ writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::s
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) ) { continue; }
         basic_section apart;
-        auto *source { section };
+        auto *source { section.get() };
         if( section->ReadDeferredGeometry( apart ) ) {
             source = &apart;
         }
@@ -3036,7 +3036,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     for( auto const &[ key, section ] : m_sections ) {
         auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
         if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
-        sections.emplace_back( *tile, section );
+        sections.emplace_back( *tile, section.get() );
         table.emplace_back( *tile, section->area().radius );
     }
     MaterialNumbers materials;
@@ -3222,13 +3222,13 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         // world.planet: a section of the plane of the scenery goes onto the body whole (scene/placedblocks.h)
         auto const flat { sections_on_tiles() && ( key.face == world_geometry::plane_face ) };
         if( target == nullptr ) {
-            target = new basic_section();
+            target = std::make_unique<basic_section>();
             if( flat ) {
                 target->KeepFlat();
             }
             target->center( section_center( key ) );
             if( false == flat ) {
-                index_section( key, target );
+                index_section( key, target.get() );
             }
         }
         if( flat ) {
@@ -3289,9 +3289,9 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
         auto const key { classic_section_key( sectionindex ) };
         auto &target { m_sections[ key ] };
         if( target == nullptr ) {
-            target = new basic_section();
+            target = std::make_unique<basic_section>();
             target->center( section_center( key ) );
-            index_section( key, target );
+            index_section( key, target.get() );
         }
         target->defer( region_block { file, dataoffset, datasize, Ownfile }, area );
         ++deferred;
@@ -3719,11 +3719,11 @@ basic_region::RouteAhead( TDynamicObject *Vehicle ) {
 namespace {
 
 // the sections within the radius of the point put on the list, each section looked at once
-void take_sections_near( std::map<section_key, basic_section *> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
+void take_sections_near( std::map<section_key, std::unique_ptr<basic_section>> const &All, glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) {
 
     for( auto const &[ key, section ] : All ) {
         if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
-            Sections.emplace_back( section );
+            Sections.emplace_back( section.get() );
         }
     }
 }
@@ -3943,10 +3943,10 @@ basic_region::section( glm::dvec3 const &Location ) {
 
     if( section == nullptr ) {
         // there's no guarantee the section exists at this point, so check and if needed, create it
-        section = new basic_section();
+        section = std::make_unique<basic_section>();
         // assign center of the section. NOTE: the column and the row before the clamp, as it always was
         section->center( section_center( located ) );
-        index_section( key, section );
+        index_section( key, section.get() );
     }
 
     return *section;
@@ -3958,7 +3958,7 @@ basic_region::flatSection( glm::dvec3 const &Location ) {
     auto const key { plane_section_key( Location ) };
     auto &section { m_sections[ key ] };
     if( section == nullptr ) {
-        section = new basic_section();
+        section = std::make_unique<basic_section>();
         section->KeepFlat();
         section->center( section_center( key ) );
     }
