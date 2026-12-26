@@ -358,6 +358,10 @@ public:
     // sets center point of the cell
     void
         center( glm::dvec3 Center );
+    // the paths of the cell
+    std::vector<TTrack *> const &
+        paths() const {
+            return m_paths; }
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
@@ -1081,6 +1085,9 @@ public:
     // middle, with the shapes it holds, and found by its place from then on. a section put there already stays as it is
     void
         placeFlatSection( section_key const &Key, basic_section &Section );
+    // puts a piece of an inserted shape into its section, or into the spill. Flat: a shape for the cache, in the axes of the scenery
+    void
+        insert_piece( shape_node &Piece, bool Flat );
     // puts the shape into the spill through its section (SpillShapes()); a write that failed puts the shapes back
     void
         SpillShape( shape_node &Shape, basic_section &Section );

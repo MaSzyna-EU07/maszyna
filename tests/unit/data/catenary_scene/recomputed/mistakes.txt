@@ -1,0 +1,40 @@
+==== chain l1 recomputed
+# # # # vis parallel l1_6 endtraction with l1_6 :: 1 0.4 4 3 0.04
+# # # # vis type YC120-2C parallel l1_3 endtraction with l1_3 :: 1 0.4 4 3 0.04
+# # # # vis type YC120-2C parallel l1_4 endtraction with l1_4 :: 1 0.4 4 3 0.04
+# # # # vis type YC120-2C parallel l4_1 endtraction with l4_1 :: 1 0.4 4 3 0.04
+# # # # vis type YC120-2C parallel l5_1 endtraction with l5_1 :: 2 0.8 4 6 0.08
+# # # # vis type YC120-2C parallel l6_1 endtraction with l6_1 :: 2 0.8 8 6 0.08
+# # # # vis type YC120-2C parallel l6_2 endtraction with l6_2 :: 1 0.4 4 3 0.04
+# # # # vis type nonetwork parallel l1_5 endtraction with l1_5 :: 1 0.4 4 3 0.04
+span l1_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_3 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_4 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_5 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_6 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l1_7 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+kinds of lines gone 15
+==== chain l3 recomputed
+span l3_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l3_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+kinds of lines gone 2
+==== chain l4 recomputed
+span l4_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+kinds of lines gone 1
+==== chain l5 recomputed
+span l5_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+kinds of lines gone 1
+==== chain l6 recomputed
+span l6_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span l6_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+kinds of lines gone 2
+==== chain ln recomputed
+span ln_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span ln_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span ln_3 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span ln_4 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+span ln_5 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
+kinds of lines gone 5
+==== all recomputed
+kinds of lines gone 0

@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/deer.h"
 #include "world/sparrows.h"
 #include "world/ravens.h"
+#include "world/Track.h"
 #include "world/TrackPoint.h"
 #include "world/worldgeometry.h"
 #include "input/messaging.h"
@@ -420,7 +421,11 @@ bool driver_mode::update()
 	// with world.chunks: the instances of the tiles of the surroundings around the camera. the test mode draws nothing, so its tiles
 	// stay unmade
 	if (false == Global.test.enabled)
+	{
 		simulation::update_chunks();
+		// the rail joints near the camera, open as far as the rails are cold; in a pause too, for the camera goes on
+		TTrack::update_rail_joints(Global.pCamera.Pos);
+	}
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 

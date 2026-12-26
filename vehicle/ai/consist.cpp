@@ -762,10 +762,15 @@ TController::determine_consist_state() {
         }
         if( wasready ) {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
-            if( bp >= 0.4 && (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
+            if( (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
 			    && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->brakePipe.Pressure() - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
-			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.Pressure() + 0.12 ) { // wg UIC określone sztywno na 0.04
+			    && brake_releaser::holds_overcharged( {
+			        .cylinder_pressure = bp,
+			        .electrodynamic_pressure = vehicle->brakes.distributor->GetEDBCP(),
+			        .pipe_pressure = vehicle->brakePipe.Pressure(),
+			        .valve_pressure = occupied->brakes.driverValve->GetRP(),
+			        .control_pressure = vehicle->brakes.distributor->GetCRP(),
+			        .electrodynamic_brake = vehicle->brakes.electrodynamic.on } ) ) {
 				// za dużo w zbiorniku
 				// indywidualne luzowanko
 				vehicle->BrakeReleaser(1);

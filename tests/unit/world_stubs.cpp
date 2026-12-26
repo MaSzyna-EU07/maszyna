@@ -35,15 +35,10 @@ powergridsource_table Powergrid; // NOSONAR(cpp:S5421) the engine's extern globa
 std::unique_ptr<gfx_renderer> GfxRenderer; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 
 void world_environment::compute_weather() const { /* no weather is computed here */ }
-float cSun::getAngle() const { return 0.f; }
 
-// the parts of the environment the weather sits in (simulation/simulationenvironment.h): made without a sky, a sun, a moon or sounds
+// the parts of the environment the weather sits in (simulation/simulationenvironment.h): made without a sky or sounds
 CSkyDome::CSkyDome(int const Tesselation) : m_tesselation(Tesselation) {}
 CSkyDome::~CSkyDome() = default;
-cSun::cSun() = default;
-cSun::~cSun() = default;
-cMoon::cMoon() = default;
-cMoon::~cMoon() = default;
 basic_precipitation::~basic_precipitation() = default;
 sound_source::sound_source(sound_placement const, float const) {}
 sound_source::~sound_source() = default;

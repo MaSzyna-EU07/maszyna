@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/transparenthash.h"
 #include "world/Segment.h"
 #include "world/RailLayout.h"
+#include "world/RailJoints.h"
+#include "world/SwitchJoint.h"
 #include "world/TrackSleepers.h"
 #include "world/TrackBedJoint.h"
 #include "world/TrackBlend.h"
@@ -221,12 +223,12 @@ public:
     float fTexSlope = 0.9f;
 
     glm::dvec3 m_origin;
-    // TODO: store material names as strings, for lossless serialization and export
     material_handle m_material1 = 0; // tekstura szyn albo nawierzchni
     material_handle m_material2 = 0; // tekstura automatycznej podsypki albo pobocza
-    // the names the scenery gave materials 1 and 2, kept while the material couldn't be loaded (its handle is null) so that the
-    // export writes them back rather than none; the editor empties one as it sets the material
-    std::array<std::string, 2> unloadedMaterials;
+    // the names the scenery or the editor gave materials 1 and 2 and the trackbed of a switch, for the export to write them back as
+    // they were: the name of a loaded material has no traits in it, and one which couldn't be loaded has no name. empty for none, and
+    // for a trackbed taken from the track beside
+    std::array<std::string, 3> materialNames;
     std::pair<std::string, int> m_profile1 {}; // profile of geometry chunks textured with texture 1
     // sets the rail profile by its name, as railprofile does; empty: none, the default shape
     void rail_profile( std::string const &Name );
@@ -235,6 +237,7 @@ public:
     geometryhandle_sequence Geometry2; // geometry chunks textured with texture 2
     material_handle m_materialcut1 = 0; // matte variant of texture 1, for the cut faces of rails
     material_handle m_materialcut2 = 0; // matte variant of texture 2, for the cut faces of rails of the other switch path
+    geometryhandle_sequence GeometryJoints; // of the rail joints near the camera (has_joint_geometry())
     geometryhandle_sequence GeometryCut1; // cut faces of rails textured with texture 1, the blade tip first for a switch
     geometryhandle_sequence GeometryCut2; // cut faces of rails textured with texture 2, the blade tip first
     struct tread_geometry {
@@ -523,6 +526,21 @@ public:
     double joint_dip( double const Distance ); // m
     // distance from the rail joint behind; negative: the track has no joints that dip
     double rail_phase( double const Distance );
+    // the same for a track whose joints are drawn too (gfx.railjoints), dipping or not
+    double joint_phase( double const Distance );
+    // whether the track is a jointed one with its joints drawn: a plain rail track whose sound distance is a length of rails
+    bool has_rail_joints() const;
+    // the volume of the clatter over the joints by their gap of the moment, as a factor; 1 on a track without joints drawn
+    double joint_clatter() const;
+    // whether the track is a switch with joints of its own (SwitchJoint)
+    bool has_switch_joints() const;
+    // the nearest of them along the Path of the switch, or at the ends of the switches the track is joined to, for the place at the distance along the track
+    SwitchJoint joint_of_switch( double const Distance, int const Path = 0 ) const;
+    // whether the meshes of the joints near the camera, in texture 1, were kept for the track in the last update
+    bool has_joint_geometry() const;
+    // makes the meshes of the rail joints near the camera, by the temperature of the rails now: a part of them at a time, the
+    // nearest first
+    static void update_rail_joints( glm::dvec3 const &Camera );
     // whether the rail joints are elsewhere than the geometry of the track has them
     bool rail_joints_moved();
     // a reading of the tracks on a thread of its own (the shape of the track under the vehicles taken ahead, see
@@ -571,7 +589,7 @@ private:
     void loadMaterials( track_reading::Statement const &statement );
     void loadStraightVelocity( track_reading::Attribute const &attribute );
     bool loadRunningAttribute( track_reading::Attribute const &attribute );
-    bool loadSwitchAttribute( track_reading::Attribute const &attribute ) const;
+    bool loadSwitchAttribute( track_reading::Attribute const &attribute );
     bool loadRailAttribute( track_reading::Attribute const &attribute );
     bool loadMakeupAttribute( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
     void loadBlend( track_reading::Attribute const &attribute );
@@ -618,6 +636,29 @@ private:
         int stamp { -1 };
     };
     void settle_rail_run();
+    // the place on the run of the rails, settled first
+    double run_phase( double const Distance );
+    // whether the rails run on into the track joined
+    bool same_rail_run( TTrack const &Other ) const;
+    // cuts the strip of a rail at its joints and keeps where they are, for a rail whose strip starts at the distance From
+    // cuts the strip of a rigid rail of the path of a switch: one starting where the blade of the path ends there, From, and both rails of
+    // the path at every sound distance past it
+    void cut_switch_joints( gfx::vertex_array &Strip, std::size_t const Ring, double const Texturelength, double const From, int const Path, int const Side );
+    void cut_rail_joints( gfx::vertex_array &Strip, std::size_t const Ring, double const Texturelength, double const From, int const Side );
+    // a joint of a rail as it's drawn
+    struct laid_joint {
+        rail_joints::site site;
+        bool mirrored { false }; // of the left rail
+        glm::dvec3 place { 0.0 }; // in the world
+        std::size_t slot { 0 }; // its mesh among those shared by the joints, from 1; 0: none
+        double gap { 0.0 }; // the mesh was made with
+    };
+    struct joint_updater;
+    // the ends of the rails and the fishplates
+    gfx::vertex_array joint_mesh( laid_joint const &Joint, double const Gap ) const;
+    std::vector<glm::vec2> rail_outline( std::size_t const Points ) const;
+    std::vector<laid_joint> m_joints;
+    unsigned int m_jointstamp { 0 }; // the update the meshes of the joints were last kept by
     rail_run m_railrun;
     rail_run m_drawnrun; // as the geometry has it; stamp -1: it has no joints that dip
     // the value along each path of a switch: the lowest of that path in the switches joined, 0 next to a track with none.

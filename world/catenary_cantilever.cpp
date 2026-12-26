@@ -47,12 +47,7 @@ bool to_number( std::string const &Text, double &Value ) {
 }
 
 std::string to_text( double const Value, int const Precision = 3 ) {
-    std::ostringstream stream;
-    stream.imbue( std::locale::classic() );
-    stream.setf( std::ios::fixed );
-    stream.precision( Precision );
-    stream << Value;
-    return stream.str();
+    return std::format( "{:.{}f}", Value, Precision );
 }
 
 // przedział Min..Max do komunikatu; granica nieskończona - przedział otwarty z tej strony

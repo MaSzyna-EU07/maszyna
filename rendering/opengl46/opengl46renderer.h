@@ -311,6 +311,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
         // eye of the headset, whose other eye would be drawn without them
         bool ownWeather() const { return main && (false == eye()); }
 		viewport_proj_config projection;
+        // the size, in pixels, of what the finished view is drawn to: its window as it is now, or its own backbuffer
+        glm::ivec2 targetSize() const;
 
         // main msaa render target for pipeline mode
 		std::unique_ptr<gl::framebuffer> msaa_fb;

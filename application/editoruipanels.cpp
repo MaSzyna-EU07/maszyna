@@ -267,6 +267,12 @@ void itemproperties_panel::describeTrack(TTrack const &Track)
 	text_lines.emplace_back(trackEvents(Track), Global.UITextColor);
 }
 
+void itemproperties_panel::describeMemCell(TMemCell const &Cell)
+{
+	text_lines.emplace_back(format(STR_C("Data: [%s] [%.2f] [%.2f]"), Cell.Text().c_str(), Cell.Value1(), Cell.Value2()), Global.UITextColor);
+	text_lines.emplace_back(format(STR_C("Track: %s"), (Cell.asTrackName.empty() ? std::string{STR_C("(none)")} : data_name_to_utf8(Cell.asTrackName)).c_str()), Global.UITextColor);
+}
+
 void itemproperties_panel::update(scene::basic_node *Node)
 {
 	m_node = Node;
@@ -304,21 +310,12 @@ void itemproperties_panel::update(scene::basic_node *Node)
 	text_lines.emplace_back(textline, Global.UITextColor);
 
 	// subclass-specific data
-	// TBD, TODO: specialized data dump method in each node subclass, or data imports in the panel for provided subclass pointer?
 	if (typeid(*node) == typeid(TAnimModel))
 		describeModel(*static_cast<TAnimModel const *>(node));
 	else if (typeid(*node) == typeid(TTrack))
 		describeTrack(*static_cast<TTrack const *>(node));
 	else if (typeid(*node) == typeid(TMemCell))
-	{
-
-		auto const *subnode = static_cast<TMemCell const *>(node);
-
-		textline = format(STR_C("Data: [%s] [%.2f] [%.2f]"), subnode->Text().c_str(), subnode->Value1(), subnode->Value2());
-		text_lines.emplace_back(textline, Global.UITextColor);
-		textline = format(STR_C("Track: %s"), (subnode->asTrackName.empty() ? std::string{STR_C("(none)")} : data_name_to_utf8(subnode->asTrackName)).c_str());
-		text_lines.emplace_back(textline, Global.UITextColor);
-	}
+		describeMemCell(*static_cast<TMemCell const *>(node));
 
 	update_group();
 }

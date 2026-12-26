@@ -538,6 +538,37 @@ TEST_CASE("axle: past the end of the tracks, onto a track which takes the vehicl
 	test::check_golden_text("track_follower_ends", text);
 }
 
+TEST_CASE("axle: a vehicle taken off the tracks counts its axle out of the sections once, and in again when it's put back")
+{
+	Railway railway;
+	auto &track{railway.straight("track", {0.0, 0.0, 0.0}, {0.0, 0.0, 100.0})};
+	railway.isolate(track, "section");
+	Car car{"car"};
+	auto &axle{car.object().Axle0};
+	auto const *section{track.Isolated.front()};
+	axle.Init(&track, &car.object(), 1.0);
+	CHECK(section->axles() == 1);
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	// a car of a road spawn point, and a vehicle a snapshot puts back
+	axle.Init(&track, &car.object(), 1.0);
+	CHECK(section->axles() == 1);
+	axle.CountOut();
+	CHECK(axle.Place(&track, 0, 10.0, 1.0, 0, 0));
+	CHECK(section->axles() == 1);
+	// already on the track and counted in
+	CHECK(axle.Place(&track, 0, 20.0, 1.0, 0, 0));
+	CHECK(section->axles() == 1);
+	// let go of with its region
+	axle.CountOut();
+	axle.Detach();
+	axle.CountOut();
+	CHECK(section->axles() == 0);
+	test::take_journal();
+}
+
 TEST_CASE("axle: long runs of two coupled vehicles through a yard, its switches thrown and the wishes of the drivers changed at random")
 {
 	std::string text;

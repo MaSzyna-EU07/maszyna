@@ -1459,6 +1459,10 @@ class Vehicle
 	road_motion::Limits const &RoadLimits() const { return roadSimple.limits; }
 	int RoadWay() const { return roadSimple.way; }
 	void compute_movement_(double const Deltatime);
+	void updateOverloadThreshold();
+	void updateResistorFans(double Deltatime);
+	void updateActivation();
+	void applyDerailedFriction();
 	double ShowEngineRotation(int VehN) const;
 
 	// Q *******************************************************************************************

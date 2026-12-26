@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "simulation/simulationtime.h"
 #include "application/application.h"
+#include "application/framebuffersize.h"
 #include "model/AnimModel.h"
 #include "rendering/opengl46/opengl46geometrybank.h"
 #include "rendering/screenshot.h"
@@ -546,6 +547,23 @@ void opengl46_renderer::Shutdown()
     vr.reset();
 }
 
+namespace
+{
+// makes the context of a window current. what is bound is tracked for the thread while each context has bindings of its own: with the
+// ones of the last context taken for those of this one the binds would be left out, and the first draw in it would read from nowhere
+void switchContext(GLFWwindow *Window)
+{
+    if (gl46::IsCurrent(Window))
+        return;
+    gl::vao::unbind();
+    gl::program::unbind();
+    gl::buffer::unbind();
+    gl::framebuffer::unbind();
+    gl46::MakeContextCurrent(Window);
+    opengl_texture::reset_unit_cache();
+}
+} // namespace
+
 bool opengl46_renderer::AddViewport(const extraviewport_config &conf)
 {
     viewport_config *vp;
@@ -566,9 +584,21 @@ bool opengl46_renderer::AddViewport(const extraviewport_config &conf)
     vp->draw_range = conf.draw_range;
 
     bool ret = init_viewport(*vp);
-	gl46::MakeContextCurrent(m_window);
+	switchContext(m_window);
 
 	return ret;
+}
+
+glm::ivec2 opengl46_renderer::viewport_config::targetSize() const
+{
+    if (custom_backbuffer)
+        return { width, height };
+    if (main)
+        return Global.fb_size;
+    glm::ivec2 size{ width, height };
+    if (window != nullptr)
+        GetFramebufferSize(window, &size.x, &size.y);
+    return size;
 }
 
 bool opengl46_renderer::init_viewport(viewport_config &vp) const
@@ -576,7 +606,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp) const
     if (vp.initialized)
         return true;
 
-	gl46::MakeContextCurrent(vp.window);
+	switchContext(vp.window);
 
 	WriteLog(std::format("init viewport: {} x {}", vp.width, vp.height));
 
@@ -880,7 +910,7 @@ bool opengl46_renderer::Render()
 		Render_pass(*viewport, rendermode::color);
 	}
 
-	gl46::MakeContextCurrent(m_window);
+	switchContext(m_window);
 	model_ubo->bind_uniform();
 	Bind_Instance_Stream();
 
@@ -1648,7 +1678,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		if (m_current_viewport != &vp)
 		{
-			gl46::MakeContextCurrent(vp.window);
+			switchContext(vp.window);
 			m_current_viewport = &vp;
 			// the streamed model block and the instance buffer of the frame move with every update, bindings are per context
 			model_ubo->bind_uniform();
@@ -1871,9 +1901,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		setup_drawing(false);
 
-		glm::ivec2 target_size(vp.width, vp.height);
-        if (vp.main && !vp.custom_backbuffer) // TODO: update window sizes also for extra viewports
-            target_size = Global.fb_size;
+		auto target_size{vp.targetSize()};
 
 		// the camera with no vehicle of its own (freefly, the editor) blurs the world with its own movement, as a vehicle does with
 		// its (rendering/common/freecameramotion.h)
@@ -2714,10 +2742,6 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 
 	glm::mat4 frustumtest_proj;
 
-	glm::ivec2 target_size(Viewport.width, Viewport.height);
-	if (Viewport.main) // TODO: update window sizes also for extra viewports
-        target_size = Global.fb_size;
-
 	Config.viewport_camera.position() = Global.pCamera.Pos;
 	// the sides of a cascade of the sun shadows (cFrustum::sides())
 	std::vector<glm::vec4> castersides;
@@ -2727,7 +2751,6 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	case rendermode::color:
     {
         if ((Viewport.proj_type == viewport_config::vp_type::normal && Viewport.main) || (Viewport.eye() && (false == headsetRuns()))) {
-            // TODO: update window sizes also for extra viewports
             float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 
             // setup virtual screen

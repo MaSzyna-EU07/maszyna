@@ -412,6 +412,36 @@ input_event::input_data::data_cell() {
     return static_cast<TMemCell *>( std::get<scene::basic_node *>( data_source ) );
 }
 
+void
+input_event::write_targets( std::string_view const Type ) {
+
+    WriteLog( std::format(
+        "Type: {} - [{}] [{}] [{}]",
+        Type,
+        ( m_input.flags & flags::text ) != 0 ? m_input.data_text : "X",
+        ( m_input.flags & flags::value1 ) != 0 ? to_string( m_input.data_value_1, 2 ) : "X",
+        ( m_input.flags & flags::value2 ) != 0 ? to_string( m_input.data_value_2, 2 ) : "X" ) );
+    for( auto &target : m_targets ) {
+        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+        if( targetcell == nullptr ) { continue; }
+        targetcell->UpdateValues(
+            m_input.data_text,
+            m_input.data_value_1,
+            m_input.data_value_2,
+            m_input.flags );
+        WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
+        if( targetcell->Track == nullptr ) { continue; }
+        // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
+        for( auto const *vehicle : targetcell->Track->Dynamics ) {
+            if( vehicle->Mechanik == nullptr ) { continue; }
+            WriteLog( " Vehicle: [" + vehicle->name() + "]" );
+            targetcell->PutCommand(
+                vehicle->Mechanik,
+                &targetcell->location() );
+        }
+    }
+}
+
 
 
 // prepares event for use
@@ -469,36 +499,12 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
 }
 
 // run() subclass details
-// TODO: update and copy values run_ methods are largely identical, refactor to a single helper
 void
 updatevalues_event::run_() {
 
     if( false == m_conditions.test() ) { return; }
 
-    WriteLog( "Type: " + std::string( m_input.flags & flags::mode_add ? "AddValues" : "UpdateValues" ) + " & Track command - ["
-        + ( m_input.flags & flags::text ? m_input.data_text : "X" ) + "] ["
-        + ( m_input.flags & flags::value1 ? to_string( m_input.data_value_1, 2 ) : "X" ) + "] ["
-        + ( m_input.flags & flags::value2 ? to_string( m_input.data_value_2, 2 ) : "X" ) + "]" );
-    for( auto &target : m_targets ) {
-        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
-        if( targetcell == nullptr ) { continue; }
-        targetcell->UpdateValues(
-            m_input.data_text,
-            m_input.data_value_1,
-            m_input.data_value_2,
-            m_input.flags );
-        WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
-        if( targetcell->Track == nullptr ) { continue; }
-        // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
-        for( auto vehicle : targetcell->Track->Dynamics ) {
-            if( vehicle->Mechanik ) {
-                WriteLog( " Vehicle: [" + vehicle->name() + "]" );
-                targetcell->PutCommand(
-                    vehicle->Mechanik,
-                    &targetcell->location() );
-            }
-        }
-    }
+    write_targets( ( m_input.flags & flags::mode_add ) != 0 ? "AddValues & Track command" : "UpdateValues & Track command" );
 
 	map::Objects.poi_dirty = true; // it could potentially change map icons
 }
@@ -911,7 +917,6 @@ copyvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad 
 }
 
 // run() subclass details
-// TODO: update and copy values run_ methods are largely identical, refactor to a single helper
 void
 copyvalues_event::run_() {
     // skopiowanie wartości z innej komórki
@@ -920,31 +925,7 @@ copyvalues_event::run_() {
     m_input.data_value_1 = datasource->Value1();
     m_input.data_value_2 = datasource->Value2();
 
-    WriteLog( "Type: CopyValues - ["
-        + ( m_input.flags & flags::text ? m_input.data_text : "X" ) + "] ["
-        + ( m_input.flags & flags::value1 ? to_string( m_input.data_value_1, 2 ) : "X" ) + "] ["
-        + ( m_input.flags & flags::value2 ? to_string( m_input.data_value_2, 2 ) : "X" ) + "]" );
-    for( auto &target : m_targets ) {
-        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
-        if( targetcell == nullptr ) { continue; }
-        targetcell->UpdateValues(
-            m_input.data_text,
-            m_input.data_value_1,
-            m_input.data_value_2,
-            m_input.flags );
-        WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
-        if( targetcell->Track == nullptr ) { continue; }
-        // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
-        auto const &location { targetcell->location() };
-        for( auto vehicle : targetcell->Track->Dynamics ) {
-            if( vehicle->Mechanik ) {
-                WriteLog( " Vehicle: [" + vehicle->name() + "]" );
-                targetcell->PutCommand(
-                    vehicle->Mechanik,
-                    &location );
-            }
-        }
-    }
+    write_targets( "CopyValues" );
 }
 
 // export_as_text() subclass details
@@ -2840,6 +2821,55 @@ event_manager::FindEvent( std::string const &Name )
 	return FindEventById(GetEventId(Name));
 }
 
+// a call of an event which is in the queue already
+void
+event_manager::log_lost_call( basic_event &Event, TDynamicObject const *Owner ) {
+
+    // a call of another train is lost, the event runs once, for whoever queued it first.
+    // logged once per stay in the queue, as a standing vehicle repeats its event0 call every frame,
+    // and not for the other vehicles of the same train, which repeat its eventall0 call
+    if( Owner != Event.m_activator
+     && false == Event.m_lostcalllogged
+     && false == ( Owner != nullptr && Owner->is_connected( Event.m_activator ) ) ) {
+        Event.m_lostcalllogged = true;
+        WriteLog( std::format(
+            "EVENT ALREADY IN QUEUE, NOT ADDED{}: {}{}",
+            Owner ? " by " + Owner->asName : std::string(),
+            Event.m_name,
+            Event.m_activator ? " (queued by " + Event.m_activator->asName + ")" : std::string() ) );
+    }
+}
+
+// how long until the event tied to the departure of the train of the vehicle [s]; nothing without a timetable
+double
+event_manager::departure_delay( basic_event const &Event, TDynamicObject const &Owner ) {
+
+    auto const *timetableowner { (
+        Owner.Mechanik != nullptr && Owner.Mechanik->primary() ?
+            Owner.Mechanik :
+            Owner.ctOwner ) };
+    if( timetableowner == nullptr ) {
+        return 0.0;
+    }
+    auto const &timetable { timetableowner->TrainTimetable() };
+    auto const &time { simulation::Time.data() };
+    return
+        timetable.seconds_until_departure( time.wHour, time.wMinute + time.wSecond * 0.0167 )
+        + Event.m_delaydeparture;
+}
+
+// puts the event in the queue behind the ones which run no later than it does
+void
+event_manager::insert_queued( basic_event *Event ) {
+
+    auto **link { &QueryRootEvent };
+    while( *link != nullptr && ( *link )->m_launchtime <= Event->m_launchtime ) {
+        link = &( *link )->m_next;
+    }
+    Event->m_next = *link;
+    *link = Event;
+}
+
 // legacy method, inserts specified event in the event query
 bool
 event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, double delay ) {
@@ -2847,19 +2877,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
     if( m_suspended )          { return false; } // a saved state is being put back, see suspend()
     if( Event->m_passive )     { return false; } // jeśli może być dodany do kolejki (nie używany w skanowaniu)
     if( Event->m_inqueue > 0 ) { // jeśli nie dodany jeszcze do kolejki
-        // a call of another train is lost, the event runs once, for whoever queued it first.
-        // logged once per stay in the queue, as a standing vehicle repeats its event0 call every frame,
-        // and not for the other vehicles of the same train, which repeat its eventall0 call
-        if( Owner != Event->m_activator
-         && false == Event->m_lostcalllogged
-         && false == ( Owner != nullptr && Owner->is_connected( Event->m_activator ) ) ) {
-            Event->m_lostcalllogged = true;
-            WriteLog( std::format(
-                "EVENT ALREADY IN QUEUE, NOT ADDED{}: {}{}",
-                Owner ? " by " + Owner->asName : std::string(),
-                Event->m_name,
-                Event->m_activator ? " (queued by " + Event->m_activator->asName + ")" : std::string() ) );
-        }
+        log_lost_call( *Event, Owner );
         return false;
     }
 
@@ -2893,51 +2911,11 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
         }
         if( Owner != nullptr
          && false == std::isnan(Event->m_delaydeparture) ) {
-            auto const *timetableowner { (
-                Owner->Mechanik != nullptr && Owner->Mechanik->primary() ?
-                    Owner->Mechanik :
-                    Owner->ctOwner ) };
-            if( timetableowner != nullptr ) {
-                auto const &timetable { timetableowner->TrainTimetable() };
-                auto const &time { simulation::Time.data() };
-                Event->m_launchtime +=
-                    timetable.seconds_until_departure( time.wHour, time.wMinute + time.wSecond * 0.0167 )
-                    + Event->m_delaydeparture;
-            }
+            Event->m_launchtime += departure_delay( *Event, *Owner );
         }
         // NOTE: sanity check, as departure-based delay math can potentially produce negative overall delay
         Event->m_launchtime = std::max( Event->m_launchtime, 0.0 );
-        if( QueryRootEvent != nullptr ) {
-            basic_event *target { QueryRootEvent };
-            basic_event *previous { nullptr };
-            while( Event->m_launchtime >= target->m_launchtime
-                && target->m_next != nullptr ) {
-                previous = target;
-                target = target->m_next;
-            }
-            // the new event will be either before or after the one we located
-            if( Event->m_launchtime >= target->m_launchtime ) {
-                assert( target->m_next == nullptr );
-                target->m_next = Event;
-                // if we have resurrected event land at the end of list, the link from previous run could potentially "add" unwanted events to the queue
-                Event->m_next = nullptr;
-            }
-            else {
-                if( previous != nullptr ) {
-                    previous->m_next = Event;
-                    Event->m_next = target;
-                }
-                else {
-                    // special case, we're inserting our event at the very start
-                    Event->m_next = QueryRootEvent;
-                    QueryRootEvent = Event;
-                }
-            }
-        }
-        else {
-            QueryRootEvent = Event;
-            QueryRootEvent->m_next = nullptr;
-        }
+        insert_queued( Event );
     }
 
     return true;
@@ -2964,13 +2942,7 @@ event_manager::restore_queued( basic_event *Event, TDynamicObject const *Activat
     Event->m_activator = Activator;
     Event->m_launchtime = Launchtime;
     Event->m_inqueue = 1;
-    // behind the events which run no later than it does, the way AddToQuery() keeps the queue
-    auto **link { &QueryRootEvent };
-    while( *link != nullptr && ( *link )->m_launchtime <= Launchtime ) {
-        link = &( *link )->m_next;
-    }
-    Event->m_next = *link;
-    *link = Event;
+    insert_queued( Event );
     return true;
 }
 

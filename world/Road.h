@@ -315,6 +315,9 @@ class road_node : public scene::basic_node
 	TTrack *create_track(std::string const &Name, segment_data const &Path, float const Width, float const Velocity);
 	// the same for a path put together by the caller, the way the scenery defines one
 	TTrack *create_track(std::string_view const Name, std::string const &Definition);
+	// the parts of create_links()
+	void create_links(int Direction, std::array<double, 2> const &Range);
+	TTrack *create_fork(std::string const &Name, std::size_t Lane, std::vector<segment_data> const &Ways, TTrack *Head, std::vector<TTrack *> const &Tails);
 	// members
 	state m_state;
 	std::vector<TTrack *> m_tracks;

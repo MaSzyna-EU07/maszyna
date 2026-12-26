@@ -564,7 +564,7 @@ std::vector<std::string_view> DrivingFlags::ActiveNames() const {
         { oerlikons, "Oerlikons" }, { incSpeed, "IncSpeed" }, { trackEnd, "TrackEnd" }, { switchFound, "SwitchFound" },
         { guardSignal, "GuardSignal" }, { visibility, "Visibility" }, { doorOpened, "DoorOpened" },
         { pushPull, "PushPull" }, { signalFound, "SignalFound" }, { stopPointFound, "StopPointFound" },
-        { guardOpenDoor, "GuardOpenDoor" }, { departureWarned, "DepartureWarned" } };
+        { guardOpenDoor, "GuardOpenDoor" }, { departureWarned, "DepartureWarned" }, { shuntHold, "ShuntHold" } };
     std::vector<std::string_view> names;
     for( auto const &[ set, name ] : flags ) {
         if( set ) {

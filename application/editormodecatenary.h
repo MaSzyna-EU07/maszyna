@@ -524,8 +524,18 @@ struct catenary_editor
 		std::size_t span{0};
 		catenary_spot spot;
 	};
+	// a path of a track and the box its curve lies in, in plan
+	struct path_box
+	{
+		glm::dvec2 low;
+		glm::dvec2 high;
+		TTrack *track{nullptr};
+		int path{0};
+	};
 	std::optional<std::size_t> catenary_drop_gantry(std::size_t Index) const;
 	std::vector<drop_place> catenary_drops_of(std::vector<std::size_t> const &Spans);
+	std::vector<drop_place> catenary_chain_drops(std::size_t Chain);
+	std::optional<drop_place> catenary_drop_place(std::size_t Index, std::size_t Span, std::vector<path_box> const &Paths);
 	std::size_t catenary_drops_hang(std::vector<drop_place> const &Drops, int Group, bool Shortest);
 	bool catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string_view Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots) const;
 	void catenary_drops_apply(std::vector<drop_place const *> const &Members, std::vector<catenary_spot> const &Spots, int Group);
@@ -684,6 +694,8 @@ struct catenary_editor
 	catenary_spot const *catenary_spot_of(std::size_t const Index);
 	// the same from the const paths (the overlay): the places are a cache filled on demand
 	catenary_spot const *catenary_spot_view(std::size_t const Index) const { return const_cast<catenary_editor *>(this)->catenary_spot_of(Index); }
+	// the place of the suspension found anew among the paths
+	catenary_spot const *catenary_spot_find(std::size_t Index, std::vector<path_box> const &Paths);
 	int catenary_hit() const;
 	int catenary_span_hit(std::size_t *Span = nullptr) const;
 	void catenary_press(track_intent const &Intent);
