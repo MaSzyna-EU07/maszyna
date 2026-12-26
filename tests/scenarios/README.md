@@ -868,6 +868,9 @@ set off by event launchers, at an hour or with a delay; `vars.trainsets` are the
 A vehicle with a user in it is left alone by the command, which the test mode can't show: nobody
 sits in a vehicle there.
 
+`td_junction_unknown_words`: a junction of roads with a word for the colour of its markings and one for its median there aren't.
+The log has to tell of both.
+
 `golf_td_signal_beyond_crossroads` (fragment `td_road_signal_beyond_crossroads.scn`, eu07/maszyna#588): a Golf runs to a signal
 at stop 38 m past crossroads, read by an event of the road before them. It has to stop at the signal; it used to stop before
 the crossroads, 50 m short. In `golf_td_signal_before_crossroads` the signal stands at the corner before them, 9 m to the side
