@@ -305,6 +305,7 @@ they share are in `components/internal.h`, which only they include.
 |---|---|
 | `body.cpp` | construction, the forces on the body, the movement along the track, adhesion, sand, the step (`ComputeTotalForce`, `ComputeMovement`) |
 | `traction.cpp` | the traction motors and their forces for each kind of drive, the relays, the fuses, the dynamic brake |
+| `trainpower.cpp` | the most power of a train of units in multiple (`TrainPmax`), shared out over its vehicles |
 | `controllers.cpp` | the master and the secondary controllers, the camshaft, the integrated controller, the speed control |
 | `electrics.cpp` | the batteries, the main switch, the pantographs, the converter, heating, lights, the genset |
 | `pneumatics.cpp` | the brake controls, the pipes, the valves, the compressor, the spring brake |

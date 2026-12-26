@@ -1290,6 +1290,7 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 			// on the genset of a dual-mode vehicle the traction takes no more than the genset gives
 			inductionMotor.state.powerLimit = std::min(inductionMotor.state.powerLimit, GensetTractionPowerLimit());
 		}
+		inductionMotor.state.powerLimit = std::min(inductionMotor.state.powerLimit, TrainTractionPowerLimit());
 	}
 	inductionMotor.state.absoluteMaxForce = 0.001 *
 	                     square(std::min(1.0, inductionMotor.state.criticalFrequency / std::max(abs(enrot) * inductionMotor.motor.polePairs + inductionMotor.motor.maxSlipFrequency * inductionMotor.state.slipShare, inductionMotor.motor.maxSlipFrequency)) * f_cfu / inductionMotor.motor.voltsPerHertz) *

@@ -1619,6 +1619,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.traction.startingForce, "F0", Input, "");
 	extract_value(inductionMotor.traction.forceDropPerSpeed, "a1", Input, "");
 	extract_value(inductionMotor.traction.maxPower, "Pmax", Input, "");
+	extract_value(inductionMotor.traction.trainMaxPower, "TrainPmax", Input, "");
 	extract_value(inductionMotor.braking.maxForce, "Fh", Input, "");
 	extract_value(inductionMotor.braking.maxPower, "Ph", Input, "");
 	extract_value(inductionMotor.braking.offSpeed, "Vh0", Input, "");

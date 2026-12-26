@@ -57,6 +57,7 @@ struct InductionMotorTraction
 	double startingForce = 0.0; // F0: the force at a standstill [kN]
 	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
 	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
+	double trainMaxPower = 0.0; // TrainPmax: the most power the whole train of units coupled in multiple takes from the line [kW]; 0: no limit
 	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
 };
 
