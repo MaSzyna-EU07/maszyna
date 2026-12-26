@@ -209,6 +209,8 @@ private:
     virtual void run_() = 0;
     // export_as_text() subclass details
     virtual void export_as_text_( std::ostream &Output ) const = 0;
+    // export_as_text() helper, the names of the targets
+    virtual std::vector<std::string> target_names() const;
 // members
     scene::group_handle m_group { null_handle }; // group this event belongs to, if any
     std::uint64_t statementOrder { 0 }; // see StatementOrder(), given by event_manager::insert()
@@ -468,6 +470,8 @@ private:
     void run_() override;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
+    // export_as_text() helper, the sounds aren't among the targets of basic_event
+    std::vector<std::string> target_names() const override;
 // members
     std::vector<basic_sound> m_sounds;
     int m_soundmode{ 0 };

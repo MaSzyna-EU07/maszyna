@@ -11,10 +11,21 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cmath>
 #include <ostream>
+#include <string>
+#include <vector>
 
 // parts of the text of an event the editor writes to a scenery file (basic_event::export_as_text()), each as the reader of the
 // event takes it back. kept apart from Event.cpp for the unit tests
 namespace event_text {
+
+// the targets of an event after its delay, one word for all of them: "none" without any
+inline void write_targets(std::ostream &Output, std::vector<std::string> const &Names) {
+	if (Names.empty())
+		Output << "none";
+	for (std::size_t index = 0; index < Names.size(); ++index)
+		Output << (index > 0 ? "|" : "") << Names[index];
+	Output << ' ';
+}
 
 // the delays after the parameters of the event, each only if the event has it: Random is 0 without one, Departure isn't a number
 inline void write_delays(std::ostream &Output, double const Random, double const Departure) {

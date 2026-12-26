@@ -312,18 +312,7 @@ basic_event::export_as_text( std::ostream &Output ) const {
     // delay
     Output << m_delay << ' ';
     // target node(s)
-    if( m_targets.empty() ) {
-        Output << "none";
-    }
-    else {
-        auto targetidx { 0 };
-        for( auto &target : m_targets ) {
-            auto const *targetnode { std::get<scene::basic_node *>( target ) };
-            Output
-                << ( targetnode != nullptr ? targetnode->name() : std::get<std::string>( target ) )
-                << ( ++targetidx < m_targets.size() ? '|' : ' ' );
-        }
-    }
+    event_text::write_targets( Output, target_names() );
     // type-specific attributes
     export_as_text_( Output );
 
@@ -332,6 +321,17 @@ basic_event::export_as_text( std::ostream &Output ) const {
     Output
         << "endevent"
         << "\n";
+}
+
+std::vector<std::string>
+basic_event::target_names() const {
+
+    std::vector<std::string> names;
+    for( auto const &target : m_targets ) {
+        auto const *targetnode { std::get<scene::basic_node *>( target ) };
+        names.push_back( targetnode != nullptr ? targetnode->name() : std::get<std::string>( target ) );
+    }
+    return names;
 }
 
 void
@@ -1613,6 +1613,16 @@ sound_event::export_as_text_( std::ostream &Output ) const {
     if( m_soundradiochannel > 0 ) {
         Output << m_soundradiochannel << ' ';
     }
+}
+
+std::vector<std::string>
+sound_event::target_names() const {
+
+    std::vector<std::string> names;
+    for( auto const &sound : m_sounds ) {
+        names.push_back( std::get<std::string>( sound ) );
+    }
+    return names;
 }
 
 void

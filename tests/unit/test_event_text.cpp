@@ -62,6 +62,18 @@ TEST_CASE("each delay of an event is written only if the event has it") {
 	CHECK(delays(2.5, 10.0) == "randomdelay 2.5 departuredelay 10 ");
 }
 
+TEST_CASE("the targets of an event are one word, with a space after it") {
+	auto const targets{[](std::vector<std::string> const &Names) {
+		std::ostringstream output;
+		event_text::write_targets(output, Names);
+		return output.str();
+	}};
+	// the parameters come right after it: the first event of a "multiple" without a target went out as a part of the "none"
+	CHECK(targets({}) == "none ");
+	CHECK(targets({"cell"}) == "cell ");
+	CHECK(targets({"track1", "track2", "track3"}) == "track1|track2|track3 ");
+}
+
 TEST_CASE("a switch event keeps the rate and the extra move of the blades it gives") {
 	for (auto const &parameters : {switch_parameters{0}, switch_parameters{1}, switch_parameters{1, 0.5f}, switch_parameters{0, 0.05f, 0.2f},
 	                               switch_parameters{1, -1.f, 0.2f}, switch_parameters{0, 0.f, 0.f}}) {
