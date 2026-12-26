@@ -1857,7 +1857,10 @@ void editor_mode::prepare_scene()
 {
     // the catenary follows a change of the air temperature a piece at a time, the nearest to the camera first
     if (simulation::is_ready)
+    {
         catenary_scene_frame(Global.pCamera.Pos);
+        TTrack::update_rail_joints(Global.pCamera.Pos);
+    }
     // bindings are matched with the objects by their locations, before anything gets moved
     if (false == m_bindings_loaded && simulation::is_ready)
         infra_load();
@@ -2178,7 +2181,7 @@ void editor_mode::render_model_settings()
     if (model != model_taken())
         ImGui::TextDisabled("%s", STR_C("Takes effect with the next scenery opened"));
     if (auto const error{model_error()}; model && false == error.empty())
-        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", format(STR_C("The project of the map can't be opened: %s"), error.c_str()).c_str());
+        ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)), "%s", format(STR_C("The project of the map can't be opened: %s"), error.c_str()).c_str());
 }
 
 namespace
@@ -3282,7 +3285,7 @@ void editor_mode::render_orthophoto_origin(orthophoto_edit &Edit)
         {
             // //$g goes first when the scenery is opened, unless the origin was aligned here by hand, which //$o keeps
             if (false == config.aligned)
-                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("Opened again, the scenery is laid out by //$g of its file"));
+                ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.2f, 1.0f)), "%s", STR_C("Opened again, the scenery is laid out by //$g of its file"));
             else
                 ImGui::SameLine();
             auto const use{ImGui::SmallButton(STR_C("Use it"))};
@@ -3302,7 +3305,7 @@ void editor_mode::render_orthophoto_origin(orthophoto_edit &Edit)
         }
     }
     if (config.north == 0.0 && config.east == 0.0)
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("Enter the origin of this scenery first"));
+        ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.2f, 1.0f)), "%s", STR_C("Enter the origin of this scenery first"));
     else
         ImGui::TextDisabled(STR_C("Camera at X %.1f  Y %.1f"), config.north + Camera.Pos.z, config.east - Camera.Pos.x);
 }
@@ -3727,7 +3730,7 @@ void editor_mode::render_orthophoto_status()
     auto text{format(STR_P("Photos: %zu tile not downloaded", "Photos: %zu tiles not downloaded", count), count)};
     if (auto const reason{m_orthophoto.last_failure()}; false == reason.empty())
         text += std::string{" ("} + STR(reason) + ")";
-    ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "%s", text.c_str());
+    ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.55f, 0.35f, 1.0f)), "%s", text.c_str());
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("They're marked red in the view and tried again by themselves, later and later, up to 5 min apart"));
     ImGui::SameLine();
@@ -5189,7 +5192,7 @@ void editor_mode::render_grass_ui()
     }
     ImGui::TextDisabled("%s", STR_C("A chunk holds up to 4 kinds of grass. LMB grows the chosen kind, Shift+LMB takes all grass away"));
     if (false == Global.gfx_grass)
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", STR_C("The grass isn't drawn: gfx.grass is off"));
+        ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("The grass isn't drawn: gfx.grass is off"));
 }
 
 void editor_mode::fill_terrain_area()
@@ -5704,7 +5707,7 @@ namespace
     {
         ImGui::PushTextWrapPos(0.0f);
         if (false == info.error.empty())
-            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), STR_C("The service can't be read: %s"), info.error.c_str());
+            ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.4f, 1.0f)), STR_C("The service can't be read: %s"), info.error.c_str());
         if (false == info.title.empty())
             ImGui::TextUnformatted(info.title.c_str());
         if (false == info.terms.empty())
@@ -5713,7 +5716,7 @@ namespace
             ImGui::TextDisabled("%s", info.terms.c_str());
         }
         if (false == info.puwg && false == info.layers.empty())
-            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("The service doesn't draw in PUWG 1992 (EPSG:2180), the editor can't lay it out"));
+            ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.2f, 1.0f)), "%s", STR_C("The service doesn't draw in PUWG 1992 (EPSG:2180), the editor can't lay it out"));
         ImGui::PopTextWrapPos();
     }
 
@@ -6013,7 +6016,7 @@ void editor_mode::render_new_scenery_popup()
     ImGui::TextUnformatted(STR_C("The editor starts again, with the wizard of a new scenery."));
     auto const editsession{false == scene::Layers.empty() && unsaved()};
     if (editsession)
-        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("What isn't saved of this scenery is lost."));
+        ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.3f, 1.0f)), "%s", STR_C("What isn't saved of this scenery is lost."));
     if (editsession && ImGui::Button(STR_C("Save and start the wizard")))
     {
         if (save() && false == restart_for_new_scenery())
@@ -6710,7 +6713,7 @@ void editor_mode::render_area_fill()
     ImGui::TextDisabled("%s", STR_C("LMB: add outline point   Backspace: remove last point   Enter: fill and finish   Esc: drop the outline"));
     if (false == m_fill_editing.empty())
         if (auto const *editing{fill_store::find(m_fill_editing)})
-            ImGui::TextColored(ImVec4(0.47f, 0.9f, 1.0f, 1.0f), STR_C("Changing: %s"), editing->label.c_str());
+            ImGui::TextColored(ui_style::Ink(ImVec4(0.47f, 0.9f, 1.0f, 1.0f)), STR_C("Changing: %s"), editing->label.c_str());
     double const area = polygon_area_xz(m_fill_points);
     // the square sign written as its utf-8 bytes: the game is built without /utf-8 where it has the debug symbols
     ImGui::Text(STR_C("Points: %zu   Area: %.0f m\xC2\xB2 (%.2f ha)"), m_fill_points.size(), area, area / 10000.0);
@@ -8502,7 +8505,7 @@ void editor_mode::render_first_steps()
 		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
 		ImGui::TextDisabled(STR_C("Lesson %d of %d"), m_tutorial_page + 1, static_cast<int>(lessons.size()));
 		ImGui::SameLine();
-		ImGui::TextColored(ImVec4(0.55f, 0.8f, 1.0f, 1.0f), "%s", STR_C(lesson.title));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.55f, 0.8f, 1.0f, 1.0f)), "%s", STR_C(lesson.title));
 		render_tutorial_media(lesson, width);
 		render_tutorial_goals(lesson);
 		render_tutorial_trial(lesson);
@@ -8568,7 +8571,7 @@ void editor_mode::render_tutorial_goals(tutorial_lesson const &Lesson)
 	}
 	// its room kept while there is ground under the mouse: the window fits its contents, and would jump with each move of the mouse
 	if (Lesson.action == tutorial_lesson::trial::lay && ui()->mode() == nodebank_panel::TRACK)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, GfxRenderer->Mouse_Hit() ? 0.0f : 1.0f), "%s", format(STR_C("There is no ground under the mouse: the track will lie flat at height 0. Real ground: %s"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, GfxRenderer->Mouse_Hit() ? 0.0f : 1.0f)), "%s", format(STR_C("There is no ground under the mouse: the track will lie flat at height 0. Real ground: %s"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
 }
 
 void editor_mode::render_tutorial_trial(tutorial_lesson const &Lesson)

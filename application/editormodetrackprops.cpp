@@ -1042,7 +1042,7 @@ void row_tooltip(track_property const &Property, value_counts const &Values, std
 	ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
 	ImGui::TextUnformatted(STR_C(Property.tooltip));
 	if (Applies < Selected)
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("Applies to %d of the %d selected tracks, the others don't have it"), static_cast<int>(Applies), static_cast<int>(Selected));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), STR_C("Applies to %d of the %d selected tracks, the others don't have it"), static_cast<int>(Applies), static_cast<int>(Selected));
 	if (Values.size() > 1)
 	{
 		ImGui::Separator();
@@ -1553,7 +1553,7 @@ void editor_mode::render_texture_shown(texture_offer const &Offer, std::string c
 		ImGui::TextUnformatted(shown.c_str());
 		texture_shown_note(shown, current, Mixed);
 		if (typed && shown == first)
-			ImGui::TextColored(ImVec4(0.55f, 0.8f, 1.0f, 1.0f), "%s", STR_C("Enter chooses this one"));
+			ImGui::TextColored(ui_style::Ink(ImVec4(0.55f, 0.8f, 1.0f, 1.0f)), "%s", STR_C("Enter chooses this one"));
 	}
 	ImGui::PopTextWrapPos();
 	ImGui::EndGroup();
@@ -1760,7 +1760,7 @@ void editor_mode::render_property_label(std::vector<TTrack *> const &Tracks, std
 	auto const mixed{cache.values[Index].size() > 1};
 	ImGui::PushTextWrapPos(0.0f);
 	if (mixed)
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.45f, 1.0f), "%s", STR_C(property.label));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.45f, 1.0f)), "%s", STR_C(property.label));
 	else
 		ImGui::TextUnformatted(STR_C(property.label));
 	ImGui::PopTextWrapPos();
@@ -1940,7 +1940,7 @@ void editor_mode::render_property_notes(std::size_t const i) const
 				colour = ImVec4(0.55f, 0.8f, 1.0f, 1.0f);
 			else if (note.type == track_note::kind::done)
 				colour = ImVec4(0.45f, 0.9f, 0.45f, 1.0f);
-			ImGui::TextColored(colour, "%s", note.text.c_str());
+			ImGui::TextColored(ui_style::Ink(colour), "%s", note.text.c_str());
 			ImGui::PopTextWrapPos();
 		}
 }
@@ -2053,7 +2053,7 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 	// whether what's set here is in the file yet; the same height either way, the rows don't move
 	if (cache.unsaved > 0)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_P("Not saved to the file: %d track", "Not saved to the file: %d tracks", static_cast<long long>(cache.unsaved)), static_cast<int>(cache.unsaved));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), STR_P("Not saved to the file: %d track", "Not saved to the file: %d tracks", static_cast<long long>(cache.unsaved)), static_cast<int>(cache.unsaved));
 		ImGui::SameLine();
 		if (ImGui::SmallButton(format("%s##tracksheet", STR_C("Save")).c_str()))
 			save();
@@ -2508,7 +2508,7 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 	}
 	else
 	{
-		ImGui::TextColored(ImVec4(0.55f, 0.8f, 1.0f, 1.0f), STR_C("From %s:"), style.from.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.55f, 0.8f, 1.0f, 1.0f)), STR_C("From %s:"), style.from.c_str());
 		ImGui::SameLine();
 		if (auto const room{ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Forget")).x - ImGui::GetStyle().FramePadding.x * 2.0f}; room > 0.0f)
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + room);
@@ -2591,7 +2591,7 @@ void editor_mode::render_track_set_header(std::vector<TTrack *> const &Tracks)
 		length += track->Length();
 		switches += track->eType == tt_Switch ? 1 : 0;
 	}
-	ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_P("%d track selected, %.1f m", "%d tracks selected, %.1f m", static_cast<long long>(Tracks.size())), static_cast<int>(Tracks.size()), length);
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.65f, 0.2f, 1.0f)), STR_P("%d track selected, %.1f m", "%d tracks selected, %.1f m", static_cast<long long>(Tracks.size())), static_cast<int>(Tracks.size()), length);
 	item_tooltip("What is set below goes to all of them, in one step of the undo");
 	ImGui::SameLine();
 	if (auto const room{ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Deselect")).x - ImGui::GetStyle().FramePadding.x * 2.0f}; room > 0.0f)

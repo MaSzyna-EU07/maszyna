@@ -1188,13 +1188,13 @@ void editor_mode::render_model_plan()
 	auto const *shape{model().session.network().find(line)};
 	if (shape == nullptr)
 		return;
-	ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.55f, 1.0f), "%s", format(STR_C("Line %s (managed)"), line_name(line).c_str()).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(0.45f, 0.85f, 0.55f, 1.0f)), "%s", format(STR_C("Line %s (managed)"), line_name(line).c_str()).c_str());
 	item_tooltip("A line of the model of the track geometry: its changes are applied as commands of the model, checked against the norms, its tracks made anew");
 	if (false == model().shown.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
 		if (model().refused)
-			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", model().shown.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", model().shown.c_str());
 		else
 			ImGui::TextDisabled("%s", model().shown.c_str());
 		ImGui::PopTextWrapPos();
@@ -1203,7 +1203,7 @@ void editor_mode::render_model_plan()
 	if (false == model().notices.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.25f, 1.0f), "%s", format(STR_P("The norms: %zu note", "The norms: %zu notes", static_cast<long long>(model().notices.size())), model().notices.size()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.25f, 1.0f)), "%s", format(STR_P("The norms: %zu note", "The norms: %zu notes", static_cast<long long>(model().notices.size())), model().notices.size()).c_str());
 		for (auto const &notice : model().shown_notices)
 			ImGui::BulletText("%s", notice.c_str());
 		ImGui::PopTextWrapPos();

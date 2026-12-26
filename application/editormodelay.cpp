@@ -4006,7 +4006,7 @@ void editor_mode::render_lay_curves(lay_line_plan const &plan) const
 		if (alignment::meets_norms(curve, plan.design))
 			ImGui::TextUnformatted(text.c_str());
 		else
-			ImGui::TextColored(editor_flow::kBelow, "%s", text.c_str());
+			ImGui::TextColored(ui_style::Ink(editor_flow::kBelow), "%s", text.c_str());
 		if (false == ImGui::IsItemHovered())
 			continue;
 		std::string notes;
@@ -4023,9 +4023,9 @@ void editor_mode::render_lay_curves(lay_line_plan const &plan) const
 	}
 	// what the curves break, in the words of the norms, and what else the line shown was told
 	for (auto const &note : plan.shape.warnings)
-		ImGui::TextColored(editor_flow::kBelow, "%s", note.c_str());
+		ImGui::TextColored(ui_style::Ink(editor_flow::kBelow), "%s", note.c_str());
 	if (false == tool.preview_error.empty() && tool.preview_error != lines_of(plan.shape.warnings))
-		ImGui::TextColored(editor_flow::kBelow, "%s", tool.preview_error.c_str());
+		ImGui::TextColored(ui_style::Ink(editor_flow::kBelow), "%s", tool.preview_error.c_str());
 	if (false == plan.shape.curves.empty())
 	{
 		if (auto const on{curve_goes_on(plan.shape.curves.front())}; false == on.empty())
@@ -4070,7 +4070,7 @@ void editor_mode::render_lay_details()
 	else
 		exits = switch_exit_warnings(tool.start.track, tool.points.empty() ? tool.mouse : tool.points.front(), tool.mouse_snap.track, tool.mouse_snap.position, pieces);
 	for (auto const &exit : exits)
-		ImGui::TextColored(warning, "%s", exit.c_str());
+		ImGui::TextColored(ui_style::Ink(warning), "%s", exit.c_str());
 	ImGui::PopTextWrapPos();
 	ImGui::Unindent();
 }
@@ -4162,7 +4162,7 @@ void editor_mode::render_lay_status(lay_state const State)
 	auto &tool{m_lay};
 	ImVec4 constexpr told{1.0f, 0.7f, 0.2f, 1.0f};
 	if (scene::Layers.active() == null_handle)
-		ImGui::TextColored(told, "%s", STR_C("The scenery isn't opened for editing: new track won't be saved"));
+		ImGui::TextColored(ui_style::Ink(told), "%s", STR_C("The scenery isn't opened for editing: new track won't be saved"));
 	auto const refused{tool.plan.traced.has_value() && tool.plan.traced->refused};
 	if (auto const error{lay_error()}; tool.active && State == lay_state::clicking && false == error.empty())
 		editor_flow::message_line(error, tool.preview.empty() || refused ? editor_flow::kRefused : told);
@@ -4216,10 +4216,10 @@ void editor_mode::render_laid_summary()
 			if (curve.meets)
 				ImGui::TextUnformatted(curve.label.c_str());
 			else
-				ImGui::TextColored(warning, "%s", curve.label.c_str());
+				ImGui::TextColored(ui_style::Ink(warning), "%s", curve.label.c_str());
 		}
 		if (below)
-			ImGui::TextColored(warning, "%s", STR_C("Orange: below the norms for the speed, laid all the same"));
+			ImGui::TextColored(ui_style::Ink(warning), "%s", STR_C("Orange: below the norms for the speed, laid all the same"));
 		ImGui::PopTextWrapPos();
 	}
 	// what comes next: a switch into the line and the scenery saved

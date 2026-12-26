@@ -146,7 +146,7 @@ void editor_mode::render_go_to_map(std::optional<glm::dvec2> const &Origin)
 {
 	if (false == Origin.has_value())
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.75f, 0.3f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(0.95f, 0.75f, 0.3f, 1.0f)));
 		ImGui::TextWrapped("%s", STR_C("The origin of the scenery in PUWG 1992 isn't known: the map can't show the camera. It's set in Terrain, Terrain model, Location"));
 		ImGui::PopStyleColor();
 	}

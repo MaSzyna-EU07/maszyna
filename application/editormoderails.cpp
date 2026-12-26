@@ -650,7 +650,7 @@ void editor_mode::render_rails_plans()
 		ImGui::TableNextColumn();
 		if (false == shape.valid)
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", plan.design.error.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.4f, 1.0f)), "%s", plan.design.error.c_str());
 			continue;
 		}
 		ImGui::Text("%.0f", shape.length);

@@ -1113,7 +1113,7 @@ void editor_mode::render_track_selection()
 		ImGui::TextUnformatted(name_of(*track).c_str());
 		ImGui::TextDisabled("%s, %.2f m", STR_C(track_type_name(*track)), track->Length());
 		if (auto const label{model_label(track)}; false == label.empty())
-			ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.55f, 1.0f), "%s", label.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(0.45f, 0.85f, 0.55f, 1.0f)), "%s", label.c_str());
 		return;
 	}
 	render_path_ui();
@@ -1149,12 +1149,10 @@ void editor_mode::render_track_guide()
 	ImGui::Dummy(ImVec2(iconside, iconside));
 	ImGui::SameLine(0.0f, pad);
 	ImGui::BeginGroup();
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 	ImGui::SetWindowFontScale(1.15f);
 	ImGui::TextUnformatted(track_mode_name().c_str());
 	ImGui::SetWindowFontScale(1.0f);
-	ImGui::PopStyleColor();
-	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(accent));
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(accent)));
 	ImGui::TextUnformatted(family_name(family));
 	ImGui::PopStyleColor();
 	ImGui::EndGroup();
@@ -1195,10 +1193,15 @@ void editor_mode::render_track_guide()
 		ImGui::Dummy(ImVec2(column, height));
 		ImGui::SameLine(0.0f, pad);
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((height - line) * 0.5f));
+		auto const text_left{ImGui::GetCursorPosX()};
 		if (hints[i].raw == nullptr || false == gesture_keys_only(hints[i].raw))
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", hints[i].key);
-			ImGui::SameLine();
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.83f, 0.3f, 1.0f)), "%s", hints[i].key);
+			// beside the gesture where it fits, under it where only a narrow column would be left
+			if (auto const left{right - pad - ImGui::GetItemRectMax().x - ImGui::GetStyle().ItemSpacing.x}; left >= std::min(ImGui::CalcTextSize(hints[i].action.c_str()).x, font * 11.0f))
+				ImGui::SameLine();
+			else
+				ImGui::SetCursorPosX(text_left);
 		}
 		ImGui::TextWrapped("%s", hints[i].action.c_str());
 	}
@@ -1225,7 +1228,7 @@ void editor_mode::render_track_guide()
 	{
 		ImGui::Spacing();
 		ImGui::PushTextWrapPos(ImGui::GetWindowContentRegionMax().x - 8.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", m_track_mode_notice.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", m_track_mode_notice.c_str());
 		ImGui::PopTextWrapPos();
 	}
 	ImGui::Spacing();
@@ -1296,7 +1299,7 @@ void editor_mode::render_rename_button(TTrack &Track, std::string const &current
 // why the track can't have the name typed, and the way to the one which has it
 void editor_mode::render_name_refused(std::string const &reason, TTrack *owner)
 {
-	ImGui::TextColored(ImVec4(1.f, 0.45f, 0.35f, 1.f), "%s", STR_C(reason.c_str()));
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.f, 0.45f, 0.35f, 1.f)), "%s", STR_C(reason.c_str()));
 	if (owner != nullptr)
 	{
 		ImGui::SameLine();
@@ -1355,7 +1358,7 @@ void editor_mode::render_track_name(TTrack &Track)
 		if (false == edit.status.empty())
 		{
 			ImGui::SameLine();
-			ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.f), "%s", edit.status.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(0.5f, 0.9f, 0.5f, 1.f)), "%s", edit.status.c_str());
 		}
 		return;
 	}
@@ -1379,9 +1382,9 @@ void editor_mode::render_track_name(TTrack &Track)
 		return;
 	}
 	if (false == edit.uses.events.empty())
-		ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), STR_C("These events aim at the path by the old name and the editor doesn't write them: %s"), first_names(edit.uses.events).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.f, 0.75f, 0.3f, 1.f)), STR_C("These events aim at the path by the old name and the editor doesn't write them: %s"), first_names(edit.uses.events).c_str());
 	if (false == edit.uses.loose.empty())
-		ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), STR_C("These events belong to the path by the old name: %s"), first_names(edit.uses.loose).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.f, 0.75f, 0.3f, 1.f)), STR_C("These events belong to the path by the old name: %s"), first_names(edit.uses.loose).c_str());
 }
 
 // the switch shown by the switch tool, or the first one of a double switch, along the axis from its start to the end of its main track
@@ -1569,7 +1572,7 @@ void editor_mode::render_turnout_drive(TTrack &Switch, bool const Named)
 		ImGui::TextDisabled(STR_C("Drive: events %s+ and %s- switch it, also in the map"), Switch.name().c_str(), Switch.name().c_str());
 	else
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", STR_C("No drive: the switch can't be switched during the game"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", STR_C("No drive: the switch can't be switched during the game"));
 		render_switch_drive_choice();
 		if (m_switch.drive >= 0 && ImGui::Button(STR_C("Put the drive by the switch")))
 			place_switch_drive(Switch);
@@ -1776,7 +1779,7 @@ void editor_mode::render_turnout_ui()
 	auto const control{glm::length(plan_of(control2)) > 1e-6 ? control2 : diverging.points[segment_data::point::start] - diverging.points[segment_data::point::end]};
 	if (glm::length(chord) < 1e-3 || glm::length(plan_of(control)) < 1e-6)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("The geometry of this switch is degenerate, it can't be edited here"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", STR_C("The geometry of this switch is degenerate, it can't be edited here"));
 		return;
 	}
 	glm::dvec2 const axis{glm::normalize(chord)};
@@ -1850,7 +1853,7 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 	}
 	ImGui::SameLine();
 	if (event == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), eventName.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), eventName.c_str());
 	else
 		ImGui::Text("%s  %s", editor_track::event_keyword(list), eventName.c_str());
 	ImGui::PopID();
@@ -1915,7 +1918,7 @@ void editor_mode::render_path_events(TTrack &Track)
 		}
 	}
 	if (false == m_track_events_missing.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("No such events: %s"), m_track_events_missing.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), STR_C("No such events: %s"), m_track_events_missing.c_str());
 }
 
 // the track at a glance: tiles of its length, radius, grade, cant and speed, going on to the next row at the edge
@@ -2160,7 +2163,7 @@ void editor_mode::render_path_ui()
 	// a track the model made of its line: edited through the route design, the other tools change it by hand
 	if (auto const label{model_label(track)}; false == label.empty())
 	{
-		ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.55f, 1.0f), "%s", label.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.45f, 0.85f, 0.55f, 1.0f)), "%s", label.c_str());
 		item_tooltip("Made by the model of the track geometry of its line: the route design edits the line, checked against the norms. Changed here, it's a change by hand, which the model asks about before it lays the line anew");
 	}
 	if (track->eType == tt_Normal && false == track->m_paths.empty())
@@ -2168,7 +2171,7 @@ void editor_mode::render_path_ui()
 	std::string reason;
 	bool const geometry = editor_track::can_edit_geometry(*track, reason);
 	if (false == geometry)
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), STR_C("Geometry locked: %s"), reason.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.2f, 1.0f)), STR_C("Geometry locked: %s"), reason.c_str());
 	render_path_switch_buttons(track);
 	// the template of a switch, a slip or a crossing, another one picked in place
 	if (geometry)

@@ -459,7 +459,7 @@ void speed_tool::render_options()
 	if (state.results.empty())
 		return;
 	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("The scenery changed since the check"));
 	auto const listed{render_filter()};
 	auto const namewidth{std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.3f)};
 	columns_header(namewidth);

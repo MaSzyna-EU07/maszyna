@@ -1612,7 +1612,7 @@ void editor_mode::render_crop_options()
 		return;
 	auto const &preset{presets[m_crop - 1]};
 	if (GfxRenderer->Fetch_Material(preset.material) != null_handle)
-		ImGui::TextColored(ImVec4(0.96f, 0.79f, 0.24f, 1.0f), STR_C("Texture: %s"), preset.material);
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.96f, 0.79f, 0.24f, 1.0f)), STR_C("Texture: %s"), preset.material);
 	else
 		ImGui::TextDisabled(STR_C("Texture %s not in the game: the material of the palette"), preset.material);
 	if (preset.sown > 0.f)

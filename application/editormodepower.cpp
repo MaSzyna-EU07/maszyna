@@ -98,7 +98,7 @@ bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chos
 	auto const marked = [&Marked](int const Index) { return static_cast<std::size_t>(Index) < Marked.size() && Marked[static_cast<std::size_t>(Index)]; };
 	auto changed{false};
 	if (marked(Chosen))
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::invalid));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(overlay_color::invalid)));
 	auto const open{ImGui::BeginCombo(Id, Codes[Chosen].c_str())};
 	if (marked(Chosen))
 		ImGui::PopStyleColor();
@@ -110,7 +110,7 @@ bool code_combo(char const *Id, std::vector<std::string> const &Codes, int &Chos
 				continue;
 			auto const chosen{index == Chosen};
 			if (marked(index))
-				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::invalid));
+				ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(overlay_color::invalid)));
 			auto const picked{ImGui::Selectable(Codes[index].c_str(), chosen)};
 			if (marked(index))
 				ImGui::PopStyleColor();
@@ -1567,7 +1567,7 @@ void power_editor::render_pole_options()
 	check_choice();
 	if (false == m_problem.empty())
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::invalid));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(overlay_color::invalid)));
 		ImGui::TextWrapped("%s", m_problem.c_str());
 		ImGui::PopStyleColor();
 	}
@@ -1601,7 +1601,7 @@ void power_editor::render_wire_options()
 	}
 	if (auto const index{static_cast<std::size_t>(std::max(m_conductor, 0))}; m_tool == tool::pole && index < m_end_problems.size() && false == m_end_problems[index].empty())
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::invalid));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(overlay_color::invalid)));
 		ImGui::TextWrapped("%s", m_end_problems[index].c_str());
 		ImGui::PopStyleColor();
 	}

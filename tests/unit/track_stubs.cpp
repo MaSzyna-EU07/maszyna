@@ -145,6 +145,7 @@ basic_section &basic_region::section(glm::dvec3 const &) { absent("basic_region:
 std::tuple<TTrack *, int> basic_region::find_path(glm::dvec3 const &, TTrack const *) { absent("basic_region::find_path"); }
 void basic_region::note_outside(void const *, std::string const &, glm::dvec3 const &) { absent("basic_region::note_outside"); }
 void basic_region::TrackJoin(TTrack *) { absent("basic_region::TrackJoin"); }
+void basic_region::sections(glm::dvec3 const &, float const, std::vector<basic_section *> &) const { absent("basic_region::sections"); }
 
 } // namespace scene
 
@@ -168,6 +169,7 @@ TModel3d *TModelsManager::GetModel(std::string const &, bool const, bool const, 
 track_buckle::shape TTrack::resolve_buckle(track_buckle::declared const &, std::uint32_t const) const { absent("TTrack::resolve_buckle"); }
 void TTrack::buckle_pass_enter(TDynamicObject const &) { absent("TTrack::buckle_pass_enter"); }
 void TTrack::buckle_pass_leave() { absent("TTrack::buckle_pass_leave"); }
+double track_buckle::rail_temperature_now() { absent("track_buckle::rail_temperature_now"); }
 
 // the geometry of the rails and the sleepers, world/Rail*.cpp and world/Sleeper*.cpp ------------------------------------
 

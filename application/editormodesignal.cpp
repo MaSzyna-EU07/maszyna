@@ -3640,7 +3640,7 @@ bool editor_mode::render_signal_metre(signal_standing const &Found, signal_metre
 	if (Metre.danger.what == track_trace::danger::kind::none)
 		ImGui::TextDisabled("%s", text.c_str());
 	else if (Metre.danger.distance < 0.0)
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", text.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", text.c_str());
 	else
 		ImGui::TextWrapped("%s", text.c_str());
 	item_tooltip("Along the track the trains it faces run: to the start of the first switch they run onto, or to the fouling point of one they run onto from behind, where the axes of its tracks are 3.50 m apart, more in a curve under 250 m by the widening of the gauge and on a cant by the leaning of the cars, a W17 marker there or not. Dragged or placed the signal goes to 50, 100, 150 m... from it when that near, Alt keeps it where it is");
@@ -3664,7 +3664,7 @@ bool editor_mode::render_signal_gauge(signal_standing const &Found)
 	}
 	if (gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
 		if (auto const *item{signal_template_of(Found.include.file)}; (item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
 		{
 			if (signal_spot spot; signal_standing_spot(Found, spot))
@@ -3738,7 +3738,7 @@ bool editor_mode::render_signal_read(signal_standing const &Found, std::size_t c
 	auto const bound{std::ranges::any_of(events, [&](auto const &Event) { return Event.second != nullptr && ToLower(Event.first) == ToLower(Found.read); })};
 	ImGui::Bullet();
 	ImGui::SameLine();
-	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kReadColour), "%s %s", editor_track::event_keyword(list), name_of(*track).c_str());
+	ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kReadColour)), "%s %s", editor_track::event_keyword(list), name_of(*track).c_str());
 	if (false == bound)
 		item_tooltip("Bound to its event when the scenery is saved and opened again");
 	ImGui::SameLine();
@@ -3764,7 +3764,7 @@ bool editor_mode::render_signal_reads(signal_standing const &Found)
 {
 	auto &tool{m_signal};
 	if (Found.reads.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("No path has %s among its events: the train doesn't see it"), Found.read.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), STR_C("No path has %s among its events: the train doesn't see it"), Found.read.c_str());
 	else
 		ImGui::TextDisabled(STR_C("Read by %s on:"), Found.read.c_str());
 	for (std::size_t i = 0; i < Found.reads.size(); ++i)
@@ -3942,7 +3942,7 @@ bool editor_mode::render_signal_plate_fields()
 	auto const typed{ToLower(tool.plate.data())};
 	auto const exists{typed.empty() || std::ranges::binary_search(plates, typed)};
 	if (false == exists)
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", STR_C("no such texture"));
 	if (typed.empty())
 	{
 		field_row("Speed index");

@@ -505,7 +505,7 @@ void editor_mode::render_route_stored()
 		return;
 	auto const &layer{scene::Layers.layer(records[route.departed].layer).name};
 	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), STR_C("The design kept in %s for this fragment departs from its paths by up to %.2f m"), layer.c_str(), route.departure);
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), STR_C("The design kept in %s for this fragment departs from its paths by up to %.2f m"), layer.c_str(), route.departure);
 	ImGui::PopTextWrapPos();
 	if (ImGui::SmallButton(STR_C("Take the kept design")))
 	{
@@ -2151,7 +2151,7 @@ void editor_mode::render_route_ui()
 {
 	auto &route{m_route};
 	if (false == route.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", route.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", route.error.c_str());
 	if (route.chain.tracks.empty())
 		return;
 
@@ -2868,7 +2868,7 @@ void editor_mode::route_vertex_fields::render_heading() const
 	// the vertex picked in the view stands out
 	auto const picked{route.vertex == index || route.grip == index};
 	if (picked)
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::highlight));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(overlay_color::highlight)));
 	ImGui::SeparatorText(title.c_str());
 	if (picked)
 		ImGui::PopStyleColor();
@@ -2921,12 +2921,12 @@ void editor_mode::route_vertex_fields::render_clicked()
 		// with no points clicked kept, the points are the ones of the old track
 		if (false == route.clicks.empty())
 		{
-			ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
+			ImGui::TextColored(ui_style::Ink(colour), STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
 			item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
 		}
 		else
 		{
-			ImGui::TextColored(colour, STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
+			ImGui::TextColored(ui_style::Ink(colour), STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
 			item_tooltip("How far the curve is from the paths as they were when the fragment was selected");
 		}
 		mark(part::whole, 0);
@@ -3239,9 +3239,9 @@ void editor_mode::render_route_result()
 	if (result.length > 0.0 && (result.start_extension > 0.0 || result.end_extension > 0.0))
 		ImGui::Text(STR_C("Takes over %.2f m of the straight at the start, %.2f m at the end"), result.start_extension, result.end_extension);
 	for (auto const &error : result.errors)
-		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", error.c_str());
 	for (auto const &warning : result.warnings)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", warning.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", warning.c_str());
 
 	ImGui::PushID("routeresult");
 	auto const details{result.length > 0.0 && ImGui::TreeNode(STR_C("Details"))};

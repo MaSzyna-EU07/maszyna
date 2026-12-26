@@ -350,7 +350,7 @@ void norms_tool::render_results()
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("%s", norms_report::message(finding, entry.kind).c_str());
 				ImGui::TableNextColumn();
-				ImGui::TextColored(tier_colour(finding.level), "%s", norms_report::tier_name(finding.level));
+				ImGui::TextColored(ui_style::Ink(tier_colour(finding.level)), "%s", norms_report::tier_name(finding.level));
 				ImGui::TableNextColumn();
 				ImGui::TextUnformatted(norms_report::parameter_name(finding.what, entry.kind));
 				ImGui::TableNextColumn();
@@ -400,7 +400,7 @@ void norms_tool::render_options()
 	if (state.results.empty())
 		return;
 	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("The scenery changed since the check"));
 	ImGui::Checkbox(STR_C("Above the recommended values too"), &state.notes);
 	render_results();
 }

@@ -203,6 +203,19 @@ ImVec4 Colour(int const rgb, float const alpha)
 	return ImVec4(((rgb >> 16) & 0xff) / 255.0f, ((rgb >> 8) & 0xff) / 255.0f, (rgb & 0xff) / 255.0f, alpha);
 }
 
+ImVec4 Ink(ImVec4 const &colour)
+{
+	auto const luminance = [](ImVec4 const &of) { return 0.2126f * std::pow(of.x, 2.2f) + 0.7152f * std::pow(of.y, 2.2f) + 0.0722f * std::pow(of.z, 2.2f); };
+	auto const behind{luminance(ImGui::GetStyle().Colors[ImGuiCol_WindowBg])};
+	// the contrast of 4.5 : 1 a text of this size is read at
+	auto const most{(behind + 0.05f) / 4.5f - 0.05f};
+	auto const own{luminance(colour)};
+	if (behind < 0.5f || own <= most)
+		return colour;
+	auto const darker{std::pow(most / own, 1.0f / 2.2f)};
+	return {colour.x * darker, colour.y * darker, colour.z * darker, colour.w};
+}
+
 void SetGeometry(bool const rounded, float const scale)
 {
 	auto &style = ImGui::GetStyle();

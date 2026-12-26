@@ -320,7 +320,7 @@ void vehicle_tool::render_options()
 		start(*selected, hover.track == selected ? hover.point : bezier{selected->m_paths.front()}.point(0.5));
 	if (tool.track == nullptr)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", STR_C("LMB on a track: where the vehicle stands"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("LMB on a track: where the vehicle stands"));
 		return;
 	}
 	if (tool.bank == nullptr)

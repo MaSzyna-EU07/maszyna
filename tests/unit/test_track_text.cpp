@@ -17,6 +17,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -150,7 +151,6 @@ TEST_CASE("track text: what the game writes otherwise than it was given, the sam
 	};
 	std::string const plain{"node -1 0 n track normal 10 1.435 0.15 25 20 0 flat unvis 0 0 0 0 0 0 0 0 0 0 0 0 10 0 0 "};
 	std::string const turntable{"1.435 0.15 25 20 0 flat unvis -10 0 0 0 0 0 0 0 0 0 10 0 0 0 0 endtrack\n"};
-	std::string const switchpaths{"0 0 0 0 0 0 0 0 0 0 0 0 33.23 0 0 0 0 0 0 0 0 11 0.6 0 -11 1.8 0 33.1 0 300 endtrack\n"};
 	std::vector<normalized> const cases{
 	    {"a turntable entered as table is written as turn", "node -1 0 t track table 20 " + turntable, "node -1 0 t track turn 20 " + turntable},
 	    {"mountain is written as mountains", "node -1 0 m track normal 10 1.435 0.15 25 20 0 mountain unvis 0 0 0 0 0 0 0 0 0 0 0 0 10 0 0 endtrack\n",
@@ -158,8 +158,6 @@ TEST_CASE("track text: what the game writes otherwise than it was given, the sam
 	    {"an environment the game doesn't know is written as none", "node -1 0 e track normal 10 1.435 0.15 25 20 0 desert unvis 0 0 0 0 0 0 0 0 0 0 0 0 10 0 0 endtrack\n",
 	     "node -1 0 e track normal 10 1.435 0.15 25 20 0 none unvis 0 0 0 0 0 0 0 0 0 0 0 0 10 0 0 endtrack\n"},
 	    {"the length is the one of the path, whatever the entry says", "node -1 0 n track normal 12 1.435 0.15 25 20 0 flat unvis 0 0 0 0 0 0 0 0 0 0 0 0 10 0 0 endtrack\n", plain + "endtrack\n"},
-	    {"a switch is heard from 10 m, whatever the entry says", "node -1 0 s track switch 33.23 1.435 0.25 25 20 0 flat unvis " + switchpaths,
-	     "node -1 0 s track switch 33.23 1.435 0.25 10 20 0 flat unvis " + switchpaths},
 	    {"the events go in the order of their kinds", plain + "event2 b eventall1 c event0 a endtrack\n", plain + "event0 a eventall1 c event2 b endtrack\n"},
 	    {"the names are read in lower case, the paths of the models as they are, with forward slashes",
 	     "node -1 0 N track normal 10 1.435 0.15 25 20 0 flat unvis 0 0 0 0 0 0 0 0 0 0 0 0 10 0 0 event0 Sem_A isolated Iso_B sleepermodel 0.6 Models\\Tory\\Podklad.e3d Skin 0 0 0 0 endtrack\n",
@@ -224,4 +222,19 @@ TEST_CASE("track text: the attributes keep every digit of the floats they're rea
 	test::track_reading const reading;
 	round_trip const trip{entry("known_lost.scn", "digits")};
 	CHECK(fields(*trip.second) == fields(*trip.first));
+}
+
+TEST_CASE("track text: a switch keeps the sound distance of its entry, and is heard from 10 m with the joints of the rails off") {
+	test::track_reading const reading;
+	std::string const given{"node -1 0 s track switch 33.23 1.435 0.25 25 20 0 flat unvis 0 0 0 0 0 0 0 0 0 0 0 0 33.23 0 0 0 0 0 0 0 0 11 0.6 0 -11 1.8 0 33.1 0 300 endtrack\n"};
+	std::string const from10{"node -1 0 s track switch 33.23 1.435 0.25 10 20 0 flat unvis 0 0 0 0 0 0 0 0 0 0 0 0 33.23 0 0 0 0 0 0 0 0 11 0.6 0 -11 1.8 0 33.1 0 300 endtrack\n"};
+	auto const joints{Global.gfx_rail_joints};
+	for (auto const &[on, expected] : {std::pair{true, given}, std::pair{false, from10}}) {
+		CAPTURE(on);
+		Global.gfx_rail_joints = on;
+		round_trip const trip{given};
+		CHECK(trip.text == expected);
+		CHECK(trip.again == trip.text);
+	}
+	Global.gfx_rail_joints = joints;
 }

@@ -1452,7 +1452,7 @@ void srk_tool::render_options()
 		    "The block of the lines out of a station, its block signals and warning discs: LMB on a switch opens the station"};
 		ImGui::TextDisabled("%s", STR_C(intro[static_cast<int>(m_part)]));
 		if (false == m_status.empty())
-			ImGui::TextColored(kDoubtful, "%s", m_status.c_str());
+			ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", m_status.c_str());
 		ImGui::Spacing();
 		render_found();
 		return;
@@ -1474,7 +1474,7 @@ void srk_tool::render_options()
 	case lines: render_line_block(); break;
 	}
 	if (false == m_status.empty())
-		ImGui::TextColored(kDoubtful, "%s", m_status.c_str());
+		ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", m_status.c_str());
 	ImGui::Spacing();
 	if (ImGui::Button(STR_C("Another station"), ImVec2(-1.0f, 0.0f)))
 	{
@@ -1498,7 +1498,7 @@ void srk_tool::render_summary(bool const Line)
 		if (Set)
 			ImGui::TextUnformatted(Text.c_str());
 		else if (Needed)
-			ImGui::TextColored(kWrong, "%s", STR_C("not set"));
+			ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("not set"));
 		else
 			ImGui::TextDisabled("%s", STR_C("not set"));
 	};
@@ -1588,7 +1588,7 @@ bool srk_tool::render_station_speed()
 	if (set > 0.0)
 		ImGui::TextWrapped("%s", format(STR_C("%.0f km/h, the highest set on its main tracks"), set).c_str());
 	else
-		ImGui::TextColored(kWrong, "%s", format(STR_C("%.0f km/h taken: no track of the station has a speed set"), speed_of_open()).c_str());
+		ImGui::TextColored(ui_style::Ink(kWrong), "%s", format(STR_C("%.0f km/h taken: no track of the station has a speed set"), speed_of_open()).c_str());
 	item_tooltip("The speed of the trains through the station, the highest one its main tracks and the lines out of it are set to in the Track tool, up to 250 km/h: the braking distance and the lights of the signals go by it. Without one 160 km/h is taken, or the speed of the braking distance set by hand");
 	field_row("Braking distance");
 	auto const by_hand{m_record >= 0 ? m_records[m_record].braking : 0};
@@ -1676,7 +1676,7 @@ void srk_tool::render_station()
 		}
 	}
 	if (auto const coded{false == stem_of_open().empty()}; false == coded)
-		ImGui::TextColored(kWrong, "%s", STR_C("Type the code of the station first: its switches, track circuits and signals are named after it"));
+		ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("Type the code of the station first: its switches, track circuits and signals are named after it"));
 	step_heading(1, STR_C("Switch numbers"));
 	if (int from{m_reversed ? 1 : 0}; segmented("##srkfrom", from,
 	              {{0, STR_C("From the left"), layout.kilometrage ? "From the lower km, as PKP PLK numbers them" : "From the west end of the station"},
@@ -1754,7 +1754,7 @@ void srk_tool::render_station_signals()
 	render_summary(false);
 	auto const coded{false == stem_of_open().empty()};
 	if (auto const ready{coded && circuits_set()}; false == ready)
-		ImGui::TextColored(kWrong, "%s", coded ? STR_C("Set the track circuits of the station first, in the Station tool: the signals stand at their joints") : STR_C("Type the code of the station first, in the Station tool: the signals are named after it"));
+		ImGui::TextColored(ui_style::Ink(kWrong), "%s", coded ? STR_C("Set the track circuits of the station first, in the Station tool: the signals stand at their joints") : STR_C("Type the code of the station first, in the Station tool: the signals are named after it"));
 	if (main_button(STR_C("Set the signals"), ImVec2(-1.0f, tall_button_height())))
 		set_signals();
 	item_tooltip("Places the signals of the station, as on the lines of PKP PLK, and names them after its code: an entry signal 300 m out on "
@@ -1903,10 +1903,10 @@ void srk_tool::render_line_tooltip(line_row const &row)
 	if (row.number > 0 && row.block != block_kind::semi)
 		ImGui::TextUnformatted(row.both ? STR_C("Wrong-track running: SBL both ways, the block signals with N") : STR_C("Wrong-track running: the mixed block, a warning disc before the entry signal"));
 	if (row.legacy)
-		ImGui::TextColored(kDoubtful, "%s", STR_C("No block section of the editor switches its block signals: it keeps the block of the scenery as it stands"));
+		ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", STR_C("No block section of the editor switches its block signals: it keeps the block of the scenery as it stands"));
 	if (row.leftovers > 0)
 	{
-		ImGui::TextColored(kDoubtful, "%s", (row.block != block_kind::semi ? format(STR_P("%zu warning disc stands along it, of the semi-automatic block: Set the line signals takes it away", "%zu warning discs stand along it, of the semi-automatic block: Set the line signals takes them away", row.leftovers), row.leftovers)
+		ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", (row.block != block_kind::semi ? format(STR_P("%zu warning disc stands along it, of the semi-automatic block: Set the line signals takes it away", "%zu warning discs stand along it, of the semi-automatic block: Set the line signals takes them away", row.leftovers), row.leftovers)
 		                                                                  : format(STR_P("%zu block signal stands along it, of the automatic block: Set the line signals takes it away", "%zu block signals stand along it, of the automatic block: Set the line signals takes them away", row.leftovers), row.leftovers)).c_str());
 		ImGui::TextDisabled("%s", STR_C("LMB: fly to the first of them"));
 	}
@@ -1921,7 +1921,7 @@ void srk_tool::render_line_name(line_row const &row)
 {
 	auto const track{row.number == 0 ? std::string{STR_C("single track")} : format(STR_C("track %d"), row.number)};
 	if (row.leftovers > 0)
-		ImGui::PushStyleColor(ImGuiCol_Text, kDoubtful);
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(kDoubtful));
 	auto const clicked{ImGui::Selectable(format("%s, %s##srkline", row.entry.c_str(), track.c_str()).c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)};
 	if (row.leftovers > 0)
 		ImGui::PopStyleColor();
@@ -2520,7 +2520,7 @@ void srk_tool::render_length_tooltip(station::lengths const &track, std::array<c
 	}
 	ImGui::TextDisabled(STR_C("Construction length %.0f m: between the switches at its ends, the switches within it left out"), track.construction);
 	if (std::abs(track.ways[0].length - track.ways[1].length) > kUnequal)
-		ImGui::TextColored(kDoubtful, "%s", STR_C("The two ways differ: their trains stop on other stretches of the track, between other switches or signals"));
+		ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", STR_C("The two ways differ: their trains stop on other stretches of the track, between other switches or signals"));
 	ImGui::TextDisabled("%s", STR_C("LMB: show it"));
 	ImGui::EndTooltip();
 }
@@ -2546,7 +2546,7 @@ void srk_tool::render_length_row(std::size_t const index, std::array<char const 
 		ImGui::TableNextColumn();
 		auto const &part{track.ways[way]};
 		if (unequal)
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, part.head.what == station::limit::kind::signal ? 1.0f : 0.6f), "%.0f m", part.length);
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, part.head.what == station::limit::kind::signal ? 1.0f : 0.6f)), "%.0f m", part.length);
 		else if (part.head.what == station::limit::kind::signal)
 			ImGui::Text("%.0f m", part.length);
 		else
@@ -2615,9 +2615,9 @@ void srk_tool::render_head_fit(head_check const &Head)
 	{
 		// a semaphore described with its arms and its aspects
 		if (false == Head.fits && Head.fit.empty())
-			ImGui::TextColored(kWrong, "%s", STR_C("No semaphore of its mount has these aspects"));
+			ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("No semaphore of its mount has these aspects"));
 		else if (false == Head.fits)
-			ImGui::TextColored(kDoubtful, "%s", format(STR_C("Its arms don't show all of it: %s does"), Head.fit.c_str()).c_str());
+			ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", format(STR_C("Its arms don't show all of it: %s does"), Head.fit.c_str()).c_str());
 		else if (Head.more)
 			ImGui::TextDisabled("%s", format(STR_C("It has more than it needs: %s would do. The fitting leaves it be: events written by hand may use its aspects"), Head.fit.c_str()).c_str());
 	}
@@ -2627,16 +2627,16 @@ void srk_tool::render_head_fit(head_check const &Head)
 		if (Head.unsaid)
 			ImGui::TextDisabled("%s", format(STR_C("Its template doesn't say what it tells, so it isn't checked: %s says so and tells all its semaphore shows. The fitting leaves it be, swap it by hand if you like"), Head.fit.c_str()).c_str());
 		else if (false == Head.fits && Head.fit.empty())
-			ImGui::TextColored(kWrong, "%s", STR_C("No disc of its mount tells all its semaphore shows"));
+			ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("No disc of its mount tells all its semaphore shows"));
 		else if (false == Head.fits)
-			ImGui::TextColored(kDoubtful, "%s", format(STR_C("It doesn't tell apart all its semaphore shows: %s does"), Head.fit.c_str()).c_str());
+			ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", format(STR_C("It doesn't tell apart all its semaphore shows: %s does"), Head.fit.c_str()).c_str());
 	}
 	else if (Head.lamps.empty() && Head.kind != "warning")
 		ImGui::TextDisabled("%s", STR_C("A semaphore with arms: its lights aren't checked"));
 	else if (false == Head.fits && Head.fit.empty())
-		ImGui::TextColored(kWrong, "%s", STR_C("No template of its kind and mount has these lights"));
+		ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("No template of its kind and mount has these lights"));
 	else if (false == Head.fits)
-		ImGui::TextColored(kDoubtful, "%s", format(STR_C("Its lights don't show all of it: %s does"), Head.fit.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", format(STR_C("Its lights don't show all of it: %s does"), Head.fit.c_str()).c_str());
 	else if (Head.more)
 		ImGui::TextDisabled("%s", format(STR_C("It has more lights than it needs: %s will do"), Head.fit.c_str()).c_str());
 }
@@ -2688,9 +2688,9 @@ void srk_tool::render_head_shp(head_check const &head)
 	{
 		auto const wanted{head.shp > 0.0 ? format(STR_C("its SHP resonator belongs %.0f m before it"), head.shp) : std::string{STR_C("its SHP resonator belongs at it, it tells of the next signal")}};
 		if (state == missing || state == beyond)
-			ImGui::TextColored(kWrong, "%s", (wanted + ", " + (state == beyond ? STR("the tracks before it end short of it") : STR("none stands"))).c_str());
+			ImGui::TextColored(ui_style::Ink(kWrong), "%s", (wanted + ", " + (state == beyond ? STR("the tracks before it end short of it") : STR("none stands"))).c_str());
 		else
-			ImGui::TextColored(state == off ? kDoubtful : kRight, "%s", (wanted + ", " + format(STR_C("its event %.0f m before it"), head.shp_found)).c_str());
+			ImGui::TextColored(ui_style::Ink(state == off ? kDoubtful : kRight), "%s", (wanted + ", " + format(STR_C("its event %.0f m before it"), head.shp_found)).c_str());
 	}
 }
 
@@ -2714,12 +2714,12 @@ void srk_tool::render_head_tooltip(head_check const &head, double const line) co
 		ImGui::TextUnformatted(format(STR_C("Needs: %s"), (head.arms > 0 ? need_arms_text(need) : need_text(need)).c_str()).c_str());
 	}
 	if (head.shortened > 0)
-		ImGui::TextColored(kDoubtful, "%s", format(STR_C("The next signal stands nearer than the braking distance: with it at stop this one slows the trains to %d km/h, Ie-4 § 8 ust. 5"), head.shortened).c_str());
+		ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", format(STR_C("The next signal stands nearer than the braking distance: with it at stop this one slows the trains to %d km/h, Ie-4 § 8 ust. 5"), head.shortened).c_str());
 	if (head.indicator)
-		ImGui::TextColored(kDoubtful, "%s", STR_C("Give it a W21 indicator \"14\": 140 km/h with the next signal at stop, Ie-4 § 8 ust. 5"));
+		ImGui::TextColored(ui_style::Ink(kDoubtful), "%s", STR_C("Give it a W21 indicator \"14\": 140 km/h with the next signal at stop, Ie-4 § 8 ust. 5"));
 	render_head_fit(head);
 	for (auto const &problem : head.problems)
-		ImGui::TextColored(kWrong, "%s", problem.c_str());
+		ImGui::TextColored(ui_style::Ink(kWrong), "%s", problem.c_str());
 	render_head_shp(head);
 	ImGui::TextDisabled("%s", STR_C("LMB: fly to it"));
 	ImGui::PopTextWrapPos();
@@ -2736,16 +2736,16 @@ void srk_tool::render_head_state(head_check const &head)
 	else if (false == head.fits)
 	{
 		auto const *missing{head.arms > 0 || head.told ? STR_C("aspects missing") : STR_C("lights missing")};
-		ImGui::TextColored(head.fit.empty() ? kWrong : kDoubtful, "%s", head.fit.empty() ? STR_C("no template") : missing);
+		ImGui::TextColored(ui_style::Ink(head.fit.empty() ? kWrong : kDoubtful), "%s", head.fit.empty() ? STR_C("no template") : missing);
 	}
 	else if (head.more)
 		ImGui::TextDisabled("%s", STR_C("more than needed"));
 	else
-		ImGui::TextColored(kRight, "%s", STR_C("fits"));
+		ImGui::TextColored(ui_style::Ink(kRight), "%s", STR_C("fits"));
 	if (false == head.problems.empty())
 	{
 		ImGui::SameLine();
-		ImGui::TextColored(kWrong, "%s", STR_C("too near"));
+		ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("too near"));
 	}
 }
 
@@ -2783,10 +2783,10 @@ void srk_tool::render_head_row(std::size_t const index, double const line)
 	switch (head.shp_of())
 	{
 	case needless: ImGui::TextDisabled("-"); break;
-	case missing: ImGui::TextColored(kWrong, "%s", STR_C("none")); break;
-	case beyond: ImGui::TextColored(kWrong, "%s", STR_C("no track")); break;
-	case off: ImGui::TextColored(kDoubtful, "%.0f m", head.shp_found); break;
-	default: ImGui::TextColored(kRight, "%s", head.shp > 0.0 ? format("%.0f m", head.shp_found).c_str() : STR_C("at it")); break;
+	case missing: ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("none")); break;
+	case beyond: ImGui::TextColored(ui_style::Ink(kWrong), "%s", STR_C("no track")); break;
+	case off: ImGui::TextColored(ui_style::Ink(kDoubtful), "%.0f m", head.shp_found); break;
+	default: ImGui::TextColored(ui_style::Ink(kRight), "%s", head.shp > 0.0 ? format("%.0f m", head.shp_found).c_str() : STR_C("at it")); break;
 	}
 }
 
@@ -4067,7 +4067,7 @@ void srk_tool::render_problems()
 	if (m_problems.empty())
 		return;
 	ImGui::Spacing();
-	ImGui::PushStyleColor(ImGuiCol_Text, kWrong);
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(kWrong));
 	auto const open{ImGui::CollapsingHeader(format("%s (%zu)###srkproblems", STR_C("To repair"), m_problems.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
 	ImGui::PopStyleColor();
 	item_tooltip("What the station and its lines need yet: signals no track reads, lines broken off where a track is missing, tracks of a line of the automatic block in no block section, block sections whose tracks are gone. Click a row to see the place");
@@ -6378,7 +6378,7 @@ void srk_tool::canvas_plot::path_tooltip() const
 	if (tool.m_length_canvas >= 0 && tool.m_length_canvas < static_cast<int>(tool.m_lengths.size()))
 	{
 		auto const &track{tool.m_lengths[tool.m_length_canvas]};
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kUseful), STR_C("Track %s, useful length %.0f m to the right, %.0f m to the left"), track.number.c_str(), track.ways[0].length, track.ways[1].length);
+		ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kUseful)), STR_C("Track %s, useful length %.0f m to the right, %.0f m to the left"), track.number.c_str(), track.ways[0].length, track.ways[1].length);
 	}
 	ImGui::TextDisabled("%s", STR_C("LMB: select it"));
 	ImGui::EndTooltip();
@@ -6391,7 +6391,7 @@ void srk_tool::canvas_plot::line_tooltip() const
 	ImGui::TextUnformatted((format(STR_C("The line out beyond the entry signal %s"), row.entry.c_str()) + ", " + (row.number == 0 ? std::string{STR_C("single track")} : format(STR_C("track %d"), row.number))).c_str());
 	if (auto const run{std::ranges::find_if(row.sections, [&](line_row::run const &Run) { return line_at >= Run.from && line_at <= Run.to; })}; run != row.sections.end())
 	{
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(circuit_colour(run->name)), STR_C("Block section %s, %.2f km"), run->name.c_str(), (run->to - std::max(0.0, run->from)) / 1000.0);
+		ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(circuit_colour(run->name))), STR_C("Block section %s, %.2f km"), run->name.c_str(), (run->to - std::max(0.0, run->from)) / 1000.0);
 		if (row.km_known)
 			ImGui::TextDisabled(STR_C("km %.3f to %.3f"), std::min(run->km_from, run->km_to), std::max(run->km_from, run->km_to));
 	}

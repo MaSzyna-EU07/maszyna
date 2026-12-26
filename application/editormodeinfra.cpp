@@ -1919,7 +1919,7 @@ void editor_mode::render_infra_body()
 	if (false == m_bindings_unresolved.empty())
 	{
 		ImGui::SameLine();
-		ImGui::TextColored(ImVec4(1.f, 0.8f, 0.3f, 1.f), STR_C("(%d stored binding(s) not found, kept as they are)"), static_cast<int>(m_bindings_unresolved.size()));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.f, 0.8f, 0.3f, 1.f)), STR_C("(%d stored binding(s) not found, kept as they are)"), static_cast<int>(m_bindings_unresolved.size()));
 	}
 
 	ImGui::Separator();
@@ -1927,7 +1927,7 @@ void editor_mode::render_infra_body()
 	render_infra_candidates();
 	render_infra_bound();
 	if (false == state.error.empty())
-		ImGui::TextColored(ImVec4(1.f, 0.4f, 0.35f, 1.f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.f, 0.4f, 0.35f, 1.f)), "%s", state.error.c_str());
 	else if (false == state.status.empty())
 		ImGui::TextWrapped("%s", state.status.c_str());
 }
@@ -2102,17 +2102,17 @@ void editor_mode::render_infra_candidate(int const i)
 	if (candidate.reader != nullptr)
 	{
 		ImGui::SameLine();
-		ImGui::TextColored(readcolour, STR_C("read by %s"), candidate.reader->name().c_str());
+		ImGui::TextColored(ui_style::Ink(readcolour), STR_C("read by %s"), candidate.reader->name().c_str());
 	}
 	if (candidate.nearer != nullptr)
 	{
 		ImGui::SameLine();
-		ImGui::TextColored(warncolour, STR_C("(nearer: %s)"), candidate.nearer->name().c_str());
+		ImGui::TextColored(ui_style::Ink(warncolour), STR_C("(nearer: %s)"), candidate.nearer->name().c_str());
 	}
 	if (candidate.unread)
 	{
 		ImGui::SameLine();
-		ImGui::TextColored(warncolour, "%s", STR_C("not read"));
+		ImGui::TextColored(ui_style::Ink(warncolour), "%s", STR_C("not read"));
 	}
 	ImGui::PopID();
 }
@@ -2120,7 +2120,7 @@ void editor_mode::render_infra_candidate(int const i)
 // a group of the candidates, those shown in it the rows
 void editor_mode::render_infra_group(infra::category const group, std::vector<int> const &rows)
 {
-	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(colour(group)));
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(colour(group))));
 	auto const open{ImGui::TreeNodeEx(format("%s (%d)", STR_C(infra::name(group)), static_cast<int>(rows.size())).c_str(), group == infra::category::other || group == infra::category::environment ? 0 : ImGuiTreeNodeFlags_DefaultOpen)};
 	ImGui::PopStyleColor();
 	item_tooltip("The objects found of this group, sorted into it by the rules for the names of the files");
@@ -2204,7 +2204,7 @@ void editor_mode::render_infra_bound_row(std::size_t const index, std::optional<
 		unbind = index;
 	item_tooltip("This object stops following the track; it stays where it stands");
 	ImGui::SameLine();
-	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(binding.lost ? IM_COL32(255, 80, 70, 255) : colour(binding.group)));
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImGui::ColorConvertU32ToFloat4(binding.lost ? IM_COL32(255, 80, 70, 255) : colour(binding.group))));
 	ImGui::Text("%s%s", binding.label.c_str(), binding.lost ? STR_C("  (no path to follow)") : "");
 	ImGui::PopStyleColor();
 	ImGui::PopID();

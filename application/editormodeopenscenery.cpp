@@ -610,17 +610,17 @@ void editor_mode::render_save_version_edit()
 		ImGui::SetKeyboardFocusHere();
 	input_multiline("##versiontext", state.text, ImVec2(600.0f, ImGui::GetTextLineHeight() * 9.0f));
 	if (nothing)
-		ImGui::TextColored(kWarning, "%s", STR_C("Nothing changed since the last version."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("Nothing changed since the last version."));
 	else if (blank(state.text.c_str()))
-		ImGui::TextColored(kWarning, "%s", STR_C("Write what changed: a version needs it."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("Write what changed: a version needs it."));
 	ImGui::SetNextItemOpen(state.notes_open, ImGuiCond_Always);
 	state.notes_open = ImGui::CollapsingHeader(STR_C("Description of the scenery (for you; the simulator doesn't read it)"));
 	if (state.notes_open && state.notes_read.has_value())
 		input_multiline("##versionnotes", state.notes, ImVec2(600.0f, ImGui::GetTextLineHeight() * 5.0f));
 	else if (state.notes_open)
-		ImGui::TextColored(kWarning, "%s", STR_C("The description couldn't be read: it is left as it is."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("The description couldn't be read: it is left as it is."));
 	if (false == state.error.empty())
-		ImGui::TextColored(kWarning, "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", state.error.c_str());
 	ImGui::Spacing();
 	// with no file changed the description can still be kept, without a version
 	if (auto const notes_changed{state.notes_read.has_value() && state.notes != *state.notes_read}; nothing && notes_changed)
@@ -655,9 +655,9 @@ void editor_mode::render_save_version_confirm()
 	ImGui::BeginChild("##versionpreview", ImVec2(600.0f, ImGui::GetTextLineHeightWithSpacing() * 8.0f), true);
 	ImGui::TextWrapped("%s", state.text.c_str());
 	ImGui::EndChild();
-	ImGui::TextColored(kWarning, "%s", STR_C("The version stays in the changelog: it can't be changed nor removed afterwards."));
+	ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("The version stays in the changelog: it can't be changed nor removed afterwards."));
 	if (false == state.error.empty())
-		ImGui::TextColored(kWarning, "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", state.error.c_str());
 	ImGui::Spacing();
 	auto const pressed{right_buttons({{STR_C("Back to editing"), true}, {STR_C("Save version"), true}})};
 	if (pressed == 1 && save_version())
@@ -765,7 +765,7 @@ void editor_mode::render_open_scenery_popup()
 	ImGui::SameLine();
 	render_open_scenery_details(height);
 	if (false == m_openscenery.error.empty())
-		ImGui::TextColored(kWarning, "%s", m_openscenery.error.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", m_openscenery.error.c_str());
 	render_open_scenery_buttons();
 	render_open_scenery_unsaved();
 	render_open_scenery_restore();
@@ -907,7 +907,7 @@ void editor_mode::render_open_scenery_restore()
 	ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
 	ImGui::TextDisabled("%s", STR_C("The files of the scenery go back to how this version left them, and the editor starts again with it. What they hold now becomes a version first, so this can be taken back the same way."));
 	if (unsaved())
-		ImGui::TextColored(kWarning, "%s", say("The changes of {} that aren't saved are lost.", current_scenery()).c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", say("The changes of {} that aren't saved are lost.", current_scenery()).c_str());
 	ImGui::PopTextWrapPos();
 	ImGui::Spacing();
 	auto const pressed{right_buttons({{STR_C("Cancel"), true}, {STR_C("Open this version"), true}})};
@@ -1205,7 +1205,7 @@ void editor_mode::renderRepositoryChanges()
 	if (ImGui::SmallButton(STR_C("None")))
 		std::ranges::for_each(state.changes, [](RepositoryChange &entry) { entry.chosen = false; });
 	if (std::ranges::any_of(state.changes, [](RepositoryChange const &entry) { return entry.change.kind == scenery_vcs::ChangeKind::conflicted; }))
-		ImGui::TextColored(kWarning, "%s", STR_C("A file in conflict can't be committed: resolve it outside the editor first."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("A file in conflict can't be committed: resolve it outside the editor first."));
 }
 
 void editor_mode::renderRepositoryContent()
@@ -1216,7 +1216,7 @@ void editor_mode::renderRepositoryContent()
 		ImGui::TextDisabled("%s", STR_C("Reading the repository..."));
 	else if (false == state.repository.has_value())
 	{
-		ImGui::TextColored(kWarning, "%s", state.error.empty() ? STR_C("The game folder isn't in a git repository nor in a working copy of svn.") : state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", state.error.empty() ? STR_C("The game folder isn't in a git repository nor in a working copy of svn.") : state.error.c_str());
 		ImGui::TextDisabled("%s", STR_C("Make the game folder a git repository (git init) or a working copy of svn, then open this window again."));
 	}
 	else
@@ -1232,11 +1232,11 @@ void editor_mode::renderRepositoryContent()
 		ImGui::TextUnformatted(STR_C("Message of the commit"));
 		input_multiline("##repositorymessage", state.message, ImVec2(660.0f, ImGui::GetTextLineHeight() * 6.0f));
 		if (false == state.changes.empty() && blank(state.message.c_str()))
-			ImGui::TextColored(kWarning, "%s", STR_C("Write what changed: a commit needs it."));
+			ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("Write what changed: a commit needs it."));
 		if (state.unpushed.value_or(0) > 0)
 			ImGui::TextDisabled("%s", say("Commits not pushed: {}", *state.unpushed).c_str());
 		if (state.repository.has_value() && false == state.error.empty())
-			ImGui::TextColored(kWarning, "%s", state.error.c_str());
+			ImGui::TextColored(ui_style::Ink(kWarning), "%s", state.error.c_str());
 	}
 	if (state.repository.has_value() && false == repositoryOwn())
 		ImGui::TextDisabled("%s", STR_C("The repository holds more than the game folder: pull and push it outside the editor."));
@@ -1265,13 +1265,13 @@ void editor_mode::renderRepositoryReload()
 	// opened again, the scenery would be read with the markers of the conflict in its file
 	if (std::ranges::any_of(state.changes, [](RepositoryChange const &entry) { return entry.change.kind == scenery_vcs::ChangeKind::conflicted; }))
 	{
-		ImGui::TextColored(kWarning, "%s", STR_C("A file of the scenery is in conflict after the pull: resolve it outside the editor, then open the scenery again."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("A file of the scenery is in conflict after the pull: resolve it outside the editor, then open the scenery again."));
 		return;
 	}
-	ImGui::TextColored(kWarning, "%s", say("A pull changed {} files of the scenery: open it again to go on editing. Until then it isn't saved.", state.updated.size()).c_str());
+	ImGui::TextColored(ui_style::Ink(kWarning), "%s", say("A pull changed {} files of the scenery: open it again to go on editing. Until then it isn't saved.", state.updated.size()).c_str());
 	auto const dropping{unsaved()};
 	if (dropping)
-		ImGui::TextColored(kWarning, "%s", STR_C("What was changed since the pull isn't saved, and opening the scenery again drops it."));
+		ImGui::TextColored(ui_style::Ink(kWarning), "%s", STR_C("What was changed since the pull isn't saved, and opening the scenery again drops it."));
 	if (ImGui::Button(dropping ? STR_C("Drop the changes and open the scenery again") : STR_C("Open the scenery again")) && false == restart_editor(current_scenery()))
 		state.error = STR("The scenery couldn't be opened again. See the status line.");
 }

@@ -344,7 +344,7 @@ void editor_mode::render_model_curves()
 	if (auto const &preview{model().preview}; false == preview.key.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(preview.refused ? ImVec4(1.0f, 0.35f, 0.3f, 1.0f) : ImVec4(0.45f, 0.85f, 0.55f, 1.0f), "%s", ((preview.refused ? std::string{STR_C("Refused, nothing changes:")} + "\n" : std::string{}) + preview.text).c_str());
+		ImGui::TextColored(ui_style::Ink(preview.refused ? ImVec4(1.0f, 0.35f, 0.3f, 1.0f) : ImVec4(0.45f, 0.85f, 0.55f, 1.0f)), "%s", ((preview.refused ? std::string{STR_C("Refused, nothing changes:")} + "\n" : std::string{}) + preview.text).c_str());
 		ImGui::PopTextWrapPos();
 	}
 	// a curve added: a vertex on the tangents at the chainage, bent once its vertex is dragged; one taken out

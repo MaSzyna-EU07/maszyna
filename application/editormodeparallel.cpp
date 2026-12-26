@@ -486,14 +486,14 @@ void parallel_tool::render_options()
 	if (parallel_target() != nullptr)
 		ImGui::TextDisabled("%s", STR_C("Two tracks selected: set the spacing of the other in the Select tool"));
 	else if (parallel_source() == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", STR_C("Click a track in the view: the new one goes beside it."));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("Click a track in the view: the new one goes beside it."));
 	ImGui::PopTextWrapPos();
 	render_parallel_controls();
 	parallel_update();
 	if (false == tool.error.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", tool.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", tool.error.c_str());
 		ImGui::PopTextWrapPos();
 	}
 	else if (false == tool.pieces.empty())
@@ -525,7 +525,7 @@ void parallel_tool::render_set_options()
 	render_parallel_controls(false);
 	parallel_update();
 	if (false == tool.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", tool.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", tool.error.c_str());
 	else if (false == tool.pieces.empty())
 	{
 		if (ImGui::Button(format(STR_C("Set %s to %.2f m"), name_of(*target).c_str(), tool.spacing).c_str()))

@@ -913,7 +913,7 @@ bool editor_mode::tell_switch_template(int const current, std::optional<switch_s
 	ImGui::TextUnformatted(current >= 0 ? template_name(tool.templates[current]).c_str() : own_shape(known).c_str());
 	if (false == blocked.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", blocked.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", blocked.c_str());
 		return false;
 	}
 	return true;

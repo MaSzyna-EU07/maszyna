@@ -1875,7 +1875,7 @@ void editor_mode::render_track_context()
 	auto const many{tracks.size() >= 2};
 	ImGui::TextDisabled("%s  (%s, %.1f m)", name_of(*track).c_str(), STR_C(track_type_name(*track)), track->Length());
 	if (many)
-		ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_P("one of %d selected tracks", "one of %d selected tracks", static_cast<long long>(tracks.size())), static_cast<int>(tracks.size()));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.65f, 0.2f, 1.0f)), STR_P("one of %d selected tracks", "one of %d selected tracks", static_cast<long long>(tracks.size())), static_cast<int>(tracks.size()));
 	ImGui::Separator();
 	// the track clicked, not the selected one
 	if (ui::command_menu_item(editor_commands::command::tracks_take_properties, true))
@@ -2569,7 +2569,7 @@ void editor_mode::render_track_set_ui()
 	track_set_prune();
 	if (m_track_set.size() < 2 || false == in_track_set(selected_track()))
 		return;
-	ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_P("%d track selected", "%d tracks selected", static_cast<long long>(m_track_set.size())), static_cast<int>(m_track_set.size()));
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.65f, 0.2f, 1.0f)), STR_P("%d track selected", "%d tracks selected", static_cast<long long>(m_track_set.size())), static_cast<int>(m_track_set.size()));
 	ImGui::PushTextWrapPos(0.0f);
 	ImGui::TextDisabled("%s", STR_C("Their properties are in the inspector, the gizmo moves them together"));
 	ImGui::PopTextWrapPos();
@@ -2697,7 +2697,7 @@ void editor_mode::render_lineside_ui()
 	    {"Trainset", &m_vehicle.tab().open, &m_vehicle.tab().expand, [this]() { m_vehicle.render_options(); }},
 	}};
 	if (selected_track() == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", STR_C("LMB on a track: the line the posts go along"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", STR_C("LMB on a track: the line the posts go along"));
 	if (false == ImGui::BeginTabBar("##lineside"))
 		return;
 	for (int i = 0; i < static_cast<int>(tabs.size()); ++i)

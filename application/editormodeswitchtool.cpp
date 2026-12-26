@@ -334,7 +334,7 @@ void editor_mode::render_switch_ui()
 	{
 		// why a switch wasn't laid in red
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(tool.status == tool.refusal ? editor_flow::kRefused : kDragWarning, "%s", tool.status.c_str());
+		ImGui::TextColored(ui_style::Ink(tool.status == tool.refusal ? editor_flow::kRefused : kDragWarning), "%s", tool.status.c_str());
 		ImGui::PopTextWrapPos();
 	}
 	render_stray_drives();
@@ -461,7 +461,7 @@ std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 void editor_mode::render_rail_profile_hint(TTrack const &Track)
 {
 	ImGui::SameLine();
-	ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("Track with no rail profile"));
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("Track with no rail profile"));
 	item_tooltip("The track doesn't say its rail, so the templates of all the rails are offered.\nSet the profile and the list keeps to the templates of the rail; the rails of the track take its shape");
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Set...##railprofile")))

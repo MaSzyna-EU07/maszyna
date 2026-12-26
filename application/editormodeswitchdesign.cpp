@@ -837,7 +837,7 @@ bool editMainTrack(switch_design::design &Entry, int &Pointing)
 void showOutcome(switch_design::design const &Entry, switch_design::shape const &Shape, std::string const &Error)
 {
 	if (false == Error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR(Error).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", STR(Error).c_str());
 	else
 	{
 		ImGui::Text(STR_C("Angle 1:%.3f (%.4f deg), sharpest R %.1f m, a %.3f m, b %.3f m"), Shape.ratio, glm::degrees(std::atan(1.0 / Shape.ratio)), Shape.radius, Shape.a, Shape.b);
@@ -858,7 +858,7 @@ void listClickSteps(std::size_t const Clicks)
 	auto const at{std::min<std::size_t>(Clicks, 4)};
 	for (std::size_t i = 0; i < 5; ++i)
 		if (i == at)
-			ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.25f, 1.0f), "%s", steps[i]);
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.88f, 0.25f, 1.0f)), "%s", steps[i]);
 		else
 			ImGui::TextDisabled("%s", steps[i]);
 	if (at == 4)

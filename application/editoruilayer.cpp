@@ -1308,9 +1308,9 @@ void editor_ui::renderStatusbar() const
 		if (false == m_layerspanel.status.empty())
 		{
 			if (m_layerspanel.status_error)
-				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_layerspanel.status.c_str());
+				ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.4f, 1.0f)), "%s", m_layerspanel.status.c_str());
 			else if (m_layerspanel.status_warning)
-				ImGui::TextColored(ImVec4(1.0f, 0.68f, 0.25f, 1.0f), "%s", m_layerspanel.status.c_str());
+				ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.68f, 0.25f, 1.0f)), "%s", m_layerspanel.status.c_str());
 			else
 				ImGui::TextUnformatted(m_layerspanel.status.c_str());
 		}

@@ -2163,7 +2163,7 @@ void editor_mode::render_profile_body()
 	if (state.route.spans.empty())
 	{
 		if (false == state.error.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", state.error.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", state.error.c_str());
 		return;
 	}
 	ImGui::TextWrapped(STR_P("%zu path, %.2f m: %s ... %s", "%zu paths, %.2f m: %s ... %s", state.route.spans.size()), state.route.spans.size(), state.route.length, state.route.spans.front().track->name().c_str(), state.route.spans.back().track->name().c_str());
@@ -2346,7 +2346,7 @@ void editor_mode::render_profile_header()
 			ImGui::SetTooltip("%s", STR_C("The track lies on the grade line already"));
 	}
 	if (false == state.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", state.error.c_str());
 }
 
 void editor_mode::render_profile_empty()
@@ -2400,7 +2400,7 @@ void editor_mode::render_profile_empty()
 	if (false == state.error.empty())
 	{
 		ImGui::SetCursorScreenPos(ImVec2(textleft, ImGui::GetCursorScreenPos().y));
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", state.error.c_str());
 	}
 }
 
@@ -2446,7 +2446,7 @@ void editor_mode::render_profile_findings() const
 	if (errors + warnings > 0)
 		ImGui::TextDisabled("%s", STR_C("The list of them: Remarks in the strip under the view"));
 	else
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "%s", STR_C("The grade line meets the limits"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.4f, 1.0f)), "%s", STR_C("The grade line meets the limits"));
 	ImGui::PopTextWrapPos();
 }
 
@@ -2537,7 +2537,7 @@ void editor_mode::render_profile_issues()
 	auto &state{m_profile};
 	ImGui::BeginChild("##profileissues", ImVec2(0.0f, 0.0f), false);
 	if (state.issues.empty())
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "%s", STR_C("The grade line meets the limits"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(0.4f, 0.9f, 0.4f, 1.0f)), "%s", STR_C("The grade line meets the limits"));
 	else
 		ImGui::TextDisabled("%s", STR_C("LMB on a remark shows its place"));
 	for (std::size_t i = 0; i < state.issues.size(); ++i)
@@ -2560,7 +2560,7 @@ void editor_mode::render_profile_issues()
 	if (false == state.status.empty())
 		ImGui::TextWrapped("%s", state.status.c_str());
 	if (false == state.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.4f, 0.3f, 1.0f)), "%s", state.error.c_str());
 	ImGui::EndChild();
 }
 
@@ -3581,18 +3581,18 @@ void editor_mode::profile_canvas_tooltip() const
 	auto const existing{editor_track::sampled_elevation(samples, state.hover)};
 	ImGui::BeginTooltip();
 	ImGui::Text(STR_C("km %s"), profile::format_chainage(state.hover + state.origin).c_str());
-	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kGradeLine), STR_C("Grade line %.3f m, %+.2f per mille"), designed, profile::grade(state.line, state.hover) * 1000.0);
-	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTrack), STR_C("Track %.3f m (%+.3f), %+.2f per mille"), existing, existing - designed, editor_track::sampled_grade(samples, state.hover) * 1000.0);
+	ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kGradeLine)), STR_C("Grade line %.3f m, %+.2f per mille"), designed, profile::grade(state.line, state.hover) * 1000.0);
+	ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kTrack)), STR_C("Track %.3f m (%+.3f), %+.2f per mille"), existing, existing - designed, editor_track::sampled_grade(samples, state.hover) * 1000.0);
 	auto const next{std::ranges::lower_bound(samples, state.hover, {}, &editor_track::route_sample::chainage)};
 	auto const index{static_cast<std::size_t>(std::distance(samples.begin(), std::min(next, std::prev(samples.end()))))};
 	if (index < state.terrain.size() && false == std::isnan(state.terrain[index]))
 	{
 		auto const formation{designed - (index < state.beds.size() ? state.beds[index] : 0.0)};
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kFormation), STR_C("Formation %.3f m, %.2f m under the rail top"), formation, designed - formation);
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTerrain), STR_C("Terrain %.3f m, %s %.2f m"), state.terrain[index], formation > state.terrain[index] ? STR_C("fill") : STR_C("cut"), std::abs(formation - state.terrain[index]));
+		ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kFormation)), STR_C("Formation %.3f m, %.2f m under the rail top"), formation, designed - formation);
+		ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kTerrain)), STR_C("Terrain %.3f m, %s %.2f m"), state.terrain[index], formation > state.terrain[index] ? STR_C("fill") : STR_C("cut"), std::abs(formation - state.terrain[index]));
 	}
 	if (state.show_model && index < state.model.size() && false == std::isnan(state.model[index]))
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kModel), STR_C("Terrain model %.3f m, the grade line %+.2f m from it"), state.model[index], designed - state.model[index]);
+		ImGui::TextColored(ui_style::Ink(ImGui::ColorConvertU32ToFloat4(kModel)), STR_C("Terrain model %.3f m, the grade line %+.2f m from it"), state.model[index], designed - state.model[index]);
 	auto const &span{state.route.spans[samples[index].span]};
 	ImGui::TextDisabled("%s%s", span.track->name().c_str(), span.track->eType != tt_Normal ? STR_C(" (switch, tilted as a whole with its branch)") : "");
 	ImGui::EndTooltip();

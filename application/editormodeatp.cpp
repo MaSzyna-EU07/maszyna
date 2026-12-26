@@ -1386,7 +1386,7 @@ void AtpTool::render_options()
 	if (false == status.empty())
 	{
 		if (refused)
-			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", status.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", status.c_str());
 		else
 			ImGui::TextWrapped("%s", status.c_str());
 	}
@@ -1581,7 +1581,7 @@ void AtpTool::renderBinding()
 	}
 	else if (auto const *signal{signalNamed(draft.signal)}; signal == nullptr)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("It belongs to the signal %s, which isn't found"), draft.signal.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", format(STR_C("It belongs to the signal %s, which isn't found"), draft.signal.c_str()).c_str());
 	}
 	else
 	{
@@ -1631,7 +1631,7 @@ void AtpTool::renderSelected()
 	auto const *track{selected->Track()};
 	ImGui::Text("%s (%s)", selected->name().c_str(), physics::AtpSystemName(draft.system).data());
 	if (track == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR_C("It lies on no track"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", STR_C("It lies on no track"));
 	else
 		ImGui::TextUnformatted(format(STR_C("On the track %s, %.1f m from its start"), track->name().empty() ? STR_C("(no name)") : track->name().c_str(), selected->Offset()).c_str());
 	renderProblems();
@@ -1757,7 +1757,7 @@ bool AtpTool::nameField(char const *Label, std::string &Value, bool const Events
 	ImGui::SameLine();
 	ImGui::TextUnformatted(Label);
 	if (auto const present{Value.empty() || (Events ? simulation::Events.FindEvent(Value) != nullptr : simulation::Memory.find(Value) != nullptr)}; false == present)
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("%s isn't in the scenery"), Value.c_str()).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.45f, 0.35f, 1.0f)), "%s", format(STR_C("%s isn't in the scenery"), Value.c_str()).c_str());
 	if (ImGui::BeginPopup("pick"))
 	{
 		ImGui::SetNextItemWidth(220.0f);
@@ -1897,9 +1897,9 @@ bool AtpTool::renderVariants()
 	}
 	renderNewVariantPopup();
 	if (pick.has_value() && pick->list == EtcsPick::List::routeVia)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Click the track of the route on the scene"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.3f, 1.0f)), "%s", STR_C("Click the track of the route on the scene"));
 	if (auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })}; byCell && draft.memcell.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Without a memory cell the group sends only what it always sends"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.3f, 1.0f)), "%s", STR_C("Without a memory cell the group sends only what it always sends"));
 	return changed;
 }
 

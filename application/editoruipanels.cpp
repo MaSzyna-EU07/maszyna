@@ -433,7 +433,7 @@ void itemproperties_panel::render_body()
 	auto details{text_lines.begin()};
 	if (false == model && details != text_lines.end())
 	{
-		ImGui::TextColored(ImVec4(details->color.r, details->color.g, details->color.b, details->color.a), "%s", details->data.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(details->color.r, details->color.g, details->color.b, details->color.a)), "%s", details->data.c_str());
 		++details;
 	}
 	// name of the node — TAnimModel only
@@ -451,7 +451,7 @@ void itemproperties_panel::render_body()
 		{
 			for (; details != text_lines.end(); ++details)
 			{
-				ImGui::TextColored(ImVec4(details->color.r, details->color.g, details->color.b, details->color.a), "%s", details->data.c_str());
+				ImGui::TextColored(ui_style::Ink(ImVec4(details->color.r, details->color.g, details->color.b, details->color.a)), "%s", details->data.c_str());
 			}
 			ImGui::TreePop();
 		}
@@ -536,7 +536,7 @@ void itemproperties_panel::render_name_editor()
 	}
 	if (false == m_nameissue.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", m_nameissue.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.35f, 0.3f, 1.0f)), "%s", m_nameissue.c_str());
 	}
 }
 
@@ -658,7 +658,7 @@ bool itemproperties_panel::render_group() const
 
 	for (auto const &line : m_grouplines)
 	{
-		ImGui::TextColored(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a), "%s", line.data.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a)), "%s", line.data.c_str());
 	}
 
 	return true;
@@ -1967,7 +1967,7 @@ void functions_panel::render()
 		render_controls();
 		for (auto const &line : text_lines)
 		{
-			ImGui::TextColored(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a), "%s", line.data.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a)), "%s", line.data.c_str());
 		}
 	}
 	ImGui::End();
@@ -2135,7 +2135,7 @@ void include_parameter_row(include_parameter &Parameter, int const Used)
 	// parameters which keep the template out of the node bank stand out
 	if (Parameter.id <= Used && Parameter.value.empty() && false == editor_includes::automatic(Parameter.role))
 	{
-		ImGui::TextColored(status_errorcolor, "(p%d)", Parameter.id);
+		ImGui::TextColored(ui_style::Ink(status_errorcolor), "(p%d)", Parameter.id);
 	}
 	else
 	{
@@ -2177,7 +2177,7 @@ void include_completeness(include_info const &Info, int const Used)
 	}
 	else
 	{
-		ImGui::TextColored(status_errorcolor, STR_C("Not for the node bank yet: %s."), issue.c_str());
+		ImGui::TextColored(ui_style::Ink(status_errorcolor), STR_C("Not for the node bank yet: %s."), issue.c_str());
 	}
 	ImGui::PopTextWrapPos();
 	if (ImGui::IsItemHovered())
@@ -2203,7 +2203,7 @@ void itemproperties_panel::render_include()
 	if (false == include.issue.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(status_errorcolor, "%s", include.issue.c_str());
+		ImGui::TextColored(ui_style::Ink(status_errorcolor), "%s", include.issue.c_str());
 		ImGui::PopTextWrapPos();
 		return;
 	}
@@ -2321,7 +2321,7 @@ void layers_panel::render_status() const
 	ImGui::PushTextWrapPos(0.0f);
 	if (status_error)
 	{
-		ImGui::TextColored(status_errorcolor, "%s", status.c_str());
+		ImGui::TextColored(ui_style::Ink(status_errorcolor), "%s", status.c_str());
 	}
 	else
 	{
@@ -2643,7 +2643,7 @@ void layers_panel::renderNewLayer()
 	renderParentChoice();
 	if (false == m_popuperror.empty())
 	{
-		ImGui::TextColored(status_errorcolor, "%s", m_popuperror.c_str());
+		ImGui::TextColored(ui_style::Ink(status_errorcolor), "%s", m_popuperror.c_str());
 	}
 	if (ImGui::Button(STR_C("Create")))
 	{
@@ -3009,7 +3009,7 @@ void includes_panel::render()
 			ImGui::PushTextWrapPos(0.0f);
 			if (m_statuserror)
 			{
-				ImGui::TextColored(status_errorcolor, "%s", m_status.c_str());
+				ImGui::TextColored(ui_style::Ink(status_errorcolor), "%s", m_status.c_str());
 			}
 			else
 			{

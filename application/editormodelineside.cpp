@@ -1039,7 +1039,7 @@ void hekto_tool::render_options()
 	hekto_update();
 	if (false == tool.error.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", tool.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", tool.error.c_str());
 		return;
 	}
 	render_hekto_report();
@@ -1363,7 +1363,7 @@ void fouling_tool::render_options()
 	changed(segmented("foulingscope", tool.scope, {{0, STR_C("The selected switch"), "The W17 markers of the switch selected only"}, {1, STR_C("Around the camera"), "The W17 markers of the switches within the distance set in More settings from the camera"}, {2, STR_C("Whole scenery"), "The W17 markers of all the switches of the scenery"}}));
 	fouling_update();
 	if (false == tool.error.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", tool.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.3f, 1.0f)), "%s", tool.error.c_str());
 	else
 	{
 		ImGui::TextWrapped("%s", tool.status.c_str());

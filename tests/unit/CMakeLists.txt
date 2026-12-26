@@ -348,6 +348,8 @@ add_executable(${TRACK_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/Track.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
 	"${CMAKE_SOURCE_DIR}/world/TrackUneven.cpp"
+	"${CMAKE_SOURCE_DIR}/world/TrackJoints.cpp"
+	"${CMAKE_SOURCE_DIR}/world/RailJoints.cpp"
 	"${CMAKE_SOURCE_DIR}/world/roadturn.cpp"
 	"${CMAKE_SOURCE_DIR}/world/MemCell.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/scenenode.cpp"

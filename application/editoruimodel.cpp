@@ -1901,7 +1901,7 @@ void eu07m_model_panel::render_header()
 	ImGui::SameLine();
 	if (m_dirty)
 	{
-		ImGui::TextColored(warning_colour, "%s", STR_C("Not saved"));
+		ImGui::TextColored(ui_style::Ink(warning_colour), "%s", STR_C("Not saved"));
 	}
 	else
 	{
@@ -1968,7 +1968,7 @@ void eu07m_model_panel::renderLightPlacing()
 {
 if (m_placing.has_value())
 {
-	ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.f, 0.85f, 0.3f, 1.f)), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
 	if (ImGui::Button(STR_C("Cancel")))
 	{
 		m_placing.reset();

@@ -439,7 +439,7 @@ void editor_mode::render_stray_drives()
 	if (stray.empty())
 		return;
 	ImGui::PushID("straydrives");
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.55f, 0.25f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(1.0f, 0.55f, 0.25f, 1.0f)));
 	auto const open{ImGui::TreeNode("##straydrives", STR_P("%zu drive with no switch", "%zu drives with no switch", static_cast<long long>(stray.size())), stray.size())};
 	ImGui::PopStyleColor();
 	item_tooltip("Drives set to a switch the scenery hasn't got, left when a switch was deleted or renamed by hand or in an earlier editor: their events throw nothing.\nA click goes to the drive and selects it, Delete removes it; or give a switch its name");

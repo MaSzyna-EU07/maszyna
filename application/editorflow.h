@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 // they aren't being changed, what's being made as one line of its quality with a badge, the details of it on demand
 
 #include "application/editormodeshared.h"
+#include "application/uistyle.h"
 
 #include "imgui/imgui.h"
 #include <algorithm>
@@ -157,7 +158,7 @@ inline bool message_line(std::string_view const Text, ImVec4 const &Colour)
 {
 	auto const end{Text.find('\n')};
 	std::string const first{Text.substr(0, end)};
-	ImGui::PushStyleColor(ImGuiCol_Text, Colour);
+	ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(Colour));
 	ImGui::TextWrapped("%s", first.c_str());
 	ImGui::PopStyleColor();
 	if (end == std::string_view::npos)

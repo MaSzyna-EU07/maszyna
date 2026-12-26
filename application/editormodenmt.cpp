@@ -2052,7 +2052,7 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	if (false == placed)
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
 		ImGui::PopTextWrapPos();
 	}
 	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
@@ -2135,7 +2135,7 @@ void editor_mode::render_nmt_finding(nmt_state::finding const &finding, std::siz
 	auto const *label{finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
 	if (finding.what == kind::refused)
 		label = STR_C("refused");
-	ImGui::TextColored(colour, "%s", label);
+	ImGui::TextColored(ui_style::Ink(colour), "%s", label);
 	ImGui::SameLine();
 	ImGui::TextUnformatted(finding.text.c_str());
 	if (ImGui::IsItemHovered() && false == finding.text.empty())
@@ -2172,7 +2172,7 @@ void editor_mode::render_nmt_result()
 		ImGui::TextDisabled(STR_C("Turntables set level: %zu"), state.levelled);
 	if (state.findings.empty())
 	{
-		ImGui::TextColored(good, "%s", STR_C("Nothing to look at: every line lies on the model"));
+		ImGui::TextColored(ui_style::Ink(good), "%s", STR_C("Nothing to look at: every line lies on the model"));
 		return;
 	}
 	// the refused first, then the paths off their lines, then the lines apart from the model, the farther the sooner
@@ -2521,7 +2521,7 @@ bool editor_mode::in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High
 void editor_mode::render_area_drawing()
 {
 	auto const &drawing{m_area_drawing};
-	ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", STR_C("Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\n"
+	ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.85f, 0.3f, 1.0f)), "%s", STR_C("Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\n"
 	                                                              "a point dragged moves, Shift+click removes it"));
 	ImGui::Text(STR_C("%zu points"), drawing.points.size());
 	ImGui::SameLine();
@@ -2544,9 +2544,9 @@ void editor_mode::render_area_square_popup()
 		auto const size{static_cast<double>(m_area_square) * m_area_square};
 		ImGui::Text(STR_C("The range of the photos a square of %d x %d km around the camera?"), m_area_square, m_area_square);
 		if (false == area.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("It replaces the area there is now, which can't be taken back"));
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), "%s", STR_C("It replaces the area there is now, which can't be taken back"));
 		if (size >= 50.0)
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("%.0f sq km: the download takes long and needs a lot of disk space"), size);
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.75f, 0.3f, 1.0f)), STR_C("%.0f sq km: the download takes long and needs a lot of disk space"), size);
 		if (ImGui::Button(STR_C("Replace")))
 		{
 			area_square(m_area_square);
@@ -2688,7 +2688,7 @@ void editor_mode::render_nmt_banner()
 		bool again{false};
 		if (auto const error{m_nmt.error(&again)}; false == error.empty())
 		{
-			ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", nmt_error_text(error).c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", nmt_error_text(error).c_str());
 			if (again)
 			{
 				ImGui::SameLine();
@@ -2859,7 +2859,7 @@ void editor_mode::render_outside_area_hint()
 	if (ImGui::Begin("##outsidearea", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking))
 	{
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.35f, 1.0f), "%s", STR_C("The camera is outside the range: no aerial photos and no terrain model here"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.8f, 0.35f, 1.0f)), "%s", STR_C("The camera is outside the range: no aerial photos and no terrain model here"));
 		ImGui::SameLine();
 		if (ImGui::SmallButton(orthophoto_settings_open() ? STR_C("Draw the range again") : STR_C("Range settings...")))
 		{
@@ -2920,12 +2920,12 @@ bool editor_mode::render_nmt_place(bool const Moving, bool const Button)
 	}
 	item_tooltip("Degrees as the online maps copy them (latitude, longitude), or the X and Y of PUWG 1992, the coordinates of the Polish maps of geoportal.gov.pl");
 	if (state.place[0] != '\0' && false == understood)
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("Not a place in Poland: two numbers, degrees or the X and Y of PUWG 1992"));
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", STR_C("Not a place in Poland: two numbers, degrees or the X and Y of PUWG 1992"));
 	else if (map.picked())
 		ImGui::TextDisabled(STR_C("X %.0f, Y %.0f in PUWG 1992"), map.point().y, map.point().x);
 	if (Moving && m_streamer.resident() > 0)
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.75f, 0.3f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ui_style::Ink(ImVec4(0.95f, 0.75f, 0.3f, 1.0f)));
 		ImGui::TextWrapped("%s", STR_C("The terrain made already stays as it is"));
 		ImGui::PopStyleColor();
 	}
@@ -3175,14 +3175,14 @@ void editor_mode::render_nmt_messages(bool const busy)
 	if (false == state.error.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", state.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", state.error.c_str());
 		ImGui::PopTextWrapPos();
 	}
 	bool again{false};
 	if (auto const error{m_nmt.error(&again)}; false == error.empty())
 	{
 		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", nmt_error_text(error).c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.5f, 0.3f, 1.0f)), "%s", nmt_error_text(error).c_str());
 		ImGui::PopTextWrapPos();
 		if (again && ImGui::Button(STR_C("Try again")))
 			m_nmt.retry();
@@ -3343,7 +3343,7 @@ void editor_mode::render_nmt_offer_line()
 	if (state.offer_loading)
 	{
 		if (auto const error{m_nmt.error()}; false == error.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s %s", STR_C("Terrain:"), nmt_error_text(error).c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.3f, 1.0f)), "%s %s", STR_C("Terrain:"), nmt_error_text(error).c_str());
 		else
 			ImGui::TextDisabled("%s", STR_C("Terrain: loading..."));
 		item_tooltip("The terrain model of geoportal.gov.pl around here, in the background: the tracks laid meanwhile go onto it once it's in, the photo lies flat till then");

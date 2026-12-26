@@ -1010,7 +1010,7 @@ void list_positions(std::vector<double> const &Exits, double const Yaw, std::vec
 		ImGui::Text("%2d  %7.2f°", static_cast<int>(i + 1), Exits[i]);
 		ImGui::SameLine();
 		if (front || back)
-			ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.f), "%s%s%s", front ? STR_C("track") : "", front && back ? " + " : "", back ? STR_C("track on the other end") : "");
+			ImGui::TextColored(ui_style::Ink(ImVec4(0.5f, 0.9f, 0.5f, 1.f)), "%s%s%s", front ? STR_C("track") : "", front && back ? " + " : "", back ? STR_C("track on the other end") : "");
 		else
 			ImGui::TextDisabled("%s", STR_C("no track"));
 	}
@@ -1067,7 +1067,7 @@ void editor_mode::render_turntable_fit(int const Index)
 	}
 	ImGui::SameLine();
 	if (false == fit.issue.empty())
-		ImGui::TextColored(kWarnColour, "%s", fit.issue.c_str());
+		ImGui::TextColored(ui_style::Ink(kWarnColour), "%s", fit.issue.c_str());
 	else if (fit.radius > 0.0)
 		ImGui::TextDisabled(STR_C("%.1f deg, curve R %.0f m, %.1f m"), circular(fit.heading - tool.table_yaw), fit.radius, fit.length);
 	else
@@ -1128,7 +1128,7 @@ void editor_mode::render_turntable_selected(TTrack &Table)
 			ImGui::TextDisabled(STR_C("(%d positions fixed by the template)"), static_cast<int>(kind.fixed.size()));
 	}
 	else
-		ImGui::TextColored(kWarnColour, "%s", STR_C("No turntable template takes this path as its track: the positions aren't known"));
+		ImGui::TextColored(ui_style::Ink(kWarnColour), "%s", STR_C("No turntable template takes this path as its track: the positions aren't known"));
 	render_track_name(Table);
 
 	auto const centre{turntable_centre()};
@@ -1163,7 +1163,7 @@ void editor_mode::render_turntable_templates()
 	if (tool.templates.empty() && EditorIncludes.searching())
 		ImGui::TextDisabled("%s", STR_C("Looking for the templates..."));
 	else if (tool.templates.empty())
-		ImGui::TextColored(kWarnColour, "%s", STR_C("No turntables: no template is described with category: turntable and its turntable: {length}"));
+		ImGui::TextColored(ui_style::Ink(kWarnColour), "%s", STR_C("No turntables: no template is described with category: turntable and its turntable: {length}"));
 	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
 	{
 		auto const &kind{tool.templates[i]};
@@ -1187,7 +1187,7 @@ void editor_mode::render_turntable_new(TTrack const *Selected)
 {
 	auto &tool{m_turntable};
 	if (Selected != nullptr && Selected->eType == tt_Table)
-		ImGui::TextColored(kWarnColour, "%s", STR_C("This turntable can't be read"));
+		ImGui::TextColored(ui_style::Ink(kWarnColour), "%s", STR_C("This turntable can't be read"));
 	ImGui::TextUnformatted(STR_C("New turntable"));
 	render_turntable_templates();
 	if (begin_fields("##turntablenamefields", 0.3f))
@@ -1216,7 +1216,7 @@ void editor_mode::render_turntable_ui()
 	else
 		render_turntable_new(selected);
 	if (false == tool.error.empty())
-		ImGui::TextColored(ImVec4(1.f, 0.45f, 0.35f, 1.f), "%s", tool.error.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.f, 0.45f, 0.35f, 1.f)), "%s", tool.error.c_str());
 	else if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
 }

@@ -352,7 +352,7 @@ void editor_mode::render_model_turnout(TTrack &Track)
 		tool.collected = true;
 	}
 	auto const id{turnout->id};
-	ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.55f, 1.0f), "%s", format(STR_C("Turnout %s (managed)"), turnout_name(id).c_str()).c_str());
+	ImGui::TextColored(ui_style::Ink(ImVec4(0.45f, 0.85f, 0.55f, 1.0f)), "%s", format(STR_C("Turnout %s (managed)"), turnout_name(id).c_str()).c_str());
 	item_tooltip("A turnout of the model of the track geometry: moved, given another type or side, or taken out by its commands, checked against the norms; its tracks made anew");
 	auto summary{format(STR_C("%s · %s · %.0f / %.0f km/h"), turnout->type.c_str(), turnout->hand > 0 ? STR_C("right") : STR_C("left"), turnout->speed_main, turnout->speed_diverging)};
 	if (turnout->bent())

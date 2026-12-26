@@ -568,7 +568,7 @@ void editor_mode::render_straight_ui()
 	if (line.tracks.empty())
 	{
 		if (false == state.status.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
+			ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", state.status.c_str());
 		return;
 	}
 	metric_tiles({{format("%.2f m", line.length), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
@@ -582,10 +582,10 @@ void editor_mode::render_straight_ui()
 	if (state.tool != 0)
 		render_straight_curves();
 	if (false == state.status.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.7f, 0.2f, 1.0f)), "%s", state.status.c_str());
 	if (false == state.set.empty())
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.15f, 1.0f), STR_C("Group: %zu straights move together"), state.set.size());
+		ImGui::TextColored(ui_style::Ink(ImVec4(1.0f, 0.6f, 0.15f, 1.0f)), STR_C("Group: %zu straights move together"), state.set.size());
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("Clear")))
 			state.set.clear();
