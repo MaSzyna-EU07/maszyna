@@ -789,6 +789,9 @@ a defect of the data, as `physics.trackcheck` finds on some tracks of the bundle
 on the open line, no signal in sight. The cab signal has to come on as the locomotive gets to the magnet, after 283 m; before,
 it did as the first coach got there, after 206 m.
 
+`td_terrain_file_kind`: a `terrain` directive which names a file that is none of `.txtf`, `.btf` and `.sbt`. The log has to tell that it's
+left out. It needs the assets: a run without them reads no terrain file.
+
 `eu07_td_cold_connect` (fragment `td_cold_connect.scn`) has an EU07 with a hand brake
 (`4E-ZEZ_GREY`; the plain `4e` has none) standing cold on track 1 of Stacja1 (trainset velocity 0,
 so it starts with the hand brake on) and two coaches standing 45 m ahead of it. Its driver sleeps
