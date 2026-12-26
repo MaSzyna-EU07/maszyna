@@ -854,6 +854,8 @@ void state_manager::delete_model(TAnimModel *model) const {
 	}
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	scene::Layers.forget(model);
+	Events.forget(model);
+	Particles.forget(model);
 	Region->erase(model);
 	Instances.purge(model);
 }

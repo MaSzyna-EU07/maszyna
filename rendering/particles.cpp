@@ -646,6 +646,18 @@ particle_manager::insert( std::string const &Sourcetemplate, TAnimModel const *N
 }
 
 void
+particle_manager::forget( TAnimModel const *Node ) {
+
+    for( auto &source : m_sources ) {
+        if( ( source.m_ownertype != smoke_source::owner_type::node ) || ( source.m_owner.node != Node ) ) { continue; }
+        // it stays where it is, on its own
+        source.m_offset = source.location();
+        source.bind( static_cast<TAnimModel const *>( nullptr ) );
+        source.m_resting = true;
+    }
+}
+
+void
 particle_manager::insert_snow_wake( TDynamicObject const *Vehicle, glm::dvec3 const Location, float const Length, int const Level ) {
 
     if( false == m_snowwaketemplate.has_value() ) {
