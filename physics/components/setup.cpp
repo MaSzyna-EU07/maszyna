@@ -444,13 +444,20 @@ double physics::Vehicle::InitialScndPipePress(double const HosePressure) const
 	return 0.0;
 }
 
+// the pressure of the air springs at the start: the one of the main reservoir of the unit, given by its share of MinCP, in
+// the cars without a reservoir too; the main pipe's without the key
+double physics::Vehicle::InitialSuspensionPress(double const Share) const
+{
+	return air.compressor.config.minPressure > 0.0 ? air.compressor.config.minPressure * Share : mainPipe.Pressure();
+}
+
 // the air and the controls of a vehicle ready to depart
 void physics::Vehicle::SetReadyToDepart()
 {
 	WriteLog("Ready to depart");
 	air.Fill(air.config.mainReservoirVolume * air.compressor.config.minPressure * 9.8 / 10.0);
 	mainPipe.SetPressure(InitialScndPipePress(5.0));
-	air.suspension.Fill(mainPipe.Pressure());
+	air.suspension.Fill(InitialSuspensionPress(9.8 / 10.0));
 	brakePipe.SetPressure(brakes.controlReservoirPressure);
 	brakes.cylinderPressure = 0.0;
 	brakes.SetIndependentPosition(0.0);
@@ -473,7 +480,7 @@ void physics::Vehicle::SetBraked()
 	brakes.reservoirAir = brakes.config.valveVolume * brakes.config.maxCylinderPressure[3];
 	air.Fill(air.config.mainReservoirVolume * air.compressor.config.minPressure * 0.55);
 	mainPipe.SetPressure(InitialScndPipePress(5.1));
-	air.suspension.Fill(mainPipe.Pressure());
+	air.suspension.Fill(InitialSuspensionPress(0.55));
 	brakePipe.SetPressure(brakes.config.pipeLowPressure);
 	brakes.pipeCylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;
 	brakes.cylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;

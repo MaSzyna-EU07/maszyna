@@ -66,3 +66,15 @@ TEST_CASE("air suspension: the brakes fill before it") {
 	CHECK(filled(8.0) > 7.0);
 	CHECK(filled(8.0) <= 8.01);
 }
+
+TEST_CASE("air suspension: at the start it has the pressure of the unit in a car without a main reservoir too") {
+	for (auto const speed : {0.0, 60.0}) {
+		CAPTURE(speed);
+		auto const filled = [speed](double const Reservoir) {
+			vehicle car{impuls().set("Brake", "SuspVolume", 75).set("Brake", "SuspMinPress", 6.2).set("Brake", "MinCP", 8.5).set("Brake", "Vv", Reservoir), speed};
+			return car->air.suspension.Pressure();
+		};
+		CHECK(filled(0.25) > 4.0);
+		CHECK(filled(0.0) == doctest::Approx(filled(0.25)));
+	}
+}

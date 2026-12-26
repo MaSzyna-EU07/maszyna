@@ -2041,6 +2041,7 @@ class Vehicle
 	void CreateBrakeHandles();
 	void CreateBrakePipes();
 	double InitialScndPipePress(double HosePressure) const;
+	double InitialSuspensionPress(double Share) const;
 	void SetReadyToDepart();
 	void SetBraked();
 	std::string EngineDescription(int what) const;
