@@ -79,8 +79,8 @@ void TController::openDoors( int const side ) {
     using driver_hint::doorstepon;
     using driver_hint::doorstepoff;
 
-    auto const lewe = pVehicle->DirectionGet() > 0 ? 1 : 2;
-    auto const prawe = 3 - lewe;
+    auto const leftside = pVehicle->DirectionGet() > 0 ? 1 : 2;
+    auto const rightside = 3 - leftside;
     // doorsteps as the timetable asks, before the doors open (eu07/maszyna#95)
     if( auto const doorstep { timetable::doorstep( m_stopflags ) };
         doorstep.has_value() && occupied->Doors.step_enabled != *doorstep ) {
@@ -89,10 +89,10 @@ void TController::openDoors( int const side ) {
     // grant door control permission if it's not automatic
     // TBD: stricter requirements?
     if( true == pVehicle->physics->Doors.permit_needed ) {
-        if( side & prawe ) {
+        if( side & rightside ) {
             cue_action( doorrightpermiton );
         }
-        if( side & lewe ) {
+        if( side & leftside ) {
             cue_action( doorleftpermiton );
         }
     }
@@ -100,10 +100,10 @@ void TController::openDoors( int const side ) {
     // NOTE: mixed controls are left up to passengers to open doors by themselves, unless the timetable has
     // the driver open all the doors
     if( true == timetable::opens_doors( *pVehicle->physics, m_stopflags ) ) {
-        if( side & prawe ) {
+        if( side & rightside ) {
             cue_action( doorrightopen );
         }
-        if( side & lewe ) {
+        if( side & leftside ) {
             cue_action( doorleftopen );
         }
     }
@@ -297,12 +297,12 @@ TController::GuardOpenDoor() {
 			vehicle = vehicle->Next();
 		}
 		if (vehicle != nullptr && vehicle->physics->Doors.range > 0) {
-			auto const lewe = vehicle->DirectionGet() > 0 ? 1 : 2;
-			auto const prawe = 3 - lewe;
-			if (m_lastexchangeplatforms & lewe) {
+			auto const leftside = vehicle->DirectionGet() > 0 ? 1 : 2;
+			auto const rightside = 3 - leftside;
+			if (m_lastexchangeplatforms & leftside) {
 				vehicle->physics->OperateDoors(VehicleSide::left, true, range_t::local);
 			}
-			if (m_lastexchangeplatforms & prawe) {
+			if (m_lastexchangeplatforms & rightside) {
 				vehicle->physics->OperateDoors(VehicleSide::right, true, range_t::local);
 			}
 		}
