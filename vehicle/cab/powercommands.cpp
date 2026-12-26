@@ -178,6 +178,9 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 		// a diesel with only the starter button gets its engine stopped. the button stays put: held down, it would start the engine again
 		// play sound immediately when the switch is hit, not after release
 		Train->fMainRelayTimer = 0.0f;
+		// the ignition key turned by the running engine (updateIgnitionKey()) counts as the starter held down
+		// (updateLineBreakerState()): left turned, it would start the engine again
+		Train->ggIgnitionKey.UpdateValue(0.0);
 
 		if (Train->m_linebreakerstate == linebreaker::state::open)
 		{
