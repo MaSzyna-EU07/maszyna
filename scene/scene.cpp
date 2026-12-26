@@ -3243,7 +3243,7 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         basic_section::note_radius( target->m_area.radius );
         if( streams ) {
             auto shapes { std::make_shared<basic_section::StreamedShapes>() };
-            shapes->section = target;
+            shapes->section = target.get();
             shapes->source = basic_section::ShapeBlockSource { Reader, tile, true, target->BodyFrame() };
             shapes->job = std::make_shared<StreamedShapesJob>( shapes, shapes->source );
             target->streamedShapes = std::move( shapes );
