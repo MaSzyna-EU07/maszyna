@@ -785,6 +785,10 @@ a defect of the data, as `physics.trackcheck` finds on some tracks of the bundle
 (`eu07_td_overspeed_bad_limit_fast`), and so it does at 140 km/h with `physics.derailment.trustlimits no`
 (`eu07_td_overspeed_bad_limit_untrusted`).
 
+`td_derailed_at_once`: two points of road traffic (`node ... spawn`) put an SM42 each on a road, where it derails at once, before
+the black box looks at it for the first time (it does once a second). The black box has to have both vehicles and their
+derailments. The cars of such points come with `test.roadtraffic yes` only when the case runs without the assets.
+
 `eu07_td_push_shp_magnet` (fragment `td_shp_magnet.scn`, eu07/maszyna#592): an EU07 pushes three coaches over an SHP magnet
 on the open line, no signal in sight. The cab signal has to come on as the locomotive gets to the magnet, after 283 m; before,
 it did as the first coach got there, after 206 m.

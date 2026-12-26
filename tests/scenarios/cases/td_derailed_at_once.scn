@@ -1,0 +1,27 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed. two roads of a single lane, 60 m up beside the
+// line, with a point of road traffic each which puts an SM42 on the road, 0 to 10 s after the start. a rail vehicle on a road
+// derails in its first step, long before the black box, which looks at the vehicles once a second, sees it there. two of them,
+// should one of the looks fall right between
+node -1 0 autotest_spawn_road_1 road
+-3000.0 60.0 0.0 0
+0 0 0
+0 0 0
+-2800.0 60.0 0.0 0
+0 lanes 1 0 width 3.5 markings none endroad
+node -1 0 {{vehicle}}_spawn_1 spawn -2900.0 60.0 0.0 interval 10 variation 0 velocity 10 count 1
+node -1 0 wrong dynamic pkp\sm42_v1 6D-468 6D none 0 nobody 0 0 enddynamic
+endspawn
+node -1 0 autotest_spawn_road_2 road
+-3000.0 60.0 50.0 0
+0 0 0
+0 0 0
+-2800.0 60.0 50.0 0
+0 lanes 1 0 width 3.5 markings none endroad
+node -1 0 {{vehicle}}_spawn_2 spawn -2900.0 60.0 50.0 interval 10 variation 0 velocity 10 count 1
+node -1 0 wrong dynamic pkp\sm42_v1 6D-468 6D none 0 nobody 0 0 enddynamic
+endspawn
+
+// the train under test stands on track 2 of Stacja1, its driver has nothing to do
+trainset none tor2k 30.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset

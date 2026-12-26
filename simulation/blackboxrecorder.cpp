@@ -10,11 +10,13 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/blackboxrecorder.h"
 
+#include "simulation/blackboxcause.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "input/command.h"
 #include "physics/derailment.h"
 #include "vehicle/Driver.h"
+#include "vehicle/blackboxcab.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
 #include "widgets/map_objects.h"
@@ -440,20 +442,9 @@ void blackbox_recorder::write_stop_points() {
 
 namespace {
 
-// cab_flags of the sample
-std::uint8_t cab_flags_of(TController const *Owner, physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
-	return static_cast<std::uint8_t>((FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (Owner != nullptr && Owner->is_active() ? blackbox::cab_flags::ai_valid : 0) |
-	                                 (Controlling.SecuritySystem.is_blinking() ? blackbox::cab_flags::alerter_blinking : 0) |
-	                                 (Controlling.SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (Controlling.SlippingWheels() ? blackbox::cab_flags::wheel_slip : 0) |
-	                                 (Occupied.RadioStopFlag() ? blackbox::cab_flags::radio_stop : 0) | (Occupied.brakes.alarmChain ? blackbox::cab_flags::alarm_chain : 0));
-}
-
-// security_flags of the sample
-std::uint8_t security_flags_of(TSecuritySystem const &Security) {
-	namespace flag = blackbox::security_flags;
-	return static_cast<std::uint8_t>((Security.is_vigilance_blinking() ? flag::vigilance : 0) | (Security.is_cabsignal_blinking() ? flag::cabsignal : 0) |
-	                                 (Security.is_beeping() ? flag::vigilance_beeping : 0) | (Security.is_cabsignal_beeping() ? flag::cabsignal_beeping : 0) |
-	                                 (Security.is_braking() ? flag::braking : 0));
+// cab_flags of the sample which the user and the driver tell; those of the vehicles are added by blackbox::take_vehicles()
+std::uint8_t cab_flags_of(TController const *Owner) {
+	return static_cast<std::uint8_t>((FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (Owner != nullptr && Owner->is_active() ? blackbox::cab_flags::ai_valid : 0));
 }
 
 // the brakes of the whole train: the highest of its cylinders, from the head to the tail
@@ -489,8 +480,6 @@ void blackbox_recorder::write_cab() {
 	auto const *powered{train->Dynamic()->FindPowered()};
 	auto const facing{powered->DirectionGet() * vehicle->DirectionGet()};
 	sample.wheel_speed_kmh = static_cast<float>(facing * std::numbers::pi * powered->physics->WheelDiameter() * powered->physics->nrot() * 3.6);
-	sample.acceleration = static_cast<float>(controlling->AccS());
-	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {
 		sample.movement = movement_of(owner->order_current());
 		sample.light_hint_head = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::front));
@@ -498,7 +487,8 @@ void blackbox_recorder::write_cab() {
 	}
 	sample.odometer_km = static_cast<float>(occupied->DistCounter());
 	sample.driving = driver_of(*vehicle);
-	sample.flags = cab_flags_of(owner, *occupied, *controlling);
+	sample.flags = cab_flags_of(owner);
+	blackbox::take_vehicles(sample, *occupied, *controlling);
 	sample.main_controller = static_cast<std::int8_t>(controlling->MainCtrlPos());
 	sample.scnd_controller = static_cast<std::int8_t>(controlling->ScndCtrlPos());
 	sample.reverser = static_cast<std::int8_t>(controlling->DirActive);
@@ -518,7 +508,6 @@ void blackbox_recorder::write_cab() {
 	sample.lights_tail = outward_lights(owner != nullptr ? owner->Vehicle(VehicleEnd::rear) : vehicle, false);
 	sample.equipped_head = outward_lamps(owner != nullptr ? owner->Vehicle(VehicleEnd::front) : vehicle, true);
 	sample.equipped_tail = outward_lamps(owner != nullptr ? owner->Vehicle(VehicleEnd::rear) : vehicle, false);
-	sample.security = security_flags_of(controlling->SecuritySystem);
 	sample.cab = static_cast<std::int8_t>(occupied->CabOccupied());
 	// what drives the train, the setting of the brakes, the radio, the engine's oil and temperatures
 	sample.engine = engine_of(*controlling);
@@ -603,46 +592,6 @@ void blackbox_recorder::look_around(bool const Keyframe) {
 	}
 }
 
-namespace {
-
-std::uint8_t cause_of(derail_motion::cause const Cause) {
-	switch (Cause) {
-	case derail_motion::cause::overturned:
-		return blackbox::derailment_causes::overturned;
-	case derail_motion::cause::end_of_track:
-		return blackbox::derailment_causes::end_of_track;
-	case derail_motion::cause::pulled_off:
-		return blackbox::derailment_causes::pulled_off;
-	case derail_motion::cause::collision:
-	case derail_motion::cause::road:
-		return blackbox::derailment_causes::collision;
-	default:
-		return blackbox::derailment_causes::flange_climbed;
-	}
-}
-
-// the cause of the motion off the track closest to what derailed the vehicle: a buckle as the vehicle went
-std::uint8_t cause_of(derailment::reason const Reason, derailment::outcome const Outcome) {
-	switch (Reason) {
-	case derailment::reason::overturned:
-		return blackbox::derailment_causes::overturned;
-	case derailment::reason::buckle:
-		return Outcome == derailment::outcome::overturned ? blackbox::derailment_causes::overturned : blackbox::derailment_causes::flange_climbed;
-	case derailment::reason::end_of_track:
-		return blackbox::derailment_causes::end_of_track;
-	case derailment::reason::pulled_off:
-		return blackbox::derailment_causes::pulled_off;
-	case derailment::reason::collision:
-	case derailment::reason::overriding:
-	case derailment::reason::pushed_off:
-		return blackbox::derailment_causes::collision;
-	default:
-		return blackbox::derailment_causes::flange_climbed;
-	}
-}
-
-} // namespace
-
 void blackbox_recorder::derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
 	std::scoped_lock lock{m_mutex};
 	// before the recording starts (a vehicle derailing in the first frame) the first look writes it
@@ -652,7 +601,8 @@ void blackbox_recorder::derailed(TDynamicObject const *Vehicle, derailment::noti
 }
 
 void blackbox_recorder::write_derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
-	auto &entry{m_vehicles[Vehicle]};
+	// a vehicle put on the scenery a moment ago isn't known yet: it gets its number and its record here
+	auto &entry{entry_of(Vehicle)};
 	if (entry.derailed)
 		return;
 	entry.derailed = true;
@@ -660,7 +610,7 @@ void blackbox_recorder::write_derailed(TDynamicObject const *Vehicle, derailment
 	state.time = m_time;
 	state.vehicle = vehicle_id(Vehicle);
 	state.phase = blackbox::derailment_phases::derailed;
-	state.cause = cause_of(Notice.why, Vehicle->physics->Derailed());
+	state.cause = blackbox::cause_of(Notice.why, Vehicle->physics->Derailed());
 	state.position = Vehicle->GetPosition();
 	state.heading = static_cast<float>(std::atan2(Vehicle->VectorFront().x, Vehicle->VectorFront().z));
 	// as it derailed, along its front as it moves now
@@ -690,7 +640,8 @@ void blackbox_recorder::look_at_derailments() {
 		blackbox::derailment_state state;
 		state.time = m_time;
 		state.vehicle = id;
-		state.cause = cause_of(motion.reason());
+		auto const *notice{vehicle->derailment_notice()};
+		state.cause = blackbox::cause_of(motion.reason(), notice != nullptr ? notice->why : derailment::reason::none);
 		state.position = vehicle->GetPosition();
 		state.heading = static_cast<float>(std::atan2(vehicle->VectorFront().x, vehicle->VectorFront().z));
 		state.speed_kmh = static_cast<float>(vehicle->physics->V() * 3.6);
@@ -698,7 +649,7 @@ void blackbox_recorder::look_at_derailments() {
 		state.roll = static_cast<float>(motion.roll());
 		state.travelled = static_cast<float>(motion.travelled());
 		state.lying = motion.lying();
-		if (auto const *notice{vehicle->derailment_notice()}) {
+		if (notice != nullptr) {
 			state.reason = static_cast<std::uint8_t>(notice->why);
 			state.track = text_of(notice->track);
 		}
