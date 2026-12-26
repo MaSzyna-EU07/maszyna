@@ -51,9 +51,13 @@ apply_summary apply(document const &Document, bool Force = false);
 bool save(std::string const &File);
 // writes one to the folder of the snapshots (snapshotsdir of eu07.ini, "snapshots" by default), named after the scenery
 // and the time of the simulation, with a number added if that file is there already; for the player, who asks for it
-// with a key (the snapshotsave command), and is told on the screen where it went. returns: the file written, empty if
-// it couldn't be
-std::string save_now();
+// with a key (the snapshotsave command), and is told on the screen where it went. the state is taken at once, and the file is
+// written in the background: poll_saving() tells how it ended
+void save_now();
+// called in each drawn frame, paused or not: tells the player once the game they saved is written
+void poll_saving();
+// waits for the saved game being written, before the game ends or a new one starts
+void finish_saving();
 
 // the snapshots asked for on the command line (parse_command_line()): one to load when the simulation starts, and the
 // ones to write when its time comes

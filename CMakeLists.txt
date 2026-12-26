@@ -1198,6 +1198,7 @@ set(CORE_SOURCES
 "simulation/simulationsnapshotplace.cpp"
 "simulation/simulationsnapshotscenario.cpp"
 "simulation/simulationsnapshotweather.cpp"
+"simulation/simulationsnapshotwriter.cpp"
 "vehicle/aipower.cpp"
 "vehicle/carfollowing.cpp"
 "vehicle/crossingyield.cpp"

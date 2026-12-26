@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotplace.h"
 #include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
+#include "simulation/simulationsnapshotwriter.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
@@ -43,6 +44,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -2332,41 +2334,95 @@ basic_event *find_event(std::string const &Name, int const Sibling)
 	return found;
 }
 
+namespace {
+
+double milliseconds_since(std::chrono::steady_clock::time_point const Start)
+{
+	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
+}
+
+// how long each part of the last snapshot took to gather [ms], for the log: the game stands still for the sum of them
+std::vector<std::pair<std::string_view, double>> &gather_times()
+{
+	static std::vector<std::pair<std::string_view, double>> instance;
+	return instance;
+}
+
+// the parts which took longest, "models 12.1, vehicles 8.0, tracks 3.2"
+std::string slowest_parts()
+{
+	constexpr std::size_t listed{3};
+	auto times{gather_times()};
+	std::ranges::stable_sort(times, std::ranges::greater{}, &std::pair<std::string_view, double>::second);
+	std::string text;
+	for (auto const &[part, time] : times | std::views::take(listed))
+		text += std::format("{}{} {:.1f}", text.empty() ? "" : ", ", part, time);
+	return text;
+}
+
+// writes the games the player saves, while the simulation goes on
+background_writer &writer()
+{
+	static background_writer instance;
+	return instance;
+}
+
+// tells the player and the log how the writing of a saved game ended
+void tell(written_file const &Written)
+{
+	if (Written.error.empty())
+	{
+		WriteLog(std::format("snapshot: \"{}\" written in the background in {:.0f} ms, {} entries", Written.file, Written.milliseconds, Written.entries));
+		ui::Transcripts.AddLine(std::format("Snapshot saved: {}", Written.file), 0.f, 10.f, false);
+		return;
+	}
+	ErrorLog(std::format("snapshot: {}", Written.error));
+	ui::Transcripts.AddLine(std::format("Snapshot not saved, {} can't be written (see errors.txt)", Written.file), 0.f, 10.f, false);
+}
+
+} // namespace
+
 document capture()
 {
+	gather_times().clear();
+	auto const gather = [](std::string_view const Part, document &Document, void (*Capture)(document &)) {
+		auto const start{std::chrono::steady_clock::now()};
+		Capture(Document);
+		gather_times().emplace_back(Part, milliseconds_since(start));
+	};
 	unnamed() = {};
 	unnamed().collected = true;
 	document result;
-	capture_header(result);
+	gather("header", result, capture_header);
 	if (auto const &scenario{loaded_scenario()}; false == scenario.text.empty())
 		set_scenario(result, scenario);
-	capture_time(result);
+	gather("time", result, capture_time);
 	// what the list of the saved games reads ends here (read_saved_game())
-	capture_player(result);
-	capture_weather(result);
-	capture_memcells(result);
-	capture_signals(result);
-	capture_tracks(result);
-	capture_passages(result);
-	capture_buffer_stops(result);
-	capture_crossings(result);
-	capture_made_tracks(result);
-	capture_power(result);
-	capture_events(result);
-	capture_launchers(result);
-	capture_lights(result);
-	capture_models(result);
-	capture_visibility(result);
-	capture_vehicles(result);
-	capture_isolated(result);
-	capture_drivers(result);
+	gather("player", result, capture_player);
+	gather("weather", result, capture_weather);
+	gather("memcells", result, capture_memcells);
+	gather("signals", result, capture_signals);
+	gather("tracks", result, capture_tracks);
+	gather("passages", result, capture_passages);
+	gather("buffer stops", result, capture_buffer_stops);
+	gather("crossings", result, capture_crossings);
+	gather("made tracks", result, capture_made_tracks);
+	gather("power", result, capture_power);
+	gather("events", result, capture_events);
+	gather("launchers", result, capture_launchers);
+	gather("lights", result, capture_lights);
+	gather("models", result, capture_models);
+	gather("visibility", result, capture_visibility);
+	gather("vehicles", result, capture_vehicles);
+	gather("isolated", result, capture_isolated);
+	gather("drivers", result, capture_drivers);
 	// with world.regions: what the regions not loaded keep, for the regions loaded aren't all of the logic
 	if (State.late_regions().has_value())
-		capture_regions(result);
+		gather("regions", result, capture_regions);
 	// after everything which names a thing
-	capture_places(result);
+	gather("places", result, capture_places);
 	// the long one last, out of the way of whoever reads the file
-	capture_random(result);
+	gather("random", result, capture_random);
 	// a file cut short between two entries is told by this
 	result.records.front().set("entries", result.records.size());
 	return result;
@@ -2470,8 +2526,10 @@ bool save(std::string const &File)
 	return true;
 }
 
-std::string save_now()
+void save_now()
 {
+	// one at a time, and the name of the next one goes by the files which are there
+	finish_saving();
 	auto const &time{Time.data()};
 	auto scenery{Global.SceneryFile};
 	if (auto const extension{scenery.rfind('.')}; extension != std::string::npos)
@@ -2481,13 +2539,27 @@ std::string save_now()
 	auto const folder{saved_games_folder()};
 	std::error_code error;
 	std::filesystem::create_directories(folder, error);
+	if (static auto cleaned{false}; false == std::exchange(cleaned, true))
+		remove_leftovers(folder);
 	// two saves in the same second of the simulation (while it's paused, say) don't write over each other
 	auto const file{free_file(std::format("{}/{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.snapshot", folder, scenery, time.wYear, time.wMonth, time.wDay, time.wHour,
 	                                      time.wMinute, time.wSecond))};
-	auto const saved{save(file)};
-	ui::Transcripts.AddLine(saved ? std::format("Snapshot saved: {}", file) : std::format("Snapshot not saved, {} can't be written (see errors.txt)", file), 0.f, 10.f,
-	                        false);
-	return saved ? file : std::string{};
+	auto const start{std::chrono::steady_clock::now()};
+	auto document{capture()};
+	WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), file));
+	writer().start(file, std::move(document));
+}
+
+void poll_saving()
+{
+	if (auto const written{writer().take()}; written.has_value())
+		tell(*written);
+}
+
+void finish_saving()
+{
+	if (auto const written{writer().wait()}; written.has_value())
+		tell(*written);
 }
 
 void request(command_line const &Requests)

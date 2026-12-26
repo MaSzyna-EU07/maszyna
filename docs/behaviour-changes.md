@@ -684,6 +684,10 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
+- **Saving a game no longer holds the picture until the file is written.** The state is taken between two frames, and the file is
+  put together and written in the background; the line on the screen comes once it's there. Leaving the game waits for it. The log
+  says how long both took. What a game cut off in the middle of a save left behind (`.snapshot.tmp`) is deleted at the next save.
+  `--snapshot-at` waits for the file as before. Notices: players who save on large sceneries. Needs: nothing.
 - **A saved game loads after small changes of the scenery.** Until now a track, an event, a memory cell or a vehicle more or
   less refused it. A snapshot now also keeps where each track it names stands and which events it names, and what it needs is
   looked for in the scenery: a track where it stood (within 1 cm, of the same kind and length, a switch with both its ways),

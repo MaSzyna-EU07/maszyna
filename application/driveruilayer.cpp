@@ -262,6 +262,7 @@ void driver_ui::update()
 		set_cursor(ispaused);
 	}
 	m_paused = ispaused;
+	simulation::snapshot::poll_saving();
 
 	ui_layer::update();
 }
