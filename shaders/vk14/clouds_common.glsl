@@ -30,7 +30,9 @@ const float CLOUD_TOP_SHIFT_MAX = 400.0;
 // how far the coarser octave pushes its lookup about (in its tiles), and the density below which it is used
 const float CLOUD_DETAIL_SCALE = 6.0;
 const float CLOUD_EROSION = 2.0;
-const float CLOUD_FINE_SCALE = 3.7;
+// (times the scale of the detail a whole number, 22: the lookup of the shape is wrapped to one tile (weatherstate.cpp), which the
+// finer octave would jump at otherwise)
+const float CLOUD_FINE_SCALE = 11.0 / 3.0;
 const float CLOUD_FINE_PUSH = 0.6;
 const float CLOUD_FINE_BELOW = 0.6;
 
@@ -184,7 +186,9 @@ float cloud_layer_density(int index, vec3 position, float height, bool detail)
 	if (fall <= 0.0)
 		return 0.0;
 	vec2 plane = layer.motion.xy + cloud_noise_plane(layer, position.xz);
-	vec3 coords = vec3(plane.x, height + layer.extra.y * 4096.0, plane.y) * layer.shape.z;
+	// the slow change of the shapes goes from 0 to 1 and starts over: a whole number of tiles, for no jump there
+	vec3 coords = vec3(plane.x, height, plane.y) * layer.shape.z;
+	coords.y += layer.extra.y * max(round(4096.0 * layer.shape.z), 1.0);
 	vec4 shape = textureLod(cloud_shape_noise, coords, 0.0);
 	// the smaller cells of the worley octaves bite billows into the heaps of the perlin-worley noise; the octaves keep to a narrow
 	// band (clouds_noise.comp: WORLEY_FBM_LOW, WORLEY_FBM_HIGH), spread over 0-1 first
