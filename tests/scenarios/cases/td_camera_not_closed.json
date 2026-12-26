@@ -1,0 +1,14 @@
+{
+  "description": "td.scn with a camera whose definition isn't closed with endcamera. It takes all the scenery after it, to the end of the file: the log has to tell so and the run ends with an error, as no vehicle is left to test. The loading used to go on forever.",
+  "base_scenery": "td.scn",
+  "fragment": "td_camera_not_closed.scn",
+  "physicslog": false,
+  "expect": "error",
+  "timeout": 120,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Bad scenario: the definition of a camera isn't closed with \"endcamera\""
+    }
+  ]
+}

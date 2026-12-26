@@ -676,6 +676,9 @@ Its `.mmd` is the `e6acta.mmd.inc` that `e6actad.mmd` includes (`mmd_from`), wit
 sounds of a genset (`genset:`, `gensetinc:`, `gensetignition:`, `gensetshutdown:`, samples of the BR285's MTU engines)
 put before `endsounds` (`mmd_replace`). The test mode plays no sound, so the case checks only that they load.
 
+`td_camera_not_closed`: a camera of the scenery with no `endcamera`. It takes the rest of the file, the log tells so, and the run
+ends with an error, as there's no vehicle to test. The loading used to hang there, which ends the case with `wall_timeout`.
+
 ### Heavy trains
 
 The heavy train cases (#187, #199, #263, #265) run on lines of their own beside the tracks of td.scn, at x = -3000, as
