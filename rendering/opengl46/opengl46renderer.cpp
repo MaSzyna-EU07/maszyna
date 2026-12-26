@@ -3604,7 +3604,7 @@ std::shared_ptr<gfx::shader_program> opengl46_renderer::Fetch_Shader(const std::
 		gl::program *program{nullptr};
 		// a material can move its vertices in a vertex shader of its own, mat_<name>.vert (people animated by textures,
 		// mat_vat.vert), the others take the common one
-		if (std::filesystem::exists(gfx::shader_source_dir(gfx::shader_api::opengl46) + "mat_" + name + ".vert"))
+		if (std::filesystem::exists(gfx::ShaderSourcePath(gfx::shader_api::opengl46, "mat_" + name + ".vert")))
 		{
 			gl::shader vertex("mat_" + name + ".vert");
 			program = new gl::program({fragment, vertex});

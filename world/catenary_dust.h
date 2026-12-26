@@ -30,7 +30,7 @@ namespace catenary_dust {
 // liczba punktów profilu wysokości
 int constexpr kProfilePoints { 8 };
 // okres szumu pyłu w świecie, m: położenie kamery przekazywane shaderowi jest zawinięte do niego (szum ma ten sam okres,
-// więc zawinięcie nie robi skoku). Ta sama liczba w shaders/ogl46/dust.glsl i shaders/vk14/dust.glsl (DUST_PERIOD)
+// więc zawinięcie nie robi skoku). Ta sama liczba w shaders/common/dust.glsl (DUST_PERIOD)
 double constexpr kPeriod { 4096.0 };
 
 // liczby pyłu: domyślne wpisane w symulator, nadpisywane plikiem data/traction_dust.txt (czytany raz, przy pierwszym użyciu;

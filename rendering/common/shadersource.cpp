@@ -49,7 +49,37 @@ std::string read_text(std::string const &Path, bool &Found)
 	return stream.str();
 }
 
-std::string read_file(std::string const &Path)
+// the directory of the sources both apis take, beside the one of an api: shaders/common/ for shaders/ogl46/
+std::string commonDirectory(std::string const &basedir)
+{
+	auto const nameend{basedir.find_last_not_of("/\\")};
+	auto const parent{basedir.find_last_of("/\\", nameend)};
+	return (parent == std::string::npos ? std::string{} : basedir.substr(0, parent + 1)) + "common/";
+}
+
+// where the file name of the sources is: in the common directory when that has it, whatever the directory of the api holds, and in
+// the one of the api (basedir) otherwise. the common one goes first because a new version may be copied over an older one: the
+// files which moved to the common directory since then are still in the one of the api, and they are out of date
+std::string sourcePath(std::string const &basedir, std::string const &name)
+{
+	auto common{commonDirectory(basedir) + name};
+	std::error_code error;
+	return std::filesystem::is_regular_file(common, error) ? common : basedir + name;
+}
+
+// what the message about a missing shader file adds when the common directory isn't there at all: most of the shaders are in it
+std::string missingCommonNote(std::string const &basedir)
+{
+	auto const common{commonDirectory(basedir)};
+	std::error_code error;
+	if (std::filesystem::is_directory(common, error))
+	{
+		return {};
+	}
+	return "; the directory " + common + " isn't there, most of the shaders are in it: the whole shaders directory of this version of the game has to be copied";
+}
+
+std::string read_file(std::string const &Path, std::string const &Basedir)
 {
 	bool found{false};
 	auto text{read_text(Path, found)};
@@ -57,7 +87,8 @@ std::string read_file(std::string const &Path)
 	{
 		// with the reason the system gives: a file which is there but can't be opened (too many files open) looks
 		// the same as a missing one otherwise
-		throw shader_exception("cannot open shader: " + Path + " (" + std::generic_category().message(errno) + ")");
+		auto const reason{std::generic_category().message(errno)};
+		throw shader_exception("cannot open shader: " + Path + " (" + reason + ")" + missingCommonNote(Basedir));
 	}
 	if (text.empty())
 	{
@@ -319,7 +350,7 @@ void expand_includes(std::string &Text, std::size_t Number, std::string const &B
 void appendIncluded(std::string &result, std::string const &filename, std::string const &basedir, shader_source &source, int const depth)
 {
 	auto const number{file_number(source, filename)};
-	auto content{read_file(basedir + filename)};
+	auto content{read_file(sourcePath(basedir, filename), basedir)};
 	expand_includes(content, number, basedir, source, depth);
 	result += std::format("#line 1 {}\n", number);
 	result += content;
@@ -463,6 +494,54 @@ std::string shader_binary_dir(shader_api const Api)
 	return (Api == shader_api::vulkan14 ? "shaders/vk14bin/" : "shaders/ogl46bin/");
 }
 
+std::string MissingShaderMessage(shader_api const api, std::string const &name, std::string const &basedir)
+{
+	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
+	return "cannot read shader: " + directory + name + missingCommonNote(directory);
+}
+
+std::string ShaderSourcePath(shader_api const api, std::string const &name, std::string const &basedir)
+{
+	return sourcePath(basedir.empty() ? shader_source_dir(api) : basedir, name);
+}
+
+std::vector<std::string> ShaderSourceNames(shader_api const api, std::string const &basedir)
+{
+	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
+	std::vector<std::string> names;
+	for (auto const &folder : {directory, commonDirectory(directory)})
+	{
+		std::error_code error;
+		for (std::filesystem::directory_iterator entry{folder, error}; (false == static_cast<bool>(error)) && (entry != std::filesystem::directory_iterator{}); entry.increment(error))
+		{
+			std::error_code status;
+			if (entry->is_regular_file(status))
+			{
+				names.emplace_back(entry->path().filename().string());
+			}
+		}
+	}
+	std::ranges::sort(names);
+	auto const duplicates{std::ranges::unique(names)};
+	names.erase(duplicates.begin(), duplicates.end());
+	return names;
+}
+
+std::string UnusedShadersNote(shader_api const api, std::string const &basedir)
+{
+	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
+	std::string unused;
+	for (auto const &name : ShaderSourceNames(api, basedir))
+	{
+		std::error_code error;
+		if (std::filesystem::exists(directory + name, error) && (sourcePath(directory, name) != directory + name))
+		{
+			unused += (unused.empty() ? "" : ", ") + name;
+		}
+	}
+	return unused.empty() ? unused : "these files of " + directory + " aren't used, " + commonDirectory(directory) + " has files of the same names: " + unused;
+}
+
 shader_stage shader_stage_of(std::string const &Name)
 {
 	using enum shader_stage;
@@ -571,7 +650,7 @@ shader_source preprocess_shader(shader_api const Api, std::string const &Name, s
 
 	auto const basedir{Basedir.empty() ? shader_source_dir(Api) : Basedir};
 	bool found{false};
-	auto text{read_text(basedir + Name, found)};
+	auto text{read_text(sourcePath(basedir, Name), found)};
 	if ((false == found) || text.empty())
 	{
 		if (Allowmissing)
@@ -579,7 +658,7 @@ shader_source preprocess_shader(shader_api const Api, std::string const &Name, s
 			source.files.emplace_back(Name);
 			return source;
 		}
-		throw shader_exception("cannot read shader: " + basedir + Name);
+		throw shader_exception(MissingShaderMessage(Api, Name, Basedir));
 	}
 	source.has_source = true;
 	source.files.emplace_back(Name);
@@ -672,7 +751,7 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 		for (auto const &[file, hash] : entry->second)
 		{
 			bool sourcefound{false};
-			auto const text{read_text(sourcedir + file, sourcefound)};
+			auto const text{read_text(sourcePath(sourcedir, file), sourcefound)};
 			if (false == sourcefound)
 			{
 				// the sources aren't there, so they can't be newer
@@ -680,7 +759,7 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 			}
 			if (shader_file_hash(text) != hash)
 			{
-				Reason = name + " was compiled from another " + file + " than the one in " + sourcedir;
+				Reason = name + " was compiled from another " + file + " than " + sourcePath(sourcedir, file);
 				return {};
 			}
 		}
@@ -713,8 +792,7 @@ std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> c
 
 std::array<std::string, 2> MaterialShaderFiles(shader_api const api, std::string const &name, std::string const &basedir)
 {
-	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
-	auto const ownvertex{std::filesystem::exists(directory + "mat_" + name + ".vert")};
+	auto const ownvertex{std::filesystem::exists(ShaderSourcePath(api, "mat_" + name + ".vert", basedir))};
 	return {ownvertex ? "mat_" + name + ".vert" : std::string("vertex.vert"), "mat_" + name + ".frag"};
 }
 
@@ -722,13 +800,12 @@ shader_program MaterialShaderDirectives(shader_api const api, std::string const 
 {
 	shader_program program;
 	program.name = name;
-	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
 	for (auto const &file : MaterialShaderFiles(api, name, basedir))
 	{
 		auto const source{preprocess_shader(api, file, {}, {}, true, basedir)};
 		if (std::string reason; (false == source.has_source) && load_shader_binary(source, reason).empty())
 		{
-			throw shader_exception("cannot read shader: " + directory + file);
+			throw shader_exception(MissingShaderMessage(api, file, basedir));
 		}
 		program.texture_conf.insert(source.texture_conf.begin(), source.texture_conf.end());
 		program.param_conf.insert(source.param_conf.begin(), source.param_conf.end());
@@ -786,7 +863,7 @@ string_map<std::string> shader_file_defines(shader_api const Api, std::string co
 {
 	string_map<std::string> result;
 	bool found{false};
-	auto const text{read_text((Basedir.empty() ? shader_source_dir(Api) : Basedir) + Name, found)};
+	auto const text{read_text(ShaderSourcePath(Api, Name, Basedir), found)};
 	std::istringstream stream(text);
 	std::string line;
 	while (std::getline(stream, line))
