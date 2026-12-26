@@ -62,6 +62,167 @@ void TController::close_line_breaker()
     cue_action( linebreakerclose );
 }
 
+// the oil, the heating and the fuel of a diesel engine, before it is started
+void TController::prepare_diesel_engine()
+{
+    using enum driver_hint;
+    cue_action( oilpumpon );
+    PrepareHeating();
+    if( true == IsHeatingTemperatureOK ) {
+        cue_action( fuelpumpon );
+    }
+    else {
+        cue_action( waittemperaturetoolow );
+    }
+}
+
+// the small compressor fills the air of the pantographs
+void TController::pump_pantograph_air()
+{
+    using enum driver_hint;
+    // załączenie małej sprężarki
+    if( false == pantographUnit->pantographAir.config.autoValve ) {
+        // odłączenie zbiornika głównego, bo z nim nie da rady napompować
+        cue_action( pantographairsourcesetauxiliary );
+    }
+    cue_action( pantographcompressoron ); // załączenie sprężarki pantografów
+    if( pantographUnit->pantographAir.IsCompressorRunning() ) {
+        cue_action( waitpantographpressuretoolow );
+    }
+}
+
+// the air the pantographs need to rise, Pantographpressure, and their valves
+void TController::prepare_pantographs( double const Pantographpressure )
+{
+    using enum driver_hint;
+    // if our pantograph unit isn't a pantograph-devoid fallback
+    if( pantographUnit->pantographAir.Pressure() < Pantographpressure ) {
+        pump_pantograph_air();
+    }
+    else {
+        // jeżeli jest wystarczające ciśnienie w pantografach
+        if( false == pantographUnit->pantographAir.IsConnectedToMainReservoir()
+         || pantographUnit->pantographAir.Pressure() <= pantographUnit->mainPipe.Pressure() ) { // kurek przełączony albo główna już pompuje
+            cue_action( pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
+        }
+    }
+    // TODO: make pantograph setup a part of control_pantographs() and call it here instead
+    if( fOverhead2 == -1.0 && iOverheadDown == 0 ) {
+        cue_action( pantographsvalveon );
+        cue_action( frontpantographvalveon, iDirection >= 0 ? 5 : 0 );
+        cue_action( rearpantographvalveon, iDirection >= 0 ? 0 : 5 );
+    }
+}
+
+// the converter overload relay went off: what the converter supplies is switched off, and the relay reset
+void TController::reset_converter_overload()
+{
+    using enum driver_hint;
+    // wywalił bezpiecznik nadmiarowy przetwornicy
+    auto compressorneedsconverter { false };
+    pVehicle->for_each(
+        Coupling::control,
+        [ &compressorneedsconverter ]( TDynamicObject const *Vehicle ) {
+            auto const &compressor { Vehicle->physics->air.compressor };
+            compressorneedsconverter |= compressor.IsFitted() && compressor.NeedsConverter(); } );
+    if( compressorneedsconverter ) {
+        cue_action( compressoroff );
+    }
+    cue_action( converteroff );
+    cue_action( primaryconverteroverloadreset ); // reset nadmiarowego
+}
+
+// the converter and what runs once it does, with the main circuit or the engine on
+void TController::prepare_devices()
+{
+    using enum driver_hint;
+    if( IsAnyConverterPresent ) {
+        cue_action( converteron );
+    }
+    // w EN57 sprężarka w ra jest zasilana z silnikowego
+    // a consist with a converter gets it on first; with none there's nothing to wait for
+    if( IsAnyCompressorPresent && ( IsAnyConverterEnabled || false == IsAnyConverterPresent ) ) {
+        cue_action( compressoron );
+    }
+    if( mvControlling->mainPipe.Pressure() < 4.5 && mvControlling->air.config.mainReservoirVolume > 0.0 ) {
+        cue_action( waitpressuretoolow );
+    }
+    // enable motor blowers
+    if( occupied->MotorBlowers[ VehicleEnd::front ].speed != 0 ) {
+        cue_action( frontmotorblowerson );
+    }
+    if( occupied->MotorBlowers[ VehicleEnd::rear ].speed != 0 ) {
+        cue_action( rearmotorblowerson );
+    }
+}
+
+// the brakes of the consist, with the main circuit or the engine on
+void TController::prepare_brakes()
+{
+    using enum driver_hint;
+    // sync virtual brake state with the 'real' one
+    if( occupied->brakes.config.driverValveType != TBrakeHandle::NoHandle ) {
+        std::unordered_map<int, int> const brakepositions{
+            { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_RP ) ), gbh_RP },
+            { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_NP ) ), gbh_NP },
+            { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_FS ) ), gbh_FS } };
+        auto const lookup{ brakepositions.find( static_cast<int>( occupied->brakes.HandlePositionSmooth() ) ) };
+        if( lookup != brakepositions.end() ) {
+            BrakeLevelSet( lookup->second ); // GBH
+        }
+    }
+    // set up train brake
+    if( occupied->Vel < EU07_AI_NOMOVEMENT ) {
+        // standing: the locomotive brake first, then the pipe is filled
+        secure_standing_train();
+    }
+    else if( ( occupied->brakes.HandlePositionSmooth() != occupied->brakes.driverValve->GetPos( bh_RP ) )
+          && ( ( false == occupied->brakes.driverValve->Time )
+            || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.config.pipeHighPressure - 0.05 ) ) ) {
+        cue_action( trainbrakerelease );
+    }
+    // sync spring brake state across consist
+    cue_action(
+        occupied->brakes.spring.activate ?
+            springbrakeon :
+            springbrakeoff );
+}
+
+// the vehicle is ready to run: everything PrepareEngine() switches on is on
+bool TController::is_engine_prepared() const
+{
+    return false == IsAnyConverterOverloadRelayOpen
+        && occupied->DirActive != 0
+        && false == IsAnyLineBreakerOpen
+        && ( false == IsAnyConverterPresent || true == IsAnyConverterEnabled )
+        && ( false == IsAnyCompressorPresent || true == IsAnyCompressorEnabled )
+        && ( mvControlling->mainPipe.Pressure() > 4.5 || mvControlling->air.config.mainReservoirVolume == 0.0 );
+}
+
+// the main circuit or the engine started, and then what it supplies; with a warm enough engine and the voltage there. true: all of it is on
+bool TController::start_engine()
+{
+    // najpierw ustalamy kierunek, jeśli nie został ustalony
+    PrepareDirection();
+
+    if( IsAnyConverterOverloadRelayOpen ) {
+        reset_converter_overload();
+    }
+    if( IsAnyLineBreakerOpen ) {
+        // activate main circuit or engine
+        close_line_breaker();
+    }
+    else {
+        // main circuit or engine is on, set up vehicle devices and controls
+        if( false == IsAnyConverterOverloadRelayOpen ) {
+            prepare_devices();
+        }
+        control_field_shunting();
+        prepare_brakes();
+    }
+    return is_engine_prepared();
+}
+
 bool TController::PrepareEngine()
 { // odpalanie silnika
     using enum driver_hint;
@@ -77,14 +238,7 @@ bool TController::PrepareEngine()
     cue_action( radioon );
 
     if( has_diesel_engine() ) {
-        cue_action( oilpumpon );
-        PrepareHeating();
-        if( true == IsHeatingTemperatureOK ) {
-            cue_action( fuelpumpon );
-        }
-        else {
-            cue_action( waittemperaturetoolow );
-        }
+        prepare_diesel_engine();
     }
 
     if( mvControlling->lineBreaker.config.pantographsRequireIt
@@ -102,31 +256,7 @@ bool TController::PrepareEngine()
 
     if( pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
      && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
-        // if our pantograph unit isn't a pantograph-devoid fallback
-        if (pantographUnit->pantographAir.Pressure() < sufficientpantographpressure) {
-            // załączenie małej sprężarki
-            if( false == pantographUnit->pantographAir.config.autoValve ) {
-                // odłączenie zbiornika głównego, bo z nim nie da rady napompować
-                cue_action( pantographairsourcesetauxiliary );
-            }
-            cue_action( pantographcompressoron ); // załączenie sprężarki pantografów
-            if( pantographUnit->pantographAir.IsCompressorRunning() ) {
-                cue_action( waitpantographpressuretoolow );
-            }
-        }
-        else {
-            // jeżeli jest wystarczające ciśnienie w pantografach
-            if( false == pantographUnit->pantographAir.IsConnectedToMainReservoir()
-             || pantographUnit->pantographAir.Pressure() <= pantographUnit->mainPipe.Pressure() ) { // kurek przełączony albo główna już pompuje
-                cue_action( pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
-            }
-        }
-        // TODO: make pantograph setup a part of control_pantographs() and call it here instead
-        if( fOverhead2 == -1.0 && iOverheadDown == 0 ) {
-            cue_action( pantographsvalveon );
-            cue_action( frontpantographvalveon, iDirection >= 0 ? 5 : 0 );
-            cue_action( rearpantographvalveon, iDirection >= 0 ? 0 : 5 );
-        }
+        prepare_pantographs( sufficientpantographpressure );
     }
 
     auto const ispoweravailable =
@@ -140,82 +270,14 @@ bool TController::PrepareEngine()
 
     if( IsHeatingTemperatureOK
      && ispoweravailable ) {
-        // najpierw ustalamy kierunek, jeśli nie został ustalony
-        PrepareDirection();
-
-        if( IsAnyConverterOverloadRelayOpen ) {
-            // wywalił bezpiecznik nadmiarowy przetwornicy
-            cue_action( compressoroff ); // TODO: discern whether compressor needs converter to operate
-            cue_action( converteroff );
-            cue_action( primaryconverteroverloadreset ); // reset nadmiarowego
-        }
-        if( IsAnyLineBreakerOpen ) {
-            // activate main circuit or engine
-            close_line_breaker();
-        }
-        else {
-            // main circuit or engine is on, set up vehicle devices and controls
-            if( false == IsAnyConverterOverloadRelayOpen ) {
-                if( IsAnyConverterPresent ) {
-                    cue_action( converteron );
-                }
-                // w EN57 sprężarka w ra jest zasilana z silnikowego
-                // TODO: change condition to presence of required voltage type
-                if( IsAnyCompressorPresent && IsAnyConverterEnabled ) {
-                    cue_action( compressoron );
-                }
-                if( mvControlling->mainPipe.Pressure() < 4.5 && mvControlling->air.config.mainReservoirVolume > 0.0 ) {
-                    cue_action( waitpressuretoolow );
-                }
-                // enable motor blowers
-                if( occupied->MotorBlowers[ VehicleEnd::front ].speed != 0 ) {
-                    cue_action( frontmotorblowerson );
-                }
-                if( occupied->MotorBlowers[ VehicleEnd::rear ].speed != 0 ) {
-                    cue_action( rearmotorblowerson );
-                }
-            }
-            control_field_shunting();
-            // sync virtual brake state with the 'real' one
-            if( occupied->brakes.config.driverValveType != TBrakeHandle::NoHandle ) {
-                std::unordered_map<int, int> const brakepositions{
-                    { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_RP ) ), gbh_RP },
-                    { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_NP ) ), gbh_NP },
-                    { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_FS ) ), gbh_FS } };
-                auto const lookup{ brakepositions.find( static_cast<int>( occupied->brakes.HandlePositionSmooth() ) ) };
-                if( lookup != brakepositions.end() ) {
-                    BrakeLevelSet( lookup->second ); // GBH
-                }
-            }
-            // set up train brake
-            if( occupied->Vel < EU07_AI_NOMOVEMENT ) {
-                // standing: the locomotive brake first, then the pipe is filled
-                secure_standing_train();
-            }
-            else if( ( occupied->brakes.HandlePositionSmooth() != occupied->brakes.driverValve->GetPos( bh_RP ) )
-                  && ( ( false == occupied->brakes.driverValve->Time )
-                    || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.config.pipeHighPressure - 0.05 ) ) ) {
-                cue_action( trainbrakerelease );
-            }
-            // sync spring brake state across consist
-            cue_action(
-                occupied->brakes.spring.activate ?
-                    springbrakeon :
-                    springbrakeoff );
-        }
-        isready = false == IsAnyConverterOverloadRelayOpen
-               && occupied->DirActive != 0
-               && false == IsAnyLineBreakerOpen
-               && ( false == IsAnyConverterPresent || true == IsAnyConverterEnabled )
-               && ( false == IsAnyCompressorPresent || true == IsAnyCompressorEnabled )
-               && ( mvControlling->mainPipe.Pressure() > 4.5 || mvControlling->air.config.mainReservoirVolume == 0.0 );
+        isready = start_engine();
     }
 
     if( true == isready ) {
         // jeśli dotychczas spał teraz nie ma powodu do stania
         eAction = TAction::actUnknown;
-        if( eStopReason == stopSleep ) {
-            eStopReason = stopNone;
+        if( eStopReason == TStopReason::stopSleep ) {
+            eStopReason = TStopReason::stopNone;
         }
         // może skanować sygnały i reagować na komendy
         drivingFlags.active = true;
@@ -329,7 +391,7 @@ bool TController::ReleaseEngine() {
     if (OK) {
         // jeśli się zatrzymał
         iEngineActive = false;
-        eStopReason = stopSleep; // stoimy z powodu wyłączenia
+        eStopReason = TStopReason::stopSleep; // stoimy z powodu wyłączenia
         eAction = TAction::actSleep; //śpi (wygaszony)
 
         OrderNext(DriverOrder::waitForOrders); //żeby nie próbował coś robić dalej
@@ -359,10 +421,10 @@ TController::PrepareHeating() {
                 ( heat.water.config.temp_min > 0 && heat.temperatura1 < heat.water.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) )
              || ( heat.water_aux.config.temp_min > 0 && heat.temperatura2 < heat.water_aux.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) )
              || ( heat.oil.config.temp_min > 0 && heat.To < heat.oil.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) ) ) };
-            auto const heateron { (
-                mvControlling->WaterHeater.config.temp_max > 0
-             || true == lowtemperature ) };
-            if( true == heateron ) {
+            if( auto const heateron { (
+                    mvControlling->WaterHeater.config.temp_max > 0
+                 || true == lowtemperature ) };
+                true == heateron ) {
                 // make sure the water pump is running before enabling the heater
                 if( false == mvControlling->WaterPump.is_active ) {
                     cue_action( waterpumpbreakeron );
@@ -394,7 +456,7 @@ TController::PrepareHeating() {
             break;
         }
     }
-    // TBD, TODO: potentially pay attention to too high temperature as well?
+    // TBD, GE#627: potentially pay attention to too high temperature as well?
     IsHeatingTemperatureOK = false == IsHeatingTemperatureTooLow;
 
     return IsHeatingTemperatureOK;

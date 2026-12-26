@@ -285,17 +285,26 @@ std::size_t TextSize(world_source_record::Piece const &piece) {
 	return piece.record.has_value() || piece.instance.has_value() ? world_source_record::Text({piece}).size() : piece.text.size();
 }
 
+namespace {
+
+// the records among the pieces of a run, with their places in its text
+void addRecords(std::size_t const source, std::vector<world_source_record::Piece> const &pieces, std::vector<RecordEntry> &records) {
+	std::size_t offset{0};
+	for (std::size_t piece = 0; piece < pieces.size(); ++piece) {
+		auto const &each{pieces[piece]};
+		auto const end{offset + TextSize(each)};
+		if (each.record.has_value())
+			records.emplace_back(source, offset, end, *each.record, RecordName(*each.record), piece);
+		offset = end;
+	}
+}
+
+} // namespace
+
 RecordIndex::RecordIndex(std::vector<EventSource> const &sources) {
 	for (auto const &source : sources) {
 		if (source.pieces != nullptr) {
-			std::size_t offset{0};
-			for (std::size_t piece = 0; piece < source.pieces->size(); ++piece) {
-				auto const &each{(*source.pieces)[piece]};
-				auto const end{offset + TextSize(each)};
-				if (each.record.has_value())
-					m_records.emplace_back(source.place, offset, end, *each.record, RecordName(*each.record), piece);
-				offset = end;
-			}
+			addRecords(source.place, *source.pieces, m_records);
 			continue;
 		}
 		auto const first{m_records.size()};

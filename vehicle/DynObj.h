@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <functional>
 
 #include "utilities/Classes.h"
@@ -88,30 +89,6 @@ zaoszczędziło by czas ustawiania animacji na modelu wspólnym dla kilku pojazd
 szczególnie dla pojazdów w danej chwili nieruchomych (przy dużym zagęszczeniu
 modeli na stacjach na ogół przewaga jest tych nieruchomych).
 */
-class TAnimValveGear
-{ // współczynniki do animacji parowozu (wartości przykładowe dla Pt47)
-    int iValues; // ilość liczb (wersja):
-    float fKorbowodR; // długość korby (pół skoku tłoka) [m]: 0.35
-    float fKorbowodL; // długość korbowodu [m]: 3.8
-    float fDrazekR; // promień mimośrodu (drążka) [m]: 0.18
-    float fDrazekL; // dł. drążka mimośrodowego [m]: 2.55889
-    float fJarzmoV; // wysokość w pionie osi jarzma od osi koła [m]: 0.751
-    float fJarzmoH; // odległość w poziomie osi jarzma od osi koła [m]: 2.550
-    float fJarzmoR; // promień jarzma do styku z drążkiem [m]: 0.450
-    float fJarzmoA; // kąt mimośrodu względem kąta koła [°]: -96.77416667
-    float fWdzidloL; // długość wodzidła [m]: 2.0
-    float fWahaczH; // długość wahacza (góra) [m]: 0.14
-    float fSuwakH; // wysokość osi suwaka ponad osią koła [m]: 0.62
-    float fWahaczL; // długość wahacza (dół) [m]: 0.84
-    float fLacznikL; // długość łącznika wahacza [m]: 0.75072
-    float fRamieL; // odległość ramienia krzyżulca od osi koła [m]: 0.192
-    float fSuwakL; // odległość środka tłoka/suwaka od osi koła [m]: 5.650
-    // dołożyć parametry drążka nastawnicy
-    // albo nawet zrobić dynamiczną tablicę float[] i w nią pakować wszelkie współczynniki, potem
-    // używać indeksów
-    // współczynniki mogą być wspólne dla 2-4 tłoków, albo każdy tłok może mieć odrębne
-};
-
 class TAnimPant
 { // współczynniki do animacji pantografu
   public:
@@ -189,9 +166,8 @@ public:
     };
     union
     { // parametry animacji
-        TAnimValveGear *pValveGear; // współczynniki do animacji parowozu
-        int dWheelAngle; // wskaźnik na kąt obrotu osi
         TAnimPant *fParamPants; // różne parametry dla animacji
+        int dWheelAngle; // wskaźnik na kąt obrotu osi
     };
     union
     { // wskaźnik na obiekt odniesienia
@@ -259,12 +235,11 @@ public:
     int iAxleFirst { 0 }; // numer pierwszej osi w kierunku ruchu (oś wiążąca pojazd z torem i wyzwalająca eventy)
     float fAxleDist; // rozstaw wózków albo osi do liczenia proporcji zacienienia
 	glm::vec3 modelRot { 0.f, 0.f, 0.f }; // obrot pudła względem świata - do przeanalizowania, czy potrzebne!!!
-    TDynamicObject * ABuFindNearestObject(glm::vec3 pos, TTrack *Track, TDynamicObject *MyPointer, int &CouplNr );
+    TDynamicObject * ABuFindNearestObject(glm::vec3 pos, TTrack const *Track, TDynamicObject const *MyPointer, int &CouplNr );
     
     glm::dvec3 m_future_movement;
     glm::dvec3 m_future_wheels_angle;
 
-public:
     // parametry położenia pojazdu dostępne publicznie
     std::string asTrack; // nazwa toru początkowego; wywalić?
     std::string asDestination { "none" }; // dokąd pojazd ma być kierowany "(stacja):(tor)"
@@ -306,11 +281,12 @@ public:
         void deserialize( cParser &Input );
     private:
         bool deserialize_mapping( cParser &Input );
-    } DestinationSign;
+    };
+    destination_data DestinationSign;
     float fShade { 0.0 }; // zacienienie: 0:normalnie, -1:w ciemności, +1:dodatkowe światło (brak koloru?)
     float LoadOffset { 0.f };
     std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> LoadModelOverrides; // potential overrides of default load visualization models
-    glm::vec3 InteriorLight { 0.9f * 255.f / 255.f, 0.9f * 216.f / 255.f, 0.9f * 176.f / 255.f }; // tungsten light. TODO: allow definition of light type?
+    glm::vec3 InteriorLight { 0.9f * 255.f / 255.f, 0.9f * 216.f / 255.f, 0.9f * 176.f / 255.f }; // tungsten light
     float InteriorLightLevel { 0.0f }; // current level of interior lighting
     struct vehicle_section {
         TSubModel *compartment;
@@ -346,12 +322,12 @@ private:
     TSubModel ** pAnimated { nullptr }; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     std::array<double, 3> dWheelAngle; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
     void UpdateAxle(TAnim *pAnim); // animacja osi
-    void UpdateDoorTranslate(TAnim *pAnim) const; // animacja drzwi - przesuw
-    void UpdateDoorRotate(TAnim *pAnim) const; // animacja drzwi - obrót
-    void UpdateDoorFold(TAnim *pAnim) const; // animacja drzwi - składanie
-	void UpdateDoorPlug(TAnim *pAnim) const;      // animacja drzwi - odskokowo-przesuwne
+    void UpdateDoorTranslate(TAnim const *pAnim) const; // animacja drzwi - przesuw
+    void UpdateDoorRotate(TAnim const *pAnim) const; // animacja drzwi - obrót
+    void UpdateDoorFold(TAnim const *pAnim) const; // animacja drzwi - składanie
+	void UpdateDoorPlug(TAnim const *pAnim) const;      // animacja drzwi - odskokowo-przesuwne
     // a wing with its own kind of animation, given in the .mmd (animdoor:), in place of the one of the .fiz
-    void UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) const;
+    void UpdateDoorWing( TAnim const *pAnim, door_wings::wing_spec const &Spec ) const;
     // sets the update of a door wing animation, for its own kind if the .mmd gives one, otherwise for the .fiz
     void bind_door_animation( TAnim &Animation );
     // door wings animated in their own way, from the .mmd (eu07/maszyna#70)
@@ -360,9 +336,9 @@ private:
     void UpdatePlatformTranslate(TAnim *pAnim); // doorstep animation, shift
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
     void UpdateMirror(TAnim *pAnim) const; // mirror animation
-	void UpdateWiper(TAnim *pAnim) const; // wiper animation
+	void UpdateWiper(TAnim const *pAnim) const; // wiper animation
     void toggle_lights(); // switch light levels for registered interior sections
-  private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
+    // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504
     std::array<glm::vec3, 2> bogieRot; // Obroty wozkow w/m korpusu
     std::array<TSubModel *, 2> smBogie; // Wyszukiwanie max 2 wozkow
@@ -389,7 +365,6 @@ private:
     // animacje typu przesuw
     std::array<TSubModel *, 2> smBuforLewy;
     std::array<TSubModel *, 2> smBuforPrawy;
-    TAnimValveGear *pValveGear { nullptr };
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
     TAnim *wipers; // wycieraczki
@@ -452,7 +427,6 @@ private:
     };
 
     struct pantograph_sounds {
-        // TODO: split pantograph sound into one for contact of arm with the wire, and electric arc sound
         sound_source sPantUp { sound_placement::external };
         sound_source sPantDown { sound_placement::external };
         // the crackle of an arc at a break of the contact ("pantographarc:" of the .mmd, else made by the simulator)
@@ -576,6 +550,18 @@ private:
 
 // methods
     void ABuLittleUpdate(double ObjSqrDist);
+    // the steps of ABuLittleUpdate()
+    void show_parts( double ObjSqrDist );
+    void show_near_parts();
+    void show_hoses();
+    void show_hoses_by_owner();
+    void move_buffers() const;
+    void show_end_signals( VehicleEnd End, TButton &Both, TButton &Left, TButton &Right, bool Off );
+    void show_driver_figure();
+    void show_headlights();
+    void update_section_lights() const;
+    void update_load_chunks() const;
+    void update_cab_visibility() const;
     void ABuBogies();
     void on_season_update();
     void TurnOff();
@@ -723,7 +709,6 @@ private:
 	bool btnOn { false }; // ABu: czy byly uzywane buttony, jesli tak, to po renderingu wylacz
                 // bo ten sam model moze byc jeszcze wykorzystany przez inny obiekt!
 
-  public:
     int iHornWarning { 1 }; // numer syreny do użycia po otrzymaniu sygnału do jazdy
     bool bEnabled { true }; // Ra: wyjechał na portal i ma być usunięty
     int contact_breaks{0}; // breaks of the contact of its pantographs by the ice on the wires (physics.weather.pantographs)
@@ -853,14 +838,14 @@ private:
 	void ReplaceAtpAntennas() { atpPlaced = false; }
     // zwraca długość pojazdu albo 0, jeśli błąd
     double Init(
-        std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name,
-        TTrack *Track, double fDist, std::string DriverType, double fVel, std::string const &TrainName,
+        std::string const &Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name,
+        TTrack *Track, double fDist, std::string DriverType, double fVel, std::string_view TrainName,
         float Load, std::string const &LoadType, bool Reversed, std::string);
     int init_sections( TModel3d const *Model, std::string const &Nameprefix, bool const Overrideselfillum );
     bool init_destination( TModel3d *Model );
     // pairs the animated door wings with their namesakes in the low poly interior
     void init_interior_doors();
-    void create_controller( std::string const &Type, bool const Trainset );
+    void create_controller( std::string_view const Type, bool const Trainset );
     void AttachNext(TDynamicObject *Object, int iType = 1);
     bool UpdateForce(double dt);
     // initiates load change by specified amounts, with a platform on specified side
@@ -1153,7 +1138,7 @@ public:
         return iAxleFirst ?
             Axle1.pPosition :
             Axle0.pPosition; };
-    inline double Roll() {
+    inline double Roll() const {
         return Axle1.GetRoll() + Axle0.GetRoll(); }
     inline glm::dvec3 VectorFront() const {
         return vFront; };
@@ -1225,7 +1210,7 @@ private:
     bool loadInternalDataCouplerKeyword( cParser &parser, std::string_view token );
     bool loadInternalDataBufferKeyword( cParser &parser, std::string_view token );
     void loadInternalDataCabKeyword( cParser &parser, std::string_view token, std::array<driver_figure::cab_place, 2> &cabplaces );
-    void finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin );
+    void finishLoadingMMediaFile( std::string const &asFileName, std::string_view const ReplacableSkin );
     void assignDefaultMMediaSounds();
     void initMMediaModels();
     void positionMMediaSoundEmitters();
@@ -1384,7 +1369,6 @@ public:
 
 // vehicle shaking calculations
 // TBD, TODO: make an object out of it
-public:
 // methods
     // iskrzenie pantografu Index (łuk i iskry przy styku z przewodem), wołane z pętli pantografów
     void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta );
@@ -1395,27 +1379,31 @@ public:
         glm::vec3 angle_scale { 0.05, 0.0, 0.1 }; // roll, yaw, pitch
 		glm::vec3 jolt_scale{0.2, 0.2, 0.1};
         double jolt_limit { 2.0f };
-    } BaseShake;
+    };
+    baseshake_config BaseShake;
     struct engineshake_config {
         float scale { 2.f };
         float fadein_offset { 1.5f }; // 90 rpm
         float fadein_factor { 0.3f };
         float fadeout_offset { 10.f }; // 600 rpm
         float fadeout_factor { 0.5f };
-    } EngineShake;
+    };
+    engineshake_config EngineShake;
     struct huntingshake_config {
         float scale { 1.f };
         float frequency { 1.f };
         float fadein_begin { 0.f }; // effect start speed in km/h
         float fadein_end { 0.f }; // full effect speed in km/h
-    } HuntingShake;
+    };
+    huntingshake_config HuntingShake;
     float HuntingAngle { 0.f }; // crude approximation of hunting oscillation; current angle of sine wave
     bool IsHunting { false };
     TSpring ShakeSpring;
     struct shake_state {
 		glm::dvec3 velocity{}; // current shaking vector
 		glm::dvec3 offset{}; // overall shake-driven offset from base position
-    } ShakeState;
+    };
+    shake_state ShakeState;
     shake_state ShakeStateBefore; // the state before the last step of update_shake
     // the shake between the last two steps of update_shake: 0 the state before the last step, 1 the state after it.
     // the steps are fixed and the frames aren't, so the camera takes the state at its own moment between the two
@@ -1442,7 +1430,7 @@ public:
         update( double dt, int iter );
     // legacy method, checks for presence and height of traction wire for specified vehicle
     void
-        update_traction( TDynamicObject *Vehicle );
+        update_traction( TDynamicObject *Vehicle ) const;
     // the steps of the physics of update() on up to Threads threads, see the definition. false: they can't be split, nothing done
     bool
         update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads );
@@ -1476,7 +1464,7 @@ public:
     // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
     // contacts and the crossing zones of the road collisions are made anew at the next update
     void
-        tracks_changed();
+        tracks_changed() const;
     // the level crossings of the road collisions, none before the first update made them or without the road collisions
     RoadZones const *
         CrossingZones() const;

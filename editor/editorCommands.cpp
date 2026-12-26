@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorCommands.hpp"
 
+#include <algorithm>
 #include <array>
 #include <format>
 
@@ -60,12 +61,12 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::area_terrain, STRN("Terrain"), STRN("The field of work of the terrain: shaping it, its materials, grass, water, holes and the chunks it is made of."), icon::work_terrain, fkey(5), everywhere, group::work_areas},
     {command::area_catenary, STRN("Catenary"), STRN("The field of work of the catenary: poles with cantilevers, gantries and the wires between them."), icon::work_catenary, fkey(6), everywhere, group::work_areas},
     {command::area_models, STRN("Models"), STRN("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"), icon::work_models, fkey(7), everywhere, group::work_areas},
-    {command::area_power, STRN("Power lines"), STRN("The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."), icon::work_power, csf(7), everywhere, group::work_areas},
+    {command::area_power, STRN("Power lines"), STRN("The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."), icon::work_power, fkey(8), everywhere, group::work_areas},
     {command::top_view, STRN("Top view, orthographic"), STRN("Switches between the perspective camera and the view straight down without perspective, as on a map. Pressed again, it brings the camera back as it was. In the top view the wheel zooms."), icon::ortho, cs('A'), everywhere, group::view},
-    {command::orthophoto, STRN("Orthophoto"), STRN("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."), icon::orthophoto, fkey(8), everywhere, group::map},
+    {command::orthophoto, STRN("Orthophoto"), STRN("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."), icon::orthophoto, {keys::grave_accent, held::nothing}, everywhere, group::map},
     {command::log, STRN("Log"), STRN("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."), icon::log, fkey(9), everywhere, group::windows},
-    {command::quit, STRN("Quit"), STRN("Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."), icon::quit, fkey(10), everywhere, group::general},
-    {command::leave_editor, STRN("Leave the editor"), STRN("Back to the simulator, the scenery as it is now. What isn't saved stays only until the simulator is closed."), icon::leave_editor, fkey(11), everywhere, group::general},
+    {command::quit, STRN("Quit"), STRN("Asks whether to quit the simulator: Y or Yes quits, N or No leaves the question."), icon::quit, {}, everywhere, group::general},
+    {command::leave_editor, STRN("Leave the editor"), STRN("Back to the simulator, the scenery as it is now. What isn't saved stays only until the simulator is closed."), icon::leave_editor, {}, everywhere, group::general},
     {command::minimap, STRN("Minimap"), STRN("A small map of the whole scenery in its own window: the tracks and the camera. A click on it takes the camera there, and the stations (W4) can be found by name."), icon::minimap, fkey(12), everywhere, group::map},
     // file
     {command::new_scenery, STRN("New scenery..."), STRN("Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."), icon::new_scenery, cs(keys::insert), everywhere, group::file},
@@ -95,6 +96,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::structure_gauge, STRN("Structure gauge"), STRN("A window that checks the models along the tracks against the structure gauge and over the roads against the clearance, and lists those that stick into them, so they can be moved."), icon::gauge, csd(0), everywhere, group::view},
     {command::weather_time, STRN("Weather and time"), STRN("Sets the time of day, the day of the year, the visibility, the clouds and the air temperature, to see the scenery in the editor as it will look at that time. It doesn't change the scenery files."), icon::weather, csf(4), everywhere, group::view},
     {command::wireframe, STRN("Wireframe"), STRN("Draws the scene as the edges of its triangles, to see where the surfaces really lie: the ballast against the terrain, say. Pressed again, it draws them whole."), icon::wireframe, cs('O'), everywhere, group::view},
+    {command::context_card, STRN("Context card on right click"), STRN("A short click of the right mouse button in the view opens a card of the one selected element beside it: its most used properties to change, and its commands. Held, the button turns the camera as before. Off, the right button works as it did without the card."), icon::context_card, cs(keys::home), everywhere, group::view},
     // map
     {command::orthophoto_first, STRN("Download what the camera sees first"), STRN("The tiles of the orthophoto the camera looks at are downloaded before all the others waiting."), icon::download_first, cs(keys::grave_accent), everywhere, group::map},
     {command::orthophoto_settings, STRN("Orthophoto settings..."), STRN("Opens the window of the settings of the orthophoto, and closes it."), icon::orthophoto_settings, csf(8), everywhere, group::map},
@@ -157,8 +159,8 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::catenary_swap, STRN("Swap the cantilevers"), STRN("The short and the long cantilever swapped: of the selected pole, the anchor, the gantry, or of the next pole."), icon::cantilever_swap, cs('X'), catenary, group::catenary_tools},
     {command::catenary_span_step, STRN("Next span"), STRN("Where the next pole goes, in turn: at the cursor, at the recommended span from the last one, at the span set in the panel, in m."), icon::span_step, cs('D'), catenary, group::catenary_tools},
     // the ride along a track
-    {command::ride_start, STRN("Ride along the track"), STRN("The camera rides along the track under the cursor, as a train would: W and S drive, A and D go to the track alongside. Press again to leave it."), icon::ride, cs('Y'), everywhere, group::ride},
-    {command::ride_way, STRN("Choose the way at the switch"), STRN("Which way the ride goes at the next switch ahead."), icon::ride_way, cs('Z'), ride, group::ride},
+    {command::ride_start, STRN("Ride along the track"), STRN("The camera rides along the track under the cursor, as a train would: W and S drive, A and D go to the track alongside. Press again to leave it."), icon::ride, cs('Y'), everywhere, group::ride_tools},
+    {command::ride_way, STRN("Choose the way at the switch"), STRN("Which way the ride goes at the next switch ahead."), icon::ride_way, cs('Z'), ride, group::ride_tools},
     // the power lines
     {command::power_pole, STRN("Pole"), STRN("LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."), icon::power_pole, cs('S'), power, group::power_tools},
     {command::power_wire, STRN("Conductor"), STRN("The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."), icon::power_wire, cs('P'), power, group::power_tools},
@@ -313,7 +315,8 @@ bool allowed(chord const &Key)
 	switch (Key.with)
 	{
 	case held::nothing:
-		return (Key.key >= keys::f1 && Key.key <= keys::function(12)) || Key.key == keys::del;
+		// the function keys, Delete and ~ (the orthophoto)
+		return (Key.key >= keys::f1 && Key.key <= keys::function(12)) || Key.key == keys::del || Key.key == keys::grave_accent;
 	case held::ctrl:
 		for (char const letter : {'C', 'V', 'Z', 'Y', 'X', 'A', 'S', 'F'})
 			if (Key.key == keys::letter(letter))
@@ -327,48 +330,44 @@ bool allowed(chord const &Key)
 bool toggles(command const Id)
 {
 	using enum command;
-	switch (Id)
-	{
-	case new_scenery:
-	case open_scenery:
-	case save:
-	case save_version:
-	case repository:
-	case export_dump:
-	case undo:
-	case redo:
-	case delete_selection:
-	case copy:
-	case paste:
-	case group_selection:
-	case ungroup_selection:
-	case drop_to_ground:
-	case fly_to:
-	case find_track:
-	case bend_along:
-	case top_view_tracks:
-	case track_colours:
-	case orthophoto_first:
-	case drop_instances:
-	case model_sets:
-	case reset_layout:
-	case screenshot:
-	case leave_editor:
-	case tracks_throw_switch:
-	case tracks_split:
-	case tracks_take_properties:
-	case tracks_paste_properties:
-	case roads_split:
-	case catenary_continue:
-	case catenary_swap:
-	case catenary_span_step:
-	case catenary_hang:
-	case catenary_next_remark:
-	case ride_way:
-		return false;
-	default:
-		return true;
-	}
+	// what's done once; every other command turns something on and off
+	static constexpr std::array once{new_scenery,
+	                                 open_scenery,
+	                                 save,
+	                                 save_version,
+	                                 repository,
+	                                 export_dump,
+	                                 undo,
+	                                 redo,
+	                                 delete_selection,
+	                                 copy,
+	                                 paste,
+	                                 group_selection,
+	                                 ungroup_selection,
+	                                 drop_to_ground,
+	                                 fly_to,
+	                                 find_track,
+	                                 bend_along,
+	                                 top_view_tracks,
+	                                 track_colours,
+	                                 orthophoto_first,
+	                                 drop_instances,
+	                                 model_sets,
+	                                 reset_layout,
+	                                 screenshot,
+	                                 leave_editor,
+	                                 tracks_throw_switch,
+	                                 tracks_split,
+	                                 tracks_take_properties,
+	                                 tracks_paste_properties,
+	                                 roads_split,
+	                                 catenary_continue,
+	                                 catenary_swap,
+	                                 catenary_span_step,
+                                 catenary_hang,
+                                 catenary_next_remark,
+	                                 ride_way};
+	return std::ranges::find(once, Id) == once.end();
 }
 
 std::string scopes_text(std::uint8_t const Where)

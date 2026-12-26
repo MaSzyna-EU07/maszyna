@@ -89,12 +89,16 @@ std::string_view heading(std::string_view const Type)
 {
 	using entry = std::pair<std::string_view, std::string_view>;
 	static constexpr std::array headings{
+	    entry{"scenario", "the scenario, line by line"},
+	    entry{"trainset", "trainsets chosen in the launcher, by the lines of the scenario they stand in for"},
 	    entry{"time", "date and time of the simulation"},
 	    entry{"weather", "weather"},
+	    entry{"weatherstate", "weather changed since the start: the described sky and its change going on, the snow, the rails, the ice on the water"},
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
 	    entry{"switch", "switches: the path set, the damage of a run through"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
+	    entry{"trackweather", "tracks the vehicles cleared of the snow, and when their wheels went over them"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
@@ -104,9 +108,11 @@ std::string_view heading(std::string_view const Type)
 	    entry{"launcher", "event launchers: their timers"},
 	    entry{"signal", "signals: what is asked of each"},
 	    entry{"model", "lights of the models which events switch: the signals"},
+	    entry{"modelstate", "models changed by events: their parts away from their rest or on the move, their skins"},
+	    entry{"visibility", "models, tracks and wires shown or hidden by events"},
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
-	    entry{"player", "the vehicle of the player"},
+	    entry{"player", "the vehicle of the player, the lights and the radio of its cab"},
 	};
 	auto const lookup{std::ranges::find(headings, Type, &entry::first)};
 	return lookup != headings.end() ? lookup->second : std::string_view{};
@@ -456,24 +462,53 @@ std::string to_text(document const &Document)
 	return output.str();
 }
 
+namespace {
+
+// reads the next entry of the file into the document. returns: false at the end of the file
+bool read_entry(cParser &Input, document &Document)
+{
+	auto type{next_token(Input)};
+	if (type.empty())
+		return false;
+	auto name{next_token(Input)};
+	if (name.empty())
+	{
+		Document.problems.emplace_back(std::format("the file ends after \"{}\"", type));
+		return false;
+	}
+	auto &entry{Document.records.emplace_back(type, decode(name))};
+	if (auto problem{read_fields(Input, entry)}; false == problem.empty())
+		Document.problems.emplace_back(std::move(problem));
+	return true;
+}
+
+std::optional<std::string> text_of_file(std::string const &File)
+{
+	std::ifstream input(File, std::ios::binary);
+	if (false == input.is_open())
+		return std::nullopt;
+	std::ostringstream text;
+	text << input.rdbuf();
+	return text.str();
+}
+
+document not_opened(std::string const &File)
+{
+	document result;
+	result.problems.emplace_back(std::format("file \"{}\" can't be opened", File));
+	return result;
+}
+
+} // namespace
+
 document read(cParser &Input)
 {
 	// a value can be any word, "include" among them
 	Input.expandIncludes = false;
 	document result;
-	auto type{next_token(Input)};
-	while (false == type.empty())
+	while (read_entry(Input, result))
 	{
-		auto name{next_token(Input)};
-		if (name.empty())
-		{
-			result.problems.emplace_back(std::format("the file ends after \"{}\"", type));
-			break;
-		}
-		auto &entry{result.records.emplace_back(type, decode(name))};
-		if (auto problem{read_fields(Input, entry)}; false == problem.empty())
-			result.problems.emplace_back(std::move(problem));
-		type = next_token(Input);
+		// entry by entry
 	}
 	auto const *header{result.header()};
 	if (header == nullptr)
@@ -482,7 +517,9 @@ document read(cParser &Input)
 		return result;
 	}
 	if (result.version() > format_version)
-		result.warnings.emplace_back(std::format("the file is of version {}, newer than {} which this build writes", result.version(), format_version));
+		result.problems.emplace_back(std::format("the file is of version {} of the format, newer than {} which this game knows: it takes a newer game", result.version(), format_version));
+	else if (result.version() < format_version)
+		result.warnings.emplace_back(std::format("the file is of version {} of the format, older than {}: what such a file doesn't keep stays as the scenery has it", result.version(), format_version));
 	// the header counts the entries of the file: a file cut short between two entries reads without a fault otherwise
 	if (auto const *entries{header->find("entries")}; entries != nullptr)
 	{
@@ -553,16 +590,24 @@ std::string write_file(std::string const &File, document const &Document)
 
 document load(std::string const &File)
 {
-	std::ifstream input(File, std::ios::binary);
-	if (false == input.is_open())
-	{
-		document result;
-		result.problems.emplace_back(std::format("file \"{}\" can't be opened", File));
-		return result;
-	}
-	std::ostringstream text;
-	text << input.rdbuf();
-	return parse(text.str());
+	auto const text{text_of_file(File)};
+	return text.has_value() ? parse(*text) : not_opened(File);
+}
+
+document load_until(std::string const &File, std::span<std::string_view const> const Types)
+{
+	auto const text{text_of_file(File)};
+	if (false == text.has_value())
+		return not_opened(File);
+	cParser input(*text, cParser::buffer_TEXT);
+	input.expandIncludes = false;
+	document result;
+	std::vector<std::string_view> missing{Types.begin(), Types.end()};
+	while (false == missing.empty() && result.problems.empty() && read_entry(input, result))
+		std::erase(missing, std::string_view{result.records.back().type});
+	if (result.header() == nullptr)
+		result.problems.emplace_back("the file doesn't start with a \"snapshot\" entry");
+	return result;
 }
 
 std::string reference(std::string_view const Name, std::size_t const Index, bool const Foundbyname)

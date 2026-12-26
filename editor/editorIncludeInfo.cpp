@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <unordered_map>
@@ -400,11 +401,11 @@ bool load(std::string const &File, include_info &Info, std::string &Error)
 namespace
 {
 // the entry of the description is set to the value, or taken out if the value is empty
-void setOrRemove(YAML::Node &Document, char const *Key, std::string const &Value)
+void setOrRemove(YAML::Node &Document, char const *Key, std::string_view const Value)
 {
 	if (false == Value.empty())
 	{
-		Document[Key] = Value;
+		Document[Key] = std::string{Value};
 	}
 	else
 	{
@@ -514,27 +515,29 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 	}
 	content.insert(location, block);
 
-	auto const filepath{Global.asCurrentSceneryPath + File};
-	std::ofstream output{filepath + ".tmp", std::ios_base::binary | std::ios_base::trunc};
+	std::filesystem::path const filepath{Global.asCurrentSceneryPath + File};
+	std::filesystem::path const temporary{Global.asCurrentSceneryPath + File + ".tmp"};
+	std::filesystem::path const backup{Global.asCurrentSceneryPath + File + ".bak"};
+	std::ofstream output{temporary, std::ios_base::binary | std::ios_base::trunc};
 	output << content;
 	output.close();
 	std::error_code error;
 	if (output.fail())
 	{
-		std::filesystem::remove(filepath + ".tmp", error);
+		std::filesystem::remove(temporary, error);
 		Error = format(STR_C("can't write file \"%s\""), File.c_str());
 		return false;
 	}
 	// the first save of a file leaves its original content next to it
-	if (false == std::filesystem::exists(filepath + ".bak", error))
+	if (false == std::filesystem::exists(backup, error))
 	{
-		std::filesystem::copy_file(filepath, filepath + ".bak", error);
+		std::filesystem::copy_file(filepath, backup, error);
 	}
-	RenameHeld(filepath + ".tmp", filepath, error);
+	RenameHeld(temporary, filepath, error);
 	if (error)
 	{
 		Error = format(STR_C("can't replace file \"%s\": %s"), File.c_str(), error.message().c_str());
-		std::filesystem::remove(filepath + ".tmp", error);
+		std::filesystem::remove(temporary, error);
 		return false;
 	}
 	return true;
@@ -883,7 +886,7 @@ std::string substitute(std::string const &Text, std::vector<std::string> const &
 	return result;
 }
 
-std::string directive(std::string const &File, include_info const &Info, int const Parameters, glm::dvec3 const &Location, std::optional<float> Yaw, std::string const &Track, glm::dvec2 const &Tilt, std::map<std::string, std::string, std::less<>> const &Values)
+std::string directive(std::string const &File, include_info const &Info, int const Parameters, glm::dvec3 const &Location, std::optional<float> Yaw, include_extras const &Extras)
 {
 	std::vector<std::string> values;
 	for (auto id = 1; id <= Parameters; ++id)
@@ -891,11 +894,11 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
 		auto const role{lookup != std::end(Info.parameters) ? lookup->role : std::string{"free"}};
 		auto value{lookup != std::end(Info.parameters) ? lookup->value : std::string{}};
-		if (auto const given{Values.find(std::format("#{}", id))}; given != Values.end())
+		if (auto const given{Extras.values.find(std::format("#{}", id))}; given != Extras.values.end())
 		{
 			value = given->second;
 		}
-		else if (auto const byRole{Values.find(role)}; byRole != Values.end())
+		else if (auto const byRole{Extras.values.find(role)}; byRole != Extras.values.end())
 		{
 			value = byRole->second;
 		}
@@ -915,21 +918,21 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			value = number(*Yaw);
 		}
-		else if (role == "rot.x" && Tilt.x != 0.0)
+		else if (role == "rot.x" && Extras.tilt.x != 0.0)
 		{
-			value = number(Tilt.x);
+			value = number(Extras.tilt.x);
 		}
-		else if (role == "rot.z" && Tilt.y != 0.0)
+		else if (role == "rot.z" && Extras.tilt.y != 0.0)
 		{
-			value = number(Tilt.y);
+			value = number(Extras.tilt.y);
 		}
 		else if (role.starts_with("rot.") && value.empty())
 		{
 			value = "0";
 		}
-		else if (role == "track" && false == Track.empty())
+		else if (role == "track" && false == Extras.track.empty())
 		{
-			value = Track;
+			value = Extras.track;
 		}
 		else if (role == "name")
 		{
@@ -1026,7 +1029,7 @@ std::vector<found_template> find_templates(std::filesystem::path const &Root, st
 		{
 			name = ToLower(file->path().lexically_relative(Root).generic_string());
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			// the name can't be expressed in the encoding the scenery files use, so nothing can include the file anyway
 			continue;

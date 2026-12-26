@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,11 @@ struct named {
 // an item for a table, which takes it over and deletes it
 named *made(std::string_view const Label) {
 	return std::make_unique<named>(std::string{Label}).release();
+}
+
+// takes over the items taken out of a table, which are the caller's to delete
+std::vector<std::unique_ptr<named>> taken_over(std::span<named *const> const Items) {
+	return std::vector<std::unique_ptr<named>>(Items.begin(), Items.end());
 }
 
 } // namespace
@@ -58,6 +64,7 @@ TEST_CASE("items taken out of the table leave the rest in their order, found by 
 		table.insert(made(label));
 	// the statements of the items: a 1, b 2, c 3, d 4 (each after the last one)
 	auto const out{table.take_out([](named const *Item) { return Item->label == "b" || Item->label == "c"; })};
+	auto const owned{taken_over(out)};
 	REQUIRE(out.size() == 2);
 	CHECK(out[0]->label == "b");
 	CHECK(out[1]->label == "c");
@@ -68,8 +75,6 @@ TEST_CASE("items taken out of the table leave the rest in their order, found by 
 	CHECK(table.find("d") == table.sequence()[1]);
 	CHECK(table.find("b") == nullptr);
 	CHECK(table.find("c") == nullptr);
-	for (auto *item : out)
-		delete item;
 }
 
 TEST_CASE("a repeated name of an item taken out goes to the latest item of it left, and to the item of the later statement once it is back") {
@@ -86,6 +91,7 @@ TEST_CASE("a repeated name of an item taken out goes to the latest item of it le
 	REQUIRE(table.find("tor1") == later);
 	// the items of the statement 9 go, as their region of the logic is let go of
 	auto const out{table.take_out([&later, &other](named const *Item) { return Item == later || Item == other; })};
+	auto const owned{taken_over(out)};
 	CHECK(out.size() == 2);
 	REQUIRE(table.sequence().size() == 1);
 	CHECK(table.find("tor1") == earlier);
@@ -96,8 +102,6 @@ TEST_CASE("a repeated name of an item taken out goes to the latest item of it le
 	CHECK_FALSE(table.insert(back));
 	table_statement_order().reset();
 	CHECK(table.find("tor1") == back);
-	for (auto *item : out)
-		delete item;
 }
 
 TEST_CASE("items let go of and made anew go back to their places, found by their names, after the items added since") {
@@ -108,6 +112,7 @@ TEST_CASE("items let go of and made anew go back to their places, found by their
 	auto const births{table.births_of(leaving)};
 	CHECK(births == std::vector<std::uint64_t>{2, 3});
 	auto const out{table.take_out([&leaving](named const *Item) { return std::ranges::find(leaving, Item) != leaving.end(); })};
+	auto const owned{taken_over(out)};
 	REQUIRE(out.size() == 2);
 	// a region loaded for the first time while they were away, then they come back, made anew
 	table.insert(made("e"));
@@ -128,8 +133,6 @@ TEST_CASE("items let go of and made anew go back to their places, found by their
 	named stranger{"x"};
 	std::vector const asked{back[1], &stranger};
 	CHECK(table.births_of(asked) == std::vector<std::uint64_t>{3, 0});
-	for (auto *item : out)
-		delete item;
 }
 
 TEST_CASE("items made anew with no births given stay where they came in") {
@@ -152,6 +155,7 @@ TEST_CASE("an item which first comes in among items made anew gets the birth it 
 	std::vector const leaving{table.sequence()[1], table.sequence()[2]};
 	auto const births{table.births_of(leaving)};
 	auto const out{table.take_out([&leaving](named const *Item) { return std::ranges::find(leaving, Item) != leaving.end(); })};
+	auto const owned{taken_over(out)};
 	// the region comes back together with one loaded for the first time, their statements mixed
 	std::vector const back{made("b"), made("c")};
 	table.insert(back[0]);
@@ -170,8 +174,6 @@ TEST_CASE("an item which first comes in among items made anew gets the birth it 
 	CHECK(table.birth(5) == 6);
 	for (std::size_t index = 0; index < table.sequence().size(); ++index)
 		CHECK(table.birth(index) == index + 1);
-	for (auto *item : out)
-		delete item;
 }
 
 TEST_CASE("a track made on the run takes no birth, so what comes in after it is born as it would be without it") {

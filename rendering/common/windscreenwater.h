@@ -112,6 +112,16 @@ class windscreen_water
 	void build(TModel3d &Cab);
 	// the triangles of a glass laid into its map; Inside: a point inside the cab
 	void rasterize(TSubModel const *Submodel, material_handle Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const;
+	// the steps of build(): the material of a submodel of the cab noted, a glass made
+	void noteMaterial(TSubModel const *Submodel, std::vector<material_handle> &materials);
+	void buildGlass(TSubModel *root, material_handle const material, glm::vec3 const &inside);
+	// the steps of update(): the glasses made anew for another cab or other materials, the masks of the wipers baked into the maps
+	// once the textures are there, the landings of the step tried on a glass (returned; Pace: the drops coming in a second to a
+	// square metre facing them) and the state of the glass in the log
+	void follow_cab(TDynamicObject const *Vehicle);
+	void bake_masks(gl::water_ubs &Block);
+	std::uint32_t land_on_glass(std::size_t const Slot, float const Pace, double const Seconds, gl::water_ubs &Block);
+	void log_glass(std::size_t const Slot, int const Kind, bool const Snowed);
 	// the slots given to the materials of the glasses (every frame: a material made anew takes its default params)
 	void assign(bool Assigned);
 	// the snow of the glasses of the snow Block says are simulated laid together, after the step

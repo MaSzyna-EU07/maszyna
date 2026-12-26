@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packageevents.h"
+#include "utilities/stringhash.h"
 #include "world/worldsourcerecord.h"
 
 // the records of the texts of a package in eu07-package: each statement of a type of records (world/worldsourcerecord.h) which the
@@ -91,7 +92,7 @@ private:
 	std::vector<RecordEntry> m_records;
 	std::vector<std::size_t> m_unplaced;
 	// the first record of each name, lower case
-	std::unordered_map<std::string, std::size_t> m_names;
+	std::unordered_map<std::string, std::size_t, string_hash, std::equal_to<>> m_names;
 	std::uint64_t m_serial{NextSerial()};
 };
 

@@ -66,15 +66,16 @@ std::string text_of(std::string_view const Text) {
 }
 
 blackbox::driver driver_of(TDynamicObject const &Vehicle) {
+	using enum blackbox::driver;
 	if (Vehicle.Mechanik == nullptr)
-		return blackbox::driver::none;
-	return Vehicle.Mechanik->AIControllFlag() ? blackbox::driver::ai : blackbox::driver::human;
+		return none;
+	return Vehicle.Mechanik->AIControllFlag() ? ai : human;
 }
 
 // the switches of the user's train: those of its own vehicle, and those of the one with the motors it drives
 std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
 	namespace device = blackbox::cab_devices;
-	auto const on{[](bool const State, std::uint32_t const Bit) { return State ? Bit : 0u; }};
+	auto const on{[](bool const Active, std::uint32_t const Bit) { return Active ? Bit : 0u; }};
 	return on(Occupied.lowVoltage.IsBatteryOn() || Controlling.lowVoltage.IsBatteryOn(), device::battery) | on(Controlling.lineBreaker.IsClosed(), device::main_breaker) |
 	       on(Controlling.pantographs[VehicleEnd::front].is_active, device::pantograph_front) | on(Controlling.pantographs[VehicleEnd::rear].is_active, device::pantograph_rear) |
 	       on(Controlling.converter.IsRunning(), device::converter) | on(Controlling.air.compressor.IsRunning(), device::compressor) | on(Controlling.lineContactors.IsClosed(), device::line_contactors) |
@@ -218,9 +219,7 @@ bool coupled(TDynamicObject const *From, TDynamicObject const *To) {
 		auto const *vehicle{From};
 		auto side{start};
 		// going on away from the first vehicle: through the coupler opposite the one each was reached by
-		for (int step = 0; step < 1000; ++step) {
-			if (vehicle == nullptr)
-				break;
+		for (int step = 0; step < 1000 && vehicle != nullptr; ++step) {
 			auto const *physics{vehicle->physics};
 			auto const &neighbour{physics->Neighbours[side]};
 			if (physics->Couplers[side].CouplingFlag.Empty() || neighbour.vehicle == nullptr)
@@ -243,6 +242,13 @@ blackbox::vehicle_state state_of(TDynamicObject const &Vehicle, std::uint32_t co
 	state.speed_kmh = static_cast<float>(Vehicle.physics->V() * 3.6);
 	state.driving = driver_of(Vehicle);
 	return state;
+}
+
+// adds where the stop points among the events of an end of a track are and which way the trains they are for go
+void add_stop_points(TSegment const &segment, TTrack::event_sequence const &events, bool const forward, std::vector<std::pair<glm::dvec3, float>> &headings) {
+	for (auto const &[name, event] : events)
+		if (event != nullptr && event->input_command() == TCommandType::cm_PassengerStopPoint)
+			headings.emplace_back(event->input_location(), heading_along(segment, event->input_location(), forward));
 }
 
 } // namespace
@@ -327,7 +333,7 @@ void blackbox_recorder::open() {
 	    second_of_day(), text_of(Global.local_start_vehicle), text_of(Global.asVersion), static_cast<float>(cabinterval), static_cast<float>(lookinterval),
 	    static_cast<float>(keyframeinterval)});
 	write_map();
-	for (auto *vehicle : simulation::Vehicles.sequence())
+	for (auto const *vehicle : simulation::Vehicles.sequence())
 		if (vehicle->bEnabled)
 			vehicle_id(vehicle);
 	// the state at the start, the look listing all of it
@@ -342,13 +348,11 @@ void blackbox_recorder::open() {
 // of the second end of a track going from its first end to the second, those of the first end going the other way
 std::vector<std::pair<glm::dvec3, float>> blackbox_recorder::stop_point_headings() {
 	std::vector<std::pair<glm::dvec3, float>> headings;
-	for (auto *track : simulation::Paths.sequence()) {
+	for (auto const *track : simulation::Paths.sequence()) {
 		if (track->Segment == nullptr || track->m_editorremoved)
 			continue;
 		for (auto const forward : {true, false})
-			for (auto const &[name, event] : (forward ? track->m_events2 : track->m_events1))
-				if (event != nullptr && event->input_command() == TCommandType::cm_PassengerStopPoint)
-					headings.emplace_back(event->input_location(), heading_along(*track->Segment, event->input_location(), forward));
+			add_stop_points(*track->Segment, forward ? track->m_events2 : track->m_events1, forward, headings);
 	}
 	return headings;
 }
@@ -730,8 +734,7 @@ void blackbox_recorder::look_at_coupler(TDynamicObject const &Vehicle, vehicle_e
 	if ((Entry.couplers_known && false == changed) || (false == Entry.couplers_known && now.other == nullptr))
 		return;
 	// both vehicles see a coupling change: the one with the lower number tells it
-	auto const *counterpart{now.other != nullptr ? now.other : before.other};
-	if (counterpart != nullptr) {
+	if (auto const *counterpart{now.other != nullptr ? now.other : before.other}; counterpart != nullptr) {
 		auto const found{m_vehicles.find(counterpart)};
 		if (found != m_vehicles.end() && found->second.id < Entry.id)
 			return;
@@ -749,7 +752,7 @@ void blackbox_recorder::look_at_coupler(TDynamicObject const &Vehicle, vehicle_e
 	m_writer->coupling(change);
 }
 
-void blackbox_recorder::camera(blackbox::camera_state Camera, TDynamicObject const *Owner) {
+void blackbox_recorder::camera(blackbox::camera_state const &Camera, TDynamicObject const *Owner) {
 	std::scoped_lock lock{m_mutex};
 	m_camera = Camera;
 	m_cameraowner = Owner;
@@ -850,7 +853,7 @@ void blackbox_recorder::look_at_timetable(TDynamicObject const &Vehicle, std::ui
 	auto const minutes{[](int const Hour, float const Minute) { return Hour >= 0 ? static_cast<float>(Hour * 60) + Minute : -1.0f; }};
 	for (int i = 1; i <= timetable.StationCount; ++i) {
 		auto const &line{timetable.TimeTable[i]};
-		data.rows.push_back({text_of(line.StationName), line.km, line.vmax, minutes(line.Ah, line.Am), minutes(line.Dh, line.Dm), line.is_maintenance});
+		data.rows.emplace_back(text_of(line.StationName), line.km, line.vmax, minutes(line.Ah, line.Am), minutes(line.Dh, line.Dm), line.is_maintenance);
 	}
 	m_writer->timetable(data);
 }

@@ -268,7 +268,7 @@ void keyboard_input::yield_default( user_command const Command ) {
     }
     WriteLog(
         "Keyboard binding: \"" + simulation::Commands_descriptions[ static_cast<std::size_t>( Command ) ].name + "\" is left without a key, its default one is bound to \""
-        + simulation::Commands_descriptions[ static_cast<std::size_t>( taken->first ) ].name + "\" in eu07_input-keyboard.ini" );
+        + simulation::Commands_descriptions[ static_cast<std::size_t>( taken->first ) ].name + "\" in " + fs::path( bindingsFile ).filename().string() );
     std::get<int>( own->second ) = 0;
 }
 
@@ -371,7 +371,6 @@ keyboard_input::key( int const Key, int const Action ) {
 
     // NOTE: basic keyboard controls don't have any parameters
     // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-    // TODO: pass correct entity id once the missing systems are in place
 	m_relay.post( lookup->second, 0, 0, Action, 0 );
     m_command = Action == GLFW_RELEASE ? user_command::none : lookup->second;
 
@@ -426,7 +425,8 @@ keyboard_input::is_movement_key( int const Key ) const {
 void
 keyboard_input::poll() {
 
-    auto const isheld { []( int const Key ) { return input::keys[ Key ] != GLFW_RELEASE; } };
+    // a movement left without a key has -1 here
+    auto const isheld { []( int const Key ) { return Key > 0 && input::keys[ Key ] != GLFW_RELEASE; } };
 
     glm::vec2 const movementhorizontal {
         // x-axis

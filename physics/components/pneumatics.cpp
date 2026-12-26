@@ -821,10 +821,9 @@ double physics::Vehicle::MainValveSupply()
 {
 	brakes.pipeLock.locked = brakePipe.Pressure() < (brakes.pipeLock.locked ? brakes.pipeLock.offPressure : brakes.pipeLock.onPressure);
 	bool lock_new = (brakes.pipeLock.locked && !brakes.pipeLock.unlockPressed && brakes.HandlePositionReal() > brakes.pipeLock.unlockHandlePosition) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
-	bool lock_old = brakes.config.driverValveType == TBrakeHandle::FV4a // old complex condition based on assumptions
-	                && brakePipe.Pressure() < 2.75 && (brakes.distributor->GetStatus() & b_rls) == 0 && brakes.config.subsystem == TBrakeSubSystem::ss_LSt && trainType != train_type::emu && !brakes.pipeLock.unlockPressed;
-
-	if (lock_old || lock_new)
+	if (bool const lock_old = brakes.config.driverValveType == TBrakeHandle::FV4a // old complex condition based on assumptions
+	                          && brakePipe.Pressure() < 2.75 && (brakes.distributor->GetStatus() & b_rls) == 0 && brakes.config.subsystem == TBrakeSubSystem::ss_LSt && trainType != train_type::emu && !brakes.pipeLock.unlockPressed;
+	    lock_old || lock_new)
 	{
 		return brakePipe.Pressure() + 0.00001;
 	}
@@ -860,10 +859,10 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 	// vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
-	auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
-	                        (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
-	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
-	if (brakes.alarmChain || (ownemergency && false == pulleeMode))
+	if (auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
+	                            (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
+	                            (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
+	    brakes.alarmChain || (ownemergency && false == pulleeMode))
 	{
 		brakes.emergencyValve.flow = PF(0, brakePipe.Pressure(), 0.15) * dt;
 	}
@@ -1211,15 +1210,52 @@ int hose_substeps(physics::Vehicle const &Vehicle, train_pipe const &trainPipe, 
 	return std::min(substeps, 10);
 }
 
+// the number of a vehicle in no train yet, and the place of one which isn't in the list
+auto constexpr no_train{std::numeric_limits<std::size_t>::max()};
+
+// the vehicles with their places in the list, sorted by the address
+using vehicles_by_address = std::vector<std::pair<physics::Vehicle const *, std::size_t>>;
+
+// the place of the vehicle in the list
+std::size_t place_of(vehicles_by_address const &byAddress, physics::Vehicle const *vehicle)
+{
+	auto const found{std::ranges::lower_bound(byAddress, vehicle, std::less<>{}, &std::pair<physics::Vehicle const *, std::size_t>::first)};
+	return (found != byAddress.end() && found->first == vehicle) ? found->second : no_train;
+}
+
+// gives the number of the train of the first vehicle to the vehicles joined to it by the hoses of the pipe, directly or through others
+void join_train(std::vector<physics::Vehicle *> const &vehicles, train_pipe const &trainPipe, vehicles_by_address const &byAddress, std::size_t const first,
+                std::vector<std::size_t> &stack, std::vector<std::size_t> &trains)
+{
+	auto const train{trains[first]};
+	stack.assign(1, first);
+	while (false == stack.empty())
+	{
+		auto const &vehicle{*vehicles[stack.back()]};
+		stack.pop_back();
+		for (auto const &hose : vehicle.Couplers)
+		{
+			if (hose.Connected == nullptr || false == hose.CouplingFlag.HasAll(trainPipe.hose))
+			{
+				continue;
+			}
+			if (auto const other{place_of(byAddress, hose.Connected)}; other != no_train && trains[other] == no_train)
+			{
+				trains[other] = train;
+				stack.push_back(other);
+			}
+		}
+	}
+}
+
 // the vehicles of the list which stepped the pipe, each with the number of the train it is in: the ones joined by the hoses
 // of the pipe, directly, numbered in the order of their first vehicle in the list. a vehicle which didn't step the pipe
 // (its physics sleeps) takes the air sent to it without passing it on, so it ends a train
 std::vector<std::size_t> hose_trains(std::vector<physics::Vehicle *> const &Vehicles, train_pipe const &trainPipe)
 {
-	auto constexpr none{std::numeric_limits<std::size_t>::max()};
-	std::vector trains(Vehicles.size(), none);
+	std::vector trains(Vehicles.size(), no_train);
 	// the vehicles by their address, for finding the neighbours in the list
-	std::vector<std::pair<physics::Vehicle const *, std::size_t>> byaddress;
+	vehicles_by_address byaddress;
 	byaddress.reserve(Vehicles.size());
 	for (std::size_t index = 0; index < Vehicles.size(); ++index)
 	{
@@ -1229,37 +1265,16 @@ std::vector<std::size_t> hose_trains(std::vector<physics::Vehicle *> const &Vehi
 		}
 	}
 	std::ranges::sort(byaddress);
-	auto const find = [&byaddress](physics::Vehicle const *Vehicle) {
-		auto const found{std::ranges::lower_bound(byaddress, Vehicle, std::less<>{}, &std::pair<physics::Vehicle const *, std::size_t>::first)};
-		return (found != byaddress.end() && found->first == Vehicle) ? found->second : none;
-	};
 	std::size_t count{0};
 	std::vector<std::size_t> stack;
 	for (std::size_t first = 0; first < Vehicles.size(); ++first)
 	{
-		if (false == (Vehicles[first]->*trainPipe.pipe).CouplersPending() || trains[first] != none)
+		if (false == (Vehicles[first]->*trainPipe.pipe).CouplersPending() || trains[first] != no_train)
 		{
 			continue;
 		}
 		trains[first] = count;
-		stack.assign(1, first);
-		while (false == stack.empty())
-		{
-			auto const &vehicle{*Vehicles[stack.back()]};
-			stack.pop_back();
-			for (auto const &hose : vehicle.Couplers)
-			{
-				if (hose.Connected == nullptr || false == hose.CouplingFlag.HasAll(trainPipe.hose))
-				{
-					continue;
-				}
-				if (auto const other{find(hose.Connected)}; other != none && trains[other] == none)
-				{
-					trains[other] = count;
-					stack.push_back(other);
-				}
-			}
-		}
+		join_train(Vehicles, trainPipe, byaddress, first, stack, trains);
 		++count;
 	}
 	return trains;

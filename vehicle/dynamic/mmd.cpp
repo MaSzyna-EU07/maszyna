@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <random>
 #include <ranges>
 #include <iterator>
@@ -43,8 +44,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
-// Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
-extern thread_local bool g_model_layout_only_request;
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
@@ -62,6 +61,9 @@ extern thread_local bool g_model_layout_only_request;
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+
+// Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
+extern thread_local bool g_model_layout_only_request;
 
 namespace
 {
@@ -109,6 +111,178 @@ void read_driver_position(cParser &Parser, std::string_view const Token, std::ar
 	}
 }
 
+// reads a sound of all the doors, the mirrors or the like; every one of them keeps its own offset
+template <typename Place>
+void deserialize_place_sound( cParser &parser, TDynamicObject const *owner, std::vector<Place> &places, sound_source Place::*const kind ) {
+
+    sound_source soundtemplate { sound_placement::general };
+    soundtemplate.deserialize( parser, sound_type::single );
+    soundtemplate.owner( owner );
+    for( auto &place : places ) {
+        // apply configuration to all defined places, but preserve their individual offsets
+        auto &sound { place.*kind };
+        auto const soundoffset { sound.offset() };
+        sound = soundtemplate;
+        sound.offset( soundoffset );
+    }
+}
+
+// reads a sound of the couplers, the same at both ends of the vehicle
+template <typename End>
+void deserialize_coupler_sound( cParser &parser, TDynamicObject const *owner, ByEnd<End> &ends, sound_source End::*const kind ) {
+
+    sound_source soundtemplate { sound_placement::external };
+    soundtemplate.deserialize( parser, sound_type::single );
+    soundtemplate.owner( owner );
+    for( auto &end : ends ) {
+        end.*kind = soundtemplate;
+    }
+}
+
+// gives the sound read from the file to all the motors or the blowers of the vehicle
+void spread_motor_sound( std::vector<sound_source> &sounds, sound_source const &soundtemplate ) {
+
+    for( auto &sound : sounds ) {
+        // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual sources
+        auto soundoffset { soundtemplate.offset() };
+        soundoffset.z = sound.offset().z;
+        sound = soundtemplate;
+        sound.offset( soundoffset );
+        // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
+        sound.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
+    }
+}
+
+// gives the sound read from the file to the motors defined, or makes the one source of it
+void assign_motor_sound( std::vector<sound_source> &motors, sound_source const &soundtemplate ) {
+
+    if( true == motors.empty() ) {
+        // fallback for cases without specified motor locations, convert sound template to a single sound source
+        motors.emplace_back( soundtemplate );
+    }
+    else {
+        // apply configuration to all defined motors
+        spread_motor_sound( motors, soundtemplate );
+    }
+}
+
+// the default sample for a sound the .mmd file left out
+void assign_default_sound( sound_source &sound, TDynamicObject const *owner, std::string const &sample, int const parameters = 0 ) {
+
+    if( true == sound.empty() ) {
+        sound.deserialize( sample, sound_type::single, parameters );
+        sound.owner( owner );
+    }
+}
+
+// reads the name of a cab model into the token; returns the mask of the cab, 0 when it has no model
+int read_cab_model( cParser &parser, std::string &token, int const cab ) {
+
+    parser.getTokens(); parser >> token;
+    return token != "none" ? cab : 0;
+}
+
+// the sound of the powertrain read with no parameters under the given keyword of the internaldata: section, nullptr for any other keyword
+template <typename PowertrainSounds>
+sound_source * plain_powertrain_sound( PowertrainSounds &sounds, std::string_view const token ) {
+
+    if( token == "ignition:" ) {
+        // odpalanie silnika
+        return &sounds.engine_ignition;
+    }
+    if( token == "shutdown:" ) { return &sounds.engine_shutdown; }
+    if( token == "linebreakerclose:" ) { return &sounds.linebreaker_close; }
+    if( token == "linebreakeropen:" ) { return &sounds.linebreaker_open; }
+    if( token == "relay:" ) {
+        // styczniki itp:
+        return &sounds.motor_relay;
+    }
+    if( token == "shuntfield:" ) {
+        // styczniki itp:
+        return &sounds.motor_shuntfield;
+    }
+    if( token == "wejscie_na_bezoporow:" ) {
+        // hunter-111211: wydzielenie wejscia na bezoporowa i na drugi uklad do pliku
+        return &sounds.dsbWejscie_na_bezoporow;
+    }
+    if( token == "wejscie_na_drugi_uklad:" ) { return &sounds.motor_parallel; }
+    return nullptr;
+}
+
+// the soundproofing of the cab, for every place of a sound and every place of the listener
+template <typename Table>
+void read_cab_soundproofing( cParser &parser, Table &table ) {
+
+    for( auto &soundproofingtable : table ) {
+        for( auto &soundproofingelement : soundproofingtable ) {
+            auto const value { parser.getToken<float>( false ) };
+            if( value != -1.f ) {
+                soundproofingelement = std::sqrt( std::clamp( value, 0.f, 1.f ) );
+            }
+        }
+    }
+}
+
+// custom soundproofing of the announcements in format [ p1, p2, p3, p4, p5, p6 ]
+std::array<float, 6> read_announcement_soundproofing( cParser &parser ) {
+
+    parser.getTokens( 6, false, "\n\r\t ,;[]" );
+    std::array<float, 6> soundproofing;
+    parser
+        >> soundproofing[ 0 ]
+        >> soundproofing[ 1 ]
+        >> soundproofing[ 2 ]
+        >> soundproofing[ 3 ]
+        >> soundproofing[ 4 ]
+        >> soundproofing[ 5 ];
+    for( auto & soundproofingelement : soundproofing ) {
+        if( soundproofingelement != -1.f ) {
+            soundproofingelement = std::sqrt( std::clamp( soundproofingelement, 0.f, 1.f ) );
+        }
+    }
+    return soundproofing;
+}
+
+// sets the custom soundproofing, if any, to the announcements without their own one
+template <typename Announcements>
+void soundproof_announcements( Announcements &announcements, std::optional<std::array<float, 6>> const &soundproofing ) {
+
+    if( soundproofing ) {
+        for( auto &announcement : announcements ) {
+            if( !announcement.soundproofing() ) {
+                announcement.soundproofing() = soundproofing;
+            }
+        }
+    }
+}
+
+// which wheels each of the axles turns with, by the arrangement of the axles of the vehicle (1'Bo and the like): the driving
+// ones, or the trailing ones before or behind them
+void assign_axle_angles( std::vector<TAnim> &axles, int const count, std::string const &arrangement ) {
+
+    auto i { 0 }; // numer osi
+    unsigned int j { 1 }; // kolejny znak
+    auto k { 0 }; // ile osi danego typu
+    auto m { 0 }; // która średnica
+    while (i < count &&
+           j <= arrangement.length())
+    { // wersja ze wskaźnikami jest bardziej elastyczna na nietypowe układy
+        if (k >= 'A' && k <= 'J') // 10 chyba maksimum?
+        {
+            axles[i++].dWheelAngle = 1; // obrót osi napędzających
+            --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
+            m = 2; // następujące toczne będą miały inną średnicę
+        }
+        else if (k >= '1' && k <= '9')
+        {
+            axles[i++].dWheelAngle = m; // obrót osi tocznych
+            --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
+        }
+        else
+            k = arrangement[j++]; // pobranie kolejnego znaku
+    }
+}
+
 } // namespace
 
 // McZapkie-250202
@@ -144,6 +318,17 @@ std::vector<std::int16_t> arc_crackle( unsigned int const Rate ) {
     return samples;
 }
 
+// what the volume and the pitch of the motor blowers in the .mmd are divided by
+float motor_blower_divisor( physics::Vehicle const &Vehicle, bool const Hasbookends ) {
+
+    auto const speed { Vehicle.MotorBlowers[ VehicleEnd::front ].speed };
+    if( speed > 0 ) {
+        return static_cast<float>( speed * Vehicle.nmax * 60 + Vehicle.Power * 3 );
+    }
+    // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
+    return Hasbookends ? 1.f : speed * -1;
+}
+
 } // namespace
 
 void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string const &ReplacableSkin ) {
@@ -152,7 +337,6 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
     Global.asCurrentDynamicPath = asBaseDir;
     std::string asFileName = asBaseDir + TypeName + ".mmd";
     std::string asAnimName;
-    bool Stop_InternalData = false;
     pants = nullptr; // wskaźnik pierwszego obiektu animującego dla pantografów
 	wipers = nullptr; // wskaznik pierwszego obiektu animujacego dla wycieraczek
     {
@@ -301,21 +485,19 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                         } while ( ile >= 0 && co < ANIM_TYPES ); //-1 to znacznik końca
 
                         pAnimations.resize( iAnimations );
-                        int i;
-                        int j;
                         int k = 0;
                         int sm = 0;
-                        for (j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
-                            for (i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
+                        for (int j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
+                            for (int i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
                             {
-                                if (j == ANIM_PANTS) // zliczamy poprzednie animacje
-                                    if (!pants)
-                                        if (iAnimType[ANIM_PANTS]) // o ile jakieś pantografy są (a domyślnie są)
-                                            pants = &pAnimations[k]; // zapamiętanie na potrzeby wyszukania submodeli
-								if (j == ANIM_WIPERS)
-									if (!wipers)
-										if (iAnimType[ANIM_WIPERS])
-											wipers = &pAnimations[k];
+                                if (j == ANIM_PANTS // zliczamy poprzednie animacje
+                                 && !pants
+                                 && iAnimType[ANIM_PANTS]) // o ile jakieś pantografy są (a domyślnie są)
+                                    pants = &pAnimations[k]; // zapamiętanie na potrzeby wyszukania submodeli
+								if (j == ANIM_WIPERS
+								 && !wipers
+								 && iAnimType[ANIM_WIPERS])
+									wipers = &pAnimations[k];
                                 pAnimations[k].iShift = sm; // przesunięcie do przydzielenia wskaźnika
 								sm += pAnimations[k++].TypeSet(j, *physics); // ustawienie typu animacji i zliczanie tablicowanych submodeli
 							}
@@ -346,7 +528,8 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                             ~layout_only_request() { g_model_layout_only_request = false; }
                             layout_only_request( layout_only_request const & ) = delete;
                             layout_only_request &operator=( layout_only_request const & ) = delete;
-                        } const request { Global.test.skip_assets() };
+                        };
+                        layout_only_request const request { Global.test.skip_assets() };
                         mdLowPolyInt = TModelsManager::GetModel(asModel, true);
                     }
                 }
@@ -419,50 +602,26 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
 bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
                 if (token == "animwheelprefix:") {
 					// prefiks kręcących się kół
-                    int i;
-                    int k;
-                    int m;
-					unsigned int j;
 					parser.getTokens( 1, false ); parser >> token;
-                    for (i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // liczba osi
+                    for (int i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // liczba osi
                     { // McZapkie-050402: wyszukiwanie kol o nazwie str*
                         asAnimName = std::format("{}{}", token, i + 1);
                         pAnimations[i].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
                         if (pAnimations[i].smAnimated)
                         {
                             pAnimations[i].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
-							pAnimations[i].yUpdate = std::bind( &TDynamicObject::UpdateAxle, this, std::placeholders::_1 );
+							pAnimations[i].yUpdate = std::bind_front( &TDynamicObject::UpdateAxle, this );
 							pAnimations[i].fMaxDist = Global.fDistanceFactor * physics->WheelDiameter() * 200;
 							pAnimations[i].fMaxDist *= pAnimations[i].fMaxDist;
                         }
                     }
                     // Ra: ustawianie indeksów osi
-                    for (i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // ilość osi (zabezpieczenie przed błędami w CHK)
+                    for (int i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // ilość osi (zabezpieczenie przed błędami w CHK)
                         pAnimations[i].dWheelAngle = 1; // domyślnie wskaźnik na napędzające
-                    i = 0;
-                    j = 1;
-                    k = 0;
-                    m = 0; // numer osi; kolejny znak; ile osi danego typu; która średnica
                     if (physics->WheelDiameterL != physics->WheelDiameter() ||
                         physics->WheelDiameterT != physics->WheelDiameter())
                     { // obsługa różnych średnic, o ile występują
-                        while (i < iAnimType[ANIM_WHEELS] &&
-                               j <= physics->AxleArangement.length())
-                        { // wersja ze wskaźnikami jest bardziej elastyczna na nietypowe układy
-                            if (k >= 'A' && k <= 'J') // 10 chyba maksimum?
-                            {
-                                pAnimations[i++].dWheelAngle = 1; // obrót osi napędzających
-                                --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
-                                m = 2; // następujące toczne będą miały inną średnicę
-                            }
-                            else if (k >= '1' && k <= '9')
-                            {
-                                pAnimations[i++].dWheelAngle = m; // obrót osi tocznych
-                                --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
-                            }
-                            else
-                                k = physics->AxleArangement[j++]; // pobranie kolejnego znaku
-                        }
+                        assign_axle_angles( pAnimations, iAnimType[ANIM_WHEELS], physics->AxleArangement );
                     }
                 }
                 else {
@@ -527,7 +686,7 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                                         { // gdy ktoś przesadził ze skalowaniem
                                             pants[i].fParamPants->fHeight = 0.0; // niech będzie odczyt z pantfactors:
                                             ErrorLog(
-                                                "Bad model: " + asModel + ", scale of " + sm->pName + " is " + std::to_string(100.0 * det) + "%",
+                                                std::format( "Bad model: {}, scale of {} is {:f}%", asModel, sm->pName, 100.0 * det ),
                                                 logtype::model );
                                         }
                                     }
@@ -667,7 +826,7 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
                             pants[ i ].smElement[ 4 ] = GetSubmodelFromName( mdModel, asAnimName );
                             if( pants[ i ].smElement[ 4 ] ) {
                                 pants[ i ].smElement[ 4 ]->WillBeAnimated();
-                                pants[ i ].yUpdate = std::bind( &TDynamicObject::UpdatePant, this, std::placeholders::_1 );
+                                pants[ i ].yUpdate = std::bind_front( &TDynamicObject::UpdatePant, this );
                                 pants[ i ].fMaxDist = 300 * 300; // nie podnosić w większej odległości
                                 pants[ i ].iNumber = i;
                             }
@@ -752,17 +911,11 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
                 if (token == "animpistonprefix:") {
 					// prefiks tłoczysk - na razie uzywamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; ++i )
-                    {
-                    }
                 }
 
 				else if( token == "animconrodprefix:" ) {
                  // prefiks korbowodów - na razie używamy modeli pantografów
 					parser.getTokens(); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
 				else if( token == "pistonfactors:" ) {
@@ -788,17 +941,11 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
 				else if( token == "animreturnprefix:" ) {
                  // prefiks drążka mimośrodowego - na razie używamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
                 else if (token == "animexplinkprefix:"){ // animreturnprefix:
                  // prefiks jarzma - na razie używamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
 				else if( token == "animpendulumprefix:" ) {
@@ -925,10 +1072,10 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                             switch( physics->Doors.step_type )
                             { // od razu zapinamy potrzebny typ animacji
                             case 1: // shift
-								pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdatePlatformTranslate, this, std::placeholders::_1 );
+								pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformTranslate, this );
                                 break;
                             case 2: // rotate
-								pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdatePlatformRotate, this, std::placeholders::_1 );
+								pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformRotate, this );
                                 break;
 							default:
 								break;
@@ -962,7 +1109,7 @@ void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string 
                         if( pAnimations[ i + j ].smAnimated ) {
                             pAnimations[ i + j ].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
                             // od razu zapinamy potrzebny typ animacji
-                            pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdateMirror, this, std::placeholders::_1 );
+                            pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdateMirror, this );
                             // we don't expect more than 2-4 mirrors, so it should be safe to store submodel location (front/rear) in the higher bits
                             // parzyste działają inaczej niż nieparzyste
                             pAnimations[ i + j ].iNumber =
@@ -1039,7 +1186,7 @@ void TDynamicObject::bindWiperArm(int const wiper, std::array<std::string, 3> co
 			submodel->WillBeAnimated();
 		}
 	}
-	wipers[wiper].yUpdate = std::bind(&TDynamicObject::UpdateWiper, this, std::placeholders::_1);
+	wipers[wiper].yUpdate = std::bind_front(&TDynamicObject::UpdateWiper, this);
 	wipers[wiper].fMaxDist = 150 * 150;
 	wipers[wiper].iNumber = wiper;
 }
@@ -1079,7 +1226,7 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         axle_sounds axle {
                             0,
                             std::atof( token.c_str() ) * -1.0, // for axle locations negative value means ahead of centre but vehicle faces +Z in 'its' space
-                            { sound_placement::external, static_cast<float>( dSDist ) } };
+                            sound_source { sound_placement::external, static_cast<float>( dSDist ) } };
                         axle.clatter.deserialize( parser, sound_type::single );
                         axle.clatter.owner( this );
                         axle.clatter.offset( { 0, 0, axle.offset } );
@@ -1098,9 +1245,8 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                     m_powertrainsounds.engine.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     m_powertrainsounds.engine.owner( this );
 
-                    auto const amplitudedivisor = static_cast<float>( physics->EngineType == TEngineType::DieselEngine   ? 1 :
-					                                                 physics->EngineType == TEngineType::DieselElectric ? 1 :
-					                                                                                                              physics->nmax * 60 + physics->Power * 3 );
+                    auto const isdiesel { physics->EngineType == TEngineType::DieselEngine || physics->EngineType == TEngineType::DieselElectric };
+                    auto const amplitudedivisor = static_cast<float>( isdiesel ? 1 : physics->nmax * 60 + physics->Power * 3 );
                     m_powertrainsounds.engine.m_amplitudefactor /= amplitudedivisor;
 
 				} else if (token == "fakeengine:") {
@@ -1170,24 +1316,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     motortemplate.m_amplitudefactor /= amplitudedivisor;
                     motortemplate.owner( this );
 
-                    auto &motors { m_powertrainsounds.motors };
-
-                    if( true == motors.empty() ) {
-                        // fallback for cases without specified motor locations, convert sound template to a single sound source
-                        motors.emplace_back( motortemplate );
-                    }
-                    else {
-                        // apply configuration to all defined motors
-                        for( auto &motor : motors ) {
-                            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual motors
-                            auto motoroffset { motortemplate.offset() };
-                            motoroffset.z = motor.offset().z;
-                            motor = motortemplate;
-                            motor.offset( motoroffset );
-                            // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            motor.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
-                        }
-                    }
+                    assign_motor_sound( m_powertrainsounds.motors, motortemplate );
                 }
 
                 else if( token == "tractionacmotor:" && physics->Power > 0 ) {
@@ -1196,24 +1325,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     motortemplate.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     motortemplate.owner( this );
 
-                    auto &motors { m_powertrainsounds.acmotors };
-
-                    if( true == motors.empty() ) {
-                        // fallback for cases without specified motor locations, convert sound template to a single sound source
-                        motors.emplace_back( motortemplate );
-                    }
-                    else {
-                        // apply configuration to all defined motors
-                        for( auto &motor : motors ) {
-                            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual motors
-                            auto motoroffset { motortemplate.offset() };
-                            motoroffset.z = motor.offset().z;
-                            motor = motortemplate;
-                            motor.offset( motoroffset );
-                            // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            motor.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
-                        }
-                    }
+                    assign_motor_sound( m_powertrainsounds.acmotors, motortemplate );
                 }
 
                 else if( token == "motorblower:" ) {
@@ -1222,10 +1334,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     blowertemplate.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     blowertemplate.owner( this );
 
-                    auto const amplitudedivisor { static_cast<float>(
-                        physics->MotorBlowers[ VehicleEnd::front ].speed > 0 ? physics->MotorBlowers[ VehicleEnd::front ].speed * physics->nmax * 60 + physics->Power * 3 :
-                        blowertemplate.has_bookends() ? 1 : // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
-                        physics->MotorBlowers[ VehicleEnd::front ].speed * -1 ) };
+                    auto const amplitudedivisor { motor_blower_divisor( *physics, blowertemplate.has_bookends() ) };
                     blowertemplate.m_amplitudefactor /= amplitudedivisor;
                     blowertemplate.m_frequencyfactor /= amplitudedivisor;
 
@@ -1235,15 +1344,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     }
                     else {
                         // apply configuration to all defined motor blowers
-                        for( auto &blower : m_powertrainsounds.motorblowers ) {
-                            // combine potential x- and y-axis offsets of the sound template with z-axis offsets of individual blowers
-                            auto bloweroffset { blowertemplate.offset() };
-                            bloweroffset.z = blower.offset().z;
-                            blower = blowertemplate;
-                            blower.offset( bloweroffset );
-                            // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            blower.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
-                        }
+                        spread_motor_sound( m_powertrainsounds.motorblowers, blowertemplate );
                     }
                 }
 
@@ -1510,100 +1611,35 @@ bool TDynamicObject::loadSoundsDoorKeyword( cParser &parser, std::string_view to
                 }
 
 				else if( token == "dooropen:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.rsDoorOpen.offset() };
-                        door.rsDoorOpen = soundtemplate;
-                        door.rsDoorOpen.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::rsDoorOpen );
                 }
 
 				else if( token == "doorclose:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.rsDoorClose.offset() };
-                        door.rsDoorClose = soundtemplate;
-                        door.rsDoorClose.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::rsDoorClose );
                 }
 
                 else if( token == "doorlock:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.lock.offset() };
-                        door.lock = soundtemplate;
-                        door.lock.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::lock );
                 }
 
 				else if( token == "doorunlock:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.unlock.offset() };
-                        door.unlock = soundtemplate;
-                        door.unlock.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::unlock );
                 }
 
                 else if( token == "doorstepopen:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.step_open.offset() };
-                        door.step_open = soundtemplate;
-                        door.step_open.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::step_open );
                 }
 
                 else if( token == "mirroropen:" || token == "mirrorclose:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &mirror : m_mirrorsounds ) {
-                        // apply configuration to all defined mirrors, but preserve their individual offsets
-                        auto &sound { token == "mirroropen:" ? mirror.unfold : mirror.fold };
-                        auto const mirroroffset { sound.offset() };
-                        sound = soundtemplate;
-                        sound.offset( mirroroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_mirrorsounds, token == "mirroropen:" ? &mirror_sounds::unfold : &mirror_sounds::fold );
                 }
 
                 else if( token == "doorstepclose:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.step_close.offset() };
-                        door.step_close = soundtemplate;
-                        door.step_close.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::step_close );
                 }
 
                 else if( token == "doorpermit:" ) {
-                    sound_source soundtemplate { sound_placement::general };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &door : m_doorsounds ) {
-                        // apply configuration to all defined doors, but preserve their individual offsets
-                        auto const dooroffset { door.permit_granted.offset() };
-                        door.permit_granted = soundtemplate;
-                        door.permit_granted.offset( dooroffset );
-                    }
+                    deserialize_place_sound( parser, this, m_doorsounds, &door_sounds::permit_granted );
                 }
 
                 else {
@@ -1691,65 +1727,45 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
 
 // the announcements of the passenger information system in the sounds: section
 void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string &token ) {
-                if(token == "announcements:") {
-					// announcement sounds
-                    // content provided as "key: value" pairs together enclosed in "{}"
-                    // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
-                    std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
-                        { "near_stop:", announcement_t::approaching },
-                        { "stop:", announcement_t::current },
-                        { "next_stop:", announcement_t::next },
-                        { "destination:", announcement_t::destination },
-                        { "chime:", announcement_t::chime } };
-                    while( (token = parser.getToken<std::string>()) != ""
-                        && token != "}" ) {
-                        if( token.back() == ':' ) {
+    if( token != "announcements:" ) { return; }
 
-                            if( token == "soundproofing:" ) {
-                                // custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
-                                parser.getTokens( 6, false, "\n\r\t ,;[]" );
-                                std::array<float, 6> soundproofing;
-                                parser
-                                    >> soundproofing[ 0 ]
-                                    >> soundproofing[ 1 ]
-                                    >> soundproofing[ 2 ]
-                                    >> soundproofing[ 3 ]
-                                    >> soundproofing[ 4 ]
-                                    >> soundproofing[ 5 ];
-                                for( auto & soundproofingelement : soundproofing ) {
-                                    if( soundproofingelement != -1.f ) {
-                                        soundproofingelement = std::sqrt( std::clamp( soundproofingelement, 0.f, 1.f ) );
-                                    }
-                                }
-                                m_pasystem.soundproofing = soundproofing;
-                                continue;
-                            }
+    // announcement sounds
+    // content provided as "key: value" pairs together enclosed in "{}"
+    // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
+    std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
+        { "near_stop:", announcement_t::approaching },
+        { "stop:", announcement_t::current },
+        { "next_stop:", announcement_t::next },
+        { "destination:", announcement_t::destination },
+        { "chime:", announcement_t::chime } };
+    while( (token = parser.getToken<std::string>()) != ""
+        && token != "}" ) {
+        if( token.back() == ':' ) {
 
-                            auto const lookup { announcements.find( token ) };
-                            auto const announcementtype { (
-                                lookup != announcements.end() ?
-                                    lookup->second :
-                                    announcement_t::idle ) };
-                            // NOTE: we retrieve key value for all keys, not just recognized ones
-                            if( announcementtype == announcement_t::idle ) {
-                                token = parser.getToken<std::string>();
-                                continue;
-                            }
-                            sound_source soundtemplate { sound_placement::engine }; // NOTE: sound range gets filled by pa system
-                            soundtemplate.deserialize( parser, sound_type::single );
-                            soundtemplate.owner( this );
-                            m_pasystem.announcements[ static_cast<int>( announcementtype ) ] = soundtemplate;
-                        }
-                    }
-                    // set provided custom soundproofing to assigned sounds (for sounds without their own custom soundproofing)
-                    if( m_pasystem.soundproofing ) {
-                        for( auto &announcement : m_pasystem.announcements ) {
-                            if( !announcement.soundproofing() ) {
-                                announcement.soundproofing() = m_pasystem.soundproofing;
-                            }
-                        }
-                    }
-                }
+            if( token == "soundproofing:" ) {
+                // custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
+                m_pasystem.soundproofing = read_announcement_soundproofing( parser );
+                continue;
+            }
+
+            auto const lookup { announcements.find( token ) };
+            auto const announcementtype { (
+                lookup != announcements.end() ?
+                    lookup->second :
+                    announcement_t::idle ) };
+            // NOTE: we retrieve key value for all keys, not just recognized ones
+            if( announcementtype == announcement_t::idle ) {
+                token = parser.getToken<std::string>();
+                continue;
+            }
+            sound_source soundtemplate { sound_placement::engine }; // NOTE: sound range gets filled by pa system
+            soundtemplate.deserialize( parser, sound_type::single );
+            soundtemplate.owner( this );
+            m_pasystem.announcements[ static_cast<int>( announcementtype ) ] = soundtemplate;
+        }
+    }
+    // set provided custom soundproofing to assigned sounds (for sounds without their own custom soundproofing)
+    soundproof_announcements( m_pasystem.announcements, m_pasystem.soundproofing );
 }
 
 // the locations: section of the .mmd file: the places of the doors, the mirrors, the motors and the bogies for their sounds
@@ -1808,13 +1824,14 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                     // a list of offsets along vehicle's z-axis of the mirror pairs, one at each cab; followed with "end"
                     while( (token = parser.getToken<std::string>()) != ""
                         && token != "end" ) {
+                        using enum VehicleSide;
                         // vehicle faces +Z in 'its' space, as for the doors negative value means ahead of centre
                         auto const offset { std::atof( token.c_str() ) * -1.f };
                         mirror_sounds mirror;
                         mirror.end = offset >= 0.f ? VehicleEnd::front : VehicleEnd::rear;
-                        for( auto const mirrorside : { VehicleSide::left, VehicleSide::right } ) {
+                        for( auto const mirrorside : { left, right } ) {
                             auto const location { glm::vec3 {
-                                physics->Dim.W * ( mirrorside == VehicleSide::left ? 0.5f : -0.5f ),
+                                physics->Dim.W * ( mirrorside == left ? 0.5f : -0.5f ),
                                 physics->Dim.H * 0.5f,
                                 offset } };
                             mirror.placement = mirrorside;
@@ -1829,12 +1846,13 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                     // a list of offsets along vehicle's z-axis; followed with "end"
                     while( (token = parser.getToken<std::string>()) != ""
                         && token != "end" ) {
+                        using enum sound_placement;
                         // vehicle faces +Z in 'its' space, for motor locations negative value means ahead of centre
                         auto const offset { std::atof( token.c_str() ) * -1.f };
                         // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
-                        sound_source motor { sound_placement::external }; // generic traction motor sounds
-                        sound_source acmotor { sound_placement::external }; // inverter-specific traction motor sounds
-                        sound_source motorblower { sound_placement::engine }; // associated motor blowers
+                        sound_source motor { external }; // generic traction motor sounds
+                        sound_source acmotor { external }; // inverter-specific traction motor sounds
+                        sound_source motorblower { engine }; // associated motor blowers
                         // add entry to the list
                         auto const location { glm::vec3 { 0.f, 0.f, offset } };
                         motor.offset( location );
@@ -1892,27 +1910,20 @@ void TDynamicObject::loadInternalDataKeyword( cParser &parser, std::string &toke
 // the cab models and the sounds of the engine and its devices in the internaldata: section; false when the token is none of them
 bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string &token, std::array<driver_figure::cab_place, 2> &cabplaces ) {
                 if( token == "cab0model:" ) {
-                    parser.getTokens(); parser >> token;
-                    if( token != "none" ) { iCabs |= 0x2; }
+                    iCabs |= read_cab_model( parser, token, 0x2 );
                 }
                 else if( token == "cab1model:" ) {
-                    parser.getTokens(); parser >> token;
-                    if( token != "none" ) { iCabs |= 0x1; }
+                    iCabs |= read_cab_model( parser, token, 0x1 );
                     cabplaces[ 0 ].model = token;
                 }
                 else if( token == "cab2model:" ) {
-                    parser.getTokens(); parser >> token;
-                    if( token != "none" ) { iCabs |= 0x4; }
+                    iCabs |= read_cab_model( parser, token, 0x4 );
                     cabplaces[ 1 ].model = token;
                 }
                 // engine sounds
-                else if( token == "ignition:" ) {
-                    // odpalanie silnika
-                    m_powertrainsounds.engine_ignition.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.engine_ignition.owner( this );
-                } else if (token == "shutdown:") {
-                    m_powertrainsounds.engine_shutdown.deserialize(parser, sound_type::single);
-                    m_powertrainsounds.engine_shutdown.owner(this);
+                else if( auto *sound { plain_powertrain_sound( m_powertrainsounds, token ) }; sound != nullptr ) {
+                    sound->deserialize( parser, sound_type::single );
+                    sound->owner( this );
 				} else if( token == "engageslippery:" ) {
                     // tarcie tarcz sprzegla:
                     m_powertrainsounds.rsEngageSlippery.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency );
@@ -1942,29 +1953,6 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
 					m_powertrainsounds.retarder.deserialize(parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency);
 					m_powertrainsounds.retarder.owner(this);
 				}
-				else if( token == "linebreakerclose:" ) {
-                    m_powertrainsounds.linebreaker_close.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.linebreaker_close.owner( this );
-                }
-                else if( token == "linebreakeropen:" ) {
-                    m_powertrainsounds.linebreaker_open.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.linebreaker_open.owner( this );
-                }
-                else if( token == "relay:" ) {
-                    // styczniki itp:
-                    m_powertrainsounds.motor_relay.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.motor_relay.owner( this );
-                }
-                else if( token == "shuntfield:" ) {
-                    // styczniki itp:
-                    m_powertrainsounds.motor_shuntfield.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.motor_shuntfield.owner( this );
-                }
-                else if( token == "wejscie_na_bezoporow:" ) {
-                    // hunter-111211: wydzielenie wejscia na bezoporowa i na drugi uklad do pliku
-                    m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.dsbWejscie_na_bezoporow.owner( this );
-                }
                 // przekazniki od kierunku jazdy
                 else if (token == "directionrelay_d:") {
                     // przekaznik od kierunku jazdy do przodu
@@ -1982,10 +1970,6 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
 					sDirectionRelayN.deserialize(parser, sound_type::single);
 					sDirectionRelayN.owner(this);
 				}
-                else if( token == "wejscie_na_drugi_uklad:" ) {
-                    m_powertrainsounds.motor_parallel.deserialize( parser, sound_type::single );
-                    m_powertrainsounds.motor_parallel.owner( this );
-                }
                 else if( token == "pneumaticrelay:" ) {
                     // wylaczniki pneumatyczne:
                     dsbPneumaticRelay.deserialize( parser, sound_type::single );
@@ -2008,111 +1992,51 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
 bool TDynamicObject::loadInternalDataCouplerKeyword( cParser &parser, std::string_view token ) {
                 // coupler sounds
                 if( token == "couplerattach:" ) {
-                    sound_source soundtemplate { sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_coupler = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_coupler );
                 }
                 else if( token == "brakehoseattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate { sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_brakehose = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_brakehose );
                 }
                 else if( token == "mainhoseattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_mainhose = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_mainhose );
                 }
                 else if( token == "controlattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_control = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_control );
                 }
                 else if( token == "gangwayattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_gangway = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_gangway );
                 }
                 else if( token == "heatingattach:" ) {
                     // laczenie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.attach_heating = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::attach_heating );
                 }
                 else if( token == "couplerdetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate { sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_coupler = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_coupler );
                 }
                 else if( token == "brakehosedetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate { sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_brakehose = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_brakehose );
                 }
                 else if( token == "mainhosedetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_mainhose = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_mainhose );
                 }
                 else if( token == "controldetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_control = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_control );
                 }
                 else if( token == "gangwaydetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_gangway = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_gangway );
                 }
                 else if( token == "heatingdetach:" ) {
                     // rozlaczanie:
-                    sound_source soundtemplate{ sound_placement::external };
-                    soundtemplate.deserialize( parser, sound_type::single );
-                    soundtemplate.owner( this );
-                    for( auto &couplersounds : m_couplersounds ) {
-                        couplersounds.detach_heating = soundtemplate;
-                    }
+                    deserialize_coupler_sound( parser, this, m_couplersounds, &coupler_sounds::detach_heating );
                 }
                 else {
                     return false;
@@ -2231,14 +2155,7 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
                 }
 
                 else if( token == "soundproofing:" ) {
-                    for( auto &soundproofingtable : m_soundproofing ) {
-                        for( auto &soundproofingelement : soundproofingtable ) {
-                            auto const value { parser.getToken<float>( false ) };
-                            if( value != -1.f ) {
-                                soundproofingelement = std::sqrt( std::clamp( value, 0.f, 1.f ) );
-                            }
-                        }
-                    }
+                    read_cab_soundproofing( parser, m_soundproofing );
                 }
 
                 else if( token == "jointcabs:" ) {
@@ -2282,7 +2199,7 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
 }
 
 // the end of loading the .mmd file: the checks, the destination sign and what the file left out
-void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin ) {
+void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std::string_view const ReplacableSkin ) {
     if( !iAnimations ) {
         // if the animations weren't defined the model is likely to be non-functional. warrants a warning.
         ErrorLog( "Animations tag is missing from the .mmd file \"" + asFileName + "\"" );
@@ -2310,50 +2227,23 @@ void TDynamicObject::assignDefaultMMediaSounds() {
         // rail vehicles:
         // engine
         if( physics->Power > 0 ) {
-            if( true == m_powertrainsounds.dsbWejscie_na_bezoporow.empty() ) {
-                // hunter-111211: domyslne, gdy brak
-                m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( "wejscie_na_bezoporow", sound_type::single );
-                m_powertrainsounds.dsbWejscie_na_bezoporow.owner( this );
-            }
-            if( true == m_powertrainsounds.motor_parallel.empty() ) {
-                m_powertrainsounds.motor_parallel.deserialize( "wescie_na_drugi_uklad", sound_type::single );
-                m_powertrainsounds.motor_parallel.owner( this );
-            }
+            // hunter-111211: domyslne, gdy brak
+            assign_default_sound( m_powertrainsounds.dsbWejscie_na_bezoporow, this, "wejscie_na_bezoporow" );
+            assign_default_sound( m_powertrainsounds.motor_parallel, this, "wescie_na_drugi_uklad" );
         }
         // braking sounds
-        if( true == rsUnbrake.empty() ) {
-            rsUnbrake.deserialize( "[1007]estluz", sound_type::single );
-            rsUnbrake.owner( this );
-        }
+        assign_default_sound( rsUnbrake, this, "[1007]estluz" );
         // couplers
         for( auto &couplersounds : m_couplersounds ) {
-            if( true == couplersounds.attach_coupler.empty() ) {
-                couplersounds.attach_coupler.deserialize( "couplerattach_default", sound_type::single );
-                couplersounds.attach_coupler.owner( this );
-            }
-            if( true == couplersounds.detach_coupler.empty() ) {
-                couplersounds.detach_coupler.deserialize( "couplerdetach_default", sound_type::single );
-                couplersounds.detach_coupler.owner( this );
-            }
-            if( true == couplersounds.dsbCouplerStretch.empty() ) {
-                couplersounds.dsbCouplerStretch.deserialize( "couplerstretch_default", sound_type::single );
-                couplersounds.dsbCouplerStretch.owner( this );
-            }
-            if( true == couplersounds.dsbBufferClamp.empty() ) {
-                couplersounds.dsbBufferClamp.deserialize( "bufferclamp_default", sound_type::single );
-                couplersounds.dsbBufferClamp.owner( this );
-            }
+            assign_default_sound( couplersounds.attach_coupler, this, "couplerattach_default" );
+            assign_default_sound( couplersounds.detach_coupler, this, "couplerdetach_default" );
+            assign_default_sound( couplersounds.dsbCouplerStretch, this, "couplerstretch_default" );
+            assign_default_sound( couplersounds.dsbBufferClamp, this, "bufferclamp_default" );
         }
         // other sounds
-        if( true == m_wheelflat.empty() ) {
-            m_wheelflat.deserialize( "lomotpodkucia 0.23 0.0", sound_type::single, sound_parameters::frequency );
-            m_wheelflat.owner( this );
-        }
-        if( true == rscurve.empty() ) {
-            // hunter-111211: domyslne, gdy brak
-            rscurve.deserialize( "curve", sound_type::single );
-            rscurve.owner( this );
-        }
+        assign_default_sound( m_wheelflat, this, "lomotpodkucia 0.23 0.0", sound_parameters::frequency );
+        // hunter-111211: domyslne, gdy brak
+        assign_default_sound( rscurve, this, "curve" );
     }
 }
 
@@ -2495,11 +2385,13 @@ TDynamicObject::LoadMMediaFile_mdload( std::string const &Name ) const {
         loadmodel->GetSMRoot()->WillBeAnimated();
         // the pieces of a load lying on more than one wagon are placed anew in each frame: without the mark the renderer leaves
         // their placement out, and the conversion of the model (convertmodels) works their transforms into the vertices
-        for( std::size_t index = 0; auto *piece { loadmodel->GetFromName( continuous_load::PieceName( index ) ) }; ++index ) {
+        std::size_t index { 0 };
+        while( auto *piece { loadmodel->GetFromName( continuous_load::PieceName( index ) ) } ) {
             piece->WillBeAnimated();
             if( auto *farpiece { loadmodel->GetFromName( continuous_load::FarPieceName( index ) ) }; farpiece != nullptr ) {
                 farpiece->WillBeAnimated();
             }
+            ++index;
         }
     }
 

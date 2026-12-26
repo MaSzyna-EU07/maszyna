@@ -30,7 +30,7 @@ void gl::readback::push(GLuint Source, GLintptr Offset)
 	++m_used;
 }
 
-bool gl::readback::pop(void *Data)
+bool gl::readback::pop_bytes(std::span<std::byte> Data)
 {
 	bool result{false};
 	// oldest first, as long as the gpu has finished the copies; the newest finished one ends in Data
@@ -40,7 +40,7 @@ bool gl::readback::pop(void *Data)
 		if (!slot.copied->is_signalled())
 			break;
 
-		glGetNamedBufferSubData(slot.buffer, 0, m_size, Data);
+		glGetNamedBufferSubData(slot.buffer, 0, static_cast<GLsizeiptr>(Data.size()), Data.data());
 		slot.copied.reset();
 		result = true;
 

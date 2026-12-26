@@ -124,12 +124,8 @@ def made_text(entry, eol):
     return eol.join(block + body) + eol
 
 
-def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        return 1
-    root = os.path.join(sys.argv[1], 'scenery', FOLDER)
-    writing = '--write' in sys.argv
+def describe_lit(root):
+    """the lit indicators there are, each with its description"""
     described = []
     for file, sign, name, description in LIT:
         path = os.path.join(root, file)
@@ -145,6 +141,11 @@ def main():
         lines = header(sign, name, description + ' Gaszony eventem (p1)_%s.' % events['off'], 'head', events)
         described.append((file, {'raw': raw, 'text': text, 'encoding': encoding, 'header': lines}))
         print('%-18s %-4s head %s' % (file, sign, ', '.join('%s=%s' % item for item in events.items())))
+    return described
+
+
+def make_indicators(root):
+    """the indicators taken out of the signal templates: the file, its content and whether it is new, the same or changed"""
     made = []
     for entry in MADE:
         path = os.path.join(root, entry[0])
@@ -157,6 +158,17 @@ def main():
             state = 'changed'
         made.append((entry[0], content, state))
         print('%-18s %-4s foot %s (%s)' % (entry[0], entry[1], entry[4].split()[5], state))
+    return made
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 1
+    root = os.path.join(sys.argv[1], 'scenery', FOLDER)
+    writing = '--write' in sys.argv
+    described = describe_lit(root)
+    made = make_indicators(root)
     print('described: %d, made: %d' % (len(described), len([m for m in made if m[2] != 'same'])))
     if '--sidecar' in sys.argv:
         sidecar(sys.argv[1], os.path.join('scenery', FOLDER), described)

@@ -163,9 +163,7 @@ inline double PlaceOfTurn(double const turn)
 inline double TurnTurned(Shape const &rubber, glm::dvec2 const &flat)
 {
 	auto const radius{glm::length(flat)};
-	auto const nearest{glm::length(rubber.inner)};
-	auto const furthest{glm::length(rubber.outer)};
-	if ((radius < nearest - rubber.halfwidth) || (radius > furthest + rubber.halfwidth))
+	if (auto const furthest{glm::length(rubber.outer)}; (radius < glm::length(rubber.inner) - rubber.halfwidth) || (radius > furthest + rubber.halfwidth))
 		return -1e9;
 	// the point of the rubber at rest as far from the axis: |inner + s (outer - inner)| = radius
 	auto const run{rubber.outer - rubber.inner};
@@ -175,8 +173,7 @@ inline double TurnTurned(Shape const &rubber, glm::dvec2 const &flat)
 	auto const s{std::clamp((-qb + std::sqrt(std::max(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa), 0.0, 1.0)};
 	auto const rest{rubber.inner + run * s};
 	auto const turn{std::remainder(std::atan2(flat.y, flat.x) - std::atan2(rest.y, rest.x), 2.0 * std::numbers::pi)};
-	auto const band{rubber.halfwidth / std::max(radius, 1e-3)};
-	if ((turn < -band) || (turn > rubber.angle + band))
+	if (auto const band{rubber.halfwidth / std::max(radius, 1e-3)}; (turn < -band) || (turn > rubber.angle + band))
 		return -1e9;
 	return std::clamp(turn, 0.0, rubber.angle);
 }
@@ -304,8 +301,7 @@ template <typename Points> Claim ClaimOf(Shape const &rubber, Points const &poin
 		auto const place{static_cast<GlassPoint>(item)};
 		if ((false == place.inside) || (false == Facing(rubber, place.normal)) || (Mask(rubber, place.point, rubber.axis) <= 0.0))
 			continue;
-		auto const away{FromSweep(rubber, place.point)};
-		if ((false == result.any) || (std::abs(away) < std::abs(result.nearest)))
+		if (auto const away{FromSweep(rubber, place.point)}; (false == result.any) || (std::abs(away) < std::abs(result.nearest)))
 			result.nearest = away;
 		result.any = true;
 	}
@@ -477,6 +473,14 @@ class Masks
 	void forget(CabMasks &cab) const;
 	// a new kept cab for the cab model of vehicle, the oldest forgotten to make room, prepared
 	CabMasks &add(TDynamicObject const &vehicle, void const *model);
+	// the steps of Update(): the finished masks of the kept cabs into their textures; true when one came in for the cab seen
+	bool collectHeld() const;
+	// no cab is seen any more; true when a material of the one seen got its texture back
+	bool hideSeen();
+	// the cab of vehicle seen again where it's kept, the cabs of the other vehicles forgotten; false when it isn't kept
+	bool recall(TDynamicObject const &vehicle, void const *model);
+	// the cab seen after a change of its materials or of the wipers its channels follow; true when a material got another texture
+	bool refresh(CabMasks &seen, TDynamicObject const &vehicle) const;
 
 	MaterialAccess materialAccess;
 	std::vector<std::unique_ptr<CabMasks>> cabs; // the kept cabs, the one seen last at the end

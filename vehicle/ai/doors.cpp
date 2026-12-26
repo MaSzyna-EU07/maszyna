@@ -238,7 +238,7 @@ TController::check_departure() {
             fWarningDuration = 1.5; // a zatrąbić trochę
         }
         // samochód ma stać, aż dostanie odjazd, chyba że stoi przez kolizję
-        else if( eStopReason == stopBlock
+        else if( eStopReason == TStopReason::stopBlock
               && Obstacle.distance > fDriverDist ) {
             PrepareDirection(); // zmieni ustawiony kierunek
             SetVelocity( -1, -1 ); // jak się nastał, to niech jedzie
@@ -247,7 +247,7 @@ TController::check_departure() {
     }
     else if( VelSignal == 0.0 && VelNext > 0.0 && occupied->Vel < 1.0 && (false == iCoupler.Empty() || ( false == drivingFlags.stopHere )) ) {
 		// Ra: tu jest coś nie tak, bo bez tego warunku ruszało w manewrowym !!!!
-		SetVelocity(VelNext, VelNext, stopSem); // omijanie SBL
+		SetVelocity(VelNext, VelNext, TStopReason::stopSem); // omijanie SBL
 	}
 }
 

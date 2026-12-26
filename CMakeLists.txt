@@ -221,6 +221,7 @@ set(SOURCES
 "world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
 "world/catenary_conversion.cpp"
+"world/catenary_conversion_include.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
 "world/catenary_fittings.cpp"
@@ -258,6 +259,7 @@ set(SOURCES
 "model/partposes.cpp"
 "vehicle/Button.cpp"
 "vehicle/Camera.cpp"
+"vehicle/ai/banking.cpp"
 "vehicle/ai/consist.cpp"
 "vehicle/ai/controls.cpp"
 "vehicle/ai/doors.cpp"
@@ -322,6 +324,7 @@ set(SOURCES
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"
 "model/ResourceManager.cpp"
+"world/roadturn.cpp"
 "world/Segment.cpp"
 "environment/sky.cpp"
 "environment/sun.cpp"
@@ -344,6 +347,7 @@ set(SOURCES
 "world/Spring.cpp"
 "rendering/frustum.cpp"
 "application/uilayer.cpp"
+"application/soundmenu.cpp"
 "application/uistyle.cpp"
 "rendering/openglmatrixstack.cpp"
 "environment/moon.cpp"
@@ -504,6 +508,7 @@ set(SOURCES
 "application/editormodelineside.cpp"
 "application/editormodevehicle.cpp"
 "application/editormodeselection.cpp"
+"application/editormodecontext.cpp"
 "application/editormodebrush.cpp"
 "application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
@@ -533,6 +538,17 @@ set(SOURCES
 "application/scriptedinput.cpp"
 "application/diagnosticchannel.cpp"
 "application/diagnosticserver.cpp"
+"application/lanaddresses.cpp"
+"application/phonepanel.cpp"
+"application/screensnapshot.cpp"
+"application/screenislands.cpp"
+"application/phonepage.cpp"
+"application/phoneserver.cpp"
+"application/phonecrypto.cpp"
+"ref/tweetnacl/tweetnacl.c"
+"application/timetablesnapshot.cpp"
+"application/timetablecardjson.cpp"
+"ref/qrcodegen/qrcodegen.cpp"
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"
@@ -540,6 +556,8 @@ set(SOURCES
 "application/editoruipanels.cpp"
 "application/scenarioloadermode.cpp"
 "application/scenarioloaderuilayer.cpp"
+"application/loadingscene.cpp"
+"application/loadingthread.cpp"
 "scene/scenenodegroups.cpp"
 "scene/scenelayers.cpp"
 "scene/scenelayerssave.cpp"
@@ -642,6 +660,7 @@ set(SOURCES
 "stb/stb_image.c"
 
 "launcher/launchermode.cpp"
+"launcher/saved_games.cpp"
 "launcher/scenery_list.cpp"
 "launcher/launcheruilayer.cpp"
 "launcher/vehicle_picker.cpp"
@@ -715,6 +734,7 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46geometrybank.cpp"
             "rendering/opengl46/opengl46light.cpp"
             "rendering/opengl46/opengl46skydome.cpp"
+            "rendering/opengl46/opengl46loading.cpp"
             "rendering/opengl46/opengl46sky.cpp"
             "rendering/opengl46/opengl46weather.cpp"
             "rendering/opengl46/opengl46exposure.cpp"
@@ -769,6 +789,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14passes.cpp"
 		"rendering/vulkan14/vulkan14texture.cpp"
 		"rendering/vulkan14/vulkan14imgui.cpp"
+		"rendering/vulkan14/vulkan14loading.cpp"
 		"rendering/vulkan14/vulkan14renderer.cpp"
 		"rendering/vulkan14/vulkan14geometry.cpp"
 		"rendering/vulkan14/vulkan14scene.cpp"
@@ -1061,7 +1082,10 @@ set(CORE_SOURCES
 "application/modelview.cpp"
 "utilities/fileassociation.cpp"
 "audio/soundvariants.cpp"
+"audio/outputchoice.cpp"
+"utilities/inifile.cpp"
 "world/TrackBlendWeigh.cpp"
+"world/TrackBedJoint.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
@@ -1166,7 +1190,12 @@ set(CORE_SOURCES
 # which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
 "simulation/includedsbt.cpp"
 "simulation/simulationsnapshot.cpp"
+"simulation/simulationsnapshotcab.cpp"
+"simulation/simulationsnapshotlist.cpp"
+"simulation/simulationsnapshotmodel.cpp"
 "simulation/simulationsnapshotmover.cpp"
+"simulation/simulationsnapshotscenario.cpp"
+"simulation/simulationsnapshotweather.cpp"
 "vehicle/aipower.cpp"
 "vehicle/carfollowing.cpp"
 "vehicle/crossingyield.cpp"
@@ -1179,8 +1208,10 @@ set(CORE_SOURCES
 "vehicle/fieldshunting.cpp"
 "vehicle/gaugewrap.cpp"
 "vehicle/drivingaid.cpp"
+"vehicle/banking.cpp"
 "vehicle/brakingcurve.cpp"
 "vehicle/signalpassing.cpp"
+"vehicle/signalscope.cpp"
 "vehicle/brakereleaser.cpp"
 "vehicle/handover.cpp"
 "vehicle/uphillstart.cpp"
@@ -1265,6 +1296,8 @@ set(CORE_SOURCES
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
 "utilities/wholefile.cpp"
+# the files the last load of a scenario opened, opened ahead of its next load (file.openahead)
+"utilities/filesopenedahead.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"
 "model/eu07m/eu07m_build.cpp"
@@ -1328,7 +1361,35 @@ set_target_properties(eu07_core PROPERTIES
 	FOLDER "libraries")
 
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
+
+# the script of TweetNaCl goes into the page of the phone view (application/phonepage.cpp), in pieces short enough for
+# string literals
+set(EU07_NACL_SCRIPT "${CMAKE_SOURCE_DIR}/ref/tweetnacl/nacl-fast.min.js")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EU07_NACL_SCRIPT}")
+file(READ "${EU07_NACL_SCRIPT}" nacl_text)
+string(LENGTH "${nacl_text}" nacl_length)
+set(nacl_pieces "")
+set(nacl_at 0)
+while(nacl_at LESS nacl_length)
+	string(SUBSTRING "${nacl_text}" ${nacl_at} 8000 nacl_piece)
+	string(APPEND nacl_pieces "    std::string_view{R\"naclj(${nacl_piece})naclj\"},\n")
+	math(EXPR nacl_at "${nacl_at} + 8000")
+endwhile()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/naclscript.h" CONTENT "// made from ref/tweetnacl/nacl-fast.min.js
+#pragma once
+
+#include <array>
+#include <string_view>
+
+inline constexpr std::array naclScript{
+@nacl_pieces@};
+" @ONLY)
+target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(${PROJECT_NAME} eu07_core)
+if (WIN32)
+	# the context of opengl the thread of the loading screen draws with (rendering/opengl46/opengl46loading.cpp)
+	target_link_libraries(${PROJECT_NAME} opengl32)
+endif()
 if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
 	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}")
@@ -1426,6 +1487,8 @@ set(EU07_THIRD_PARTY_SOURCES
 	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
 	"${CMAKE_SOURCE_DIR}/stb/stb_image.c"
+	"${CMAKE_SOURCE_DIR}/ref/qrcodegen/qrcodegen.cpp"
+	"${CMAKE_SOURCE_DIR}/ref/tweetnacl/tweetnacl.c"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_demo.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_opengl3.cpp" "${CMAKE_SOURCE_DIR}/imgui/ImGuizmo.cpp")
@@ -1442,6 +1505,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 		target_precompile_headers(eu07_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
 		set_source_files_properties("/glad/src/glad.c" "ref/zstd/zstd.c" "stb/stb_image.c"
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
+			"ref/qrcodegen/qrcodegen.cpp" "ref/tweetnacl/tweetnacl.c"
 			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
 			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"
 			PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
@@ -1590,7 +1654,7 @@ find_package(ASIO REQUIRED)
 target_link_libraries(eu07_settings INTERFACE asio::asio)
 
 if (WIN32)
-	target_link_libraries(eu07_settings INTERFACE ws2_32)
+	target_link_libraries(eu07_settings INTERFACE ws2_32 iphlpapi)
 endif()
 
 # http client of the editor, for the orthophoto, the terrain model and the topo map of geoportal.gov.pl: WinHTTP on Windows,

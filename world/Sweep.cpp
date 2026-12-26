@@ -318,7 +318,7 @@ void gather_parts(TSubModel *Submodel, glm::dmat4 const &Transform, material_dat
 {
 	for (auto *submodel = Submodel; submodel != nullptr; submodel = submodel->Next)
 	{
-		if (std::find(Lit.begin(), Lit.end(), submodel) != Lit.end())
+		if (std::ranges::find(Lit, submodel) != Lit.end())
 			continue;
 		auto transform{Transform};
 		if ((submodel->iFlags & 0xC000) != 0 && submodel->GetMatrix() != nullptr)
@@ -1089,7 +1089,7 @@ void sweep_node::clear_chain(std::vector<sample> const &Chain, switch_place cons
 	}
 }
 
-void sweep_node::beside_switches(std::vector<sample> &Samples)
+void sweep_node::beside_switches(std::vector<sample> &Samples) const
 {
 	if (Samples.size() < 3)
 		return;
@@ -1396,10 +1396,9 @@ std::vector<sweep_node::item> sweep_node::items() const
 {
 	std::vector<item> result;
 	auto const &definition{m_state};
-	auto const ends = [](std::string const &Name, std::string const &Extension) { return Name.size() >= Extension.size() && Name.compare(Name.size() - Extension.size(), Extension.size(), Extension) == 0; };
 	auto name{definition.model};
 	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	if (false == ends(name, ".inc"))
+	if (false == name.ends_with(".inc"))
 	{
 		item single;
 		single.model = TModelsManager::GetModel(definition.model, false, false);

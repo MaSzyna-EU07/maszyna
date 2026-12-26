@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <string_view>
 #include <unordered_set>
@@ -226,7 +227,7 @@ void gather_catenary_arcs(glm::dvec3 const &Camera, float const Range, std::vect
 
 } // namespace
 
-void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp)
+void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp)
 {
 	auto const start{std::chrono::steady_clock::now()};
 
@@ -265,7 +266,7 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 	m_gathertime = (m_gathertime == 0.0 ? elapsed : m_gathertime * 0.95 + elapsed * 0.05);
 }
 
-void gfx::local_lights::gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp)
+void gfx::local_lights::gather_lights(glm::dvec3 const &Camera, scene::basic_region const &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp)
 {
 	if (Global.gfx_lights_cab)
 	{
@@ -359,7 +360,7 @@ void gfx::local_lights::add_pantograph_arcs(TDynamicObject const *Vehicle)
 }
 
 // the lamps of the scenery within the range: the sections of the region there, the same way the render picks them
-void gfx::local_lights::gather_scenery(glm::dvec3 const &Camera, scene::basic_region &Region, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp)
+void gfx::local_lights::gather_scenery(glm::dvec3 const &Camera, scene::basic_region const &Region, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp)
 {
 	if (scene::sections_on_tiles())
 	{
@@ -508,7 +509,7 @@ void gfx::local_lights::gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const
 void gfx::local_lights::gather_vehicle_points(TDynamicObject *Vehicle, glm::dvec3 const &Camera, float const Brightness)
 {
 	std::array<TModel3d *, 2> models{Vehicle->mdModel, Vehicle->mdLowPolyInt};
-	auto const haslightpoints = [this](TModel3d *Model) { return (Model != nullptr) && has_light_points(Model); };
+	auto const haslightpoints = [this](TModel3d const *Model) { return (Model != nullptr) && has_light_points(Model); };
 	if ((false == std::ranges::any_of(models, haslightpoints)) && (false == std::ranges::any_of(Vehicle->mdAttachments, haslightpoints)))
 	{
 		return;
@@ -565,7 +566,7 @@ void gfx::local_lights::gather_compartments(TDynamicObject const *Vehicle, gfx::
 	}
 }
 
-void gfx::local_lights::add_compartment(TDynamicObject const *Vehicle, TSubModel *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry)
+void gfx::local_lights::add_compartment(TDynamicObject const *Vehicle, TSubModel const *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry)
 {
 	auto const &data{section(Vehicle->mdLowPolyInt, Compartment, Geometry)};
 	if (data.has_light_points || (data.extent == glm::vec3{0.f}))
@@ -800,7 +801,7 @@ void gfx::local_lights::add_lamp_points(TSubModel const &Submodel, glm::mat4 con
 	}
 }
 
-bool gfx::local_lights::has_light_points(TModel3d *Model)
+bool gfx::local_lights::has_light_points(TModel3d const *Model)
 {
 	// made anew when the model has changed since, as when the editor has added the first light to it
 	auto const version{Model->state_version()};
@@ -864,7 +865,7 @@ gfx::local_lights::cell_data const &gfx::local_lights::cell_instances(scene::bas
 	return data;
 }
 
-gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry)
+gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const *Model, TSubModel const *Section, gfx::geometrybank_manager const &Geometry)
 {
 	if (auto lookup{m_sections.find(Section)}; lookup != m_sections.end())
 	{
@@ -885,7 +886,7 @@ gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const
 	return m_sections.try_emplace(Section, data).first->second;
 }
 
-gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d *Model, gfx::geometrybank_manager const &Geometry)
+gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d const *Model, gfx::geometrybank_manager const &Geometry)
 {
 	auto const version{Model->state_version()};
 	if (auto lookup{m_models.find(Model)}; (lookup != m_models.end()) && (lookup->second.version == version))
@@ -905,7 +906,7 @@ gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d 
 	return m_models.insert_or_assign(Model, data).first->second;
 }
 
-bool gfx::local_lights::cab_bounds(TModel3d *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent)
+bool gfx::local_lights::cab_bounds(TModel3d const *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent)
 {
 	if (Cab == nullptr)
 	{
@@ -919,9 +920,8 @@ bool gfx::local_lights::cab_bounds(TModel3d *Cab, gfx::geometrybank_manager cons
 
 std::string gfx::local_lights::info() const
 {
-	return "local lights: " + std::to_string(m_lights.size()) + " (scenery " + std::to_string(m_scenerycount) + ", vehicles " + std::to_string(m_vehiclecount) + ", compartments " +
-	       std::to_string(m_compartmentcount) + ")" + (m_cablampon ? " + cab lights " + std::to_string(m_cablights.size()) : "") + ", placed " + std::to_string(m_placed) + ", over capacity " + std::to_string(m_dropped) +
-	       ", gather " + to_string(m_gathertime, 2) + " ms, moth swarms " + std::to_string(Moths.shown()) + "/" + std::to_string(Moths.count());
+	return std::format("local lights: {} (scenery {}, vehicles {}, compartments {}){}, placed {}, over capacity {}, gather {} ms, moth swarms {}/{}", m_lights.size(), m_scenerycount, m_vehiclecount,
+	                   m_compartmentcount, m_cablampon ? std::format(" + cab lights {}", m_cablights.size()) : std::string{}, m_placed, m_dropped, to_string(m_gathertime, 2), Moths.shown(), Moths.count());
 }
 
 void gfx::local_lights::draw_debug_ui() const

@@ -45,6 +45,7 @@ class TSubModel;
 class TTraction;
 class TMemCell;
 struct material_data;
+struct catenary_solid;
 struct lighting_data;
 
 namespace gfx
@@ -68,6 +69,16 @@ struct lod_fade_walk
 // Bounds.size() + 1 on are those of the instances fading in before the bound of the band they're in (Band - Bounds.size() - 1).
 // none where the model doesn't crossfade (Fades)
 lod_fade_walk Band_Lod_Fade(std::size_t Band, std::span<float const> Bounds, bool Fades);
+
+// the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
+inline material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
+{
+	if (Material >= 0)
+	{
+		return Material;
+	}
+	return (Skins != nullptr ? Skins[-Material] : null_handle);
+}
 
 class scene_walk
 {
@@ -159,12 +170,32 @@ class scene_walk
 	// the walk
 	void Render(scene::basic_region *Region);
 	void Render(section_sequence::iterator First, section_sequence::iterator Last);
+	// the large shapes of a section drawn, and its visible cells put in the queue
+	void renderSectionShapes(scene::basic_section const &Section);
+	void queueCells(scene::basic_section &Section);
 	void Render(cell_sequence::iterator First, cell_sequence::iterator Last);
+	// the parts of a cell: what lies in the banks of the section (the tracks alone with Tracksonly), then what has its own buffers: the
+	// opaque models and vehicles, what the reflections show of them, and the models as they're picked
+	void renderCellBanks(scene::basic_cell const &Cell, bool const Tracksonly);
+	void renderCellModels(scene::basic_cell const &Cell);
+	void renderCellVehicles(scene::basic_cell const &Cell);
+	void renderCellReflections(scene::basic_cell const &Cell);
+	void renderCellPicking(scene::basic_cell const &Cell);
+	// draws the instances gathered from the cells of the pass
+	void flushInstances();
 	void Render(scene::shape_node const &Shape, bool const Ignorerange);
 	// the far terrain (gfx.terrain.far, scene/farterrain.h) beyond the grid of the sections drawn within Range, seen by the side planes of
 	// the view, not cut off by its far plane
 	void renderFarTerrain(scene::basic_region const &Region, float const Range);
 	void Render(TAnimModel *Instance);
+	// the steps of Render(TAnimModel *): the square of the distance the instance is drawn at in the pass, scaled as the pass does it,
+	// or none past the range of the reflections; whether it's drawn at that distance, neither out of range nor too small; the draw of
+	// its model at the place, angles and scale of the instance
+	std::optional<double> instanceSquareDistance(TAnimModel const &Instance) const;
+	bool instanceInRange(TAnimModel *Instance, double const distancesquared) const;
+	void drawInstanceModel(TAnimModel const *Instance, float const distancesquared);
+	// the place, the axes, the angles and the scale of the instance put on the matrix stack
+	void placeInstance(TAnimModel const &Instance) const;
 	// batched render path for many TAnimModel instances that share the same TModel3d.
 	// Caller guarantees every instance was instanceable when bucketed (no per-instance lights,
 	// no submodel animation, same replacable skins); the records of the instances tell which
@@ -173,13 +204,28 @@ class scene_walk
 	// one instanced_drawcall in draw_stats; the instances drawn are added to the instances counter.
 	// Bandcounts, when given, gets the number of instances drawn in each lod band.
 	void Render_Instanced(TModel3d *Model, std::vector<queued_instance> const &Instances, std::vector<std::uint32_t> *Bandcounts = nullptr);
+	// the steps of Render_Instanced(): the bounds of the levels of detail of the model (returns whether any piece of it is drawn in the
+	// pass), an instance culled and placed (visibleInstanceDistance() none: culled), the instances ordered by the bands, a band drawn
+	struct instanced_batch;
+	bool collectInstanceLodBounds(TModel3d const *Model, material_handle const *Skins);
+	std::optional<double> visibleInstanceDistance(scene::basic_cell::instance_record const &record, glm::dvec3 const &location, float const castersize) const;
+	void prepareInstancedBatch(instanced_batch &Batch, TAnimModel *instance);
+	glm::mat4 instancedModelview(instanced_batch const &Batch, scene::basic_cell::instance_record const &record, glm::dvec3 const &location, std::uint32_t const lightbits) const;
+	void addInstanceSurvivor(instanced_batch &Batch, queued_instance const &queued);
+	void sortInstanceSurvivors(instanced_batch const &Batch, std::size_t const walkcount);
+	void drawInstanceBand(instanced_batch const &Batch, std::size_t const band, std::uint32_t const baseinstance, int const alpha);
+	// draws the model for instances placed in the instance buffer from Base on, at the level of detail of the squared distance
+	void drawInstancedModel(TModel3d *Model, material_handle const *Skins, int const Alpha, float const Squaredistance, std::size_t const Count, std::uint32_t const Base);
 	// adds the bucketed instances of a scene cell to the frame-level buckets drawn by Render_Instanced(),
 	// less the ones their records show to be out of sight in the current render pass
 	void Queue_Instances(scene::basic_cell const *Cell);
+	struct queue_limits;
+	void refreshBucketRecords(scene::basic_cell::instance_bucket_key const &Key, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin);
+	bool recordOutOfSight(scene::basic_cell::instance_record const &Record, scene::basic_cell::instance_bucket_cache const &Cache, queue_limits const &Limits) const;
 	// makes the records of the instances held by a bucket of a scene cell, with locations relative to Origin
 	void Update_Instance_Records(TModel3d const *Model, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin);
 	// the opaque instances of a scene cell which aren't drawn with the others of their model, made anew with the instance records
-	scene::basic_cell::instance_sequence const &Single_Instances(scene::basic_cell const &Cell) const;
+	std::span<TAnimModel *const> Single_Instances(scene::basic_cell const &Cell) const;
 	// whether none of the instances of a bucket can pass the culling of the current pass, by the bounds of their records
 	bool Bucket_Culled(scene::basic_cell::instance_bucket const &Bucket) const;
 	// whether the current pass draws an instance whose model has light points (Lightpoints) however small it is in the view,
@@ -191,6 +237,11 @@ class scene_walk
 	// the sphere around the locations of the visible instances of a bucket, with a margin for the precision of the records
 	static scene::bounding_area Bucket_Area(scene::basic_cell::instance_bucket const &Bucket);
 	bool Render(TDynamicObject *Dynamic);
+	// the square of the distance the vehicle is drawn at in the pass, none past the range of the reflections; Originoffset: the vehicle
+	// from the camera. then its models in the colour passes and in the shadows
+	std::optional<float> vehicleSquareDistance(TDynamicObject const &Dynamic, glm::dvec3 const &Originoffset) const;
+	void renderVehicleColour(TDynamicObject *Dynamic, float const Squaredistance);
+	void renderVehicleShadow(TDynamicObject *Dynamic, float const Squaredistance);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	// the models of the vr backend (the controllers): placed around the head, in the axes of the camera rather than the world
@@ -205,31 +256,63 @@ class scene_walk
 	bool Lod_Fade(TSubModel const *Submodel);
 	lod_fade_walk m_lodfade;
 	void Render(TSubModel *Submodel);
+	// the matrix of the submodel put on the stack, returns whether an animation has a part in it
+	bool placeSubmodel(TSubModel *Submodel);
+	void bindSubmodelMaterial(TSubModel *Submodel);
+	// the draw of the submodel alone, without the ones under it: an opaque one in each of the passes, a translucent one, points of
+	// colour, a free spotlight with its glare and its point (Lightcenter: in the space of the camera, Pointlight: seen all around)
+	void drawOpaque(TSubModel *Submodel);
+	void drawOpaqueColour(TSubModel *Submodel);
+	void drawShadowCaster(TSubModel *Submodel);
+	void drawPickedControl(TSubModel *Submodel);
+	void drawStars(TSubModel *Submodel);
+	void drawTranslucent(TSubModel *Submodel);
+	void drawFreeSpotlight(TSubModel *Submodel);
+	void drawLightGlare(TSubModel *Submodel, glm::vec4 const &Lightcenter, bool const Pointlight);
+	void drawLightPoint(TSubModel *Submodel, glm::vec4 const &Lightcenter, bool const Pointlight);
 	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
 	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
 	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
 	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
 	void Render(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
+	// the steps of the walk of the tracks: the geometry gathered drawn, a material begun (true: it starts a new batch, false: it
+	// continues the current one), a track in each of the passes of the materials, the sleeper models of the tracks
+	void flushPathBatch(material_handle &Batchmaterial);
+	bool beginPathBatch(material_handle &Batchmaterial, material_handle const Material);
+	void renderPathFirst(TTrack *track, material_handle &Batchmaterial);
+	void renderPathSecond(TTrack *track, material_handle &Batchmaterial);
+	void renderPathThird(TTrack const *track, material_handle &Batchmaterial);
+	void renderPathCuts(TTrack *track, material_handle &Batchmaterial);
+	void renderPathSleepers(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
 	// renders the per-track sleeper instances (TTrack::m_sleeper_local_transforms) via GPU instancing.
 	// caller must already have the camera-relative world-space transform set on the matrix stack.
 	// no-op if the track has no sleepermodel, Global.SleeperDistance is 0, or the camera is beyond
 	// Global.SleeperDistance from the track origin.
 	void Render_Sleepers(TTrack *Track);
+	std::vector<std::pair<float, glm::mat4>> visibleSleepers(TTrack const &Track, glm::dvec3 const &camerapos) const;
 	// gathers the sleepers and switch timbers of the tracks in range (TTrack::m_sleepers3d), laying them first where they're out of
 	// date. the parts of the model are drawn in instanced batches for all the cells of the pass, the runs of beams out of sight left out
 	void Render_Timbers(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
 	// draws what Render_Timbers() gathered in the pass since the last time
 	void Flush_Timbers();
 	bool Render_cab(TDynamicObject const *Dynamic, float const Lightlevel, bool const Alpha = false);
+	// the model of the cab with the light of the colour pass, and its opaque or translucent parts alone
+	void renderCabColour(TDynamicObject const *Dynamic, float const Lightlevel, bool const Alpha);
+	void renderCabParts(TDynamicObject const *Dynamic, bool const Alpha);
 	bool Render_interior(bool const Alpha = false);
 	bool Render_lowpoly(TDynamicObject *Dynamic, float const Squaredistance, bool const Setup, bool const Alpha = false);
 	bool Render_coupler_adapter(TDynamicObject *Dynamic, float const Squaredistance, VehicleEnd const End, bool const Alpha = false);
 	void Render(TMemCell *Memcell);
 	void Render_Alpha(scene::basic_region *Region);
 	void Render_Alpha(cell_sequence::reverse_iterator First, cell_sequence::reverse_iterator Last);
+	void renderCellTranslucentShapes(scene::basic_cell const &Cell);
+	void renderCellTranslucentNodes(scene::basic_cell const &Cell); // the models and vehicles
+	void renderCellWires(scene::basic_cell const &Cell);
 	void Render_Alpha(TAnimModel *Instance);
 	void Render_Alpha(TTraction *Traction);
+	// the wires, ropes and fittings of a span near the camera, drawn as solids
+	void drawSpanSolids(TTraction &Traction, catenary_solid const &Solid);
 	void Render_Alpha(scene::lines_node const &Lines);
 	bool Render_Alpha(TDynamicObject *Dynamic);
 	// the flashes of the arcs at the pantographs of a vehicle (physics.weather.arcs), where gfx::local_lights puts their light
@@ -295,7 +378,7 @@ class scene_walk
 	}
 	// the instances of the tracks placed on the gpu; false when they don't fit and Restart is false: the runs gathered before are to
 	// be drawn first
-	virtual bool walk_timbers_place(std::vector<TTrack *> const &Tracks, bool const Restart)
+	virtual bool walk_timbers_place(std::span<TTrack *const> const Tracks, bool const Restart)
 	{
 		return true;
 	}
@@ -481,6 +564,16 @@ class scene_walk
 		std::uint32_t count{0}; // instances of the runs
 		std::uint32_t first{0}; // base instance of their modelviews in the instance buffer of the frame
 	};
+	// the steps of Render_Timbers() and Flush_Timbers()
+	struct timber_gather;
+	timber_bucket &timberBucket(track_sleepers::beam_model const *Model, int const Part, float const Band);
+	void addTimberRun(timber_gather const &Gather, timber_bucket &Bucket, std::vector<glm::mat4> const &Transforms, std::uint32_t const From, std::uint32_t const Source, std::uint32_t const Count);
+	void startTimberFrame(timber_gather const &Gather);
+	bool prepareTimbers(timber_gather const &Gather, TTrack *track);
+	void gatherTimbers(timber_gather const &Gather, TTrack const *track);
+	void gatherTimberParts(timber_gather const &Gather, track_sleepers::laid const &laid, track_sleepers::chunk const &chunk, std::array<std::uint32_t, track_sleepers::part_count> const &partfirst, double const distance);
+	void placeTimbers(std::size_t const total);
+	void drawTimberBucket(timber_bucket const &bucket);
 	std::vector<timber_bucket> m_timberbuckets;
 	std::vector<TTrack *> m_timbertracks; // the tracks of a cell with beams to draw
 	std::vector<gl::timber_range> m_timberranges; // the runs of all the buckets, as they're expanded
@@ -653,6 +746,24 @@ class scene_walk
 	std::vector<group_task> m_grouptasks;
 	// appends the draws of a walk kept from an earlier frame to the recorded draws, with the commands of the entry under way
 	void Replay_Walk(walk_band const &Walk, bool const Shadows);
+	// the steps of Walk_Indirect_Draws() and Walk_Groups_Parallel(): the records of the walks started for the frame, let go of and made
+	// for a group; the walks of a cascade copied and kept for the others; the walks of a group and of one of its bands, made by the
+	// walk itself or by a helper; the groups planned, walked by a task and their draws put together
+	struct group_walk;
+	void startWalkFrame(bool const cascade);
+	void expireWalks(bool const walkcache);
+	walk_record *keptWalks(gfx::instance_cull::draw_group const &group, bool const shadows);
+	cascade_record *cascadeWalks(gfx::instance_cull::draw_group const &group);
+	void copyCascadeWalk(cascade_band const &walk);
+	cascade_band keepCascadeWalk(std::size_t const walkfirst);
+	void prepareGroupWalk(group_walk &Walk);
+	void makeGroupWalk(group_walk &Walk, std::uint32_t const band, float const bandmin, walk_band *keptwalk, walk_counts &Counts);
+	void walkGroupBand(group_walk &Walk, std::uint32_t const band, float const bandmin, walk_counts &Counts);
+	void walkGroup(gfx::instance_cull::draw_group const &group, std::vector<float> const &lodbounds, bool const cascade, bool const walkcache);
+	void planGroups(std::vector<gfx::instance_cull::draw_group> const &groups, bool const Cascade, bool const Walkcache, bool const Shadows);
+	void walkPlannedGroup(scene_walk &Helper, group_task &result, gfx::instance_cull const &Cull, std::size_t const index, bool const Shadows);
+	void walkGroupsTask(scene_walk &Helper, std::size_t const Task, std::size_t const tasks, gfx::instance_cull const &Cull, bool const Shadows);
+	void mergeGroupWalks(gfx::instance_cull const &Cull, std::size_t const index, group_task const &result, std::size_t &cursor);
 	// working space of Order_Indirect_Draws(), kept between frames
 	struct indirect_queue
 	{
@@ -689,6 +800,14 @@ class scene_walk
 	std::vector<std::uint32_t> m_indirectorder;
 	std::vector<indirect_draw> m_indirectdrawsordered;
 	std::vector<gl::instance_draw_command> m_indirectcommandsordered;
+	// the steps of Order_Indirect_Draws(): the variant of the textures of the material a draw takes, a number for the state of each of
+	// the draws (returns how many there are), the draws of each entry made into a queue, a queue put behind those waiting for the state
+	// of its next draw, and the draws taken off the queues state by state
+	std::uint32_t indirectTextureVariant(indirect_draw const &Draw) const;
+	std::uint32_t numberIndirectStates(std::size_t const Count);
+	void queueIndirectDraws(std::size_t const Count);
+	void enqueueIndirect(std::uint32_t const Queue);
+	void takeIndirectQueues();
 	// a vehicle drawn in the colour pass of this frame moved (motion blur)
 	bool m_vehiclesmoving{false};
 	// the velocities point to the last frame (the temporal anti-aliasing, gfx::temporal_aa) instead of the next one (the motion

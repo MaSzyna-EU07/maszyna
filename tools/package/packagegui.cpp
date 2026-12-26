@@ -117,7 +117,8 @@ bool drawCapsuleItem(CapsuleItem const &item, float const height) {
 	auto const hovered{ImGui::IsItemHovered() && item.enabled};
 	auto &list{*ImGui::GetWindowDrawList()};
 	ImVec2 const end{position.x + size.x, position.y + size.y};
-	auto const accent{item.accent >= 0 ? ImGui::GetColorU32(ui_style::Colour(item.accent, item.enabled ? 1.f : .4f)) : 0};
+	auto const alpha{item.enabled ? 1.f : .4f};
+	auto const accent{item.accent >= 0 ? ImGui::GetColorU32(ui_style::Colour(item.accent, alpha)) : 0};
 	if (item.chosen)
 		list.AddRectFilled(position, end, accent, Scaled(10.f));
 	else if (hovered)
@@ -190,8 +191,8 @@ std::string formatHelp(Document const &document) {
 }
 
 // whether a problem is one of a file newer than the program
-bool fromNewer(std::string const &problem) {
-	return problem.find("newer than this build reads") != std::string::npos || problem.find("this build doesn't know") != std::string::npos;
+bool fromNewer(std::string_view const problem) {
+	return problem.find("newer than this build reads") != std::string_view::npos || problem.find("this build doesn't know") != std::string_view::npos;
 }
 
 // the text of the node; the description the tool makes of the file itself, line by line in the language of the window
@@ -217,12 +218,13 @@ struct Window::ViewInfo {
 };
 
 std::span<Window::ViewInfo const> Window::views() {
+	using enum View;
 	static constexpr std::array<ViewInfo, 5> all{
-	    {{View::records, "Objects", ui_style::teal, "Everything this package describes field by field: events, memory cells, tracks and others. Choose one to change its fields, or add a new one."},
-	     {View::events, "Events", ui_style::orange, "All the events of this package. Choose one to change what it does and to see what sets it off, or add a new one."},
-	     {View::prefabs, "Prefabs", ui_style::violet, "Ready-made elements put into the scenery from templates (.inc), such as a level crossing or a signal. Change the values of one, or the template they are all made from."},
-	     {View::script, "Script", ui_style::leaf, "The file as a script to write in, with its words in colours and what is wrong told as you type. What you write is kept in the file as it keeps it: as objects, or as the text."},
-	     {View::text, "File contents", ui_style::blue, "What the file is made of, for the curious and for repairs: its header, its regions and the text the game reads of each part. For everyday changes use the other views."}}};
+	    {{records, "Objects", ui_style::teal, "Everything this package describes field by field: events, memory cells, tracks and others. Choose one to change its fields, or add a new one."},
+	     {events, "Events", ui_style::orange, "All the events of this package. Choose one to change what it does and to see what sets it off, or add a new one."},
+	     {prefabs, "Prefabs", ui_style::violet, "Ready-made elements put into the scenery from templates (.inc), such as a level crossing or a signal. Change the values of one, or the template they are all made from."},
+	     {script, "Script", ui_style::leaf, "The file as a script to write in, with its words in colours and what is wrong told as you type. What you write is kept in the file as it keeps it: as objects, or as the text."},
+	     {text, "File contents", ui_style::blue, "What the file is made of, for the curious and for repairs: its header, its regions and the text the game reads of each part. For everyday changes use the other views."}}};
 	return all;
 }
 
@@ -936,8 +938,7 @@ std::optional<std::filesystem::path> Window::Rescue(std::filesystem::path const 
 		if (text.empty())
 			return std::nullopt;
 		// beside the file, or beside the folder of a package, which holds nothing but its own files
-		auto const beside{FreePath(m_document.Kind() == FileKind::package ? m_document.Folder() : m_document.Path(), ".unsaved.txt")};
-		if (WriteFileWhole(beside, text))
+		if (auto const beside{FreePath(m_document.Kind() == FileKind::package ? m_document.Folder() : m_document.Path(), ".unsaved.txt")}; WriteFileWhole(beside, text))
 			return beside;
 		if (otherFolder.empty())
 			return std::nullopt;
@@ -1052,8 +1053,7 @@ bool Window::SearchEverywhere() {
 		auto const node{(m_selected + step) % nodes.size()};
 		if (nodes[node].type == NodeType::regionFile)
 			continue;
-		auto const text{m_document.NodeText(nodes[node])};
-		if (std::ranges::search(text, query, {}, lower).empty())
+		if (auto const text{m_document.NodeText(nodes[node])}; std::ranges::search(text, query, {}, lower).empty())
 			continue;
 		Select(node);
 		goToMatch(0);
@@ -1120,6 +1120,9 @@ void Window::saveNewest() {
 		setStatus(std::format("Not saved: {}. Apply or cancel them first.", pending), true);
 		return;
 	}
+	// the threads read packages too, whose templates would be noted among those of this one while the check and the save read it again
+	m_names.Wait();
+	m_uses.Wait();
 	if (m_document.Dirty())
 		m_toPutRight = m_document.NewTexts();
 	else
@@ -1134,9 +1137,6 @@ void Window::saveNewest() {
 		m_askFormat = true;
 		return;
 	}
-	// the threads read packages too, whose templates would be noted among those of this one while the save reads it again
-	m_names.Wait();
-	m_uses.Wait();
 	if (auto const failure{m_document.SaveNewest()}; false == failure.empty()) {
 		setStatus(std::format("Not saved: {}", failure), true);
 		return;
@@ -1414,14 +1414,15 @@ void Window::drawPaletteMenu() {
 void Window::drawLanguageMenu() {
 	if (false == ImGui::BeginMenu(Text("Language")))
 		return;
-	if (ImGui::MenuItem(Text("As in the game"), nullptr, m_look.settings.language == Language::asGame))
-		m_look.settings.language = Language::asGame;
+	using enum Language;
+	if (ImGui::MenuItem(Text("As in the game"), nullptr, m_look.settings.language == asGame))
+		m_look.settings.language = asGame;
 	Describe("As in the game", "The language set in the game, or the one of the system where the game isn't set up.");
 	// each in its own language, so that it is found whatever the window speaks
-	if (ImGui::MenuItem("Polski", nullptr, m_look.settings.language == Language::polish))
-		m_look.settings.language = Language::polish;
-	if (ImGui::MenuItem("English", nullptr, m_look.settings.language == Language::english))
-		m_look.settings.language = Language::english;
+	if (ImGui::MenuItem("Polski", nullptr, m_look.settings.language == polish))
+		m_look.settings.language = polish;
+	if (ImGui::MenuItem("English", nullptr, m_look.settings.language == english))
+		m_look.settings.language = english;
 	ImGui::EndMenu();
 }
 
@@ -1450,8 +1451,8 @@ void Window::drawCapsuleViews(float const height) {
 			continue;
 		if (false == std::exchange(first, false))
 			ImGui::SameLine(0.f, Scaled(2.f));
-		CapsuleItem const item{.label = each.name, .accent = each.accent.On(m_look.Dark()), .chosen = m_view == each.view};
-		if (drawCapsuleItem(item, height))
+		if (CapsuleItem const item{.label = each.name, .accent = each.accent.On(m_look.Dark()), .chosen = m_view == each.view};
+		    drawCapsuleItem(item, height))
 			next = each.view;
 		Describe(each.name, each.description);
 	}

@@ -322,6 +322,9 @@ public:
 	// the instances pointed to it all at once: the index of the prefabs, which every edit of a run drops, is made anew once. nothing
 	// changes where one of them can't be
 	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition, std::string_view name = {});
+	// a template edited stored as a definition of its own (package_tool::StoreDefinition()), the templates it includes by the definitions
+	// this package names, not by those of another one read since
+	std::string StoreDefinition(world_source_prefab_records::Body const &body, std::uint64_t &name) const;
 	// whether a text typed into one of the bytes is written in Windows-1250, as an edit of a run is
 	bool TextIsCp1250(std::string_view bytes) const { return isCp1250(bytes); }
 	// the folder of the sceneries the package is in, empty for none
@@ -347,6 +350,10 @@ private:
 	void openRailProfile(std::string const &bytes);
 	void openStoredScenario(std::string const &bytes);
 	void addRunNodes(std::size_t region);
+	// the runs of the package by the files of its regions
+	void groupRegions(std::filesystem::path const &folder);
+	// why a save would change more than the edit, as the writer of this build writes the package file otherwise; empty when it doesn't
+	std::string writtenOtherwise(std::filesystem::path const &folder, std::string const &bytes);
 	std::string const &originalRun(std::size_t index) const;
 	std::string runReadOnly(std::size_t index) const;
 	std::string checkRunEdits() const;
@@ -356,11 +363,21 @@ private:
 	void noteRepointed() const;
 	// the templates the definition open includes, whatever was opened and forgotten meanwhile: before one is made of its edit
 	void noteNested() const;
+	// the definitions the package names noted again, whatever was read since it was opened
+	void noteOwn() const;
 	std::filesystem::path fileBackup() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
 	std::string saveFile();
 	std::string savePackage();
+	// the files a save of the package replaces or takes away, with their bytes: all of them for a whole one, the regions given and those of
+	// an older version otherwise
+	std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> replacedFiles(bool whole, std::set<std::pair<bool, std::uint64_t>> const &regions) const;
+	// of a stored file: the version its writes make it again in (PiecedWrites), and why one isn't written as it was opened
+	int storedWrites() const;
+	std::string storedNotWritten() const;
+	// the definitions the instance records of the stored file name noted again, whatever was read since it was opened
+	void noteStored() const;
 	std::string saveStored();
 	std::string saveDefinition();
 	std::string saveIndex();
@@ -394,6 +411,8 @@ private:
 	// a statement put into the run at the place, as a record in a package which keeps them
 	std::string addText(std::size_t run, std::size_t place, std::string_view bytes);
 	std::string readPieces();
+	// the pieces of a stored run, its texts taken apart where the game would read them
+	void takePieces(world_source::StoredRunPieces &run, std::vector<world_source_record::Piece> &pieces);
 	std::string saveChanges();
 	// a text as the pieces a save of the newest version makes of it: its statements as records, the directives of the prefabs noted as
 	// their instances. Notes: where what was made of it is told, if anywhere
@@ -450,6 +469,9 @@ private:
 	// the statements which are text in the file as it was opened, sorted; read when they are asked for
 	mutable std::optional<std::vector<std::string>> m_originalTexts;
 	world_source::StoredRecords m_storedRecords{world_source::StoredRecords::none};
+	// of a stored file: the version it was written in. one of version 8 is written again with the instance records of the templates
+	// its records named (world_source_prefab::Noted()), as the compile wrote it
+	std::uint32_t m_storedVersion{0};
 	std::optional<std::string> m_fileEdit;
 	// of a stored file and of the index: the bytes of the file as it was opened, which a save checks the disk against
 	std::string m_fileBytes;
@@ -465,6 +487,8 @@ private:
 	mutable std::optional<RecordIndex> m_records; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the instances of the templates of the runs as edited, made when asked after an edit
 	mutable std::optional<PrefabIndex> m_prefabs; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
+	// the definitions the instance records of the package named as it was opened, by their templates
+	std::map<std::string, std::uint64_t, std::less<>> m_definitions;
 	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
 	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;
 };

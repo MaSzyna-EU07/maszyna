@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -51,7 +52,7 @@ class forest_map
 	void counts(std::size_t &Forest, std::size_t &Trees, std::size_t &None) const;
 
 	// a line a cell: "column row kind leaves species habitat", the step in the first line
-	bool save(std::string const &Path) const;
+	bool save(std::filesystem::path const &Path) const;
 	bool load(std::string const &Path);
 
   private:

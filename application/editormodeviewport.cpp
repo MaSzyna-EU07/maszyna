@@ -57,7 +57,11 @@ float scale()
 	return std::max(1.0f, Global.ui_scale);
 }
 
-bool terrain_tools_more{false};
+bool &terrain_tools_more()
+{
+	static bool more{false};
+	return more;
+}
 
 // side of a button, the icon with some room around it
 float button_side()
@@ -143,13 +147,17 @@ void icon_button(tool_button const &Button, ImVec2 const &Position, int const Id
 	auto *list{ImGui::GetWindowDrawList()};
 	ImVec2 const end{Position.x + side, Position.y + side};
 	auto const rounding{4.0f * scale()};
-	auto const background{Button.chosen                 ? ImGui::GetColorU32(ImGuiCol_ButtonActive) :
-	                      hovered && Button.enabled ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) :
-	                                                    IM_COL32(24, 26, 30, 200)};
+	auto background{IM_COL32(24, 26, 30, 200)};
+	if (Button.chosen)
+		background = ImGui::GetColorU32(ImGuiCol_ButtonActive);
+	else if (hovered && Button.enabled)
+		background = ImGui::GetColorU32(ImGuiCol_ButtonHovered);
 	list->AddRectFilled(Position, end, background, rounding);
 	if (Button.chosen)
 		list->AddRect(Position, end, ImGui::GetColorU32(ImGuiCol_CheckMark), rounding, 0, 1.5f * scale());
-	auto const color{Button.enabled ? (Button.chosen || hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(215, 220, 225, 235)) : IM_COL32(150, 150, 150, 110)};
+	auto color{IM_COL32(150, 150, 150, 110)};
+	if (Button.enabled)
+		color = Button.chosen || hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(215, 220, 225, 235);
 	icon_or_letters(list, Button, ImVec2(Position.x + side * 0.5f, Position.y + side * 0.5f), color);
 	if (hovered)
 		button_tooltip(Button);
@@ -241,9 +249,8 @@ bool capsule_button(tool_button const &Button, int const Id, ImU32 const Accent)
 void editor_mode::render_viewport_overlays()
 {
 	auto const width{editor_ui::view_max().x - editor_ui::view_min().x};
-	auto const height{editor_ui::view_max().y - editor_ui::view_min().y};
 	// a view squeezed between the docks has no room for them
-	if (width < 8.0f * button_side() || height < 6.0f * button_side())
+	if (auto const height{editor_ui::view_max().y - editor_ui::view_min().y}; width < 8.0f * button_side() || height < 6.0f * button_side())
 		return;
 	render_viewport_gizmo();
 	render_view_axes();
@@ -260,202 +267,218 @@ void editor_mode::power_tools(std::vector<tool_button> &Buttons)
 	if (page != 0)
 		return;
 	auto const tool{power_tool_index()};
-	Buttons.emplace_back(tool_button{icon::select, STR_C("Select"), nullptr, STR_C("LMB picks a pole or a line: its settings in the inspector, Del deletes it"), tool == 0, [this]() { power_choose_tool(0); }, true});
-	Buttons.emplace_back(tool_button{icon::power_pole, STR_C("Pole"), editor_commands::key_text(editor_commands::command::power_pole), STR_C("LMB on the ground puts a pole down; with the conductor carried on, the line runs on to it"), tool == 1,
-	                   [this]() { power_choose_tool(1); }});
+	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB picks a pole or a line: its settings in the inspector, Del deletes it"), tool == 0, [this]() { power_choose_tool(0); }, true);
+	Buttons.emplace_back(icon::power_pole, STR_C("Pole"), editor_commands::key_text(editor_commands::command::power_pole), STR_C("LMB on the ground puts a pole down; with the conductor carried on, the line runs on to it"), tool == 1,
+	                   [this]() { power_choose_tool(1); });
 	Buttons.back().description = STR_C(editor_commands::of(editor_commands::command::power_pole).description);
-	Buttons.emplace_back(tool_button{icon::power_wire, STR_C("Conductor"), editor_commands::key_text(editor_commands::command::power_wire), STR_C("LMB on the poles one after another hangs the conductor between them"), tool == 2,
-	                   [this]() { power_choose_tool(2); }});
+	Buttons.emplace_back(icon::power_wire, STR_C("Conductor"), editor_commands::key_text(editor_commands::command::power_wire), STR_C("LMB on the poles one after another hangs the conductor between them"), tool == 2,
+	                   [this]() { power_choose_tool(2); });
 	Buttons.back().description = STR_C(editor_commands::of(editor_commands::command::power_wire).description);
+}
+
+void editor_mode::surroundingsTools(std::vector<tool_button> &Buttons)
+{
+	struct mode
+	{
+		icon picture;
+		char const *label;
+		char const *key;
+		nodebank_panel::edit_mode which;
+		char const *description;
+	};
+	std::array<mode, 5> const modes{{
+	    {icon::select, STR_C("Select"), "1", nodebank_panel::MODIFY,
+	     STR_C("LMB selects a model, Shift+LMB adds another one to the selection. The gizmo moves, turns and scales what is selected, and its properties are on the right.")},
+	    {icon::insert, STR_C("Insert"), "2", nodebank_panel::ADD,
+	     STR_C("LMB puts the model chosen in the node bank where you click. The node bank opens at the bottom.")},
+	    {icon::brush, STR_C("Brush"), "3", nodebank_panel::BRUSH,
+	     STR_C("Puts models of the node bank on the ground, in the way chosen in the tool options. Single model: each LMB click puts one at the cross. Many models in a circle: dragged with LMB, it scatters them along the cursor's path, and one Ctrl+Z takes the whole stroke back. Many models along a line: LMB clicks the points of a line on the ground, Enter fills a band along it, Backspace takes the last point back and Esc drops the line.")},
+	    {icon::area_fill, STR_C("Area fill"), "4", nodebank_panel::FILL,
+	     STR_C("LMB adds the points of the outline of an area, which is then filled with the models of the node bank, spread over it as the tool options set.")},
+	    {icon::copy_to_bank, STR_C("Copy to bank"), "5", nodebank_panel::COPY,
+	     STR_C("LMB on a model in the scene copies it into the node bank, to be put down again elsewhere.")}}};
+	for (auto const &entry : modes)
+	{
+		Buttons.emplace_back(entry.picture, entry.label, entry.key, nullptr, ui()->mode() == entry.which, [this, which = entry.which]() { choose_edit_mode(which); });
+		Buttons.back().description = entry.description;
+	}
+	// the vegetation: the trees of TreeGenX, from the data of the trees of GUGiK (ZIELSKO) and the forest data, or by a brush
+	Buttons.emplace_back(icon::grass, STR_C("Vegetation"), nullptr, nullptr, m_treegenx_open, [this]() { m_treegenx_open = !m_treegenx_open; }, true);
+	Buttons.back().description = STR_C("The window of TreeGenX: the trees of the generator planted on the scenery where the trees of the data of GUGiK (ZIELSKO) stand, "
+	                                   "with the species of the forest data and the kinds of place, or by a brush where the data don't reach");
+}
+
+void editor_mode::trackTools(std::vector<tool_button> &Buttons)
+{
+	auto const vehicle{m_track_tab == track_tab::lineside && m_vehicle.tab().open};
+	auto const add = [&](track_tab const Tab, bool const Group) {
+		auto const &modes{track_modes()};
+		auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == Tab; })};
+		if (found == modes.end())
+			return;
+		// a tool chosen again gives way to the select one
+		auto const chosen{(m_track_tab == Tab || (Tab == track_tab::straights && track_plan_tab())) && false == (Tab == track_tab::lineside && vehicle)};
+		Buttons.emplace_back(found->picture, STR_C(found->label), found->key, STR_C(found->tooltip), chosen, [this, Tab, chosen]() {
+			                   show_track_tab(chosen ? track_tab::path : Tab);
+			                   // Posts opens on the posts, whichever part of the tab was left open
+			                   if (Tab == track_tab::lineside && false == chosen)
+				                   m_hekto.tab().expand = true;
+		                   }, Group);
+		Buttons.back().accent = family_colour(found->family);
+	};
+	// the tools of laying track first, then the signals, the km and the posts a plain line needs; the others behind More, shown while one of them is in use
+	add(track_tab::path, false);
+	add(track_tab::lay, false);
+	add(track_tab::straights, false);
+	add(track_tab::turnout, false);
+	add(track_tab::parallel, false);
+	add(track_tab::signals, true);
+	add(track_tab::kilometrage, false);
+	add(track_tab::lineside, false);
+	// From data: the lines of a railway map designed by the norms and laid as tracks
+	Buttons.emplace_back(icon::profile, STR_C("Railway map"), nullptr,
+	                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_rails_open,
+	                   [this]() { m_rails_open = !m_rails_open; }, true);
+	auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_gauge.is_open()};
+	auto const more{EditorSettings.track_tools_more()};
+	Buttons.emplace_back(icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, gauge"), more, [more]() {
+		                   EditorSettings.track_tools_more(false == more);
+		                   EditorSettings.save();
+	                   }, true);
+	if (false == more && false == advanced)
+		return;
+	add(track_tab::turntable, true);
+	add(track_tab::station, false);
+	add(track_tab::station_signals, false);
+	add(track_tab::line_block, false);
+	add(track_tab::atp, false);
+	Buttons.emplace_back(icon::vehicle, STR_C("Trainset"), nullptr, STR_C("A trainset on the selected track: written to the scenery on save, and to drive at once"), vehicle, [this, vehicle]() {
+		                   show_track_tab(vehicle ? track_tab::path : track_tab::lineside);
+		                   m_vehicle.tab().expand = false == vehicle;
+	                   });
+	Buttons.back().accent = family_colour(1);
+	add(track_tab::profile, true);
+	add(track_tab::speed, false);
+	add(track_tab::joints, false);
+	Buttons.emplace_back(icon::gauge, STR_C("Structure gauge"), nullptr, STR_C("Checks which models enter the structure gauge of the tracks and the clearance over the roads (skrajnia budowli)"), m_gauge.is_open(),
+	                   [this]() { m_gauge.toggle(); });
+	Buttons.back().accent = family_colour(2);
+}
+
+void editor_mode::catenaryTools(std::vector<tool_button> &Buttons)
+{
+	// the pages of the catenary: poles with cantilevers, gantries, the wires of the chains
+	auto const page{catenary_page()};
+	Buttons.emplace_back(icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); });
+	// the gantries and the semi-gantries on one page, switched in its panel (the user 2026-12-18)
+	Buttons.emplace_back(icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries and semi-gantries: masts and beams, the cantilevers on their drops and masts"), page == 1 || page == 4, [this]() { catenary_choose_page(catenary_gantry_page()); });
+	Buttons.emplace_back(icon::anchor, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); });
+	Buttons.emplace_back(icon::earthing, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); });
+	Buttons.emplace_back(icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); });
+	Buttons.emplace_back(icon::power, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); });
+	Buttons.emplace_back(icon::copy_to_bank, STR_C("Conversion"), nullptr, STR_C("The old catenary of the scenery (traction spans, tr/ pole includes) turned into the new one: the doubtful places listed, shown and chosen for"), page == 7, [this]() { catenary_choose_page(7); });
+}
+
+void editor_mode::roadTools(std::vector<tool_button> &Buttons)
+{
+	auto &tool{m_roadtool};
+	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"), tool.tool == 0, [this]() { road_choose_tool(0); });
+	Buttons.emplace_back(icon::road, STR_C("Build"), nullptr, STR_C("LMB: start a road, then each next point; on a loose end, the side of a road or a junction it's joined to them"), tool.tool == 1, [this]() { road_choose_tool(1); });
+	Buttons.emplace_back(icon::place, STR_C("Place"), nullptr, STR_C("Level crossings, and the points where vehicles appear on the roads or are taken off them"), tool.tool == 2, [this]() { road_choose_tool(2); });
+	if (tool.tool == 2)
+	{
+		// what the place tool puts
+		std::array const kinds = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
+		std::array const descriptions = {STR_C("LMB where a road crosses a track puts a level crossing there."),
+		                                    STR_C("LMB on a road puts a point where the road vehicles appear and drive into the scenery."),
+		                                    STR_C("LMB on a road puts a point where the road vehicles leave the scenery and are taken off it."),
+		                                    STR_C("LMB on a road puts a pedestrian crossing across it.")};
+		for (int index = 0; index < static_cast<int>(std::size(kinds)); ++index)
+		{
+			Buttons.emplace_back(icon::count, kinds[index], nullptr, nullptr, tool.placekind == index, [&tool, index]() { tool.placekind = index; }, index == 0);
+			Buttons.back().description = descriptions[index];
+		}
+	}
+	Buttons.emplace_back(icon::road_profile, STR_C("Profile"), editor_commands::key_text(editor_commands::command::roads_profile), STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
+	                   m_road_profile.open, [this]() { road_profile_window_toggle(); }, true);
+	Buttons.emplace_back(icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true);
+}
+
+void editor_mode::terrainTools(std::vector<tool_button> &Buttons)
+{
+	// what the left button does on the terrain
+	// another tool than the fields: the field picked with "Outline it again" no longer waits for its outline, which the fill can use up
+	auto const choose = [this](terrain_tool const Tool) {
+		return [this, Tool]() {
+			if (Tool != terrain_tool::fields)
+				m_patch_reoutline.clear();
+			m_terrain_tool = Tool;
+		};
+	};
+	auto const chosen = [this](terrain_tool const Tool) { return m_terrain_tool == Tool; };
+	Buttons.emplace_back(icon::select, STR_C("Select"), nullptr, STR_C("LMB picks the models, as in the surroundings"), chosen(terrain_tool::none), choose(terrain_tool::none));
+	Buttons.emplace_back(icon::sculpt, STR_C("Sculpt"), nullptr, STR_C("LMB raises the terrain under the brush, Shift+LMB lowers it"), chosen(terrain_tool::sculpt), choose(terrain_tool::sculpt));
+	Buttons.emplace_back(icon::smooth, STR_C("Smooth"), nullptr, STR_C("LMB evens the terrain out under the brush"), chosen(terrain_tool::smooth), choose(terrain_tool::smooth));
+	Buttons.emplace_back(icon::terrain_level, STR_C("Level"), nullptr, STR_C("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
+	                   chosen(terrain_tool::level), choose(terrain_tool::level));
+	Buttons.emplace_back(icon::terrain_paint, STR_C("Paint"), nullptr, STR_C("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette, Alt+LMB picks the material under the cursor"), chosen(terrain_tool::paint), choose(terrain_tool::paint));
+	Buttons.emplace_back(icon::grass, STR_C("Grass"), nullptr, STR_C("LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. "
+	                                                                 "In the tool options the grass can be grown along a path instead"), chosen(terrain_tool::grass),
+	                     choose(terrain_tool::grass));
+	Buttons.emplace_back(icon::chunks, STR_C("Chunks"), nullptr, STR_C("LMB adds a chunk next to the clicked one, Shift+LMB removes it"), chosen(terrain_tool::chunks), choose(terrain_tool::chunks));
+	Buttons.emplace_back(icon::terrain_water, STR_C("Water"), nullptr, STR_C("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"), chosen(terrain_tool::water), choose(terrain_tool::water));
+	Buttons.emplace_back(icon::terrain_fill, STR_C("Fill"), nullptr, STR_C("LMB adds a point of the outline of an area to fill with a material, Shift+LMB takes the last one back"), chosen(terrain_tool::fill),
+	                   choose(terrain_tool::fill));
+	Buttons.emplace_back(icon::terrain_fields, STR_C("Fields"), nullptr,
+	                     STR_C("LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; "
+	                           "Shift+LMB takes the last one back"),
+	                     chosen(terrain_tool::fields), choose(terrain_tool::fields));
+	Buttons.emplace_back(icon::hole, STR_C("Holes"), nullptr, STR_C("LMB cuts a hole in the terrain under the brush (portals of tunnels), Shift+LMB closes it"), chosen(terrain_tool::holes),
+	                     choose(terrain_tool::holes));
+	auto const orthophoto{m_orthophoto.enabled()};
+	Buttons.emplace_back(icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
+	                   [this, orthophoto]() { choose_orthophoto(false == orthophoto); }, true);
+	auto const advanced{m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::restore || orthophoto_settings_open()};
+	Buttons.emplace_back(icon::more, terrain_tools_more() ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more(),
+	                   []() { terrain_tools_more() = false == terrain_tools_more(); }, true);
+	if (false == terrain_tools_more() && false == advanced)
+		return;
+	Buttons.emplace_back(icon::count, STR_C("Point spacing"), nullptr, STR_C("LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away; the tool options convert the point spacing of the selected"),
+	                   chosen(terrain_tool::spacing), choose(terrain_tool::spacing), true);
+	Buttons.emplace_back(icon::terrain_restore, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
+	                   choose(terrain_tool::restore));
+	Buttons.emplace_back(icon::count, STR_C("Orthophoto settings..."), nullptr, nullptr, orthophoto_settings_open(), [this]() {
+		                   m_orthophoto_window = false == m_orthophoto_window;
+	                   });
+	Buttons.back().description = STR_C("Opens the base layers of the map in the Layers window: the settings of the orthophoto and further WMS layers of your own, laid over it.");
 }
 
 void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 {
+	using enum work_area;
 	switch (current_work_area())
 	{
-	case work_area::surroundings:
-	{
-		struct mode
-		{
-			icon picture;
-			char const *label;
-			char const *key;
-			nodebank_panel::edit_mode which;
-			char const *description;
-		};
-		mode const modes[] = {
-		    {icon::select, STR_C("Select"), "1", nodebank_panel::MODIFY,
-		     STR_C("LMB selects a model, Shift+LMB adds another one to the selection. The gizmo moves, turns and scales what is selected, and its properties are on the right.")},
-		    {icon::insert, STR_C("Insert"), "2", nodebank_panel::ADD,
-		     STR_C("LMB puts the model chosen in the node bank where you click. The node bank opens at the bottom.")},
-		    {icon::brush, STR_C("Brush"), "3", nodebank_panel::BRUSH,
-		     STR_C("Puts models of the node bank on the ground, in the way chosen in the tool options. Single model: each LMB click puts one at the cross. Many models in a circle: dragged with LMB, it scatters them along the cursor's path, and one Ctrl+Z takes the whole stroke back. Many models along a line: LMB clicks the points of a line on the ground, Enter fills a band along it, Backspace takes the last point back and Esc drops the line.")},
-		    {icon::area_fill, STR_C("Area fill"), "4", nodebank_panel::FILL,
-		     STR_C("LMB adds the points of the outline of an area, which is then filled with the models of the node bank, spread over it as the tool options set.")},
-		    {icon::copy_to_bank, STR_C("Copy to bank"), "5", nodebank_panel::COPY,
-		     STR_C("LMB on a model in the scene copies it into the node bank, to be put down again elsewhere.")}};
-		for (auto const &entry : modes)
-		{
-			Buttons.emplace_back(tool_button{entry.picture, entry.label, entry.key, nullptr, ui()->mode() == entry.which, [this, which = entry.which]() { choose_edit_mode(which); }});
-			Buttons.back().description = entry.description;
-		}
-		// the vegetation: the trees of TreeGenX, from the data of the trees of GUGiK (ZIELSKO) and the forest data, or by a brush
-		Buttons.emplace_back(tool_button{icon::grass, STR_C("Vegetation"), nullptr, nullptr, m_treegenx_open, [this]() { m_treegenx_open = !m_treegenx_open; }, true});
-		Buttons.back().description = STR_C("The window of TreeGenX: the trees of the generator planted on the scenery where the trees of the data of GUGiK (ZIELSKO) stand, "
-		                                   "with the species of the forest data and the kinds of place, or by a brush where the data don't reach");
+	case surroundings:
+		surroundingsTools(Buttons);
 		break;
-	}
-	case work_area::tracks:
-	{
-		auto const vehicle{m_track_tab == track_tab::lineside && m_vehicle.tab().open};
-		auto const add = [&](track_tab const Tab, bool const Group) {
-			auto const &modes{track_modes()};
-			auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == Tab; })};
-			if (found == modes.end())
-				return;
-			// a tool chosen again gives way to the select one
-			auto const chosen{(m_track_tab == Tab || (Tab == track_tab::straights && track_plan_tab())) && false == (Tab == track_tab::lineside && vehicle)};
-			Buttons.emplace_back(tool_button{found->picture, STR_C(found->label), found->key, STR_C(found->tooltip), chosen, [this, Tab, chosen]() {
-				                   show_track_tab(chosen ? track_tab::path : Tab);
-				                   // Posts opens on the posts, whichever part of the tab was left open
-				                   if (Tab == track_tab::lineside && false == chosen)
-					                   m_hekto.tab().expand = true;
-			                   }, Group});
-			Buttons.back().accent = family_colour(found->family);
-		};
-		// the tools of laying track first, then the signals, the km and the posts a plain line needs; the others behind More, shown while one of them is in use
-		add(track_tab::path, false);
-		add(track_tab::lay, false);
-		add(track_tab::straights, false);
-		add(track_tab::turnout, false);
-		add(track_tab::parallel, false);
-		add(track_tab::signals, true);
-		add(track_tab::kilometrage, false);
-		add(track_tab::lineside, false);
-		// From data: the lines of a railway map designed by the norms and laid as tracks
-		Buttons.emplace_back(tool_button{icon::profile, STR_C("Railway map"), nullptr,
-		                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_rails_open,
-		                   [this]() { m_rails_open = !m_rails_open; }, true});
-		auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_gauge.is_open()};
-		auto const more{EditorSettings.track_tools_more()};
-		Buttons.emplace_back(tool_button{icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, gauge"), more, [more]() {
-			                   EditorSettings.track_tools_more(false == more);
-			                   EditorSettings.save();
-		                   }, true});
-		if (false == more && false == advanced)
-			break;
-		add(track_tab::turntable, true);
-		add(track_tab::station, false);
-		add(track_tab::station_signals, false);
-		add(track_tab::line_block, false);
-		add(track_tab::atp, false);
-		Buttons.emplace_back(tool_button{icon::vehicle, STR_C("Trainset"), nullptr, STR_C("A trainset on the selected track: written to the scenery on save, and to drive at once"), vehicle, [this, vehicle]() {
-			                   show_track_tab(vehicle ? track_tab::path : track_tab::lineside);
-			                   m_vehicle.tab().expand = false == vehicle;
-		                   }});
-		Buttons.back().accent = family_colour(1);
-		add(track_tab::profile, true);
-		add(track_tab::speed, false);
-		add(track_tab::joints, false);
-		Buttons.emplace_back(tool_button{icon::gauge, STR_C("Structure gauge"), nullptr, STR_C("Checks which models enter the structure gauge of the tracks and the clearance over the roads (skrajnia budowli)"), m_gauge.is_open(),
-		                   [this]() { m_gauge.toggle(); }});
-		Buttons.back().accent = family_colour(2);
+	case tracks:
+		trackTools(Buttons);
 		break;
-	}
-	case work_area::catenary:
-	{
-		// the pages of the catenary: poles with cantilevers, gantries, the wires of the chains
-		auto const page{catenary_page()};
-		Buttons.emplace_back(tool_button{icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); }});
-		// the gantries and the semi-gantries on one page, switched in its panel (the user 2026-12-18)
-		Buttons.emplace_back(tool_button{icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries and semi-gantries: masts and beams, the cantilevers on their drops and masts"), page == 1 || page == 4, [this]() { catenary_choose_page(catenary_gantry_page()); }});
-		Buttons.emplace_back(tool_button{icon::anchor, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); }});
-		Buttons.emplace_back(tool_button{icon::earthing, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
-		Buttons.emplace_back(tool_button{icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); }});
-		Buttons.emplace_back(tool_button{icon::power, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); }});
-		Buttons.emplace_back(tool_button{icon::copy_to_bank, STR_C("Conversion"), nullptr, STR_C("The old catenary of the scenery (traction spans, tr/ pole includes) turned into the new one: the doubtful places listed, shown and chosen for"), page == 7, [this]() { catenary_choose_page(7); }});
+	case catenary:
+		catenaryTools(Buttons);
 		break;
-	}
-	case work_area::power:
+	case power:
 		power_tools(Buttons);
 		break;
-	case work_area::roads:
-	{
-		auto &tool{m_roadtool};
-		Buttons.emplace_back(tool_button{icon::select, STR_C("Select"), nullptr, STR_C("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"), tool.tool == 0, [this]() { road_choose_tool(0); }});
-		Buttons.emplace_back(tool_button{icon::road, STR_C("Build"), nullptr, STR_C("LMB: start a road, then each next point; on a loose end, the side of a road or a junction it's joined to them"), tool.tool == 1, [this]() { road_choose_tool(1); }});
-		Buttons.emplace_back(tool_button{icon::place, STR_C("Place"), nullptr, STR_C("Level crossings, and the points where vehicles appear on the roads or are taken off them"), tool.tool == 2, [this]() { road_choose_tool(2); }});
-		if (tool.tool == 2)
-		{
-			// what the place tool puts
-			std::array const kinds = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
-			std::array const descriptions = {STR_C("LMB where a road crosses a track puts a level crossing there."),
-			                                    STR_C("LMB on a road puts a point where the road vehicles appear and drive into the scenery."),
-			                                    STR_C("LMB on a road puts a point where the road vehicles leave the scenery and are taken off it."),
-			                                    STR_C("LMB on a road puts a pedestrian crossing across it.")};
-			for (int index = 0; index < static_cast<int>(std::size(kinds)); ++index)
-			{
-				Buttons.emplace_back(tool_button{icon::count, kinds[index], nullptr, nullptr, tool.placekind == index, [&tool, index]() { tool.placekind = index; }, index == 0});
-				Buttons.back().description = descriptions[index];
-			}
-		}
-		Buttons.emplace_back(tool_button{icon::road_profile, STR_C("Profile"), editor_commands::key_text(editor_commands::command::roads_profile), STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
-		                   m_road_profile.open, [this]() { road_profile_window_toggle(); }, true});
-		Buttons.emplace_back(tool_button{icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true});
+	case roads:
+		roadTools(Buttons);
 		break;
-	}
-	case work_area::models:
+	case models:
 		model_tools(Buttons);
 		break;
-	case work_area::terrain:
-	{
-		// what the left button does on the terrain
-		// another tool than the fields: the field picked with "Outline it again" no longer waits for its outline, which the fill can use up
-		auto const choose = [this](terrain_tool const Tool) {
-			return [this, Tool]() {
-				if (Tool != terrain_tool::fields)
-					m_patch_reoutline.clear();
-				m_terrain_tool = Tool;
-			};
-		};
-		auto const chosen = [this](terrain_tool const Tool) { return m_terrain_tool == Tool; };
-		Buttons.emplace_back(tool_button{icon::select, STR_C("Select"), nullptr, STR_C("LMB picks the models, as in the surroundings"), chosen(terrain_tool::none), choose(terrain_tool::none)});
-		Buttons.emplace_back(tool_button{icon::sculpt, STR_C("Sculpt"), nullptr, STR_C("LMB raises the terrain under the brush, Shift+LMB lowers it"), chosen(terrain_tool::sculpt), choose(terrain_tool::sculpt)});
-		Buttons.emplace_back(tool_button{icon::smooth, STR_C("Smooth"), nullptr, STR_C("LMB evens the terrain out under the brush"), chosen(terrain_tool::smooth), choose(terrain_tool::smooth)});
-		Buttons.emplace_back(tool_button{icon::terrain_level, STR_C("Level"), nullptr, STR_C("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
-		                   chosen(terrain_tool::level), choose(terrain_tool::level)});
-		Buttons.emplace_back(icon::terrain_paint, STR_C("Paint"), nullptr, STR_C("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette, Alt+LMB picks the material under the cursor"), chosen(terrain_tool::paint), choose(terrain_tool::paint));
-		Buttons.emplace_back(icon::grass, STR_C("Grass"), nullptr, STR_C("LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. "
-		                                                                 "In the tool options the grass can be grown along a path instead"), chosen(terrain_tool::grass),
-		                     choose(terrain_tool::grass));
-		Buttons.emplace_back(tool_button{icon::chunks, STR_C("Chunks"), nullptr, STR_C("LMB adds a chunk next to the clicked one, Shift+LMB removes it"), chosen(terrain_tool::chunks), choose(terrain_tool::chunks)});
-		Buttons.emplace_back(tool_button{icon::terrain_water, STR_C("Water"), nullptr, STR_C("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"), chosen(terrain_tool::water), choose(terrain_tool::water)});
-		Buttons.emplace_back(tool_button{icon::terrain_fill, STR_C("Fill"), nullptr, STR_C("LMB adds a point of the outline of an area to fill with a material, Shift+LMB takes the last one back"), chosen(terrain_tool::fill),
-		                   choose(terrain_tool::fill)});
-		Buttons.emplace_back(icon::terrain_fields, STR_C("Fields"), nullptr,
-		                     STR_C("LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; "
-		                           "Shift+LMB takes the last one back"),
-		                     chosen(terrain_tool::fields), choose(terrain_tool::fields));
-		Buttons.emplace_back(icon::hole, STR_C("Holes"), nullptr, STR_C("LMB cuts a hole in the terrain under the brush (portals of tunnels), Shift+LMB closes it"), chosen(terrain_tool::holes),
-		                     choose(terrain_tool::holes));
-		auto const orthophoto{m_orthophoto.enabled()};
-		Buttons.emplace_back(tool_button{icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
-		                   [this, orthophoto]() { choose_orthophoto(false == orthophoto); }, true});
-		auto const advanced{m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::restore || orthophoto_settings_open()};
-		Buttons.emplace_back(tool_button{icon::more, terrain_tools_more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more,
-		                   []() { terrain_tools_more = false == terrain_tools_more; }, true});
-		if (false == terrain_tools_more && false == advanced)
-			break;
-		Buttons.emplace_back(tool_button{icon::count, STR_C("Point spacing"), nullptr, STR_C("LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away; the tool options convert the point spacing of the selected"),
-		                   chosen(terrain_tool::spacing), choose(terrain_tool::spacing), true});
-		Buttons.emplace_back(tool_button{icon::terrain_restore, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
-		                   choose(terrain_tool::restore)});
-		Buttons.emplace_back(tool_button{icon::count, STR_C("Orthophoto settings..."), nullptr, nullptr, orthophoto_settings_open(), [this]() {
-			                   m_orthophoto_window = false == m_orthophoto_window;
-		                   }});
-		Buttons.back().description = STR_C("Opens the base layers of the map in the Layers window: the settings of the orthophoto and further WMS layers of your own, laid over it.");
+	case terrain:
+		terrainTools(Buttons);
 		break;
-	}
 	}
 }
 
@@ -464,7 +487,7 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 	using model_tool = eu07m_model_panel::tool;
 	auto &panel{ui()->model_panel()};
 	auto const add = [&Buttons, &panel](icon const Picture, char const *Label, char const *Tooltip, model_tool const Tool) {
-		Buttons.emplace_back(tool_button{Picture, Label, nullptr, Tooltip, panel.current_tool() == Tool, [&panel, Tool]() { panel.choose_tool(Tool); }});
+		Buttons.emplace_back(Picture, Label, nullptr, Tooltip, panel.current_tool() == Tool, [&panel, Tool]() { panel.choose_tool(Tool); });
 	};
 	add(icon::light, STR_C("Lights"), STR_C("The light sources of the model: change them, add them by a click on the model"), model_tool::lights);
 	if (panel.has_vehicle())
@@ -474,28 +497,28 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 	auto const animating{panel.Animating()};
 	auto const pivoting{panel.Pivoting()};
 	// the gizmo of the editor follows them while it moves the whole model
-	Buttons.emplace_back(tool_button{icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), (false == turning) && (false == animating) && (false == pivoting), [this, &panel]() {
+	Buttons.emplace_back(icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), (false == turning) && (false == animating) && (false == pivoting), [this, &panel]() {
 		                   panel.set_turning(false);
 		                   m_gizmo_op = gizmo_operation::translate;
-	                   }, true});
-	Buttons.emplace_back(tool_button{icon::rotate, STR_C("Turn"), nullptr, STR_C("The rings in the view turn the part picked"), turning, [this, &panel]() {
+	                   }, true);
+	Buttons.emplace_back(icon::rotate, STR_C("Turn"), nullptr, STR_C("The rings in the view turn the part picked"), turning, [this, &panel]() {
 		                   panel.set_turning(true);
 		                   m_gizmo_op = gizmo_operation::rotate;
-	                   }});
-	Buttons.emplace_back(tool_button{icon::local_space, STR_C("Pivot"), nullptr, STR_C("The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"), pivoting,
-	                   [&panel]() { panel.SetPivoting(); }});
-	Buttons.emplace_back(tool_button{icon::animation, STR_C("Animate"), nullptr, STR_C("Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"), animating,
-	                   [&panel]() { panel.SetAnimating(); }});
+	                   });
+	Buttons.emplace_back(icon::local_space, STR_C("Pivot"), nullptr, STR_C("The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"), pivoting,
+	                   [&panel]() { panel.SetPivoting(); });
+	Buttons.emplace_back(icon::animation, STR_C("Animate"), nullptr, STR_C("Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"), animating,
+	                   [&panel]() { panel.SetAnimating(); });
 	auto const whole{panel.moves_whole()};
-	Buttons.emplace_back(tool_button{icon::objects, STR_C("Whole model"), nullptr, STR_C("The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"), whole,
+	Buttons.emplace_back(icon::objects, STR_C("Whole model"), nullptr, STR_C("The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"), whole,
 	                   [this, &panel, whole]() {
 		                   panel.set_whole(false == whole);
 		                   m_gizmo_op = panel.turning() ? gizmo_operation::rotate : gizmo_operation::translate;
-	                   }});
+	                   });
 	Buttons.back().enabled = (dynamic_cast<TAnimModel *>(m_node) != nullptr);
 	auto const marks{panel.marks_shown()};
-	Buttons.emplace_back(tool_button{icon::select, STR_C("Light marks"), nullptr, STR_C("The round marks of the light sources in the view; a click on one picks the light"), marks,
-	                   [&panel, marks]() { panel.show_marks(false == marks); }, true});
+	Buttons.emplace_back(icon::select, STR_C("Light marks"), nullptr, STR_C("The round marks of the light sources in the view; a click on one picks the light"), marks,
+	                   [&panel, marks]() { panel.show_marks(false == marks); }, true);
 }
 
 void editor_mode::render_toolbar_caption(char const *Text)
@@ -514,6 +537,117 @@ void editor_mode::render_toolbar_caption(char const *Text)
 	ImGui::SameLine(0.0f, 0.0f);
 }
 
+namespace
+{
+
+// the names of the tools next to their icons if there's room for them; if there isn't, the name of the chosen tool only, or none
+enum class ToolNames
+{
+	all,
+	chosen,
+	none
+};
+
+// the sizes of the row of the tools
+struct ToolRow
+{
+	float unit{scale()};
+	float iconside{editor_icons::size()};
+	float pad{7.0f * unit}; // inside the button, at its ends
+	float spacing{5.0f * unit}; // between the icon and the name
+	float gap{3.0f * unit};
+	float groupgap{15.0f * unit};
+	float rounding{3.0f * unit};
+	float buttonheight;
+
+	explicit ToolRow(float const ButtonHeight) : buttonheight{ButtonHeight} {}
+	float width(tool_button const &Button, ToolNames const Names) const;
+	float total(std::vector<tool_button> const &Buttons, ToolNames const Names) const;
+};
+
+bool toolNamed(tool_button const &Button, ToolNames const Names)
+{
+	return Button.picture == icon::count || Names == ToolNames::all || (Names == ToolNames::chosen && Button.chosen);
+}
+
+float ToolRow::width(tool_button const &Button, ToolNames const Names) const
+{
+	if (false == toolNamed(Button, Names))
+		return std::max(buttonheight, iconside + pad);
+	auto result{2.0f * pad + ImGui::CalcTextSize(Button.label).x};
+	if (Button.picture != icon::count)
+		result += iconside + spacing;
+	return result;
+}
+
+float ToolRow::total(std::vector<tool_button> const &Buttons, ToolNames const Names) const
+{
+	auto result{0.0f};
+	for (std::size_t index = 0; index < Buttons.size(); ++index)
+	{
+		auto before{Buttons[index].group ? groupgap : gap};
+		if (index == 0)
+			before = 0.0f;
+		result += width(Buttons[index], Names) + before;
+	}
+	return result;
+}
+
+// the field of a button from Position to End, the chosen one standing out as the chosen field of work does
+void drawToolField(ImDrawList *List, ToolRow const &Row, tool_button const &Button, ImVec2 const &Position, ImVec2 const &End, bool const Hovered)
+{
+	auto background{ImGui::GetColorU32(ImGuiCol_FrameBg)};
+	if (Button.chosen)
+		background = ImGui::GetColorU32(ImGuiCol_Header);
+	else if (Hovered && Button.enabled)
+		background = ImGui::GetColorU32(ImGuiCol_HeaderHovered);
+	List->AddRectFilled(Position, End, background, Row.rounding);
+	if (Button.chosen)
+		List->AddRectFilled(ImVec2(Position.x, End.y - (Button.accent != 0 ? 3.0f : 2.0f) * Row.unit), End, Button.accent != 0 ? Button.accent : ImGui::GetColorU32(ImGuiCol_CheckMark), Row.rounding, ImDrawFlags_RoundCornersBottom);
+	else if (Button.accent != 0)
+		List->AddRectFilled(ImVec2(Position.x + Row.rounding, End.y - 1.0f * Row.unit), ImVec2(End.x - Row.rounding, End.y), (Button.accent & ~IM_COL32_A_MASK) | (IM_COL32(0, 0, 0, Hovered ? 200 : 90) & IM_COL32_A_MASK));
+}
+
+// the icon of a button and its name, or one of them
+void drawToolFace(ImDrawList *List, ToolRow const &Row, tool_button const &Button, ImVec2 const &Position, ImVec2 const &Size, bool const Named, bool const Hovered)
+{
+	auto const strength{Button.chosen || Hovered ? 1.0f : 0.85f};
+	auto const color{Button.enabled ? ImGui::GetColorU32(ImGuiCol_Text, strength) : ImGui::GetColorU32(ImGuiCol_TextDisabled)};
+	auto const center{Position.y + Size.y * 0.5f};
+	if (false == Named)
+	{
+		icon_or_letters(List, Button, ImVec2(Position.x + Size.x * 0.5f, center), color);
+		return;
+	}
+	auto textx{Position.x + Row.pad};
+	if (Button.picture != icon::count)
+	{
+		editor_icons::draw(List, Button.picture, ImVec2(textx + Row.iconside * 0.5f, center), Button.chosen && Button.accent != 0 ? Button.accent : color);
+		textx += Row.iconside + Row.spacing;
+	}
+	List->AddText(ImVec2(textx, std::round(center - ImGui::GetFontSize() * 0.5f)), color, Button.label);
+}
+
+// one button of the row at the position given; clicked, it does what it's for
+void renderToolButton(ToolRow const &Row, tool_button const &Button, int const Index, ImVec2 const &Position, ToolNames const Names)
+{
+	auto *list{ImGui::GetWindowDrawList()};
+	auto const size{ImVec2(Row.width(Button, Names), Row.buttonheight)};
+	ImGui::SetCursorScreenPos(Position);
+	ImGui::PushID(Index);
+	auto const clicked{ImGui::InvisibleButton("##tool", size)};
+	ImGui::PopID();
+	auto const hovered{ImGui::IsItemHovered()};
+	drawToolField(list, Row, Button, Position, ImVec2(Position.x + size.x, Position.y + size.y), hovered);
+	drawToolFace(list, Row, Button, Position, size, toolNamed(Button, Names), hovered);
+	if (hovered)
+		button_tooltip(Button);
+	if (clicked && Button.enabled && Button.action)
+		Button.action();
+}
+
+} // namespace
+
 void editor_mode::render_toolbar_tools()
 {
 	render_toolbar_caption(STR_C("Tools"));
@@ -524,118 +658,66 @@ void editor_mode::render_toolbar_tools()
 		return;
 
 	auto const s{scale()};
-	auto const iconside{editor_icons::size()};
-	auto const height{ImGui::GetWindowHeight()};
 	auto const margin{3.0f * s}; // over and under the buttons
-	auto const pad{7.0f * s}; // inside the button, at its ends
-	auto const spacing{5.0f * s}; // between the icon and the name
-	auto const gap{3.0f * s};
-	auto const groupgap{15.0f * s};
-	auto const buttonheight{height - 2.0f * margin};
+	ToolRow const row{ImGui::GetWindowHeight() - 2.0f * margin};
 	auto const left{ImGui::GetCursorScreenPos().x};
 	auto const top{ImGui::GetWindowPos().y + margin};
 	// undo and redo at the right end of the row, the tools before them
-	auto const history_width{2.0f * buttonheight + gap};
-	auto const right{ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 4.0f * s - history_width - groupgap};
-	// the names next to the icons if there's room for them; if there isn't, the name of the chosen tool only, or none
-	enum class names
-	{
-		all,
-		chosen,
-		none
-	};
-	auto const named = [](tool_button const &Button, names const Names) {
-		return Button.picture == icon::count || Names == names::all || (Names == names::chosen && Button.chosen);
-	};
-	auto const width = [&](tool_button const &Button, names const Names) {
-		if (false == named(Button, Names))
-			return std::max(buttonheight, iconside + pad);
-		auto result{2.0f * pad + ImGui::CalcTextSize(Button.label).x};
-		if (Button.picture != icon::count)
-			result += iconside + spacing;
-		return result;
-	};
-	auto const total = [&](names const Names) {
-		auto result{0.0f};
-		for (std::size_t index = 0; index < buttons.size(); ++index)
-			result += width(buttons[index], Names) + (index == 0 ? 0.0f : buttons[index].group ? groupgap : gap);
-		return result;
-	};
-	auto shown{names::none};
-	for (auto const option : {names::all, names::chosen})
-		if (left + total(option) <= right)
+	auto const history_width{2.0f * row.buttonheight + row.gap};
+	auto const history_left{ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 4.0f * s - history_width};
+	auto const right{history_left - row.groupgap};
+	auto shown{ToolNames::none};
+	for (auto const option : {ToolNames::all, ToolNames::chosen})
+		if (left + row.total(buttons, option) <= right)
 		{
 			shown = option;
 			break;
 		}
 
-	auto *list{ImGui::GetWindowDrawList()};
-	auto const rounding{3.0f * s};
 	auto x{left};
 	for (std::size_t index = 0; index < buttons.size(); ++index)
 	{
 		auto const &button{buttons[index]};
 		if (index > 0)
-		{
-			x += button.group ? groupgap : gap;
-			if (button.group)
-				list->AddLine(ImVec2(std::round(x - groupgap * 0.5f), top + buttonheight * 0.15f), ImVec2(std::round(x - groupgap * 0.5f), top + buttonheight * 0.85f), ImGui::GetColorU32(ImGuiCol_Separator));
-		}
-		auto const size{ImVec2(width(button, shown), buttonheight)};
-		ImVec2 const position{x, top};
-		ImGui::SetCursorScreenPos(position);
-		ImGui::PushID(static_cast<int>(index));
-		auto const clicked{ImGui::InvisibleButton("##tool", size)};
-		ImGui::PopID();
-		auto const hovered{ImGui::IsItemHovered()};
-		ImVec2 const end{position.x + size.x, position.y + size.y};
-		// the chosen one stands out as the chosen field of work does, the others as buttons
-		auto const background{button.chosen ? ImGui::GetColorU32(ImGuiCol_Header) : hovered && button.enabled ? ImGui::GetColorU32(ImGuiCol_HeaderHovered) : ImGui::GetColorU32(ImGuiCol_FrameBg)};
-		list->AddRectFilled(position, end, background, rounding);
-		if (button.chosen)
-			list->AddRectFilled(ImVec2(position.x, end.y - (button.accent != 0 ? 3.0f : 2.0f) * s), end, button.accent != 0 ? button.accent : ImGui::GetColorU32(ImGuiCol_CheckMark), rounding, ImDrawFlags_RoundCornersBottom);
-		else if (button.accent != 0)
-			list->AddRectFilled(ImVec2(position.x + rounding, end.y - 1.0f * s), ImVec2(end.x - rounding, end.y), (button.accent & ~IM_COL32_A_MASK) | (IM_COL32(0, 0, 0, hovered ? 200 : 90) & IM_COL32_A_MASK));
-		auto const color{button.enabled ? ImGui::GetColorU32(ImGuiCol_Text, button.chosen || hovered ? 1.0f : 0.85f) : ImGui::GetColorU32(ImGuiCol_TextDisabled)};
-		auto const center{position.y + size.y * 0.5f};
-		if (named(button, shown))
-		{
-			auto textx{position.x + pad};
-			if (button.picture != icon::count)
-			{
-				editor_icons::draw(list, button.picture, ImVec2(textx + iconside * 0.5f, center), button.chosen && button.accent != 0 ? button.accent : color);
-				textx += iconside + spacing;
-			}
-			list->AddText(ImVec2(textx, std::round(center - ImGui::GetFontSize() * 0.5f)), color, button.label);
-		}
-		else
-			icon_or_letters(list, button, ImVec2(position.x + size.x * 0.5f, center), color);
-		if (hovered)
-			button_tooltip(button);
-		if (clicked && button.enabled && button.action)
-			button.action();
-		x = end.x;
+			x += button.group ? row.groupgap : row.gap;
+		if (index > 0 && button.group)
+			ImGui::GetWindowDrawList()->AddLine(ImVec2(std::round(x - row.groupgap * 0.5f), top + row.buttonheight * 0.15f), ImVec2(std::round(x - row.groupgap * 0.5f), top + row.buttonheight * 0.85f), ImGui::GetColorU32(ImGuiCol_Separator));
+		// measured first: what the click does may change the button
+		auto const width{row.width(button, shown)};
+		renderToolButton(row, button, static_cast<int>(index), ImVec2(x, top), shown);
+		x += width;
 	}
+	renderToolbarHistory(ImVec2(history_left, top), row.buttonheight, row.gap, row.rounding);
+}
 
-	// undo and redo, as Ctrl+Z and Ctrl+Y: not in the middle of a drag, it would go on from the state which was undone
+bool editor_mode::historyFree() const
+{
+	// not in the middle of a drag, it would go on from the state which was undone
 	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active};
-	auto const history_left{ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 4.0f * s - history_width};
+	return false == dragging && false == m_history_busy;
+}
+
+void editor_mode::renderToolbarHistory(ImVec2 const &Corner, float const Side, float const Gap, float const Rounding)
+{
+	// undo and redo, as Ctrl+Z and Ctrl+Y
+	auto *list{ImGui::GetWindowDrawList()};
 	for (int index = 0; index < 2; ++index)
 	{
 		auto const redo{index == 1};
 		auto const steps{redo ? g_redo.size() : m_history.size()};
-		auto const enabled{steps > 0 && false == dragging && false == m_history_busy};
-		ImVec2 const position{history_left + index * (buttonheight + gap), top};
-		ImVec2 const end{position.x + buttonheight, position.y + buttonheight};
+		auto const enabled{steps > 0 && historyFree()};
+		ImVec2 const position{Corner.x + static_cast<float>(index) * (Side + Gap), Corner.y};
+		ImVec2 const end{position.x + Side, position.y + Side};
 		ImGui::SetCursorScreenPos(position);
 		ImGui::PushID(redo ? "##redo" : "##undo");
-		auto const clicked{ImGui::InvisibleButton("##history", ImVec2(buttonheight, buttonheight))};
+		auto const clicked{ImGui::InvisibleButton("##history", ImVec2(Side, Side))};
 		ImGui::PopID();
 		auto const hovered{ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)};
-		list->AddRectFilled(position, end, hovered && enabled ? ImGui::GetColorU32(ImGuiCol_HeaderHovered) : ImGui::GetColorU32(ImGuiCol_FrameBg), rounding);
-		auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.85f) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
+		list->AddRectFilled(position, end, hovered && enabled ? ImGui::GetColorU32(ImGuiCol_HeaderHovered) : ImGui::GetColorU32(ImGuiCol_FrameBg), Rounding);
+		auto const strength{hovered ? 1.0f : 0.85f};
+		auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, strength) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
 		// a hook of an arrow: back to the left for undo, on to the right for redo
-		draw_history_arrow(list, ImVec2(position.x + buttonheight * 0.5f, position.y + buttonheight * 0.5f), buttonheight * 0.22f, redo, colour);
+		draw_history_arrow(list, ImVec2(position.x + Side * 0.5f, position.y + Side * 0.5f), Side * 0.22f, redo, colour);
 		if (hovered)
 			ImGui::SetTooltip("%s", (redo ? format(STR_C("Redo (Ctrl+Y): %zu steps"), steps) : format(STR_C("Undo (Ctrl+Z): %zu steps"), steps)).c_str());
 		if (clicked && enabled)
@@ -778,17 +860,17 @@ void editor_mode::render_capsule_tools()
 
 void editor_mode::render_history_button(bool const Redo, float const Side)
 {
-	// as Ctrl+Z and Ctrl+Y: not in the middle of a drag, it would go on from the state which was undone
-	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active};
+	// as Ctrl+Z and Ctrl+Y
 	auto const steps{Redo ? g_redo.size() : m_history.size()};
-	auto const enabled{steps > 0 && false == dragging && false == m_history_busy};
+	auto const enabled{steps > 0 && historyFree()};
 	auto const position{ImGui::GetCursorScreenPos()};
 	auto const clicked{ImGui::InvisibleButton(Redo ? "##capsuleredo" : "##capsuleundo", ImVec2(Side, Side))};
 	auto const hovered{ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)};
 	auto *list{ImGui::GetWindowDrawList()};
 	if (hovered && enabled)
 		list->AddRectFilled(position, ImVec2(position.x + Side, position.y + Side), ImGui::GetColorU32(ImGuiCol_FrameBg), 10.0f * scale());
-	auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.72f) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
+	auto const strength{hovered ? 1.0f : 0.72f};
+	auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, strength) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
 	draw_history_arrow(list, ImVec2(position.x + Side * 0.5f, position.y + Side * 0.5f), Side * 0.2f, Redo, colour);
 	if (hovered)
 		ImGui::SetTooltip("%s", (Redo ? format(STR_C("Redo (Ctrl+Y): %zu steps"), steps) : format(STR_C("Undo (Ctrl+Z): %zu steps"), steps)).c_str());
@@ -827,8 +909,8 @@ void editor_mode::render_viewport_gizmo()
 	buttons.emplace_back(icon::rotate, STR_C("Rotate"), editor_commands::key_text(editor_commands::command::gizmo_rotate), tooltip, on && m_gizmo_op == gizmo_operation::rotate, [choose]() { choose(gizmo_operation::rotate); });
 	buttons.emplace_back(icon::scale, STR_C("Scale"), editor_commands::key_text(editor_commands::command::gizmo_scale), tooltip, on && m_gizmo_op == gizmo_operation::scale, [choose]() { choose(gizmo_operation::scale); });
 	// the gizmo always scales along the axes of the model
-	buttons.emplace_back(tool_button{icon::local_space, STR_C("Local space"), editor_commands::key_text(editor_commands::command::gizmo_local), STR_C("The handles along the axes of the selected model instead of the axes of the world"), on && (m_gizmo_local || m_gizmo_op == gizmo_operation::scale),
-	                   [this]() { m_gizmo_local = !m_gizmo_local; }, true, on && m_gizmo_op != gizmo_operation::scale});
+	buttons.emplace_back(icon::local_space, STR_C("Local space"), editor_commands::key_text(editor_commands::command::gizmo_local), STR_C("The handles along the axes of the selected model instead of the axes of the world"), on && (m_gizmo_local || m_gizmo_op == gizmo_operation::scale),
+	                   [this]() { m_gizmo_local = !m_gizmo_local; }, true, on && m_gizmo_op != gizmo_operation::scale);
 	// in a row at the top, in the middle
 	auto const side{button_side()};
 	auto const gap{2.0f * scale()};
@@ -837,7 +919,12 @@ void editor_mode::render_viewport_gizmo()
 	auto const pad{3.0f * scale()};
 	float width{0.0f};
 	for (auto const &button : buttons)
-		width += side + (&button == &buttons.front() ? 0.0f : button.group ? groupgap : gap);
+	{
+		auto before{button.group ? groupgap : gap};
+		if (&button == &buttons.front())
+			before = 0.0f;
+		width += side + before;
+	}
 	if (ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin}; begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
 	{
 		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(origin.x - pad, origin.y - pad), ImVec2(origin.x + width + pad, origin.y + side + pad), IM_COL32(16, 18, 21, 140), 6.0f * scale());
@@ -853,6 +940,77 @@ void editor_mode::render_viewport_gizmo()
 	ImGui::End();
 }
 
+namespace
+{
+
+// an end of an axis of the world as the camera sees it
+struct view_axis_end
+{
+	int axis{0};
+	bool positive{false};
+	glm::vec3 seen{0.0f};
+};
+
+// the ends of the axes, the farther ones first, the nearer ones over them
+std::array<view_axis_end, 6> view_axis_ends(glm::mat3 const &View)
+{
+	std::array<view_axis_end, 6> ends;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		glm::vec3 direction{0.0f};
+		direction[axis] = 1.0f;
+		auto const seen{View * direction};
+		ends[axis * 2] = {axis, true, seen};
+		ends[axis * 2 + 1] = {axis, false, -seen};
+	}
+	std::ranges::sort(ends, [](view_axis_end const &Left, view_axis_end const &Right) { return Left.seen.z < Right.seen.z; });
+	return ends;
+}
+
+// the place of the end of an axis on the screen
+ImVec2 view_axis_place(view_axis_end const &End, ImVec2 const &Center, float const Reach)
+{
+	return {Center.x + End.seen.x * Reach, Center.y - End.seen.y * Reach};
+}
+
+// the end of an axis under the mouse, the nearest one, as it's drawn over the others; null for none
+view_axis_end const *pointed_view_axis_end(std::array<view_axis_end, 6> const &Ends, ImVec2 const &Center, float const Reach, float const Scale)
+{
+	view_axis_end const *pointed{nullptr};
+	auto const mouse{ImGui::GetIO().MousePos};
+	for (auto const &entry : Ends)
+	{
+		auto const at{view_axis_place(entry, Center, Reach)};
+		auto const dot{(entry.positive ? 8.0f : 6.0f) * Scale};
+		if ((mouse.x - at.x) * (mouse.x - at.x) + (mouse.y - at.y) * (mouse.y - at.y) <= (dot + 2.0f * Scale) * (dot + 2.0f * Scale))
+			pointed = &entry;
+	}
+	return pointed;
+}
+
+// the end of an axis at its place, in the scale of the ui, ringed when it's the one pointed at
+void draw_view_axis_end(ImDrawList *List, view_axis_end const &End, ImVec2 const &Center, ImVec2 const &At, char const *Name, float const Scale, bool const Pointed)
+{
+	std::array const colors{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
+	auto const color{colors[End.axis]};
+	if (End.positive)
+	{
+		List->AddLine(Center, At, color, 2.0f * Scale);
+		List->AddCircleFilled(At, 8.0f * Scale, color, 24);
+		auto const text{ImGui::CalcTextSize(Name)};
+		List->AddText(ImVec2(At.x - text.x * 0.5f, At.y - text.y * 0.5f), IM_COL32(20, 20, 20, 255), Name);
+	}
+	else
+	{
+		List->AddCircleFilled(At, 6.0f * Scale, (color & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 24);
+		List->AddCircle(At, 6.0f * Scale, color, 24, 1.5f * Scale);
+	}
+	if (Pointed)
+		List->AddCircle(At, (End.positive ? 9.5f : 7.5f) * Scale, IM_COL32(255, 255, 255, 255), 24, 1.5f * Scale);
+}
+
+} // namespace
+
 void editor_mode::render_view_axes()
 {
 	// the axes of the world as the camera sees them, as in blender: a click on one looks along it
@@ -861,8 +1019,7 @@ void editor_mode::render_view_axes()
 	auto const margin{8.0f * s};
 	auto const side{button_side()};
 	auto const size{2.0f * radius};
-	ImVec2 const origin{editor_ui::view_max().x - margin - size, editor_ui::view_min().y + margin};
-	if (begin_overlay("##viewaxes", origin, ImVec2(size, size + 6.0f * s + side)))
+	if (ImVec2 const origin{editor_ui::view_max().x - margin - size, editor_ui::view_min().y + margin}; begin_overlay("##viewaxes", origin, ImVec2(size, size + 6.0f * s + side)))
 	{
 		auto *list{ImGui::GetWindowDrawList()};
 		ImVec2 const center{origin.x + radius, origin.y + radius};
@@ -874,55 +1031,12 @@ void editor_mode::render_view_axes()
 			list->AddCircleFilled(center, radius, IM_COL32(255, 255, 255, 28), 48);
 		// the view matrix is of the camera turned only, the axes go through it as they are
 		glm::mat3 const view{GfxRenderer->Camera_View_Matrix()};
-		struct end
-		{
-			int axis;
-			bool positive;
-			glm::vec3 seen;
-		};
-		std::array<end, 6> ends;
-		for (int axis = 0; axis < 3; ++axis)
-		{
-			glm::vec3 direction{0.0f};
-			direction[axis] = 1.0f;
-			auto const seen{view * direction};
-			ends[axis * 2] = {axis, true, seen};
-			ends[axis * 2 + 1] = {axis, false, -seen};
-		}
-		// the farther ones first, the nearer ones over them
-		std::ranges::sort(ends, [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
-		std::array const colors{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
+		auto const ends{view_axis_ends(view)};
 		std::array const names{"X", "Y", "Z"};
 		auto const reach{radius - 10.0f * s};
-		auto const mouse{ImGui::GetIO().MousePos};
-		end const *pointed{nullptr};
-		auto const place = [&](end const &End) { return ImVec2(center.x + End.seen.x * reach, center.y - End.seen.y * reach); };
+		auto const *pointed{hovered ? pointed_view_axis_end(ends, center, reach, s) : nullptr};
 		for (auto const &entry : ends)
-		{
-			auto const at{place(entry)};
-			auto const dot{(entry.positive ? 8.0f : 6.0f) * s};
-			if (hovered && (mouse.x - at.x) * (mouse.x - at.x) + (mouse.y - at.y) * (mouse.y - at.y) <= (dot + 2.0f * s) * (dot + 2.0f * s))
-				pointed = &entry; // the nearest one under the mouse, as it's drawn over the others
-		}
-		for (auto const &entry : ends)
-		{
-			auto const at{place(entry)};
-			auto const color{colors[entry.axis]};
-			if (entry.positive)
-			{
-				list->AddLine(center, at, color, 2.0f * s);
-				list->AddCircleFilled(at, 8.0f * s, color, 24);
-				auto const text{ImGui::CalcTextSize(names[entry.axis])};
-				list->AddText(ImVec2(at.x - text.x * 0.5f, at.y - text.y * 0.5f), IM_COL32(20, 20, 20, 255), names[entry.axis]);
-			}
-			else
-			{
-				list->AddCircleFilled(at, 6.0f * s, (color & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 24);
-				list->AddCircle(at, 6.0f * s, color, 24, 1.5f * s);
-			}
-			if (&entry == pointed)
-				list->AddCircle(at, (entry.positive ? 9.5f : 7.5f) * s, IM_COL32(255, 255, 255, 255), 24, 1.5f * s);
-		}
+			draw_view_axis_end(list, entry, center, view_axis_place(entry, center, reach), names[entry.axis], s, &entry == pointed);
 		if (pointed != nullptr)
 		{
 			ImGui::SetTooltip(STR_C("Look along %s%s; from over the scenery it's the top view"), pointed->positive ? "-" : "+", names[pointed->axis]);

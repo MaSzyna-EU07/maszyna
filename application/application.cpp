@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
 #include "application/uilayer.h"
+#include "utilities/filesopenedahead.h"
 #include "utilities/Logs.h"
 #include "utilities/logfiles.h"
 #include "world/SleeperWorker.h"
@@ -57,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 #include "physics/vehicle.h"
@@ -105,6 +107,18 @@ void default_texture_streaming()
 }
 
 #ifdef _WIN32
+// a window nothing was drawn in yet shows white, and the first frame comes only once the renderer, the sound and the data are ready
+void paintWindowBlack(HWND const window)
+{
+	auto *const context{::GetDC(window)};
+	if (context == nullptr)
+		return;
+	RECT area{};
+	::GetClientRect(window, &area);
+	::FillRect(context, &area, static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH)));
+	::ReleaseDC(window, context);
+}
+
 // windows wakes a sleeping thread of a process which didn't ask for a finer timer in steps of up to ~15.6 ms.
 // the wait of fpslimit sleeps, so a 10 ms frame slot of fpslimit 100 ended ~15.6 ms later, the pacer made it up
 // with no wait in the next frame, and the frames came in turns long and short: with vsync on, shown for one or
@@ -194,7 +208,7 @@ extern WNDPROC BaseWindowProc;
 
 // user input callbacks
 
-void focus_callback(GLFWwindow *window, int focus)
+void focus_callback(GLFWwindow *, int focus)
 {
 	ui_layer::focus_callback(focus);
 	Application.on_focus_change(focus != 0);
@@ -207,7 +221,7 @@ void close_callback(GLFWwindow *window)
 		glfwSetWindowShouldClose(window, GLFW_FALSE);
 }
 
-void cursor_enter_callback(GLFWwindow *window, int entered)
+void cursor_enter_callback(GLFWwindow *, int entered)
 {
 	if (scripted_input::HoldsMouse())
 		return;
@@ -228,7 +242,7 @@ void window_resize_callback(GLFWwindow *, int w, int h)
 	Application.on_window_resize(w, h);
 }
 
-void cursor_pos_callback(GLFWwindow *window, double x, double y)
+void cursor_pos_callback(GLFWwindow *, double x, double y)
 {
 	if (scripted_input::HoldsMouse())
 		return;
@@ -237,21 +251,21 @@ void cursor_pos_callback(GLFWwindow *window, double x, double y)
 	Application.on_cursor_pos(x, y);
 }
 
-void mouse_button_callback(GLFWwindow *window, int button, int action, int mods)
+void mouse_button_callback(GLFWwindow *, int button, int action, int mods)
 {
 	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_mouse_button(button, action, mods);
 }
 
-void scroll_callback(GLFWwindow *window, double xoffset, double yoffset)
+void scroll_callback(GLFWwindow *, double xoffset, double yoffset)
 {
 	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_scroll(xoffset, yoffset);
 }
 
-void key_callback(GLFWwindow *window, int key, int scancode, int action, int mods)
+void key_callback(GLFWwindow *, int key, int scancode, int action, int mods)
 {
 	if (scripted_input::driving())
 		return;
@@ -259,7 +273,7 @@ void key_callback(GLFWwindow *window, int key, int scancode, int action, int mod
 	Application.on_key(key, scancode, action, mods);
 }
 
-void char_callback(GLFWwindow *window, unsigned int c)
+void char_callback(GLFWwindow *, unsigned int c)
 {
 	if (scripted_input::driving())
 		return;
@@ -347,6 +361,66 @@ void ask_crash_report_before_gfx()
 #endif
 }
 
+// the texts of the window with the questions about the crash of the last run
+struct crash_texts
+{
+	char const *title;
+	char const *question;
+	char const *provider; // the name of the service follows
+	char const *accept;
+	char const *automatic;
+	char const *hint;
+	char const *reject;
+};
+
+constexpr crash_texts crash_texts_pl{
+    "Raportowanie błędów",
+    "Podczas ostatniego uruchomienia symulatora wystąpił błąd.\nWysłać raport o błędzie do deweloperów?\n",
+    "Usługa udostępniana przez ",
+    "Tak",
+    "W przyszłości przesyłaj raporty o błędach automatycznie",
+    "W celu wyłączenia tej funkcji będzie trzeba skasować plik crashdumps/autoupload_enabled.conf",
+    "Nie"};
+
+constexpr crash_texts crash_texts_en{
+    "Crash reporting",
+    "Crash occurred during last launch of the simulator.\nSend crash report to developers?\n",
+    "Service provided by ",
+    "Yes",
+    "In future send crash reports automatically",
+    "To disable this feature remove file crashdumps/autoupload_enabled.conf",
+    "No"};
+
+// the questions about the crash of the last run, a frame of their ui
+void render_crash_questions(bool &accepted, bool &automatic, bool &rejected)
+{
+	auto const &texts{Global.asLang == "pl" ? crash_texts_pl : crash_texts_en};
+
+	ui_layer::begin_ui_frame_internal();
+
+	ImGui::Begin(texts.title, nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
+	ImGui::TextUnformatted(texts.question);
+	ImGui::TextUnformatted((texts.provider + crashreport_get_provider() + "\n").c_str());
+	accepted = ImGui::Button(texts.accept, ImVec2S(60, 0));
+	ImGui::SameLine();
+	ImGui::Checkbox(texts.automatic, &automatic);
+
+	ImGui::SameLine();
+	ImGui::TextDisabled("(?)");
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::BeginTooltip();
+		ImGui::TextUnformatted(texts.hint);
+		ImGui::EndTooltip();
+	}
+
+	ImGui::NewLine();
+	rejected = ImGui::Button(texts.reject, ImVec2S(60, 0));
+	ImGui::End();
+
+	ui_layer::render_internal();
+}
+
 } // namespace
 
 // public:
@@ -365,56 +439,7 @@ int eu07_application::run_crashgui()
 
 	// the questions are the ui of the frames the renderer draws (render_ui()), whichever api it is: the window has no opengl
 	// context with vulkan
-	m_crashui = [&y, &autoup, &n]() {
-		ui_layer::begin_ui_frame_internal();
-
-		if (Global.asLang == "pl")
-		{
-			ImGui::Begin("Raportowanie błędów", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
-			ImGui::TextUnformatted("Podczas ostatniego uruchomienia symulatora wystąpił błąd.\nWysłać raport o błędzie do deweloperów?\n");
-			ImGui::TextUnformatted(("Usługa udostępniana przez " + crashreport_get_provider() + "\n").c_str());
-			y = ImGui::Button("Tak", ImVec2S(60, 0));
-			ImGui::SameLine();
-			ImGui::Checkbox("W przyszłości przesyłaj raporty o błędach automatycznie", &autoup);
-
-			ImGui::SameLine();
-			ImGui::TextDisabled("(?)");
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::BeginTooltip();
-				ImGui::TextUnformatted("W celu wyłączenia tej funkcji będzie trzeba skasować plik crashdumps/autoupload_enabled.conf");
-				ImGui::EndTooltip();
-			}
-
-			ImGui::NewLine();
-			n = ImGui::Button("Nie", ImVec2S(60, 0));
-			ImGui::End();
-		}
-		else
-		{
-			ImGui::Begin("Crash reporting", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
-			ImGui::TextUnformatted("Crash occurred during last launch of the simulator.\nSend crash report to developers?\n");
-			ImGui::TextUnformatted(("Service provided by " + crashreport_get_provider() + "\n").c_str());
-			y = ImGui::Button("Yes", ImVec2S(60, 0));
-			ImGui::SameLine();
-			ImGui::Checkbox("In future send crash reports automatically", &autoup);
-
-			ImGui::SameLine();
-			ImGui::TextDisabled("(?)");
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::BeginTooltip();
-				ImGui::TextUnformatted("To disable this feature remove file crashdumps/autoupload_enabled.conf");
-				ImGui::EndTooltip();
-			}
-
-			ImGui::NewLine();
-			n = ImGui::Button("No", ImVec2S(60, 0));
-			ImGui::End();
-		}
-
-		ui_layer::render_internal();
-	};
+	m_crashui = [&y, &autoup, &n]() { render_crash_questions(y, autoup, n); };
 
 	while (!glfwWindowShouldClose(m_windows.front()))
 	{
@@ -530,7 +555,7 @@ void eu07_application::DiscordRPCService()
 				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
 				discord_rpc.details = PlayerVehicle.c_str();
 
-				uint16_t playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
+				auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
@@ -575,10 +600,10 @@ int eu07_application::init(int Argc, char *Argv[])
 	}
 	// a test run is known before anything is logged: whoever started it reads its result on the standard output,
 	// which the log isn't written to then (eu07/maszyna#541)
-	Global.test.enabled = simulation::parse_test_command_line(std::vector<char const *>(Argv, Argv + Argc)).enabled;
+	Global.test.enabled = simulation::parse_test_command_line(std::span<char const *const>(Argv, static_cast<std::size_t>(Argc))).enabled;
 	// start logging service
 	std::thread sLoggingService(LogService);
-	Global.threads.emplace("LogService", std::move(sLoggingService));
+	Global.threads.try_emplace("LogService", std::move(sLoggingService));
 
 	init_debug();
 	result = init_settings(Argc, Argv);
@@ -588,6 +613,13 @@ int eu07_application::init(int Argc, char *Argv[])
 	{
 		ErrorLog("Failed to initialize settings! Maybe you're missing eu07.ini file?");
 		return result;
+	}
+	// the files the last load of the scenario given on the command line opened are opened from now on, while the window, the
+	// renderer and the sound start (file.openahead). not for the editor nor the model view, nor without a scenario (the launcher)
+	if (Global.file_open_ahead && false == Global.SceneryFile.empty() && false == Global.editor_session)
+	{
+		if (auto const list{files_opened_ahead::ListFile(Global.SceneryFile)}; false == list.empty())
+			files_opened_ahead::OpenAhead(list);
 	}
 	// fpslimit is known now
 	begin_timer_period();
@@ -678,17 +710,17 @@ int eu07_application::init(int Argc, char *Argv[])
 		return result;
 	}
 	mark_gfx_start(false);
+	// run crashgui as early as possible: it's drawn by the renderer
 	if (crashreport_is_pending() && false == Global.test.enabled)
-	{ // run crashgui as early as possible: it's drawn by the renderer
-		if ((result = run_crashgui()) != 0)
-		{
-			// above 0 the player closed the window, which is no error
-			if (result < 0)
-				ErrorLog("Failed to run crash gui!");
-			else
-				WriteLog("Crash report window closed, closing");
-			return result;
-		}
+		result = run_crashgui();
+	if (result != 0)
+	{
+		// above 0 the player closed the window, which is no error
+		if (result < 0)
+			ErrorLog("Failed to run crash gui!");
+		else
+			WriteLog("Crash report window closed, closing");
+		return result;
 	}
 	if ((result = init_audio()) != 0)
 	{
@@ -728,7 +760,7 @@ int eu07_application::init(int Argc, char *Argv[])
 	if (false == Global.test.enabled)
 	{
 		std::thread sDiscordRPC(&eu07_application::DiscordRPCService, this);
-		Global.threads.emplace("DiscordRPC", std::move(sDiscordRPC));
+		Global.threads.try_emplace("DiscordRPC", std::move(sDiscordRPC));
 	}
 	#endif
 
@@ -777,6 +809,39 @@ bool eu07_application::hold_quit()
 	return true;
 }
 
+void eu07_application::minimize_window()
+{
+	if (false == m_windows.empty() && m_windows[0] != nullptr)
+		glfwIconifyWindow(m_windows[0]);
+}
+
+bool eu07_application::window_fullscreen() const
+{
+	return false == m_windows.empty() && m_windows[0] != nullptr && glfwGetWindowMonitor(m_windows[0]) != nullptr;
+}
+
+void eu07_application::toggle_window_fullscreen()
+{
+#ifndef __APPLE__
+	if (m_windows.empty() || m_windows[0] == nullptr)
+		return;
+	auto *const window{m_windows[0]};
+	if (glfwGetWindowMonitor(window) != nullptr)
+	{
+		// back to the window it was, or to a window of the default size when it started on the whole screen
+		glfwSetWindowMonitor(window, nullptr, m_windowed_rect[0], m_windowed_rect[1], m_windowed_rect[2], m_windowed_rect[3], GLFW_DONT_CARE);
+		return;
+	}
+	glfwGetWindowPos(window, &m_windowed_rect[0], &m_windowed_rect[1]);
+	glfwGetWindowSize(window, &m_windowed_rect[2], &m_windowed_rect[3]);
+	auto *monitor{find_monitor(Global.fullscreen_monitor)};
+	if (monitor == nullptr)
+		monitor = glfwGetPrimaryMonitor();
+	if (auto const *mode{monitor != nullptr ? glfwGetVideoMode(monitor) : nullptr}; mode != nullptr)
+		glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+#endif
+}
+
 void eu07_application::queue_quit(bool direct)
 {
 	if (hold_quit())
@@ -797,9 +862,13 @@ bool eu07_application::is_client() const
 	return m_network && m_network->client;
 }
 
+bool eu07_application::is_refused() const
+{
+	return is_client() && m_network->client->is_refused();
+}
+
 int eu07_application::run()
 {
-	auto frame{0};
 	frame_pacer framepacer;
 	// the window of the test mode is hidden and takes no input: its messages are looked at a few times a second. looked for
 	// every frame, PeekMessage gives up the rest of the time slice of the thread when there are none, which in a short frame
@@ -866,13 +935,12 @@ int eu07_application::run()
 				if (m_network && m_network->client)
 				{
 					// fetch frame info from network layer,
-					auto frame_info = m_network->client->get_next_delta(MAX_NETWORK_PER_FRAME - loop_remaining);
+					auto const [delta, received_sync, received_commands] = m_network->client->get_next_delta(MAX_NETWORK_PER_FRAME - loop_remaining);
 
 					// use delta and commands received from master
-					double delta = std::get<0>(frame_info);
 					Timer::set_delta_override(delta);
-					slave_sync = std::get<1>(frame_info);
-					add_to_dequemap(commands_to_exec, std::get<2>(frame_info));
+					slave_sync = received_sync;
+					add_to_dequemap(commands_to_exec, received_commands);
 
 					// and send our local commands to master
 					m_network->client->send_commands(local_commands);
@@ -920,7 +988,7 @@ int eu07_application::run()
 					{
 						WriteLog(std::format("net: desync! calculated: {:f}, received: {:f}", sync, slave_sync), logtype::net);
 
-						Global.desync = slave_sync - sync;
+						Global.desync = static_cast<float>(slave_sync - sync);
 					}
 
 					// set total delta for rendering code
@@ -929,18 +997,12 @@ int eu07_application::run()
 				}
 			}
 
-			if (!loop_remaining)
+			if (is_client())
 			{
-				// loop break forced by counter
-				float received = static_cast<float>(m_network->client->get_frame_counter());
-				float awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
-
-				// TODO: don't meddle with mode progresbar
-				m_modes[m_modestack.top()]->set_progress(100.0f * (received - awaiting) / received);
-			}
-			else
-			{
-				m_modes[m_modestack.top()]->set_progress(0.0f, 0.0f);
+				auto const received{static_cast<std::size_t>(m_network->client->get_frame_counter())};
+				auto const waiting{static_cast<std::size_t>(m_network->client->get_awaiting_frames())};
+				// the loop broken by its counter, with the frames of the server still coming one after another
+				m_catchup.update(received - waiting, waiting, loop_remaining == 0);
 			}
 		}
 		else
@@ -1124,6 +1186,8 @@ void eu07_application::exit()
 	// the python workers detach their GL context on the way out, so they have to be done before the windows they use are destroyed
 	m_taskqueue.exit();
 	m_screenqueue.exit();
+	step("the sound");
+	audio::renderer.Shutdown();
 	step("the windows");
 	for (auto *window : m_windows)
 	{
@@ -1139,19 +1203,13 @@ void eu07_application::exit()
 	step("done");
 	StopLogService();
 	auto it = Global.threads.find("LogService");
-	if (it != Global.threads.end())
-	{
-		if (it->second.joinable())
-			it->second.join();
-	}
+	if (it != Global.threads.end() && it->second.joinable())
+		it->second.join();
 
 	#if WITH_DISCORD_RPC
 	it = Global.threads.find("DiscordRPC");
-	if (it != Global.threads.end())
-	{
-		if (it->second.joinable())
-			it->second.join();
-	}
+	if (it != Global.threads.end() && it->second.joinable())
+		it->second.join();
 	#endif
 }
 
@@ -1168,7 +1226,10 @@ void eu07_application::render_ui()
 		return;
 	}
 
-	m_modes[m_modestack.top()]->render_ui();
+	auto const &shown{shownMode()};
+	if (auto const &loader{m_modes[mode::scenarioloader]}; loader != nullptr && &shown != loader.get() && simulation::is_ready)
+		static_cast<scenarioloader_mode const &>(*loader).fade_out();
+	shown.render_ui();
 }
 
 void eu07_application::begin_ui_frame()
@@ -1181,7 +1242,40 @@ void eu07_application::begin_ui_frame()
 		return;
 	}
 
-	m_modes[m_modestack.top()]->begin_ui_frame();
+	shownMode().begin_ui_frame();
+}
+
+application_mode const &eu07_application::shownMode() const
+{
+	// the first frames of the driver mode bring the player into the vehicle and its cab, and the renderer draws nothing but black
+	// until that's done: the loading screen stays over them
+	auto const &loader{m_modes[mode::scenarioloader]};
+	auto const active{m_modestack.top()};
+	if ((active == mode::driver || active == mode::editor) && false == simulation::is_ready && loader != nullptr)
+		return *loader;
+	return *m_modes[active];
+}
+
+void eu07_application::KeepLoadingScreen()
+{
+	if (Global.test.enabled || m_modestack.empty() || m_modestack.top() != mode::scenarioloader)
+		return;
+	if (std::chrono::steady_clock::now() - m_loadingframe < std::chrono::milliseconds{100})
+		return;
+	if (static_cast<scenarioloader_mode const &>(*m_modes[mode::scenarioloader]).keep_screen())
+	{
+		glfwPollEvents();
+		m_loadingframe = std::chrono::steady_clock::now();
+		return;
+	}
+	// the rest of the frame of the main loop the loading runs in, then the start of the next one, which the main loop goes on with
+	if (false == GfxRenderer->Render())
+		return;
+	GfxRenderer->SwapBuffers();
+	GfxRenderer->Frame_Start();
+	glfwPollEvents();
+	begin_ui_frame();
+	m_loadingframe = std::chrono::steady_clock::now();
 }
 
 bool eu07_application::pop_mode()
@@ -1596,8 +1690,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
 	Global.test.reuse_segments = testcommandline.reuse_segments;
 	Global.test.world_source_only = testcommandline.world_source_only;
-	if (Global.test.build_caches)
-		Global.test.arguments.assign(Argv + 1, Argv + Argc);
+	Global.test.arguments.assign(Argv + 1, Argv + Argc);
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1608,18 +1701,17 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		return -1;
 	}
 
-	fs::path iniPath = user_config_path("eu07.ini");
-
 	// a test reads the settings of the game folder only (and those given with -ini), not the player's own
 	// (%APPDATA%/MaSzyna, ~/.config/MaSzyna), so it runs the same for whoever runs it. the compiler the editor
 	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
-	if ((false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
+	if (fs::path const iniPath = user_config_path("eu07.ini"); (false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
 	{
-		Global.LoadIniFile(iniPath.string().c_str());
+		Global.ini_main = iniPath.string();
+		Global.LoadIniFile(Global.ini_main);
 	}
 	else
 	{
-		Global.LoadIniFile("eu07.ini");
+		Global.LoadIniFile(Global.ini_main);
 	}
 	if (Global.debug_memorystats)
 	{
@@ -1632,7 +1724,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	bool seedfromcommandline{false};
 	bool vrfromcommandline{false};
 	bool vehiclefromcommandline{false};
-	for (int i = 1; i < Argc; ++i)
+	int i{1};
+	while (i < Argc)
 	{
 
 		std::string token{Argv[i]};
@@ -1689,7 +1782,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// too; an empty word gives none, as randomseed with nothing after it
 			if (i + 1 < Argc)
 			{
-				if (auto const seed{seed_given(Argv[++i])})
+				if (auto const seed{seed_given(Argv[++i])}; seed.has_value())
 				{
 					Global.random_seed = *seed;
 					Global.random_seed_given = true;
@@ -1725,6 +1818,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		{
 			// taken from the command line above, with their values
 			i += simulation::snapshot::option_value_count(token);
+		}
+		else if (token == "--saved-games")
+		{
+			Global.launcher_saved_games = true;
 		}
 		else if (token == "-crashtest")
 		{
@@ -1772,11 +1869,13 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-vr]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
+			          << " [--saved-games]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
 			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
+		++i;
 	}
 	if (vrfromcommandline)
 	{
@@ -1784,10 +1883,13 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.vr = true;
 		Global.FinalizeConfig();
 	}
-	if (editwithoutscenery && false == sceneryfromcommandline)
+	// the list of the saved games is in the launcher, which a scenery named in eu07.ini would load instead of
+	if ((editwithoutscenery || Global.launcher_saved_games) && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();
 
 	simulation::snapshot::request(snapshotcommandline);
+	// the scenario as it was, with the trainsets chosen then; one given with -s stays
+	simulation::snapshot::put_back_requested_scenario(sceneryfromcommandline || Global.editor_session);
 	// the scenery of a snapshot loads the way it did when the snapshot was taken only with the seed it had then
 	if (auto const seed{simulation::snapshot::requested_seed()}; seed.has_value() && false == seedfromcommandline)
 	{
@@ -2110,6 +2212,7 @@ int eu07_application::create_main_window()
 #ifdef _WIN32
 	// setup wrapper for base glfw window proc, to handle copydata messages
 	Hwnd = glfwGetWin32Window(mainwindow);
+	paintWindowBlack(Hwnd);
 	// commands sent by other programs are input from outside, which a test doesn't take
 	if (false == Global.test.enabled)
 		BaseWindowProc = (WNDPROC)::SetWindowLongPtr(Hwnd, GWLP_WNDPROC, (LONG_PTR)WndProc);
@@ -2234,7 +2337,7 @@ int eu07_application::init_data()
 		std::pair<std::string, float> weightpair;
 		loadweights >> weightpair.first >> weightpair.second;
 		weightpair.first.erase(weightpair.first.end() - 1); // trim trailing ':' from the key
-		simulation::Weights.emplace(weightpair.first, weightpair.second);
+		simulation::Weights.try_emplace(weightpair.first, weightpair.second);
 	}
 	cParser override_parser("data/sound_overrides.txt", cParser::buffer_FILE);
 	deserialize_map(simulation::Sound_overrides, override_parser);
@@ -2284,10 +2387,10 @@ bool eu07_application::init_network()
 	else
 	{
 		// we're simulation master
-		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
 		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
-		// clock, which around midnight isn't the one of UTC
+		// clock, which around midnight isn't the one of UTC. a client of a network game gets this reading and takes it as it
+		// is, whatever its own time zone, as the clock of the scenery has to be the same on every machine (eu07/maszyna#713)
 		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}

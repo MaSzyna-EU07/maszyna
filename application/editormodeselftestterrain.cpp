@@ -40,9 +40,9 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
 
+#include <bit>
 #include <chrono>
 #include <cstdint>
-#include <cstring>
 #include <cstdlib>
 #include <format>
 #include <fstream>
@@ -52,6 +52,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include "application/editormodeselftest.h"
 #include "application/editormodepower.h"
 
@@ -234,11 +235,10 @@ void find_sides(glm::dvec3 const &position, glm::dvec2 const &along, std::vector
 }
 
 // the route found between the tracks against the design, put after the others
-void add_route_text(TTrack *track, TTrack *other, auto const &entry, std::string &routes)
+void add_route_text(TTrack *track, TTrack const *other, auto const &entry, std::string &routes)
 {
 	editor_track::route route;
-	std::string error;
-	if (false == editor_track::find_route(track, other, route, error))
+	if (std::string error; false == editor_track::find_route(track, other, route, error))
 	{
 		routes += format(" [%s > %s: none]", track->name().c_str(), other->name().c_str());
 		return;
@@ -676,7 +676,7 @@ editor_mode::selftest_result editor_mode::selftest_nmt_check(std::istringstream 
 		if (height > place.crown + 0.02)
 			over.emplace_back(height - place.crown, place.position, name);
 		else if (off < -0.3)
-			under.emplace_back(finding{off, place.position, name});
+			under.emplace_back(off, place.position, name);
 	}
 	std::ranges::sort(offs);
 	auto const quantile = [&offs](double const Q) { return offs.empty() ? 0.0 : offs[static_cast<std::size_t>(Q * static_cast<double>(offs.size() - 1))]; };
@@ -863,7 +863,7 @@ editor_mode::selftest_result editor_mode::selftest_fitted_state(std::istringstre
 	std::size_t rails{0};
 	std::size_t done{0};
 	std::string names;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved && (track->iCategoryFlag & 1) != 0)
 		{
 			++rails;
@@ -1000,13 +1000,13 @@ editor_mode::selftest_result editor_mode::selftest_terrain_seams() const
 	std::size_t edges{0};
 	double worst{0.0};
 	glm::dvec2 where{0.0};
-	for (auto const &key : keys)
+	for (auto const &[x, z] : keys)
 		for (auto const [dx, dz] : {std::pair{1, 0}, std::pair{0, 1}})
 		{
-			if (false == keys.contains({key.first + dx, key.second + dz}))
+			if (false == keys.contains({x + dx, z + dz}))
 				continue;
 			++edges;
-			selftest_seam_step(heightmap::chunk_corner({key.first + dx, key.second + dz}), dx, dz, worst, where);
+			selftest_seam_step(heightmap::chunk_corner({x + dx, z + dz}), dx, dz, worst, where);
 		}
 	WriteLog(format("SELFTEST terrainseams: %zu chunks, %zu edges, the greatest step %.3f m at %.1f %.1f", keys.size(), edges, worst, where.x, where.y));
 	return selftest_result::handled;
@@ -1074,9 +1074,13 @@ editor_mode::selftest_result editor_mode::selftest_terrain_chunks(std::string_vi
 		double value{1.0};
 		int mode{0};
 		words >> x >> z >> radius >> value >> mode;
-		auto const changed{command == "terrainsculpt" ? m_streamer.sculpt(x, z, radius, value)
-		                   : command == "terrainlevel" ? m_streamer.level(x, z, radius, value, 1.0, mode)
-		                                               : m_streamer.paint(x, z, radius, 1.0, static_cast<std::uint16_t>(value))};
+		bool changed{false};
+		if (command == "terrainsculpt")
+			changed = m_streamer.sculpt(x, z, radius, value);
+		else if (command == "terrainlevel")
+			changed = m_streamer.level(x, z, radius, value, 1.0, mode);
+		else
+			changed = m_streamer.paint(x, z, radius, 1.0, static_cast<std::uint16_t>(value));
 		forget_ground();
 		WriteLog(format("SELFTEST %s %.1f %.1f: %s", std::string{command}.c_str(), x, z, changed ? "changed" : "nothing changed"));
 		return selftest_result::handled;
@@ -1159,6 +1163,11 @@ editor_mode::selftest_result editor_mode::selftest_terrain_modifiers(std::string
 		int layer{0};
 		float degrees{0.f};
 		words >> layer >> degrees;
+		if (layer < 0 || std::cmp_greater_equal(layer, m_streamer.manifest().layers.size()))
+		{
+			WriteLog(format("SELFTEST terrainturn: no layer %d", layer));
+			return selftest_result::handled;
+		}
 		m_streamer.layer_rotation(static_cast<std::uint16_t>(layer), degrees);
 		WriteLog(format("SELFTEST terrainturn %d: %.1f deg", layer, m_streamer.manifest().layers.at(layer).rotation));
 		return selftest_result::handled;
@@ -1377,7 +1386,7 @@ void editor_mode::selftest_grade_line_bump(std::istringstream &words, double con
 	point.chainage = at;
 	point.elevation = profile::elevation(state.line, point.chainage) + value;
 	auto &points{state.line.points};
-	points.insert(std::lower_bound(points.begin(), points.end(), point.chainage, [](profile::pvi const &Point, double const Chainage) { return Point.chainage < Chainage; }), point);
+	points.insert(std::ranges::lower_bound(points, point.chainage, {}, &profile::pvi::chainage), point);
 	profile_edited();
 	profile_apply(false);
 	WriteLog("SELFTEST gradeline bump: " + state.status + " " + state.error);
@@ -1528,9 +1537,8 @@ editor_mode::selftest_result editor_mode::selftest_profile_dump(std::istringstre
 	std::ofstream stream{file, std::ios::app};
 	stream << std::fixed << std::setprecision(4);
 	stream << "R " << m_profile.samples.size() << ' ' << m_profile.line.points.size() << ' ' << m_profile.departure << '\n';
-	for (std::size_t i = 0; i < m_profile.samples.size(); ++i)
+	for (auto const &sample : m_profile.samples)
 	{
-		auto const &sample{m_profile.samples[i]};
 		double model{std::numeric_limits<double>::quiet_NaN()};
 		if (double height; m_nmt.height(sample.position.x, sample.position.z, height))
 			model = height + m_nmt_state.offset + (sample.span < m_profile.route.spans.size() && m_profile.route.spans[sample.span].track != nullptr ? m_profile.route.spans[sample.span].track->rail_height() : 0.0);
@@ -1798,10 +1806,15 @@ editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string_vi
 		for (std::string name; words >> name;)
 			if (auto *track{simulation::Paths.find(name)})
 				tracks.push_back(track);
+		if (auto *selected{selected_track()}; tracks.empty() && selected != nullptr)
+			tracks.push_back(selected);
 		if (action == "pull")
 			nmt_pull_terrain(tracks);
-		else
+		else if (action == "restore")
 			nmt_restore_terrain(tracks);
+		else
+			for (auto const &modifier : m_streamer.modifiers())
+				WriteLog("SELFTEST trackterrain modifier " + modifier.name);
 		WriteLog(format("SELFTEST trackterrain %s %zu tracks: %s, %zu modifiers", action.c_str(), tracks.size(), m_nmt_state.status.c_str(), m_streamer.modifiers().size()));
 		return selftest_result::handled;
 	}
@@ -1811,13 +1824,12 @@ editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string_vi
 		std::vector<editor_terrain *> chunks;
 		m_streamer.collect(chunks);
 		std::ranges::sort(chunks, [](editor_terrain const *A, editor_terrain const *B) { return A->key() < B->key(); });
-		std::uint64_t hash{1469598103934665603ull};
+		std::uint64_t hash{1469598103934665603ULL};
 		for (auto const *chunk : chunks)
 			for (auto const height : chunk->heights())
 			{
-				std::uint32_t bits;
-				std::memcpy(&bits, &height, sizeof(bits));
-				hash = (hash ^ bits) * 1099511628211ull;
+				auto const bits{std::bit_cast<std::uint32_t>(height)};
+				hash = (hash ^ bits) * 1099511628211ULL;
 			}
 		WriteLog(format("SELFTEST terrainhash: %zu chunks, %016llx", chunks.size(), static_cast<unsigned long long>(hash)));
 		return selftest_result::handled;

@@ -106,7 +106,7 @@ std::vector<Masks::Triangle> glassTriangles(TSubModel *root, std::size_t const m
 	std::vector<Masks::Triangle> triangles;
 	VisitSubmodels(root, [material, &triangles](TSubModel const *submodel) {
 		ForEachUvTriangle(submodel, static_cast<material_handle>(material), [&triangles](std::array<glm::vec3, 3> const &positions, std::array<glm::vec2, 3> const &uvs) {
-			triangles.push_back(Masks::Triangle{positions, uvs});
+			triangles.emplace_back(positions, uvs);
 		});
 	});
 	return triangles;
@@ -123,7 +123,7 @@ std::vector<Masks::Place> layPlaces(std::vector<Masks::Triangle> const &triangle
 	for (std::size_t texel = 0; texel < laid.size(); ++texel)
 	{
 		if (laid[texel].w > 0.f)
-			places.push_back(Masks::Place{static_cast<std::uint32_t>(texel), glm::vec3{laid[texel]}, normals[texel], laid[texel].w >= 1.f});
+			places.emplace_back(static_cast<std::uint32_t>(texel), glm::vec3{laid[texel]}, normals[texel], laid[texel].w >= 1.f);
 	}
 	places.shrink_to_fit();
 	return places;
@@ -288,7 +288,7 @@ void Masks::forget(CabMasks &cab) const
 
 void Masks::Release()
 {
-	for (auto &held : cabs)
+	for (auto const &held : cabs)
 		forget(*held);
 	cabs.clear();
 	seenCab = nullptr;
@@ -336,7 +336,7 @@ void Masks::start(CabMasks &cab, TDynamicObject const &vehicle) const
 	// for the thread: the places of the glasses stay as they are while the job runs (collect() fills the empty ones after it),
 	// the triangles of the glasses still without places and the rubbers go with it
 	std::vector<JobGlass> glasses;
-	for (auto &glass : cab.glasses)
+	for (auto const &glass : cab.glasses)
 	{
 		auto &input{glasses.emplace_back()};
 		input.places = &glass.places;
@@ -410,64 +410,85 @@ Masks::CabMasks &Masks::add(TDynamicObject const &vehicle, void const *model)
 	return added;
 }
 
+bool Masks::collectHeld() const
+{
+	bool changed{false};
+	for (auto const &held : cabs)
+	{
+		if (collect(*held) && (held.get() == seenCab))
+			changed = true;
+	}
+	return changed;
+}
+
+bool Masks::hideSeen()
+{
+	auto const hidden{(seenCab != nullptr) && hide(*seenCab)};
+	seenCab = nullptr;
+	return hidden;
+}
+
+bool Masks::recall(TDynamicObject const &vehicle, void const *model)
+{
+	// the masks of another vehicle forgotten
+	std::erase_if(cabs, [this, &vehicle](std::unique_ptr<CabMasks> const &held) {
+		if (held->vehicle == &vehicle)
+			return false;
+		forget(*held);
+		return true;
+	});
+	auto const found{std::ranges::find_if(cabs, [&vehicle, model](auto const &held) { return (held->vehicle == &vehicle) && (held->model == model); })};
+	if (found == cabs.end())
+		return false;
+	// a kept cab, the last seen at the end
+	std::rotate(found, found + 1, cabs.end());
+	seenCab = cabs.back().get();
+	return true;
+}
+
+bool Masks::refresh(CabMasks &seen, TDynamicObject const &vehicle) const
+{
+	bool changed{false};
+	// the weather changed the materials of the cab or their shaders (a glass with a mask of the wipers only in the rain, one in
+	// another unit): the glasses found again, of a cab with the rubbers of its blades
+	if (std::ranges::any_of(seen.rubbers, [](Shape const &rubber) { return rubber.valid; }) && LooksChanged(seen.looks, shaders()))
+		changed = rebuild(seen, vehicle);
+	// the channels follow other wipers (another cab taken, or one activated): the rubbers of those, or the textures of the masks
+	if (auto const channels{channelsOf(vehicle)}; channels != seen.channels)
+		changed = prepare(seen, vehicle, channels) || changed;
+	return changed;
+}
+
 bool Masks::Update(TDynamicObject const *vehicle)
 {
 	if (false == bool(materialAccess))
 		return false;
 	auto const *model{(vehicle != nullptr) ? static_cast<void const *>(vehicle->mdKabina) : nullptr};
-	bool changed{false};
 	// the masks worked out meanwhile go into their textures, of the cabs not seen too
-	for (auto &held : cabs)
-	{
-		if (collect(*held) && (held.get() == seenCab))
-			changed = true;
-	}
+	auto changed{collectHeld()};
 	if ((vehicle == nullptr) || (model == nullptr))
 	{
 		// the cab not seen (the outside view): its masks stay worked out, the materials have their textures back
-		if (seenCab != nullptr)
-			changed = hide(*seenCab) || changed;
-		seenCab = nullptr;
-		return changed;
+		return hideSeen() || changed;
 	}
 	if ((seenCab == nullptr) || (seenCab->vehicle != vehicle) || (seenCab->model != model))
 	{
-		if (seenCab != nullptr)
-			changed = hide(*seenCab) || changed;
-		seenCab = nullptr;
-		// the masks of another vehicle forgotten
-		std::erase_if(cabs, [this, vehicle](std::unique_ptr<CabMasks> const &held) {
-			if (held->vehicle == vehicle)
-				return false;
-			forget(*held);
-			return true;
-		});
-		auto const found{std::ranges::find_if(cabs, [vehicle, model](auto const &held) { return (held->vehicle == vehicle) && (held->model == model); })};
-		if (found == cabs.end())
+		changed = hideSeen() || changed;
+		if (false == recall(*vehicle, model))
 		{
 			seenCab = &add(*vehicle, model);
 			return changed;
 		}
-		// a kept cab, the last seen at the end
-		std::rotate(found, found + 1, cabs.end());
-		seenCab = cabs.back().get();
 	}
 	auto &seen{*seenCab};
-	// the weather changed the materials of the cab or their shaders (a glass with a mask of the wipers only in the rain, one in
-	// another unit): the glasses found again, of a cab with the rubbers of its blades
-	if (std::ranges::any_of(seen.rubbers, [](Shape const &rubber) { return rubber.valid; }) && LooksChanged(seen.looks, shaders()))
-		changed = rebuild(seen, *vehicle) || changed;
-	// the channels follow other wipers (another cab taken, or one activated): the rubbers of those, or the textures of the masks
-	if (auto const channels{channelsOf(*vehicle)}; channels != seen.channels)
-		changed = prepare(seen, *vehicle, channels) || changed;
+	changed = refresh(seen, *vehicle) || changed;
 	if (seen.glasses.empty())
 		return changed;
 	// the mask worked out given to the glasses, following the materials the cab has now
 	changed = show(seen) || changed;
 	// the driver moved in the cab by a centimetre or more: worked out again
 	glm::dvec3 eye{0.0};
-	auto const eyeseen{DriverEye(*vehicle, eye)};
-	if ((eyeseen != seen.eyeseen) || (eyeseen && (glm::distance(eye, seen.eye) >= 0.01)))
+	if (auto const eyeseen{DriverEye(*vehicle, eye)}; (eyeseen != seen.eyeseen) || (eyeseen && (glm::distance(eye, seen.eye) >= 0.01)))
 		seen.pending = true;
 	// at most four times a second while the driver moves: each mask worked out is uploaded and the water bakes it again
 	if (seen.pending && (false == seen.job.valid()) && (std::chrono::steady_clock::now() - seen.started >= std::chrono::duration<double>(restartAfter)))

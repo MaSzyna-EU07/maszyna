@@ -334,6 +334,51 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::NewestVersion(world_source_binary::region_type)));
 	CHECK(document.Count().instances == 1);
 	CHECK(world_source_prefab::Maker() == nullptr);
+	// the edits and the saves of the open package name its own definitions, whatever was read since: a stored file which can't be
+	// read, and one naming another definition of the same template
+	auto const definitionNamed{[&regionFile]() -> std::optional<std::uint64_t> {
+		world_source::StoredRegion region;
+		if (false == world_source::ReadStoredRegion(bytesOf(regionFile), region).empty())
+			return std::nullopt;
+		for (auto const &stored : region.runs) {
+			for (auto const &piece : stored.pieces) {
+				if (piece.piece.instance.has_value())
+					return piece.piece.instance->definition;
+			}
+		}
+		return std::nullopt;
+	}};
+	auto const editAndSave{[&document, &directive](std::string const &comment) {
+		auto const edited{std::ranges::find_if(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
+			return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
+		})};
+		REQUIRE(edited != document.Nodes().end());
+		REQUIRE(document.Edit(*edited, comment + document.NodeText(*edited)) == "");
+		REQUIRE(document.Save() == "");
+	}};
+	REQUIRE(definitionNamed() == maker("tpl/pole.inc"));
+	auto const broken{scratch.path / "broken.scm.eu07"};
+	std::ofstream{broken, std::ios_base::binary} << world_source_binary::Pack(world_source_binary::file_type, {"not a stored file"});
+	package_tool::Document failed;
+	REQUIRE(failed.Open(broken) == "");
+	REQUIRE(failed.Problem().find("the stored file can't be read") != std::string::npos);
+	editAndSave("// after a file which can't be read\n");
+	CHECK(definitionNamed() == maker("tpl/pole.inc"));
+	CHECK(document.Count().instances == 1);
+	auto const otherMaker{[](std::string const &) -> std::optional<std::uint64_t> { return 0x1234; }};
+	auto const foreign{scratch.path / "foreign.scm.eu07"};
+	world_source::write_counts counts;
+	world_source_prefab::Forget();
+	world_source_prefab::MakeDefinitions(otherMaker);
+	auto const foreignWritten{world_source::StoreFile(foreign.string(), "foreign.scm", "include tpl/pole.inc P1 5 7 end\n", counts, world_source::StoredRecords::made)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	REQUIRE(foreignWritten.empty());
+	package_tool::Document read;
+	REQUIRE(read.Open(foreign) == "");
+	REQUIRE(world_source_prefab::Noted("tpl/pole.inc") == 0x1234);
+	editAndSave("// after a file naming another definition\n");
+	CHECK(definitionNamed() == maker("tpl/pole.inc"));
+	CHECK(document.Count().instances == 1);
 	package_tool::Document alone;
 	REQUIRE(alone.Open(regionFile) == "");
 	CHECK(alone.Cat().find(directive) != std::string::npos);
@@ -603,7 +648,7 @@ TEST_CASE("a save which fails puts the files back as they were") {
 	Scratch scratch{"failed"};
 	auto const folder{writePackage(scratch.path, false)};
 	auto const before{filesOf(folder)};
-	auto const regionName{world_source::region_file_name(logicRegion, true)};
+	fs::path const regionName{world_source::region_file_name(logicRegion, true)};
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "event b multiple 0 none a endevent\n") == "");
@@ -642,6 +687,102 @@ TEST_CASE("a terrain file stored with records is edited and saved as records aga
 	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes, &records) == "");
 	CHECK(records == world_source::StoredRecords::made);
 	CHECK(bytes.find("triangles sand") != std::string::npos);
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+namespace {
+
+// the definitions of the templates the stored files of version 8 of the tests below include: a pole, and a template including it
+std::optional<std::uint64_t> makeTemplate(std::string const &file) {
+	std::string bytes;
+	if (file == "tpl/pole.inc")
+		bytes = "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 endmodel\n";
+	else if (file == "tpl/poles.inc")
+		bytes = "include tpl/pole.inc (p1)_a 1 end\nnode -1 0 (p1) memcell 0 0 0 t 1 2 none endmemcell\n";
+	else
+		return std::nullopt;
+	world_source_prefab::Definition definition;
+	if (false == world_source_prefab::MakeDefinition(bytes, &makeTemplate, definition).empty())
+		return std::nullopt;
+	return world_source_prefab::Name(definition);
+}
+
+} // namespace
+
+TEST_CASE("a stored file of version 8 is edited and saved with its instance records") {
+	Scratch scratch{"stored_instances"};
+	auto const stored{scratch.path / "files" / "a.scm.eu07"};
+	std::string const text{"include tpl/pole.inc P1 5 end\nnode -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"};
+	world_source::write_counts counts;
+	world_source_checks::Register();
+	world_source_prefab::Forget();
+	world_source_prefab::MakeDefinitions(&makeTemplate);
+	REQUIRE(world_source::StoreFile(stored.string(), "a.scm", text, counts, world_source::StoredRecords::made).empty());
+	world_source_prefab::MakeDefinitions(nullptr);
+	world_source_prefab::Forget();
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(bytesOf(stored), world_source_binary::file_type, fields, &version).empty());
+	REQUIRE(version == world_source_binary::prefab_record_version);
+	package_tool::Document document;
+	REQUIRE(document.Open(stored) == "");
+	CHECK(document.ReadOnly().empty());
+	auto edited{document.NodeText(document.Nodes()[1])};
+	edited.replace(edited.find(" t 1 2"), 6, " u 1 2");
+	REQUIRE(document.Edit(document.Nodes()[1], edited) == "");
+	// another package read meanwhile forgets the definitions
+	world_source_prefab::Forget();
+	REQUIRE(document.Save() == "");
+	REQUIRE(world_source_binary::Unpack(bytesOf(stored), world_source_binary::file_type, fields, &version).empty());
+	CHECK(version == world_source_binary::prefab_record_version);
+	// the directive is still an instance record, not its words
+	CHECK(fields.find("P1") != std::string::npos);
+	CHECK(fields.find("include") == std::string::npos);
+	std::string name;
+	std::string bytes;
+	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes) == "");
+	CHECK(bytes == "include tpl/pole.inc P1 5 end\nnode -1 0 c1 memcell 0 0 0 u 1 2 none endmemcell\n");
+
+	// a directive which stayed text, its template having no definition then, doesn't take the one a package read before had
+	auto const plain{scratch.path / "files" / "b.scm.eu07"};
+	REQUIRE(world_source::StoreFile(plain.string(), "b.scm", text, counts, world_source::StoredRecords::newest).empty());
+	auto const pole{makeTemplate("tpl/pole.inc")};
+	REQUIRE(pole.has_value());
+	world_source_prefab::Note("tpl/pole.inc", pole.value_or(0));
+	package_tool::Document unnoted;
+	REQUIRE(unnoted.Open(plain) == "");
+	CHECK(unnoted.ReadOnly().empty());
+
+	// a template of version 8 has records of its statements with parameters: one typed which can't be a record is told
+	auto const slotted{scratch.path / "files" / "tpl" / "cell.inc.eu07"};
+	std::string const cell{"node -1 0 (p1) memcell 0 0 0 t 1 2 none endmemcell\nevent (p1)_go multiple 0 none (p1)_b endevent\n"};
+	REQUIRE(world_source::StoreFile(slotted.string(), "tpl/cell.inc", cell, counts, world_source::StoredRecords::made).empty());
+	package_tool::Document cells;
+	REQUIRE(cells.Open(slotted) == "");
+	REQUIRE(cells.ReadOnly().empty());
+	CHECK(cells.FormatVersion() == static_cast<int>(world_source_binary::prefab_record_version));
+	REQUIRE(cells.Edit(cells.Nodes()[1], cell + "event (p1)_x nosuch 0 none endevent\n") == "");
+	CHECK(cells.NewTexts() == std::vector<std::string>{"event (p1)_x nosuch 0 none endevent"});
+	CHECK(cells.Save() != "");
+	REQUIRE(cells.Edit(cells.Nodes()[1], cell + "event (p1)_x multiple 0 none (p1)_go endevent\n") == "");
+	CHECK(cells.NewTexts().empty());
+	REQUIRE(cells.Save() == "");
+	CHECK(cells.FormatVersion() == static_cast<int>(world_source_binary::prefab_record_version));
+	CHECK(cells.NodeText(cells.Nodes()[1]) == cell + "event (p1)_x multiple 0 none (p1)_go endevent\n");
+
+	// a template of version 8 including another one, which no record read names: read only, saying why
+	auto const nested{scratch.path / "files" / "tpl" / "poles.inc.eu07"};
+	world_source_prefab::MakeDefinitions(&makeTemplate);
+	REQUIRE(world_source::StoreFile(nested.string(), "tpl/poles.inc", "include tpl/pole.inc (p1)_a 1 end\nnode -1 0 (p1) memcell 0 0 0 t 1 2 none endmemcell\n", counts,
+	                                world_source::StoredRecords::made)
+	            .empty());
+	world_source_prefab::MakeDefinitions(nullptr);
+	world_source_prefab::Forget();
+	package_tool::Document poles;
+	REQUIRE(poles.Open(nested) == "");
+	CHECK(poles.ReadOnly().find("the templates it includes") != std::string::npos);
+	world_source_prefab::Forget();
+	static_cast<void>(world_source_prefab::TakeCensus());
 	static_cast<void>(world_source_record::TakeCensus());
 }
 
@@ -816,32 +957,56 @@ TEST_CASE("the census counts by the kind of the file what the records leave as t
 
 TEST_CASE("the scan finds the files of the binary form holding the text of a statement, not in a comment, and counts the files by kind") {
 	Scratch scratch{"scan"};
-	auto const write{[&scratch](std::string const &name, std::uint32_t const type, std::string_view const fields, std::uint32_t const version) {
-		fs::create_directories((scratch.path / name).parent_path());
-		std::ofstream{scratch.path / name, std::ios_base::binary} << world_source_binary::Pack(type, {fields}, version);
+	world_source_checks::Register();
+	auto const store{[&scratch](std::string const &name, std::string_view const text, world_source::StoredRecords const records) {
+		auto const path{scratch.path / "files" / (name + ".eu07")};
+		fs::create_directories(path.parent_path());
+		world_source::write_counts counts;
+		REQUIRE(world_source::StoreFile(path.generic_string(), name, text, counts, records).empty());
 	}};
-	write("files/a.inc.eu07", world_source_binary::file_type, "// node -1 0 x model 0 0 0 0 m.t3d none endmodel\n/* endevent */ notendmodel x_endtrack\n", 7);
-	write("files/maps/b.scm.eu07", world_source_binary::file_type, "", 5);
-	write("text.eu07", world_source_binary::file_type, "", 5);
 	std::ostringstream out;
 	std::ostringstream errors;
 	auto const run{[&out, &errors](std::vector<std::string> const &arguments) { return package_tool::RunCommand(arguments, "eu07-package", out, errors); }};
 	auto const folder{scratch.path.generic_u8string()};
 	std::string const path{folder.begin(), folder.end()};
-	// the end words only in comments and inside other words: none
+	// the end words only in comments and inside other words, and in the records of a stored file: none
+	store("a.inc", "// node -1 0 x model 0 0 0 0 m.t3d none endmodel\n/* endevent */ notendmodel x_endtrack\n", world_source::StoredRecords::none);
+	store("maps/b.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n", world_source::StoredRecords::made);
 	CHECK(run({"scan", path}) == 0);
 	auto scan{package_tool::FindStatementText(scratch.path)};
 	CHECK(scan.found.empty());
-	CHECK(scan.kinds["ESFL v7"] == 1);
-	CHECK(scan.kinds["ESFL v5"] == 2);
+	CHECK(scan.unreadable.empty());
+	CHECK(scan.kinds.size() == 2);
 
-	write("files/maps/c.ctr.eu07", world_source_binary::file_type, "event a multiple 0 none b EndEvent\n", 5);
+	// a statement after a comment holding // (blanked in one pass with /* */), one of an end word the scan of the statements knows,
+	// and one with // inside a quoted word, which is no comment
+	store("maps/c.ctr", "/* see http://x */ event a multiple 0 none b EndEvent\n", world_source::StoredRecords::none);
+	store("maps/d.scm", "catenary 1 2 endcatenary\n", world_source::StoredRecords::none);
+	store("maps/e.scm", "node -1 0 x model 0 0 0 0 \"http://x\" none endmodel\n", world_source::StoredRecords::none);
 	scan = package_tool::FindStatementText(scratch.path);
-	REQUIRE(scan.found.size() == 1);
-	CHECK(scan.found.front().kind == "ESFL v5");
-	CHECK(scan.found.front().word == "endevent");
-	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 1\n"));
+	REQUIRE(scan.found.size() == 3);
+	CHECK(scan.found[0].word == "endevent");
+	CHECK(scan.found[1].word == "endcatenary");
+	CHECK(scan.found[2].word == "endmodel");
+	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 3\n"));
 	CHECK(run({"scan", path}) == 1);
+	CHECK(scan.includes.empty());
+	// an include directive left as text, which ends with end: listed apart, not failing the scan
+	std::filesystem::remove(scratch.path / "files/maps/c.ctr.eu07");
+	std::filesystem::remove(scratch.path / "files/maps/d.scm.eu07");
+	std::filesystem::remove(scratch.path / "files/maps/e.scm.eu07");
+	store("maps/d.ctr", "// include x.inc end\nInclude tpl/a.inc 1 end\n", world_source::StoredRecords::none);
+	scan = package_tool::FindStatementText(scratch.path);
+	CHECK(scan.found.empty());
+	REQUIRE(scan.includes.size() == 1);
+	CHECK(scan.includes.front().file.filename() == "d.ctr.eu07");
+	CHECK(package_tool::BinaryTextReport(scan).find("files holding an include directive as text: 1\n") != std::string::npos);
+	CHECK(run({"scan", path}) == 0);
 	CHECK(run({"scan", path + "/missing"}) == 1);
 	CHECK(run({"scan"}) == 2);
+	// fields which aren't those of a stored file can't be read
+	std::ofstream{scratch.path / "broken.eu07", std::ios_base::binary} << world_source_binary::Pack(world_source_binary::file_type, {std::string_view{"\x01"}}, 5);
+	scan = package_tool::FindStatementText(scratch.path);
+	CHECK(scan.unreadable.size() == 1);
+	static_cast<void>(world_source_record::TakeCensus());
 }

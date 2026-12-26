@@ -1839,6 +1839,14 @@ byte as before. `world/worldsourceprefab.h`.
   (a random set, a file named by a parameter), where it is nested in a definition of a template which stays in the stored files, or
   where a package taken over reads it; the log says how many templates left the stored files. One nested in definitions which all
   leave goes as well: reading a definition notes those nested in it, so the parser reads their text from their definitions.
+- **The stored files of version 8.** A stored file holds what version 8 brought where the writes make records: an include directive
+  of a template whose definition gives it back byte for byte is an instance record with typed values (a piece of the kind 4: the
+  instance as a stored scenario has it), where the definitions are made (`world_source_prefab::Maker()`), and the reader notes its
+  definition, so that the parser reads the template from it; a template (a file with its parameters `(pN)` in it) that stays a
+  stored file holds the body of its definition (`world_source_prefab_records::MakeBody()`): its statements as records with the
+  parameters as slots, where the game reads them with any value as it reads the template, the rest text with its `(pN)`. It is
+  read back to its text with the same words as the template, the parameters written `(pN)`, the numbers in their shortest form. A
+  template whose definition can't be made (one it includes has none) and a file of neither are of version 7 as before.
 - **The values of the parameters** (version 8 of the region files). An instance record of a region file of version 8 (a piece of
   the kind 3) holds each value of a parameter by its kind: uint8 0 and a text, 1 and a float64, 2 and an int64. A value is a
   number only where its shortest form (`world_source_record::Word()`) gives its spelling back (`12.5`, `7`, `-3`); one written
@@ -1846,7 +1854,7 @@ byte as before. `world/worldsourceprefab.h`.
   spelling wherever it stands. A region file with instance records is of version 8, and so is its package; the pieces of the kind
   1 (version 6) are still read. The census logs how many values became numbers and how many stay texts.
 - **The newest version by kind.** `world_source_binary::NewestVersion()` tells the newest version this build writes a kind of file
-  in: 8 for a package, a region and a definition, 7 for a scenario and a stored file, 5 for an index and a profile of the rails.
+  in: 8 for a package, a region, a definition, a stored scenario and a stored file, 5 for an index and a profile of the rails.
 
 Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
 text back byte for byte, with the marks, other white space, the traction, and the refusals (a random set, a comment in a directive,
@@ -2042,9 +2050,12 @@ the events and the cells in `world/worldsourceevents.h`.
   version 7. The package file of a package with records is of version 7, with the fields of version 5.
 - **Reading.** The reader makes the statement of each record (`Statement()`) and puts it into the text of its run, so the parser,
   the editor of #1027, the editor's patch and "Export to `.scn`" work on it as on the text. A record of a type this build doesn't
-  know, of a newer layout of its type, or broken, is refused with the reason, and with it the package; so is a record whose values
-  no writer of this build makes (a choice none of its words, a parameter where its field holds none, a number out of range, a
-  condition without the value its test needs), from a file of another tool or a faulty one. Where the files of the map are still
+  know, of a newer layout of its type, or broken, is refused with the reason, and with it the package. A record of an older layout
+  is read with the fields of its own layout: each field says the layout of its type it came in with (`Field::since`, 1 for the
+  first; `Since()`), and a field added later is optional and left absent in a record written before it, so that raising the version
+  of a type with a new field keeps every record written before readable (`ReadValues()`). A record whose values no writer
+  of this build makes (a choice none of its words, a parameter where its field holds none, a number out of range, a condition
+  without the value its test needs), from a file of another tool or a faulty one, is refused too. Where the files of the map are still
   on the disk, the editor's patch looks for the text of an edited statement of a `.scm` in the package: an event or a cell whose
   text the record writes otherwise (`0.50` as `0.5`, tabs, line breaks) isn't found there, so the patch is refused and the region
   written whole more often. The statements of models, triangles, lines, sounds, launchers and the placement are made again of their
@@ -2109,7 +2120,7 @@ that line end is inside its words.
 - **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
   region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
-  before. The editor's save always writes the records (`StoredRecords::made`), so with the default settings a save of a stored
+  before. The editor's save always writes the records (`StoredRecords::newest`), so with the default settings a save of a stored
   scenario of version 5 raises it to 7, which the builds named above then refuse.
 - **The stored scenario of version 8** (23.12.2026) holds as well a part of the kind 3 for each include directive of a template in
   the scenario file itself whose instance record gives it back byte for byte (`world_source_prefab::Pieces()`, as in a region): the
@@ -2140,7 +2151,9 @@ that line end is inside its words.
   files) and lists those whose fields hold the text of a statement: an end word of one (`endmodel`, `endevent` and the like) as a
   word of its own, outside the comments; then the files by kind and version. Its exit code is 0 where no file does: the check before
   the files go to the SVN. A word only finds text: a field holding such a word as its value (a file of the scenery which begins
-  inside a statement, its words held by a record) is listed as well.
+  inside a statement, its words held by a record) is listed as well. The files holding the word `include` outside the comments, an
+  include directive left as text (which ends with `end`, no end word of a statement), are listed apart and don't change the exit
+  code: some stay text on purpose (a directive over two lines, one of a template with no definition).
 
 **The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
 and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
@@ -2255,7 +2268,8 @@ their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `wo
 `Grouping()`, ...) make the fields. A type which takes several keywords or types of nodes lists them apart by spaces
 (`triangles triangle_strip triangle_fan`). It goes into the list of `world_source_record::Types()`, and its
 checker, the loader's own reading of one statement, into `world_source_checks::Register()`. The scan of a run finds its statements
-by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one.
+by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one,
+and one older than the oldest it reads (`Type::oldest`).
 The tests of a type: a round trip of each form through `Make()`, `Statement()`, `Write()` and `Read()`, the refusals, and the gate
 of the physics logs on pctga.
 
@@ -2340,14 +2354,14 @@ it reads as before. One holding a word the loader begins a statement with stays 
 no file of pctga holds (`weather`, `editorterrain`) aren't types yet; `assignment` and `reversed` are a part of the trainset.
 
 **The editor's saves in the newest version.** A save of the scenery editor writes each file it writes in the newest version of its
-kind (`world_source_binary::NewestVersion()`: a package, a region, a stored scenario and a stored file 7, a definition of a prefab 6,
+kind (`world_source_binary::NewestVersion()`: a package, a region, a stored scenario, a stored file and a definition of a prefab 8,
 the index 5), whatever `eu07.ini` says and whatever the file was: a package of version 5 or 6, or of the text form (3 and 4), is
-written whole (`world_source::package::newest`), every region file of it of version 7 and the files of the text form gone; a stored
-scenario and a stored file are of version 7 though they hold no record (`StoredRecords::newest`: a file with no statement is one
-text, its bytes as they are). The log says so for each, `World source: the package "<folder>" saved in version 7, it was 5` (the
-same for `stored scenario` and `stored file`). The builds which don't read version 7 refuse what such a save wrote. A package
+written whole (`world_source::package::newest`), every region file of it of version 8 and the files of the text form gone; a stored
+scenario and a stored file are of version 8 though they hold no record (`StoredRecords::newest`: a file with no statement is one
+text, its bytes as they are). The log says so for each, `World source: the package "<folder>" saved in version 8, it was 5` (the
+same for `stored scenario` and `stored file`). The builds which don't read version 8 refuse what such a save wrote. A package
 written whole goes back whole where the save fails or is taken back: the editor keeps the bytes of every file of it beforehand and
-removes those the save made. A save into a package of version 7 writes only the files of the regions it changed, as before. Whether
+removes those the save made. A save into a package of version 8 writes only the files of the regions it changed, as before. Whether
 a region file is older is read from its header alone.
 
 **The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
@@ -2420,7 +2434,7 @@ it reads and writes exactly what the game does. It is built with the game on Win
   - *No new text goes into a file.* A save waits while a statement which was typed or changed can't be made a record
     (`Document::NewTexts()`), and lists what is to be put right; what was written stays in the window. A statement which was text in
     the file already (a fault of the data the conversion kept) doesn't hold it up, keeps its bytes and is listed as such. Text stay,
-    for want of records of them, an include in a stored file and a statement with a parameter in a stored template.
+    for want of records of them, an include in a stored file and, before version 8, a statement with a parameter in a stored template.
   - *The checks* (`tools/package/packagescript.h`) go on as the text is typed: an edit reads again only the statements it touches,
     and each is read by the game's own reading (`world_source_record::Make()`), so a new type of records needs nothing of the
     checker. Where the game would read on past a missing end word, the script takes the next statement for one of its own and tells

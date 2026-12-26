@@ -80,6 +80,8 @@ public:
 	// methods
     static bool init( GLFWwindow *Window );
 	static void imgui_style();
+	// the font of the loading screen, added to the atlas. returns: nullptr when the game folder has none
+	static ImFont *AddLoadingFont(ImFontAtlas &atlas, float rasterScale);
 	// colours of the user interface: 0 the green ones shared with the starter, 1 the amber ones of the editor,
 	// 2 and 3 the light and the dark ones of the editor with rounded, padded elements and a colour of the work mode
 	static void imgui_colors(int const Palette);
@@ -155,6 +157,8 @@ protected:
 
    virtual void render_menu_contents();
 	// items of the windows menu which belong to the ui of a mode, after the common ones
+	// F10 asks whether to quit; the editor has the close button of its window for that
+	virtual bool f10_asks_to_quit() const { return true; }
 	virtual void render_windows_menu() { /* nothing by default: a layer overrides it */ }
 	// items of the tools menu which belong to the ui of a mode, after the common ones
 	virtual void render_tools_menu() { /* nothing by default: a layer overrides it */ }
@@ -185,6 +189,8 @@ protected:
 	float m_progress { 0.0f }; // percentage of filled progres bar, to indicate lengthy operations.
 	float m_subtaskprogress{ 0.0f }; // percentage of filled progres bar, to indicate lengthy operations.
 	std::string m_progresstext; // label placed over the progress bar
+	// draws the background picture into the list
+	void draw_background( ImDrawList &List ) const;
 
  private:
 // methods

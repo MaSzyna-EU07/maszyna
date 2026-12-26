@@ -466,8 +466,8 @@ void editor_mode::render_straight_tools(editor_track::straight const &line)
 		List.AddCircleFilled(at(Low, High, 0.5f, 0.8f), 2.5f, IM_COL32(230, 90, 70, 255));
 	});
 	ImGui::SameLine(0.0f, gap);
-	bool const member{in_straight_set(line)};
-	if (sketch_tile("##group", member ? STR_C("Leave the group") : STR_C("Move with others"), member, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+	if (bool const member{in_straight_set(line)};
+	    sketch_tile("##group", member ? STR_C("Leave the group") : STR_C("Move with others"), member, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
 		List.AddLine(at(Low, High, 0.0f, 0.2f), at(Low, High, 1.0f, 0.2f), Line, 2.0f);
 		List.AddLine(at(Low, High, 0.0f, 0.8f), at(Low, High, 1.0f, 0.8f), Line, 2.0f);
 		for (auto const x : {0.3f, 0.7f})
@@ -1113,7 +1113,7 @@ void editor_mode::reshape_design(double const Radius)
 	}
 }
 
-void editor_mode::straight_reshape(editor_track::straight const &Line, double const From, double const To, std::function<glm::dvec3(glm::dvec3 const &)> const &Tail, double const Radius)
+void editor_mode::straight_reshape(editor_track::straight const &Line, double const From, double const To, function_ref<glm::dvec3(glm::dvec3 const &)> const Tail, double const Radius)
 {
 	auto &state{m_straights};
 	state.status.clear();
@@ -1308,7 +1308,7 @@ void editor_mode::toggle_straight_set(TTrack &Track)
 	if (line.tracks.empty())
 		return;
 	if (in_straight_set(line))
-		std::erase_if(state.set, [&](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&](TTrack const *Other) { return std::ranges::find(Member.tracks, Other) != Member.tracks.end(); }); });
+		std::erase_if(state.set, [&line](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&Member](TTrack const *Other) { return std::ranges::find(Member.tracks, Other) != Member.tracks.end(); }); });
 	else
 		state.set.push_back(line);
 	m_node = &Track;

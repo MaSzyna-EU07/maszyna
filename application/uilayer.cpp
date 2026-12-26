@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uilayer.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <iterator>
@@ -27,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
+#include "application/soundmenu.h"
 
 #include "imgui/imgui_impl_glfw.h"
 #include "imgui/imgui_internal.h"
@@ -120,7 +122,7 @@ ui_layer::ui_layer()
 	m_logpanel.size = {700, 400};
 }
 
-ui_layer::~ui_layer() {}
+ui_layer::~ui_layer() = default;
 
 bool ui_layer::key_callback(int key, int scancode, int action, int mods)
 {
@@ -258,6 +260,21 @@ float fontRasterScale(GLFWwindow *window)
 	return ui_fonts::RasterScale(width, framebufferWidth);
 }
 
+// the characters of the fonts of the interface
+constexpr std::array<ImWchar, 19> glyphRanges
+{
+	0x0020, 0x00FF, // Basic Latin + Latin Supplement
+	0x0100, 0x017F, // Latin Extended-A
+	0x02C7, 0x02DD, // spacing modifier letters, the caron, breve, dot, ogonek and double acute of cp1250
+	0x2000, 0x206F, // General Punctuation: dashes, quotes, ellipsis, per mille, bullet
+	0x2070, 0x2079, // superscript
+	0x20AC, 0x20AC, // euro sign
+	0x2122, 0x2122, // trade mark sign
+	0x2500, 0x256C, // box drawings
+	0xFFFD, 0xFFFD, // replacement character, the glyph imgui shows for a missing one
+	0,
+};
+
 } // namespace
 
 void ui_layer::imgui_style()
@@ -265,6 +282,16 @@ void ui_layer::imgui_style()
 	// flat, square elements with thin borders, in the green colours; the sizes are set by imgui_colors()
 	m_palette = 0;
 	imgui_colors(0);
+}
+
+ImFont *ui_layer::AddLoadingFont(ImFontAtlas &atlas, float const rasterScale)
+{
+	if (false == FileExists("fonts/bahnschrift.ttf"))
+		return nullptr;
+	auto *const font{atlas.AddFontFromFileTTF("fonts/bahnschrift.ttf", 48.f * rasterScale, nullptr, &glyphRanges[0])};
+	if (font)
+		merge_cjk_glyphs(atlas, "fonts/NotoSansMonoCJKsc-Regular.ttf", 48.f * rasterScale);
+	return font;
 }
 
 bool ui_layer::init(GLFWwindow *Window)
@@ -285,21 +312,6 @@ bool ui_layer::init(GLFWwindow *Window)
 	editor_ui::register_settings();
 
 	m_imguiio->ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-    // m_imguiio->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
-
-    static const ImWchar ranges[] =
-    {
-        0x0020, 0x00FF, // Basic Latin + Latin Supplement
-        0x0100, 0x017F, // Latin Extended-A
-        0x02C7, 0x02DD, // spacing modifier letters, the caron, breve, dot, ogonek and double acute of cp1250
-        0x2000, 0x206F, // General Punctuation: dashes, quotes, ellipsis, per mille, bullet
-        0x2070, 0x2079, // superscript
-        0x20AC, 0x20AC, // euro sign
-        0x2122, 0x2122, // trade mark sign
-        0x2500, 0x256C, // box drawings
-        0xFFFD, 0xFFFD, // replacement character, the glyph imgui shows for a missing one
-        0,
-    };
 
 	// an atlas of any height, not rounded up to a power of two: with the chinese glyphs up to almost half of it would be empty
 	m_imguiio->Fonts->Flags |= ImFontAtlasFlags_NoPowerOfTwoHeight;
@@ -316,13 +328,13 @@ bool ui_layer::init(GLFWwindow *Window)
 	auto const gamefonts{false == Global.test.skip_assets()};
 	if (gamefonts && FileExists("fonts/dejavusans.ttf"))
 	{
-		font_default = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusans.ttf", fontSize, nullptr, &ranges[0]);
+		font_default = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusans.ttf", fontSize, nullptr, &glyphRanges[0]);
 		if (font_default)
 			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", fontSize);
 	}
 	if (gamefonts && FileExists("fonts/dejavusansmono.ttf"))
 	{
-		font_mono = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusansmono.ttf", fontSize, nullptr, &ranges[0]);
+		font_mono = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusansmono.ttf", fontSize, nullptr, &glyphRanges[0]);
 		if (font_mono)
 			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", fontSize);
 	}
@@ -331,24 +343,20 @@ bool ui_layer::init(GLFWwindow *Window)
 		if (gamefonts && font_bold == nullptr && FileExists(bold))
 		{
 			ImFontConfig bold_config;
-			font_bold = m_imguiio->Fonts->AddFontFromFileTTF(bold, fontSize * 1.25f, &bold_config, &ranges[0]);
+			font_bold = m_imguiio->Fonts->AddFontFromFileTTF(bold, fontSize * 1.25f, &bold_config, &glyphRanges[0]);
 		}
 	}
-	if (gamefonts && FileExists("fonts/bahnschrift.ttf"))
-	{
-		font_loading = m_imguiio->Fonts->AddFontFromFileTTF("fonts/bahnschrift.ttf", 48.f * rasterScale, nullptr, &ranges[0]);
-		if (font_loading)
-			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansMonoCJKsc-Regular.ttf", 48.f * rasterScale);
-	}
+	if (gamefonts)
+		font_loading = AddLoadingFont(*m_imguiio->Fonts, rasterScale);
 
 	if (gamefonts)
 	{
 		// drawn smaller than this, at any size the card is zoomed to
 		auto const cardsize{std::clamp(Global.ui_fontsize * 2.f, 26.f, 48.f) * rasterScale};
 		if (FileExists("fonts/times.ttf"))
-			font_card = m_imguiio->Fonts->AddFontFromFileTTF("fonts/times.ttf", cardsize, nullptr, &ranges[0]);
+			font_card = m_imguiio->Fonts->AddFontFromFileTTF("fonts/times.ttf", cardsize, nullptr, &glyphRanges[0]);
 		if (FileExists("fonts/timesbd.ttf"))
-			font_card_bold = m_imguiio->Fonts->AddFontFromFileTTF("fonts/timesbd.ttf", cardsize, nullptr, &ranges[0]);
+			font_card_bold = m_imguiio->Fonts->AddFontFromFileTTF("fonts/timesbd.ttf", cardsize, nullptr, &glyphRanges[0]);
 	}
 
 	if (!font_default && !font_mono)
@@ -402,7 +410,10 @@ bool ui_layer::init(GLFWwindow *Window)
 		imgui_create_window = platformio.Platform_CreateWindow;
 		platformio.Platform_CreateWindow = create_viewport_window;
 	}
-	WriteLog(std::string("ui: panels in separate windows ") + ((m_imguiio->ConfigFlags & ImGuiConfigFlags_ViewportsEnable) ? "enabled" : (viewportsupport ? "disabled in settings" : "not supported here")));
+	char const *viewports{viewportsupport ? "disabled in settings" : "not supported here"};
+	if (m_imguiio->ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+		viewports = "enabled";
+	WriteLog(std::string("ui: panels in separate windows ") + viewports);
 
     return true;
 }
@@ -438,7 +449,7 @@ bool ui_layer::on_key(int const Key, int const Action)
 			return true;
 		}
 
-		if (Key == GLFW_KEY_F10)
+		if (Key == GLFW_KEY_F10 && f10_asks_to_quit())
 		{
 			m_quit_active = !m_quit_active;
 			return true;
@@ -523,7 +534,7 @@ void ui_layer::render_internal()
 		auto *context{glfwGetCurrentContext()};
 		ImGui::UpdatePlatformWindows();
 		ImGui::RenderPlatformWindowsDefault();
-		glfwMakeContextCurrent(context);
+		GfxRenderer->Make_Current(context);
 	}
 }
 
@@ -605,25 +616,25 @@ void ui_layer::render_hierarchy(){
 	ImGui::Text(STR_C("Registered nodes: %zu"), scene::Hierarchy.size());
     ImGui::BeginChild("hierarchy_list", ImVec2(500, 300), true);
 
-	for (auto &[entryFirst, entrySecond] : scene::Hierarchy)
+	for (auto const &[entryFirst, entrySecond] : scene::Hierarchy)
         {
         	const std::string &uuid = entryFirst;
             scene::basic_node *node = entrySecond;
 
             if (node)
             {
-                char buf[512];
-                std::snprintf(buf, sizeof(buf), "%s | %s (%.1f, %.1f, %.1f)",
-                            node->name().c_str(),
-                            uuid.c_str(),
+                std::array<char, 512> buf{};
+                std::format_to_n(buf.data(), buf.size() - 1, "{} | {} ({:.1f}, {:.1f}, {:.1f})",
+                            node->name(),
+                            uuid,
                             node->location().x,
                             node->location().y,
                             node->location().z);
 
-                if (ImGui::Selectable(buf, false))
+                if (ImGui::Selectable(buf.data(), false))
                 {
                     // Focus camera on selected node
-                    auto const node_pos = node->location();
+                    auto const &node_pos = node->location();
                     auto const camera_offset = glm::dvec3(0.0, 10.0, -20.0);
 					editor_mode::set_focus_active(false);
 					TCamera &camera = editor_mode::get_camera(); 
@@ -761,6 +772,7 @@ void ui_layer::render_menu_contents()
 		ImGui::MenuItem(STR_C("Log"), "F9", &m_logpanel.is_open);
 		editor_description(STR_C("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."));
 		render_debug_windows_entries();
+		ui::render_sound_menu();
 		if(EditorModeFlag){
 			render_hierarchy_entry();
 			if (bool change_history_enabled = editor_mode::change_history(); ImGui::MenuItem(STR_C("Change History"), nullptr, &change_history_enabled))
@@ -801,9 +813,7 @@ void ui_layer::render_hierarchy_entry()
 
 void ui_layer::render_menu()
 {
-	glm::dvec2 mousepos = Global.cursor_pos;
-
-	if (m_suppress_menu || (false == m_menu_always && !((Global.ControlPicking && mousepos.y < 50.0f) || m_imguiio->WantCaptureMouse)))
+	if (glm::dvec2 const mousepos = Global.cursor_pos; m_suppress_menu || (false == m_menu_always && !((Global.ControlPicking && mousepos.y < 50.0f) || m_imguiio->WantCaptureMouse)))
 		return;
 
 	if (ImGui::BeginMainMenuBar())
@@ -814,6 +824,11 @@ void ui_layer::render_menu()
 }
 
 void ui_layer::render_background() const
+{
+	draw_background(*ImGui::GetBackgroundDrawList(ImGui::GetMainViewport()));
+}
+
+void ui_layer::draw_background( ImDrawList &List ) const
 {
 	if (m_background == 0)
 		return;
@@ -835,5 +850,5 @@ void ui_layer::render_background() const
 	ImVec2 end_position(start_position.x + image_size.x, start_position.y + image_size.y);
 
 	// obrazek jest odwrócony w pionie – odwracamy UV
-	ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())->AddImage((ImTextureID)(intptr_t)(tex.get_id()), start_position, end_position, ImVec2(0, 1), ImVec2(1, 0));
+	List.AddImage((ImTextureID)(intptr_t)(tex.get_id()), start_position, end_position, ImVec2(0, 1), ImVec2(1, 0));
 }

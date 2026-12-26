@@ -38,8 +38,6 @@ struct power_editor
 	{
 		draw_lean();
 	}
-	editor_mode &e;
-
 	// the pages of the field of work, by the voltage
 	enum class page
 	{
@@ -83,6 +81,8 @@ struct power_editor
 		float most_lean{1.0f}; // degrees, the most it's off
 	};
 
+  private:
+	editor_mode &e;
 	page m_page{page::low};
 	tool m_tool{tool::pole};
 	pole_choice m_choice;
@@ -120,6 +120,7 @@ struct power_editor
 	float m_heading_dragged{0.0f}; // degrees, its heading as it's dragged: the model is made once it's let go
 	power_luminaire_wizard m_wizard; // the window adding a luminaire of a model of the game
 
+  public:
 	// what hanging the run on to a pole would do: why it can't be hung (empty: it can) and what it then holds against
 	struct span_verdict
 	{
@@ -162,6 +163,8 @@ struct power_editor
 	}
 	bool on_key(int Key, int Action, int Mods);
 	bool command(editor_commands::command Id);
+	page chosen_page() const { return m_page; }
+	tool chosen_tool() const { return m_tool; }
 	void choose_page(page Page);
 	void choose_tool(tool Tool);
 	// the run of the conductors ends: the next pole starts a new one

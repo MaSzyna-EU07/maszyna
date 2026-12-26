@@ -132,7 +132,7 @@ std::vector<gauge_line> scenery_lines(gauge::choice const &Choice)
 {
 	std::vector<gauge_line> lines;
 	std::unordered_set<TTrack const *> visited;
-	auto const seen{[&](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
+	auto const seen{[&visited](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
 	auto const checked{[&Choice](TTrack const *Track) { return Track != nullptr && editor_track::is_supported(*Track) && outline_of(Choice, *Track) != nullptr; }};
 	for (auto *track : simulation::Paths.sequence())
 	{
@@ -307,6 +307,13 @@ glm::dmat4 placement(TAnimModel const &Instance)
 	return glm::scale(matrix, glm::dvec3(Instance.Scale()));
 }
 
+// a corner of a triangle in the world; without indices the vertices are the corners in their order
+glm::dvec3 world_corner(glm::dmat4 const &Matrix, gfx::vertex_array const &Vertices, gfx::index_array const &Indices, std::size_t const Index)
+{
+	auto const &vertex{Vertices[Indices.empty() ? Index : Indices[Index]]};
+	return glm::dvec3(Matrix * glm::dvec4(glm::dvec3(vertex.position), 1.0));
+}
+
 // calls the visitor with the world corners of the visible triangles of the submodel, its siblings and children
 template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4 const &Matrix, Visitor const &Visit)
 {
@@ -321,15 +328,9 @@ template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4
 		{
 			auto const &vertices{GfxRenderer->Vertices(submodel->m_geometry.handle)};
 			auto const &indices{GfxRenderer->Indices(submodel->m_geometry.handle)};
-			auto const corner{[&matrix, &vertices](std::size_t const Index) { return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertices[Index].position), 1.0)); }};
 			auto const count{indices.empty() ? vertices.size() : indices.size()};
 			for (std::size_t i = 0; i + 2 < count; i += 3)
-			{
-				if (indices.empty())
-					Visit(corner(i), corner(i + 1), corner(i + 2));
-				else
-					Visit(corner(indices[i]), corner(indices[i + 1]), corner(indices[i + 2]));
-			}
+				Visit(world_corner(matrix, vertices, indices, i), world_corner(matrix, vertices, indices, i + 1), world_corner(matrix, vertices, indices, i + 2));
 		}
 		visit_triangles(submodel->ChildGet(), matrix, Visit);
 	}
@@ -455,7 +456,8 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 	ImGui::TextDisabled("%s", STR_C("Height"));
 	ImGui::NextColumn();
 	ImGui::NextColumn();
-	for (int i = 0; i < static_cast<int>(Points.size()); ++i)
+	int i{0};
+	while (i < static_cast<int>(Points.size()) && false == inserted)
 	{
 		ImGui::PushID(i);
 		auto &point{Points[i]};
@@ -485,8 +487,7 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 			item_tooltip("Removes this point from the outline");
 		ImGui::NextColumn();
 		ImGui::PopID();
-		if (inserted)
-			break;
+		++i;
 	}
 	ImGui::Columns(1);
 	if (remove >= 0)
@@ -551,6 +552,21 @@ void gauge_sketch(gauge::profile const &Profile)
 	draw->AddText(ImVec2(std::round(base.x - wsize.x * 0.5f), std::round(y - wsize.y - 1.0f)), IM_COL32(255, 220, 120, 255), wide.c_str());
 }
 
+// whether the outline of the index is one of the kind asked for
+bool fits_kind(std::vector<gauge::profile> const &Profiles, int const Index, bool const Road)
+{
+	return Index >= 0 && Index < static_cast<int>(Profiles.size()) && (Profiles[Index].kind == gauge::kind::road) == Road;
+}
+
+// the index of the first outline of the kind; -1 for none
+int first_of_kind(std::vector<gauge::profile> const &Profiles, bool const Road)
+{
+	for (int i = 0; i < static_cast<int>(Profiles.size()); ++i)
+		if (fits_kind(Profiles, i, Road))
+			return i;
+	return -1;
+}
+
 } // namespace
 
 struct gauge_scan
@@ -569,17 +585,9 @@ void gauge_tool::gauge_load()
 	if (m_gauge.profiles.empty())
 		m_gauge.profiles = gauge::load_profiles(gauge_file);
 	// the chosen railway and road outlines, the first ones of the kind when there's none
-	auto const fits{[this](int const Index, bool const Road) {
-		return Index >= 0 && Index < static_cast<int>(m_gauge.profiles.size()) && (m_gauge.profiles[Index].kind == gauge::kind::road) == Road;
-	}};
 	for (auto [index, road] : {std::pair<int *, bool>{&m_gauge.profile, false}, std::pair<int *, bool>{&m_gauge.road, true}})
-		if (false == fits(*index, road))
-		{
-			*index = -1;
-			for (int i = 0; i < static_cast<int>(m_gauge.profiles.size()) && *index < 0; ++i)
-				if (fits(i, road))
-					*index = i;
-		}
+		if (false == fits_kind(m_gauge.profiles, *index, road))
+			*index = first_of_kind(m_gauge.profiles, road);
 }
 
 gauge::choice gauge_tool::gauge_choice() const
@@ -604,10 +612,10 @@ gauge_tool::gauge_hit gauge_tool::gauge_models(std::vector<TAnimModel *> const &
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
-		auto const close{std::ranges::any_of(Models, [&](TAnimModel const *Model) {
-			return Model != nullptr && geometry::plan_distance(Model->location(), track->location()) <= static_cast<double>(Model->radius() + track->radius()) + 6.0;
-		})};
-		if (false == close || false == editor_track::is_supported(*track) || outline_of(choice, *track) == nullptr)
+		if (auto const close{std::ranges::any_of(Models, [&](TAnimModel const *Model) {
+			    return Model != nullptr && geometry::plan_distance(Model->location(), track->location()) <= static_cast<double>(Model->radius() + track->radius()) + 6.0;
+		    })};
+		    false == close || false == editor_track::is_supported(*track) || outline_of(choice, *track) == nullptr)
 			continue;
 		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
 		{
@@ -719,7 +727,7 @@ void gauge_tool::step_gauge_map()
 		else if (auto *sweep{sweeps[next - instances.size()]})
 			scan_sweep(*scan.space, *sweep, m_gauge.map.hits);
 	}
-	scan.progress = total == 0 ? 1.f : static_cast<float>(scan.next) / total;
+	scan.progress = total == 0 ? 1.f : static_cast<float>(scan.next) / static_cast<float>(total);
 	if (scan.next >= total)
 		finish_gauge_map();
 }
@@ -785,9 +793,8 @@ void gauge_tool::gauge_focus(int const Index)
 void gauge_tool::gauge_spot(gauge_hit const &Hit)
 {
 	m_gauge.spot = {};
-	auto const &paths{simulation::Paths.sequence()};
 	// the hit outlives the scan, the path may be gone since
-	if (Hit.track == nullptr || std::ranges::find(paths, Hit.track) == paths.end())
+	if (auto const &paths{simulation::Paths.sequence()}; Hit.track == nullptr || std::ranges::find(paths, Hit.track) == paths.end())
 		return;
 	auto *track{const_cast<TTrack *>(Hit.track)};
 	editor_track::route route;
@@ -888,14 +895,14 @@ void gauge_tool::render_gauge_hits()
 	item_tooltip("Shows the next model of the list in the view");
 	ImGui::SameLine();
 	ImGui::Text("%d / %zu", m_gauge.current + 1, hits.size());
-	ImGui::BeginChild("gaugehits", ImVec2(0.0f, std::min(160.0f, ImGui::GetTextLineHeightWithSpacing() * hits.size() + 8.0f)), true);
+	ImGui::BeginChild("gaugehits", ImVec2(0.0f, std::min(160.0f, ImGui::GetTextLineHeightWithSpacing() * static_cast<float>(hits.size()) + 8.0f)), true);
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(hits.size()));
 	while (clipper.Step())
 		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
 		{
 			auto const &hit{hits[i]};
-			if (auto const label{(hit.model.empty() ? STR("(no name)") : hit.model) + "  " + std::to_string(static_cast<int>(std::lround(hit.depth * 100.0))) + " cm##" + std::to_string(i)}; ImGui::Selectable(label.c_str(), m_gauge.current == i))
+			if (auto const label{std::format("{}  {} cm##{}", hit.model.empty() ? STR("(no name)") : hit.model, static_cast<int>(std::lround(hit.depth * 100.0)), i)}; ImGui::Selectable(label.c_str(), m_gauge.current == i))
 				gauge_focus(i);
 			item_tooltip("A model entering the gauge, by how deep in cm: a click shows it in the view");
 		}

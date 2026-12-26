@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <functional>
 #include "model/ResourceManager.h"
+#include "model/resourceindex.h"
 #include "gl/ubo.h"
 #include "interfaces/ITexture.h"
 
@@ -119,9 +120,11 @@ struct texture_source : public ITexture {
     int maxsize { 0 };
     int max_size() const;
 
-public:
 // methods
     void make_request();
+    // reads the file by the loader of its type. returns: false for a type no loader reads
+    bool load_file();
+    void warn_of_size() const;
     void load_DDS();
     void load_KTX2();
     void load_TEX();
@@ -153,11 +156,11 @@ public:
     // thread which read it checked that; unknown otherwise
     std::optional<bool> data_alphakept;
     resource_state data_state{ resource_state::none }; // current state of texture data
-    unsigned int data_width{ 0 },
-        data_height{ 0 },
-        data_mapcount{ 0 };
-    GLint data_format{ 0 },
-        data_components{ 0 };
+    unsigned int data_width{ 0 };
+    unsigned int data_height{ 0 };
+    unsigned int data_mapcount{ 0 };
+    GLint data_format{ 0 };
+    GLint data_components{ 0 };
     GLint data_type = GL_UNSIGNED_BYTE;
     // the compressed formats the files give, with the bytes of their blocks of 4x4 texels
     static std::unordered_map<GLint, int> precompressed_formats;
@@ -233,9 +236,15 @@ struct opengl_texture : public texture_source {
     std::mutex m_threaduploadmutex;
     std::optional<texture_thread_upload> m_threadupload; // guarded by m_threaduploadmutex
 
-public:
 // methods
     void set_filtering() const;
+    void set_wrapping() const;
+    // the gl object bound, without an image, for the renderer to draw to
+    void make_rendertarget();
+    // the data uploaded to the gl object bound
+    void upload_data();
+    // the format opengl keeps the data in, from the one it's given in and the one the material wants
+    GLint upload_format();
 
 // members
     int samples = 1;
@@ -322,17 +331,10 @@ private:
 
     using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
 
-    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
-    struct name_hash {
-        using is_transparent = void;
-        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
-    };
-    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
-
 // methods:
-    // checks whether specified texture is in the texture bank. returns texture id, or npos.
+    // checks whether specified texture is in the texture bank, made with these traits. returns texture id, or npos.
     texture_handle
-        find_in_databank( std::string const &Texturename ) const;
+        find_in_databank( std::string const &Texturename, std::string_view const Traits ) const;
 
   public:
     // checks whether specified file exists. returns name of the located file, or empty string.
@@ -347,7 +349,7 @@ private:
     std::function<texture_source *()> m_make;
     texture_handle const npos { 0 }; // should be -1, but the rest of the code uses -1 for something else
     texturetimepointpair_sequence m_textures;
-    index_map m_texturemappings;
+    resource_index m_texturemappings;
     std::vector<resource_timestamp> m_neededtimes; // last time a vehicle near enough needed the texture, blank for textures not used by vehicles
     resource_timestamp m_releasescantime; // time of the current release scan
     garbage_collector<texturetimepointpair_sequence> m_garbagecollector { m_textures, 600, 60, "texture" };
@@ -388,8 +390,8 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
 
     Colortype_ accumulator;
     Colortype_ color;
-    for( std::size_t row = 0; row < Height; row += 2, sampler += Width ) { // column movement advances us down another row
-        for( std::size_t column = 0; column < Width; column += 2, sampler += 2 ) {
+    for( std::size_t row = 0; row < Height; row += 2 ) {
+        for( std::size_t column = 0; column < Width; column += 2 ) {
             // summing the four texels before the division won't work with byte data, so each one is divided by 4 first;
             // this drops colour resolution to 6 bits, a per-component sum would keep the full 8 bits
             accumulator = *sampler;
@@ -406,7 +408,9 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
             color += accumulator;
 
             *destination++ = color;
+            sampler += 2;
         }
+        sampler += Width; // column movement advances us down another row
     }
 }
 

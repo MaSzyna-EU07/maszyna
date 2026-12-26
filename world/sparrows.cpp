@@ -177,6 +177,18 @@ void nearestOnWire(TTraction const &Wire, glm::dvec3 const &Place, WirePlace &Fo
 	}
 }
 
+// the same of all the wires of the cell
+void nearestInCell(scene::basic_cell const &cell, glm::dvec3 const &place, WirePlace &found)
+{
+	for (auto const *wire : cell.m_traction)
+	{
+		if (wire != nullptr)
+		{
+			nearestOnWire(*wire, place, found);
+		}
+	}
+}
+
 bool findWire(animals::Place const &Place, WirePlace &Found)
 {
 	auto const position{world_geometry::plan_world_point(Place.position)};
@@ -188,13 +200,7 @@ bool findWire(animals::Place const &Place, WirePlace &Found)
 			{
 				continue;
 			}
-			for (auto const *wire : cell.m_traction)
-			{
-				if (wire != nullptr)
-				{
-					nearestOnWire(*wire, Place.position, Found);
-				}
-			}
+			nearestInCell(cell, Place.position, Found);
 		}
 	}
 	return Found.distance < Wireaside;

@@ -84,14 +84,14 @@ void vulkan14_renderer::setupVrViewports()
 	left.height = size.y;
 	left.output_width = 0;
 	left.output_height = 0;
-	left.proj_type = viewport_config::vr_left;
+	left.proj_type = viewport_config::vp_type::vr_left;
 	auto &right{m_viewports.emplace_back()};
 	right.width = size.x;
 	right.height = size.y;
 	right.shadow = true;
 	right.window = viewport_config::noWindow;
 	right.draw_range = 1.f;
-	right.proj_type = viewport_config::vr_right;
+	right.proj_type = viewport_config::vp_type::vr_right;
 }
 
 void vulkan14_renderer::setupVrEye(viewport_config &Viewport) const
@@ -160,7 +160,7 @@ bool vulkan14_renderer::vrWindowView(viewport_config const &Viewport, VkExtent2D
 		return false;
 	}
 	auto const view{vrBackend->WindowView(static_cast<float>(Extent.width) / static_cast<float>(Extent.height))};
-	for (glm::length_t column = 0; column < view.length(); ++column)
+	for (glm::length_t column = 0; column < glm::mat3::length(); ++column)
 	{
 		Constants.data[static_cast<std::size_t>(column)] = glm::vec4{view[column], 0.f};
 	}

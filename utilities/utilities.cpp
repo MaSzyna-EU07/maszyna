@@ -19,10 +19,15 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include <mutex>
 #include <ranges>
 #include <format>
+#include <string>
+#include <optional>
+#include <filesystem>
 #include <functional>
+#include <iterator>
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "utilities/utilities.h"
@@ -35,7 +40,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 
 
 
-// TODO: This shouldn't be in Globals?
+// GE#671: This shouldn't be in Globals?
 bool DebugModeFlag = false;
 bool FreeFlyModeFlag = false;
 bool EditorModeFlag = false;
@@ -435,17 +440,38 @@ std::string ToUpper(std::string const &text)
 	return uppercase;
 }
 
+namespace
+{
+// Ra: tymczasowe rozwiązanie kwestii zagranicznych (czeskich) napisów
+// NOTE: the entry of 0xB1 (the plus-minus sign of windows-1250, left as it is) is written as its byte. written as the
+// character it took two bytes in the builds which keep the texts of the sources in utf-8 (GCC, Clang, MSVC with /utf-8),
+// and every entry after it was off by one
+constexpr std::string_view charsetconversiontable{"E?,?\"_++?%S<STZZ?`'\"\".--??s>stzz"
+                                                  " ^^L$A|S^CS<--RZo\xB1,l'uP.,as>L\"lz"
+                                                  "RAAAALCCCEEEEIIDDNNOOOOxRUUUUYTB"
+                                                  "raaaalccceeeeiiddnnoooo-ruuuuyt?"};
+
+// one plain character for each of the upper half of the code page, whatever the compiler makes of the literals
+static_assert(charsetconversiontable.size() == 0x80);
+
+// the polish letters of windows-1250
+constexpr std::string_view win1250_polishletters{"\xA5\xC6\xCA\xA3\xD1\xD3\x8C\x8F\xAF\xB9\xE6\xEA\xB3\xF1\xF3\x9C\x9F\xBF"};
+
+// the plain character for a byte of windows-1250; those of ascii stay
+constexpr char plain_character(char const Character)
+{
+	auto const byte{static_cast<unsigned char>(Character)};
+	return byte < 0x80 ? Character : charsetconversiontable[byte - 0x80];
+}
+} // namespace
+
 // replaces polish letters with basic ascii
 void win1250_to_ascii(std::string &Input)
 {
-
-	static std::unordered_map<char, char> const charmap{{165, 'A'}, {198, 'C'}, {202, 'E'}, {163, 'L'}, {209, 'N'}, {211, 'O'}, {140, 'S'}, {143, 'Z'}, {175, 'Z'},
-	                                             {185, 'a'}, {230, 'c'}, {234, 'e'}, {179, 'l'}, {241, 'n'}, {243, 'o'}, {156, 's'}, {159, 'z'}, {191, 'z'}};
-	std::unordered_map<char, char>::const_iterator lookup;
 	for (auto &input : Input)
 	{
-		if ((lookup = charmap.find(input)) != charmap.end())
-			input = lookup->second;
+		if (win1250_polishletters.find(input) != std::string_view::npos)
+			input = plain_character(input);
 	}
 }
 
@@ -693,40 +719,15 @@ std::string utf8_fit(std::string_view const Text, std::size_t const Width)
 	return output;
 }
 
-// Ra: tymczasowe rozwiązanie kwestii zagranicznych (czeskich) napisów
-// NOTE: the entry of 0xB1 (the plus-minus sign of windows-1250, left as it is) is written as its byte. written as the
-// character it took two bytes in the builds which keep the texts of the sources in utf-8 (GCC, Clang, MSVC with /utf-8),
-// and every entry after it was off by one
-char const charsetconversiontable[] = "E?,?\"_++?%S<STZZ?`'\"\".--??s>stzz"
-                                " ^^L$A|S^CS<--RZo\xB1,l'uP.,as>L\"lz"
-                                "RAAAALCCCEEEEIIDDNNOOOOxRUUUUYTB"
-                                "raaaalccceeeeiiddnnoooo-ruuuuyt?";
-
-// one plain character for each of the upper half of the code page, whatever the compiler makes of the literals
-static_assert(sizeof(charsetconversiontable) == 0x80 + 1);
-
 // wycięcie liter z ogonkami
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces)
 {
-
-	char const extendedcharsetbit{static_cast<char>(0x80)};
-	char const space{' '};
-	char const underscore{'_'};
-
 	for (auto &input : Input)
 	{
-		if (input & extendedcharsetbit)
-		{
-			input = charsetconversiontable[input ^ extendedcharsetbit];
-		}
-		else if (input < space)
-		{
-			input = space;
-		}
-		else if (Underscorestospaces && input == underscore)
-		{
-			input = space;
-		}
+		if (static_cast<unsigned char>(input) < 0x20 || (Underscorestospaces && input == '_'))
+			input = ' ';
+		else
+			input = plain_character(input);
 	}
 
 	return Input;
@@ -755,64 +756,180 @@ template <> bool extract_value(bool &Variable, std::string const &Key, std::stri
 
 namespace load_cache {
 namespace {
-std::mutex lock;
-// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
-std::atomic<bool> active{false};
-std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
-std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
+// what the load read and looked for so far
+struct cache
+{
+	std::mutex lock;
+	// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
+	std::atomic<bool> active{false};
+	std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
+	std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
+#ifdef _WIN32
+	// the names in a folder of the assets, in lowercase: one listing of the folder answers whether any of its files exists, where a
+	// look at the disk for each name took ~0.1 ms (the sounds of a vehicle are looked for in five formats, in its folder and the
+	// common one)
+	std::unordered_map<std::string, std::unordered_set<std::string, string_hash, std::equal_to<>>, string_hash, std::equal_to<>> folders;
+#endif
+};
+cache &kept()
+{
+	static cache instance;
+	return instance;
+}
+
+// the name with its ASCII letters in lowercase and / between its folders, as Windows finds it in any case
+std::string asciiLowered(std::string_view const Name)
+{
+	std::string lowered{Name};
+	std::ranges::transform(lowered, lowered.begin(), [](char const Letter) { return (Letter >= 'A' && Letter <= 'Z') ? static_cast<char>(Letter - 'A' + 'a') : Letter; });
+	std::ranges::replace(lowered, '\\', '/');
+	return lowered;
+}
+
+// the folders of the assets: the cache answers whether a file exists only for a file of theirs, as nothing else writes there while a
+// scenery loads. the rest (the scenery and its caches, the terrain, the profile) is looked for on the disk each time
+constexpr std::array asset_folders{std::string_view{"dynamic/"}, std::string_view{"sounds/"}, std::string_view{"models/"}, std::string_view{"textures/"}};
+// what a load writes into them itself, which the cache never answers for nor keeps: the models and textures of the trees of TreeGenX
+// (model/TreeGenXModels.cpp, world/trees), the models of the poles of the power lines with the texts of their luminaires and their
+// materials (world/powerline_pole.cpp), and with convertmodels the binary copies of the text models (.e3d, model/Model3d.cpp). the
+// models of EU07M (.ng3d) and the stores of their folders (.ng3p, model/eu07m) are made by eu07 -eu07m and the editor, not by a load,
+// and kept out all the same. a new writer of a load into a folder of the assets is added here (test_load_cache_listing.cpp)
+constexpr std::array written_folders{std::string_view{"models/treegenx/"}, std::string_view{"models/generated/"}, std::string_view{"textures/generated/"}};
+constexpr std::array written_kinds{std::string_view{".ng3d"}, std::string_view{".ng3p"}};
+
+// whether the name (asciiLowered()) is of a file the load may write itself: in a folder of the writers, the folder itself included,
+// or of a kind they write
+bool written(std::string_view const Name)
+{
+	if (auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
+	    std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
+		return true;
+	// TModel3d::Init() writes the binary copy of a text model where convertmodels has its first bit
+	return (Global.iConvertModels & 1) != 0 && Name.ends_with(".e3d");
+}
+
+// whether the cache answers for the name (asciiLowered()): a file of the assets the load doesn't write itself
+bool answered(std::string_view const Name)
+{
+	return std::ranges::any_of(asset_folders, [Name](std::string_view const Folder) { return Name.starts_with(Folder); }) && false == written(Name);
+}
+
+#ifdef _WIN32
+// whether a name the cache answers for is one the listing of its folder answers for too: of ASCII only (Windows folds the case of
+// other letters by rules of its own), without a part of a path the listing wouldn't match (.., a drive, a folder at the end)
+bool listable(std::string_view const Name)
+{
+	if (Name.empty() || Name.back() == '/' || Name.back() == '.' || Name.back() == ' ')
+		return false;
+	if (std::ranges::any_of(Name, [](char const Letter) { return static_cast<unsigned char>(Letter) >= 0x80 || Letter == ':'; }))
+		return false;
+	return Name.find("..") == std::string_view::npos && Name.find("./") == std::string_view::npos && Name.find("//") == std::string_view::npos;
+}
+
+// the names of the folder, listed once in a load; none for a folder that isn't there. names outside of ASCII are left out, as
+// nothing listable() lets through can match them
+std::unordered_set<std::string, string_hash, std::equal_to<>> const &listing(std::string const &Folder)
+{
+	auto const [entry, fresh]{kept().folders.try_emplace(Folder)};
+	if (false == fresh)
+		return entry->second;
+	std::error_code error;
+	for (std::filesystem::directory_iterator item{std::filesystem::path{Folder}, error}, end; (false == bool(error)) && (item != end); item.increment(error))
+	{
+		auto const name{item->path().filename().wstring()};
+		if (std::ranges::any_of(name, [](wchar_t const Letter) { return Letter >= 0x80; }))
+			continue;
+		std::string ascii(name.size(), '\0');
+		std::ranges::transform(name, ascii.begin(), [](wchar_t const Letter) { return static_cast<char>(Letter); });
+		entry->second.insert(asciiLowered(ascii));
+	}
+	return entry->second;
+}
+
+// whether the file is there, by the listing of its folder; nothing for a name the listing doesn't answer for. under the lock
+std::optional<bool> listed(std::string const &name)
+{
+	if (false == listable(name))
+		return std::nullopt;
+	auto const slash{name.rfind('/')};
+	return listing(name.substr(0, slash)).contains(std::string_view{name}.substr(slash + 1));
+}
+#endif
 } // namespace
+
+bool ForLoad()
+{
+	return Global.test.enabled || (Global.file_loadcache && false == Global.editor_session);
+}
 
 void enable(bool const Enable)
 {
-	std::scoped_lock guard{lock};
-	active = Enable;
-	files.clear();
-	existing.clear();
+	auto &cached{kept()};
+	std::scoped_lock guard{cached.lock};
+	cached.active = Enable;
+	cached.files.clear();
+	cached.existing.clear();
+#ifdef _WIN32
+	cached.folders.clear();
+#endif
 }
 
 bool enabled()
 {
-	return active;
+	return kept().active;
 }
 
 std::shared_ptr<std::string const> file(std::string const &Name)
 {
-	if (false == active)
+	auto &cached{kept()};
+	if (false == cached.active)
 		return {};
-	std::scoped_lock guard{lock};
-	if (false == active)
+	std::scoped_lock guard{cached.lock};
+	if (false == cached.active)
 		return {};
-	auto const found{files.find(Name)};
-	return found != files.end() ? found->second : nullptr;
+	auto const found{cached.files.find(Name)};
+	return found != cached.files.end() ? found->second : nullptr;
 }
 
-void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content)
+void keep_file(std::string const &Name, std::string const &Content)
 {
-	if (false == active)
+	auto &cached{kept()};
+	if (false == cached.active || Content.size() > kept_file_size || written(asciiLowered(Name)))
 		return;
-	std::scoped_lock guard{lock};
-	if (active)
-		files.insert_or_assign(Name, std::move(Content));
+	auto content{std::make_shared<std::string const>(Content)};
+	std::scoped_lock guard{cached.lock};
+	if (cached.active)
+		cached.files.insert_or_assign(Name, std::move(content));
 }
 
 std::optional<bool> exists(std::string const &Name)
 {
-	if (false == active)
+	auto &cached{kept()};
+	if (false == cached.active)
 		return std::nullopt;
-	std::scoped_lock guard{lock};
-	if (false == active)
+	auto const name{asciiLowered(Name)};
+	if (false == answered(name))
 		return std::nullopt;
-	auto const found{existing.find(Name)};
-	return found != existing.end() ? std::optional<bool>{found->second} : std::nullopt;
+	std::scoped_lock guard{cached.lock};
+	if (false == cached.active)
+		return std::nullopt;
+	if (auto const found{cached.existing.find(Name)}; found != cached.existing.end())
+		return found->second;
+#ifdef _WIN32
+	return listed(name);
+#else
+	return std::nullopt;
+#endif
 }
 
 void keep_exists(std::string const &Name, bool const Exists)
 {
-	if (false == active)
+	auto &cached{kept()};
+	if (false == cached.active || false == answered(asciiLowered(Name)))
 		return;
-	std::scoped_lock guard{lock};
-	if (active)
-		existing.insert_or_assign(Name, Exists);
+	std::scoped_lock guard{cached.lock};
+	if (cached.active)
+		cached.existing.insert_or_assign(Name, Exists);
 }
 } // namespace load_cache
 
@@ -869,8 +986,6 @@ struct cased_folder
 	std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> names;
 };
 
-std::mutex cased_mutex;
-std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> cased_folders;
 // a folder by the name it's given with (parts split by '/', a '/' at the end): as it's named on the disk, or missing in any case
 // since the time given
 struct cased_path
@@ -879,7 +994,18 @@ struct cased_path
 	bool missing{false};
 	std::chrono::steady_clock::time_point checked{};
 };
-std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> cased_paths;
+// the folders read and the names of folders found so far
+struct cased_names
+{
+	std::mutex mutex;
+	std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> folders;
+	std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> paths;
+};
+cased_names &found_cased()
+{
+	static cased_names kept;
+	return kept;
+}
 // transparent hasher, so the names can be looked up with any string type without a temporary std::string
 struct cased_hash
 {
@@ -913,12 +1039,12 @@ void read_cased_folder(cased_folder &Cached, std::filesystem::path const &Folder
 // the name in the folder matching the one given in any case, empty when there's none. the folder is read again once it was
 // changed, as the editor writes files while it runs, the time of the change looked at once a second at most, which keeps a
 // missing file as cheap as a single check; a name missing from a folder changed shortly before it was read is looked for again,
-// the time of the change being as coarse as the clock of the file system. to be called with cased_mutex held
+// the time of the change being as coarse as the clock of the file system. to be called with the mutex of found_cased() held
 std::string cased_name(std::string const &Folder, std::string const &Name)
 {
 	std::filesystem::path const folder{Folder.empty() ? std::string{"."} : Folder};
 	std::error_code error;
-	auto &cached{cased_folders[Folder]};
+	auto &cached{found_cased().folders[Folder]};
 	auto const now{std::chrono::steady_clock::now()};
 	auto changed{cached.changed};
 	if ((false == cached.read) || (now - cached.checked >= std::chrono::seconds{1}))
@@ -927,8 +1053,8 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 		if (error)
 		{
 			// a folder found before may have been renamed or removed since
-			cased_folders.erase(Folder);
-			cased_paths.clear();
+			found_cased().folders.erase(Folder);
+			found_cased().paths.clear();
 			return {};
 		}
 		cached.checked = now;
@@ -950,7 +1076,7 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 // Cased; false when it's missing
 bool keep_cased_path(std::string const &Folder, std::string_view const Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
 {
-	auto &path{cased_paths[Folder]};
+	auto &path{found_cased().paths[Folder]};
 	path.name = Name;
 	path.missing = Name.empty();
 	path.checked = Now;
@@ -960,7 +1086,7 @@ bool keep_cased_path(std::string const &Folder, std::string_view const Name, std
 
 // the folder as it's named on the disk into Cased, from the one given with '/' between its parts and at its end ("" the current
 // folder); false when it's missing in any case. the folders found are kept, and the missing ones for a second, so a file missing
-// costs a check of its folder alone. to be called with cased_mutex held
+// costs a check of its folder alone. to be called with the mutex of found_cased() held
 bool cased_folder_path(std::string const &Folder, std::string &Cased)
 {
 	if (Folder.empty() || (Folder == "/"))
@@ -969,7 +1095,7 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 		return true;
 	}
 	auto const now{std::chrono::steady_clock::now()};
-	if (auto const found{cased_paths.find(Folder)}; found != cased_paths.end())
+	if (auto const found{found_cased().paths.find(Folder)}; found != found_cased().paths.end())
 	{
 		if (false == found->second.missing)
 		{
@@ -1063,7 +1189,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 	std::string cased;
 	auto const asked{folder + file};
 	{
-		std::scoped_lock const lock{cased_mutex};
+		std::scoped_lock const lock{found_cased().mutex};
 		if (false == cased_folder_path(folder, cased))
 			return {};
 		auto const name{((file == ".") || (file == "..")) ? file : cased_name(cased, file)};
@@ -1078,7 +1204,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 		// counted once it's known to be there, and written to the log outside of the lock
 		bool first{false};
 		{
-			std::scoped_lock const lock{cased_mutex};
+			std::scoped_lock const lock{found_cased().mutex};
 			first = cased_reported().insert(asked).second;
 		}
 		// the parser asks for the names in lowercase, so these are mostly the files not named in lowercase on the disk. as they load
@@ -1218,7 +1344,7 @@ std::size_t FilesInAnotherCase()
 #ifdef _WIN32
 	return 0;
 #else
-	std::scoped_lock const lock{cased_mutex};
+	std::scoped_lock const lock{found_cased().mutex};
 	return cased_reported().size();
 #endif
 }
@@ -1262,6 +1388,113 @@ std::pair<std::string, std::string> FileExists(std::vector<std::string> const &N
 	}
 	// nothing found
 	return {{}, {}};
+}
+
+namespace
+{
+// how deep Path leads below the folder it starts in, Depth deep itself: nothing for a path which steps up above the folder of the
+// simulator on the way
+std::optional<int> path_depth(std::string_view const Path, int Depth)
+{
+	std::size_t start{0};
+	while (start <= Path.size())
+	{
+		auto const end{std::min(Path.find_first_of("/\\", start), Path.size())};
+		if (auto const part{Path.substr(start, end - start)}; part.find_first_not_of(". ") != std::string_view::npos)
+		{
+			++Depth;
+		}
+		// "..", and the names Windows may take for it: the dots and the spaces at the end of a name are dropped there. a name of
+		// one dot (".", ". ") or none is the folder itself
+		else if (std::ranges::count(part, '.') >= 2)
+		{
+			--Depth;
+			if (Depth < 0)
+			{
+				return std::nullopt;
+			}
+		}
+		start = end + 1;
+	}
+	return Depth;
+}
+
+// true for a name which isn't the one of a file, but says something of the texture: its traits ("kolo:st"), or that it's made
+// ("make:script?parameters"). a colon with a separator after it is the one of a drive or an address
+bool names_no_file(std::string_view const Name)
+{
+	auto const colon{Name.find(':')};
+	return colon != std::string_view::npos && data_path_safe(Name.substr(0, colon)) &&
+	       (colon + 1 == Name.size() || (Name[colon + 1] != '/' && Name[colon + 1] != '\\'));
+}
+} // namespace
+
+bool data_path_safe(std::string_view const Folder, std::string_view const Name)
+{
+	if (Name.empty() || Name.find(':') != std::string_view::npos || Name.find('\0') != std::string_view::npos)
+	{
+		return false;
+	}
+	if (Folder.empty())
+	{
+		// from the folder of the simulator: a leading separator is the root of the drive, or a share of the network
+		return Name.front() != '/' && Name.front() != '\\' && path_depth(Name, 0).has_value();
+	}
+	// as deep as the folder goes, steps up included. the caller may have made it of a name of the data: in one which leads
+	// outside itself nothing is looked for
+	auto const depth{path_depth(Folder, 0)};
+	return depth.has_value() && path_depth(Name, *depth).has_value();
+}
+
+bool data_path_safe(std::string_view const Path)
+{
+	return data_path_safe({}, Path);
+}
+
+bool DataPathAllowed(std::string_view const Folder, std::string_view const Name)
+{
+	if (data_path_safe(Folder, Name))
+	{
+		return true;
+	}
+	static std::mutex reportedmutex;
+	static std::unordered_set<std::string, string_hash, std::equal_to<>> reported;
+	auto const path{std::string{Folder} + std::string{Name}};
+	// a thread reading ahead of the load, or one whose log is muted, may write to no log at all: the path is told of again when
+	// the load comes to it
+	bool first{cParser::ReadingAhead() || LogMuted()};
+	if (false == first)
+	{
+		std::scoped_lock const lock{reportedmutex};
+		first = reported.emplace(path).second;
+	}
+	if (first)
+	{
+		ErrorLog("Bad file: \"" + path + "\" leads outside of the folder of the simulator, it isn't looked for", logtype::file);
+	}
+	return false;
+}
+
+bool DataPathAllowed(std::string_view const Path)
+{
+	return DataPathAllowed({}, Path);
+}
+
+std::pair<std::string, std::string> DataFileExists(std::vector<std::string> const &Names, std::vector<std::string> const &Extensions)
+{
+	// a name with a leading separator after the folder it's looked for in is still found there: only when no path is left, it's logged
+	std::vector<std::string> allowed;
+	allowed.reserve(Names.size());
+	std::ranges::copy_if(Names, std::back_inserter(allowed), [](std::string const &Name) { return data_path_safe(Name); });
+	if (allowed.empty())
+	{
+		if (false == Names.empty() && false == names_no_file(Names.front()))
+		{
+			DataPathAllowed(Names.front());
+		}
+		return {{}, {}};
+	}
+	return FileExists(allowed, Extensions);
 }
 
 // returns time of last modification for specified file
@@ -1367,7 +1600,7 @@ bool contains(std::string_view const String, char Character)
 }
 
 // helper, restores content of a 3d vector from provided input stream
-// TODO: review and clean up the helper routines, there's likely some redundant ones
+// GE#671: review and clean up the helper routines, there's likely some redundant ones
 
 glm::dvec3 LoadPoint(cParser &Input)
 {

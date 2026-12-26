@@ -1573,7 +1573,7 @@ std::vector<editor_mode::standing_template> editor_mode::signal_indicators_of(st
 		return {};
 	auto const name{ToLower(Name)};
 	auto marks{standing_templates([this](std::string const &File) { return indicator_template_of(File) != nullptr; })};
-	std::erase_if(marks, [&](standing_template const &Mark) { return Mark.values.empty() || ToLower(Mark.values.front()) != name || geometry::plan_distance(Mark.location, Location) > kIndicatorReach; });
+	std::erase_if(marks, [&name, &Location](standing_template const &Mark) { return Mark.values.empty() || ToLower(Mark.values.front()) != name || geometry::plan_distance(Mark.location, Location) > kIndicatorReach; });
 	std::ranges::sort(marks, [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
 	return marks;
 }
@@ -2202,7 +2202,7 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 		for (int list = 0; list < 6; ++list)
 		{
 			auto &events{editor_track::events(*track, list)};
-			std::erase_if(events, [&](auto const &Event) { return ToLower(Event.first) == name; });
+			std::erase_if(events, [&name](auto const &Event) { return ToLower(Event.first) == name; });
 		}
 		std::string missing;
 		editor_track::bind_events(*track, missing);
@@ -2438,7 +2438,7 @@ std::vector<std::string> circuits_lost(TTrack const &Track, text_set const &Kept
 void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::vector<TTrack *> const &Kept)
 {
 	// a record of a track removed again, after an undo brought it back, is the step's to make anew
-	std::erase_if(m_orphans, [&](orphan_record const &Record) { return std::ranges::find(Removed, Record.track) != Removed.end(); });
+	std::erase_if(m_orphans, [&Removed](orphan_record const &Record) { return std::ranges::find(Removed, Record.track) != Removed.end(); });
 	// a track which took the circuits over, removed by the step, leaves them to what the step made
 	for (auto &record : m_orphans)
 		if (std::ranges::any_of(record.given, [&](TTrack const *Track) { return std::ranges::find(Removed, Track) != Removed.end(); }))

@@ -38,9 +38,9 @@ struct Word {
 
 // how a text ends, past its last word
 struct TextEnd {
-	// inside a comment /* which isn't closed
+	// inside a block comment which isn't closed
 	bool openComment{false};
-	// inside a comment // to the end of the line
+	// inside a comment to the end of the line
 	bool lineComment{false};
 };
 

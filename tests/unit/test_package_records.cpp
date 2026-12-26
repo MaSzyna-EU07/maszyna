@@ -361,7 +361,7 @@ TEST_CASE("an edited definition of a template is stored under its own name, and 
 	body.parameters[0].name = "cell";
 	body.parameters[1].fallback = "empty";
 	std::uint64_t name{0};
-	REQUIRE(package_tool::StoreDefinition(document.SceneryFolder(), body, name) == "");
+	REQUIRE(document.StoreDefinition(body, name) == "");
 	auto const store{fs::path{world_source_prefab::StoreName((scenery / "").generic_string(), name)}};
 	REQUIRE(fs::exists(store));
 	world_source_prefab::Definition stored;
@@ -372,6 +372,30 @@ TEST_CASE("an edited definition of a template is stored under its own name, and 
 	CHECK(stored.declared[0].name == "cell");
 	CHECK(stored.declared[1].fallback == std::optional<std::string>{"empty"});
 	CHECK(name != info.name);
+
+	// a template it includes which this package doesn't name is refused, also once the search for the uses read a package naming it
+	auto others{package};
+	others.runs.clear();
+	others.runs.emplace_back(0, std::string{"include tpl/other.inc other_x end\n"}, false, "scenery/sample/map.scm");
+	world_source_prefab::MakeDefinitions([](std::string const &) -> std::optional<std::uint64_t> { return 0x1234; });
+	auto const othersWritten{world_source::write((scenery / "source" / "other.0a0b0c0f.eu07").string(), others)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	REQUIRE(othersWritten.empty());
+	auto const including{[&body](std::string const &directive) {
+		auto changed{body};
+		std::ranges::move(world_source_record::RecordPieces("\n" + directive), std::back_inserter(changed.pieces));
+		return changed;
+	}};
+	std::uint64_t nested{0};
+	auto const refused{document.StoreDefinition(including("include tpl/other.inc other_y end\n"), nested)};
+	CHECK(refused.find("has no definition") != std::string::npos);
+	REQUIRE(package_tool::FindUses(scenery, "tpl/cell.inc").size() == 2);
+	REQUIRE(world_source_prefab::Noted("tpl/other.inc") == 0x1234);
+	// by what is noted now it would be taken
+	REQUIRE(package_tool::StoreDefinition(scenery, including("include tpl/other.inc other_y end\n"), nested) == "");
+	CHECK(document.StoreDefinition(including("include tpl/other.inc other_y end\n"), nested) == refused);
+	CHECK(document.StoreDefinition(including("include tpl/cell.inc cell_z hello end\n"), nested) == "");
 
 	REQUIRE(document.RepointInstance(1, name) == "");
 	// the save reads the package again first (forgetting what was noted): the definition pointed to stays named
@@ -1022,8 +1046,11 @@ TEST_CASE("a record deleted takes its statement whole, and leaves whole the comm
 			// the same but for the blank lines
 			auto const packed{[](std::string whole) {
 				std::erase(whole, '\r');
-				for (auto at{whole.find("\n\n")}; at != std::string::npos; at = whole.find("\n\n"))
+				auto at{whole.find("\n\n")};
+				while (at != std::string::npos) {
 					whole.erase(at, 1);
+					at = whole.find("\n\n");
+				}
 				if (whole.starts_with('\n'))
 					whole.erase(0, 1);
 				return whole;
@@ -1132,6 +1159,7 @@ TEST_CASE("a definition is stored only as the game reads its records: the commen
 		auto body{original};
 		second(body).lead = lead;
 		REQUIRE(package_tool::StoreDefinition(scenery, body, name) == "");
+		// stored as records (version 8), read back as the load reads them
 		CHECK(recordCount(world_source_prefab_records::BodyOf(storedDefinition(scenery, name))) == 2);
 	}
 	auto const stored{std::distance(fs::directory_iterator{scenery / "source" / "prefabs"}, fs::directory_iterator{})};
@@ -1242,6 +1270,7 @@ TEST_CASE("a Polish letter typed into a definition is written as its package has
 				continue;
 			++found;
 			CHECK(definition.declared.front().fallback == std::optional{written});
+			// stored as records (version 8): the text of its records is that of the template
 			CHECK(world_source_prefab_records::TextOf(definition) == bytes);
 			auto shown{world_source_prefab_records::BodyOf(definition)};
 			static_cast<void>(package_tool::ShowBody(shown));

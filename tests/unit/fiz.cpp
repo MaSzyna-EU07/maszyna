@@ -44,6 +44,7 @@ constexpr unsigned generator_magnetisation{1 << 27};
 constexpr unsigned generator_iron_loss{1 << 28};
 constexpr unsigned diesel_part_load{1 << 29};
 constexpr unsigned diesel_fill_steps{1 << 30};
+constexpr unsigned generator_ui_shunt{1u << 31}; // startDEGENUISHUNT
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{
@@ -52,6 +53,7 @@ std::array const sections{
     section{"Dimensions", ':'},
     section{"Wheels", ':'},
     section{"Polach", ':'},
+    section{"DEMotor", ':'},
     section{"MainGenerator", ':'},
     section{"Alternator", ':'},
     section{"TractionMotor", ':'},
@@ -97,6 +99,7 @@ std::array const sections{
     section{"WWListEmergency", ':', generator_emergency, "END-WWLE"},
     section{"DEGenUI", ':', generator_ui, "END-DGU"},
     section{"DEGenUIEmergency", ':', generator_ui_emergency, "END-DGUE"},
+    section{"DEGenUIShunt", ':', generator_ui_shunt, "END-DGUS"},
     section{"DieselFullLoad", ':', diesel_full_load, "END-DFL"},
     section{"FieldRheostat", ':', field_rheostat, "END-FRH"},
     section{"LoadSchedule", ':', load_schedule, "END-LSCH"},
@@ -134,6 +137,7 @@ std::array const closings{
     closing{"END-WWLE", generator_emergency}, // before END-WWL, which it begins with
     closing{"END-WWL", generator},
     closing{"END-DGUE", generator_ui_emergency}, // before END-DGU, which it begins with
+    closing{"END-DGUS", generator_ui_shunt}, // and this one too
     closing{"END-DGU", generator_ui},
     closing{"END-DFL", diesel_full_load},
     closing{"END-FRH", field_rheostat},

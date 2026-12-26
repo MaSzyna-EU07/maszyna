@@ -79,8 +79,7 @@ std::string valuesText(std::vector<std::string> const &values) {
 std::string titleOf(Document const &document, InstanceEntry const &entry) {
 	if (entry.parameters.empty())
 		return Text("(no values)");
-	auto const &first{entry.parameters.front()};
-	if (first != "none" && std::ranges::any_of(first, [](unsigned char const letter) { return std::isalpha(letter) != 0; }))
+	if (auto const &first{entry.parameters.front()}; first != "none" && std::ranges::any_of(first, [](unsigned char const letter) { return std::isalpha(letter) != 0; }))
 		return document.ShownName(first);
 	return document.ShownName(valuesText({entry.parameters.begin(), entry.parameters.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(entry.parameters.size(), 4))}));
 }
@@ -434,7 +433,7 @@ std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
 	if (m_cp1250 && false == Cp1250Body(body))
 		return ViewStatus{"The template can't be saved: it is of Windows-1250, which has no character you typed.", true};
 	std::uint64_t name{0};
-	if (auto const failure{StoreDefinition(document.SceneryFolder(), body, name)}; false == failure.empty())
+	if (auto const failure{document.StoreDefinition(body, name)}; false == failure.empty())
 		return ViewStatus{std::format("The template can't be saved: {}", failure), true};
 	m_saved = name;
 	m_templateNames = document.TakenTemplateNames();

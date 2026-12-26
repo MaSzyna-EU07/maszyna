@@ -75,6 +75,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorRailDesign.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
+#include "utilities/functionref.h"
 #include "utilities/transparenthash.h"
 
 #include <array>
@@ -433,6 +434,29 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_contextopen{false};
 	glm::dvec3 m_contextpoint{0.0};
 	void render_context_menu();
+	// the card of the one selected element, opened by a click of the right mouse button while View > Context card on right click is
+	// on (application/editormodecontext.cpp)
+	struct ContextCard
+	{
+		std::chrono::steady_clock::time_point pressed;
+		glm::vec3 angle{0.f}; // of the camera as the button went down
+		glm::dvec3 position{0.0}; // of the camera then
+		glm::vec2 mouse{0.f};
+		bool armed{false};
+		bool pending{false}; // the button was clicked: the card opens with the next frame, if there is one element to open it for
+		bool shown{false}; // drawn in the last frame
+		scene::basic_node *node{nullptr}; // what the card is of: the node selected as it opened,
+		scene::instance_handle instance{0}; // or the include of a scenery template
+		glm::vec2 low{0.f}; // the corners of the card on the screen
+		glm::vec2 high{0.f};
+	};
+	ContextCard contextCard;
+	void contextCardPress();
+	void contextCardRelease();
+	bool contextCardDrawing() const; // a tool is in the middle of drawing, the click isn't for the card
+	void openContextCard();
+	void renderContextCard();
+	void renderContextCardCommands();
 
 	// focus camera smoothly on specified node
 	void start_focus(scene::basic_node *node, double duration = 0.6);
@@ -512,6 +536,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::optional<double> ahead; // how much the terrain made ahead lies over the model
 		std::set<TTrack *> changed; // tracks whose formations are to follow them
 		std::set<std::string, std::less<>> gone; // names of the tracks removed, whose formations go with them
+		// of the tracks with no name changed, whose formations go by where they lie, the place each lay at before
+		// the uuid tells whether it's the track still: one of a region let go of may leave its address to another
+		struct formation_kept
+		{
+			std::string name;
+			UID uuid;
+		};
+		std::unordered_map<TTrack const *, formation_kept> formations_kept;
 		double changed_time{0.0};
 		bool restoring{false}; // the history is taken back or forward: the terrain comes back with it
 		std::size_t shaped{0};
@@ -689,6 +721,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// track laid onto the terrain of the model given its own, once the mouse lets go; in the step of the history of the change
 	void nmt_track_changed(std::vector<TTrack *> const &Tracks);
 	void nmt_track_gone(TTrack const &Track);
+	// a track about to be changed: where it lies, when it has no name, is what its formation is found by
+	void nmt_track_captured(TTrack const &Track);
+	// the name the formation of the track is under in the terrain, until it's laid anew
+	std::string nmt_formation_kept(TTrack const &Track) const;
+	bool nmt_has_formation(TTrack const &Track) const;
+	void nmt_carry_formations(std::vector<TTrack *> const *Only);
 	void nmt_follow_tracks();
 	// the height the ground will have where the terrain is made ahead of the track laid and isn't there yet
 	bool nmt_ahead(double const X, double const Z, double &Height) const;
@@ -855,7 +893,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> nmt_formations(std::vector<TTrack *> const *Only, std::vector<nmt_place> &over) const;
 	void nmt_drop_same(std::vector<TTrack *> const &Only, std::vector<heightmap::modifier> &laid);
 	std::vector<std::string> nmt_formations_gone() const;
-	std::vector<TTrack *> nmt_changed_shaped() const;
+	std::vector<TTrack *> nmt_changed_shaped(std::vector<std::string> const &Dropped) const;
 	static double nmt_usual_bed();
 	static void nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result);
 	void nmt_mark_over(std::vector<nmt_place> &result) const;
@@ -1513,11 +1551,20 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_viewport_overlays();
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
+	void surroundingsTools(std::vector<editor_tool_button> &Buttons);
+	void trackTools(std::vector<editor_tool_button> &Buttons);
+	void catenaryTools(std::vector<editor_tool_button> &Buttons);
+	void roadTools(std::vector<editor_tool_button> &Buttons);
+	void terrainTools(std::vector<editor_tool_button> &Buttons);
 	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
 	// the pages and the tools of the power lines (Ctrl+Shift+F7)
 	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
+	// whether undo and redo can be used at the moment
+	bool historyFree() const;
+	// undo and redo at the end of the toolbar, two square buttons of the side given
+	void renderToolbarHistory(ImVec2 const &Corner, float const Side, float const Gap, float const Rounding);
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
 	static void render_toolbar_caption(char const *Text);
 	void render_viewport_gizmo();
@@ -1886,9 +1933,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_gizmo_take_partners(TTrack &Track);
 	void track_gizmo_take_switch_joints(TTrack const &Track, bool const Controlmode);
 	track_gizmo_drag::switch_joint track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable);
-	void track_gizmo_take_switches(TTrack &Track);
+	void track_gizmo_take_switches(TTrack const &Track);
 	// the other switch of a double switch and the track between them go with the moved or turned switch as a whole
-	void track_gizmo_take_double(TTrack &Track);
+	void track_gizmo_take_double(TTrack const &Track);
 	void track_gizmo_measure_rotation(TTrack &Track, bool const Pointmode);
 	void track_gizmo_measure(TTrack &Track, bool const Pointmode, gizmo_operation const Operation);
 	void track_gizmo_begin(TTrack &Track, bool const Pointmode, gizmo_operation const Operation);
@@ -2216,7 +2263,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool place_straight_tool();
 	void apply_straight_tool();
 	double straight_tool_radius(editor_track::straight const &Line) const;
-	void straight_reshape(editor_track::straight const &Line, double const From, double const To, std::function<glm::dvec3(glm::dvec3 const &)> const &Tail, double const Radius);
+	void straight_reshape(editor_track::straight const &Line, double const From, double const To, function_ref<glm::dvec3(glm::dvec3 const &)> const Tail, double const Radius);
 	void straight_refresh() override;
 	bool start_curve_fit(editor_track::straight const &Line, int const Handle);
 	void update_curve_fit(glm::dvec3 const &Start, glm::dvec3 const &End);
@@ -2449,8 +2496,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// reads the drives from the include bank once it changes; Wait: for the templates being looked for. true if it read them
 	bool scan_switch_drives(bool Wait = true);
 	std::string switch_name_for_new() const;
-	bool place_switch_drive(TTrack &Switch);
-	bool flip_switch_drive(TTrack &Switch);
+	bool place_switch_drive(TTrack const &Switch);
+	bool flip_switch_drive(TTrack const &Switch);
 	void advance_switch_name();
 	void join_last_steps();
 	bool render_switch_drive_choice();
@@ -2756,6 +2803,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void insert_curved_switch(int const Direction, int const Side);
 	// a crossover between two tracks running side by side along a curve (editormodeconnectioncurve.cpp)
 	struct curve_mapping;
+	class CurvedCrossover;
 	// Beyond: the straights past the ends of the curve go with it up to that far, and a straight track that near the curve is taken
 	// as its part
 	static bool curve_of(TTrack &Track, editor_track::straight_tolerance const &Tolerance, double const Gauge, std::vector<curve_sample> &Frame, std::vector<TTrack *> &Tracks, double const Beyond = 0.0);
@@ -3037,6 +3085,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the list of the switch tool built again with the own templates, keeping the armed one or arming the one whose label starts with Arm
 	void switch_templates_refresh(std::string const &Arm = {});
 	void render_switch_designer();
+	// the parts of its window: the list of the templates and the points clicked, the template chosen; the ones which edit a template tell
+	// whether they changed it, Pointing: the value of it under the mouse
+	void renderTemplateList();
+	void renderClickingButton(); // turns the clicking of a switch off the view on and off
+	void renderTemplateClicking();
+	void renderTemplateEditor();
+	bool copyCatalogueTemplate(switch_design::design const &Entry);
+	bool renderQuickTemplate(switch_design::design &Entry, int &Pointing);
+	bool renderStraightBlade(switch_design::design &Entry);
+	bool renderTemplateMore(switch_design::design &Entry, bool const Editable, int &Pointing);
+	void renderTemplateDrawing(switch_design::design const &Entry);
+	void renderTemplateKeeping();
+	void renderTemplatePlacing(switch_design::design const &Entry, bool const Editable);
+	bool saveOwnTemplates();
+	// saves them, puts them on the list of the switch tool and tells about it
+	void listOwnTemplates();
 	void switch_designer_click(glm::dvec3 const &Point);
 	void switch_designer_measure();
 	void switch_designer_finish();
@@ -3061,7 +3125,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		TTrack const *track{nullptr};
 		std::string synced;
-		char text[128]{};
+		std::array<char, 128> text{};
 		editor_track::name_uses uses;
 		std::string status;
 	};

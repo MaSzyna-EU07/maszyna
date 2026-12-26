@@ -71,13 +71,14 @@ run_result run(bs::definition const &Stop, bs::contact_input Input, double const
 		Input.closing = step.velocity;
 		Input.penetration += step.travel;
 		Input.vehicle_end.crush += step.vehicle_crush;
-		if (step.climbed || result.stop.spent()) {
+		auto const past{step.climbed || result.stop.spent()};
+		if (past) {
 			result.climbed = step.climbed;
 			result.exit = step.residual;
-			break;
 		}
-		if (touched && false == step.touched && result.stop.absorber == 0.0) {
-			// gone off the stop, the absorber of a hydraulic one following it out
+		// gone off the stop, the absorber of a hydraulic one following it out
+		auto const off{touched && false == step.touched && result.stop.absorber == 0.0};
+		if (past || off) {
 			break;
 		}
 		touched = touched || step.touched;

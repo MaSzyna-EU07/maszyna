@@ -6,12 +6,21 @@
 #include "interfaces/IMaterial.h"
 #include "rendering/renderer.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <utility>
 
 namespace {
+
+using Pick = std::function<void(TSubModel const *, glm::vec2 const)>;
+
+std::vector<Pick> &picks()
+{
+	static std::vector<Pick> asked;
+	return asked;
+}
 
 struct NoTextures : public std::logic_error
 {
@@ -67,7 +76,7 @@ class NoRenderer : public gfx_renderer // NOSONAR(cpp:S1448) the operations rend
 	void Bind_Texture(std::size_t const, texture_handle const) override { /* nothing drawn */ }
 	ITexture &Texture(texture_handle const) override { throw NoTextures("no textures in the engine tests"); }
 	ITexture const &Texture(texture_handle const) const override { throw NoTextures("no textures in the engine tests"); }
-	void Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> const &) override { /* no mouse */ }
+	void Pick_Control_Callback(Pick const &Callback) override { picks().push_back(Callback); }
 	void Pick_Node_Callback(std::function<void(scene::basic_node *)> const &) override { /* no mouse */ }
 	TSubModel const *Pick_Control() const override { return nullptr; }
 	scene::basic_node const *Pick_Node() const override { return nullptr; }
@@ -95,6 +104,14 @@ class NoRenderer : public gfx_renderer // NOSONAR(cpp:S1448) the operations rend
 // what the base class of the renderers and the banks of geometry are linked with
 material_handle gfx_renderer::Terrain_Material(material_handle const, std::vector<gfx::terrain_layer> const &, int const, std::uint8_t const *, glm::vec3 const &, int const, std::uint8_t const *) { return null_handle; } // NOSONAR(cpp:S107) signature from rendering/renderer.h
 gfx::vertex_array gfx::decode_compact(gfx::position_array const &, gfx::compact_array const &) { return {}; }
+
+void test::answerPicks()
+{
+	for (auto const &answer : std::exchange(picks(), {}))
+	{
+		answer(nullptr, glm::vec2{0.f});
+	}
+}
 
 test::Renderer::Renderer(std::vector<std::string> const &Materials)
 {

@@ -111,15 +111,26 @@ private:
 
 // methods
     void update_camera( const double Deltatime );
+    // the camera turned level: towards the vehicle controlled or the nearest one when it's free
+    void resetCamera( TDynamicObject const *Controlled );
+    // the regular camera moved by the keys, within the cab when it's there
+    void moveCamera();
+    // the camera put at the mirror of the cab, at the shaking vehicle it's bound to
+    void placeMirrorView( TDynamicObject const &Controlled );
+    void placeOwnerView();
     double shake_fraction() const;
     // handles vehicle change flag
     void OnKeyDown( int cKey );
     void InOutKey();
     void CabView();
     void ExternalView();
+    // the camera bound to the vehicle as it was last in this view, or by default at the offset, turned by the yaw in degrees
+    void bindCamera( TDynamicObject *Owner, glm::vec3 const &Offset, double const Yaw );
     void DistantView( bool const Near = false );
     // whether the camera shows one of the views of consist_views now
     bool consist_view_active() const;
+    // the offset of the camera of the views fixed to a vehicle, kept out of its body; as it is in the other views and in the debug mode
+    glm::vec3 clamp_outside( glm::vec3 const &Offset ) const;
     // places the camera of the view of consist_views for the frame
     void update_consist_view( double const Deltatime );
 	void set_picking( bool const Picking );
@@ -128,7 +139,6 @@ private:
 
 // members
     drivermode_input m_input;
-    std::array<basic_event *, 10> KeyEvents { nullptr }; // eventy wyzwalane z klawiaury
     TCamera Camera;
     TCamera DebugCamera;
     int m_externalviewmode { view::consistfront }; // selected external view mode

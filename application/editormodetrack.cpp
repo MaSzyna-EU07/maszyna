@@ -65,9 +65,10 @@ std::string pointCode(editor_track::point_ref const &Point)
 	auto const first{2 * Point.path + 1};
 	switch (Point.kind)
 	{
-	case editor_track::point_kind::start: return std::format("P{}", first);
-	case editor_track::point_kind::end: return std::format("P{}", first + 1);
-	case editor_track::point_kind::control1: return std::format("CV{}", first);
+		using enum editor_track::point_kind;
+	case start: return std::format("P{}", first);
+	case end: return std::format("P{}", first + 1);
+	case control1: return std::format("CV{}", first);
 	default: return std::format("CV{}", first + 1);
 	}
 }
@@ -96,7 +97,8 @@ std::string shared_keys(std::initializer_list<editor_commands::command> Commands
 
 char const *gizmo_keys()
 {
-	static std::string const keys{shared_keys({editor_commands::command::gizmo_translate, editor_commands::command::gizmo_rotate, editor_commands::command::gizmo_scale})};
+	using enum editor_commands::command;
+	static std::string const keys{shared_keys({gizmo_translate, gizmo_rotate, gizmo_scale})};
 	return keys.c_str();
 }
 
@@ -322,8 +324,9 @@ void editor_mode::draw_track_overlay() const
 	ImU32 const vectorcolor = IM_COL32(200, 200, 200, 160);
 	for (int i = 0; m_track_gizmo_on && i < static_cast<int>(track->m_paths.size()); ++i)
 	{
-		projection.line(drawlist, editor_track::point_position(*track, {i, editor_track::point_kind::start}), editor_track::point_position(*track, {i, editor_track::point_kind::control1}), vectorcolor, 1.0f);
-		projection.line(drawlist, editor_track::point_position(*track, {i, editor_track::point_kind::end}), editor_track::point_position(*track, {i, editor_track::point_kind::control2}), vectorcolor, 1.0f);
+		using enum editor_track::point_kind;
+		projection.line(drawlist, editor_track::point_position(*track, {i, start}), editor_track::point_position(*track, {i, control1}), vectorcolor, 1.0f);
+		projection.line(drawlist, editor_track::point_position(*track, {i, end}), editor_track::point_position(*track, {i, control2}), vectorcolor, 1.0f);
 	}
 	for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
 	{
@@ -336,8 +339,7 @@ void editor_mode::draw_track_overlay() const
 	}
 	if (m_track_snap.track != nullptr)
 	{
-		ImVec2 screen;
-		if (projection.project(m_track_snap.position, screen))
+		if (ImVec2 screen; projection.project(m_track_snap.position, screen))
 			drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
 		projection.line(drawlist, m_track_snap.position, m_track_snap.position + m_track_snap.direction * 5.0, IM_COL32(255, 60, 255, 200), 2.0f);
 	}
@@ -379,7 +381,7 @@ void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_tra
 			continue;
 		}
 		Removed.erase(gone);
-		std::erase_if(States, [&](auto const &Entry) { return Entry.first == *made; });
+		std::erase_if(States, [made](auto const &Entry) { return Entry.first == *made; });
 		made = Created.erase(made);
 	}
 	if (States.empty() && Created.empty() && Removed.empty())
@@ -387,14 +389,18 @@ void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_tra
 
 	// what the tracks removed carried goes to the ones laid in their place, now or later, in the step which lays them
 	std::vector<TTrack *> changed;
-	for (auto const &entry : States)
-		changed.push_back(entry.first);
+	for (auto const &[piece, state] : States)
+		changed.push_back(piece);
 	auto kept{Created};
 	kept.insert(kept.end(), changed.begin(), changed.end());
 	orphans_register(Removed, kept);
 	orphans_take_over(Created, changed);
 	trim_history();
-	auto *track = false == States.empty() ? States.front().first : false == Created.empty() ? Created.front() : Removed.front();
+	TTrack *track{nullptr};
+	if (false == States.empty())
+		track = States.front().first;
+	else
+		track = false == Created.empty() ? Created.front() : Removed.front();
 	EditorSnapshot snap;
 	snap.action = EditorSnapshot::Action::TrackEdit;
 	snap.node_name = track->name();
@@ -543,14 +549,14 @@ void restore_made_and_removed(std::vector<TTrack *> const &created, std::vector<
 void editor_mode::restore_snapshot_names(EditorSnapshot const &Snapshot)
 {
 	std::vector<scene::instance_handle> restored;
-	for (auto const &entry : Snapshot.directives)
-		restored.push_back(entry.first);
-	for (auto const &entry : Snapshot.tracks)
-		if (entry.second.name != entry.first->name() && std::any_of(Snapshot.tracks.begin(), Snapshot.tracks.end(), [&](auto const &Other) { return Other.first != entry.first && Other.second.name == entry.first->name(); }))
-			editor_track::rename(*entry.first, entry.first->name() + "~", restored);
-	for (auto const &entry : Snapshot.tracks)
-		if (entry.second.name != entry.first->name())
-			editor_track::rename(*entry.first, entry.second.name, restored);
+	for (auto const &[instance, directive] : Snapshot.directives)
+		restored.push_back(instance);
+	for (auto const &[track, state] : Snapshot.tracks)
+		if (state.name != track->name() && std::ranges::any_of(Snapshot.tracks, [&](auto const &Other) { return Other.first != track && Other.second.name == track->name(); }))
+			editor_track::rename(*track, track->name() + "~", restored);
+	for (auto const &[track, state] : Snapshot.tracks)
+		if (state.name != track->name())
+			editor_track::rename(*track, state.name, restored);
 }
 
 // the line the route was found on, with the tracks as they are now: found again, or let go
@@ -578,8 +584,8 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 
 	++m_track_edits;
 	std::vector<TTrack *> tracks;
-	for (auto const &entry : Snapshot.tracks)
-		tracks.emplace_back(entry.first);
+	for (auto const &[track, state] : Snapshot.tracks)
+		tracks.emplace_back(track);
 	m_infra_suspended = true;
 	EditorSnapshot current{Snapshot};
 	current.tracks.clear();
@@ -593,8 +599,8 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 
 	restore_made_and_removed(Snapshot.created, Snapshot.removed, tracks, Undo);
 	restore_snapshot_names(Snapshot);
-	for (auto const &entry : Snapshot.tracks)
-		editor_track::apply(*entry.first, entry.second);
+	for (auto const &[track, state] : Snapshot.tracks)
+		editor_track::apply(*track, state);
 	editor_track::commit(tracks);
 	for (auto const &entry : Snapshot.infra)
 		infra_restore_state(entry);
@@ -672,14 +678,15 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 	auto *track{selected_track()};
 	switch (Tab)
 	{
-	case track_tab::turnout:
+		using enum editor_track_tab;
+	case turnout:
 		arm_switch();
 		break;
-	case track_tab::straights:
+	case straights:
 		if (track != nullptr && track->eType == tt_Switch)
 			m_track_mode_notice = STR_C("Switches aren't a part of a line: LMB on a plain path");
 		break;
-	case track_tab::route:
+	case route:
 		if (track != nullptr && std::ranges::find(m_route.chain.tracks, track) == m_route.chain.tracks.end())
 		{
 			if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
@@ -688,18 +695,18 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 				m_track_mode_notice = m_route.error.empty() ? std::string{STR_C("The curve can't be read from this path, edit it as a single path")} : m_route.error;
 		}
 		break;
-	case track_tab::profile:
+	case profile:
 		if (track != nullptr && m_profile.route.spans.empty())
 			profile_open_run(*track);
 		break;
-	case track_tab::turntable:
+	case turntable:
 		scan_turntables(false);
 		turntable_read(track);
 		break;
-	case track_tab::signals:
+	case signals:
 		signal_refresh(true);
 		break;
-	case track_tab::catenary:
+	case catenary:
 		catenary_scan();
 		break;
 	default:
@@ -741,14 +748,15 @@ bool editor_mode::track_shortcut(editor_commands::command const Command)
 	}
 	for (auto const &mode : track_modes())
 	{
-		if (mode.command != Command || mode.tab == track_tab::catenary)
+		using enum editor_track_tab;
+		if (mode.command != Command || mode.tab == catenary)
 			continue;
 		// the key of the mode on leaves it
-		auto const on{m_track_tab == mode.tab || (mode.tab == track_tab::straights && track_plan_tab())};
-		auto const leaving{m_track_window_open && on && false == (mode.tab == track_tab::lineside && m_vehicle.tab().open)};
-		show_track_tab(leaving ? track_tab::path : mode.tab);
+		auto const on{m_track_tab == mode.tab || (mode.tab == straights && track_plan_tab())};
+		auto const leaving{m_track_window_open && on && false == (mode.tab == lineside && m_vehicle.tab().open)};
+		show_track_tab(leaving ? path : mode.tab);
 		// the posts open on the hectometre posts, as the button of Posts does, also from the trainset
-		if (mode.tab == track_tab::lineside && false == leaving)
+		if (mode.tab == lineside && false == leaving)
 			m_hekto.tab().expand = true;
 		return true;
 	}
@@ -757,11 +765,12 @@ bool editor_mode::track_shortcut(editor_commands::command const Command)
 
 editor_mode::track_tab editor_mode::plan_tab_for(TTrack const *Track) const
 {
+	using enum editor_track_tab;
 	if (Track == nullptr)
-		return track_plan_tab() ? m_track_tab : track_tab::straights;
+		return track_plan_tab() ? m_track_tab : straights;
 	if (Track->eType == tt_Normal && editor_track::is_supported(*Track) && false == editor_track::is_straight(*Track, m_straights.tolerance))
-		return track_tab::route;
-	return track_tab::straights;
+		return route;
+	return straights;
 }
 
 bool editor_mode::track_busy() const
@@ -778,29 +787,30 @@ std::string editor_mode::track_mode_name() const
 		return STR_C("Select");
 	switch (m_track_tab)
 	{
-	case track_tab::lay: return STR_C("Lay track");
-	case track_tab::turnout: return STR_C("Switch");
-	case track_tab::straights:
+		using enum editor_track_tab;
+	case lay: return STR_C("Lay track");
+	case turnout: return STR_C("Switch");
+	case straights:
 		if (false == m_straights.detour.empty() || m_straights.tool == 2)
 			return STR_C("Plan, straight: S-curve");
 		if (m_straights.tool == 1)
 			return STR_C("Plan, straight: break");
 		return STR_C("Plan, straight");
-	case track_tab::route: return STR_C("Plan, curve");
-	case track_tab::profile: return STR_C("Vertical profile");
-	case track_tab::speed: return STR_C("Speed check");
-	case track_tab::joints: return STR_C("Joints");
-	case track_tab::lineside: return STR_C("Posts along the track");
-	case track_tab::infra: return STR_C("Infrastructure");
-	case track_tab::parallel: return STR_C("Parallel track");
-	case track_tab::signals: return STR_C("Signals");
-	case track_tab::station: return STR_C("Station");
-	case track_tab::station_signals: return STR_C("Station signals");
-	case track_tab::line_block: return STR_C("Line block");
-	case track_tab::kilometrage: return STR_C("Kilometrage");
-	case track_tab::atp: return STR_C("Train protection");
-	case track_tab::turntable: return STR_C("Turntable");
-	case track_tab::catenary: return catenary_mode_name();
+	case route: return STR_C("Plan, curve");
+	case profile: return STR_C("Vertical profile");
+	case speed: return STR_C("Speed check");
+	case joints: return STR_C("Joints");
+	case lineside: return STR_C("Posts along the track");
+	case infra: return STR_C("Infrastructure");
+	case parallel: return STR_C("Parallel track");
+	case signals: return STR_C("Signals");
+	case station: return STR_C("Station");
+	case station_signals: return STR_C("Station signals");
+	case line_block: return STR_C("Line block");
+	case kilometrage: return STR_C("Kilometrage");
+	case atp: return STR_C("Train protection");
+	case turntable: return STR_C("Turntable");
+	case catenary: return catenary_mode_name();
 	default: return STR_C("Select");
 	}
 }
@@ -877,31 +887,32 @@ void editor_mode::find_strip_top()
 
 void editor_mode::render_track_inspector()
 {
+	using enum editor_track_tab;
 	open_track_tools();
 	ui()->set_track(m_track_window_open);
-	ui()->set_track_title(m_track_tab == track_tab::catenary ? STR("Catenary") : std::string{});
+	ui()->set_track_title(m_track_tab == catenary ? STR("Catenary") : std::string{});
 	if (false == m_track_window_open)
 	{
 		// a closed window takes its mode with it; the roads chosen in its place stay chosen (show_track_tab() lets them go)
-		if (m_track_tab != track_tab::path)
+		if (m_track_tab != path)
 		{
 			auto const roads{m_roadtool.window};
-			show_track_tab(track_tab::path);
+			show_track_tab(path);
 			m_roadtool.window = roads;
 		}
 		m_track_window_open = false;
 		return;
 	}
 
-	m_route_tab = m_track_tab != track_tab::path;
+	m_route_tab = m_track_tab != path;
 
 	// the tools of the mode are drawn in the tool options window and the selected path in the inspector, see
 	// render_track_tool_options() and render_track_selection(); the checks list what they find in a window of their own
-	if (m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::infra)
+	if (m_track_tab == speed || m_track_tab == joints || m_track_tab == infra)
 		render_track_analysis();
 
 	m_profile.strip_top = -1.0f;
-	if (m_track_tab == track_tab::profile && m_track_window_open)
+	if (m_track_tab == profile && m_track_window_open)
 		render_profile_strip();
 	m_srk.render_windows();
 	find_strip_top();
@@ -909,9 +920,10 @@ void editor_mode::render_track_inspector()
 
 void editor_mode::render_track_tool_options()
 {
+	using enum editor_track_tab;
 	auto const *track{selected_track()};
 	// the tools themselves are in the toolbar
-	if (m_track_tab != track_tab::catenary)
+	if (m_track_tab != catenary)
 	{
 		// the catenary is a field of work of its own: no search of the paths there
 		render_track_search();
@@ -922,19 +934,19 @@ void editor_mode::render_track_tool_options()
 	ImGui::PushTextWrapPos(0.0f);
 	switch (m_track_tab)
 	{
-	case track_tab::lay:
+	case lay:
 		render_lay_ui();
 		break;
-	case track_tab::parallel:
+	case parallel:
 		m_parallel.render_options();
 		break;
-	case track_tab::turnout:
+	case turnout:
 		if (track != nullptr && track->eType == tt_Switch)
 			render_turnout_ui();
 		else
 			render_switch_ui();
 		break;
-	case track_tab::straights:
+	case straights:
 	{
 		render_straight_ui();
 		auto const open{ImGui::CollapsingHeader(STR_C("Straights in the scenery"))};
@@ -943,33 +955,33 @@ void editor_mode::render_track_tool_options()
 			render_straights_ui();
 		break;
 	}
-	case track_tab::route:
+	case route:
 		render_route_ui();
 		break;
-	case track_tab::profile: render_profile_body(); break;
-	case track_tab::speed:
-	case track_tab::joints:
-	case track_tab::infra:
+	case profile: render_profile_body(); break;
+	case speed:
+	case joints:
+	case infra:
 		ImGui::TextDisabled("%s", STR_C("What the check finds is listed in its window"));
 		break;
-	case track_tab::lineside: render_lineside_ui(); break;
-	case track_tab::signals:
+	case lineside: render_lineside_ui(); break;
+	case signals:
 		render_signal_selected();
 		render_signal_ui();
 		break;
-	case track_tab::station_signals:
+	case station_signals:
 		// a signal picked from the lists of the check: its card, to set what it lacks right there
 		render_signal_selected();
 		m_srk.render_options();
 		break;
-	case track_tab::station:
-	case track_tab::line_block:
+	case station:
+	case line_block:
 		m_srk.render_options();
 		break;
-	case track_tab::kilometrage: m_km.render_options(); break;
-	case track_tab::atp: m_atp.render_options(); break;
-	case track_tab::catenary: render_catenary_ui(); break;
-	case track_tab::turntable: render_turntable_ui(); break;
+	case kilometrage: m_km.render_options(); break;
+	case atp: m_atp.render_options(); break;
+	case catenary: render_catenary_ui(); break;
+	case turntable: render_turntable_ui(); break;
 	default:
 		render_track_set_ui();
 		render_track_spread_ui();
@@ -1047,7 +1059,11 @@ void editor_mode::render_track_guide()
 {
 	// a card of the tool in use: what it is for, and how the mouse and the keys drive it, drawn
 	auto const &modes{track_modes()};
-	auto const tab{false == m_track_window_open ? track_tab::path : m_track_tab == track_tab::route ? track_tab::straights : m_track_tab};
+	auto tab{m_track_tab};
+	if (false == m_track_window_open)
+		tab = track_tab::path;
+	else if (tab == track_tab::route)
+		tab = track_tab::straights;
 	auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == tab; })};
 	auto const family{found != modes.end() ? found->family : 0};
 	auto const accent{family_colour(family)};
@@ -1157,7 +1173,7 @@ void editor_mode::sync_track_name(TTrack const &Track, std::string const &curren
 	auto &edit{m_track_name};
 	edit.track = &Track;
 	edit.synced = current;
-	std::snprintf(edit.text, sizeof(edit.text), "%s", current.c_str());
+	*std::format_to_n(edit.text.data(), edit.text.size() - 1, "{}", current.c_str()).out = '\0';
 	edit.uses = editor_track::uses_of_name(Track);
 }
 
@@ -1165,9 +1181,8 @@ void editor_mode::sync_track_name(TTrack const &Track, std::string const &curren
 void editor_mode::apply_track_name(TTrack &Track, std::string const &current)
 {
 	auto &edit{m_track_name};
-	std::string name{edit.text};
-	std::string reason;
-	if (false == editor_track::name_valid(Track, name, reason))
+	std::string name{edit.text.data()};
+	if (std::string reason; false == editor_track::name_valid(Track, name, reason))
 		return;
 	auto const before{editor_track::capture(Track)};
 	editor_track::rename(Track, name);
@@ -1184,7 +1199,7 @@ void editor_mode::render_rename_button(TTrack &Track, std::string const &current
 	if (ImGui::SmallButton(warned ? STR_C("Rename anyway") : STR_C("Rename")))
 		apply_track_name(Track, current);
 	std::vector<std::string> notes;
-	if (typed != edit.text)
+	if (typed != edit.text.data())
 		notes.push_back(format(STR_C("Saved as %s: the scenery keeps the names in lower case"), typed.c_str()));
 	if (edit.uses.cells > 0 || edit.uses.includes > 0)
 		notes.push_back(format(STR_C("The new name goes to %d memory cell(s) and %d include(s), the drives of a switch among them"), edit.uses.cells, edit.uses.includes));
@@ -1233,11 +1248,10 @@ void editor_mode::render_track_name(TTrack &Track)
 		sync_track_name(Track, current);
 		edit.status.clear();
 	}
-	else if (edit.synced != current && edit.synced == edit.text)
+	else if (edit.synced != current && edit.synced == edit.text.data())
 		sync_track_name(Track, current);
 
-	std::string why;
-	if (false == scene::Layers.editable(&Track, &why))
+	if (std::string why; false == scene::Layers.editable(&Track, &why))
 	{
 		ImGui::Text(STR_C("Name: %s"), current.empty() ? STR_C("(no name)") : current.c_str());
 		ImGui::SameLine();
@@ -1247,13 +1261,13 @@ void editor_mode::render_track_name(TTrack &Track)
 	if (begin_fields("##tracknamefields", 0.3f))
 	{
 		field_row("Name##trackname");
-		if (ImGui::InputTextWithHint("##trackname", STR_C("(no name)"), edit.text, sizeof(edit.text), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank))
+		if (ImGui::InputTextWithHint("##trackname", STR_C("(no name)"), edit.text.data(), edit.text.size(), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank))
 			apply_track_name(Track, current);
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Enter renames the path, Esc while typing takes the text back.\nThe events, memory cells and the map of the game find the path by its name"));
 		ImGui::EndTable();
 	}
-	std::string typed{edit.text};
+	std::string typed{edit.text.data()};
 	if (typed == edit.synced)
 	{
 		if (false == edit.status.empty())
@@ -1274,7 +1288,7 @@ void editor_mode::render_track_name(TTrack &Track)
 	item_tooltip("Drops the name typed and puts the present name of the path back in the field");
 	if (keep)
 	{
-		std::snprintf(edit.text, sizeof(edit.text), "%s", edit.synced.c_str());
+		*std::format_to_n(edit.text.data(), edit.text.size() - 1, "{}", edit.synced.c_str()).out = '\0';
 		return;
 	}
 	if (false == valid)
@@ -1320,7 +1334,7 @@ turnout_lines turnout_lines_of(std::span<TTrack *const> switches, glm::dvec3 con
 	};
 	turnout_lines shape;
 	auto &[lines, far_along, low_across, high_across]{shape};
-	for (auto *each : switches)
+	for (auto const *each : switches)
 		for (auto const &path : each->m_paths)
 		{
 			geometry::bezier const curve{path};
@@ -1734,11 +1748,11 @@ void editor_mode::path_events_changed(TTrack *track, editor_track::state const &
 bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before)
 {
 	auto &events{editor_track::events(*track, list)};
-	auto const &listedEvent{events[i]};
+	auto const &[eventName, event]{events[i]};
 	// bound by the name of the path, not written in the file
-	if (listedEvent.first.empty())
+	if (eventName.empty())
 	{
-		ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), listedEvent.second != nullptr ? STR_C("auto") : "?");
+		ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), event != nullptr ? STR_C("auto") : "?");
 		return false;
 	}
 	ImGui::PushID(list * 1000 + static_cast<int>(i));
@@ -1753,10 +1767,10 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 		return true;
 	}
 	ImGui::SameLine();
-	if (listedEvent.second == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), listedEvent.first.c_str());
+	if (event == nullptr)
+		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), eventName.c_str());
 	else
-		ImGui::Text("%s  %s", editor_track::event_keyword(list), listedEvent.first.c_str());
+		ImGui::Text("%s  %s", editor_track::event_keyword(list), eventName.c_str());
 	ImGui::PopID();
 	return false;
 }
@@ -2150,8 +2164,12 @@ void editor_mode::delete_slip(slip_set const &slip)
 	{
 		// kept in the scenery as a crossing
 		std::string base;
-		for (int i = 1; base.empty() || switch_store::has(base); ++i)
-			base = std::format("editor_skrz{}", i);
+		int number{1};
+		while (base.empty() || switch_store::has(base))
+		{
+			base = std::format("editor_skrz{}", number);
+			++number;
+		}
 		record_slip(created, "crossing", "Skrz", 0.0, slip.record.ratio > 0.0 ? std::atan(1.0 / slip.record.ratio) : 0.0, base);
 		ui()->set_status(STR_C("The slip is replaced by its two tracks crossing, Shift+Del removes all of it"), false);
 	}
@@ -2212,7 +2230,7 @@ void editor_mode::delete_selected_track()
 			scene::Layers.removed(instance, true);
 			m_history.back().instances.push_back(instance);
 		}
-	if (std::find(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), track) != m_route.chain.tracks.end())
+	if (std::ranges::find(m_route.chain.tracks, track) != m_route.chain.tracks.end())
 		m_route = {};
 	m_node = nullptr;
 	ui()->set_node(nullptr);
@@ -2284,11 +2302,12 @@ bool editor_mode::turnout_key_hints(std::vector<key_hint> &hints) const
 	{
 		switch (current_switch_kind())
 		{
-		case switch_kind::connection: hints = {{"Press on a straight", "and drag onto the other track"}, {"Shift+wheel", "another kind"}, {"Ctrl+wheel", "R of the aligning curve"}}; break;
-		case switch_kind::slip:
-		case switch_kind::crossing:
+			using enum switch_kind;
+		case connection: hints = {{"Press on a straight", "and drag onto the other track"}, {"Shift+wheel", "another kind"}, {"Ctrl+wheel", "R of the aligning curve"}}; break;
+		case slip:
+		case crossing:
 			hints = {{"Press+drag at a crossing", "of two straights"}, {"Press+drag on a straight", "with nothing crossing it: the slip with its crossing track, which goes through the quarter of the cursor"}};
-			if (current_switch_kind() == switch_kind::slip)
+			if (current_switch_kind() == slip)
 				hints.emplace_back("Press+drag on a curve", "the slip bent into it, in a side track only (11.4 pkt 4b)");
 			break;
 		default:
@@ -2427,15 +2446,16 @@ bool editor_mode::plan_key_hints(std::vector<key_hint> &hints) const
 // what the gizmo does with the point of the selected track
 char const *editor_mode::point_gizmo_action(TTrack const *selected) const
 {
+	using enum gizmo_operation;
 	if (false == editor_track::is_end(m_track_point.kind))
 	{
-		if (m_gizmo_op == gizmo_operation::rotate)
+		if (m_gizmo_op == rotate)
 			return "turns the control vector sideways or up, cant at its end, the joined track keeps the tangent";
-		return m_gizmo_op == gizmo_operation::scale ? "length of the control vector" : "moves the control point, the joined track keeps the tangent";
+		return m_gizmo_op == scale ? "length of the control vector" : "moves the control point, the joined track keeps the tangent";
 	}
-	if (m_gizmo_op == gizmo_operation::rotate)
+	if (m_gizmo_op == rotate)
 		return "rings about the point: direction, grade, cant; the joined tracks follow";
-	if (m_gizmo_op == gizmo_operation::scale && selected != nullptr && track_gizmo_operation(*selected, true) == gizmo_operation::scale)
+	if (m_gizmo_op == scale && selected != nullptr && track_gizmo_operation(*selected, true) == scale)
 		return "lengthens the track at this end, the curve keeps its radius";
 	return "moves the point along the axes";
 }
@@ -2479,7 +2499,7 @@ void editor_mode::hidden_gizmo_key_hints(std::vector<key_hint> &hints)
 {
 	auto const named = [](char const *Key) { return [Key](key_hint const &Hint) { return std::string_view{Hint.key} == Key; }; };
 	auto const handles{std::ranges::find_if(hints, named("Gizmo"))};
-	if (auto const keys{std::find_if(hints.begin(), hints.end(), named(gizmo_keys()))}; keys != hints.end())
+	if (auto const keys{std::ranges::find_if(hints, named(gizmo_keys()))}; keys != hints.end())
 	{
 		keys->action = "bring out the gizmo: move, turn, lengthen, bend by the control vectors";
 		if (handles != hints.end())
@@ -2488,7 +2508,7 @@ void editor_mode::hidden_gizmo_key_hints(std::vector<key_hint> &hints)
 	else if (handles != hints.end())
 		*handles = {gizmo_keys(), "bring out the gizmo: move, turn, lengthen, bend by the control vectors"};
 	// with it hidden only the ends of the track are there to drag, the control vectors come out with it
-	if (auto const points{std::find_if(hints.begin(), hints.end(), named("Drag a point"))}; points != hints.end())
+	if (auto const points{std::ranges::find_if(hints, named("Drag a point"))}; points != hints.end())
 		*points = {"Drag an end", "a joint: the neighbours follow; a free end: a new track out of it, with Ctrl it moves"};
 }
 
@@ -2525,7 +2545,12 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		hints.emplace(hints.begin() + std::min<std::size_t>(1, hints.size()), "0-9", meaning);
 	if (All)
 	{
-		if (gizmo && m_gizmo_snap > 0.0f)
+		if (gizmo && m_gizmo_op == gizmo_operation::rotate)
+		{
+			if (EditorSettings.turn_step() > 0.0f)
+				hints.emplace_back("Ctrl", format(STR_C("gizmo turns by %.1f degrees"), EditorSettings.turn_step()));
+		}
+		else if (gizmo && m_gizmo_snap > 0.0f)
 			hints.emplace_back("Ctrl", format(STR_C("gizmo snaps by %.2f m"), m_gizmo_snap));
 		hints.emplace_back(editor_commands::key_text(editor_commands::command::tracks_split), "split the path under the cursor, a break of the grade at the height of the ground");
 		hints.emplace_back(editor_commands::key_text(editor_commands::command::top_view), "top view");
@@ -2739,8 +2764,7 @@ std::string editor_mode::straight_drag_readout() const
 		glm::dvec2 const normal{-grabbed.direction.y, grabbed.direction.x};
 		auto const offset{state.preview_start - grabbed.start};
 		auto text{format(STR_C("shift %+.3f m"), glm::dot(plan_of(offset), normal))};
-		auto const offer{straight_parallel_offer(grabbed, offset)};
-		if (offer.snaps)
+		if (auto const offer{straight_parallel_offer(grabbed, offset)}; offer.snaps)
 			text += "\n" + format(STR_C("parallel  %.2f m"), offer.spacing);
 		else if (offer.nearby)
 			text += "\n" + format(STR_C("close: %.2f m  %.1f°"), offer.spacing, offer.angle);
@@ -2753,14 +2777,15 @@ std::string editor_mode::straight_drag_readout() const
 // the control vector changed with the gizmo
 std::string editor_mode::control_gizmo_readout(TTrack const &Track) const
 {
+	using enum gizmo_operation;
 	auto const &drag{m_track_gizmo_drag};
 	auto const control{editor_track::point_position(Track, m_track_point) - editor_track::point_position(Track, editor_track::end_of(m_track_point))};
 	auto text{format(STR_C("control %.2f m   azimuth %.2f deg"), glm::length(control), azimuth_of(glm::dvec3{0.0}, control))};
-	if (drag.operation == gizmo_operation::rotate && drag.ring == 1)
+	if (drag.operation == rotate && drag.ring == 1)
 		text += format(STR_C("   turned %+.2f deg"), glm::degrees(drag.angle));
-	if (drag.operation == gizmo_operation::rotate && drag.ring == 0)
+	if (drag.operation == rotate && drag.ring == 0)
 		text += format(STR_C("   grade %+.1f per mille"), 1000.0 * grade_of(control) * (glm::dot(level(control), drag.basis[2]) >= 0.0 ? 1.0 : -1.0));
-	if (drag.operation == gizmo_operation::rotate && drag.ring == 2)
+	if (drag.operation == rotate && drag.ring == 2)
 		text += "   " + format(STR_C("cant %.0f mm (%+.0f mm)"), 1500.0 * std::sin(glm::radians(drag.roll0 + drag.roll)), 1500.0 * (std::sin(glm::radians(drag.roll0 + drag.roll)) - std::sin(glm::radians(drag.roll0))));
 	if (drag.fixed != glm::dvec3{})
 		text += "\n" + STR("along the switch");
@@ -2817,8 +2842,7 @@ std::string editor_mode::track_readout() const
 		return straight_drag_readout();
 	if (m_track_set_using && m_track_gizmo_drag.operation == gizmo_operation::rotate)
 		return format(STR_C("turned %+.2f deg"), glm::degrees(m_track_gizmo_drag.angle));
-	auto const *track{selected_track()};
-	if (m_track_gizmo_using && track != nullptr)
+	if (auto const *track{selected_track()}; m_track_gizmo_using && track != nullptr)
 		return track_gizmo_readout(*track);
 	return {};
 }
@@ -2827,12 +2851,13 @@ std::string editor_mode::track_shaping(bool const Joined) const
 {
 	if (false == Joined)
 	{
+		using enum editor_track::layout;
 		std::array const names{"Arc, then straight", "Straight, then arc", "Arc through the cursor", "Straight"};
 		auto text{std::string{STR_C(names[static_cast<int>(m_track_layout)])}};
-		if (m_track_layout == track_layout::arc_straight || m_track_layout == track_layout::straight_arc)
+		if (m_track_layout == arc_straight || m_track_layout == straight_arc)
 			text += format("   R %.0f m", m_lay.radius);
 		// the shape follows the mode of laying, Tab switching it where the laying goes on
-		return text + "\n" + (m_track_layout == track_layout::straight ? STR("Tab while laying: an arc, then a straight") : STR("Ctrl+wheel: radius, Tab while laying: a straight")) +
+		return text + "\n" + (m_track_layout == straight ? STR("Tab while laying: an arc, then a straight") : STR("Ctrl+wheel: radius, Tab while laying: a straight")) +
 		       STR(", Ctrl+Shift+wheel: speed");
 	}
 	auto const &join{m_join_last};
@@ -2879,8 +2904,8 @@ void editor_mode::draw_empty_scenery_hint()
 	auto const column{std::round(picture * 7.0f)}; // room for Ctrl + Shift + L
 	auto const wrap{width - 2.0f * pad - column};
 	float height{pad + font * 2.4f + pad * 0.5f};
-	for (auto const &row : rows)
-		height += std::max(picture, ImGui::CalcTextSize(STR_C(row.second), nullptr, false, wrap).y) + pad * 0.45f;
+	for (auto const &[gesture, action] : rows)
+		height += std::max(picture, ImGui::CalcTextSize(STR_C(action), nullptr, false, wrap).y) + pad * 0.45f;
 	height += pad * 0.6f;
 	ImVec2 const top{std::round((low.x + high.x - width) * 0.5f), std::round((low.y + high.y - height) * 0.5f)};
 	ImVec2 const bottom{top.x + width, top.y + height};
@@ -3161,10 +3186,12 @@ void draw_track_width(screen_projection const &projection, ImDrawList *drawlist,
 		return;
 	std::array<ImVec2, 24> outline;
 	auto seen{true};
-	for (std::size_t i = 0; i < outline.size() && seen; ++i)
+	std::size_t i{0};
+	while (i < outline.size() && seen)
 	{
 		auto const angle{2.0 * glm::pi<double>() * static_cast<double>(i) / outline.size()};
 		seen = projection.project(Point + glm::dvec3{std::cos(angle), 0.0, std::sin(angle)} * (0.5 * kRailAxes), outline[i]);
+		++i;
 	}
 	auto const dot{false == seen || std::hypot(outline[0].x - centre.x, outline[0].y - centre.y) < 4.0f};
 	for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 170), 4.0f}, std::pair{Color, 2.0f}})
@@ -3304,8 +3331,7 @@ std::size_t draw_lay_run(screen_projection const &projection, ImDrawList *drawli
 		}
 		along += piece;
 	}
-	ImVec2 screen;
-	if (projection.project(middle, screen))
+	if (ImVec2 screen; projection.project(middle, screen))
 	{
 		auto const label{curved ? format("R %.0f", sharpest) : std::string{STR_C("straight")}};
 		auto const size{ImGui::CalcTextSize(label.c_str())};
@@ -3391,8 +3417,7 @@ void editor_mode::draw_extend_overlay(screen_projection const &projection, ImDra
 	editor_track::snap_target target;
 	if (extend_snap(target))
 	{
-		ImVec2 screen;
-		if (projection.project(target.position, screen))
+		if (ImVec2 screen; projection.project(target.position, screen))
 			drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
 		for (auto const &piece : extend_preview())
 			draw_path_line(projection, drawlist, piece, overlay_color::marked);
@@ -3747,5 +3772,5 @@ void editor_mode::draw_build_overlay() const
 		draw_detour_overlay(projection, drawlist);
 	if ((m_point_drag.moved || (m_track_gizmo_using && m_track_point.valid())) && editor_track::is_end(m_track_point.kind) && m_track_drag_points.empty())
 		if (auto const *track{selected_track()}; track != nullptr)
-			draw_free_ends(track, track->iCategoryFlag & 15, std::vector<TTrack const *>(m_track_drag.begin(), m_track_drag.end()));
+			draw_free_ends(track, track->iCategoryFlag & 15, m_track_drag);
 }

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -49,7 +50,7 @@ private:
 		std::size_t unpacked{0};
 		std::size_t texts{0};
 		std::size_t objects{0};
-		std::map<std::string, std::size_t> records;
+		std::map<std::string, std::size_t, std::less<>> records;
 		std::string problem;
 	};
 	Summary const &summaryOf(Document const &document, std::size_t region);

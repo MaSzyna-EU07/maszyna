@@ -247,8 +247,8 @@ bool drawSlotChoice(FormLayout const &layout, Field const &field, Scalar &value)
 	for (auto const *const name : names)
 		widest = std::max(widest, ImGui::CalcTextSize(Text(name)).x);
 	ImGui::SetNextItemWidth(widest + 2.f * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight());
-	auto const open{ImGui::BeginCombo("##slot", Text(names[static_cast<std::size_t>(mode)]), layout.cell ? ImGuiComboFlags_NoPreview : ImGuiComboFlags_None)};
-	if (false == open) {
+	if (auto const open{ImGui::BeginCombo("##slot", Text(names[static_cast<std::size_t>(mode)]), layout.cell ? ImGuiComboFlags_NoPreview : ImGuiComboFlags_None)};
+	    false == open) {
 		Describe("What this field takes", "A value: the same wherever the template is used. A parameter: given anew at each use, as (p1). A text with a parameter: both together, as (p1)_warning.");
 		return false;
 	}
@@ -296,22 +296,47 @@ bool isNumber(Field const &field) {
 	return field.kind == FieldKind::real || field.kind == FieldKind::integer;
 }
 
+// a word chosen among those of the field
+bool drawChoice(Field const &field, Scalar &value) {
+	if (false == std::holds_alternative<std::int64_t>(value))
+		value = std::int64_t{0};
+	auto &choice{std::get<std::int64_t>(value)};
+	if (auto const current{choice >= 0 && static_cast<std::size_t>(choice) < field.choices.size() ? choiceText(field.choices[static_cast<std::size_t>(choice)]) : std::string{"?"}};
+	    false == ImGui::BeginCombo("##choice", current.c_str()))
+		return false;
+	auto changed{false};
+	for (std::size_t index = 0; index < field.choices.size(); ++index) {
+		if (ImGui::Selectable(choiceText(field.choices[index]).c_str(), static_cast<std::size_t>(choice) == index)) {
+			choice = static_cast<std::int64_t>(index);
+			changed = true;
+		}
+	}
+	ImGui::EndCombo();
+	return changed;
+}
+
 bool drawPlain(FormLayout const &layout, Field const &field, Scalar &value) {
+	using enum world_source_record::FieldKind;
 	// a number needs no more than its digits, its unit is beside it; a word has the width of the column
-	ImGui::SetNextItemWidth(isNumber(field) ? std::min(layout.ValueWidth(), Scaled(170.f)) : std::min(layout.ValueWidth(), field.kind == FieldKind::choice ? Scaled(300.f) : layout.ValueWidth()));
+	auto width{layout.ValueWidth()};
+	if (isNumber(field))
+		width = std::min(width, Scaled(170.f));
+	else if (field.kind == choice)
+		width = std::min(width, Scaled(300.f));
+	ImGui::SetNextItemWidth(width);
 	switch (field.kind) {
-	case FieldKind::text:
-	case FieldKind::name: {
+	case text:
+	case name: {
 		if (false == std::holds_alternative<std::string>(value))
 			value = std::string{};
 		return InputText("##text", std::get<std::string>(value), ImGuiInputTextFlags_None);
 	}
-	case FieldKind::real: {
+	case real: {
 		if (false == std::holds_alternative<double>(value))
 			value = 0.0;
 		return drawNumber("##real", std::get<double>(value), ImGuiInputTextFlags_None);
 	}
-	case FieldKind::flag: {
+	case flag: {
 		if (false == std::holds_alternative<std::int64_t>(value))
 			value = std::int64_t{0};
 		auto on{std::get<std::int64_t>(value) != 0};
@@ -320,23 +345,8 @@ bool drawPlain(FormLayout const &layout, Field const &field, Scalar &value) {
 		value = std::int64_t{on ? 1 : 0};
 		return true;
 	}
-	case FieldKind::choice: {
-		if (false == std::holds_alternative<std::int64_t>(value))
-			value = std::int64_t{0};
-		auto &choice{std::get<std::int64_t>(value)};
-		if (auto const current{choice >= 0 && static_cast<std::size_t>(choice) < field.choices.size() ? choiceText(field.choices[static_cast<std::size_t>(choice)]) : std::string{"?"}};
-		    false == ImGui::BeginCombo("##choice", current.c_str()))
-			return false;
-		auto changed{false};
-		for (std::size_t index = 0; index < field.choices.size(); ++index) {
-			if (ImGui::Selectable(choiceText(field.choices[index]).c_str(), static_cast<std::size_t>(choice) == index)) {
-				choice = static_cast<std::int64_t>(index);
-				changed = true;
-			}
-		}
-		ImGui::EndCombo();
-		return changed;
-	}
+	case choice:
+		return drawChoice(field, value);
 	default: {
 		if (false == std::holds_alternative<std::int64_t>(value))
 			value = std::int64_t{0};
@@ -372,7 +382,7 @@ bool drawParameterChoice(FormLayout const &layout, std::uint32_t &chosen) {
 }
 
 // a slot holding a parameter or a text of parameters
-bool drawSlot(FormLayout const &layout, Field const &field, Scalar &value) {
+bool drawSlot(FormLayout const &layout, Scalar &value) {
 	auto changed{false};
 	ImGui::PushStyleColor(ImGuiCol_Text, SlotColour());
 	if (auto *const parameter{std::get_if<world_source_record::Parameter>(&value)}; parameter != nullptr) {
@@ -400,7 +410,7 @@ bool drawScalar(FormLayout const &layout, Field const &field, Scalar &value) {
 		changed = drawSlotChoice(layout, field, value);
 		ImGui::SameLine();
 	}
-	changed = (slotMode(value) == SlotMode::value ? drawPlain(layout, field, value) : drawSlot(layout, field, value)) || changed;
+	changed = (slotMode(value) == SlotMode::value ? drawPlain(layout, field, value) : drawSlot(layout, value)) || changed;
 	if (isNumber(field))
 		drawUnit(layout, field);
 	return changed;
@@ -570,8 +580,8 @@ bool drawShortGroups(FormLayout const &layout, Field const &field, Value &value)
 	// under its label, over the width of the form: the names in it are long
 	else
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + layout.indent);
-	auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
-	if (false == value.groups.empty() && ImGui::BeginTable("short", static_cast<int>(members.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings, ImVec2{std::max(width, 1.f), 0.f})) {
+	if (auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
+	    false == value.groups.empty() && ImGui::BeginTable("short", static_cast<int>(members.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings, ImVec2{std::max(width, 1.f), 0.f})) {
 		ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00").x);
 		for (auto const &member : members)
 			setupColumn(member);
@@ -724,9 +734,12 @@ bool isWide(Field const &field) {
 std::vector<std::size_t> toldMembers(Field const &field) {
 	std::vector<std::size_t> told;
 	auto const members{field.Group()};
-	for (std::size_t member = 0; member < members.size() && told.size() < 6; ++member) {
+	using enum FieldKind;
+	for (std::size_t member = 0; member < members.size(); ++member) {
+		if (told.size() >= 6)
+			break;
 		auto const kind{members[member].kind};
-		if ((kind == FieldKind::text || kind == FieldKind::name || kind == FieldKind::choice) && false == members[member].list && false == isComment(members[member]))
+		if ((kind == text || kind == name || kind == choice) && false == members[member].list && false == isComment(members[member]))
 			told.push_back(member);
 	}
 	return told;
@@ -744,8 +757,8 @@ std::string toldValue(Field const &field, Value const &value) {
 void drawWideTable(FormLayout const &layout, Field const &field, Value const &value, int &chosen, std::optional<std::size_t> &removed) {
 	auto const told{toldMembers(field)};
 	auto const members{field.Group()};
-	auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
-	if (false == ImGui::BeginTable("wide", static_cast<int>(told.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_Resizable, ImVec2{std::max(width, 1.f), 0.f}))
+	if (auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
+	    false == ImGui::BeginTable("wide", static_cast<int>(told.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_Resizable, ImVec2{std::max(width, 1.f), 0.f}))
 		return;
 	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("000").x);
 	for (auto const member : told)
@@ -1458,8 +1471,8 @@ void RecordView::drawList(Document const &document, Area const &area) {
 		m_shown = std::move(both);
 	}
 	BeginIsland("recordlist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	constexpr std::array<char const *, 1> labels{"Add an object"};
-	HeadingWithButtons(Text("Objects"), CountText(m_shown.size(), records.size()), {}, labels, [this, &labels, &document]() {
+	static constexpr std::array<char const *, 1> labels{"Add an object"};
+	HeadingWithButtons(Text("Objects"), CountText(m_shown.size(), records.size()), {}, labels, [this, &document]() {
 		auto const readOnly{false == document.ReadOnly().empty()};
 		ImGui::BeginDisabled(readOnly);
 		if (PlainButton(labels.front()))
@@ -1547,6 +1560,20 @@ std::optional<ViewStatus> RecordView::drawButtons(Document &document) {
 	return status;
 }
 
+namespace {
+
+// the types of the records in their list; the one chosen, null for none
+world_source_record::Type const *drawTypes(world_source_record::Type const &type) {
+	world_source_record::Type const *chosen{nullptr};
+	for (auto const *each : world_source_record::Types()) {
+		if (ImGui::Selectable(Text(std::string{each->name}).c_str(), each == &type))
+			chosen = each;
+	}
+	return chosen;
+}
+
+} // namespace
+
 void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form) {
 	auto const layout{layoutOf(m_edited, FormUse::record)};
 	if (m_adding && m_chooseType) {
@@ -1554,10 +1581,8 @@ void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_so
 		toValue(layout);
 		ImGui::SetNextItemWidth(std::min(layout.ValueWidth(), Scaled(380.f)));
 		if (ImGui::BeginCombo("##newtype", Text(std::string{type.name}).c_str())) {
-			for (auto const *each : world_source_record::Types()) {
-				if (ImGui::Selectable(Text(std::string{each->name}).c_str(), each == &type))
-					ChooseType(*each);
-			}
+			if (auto const *chosen{drawTypes(type)}; chosen != nullptr)
+				ChooseType(*chosen);
 			ImGui::EndCombo();
 		}
 	}
@@ -1705,7 +1730,7 @@ std::vector<Row> RecordView::namedRows(Document const &document) const {
 		row.text = name;
 		row.detail = kind.empty() ? Text(std::string{refers}) : Message(kind);
 		auto const start{std::format("\"{}\"", name)};
-		if (auto const unknown{std::ranges::find_if(m_unknown, [&start](std::string const &each) { return each.starts_with(start); })}; unknown != m_unknown.end()) {
+		if (auto const unknown{std::ranges::find_if(m_unknown, [&start](std::string_view const each) { return each.starts_with(start); })}; unknown != m_unknown.end()) {
 			row.colour = WarningColour();
 			row.tooltip = Message(*unknown);
 		}

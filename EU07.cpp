@@ -19,6 +19,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include "stdafx.h"
 
 #include "application/application.h"
+#include "application/modelview.h"
 #include "simulation/simulationtest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -36,7 +37,10 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include <format>
 #include <fstream>
 #include <new>
+#include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -70,10 +74,6 @@ namespace eu07m {
 int run_command_line(int Argc, char *Argv[]);
 }
 int generate_nodebank_previews(int Argc, char *Argv[]);
-
-#include <string>
-#include "application/modelview.h"
-#include <utilities/Globals.h>
 
 namespace
 {
@@ -241,7 +241,7 @@ int writeScenarioText(std::string_view const sceneryFolder, std::string_view con
 	std::ofstream output{std::string{target}, std::ios_base::binary | std::ios_base::trunc};
 	auto const written{output.is_open() && output.write(bytes.data(), static_cast<std::streamsize>(bytes.size())).good()};
 	if (false == written)
-		std::fprintf(stderr, "%s\n", std::format("the text of the scenario \"{}\" can't be written to \"{}\"", file, target).c_str());
+		std::fprintf(stderr, "%s\n", std::format(R"(the text of the scenario "{}" can't be written to "{}")", file, target).c_str());
 	fflush(stderr);
 	return written ? 0 : 1;
 }
@@ -264,9 +264,148 @@ int writeScenarioIndex(std::string_view const sceneryFolder, std::string_view co
 	std::ofstream output{std::string{target}, std::ios_base::binary | std::ios_base::trunc};
 	auto const written{output.is_open() && output.write(text.data(), static_cast<std::streamsize>(text.size())).good()};
 	if (false == written)
-		std::fprintf(stderr, "%s\n", std::format("the index \"{}\" can't be written to \"{}\"", file, target).c_str());
+		std::fprintf(stderr, "%s\n", std::format(R"(the index "{}" can't be written to "{}")", file, target).c_str());
 	fflush(stderr);
 	return written ? 0 : 1;
+}
+
+// the text of a terrain file converted to the binary form: -btf -s <text file> [-o <binary file>]
+int convertTerrain(std::span<char const *const> const arguments)
+{
+	std::string in;
+	std::string out;
+	for (std::size_t i = 2; i + 1 < arguments.size(); i += 2)
+	{
+		std::string const option(arguments[i]);
+		if (option == "-s")
+		{
+			in = arguments[i + 1];
+		}
+		else if (option == "-o")
+		{
+			out = arguments[i + 1];
+		}
+	}
+	return export_btf_standalone(in, out);
+}
+
+// a run of the program as a tool of the command line, which starts no simulator. returns: the exit code of the export of an e3d, which
+// ends as a run of the simulator does; nothing when the command line asks for no tool. the other tools end the program here
+std::optional<int> runTool(int argc, char **argv)
+{
+	// quick short-circuit for standalone e3d export
+	if (argc == 6 && std::string(argv[1]) == "-e3d")
+	{
+		std::string in(argv[2]);
+		std::string out(argv[3]);
+		int flags = std::stoi(std::string(argv[4]));
+		int dynamic = std::stoi(std::string(argv[5]));
+		return export_e3d_standalone(in, out, flags, dynamic);
+	}
+	// standalone conversion, listing and checking of EU07M models: -eu07m convert|dump|validate ...
+	if (argc >= 2 && std::string(argv[1]) == "-eu07m")
+	{
+		auto const result{eu07m::run_command_line(argc, argv)};
+		fflush(stdout);
+		fflush(stderr);
+		std::_Exit(result);
+	}
+	// standalone generation of preview images of the node bank models: -generate-nodebank-previews [options]
+	if (argc >= 2 && std::string(argv[1]) == "-generate-nodebank-previews")
+	{
+		auto const result{generate_nodebank_previews(argc, argv)};
+		fflush(stdout);
+		fflush(stderr);
+		std::_Exit(result);
+	}
+	// standalone conversion of text terrain file to binary format: -btf -s <text file> [-o <binary file>]
+	if (argc >= 4 && std::string(argv[1]) == "-btf")
+	{
+		auto const result{convertTerrain(std::span<char const *const>(argv, static_cast<std::size_t>(argc)))};
+		fflush(stdout);
+		fflush(stderr);
+		std::_Exit(result);
+	}
+	// the models (.t3d, .e3d, .ng3d) opened in the game by a double click, for the user who runs it; taken back by -unregister-models
+	if (argc == 2 && (std::string_view{argv[1]} == "-register-models" || std::string_view{argv[1]} == "-unregister-models"))
+	{
+		std::_Exit(model_view::RegisterModels(L"Software\\Classes", std::string_view{argv[1]} == "-register-models"));
+	}
+	// the stored files of the world source no index of a scenario lists removed, a step of the converter: -prune-stored-files <scenery folder>
+	if (argc == 3 && std::string_view{argv[1]} == "-prune-stored-files")
+	{
+		std::_Exit(pruneStoredFiles(argv[2]));
+	}
+	// the text of a scenario, from its stored scenario when its file isn't there: -scenario-text <scenery folder> <scenario> <target file>
+	if (argc == 5 && std::string_view{argv[1]} == "-scenario-text")
+	{
+		std::_Exit(writeScenarioText(argv[2], argv[3], argv[4]));
+	}
+	// the index of a scenario in its text form, from its file of either form: -scenario-index <scenery folder> <scenario> <target file>
+	if (argc == 5 && std::string_view{argv[1]} == "-scenario-index")
+	{
+		std::_Exit(writeScenarioIndex(argv[2], argv[3], argv[4]));
+	}
+	return std::nullopt;
+}
+
+// the simulator, from its start to its end. returns: the exit code
+int runSimulator(int argc, char **argv)
+{
+	int exitcode{0};
+	// below 0 when the start failed (see eu07_application::init())
+	int initresult{0};
+	try
+	{
+		initresult = Application.init(argc, argv);
+		if (initresult == 0)
+		{
+			Application.run();
+			Application.exit();
+		}
+	}
+	// an exception that ends the simulator is a crash, whether in the start or later: it says what it was in the
+	// log and ends with an error code
+	catch (std::bad_alloc const &Error)
+	{
+		ErrorLog("Critical error, memory allocation failure: " + std::string(Error.what()));
+		crashdump::ReportFatal("out_of_memory", Error.what());
+		exitcode = 1;
+	}
+#ifdef _WIN32
+	catch (std::runtime_error const &Error)
+	{
+		ErrorLog("Critical error: " + std::string(Error.what()));
+		// the report says what and when; where it was thrown is gone with the stack, the log tells more
+		crashdump::ReportFatal("exception", Error.what());
+		// started by the starter (EU07_LAUNCHER), the starter tells of it, as of a crash; a test run has nobody to close it, as the
+		// crash report knows (utilities/crashdump.cpp): no box waits for a click
+		if (std::getenv("EU07_LAUNCHER") == nullptr && false == Global.test.enabled)
+		{
+			std::string msg = "Simulator crash occurred :(\n";
+			msg += Error.what();
+			MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+		}
+		exitcode = 1;
+	}
+#else
+	// elsewhere one not caught here ends the simulator through std::terminate, with no word in the log. on
+	// Windows it is left to the crash report (utilities/crashdump.cpp), whose dump shows where it was thrown
+	catch (std::exception const &Error)
+	{
+		ErrorLog("Critical error: " + std::string(Error.what()));
+		exitcode = 1;
+	}
+#endif
+	// the last two seconds of the physics logs, also after an error caught above; Application.exit() stops them
+	// otherwise, and a second stop only writes what came since
+	PhysicsLogs.stop();
+	// after a failed start or an error caught above the log thread still runs, and what it hasn't written yet
+	// (why the start failed) would go with the process. after Application.exit() it has stopped already
+	finish_log();
+	if (endOfStart(initresult))
+		exitcode = 1;
+	return exitcode;
 }
 
 } // namespace
@@ -287,132 +426,18 @@ int main(int argc, char *argv[])
 	// from a closing; how the simulator ends after a start that worked stays as it was
 	int exitcode{0};
 
-	// quick short-circuit for standalone e3d export
-	if (argc == 6 && std::string(argv[1]) == "-e3d")
+	if (auto const result{runTool(argc, argv)}; result.has_value())
 	{
-		std::string in(argv[2]);
-		std::string out(argv[3]);
-		int flags = std::stoi(std::string(argv[4]));
-		int dynamic = std::stoi(std::string(argv[5]));
-		exitcode = export_e3d_standalone(in, out, flags, dynamic);
-	}
-	// standalone conversion, listing and checking of EU07M models: -eu07m convert|dump|validate ...
-	else if (argc >= 2 && std::string(argv[1]) == "-eu07m")
-	{
-		auto const result{eu07m::run_command_line(argc, argv)};
-		fflush(stdout);
-		fflush(stderr);
-		std::_Exit(result);
-	}
-	// standalone generation of preview images of the node bank models: -generate-nodebank-previews [options]
-	else if (argc >= 2 && std::string(argv[1]) == "-generate-nodebank-previews")
-	{
-		auto const result{generate_nodebank_previews(argc, argv)};
-		fflush(stdout);
-		fflush(stderr);
-		std::_Exit(result);
-	}
-	// standalone conversion of text terrain file to binary format: -btf -s <text file> [-o <binary file>]
-	else if (argc >= 4 && std::string(argv[1]) == "-btf")
-	{
-		std::string in;
-		std::string out;
-		for (int i = 2; i + 1 < argc; i += 2)
-		{
-			std::string const option(argv[i]);
-			if (option == "-s")
-			{
-				in = argv[i + 1];
-			}
-			else if (option == "-o")
-			{
-				out = argv[i + 1];
-			}
-		}
-		auto const result{export_btf_standalone(in, out)};
-		fflush(stdout);
-		fflush(stderr);
-		std::_Exit(result);
-	}
-	// the models (.t3d, .e3d, .ng3d) opened in the game by a double click, for the user who runs it; taken back by -unregister-models
-	else if (argc == 2 && (std::string_view{argv[1]} == "-register-models" || std::string_view{argv[1]} == "-unregister-models"))
-	{
-		std::_Exit(model_view::RegisterModels(L"Software\\Classes", std::string_view{argv[1]} == "-register-models"));
-	}
-	// the stored files of the world source no index of a scenario lists removed, a step of the converter: -prune-stored-files <scenery folder>
-	else if (argc == 3 && std::string_view{argv[1]} == "-prune-stored-files")
-	{
-		std::_Exit(pruneStoredFiles(argv[2]));
-	}
-	// the text of a scenario, from its stored scenario when its file isn't there: -scenario-text <scenery folder> <scenario> <target file>
-	else if (argc == 5 && std::string_view{argv[1]} == "-scenario-text")
-	{
-		std::_Exit(writeScenarioText(argv[2], argv[3], argv[4]));
-	}
-	// the index of a scenario in its text form, from its file of either form: -scenario-index <scenery folder> <scenario> <target file>
-	else if (argc == 5 && std::string_view{argv[1]} == "-scenario-index")
-	{
-		std::_Exit(writeScenarioIndex(argv[2], argv[3], argv[4]));
+		exitcode = *result;
 	}
 	// unattended test run of a scenery, which says its result in the exit code (eu07/maszyna#541)
-	else if (simulation::parse_test_command_line(std::vector<char const *>(argv, argv + argc)).enabled)
+	else if (simulation::parse_test_command_line(std::span<char const *const>(argv, static_cast<std::size_t>(argc))).enabled)
 	{
 		run_test(argc, argv);
 	}
 	else
 	{
-		// below 0 when the start failed (see eu07_application::init())
-		int initresult{0};
-		try
-		{
-			initresult = Application.init(argc, argv);
-			if (initresult == 0)
-			{
-				Application.run();
-				Application.exit();
-			}
-		}
-		// an exception that ends the simulator is a crash, whether in the start or later: it says what it was in the
-		// log and ends with an error code
-		catch (std::bad_alloc const &Error)
-		{
-			ErrorLog("Critical error, memory allocation failure: " + std::string(Error.what()));
-			crashdump::ReportFatal("out_of_memory", Error.what());
-			exitcode = 1;
-		}
-#ifdef _WIN32
-		catch (std::runtime_error const &Error)
-		{
-			ErrorLog("Critical error: " + std::string(Error.what()));
-			// the report says what and when; where it was thrown is gone with the stack, the log tells more
-			crashdump::ReportFatal("exception", Error.what());
-			// started by the starter (EU07_LAUNCHER), the starter tells of it, as of a crash; a test run has nobody to close it, as the
-			// crash report knows (utilities/crashdump.cpp): no box waits for a click
-			if (std::getenv("EU07_LAUNCHER") == nullptr && false == Global.test.enabled)
-			{
-				std::string msg = "Simulator crash occurred :(\n";
-				msg += Error.what();
-				MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
-			}
-			exitcode = 1;
-		}
-#else
-		// elsewhere one not caught here ends the simulator through std::terminate, with no word in the log. on
-		// Windows it is left to the crash report (utilities/crashdump.cpp), whose dump shows where it was thrown
-		catch (std::exception const &Error)
-		{
-			ErrorLog("Critical error: " + std::string(Error.what()));
-			exitcode = 1;
-		}
-#endif
-		// the last two seconds of the physics logs, also after an error caught above; Application.exit() stops them
-		// otherwise, and a second stop only writes what came since
-		PhysicsLogs.stop();
-		// after a failed start or an error caught above the log thread still runs, and what it hasn't written yet
-		// (why the start failed) would go with the process. after Application.exit() it has stopped already
-		finish_log();
-		if (endOfStart(initresult))
-			exitcode = 1;
+		exitcode = runSimulator(argc, argv);
 	}
 #ifndef _WIN32
 	fflush(stdout);

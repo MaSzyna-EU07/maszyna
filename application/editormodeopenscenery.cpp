@@ -111,7 +111,7 @@ bool blank(char const *Text)
 
 std::string now_text()
 {
-	std::tm const local{local_tm(std::time(nullptr))};
+	std::tm const local{local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()))};
 	return std::format("{:04}-{:02}-{:02} {:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min);
 }
 
@@ -237,21 +237,24 @@ bool move_to_bin(std::vector<fs::path> const &Files, std::string &Error)
 	std::error_code error;
 	fs::create_directories(trash / "files", error);
 	fs::create_directories(trash / "info", error);
-	auto const now{std::time(nullptr)};
+	auto const now{std::chrono::system_clock::to_time_t(std::chrono::system_clock::now())};
 	std::tm local{};
 	localtime_r(&now, &local);
-	std::array<char, 32> stamp{};
-	std::strftime(stamp.data(), stamp.size(), "%Y-%m-%dT%H:%M:%S", &local);
+	auto const stamp{std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec)};
 	std::vector<std::pair<fs::path, fs::path>> moved;
 	for (auto const &file : Files)
 	{
-		auto const name{file.filename().string()};
+		auto const name{file.filename()};
 		auto target{trash / "files" / name};
-		for (int copy = 2; fs::exists(target, error); ++copy)
-			target = trash / "files" / std::format("{}.{}", name, copy);
+		int copy{2};
+		while (fs::exists(target, error))
+		{
+			target = trash / "files" / std::format("{}.{}", name.string(), copy);
+			++copy;
+		}
 		// the .trashinfo first, as the specification has it: it takes the name in the trash
 		auto const info{trash / "info" / (target.filename().string() + ".trashinfo")};
-		std::ofstream{info} << "[Trash Info]\nPath=" << trash_path(fs::absolute(file, error)) << "\nDeletionDate=" << stamp.data() << "\n";
+		std::ofstream{info} << "[Trash Info]\nPath=" << trash_path(fs::absolute(file, error)) << "\nDeletionDate=" << stamp << "\n";
 		fs::rename(file, target, error);
 		if (error)
 		{
@@ -920,9 +923,9 @@ namespace
 {
 
 // a name of the game, in the code page of the system, as UTF-8 text, with '/'
-std::string utf8(std::string const &name)
+std::string utf8(fs::path const &name)
 {
-	auto const text{fs::path{name}.generic_u8string()};
+	auto const text{name.generic_u8string()};
 	return {text.begin(), text.end()};
 }
 
