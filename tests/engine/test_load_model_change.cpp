@@ -38,7 +38,7 @@ TEST_CASE("load: the pieces of a load follow its amount, also in a new model")
 	test::Cab made{std::string{wagon}};
 	auto &vehicle{made.vehicle()};
 	REQUIRE(made.physics().MaxLoad() == 40.f);
-	vehicle.Sections.push_back({body.part("load_section"), nullptr, 0, 0.f});
+	vehicle.Sections.emplace_back().compartment = body.part("load_section"); // with no load yet
 
 	// three quarters of the load, six of the eight pieces
 	REQUIRE(made.physics().AssignLoad("coal", 30.f));
