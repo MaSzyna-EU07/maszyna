@@ -203,10 +203,8 @@ std::string TextureFolder(std::filesystem::path const &Model)
 		{
 			auto vehicle{*root / *part};
 			++part;
-			for (int depth = 0; depth < 2; ++depth)
+			for (int depth = 0; depth < 2 && part != relative.end(); ++depth)
 			{
-				if (part == relative.end())
-					break;
 				vehicle /= *part;
 				++part;
 			}

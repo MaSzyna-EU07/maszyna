@@ -5,6 +5,8 @@
 #pragma once
 
 #include "application/uilayer.h"
+#include <string>
+#include <string_view>
 #include <thread>
 
 namespace ui
@@ -50,6 +52,6 @@ private:
 	void render_contents() override;
 	bool set_state(bool rec);
 	// the name the recording is saved under
-	void name_recording(std::string const &Name) { rec_name = Name; }
+	void name_recording(std::string_view const Name) { rec_name = Name; }
 };
 } // namespace ui
