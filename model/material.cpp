@@ -212,8 +212,7 @@ void opengl_material::assign_param( std::string const &Binding, glm::vec4 const 
 
     if (Binding.size() > 1 && Binding[0] != '_')
     {
-        size_t num = std::stoi(Binding) - 1;
-        if (num < gl::MAX_PARAMS) {
+        if (size_t const num = std::stoi(Binding) - 1; num < gl::MAX_PARAMS) {
             params[num] = Value;
         }
         else {
@@ -570,8 +569,7 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
     // without the winter textures (seasons.wintertextures no) the snow lies as the weather has it, not as a texture of the
     // snowfall: a snow: block is skipped like any other which doesn't apply
     // nor in the summer of the editor
-    auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == Global.EditorSummerShown() ) || ( key != "snow:" ) ) };
-    if( weatherapplies ) {
+    if( auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == Global.EditorSummerShown() ) || ( key != "snow:" ) ) }; weatherapplies ) {
         // weather textures override generic (pri 0) and seasonal (pri 1) textures
         // seasonal weather textures (pri 1+2=3) override generic weather (pri 2) textures
         deserialize_block( Input, Priority + 2, Loadnow );

@@ -258,7 +258,7 @@ class scene_walk
 	void Render(TSubModel *Submodel);
 	// the matrix of the submodel put on the stack, returns whether an animation has a part in it
 	bool placeSubmodel(TSubModel *Submodel);
-	void bindSubmodelMaterial(TSubModel *Submodel);
+	void bindSubmodelMaterial(TSubModel const *Submodel);
 	// the draw of the submodel alone, without the ones under it: an opaque one in each of the passes, a translucent one, points of
 	// colour, a free spotlight with its glare and its point (Lightcenter: in the space of the camera, Pointlight: seen all around)
 	void drawOpaque(TSubModel *Submodel);
@@ -312,7 +312,7 @@ class scene_walk
 	void Render_Alpha(TAnimModel *Instance);
 	void Render_Alpha(TTraction *Traction);
 	// the wires, ropes and fittings of a span near the camera, drawn as solids
-	void drawSpanSolids(TTraction &Traction, catenary_solid const &Solid);
+	void drawSpanSolids(TTraction const &Traction, catenary_solid const &Solid);
 	void Render_Alpha(scene::lines_node const &Lines);
 	bool Render_Alpha(TDynamicObject *Dynamic);
 	// the flashes of the arcs at the pantographs of a vehicle (physics.weather.arcs), where gfx::local_lights puts their light
@@ -567,7 +567,7 @@ class scene_walk
 	// the steps of Render_Timbers() and Flush_Timbers()
 	struct timber_gather;
 	timber_bucket &timberBucket(track_sleepers::beam_model const *Model, int const Part, float const Band);
-	void addTimberRun(timber_gather const &Gather, timber_bucket &Bucket, std::vector<glm::mat4> const &Transforms, std::uint32_t const From, std::uint32_t const Source, std::uint32_t const Count);
+	void addTimberRun(timber_gather const &Gather, timber_bucket &Bucket, std::vector<glm::mat4> const &Transforms, std::uint32_t const From, std::uint32_t const Source, std::uint32_t const Count) const;
 	void startTimberFrame(timber_gather const &Gather);
 	bool prepareTimbers(timber_gather const &Gather, TTrack *track);
 	void gatherTimbers(timber_gather const &Gather, TTrack const *track);

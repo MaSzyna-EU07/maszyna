@@ -977,6 +977,14 @@ class Generalizer
 		}
 	}
 
+	// the points of the path which lie along the axis
+	void samplePath(std::size_t const Path, std::vector<glm::dvec2> &Samples) const
+	{
+		for (std::size_t i = 0; i < paths[Path].schematic.size(); ++i)
+			if (along[Path][i])
+				Samples.push_back(paths[Path].schematic[i]);
+	}
+
 	// of each run the points along the axis, by the chainage: the middle offset of them
 	void sampleRuns()
 	{
@@ -986,9 +994,7 @@ class Generalizer
 		for (std::size_t r = 0; r < runs.size(); ++r)
 		{
 			for (auto const p : runs[r].paths)
-				for (std::size_t i = 0; i < paths[p].schematic.size(); ++i)
-					if (along[p][i])
-						samples[r].push_back(paths[p].schematic[i]);
+				samplePath(p, samples[r]);
 			if (samples[r].empty())
 				continue;
 			level[r] = 1;
