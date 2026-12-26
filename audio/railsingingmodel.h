@@ -141,7 +141,7 @@ double smack_gain( path const &Way, train const &Train, tuning const &Tuning );
 // the knocks of the wheels are drawn out on their way along the rail, the high tones running ahead of the low ones
 double far_share( double Distance, tuning const &Tuning );
 
-// how near a train at the given way along the rails is: 0 from near_from out, 1 from near_to in. as near as that the
+// how near a train at the given way along the rails is: 0 from close.from out, 1 from close.to in. as near as that the
 // singing of the rail by the listener is lost in the noise of the train
 double closeness( double Distance, tuning const &Tuning );
 

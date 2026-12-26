@@ -291,8 +291,8 @@ std::string physics::sm41::MainCircuit::exciterMissing(Definition const &vehicle
 	    std::pair{exciter.pile.minResistance <= 0.0 || exciter.pile.maxResistance < exciter.pile.minResistance, "PileMinRes over 0 and PileMaxRes not under it in PileRegulator:"},
 	    std::pair{exciter.separateSeriesResistor <= 0.0, "SeparateSeriesRes in Exciter:"},
 	    std::pair{exciter.shunt.seriesResistor + exciter.feedbackResistor <= 0.0, "ShuntSeriesRes or FeedbackRes in Exciter:"},
-	    std::pair{generator.fieldResistance <= 0.0, "FieldRes in MainGenerator:"},
-	    std::pair{generator.magnetisation.size() < 2 && generator.emfSaturation <= 0.0, "GeneratorMagnetisation: or EmfSat in MainGenerator:"},
+	    std::pair{generator.field.resistance <= 0.0, "FieldRes in MainGenerator:"},
+	    std::pair{generator.magnetisation.size() < 2 && generator.emf.saturation <= 0.0, "GeneratorMagnetisation: or EmfSat in MainGenerator:"},
 	    std::pair{circuit.shunting.IsDefined() && circuit.shunting.config.enginePosition <= 0, "EnginePosition in FieldShunting:"}};
 	if (auto const missed{std::ranges::find_if(required, [](auto const &each) { return each.first; })}; missed != required.end())
 	{

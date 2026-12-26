@@ -696,7 +696,7 @@ double axlesShare( train const &heardTrain, tuning const &settings ) {
 namespace {
 
 // the share of the sound of a train coming in from the search distance: a little at first, ever faster as it nears, in full
-// from fade_far
+// from fade.full_from
 double fade_in( double const Distance, tuning const &Tuning ) {
 
     if( Distance >= Tuning.search_distance ) {

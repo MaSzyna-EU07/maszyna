@@ -280,7 +280,7 @@ TEST_CASE("rail singing: nothing is heard from beyond the search, and the sound 
 	auto const first { level( tuning.search_distance - 250.0 ) - level( tuning.search_distance - 50.0 ) };
 	auto const last { level( tuning.fade.full_from ) - level( tuning.fade.full_from + 200.0 ) };
 	CHECK(last > 2.0 * first);
-	// in full at fade_far, without a step
+	// in full at fade.full_from, without a step
 	CHECK(level( tuning.fade.full_from ) - level( tuning.fade.full_from + 1.0 ) < 0.2);
 }
 
