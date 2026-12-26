@@ -523,6 +523,12 @@ bool drawGroupTitle(FormLayout const &layout, std::string const &title, bool con
 	return open;
 }
 
+// in the place of the values of a list which has none, where none can be added
+void nothingThere() {
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextDisabled("%s", Text("empty"));
+}
+
 // the button which adds an optional field which isn't there
 bool addAbsent(Field const &field, Value &value) {
 	if (false == QuietButton("+ add"))
@@ -600,7 +606,7 @@ bool drawShortGroups(FormLayout const &layout, Field const &field, Value &value)
 	}
 	if (false == layout.Editable()) {
 		if (value.groups.empty())
-			ImGui::NewLine();
+			nothingThere();
 		return changed;
 	}
 	if (false == value.groups.empty())
@@ -889,8 +895,12 @@ bool drawItems(FormLayout const &layout, Field const &field, Value &value) {
 		value.items.erase(value.items.begin() + static_cast<std::ptrdiff_t>(*removed));
 		changed = true;
 	}
-	if (false == layout.Editable())
+	if (false == layout.Editable()) {
+		// an empty list has a row all the same, or the next field would be drawn over its label
+		if (value.items.empty())
+			nothingThere();
 		return changed;
+	}
 	ImGui::SetCursorPosX(layout.values);
 	if (QuietButton("+ add")) {
 		value.items.push_back(valueOfKind(field));
@@ -1133,13 +1143,18 @@ bool drawVertexRow(std::span<Field const> const columns, Value &value, std::size
 
 bool DrawVertices(Field const &field, Value &value, VertexTable &table) {
 	auto const columns{field.Group()};
+	auto const ofNormal{[](Field const &column) { return column.name.starts_with("normal"); }};
+	if (std::ranges::any_of(columns, ofNormal))
+		Tick("The normals too", table.normals);
 	if (columns.empty() || false == ImGui::BeginTable("vertices", static_cast<int>(columns.size()) + 2, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg, ImVec2{0.f, table.height}))
 		return false;
 	auto const rows{value.numbers.size() / columns.size()};
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, Scaled(32.f));
+	// a coordinate of a map has more digits than a part of a normal or of the texture
 	for (auto const &column : columns)
-		ImGui::TableSetupColumn(column.unit.empty() ? FieldText(column).c_str() : std::format("{} [{}]", FieldText(column), Text(std::string{column.unit})).c_str());
+		ImGui::TableSetupColumn(column.unit.empty() ? FieldText(column).c_str() : std::format("{} [{}]", FieldText(column), Text(std::string{column.unit})).c_str(), ImGuiTableColumnFlags_WidthStretch | (ofNormal(column) && false == table.normals ? ImGuiTableColumnFlags_Disabled : ImGuiTableColumnFlags_None),
+		                        column.unit.empty() ? 1.f : 1.5f);
 	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 	ImGui::TableHeadersRow();
 	auto const rowHeight{std::trunc(ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().CellPadding.y)};
@@ -1377,6 +1392,8 @@ void RecordView::drawList(Document const &document, Area const &area) {
 	InputTextHint("##filter", Text("Search: a name, a type, a name used"), m_filter, ImGuiInputTextFlags_None);
 	if (auto const &unplaced{document.Records().Unplaced()}; false == unplaced.empty())
 		Wrapped(WarningColour(), Format("Parts of the package whose objects couldn't be read: {} (the first: {})", unplaced.size(), Message(document.RunLabel(unplaced.front()))));
+	if (auto const instances{document.Prefabs().Instances().size()}; instances > 0)
+		Wrapped(QuietColour(), Format("and {} prefabs placed on the map, in the view Prefabs", instances));
 	BeginRows("rows");
 	std::optional<std::size_t> scrollTo;
 	if (m_scrollToSelected && m_selected.has_value()) {

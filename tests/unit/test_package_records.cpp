@@ -240,7 +240,7 @@ TEST_CASE("records edited, added and deleted change the bytes of their statement
 	CHECK(read.runs[1].text == regionRun + "node -1 0 cell_c memcell 10 0 20 text 1 2 none endmemcell\n");
 }
 
-TEST_CASE("a package of records (version 7) is edited and saved with its records") {
+TEST_CASE("a package of records is edited and saved with its records") {
 	RecordsScratch folder{"version7"};
 	auto const path{writeRecordsPackage(folder.path, true)};
 	REQUIRE(regionVersion(path) == static_cast<char>(world_source_record::record_version));

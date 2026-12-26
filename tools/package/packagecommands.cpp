@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 
 #include "tools/package/packagedocument.h"
+#include "tools/package/packagescript.h"
 #include "utilities/parser.h"
 #include "world/worldcache.h"
 #include "world/worldsource.h"
@@ -168,6 +169,13 @@ int listEvents(std::vector<std::string> const &arguments, std::ostream &out, std
 // the kinds of the files of the sceneries which hold statements the game reads; the .mat, .fiz, .mmd and the .txt timetables stay text
 constexpr std::array<std::string_view, 5> statementKinds{".scn", ".scm", ".ctr", ".inc", ".txtf"};
 
+// whether the file holds statements a script is made of: those above but the terrain files, which are numbers
+bool holdsStatements(fs::path const &path) {
+	auto extension{PathText(path.extension())};
+	std::ranges::transform(extension, extension.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
+	return extension != ".txtf" && std::ranges::find(statementKinds, extension) != statementKinds.end();
+}
+
 // the words the parser reads in the text
 std::size_t parsedWords(std::string const &text) {
 	cParser parser{text, cParser::buffer_TEXT};
@@ -202,6 +210,97 @@ void countFile(fs::path const &path, KindCensus &kind) {
 }
 
 // the census of the files of the statements of the folder and its folders, the text left in them: the exit code 0 where there is none
+char const *severityText(Severity const severity) {
+	using enum Severity;
+	if (severity == error)
+		return "error";
+	return severity == warning ? "warning" : "note";
+}
+
+// what is wrong in the text, which the file of the name stands for, into the report
+void checkText(std::string const &name, std::string text, ScriptReport &report) {
+	Script script;
+	script.SetText(std::move(text));
+	script.CheckAll();
+	for (auto const &problem : script.Problems()) {
+		auto const line{script.LineOf(problem.begin)};
+		auto &count{problem.severity == Severity::error ? report.errors : problem.severity == Severity::warning ? report.warnings : report.notes};
+		++count;
+		report.text += std::format("{}:{}:{}: {}: {}\n", name, line + 1, problem.begin - script.LineStart(line) + 1, severityText(problem.severity), problem.message);
+	}
+}
+
+// a file of statements, or one of the source of the world format, by the text it stands for (eu07-package cat)
+void checkFile(fs::path const &path, ScriptReport &report) {
+	auto const unreadable{[&path, &report](std::string_view const reason) {
+		++report.unreadable;
+		report.text += std::format("{}: error: it can't be read: {}\n", PathText(path), reason);
+	}};
+	if (path.extension() != ".eu07") {
+		std::ifstream file{path, std::ios_base::binary};
+		if (false == file.is_open()) {
+			unreadable("the file can't be opened");
+			return;
+		}
+		std::string bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+		++report.files;
+		checkText(PathText(path), IsDataUtf8(bytes) ? std::move(bytes) : Cp1250ToUtf8(bytes), report);
+		return;
+	}
+	Document document;
+	if (auto const failure{document.Open(path)}; false == failure.empty()) {
+		unreadable(failure);
+		return;
+	}
+	if (false == document.Problem().empty()) {
+		unreadable(document.Problem());
+		return;
+	}
+	// neither the binary form nor the text of a package or of an index
+	if (document.Kind() == FileKind::text) {
+		unreadable("it is no file of the source of the world format");
+		return;
+	}
+	if (document.HoldsScript()) {
+		++report.files;
+		checkText(PathText(path), document.NodeText(document.Nodes().back()), report);
+		return;
+	}
+	for (auto const &node : document.Nodes()) {
+		if (node.type != NodeType::regionFile)
+			continue;
+		++report.files;
+		checkText(document.Kind() == FileKind::package ? PathText(document.Folder() / fs::path{document.Regions()[node.index].name}) : PathText(path), document.NodeText(node), report);
+	}
+}
+
+// whether the file of a folder is checked: one of statements, a stored one, a definition of a prefab, a package by its package file, which
+// has its regions
+bool isChecked(fs::path const &path) {
+	if (path.extension() != ".eu07")
+		return holdsStatements(path);
+	std::error_code error;
+	auto const inPackage{[&error](fs::path const &folder) { return fs::exists(folder / "package.eu07", error); }};
+	// the region of the number 0 has the name of the file of a package too, in the folder logic/
+	if (path.filename() == "package.eu07")
+		return path.parent_path().filename() != "logic";
+	return false == inPackage(path.parent_path()) && false == inPackage(path.parent_path().parent_path());
+}
+
+// what is wrong in the statements of the file or of the folder: the exit code 1 where the game doesn't read one as it is written
+int checkCommand(std::vector<std::string> const &arguments, std::ostream &out, std::ostream &errors) {
+	if (arguments.size() != 2)
+		return usage(errors);
+	auto const path{PathOf(arguments[1])};
+	if (std::error_code error; false == fs::exists(path, error))
+		return fail(errors, std::format("\"{}\" isn't there", PathText(path)));
+	auto const report{CheckScripts(path)};
+	out << report.text << std::format("files: {}, errors: {}, warnings: {}, notes: {}\n", report.files, report.errors, report.warnings, report.notes);
+	if (report.unreadable > 0)
+		out << std::format("not read: {}\n", report.unreadable);
+	return report.errors == 0 && report.unreadable == 0 ? 0 : 1;
+}
+
 int censusCommand(std::vector<std::string> const &arguments, std::ostream &out, std::ostream &errors) {
 	if (arguments.size() != 2)
 		return usage(errors);
@@ -377,6 +476,26 @@ std::string PackPackage(fs::path const &text, fs::path const &out, bool const fo
 	return convert(text, out, true, force);
 }
 
+ScriptReport CheckScripts(fs::path const &path) {
+	world_source_checks::Register();
+	ScriptReport report;
+	std::error_code error;
+	if (false == fs::is_directory(path, error)) {
+		checkFile(path, report);
+		return report;
+	}
+	fs::recursive_directory_iterator entry{path, fs::directory_options::skip_permission_denied, error};
+	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
+		if (entry->is_regular_file(error) && isChecked(entry->path()))
+			checkFile(entry->path(), report);
+	}
+	if (error) {
+		++report.unreadable;
+		report.text += std::format("{}: error: its files can't all be listed: {}\n", PathText(path), error.message());
+	}
+	return report;
+}
+
 TextCensus CountText(fs::path const &folder) {
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -456,6 +575,8 @@ std::string HelpText() {
 	       "  eu07-package unpack <package> <out>  the package (its folder) in the text form (versions 3 and 4) into the folder out, a new or\n"
 	       "                                     an empty one (--force: one which isn't, copied to <out>.previous first)\n"
 	       "  eu07-package pack <text> <out>     a package of the text form in the binary form (version 5): unpacked and packed, the same bytes\n"
+	       "  eu07-package check <file or folder>  what is wrong in the statements of a .scn, .scm, .ctr, .inc or .eu07, or of all those of a folder:\n"
+	       "                                     <file>:<line>:<column>: error|warning|note: <message>; the exit code 1 with an error\n"
 	       "  eu07-package census <folder>       what the records leave as text in the files of the sceneries of the folder and its folders\n"
 	       "                                     (.scn, .scm, .ctr, .inc, .txtf), by kind: the words left and the statements they are in;\n"
 	       "                                     the exit code 0 where none is left\n"
@@ -489,6 +610,8 @@ std::optional<int> RunCommand(std::vector<std::string> const &arguments, fs::pat
 		return listEvents(arguments, out, errors);
 	if (command == "unpack" || command == "pack")
 		return convertCommand(arguments, command == "pack", out, errors);
+	if (command == "check")
+		return checkCommand(arguments, out, errors);
 	if (command == "census")
 		return censusCommand(arguments, out, errors);
 	if (command == "scan")

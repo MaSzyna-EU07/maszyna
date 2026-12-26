@@ -174,7 +174,7 @@ TEST_CASE("a package written before 22.12.2026, with a key and the line ends of 
 	CHECK(document.Describe().find("key: 0000000000abcdef") != std::string::npos);
 	CHECK(document.ReadOnly() == "");
 	REQUIRE(package_tool::PackPackage(text, scratch.path / "packed") == "");
-	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "event b multiple 0 none a endevent\n") == "");
 	REQUIRE(document.Save() == "");
 	CHECK(bytesOf(text / "package.eu07").find("key ") == std::string::npos);
 }
@@ -312,8 +312,25 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
 	})};
 	REQUIRE(run != document.Nodes().end());
+	// the bytes of the typed instance record, the kind of its piece ahead
+	auto const instanceBytes{[&regionFile]() {
+		world_source::StoredRegion region;
+		REQUIRE(world_source::ReadStoredRegion(bytesOf(regionFile), region) == "");
+		std::string bytes;
+		for (auto const &stored : region.runs) {
+			for (auto const &piece : stored.pieces) {
+				if (piece.piece.instance.has_value())
+					bytes += region.fields.substr(piece.begin, piece.end - piece.begin);
+			}
+		}
+		return bytes;
+	}};
+	auto const instanceBefore{instanceBytes()};
+	REQUIRE(false == instanceBefore.empty());
+	CHECK(instanceBefore.front() == static_cast<char>(world_source_prefab::typed_instance_piece));
 	REQUIRE(document.Edit(*run, "// edited\n" + document.NodeText(*run)) == "");
 	REQUIRE(document.Save() == "");
+	CHECK(instanceBytes() == instanceBefore);
 	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::NewestVersion(world_source_binary::region_type)));
 	CHECK(document.Count().instances == 1);
 	CHECK(world_source_prefab::Maker() == nullptr);
@@ -410,7 +427,7 @@ TEST_CASE("a run edited and saved in a package of the newest version changes its
 	CHECK(document.NodeReadOnly(run) == "");
 	REQUIRE(document.Edit(run, "node 1000 0 track1 track normal 100 1.435 0.2 20 10 0 1.5 vis\nendtrack\n") == "");
 	CHECK_FALSE(document.Dirty());
-	REQUIRE(document.Edit(run, "node 2000 0 track1 track normal 100 1.435 0.2 20 10 0 1.5 vis\nendtrack\n") == "");
+	REQUIRE(document.Edit(run, "event b multiple 0 none a endevent\n") == "");
 	CHECK(document.Dirty());
 	REQUIRE(document.Save() == "");
 	CHECK_FALSE(document.Dirty());
@@ -431,7 +448,7 @@ TEST_CASE("a run edited and saved in a package of the newest version changes its
 	world_source::package back;
 	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
 	auto expected{samplePackage(true)};
-	expected.runs[1].text = "node 2000 0 track1 track normal 100 1.435 0.2 20 10 0 1.5 vis\nendtrack\n";
+	expected.runs[1].text = "event b multiple 0 none a endevent\n";
 	CHECK(back.runs == expected.runs);
 	CHECK(back.key == 0);
 	CHECK(back.stamps == expected.stamps);
@@ -439,7 +456,7 @@ TEST_CASE("a run edited and saved in a package of the newest version changes its
 	CHECK(back.origin == expected.origin);
 
 	// a second save of the session keeps the first copy: the files before the session
-	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 3000 0 track1 track normal 100 1.435 0.2 20 10 0 1.5 vis\nendtrack\n") == "");
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "event c multiple 0 none a endevent\n") == "");
 	REQUIRE(document.Save() == "");
 	CHECK(filesOf(backups).at(regionName + ".bak") == before.at(regionName));
 }
@@ -491,9 +508,9 @@ TEST_CASE("the edits that would break a package are refused, and nothing is writ
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	auto const run{document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)]};
 
-	REQUIRE(document.Edit(run, "node 1 0 a\n//$x 9\nendtrack\n") == "");
+	REQUIRE(document.Edit(run, "event a multiple 0 none b endevent\n//$x 9\n") == "");
 	CHECK(document.Save().find("//$x") != std::string::npos);
-	REQUIRE(document.Edit(run, "node 1 0 a track\nendtrack") == "");
+	REQUIRE(document.Edit(run, "event a multiple 0 none b endevent") == "");
 	CHECK(document.Save().find("line end") != std::string::npos);
 	CHECK(filesOf(folder) == before);
 
@@ -505,7 +522,7 @@ TEST_CASE("the edits that would break a package are refused, and nothing is writ
 	CHECK(document.Save().find("isn't taken") != std::string::npos);
 	CHECK(filesOf(folder) == before);
 	// an edit of another run taken meanwhile doesn't make it forgotten
-	REQUIRE(document.Edit(run, "node 2 0 b\nendtrack\n") == "");
+	REQUIRE(document.Edit(run, "event b multiple 0 none a endevent\n") == "");
 	CHECK(document.Save().find("the run 3 isn't taken") != std::string::npos);
 	CHECK(filesOf(folder) == before);
 	document.Revert();
@@ -522,12 +539,12 @@ TEST_CASE("a run of Windows-1250 edited is saved in Windows-1250") {
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	auto const run{document.Nodes()[nodeOf(document, package_tool::NodeType::run, 3)]};
 	auto text{document.NodeText(run)};
-	text.replace(text.find("track2"), 6, "tor\xc5\x84");
+	text.replace(text.find("Windows"), 7, "tor\xc5\x84");
 	REQUIRE(document.Edit(run, text) == "");
 	REQUIRE(document.Save() == "");
 	world_source::package back;
 	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
-	CHECK(back.runs[3].text == "// \xb3\xf3\x64\x9f (Windows-1250)\nnode 1000 0 tor\xf1 track normal 100\nendtrack\n");
+	CHECK(back.runs[3].text == "// \xb3\xf3\x64\x9f (tor\xf1-1250)\nnode 1000 0 track2 track normal 100\nendtrack\n");
 }
 
 TEST_CASE("Polish letters typed into a run of ASCII take the encoding of the package") {
@@ -538,11 +555,11 @@ TEST_CASE("Polish letters typed into a run of ASCII take the encoding of the pac
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	auto const run{document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)]};
 	CHECK(document.NodeIsCp1250(run));
-	REQUIRE(document.Edit(run, "node 1000 0 tor\xc5\x84 track normal 100\nendtrack\n") == "");
+	REQUIRE(document.Edit(run, "event tor\xc5\x84 multiple 0 none a endevent\n") == "");
 	REQUIRE(document.Save() == "");
 	world_source::package back;
 	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
-	CHECK(back.runs[1].text == "node 1000 0 tor\xf1 track normal 100\nendtrack\n");
+	CHECK(back.runs[1].text == "event tor\xf1 multiple 0 none a endevent\n");
 
 	// a package of ASCII only: Windows-1250 too, the encoding of the sceneries; one of UTF-8: UTF-8
 	for (auto const utf8 : {false, true}) {
@@ -552,10 +569,10 @@ TEST_CASE("Polish letters typed into a run of ASCII take the encoding of the pac
 		auto const other{scratch.path / std::format("other{}.0a0b0c0d.eu07", utf8)};
 		REQUIRE(world_source::write(other.string(), package).empty());
 		REQUIRE(document.Open(other / "package.eu07") == "");
-		REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 1000 0 \xc5\x84\nendtrack\n") == "");
+		REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "event \xc5\x84 multiple 0 none a endevent\n") == "");
 		REQUIRE(document.Save() == "");
 		REQUIRE(world_source::ReadPackage(other.string(), back) == "");
-		CHECK(back.runs[1].text == (utf8 ? "node 1000 0 \xc5\x84\nendtrack\n" : "node 1000 0 \xf1\nendtrack\n"));
+		CHECK(back.runs[1].text == (utf8 ? "event \xc5\x84 multiple 0 none a endevent\n" : "event \xf1 multiple 0 none a endevent\n"));
 	}
 }
 
@@ -569,23 +586,23 @@ TEST_CASE("Windows-1250 that happens to be valid UTF-8 is taken for Windows-1250
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	// "RÓŻANA": in Windows-1250 the bytes D3 AF of "ÓŻ" are a valid sequence of UTF-8 as well (U+06EF)
-	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 1000 0 R\xc3\x93\xc5\xbb" "ANA\nendtrack\n") == "");
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "event R\xc3\x93\xc5\xbb" "ANA multiple 0 none a endevent\n") == "");
 	REQUIRE(document.Save() == "");
 	world_source::package back;
 	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
-	CHECK(back.runs[1].text == "node 1000 0 R\xd3\xaf" "ANA\nendtrack\n");
+	CHECK(back.runs[1].text == "event R\xd3\xaf" "ANA multiple 0 none a endevent\n");
 	CHECK_FALSE(package_tool::IsDataUtf8(back.runs[1].text));
 	CHECK(package_tool::IsUtf8(back.runs[1].text));
 
 	// opened again (a save reopens it): shown as Windows-1250, and the package stays of Windows-1250
 	auto const run{document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)]};
 	CHECK(document.NodeIsCp1250(run));
-	CHECK(document.NodeText(run) == "node 1000 0 R\xc3\x93\xc5\xbb" "ANA\nendtrack\n");
+	CHECK(document.NodeText(run) == "event R\xc3\x93\xc5\xbb" "ANA multiple 0 none a endevent\n");
 	CHECK(document.NodeIsCp1250(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 3)]));
-	REQUIRE(document.Edit(run, "node 1000 0 R\xc3\x93\xc5\xbb" "ANA\xc5\x84\nendtrack\n") == "");
+	REQUIRE(document.Edit(run, "event R\xc3\x93\xc5\xbb" "ANA\xc5\x84 multiple 0 none a endevent\n") == "");
 	REQUIRE(document.Save() == "");
 	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
-	CHECK(back.runs[1].text == "node 1000 0 R\xd3\xaf" "ANA\xf1\nendtrack\n");
+	CHECK(back.runs[1].text == "event R\xd3\xaf" "ANA\xf1 multiple 0 none a endevent\n");
 }
 
 TEST_CASE("a stored scenario is shown read only, as the game puts its text together") {
@@ -606,7 +623,7 @@ TEST_CASE("a save refuses a file that changed on the disk since it was opened") 
 	auto const folder{writePackage(scratch.path, false)};
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
-	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "event b multiple 0 none a endevent\n") == "");
 	// another program (the scenery editor) writes another run of the region meanwhile
 	auto changed{samplePackage(false)};
 	changed.runs[3].text = "// the editor's\nnode 1000 0 track2 track normal 100\nendtrack\n";
@@ -634,7 +651,7 @@ TEST_CASE("a save which fails puts the files back as they were") {
 	fs::path const regionName{world_source::region_file_name(logicRegion, true)};
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
-	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "event b multiple 0 none a endevent\n") == "");
 	// the file the writer writes the region file through can't be made: a folder of its name is in the way
 	auto blocker{folder / regionName};
 	blocker += ".tmp";
@@ -736,6 +753,23 @@ TEST_CASE("a stored file of version 8 is edited and saved with its instance reco
 	REQUIRE(unnoted.Open(plain) == "");
 	CHECK(unnoted.ReadOnly().empty());
 
+	// a template of version 8 has records of its statements with parameters: one typed which can't be a record is told
+	auto const slotted{scratch.path / "files" / "tpl" / "cell.inc.eu07"};
+	std::string const cell{"node -1 0 (p1) memcell 0 0 0 t 1 2 none endmemcell\nevent (p1)_go multiple 0 none (p1)_b endevent\n"};
+	REQUIRE(world_source::StoreFile(slotted.string(), "tpl/cell.inc", cell, counts, world_source::StoredRecords::made).empty());
+	package_tool::Document cells;
+	REQUIRE(cells.Open(slotted) == "");
+	REQUIRE(cells.ReadOnly().empty());
+	CHECK(cells.FormatVersion() == static_cast<int>(world_source_binary::prefab_record_version));
+	REQUIRE(cells.Edit(cells.Nodes()[1], cell + "event (p1)_x nosuch 0 none endevent\n") == "");
+	CHECK(cells.NewTexts() == std::vector<std::string>{"event (p1)_x nosuch 0 none endevent"});
+	CHECK(cells.Save() != "");
+	REQUIRE(cells.Edit(cells.Nodes()[1], cell + "event (p1)_x multiple 0 none (p1)_go endevent\n") == "");
+	CHECK(cells.NewTexts().empty());
+	REQUIRE(cells.Save() == "");
+	CHECK(cells.FormatVersion() == static_cast<int>(world_source_binary::prefab_record_version));
+	CHECK(cells.NodeText(cells.Nodes()[1]) == cell + "event (p1)_x multiple 0 none (p1)_go endevent\n");
+
 	// a template of version 8 including another one, which no record read names: read only, saying why
 	auto const nested{scratch.path / "files" / "tpl" / "poles.inc.eu07"};
 	world_source_prefab::MakeDefinitions(&makeTemplate);
@@ -757,13 +791,13 @@ TEST_CASE("a stored file and the index of a scenario are edited and saved throug
 	package_tool::Document document;
 	auto const stored{storedFile(scratch.path)};
 	REQUIRE(document.Open(stored) == "");
-	REQUIRE(document.Edit(document.Nodes()[1], "// a template\r\nnode -1 0 (p2) traction none\r\n") == "");
+	REQUIRE(document.Edit(document.Nodes()[1], "// a template\r\nnode -1 0 (p2) traction none endtraction\r\n") == "");
 	REQUIRE(document.Save() == "");
 	std::string name;
 	std::string bytes;
 	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes) == "");
 	CHECK(name == "tr/sie\xe6_3kv.inc");
-	CHECK(bytes == "// a template\r\nnode -1 0 (p2) traction none\r\n");
+	CHECK(bytes == "// a template\r\nnode -1 0 (p2) traction none endtraction\r\n");
 	CHECK(fs::exists(fs::path{stored.native() + fs::path{".bak"}.native()}));
 
 	auto const index{indexFile(scratch.path)};

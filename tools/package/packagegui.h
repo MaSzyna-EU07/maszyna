@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageprefabview.h"
 #include "tools/package/packageprofileview.h"
 #include "tools/package/packagerecordview.h"
+#include "tools/package/packagescriptview.h"
 #include "tools/package/packagestructureview.h"
 #include "tools/package/packageui.h"
 
@@ -55,6 +57,8 @@ public:
 
 	Document const &CurrentDocument() const { return m_document; }
 	bool HasDocument() const { return m_opened; }
+	// whether anything is typed or changed and not saved, taken by the document or not
+	bool Changed() const;
 	std::string const &Status() const { return m_status; }
 	bool StatusIsError() const { return m_statusError; }
 	// selects the node of the tree (an index into Document::Nodes())
@@ -84,6 +88,15 @@ public:
 	ProfileView &Profile() { return m_profileView; }
 	// the contents of a package which keeps records, in place of its text
 	StructureView &Structure() { return m_structureView; }
+	// the file as a script, to write in
+	void ShowScript();
+	// of a map: the region of the file whose name holds the text
+	void ShowScriptOf(std::string_view region);
+	ScriptView &TextScript() { return m_scriptView; }
+	std::vector<std::string> const &ToPutRight() const { return m_toPutRight; }
+	// makes a stored file of the text file open and opens it; asks first where there is one already
+	void AskToConvert();
+	void ConvertOpened();
 	// the statement in the view of the events applied to the event selected (or added)
 	void ApplyEvent();
 	// what an action of the view of the events did, for the status line
@@ -92,7 +105,7 @@ public:
 private:
 	// what the window shows: a view of the package, or the tree of the file and the text of what is selected in it. in the order of the
 	// capsule
-	enum class View { records, events, prefabs, text };
+	enum class View { records, events, prefabs, script, text };
 	struct ViewInfo;
 	static std::span<ViewInfo const> views();
 
@@ -121,6 +134,27 @@ private:
 	void drawLeaveQuestion();
 	// what the save changed on the way to the records, once after it
 	void drawSaveNotes();
+	bool viewShown(View view) const;
+	void drawScript(Area const &area);
+	void selectRegion(std::size_t region);
+	// of a text file: that it can only be viewed, and its conversion
+	void drawTextFileNote(Area const &area);
+	void showStatement(std::string const &words);
+	void drawConvertQuestion();
+	void drawConverted();
+	// the script made of the document anew
+	void loadScript();
+	// the record the script's cursor is at; and the script brought to the record
+	std::optional<std::size_t> recordInScript() const;
+	void showInScript(std::size_t record);
+	// the region the node is of, of a map; none for the header and the text it stands for
+	std::optional<std::size_t> regionOf(std::size_t node) const;
+	// the document given what is written in the script; empty, or why it can't take it
+	std::string takeScript();
+	// takeScript(), with why not in the status: what is typed isn't left until the document has it
+	bool scriptDone();
+	// what is to be put right before a save
+	void drawErrorsQuestion();
 	void saveNewest();
 	// whether the text edited may be left: not while the document can't take it, which the status then says
 	bool editorDone();
@@ -179,6 +213,21 @@ private:
 	PrefabView m_prefabView;
 	ProfileView m_profileView;
 	StructureView m_structureView;
+	ScriptView m_scriptView;
+	// when the script was changed last, until the document has it
+	std::optional<std::chrono::steady_clock::time_point> m_scriptChanged;
+	// why the document can't take what is in the script now, empty where it can or hasn't been asked
+	std::string m_scriptRefusal;
+	// the region of a map the script shows (its place in Document::Regions()), and the texts of its fragments when it was shown
+	std::optional<std::size_t> m_scriptRegion;
+	std::string m_scriptName;
+	bool m_askErrors{false};
+	// the statements a save waits for (Document::NewTexts()), as they were when it was asked for last
+	std::vector<std::string> m_toPutRight;
+	bool m_askConvert{false};
+	// the text file converted, which the game reads as long as it is there: told until it is closed
+	std::filesystem::path m_convertedFrom;
+	bool m_showConverted{false};
 
 	bool m_askClose{false};
 	// a save of a package of an older version asks first; answered, it goes on

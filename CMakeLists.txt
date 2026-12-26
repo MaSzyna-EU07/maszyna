@@ -1978,6 +1978,9 @@ add_library(eu07_package_tool STATIC
 	"application/uistyle.cpp"
 	"tools/package/packagelook.cpp"
 	"tools/package/packagetexts.cpp"
+	"tools/package/packagescript.cpp"
+	"tools/package/packagescriptshown.cpp"
+	"tools/package/packagescriptview.cpp"
 	"tools/package/packagestructureview.cpp"
 	"tools/package/packageui.cpp"
 	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run

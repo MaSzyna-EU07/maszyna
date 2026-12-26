@@ -56,6 +56,8 @@ struct VertexTable {
 	std::optional<std::size_t> fault{};
 	// brings the row marked into view
 	bool scrollToSelected{false};
+	// whether the normals have their columns: they leave less room for the coordinates
+	bool normals{false};
 };
 // draws the table; true if a number changed or a row was taken away
 bool DrawVertices(world_source_record::Field const &field, world_source_record::Value &value, VertexTable &table);

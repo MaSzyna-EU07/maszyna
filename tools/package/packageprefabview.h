@@ -92,6 +92,9 @@ private:
 	// the definition of the template of the instance made into records, which the game puts the instance together of (with
 	// world.prefab.records): its parameters as declared (or as made: no name, the types of their fields)
 	std::optional<world_source_prefab_records::Body> m_instanceBody;
+	// what the parameters of the template of the instance, and of the one shown, seem to be by where they stand (ParameterNames())
+	std::vector<std::string> m_instanceGuesses;
+	std::vector<std::string> m_guesses;
 	std::size_t m_previewRecord{0};
 	bool m_showText{false};
 	bool m_scrollToSelected{false};

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <exception>
 #include <format>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <utility>
@@ -32,6 +33,8 @@ http://mozilla.org/MPL/2.0/.
 namespace package_tool {
 
 namespace {
+
+namespace fs = std::filesystem;
 
 // more places of the text looked for than this aren't counted
 constexpr std::size_t matchLimit{100'000};
@@ -155,12 +158,20 @@ bool holdsEvents(Document const &document) {
 	return document.Kind() == FileKind::package || document.Kind() == FileKind::region;
 }
 
+// whether the file keeps its objects as objects, though not in the newest version: the writer gives a file the lowest one which holds
+// what is in it
+bool keepsObjects(Document const &document) {
+	return document.FormatVersion() >= static_cast<int>(world_source_binary::record_version);
+}
+
 // the version of the format of the file, for its place beside the name; the newest one with it where the file is older
 std::string formatText(Document const &document) {
 	auto const version{document.FormatVersion()};
 	if (version == 0)
 		return Text("format: text");
 	auto const latest{document.LatestVersion()};
+	if (keepsObjects(document))
+		return Format("format {}", latest);
 	auto const versions{latest > version ? std::format("{}-{}", version, latest) : std::format("{}", version)};
 	return document.Outdated() ? Format("format {}, newest {}", versions, document.NewestVersion()) : Format("format {}", versions);
 }
@@ -168,6 +179,10 @@ std::string formatText(Document const &document) {
 std::string formatHelp(Document const &document) {
 	if (document.FormatVersion() == 0)
 		return Text("This file is kept as text, as it was before the binary format.");
+	if (keepsObjects(document) && document.LatestVersion() > document.FormatVersion())
+		return Format("The file keeps its objects as objects. Some files of this package are of version {}, which is enough for what they hold.", document.FormatVersion());
+	if (keepsObjects(document))
+		return Text("The file keeps its objects as objects.");
 	if (document.Outdated())
 		return Text(document.LatestVersion() > document.FormatVersion() ? "The files of this package are of different versions of the format, and the older ones keep text. A save writes them all in the newest one."
 		                                                                : "An older version of the format, which keeps its objects as text. A save writes the whole package in the newest one.");
@@ -203,10 +218,11 @@ struct Window::ViewInfo {
 
 std::span<Window::ViewInfo const> Window::views() {
 	using enum View;
-	static constexpr std::array<ViewInfo, 4> all{
+	static constexpr std::array<ViewInfo, 5> all{
 	    {{records, "Objects", ui_style::teal, "Everything this package describes field by field: events, memory cells, tracks and others. Choose one to change its fields, or add a new one."},
 	     {events, "Events", ui_style::orange, "All the events of this package. Choose one to change what it does and to see what sets it off, or add a new one."},
 	     {prefabs, "Prefabs", ui_style::violet, "Ready-made elements put into the scenery from templates (.inc), such as a level crossing or a signal. Change the values of one, or the template they are all made from."},
+	     {script, "Script", ui_style::leaf, "The file as a script to write in, with its words in colours and what is wrong told as you type. What you write is kept in the file as it keeps it: as objects, or as the text."},
 	     {text, "File contents", ui_style::blue, "What the file is made of, for the curious and for repairs: its header, its regions and the text the game reads of each part. For everyday changes use the other views."}}};
 	return all;
 }
@@ -214,6 +230,8 @@ std::span<Window::ViewInfo const> Window::views() {
 void Window::Open(std::filesystem::path const &path) {
 	// the file open now stays open when the other can't be opened
 	Document next;
+	// what is made of the file as it opens is in the language shown
+	ShowPolish(m_look.Polish());
 	if (auto const failure{next.Open(path)}; false == failure.empty()) {
 		setStatus(failure, true);
 		return;
@@ -221,7 +239,17 @@ void Window::Open(std::filesystem::path const &path) {
 	m_document = std::move(next);
 	m_opened = true;
 	m_editing = false;
-	m_view = holdsEvents(m_document) ? View::records : View::text;
+	m_view = View::text;
+	if (m_document.Kind() == FileKind::package)
+		m_view = View::records;
+	else if (m_document.HoldsScript() || m_document.Kind() == FileKind::region)
+		m_view = View::script;
+	m_scriptChanged.reset();
+	m_scriptRegion.reset();
+	m_scriptView.SetText({});
+	m_toPutRight.clear();
+	auto const stored{m_document.Kind() == FileKind::stored || m_document.HoldsRecords()};
+	m_scriptView.SetWasThere(stored && m_document.ReadOnly().empty() ? std::function<bool(std::string_view)>{[this](std::string_view const statement) { return m_document.WasText(statement); }} : nullptr);
 	m_eventView.Reset();
 	m_recordView.Reset();
 	m_prefabView.Reset();
@@ -233,8 +261,10 @@ void Window::Open(std::filesystem::path const &path) {
 			m_expanded[node] = (m_document.Kind() == FileKind::region || m_document.Regions()[item.index].runs.size() <= unfoldedRuns) ? 1 : 0;
 	}
 	refreshVisible();
-	setStatus(m_document.ReadOnly().empty() ? std::string{"The file is open."} : std::format("Only to read: {}", m_document.ReadOnly()), false);
+	auto const viewed{m_document.ReadOnly().empty() || m_document.Kind() == FileKind::text};
+	setStatus(viewed ? std::string{"The file is open."} : std::format("Only to read: {}", m_document.ReadOnly()), false);
 	Select(m_document.FirstNode());
+	loadScript();
 }
 
 void Window::requestView(View const view) {
@@ -267,8 +297,308 @@ void Window::drawLeaveQuestion() {
 		go();
 }
 
+bool Window::viewShown(View const view) const {
+	if (view == View::text)
+		return true;
+	return holdsEvents(m_document) || (view == View::script && m_document.HoldsScript());
+}
+
+void Window::ShowScript() {
+	showView(View::script);
+}
+
+void Window::ShowScriptOf(std::string_view const region) {
+	showView(View::script);
+	auto const &nodes{m_document.Nodes()};
+	auto const found{std::ranges::find_if(nodes, [region](Node const &node) { return node.type == NodeType::regionFile && node.label.find(region) != std::string::npos; })};
+	if (found != nodes.end())
+		Select(static_cast<std::size_t>(found - nodes.begin()));
+	loadScript();
+}
+
+std::optional<std::size_t> Window::regionOf(std::size_t const node) const {
+	auto const &nodes{m_document.Nodes()};
+	for (auto each{node}; each < nodes.size(); --each) {
+		if (nodes[each].type == NodeType::regionFile)
+			return nodes[each].index;
+		if (nodes[each].type != NodeType::run)
+			break;
+	}
+	return std::nullopt;
+}
+
+void Window::loadScript() {
+	m_scriptChanged.reset();
+	m_scriptRefusal.clear();
+	m_scriptRegion = holdsEvents(m_document) ? regionOf(m_selected) : std::nullopt;
+	if (m_scriptRegion.has_value()) {
+		m_scriptName = m_document.Kind() == FileKind::region ? PathText(m_document.Path().filename()) : m_document.Regions()[*m_scriptRegion].name;
+		auto runs{m_document.RegionScript(*m_scriptRegion)};
+		for (auto &run : runs)
+			run.heading = Message(run.heading);
+		m_scriptView.SetRuns(runs);
+		return;
+	}
+	if (false == m_document.HoldsScript())
+		return;
+	m_scriptName = m_document.Nodes().back().label;
+	if (m_document.ScriptIsStored() && false == m_document.ReadOnly().empty()) {
+		// a scenario put together by the game, only to look at: its tracks point by point, its long lists folded
+		m_scriptView.SetRuns({{{}, m_document.ScriptText()}}, true);
+		return;
+	}
+	m_scriptView.SetText(m_document.ScriptText());
+	if (m_document.Kind() != FileKind::prefab)
+		return;
+	auto const name{m_document.TemplateName()};
+	// a template goes by its name alone: what it is kept in is no text file
+	m_scriptName = name.empty() ? std::format("{} {}", Text("template"), PathText(m_document.Path().stem())) : name.substr(0, std::min(name.rfind('.'), name.size()));
+	auto names{ParameterNames(m_scriptView.Current())};
+	// the names their author gave go ahead of what their places say
+	auto const &declared{m_document.DeclaredParameters()};
+	names.resize(std::max(names.size(), declared.size()));
+	for (std::size_t number = 0; number < declared.size(); ++number) {
+		if (false == declared[number].empty())
+			names[number] = declared[number];
+	}
+	m_scriptView.SetParameters(std::move(names));
+}
+
+std::optional<std::size_t> Window::recordInScript() const {
+	auto const place{m_scriptRegion.has_value() ? m_scriptView.AtCursor() : std::nullopt};
+	if (false == place.has_value())
+		return std::nullopt;
+	auto const runs{m_document.RegionRuns(*m_scriptRegion)};
+	return place->run < runs.size() ? m_document.RecordAt(runs[place->run], place->offset) : std::nullopt;
+}
+
+void Window::showInScript(std::size_t const record) {
+	auto const run{m_document.Records().Records()[record].source};
+	auto const &nodes{m_document.Nodes()};
+	auto const node{std::ranges::find_if(nodes, [run](Node const &each) { return each.type == NodeType::run && each.index == run; })};
+	if (node == nodes.end())
+		return;
+	Select(static_cast<std::size_t>(node - nodes.begin()));
+	loadScript();
+	if (false == m_scriptRegion.has_value())
+		return;
+	auto const runs{m_document.RegionRuns(*m_scriptRegion)};
+	m_scriptView.GoToWritten({static_cast<std::size_t>(std::ranges::find(runs, run) - runs.begin()), m_document.ScriptPlace(record)});
+}
+
+std::string Window::takeScript() {
+	// a change of this very frame, which drawing the script would see
+	if (m_scriptView.TakeChanged()) {
+		m_scriptChanged = std::chrono::steady_clock::now();
+		m_scriptRefusal.clear();
+	}
+	// one refused stays a change, and isn't tried again until something else is typed
+	if (false == m_scriptChanged.has_value() || false == m_scriptRefusal.empty())
+		return m_scriptRefusal;
+	m_scriptRefusal = m_scriptRegion.has_value() ? m_document.EditRegionScript(*m_scriptRegion, m_scriptView.WrittenRuns()) : m_document.EditScript(m_scriptView.Written());
+	if (m_scriptRefusal.empty())
+		m_scriptChanged.reset();
+	return m_scriptRefusal;
+}
+
+void Window::selectRegion(std::size_t const region) {
+	auto const &nodes{m_document.Nodes()};
+	auto const node{std::ranges::find_if(nodes, [region](Node const &each) { return each.type == NodeType::regionFile && each.index == region; })};
+	if (node != nodes.end())
+		Select(static_cast<std::size_t>(node - nodes.begin()));
+}
+
+void Window::drawScript(Area const &area) {
+	auto script{area};
+	if (holdsEvents(m_document)) {
+		auto const [tree, pane]{SplitColumns("##scripttree", area, m_treeShare, Scaled(240.f))};
+		auto const before{m_selected};
+		drawTree(tree);
+		if (auto const region{regionOf(m_selected)}; region != m_scriptRegion) {
+			if (scriptDone())
+				loadScript();
+			else if (m_scriptRegion.has_value())
+				selectRegion(*m_scriptRegion);
+		}
+		if (false == m_scriptRegion.has_value()) {
+			drawTextPane(pane);
+			return;
+		}
+		// a fragment chosen in the tree comes to the top
+		if (auto const &node{m_document.Nodes()[m_selected]}; m_selected != before && node.type == NodeType::run) {
+			auto const runs{m_document.RegionRuns(*m_scriptRegion)};
+			m_scriptView.GoToRun(static_cast<std::size_t>(std::ranges::find(runs, node.index) - runs.begin()));
+		}
+		script = pane;
+	}
+	if (m_document.Kind() == FileKind::text) {
+		auto const height{ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().WindowPadding.y};
+		drawTextFileNote({script.min, {script.size.x, height}});
+		auto const gap{ImGui::GetStyle().ItemSpacing.y + Scaled(4.f)};
+		script.min.y += height + gap;
+		script.size.y -= height + gap;
+	}
+	char const *kind{"Script: a text file"};
+	if (m_document.Kind() == FileKind::prefab)
+		kind = "Script of a template: this is how it is written, the file keeps objects";
+	else if (m_document.ScriptIsStored() || m_document.HoldsRecords())
+		kind = "Script: this is how you write it, the file keeps objects";
+	else if (holdsEvents(m_document))
+		kind = "Script of a part of the map";
+	// a fragment the document can't take an edit of makes the whole script one to read, and says why
+	auto const readOnly{m_scriptRegion.has_value() ? m_document.RegionReadOnly(*m_scriptRegion) : std::string{}};
+	m_scriptView.Draw(readOnly.empty() ? std::string{Text(kind)} : std::format("{}. {}", Text(kind), Message(std::format("Only to read: {}", readOnly))), m_scriptName, false == m_document.ReadOnly().empty() || false == readOnly.empty(), script);
+	auto const now{std::chrono::steady_clock::now()};
+	if (m_scriptView.TakeChanged()) {
+		m_scriptChanged = now;
+		m_scriptRefusal.clear();
+	}
+	// a long text is taken in a pause of the typing
+	if (m_scriptChanged.has_value() && m_scriptRefusal.empty() && now - *m_scriptChanged > std::chrono::milliseconds{400}) {
+		if (auto const failure{takeScript()}; false == failure.empty())
+			setStatus(std::format("This change can't be taken: {}", failure), true);
+		else
+			setStatus(m_document.Dirty() ? "Changed, not saved yet (Ctrl+S)." : "The same as on the disk.", false);
+	}
+}
+
+void Window::showStatement(std::string const &words) {
+	if (m_view != View::script)
+		showView(View::script);
+	auto const &script{m_scriptView.Current()};
+	for (auto const &part : script.Parts()) {
+		std::string own;
+		for (std::size_t word = 0; word < part.words.size(); ++word)
+			own += std::format("{}{}", word == 0 ? "" : " ", script.Word(part, word));
+		if (own != words)
+			continue;
+		m_scriptView.GoTo(part.begin + part.words.front().begin, part.end);
+		return;
+	}
+}
+
+void Window::drawErrorsQuestion() {
+	auto const title{std::format("{}###errors", Text("Not saved yet"))};
+	if (m_scriptView.Settled() && std::exchange(m_askErrors, false))
+		ImGui::OpenPopup(title.c_str());
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted(Format("Entries to put right before the file can be saved: {}", m_toPutRight.size()).c_str());
+	ImGui::TextDisabled("%s", Text("The file keeps objects, and the game can't make one of these. What you wrote stays here in the window."));
+	ImGui::Spacing();
+	constexpr std::size_t mostShown{6};
+	auto const width{Scaled(620.f)};
+	for (std::size_t each = 0; each < std::min(m_toPutRight.size(), mostShown); ++each)
+		ImGui::TextColored(ErrorColour(), "%s", CutMiddle(m_toPutRight[each], width).c_str());
+	if (m_toPutRight.size() > mostShown)
+		ImGui::TextDisabled("...");
+	ImGui::Spacing();
+	if (MainButton("Show the first one", true)) {
+		showStatement(m_toPutRight.front());
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (PlainButton("Close"))
+		ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
+}
+
+void Window::AskToConvert() {
+	std::error_code error;
+	if (auto const stored{StoredFileOf(m_document.Path())}; false == stored.empty() && fs::exists(stored, error))
+		m_askConvert = true;
+	else
+		ConvertOpened();
+}
+
+void Window::ConvertOpened() {
+	auto const from{m_document.Path()};
+	fs::path stored;
+	if (auto const failure{ConvertTextFile(from, stored)}; false == failure.empty()) {
+		setStatus(std::format("Not converted: {}", failure), true);
+		return;
+	}
+	Open(stored);
+	m_convertedFrom = from;
+	m_showConverted = true;
+	setStatus("Converted. The game uses the new file once the text file isn't there.", false);
+}
+
+void Window::drawConvertQuestion() {
+	auto const title{std::format("{}###convert", Text("There is a converted file already"))};
+	if (std::exchange(m_askConvert, false))
+		ImGui::OpenPopup(title.c_str());
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted(PathText(StoredFileOf(m_document.Path())).c_str());
+	ImGui::TextDisabled("%s", Text("What was changed in it would be gone from it. The file as it is now is kept beside it (.bak)."));
+	ImGui::Spacing();
+	if (MainButton("Replace it", true)) {
+		ConvertOpened();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (PlainButton("Open the one there")) {
+		Open(StoredFileOf(m_document.Path()));
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (PlainButton("Cancel"))
+		ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
+}
+
+void Window::drawConverted() {
+	auto const title{std::format("{}###converted", Text("Converted"))};
+	if (std::exchange(m_showConverted, false))
+		ImGui::OpenPopup(title.c_str());
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted(Text("This file is the converted one, and can be edited here."));
+	ImGui::TextUnformatted(PathText(m_document.Path()).c_str());
+	ImGui::Spacing();
+	ImGui::TextColored(WarningColour(), "%s", Text("The game uses it only once the text file isn't there any more:"));
+	ImGui::TextUnformatted(PathText(m_convertedFrom).c_str());
+	ImGui::TextDisabled("%s", Text("The text file stays as it is. Until you take it away, the game goes on reading it."));
+	ImGui::Spacing();
+	if (MainButton("Close", true))
+		ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
+}
+
+void Window::drawTextFileNote(Area const &area) {
+	BeginIsland("textnote", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	auto const refusal{ConversionRefusal(m_document.Path())};
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextColored(WarningColour(), "%s", Text("A text file: only to view."));
+	ImGui::SameLine();
+	ImGui::TextDisabled("%s", refusal.empty() ? Text("Editing is for files of objects (.eu07).") : Message(refusal).c_str());
+	if (refusal.empty()) {
+		auto const width{ImGui::CalcTextSize(Text("Convert to .eu07")).x + 2.f * ImGui::GetStyle().FramePadding.x};
+		ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - width);
+		if (MainButton("Convert to .eu07", true))
+			AskToConvert();
+		Describe("Convert to .eu07", "Writes a file with the objects where the game looks for it (source/files of the scenery), and opens it. The text file stays as it is.");
+	}
+	EndIsland();
+}
+
 void Window::showView(View const view) {
-	m_view = holdsEvents(m_document) ? view : View::text;
+	auto const other{m_view != view};
+	if (other && false == scriptDone())
+		return;
+	// the object chosen stays chosen between its form and its script
+	std::optional<std::size_t> record;
+	if (other && m_view == View::records && view == View::script)
+		record = m_recordView.Selected();
+	else if (other && m_view == View::script && view == View::records)
+		record = recordInScript();
+	m_view = viewShown(view) ? view : View::text;
+	// another view may have changed what the script shows
+	if (m_view == View::script && other)
+		loadScript();
+	if (m_view == View::script && record.has_value())
+		showInScript(*record);
 	m_editing = false;
 	// what one view changed shows in the other: the text of the node with the edits of the events, the events with the edits of the
 	// text, whose places among the events may have moved
@@ -278,6 +608,8 @@ void Window::showView(View const view) {
 	m_profileView.Reset();
 	m_structureView.Reset();
 	refreshText();
+	if (m_view == View::records && record.has_value())
+		m_recordView.SelectRecord(m_document, *record);
 }
 
 void Window::ShowContents() {
@@ -309,10 +641,25 @@ std::string Window::pendingView() const {
 		return "the changes of the template aren't saved as a new one";
 	if (m_profileView.Pending())
 		return "the numbers of the profile can't be taken";
+	if (false == m_scriptRefusal.empty())
+		return "the text typed in the script can't be taken";
 	return {};
 }
 
+bool Window::Changed() const {
+	return m_document.Dirty() || m_scriptChanged.has_value() || m_scriptView.Changed() || false == pendingView().empty();
+}
+
+bool Window::scriptDone() {
+	auto const failure{takeScript()};
+	if (false == failure.empty())
+		setStatus(std::format("The text you typed can't be taken: {}. Put it right first, or drop it with Undo all changes.", failure), true);
+	return failure.empty();
+}
+
 bool Window::editorDone() {
+	if (m_view == View::script)
+		return scriptDone();
 	if (false == m_editing || m_document.RefusedEdit().empty())
 		return true;
 	setStatus(std::format("The text you typed can't be taken: {}. Put it right first, or drop it with Undo all changes.", m_document.RefusedEdit()), true);
@@ -328,6 +675,9 @@ std::string Window::unsavedText() const {
 	// what the document has had no word of yet
 	if (m_editing && false == m_document.RefusedEdit().empty())
 		add("the text typed", m_editBuffer);
+	// without a word of the script: the window may be ending on an exception of its own
+	if (m_scriptChanged.has_value() || m_scriptView.Changed())
+		add("the script", m_scriptView.Written());
 	add("the event", m_eventView.Unsaved(m_document));
 	add("the object", m_recordView.Unsaved());
 	add("the prefab", m_prefabView.Unsaved(m_document));
@@ -499,8 +849,14 @@ void Window::goToMatch(std::size_t const match) {
 }
 
 void Window::save() {
-	if (m_document.Dirty() || false == pendingView().empty())
-		saveNewest();
+	if (false == Changed() || false == scriptDone())
+		return;
+	// what was typed is taken back: the file is as it was, and isn't written, nor its format asked about
+	if (false == Changed()) {
+		setStatus({}, false);
+		return;
+	}
+	saveNewest();
 }
 
 void Window::SaveNewest(bool const accepted) {
@@ -510,9 +866,20 @@ void Window::SaveNewest(bool const accepted) {
 
 void Window::saveNewest() {
 	auto const accepted{std::exchange(m_formatAccepted, false)};
+	if (false == scriptDone())
+		return;
 	// the save ends the forms: what isn't applied in one would be gone
 	if (auto const pending{pendingView()}; false == pending.empty()) {
 		setStatus(std::format("Not saved: {}. Apply or cancel them first.", pending), true);
+		return;
+	}
+	if (m_document.Dirty())
+		m_toPutRight = m_document.NewTexts();
+	else
+		m_toPutRight.clear();
+	if (false == m_toPutRight.empty()) {
+		m_askErrors = true;
+		setStatus(std::format("Not saved yet: entries to put right: {}", m_toPutRight.size()), true);
 		return;
 	}
 	// the version changes: what it means is told first
@@ -529,7 +896,7 @@ void Window::saveNewest() {
 }
 
 void Window::exportText() {
-	if (m_document.Dirty() || false == pendingView().empty()) {
+	if (false == takeScript().empty() || m_document.Dirty() || false == pendingView().empty()) {
 		setStatus("Not exported: the export takes the package from the disk, so save your changes or drop them first.", true);
 		return;
 	}
@@ -570,6 +937,7 @@ void Window::savedAnew() {
 
 void Window::revert() {
 	m_document.Revert();
+	loadScript();
 	m_eventView.Reset();
 	m_recordView.Reset();
 	m_prefabView.Reset();
@@ -581,6 +949,7 @@ void Window::revert() {
 }
 
 void Window::RequestOpen(std::filesystem::path const &path) {
+	static_cast<void>(takeScript());
 	if (false == m_document.Dirty() && pendingView().empty()) {
 		Open(path);
 		return;
@@ -590,6 +959,7 @@ void Window::RequestOpen(std::filesystem::path const &path) {
 }
 
 bool Window::RequestClose() {
+	static_cast<void>(takeScript());
 	if (m_closeConfirmed || (false == m_document.Dirty() && pendingView().empty()))
 		return true;
 	m_askClose = true;
@@ -602,7 +972,7 @@ void Window::shortcuts() {
 		save();
 	if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false))
 		m_focusSearch = m_view == View::text;
-	if (ImGui::IsKeyPressed(ImGuiKey_F3, false))
+	if (m_view == View::text && ImGui::IsKeyPressed(ImGuiKey_F3, false))
 		goToMatch(io.KeyShift ? m_match + m_matches.size() - 1 : m_match + 1);
 }
 
@@ -613,6 +983,12 @@ void Window::Draw() {
 	// the description of a file is made in the language it was shown in
 	if (polish != PolishShown() && m_opened && false == m_editing)
 		refreshText();
+	// so are the headings and the names in a script
+	if (polish != PolishShown() && m_opened) {
+		// a text not taken stays, its headings in the language before
+		if (takeScript().empty())
+			loadScript();
+	}
 	drawMenu();
 	auto const *const viewport{ImGui::GetMainViewport()};
 	ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -639,6 +1015,9 @@ void Window::Draw() {
 	drawCloseQuestion();
 	drawFormatQuestion();
 	drawLeaveQuestion();
+	drawErrorsQuestion();
+	drawConvertQuestion();
+	drawConverted();
 	drawSaveNotes();
 	ImGui::End();
 }
@@ -673,6 +1052,10 @@ void Window::drawView(Area const &area) {
 		Report(m_prefabView.Draw(m_document, area));
 		return;
 	}
+	if (m_view == script) {
+		drawScript(area);
+		return;
+	}
 	auto const [tree, pane]{SplitColumns("##textsplit", area, m_treeShare, Scaled(240.f))};
 	drawTree(tree);
 	if (m_document.HoldsRecords()) {
@@ -701,7 +1084,7 @@ bool Window::profileShown() const {
 void Window::drawMenu() {
 	if (false == ImGui::BeginMainMenuBar())
 		return;
-	auto const *const blocked{m_document.Dirty() ? nullptr : nothingChanged};
+	auto const *const blocked{Changed() ? nullptr : nothingChanged};
 	auto const unsavable{saveBlocked()};
 	if (ImGui::BeginMenu(Text("File"))) {
 		if (ImGui::MenuItem(Text("Save"), "Ctrl+S", false, unsavable.empty()))
@@ -716,7 +1099,7 @@ void Window::drawMenu() {
 		if (ImGui::MenuItem(Text("Export as .scm"), nullptr, false, package))
 			exportText();
 		Describe("Export as .scm", "Writes the package as text files into the folder exported/ of the scenery. The package itself stays as it is, and the game doesn't read the exported files.", package ? nullptr : "Only a package can be exported.");
-		if (ImGui::MenuItem(Text("Undo all changes"), nullptr, false, m_document.Dirty()))
+		if (ImGui::MenuItem(Text("Undo all changes"), nullptr, false, Changed()))
 			revert();
 		Describe("Undo all changes", revertDescription, blocked);
 		ImGui::EndMenu();
@@ -730,11 +1113,11 @@ void Window::drawMenu() {
 void Window::drawViewMenu() {
 	if (false == ImGui::BeginMenu(Text("View")))
 		return;
-	auto const several{m_opened && holdsEvents(m_document)};
 	for (auto const &each : views()) {
-		if (ImGui::MenuItem(Text(each.name), nullptr, m_view == each.view, several))
+		auto const shown{m_opened && viewShown(each.view)};
+		if (ImGui::MenuItem(Text(each.name), nullptr, m_view == each.view, shown))
 			requestView(each.view);
-		Describe(each.name, each.description, several ? nullptr : "This file holds text alone: the other views are for a package.");
+		Describe(each.name, each.description, shown ? nullptr : "This file holds text alone: the other views are for a package.");
 	}
 	ImGui::Separator();
 	auto const text{m_opened && m_view == View::text};
@@ -792,7 +1175,7 @@ void Window::drawCapsule(Area const &area) {
 	BeginIsland("capsule", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	ImGui::PopStyleVar();
 	auto const height{ImGui::GetContentRegionAvail().y};
-	if (m_opened && holdsEvents(m_document)) {
+	if (m_opened && (holdsEvents(m_document) || m_document.HoldsScript())) {
 		drawCapsuleViews(height);
 		drawCapsuleLine(height);
 	}
@@ -806,8 +1189,11 @@ void Window::drawCapsule(Area const &area) {
 
 void Window::drawCapsuleViews(float const height) {
 	auto next{m_view};
+	auto first{true};
 	for (auto const &each : views()) {
-		if (each.view != views().front().view)
+		if (false == viewShown(each.view))
+			continue;
+		if (false == std::exchange(first, false))
 			ImGui::SameLine(0.f, Scaled(2.f));
 		if (CapsuleItem const item{.label = each.name, .accent = each.accent.On(m_look.Dark()), .chosen = m_view == each.view};
 		    drawCapsuleItem(item, height))
@@ -819,7 +1205,7 @@ void Window::drawCapsuleViews(float const height) {
 }
 
 void Window::drawCapsuleActions(float const height) {
-	auto const dirty{m_document.Dirty()};
+	auto const dirty{Changed()};
 	auto const accent{views()[static_cast<std::size_t>(m_view)].accent.On(m_look.Dark())};
 	auto const unsavable{saveBlocked()};
 	auto const ready{unsavable.empty()};
@@ -835,7 +1221,8 @@ void Window::drawCapsuleActions(float const height) {
 void Window::drawFileName(float const height) const {
 	auto const path{PathText(m_document.Path())};
 	auto const readOnly{false == m_document.ReadOnly().empty()};
-	auto const *const mark{Text(readOnly ? "only to read" : "not saved")};
+	auto const *const readMark{m_document.Kind() == FileKind::text ? "a text file: only to view" : "only to read"};
+	auto const *const mark{Text(readOnly ? readMark : "not saved")};
 	auto const marked{readOnly || m_document.Dirty()};
 	auto const format{formatText(m_document)};
 	auto const formatWidth{format.empty() ? 0.f : ImGui::CalcTextSize(format.c_str()).x + Scaled(20.f)};
@@ -849,7 +1236,7 @@ void Window::drawFileName(float const height) const {
 	if (false == format.empty()) {
 		ImGui::SameLine();
 		ImGui::SetCursorPos({right - formatWidth + Scaled(12.f), y});
-		ImGui::TextColored(m_document.Outdated() ? WarningColour() : QuietColour(), "%s", format.c_str());
+		ImGui::TextColored(m_document.Outdated() && false == keepsObjects(m_document) ? WarningColour() : QuietColour(), "%s", format.c_str());
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", formatHelp(m_document).c_str());
 	}
@@ -1067,6 +1454,7 @@ void Window::drawCloseQuestion() {
 	ImGui::SameLine();
 	if (PlainButton("Don't save")) {
 		m_document.Revert();
+		loadScript();
 		m_eventView.Reset();
 		m_recordView.Reset();
 		m_prefabView.Reset();

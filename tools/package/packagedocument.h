@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "tools/package/packageevents.h"
 #include "tools/package/packageprefabs.h"
+#include "tools/package/packagescriptshown.h"
 #include "tools/package/packagerecords.h"
 #include "world/RailProfileFile.h"
 #include "world/worldsource.h"
@@ -62,6 +63,11 @@ struct BinaryHeader {
 // the header of the bytes, none if they aren't of the binary form
 std::optional<BinaryHeader> ReadBinaryHeader(std::string_view bytes);
 
+// whether the file is one of statements, by its name
+bool HoldsStatements(std::string_view name);
+// the text with line ends of "\n", given those of the original: a line which was there gets the end it had, another one the end most lines
+// have
+std::string WithLineEndsOf(std::string_view original, std::string_view text);
 // whether the text has a word the game reads, comments and white space aside
 bool GameReads(std::string_view text);
 
@@ -114,6 +120,16 @@ std::filesystem::path KeyFileOf(std::filesystem::path const &folder);
 // the path for a person to read, in UTF-8 with / between its parts whatever the system
 std::string PathText(std::filesystem::path const &path);
 
+// why a text file can't be made a stored one by itself, empty where it can: a scenario and a template are converted by the game with the
+// scenery they are of
+std::string ConversionRefusal(std::filesystem::path const &file);
+// where the game looks for the stored file of a text file of a scenery: source/files/<its name in the folder of the sceneries>.eu07; empty
+// for a file outside a folder of sceneries
+std::filesystem::path StoredFileOf(std::filesystem::path const &file);
+// the text file stored there as the game's converter stores it, its statements as records; a stored file which is there is kept as <file>.bak
+// (.bak2 and on where there is one already). the text file isn't touched, and the game goes on reading it while it is there. the reason why not otherwise
+std::string ConvertTextFile(std::filesystem::path const &file, std::filesystem::path &stored);
+
 class Document {
 public:
 	// opens the file (or the folder of a package). returns the empty string on success, the reason why it can't be opened otherwise
@@ -156,6 +172,32 @@ public:
 		bool Empty() const { return passed.empty() && readOtherwise.empty() && texts.empty(); }
 	};
 	SaveNotes const &Notes() const { return m_notes; }
+	// whether the file is one of statements to write as a script: a .scn, .scm, .ctr or .inc, as text or stored (packagescript.h)
+	bool HoldsScript() const;
+	// whether what is written as a script is kept as records in the file, rather than as the text
+	bool ScriptIsStored() const { return m_kind == FileKind::stored; }
+	// its text in UTF-8 with line ends of "\n"; and the text edited, the lines which were there with the line ends they had
+	std::string ScriptText() const;
+	std::string EditScript(std::string_view text);
+	// the statements a save would write as text though they weren't text in the file: typed or changed, and no record can be made of them.
+	// each with one space between its words. a save waits for them; those which were text before stay as they are
+	std::vector<std::string> NewTexts() const;
+	// whether the statement of the script was text in the file as it was opened, and so doesn't hold a save up
+	bool WasText(std::string_view statement) const;
+	// the runs of the region (its place in Regions()) with a heading of each, as the script of a map shows them; and their texts edited
+	std::vector<ScriptRun> RegionScript(std::size_t region) const;
+	// the runs of the region, by their places (Node::index)
+	std::vector<std::size_t> RegionRuns(std::size_t region) const;
+	std::string EditRegionScript(std::size_t region, std::vector<std::string> const &texts);
+	// why one of the runs of the region can't be edited, which its script can't be then either; empty where all can
+	std::string RegionReadOnly(std::size_t region) const;
+	// where the last word of the record is in the text of its run as the script has it, and the record which is at such a place
+	std::size_t ScriptPlace(std::size_t record) const;
+	std::optional<std::size_t> RecordAt(std::size_t run, std::size_t place) const;
+	// of the file of a definition of a prefab: the name of its template, as the packages of its folder of sceneries have it
+	std::string TemplateName() const;
+	// the names its author gave its parameters, from (p1) on
+	std::vector<std::string> const &DeclaredParameters() const { return m_declared; }
 	// a region file of the package as it is on the disk (world_source::ReadStoredRegion()); the reason why it can't be read otherwise
 	std::string StoredRegion(std::size_t region, world_source::StoredRegion &result) const;
 	// the header of the file, of the binary form
@@ -270,10 +312,13 @@ public:
 	std::string Cat() const;
 
 private:
+	// how long the bytes ahead of the place of the run are in the text of the script
+	std::size_t shownLength(std::size_t run, std::size_t place) const;
 	std::string open(std::filesystem::path const &path);
 	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
 	std::string openBinary(std::string const &bytes);
 	void openPrefab(std::string const &bytes);
+	std::vector<std::string> const &originalTexts() const;
 	void openRailProfile(std::string const &bytes);
 	void openStoredScenario(std::string const &bytes);
 	void addRunNodes(std::size_t region);
@@ -350,6 +395,7 @@ private:
 	// the texts of the runs as edited, for the indexes of the events and of the records
 	std::vector<EventSource> runSources() const;
 
+	std::vector<std::string> m_declared;
 	FileKind m_kind{FileKind::text};
 	std::filesystem::path m_path;
 	std::filesystem::path m_folder;
@@ -383,6 +429,8 @@ private:
 	std::string m_bytes;
 	// of a stored file: whether it holds records (version 7: the files of the catenary, the terrain files), which a save makes again of
 	// the edited text
+	// the statements which are text in the file as it was opened, sorted; read when they are asked for
+	mutable std::optional<std::vector<std::string>> m_originalTexts;
 	world_source::StoredRecords m_storedRecords{world_source::StoredRecords::none};
 	// of a stored file: the version it was written in. one of version 8 is written again with the instance records of the templates
 	// its records named (world_source_prefab::Noted()), as the compile wrote it
