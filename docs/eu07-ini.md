@@ -61,7 +61,7 @@ empty value. A **level** is `no`, `low`, `medium` or `high`, or a number 0 to 3;
 | `fullscreenmonitor` | name | none | yes | The monitor of the full screen, by its name; empty: the main one |
 | `lang` | code | `pl` | yes | Language of the program: `pl`, `en`… |
 | `inactivepause` | yes/no | yes | yes | Pause while the window isn't the active one |
-| `pause` | yes/no | no | yes | The simulation is paused as it starts. Only the word `yes` does it, not `1` nor `true`, and a `no` doesn't take back a `yes` read before |
+| `pause` | yes/no | no | yes | The simulation is paused as it starts. A `no` doesn't take back a `yes` read before |
 | `execonexit` | command | none | – | A program run when the simulator closes; `_` stands for a space **(ini only)** |
 | `screenshotsdir` | folder | none | yes | Where the pictures go **(ini only)** |
 | `snapshotsdir` | folder | `snapshots` | – | Where the snapshots of the simulation go **(ini only)** |
@@ -739,8 +739,7 @@ The keys which begin with `starter.` are the starter's own. The simulator passes
 - In a network session and in a test run the weather model is off: `physics.weather`, `physics.snow` and `weather.scenerymodel` are taken as `no`
   and `weather.mode` as `scenery`. The log says so.
 - `multisampling` and `gfx.antialiasing` set the same thing. The later one in the file counts.
-- `movelight` and `scenario.date` set the same day. The later one counts. **Each file given with `-ini` first puts the day back to today**, so a date
-  from `eu07.ini` is lost unless that file gives it again.
+- `movelight` and `scenario.date` set the same day. The later one counts. A file given with `-ini` and without either leaves the day of `eu07.ini`.
 - A build without Python, WebAssembly or Lua takes `python.enabled`, `wasm.enabled` or `luascreens.enabled` as `no`.
 - An effect the renderer can't start is turned off by it, with a line in the log.
 - `physicslog yes` writes what `physicslog.trains` does and more.
@@ -851,6 +850,5 @@ The inputs are numbered 0 to 127, the bits of the packet of 16 bytes. An unknown
 | An unknown word for `gfx.snow`, `gfx.fog` | The fullest one is on |
 | An unknown word for `gfx.format.color`, `gfx.format.depth`, `gfx.postfx.motionblur.format`, `file.binary.terrain.checksum` | The setting stays as it was |
 | `pause no` after a `pause yes` | The simulation is still paused |
-| `pause 1`, `pause true` | Not paused: this key takes only `yes` |
 | `calibratein`, `calibrateout` with a row out of the range | It goes to the last row |
 | An option of a graphics card or of Vulkan with OpenGL | Read and not used |
