@@ -10,8 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/TrackRails.h"
-#include "world/TrackFeatures.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "scene/scene.h"
 
@@ -103,16 +101,14 @@ double check_length( double const Slope ) {
     return std::clamp( 0.5 / Slope, 3.6, 9.0 );
 }
 
-// the rails of the track are cut where they cross other rails: plain tracks, and switches whose frog is made from the rails;
-// frogs in eu07.ini turns it on
+// the rails of the track are cut where they cross other rails: plain tracks and switches
 bool cut_rails( TTrack const &Track ) {
 
-    return Global.Frogs
-        && ( Track.iCategoryFlag & 15 ) == 1
+    return ( Track.iCategoryFlag & 15 ) == 1
         && Track.m_material1 != null_handle
         && false == Track.m_editorremoved
         && ( Track.eType == tt_Normal ? Track.Segment != nullptr :
-             Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->m_frogs && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
+             Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
 }
 
 // a track with rails laid, cut or whole
@@ -123,18 +119,6 @@ bool railed( TTrack const &Track ) {
         && false == Track.m_editorremoved
         && ( Track.eType == tt_Normal ? Track.Segment != nullptr :
              Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ] );
-}
-
-bool shaped_blades( TTrack const &Track ) {
-
-    if( cut_rails( Track ) ) {
-        return true;
-    }
-    return track_features::blades
-        && ( Track.iCategoryFlag & 15 ) == 1
-        && Track.m_material1 != null_handle
-        && false == Track.m_editorremoved
-        && Track.eType == tt_Switch && Track.SwitchExtension && Track.SwitchExtension->m_frogs && Track.SwitchExtension->Segments[ 0 ] && Track.SwitchExtension->Segments[ 1 ];
 }
 
 int blade_steps( TTrack const &Track, int const Path ) {
@@ -172,7 +156,7 @@ TTrack const *runon_track( TTrack const &Switch, int const Path ) {
 double blade_runon( TTrack const &Track, int const Side ) {
 
     auto const *owner { Track.trPrev };
-    if( Track.eType != tt_Normal || Track.Segment == nullptr || owner == nullptr || owner->eType != tt_Switch || false == shaped_blades( *owner ) ) {
+    if( Track.eType != tt_Normal || Track.Segment == nullptr || owner == nullptr || owner->eType != tt_Switch || false == cut_rails( *owner ) ) {
         return 0.0;
     }
     for( int path = 0; path < 2; ++path ) {
@@ -1212,7 +1196,7 @@ track_rails::switch_blade const &TTrack::blade( int const Path ) const {
     }
     cached = switch_blade {};
     auto &result { *cached };
-    if( eType != tt_Switch || false == shaped_blades( *this ) || m_profiles.empty() ) {
+    if( eType != tt_Switch || false == cut_rails( *this ) || m_profiles.empty() ) {
         return result;
     }
     auto const side { blade_side( Path ) };

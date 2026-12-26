@@ -5127,12 +5127,6 @@ msgstr "stawia nową obrotnicę"
 msgid "Shifts a piece of the straight sideways around an obstacle and back: four clicks on the straight (Shift+click in the view does the same)"
 msgstr "Przesuwa kawałek prostej w bok, wokół przeszkody, i z powrotem: cztery kliknięcia na prostej (to samo robi Shift+LPM w widoku)"
 
-msgid "Frog and check rails made from the rails"
-msgstr "Krzyżownica i kierownice z szyn"
-
-msgid "Cuts the rails of the switch at its frog and lays wing rails and check rails, for rail profiles S60, UIC60 and S39.\nOff for a switch whose include has its own model of them"
-msgstr "Tnie szyny rozjazdu na krzyżownicy i układa szyny skrzydłowe i kierownice, dla profili szyn S60, UIC60 i S39.\nWyłącz dla rozjazdu, którego include ma ich własny model"
-
 msgid "Movable nose"
 msgstr "Ruchomy dziób"
 
@@ -8777,9 +8771,6 @@ msgstr "Shift+przeciągnij ramkę"
 msgid "the route over the tracks in it"
 msgstr "trasa przez tory w ramce"
 
-msgid "Cuts the rails of the switch at its frog and lays wing rails and check rails.\nOff for a switch whose include has its own model of them"
-msgstr "Tnie szyny rozjazdu na krzyżownicy i układa szyny skrzydłowe oraz kierownice.\nWyłącz dla rozjazdu, którego include (plik dołączany) ma własny model krzyżownicy"
-
 msgid "The events listed below work until the scenery is loaded again; then they need the new name in their files"
 msgstr "Eventy wymienione poniżej działają do ponownego wczytania scenerii; potem trzeba im wpisać nową nazwę w plikach"
 
@@ -10339,9 +10330,6 @@ msgstr "różnica wysokości %+.2f m   pochylenie od %+.1f do %+.1f‰"
 
 msgid "grade %+.1f per mille"
 msgstr "pochylenie %+.1f‰"
-
-msgid "Turned on with frogs yes in eu07.ini"
-msgstr "Włączane wpisem frogs yes w eu07.ini"
 
 msgid "Track colours"
 msgstr "Kolory torów"

@@ -21,7 +21,6 @@ http:
 
 #include "rendering/renderer.h"
 #include "world/Track.h"
-#include "world/TrackFeatures.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
