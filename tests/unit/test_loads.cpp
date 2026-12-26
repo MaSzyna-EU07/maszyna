@@ -143,3 +143,15 @@ TEST_CASE("loads: a command waiting for its place leaves the exchange of the pas
 	wagon.run(0.1);
 	CHECK(wagon->LoadStatus() == status);
 }
+
+TEST_CASE("loads: an exchange which ends on the move is told to the vehicle also with a command waiting") {
+	vehicle wagon{definition::fiz("3wl_v2/3wl")};
+	REQUIRE(wagon->AssignLoad("coal", 10.f));
+	wagon->PutCommand("Load=coal", 5.0, 5.0, TLocation{100.0, 0.0, 0.0});
+	wagon->SetSpeedForTest(1.0);
+	wagon->FinishLoadExchange();
+	auto const status{wagon->LoadStatus()};
+	wagon.run(0.1);
+	REQUIRE(wagon->Vel > 0.1);
+	CHECK(wagon->LoadStatus() == status);
+}
