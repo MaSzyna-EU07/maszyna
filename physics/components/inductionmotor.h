@@ -166,6 +166,7 @@ struct InductionMotor
 	// the state
 	InductionMotorState state;
 	bool brakingLimited{false}; // the driver has switched the limit of the electrodynamic brake on (EDLimitPN)
+	double supplyVoltage{0.0}; // the voltage of the line PvsU: goes by, smoothed [V]; kept only with the table
 	double forceShare = 0; /*realizowany procent dostepnej sily rozruchu/hamowania*/
 	double inverterFrequency{0.0}; // current frequency of power inverters
 	std::vector<Inverter> inverters; // all inverters
@@ -177,6 +178,16 @@ struct InductionMotor
 		return inverterRatio == 1.0 || braking.inverterLoss == InverterLossBraking::proportional ? inverterRatio : 0.0;
 	}
 
+	// the voltage PvsU: goes by follows that of the line, of either sign [V]: the force draws the voltage down, so a drive
+	// answering each step to the one before would swing on a weak supply
+	void FollowSupply(double const LineVoltage, double const dt)
+	{
+		auto constexpr timeconstant{0.5}; // [s], of the numerical model, not of a vehicle
+		if (traction.powerByVoltage.IsDefined())
+		{
+			supplyVoltage += (std::abs(LineVoltage) - supplyVoltage) * std::min(1.0, dt / timeconstant);
+		}
+	}
 	// the most power of the traction with the voltage of the line, of either sign [V], before the limit of the current [kW]
 	double TractionPower(double const LineVoltage) const
 	{

@@ -238,6 +238,18 @@ TEST_CASE("induction motor drive: the power by the voltage of the line") {
 		CHECK(rig.cab().inductionMotor.state.powerLimit == doctest::Approx(5100.0 * share).epsilon(0.03));
 		CHECK(rig.force() == doctest::Approx(plain.force() * share).epsilon(0.03));
 	}
+	// it follows the voltage in a second or two, not at once, and a snapshot keeps where it is
+	rig.hold(90.0, 10.0, 3000.0);
+	rig.hold(90.0, 0.1, 2350.0);
+	auto const power{rig.cab().inductionMotor.state.powerLimit};
+	CHECK(power > 0.8 * 5100.0);
+	auto const entry{test::SnapshotOf(rig.cab())};
+	test::vehicle restored{tabled, 0.0, "test", 1};
+	simulation::snapshot::apply_mover(restored.physics(), entry);
+	CHECK(restored->inductionMotor.supplyVoltage == rig.cab().inductionMotor.supplyVoltage);
+	CHECK_FALSE(test::SnapshotOf(plain.cab()).has("supplyvoltage"));
+	rig.hold(90.0, 4.0, 2350.0);
+	CHECK(rig.cab().inductionMotor.state.powerLimit == doctest::Approx(5100.0 * 0.45).epsilon(0.03));
 	// the electrodynamic brake doesn't follow it
 	plain.lever(1.0);
 	rig.lever(1.0);

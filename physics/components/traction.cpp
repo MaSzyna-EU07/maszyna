@@ -1286,13 +1286,14 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 
 	inductionMotor.state.linkVoltage = std::min(EngineVoltage - inductionMotor.converter.voltageDrop, tmp);
 	inductionMotor.state.criticalFrequency = inductionMotor.state.linkVoltage / f_cfu;
+	inductionMotor.FollowSupply(EngineVoltage, dt);
 	if (inductionMotor.forceShare < 0)
 	{
 		inductionMotor.state.powerLimit = inductionMotor.braking.maxPower;
 	}
 	else
 	{
-		inductionMotor.state.powerLimit = std::min(GensetSelected() ? inductionMotor.traction.maxPower : inductionMotor.TractionPower(EngineVoltage), 0.001 * EngineVoltage * (inductionMotor.traction.maxCurrent - inductionMotor.converter.noLoadCurrent) * Pirazy2 * inductionMotor.motor.torquePerCurrent / inductionMotor.motor.polePairs / inductionMotor.motor.voltsPerHertz);
+		inductionMotor.state.powerLimit = std::min(GensetSelected() ? inductionMotor.traction.maxPower : inductionMotor.TractionPower(inductionMotor.supplyVoltage), 0.001 * EngineVoltage * (inductionMotor.traction.maxCurrent - inductionMotor.converter.noLoadCurrent) * Pirazy2 * inductionMotor.motor.torquePerCurrent / inductionMotor.motor.polePairs / inductionMotor.motor.voltsPerHertz);
 		if (GensetSelected())
 		{
 			// on the genset of a dual-mode vehicle the traction takes no more than the genset gives

@@ -570,6 +570,8 @@ struct physics::Vehicle::snapshot_members
 			Entry.set("compressorsecond", P.compressor.secondRunning);
 		if (V.inductionMotor.braking.driverLimit > 0.0)
 			Entry.set("edlimit", V.inductionMotor.brakingLimited);
+		if (V.inductionMotor.traction.powerByVoltage.IsDefined())
+			Entry.set("supplyvoltage", V.inductionMotor.supplyVoltage);
 	}
 	static void apply_options(Vehicle &V, parts &P, snap::record const &Entry)
 	{
@@ -577,6 +579,8 @@ struct physics::Vehicle::snapshot_members
 			Entry.get("compressorsecond", P.compressor.secondRunning);
 		if (V.inductionMotor.braking.driverLimit > 0.0)
 			Entry.get("edlimit", V.inductionMotor.brakingLimited);
+		if (V.inductionMotor.traction.powerByVoltage.IsDefined())
+			Entry.get("supplyvoltage", V.inductionMotor.supplyVoltage);
 	}
 
 	// the electric circuits of the vehicle, and what it gives and takes through its power couplings: each step starts
