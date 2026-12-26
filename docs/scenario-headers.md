@@ -81,9 +81,9 @@ A scenario belongs to one group only, and the groups can't be put inside one ano
   one it opens the label. StarterNG takes the first word for the language when it has one or two characters and there are at least three
   words.
 - The language isn't used to choose: both show all links to everyone.
-- The built-in launcher turns the path into small letters. On a system where the case of names matters keep the files in small letters.
-- StarterNG turns the button off when the file isn't there. The built-in launcher shows it and writes `Can't open the link ...` in the
-  log.
+- The built-in launcher opens documents and pictures (`.pdf`, `.html`, `.txt`, `.md`, `.doc`, `.xls`, `.png`, `.jpg` and the like,
+  `launcher/scenery_link.cpp`) and the addresses of web pages. StarterNG opens files only.
+- StarterNG turns the button off when the file isn't there. The built-in launcher shows it and writes `Bad link: ...` in the log.
 
 ### Descriptions in more languages
 
