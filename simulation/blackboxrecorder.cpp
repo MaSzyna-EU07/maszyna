@@ -652,7 +652,8 @@ void blackbox_recorder::derailed(TDynamicObject const *Vehicle, derailment::noti
 }
 
 void blackbox_recorder::write_derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
-	auto &entry{m_vehicles[Vehicle]};
+	// a vehicle put on the scenery a moment ago isn't known yet: it gets its number and its record here
+	auto &entry{entry_of(Vehicle)};
 	if (entry.derailed)
 		return;
 	entry.derailed = true;
