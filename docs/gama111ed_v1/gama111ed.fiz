@@ -11,7 +11,7 @@ Wheels: D=1.210 AIM=2666 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 R
 Brake: BrakeValve=EStED NBpA=4 MaxBP=2.55 RM=0.708 MaxLBP=2.55 BCN=8 BCR=0.100 BCD=0.03 BCS=1.061 BCM=4.263 BRE=0.95 BVV=150 Vv=0.800 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0372 CompressorPower=Converter BM=Disk2
 // spring brake on one wheel of each axle (A s.18); ALL its numbers Z, those of the BR 285; MBF in kN a bar
 SpringBrake: Volume=10 MBF=3.484 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.000013 ValveOffArea=0.0002
-// screw coupling, elastomer buffers (A s.10); stiffnesses Z
+// screw coupling, elastomer buffers (A s.10); stiffnesses, beta and AllowedFlag: Z
 BuffCoupl. CType=Screw kB=9200 DmaxB=0.105 FmaxB=1000 kC=5300 DmaxC=0.15 FmaxC=850 beta=0.6 AllowedFlag=39
 // HEPOS brake (A s.18): the driver's valve and the master controller are unknown, the choice is Z. GensetStart=Manual: Z
 Cntrl. BrakeSystem=ElectroPneumatic BCPN=6 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake MCPN=10 SCPN=0 AutoRelay=No CoupledCtrl=No ManualBrake=No IniCDelay=0.5 SCDelay=0.1 ConverterStart=Automatic GensetStart=Manual
@@ -25,5 +25,5 @@ Light: Light=Generator LGeneratorEngine=Main LMaxVoltage=24 LMaxCurrent=100
 // GensetVoltage, the revolutions, the times, the fuel rate: Z; no GensetFuelCapacity: the tank is unknown, so it never runs dry
 Power: EnginePower=CurrentCollector CollectorsNo=2 MaxVoltage=3600 MaxCurrent=2212 MinH=0.8 MaxH=2.2 CSW=1.5 MinV=2000 InsetV=2000 PhysicalLayout=3 GensetPower=370.4 GensetVoltage=3000 GensetIdleRPM=600 GensetMaxRPM=1800 GensetStartTime=8 GensetSpinUpTime=3 GensetPmaxRatio=0.4590 GensetVmax=40 GensetNomFuelConsRate=232
 // F0, a1, Pmax: I from the vectors of the chart of s.19 (Pmax is the power AT THE WHEELS); Fh 150 kN (A s.18); Ph, Vh0, Vh1: Z
-// 4 inverters (A s.5, s.18). Trans, p, cfu, Uzmax, DU, dfmax, dfic, I0: Z; cim: W from the efficiencies (Z); Imax: full power from 2700 V (Z)
+// 4 inverters (A s.5, s.18). Trans, p, cfu, fcfu, icif, Uzmax, Uzh, DU, dfmax, dfic, I0, abed: Z; cim: W from the efficiencies (Z); Imax: full power from 2700 V (Z)
 Engine: EngineType=ElectricInductionMotor Trans=22:98 dfic=1329.9 dfmax=1.3853 p=2 cfu=48.856 cim=13.8229 icif=0.661 Uzmax=2250 Uzh=2250 DU=20 I0=20 fcfu=48.856 F0=300.0 a1=0.4185 Pmax=5261.6 Fh=150 Ph=5261.6 Vh0=3 Vh1=8 Imax=2212 abed=1 InvNo=4
