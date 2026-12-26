@@ -11,6 +11,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <optional>
 
+namespace physics {
+class Vehicle;
+}
+namespace simulation::snapshot {
+class record;
+}
+
 // the AI driver of a dual-mode vehicle (GensetPower, eu07/maszyna#536) changing between the overhead wire and the genset by
 // itself. standing with the pantographs up and no voltage, where the driver of another electric vehicle can only wait
 // (vehicle/aipower.h), it turns the traction selector to the genset and starts it; standing under a live wire again, it goes
@@ -22,7 +29,7 @@ struct State {
 	bool fitted{false}; // the vehicle has a genset
 	bool selected{false}; // its traction selector is on the genset
 	bool standing{false}; // the vehicle stands
-	bool stalled{false}; // it waits for the voltage with its pantographs up (ai_power::stall::no_wire or no_voltage)
+	bool stalled{false}; // it waits for the voltage with its pantographs up, or they have to stay down here
 	bool runnable{false}; // the genset has fuel and no fault
 	bool wire{false}; // there's a wire over the pantographs, up or down
 	bool voltage{false}; // the raised pantographs collect the voltage the vehicle needs
@@ -53,17 +60,31 @@ public:
 	// the vehicle did what Look() asked for
 	void Took();
 	void GaveBack();
-	// as a snapshot of the simulation has it
-	void Restore(bool const Taken) { taken = Taken; }
+	// starts anew, with the genset on by the driver's own doing or not
+	void Restore(bool Taken);
+	// the driver has switched the heating off, as it left the traction no power of the genset
+	bool HeatingOff() const { return heatingOff; }
+	void SetHeatingOff(bool const Off) { heatingOff = Off; }
 
 private:
 	bool probing() const { return probeStart.has_value() && false == probeFailed; }
 	Step lookOnGenset(State const &State, double Now);
 
 	bool taken{false};
+	bool heatingOff{false};
 	std::optional<double> stallStart; // when it began to wait for the voltage
 	std::optional<double> probeStart; // when the pantographs were raised to a wire over the standing vehicle
 	bool probeFailed{false}; // and found no voltage
 };
+
+// what the vehicles say of the state: the one which has the genset and the traction, and the one which has the pantographs,
+// another car in some multiple units. the rest depends on the place and the waiting
+State vehicle_state(physics::Vehicle const &Controlled, physics::Vehicle const &Pantographs);
+// whether what the train takes of the genset beside the traction leaves the traction nothing
+bool heating_leaves_nothing(physics::Vehicle const &Controlled);
+
+// the driver in a snapshot of the simulation; one which has done nothing of its own leaves no trace there
+void save(simulation::snapshot::record &Entry, Driver const &Driver);
+void load(simulation::snapshot::record const &Entry, Driver &Driver);
 
 } // namespace genset_takeover

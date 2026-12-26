@@ -9,18 +9,21 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/gensettakeover.h"
+#include "physics/vehicle.h"
+#include "simulation/simulationsnapshot.h"
 
 namespace genset_takeover {
 
 void Driver::Took() {
-	taken = true;
-	stallStart.reset();
-	probeStart.reset();
-	probeFailed = false;
+	Restore(true);
 }
 
 void Driver::GaveBack() {
-	taken = false;
+	Restore(false);
+}
+
+void Driver::Restore(bool const Taken) {
+	taken = Taken;
 	stallStart.reset();
 	probeStart.reset();
 	probeFailed = false;
@@ -67,6 +70,37 @@ Step Driver::lookOnGenset(State const &State, double const Now) {
 	}
 	probeFailed = probeFailed || Now - *probeStart >= probeTime;
 	return Step::none;
+}
+
+State vehicle_state(physics::Vehicle const &Controlled, physics::Vehicle const &Pantographs) {
+	State state;
+	state.fitted = Controlled.Genset.fitted();
+	state.selected = Controlled.GensetSelected();
+	state.runnable = Controlled.Genset.has_fuel() && Controlled.Genset.fault == physics::genset_device::fault_t::none;
+	state.voltage = Pantographs.pantographCircuit.SupplyVoltage() > Pantographs.EnginePowerSource.CollectorParameters.MinV;
+	return state;
+}
+
+bool heating_leaves_nothing(physics::Vehicle const &Controlled) {
+	return Controlled.GensetSelected() && Controlled.Genset.auxiliary_load >= Controlled.Genset.power;
+}
+
+void save(simulation::snapshot::record &Entry, Driver const &Driver) {
+	if (Driver.HasTaken()) {
+		Entry.set("gensettaken", true);
+	}
+	if (Driver.HeatingOff()) {
+		Entry.set("gensetheatingoff", true);
+	}
+}
+
+void load(simulation::snapshot::record const &Entry, Driver &Driver) {
+	auto taken{false};
+	auto heatingoff{false};
+	Entry.get("gensettaken", taken);
+	Entry.get("gensetheatingoff", heatingoff);
+	Driver.Restore(taken);
+	Driver.SetHeatingOff(heatingoff);
 }
 
 } // namespace genset_takeover

@@ -942,6 +942,7 @@ private:
     // what power_stall() found
     void control_genset( ai_power::stall const Stall );
     void switch_traction_source( bool const Genset );
+    void control_heating_on_genset();
     void control_pantographs_on_genset();
     bool is_wire_overhead() const;
     genset_takeover::Driver m_gensettakeover;

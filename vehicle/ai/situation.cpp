@@ -269,8 +269,8 @@ TController::control_pantographs() {
 
     if( pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) { return; }
 
-    if( m_gensettakeover.HasTaken() ) {
-        // looks for the wire to go back to
+    if( m_gensettakeover.HasTaken() || m_gensettakeover.HeatingOff() || mvControlling->GensetSelected() ) {
+        // looks for the wire to go back to, and to the heating
         control_genset( ai_power::stall::not_stalled );
     }
 

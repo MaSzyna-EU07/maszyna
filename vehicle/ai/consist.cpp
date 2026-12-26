@@ -480,12 +480,14 @@ bool TController::CheckVehicles(DriverOrders user)
                 auto const ispassengertrain { IsPassengerTrain && iVehicles - ControlledEnginesCount > 0 };
                 // a coach without the line, at the end or further on, leaves those before it heated (eu07/maszyna#590)
                 auto const isheatingcouplingactive { ControlledEnginesCount == 1 ? isheatingcoupled : true };
+                // nor where the driver has switched it off for the genset to have something left for the traction
                 auto const isheatingneeded {
-                    is_emu() || is_dmu()
-                 || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
-                   && isheatingcouplingactive
-                   && ispassengertrain
-                   && hasheaters ) };
+                    false == m_gensettakeover.HeatingOff()
+                 && ( is_emu() || is_dmu()
+                   || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
+                     && isheatingcouplingactive
+                     && ispassengertrain
+                     && hasheaters ) ) };
                 if( mvControlling->trainHeating.IsAllowed() != isheatingneeded ) {
                     cue_action(
                         isheatingneeded ?

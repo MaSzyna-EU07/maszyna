@@ -1,5 +1,8 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "consist.h"
+#include "physics/vehicle.h"
+#include "simulation/simulationsnapshot.h"
 #include "vehicle/gensettakeover.h"
 
 // when the AI driver of a dual-mode vehicle changes between the wire and the genset (vehicle/gensettakeover.h)
@@ -120,4 +123,59 @@ TEST_CASE("genset takeover: out of fuel, or with the selector moved by somebody 
 		CHECK(driver.Look(state, 1.0) == Step::none);
 		CHECK_FALSE(driver.HasTaken());
 	}
+}
+
+TEST_CASE("genset takeover: after a player had the controls it waits from the start") {
+	Driver driver;
+	CHECK(driver.Look(stalled, 0.0) == Step::none);
+	// the player takes over, and gives the train back ten minutes later
+	driver.Restore(false);
+	CHECK(driver.Look(stalled, 600.0) == Step::none);
+	CHECK(driver.Look(stalled, 600.0 + takeDelay) == Step::to_genset);
+}
+
+TEST_CASE("genset takeover: the voltage is looked for at the pantographs of the car which has them") {
+	auto const locomotive{test::definition::fiz("e6act_v2/e6acta")};
+	test::vehicle motorcar{test::definition{locomotive}.set("Power", "GensetPower", 370).set("Power", "CollectorsNo", 0), 0.0, "motor", 1};
+	test::vehicle carrier{locomotive};
+	auto &pantographs{carrier.physics()};
+	CHECK_FALSE(genset_takeover::vehicle_state(motorcar.physics(), pantographs).voltage);
+	pantographs.pantographCircuit.SetSupplyVoltage(3000.0);
+	auto const state{genset_takeover::vehicle_state(motorcar.physics(), pantographs)};
+	CHECK(state.fitted);
+	CHECK(state.runnable);
+	CHECK_FALSE(state.selected);
+	CHECK(state.voltage);
+	// the other way round there's no genset
+	CHECK_FALSE(genset_takeover::vehicle_state(pantographs, motorcar.physics()).fitted);
+}
+
+TEST_CASE("genset takeover: the heating leaves nothing once it takes what the genset gives at the most") {
+	test::vehicle locomotive{test::definition::fiz("e6act_v2/e6acta").set("Power", "GensetPower", 370), 0.0, "test", 1};
+	auto &cab{locomotive.physics()};
+	cab.Genset.auxiliary_load = 400.0;
+	CHECK_FALSE(genset_takeover::heating_leaves_nothing(cab));
+	REQUIRE(cab.TractionModeSwitch(physics::Vehicle::traction_mode::genset));
+	CHECK(genset_takeover::heating_leaves_nothing(cab));
+	cab.Genset.auxiliary_load = 360.0;
+	CHECK_FALSE(genset_takeover::heating_leaves_nothing(cab));
+}
+
+TEST_CASE("genset takeover: a snapshot keeps what the driver did by itself") {
+	auto driver{taken()};
+	driver.SetHeatingOff(true);
+	simulation::snapshot::record entry{"driver", "test"};
+	genset_takeover::save(entry, driver);
+	Driver again;
+	genset_takeover::load(entry, again);
+	CHECK(again.HasTaken());
+	CHECK(again.HeatingOff());
+	// a driver who did nothing leaves nothing, and a saved game from before has nothing
+	simulation::snapshot::record empty{"driver", "test"};
+	genset_takeover::save(empty, Driver{});
+	CHECK_FALSE(empty.has("gensettaken"));
+	CHECK_FALSE(empty.has("gensetheatingoff"));
+	genset_takeover::load(empty, again);
+	CHECK_FALSE(again.HasTaken());
+	CHECK_FALSE(again.HeatingOff());
 }

@@ -851,11 +851,29 @@ TEST_CASE("genset: the heating of the coaches on the high voltage line loads it,
 	CHECK(locomotive.Genset.auxiliary_load >= heating * 0.99);
 	CHECK(locomotive.Genset.auxiliary_load <= 2.0 * heating * 1.01);
 	CHECK(locomotive.Genset.output == doctest::Approx(locomotive.Genset.auxiliary_load).epsilon(0.01));
+	// with the line at a higher voltage, fed by another vehicle, neither
+	REQUIRE(locomotive.GensetAuxiliaryPower() > 0.0);
+	auto *line{coach.Couplers[VehicleEnd::front].power(Coupling::highVoltage)};
+	line->is_live = true;
+	line->voltage = locomotive.Genset.voltage + 100.0;
+	CHECK(locomotive.GensetAuxiliaryPower() == 0.0);
 	// back on the catenary position the genset feeds nothing
 	REQUIRE(locomotive.TractionModeSwitch(traction_mode::catenary));
 	train.run(1.0, no_wire);
 	CHECK(locomotive.Genset.auxiliary_load == 0.0);
 	CHECK(locomotive.Genset.output == 0.0);
+}
+
+TEST_CASE("genset: a heating with its own generator takes nothing of it") {
+	double const heating{100.0};
+	vehicle dragon6{dragon_genset().set("Param", "HeatingP", heating), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	REQUIRE(start_on_genset(dragon6));
+	cab.HeatingSwitch(true);
+	run(dragon6, 5.0);
+	REQUIRE(cab.GensetAuxiliaryPower() == doctest::Approx(heating).epsilon(0.001));
+	cab.HeatingPowerSource.SourceType = TPowerSource::Generator;
+	CHECK(cab.GensetAuxiliaryPower() == 0.0);
 }
 
 TEST_CASE("genset: out of fuel it stops and the line breaker opens") {

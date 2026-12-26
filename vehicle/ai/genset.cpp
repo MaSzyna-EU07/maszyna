@@ -50,24 +50,19 @@ bool TController::is_wire_overhead() const {
 // looks whether to change the source of the traction, and does it
 void TController::control_genset( ai_power::stall const Stall ) {
 
-    if( false == mvControlling->Genset.fitted() ) { return; }
-    if( false == aiControlled ) {
-        // a player at the controls: the genset is theirs from here on
+    if( false == aiControlled || false == mvControlling->Genset.fitted() ) {
+        // a player at the controls, whose genset it is from here on, or the driver went over to a vehicle without one
         m_gensettakeover.Restore( false );
+        m_gensettakeover.SetHeatingOff( false );
         return;
     }
 
     using enum ai_power::stall;
-    auto const &genset { mvControlling->Genset };
-    genset_takeover::State state;
-    state.fitted = true;
-    state.selected = mvControlling->GensetSelected();
+    auto state { genset_takeover::vehicle_state( *mvControlling, *pantographUnit ) };
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
     // where the pantographs have to stay down there's no voltage to wait for either
     state.stalled = Stall == no_wire || Stall == no_voltage || ( Stall == waiting && state.standing && ( fOverhead2 > 0.0 || iOverheadDown != 0 ) );
-    state.runnable = genset.has_fuel() && genset.fault == physics::genset_device::fault_t::none;
     state.wire = m_gensettakeover.HasTaken() && state.standing && is_wire_overhead();
-    state.voltage = mvControlling->pantographCircuit.SupplyVoltage() > mvControlling->EnginePowerSource.CollectorParameters.MinV;
 
     switch( m_gensettakeover.Look( state, ElapsedTime ) ) {
         using enum genset_takeover::Step;
@@ -75,10 +70,26 @@ void TController::control_genset( ai_power::stall const Stall ) {
         case to_catenary: { switch_traction_source( false ); break; }
         case none: { break; }
     }
+    control_heating_on_genset();
 }
 
-// opens the line breaker, moves the traction selector, and starts or stops the genset. what doesn't get done at once, as the
-// line breaker of another vehicle of the consist opening a moment later, is done at the next look
+// the heating of a long train may take all the genset gives: the driver switches it off to go on, and on again once the
+// vehicle is back on the catenary
+void TController::control_heating_on_genset() {
+
+    if( mvControlling->trainHeating.IsAllowed() && genset_takeover::heating_leaves_nothing( *mvControlling ) ) {
+        cue_action( driver_hint::consistheatingoff );
+        m_gensettakeover.SetHeatingOff( true );
+        WriteLog( "AI [" + pVehicle->asName + "]: the heating takes all the power of the genset, it's switched off" );
+    }
+    else if( m_gensettakeover.HeatingOff() && false == mvControlling->GensetSelected() ) {
+        cue_action( driver_hint::consistheatingon );
+        m_gensettakeover.SetHeatingOff( false );
+    }
+}
+
+// opens the line breaker, moves the traction selector, and starts or stops the genset. a selector which doesn't move, as the
+// line breaker of the vehicle is still closed, is tried again at the next look
 void TController::switch_traction_source( bool const Genset ) {
 
     using enum physics::Vehicle::traction_mode;

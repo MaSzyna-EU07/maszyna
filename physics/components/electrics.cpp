@@ -1125,11 +1125,11 @@ double physics::Vehicle::GensetTractionPowerLimit() const
 }
 
 // what is taken of the voltage of the genset beside the traction of its vehicle [kW]: the heating, and what the cars fed
-// through the high voltage line take. by the current of the step before, so it's asked for before that is counted anew. a
-// heating fed straight from the pantographs takes nothing of it
+// through the high voltage line take. by the current of the step before, so it's asked for before that is counted anew.
+// nothing for a heating with a source of its own, or with the line fed by another vehicle at a higher voltage
 double physics::Vehicle::GensetAuxiliaryPower() const
 {
-	if (false == Genset.fitted() || false == GensetSelected())
+	if (false == Genset.fitted() || false == GensetSelected() || HeatingPowerSource.SourceType == TPowerSource::Generator || GetTrainsetHighVoltage() > Genset.voltage)
 	{
 		return 0.0;
 	}
