@@ -136,7 +136,7 @@ TEST_CASE("the index of a scenario lists its trainsets and those of the files it
 	CHECK(decoration.firstLine == 2);
 	CHECK(decoration.name == "decor1");
 	CHECK(decoration.reversed);
-	CHECK(decoration.description == "A decoration\r");
+	CHECK(decoration.description == "A decoration");
 	REQUIRE(decoration.vehicles.size() == 2);
 	CHECK(decoration.vehicles[0] == scenario_index::Vehicle{"Wagon1", "pkp/wagon", "skin.dds", "wagon", 1.5f, "nobody", 3, "", 10, "coal"});
 	CHECK(decoration.vehicles[1] == scenario_index::Vehicle{"Wagon2", "pkp\\wagon", "none", "wagon", 0.f, "nobody", 0, "x", 0, "none"});
@@ -194,6 +194,37 @@ TEST_CASE("the launcher reads of a file what the index holds of it") {
 	CHECK(scanned.links[0] == std::pair<std::string, std::string>{"inne/test/opis.txt", " The description"});
 	checkScanned(scanned.trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin(), index.trainsets.begin() + 1));
 	checkScanned(scanner.scenarios[0].trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin() + 1, index.trainsets.end()));
+}
+
+TEST_CASE("the launcher lists the scenarios of one group together, whatever the line ends of their files") {
+	std::string crlf;
+	for (auto const character : scenario)
+		crlf += character == '\n' ? std::string{"\r\n"} : std::string{character};
+	test::scratch_folder const folder{"scenario_index_line_ends"};
+	folder.write("scenery/crlf.scn", crlf);
+	folder.write("scenery/lf.scn", scenario);
+	ui::vehicles_bank bank;
+	scenery_scanner scanner{bank};
+	{
+		WorkingFolder const working{folder.root()};
+		scanner.scan();
+	}
+	REQUIRE(scanner.scenarios.size() == 2);
+	REQUIRE(scanner.categories.size() == 1);
+	CHECK(scanner.categories.begin()->first == "Tests");
+	CHECK(scanner.categories.begin()->second.size() == 2);
+
+	// the rest of what the lines say is the same too
+	auto const &first{scanner.scenarios[0]};
+	auto const &second{scanner.scenarios[1]};
+	CHECK(first.name == second.name);
+	CHECK(first.description == second.description);
+	CHECK(first.image_path == second.image_path);
+	CHECK(first.links == second.links);
+	REQUIRE(first.trainsets.size() == 1);
+	REQUIRE(second.trainsets.size() == 1);
+	CHECK(first.trainsets[0].description == "The train of the player");
+	CHECK(second.trainsets[0].description == "The train of the player");
 }
 
 TEST_CASE("a file of consists that isn't there keeps its trainsets from the index written before") {
