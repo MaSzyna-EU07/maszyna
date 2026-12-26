@@ -288,13 +288,10 @@ run 1
   back0all for other
   back1all for other up to -1
   back2all for other up to -1
-3 move 30.763778: done, on crossing at 6.218357 going 1, way 1 path -1, flags 3 3, at 0 0 206.218357 turned 0 0 0/1, ran over entry by 1, ran over exit by 1
-  +1 axle in s-east of other
+3 move 30.763778: done, on back at 26.218357 going 1, way 0 path -1, flags 3 3, at 2.476474 0 246.025092 turned 0 0 -0.276402/0.961042, ran over entry by 1, ran over exit by 1
+  +1 axle in s-back of other
   -1 axle in s-crossing of other
-  other asked for its way across crossing
-  crossing forced to 0 by nobody
-  +1 axle in s-crossing of other
-  -1 axle in s-east of other
+  back0all for other
 0 move -12.646712 leading: done, on back at 49.571645 going 1, way 0 path -1, flags 2 2, at 18.849908 0 247.465312 turned 0 0 -0.639857/-0.768494, ran over entry by 1, ran over exit by 1
   back1 for car up to -1
   back2 for car up to -1
@@ -305,9 +302,7 @@ run 1
   back0all for other
   back1all for other up to -1
   back2all for other up to -1
-3 move -12.646712: done, on back at 434.242794 going 1, way 0 path -1, flags 3 3, at 5.471708 0 -5.368898 turned 0 0 0.720721/0.693225, ran over entry by 1, ran over exit by 1
-  +1 axle in s-back of other
-  -1 axle in s-crossing of other
+3 move -12.646712: done, on back at 13.571645 going 1, way 0 path -1, flags 3 3, at 0.476152 0 233.559597 turned 0 0 -0.079792/0.996812, ran over entry by 1, ran over exit by 1
   back0all for other
 0 move 22.209653 leading: done, on back at 71.781298 going 1, way 0 path -1, flags 2 2, at 30.687822 0 228.714389 turned 0 0 -0.464944/-0.88534, ran over entry by 1, ran over exit by 1
   back1 for car up to -1
@@ -319,10 +314,8 @@ run 1
   back0all for other
   back1all for other up to -1
   back2all for other up to -1
-3 move 22.209653: done, on west at 15.781298 going 1, way 0 path -1, flags 3 3, at 0 0 15.781298 turned 0 0 0/1, ran over entry by 1, ran over exit by 1
+3 move 22.209653: done, on back at 35.781298 going 1, way 0 path -1, flags 3 3, at 7.524593 0 253.802324 turned 0 0 -0.922979/0.384851, ran over entry by 1, ran over exit by 1
   back0all for other
-  +1 axle in s-west of other
-  -1 axle in s-back of other
 0 move -30.1536 leading: done, on back at 41.627699 going 1, way 0 path -1, flags 2 2, at 13.070405 0 252.865149 turned 0 0 -0.849463/-0.527649, ran over entry by 1, ran over exit by 1
   back1 for car up to -1
   back2 for car up to -1
@@ -333,9 +326,7 @@ run 1
   back0all for other
   back1all for other up to -1
   back2all for other up to -1
-3 move -30.1536: done, on back at 426.298848 going 1, way 0 path -1, flags 3 3, at 11.321249 0 -10.866165 turned 0 0 0.737056/0.675831, ran over entry by 1, ran over exit by 1
-  +1 axle in s-back of other
-  -1 axle in s-west of other
+3 move -30.1536: done, on back at 5.627699 going 1, way 0 path -1, flags 3 3, at 0.070957 0 225.627055 turned 0 0 -0.026363/0.999652, ran over entry by 1, ran over exit by 1
   back0all for other
 0 move 66.153752 leading: done, on back at 107.78145 going 1, way 0 path -1, flags 2 2, at 45.484444 0 195.932646 turned 0 0 -0.370603/-0.928791, ran over entry by 1, ran over exit by 1
   back1 for car up to -1
@@ -347,10 +338,8 @@ run 1
   back0all for other
   back1all for other up to -1
   back2all for other up to -1
-3 move 66.153752: done, on west at 51.78145 going 1, way 0 path -1, flags 3 3, at 0 0 51.78145 turned 0 0 0/1, ran over entry by 1, ran over exit by 1
+3 move 66.153752: done, on back at 71.78145 going 1, way 0 path -1, flags 3 3, at 30.687893 0 228.714255 turned 0 0 -0.464944/-0.88534, ran over entry by 1, ran over exit by 1
   back0all for other
-  +1 axle in s-west of other
-  -1 axle in s-back of other
 0 move 21.584745 leading: done, on back at 129.366196 going 1, way 0 path -1, flags 2 2, at 53.105802 0 175.720373 turned 0 0 -0.336279/-0.941762, ran over entry by 1, ran over exit by 1
   back1 for car up to -1
   back2 for car up to -1
@@ -361,10 +350,8 @@ run 1
   back0all for other
   back1all for other up to -1
   back2all for other up to -1
-3 move 21.584745: done, on entry at 13.366196 going 1, way 1 path 1, flags 3 3, at -1.245421 0 73.29547 turned 0 0 0.146466/0.989216, ran over exit by 1, ran over entry by 1, onto the points of entry
-  +1 axle in s-entry of other
-  -1 axle in s-west of other
-  entry0all for other
+3 move 21.584745: done, on back at 93.366196 going 1, way 0 path -1, flags 3 3, at 39.943774 0 209.232986 turned 0 0 -0.399628/-0.916677, ran over entry by 1, ran over exit by 1
+  back0all for other
 0 move 68.317225 leading: done, on back at 197.683421 going 1, way 0 path -1, flags 2 2, at 73.030924 0 110.378223 turned 0 0 -0.247931/-0.968778, ran over entry by 1, ran over exit by 1
   back1 for car up to -1
   back2 for car up to -1
@@ -375,10 +362,8 @@ run 1
   back0all for other
   back1all for other up to -1
   back2all for other up to -1
-3 move 68.317225: done, on loop at 8.595665 going -1, way 0 path -1, flags 3 3, at -3.734161 0 141.436033 turned 0 0 -0.071272/0.997457, ran over exit by 1, ran over entry by 1
-  entry0all for other
-  +1 axle in s-loop of other
-  -1 axle in s-entry of other
+3 move 68.317225: done, on back at 161.683421 going 1, way 0 path -1, flags 3 3, at 63.278412 0 145.016374 turned 0 0 -0.293616/-0.955923, ran over entry by 1, ran over exit by 1
+  back0all for other
 0 move 7.786057 leading: done, on back at 205.469477 going 1, way 0 path -1, flags 2 2, at 74.920529 0 102.825495 turned 0 0 -0.237418/-0.971408, ran over entry by 1, ran over exit by 1
   back1 for car up to -1
   back2 for car up to -1
@@ -389,7 +374,8 @@ run 1
   back0all for other
   back1all for other up to -1
   back2all for other up to -1
-3 move 7.786057: done, on loop at 0.809609 going -1, way 0 path -1, flags 3 3, at -3.079488 0 149.194303 turned 0 0 -0.096857/0.995298, ran over exit by 1, ran over entry by 1
+3 move 7.786057: done, on back at 169.469477 going 1, way 0 path -1, flags 3 3, at 65.526604 0 137.561991 turned 0 0 -0.283883/-0.958859, ran over entry by 1, ran over exit by 1
+  back0all for other
 run 2
 0 move 66.345041 leading: done, on main at 21.345041 going 1, way 0 path -1, flags 3 3, at 0 0.106724 111.344774 turned 0 0.291457 0/1, ran over entry by 0, onto the points of entry
   car taken off west

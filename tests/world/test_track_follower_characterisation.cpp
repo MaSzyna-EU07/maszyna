@@ -508,6 +508,7 @@ TEST_CASE("axle: going back in the middle of the crossroads it gets on the road 
 				CAPTURE(end);
 				CAPTURE(way);
 				test::wish_way(car, way);
+				axle.Reset(); // Init() keeps how far along its track the axle was
 				crossing.approach(axle, car, end);
 				auto const place{axle.pPosition};
 				auto const direction{axle.GetDirection()};
