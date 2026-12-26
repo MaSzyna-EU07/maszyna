@@ -572,6 +572,14 @@ std::string newName(std::vector<switch_design::design> const &Own)
 	}
 	return result;
 }
+
+// the name typed for the template at the place, with a number after it if another of the own ones has it
+std::string typedName(std::vector<switch_design::design> Own, std::size_t const Index)
+{
+	auto const name{Own[Index].name};
+	Own.erase(Own.begin() + static_cast<std::ptrdiff_t>(Index));
+	return freeName(Own, name);
+}
 } // namespace
 
 void editor_mode::switch_designer_finish()
@@ -711,8 +719,8 @@ bool designInput(char const *Label, char const *Id, double &Value, char const *F
 	return ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
 }
 
-// the name and the type of the template; true when one of them changed
-bool editNameAndType(switch_design::design &Entry)
+// the name and the type of the template; true when one of them changed. Named: the typing of the name is over
+bool editNameAndType(switch_design::design &Entry, bool &Named)
 {
 	if (false == begin_fields("##designfields", 0.5f))
 		return false;
@@ -725,6 +733,7 @@ bool editNameAndType(switch_design::design &Entry)
 		Entry.name = name.data();
 		changed = true;
 	}
+	Named = ImGui::IsItemDeactivatedAfterEdit();
 	item_tooltip("The name of the template, as the switch tool lists it");
 	std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
 	std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
@@ -1220,9 +1229,12 @@ void editor_mode::renderTemplateEditor()
 	}
 	if (false == editable)
 		ImGui::BeginDisabled();
-	changed |= editNameAndType(entry);
+	bool named{false};
+	changed |= editNameAndType(entry, named);
 	if (false == editable)
 		ImGui::EndDisabled();
+	else if (named)
+		entry.name = typedName(designer.own, static_cast<std::size_t>(designer.selected));
 
 	renderTemplateDrawing(entry);
 
