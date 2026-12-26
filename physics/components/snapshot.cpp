@@ -1432,7 +1432,13 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	Entry.set("load", loadAmount);
 	Entry.set("loadtype", LoadType.name);
 	members::motion(*this, parts, save);
-	members::forces(*this, parts, save);
+	// a vehicle derailed the legacy way is held by a friction made larger than any force (applyDerailedFriction()): kept as the largest
+	// one the reader takes, which holds it as well until the next step works the forces out anew
+	members::forces(*this, parts, [&Entry](std::string_view const Key, auto const &Value) {
+		using value_type = std::remove_cvref_t<decltype(Value)>;
+		auto const limit{static_cast<value_type>(members::measure_limit(Key))};
+		Entry.set(Key, std::clamp(Value, -limit, limit));
+	});
 	members::positions(*this, parts, save);
 	members::levels(*this, parts, save);
 	members::switches(*this, parts, save);

@@ -158,18 +158,29 @@ bool accepted(document const &Document, bool Force);
 // returns: what went wrong, empty if nothing did
 std::string open_temporary(std::string const &File, std::ofstream &Output);
 std::string put_in_place(std::string const &File, std::ofstream &Output);
+// in place of put_in_place(), for a write which didn't get to its end: closes "<file>.tmp" and removes it
+void drop_temporary(std::string const &File, std::ofstream &Output);
 // the entries of the file up to the one which makes it the types given, all of the file if some of them isn't in it: what a list of
 // snapshots shows is at the start of them (capture()), and the rest is long. an entry which can't be read ends it, told in problems
 document load_until(std::string const &File, std::span<std::string_view const> Types);
 // writes the text Writer gives to the file, whole or not at all: to "<file>.tmp" first, which takes the place of the
-// file only once it's all written. a write which fails leaves the file as it was, and no .tmp behind.
+// file only once it's all written. a write which fails leaves the file as it was, and no .tmp behind, also one ended by an
+// exception, which goes on to the caller.
 // returns: what went wrong, empty if nothing did
 template <typename Writer_> std::string write_file(std::string const &File, Writer_ const &Writer)
 {
 	std::ofstream output;
 	if (auto error{open_temporary(File, output)}; false == error.empty())
 		return error;
-	Writer(output);
+	try
+	{
+		Writer(output);
+	}
+	catch (...)
+	{
+		drop_temporary(File, output);
+		throw;
+	}
 	return put_in_place(File, output);
 }
 std::string write_file(std::string const &File, document const &Document);
