@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/Event.h"
 #include "world/eventtext.h"
+#include "scene/exactplaces.h"
 #include "world/worldimport.h"
 
 #include "simulation/simulation.h"
@@ -798,11 +799,12 @@ putvalues_event::run_() {
 void
 putvalues_event::export_as_text_( std::ostream &Output ) const {
 
+    // location
+    {
+        scene::exact_places const exact { Output };
+        Output << m_input.location.x << ' ' << m_input.location.y << ' ' << m_input.location.z << ' ';
+    }
     Output
-        // location
-        << m_input.location.x << ' '
-        << m_input.location.y << ' '
-        << m_input.location.z << ' '
         // command
         << m_input.data_text << ' '
         << m_input.data_value_1 << ' '

@@ -5771,13 +5771,10 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	erase_extension( filename );
 	auto absfilename = Global.asCurrentSceneryPath + filename + "_export";
 
-	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
 	std::ofstream scmdirtyfile { absfilename + "_dirty.scm" };
-	scmdirtyfile.precision( std::numeric_limits<double>::digits10 );
 	export_nodes_to_stream(scmdirtyfile, true);
 
 	std::ofstream scmfile { absfilename + ".scm" };
-	scmfile.precision( std::numeric_limits<double>::digits10 );
 	export_nodes_to_stream(scmfile, false);
 
 	// sounds
@@ -5793,6 +5790,7 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
 
 	std::ofstream ctrfile { absfilename + ".ctr" };
+	// a place far from the origin would lose centimetres to metres with the six digits a stream writes by default
 	ctrfile.precision( std::numeric_limits<double>::digits10 );
 	// mem cells
 	ctrfile << "// memory cells\n";
