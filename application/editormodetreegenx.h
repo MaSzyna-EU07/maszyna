@@ -71,7 +71,9 @@
 	bool m_treegenx_loaded{false};
 	treegenx_data::forest_map m_treegenx_forest;
 	treegenx_data::survey m_treegenx_survey;
+	bool m_treegenx_asked{false}; // the forest data were asked and aren't taken from the survey yet
 	bool m_treegenx_plant_after{false}; // planted once the forest data of the area have come
+	std::optional<glm::dvec2> m_treegenx_centre; // around the camera: where it was at Plant, until the planting after the survey
 	std::vector<treegenx_candidate> m_treegenx_preview;
 	// shortcut: the files of the data are read once for Plant with the forest data, the trees kept from the start of the survey to
 	// the planting after it (if the area and the sieve are still the same) and no longer; keeping them across runs would need a
@@ -86,10 +88,16 @@
 	std::string treegenx_folder() const;
 	void treegenx_load();
 	void treegenx_save_mixes();
+	// the centre of the area around the camera
+	glm::dvec2 treegenx_centre() const;
 	bool treegenx_in_scope(glm::dvec2 const &At) const;
 	// the points (PUWG 1992) whose forest data the area needs
 	std::vector<glm::dvec2> treegenx_survey_points() const;
 	void treegenx_survey_start(bool PlantAfter);
+	// the forest data taken over from the survey once it's ended, whoever asked them
+	void treegenx_survey_take();
+	// Plant: the forest data asked first, if they're used
+	void treegenx_plant_area();
 	// where a tree stands, for the choice of its species
 	trees::context treegenx_context(glm::dvec2 const &At, float Height, float Track, float Road, float Water) const;
 	treegenx_sieve_key treegenx_key(double East0, double North0, std::uint64_t Tracks) const;
