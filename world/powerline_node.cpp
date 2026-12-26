@@ -142,13 +142,15 @@ void powerline_node::showSpan(std::size_t const Index, double const Stress)
 		place.frame = placement->frame(place.local);
 		place.placed = true;
 	}
-	if (auto const nearTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, nearSides, nearSamples)}; false == nearTube.empty())
+	auto const length{glm::distance(start.position, end.position)};
+	auto const reach{powerline::SpanReach(length)};
+	if (auto const nearTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, nearSides, powerline::SpanSamples(length, nearSamples))}; false == nearTube.empty())
 	{
-		shapes.emplace_back(tubeShape(nearTube, place, paint, 0.0, nearRange));
+		shapes.emplace_back(tubeShape(nearTube, place, paint, 0.0, nearRange + reach));
 	}
-	if (auto const farTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, farSides, farSamples)}; false == farTube.empty())
+	if (auto const farTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, farSides, powerline::SpanSamples(length, farSamples))}; false == farTube.empty())
 	{
-		shapes.emplace_back(tubeShape(farTube, place, paint, nearRange, farRange));
+		shapes.emplace_back(tubeShape(farTube, place, paint, nearRange + reach, farRange + reach));
 	}
 	span.shapes.show(std::move(shapes), place.world);
 }

@@ -38,6 +38,10 @@ double constexpr shortestSpan{0.1};
 
 std::string const endKeyword{"endpowerline"};
 
+// SpanSamples() (metres)
+double constexpr plainSpan{100.0};
+double constexpr longestDrawn{1000.0};
+
 // how far apart two points are on the level
 double levelLength(glm::dvec3 const &Start, glm::dvec3 const &End)
 {
@@ -253,6 +257,30 @@ std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset)
 	return text;
 }
 
+void RunOn(LineDefinition &Line, LinePoint Next, bool const Tied)
+{
+	if (false == Line.points.empty())
+	{
+		Line.points.back().anchor = Tied;
+	}
+	Line.points.push_back(std::move(Next));
+}
+
+std::vector<double> LastSection(LineDefinition const &Line)
+{
+	auto const &points{Line.points};
+	std::vector<double> lengths;
+	for (std::size_t i = 1; i < points.size(); ++i)
+	{
+		if (points[i - 1].anchor)
+		{
+			lengths.clear();
+		}
+		lengths.push_back(levelLength(points[i - 1].position, points[i].position));
+	}
+	return lengths;
+}
+
 std::vector<double> SpanStresses(LineDefinition const &Line, double const Temperature)
 {
 	auto const &points{Line.points};
@@ -278,6 +306,16 @@ std::vector<double> SpanStresses(LineDefinition const &Line, double const Temper
 		first = i + 1;
 	}
 	return stresses;
+}
+
+int SpanSamples(double const Length, int const Plain)
+{
+	return static_cast<int>(std::ceil(Plain * std::clamp(Length, plainSpan, longestDrawn) / plainSpan));
+}
+
+double SpanReach(double const Length)
+{
+	return 0.5 * (std::max(plainSpan, Length) - plainSpan);
 }
 
 std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start, glm::dvec3 const &End, double const Stress, int const Sides, int const Samples)
@@ -352,7 +390,7 @@ double crossOf(glm::dvec2 const &A, glm::dvec2 const &B)
 
 } // namespace
 
-bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
+std::optional<glm::dvec2> CrossingInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
 {
 	glm::dvec2 const start{A.x, A.z};
 	glm::dvec2 const way{B.x - A.x, B.z - A.z};
@@ -361,11 +399,20 @@ bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, 
 	auto const across{crossOf(way, otherWay)};
 	if (std::abs(across) < 1e-9)
 	{
-		return false;
+		return std::nullopt;
 	}
 	auto const along{crossOf(other - start, otherWay) / across};
 	auto const alongOther{crossOf(other - start, way) / across};
-	return along >= 0.0 && along <= 1.0 && alongOther >= 0.0 && alongOther <= 1.0;
+	if (along < 0.0 || along > 1.0 || alongOther < 0.0 || alongOther > 1.0)
+	{
+		return std::nullopt;
+	}
+	return glm::dvec2{along, alongOther};
+}
+
+bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D)
+{
+	return CrossingInPlan(A, B, C, D).has_value();
 }
 
 bool IsLowVoltage(LineDefinition const &Line)

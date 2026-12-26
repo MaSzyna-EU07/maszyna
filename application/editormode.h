@@ -1560,7 +1560,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void roadTools(std::vector<editor_tool_button> &Buttons);
 	void terrainTools(std::vector<editor_tool_button> &Buttons);
 	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
-	// the pages and the tools of the power lines (Ctrl+Shift+F7)
+	// the pages and the tools of the power lines (F8)
 	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
@@ -4450,7 +4450,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int catenary_gantry_page(); // the gantries (1) or the semi-gantries (4), whichever was open last
 	void catenary_choose_page(int const Page);
 
-	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
+	// the power lines (energetyka, F8): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
 	friend struct power_editor;
 	std::shared_ptr<power_editor> m_power_editor;
 	bool m_power_open{false}; // the power lines are the field of work

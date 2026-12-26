@@ -284,6 +284,19 @@ TEST_CASE("power line span: a conductor is checked bare, and under its ice where
 	}
 }
 
+TEST_CASE("power line span: the height of the conductor along its span is on its curve")
+{
+	powerline::Conductor wire;
+	auto const catalogue{realCatalogue()};
+	wire = *catalogue.FindConductor("AFL-6_240");
+	powerline::WireState const warm{40.0, 1.0};
+	auto const parameter{powerline::CatenaryParameter(wire, powerline::StressAt(wire, 300.0, 40.0))};
+	CHECK(*powerline::HeightIn(wire, 300.0, warm, 300.0, 4.0, 0.0) == doctest::Approx(0.0));
+	CHECK(*powerline::HeightIn(wire, 300.0, warm, 300.0, 4.0, 300.0) == doctest::Approx(4.0));
+	CHECK(*powerline::HeightIn(wire, 300.0, warm, 300.0, 4.0, 150.0) == doctest::Approx(2.0 - *powerline::MidSag(300.0, 4.0, parameter)));
+	CHECK_FALSE(powerline::HeightIn(wire, 300.0, warm, 0.0, 4.0, 0.0).has_value());
+}
+
 TEST_CASE("power line span: a round pole bears its force every way, a ZN pole the weaker way it is pulled")
 {
 	auto const pi{std::numbers::pi};

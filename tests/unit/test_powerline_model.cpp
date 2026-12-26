@@ -586,6 +586,10 @@ std::vector<std::pair<powerline::PoleFamily, std::string>> allPoles(powerline::C
 	{
 		poles.emplace_back(steel, pole.info.code);
 	}
+	for (auto const &pole : Catalogue.LatticePoles())
+	{
+		poles.emplace_back(lattice, pole.info.code);
+	}
 	return poles;
 }
 
