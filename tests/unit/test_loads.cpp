@@ -78,7 +78,8 @@ TEST_CASE("loads: the steps of loading and unloading") {
 		wagon->CommandIn.Value1 = 4.0; // asked to unload
 		wagon->LastLoadChangeTime = 2.0; // at 1 a second
 		CHECK_FALSE(wagon->LoadingDone(-1.0, "coal"));
-		CHECK(wagon->LoadStatus() == 2);
+		// as at a platform (UnloadStep()), which the sounds go by
+		CHECK(wagon->LoadStatus() == 1);
 		CHECK(wagon->LoadAmount() == doctest::Approx(8.0));
 		CHECK(wagon->LastLoadChangeTime == doctest::Approx(0.0));
 		// nothing done since the last step
@@ -97,7 +98,8 @@ TEST_CASE("loads: the steps of loading and unloading") {
 		wagon->CommandIn.Value1 = 5.0;
 		wagon->LastLoadChangeTime = 2.0;
 		CHECK_FALSE(wagon->LoadingDone(1.0, "coal"));
-		CHECK(wagon->LoadStatus() == 1);
+		// as at a platform (LoadStep()), which the sounds go by
+		CHECK(wagon->LoadStatus() == 2);
 		CHECK(wagon->LoadAmount() == doctest::Approx(12.0));
 		wagon->LastLoadChangeTime = 3.0;
 		CHECK(wagon->LoadingDone(1.0, "coal"));

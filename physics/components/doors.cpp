@@ -156,7 +156,7 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 	if (LSpeed < 0)
 	{
 		// gdy rozładunek
-		loadStatus = 2; // trwa rozładunek (włączenie naliczania czasu)
+		loadStatus = 1; // trwa rozładunek (włączenie naliczania czasu), jak w UnloadStep()
 		if (loadchange > 0) // jeśli coś przeładowano
 		{
 			LastLoadChangeTime = 0; // naliczony czas został zużyty
@@ -178,7 +178,7 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 	else if (LSpeed > 0)
 	{
 		// gdy załadunek
-		loadStatus = 1; // trwa załadunek (włączenie naliczania czasu)
+		loadStatus = 2; // trwa załadunek (włączenie naliczania czasu), jak w LoadStep()
 		if (loadchange > 0) // jeśli coś przeładowano
 		{
 			LastLoadChangeTime = 0; // naliczony czas został zużyty
