@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -87,6 +90,36 @@ class AggregateTest(unittest.TestCase):
             self.assertEqual(len(data["groups"]), 2)
             self.assertEqual({row["change"] for row in data["comparison"]["signatures"]}, {"new", "gone"})
             self.assertIn("bbbb against aaaa", (root / "out.md").read_text())
+
+
+class CollectTest(unittest.TestCase):
+    """Reports read from files, without a dump, so without the walker."""
+
+    def collect(self) -> list[dict]:
+        with contextlib.redirect_stderr(io.StringIO()):
+            return aggregate.collect(aggregate.parse_arguments(["reports", "--cache", "cache", "--no-microsoft"]))
+
+    def test_a_damaged_package_is_left_out(self) -> None:
+        with working_folder() as folder:
+            (folder / "reports").mkdir()
+            (folder / "reports/a.zip").write_bytes(b"not a zip")
+            with zipfile.ZipFile(folder / "reports/b.zip", "w", zipfile.ZIP_DEFLATED) as package:
+                package.writestr("crash.json", json.dumps({"crash_id": "x", "text": "y" * 5000}))
+            damaged = bytearray((folder / "reports/b.zip").read_bytes())
+            damaged[45:55] = b"\xff" * 10
+            (folder / "reports/b.zip").write_bytes(damaged)
+            with zipfile.ZipFile(folder / "reports/c.zip", "w") as package:
+                package.writestr("crash.json", json.dumps({"crash_id": report(1, None, "x")["crash_id"]}))
+            self.assertEqual([item.get("crash_id") for item in self.collect()], [report(1, None, "x")["crash_id"]])
+
+    def test_a_summary_is_kept_only_under_a_crash_id(self) -> None:
+        good = report(1, None, "x")["crash_id"]
+        with working_folder() as folder:
+            for number, crash_id in enumerate([good, "x", good + "\n", 7, ["a"]]):
+                (folder / f"reports/{number}").mkdir(parents=True)
+                (folder / f"reports/{number}/crash.json").write_text(json.dumps({"crash_id": crash_id}))
+            self.assertEqual(len(self.collect()), 5)
+            self.assertEqual([path.name for path in (folder / "cache").rglob("*.json")], [f"{good}.json"])
 
 
 if __name__ == "__main__":

@@ -212,8 +212,9 @@ def server_sources(server: str, token: str, days: int, cache: Path) -> list[Path
 
 def summarize(source: Path, cache: Path, symbol_paths: list[str], symbol_urls: list[str]) -> dict | None:
     report = open_report(source)
-    crash_id = report.get("crash_id")
-    cached = cache / "summaries" / f"{crash_id}.json" if crash_id else None
+    # kept under its crash id only when that is one; any other report is walked each time
+    crash_id = str(report.get("crash_id") or "")
+    cached = cache / "summaries" / f"{crash_id}.json" if UUID.match(crash_id) else None
     if cached is not None and cached.is_file():
         return json.loads(cached.read_text(encoding="utf-8"))
     walk, problem = None, None
@@ -272,7 +273,7 @@ def collect(args: argparse.Namespace) -> list[dict]:
         except (OSError, ValueError) as error:
             print(f"{source}: {error}", file=sys.stderr)
             continue
-        key = result.get("crash_id") or str(source)
+        key = str(result.get("crash_id") or source)
         if key not in seen:
             seen.add(key)
             summaries.append(result)
