@@ -112,6 +112,10 @@ bool TTrain::Update(double const Deltatime)
 		{
 			OnCommand_linebreakeropen(this, *command);
 		}
+		else if (command->command == user_command::linebreakerclose)
+		{
+			OnCommand_linebreakerclose(this, *command);
+		}
 		return true;
 	}
 	auto &state{*made().cab};

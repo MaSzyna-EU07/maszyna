@@ -178,8 +178,8 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 		// a diesel with only the starter button gets its engine stopped. the button stays put: held down, it would start the engine again
 		// play sound immediately when the switch is hit, not after release
 		Train->fMainRelayTimer = 0.0f;
-		// the ignition key turned by the running engine (updateIgnitionKey()) counts as the starter held down
-		// (updateLineBreakerState()): left turned, it would start the engine again
+		// the ignition key held in place of a switch goes back as well: left turned, it would start the engine again
+		// (updateLineBreakerState())
 		Train->ggIgnitionKey.UpdateValue(0.0);
 
 		if (Train->m_linebreakerstate == linebreaker::state::open)
@@ -225,6 +225,7 @@ void TTrain::OnCommand_linebreakerclose(TTrain *Train, command_data const &Comma
 			// no switch capable of doing the job
 			// HACK: ignition key ignores lack of submodel, so we can start vehicles without any modeled controls
 			Train->ggIgnitionKey.UpdateValue(1.0);
+			Train->ignitionKeyByItself = false;
 			return;
 		}
 		// the actual closing of the line breaker is handled in the train update routine
@@ -240,6 +241,11 @@ void TTrain::OnCommand_linebreakerclose(TTrain *Train, command_data const &Comma
 		else if (Train->ggMainButton.SubModel != nullptr && Train->ggMainButton.type() != TGaugeType::toggle)
 		{
 			Train->ggMainButton.UpdateValue(0.5, Train->dsbSwitch);
+		}
+		else if (Train->ggMainButton.SubModel == nullptr)
+		{
+			// the ignition key held in place of a switch
+			Train->ggIgnitionKey.UpdateValue(0.0);
 		}
 
 		if (Train->m_linebreakerstate == linebreaker::state::closed)
