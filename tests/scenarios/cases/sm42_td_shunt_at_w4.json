@@ -1,0 +1,35 @@
+{
+  "description": "As sm42_td_shunt_past_w4, but the train stands at the W4, waiting for its departure, when it is told to leave the coaches: the engine goes away by the shunting signals, and is not made a train again by the W4 it stands at.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_shunt_w4.scn",
+  "timetable": "td_downgrade.txt",
+  "vars": {
+    "event_far": "",
+    "event_w4": "event0 autotest_wake",
+    "head": 990,
+    "track": "wf_3",
+    "offset": "180.0",
+    "velocity": "0.1"
+  },
+  "duration": 270,
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "uncoupled"
+    },
+    {
+      "type": "distance",
+      "min": 780,
+      "max": 950
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailed"
+    }
+  ]
+}

@@ -139,6 +139,13 @@ existing data.
   get another speed/power curve, so running times in timetables can change. The same PR makes the first move of the
   SM42/SP42 switch set the shunt mode at once. Needs: nothing.
 - **A Connect first order releases the hand brake** (#339).
+- **The W4 of a stop doesn't hold an engine told to shunt there** (#TBD). A driver told `Shunt` by a command while standing at the
+  W4 of the next stop of their timetable was made one of a train again at once, and waited for the departure; so was an engine
+  which had left its coaches elsewhere at the station and came by the W4 on its way round them. Now that W4 doesn't count for a
+  driver told to shunt at it or to leave vehicles (`Shunt x 0`) until they drive a train again, by `Shunt -3 ...` or a main
+  signal; at the W4 they then wait for the departure as before. A whole train on its way to its first station by shunting still
+  becomes a train at the W4 there, and the last station of a timetable is as before. Notices: sceneries and scripts which give
+  `Shunt` to a train with a timetable at its stop, without `@` there. Needs: nothing.
 - **The AI's wagon inspector sets G/P/R by Cw-1 par. 18-19 and cuts out the brake of wagons without G in a G train**
   (#282 and its review commits). A cut-out skipped on the run is done once the train stands. `ai.brakesetting.cw1 no`
   in eu07.ini restores the earlier behaviour (default yes). Notices: another brake setting of formed freight and

@@ -70,6 +70,7 @@ struct DrivingFlags
     bool stopPointFound{ false }; // stop point detected ahead
     bool guardOpenDoor{ false }; // time for opening a door before departure
     bool departureWarned{ false }; // driver has already warned about the doors being closed (only for manual warning - i.e. EN57-ish)
+    bool shuntPastStop{ false }; // told to shunt at the W4 of a stop of the timetable, or to leave vehicles: W4 don't count until it's a train again
     bool signalPc6{ false }; // the map asked to show the Pc6 signal (SetSignal); nothing reads it yet
     bool signalA1{ false }; // the map asked to show the A1 signal (SetSignal); nothing reads it yet
 
@@ -783,6 +784,9 @@ private:
     void CheckSignalPassed( TSpeedPos const &Point, bool Passedbefore ) const;
     TCommandType TableUpdate( double &fVelDes, double &fDist, double &fNext, double &fAcc );
     bool TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, double const Signaldistance );
+    // whether the W4 of the next stop of the timetable is in the table, near enough to the head of the train to stand at it,
+    // whatever the driver does: TableUpdateStopPoint() tells it (IsAtPassengerStop) only to a driver driving
+    bool TableStandsAtStopPoint() const;
     bool TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPos &Point, double &Signaldistance, int const Pointindex );
     // the parts of TableUpdate(), TableUpdateStopPoint() and TableUpdateEvent()
     struct TableUpdateState;

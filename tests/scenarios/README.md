@@ -806,6 +806,12 @@ Przystanek whatever the buckle. With 600 mm over a main lobe of 8 m the locomoti
 the buckle at 46 km/h, 1036 m from the start (`Bad driving: ... derailed on buckled track`); with
 30 mm it keeps on the rails and stops at Przystanek after 1400 m.
 
+`sm42_td_shunt_past_w4`, `sm42_td_shunt_at_w4` and `sm42_td_shunt_to_w4` (fragment `td_shunt_w4.scn`) have an SM42 with two
+coaches on a line of its own beside td.scn, at x = -3000, with a timetable from the station whose W4 is there, minutes before the
+departure. Told to leave the coaches (`Shunt 0 0`) 500 m before the W4 (`past`) or standing at it (`at`), the engine has to go by
+the shunting signals past the W4, up to one at stop; before the fix the W4 made it a train again, and it waited for the
+departure. Told nothing (`to`), the train comes to the W4 by the shunting signal, becomes a train there and waits.
+
 `sm42_td_uncouple_past_signal` (fragment `td_uncouple_past_signal.scn`) is the uncoupling of the SM42 at Debica on
 L053 poranek (step 10 of `deb_sm42_stat`) on td.scn. An SM42 with no timetable stands turned at the far end of `tor1k`,
 three wagons loaded with gravel (51 m of train) behind it towards the exit signal `stacja1_j`, which stays at stop (no
