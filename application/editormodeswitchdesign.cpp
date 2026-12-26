@@ -551,17 +551,25 @@ std::string freeName(std::vector<switch_design::design> const &Own, std::string 
 {
 	auto const taken = [&Own](std::string const &Wanted) { return std::ranges::any_of(Own, [&Wanted](switch_design::design const &Entry) { return Entry.name == Wanted; }); };
 	auto result{Name};
-	for (int number = 2; taken(result); ++number)
+	auto number{2};
+	while (taken(result))
+	{
 		result = std::format("{} {}", Name, number);
+		++number;
+	}
 	return result;
 }
 
 // the name of a new template, the first number not taken
 std::string newName(std::vector<switch_design::design> const &Own)
 {
-	std::string result;
-	for (auto number{Own.size() + 1}; result.empty() || freeName(Own, result) != result; ++number)
+	auto number{Own.size() + 1};
+	auto result{format("%s %zu", STR_C("Switch"), number)};
+	while (freeName(Own, result) != result)
+	{
+		++number;
 		result = format("%s %zu", STR_C("Switch"), number);
+	}
 	return result;
 }
 } // namespace

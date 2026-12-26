@@ -1066,8 +1066,7 @@ void hekto_tool::draw_overlay() const
 // the switches the tool looks at: the selected one, or those around the camera or all of them. false (with the error set) if none can be picked
 bool fouling_tool::fouling_switches(TTrack *const Selected, std::vector<TTrack *> &Switches)
 {
-	auto &tool{m_fouling};
-	if (tool.scope == 0)
+	if (auto &tool{m_fouling}; tool.scope == 0)
 	{
 		if (Selected == nullptr || Selected->eType != tt_Switch)
 		{
