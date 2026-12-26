@@ -626,7 +626,10 @@ void editor_mode::render_switch_record(TTrack const &Track) const
 		field_row("Km of the start##switchkm");
 		if (ImGui::InputDouble("##switchkm", &km, 0.0, 0.0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
 		{
-			entry.km = km * 1000.0;
+			if (km != 0.0)
+				entry.km = km * 1000.0;
+			else
+				entry.km.reset();
 			changed = true;
 		}
 		item_tooltip("Chainage of the start of the switch, in km (0.000: none kept). When the switch is moved, it's taken anew from the horizontal alignment kept in the scenery, or cleared off one");
@@ -635,6 +638,8 @@ void editor_mode::render_switch_record(TTrack const &Track) const
 	if (changed)
 	{
 		switch_store::put(entry, entry.layer);
+		// put() keeps the number there was where none is given: here none is the number wanted
+		switch_store::number(entry.name, entry.number);
 		switch_store::settle();
 	}
 }
