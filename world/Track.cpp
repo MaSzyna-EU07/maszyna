@@ -4677,7 +4677,11 @@ path_table::release( std::unordered_set<TTrack const *> const &Released ) {
             continue;
         }
         auto changed { drop( track->trPrev ) };
-        changed = drop( track->trNext ) || changed;
+        if( drop( track->trNext ) ) {
+            // nothing to narrow or widen to any more: the drawing of the track takes the next one for there with this bit
+            track->iTrapezoid &= ~2;
+            changed = true;
+        }
         if( track->SwitchExtension != nullptr ) {
             for( auto &link : track->SwitchExtension->pPrevs ) {
                 changed = drop( link ) || changed;
