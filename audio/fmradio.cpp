@@ -244,39 +244,39 @@ int fm_radio::find_station(float const Frequency) const
 void fm_radio::update_tuning(control_block const &Control, double const Deltatime)
 {
 	auto const candidate{find_station(Control.frequency)};
-	if (candidate != m_candidate)
+	if (candidate != m_tuned.candidate)
 	{
-		m_candidate = candidate;
-		m_candidatetime = 0.0;
+		m_tuned.candidate = candidate;
+		m_tuned.candidatetime = 0.0;
 	}
 	else
 	{
-		m_candidatetime += Deltatime;
+		m_tuned.candidatetime += Deltatime;
 	}
 	// NOTE: connection is made after the knob stays at the station for a moment, to skip stations passed at full speed
-	if (candidate != -1 && candidate != m_station && m_candidatetime >= EU07_FMRADIO_SETTLETIME)
+	if (candidate != -1 && candidate != m_tuned.station && m_tuned.candidatetime >= EU07_FMRADIO_SETTLETIME)
 	{
-		m_station = candidate;
-		WriteLog(std::format("fm radio: tuned to \"{}\", {:f} MHz", m_stations[m_station].name, m_stations[m_station].frequency), logtype::sound);
-		m_stream.open(m_stations[m_station].url);
+		m_tuned.station = candidate;
+		WriteLog(std::format("fm radio: tuned to \"{}\", {:f} MHz", m_stations[m_tuned.station].name, m_stations[m_tuned.station].frequency), logtype::sound);
+		m_stream.open(m_stations[m_tuned.station].url);
 		m_buffering = true;
 		m_inputphase = 0.0;
 		m_inputsamples = {0, 0};
 	}
-	if (m_station != -1)
+	if (m_tuned.station != -1)
 	{
-		if (m_station == candidate)
+		if (m_tuned.station == candidate)
 		{
-			m_lingertime = 0.0;
+			m_tuned.lingertime = 0.0;
 		}
 		else
 		{
 			// the knob has left the station we were connected with. the connection is kept for a while in case the knob comes back
-			m_lingertime += Deltatime;
-			if (m_lingertime > EU07_FMRADIO_LINGERTIME)
+			m_tuned.lingertime += Deltatime;
+			if (m_tuned.lingertime > EU07_FMRADIO_LINGERTIME)
 			{
 				m_stream.close();
-				m_station = -1;
+				m_tuned.station = -1;
 			}
 		}
 	}
@@ -285,31 +285,31 @@ void fm_radio::update_tuning(control_block const &Control, double const Deltatim
 // prepares speaker simulation for specified receiver
 void fm_radio::setup_speaker(fmradio_type const Type)
 {
-	m_speakertype = Type;
-	m_speaker.clear();
+	m_speaker.type = Type;
+	m_speaker.filters.clear();
 	auto const rate{static_cast<float>(EU07_FMRADIO_SAMPLERATE)};
 	switch (Type)
 	{
 	case fmradio_type::cheap:
 	{
 		// tiny speaker in a thin plastic case: no bass to speak of, harsh midrange, overdriven amplifier
-		m_speaker.emplace_back(biquad::highpass(rate, 420.f, 0.8f));
-		m_speaker.emplace_back(biquad::highpass(rate, 300.f, 0.6f));
-		m_speaker.emplace_back(biquad::peak(rate, 1900.f, 1.4f, 7.f));
-		m_speaker.emplace_back(biquad::lowpass(rate, 3400.f, 0.9f));
-		m_speakerdrive = 2.2f;
-		m_speakergain = 0.75f;
+		m_speaker.filters.emplace_back(biquad::highpass(rate, 420.f, 0.8f));
+		m_speaker.filters.emplace_back(biquad::highpass(rate, 300.f, 0.6f));
+		m_speaker.filters.emplace_back(biquad::peak(rate, 1900.f, 1.4f, 7.f));
+		m_speaker.filters.emplace_back(biquad::lowpass(rate, 3400.f, 0.9f));
+		m_speaker.drive = 2.2f;
+		m_speaker.gain = 0.75f;
 		break;
 	}
 	case fmradio_type::wooden:
 	{
 		// large speaker in a wooden cabinet: full, slightly boomy lows and soft, rolled off highs
-		m_speaker.emplace_back(biquad::highpass(rate, 65.f, 0.7f));
-		m_speaker.emplace_back(biquad::peak(rate, 130.f, 0.9f, 5.f));
-		m_speaker.emplace_back(biquad::peak(rate, 2400.f, 0.8f, -2.5f));
-		m_speaker.emplace_back(biquad::lowpass(rate, 4200.f, 0.6f));
-		m_speakerdrive = 1.f;
-		m_speakergain = 1.1f;
+		m_speaker.filters.emplace_back(biquad::highpass(rate, 65.f, 0.7f));
+		m_speaker.filters.emplace_back(biquad::peak(rate, 130.f, 0.9f, 5.f));
+		m_speaker.filters.emplace_back(biquad::peak(rate, 2400.f, 0.8f, -2.5f));
+		m_speaker.filters.emplace_back(biquad::lowpass(rate, 4200.f, 0.6f));
+		m_speaker.drive = 1.f;
+		m_speaker.gain = 1.1f;
 		break;
 	}
 	}
@@ -320,9 +320,9 @@ float fm_radio::tuneCarrier(float const frequency)
 {
 	// strength of the station signal at the current position of the tuning knob. it drops with the distance from the station frequency
 	auto carrier{0.f};
-	if (m_candidate != -1)
+	if (m_tuned.candidate != -1)
 	{
-		auto const distance{std::abs(m_stations[m_candidate].frequency - frequency)};
+		auto const distance{std::abs(m_stations[m_tuned.candidate].frequency - frequency)};
 		auto const detune{std::clamp((distance - EU07_FMRADIO_CLEANRANGE) / (EU07_FMRADIO_CAPTURERANGE - EU07_FMRADIO_CLEANRANGE), 0.f, 1.f)};
 		carrier = 1.f - detune * detune * (3.f - 2.f * detune);
 	}
@@ -343,7 +343,7 @@ float fm_radio::receiveStation(float const carrier, std::size_t const samplecoun
 	// station audio
 	// NOTE: it's available only if we're connected with the station at the knob, the connection may be still in progress or kept with another station
 	auto reception{0.f};
-	if (m_station != -1 && m_station == m_candidate)
+	if (m_tuned.station != -1 && m_tuned.station == m_tuned.candidate)
 	{
 		auto const streamrate{m_stream.rate()};
 		if (m_buffering && streamrate > 0 && m_stream.available() >= static_cast<std::size_t>(streamrate * EU07_FMRADIO_PREBUFFERLENGTH))
@@ -354,8 +354,8 @@ float fm_radio::receiveStation(float const carrier, std::size_t const samplecoun
 		{
 			// station audio is converted to our sample rate with linear interpolation, which is plenty for a radio speaker
 			auto const step{static_cast<double>(streamrate) / EU07_FMRADIO_SAMPLERATE};
-			m_input.assign(static_cast<std::size_t>(m_inputphase + step * static_cast<double>(samplecount)), 0);
-			if (m_stream.read(m_input.data(), m_input.size()) < m_input.size())
+			m_staging.input.assign(static_cast<std::size_t>(m_inputphase + step * static_cast<double>(samplecount)), 0);
+			if (m_stream.read(m_staging.input.data(), m_staging.input.size()) < m_staging.input.size())
 			{
 				// we ran out of data. the missing part of the chunk is already silent, and the station is put on hold until the reserve is rebuilt
 				m_buffering = true;
@@ -364,8 +364,8 @@ float fm_radio::receiveStation(float const carrier, std::size_t const samplecoun
 			for (std::size_t index{0}; index < samplecount; ++index)
 			{
 				m_inputphase += step;
-				advanceInput(m_inputphase, m_inputsamples, m_input, inputindex);
-				m_chunk[index] = static_cast<std::int16_t>(m_inputsamples[0] + (m_inputsamples[1] - m_inputsamples[0]) * m_inputphase);
+				advanceInput(m_inputphase, m_inputsamples, m_staging.input, inputindex);
+				m_staging.chunk[index] = static_cast<std::int16_t>(m_inputsamples[0] + (m_inputsamples[1] - m_inputsamples[0]) * m_inputphase);
 			}
 			reception = carrier;
 		}
@@ -390,7 +390,7 @@ void fm_radio::mixChunk(float const reception, float const carrier, std::size_t 
 		m_noisestate ^= m_noisestate >> 17;
 		m_noisestate ^= m_noisestate << 5;
 		auto const noise{static_cast<float>(m_noisestate) * (2.f / 4294967296.f) - 1.f};
-		auto signal{m_chunk[index] * (1.f / 32768.f)};
+		auto signal{m_staging.chunk[index] * (1.f / 32768.f)};
 		if (m_reception < 0.999f)
 		{
 			// an fm receiver which is off the station frequency cuts off peaks of the signal, the further the stronger
@@ -413,7 +413,7 @@ void fm_radio::mixChunk(float const reception, float const carrier, std::size_t 
 				m_thumpposition = -1;
 			}
 		}
-		m_mix[index] = sample;
+		m_staging.mix[index] = sample;
 	}
 	m_reception = reception;
 	m_carrier = carrier;
@@ -422,28 +422,28 @@ void fm_radio::mixChunk(float const reception, float const carrier, std::size_t 
 // passes the mix through the amplifier and the speaker of the receiver
 void fm_radio::applySpeaker(fmradio_type const type)
 {
-	if (m_speaker.empty() || m_speakertype != type)
+	if (m_speaker.filters.empty() || m_speaker.type != type)
 	{
 		setup_speaker(type);
 	}
-	for (auto &sample : m_mix)
+	for (auto &sample : m_staging.mix)
 	{
 		// amplifier, with soft saturation
-		sample = std::tanh(sample * EU07_FMRADIO_HEADROOM * m_speakerdrive);
-		for (auto &filter : m_speaker)
+		sample = std::tanh(sample * EU07_FMRADIO_HEADROOM * m_speaker.drive);
+		for (auto &filter : m_speaker.filters)
 		{
 			sample = filter.process(sample);
 		}
-		sample *= m_speakergain;
+		sample *= m_speaker.gain;
 	}
 	// safety net, an invalid value stuck in a filter would silence the receiver for good
-	for (auto &filter : m_speaker)
+	for (auto &filter : m_speaker.filters)
 	{
 		if (false == std::isfinite(filter.z1) || false == std::isfinite(filter.z2))
 		{
 			filter.z1 = 0.f;
 			filter.z2 = 0.f;
-			std::ranges::fill(m_mix, 0.f);
+			std::ranges::fill(m_staging.mix, 0.f);
 		}
 	}
 }
@@ -454,21 +454,21 @@ void fm_radio::limitChunk(std::size_t const samplecount)
 	for (std::size_t index{0}; index < samplecount; ++index)
 	{
 		// peaks which still go over the top are rounded off, as hard clipping sounds much worse
-		auto sample{m_mix[index]};
+		auto sample{m_staging.mix[index]};
 		if (auto const level{std::abs(sample)}; level > EU07_FMRADIO_LIMITERKNEE)
 		{
 			auto const limited{EU07_FMRADIO_LIMITERKNEE + (1.f - EU07_FMRADIO_LIMITERKNEE) * std::tanh((level - EU07_FMRADIO_LIMITERKNEE) / (1.f - EU07_FMRADIO_LIMITERKNEE))};
 			sample = (sample < 0.f ? -limited : limited);
 		}
-		m_chunk[index] = static_cast<std::int16_t>(sample * 32767.f);
+		m_staging.chunk[index] = static_cast<std::int16_t>(sample * 32767.f);
 	}
 }
 
 // fills the staging area with next piece of the receiver output
 void fm_radio::generate_chunk(control_block const &Control, std::size_t const Samplecount)
 {
-	m_chunk.assign(Samplecount, 0);
-	m_mix.resize(Samplecount);
+	m_staging.chunk.assign(Samplecount, 0);
+	m_staging.mix.resize(Samplecount);
 
 	auto const carrier{tuneCarrier(Control.frequency)};
 	auto const reception{receiveStation(carrier, Samplecount)};
@@ -519,8 +519,8 @@ void fm_radio::update(double const Deltatime, glm::dvec3 const &Listener)
 		{
 			m_stream.close();
 			reset_emitter();
-			m_station = -1;
-			m_candidate = -1;
+			m_tuned.station = -1;
+			m_tuned.candidate = -1;
 			m_active = false;
 		}
 		return;
@@ -537,7 +537,7 @@ void fm_radio::update(double const Deltatime, glm::dvec3 const &Listener)
 	}
 	update_tuning(control, Deltatime);
 
-	if (m_source == audio::null_resource && false == create_emitter())
+	if (m_emitter.source == audio::null_resource && false == create_emitter())
 	{
 		return;
 	}
@@ -545,19 +545,19 @@ void fm_radio::update(double const Deltatime, glm::dvec3 const &Listener)
 	// feed the emitter with generated audio
 	auto queuedcount{reclaim_buffers()};
 	auto const chunksize{static_cast<std::size_t>(EU07_FMRADIO_SAMPLERATE / EU07_FMRADIO_BUFFERSPERSECOND)};
-	while (queuedcount < EU07_FMRADIO_QUEUELENGTH && false == m_sparebuffers.empty())
+	while (queuedcount < EU07_FMRADIO_QUEUELENGTH && false == m_emitter.sparebuffers.empty())
 	{
 		generate_chunk(control, chunksize);
-		auto const buffer{m_sparebuffers.back()};
-		m_sparebuffers.pop_back();
-		::alBufferData(buffer, AL_FORMAT_MONO16, m_chunk.data(), static_cast<ALsizei>(m_chunk.size() * sizeof(std::int16_t)), static_cast<ALsizei>(EU07_FMRADIO_SAMPLERATE));
-		::alSourceQueueBuffers(m_source, 1, &buffer);
+		auto const buffer{m_emitter.sparebuffers.back()};
+		m_emitter.sparebuffers.pop_back();
+		::alBufferData(buffer, AL_FORMAT_MONO16, m_staging.chunk.data(), static_cast<ALsizei>(m_staging.chunk.size() * sizeof(std::int16_t)), static_cast<ALsizei>(EU07_FMRADIO_SAMPLERATE));
+		::alSourceQueueBuffers(m_emitter.source, 1, &buffer);
 		++queuedcount;
 	}
 
 	// location
 	auto const offset{glm::vec3{control.location - Listener}};
-	::alSourcefv(m_source, AL_POSITION, glm::value_ptr(offset));
+	::alSourcefv(m_emitter.source, AL_POSITION, glm::value_ptr(offset));
 	// gain
 	// NOTE: the knob position is squared to approximate the response of an audio taper potentiometer
 	auto gain{EU07_FMRADIO_LOUDNESS * control.volume * control.volume * control.soundproofing * Global.VehicleVolume};
@@ -569,15 +569,15 @@ void fm_radio::update(double const Deltatime, glm::dvec3 const &Listener)
 		auto const fadedistance{control.range * 0.75f};
 		gain *= std::lerp(1.f, 0.f, std::clamp((distancesquared - rangesquared) / (fadedistance * fadedistance), 0.f, 1.f));
 	}
-	::alSourcef(m_source, AL_GAIN, gain);
-	::alSourcef(m_source, AL_REFERENCE_DISTANCE, control.range * (1.f / 16.f) * control.soundproofing);
+	::alSourcef(m_emitter.source, AL_GAIN, gain);
+	::alSourcef(m_emitter.source, AL_REFERENCE_DISTANCE, control.range * (1.f / 16.f) * control.soundproofing);
 
 	// playback. the emitter stops on its own when it runs out of queued data, so it may need a restart
 	ALint state{AL_INITIAL};
-	::alGetSourcei(m_source, AL_SOURCE_STATE, &state);
+	::alGetSourcei(m_emitter.source, AL_SOURCE_STATE, &state);
 	if (state != AL_PLAYING && queuedcount > 0)
 	{
-		::alSourcePlay(m_source);
+		::alSourcePlay(m_emitter.source);
 	}
 }
 
@@ -585,20 +585,20 @@ void fm_radio::update(double const Deltatime, glm::dvec3 const &Listener)
 void fm_radio::release()
 {
 	m_stream.close();
-	m_station = -1;
-	m_candidate = -1;
+	m_tuned.station = -1;
+	m_tuned.candidate = -1;
 	m_active = false;
-	if (m_source != audio::null_resource)
+	if (m_emitter.source != audio::null_resource)
 	{
 		reset_emitter();
-		::alDeleteSources(1, &m_source);
-		m_source = audio::null_resource;
+		::alDeleteSources(1, &m_emitter.source);
+		m_emitter.source = audio::null_resource;
 	}
-	if (false == m_buffers.empty())
+	if (false == m_emitter.buffers.empty())
 	{
-		::alDeleteBuffers(static_cast<ALsizei>(m_buffers.size()), m_buffers.data());
-		m_buffers.clear();
-		m_sparebuffers.clear();
+		::alDeleteBuffers(static_cast<ALsizei>(m_emitter.buffers.size()), m_emitter.buffers.data());
+		m_emitter.buffers.clear();
+		m_emitter.sparebuffers.clear();
 	}
 }
 
@@ -606,43 +606,43 @@ bool fm_radio::create_emitter()
 {
 	::alGetError(); // reset the error state, so we don't get blamed for past sins of others
 
-	::alGenSources(1, &m_source);
+	::alGenSources(1, &m_emitter.source);
 	if (::alGetError() != AL_NO_ERROR)
 	{
-		m_source = audio::null_resource;
-		if (false == m_emitterfailed)
+		m_emitter.source = audio::null_resource;
+		if (false == m_emitter.failed)
 		{
 			ErrorLog("fm radio: failed to create sound emitter", logtype::sound);
-			m_emitterfailed = true;
+			m_emitter.failed = true;
 		}
 		return false;
 	}
-	if (m_buffers.empty())
+	if (m_emitter.buffers.empty())
 	{
-		m_buffers.resize(EU07_FMRADIO_BUFFERCOUNT);
-		::alGenBuffers(static_cast<ALsizei>(m_buffers.size()), m_buffers.data());
+		m_emitter.buffers.resize(EU07_FMRADIO_BUFFERCOUNT);
+		::alGenBuffers(static_cast<ALsizei>(m_emitter.buffers.size()), m_emitter.buffers.data());
 		if (::alGetError() != AL_NO_ERROR)
 		{
-			m_buffers.clear();
-			::alDeleteSources(1, &m_source);
-			m_source = audio::null_resource;
-			if (false == m_emitterfailed)
+			m_emitter.buffers.clear();
+			::alDeleteSources(1, &m_emitter.source);
+			m_emitter.source = audio::null_resource;
+			if (false == m_emitter.failed)
 			{
 				ErrorLog("fm radio: failed to create sound buffers", logtype::sound);
-				m_emitterfailed = true;
+				m_emitter.failed = true;
 			}
 			return false;
 		}
 	}
-	m_sparebuffers = m_buffers;
-	m_emitterfailed = false;
+	m_emitter.sparebuffers = m_emitter.buffers;
+	m_emitter.failed = false;
 
-	::alSourcef(m_source, AL_PITCH, 1.f);
-	::alSourcef(m_source, AL_MAX_GAIN, EU07_FMRADIO_LOUDNESS); // by default the gain is capped at 1
-	::alSourcef(m_source, AL_ROLLOFF_FACTOR, 1.75f); // matches the setup of regular sounds
-	::alSourcei(m_source, AL_LOOPING, AL_FALSE);
+	::alSourcef(m_emitter.source, AL_PITCH, 1.f);
+	::alSourcef(m_emitter.source, AL_MAX_GAIN, EU07_FMRADIO_LOUDNESS); // by default the gain is capped at 1
+	::alSourcef(m_emitter.source, AL_ROLLOFF_FACTOR, 1.75f); // matches the setup of regular sounds
+	::alSourcei(m_emitter.source, AL_LOOPING, AL_FALSE);
 	glm::vec3 const zero{0.f};
-	::alSourcefv(m_source, AL_VELOCITY, glm::value_ptr(zero));
+	::alSourcefv(m_emitter.source, AL_VELOCITY, glm::value_ptr(zero));
 
 	return true;
 }
@@ -650,30 +650,30 @@ bool fm_radio::create_emitter()
 // stops the playback and takes back all sound buffers
 void fm_radio::reset_emitter()
 {
-	if (m_source == audio::null_resource)
+	if (m_emitter.source == audio::null_resource)
 	{
 		return;
 	}
-	::alSourceStop(m_source);
-	::alSourcei(m_source, AL_BUFFER, 0); // detaches all queued buffers
-	m_sparebuffers = m_buffers;
+	::alSourceStop(m_emitter.source);
+	::alSourcei(m_emitter.source, AL_BUFFER, 0); // detaches all queued buffers
+	m_emitter.sparebuffers = m_emitter.buffers;
 }
 
 // collects buffers which were played back. returns: number of buffers still waiting in the queue
 int fm_radio::reclaim_buffers()
 {
 	ALint processedcount{0};
-	::alGetSourcei(m_source, AL_BUFFERS_PROCESSED, &processedcount);
+	::alGetSourcei(m_emitter.source, AL_BUFFERS_PROCESSED, &processedcount);
 	while (processedcount-- > 0)
 	{
 		ALuint buffer{0};
-		::alSourceUnqueueBuffers(m_source, 1, &buffer);
-		if (buffer != 0 && m_sparebuffers.size() < m_buffers.size())
+		::alSourceUnqueueBuffers(m_emitter.source, 1, &buffer);
+		if (buffer != 0 && m_emitter.sparebuffers.size() < m_emitter.buffers.size())
 		{
-			m_sparebuffers.emplace_back(buffer);
+			m_emitter.sparebuffers.emplace_back(buffer);
 		}
 	}
-	return static_cast<int>(m_buffers.size() - m_sparebuffers.size());
+	return static_cast<int>(m_emitter.buffers.size() - m_emitter.sparebuffers.size());
 }
 
 } // namespace audio

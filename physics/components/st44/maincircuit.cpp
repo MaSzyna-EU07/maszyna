@@ -48,34 +48,34 @@ void readExcitation(SelectiveExcitation &excitation, std::string const &line)
 	extract_value(config.settingA, "SettingA", line, "");
 	ReadNotNegative(config.settingB, "SettingB", line);
 	extract_value(config.settingFromPosition, "SettingFromPosition", line, "");
-	ReadNotNegative(config.regulatingShare, "RegulatingShare", line);
-	extract_value(config.regulatorFromPosition, "RegulatorFromPosition", line, "");
-	ReadNotNegative(config.regulatorTime, "RegulatorTime", line);
-	ReadNotNegative(config.regulatorDeadBand, "RegulatorDeadBand", line);
-	ReadNotNegative(config.outputMin, "AmplistatMin", line);
-	ReadPositive(config.outputMax, "AmplistatMax", line);
-	ReadNotNegative(config.outputBias, "AmplistatBias", line);
-	ReadPositive(config.gain, "AmplistatGain", line);
-	ReadPositive(config.time, "AmplistatTime", line);
-	ReadNotNegative(config.stabilisingGain, "StabilisingGain", line);
-	ReadPositive(config.stabilisingTime, "StabilisingTime", line);
-	ReadPositive(config.magnetisingTurns, "MagnetisingTurns", line);
-	ReadNotNegative(config.demagnetisingTurns, "DemagnetisingTurns", line);
-	ReadNotNegative(config.demagnetisingCurrent, "DemagnetisingCurrent", line);
-	ReadPositive(config.exciterEmf, "ExciterEmf", line);
-	ReadPositive(config.exciterAT, "ExciterAT", line);
-	ReadPositive(config.exciterRpm, "ExciterRpm", line);
-	ReadPositive(config.exciterRatio, "ExciterRatio", line);
-	ReadNotNegative(config.exciterResistance, "ExciterRes", line);
+	ReadNotNegative(config.regulator.share, "RegulatingShare", line);
+	extract_value(config.regulator.fromPosition, "RegulatorFromPosition", line, "");
+	ReadNotNegative(config.regulator.time, "RegulatorTime", line);
+	ReadNotNegative(config.regulator.deadBand, "RegulatorDeadBand", line);
+	ReadNotNegative(config.amplistat.outputMin, "AmplistatMin", line);
+	ReadPositive(config.amplistat.outputMax, "AmplistatMax", line);
+	ReadNotNegative(config.amplistat.bias, "AmplistatBias", line);
+	ReadPositive(config.amplistat.gain, "AmplistatGain", line);
+	ReadPositive(config.amplistat.time, "AmplistatTime", line);
+	ReadNotNegative(config.stabiliser.gain, "StabilisingGain", line);
+	ReadPositive(config.stabiliser.time, "StabilisingTime", line);
+	ReadPositive(config.exciter.magnetisingTurns, "MagnetisingTurns", line);
+	ReadNotNegative(config.exciter.demagnetisingTurns, "DemagnetisingTurns", line);
+	ReadNotNegative(config.exciter.demagnetisingCurrent, "DemagnetisingCurrent", line);
+	ReadPositive(config.exciter.emf, "ExciterEmf", line);
+	ReadPositive(config.exciter.ampereTurns, "ExciterAT", line);
+	ReadPositive(config.exciter.rpm, "ExciterRpm", line);
+	ReadPositive(config.exciter.ratio, "ExciterRatio", line);
+	ReadNotNegative(config.exciter.resistance, "ExciterRes", line);
 	ReadPositive(config.fieldResistance, "GenFieldRes", line);
 	ReadPositive(config.fieldTime, "GenFieldTimeConst", line);
 	ReadNotNegative(config.emfA, "EmfA", line);
 	ReadPositive(config.emfB, "EmfB", line);
 	ReadNotNegative(config.emfC, "EmfC", line);
 	ReadPositive(config.generatorRpm, "GenRpm", line);
-	ReadNotNegative(config.emergencyLow, "EmergencyLow", line);
-	ReadNotNegative(config.emergencyHigh, "EmergencyHigh", line);
-	extract_value(config.emergencyLowPositions, "EmergencyLowPositions", line, "");
+	ReadNotNegative(config.emergency.low, "EmergencyLow", line);
+	ReadNotNegative(config.emergency.high, "EmergencyHigh", line);
+	extract_value(config.emergency.lowPositions, "EmergencyLowPositions", line, "");
 }
 
 // DEMotors: the main circuit with a branch for each motor (tractioncircuit.h); FieldShare holds the field at the stages
@@ -211,14 +211,14 @@ void physics::st44::MainCircuit::Complete(Definition const &vehicle)
 		WriteLog(std::format("DEMotors: SlipRelayReturn={} is not over 0 and up to 1, 0.85 taken", motors.config.slipRelayReturn));
 		motors.config.slipRelayReturn = 0.85;
 	}
-	if (auto &config{excitation.config}; config.outputMin > config.outputMax)
+	if (auto &config{excitation.config}; config.amplistat.outputMin > config.amplistat.outputMax)
 	{
 		// the amplistat's output is held between them, which needs the least not over the most
 		SelectiveExcitation::Config const defaults;
-		WriteLog(std::format("DEExcitation: AmplistatMin={} is over AmplistatMax={}, the defaults {} and {} taken", config.outputMin, config.outputMax, defaults.outputMin,
-		                     defaults.outputMax));
-		config.outputMin = defaults.outputMin;
-		config.outputMax = defaults.outputMax;
+		WriteLog(std::format("DEExcitation: AmplistatMin={} is over AmplistatMax={}, the defaults {} and {} taken", config.amplistat.outputMin, config.amplistat.outputMax, defaults.amplistat.outputMin,
+		                     defaults.amplistat.outputMax));
+		config.amplistat.outputMin = defaults.amplistat.outputMin;
+		config.amplistat.outputMax = defaults.amplistat.outputMax;
 	}
 	if (false == excitation.config.enabled && false == motors.config.enabled)
 	{

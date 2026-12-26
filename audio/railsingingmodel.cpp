@@ -676,13 +676,13 @@ double rollingLevel( double const speed, double const axleLoad, tuning const &se
 double sourceLevel( train const &heardTrain, tuning const &settings ) {
 
     auto const speed { std::abs( heardTrain.speed ) };
-    if( speed <= settings.speed_silent ) {
+    if( speed <= settings.speed.silent ) {
         return 0.0;
     }
     auto const load { heardTrain.axle_load > 0.0 ? heardTrain.axle_load : settings.load_reference };
     auto const level {
-        rollingLevel( speed, load, settings ) - rollingLevel( settings.speed_reference, settings.load_reference, settings ) };
-    return std::min( settings.source_cap, decibels( level ) ) * smooth_step( settings.speed_silent, settings.speed_full, speed );
+        rollingLevel( speed, load, settings ) - rollingLevel( settings.speed.reference, settings.load_reference, settings ) };
+    return std::min( settings.source_cap, decibels( level ) ) * smooth_step( settings.speed.silent, settings.speed.full, speed );
 }
 
 // how much louder than axlesReference axles the axles of the train are, added up as sound powers
@@ -702,11 +702,11 @@ double fade_in( double const Distance, tuning const &Tuning ) {
     if( Distance >= Tuning.search_distance ) {
         return 0.0;
     }
-    if( Distance <= Tuning.fade_far ) {
+    if( Distance <= Tuning.fade.full_from ) {
         return 1.0;
     }
-    auto const covered { ( Tuning.search_distance - Distance ) / ( Tuning.search_distance - Tuning.fade_far ) };
-    return decibels( -Tuning.fade_depth * ( 1.0 - std::pow( covered, Tuning.fade_power ) ) );
+    auto const covered { ( Tuning.search_distance - Distance ) / ( Tuning.search_distance - Tuning.fade.full_from ) };
+    return decibels( -Tuning.fade.depth * ( 1.0 - std::pow( covered, Tuning.fade.power ) ) );
 }
 
 // what a source of the train gives the listener at the far end of the way: the volume of the source, the given share of the
@@ -718,9 +718,9 @@ double heard_level( path const &Way, train const &Train, double const LossShare,
     }
     auto const source { sourceLevel( Train, Tuning ) * axlesShare( Train, Tuning ) };
     auto const loss {
-        Tuning.decay_welded * std::max( 0.0, Way.distance )
-        + Tuning.loss_joint * std::max( 0.0, Way.joints )
-        + Tuning.loss_switch * std::max( 0, Way.switches ) };
+        Tuning.loss.welded * std::max( 0.0, Way.distance )
+        + Tuning.loss.joint * std::max( 0.0, Way.joints )
+        + Tuning.loss.per_switch * std::max( 0, Way.switches ) };
     auto const result {
         Tuning.volume
         * source
@@ -747,7 +747,7 @@ double gain( path const &Way, train const &Train, tuning const &Tuning ) {
 
 double smack_gain( path const &Way, train const &Train, tuning const &Tuning ) {
 
-    auto const result { heard_level( Way, Train, Tuning.smack_loss_share, Tuning ) * smack_share( Train, Tuning ) };
+    auto const result { heard_level( Way, Train, Tuning.smack.loss_share, Tuning ) * smack_share( Train, Tuning ) };
     return ( result < Tuning.audible ? 0.0 : result );
 }
 
@@ -758,15 +758,15 @@ double far_share( double const Distance, tuning const &Tuning ) {
 
 double smack_share( train const &Train, tuning const &Tuning ) {
 
-    auto const speed { std::abs( Train.speed ) / Tuning.speed_reference };
+    auto const speed { std::abs( Train.speed ) / Tuning.speed.reference };
     return std::min(
-        Tuning.smack_cap,
-        load_share( Train.axle_load, Tuning.smack_load_exponent, Tuning ) * std::pow( speed, Tuning.smack_speed_exponent ) );
+        Tuning.smack.cap,
+        load_share( Train.axle_load, Tuning.smack.load_exponent, Tuning ) * std::pow( speed, Tuning.smack.speed_exponent ) );
 }
 
 double closeness( double const Distance, tuning const &Tuning ) {
 
-    return 1.0 - smooth_step( Tuning.near_to, Tuning.near_from, Distance );
+    return 1.0 - smooth_step( Tuning.close.to, Tuning.close.from, Distance );
 }
 
 heard hear( path const &Way, train const &Train, tuning const &Tuning ) {
@@ -775,8 +775,8 @@ heard hear( path const &Way, train const &Train, tuning const &Tuning ) {
     auto const smacks { smack_gain( Way, Train, Tuning ) };
     // the near smacks give way to the far ones, their power kept; so do the plums, which grow quieter on the way too
     auto const smack_turn { 0.5 * std::numbers::pi * far_share( Way.distance, Tuning ) };
-    auto const plum_share { smooth_step( Tuning.plums_near, Tuning.plums_far, Way.distance ) };
-    auto const plums { smacks * decibels( Tuning.plums_far_level * plum_share ) };
+    auto const plum_share { smooth_step( Tuning.plums.near_to, Tuning.plums.far_from, Way.distance ) };
+    auto const plums { smacks * decibels( Tuning.plums.far_level * plum_share ) };
     auto const plum_turn { 0.5 * std::numbers::pi * plum_share };
     heard result {};
     result[ index( part::singing ) ] = singing;

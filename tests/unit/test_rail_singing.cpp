@@ -92,7 +92,7 @@ TEST_CASE("rail singing: the joints and the switches on the way take a part of t
 	auto const switched { rs::gain( { 500.0, 0.0, 2 }, running( 100.0 ), tuning ) };
 	CHECK(jointed < plain);
 	CHECK(switched < plain);
-	CHECK(jointed == doctest::Approx( plain * std::pow( 10.0, -5.0 * tuning.loss_joint / 20.0 ) ));
+	CHECK(jointed == doctest::Approx( plain * std::pow( 10.0, -5.0 * tuning.loss.joint / 20.0 ) ));
 	// a jointed line carries the sound a much shorter way than a welded one: rails of 25 m
 	CHECK(rs::gain( welded( 1000.0 ), running( 100.0 ), tuning ) > 0.0);
 	CHECK(rs::gain( { 1000.0, 40.0, 0 }, running( 100.0 ), tuning ) == 0.0);
@@ -103,7 +103,7 @@ TEST_CASE("rail singing: the joints and the switches on the way take a part of t
 
 TEST_CASE("rail singing: a faster train sings louder, a standing or crawling one not at all") {
 	CHECK(rs::gain( welded( 500.0 ), running( 0.0 ), tuning ) == 0.0);
-	CHECK(rs::gain( welded( 500.0 ), running( tuning.speed_silent ), tuning ) == 0.0);
+	CHECK(rs::gain( welded( 500.0 ), running( tuning.speed.silent ), tuning ) == 0.0);
 	// the rails stay silent up to 50 km/h, the least speed CNOSSOS-EU reckons the rolling noise from
 	CHECK(rs::gain( welded( 500.0 ), running( 20.0 ), tuning ) == 0.0);
 	CHECK(rs::gain( welded( 500.0 ), running( 50.0 ), tuning ) == 0.0);
@@ -117,8 +117,8 @@ namespace {
 
 // the level of the source against that of 4 axles of 20 t at 100 km/h, dB
 double source_level( double const Speed, double const AxleLoad ) {
-	auto const reference { rs::gain( welded( 0.5 * tuning.fade_far ), running( tuning.speed_reference, tuning.load_reference ), tuning ) };
-	return 20.0 * std::log10( rs::gain( welded( 0.5 * tuning.fade_far ), running( Speed, AxleLoad ), tuning ) / reference );
+	auto const reference { rs::gain( welded( 0.5 * tuning.fade.full_from ), running( tuning.speed.reference, tuning.load_reference ), tuning ) };
+	return 20.0 * std::log10( rs::gain( welded( 0.5 * tuning.fade.full_from ), running( Speed, AxleLoad ), tuning ) / reference );
 }
 
 } // namespace
@@ -134,8 +134,8 @@ TEST_CASE("rail singing: the speed gives the volume of the rolling noise in the 
 	CHECK(source_level( 60.0, 20.0 ) == doctest::Approx( -12.3 ).epsilon( 0.01 ));
 	CHECK(source_level( 80.0, 20.0 ) == doctest::Approx( -3.6 ).epsilon( 0.02 ));
 	// no louder than the cap, however fast
-	CHECK(rs::gain( welded( 0.5 * tuning.fade_far ), running( 1000.0 ), tuning )
-		== doctest::Approx( rs::gain( welded( 0.5 * tuning.fade_far ), running( tuning.speed_reference ), tuning ) * tuning.source_cap ));
+	CHECK(rs::gain( welded( 0.5 * tuning.fade.full_from ), running( 1000.0 ), tuning )
+		== doctest::Approx( rs::gain( welded( 0.5 * tuning.fade.full_from ), running( tuning.speed.reference ), tuning ) * tuning.source_cap ));
 }
 
 TEST_CASE("rail singing: a heavier axle sings a little quieter, its contact patch filtering the short roughness") {
@@ -199,7 +199,7 @@ TEST_CASE("rail singing: the smacks grow with the load and the speed faster than
 	CHECK(rs::smack_share( running( 100.0, tuning.load_reference ), tuning ) == doctest::Approx( 1.0 ));
 	CHECK(rs::smack_share( running( 100.0, 3.5 ), tuning ) < rs::smack_share( running( 100.0, 12.0 ), tuning ));
 	CHECK(rs::smack_share( running( 60.0 ), tuning ) < rs::smack_share( running( 120.0 ), tuning ));
-	CHECK(rs::smack_share( running( 400.0, 100.0 ), tuning ) == doctest::Approx( tuning.smack_cap ));
+	CHECK(rs::smack_share( running( 400.0, 100.0 ), tuning ) == doctest::Approx( tuning.smack.cap ));
 }
 
 TEST_CASE("rail singing: the smacks of a far train are drawn out, of a near one short") {
@@ -211,8 +211,8 @@ TEST_CASE("rail singing: the smacks of a far train are drawn out, of a near one 
 }
 
 TEST_CASE("rail singing: near the train the singing is lost in its noise, 10-20 m from it nothing is heard") {
-	CHECK(rs::gain( welded( tuning.near_from ), running( 100.0 ), tuning ) > 0.0);
-	CHECK(rs::gain( welded( 0.5 * ( tuning.near_from + tuning.near_to ) ), running( 100.0 ), tuning ) < rs::gain( welded( tuning.near_from ), running( 100.0 ), tuning ));
+	CHECK(rs::gain( welded( tuning.close.from ), running( 100.0 ), tuning ) > 0.0);
+	CHECK(rs::gain( welded( 0.5 * ( tuning.close.from + tuning.close.to ) ), running( 100.0 ), tuning ) < rs::gain( welded( tuning.close.from ), running( 100.0 ), tuning ));
 	for( auto const distance : { 0.0, 10.0, 15.0, 20.0 } ) {
 		CAPTURE(distance);
 		auto const heard { rs::hear( welded( distance ), running( 160.0, 22.5 ), tuning ) };
@@ -262,7 +262,7 @@ TEST_CASE("rail singing: the plums of a far train are rarer and quieter") {
 		return std::hypot( Heard[ rs::index( rs::part::smacks_near ) ], Heard[ rs::index( rs::part::smacks_far ) ] ); } };
 	CHECK(near_by[ plums_far ] == doctest::Approx( 0.0 ));
 	CHECK(far_away[ plums_near ] == doctest::Approx( 0.0 ));
-	CHECK(far_away[ plums_far ] == doctest::Approx( smacks( far_away ) * std::pow( 10.0, tuning.plums_far_level / 20.0 ) ));
+	CHECK(far_away[ plums_far ] == doctest::Approx( smacks( far_away ) * std::pow( 10.0, tuning.plums.far_level / 20.0 ) ));
 	// the far loop has fewer of them: less of the sound in it
 	CHECK(root_mean_square( loop( rs::part::plums_far ) ) < 0.8 * root_mean_square( loop( rs::part::plums_near ) ));
 }
@@ -270,25 +270,25 @@ TEST_CASE("rail singing: the plums of a far train are rarer and quieter") {
 TEST_CASE("rail singing: nothing is heard from beyond the search, and the sound comes in ever faster on the way from it") {
 	CHECK(rs::gain( welded( tuning.search_distance + 1.0 ), running( 200.0 ), tuning ) == 0.0);
 	CHECK(rs::smack_gain( welded( tuning.search_distance + 1.0 ), running( 200.0 ), tuning ) == 0.0);
-	auto const coming { rs::smack_gain( welded( 0.5 * ( tuning.fade_far + tuning.search_distance ) ), running( 200.0 ), tuning ) };
+	auto const coming { rs::smack_gain( welded( 0.5 * ( tuning.fade.full_from + tuning.search_distance ) ), running( 200.0 ), tuning ) };
 	CHECK(coming > 0.0);
-	CHECK(coming < rs::smack_gain( welded( tuning.fade_far ), running( 200.0 ), tuning ));
+	CHECK(coming < rs::smack_gain( welded( tuning.fade.full_from ), running( 200.0 ), tuning ));
 	// of the same 200 m of the way, the last ones before full bring more than the first ones: the dB grow ever faster. the
 	// rail itself takes the same over both, so it doesn't count
 	auto const level { []( double const Distance ) {
 		return 20.0 * std::log10( rs::smack_gain( welded( Distance ), running( 200.0, 30.0 ), tuning ) ); } };
 	auto const first { level( tuning.search_distance - 250.0 ) - level( tuning.search_distance - 50.0 ) };
-	auto const last { level( tuning.fade_far ) - level( tuning.fade_far + 200.0 ) };
+	auto const last { level( tuning.fade.full_from ) - level( tuning.fade.full_from + 200.0 ) };
 	CHECK(last > 2.0 * first);
 	// in full at fade_far, without a step
-	CHECK(level( tuning.fade_far ) - level( tuning.fade_far + 1.0 ) < 0.2);
+	CHECK(level( tuning.fade.full_from ) - level( tuning.fade.full_from + 1.0 ) < 0.2);
 }
 
 TEST_CASE("rail singing: the smacks come out of the singing from farther away") {
 	auto const ratio { []( double const Distance ) {
 		return rs::smack_gain( welded( Distance ), running( 130.0 ), tuning ) / rs::gain( welded( Distance ), running( 130.0 ), tuning ); } };
 	CHECK(ratio( 90.0 ) > ratio( 60.0 ));
-	CHECK(ratio( 90.0 ) / ratio( 60.0 ) == doctest::Approx( std::pow( 10.0, ( 1.0 - tuning.smack_loss_share ) * tuning.decay_welded * 30.0 / 20.0 ) ));
+	CHECK(ratio( 90.0 ) / ratio( 60.0 ) == doctest::Approx( std::pow( 10.0, ( 1.0 - tuning.smack.loss_share ) * tuning.loss.welded * 30.0 / 20.0 ) ));
 	// still heard where the singing has gone below hearing
 	CHECK(rs::gain( { 450.0, 0.0, 12 }, running( 130.0, 12.0 ), tuning ) == 0.0);
 	CHECK(rs::smack_gain( { 450.0, 0.0, 12 }, running( 130.0, 12.0 ), tuning ) > 0.0);

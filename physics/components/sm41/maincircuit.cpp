@@ -48,17 +48,17 @@ void readExciter(DieselElectricCircuit &circuit, std::string const &line)
 	ReadPositive(config.ratedSpeed, "RatedSpeed", line);
 	ReadNotNegative(config.armatureResistance, "ArmatureRes", line);
 	ReadPositive(config.separateResistance, "SeparateRes", line);
-	ReadPositive(config.shuntResistance, "ShuntRes", line);
-	ReadNotNegative(config.shuntTurns, "ShuntTurns", line);
+	ReadPositive(config.shunt.resistance, "ShuntRes", line);
+	ReadNotNegative(config.shunt.turns, "ShuntTurns", line);
 	ReadNotNegative(config.seriesConductance, "SeriesConductance", line);
 	ReadNotNegative(config.fieldTime, "FieldTime", line);
 	ReadNotNegative(config.rectifierDrop, "RectifierDrop", line);
 	ReadPositive(config.potentiometer, "Potentiometer", line);
 	ReadNotNegative(config.separateSeriesResistor, "SeparateSeriesRes", line);
 	ReadNotNegative(config.slipResistor, "SlipRes", line);
-	ReadNotNegative(config.shuntSeriesResistor, "ShuntSeriesRes", line);
+	ReadNotNegative(config.shunt.seriesResistor, "ShuntSeriesRes", line);
 	ReadPositive(config.feedbackResistor, "FeedbackRes", line);
-	ReadNotNegative(config.shuntOpenResistor, "ShuntOpenRes", line);
+	ReadNotNegative(config.shunt.openResistor, "ShuntOpenRes", line);
 	ReadPositive(config.efficiency, "Efficiency", line);
 	ReadPositive(config.batteryVoltage, "BatteryVoltage", line);
 	extract_value(circuit.ownConfig.slipResetPosition, "SlipResetPosition", line, "");
@@ -68,12 +68,12 @@ void readExciter(DieselElectricCircuit &circuit, std::string const &line)
 void readPileRegulator(DieselElectricCircuit &circuit, std::string const &line)
 {
 	auto &config{circuit.excitation.config};
-	ReadPositive(config.balanceCurrent, "BalanceCurrent", line);
-	ReadPositive(config.travelTime, "TravelTime", line);
-	ReadNotNegative(config.compliance, "Compliance", line);
-	ReadPositive(config.pileMinResistance, "PileMinRes", line);
-	ReadPositive(config.pileMaxResistance, "PileMaxRes", line);
-	ReadPositive(config.tachoResistance, "TachoRes", line);
+	ReadPositive(config.pile.balanceCurrent, "BalanceCurrent", line);
+	ReadPositive(config.pile.travelTime, "TravelTime", line);
+	ReadNotNegative(config.pile.compliance, "Compliance", line);
+	ReadPositive(config.pile.minResistance, "PileMinRes", line);
+	ReadPositive(config.pile.maxResistance, "PileMaxRes", line);
+	ReadPositive(config.tacho.resistance, "TachoRes", line);
 }
 
 // FieldShunting: the field shunting let in by the current of the generator's separate winding and taken out by a thermal
@@ -229,7 +229,7 @@ void physics::sm41::MainCircuit::ReadSection(std::string const &line)
 		circuit.excitation.config.magnetisation.clear();
 		break;
 	case tachoGenerator:
-		circuit.excitation.config.tachoFlux.clear();
+		circuit.excitation.config.tacho.flux.clear();
 		break;
 	case excitationSteps:
 		circuit.excitation.config.steps.clear();
@@ -261,7 +261,7 @@ void physics::sm41::MainCircuit::ReadListRow(std::string const &line)
 		read = readCurvePoint(circuit.excitation.config.magnetisation, numbers);
 		break;
 	case tachoGenerator:
-		read = readCurvePoint(circuit.excitation.config.tachoFlux, numbers);
+		read = readCurvePoint(circuit.excitation.config.tacho.flux, numbers);
 		break;
 	case excitationSteps:
 		// the line contactors closed, the excitation on, the resistance of the potentiometer under its tap [ohm], the bias
@@ -287,10 +287,10 @@ std::string physics::sm41::MainCircuit::exciterMissing(Definition const &vehicle
 	auto const &generator{circuit.generator.config};
 	// the values its circuits divide by, and what the rest of the circuit needs of them
 	std::array const required{
-	    std::pair{exciter.tachoResistance <= 0.0, "TachoRes in PileRegulator:"},
-	    std::pair{exciter.pileMinResistance <= 0.0 || exciter.pileMaxResistance < exciter.pileMinResistance, "PileMinRes over 0 and PileMaxRes not under it in PileRegulator:"},
+	    std::pair{exciter.tacho.resistance <= 0.0, "TachoRes in PileRegulator:"},
+	    std::pair{exciter.pile.minResistance <= 0.0 || exciter.pile.maxResistance < exciter.pile.minResistance, "PileMinRes over 0 and PileMaxRes not under it in PileRegulator:"},
 	    std::pair{exciter.separateSeriesResistor <= 0.0, "SeparateSeriesRes in Exciter:"},
-	    std::pair{exciter.shuntSeriesResistor + exciter.feedbackResistor <= 0.0, "ShuntSeriesRes or FeedbackRes in Exciter:"},
+	    std::pair{exciter.shunt.seriesResistor + exciter.feedbackResistor <= 0.0, "ShuntSeriesRes or FeedbackRes in Exciter:"},
 	    std::pair{generator.fieldResistance <= 0.0, "FieldRes in MainGenerator:"},
 	    std::pair{generator.magnetisation.size() < 2 && generator.emfSaturation <= 0.0, "GeneratorMagnetisation: or EmfSat in MainGenerator:"},
 	    std::pair{circuit.shunting.IsDefined() && circuit.shunting.config.enginePosition <= 0, "EnginePosition in FieldShunting:"}};

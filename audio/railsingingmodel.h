@@ -32,11 +32,14 @@ namespace audio::rail_singing {
 
 // the constants of the effect, gathered in one place
 struct tuning {
-    double speed_silent { 50.0 }; // km/h, up to this the wheels give no sound to the rail: the least speed CNOSSOS-EU
-                                  // reckons the rolling noise from, slower trains being heard by their brakes, traction and
-                                  // impacts rather than by it
-    double speed_full { 70.0 }; // km/h, from here on the volume follows the speed alone; between the two it comes in (by ear)
-    double speed_reference { 100.0 }; // km/h, the speed the source is of volume 1 at
+    struct speeds {
+        double silent { 50.0 }; // km/h, up to this the wheels give no sound to the rail: the least speed CNOSSOS-EU
+                                // reckons the rolling noise from, slower trains being heard by their brakes, traction and
+                                // impacts rather than by it
+        double full { 70.0 }; // km/h, from here on the volume follows the speed alone; between the two it comes in (by ear)
+        double reference { 100.0 }; // km/h, the speed the source is of volume 1 at
+    };
+    speeds speed;
     double source_cap { 3.0 }; // the most a source gives, however fast: about 250 km/h
     double load_reference { 20.0 }; // t per axle, the load the source is of volume 1 at
     double bandFrequency { 1250.0 }; // Hz, the third of an octave of the close tones the rail sings with: the speed and the
@@ -45,19 +48,28 @@ struct tuning {
                                    // add up as sound powers, as the 10 lg(N_a) of CNOSSOS-EU (2.3.8) does it, so 16 of them
                                    // give twice the volume of 4
     double axlesCap { 2.5 }; // the most the axles of a train give, however many
-    double smack_load_exponent { 0.5 }; // the smacks grow with the load faster than the singing, by this power more
-    double smack_speed_exponent { 0.5 }; // and with the speed, by this power more
-    double smack_cap { 1.5 }; // the most the smacks give over the singing
-    double smack_loss_share { 0.5 }; // of what the way along the rails takes, the smacks lose only this share: the drawn out
-                                     // knocks run in the band the rail carries best, so they come out of the hiss from farther
+    struct smack_tuning {
+        double load_exponent { 0.5 }; // the smacks grow with the load faster than the singing, by this power more
+        double speed_exponent { 0.5 }; // and with the speed, by this power more
+        double cap { 1.5 }; // the most the smacks give over the singing
+        double loss_share { 0.5 }; // of what the way along the rails takes, the smacks lose only this share: the drawn out
+                                   // knocks run in the band the rail carries best, so they come out of the hiss from farther
+    };
+    smack_tuning smack;
     double smacks_near { 400.0 }; // m, up to here the smacks are short
     double smacks_far { 1500.0 }; // m, from here on they are drawn out
-    double plums_near { 100.0 }; // m, up to here the plums come often and in full
-    double plums_far { 800.0 }; // m, from here on they are rare and quiet
-    double plums_far_level { -10.0 }; // dB, the plums of a far train against those of a near one
-    double near_from { 60.0 }; // m, from here in the singing of the rail by the listener is lost in the noise of the train
-    double near_to { 20.0 }; // m, from here in it isn't heard at all: 10-20 m from a train only its wheels, its air and its
-                             // engines are
+    struct plum_tuning {
+        double near_to { 100.0 }; // m, up to here the plums come often and in full
+        double far_from { 800.0 }; // m, from here on they are rare and quiet
+        double far_level { -10.0 }; // dB, the plums of a far train against those of a near one
+    };
+    plum_tuning plums;
+    struct close_tuning {
+        double from { 60.0 }; // m, from here in the singing of the rail by the listener is lost in the noise of the train
+        double to { 20.0 }; // m, from here in it isn't heard at all: 10-20 m from a train only its wheels, its air and its
+                            // engines are
+    };
+    close_tuning close;
     double rolloff { 1.75 }; // the rolloff factor the audio gives every source (openal_source::range)
     double speedOfSound { 343.3 }; // m/s, that of OpenAL (AL_SPEED_OF_SOUND), which the audio shifts the pitch with
     double cabLoss { 20.0 }; // dB, how much the walls and windows of a closed cab take of the rolling noise outside in the band
@@ -65,12 +77,18 @@ struct tuning {
                              // (docs/rail-singing.md)
     double search_distance { 2500.0 }; // m, how far along the rails trains are looked for, and heard from: a heavy or fast
                                        // train is heard from about 2 km on a welded rail in the quiet
-    double fade_far { 100.0 }; // m, from the search distance to here the sound comes in, in full from here on
-    double fade_depth { 30.0 }; // dB, how far under full the sound comes in at the search distance
-    double fade_power { 2.0 }; // how the coming in speeds up: its dB grow with the share of the way covered to this power
-    double decay_welded { 0.012 }; // dB/m, how much the rail itself takes on the way
-    double loss_joint { 0.5 }; // dB, taken by each joint of the rails
-    double loss_switch { 3.0 }; // dB, taken by each switch on the way
+    struct fade_tuning {
+        double full_from { 100.0 }; // m, from the search distance to here the sound comes in, in full from here on
+        double depth { 30.0 }; // dB, how far under full the sound comes in at the search distance
+        double power { 2.0 }; // how the coming in speeds up: its dB grow with the share of the way covered to this power
+    };
+    fade_tuning fade;
+    struct losses {
+        double welded { 0.012 }; // dB/m, how much the rail itself takes on the way
+        double joint { 0.5 }; // dB, taken by each joint of the rails
+        double per_switch { 3.0 }; // dB, taken by each switch on the way
+    };
+    losses loss;
     double audible { 0.003 }; // the volume below which nothing is played
     double volume { 0.45 }; // the overall volume of the effect
 };

@@ -55,8 +55,14 @@ class ExciterRegulation
 		std::vector<CurvePoint> magnetisation;
 		double armatureResistance{0.0}; // ArmatureRes, with the reaction of the armature [ohm]
 		double separateResistance{0.0}; // SeparateRes, of the separate winding [ohm]
-		double shuntResistance{0.0}; // ShuntRes, of the shunt winding [ohm]
-		double shuntTurns{0.0}; // ShuntTurns, the excitation an ampere of the shunt winding gives
+		struct ShuntWinding
+		{
+			double resistance{0.0}; // ShuntRes, of the shunt winding [ohm]
+			double turns{0.0}; // ShuntTurns, the excitation an ampere of the shunt winding gives
+			double seriesResistor{0.0}; // ShuntSeriesRes, between the armature and FeedbackRes [ohm]
+			double openResistor{0.0}; // ShuntOpenRes, in series with the shunt winding with the excitation off [ohm]
+		};
+		ShuntWinding shunt;
 		// SeriesConductance: the excitation the winding against the others takes away for a volt of the drop on the series
 		// winding of the main generator [A / V]
 		double seriesConductance{0.0};
@@ -66,24 +72,30 @@ class ExciterRegulation
 		double separateSeriesResistor{0.0}; // SeparateSeriesRes, between the tap and the separate winding [ohm]
 		// SlipRes, put in there by the wheel-slip relay and with a group of motors out: about half the current [ohm]
 		double slipResistor{0.0};
-		double shuntSeriesResistor{0.0}; // ShuntSeriesRes, between the armature and FeedbackRes [ohm]
 		// FeedbackRes, between that and the negative: its drop feeds the separate winding through a rectifier where it is over
 		// the voltage of the tap [ohm]
 		double feedbackResistor{0.0};
-		double shuntOpenResistor{0.0}; // ShuntOpenRes, in series with the shunt winding with the excitation off [ohm]
 		double efficiency{0.75}; // Efficiency, of the exciter
 		double batteryVoltage{26.0}; // BatteryVoltage, the bias currents are given at [V]
-		// PileRegulator:
-		double balanceCurrent{4.0}; // BalanceCurrent, of the coil, at which the core stays where it is [A]
-		double travelTime{4.0}; // TravelTime, of the whole stroke with the coil 1 A off its balance [s]
-		// Compliance: the piles answer the force of the coil at once, before the oil damper lets the core move: the stroke
-		// an ampere off the balance is worth
-		double compliance{0.0};
-		double pileMinResistance{4.0}; // PileMinRes, of a pile pressed [ohm]
-		double pileMaxResistance{150.0}; // PileMaxRes, of a pile let loose [ohm]
-		// TachoGenerator:, its electromotive force for a revolution a minute [V / rpm] by its current [A]
-		std::vector<CurvePoint> tachoFlux;
-		double tachoResistance{0.0}; // TachoRes, of the tachogenerator, its resistors and the coil together [ohm]
+		struct PileRegulator
+		{
+			// PileRegulator:
+			double balanceCurrent{4.0}; // BalanceCurrent, of the coil, at which the core stays where it is [A]
+			double travelTime{4.0}; // TravelTime, of the whole stroke with the coil 1 A off its balance [s]
+			// Compliance: the piles answer the force of the coil at once, before the oil damper lets the core move: the stroke
+			// an ampere off the balance is worth
+			double compliance{0.0};
+			double minResistance{4.0}; // PileMinRes, of a pile pressed [ohm]
+			double maxResistance{150.0}; // PileMaxRes, of a pile let loose [ohm]
+		};
+		PileRegulator pile;
+		struct TachoGenerator
+		{
+			// TachoGenerator:, its electromotive force for a revolution a minute [V / rpm] by its current [A]
+			std::vector<CurvePoint> flux;
+			double resistance{0.0}; // TachoRes, of the tachogenerator, its resistors and the coil together [ohm]
+		};
+		TachoGenerator tacho;
 		std::vector<Step> steps; // ExcitationSteps:, from position 0 on
 	};
 	Config config;
@@ -93,7 +105,7 @@ class ExciterRegulation
 	// the electromotive force the residual field of the exciter loses for an ampere of excitation turned round [V / A]
 	static constexpr double reversalSlope{90.0};
 
-	bool IsDefined() const { return config.magnetisation.size() > 1 && config.tachoFlux.size() > 1 && false == config.steps.empty() && config.potentiometer > 0.0; }
+	bool IsDefined() const { return config.magnetisation.size() > 1 && config.tacho.flux.size() > 1 && false == config.steps.empty() && config.potentiometer > 0.0; }
 	// what the position of the controller sets; past the last one, that
 	Step const &StepOf(int position) const;
 	// the first position which closes the line contactors; 1 without steps

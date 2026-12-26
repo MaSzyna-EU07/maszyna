@@ -80,27 +80,39 @@ struct capabilities
 	std::array<std::uint8_t, VK_UUID_SIZE> pipeline_cache_uuid{};
 	std::uint32_t max_push_descriptors{0};
 
-	// device extensions
-	bool ext_swapchain{false};
-	bool ext_memory_budget{false};
-	bool ext_swapchain_maintenance1{false}; // the khr one, or the ext one it came from
-	bool ext_extended_dynamic_state3{false};
+	struct device_extensions
+	{
+		// device extensions
+		bool swapchain{false};
+		bool memory_budget{false};
+		bool swapchain_maintenance1{false}; // the khr one, or the ext one it came from
+		bool extended_dynamic_state3{false};
+	};
+	device_extensions extensions;
 
-	// optional features, each with a way without it
-	bool draw_indirect_count{false};
+	struct optional_features
+	{
+		// optional features, each with a way without it
+		bool draw_indirect_count{false};
+		bool fill_mode_non_solid{false};
+		bool pipeline_statistics_query{false};
+		bool sampler_filter_minmax{false};
+		bool shader_output_layer{false};
+	};
+	optional_features optional;
 	bool host_image_copy{false};
 	// the host fills images straight to VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL (one of the copy layouts of 1.4)
 	bool host_copy_sampled{false};
-	bool fill_mode_non_solid{false};
-	bool pipeline_statistics_query{false};
-	bool sampler_filter_minmax{false};
-	bool shader_output_layer{false};
-	// ray queries in the shaders with what they need (VK_KHR_acceleration_structure, VK_KHR_ray_query, VK_KHR_deferred_host_operations,
-	// the device addresses of buffers and arrays of textures indexed in the shaders), for the ray traced reflections (gfx.raytracing).
-	// the alignment of the scratch memory of the builds of acceleration structures, and the most textures the shading may index
-	bool ray_query{false};
-	std::uint32_t scratch_alignment{256};
-	std::uint32_t max_indexed_textures{0};
+	struct ray_tracing
+	{
+		// ray queries in the shaders with what they need (VK_KHR_acceleration_structure, VK_KHR_ray_query, VK_KHR_deferred_host_operations,
+		// the device addresses of buffers and arrays of textures indexed in the shaders), for the ray traced reflections (gfx.raytracing).
+		// the alignment of the scratch memory of the builds of acceleration structures, and the most textures the shading may index
+		bool query{false};
+		std::uint32_t scratch_alignment{256};
+		std::uint32_t max_indexed_textures{0};
+	};
+	ray_tracing rays;
 
 	// empty when the renderer can run on the device, otherwise one line per missing thing
 	std::vector<std::string> missing;

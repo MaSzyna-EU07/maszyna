@@ -413,10 +413,10 @@ engine_output engine::report(tally const &Sums, double const Time, double const 
 	output.wall_heat = Sums.wall_heat / Time;
 	output.chest_pressure = chest.steam.pressure;
 	output.chest_temperature = chest.steam.temperature;
-	output.exhaust_pressure = exhaust.steam.pressure;
-	output.exhaust_temperature = exhaust.steam.temperature;
-	output.exhaust_dryness = exhaust.steam.dryness;
-	output.exhaust_volume = exhaust.specific_volume;
+	output.exhaust.pressure = exhaust.steam.pressure;
+	output.exhaust.temperature = exhaust.steam.temperature;
+	output.exhaust.dryness = exhaust.steam.dryness;
+	output.exhaust.volume = exhaust.specific_volume;
 	for (std::size_t index{0}; index < chambers.size(); ++index)
 	{
 		output.chamber_pressures[index] = chambers[index].steam.pressure;

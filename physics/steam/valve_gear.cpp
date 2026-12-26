@@ -224,11 +224,11 @@ valve_gear::valve_gear(valve_gear_parameters const &Gear, cylinder_parameters co
                  Gear.return_crank * millimetres,
                  radians(Gear.return_crank_angle),
                  Gear.eccentric_rod * millimetres,
-                 Gear.link_x * millimetres,
-                 Gear.link_y * millimetres,
-                 Gear.link_foot * millimetres,
-                 Gear.link_foot_setback * millimetres,
-                 Gear.link_radius * millimetres,
+                 {Gear.link_x * millimetres,
+                  Gear.link_y * millimetres,
+                  Gear.link_foot * millimetres,
+                  Gear.link_foot_setback * millimetres,
+                  Gear.link_radius * millimetres},
                  Gear.radius_rod * millimetres,
                  Gear.radius_rod_tail * millimetres,
                  Gear.combination_lever_upper * millimetres,
@@ -237,10 +237,10 @@ valve_gear::valve_gear(valve_gear_parameters const &Gear, cylinder_parameters co
                  Gear.valve_centre * millimetres,
                  Gear.union_link * millimetres,
                  Gear.crosshead_arm * millimetres,
-                 Gear.weighshaft_x * millimetres,
-                 Gear.weighshaft_y * millimetres,
-                 Gear.lifting_arm * millimetres,
-                 Gear.lifting_link * millimetres,
+                 {Gear.weighshaft_x * millimetres,
+                  Gear.weighshaft_y * millimetres,
+                  Gear.lifting_arm * millimetres,
+                  Gear.lifting_link * millimetres},
                  Gear.steam_lap * millimetres,
                  Gear.exhaust_lap * millimetres,
                  Gear.port_width * millimetres}
@@ -296,8 +296,8 @@ double valve_gear::link_angle(double const Crank)
 	auto const &g{m_geometry};
 	auto const eccentric{Crank - g.return_crank_angle};
 	vec2 const returncrank{g.return_crank * std::cos(eccentric), -g.return_crank * std::sin(eccentric)};
-	vec2 const pivot{g.link_x, g.link_y};
-	vec2 const foot{-g.link_foot_setback, -std::sqrt(g.link_foot * g.link_foot - g.link_foot_setback * g.link_foot_setback)};
+	vec2 const pivot{g.link.x, g.link.y};
+	vec2 const foot{-g.link.foot_setback, -std::sqrt(g.link.foot * g.link.foot - g.link.foot_setback * g.link.foot_setback)};
 	auto angle{m_link};
 	auto step{1.0};
 	auto iteration{0};
@@ -323,16 +323,16 @@ valve_gear::unknowns valve_gear::residuals(unknowns const &Unknowns, double cons
 	auto const leverhead{spindle + along * g.lever_upper};
 	auto const leverfoot{spindle - along * g.lever_lower};
 	// the die block on the arc of the link, the arc's centre being the head of the lever with the valve central
-	vec2 const centre{g.valve_centre - g.link_x, g.valve_height + g.lever_upper - g.link_y};
-	auto const arc{std::asin(-centre.y / g.link_radius) + Unknowns[2] / g.link_radius};
-	auto const block{vec2{g.link_x, g.link_y} + rotated(centre + vec2{-std::cos(arc), std::sin(arc)} * g.link_radius, Link)};
+	vec2 const centre{g.valve_centre - g.link.x, g.valve_height + g.lever_upper - g.link.y};
+	auto const arc{std::asin(-centre.y / g.link.radius) + Unknowns[2] / g.link.radius};
+	auto const block{vec2{g.link.x, g.link.y} + rotated(centre + vec2{-std::cos(arc), std::sin(arc)} * g.link.radius, Link)};
 	auto const tail{block + (block - leverhead) * (g.radius_rod_tail / g.radius_rod)};
 	vec2 const crossheadpin{Crosshead, -g.crosshead_arm};
-	vec2 const lift{g.weighshaft_x + g.lifting_arm * std::cos(Weighshaft), g.weighshaft_y + g.lifting_arm * std::sin(Weighshaft)};
+	vec2 const lift{g.lifting.shaft_x + g.lifting.arm * std::cos(Weighshaft), g.lifting.shaft_y + g.lifting.arm * std::sin(Weighshaft)};
 	auto const unionlink{leverfoot - crossheadpin};
 	auto const radiusrod{leverhead - block};
 	auto const liftinglink{tail - lift};
-	return {dot(unionlink, unionlink) - g.union_link * g.union_link, dot(radiusrod, radiusrod) - g.radius_rod * g.radius_rod, dot(liftinglink, liftinglink) - g.lifting_link * g.lifting_link};
+	return {dot(unionlink, unionlink) - g.union_link * g.union_link, dot(radiusrod, radiusrod) - g.radius_rod * g.radius_rod, dot(liftinglink, liftinglink) - g.lifting.link * g.lifting.link};
 }
 
 // the step of Newton's method, the Jacobian taken by central differences
