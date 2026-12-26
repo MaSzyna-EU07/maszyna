@@ -1134,6 +1134,10 @@ public:
 
 // global hierarchy map for scene nodes
 extern std::map<std::string, basic_node *, std::less<>> Hierarchy;
+
+// whether the name of a material has in it that of a texture of the old trackbeds of the switches, which the trackbed made by the
+// game replaces (createswitchtrackbeds)
+bool OldSwitchTrackbedTexture( std::string_view Name );
 } // scene
 
 //---------------------------------------------------------------------------
