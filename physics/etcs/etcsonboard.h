@@ -249,6 +249,8 @@ class EtcsOnboard final : public AtpUnit
 	// the protections against a movement the mode doesn't allow: backwards, or beyond the distance of the post trip (3.14)
 	void protectMovement(AtpInputs const &Inputs);
 	void transitions(AtpInputs const &Inputs, double const dt);
+	// the radio block centre of the number called, a session opens once connectRadio() is done with it
+	void callRadioBlockCentre(int const Number);
 	// the radio block centre connected once the time of connecting is over
 	void connectRadio(double const dt);
 	// the brakes for what is not acknowledged in time: a level transition, the mode of an area, a text of the track

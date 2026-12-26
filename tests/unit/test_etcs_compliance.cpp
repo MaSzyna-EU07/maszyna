@@ -45,6 +45,7 @@ physics::EtcsOnboard onboard() {
 struct Run {
 	physics::EtcsOnboard &unit;
 	physics::AtpDemand last;
+	double brakePipe{5.0};
 
 	void operator()(double const Seconds, double const Speed, double const Step = 0.1) {
 		auto const steps{test::StepsOf(Seconds, Step)};
@@ -54,7 +55,7 @@ struct Run {
 			inputs.powered = true;
 			inputs.cab = 1;
 			inputs.moved = Speed / 3.6 * Step;
-			inputs.brakePipe = 5.0;
+			inputs.brakePipe = brakePipe;
 			last = unit.Update(inputs, Step);
 		}
 	}
@@ -785,6 +786,110 @@ TEST_CASE("etcs: no message of the radio block centre for T_NVCONTACT: the servi
 	run(0.5, 80.0);
 	CHECK_FALSE(run.last.serviceBrake);
 	CHECK_FALSE(says(unit, "communication_error"));
+}
+
+namespace {
+
+// a train of level 2 in full supervision, stopped by the service brake as no message of the radio block centre came
+void loseContact(physics::EtcsOnboard &Unit, Run &Running) {
+	physics::EtcsMessage authority;
+	authority.authority = physics::EtcsMovementAuthority{20000.0, 0.0, 15.0};
+	authority.speedProfile.push_back({0.0, 100.0});
+	REQUIRE(Unit.Radio(authority));
+	Running(physics::etcsvalues::contactTime + 1.0, 80.0, 0.5);
+	Running(1.0, 0.0);
+	REQUIRE(Running.last.serviceBrake);
+	REQUIRE(says(Unit, "communication_error"));
+}
+
+// the test of the emergency brake: each of its two valves vents the pipe, which the driver charges again
+void passBrakeTest(physics::EtcsOnboard &Unit, Run &Running) {
+	Unit.Request(physics::EtcsRequest::brakeTest, 0);
+	for (auto valve = 0; valve < 2; ++valve) {
+		Running(0.5, 0.0);
+		Running.brakePipe = 2.0;
+		Running(0.5, 0.0);
+		Running.brakePipe = 5.0;
+	}
+	Running(3.0, 0.0);
+	REQUIRE(Unit.Display().brakeTest == physics::EtcsBrakeTest::passed);
+}
+
+} // namespace
+
+TEST_CASE("etcs: the service brake of a contact lost is released once the train leaves level 2") {
+	auto unit{onboard()};
+	unit.StartForTest(physics::EtcsLevel::level2, passengerTrain());
+	Run run{unit};
+	loseContact(unit, run);
+	SUBCASE("another level selected") {
+		unit.Request(physics::EtcsRequest::level, 0);
+		REQUIRE(unit.Level() == physics::EtcsLevel::level0);
+		unit.Request(physics::EtcsRequest::acknowledge, 0);
+		REQUIRE(unit.Mode() == physics::EtcsMode::unfitted);
+	}
+	SUBCASE("shunting") {
+		unit.Request(physics::EtcsRequest::shunting, 1);
+		REQUIRE(unit.Mode() == physics::EtcsMode::shunting);
+	}
+	run(0.5, 0.0);
+	CHECK_FALSE(run.last.serviceBrake);
+	CHECK_FALSE(says(unit, "communication_error"));
+}
+
+TEST_CASE("etcs: the service brake of a contact lost stays while the train is in level 2") {
+	auto unit{onboard()};
+	unit.StartForTest(physics::EtcsLevel::level2, passengerTrain());
+	Run run{unit};
+	loseContact(unit, run);
+	run(30.0, 0.0, 0.5);
+	CHECK(run.last.serviceBrake);
+	CHECK(says(unit, "communication_error"));
+}
+
+TEST_CASE("etcs: a mission of level 2 started after shunting calls the radio block centre again") {
+	auto unit{onboard()};
+	unit.StartForTest(physics::EtcsLevel::level2, passengerTrain());
+	Run run{unit};
+	run(1.0, 0.0);
+	unit.Request(physics::EtcsRequest::shunting, 1);
+	REQUIRE(unit.Mode() == physics::EtcsMode::shunting);
+	CHECK(unit.Display().radio == physics::EtcsRadio::none);
+	unit.Request(physics::EtcsRequest::shunting, 0);
+	REQUIRE(unit.Mode() == physics::EtcsMode::standBy);
+	// no Start of a mission before the test of the emergency brake passed
+	passBrakeTest(unit, run);
+	unit.Request(physics::EtcsRequest::start, 0);
+	CHECK(unit.Display().radio == physics::EtcsRadio::connecting);
+	run(5.0, 0.0);
+	CHECK(unit.RadioSession());
+	physics::EtcsMessage authority;
+	authority.authority = physics::EtcsMovementAuthority{3000.0, 0.0, 15.0};
+	authority.speedProfile.push_back({0.0, 100.0});
+	CHECK(unit.Radio(authority));
+	CHECK(unit.Mode() == physics::EtcsMode::fullSupervision);
+}
+
+TEST_CASE("etcs: two texts of the track to be acknowledged are asked for one after the other") {
+	auto unit{onboard()};
+	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
+	Run run{unit};
+	run(1.0, 0.0);
+	auto telegram{balise(3000.0, 100.0)};
+	telegram.etcs->text = physics::EtcsTrackText{"Roboty", true, 2, 100.0};
+	REQUIRE(unit.Read(telegram));
+	telegram.etcs->text = physics::EtcsTrackText{"Objazd", true, 2, 100.0};
+	REQUIRE(unit.Read(telegram));
+	unit.Request(physics::EtcsRequest::acknowledge, 0);
+	run(0.5, 36.0);
+	// the other one still waits
+	REQUIRE(unit.Display().acknowledgement == physics::EtcsAcknowledgement::text);
+	unit.Request(physics::EtcsRequest::acknowledge, 0);
+	run(0.5, 36.0);
+	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::none);
+	// both acknowledged, no brake at their end
+	run(12.0, 36.0);
+	CHECK_FALSE(run.last.serviceBrake);
 }
 
 TEST_CASE("etcs: the emergency stop of the radio block centre trips the train, its next message revokes it (Ir-1b 20.1)") {
