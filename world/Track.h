@@ -331,6 +331,8 @@ public:
     std::array<TGroundNode *, 2> nFouling = { nullptr, nullptr }; // współrzędne ukresu albo oporu kozła
 
     explicit TTrack( scene::node_data const &Nodedata );
+    TTrack( TTrack const & ) = delete;
+    TTrack &operator=( TTrack const & ) = delete;
     virtual ~TTrack();
 
     void Init();

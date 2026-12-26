@@ -1986,19 +1986,20 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	pass_view view;
 	Config.viewport_camera.position() = Global.pCamera.Pos;
 
+	using enum rendermode;
 	switch (Mode)
 	{
-	case rendermode::color:
+	case color:
 		setupColourView(Viewport, Config, view, Znear, Zfar, Ignoredebug);
 		break;
-	case rendermode::shadows:
+	case shadows:
 		setupShadowView(Config, view, Znear, Zfar);
 		break;
-	case rendermode::pickcontrols:
-	case rendermode::pickscenery:
+	case pickcontrols:
+	case pickscenery:
 		setupPickView(Viewport, Config, view, Mode);
 		break;
-	case rendermode::reflections:
+	case reflections:
 		setupReflectionView(Config, view);
 		break;
 	default:
@@ -3514,7 +3515,7 @@ void vulkan14_renderer::render_reflection_face(viewport_config &Viewport)
 // the blocks the pass set is bound with
 void vulkan14_renderer::bindDrawState()
 {
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	if (draw.set_dirty)
 	{
 		bind_pass_set();

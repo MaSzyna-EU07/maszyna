@@ -1793,15 +1793,16 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
 void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string &token ) {
     if( token != "announcements:" ) { return; }
 
+    using enum announcement_t;
     // announcement sounds
     // content provided as "key: value" pairs together enclosed in "{}"
     // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
     std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
-        { "near_stop:", announcement_t::approaching },
-        { "stop:", announcement_t::current },
-        { "next_stop:", announcement_t::next },
-        { "destination:", announcement_t::destination },
-        { "chime:", announcement_t::chime } };
+        { "near_stop:", approaching },
+        { "stop:", current },
+        { "next_stop:", next },
+        { "destination:", destination },
+        { "chime:", chime } };
     while( (token = parser.getToken<std::string>()) != ""
         && token != "}" ) {
         if( token.back() == ':' ) {
@@ -1816,9 +1817,9 @@ void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string
             auto const announcementtype { (
                 lookup != announcements.end() ?
                     lookup->second :
-                    announcement_t::idle ) };
+                    idle ) };
             // NOTE: we retrieve key value for all keys, not just recognized ones
-            if( announcementtype == announcement_t::idle ) {
+            if( announcementtype == idle ) {
                 token = parser.getToken<std::string>();
                 continue;
             }
