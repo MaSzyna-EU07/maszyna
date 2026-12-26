@@ -14,14 +14,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -271,48 +274,51 @@ std::unique_ptr<world_load::Statement> keepCell(std::uint32_t const Form, std::u
 }
 
 world_load::Reader cellReader(std::uint32_t const Tag) {
+	if (Tag == world_source_scenario::IncludeType().tag)
+		return &world_load::ReadIncludeRecord;
 	return Tag == world_source_events::MemoryCellType().tag ? &keepCell : nullptr;
 }
 
-// the definition the package of the test names for its template, and the file of that template
-std::optional<std::uint64_t> &templateName() {
-	static std::optional<std::uint64_t> name;
-	return name;
+// the definitions the tests made, by the files of their templates as the directives name them
+std::map<std::string, std::uint64_t> &definitionsMade() {
+	static std::map<std::string, std::uint64_t> made;
+	return made;
 }
 
-std::string &templateFile() {
-	static std::string file;
-	return file;
+std::optional<std::uint64_t> definitionMade(std::string const &file) {
+	auto const found{definitionsMade().find(file)};
+	return found != definitionsMade().end() ? std::optional{found->second} : std::nullopt;
 }
 
-std::optional<std::uint64_t> templateMade(std::string const &file) {
-	return file == templateFile() ? templateName() : std::nullopt;
-}
-
-// a scenery folder with the template (tpl/cell.inc unless given) on its disk, its definition of records in the store with the
-// parameters declared as given, and a package of a run with an instance of it: the folder of the package
-std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run,
-                                 std::vector<world_source_prefab::Declaration> const &Declared = {}, std::string const &File = "tpl/cell.inc") {
+// the template on the disk of the scenery folder, and its definition of records in the store, the templates it includes made before
+void storeDefinition(test::scratch_folder const &Folder, std::string const &File, std::string const &Template,
+                     std::vector<world_source_prefab::Declaration> const &Declared = {}) {
 	world_source_checks::Register();
 	static_cast<void>(Folder.write("scenery/" + File, Template));
 	world_source_prefab::Definition definition;
-	REQUIRE(world_source_prefab::MakeDefinition(Template, nullptr, definition).empty());
+	REQUIRE(world_source_prefab::MakeDefinition(Template, &definitionMade, definition).empty());
 	REQUIRE(world_source_prefab_records::ToRecords(definition));
 	if (false == Declared.empty())
 		definition.declared = Declared;
-	templateFile() = File;
 	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
 	static_cast<void>(world_source_record::TakeCensus());
 	auto const name{world_source_prefab::Name(definition)};
 	auto const store{world_source_prefab::StoreName(Folder.path("scenery/"), name)};
 	static_cast<void>(Folder.write(store.substr(Folder.path().size()), world_source_prefab::Pack(definition)));
+	definitionsMade()[File] = name;
+}
+
+// a scenery folder with the template tpl/cell.inc on its disk, its definition of records in the store, and a package of a run with an
+// instance of it: the folder of the package
+std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run,
+                                 std::vector<world_source_prefab::Declaration> const &Declared = {}, std::string const &File = "tpl/cell.inc") {
+	storeDefinition(Folder, File, Template, Declared);
 	world_source::package package;
 	package.file = "map/a.scm";
 	package.stands_for = "include map/a.scm end";
 	package.runs.emplace_back(0, Run, false, "map/a.scm");
 	package.binary = true;
-	templateName() = name;
-	world_source_prefab::MakeDefinitions(&templateMade);
+	world_source_prefab::MakeDefinitions(&definitionMade);
 	world_source_record::MakeRecords(true);
 	auto const written{world_source::write(Folder.path("package"), package)};
 	world_source_record::MakeRecords(false);
@@ -323,28 +329,35 @@ std::string writeInstancePackage(test::scratch_folder const &Folder, std::string
 	return Folder.path("package");
 }
 
-// the statements of the run of the package, read with the reader of the memory cells, the scenery folder the scratch folder's
-std::vector<bool> readInstances(test::scratch_folder const &Folder, std::string const &Package) {
+// what Of gives of each statement of the run of the package, read with the reader of the memory cells, the scenery folder the scratch
+// folder's
+template <typename Of>
+auto readStatements(test::scratch_folder const &Folder, std::string const &Package, Of const &of) {
 	auto const scenery{Global.asCurrentSceneryPath};
 	Global.asCurrentSceneryPath = Folder.path("scenery/");
 	test::readerOf = &cellReader;
 	world_load::ForgetTemplates();
 	cellsRead().cells.clear();
-	std::vector<bool> text;
+	std::vector<std::invoke_result_t<Of const &, world_load::Statement const &>> read;
 	{
 		world_load::PackageLoad load{Package};
 		CHECK(load.Failure().empty());
 		for (auto const &region : load.Regions()) {
 			for (auto const &run : region->runs) {
 				for (auto const &statement : run.statements)
-					text.push_back(statement->Text());
+					read.push_back(of(*statement));
 			}
 		}
 	}
 	test::readerOf = nullptr;
 	world_load::ForgetTemplates();
 	Global.asCurrentSceneryPath = scenery;
-	return text;
+	return read;
+}
+
+// whether each statement of the run of the package goes the text way
+std::vector<bool> readInstances(test::scratch_folder const &Folder, std::string const &Package) {
+	return readStatements(Folder, Package, [](world_load::Statement const &statement) { return statement.Text(); });
 }
 
 std::string const cellTemplate{"// a cell and its pair\nnode -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n\nnode -1 0 (p1)_b memcell 0 0 0 text 1 2 none endmemcell\n"};
@@ -400,4 +413,113 @@ TEST_CASE("an instance of a classic tree goes the text way with treegenx.classic
 	Global.treegenx_classic = true;
 	CHECK(readInstances(folder, package) == std::vector<bool>{true});
 	Global.treegenx_classic = classic;
+}
+
+TEST_CASE("an include made into text keeps a parameter with a space as one word, quoted") {
+	std::vector<std::string> const parameters{"none", "Baltyk Glowny", "a;b", R"(do="Wejherowo"&x)", "0"};
+	CHECK(world_load::IncludeDirective("peronowe/tablica_kierunek.inc", parameters) ==
+	      R"(include peronowe/tablica_kierunek.inc none "Baltyk Glowny" "a;b" do="Wejherowo"&x 0 end)");
+	CHECK(world_load::IncludeDirective("sample/cells.scm", {}) == "include sample/cells.scm end");
+}
+
+TEST_CASE("an instance of a template named in capitals is compared lowered, as the parser lowers it: Tra/ is left out with loadtraction off") {
+	test::scratch_folder const folder{"world_load_instance_capitals"};
+	auto const package{writeInstancePackage(folder, cellTemplate, "include Tra/Wires.inc cell_x Hello end\n", {}, "Tra/Wires.inc")};
+	auto const kinds{[](world_load::Statement const &statement) { return std::string{statement.Kind()}; }};
+	CHECK(readStatements(folder, package, kinds) == std::vector<std::string>{"instance of a prefab"});
+	auto const traction{Global.bLoadTraction};
+	Global.bLoadTraction = false;
+	CHECK(readStatements(folder, package, kinds) == std::vector<std::string>{"left out"});
+	Global.bLoadTraction = traction;
+}
+
+namespace {
+
+// the statement of the include directive made by its reader, the scenery folder the scratch folder's, with the reader of the memory
+// cells; Refusal: why it goes the text way, where it does
+std::unique_ptr<world_load::Statement> readInclude(test::scratch_folder const &Folder, std::string const &Directive, std::string &Refusal) {
+	auto const scenery{Global.asCurrentSceneryPath};
+	Global.asCurrentSceneryPath = Folder.path("scenery/");
+	test::readerOf = &cellReader;
+	world_load::ForgetTemplates();
+	cellsRead().cells.clear();
+	auto const bytes{valuesOf(test::made(world_source_scenario::IncludeType(), Directive))};
+	world_load::Fields fields{bytes};
+	auto made{world_load::ReadIncludeRecord(0, 1, fields, world_load::Origin{})};
+	Refusal = fields.Refusal();
+	test::readerOf = nullptr;
+	world_load::ForgetTemplates();
+	Global.asCurrentSceneryPath = scenery;
+	return made;
+}
+
+// the file stored, as a compile in the binary form stores a file of the scenery which isn't on the disk
+void storeFile(test::scratch_folder const &Folder, std::string const &Name, std::string const &Bytes) {
+	world_source_checks::Register();
+	world_source::write_counts counts;
+	auto const scenery{Folder.path("scenery/")};
+	auto const stored{world_source::StoredFileName(scenery, scenery + Name)};
+	std::filesystem::create_directories(std::filesystem::path{stored}.parent_path());
+	REQUIRE(world_source::StoreFile(stored, Name, Bytes, counts, world_source::StoredRecords::made).empty());
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+} // namespace
+
+TEST_CASE("an include of a file which isn't on the disk is made of the records of its stored file, its parameters in their slots") {
+	test::scratch_folder const folder{"world_load_include"};
+	storeFile(folder, "sample/cells.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n");
+	storeFile(folder, "sample/cell.inc", "node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n");
+	std::string refusal;
+	auto const plain{readInclude(folder, "include sample/cells.scm end", refusal)};
+	REQUIRE(plain != nullptr);
+	CHECK_FALSE(plain->Text());
+	REQUIRE(cellsRead().cells.size() == 1);
+	CHECK(cellsRead().cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell").values);
+	auto const templated{readInclude(folder, "include sample/cell.inc x Hello end", refusal)};
+	REQUIRE(templated != nullptr);
+	REQUIRE(cellsRead().cells.size() == 1);
+	CHECK(cellsRead().cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 x memcell 0 0 0 Hello 1 2 none endmemcell").values);
+}
+
+TEST_CASE("an include goes the text way, with the reason, where its file is on the disk; the traction is left out with loadtraction off") {
+	test::scratch_folder const folder{"world_load_include_text"};
+	storeFile(folder, "sample/cells.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n");
+	static_cast<void>(folder.write("scenery/sample/cells.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"));
+	std::string refusal;
+	CHECK(readInclude(folder, "include sample/cells.scm end", refusal) == nullptr);
+	CHECK(refusal == "its file is on the disk, as text");
+	CHECK(readInclude(folder, "include sample/none.scm end", refusal) == nullptr);
+	CHECK(refusal == "its stored file isn't there");
+	auto const traction{Global.bLoadTraction};
+	Global.bLoadTraction = false;
+	auto const left{readInclude(folder, "include tr/wires.scm end", refusal)};
+	Global.bLoadTraction = traction;
+	REQUIRE(left != nullptr);
+	CHECK(left->Kind() == "left out");
+}
+
+TEST_CASE("an include of a classic tree goes the text way with treegenx.classic, which rewrites it there") {
+	test::scratch_folder const folder{"world_load_include_tree"};
+	storeFile(folder, "tree.inc", "node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n");
+	std::string refusal;
+	CHECK(readInclude(folder, "include tree.inc x Hello end", refusal) != nullptr);
+	auto const classic{Global.treegenx_classic};
+	Global.treegenx_classic = true;
+	CHECK(readInclude(folder, "include tree.inc x Hello end", refusal) == nullptr);
+	Global.treegenx_classic = classic;
+	CHECK(refusal == "a classic tree, which treegenx.classic rewrites");
+}
+
+TEST_CASE("an instance of a template which includes another is made of the records of both definitions") {
+	test::scratch_folder const folder{"world_load_instance_nested"};
+	definitionsMade().clear();
+	storeDefinition(folder, "tpl/inner.inc", "node -1 0 (p1) memcell 0 0 0 inner 1 2 none endmemcell\n");
+	auto const package{writeInstancePackage(folder, "include tpl/inner.inc (p1)_in end\nnode -1 0 (p1) memcell 0 0 0 outer 1 2 none endmemcell\n",
+	                                         "include tpl/cell.inc x end\n")};
+	CHECK(readInstances(folder, package) == std::vector<bool>{false});
+	auto const &cells{cellsRead().cells};
+	REQUIRE(cells.size() == 2);
+	CHECK(cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 x_in memcell 0 0 0 inner 1 2 none endmemcell").values);
+	CHECK(cells[1].first == test::made(world_source_events::MemoryCellType(), "node -1 0 x memcell 0 0 0 outer 1 2 none endmemcell").values);
 }

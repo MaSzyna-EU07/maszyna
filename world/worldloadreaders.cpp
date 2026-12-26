@@ -16,7 +16,9 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/nodewords.h"
 #include "scene/scenenodegroups.h"
 #include "simulation/simulationstateserializer.h"
+#include "utilities/Globals.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
 #include "model/MdlMngr.h"
 #include "utilities/Globals.h"
@@ -25,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <condition_variable>
 #include <deque>
 #include <fstream>
@@ -171,13 +174,33 @@ std::unique_ptr<Statement> readLines(std::uint32_t const Form, std::uint32_t con
 	return std::make_unique<lines_statement>(Where, std::move(node), std::move(source));
 }
 
-// a terrain directive (world_source_scenery::TerrainType()) whose files the load reads by itself (.sbt): the text terrain files (.txtf,
-// .btf) are read by the parser after the directive, so a directive naming one goes the text way
+// what follows a terrain directive for a text terrain file of it: the file made of the records of its stored file, or the text way where
+// it can't be (the file on the disk); the editor data its binary file holds, as text
+void makeFollowup(simulation::terrain_followup const &Followup, Context &Load, Origin const &Where) {
+	if (Followup.file.empty() && Followup.text.empty())
+		return;
+	std::string reason;
+	std::unique_ptr<Statement> statement;
+	if (false == Followup.file.empty())
+		statement = IncludeOfRecords(Followup.file, Where, reason);
+	if (statement == nullptr && Followup.file.empty())
+		statement = TextStatement(Where, Followup.text, world_source_scenery::terrain_tag, "the editor data of its binary terrain file");
+	else if (statement == nullptr)
+		statement = TextStatement(Where, std::format("include \"{}{}\" end", Global.asCurrentSceneryPath, Followup.file), world_source_scenery::terrain_tag, reason);
+	statement->Make(Load);
+	Count(*statement);
+}
+
+// a terrain directive (world_source_scenery::TerrainType()): the binary terrain (.sbt) and the binary files of the text terrain files
+// (.txtf, .btf) loaded as the text way loads them, followed by what the text way gives the parser after it
 class terrain_statement final : public Statement {
 public:
 	terrain_statement(Origin const &Where, std::vector<std::string> Files) : Statement{Where}, files{std::move(Files)} {}
 
-	void Make(Context &Load) override { Load.serializer.LoadTerrain(files, Load.scratchpad, nullptr); }
+	void Make(Context &Load) override {
+		for (auto const &followup : Load.serializer.LoadTerrain(files, Load.scratchpad, nullptr))
+			makeFollowup(followup, Load, Where());
+	}
 
 private:
 	std::vector<std::string> files;
@@ -186,10 +209,7 @@ private:
 std::unique_ptr<Statement> readTerrain(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
 	if (Version != 1 || Form != 0)
 		return nullptr;
-	auto files{world_source_scenery::ReadTerrainFiles(Values)};
-	if (std::ranges::any_of(files, [](std::string const &File) { return File.ends_with(".txtf") || File.ends_with(".btf"); }))
-		return nullptr;
-	return std::make_unique<terrain_statement>(Where, std::move(files));
+	return std::make_unique<terrain_statement>(Where, world_source_scenery::ReadTerrainFiles(Values));
 }
 
 // a heightmap_terrain directive (world_source_scenery::HeightmapTerrainType()): its words as written, the name the first of them
@@ -364,6 +384,7 @@ std::span<listed_reader const> readers() {
 	static std::array const listed{
 	    listed_reader{world_source_scenery::placement_tag, &readPlacement},
 	    listed_reader{world_source_scenery::model_tag, &readModel},
+	    listed_reader{world_source_scenario::include_tag, &ReadIncludeRecord},
 	    listed_reader{world_source_scenery::shape_tag, &readShape},
 	    listed_reader{world_source_scenery::lines_tag, &readLines},
 	    listed_reader{world_source_scenery::terrain_tag, &readTerrain},

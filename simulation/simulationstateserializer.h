@@ -143,6 +143,13 @@ struct deserializer_state {
 	~deserializer_state();
 };
 
+// what a terrain directive leaves to be read after it, for one of its text terrain files: the editor data its binary file holds, as
+// text, or the text file itself (File, from the scenery folder), read the way any other scenery file is
+struct terrain_followup {
+	std::string text;
+	std::string file;
+};
+
 class state_serializer {
 
 public:
@@ -173,11 +180,11 @@ public:
 	void LoadRotate( glm::vec3 const &Rotation, scene::scratch_data &Scratchpad );
 	// the shapes, the lines and the terrain of the values read, from the text or from a record (world/worldload.h), as the text way
 	// makes them: File, the file the shape is written in (its terrain, the switches left out); Place, where the lines are, for the log;
-	// Input, the parser of the text, which the tape being recorded follows and which reads the text terrain files (.txtf, .btf) named;
-	// a record has none, and its terrain names none of these
+	// Input, the parser of the text, which the tape being recorded follows; a record has none. LoadTerrain() gives back what is to be
+	// read after the directive, in the order of its files, which the text way passes to the parser
 	void LoadShape( scene::node_words::ShapeSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view File );
 	void LoadLines( scene::node_words::LinesSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view Place );
-	void LoadTerrain( std::vector<std::string> const &Files, scene::scratch_data &Scratchpad, cParser *Input );
+	std::vector<terrain_followup> LoadTerrain( std::vector<std::string> const &Files, scene::scratch_data &Scratchpad, cParser *Input );
 	// the heightmap terrain by the words of its directive: its name the first of them
 	void LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data &Scratchpad, cParser *Input );
 	// the statements of the text, read by the parser as a scenery file holds them, with the placement and the group of the scratchpad:

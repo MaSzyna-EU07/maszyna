@@ -97,6 +97,9 @@ public:
 	std::size_t Vertices(std::size_t Components);
 	// the bytes ran out, or held what the form doesn't
 	bool Failed() const;
+	// a reader which doesn't take the record (returns nullptr) may say why, for the census of what is made into text
+	void Refuse(std::string Reason) { refusal = std::move(Reason); }
+	std::string const &Refusal() const { return refusal; }
 
 private:
 	// the kind of the scalar read next: 0 a value, 1 a parameter, 2 a text of words and parameters (world_source_record::writeScalar())
@@ -118,6 +121,7 @@ private:
 	std::size_t nextSlot{0};
 	world_source_binary::FieldReader past{std::string_view{}};
 	std::string scratch;
+	std::string refusal;
 };
 
 // where a statement read comes from, for the log and for what the text way tells of it: its file of the map, the region file of the
@@ -166,6 +170,10 @@ public:
 	std::uint32_t Tag() const { return tag; }
 	// made into text: the text way (a record no reader took, a text of a run, an instance of a prefab not yet read from its definition)
 	virtual bool Text() const { return false; }
+	// of a statement made into text, why, for the census; empty for one which holds no statement (white space and comments)
+	virtual std::string_view Reason() const { return {}; }
+	// what the census counts it as: the name of the type of its record, or what the text is
+	virtual std::string_view Kind() const;
 
 	// the tag, set by ReadRegionFile() as the reader of the type gave the statement
 	void Tag(std::uint32_t const Tag) { tag = Tag; }
@@ -178,6 +186,19 @@ private:
 // a reader of the records of a type: the statement of the values of the record, or nullptr for a record it doesn't take (its form, its
 // version), which then goes the text way. Form and Version as the record has them
 using Reader = std::unique_ptr<Statement> (*)(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
+
+// the reader of the include directives which aren't instance records of templates (world_source_scenario::IncludeType()): the file
+// made of the records of its stored file, where the parser reads that one; the text way otherwise, with the reason
+std::unique_ptr<Statement> ReadIncludeRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
+// the file (from the scenery folder) as an include of no parameters makes it of the records of its stored file; none where it goes the
+// text way (Reason: why)
+std::unique_ptr<Statement> IncludeOfRecords(std::string File, Origin const &Where, std::string &Reason);
+// the include directive of the file and the parameters, as the text way gives it to the parser for an include made into text: each word
+// quoted where the parser would split it (world_source_record::Quoted()), so that a parameter with a space stays one
+std::string IncludeDirective(std::string_view File, std::span<std::string const> Parameters);
+// the text made as the text way makes it, of the type of the tag (none: the text of a run), counted in the census with the reason
+// unless that is empty
+std::unique_ptr<Statement> TextStatement(Origin const &Where, std::string Text, std::uint32_t Tag, std::string Reason);
 
 // the reader of the records of the type, by its tag (world_source_record::Type::tag); nullptr for a type without one, whose records go
 // the text way (world/worldloadreaders.cpp lists them, with the game)
@@ -257,9 +278,11 @@ private:
 // loader, or a record its loader didn't take). Log() writes it, "World load: N statements made into text, by type" first
 struct Census {
 	std::map<std::string, std::size_t, std::less<>> loaded;
-	std::map<std::string, std::size_t, std::less<>> text;
+	// by the type and the reason
+	std::map<std::pair<std::string, std::string>, std::size_t> text;
 };
-void Count(std::uint32_t Tag, bool Loaded);
+// counts the statement as it is made: loaded, or made into text with its reason (one with none, white space and comments, isn't counted)
+void Count(Statement const &Made);
 Census TakeCensus();
 void Log(Census const &Done);
 
