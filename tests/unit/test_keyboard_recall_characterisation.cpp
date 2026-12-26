@@ -61,7 +61,7 @@ class BoundKeyboard : public driverkeyboard_input
   public:
 	explicit BoundKeyboard(std::string const &path)
 	{
-		default_bindings();
+		driverkeyboard_input::default_bindings();
 		recall_bindings(path);
 		bind();
 	}

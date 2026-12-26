@@ -420,11 +420,13 @@ keyboard_input::movement_binding( int const Key ) const {
     auto const ismovement { [ this ]( int const Binding ) {
         return Binding == m_bindingscache.forward || Binding == m_bindingscache.back || Binding == m_bindingscache.left || Binding == m_bindingscache.right || Binding == m_bindingscache.up || Binding == m_bindingscache.down; } };
 
-    auto const modified {
-        Key
-        | ( input::key_shift ? keymodifier::shift : 0 )
-        | ( input::key_ctrl ? keymodifier::control : 0 ) };
-    if( ismovement( modified ) ) { return modified; }
+    if( auto const modified {
+            Key
+            | ( input::key_shift ? keymodifier::shift : 0 )
+            | ( input::key_ctrl ? keymodifier::control : 0 ) };
+        ismovement( modified ) ) {
+        return modified;
+    }
     // a command of its own bound with these modifiers doesn't take the key away from the movement bound without any
     return ismovement( Key ) ? Key : -1;
 }
