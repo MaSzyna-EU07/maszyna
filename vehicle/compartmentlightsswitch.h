@@ -9,19 +9,19 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "physics/vehicle.h"
+
 // the compartment lights get two requests: on (CompartmentLights.is_enabled) and off (is_disabled), and the off one
-// wins. A two-state compartmentlights_sw: holds one of them, so turning it to one position withdraws the other request.
-// A push type compartmentlights_sw: and the separate compartmentlightson_sw: / compartmentlightsoff_sw: push buttons
-// withdraw their own request when they're released, so the other command leaves it alone. A cab with none of these
-// controls (the keyboard toggle, ctrl+;, is all there is) acts as if it had the two-state switch, otherwise nothing
-// would ever withdraw the off request and the lights couldn't be turned on again.
+// wins. each command of the cab withdraws the request of the other: a two-state compartmentlights_sw: holds one of
+// them, and the push buttons withdraw only their own when they're released, but the other one may come from the AI,
+// which leaves its request behind for the player taking over, or from a cab with none of these controls (the keyboard
+// toggle, ctrl+;, is all there is).
 namespace compartment_lights_switch {
 
-// whether the command for one of the requests also withdraws the other one, from the cab's compartmentlights_sw:
-// (whether it's there and whether it's a toggle type switch) and whether the cab has the push button of the other
-// request (compartmentlightsoff_sw: for the on command, compartmentlightson_sw: for the off command)
-inline bool withdraws_other_request(bool const Hasswitch, bool const Switchistoggle, bool const Hasotherbutton) {
-	return Hasswitch ? Switchistoggle : false == Hasotherbutton;
+// the command for the lights on (State) or off
+inline void request(physics::Vehicle &Vehicle, bool const State) {
+	Vehicle.CompartmentLightsSwitch(State);
+	Vehicle.CompartmentLightsSwitchOff(false == State);
 }
 
 } // namespace compartment_lights_switch

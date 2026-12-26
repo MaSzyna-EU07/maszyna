@@ -20,6 +20,8 @@ add_executable(${ENGINE_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/model/partposes.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/Float3d.cpp"
 	"${CMAKE_SOURCE_DIR}/vehicle/cab/sounds.cpp")
+# the commands of the power of the cab, for test_ignition_key.cpp
+target_sources(${ENGINE_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/vehicle/cab/powercommands.cpp")
 if(WITH_UART)
 	target_sources(${ENGINE_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/utilities/uart.cpp")
 endif()

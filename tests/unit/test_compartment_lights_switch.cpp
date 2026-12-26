@@ -13,22 +13,8 @@ using test::vehicle;
 // the lights on and off once, then never again: the off request stayed set alongside the on one. In a cab with the
 // compartmentlightson_sw: / compartmentlightsoff_sw: push buttons (the EN57-2000) the toggle sent the key release to the
 // other command than the press, picked again from the state the press had changed: the pressed button never withdrew
-// its request and the lights were off only while ctrl+; was held.
-
-TEST_CASE("compartment lights switch: which command withdraws the other request") {
-	// a two-state compartmentlights_sw: holds one request at a time
-	CHECK(compartment_lights_switch::withdraws_other_request(true, true, false));
-	CHECK(compartment_lights_switch::withdraws_other_request(true, true, true));
-	// a push type compartmentlights_sw: withdraws both requests itself, when it's released
-	CHECK_FALSE(compartment_lights_switch::withdraws_other_request(true, false, false));
-	CHECK_FALSE(compartment_lights_switch::withdraws_other_request(true, false, true));
-	// no compartmentlights_sw:, the push button of the other request withdraws it when it's released
-	CHECK_FALSE(compartment_lights_switch::withdraws_other_request(false, false, true));
-	CHECK_FALSE(compartment_lights_switch::withdraws_other_request(false, true, true));
-	// no compartmentlights_sw: and no push button: nothing else would withdraw it
-	CHECK(compartment_lights_switch::withdraws_other_request(false, false, false));
-	CHECK(compartment_lights_switch::withdraws_other_request(false, true, false));
-}
+// its request and the lights were off only while ctrl+; was held. The AI leaves its request behind for the player who takes
+// over: with the push buttons the off one turned the lights off only while it was held.
 
 namespace {
 
@@ -46,11 +32,8 @@ void lights_check(vehicle &Car) {
 	Car->LightsCheck(0.01);
 }
 
-void enable_press(vehicle &Car, cab_controls const &Cab) {
-	Car->CompartmentLightsSwitch(true, range_t::local);
-	if (compartment_lights_switch::withdraws_other_request(Cab.has_switch, Cab.switch_is_toggle, Cab.has_off_button)) {
-		Car->CompartmentLightsSwitchOff(false, range_t::local);
-	}
+void enable_press(vehicle &Car) {
+	compartment_lights_switch::request(Car.physics(), true);
 }
 
 void enable_release(vehicle &Car, cab_controls const &Cab) {
@@ -64,11 +47,8 @@ void enable_release(vehicle &Car, cab_controls const &Cab) {
 	}
 }
 
-void disable_press(vehicle &Car, cab_controls const &Cab) {
-	Car->CompartmentLightsSwitchOff(true, range_t::local);
-	if (compartment_lights_switch::withdraws_other_request(Cab.has_switch, Cab.switch_is_toggle, Cab.has_on_button)) {
-		Car->CompartmentLightsSwitch(false, range_t::local);
-	}
+void disable_press(vehicle &Car) {
+	compartment_lights_switch::request(Car.physics(), false);
 }
 
 void disable_release(vehicle &Car, cab_controls const &Cab) {
@@ -84,14 +64,14 @@ void disable_release(vehicle &Car, cab_controls const &Cab) {
 
 // a click on the control of the command (or its own key): the press, then the release
 void enable(vehicle &Car, cab_controls const &Cab) {
-	enable_press(Car, Cab);
+	enable_press(Car);
 	lights_check(Car);
 	enable_release(Car, Cab);
 	lights_check(Car);
 }
 
 void disable(vehicle &Car, cab_controls const &Cab) {
-	disable_press(Car, Cab);
+	disable_press(Car);
 	lights_check(Car);
 	disable_release(Car, Cab);
 	lights_check(Car);
@@ -101,10 +81,10 @@ void disable(vehicle &Car, cab_controls const &Cab) {
 // goes to both commands, the press changed the state it would be picked from
 void toggle(vehicle &Car, cab_controls const &Cab) {
 	if (auto const &lights{Car->CompartmentLights}; false == lights.is_active && false == lights.is_enabled) {
-		enable_press(Car, Cab);
+		enable_press(Car);
 	}
 	else {
-		disable_press(Car, Cab);
+		disable_press(Car);
 	}
 	for (auto frame = 0; frame < 3; ++frame) {
 		lights_check(Car);
@@ -224,4 +204,25 @@ TEST_CASE("compartment lights switch: the keyboard toggle and the on and off pus
 	CHECK_FALSE(car->CompartmentLights.is_active);
 	CHECK_FALSE(car->CompartmentLights.is_enabled);
 	CHECK_FALSE(car->CompartmentLights.is_disabled);
+}
+
+TEST_CASE("compartment lights switch: the push buttons work after the AI has used the lights") {
+	for (auto const &cab : {cab_controls{.has_on_button = true, .has_off_button = true}, cab_controls{.has_switch = true, .switch_is_toggle = false}}) {
+		CAPTURE(cab.has_switch);
+		vehicle car{definition::fiz("elf_v1/21we-a")};
+		power_up(car);
+		// the lights on, as switchConsistLights() of application/driverhints.cpp does it at dusk
+		car->CompartmentLightsSwitch(true);
+		car->CompartmentLightsSwitchOff(false);
+		lights_check(car);
+		REQUIRE(car->CompartmentLights.is_active);
+		disable(car, cab);
+		CHECK_FALSE(car->CompartmentLights.is_active);
+		// and off, in the morning
+		car->CompartmentLightsSwitch(false);
+		car->CompartmentLightsSwitchOff(true);
+		lights_check(car);
+		enable(car, cab);
+		CHECK(car->CompartmentLights.is_active);
+	}
 }

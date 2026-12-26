@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/linebreaker.h"
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
+#include "vehicle/heatingswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/cabdefinitions.h"
 #include "vehicle/mainctrlact.h"
@@ -1248,7 +1249,7 @@ void TTrain::setHeatingAndBrakeControls()
 	// heating
 	if (false == ggTrainHeatingButton.is_push() && false == occupied->trainHeating.config.switchImpulse)
 	{
-		ggTrainHeatingButton.PutValue(onOffPosition(controlled->trainHeating.IsOn()));
+		ggTrainHeatingButton.PutValue(onOffPosition(heating_switch::shown_on(controlled->trainHeating)));
 	}
 	// brake acting time
 	if (ggBrakeProfileCtrl.SubModel != nullptr)

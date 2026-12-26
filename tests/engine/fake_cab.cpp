@@ -30,6 +30,7 @@ struct Made
 {
 	double trainLength{0.0};
 	test::CabState *cab{nullptr};
+	command_data const *command{nullptr};
 };
 
 Made &made()
@@ -102,9 +103,17 @@ universal_drag::direction TTrain::WiperHandleDragDirection(int const) const { re
 float TTrain::WiperHandlePosition(int const) const { return 0.f; }
 universal_drag::direction TTrain::WiperReducerDragDirection(int const) const { return universal_drag::direction::none; }
 float TTrain::WiperReducerSetting(int const) const { return 0.f; }
-// of all the cab does in a frame only its sounds are left
+// of all the cab does in a frame only its sounds are left, or the one command it's given
 bool TTrain::Update(double const Deltatime)
 {
+	if (auto const *command{made().command}; command != nullptr)
+	{
+		if (command->command == user_command::linebreakeropen)
+		{
+			OnCommand_linebreakeropen(this, *command);
+		}
+		return true;
+	}
 	auto &state{*made().cab};
 	fTachoCount = state.tachoCount;
 	fTachoVelocity = state.tachoVelocity;
@@ -152,6 +161,16 @@ void test::Cab::drivenTrain(double const Length)
 	m_driver = std::make_unique<TController>(true, &m_vehicle, false, true);
 	m_vehicle.Mechanik = m_driver.get();
 	m_vehicle.ctOwner = m_driver.get();
+}
+
+void test::Cab::command(user_command const Command, int const Action)
+{
+	command_data command{};
+	command.command = Command;
+	command.action = Action;
+	made().command = &command;
+	m_train->Update(0.0);
+	made().command = nullptr;
 }
 
 void test::Cab::updateSounds(double const Deltatime)
