@@ -1163,9 +1163,14 @@ void fouling_tool::fouling_update()
 	auto *selected{m_selection.selected_track()};
 	if (tool.scope == 0 && selected != tool.selected)
 		tool.dirty = true;
+	// around the camera: others once it has moved a good part of the reach
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	if (tool.scope == 1 && glm::distance(tool.camera, camera) > 0.1 * tool.reach)
+		tool.dirty = true;
 	if (false == tool.dirty && tool.history == m_history.history_revision())
 		return;
 	tool.dirty = false;
+	tool.camera = camera;
 	tool.history = m_history.history_revision();
 	tool.selected = selected;
 	tool.points.clear();

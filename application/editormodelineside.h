@@ -159,6 +159,7 @@ class fouling_tool final : public editor_tool
 		int turn{0};
 		bool dirty{true};
 		std::size_t history{0};
+		glm::dvec3 camera{0.0}; // where it was as the points were worked out
 		TTrack *selected{nullptr};
 		std::vector<fouling_point> points;
 		std::vector<fouling_found> found;
