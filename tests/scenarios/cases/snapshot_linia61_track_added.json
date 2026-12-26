@@ -1,0 +1,35 @@
+{
+  "description": "Saved game of a mission of the game over a changed scenery: snapshot_linia61_osobowy1, with a track added before the first file of the scenery once the snapshot is taken. The numbers of the thousands of tracks without names all move by one, and the run loaded from the snapshot has to go on as the one over the scenery as it was.",
+  "base_scenery": "linia61_osobowy1.scn",
+  "strip_trainsets": false,
+  "vehicle": "EN57-1394ra",
+  "slow": true,
+  "ini": [
+    "file.binary.terrain no"
+  ],
+  "test_config": [
+    "test.standstill 0",
+    "test.fail_if_stop_overran no"
+  ],
+  "snapshot": {
+    "at": 300,
+    "until": 600,
+    "changes": [
+      {
+        "replace": "include linia61/czestochowa.scm end",
+        "with": "node -1 0 none track normal 100.0 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n5000 0.2 5000  0.0\n0.0 0.0 0.0\n0.0 0.0 0.0\n5000 0.2 5100  0.0\n0\nendtrack\ninclude linia61/czestochowa.scm end"
+      }
+    ]
+  },
+  "timeout": 1800,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "everything the snapshot needs is where it was"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "0 left out"
+    }
+  ]
+}

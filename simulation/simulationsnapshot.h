@@ -45,15 +45,18 @@ namespace simulation::snapshot {
 // 2: what the events changed of the models, and what they showed or hid
 // 3: the weather changed since the start, the lights and the radio of the cab, the couplers broken
 // 4: the scenario with its trainsets
-inline constexpr int format_version{4};
+// 5: the places of the things without a name and of the tracks, the events used, the types of the vehicles
+inline constexpr int format_version{5};
 
 // writes a number so that reading it back gives the very same value
 std::string number_text(double Value);
 // a single precision value takes fewer digits to come back the same
 std::string number_text(float Value);
-// reads a number written by number_text(), or any other the standard reads. returns: empty if the text isn't a number
+// reads a number written by number_text(), or any other the standard reads, not a number and the infinities among them: a value
+// of an entry isn't taken from these (record::get(), text_numbers()). returns: empty if the text isn't a number
 std::optional<double> text_number(std::string_view Text);
-// a few numbers as one value, with commas between them, and back; what isn't a number is left out
+// a few numbers as one value, with commas between them, and back; a list with something else in it than finite numbers is refused
+// whole, and comes back empty
 std::string numbers_text(std::span<double const> Numbers);
 std::vector<double> text_numbers(std::string_view Text);
 // a number of the file as a whole number between Min and Max. returns: empty if it isn't one (not finite, a fraction,
@@ -79,6 +82,14 @@ public:
 
 	// adds the value, or replaces the one the key has
 	template <typename Type_> record &set(std::string_view Key, Type_ const &Value);
+	// the same for a few numbers as one value (numbers_text())
+	record &set_numbers(std::string_view Key, std::span<double const> Numbers);
+	// from now on set() only puts the key and the value away as they are, which takes a fraction of the time: the values are made into
+	// text, and one replaces another of the same key, once the entry is written or something is looked for in it (settle()). until then
+	// fields doesn't have them. for the state of the simulation, which the game waits for while the file is written on another thread
+	void gather() { m_gathering = true; }
+	// puts what was gathered into fields. an entry is used by one thread at a time, so it's done for one which is only read too
+	void settle() const;
 	// the value of the key, or nullptr
 	std::string const *find(std::string_view Key) const;
 	bool has(std::string_view Key) const { return find(Key) != nullptr; }
@@ -95,17 +106,33 @@ public:
 	// the value of the key between Min and Max, or Fallback
 	template <typename Type_> Type_ value(std::string_view Key, Type_ Fallback, Type_ Min, Type_ Max) const;
 	std::string text(std::string_view Key, std::string_view Fallback = {}) const;
+	// the numbers of the key (text_numbers()): empty without it, and one with something else in it than finite numbers is refused whole
+	std::vector<double> numbers(std::string_view Key) const;
 	// tells of a value of the entry the reader didn't take, and why (refuse())
 	void refuse(std::string_view Key, std::string_view Why) const;
 
-	bool operator==(record const &) const = default;
+	bool operator==(record const &Other) const;
 
 	std::string type;
 	std::string name;
-	std::vector<std::pair<std::string, std::string>> fields;
+	mutable std::vector<std::pair<std::string, std::string>> fields;
 
 private:
+	// what a gathered value is, for the text it's made into
+	enum class kind : char {
+		whole, // long long
+		natural, // unsigned long long
+		real, // double
+		single, // float
+		text,
+		numbers // any number of doubles
+	};
 	void set_text(std::string_view Key, std::string Value);
+	void put_away(std::string_view Key, kind Kind, void const *Data, std::size_t Size);
+	template <typename Type_> void put_away_value(std::string_view Key, Type_ const &Value);
+
+	bool m_gathering{false};
+	mutable std::string m_gathered; // one after another: the length of the key, that of the value, the kind of it, the key, the value
 };
 
 // a count the entry gives of things it lists, each under a key of its own (the points of a table of a driver: "table"
@@ -124,6 +151,8 @@ struct document {
 	std::vector<std::string> problems;
 	// what a reader should know, but which doesn't keep the document from being used: a file of an older version
 	std::vector<std::string> warnings;
+	// whether the entries added gather their values (record::gather())
+	bool gathering{false};
 
 	record &add(std::string_view Type, std::string_view Name);
 	// the entries of the type, in the order of the file
@@ -143,7 +172,8 @@ std::string to_text(document const &Document);
 // reads the entries until the input ends
 document read(cParser &Input);
 document parse(std::string const &Text);
-// reads the file; a file which can't be opened gives a document with that as its problem
+// reads the file; a file which can't be opened, or is larger than any the game writes, gives a document with that as its problem
+inline constexpr std::uintmax_t largest_file{128U * 1024U * 1024U};
 document load(std::string const &File);
 // whether the document is to be put over the scenery: it has to start with a header, and to have no problems unless
 // Force says to use what could be read of it all the same (--load-snapshot-force)
@@ -234,7 +264,7 @@ std::vector<coupling_link> read_couplings(std::vector<record const *> const &Ent
 // it. further off, the track the entry names is another one now: the scenery changed since the snapshot was taken
 inline constexpr double misplaced_distance{1.0};
 // whether the vehicle, put at X Y Z, is where the entry has it. an entry without its place in the world can't tell, and
-// is taken at its word
+// is taken at its word; one with a place which isn't made of finite numbers isn't
 bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
@@ -380,7 +410,8 @@ template <typename Integer_> bool fits_integer(double const Number)
 	return std::isfinite(Number) && std::trunc(Number) == Number && Number >= lowest && Number < past;
 }
 
-template <typename Type_> bool text_value(std::string const &Text, Type_ &Target)
+// Unbounded: whether a measure may be infinite or not a number, for a reader which looks at its range next
+template <typename Type_> bool text_value(std::string const &Text, Type_ &Target, bool const Unbounded = false)
 {
 	using type = std::remove_cvref_t<Type_>;
 	if constexpr (std::is_same_v<type, std::string>)
@@ -409,11 +440,11 @@ template <typename Type_> bool text_value(std::string const &Text, Type_ &Target
 		}
 		else
 		{
-			// not a number and the infinities are values like any other, a finite number too big for the type isn't: one
-			// which rounds past its largest value
+			// a measure is finite: neither not a number nor an infinity, which would go on into everything reckoned from it,
+			// nor a number too big for the type, one which rounds past its largest value
 			auto const top{static_cast<double>(std::numeric_limits<type>::max())};
 			if (auto const step{top - static_cast<double>(std::nextafter(std::numeric_limits<type>::max(), type{0}))};
-			    std::isfinite(*number) && std::abs(*number) >= top + step / 2)
+			    (false == Unbounded && false == std::isfinite(*number)) || (std::isfinite(*number) && std::abs(*number) >= top + step / 2))
 				return false;
 			Target = static_cast<type>(*number);
 		}
@@ -432,9 +463,32 @@ template <typename Type_> std::string bound_text(Type_ const Value)
 
 } // namespace detail
 
+// the kinds as detail::value_text() tells them apart
+template <typename Type_> void record::put_away_value(std::string_view const Key, Type_ const &Value)
+{
+	using type = std::remove_cvref_t<Type_>;
+	auto const put = [&](kind const Kind, auto const &Number) { put_away(Key, Kind, &Number, sizeof(Number)); };
+	if constexpr (std::is_enum_v<type> || (std::is_integral_v<type> && std::is_signed_v<type>))
+		put(kind::whole, static_cast<long long>(Value));
+	else if constexpr (std::is_integral_v<type>)
+		put(kind::natural, static_cast<unsigned long long>(Value));
+	else if constexpr (std::is_same_v<type, float>)
+		put(kind::single, Value);
+	else if constexpr (std::is_floating_point_v<type>)
+		put(kind::real, static_cast<double>(Value));
+	else
+	{
+		std::string_view const text{Value};
+		put_away(Key, kind::text, text.data(), text.size());
+	}
+}
+
 template <typename Type_> record &record::set(std::string_view const Key, Type_ const &Value)
 {
-	set_text(Key, detail::value_text(Value));
+	if (m_gathering)
+		put_away_value(Key, Value);
+	else
+		set_text(Key, detail::value_text(Value));
 	return *this;
 }
 
@@ -451,10 +505,16 @@ template <typename Type_> bool record::get(std::string_view const Key, Type_ &Ta
 
 template <typename Type_> bool record::get(std::string_view const Key, Type_ &Target, Type_ const Min, Type_ const Max) const
 {
-	auto value{Target};
-	if (false == get(Key, value))
+	auto const *text{find(Key)};
+	if (text == nullptr)
 		return false;
-	// written so that not a number fails too
+	auto value{Target};
+	if (false == detail::text_value(*text, value, true))
+	{
+		refuse(Key, "it can't be read as a value of its kind");
+		return false;
+	}
+	// written so that not a number fails too; an infinity is taken only where the range ends with it
 	if (false == (value >= Min && value <= Max))
 	{
 		refuse(Key, std::format("it's out of the range {} .. {}", detail::bound_text(Min), detail::bound_text(Max)));
@@ -469,14 +529,6 @@ template <typename Type_> bool record::get_clamped(std::string_view const Key, T
 	auto value{Target};
 	if (false == get(Key, value))
 		return false;
-	if constexpr (std::is_floating_point_v<Type_>)
-	{
-		if (std::isnan(value))
-		{
-			refuse(Key, "it's not a number");
-			return false;
-		}
-	}
 	if (value < Min || value > Max)
 	{
 		auto const clamped{value < Min ? Min : Max};

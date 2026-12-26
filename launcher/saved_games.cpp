@@ -38,6 +38,7 @@ float constexpr button_width{130.f};
 constexpr auto delete_window{"###deletesavedgame"};
 constexpr auto failure_window{"###savedgamefailed"};
 constexpr auto refused_window{"###savedgamerefused"};
+constexpr auto changed_window{"###savedgamechanged"};
 
 // the date and the time the file was written, by the clock of the player
 std::string saved_date(std::filesystem::file_time_type const Time)
@@ -134,6 +135,8 @@ bool back_to_list()
 	auto arguments{Global.test.arguments};
 	if (std::ranges::find(arguments, option) == arguments.end())
 		arguments.emplace_back(option);
+	// the list of the other one is read as it starts
+	simulation::snapshot::finish_saving();
 	std::string error;
 	auto const started{StartSelf(arguments, false, error)};
 	if (false == started.has_value())
@@ -315,7 +318,23 @@ void ui::draw_refused_saved_game()
 	if (pressed == 1 || (pressed == 2 && back_to_list()))
 	{
 		ImGui::CloseCurrentPopup();
-		simulation::snapshot::refusal_answered();
+		simulation::snapshot::saved_game_answered();
+	}
+	ImGui::EndPopup();
+}
+
+void ui::draw_changed_saved_game()
+{
+	if (false == ImGui::IsPopupOpen(changed_window))
+		ImGui::OpenPopup(changed_window);
+	if (false == begin_window(STR("The scenery has changed"), changed_window))
+		return;
+	ImGui::TextWrapped("%s", STR_C("The saved game is loaded, though the scenery has changed since it was made. What is new in it is as at the start of the scenario."));
+	ImGui::Spacing();
+	if (ImGui::Button(STR_C("Go on"), ImVec2(-1, 0)))
+	{
+		ImGui::CloseCurrentPopup();
+		simulation::snapshot::saved_game_answered();
 	}
 	ImGui::EndPopup();
 }

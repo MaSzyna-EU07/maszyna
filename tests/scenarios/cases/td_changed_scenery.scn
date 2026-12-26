@@ -1,0 +1,74 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a line of tracks without names at x 1300.4 beside the
+// line of td.scn, for a snapshot put over the scenery after it was changed. the snapshot names such tracks by their places in the
+// scenery ("#12"), which move with every track added before them. the changes of the cases replace the lines below by other ones.
+
+// --- a place for something new, before the tracks of the line
+
+// written every 15 s by a launcher without a name, which the snapshot names by its place too
+node -1 0 autotest_ticks memcell 0 0 0 tick 0 0 none endmemcell
+event autotest_tick addvalues 0 autotest_ticks * 1 0 endevent
+node -1 0 none eventlauncher 0 0 0 -1 none -15 autotest_tick end
+// in the queue when the snapshot is taken at 60 s
+event autotest_later updatevalues 90 autotest_ticks * * 7 endevent
+node -1 0 autotest_begin eventlauncher 0 0 0 -1 none 1030 autotest_later end
+// what the driver of the train has ahead
+event autotest_speed putvalues 0 none 1300.4 0.2 1436.111 SetVelocity 20 20 endevent
+
+node -1 0 autotest_start track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+1300.4 0.2 736.111  0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+1300.4 0.2 836.111  0.0
+0
+endtrack
+// the train is on this one when the snapshot is taken
+node -1 0 none track normal 600.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+1300.4 0.2 836.111  0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+1300.4 0.2 1436.111  0.0
+0
+isolated autotest_iso
+event2 autotest_speed
+endtrack
+node -1 0 none track normal 600.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+1300.4 0.2 1436.111  0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+1300.4 0.2 2036.111  0.0
+0
+endtrack
+node -1 0 autotest_siding track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+1310.4 0.2 736.111  0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+1310.4 0.2 836.111  0.0
+0
+endtrack
+
+// a buffer stop nobody meets at its end
+node -1 0 autotest_stub track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+1320.4 0.2 736.111  0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+1320.4 0.2 836.111  0.0
+0
+bufferstop2 rigid
+endtrack
+
+// the train under test stands on track 2 of Stacja1, its driver has nothing to do
+trainset none tor2k 30.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset
+// the one which runs along the line, 20 m into its first track
+trainset td/rozklad autotest_start 20.0 0.1
+node -1 0 traffic_{{vehicle}} dynamic pkp\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic
+endtrainset
+trainset none autotest_siding 50.0 0.0
+node -1 0 parked_{{vehicle}} dynamic pkp\sm42_v1 6D-468 6D 0 nobody 0 0 enddynamic
+endtrainset

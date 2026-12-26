@@ -1,0 +1,17 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed:
+// the trainset goes after FirstInit, the launcher and the events before it.
+// the case's consist stands where td.scn keeps its timetable train (track 1 of Stacja1), without a timetable.
+trainset none tdo_n1734 0.0 0.1
+{{consist}}
+endtrainset
+
+// the way out of track 1, as in td_timetable.scn
+node -1 0 autotest_route eventlauncher 0 0 0 -1 none {{route_time}} keyctrl04 end
+
+// event0 of the train's track (the case's track_events) runs while it stands there and gives it, once (the memory
+// cell), the timetable td/rozklad of the scenery's own folder, moved by {{shift}} minutes. the file calls the train
+// otherwise than itself. the place of the event is ahead of the train, which is the way it is to go.
+node -1 0 autotest_ordered memcell 0 0 0 ordered 0 0 none endmemcell
+event autotest_wake multiple 0 autotest_ordered autotest_order autotest_order_given condition memcompare * 0 * endevent
+event autotest_order PutValues 0 none 5.0 0.2 3000.0 Timetable:td/rozklad 0.1 {{shift}} endevent
+event autotest_order_given UpdateValues 0 autotest_ordered * 1 * endevent
