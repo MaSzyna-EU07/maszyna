@@ -858,7 +858,7 @@ private:
     // calculates time needed to complete current load change, using previously specified platforms
     float LoadExchangeTime() const;
     // calculates current load exchange factor, where 1 = nominal rate, higher = faster
-    float LoadExchangeSpeed() const; // TODO: make private when cleaning up
+    float LoadExchangeSpeed() const;
     void LoadUpdate();
     void update_load_sections();
     void update_load_visibility();
