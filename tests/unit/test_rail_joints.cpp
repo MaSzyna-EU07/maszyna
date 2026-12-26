@@ -83,6 +83,14 @@ TEST_CASE("rail joints: an axle passes the joint at an end of a switch once, eit
 	CHECK_FALSE(SwitchJoint{other, 0, -0.4}.PassedSince(past));
 	CHECK_FALSE(past.PassedSince(SwitchJoint{}));
 	CHECK_FALSE(SwitchJoint{}.PassedSince(SwitchJoint{}));
+	// from one switch straight on to another
+	CHECK(SwitchJoint{other, 0, 0.3}.PassedSince(SwitchJoint{one, 1, 0.4}));
+	CHECK(SwitchJoint{one, 1, 0.4}.PassedSince(SwitchJoint{other, 0, 0.3}));
+	CHECK(SwitchJoint{other, 4, -0.2}.PassedSince(SwitchJoint{one, 1, 0.4}));
+	// the wheel set past the joint already, or not yet, as its follower goes on to the other one: told by the sign, not twice
+	CHECK_FALSE(SwitchJoint{other, 0, 0.3}.PassedSince(SwitchJoint{one, 1, -0.2}));
+	CHECK_FALSE(SwitchJoint{other, 0, -0.2}.PassedSince(SwitchJoint{one, 1, 0.3}));
+	CHECK_FALSE(SwitchJoint{other, 3, 0.3, true}.PassedSince(SwitchJoint{one, 1, 0.4, true}));
 	// inside of a double slip
 	CHECK_FALSE(SwitchJoint{one, 1, 0.3, true}.PassedSince(SwitchJoint{one, 1, -0.4, true}));
 }

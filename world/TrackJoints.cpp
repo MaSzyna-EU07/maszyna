@@ -186,19 +186,23 @@ SwitchJoint TTrack::joint_of_switch( double const Distance, int const Path ) con
             return Left.track != nullptr ? Left : Right;
         }
         return std::abs( Left.at ) <= std::abs( Right.at ) ? Left : Right; };
-    if( eType == tt_Switch ) {
-        if( false == has_switch_joints() ) {
-            return {};
-        }
+    auto const joined = []( TTrack const *Track, int const End, double const At ) {
+        return Track != nullptr && Track->has_switch_joints() ? SwitchJoint { Track, ( End & 1 ) != 0 ? End : 0, At, ( End & 1 ) != 0 && Track->DoubleSlip() } : SwitchJoint {}; };
+    if( eType == tt_Switch && SwitchExtension != nullptr ) {
         auto const path { Path == 1 ? 1 : 0 };
+        if( false == has_switch_joints() ) {
+            // none of its own, but those of the switches joined directly to it are there
+            auto const &own { *SwitchExtension };
+            return nearer(
+                joined( own.pPrevs[ path ], own.iPrevDirection[ path ], -Distance ),
+                joined( own.pNexts[ path ], own.iNextDirection[ path ], Distance - own.Segments[ path ]->GetLength() ) );
+        }
         SwitchJoint const heel { this, 4 + path, Distance - track_rails::blade_length( *this, path ) };
         return nearer( nearer( { this, 0, Distance }, heel ), { this, 1 + 2 * path, SwitchExtension->Segments[ path ]->GetLength() - Distance, DoubleSlip() } );
     }
     if( eType != tt_Normal ) {
         return {};
     }
-    auto const joined = []( TTrack const *Track, int const End, double const At ) {
-        return Track != nullptr && Track->has_switch_joints() ? SwitchJoint { Track, ( End & 1 ) != 0 ? End : 0, At, ( End & 1 ) != 0 && Track->DoubleSlip() } : SwitchJoint {}; };
     return nearer( joined( trPrev, iPrevDirection, -Distance ), joined( trNext, iNextDirection, Distance - Length() ) );
 }
 

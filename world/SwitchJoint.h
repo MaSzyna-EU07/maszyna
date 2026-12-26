@@ -21,6 +21,19 @@ struct SwitchJoint {
 
     // whether the joint lies between the place it was seen from last and this one
     bool PassedSince( SwitchJoint const &Last ) const {
-        return track != nullptr && false == solid && track == Last.track && end == Last.end && ( at < 0.0 ) != ( Last.at < 0.0 );
+        if( track == nullptr || Last.track == nullptr || solid || Last.solid ) {
+            return false;
+        }
+        if( track != Last.track ) {
+            // from one switch straight on to another joined to it, each knowing its own joints only
+            return Inside() && Last.Inside();
+        }
+        return end == Last.end && ( at < 0.0 ) != ( Last.at < 0.0 );
+    }
+
+private:
+    // the place is in the switch itself. the end of a blade has the switch on either side of it
+    bool Inside() const {
+        return end >= 4 || at >= 0.0;
     }
 };
