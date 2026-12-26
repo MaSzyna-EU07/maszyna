@@ -428,8 +428,10 @@ void editor_mode::road_terrain(bool const Remove)
 	}
 	std::vector<heightmap::modifier> modifiers;
 	std::size_t under_tracks{0}; // stretches left alone under the embankments of tracks
+	// a road removed shapes nothing, what it shaped before goes with the rest below
 	for (auto const *road : pieces)
-		road_modifiers(*road, modifiers, under_tracks);
+		if (false == road->m_editorremoved)
+			road_modifiers(*road, modifiers, under_tracks);
 	// the parts of before go first: the structures may be elsewhere now
 	if (auto const old{modifiers_of(pieces, m_streamer.modifiers())}; false == old.empty())
 		m_streamer.remove_modifiers(old);
