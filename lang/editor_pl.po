@@ -27259,6 +27259,12 @@ msgstr "Zapisywanie..."
 msgid "Saved, the clock was at"
 msgstr "Zapisano o"
 
+msgid "Game saved"
+msgstr "Zapisano grę"
+
+msgid "by itself"
+msgstr "automatycznie"
+
 msgid "Game saved: "
 msgstr "Zapisano grę: "
 

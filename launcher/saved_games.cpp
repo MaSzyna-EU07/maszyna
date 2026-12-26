@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/application.h"
 #include "application/selfprocess.h"
+#include "simulation/simulationautosave.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -69,7 +70,8 @@ std::string game_time(saved_game const &Game)
 // "10:42 in the game, saved 24.12.2026 18:05"
 std::string times(saved_game const &Game)
 {
-	return game_time(Game) + STR(" in the game, saved ") + saved_date(Game.saved);
+	auto text{game_time(Game) + STR(" in the game, saved ") + saved_date(Game.saved)};
+	return simulation::snapshot::is_autosave(Game.file) ? text + ", " + STR("by itself") : text;
 }
 
 std::string driven(saved_game const &Game)
@@ -143,6 +145,7 @@ bool back_to_list()
 		return false;
 	}
 	ReleaseSelfProcess(*started);
+	simulation::snapshot::leave_unsaved();
 	Application.queue_quit(true);
 	return true;
 }

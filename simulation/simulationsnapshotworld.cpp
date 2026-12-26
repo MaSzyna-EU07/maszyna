@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationautosave.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationsnapshotcab.h"
 #include "simulation/simulationsnapshotlist.h"
@@ -2368,6 +2369,13 @@ background_writer &writer()
 	return instance;
 }
 
+// the player left the game without saving it, or has just saved it
+bool &leaving_unsaved()
+{
+	static auto leaving{false};
+	return leaving;
+}
+
 bool &asked_to_save()
 {
 	static auto asked{false};
@@ -2391,17 +2399,23 @@ saving_state &next_saving()
 void tell(written_file const &Written)
 {
 	auto &last{last_saving()};
+	// a folder which can't be written to is told of once, not each time the game saves itself
+	auto const told{last.failed && is_autosave(Written.file)};
 	last.going_on = false;
 	last.failed = false == Written.error.empty();
 	if (false == last.failed)
 	{
 		last = next_saving();
 		WriteLog(std::format("snapshot: \"{}\" written in the background in {:.0f} ms, {} entries", Written.file, Written.milliseconds, Written.entries));
-		ui::Transcripts.AddLine(STR("Game saved: ") + Written.file, 0.f, 10.f, false);
+		if (is_autosave(Written.file))
+			ui::Transcripts.AddLine(STR("Game saved"), 0.f, 3.f, false);
+		else
+			ui::Transcripts.AddLine(STR("Game saved: ") + Written.file, 0.f, 10.f, false);
 		return;
 	}
 	ErrorLog(std::format("snapshot: {}", Written.error));
-	ui::Transcripts.AddLine(STR("The game couldn't be saved. The file errors.txt tells why."), 0.f, 10.f, false);
+	if (false == told)
+		ui::Transcripts.AddLine(STR("The game couldn't be saved. The file errors.txt tells why."), 0.f, 10.f, false);
 }
 
 } // namespace
@@ -2550,6 +2564,50 @@ bool save(std::string const &File)
 	return true;
 }
 
+namespace {
+
+// the folder of the saved games, made if it isn't there; the one of eu07.ini, as the game folder may be one the game can't write to
+std::string ready_folder()
+{
+	auto const folder{saved_games_folder()};
+	std::error_code error;
+	std::filesystem::create_directories(folder, error);
+	if (static auto cleaned{false}; false == std::exchange(cleaned, true))
+		remove_leftovers(folder);
+	return folder;
+}
+
+// takes the state, and has it written to the file in the background
+void save_in_background(std::string const &File)
+{
+	auto const &time{Time.data()};
+	auto const start{std::chrono::steady_clock::now()};
+	auto document{capture()};
+	WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), File));
+	next_saving() = {false, false, start, time.wHour, time.wMinute};
+	last_saving().going_on = true;
+	writer().start(File, std::move(document));
+}
+
+autosave_clock &played()
+{
+	static autosave_clock instance;
+	return instance;
+}
+
+// whether the game is one to save by itself: the player has a vehicle, and its consist is on the rails, so that the last good save isn't
+// pushed out by ones of a game which is over
+bool worth_saving()
+{
+	if (Global.test.enabled || Global.editor_session || false == is_ready || Train == nullptr || Train->Dynamic() == nullptr || saved_game_refused())
+		return false;
+	return Train->Dynamic()->find_vehicle(CouplingSet{Coupling::coupler}, [](TDynamicObject const *Vehicle) {
+		return Vehicle->physics->DamageFlag.HasAll(VehicleDamage::derailed);
+	}) == nullptr;
+}
+
+} // namespace
+
 void save_now()
 {
 	// one at a time, and the name of the next one goes by the files which are there
@@ -2559,21 +2617,34 @@ void save_now()
 	if (auto const extension{scenery.rfind('.')}; extension != std::string::npos)
 		scenery.erase(extension);
 	std::ranges::replace_if(scenery, [](char const Character) { return Character == '/' || Character == '\\' || Character == ':'; }, '_');
-	// the folder eu07.ini names; the game folder may be one the game can't write to
-	auto const folder{saved_games_folder()};
-	std::error_code error;
-	std::filesystem::create_directories(folder, error);
-	if (static auto cleaned{false}; false == std::exchange(cleaned, true))
-		remove_leftovers(folder);
+	auto const folder{ready_folder()};
 	// two saves in the same second of the simulation (while it's paused, say) don't write over each other
-	auto const file{free_file(std::format("{}/{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.snapshot", folder, scenery, time.wYear, time.wMonth, time.wDay, time.wHour,
-	                                      time.wMinute, time.wSecond))};
-	auto const start{std::chrono::steady_clock::now()};
-	auto document{capture()};
-	WriteLog(std::format("snapshot: the simulation at {:.2f} s taken in {:.1f} ms (the longest: {}), goes to \"{}\"", Timer::GetTime(), milliseconds_since(start), slowest_parts(), file));
-	next_saving() = {false, false, start, time.wHour, time.wMinute};
-	last_saving().going_on = true;
-	writer().start(file, std::move(document));
+	save_in_background(free_file(std::format("{}/{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.snapshot", folder, scenery, time.wYear, time.wMonth, time.wDay, time.wHour,
+	                                         time.wMinute, time.wSecond)));
+}
+
+void autosave(double const Seconds, bool const Joined)
+{
+	if (false == played().pass(Seconds, Global.autosave_minutes, false == Joined && worth_saving()))
+		return;
+	// with one still being written this one is left out: the next one comes at its time
+	if (false == writer().busy())
+		save_in_background(autosave_file(ready_folder()));
+}
+
+void autosave_at_exit(bool const Driving)
+{
+	if (Global.autosave_minutes > 0 && Driving && false == leaving_unsaved() && played().played() >= shortest_game && worth_saving())
+	{
+		finish_saving();
+		save_in_background(autosave_file(ready_folder()));
+	}
+	finish_saving();
+}
+
+void leave_unsaved()
+{
+	leaving_unsaved() = true;
 }
 
 void ask_to_save()

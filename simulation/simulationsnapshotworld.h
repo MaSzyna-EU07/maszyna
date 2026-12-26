@@ -68,6 +68,14 @@ struct saving_state {
 	int minute{0};
 };
 saving_state const &saving();
+// called in each drawn frame which isn't paused, with its time by the clock of the player [s]: each few minutes (autosave of eu07.ini) the
+// game saves itself to one of its three files (simulationautosave.h). not a game Joined over the network, which its server saves
+void autosave(double Seconds, bool Joined);
+// called when the simulator closes: saves the game to one of these files if it's worth it, and waits for all there is to write. Driving:
+// left from the driving, not from the editor over it nor from a game joined over the network
+void autosave_at_exit(bool Driving);
+// has the game not saved then: the player chose what becomes of it
+void leave_unsaved();
 // waits for the saved game being written, before the game ends or a new one starts
 void finish_saving();
 

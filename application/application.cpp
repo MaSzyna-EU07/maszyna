@@ -1142,6 +1142,9 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// first, as the scenery and the player are all there yet
+	step("the saved game");
+	simulation::snapshot::autosave_at_exit(CurrentMode() == mode::driver && false == is_client());
 	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
 	log_memory_report("as the program closes");
 	if (scene::basic_section::StreamsShapes())
@@ -1161,8 +1164,6 @@ void eu07_application::exit()
 	step("the physics logs");
 	// what is kept of them, the black box's written last
 	PhysicsLogs.stop();
-	step("the saved game being written");
-	simulation::snapshot::finish_saving();
 	step("the modes");
 	for (auto &mode : m_modes)
 		mode.reset();

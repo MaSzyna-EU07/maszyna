@@ -582,6 +582,7 @@ struct global_settings {
 	motiontelemetry::conf_t motiontelemetry_conf;
 	std::string screenshot_dir;
 	std::string snapshot_dir{"snapshots"}; // where the snapshotsave command writes the simulation snapshots
+	int autosave_minutes{5}; // autosave: the game saves itself each that many minutes of play and when it's left, 0 for never
 	bool loading_log = false;
 	bool dds_upper_origin = false;
     bool captureonstart = true;
