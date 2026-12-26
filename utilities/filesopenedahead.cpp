@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace files_opened_ahead {
 
@@ -55,7 +56,7 @@ enum class file_state : std::uint8_t {
 struct listed_files {
 	std::vector<std::string> names;
 	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> places;
-	std::unique_ptr<std::atomic<file_state>[]> states;
+	std::vector<std::atomic<file_state>> states;
 	std::atomic<std::size_t> next{0};
 };
 
@@ -114,7 +115,7 @@ void openList(load_state &Load, std::filesystem::path const &List) {
 	}
 	auto files{std::make_shared<listed_files>()};
 	files->names = std::move(*names);
-	files->states = std::make_unique<std::atomic<file_state>[]>(files->names.size());
+	files->states = std::vector<std::atomic<file_state>>(files->names.size());
 	for (std::size_t place = 0; place < files->names.size(); ++place) {
 		files->places.try_emplace(files->names[place], place);
 	}
