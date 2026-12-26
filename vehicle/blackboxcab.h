@@ -33,7 +33,7 @@ inline std::uint8_t vehicle_flags_of(physics::Vehicle const &Occupied, physics::
 
 // the flags of the vehicles added to those of the sample, its train protection and its accelerations
 inline void take_vehicles(cab_sample &Sample, physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
-	Sample.flags |= vehicle_flags_of(Occupied, Controlling);
+	Sample.flags |= vehicle_flags_of(Occupied, Controlling); // NOSONAR(cpp:S6022) flags, a number in the file as well
 	// only the train protection of the vehicle driven from is on (CabActivisation())
 	Sample.security = security_flags_of(Occupied.SecuritySystem);
 	// of the occupied one, as the speed: the one with the motors may face the other way

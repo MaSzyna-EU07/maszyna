@@ -6,7 +6,8 @@
 #include <cmath>
 
 // the acceleration and the turning speed of the driven vehicle, out of the places and the headings the motion telemetry samples every few
-// frames (utilities/motiontelemetry.cpp)
+// frames (utilities/motiontelemetry.cpp). Vehicle_: the class of the vehicle, told from another one by its address alone
+template <class Vehicle_>
 class motion_samples
 {
 public:
@@ -19,11 +20,10 @@ public:
 	// Time: the simulation time of the sample, s. Vehicle: the driven one, a change of which starts the samples anew, as nothing says
 	// how fast the player got from one to the other. Yaw: rad. returns: the motion since the sample before, none for the first one, and
 	// no acceleration for the second one, which only gives the speed
-	motion add(double const Time, void const *Vehicle, glm::dvec3 const &Position, double const Yaw)
+	motion add(double const Time, Vehicle_ const *Vehicle, glm::dvec3 const &Position, double const Yaw)
 	{
 		motion result;
-		auto const passed{Time - time};
-		if ((count == 0) || (Vehicle != vehicle) || (passed <= 0.0))
+		if (auto const passed{Time - time}; (count == 0) || (Vehicle != vehicle) || (passed <= 0.0))
 		{
 			count = 1;
 		}
@@ -49,7 +49,7 @@ public:
 private:
 	int count{0}; // samples of the vehicle so far, up to 2
 	double time{0.0};
-	void const *vehicle{nullptr};
+	Vehicle_ const *vehicle{nullptr};
 	glm::dvec3 position{0.0};
 	glm::dvec3 velocity{0.0};
 	double yaw{0.0};

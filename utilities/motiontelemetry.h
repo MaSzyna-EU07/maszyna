@@ -6,6 +6,8 @@
 
 #include "utilities/motionsamples.h"
 
+class TDynamicObject;
+
 // raised when the telemetry connection can not be set up
 class motiontelemetry_error : public std::runtime_error
 {
@@ -33,7 +35,7 @@ private:
 	int sock;
 	std::chrono::time_point<std::chrono::high_resolution_clock> last_update;
 	conf_t conf;
-	motion_samples samples;
+	motion_samples<TDynamicObject> samples;
 
 public:
 	motiontelemetry();

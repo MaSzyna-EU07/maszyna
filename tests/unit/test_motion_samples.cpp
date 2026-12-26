@@ -11,7 +11,7 @@ double const deg{glm::radians(1.0)};
 } // namespace
 
 TEST_CASE("motion samples: a steady run gives no acceleration, whatever the time between the samples") {
-	motion_samples samples;
+	motion_samples<int> samples;
 	int const vehicle{0};
 	// far from the origin of the scenery; samples three and four frames apart
 	double time{100.0};
@@ -25,7 +25,7 @@ TEST_CASE("motion samples: a steady run gives no acceleration, whatever the time
 }
 
 TEST_CASE("motion samples: an acceleration comes with the third sample") {
-	motion_samples samples;
+	motion_samples<int> samples;
 	int const vehicle{0};
 	auto const at = [&](double const Time) { return samples.add(Time, &vehicle, {0.5 * Time * Time, 0.0, 0.0}, 0.0).acceleration.x; };
 	CHECK(at(10.0) == 0.0);
@@ -35,7 +35,7 @@ TEST_CASE("motion samples: an acceleration comes with the third sample") {
 }
 
 TEST_CASE("motion samples: another vehicle starts them anew") {
-	motion_samples samples;
+	motion_samples<int> samples;
 	int const first{0};
 	int const second{0};
 	samples.add(1.0, &first, {0.0, 0.0, 0.0}, 0.0);
@@ -49,7 +49,7 @@ TEST_CASE("motion samples: another vehicle starts them anew") {
 }
 
 TEST_CASE("motion samples: the heading passes the half turn the shorter way") {
-	motion_samples samples;
+	motion_samples<int> samples;
 	int const vehicle{0};
 	samples.add(1.0, &vehicle, {}, 179.0 * deg);
 	CHECK(samples.add(1.5, &vehicle, {}, -179.0 * deg).yawSpeed == doctest::Approx(4.0 * deg));
@@ -57,7 +57,7 @@ TEST_CASE("motion samples: the heading passes the half turn the shorter way") {
 }
 
 TEST_CASE("motion samples: no time between two samples gives no motion") {
-	motion_samples samples;
+	motion_samples<int> samples;
 	int const vehicle{0};
 	samples.add(1.0, &vehicle, {}, 0.0);
 	auto const motion{samples.add(1.0, &vehicle, {5.0, 0.0, 0.0}, 1.0)};
