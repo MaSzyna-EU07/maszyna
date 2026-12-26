@@ -254,3 +254,75 @@ TEST_CASE("consist braking: the ED brake stays handed over until the braking end
 	CHECK(run_at(30.0, 5.0) == doctest::Approx(1.0));
 	CHECK_FALSE(unit.cab().brakes.blending.edFading);
 }
+
+namespace {
+
+// the Elf held by its holding brake on a grade of 20 per mille against it, then power demanded for 20 s, each motor car
+// giving at most Force [kN]; the grade pulls it back with some 21 kN
+struct hill_start {
+	hill_start(double const Release, double const Force) {
+		elf unit;
+		REQUIRE(unit.ready);
+		put_on_rails(unit);
+		unit.line.gradient = -0.02;
+		unit.cab().brakes.holding.releaseForce = Release;
+		for (auto *car : unit.cars) {
+			car->inductionMotor.traction.startingForce = std::min(car->inductionMotor.traction.startingForce, Force);
+		}
+		unit.cab().SetMainCtrlPos(0);
+		unit.step(5.0);
+		held = unit.cab().ShuntMode;
+		unit.cab().SetMainCtrlPos(unit.cab().MainCtrlPosNo);
+		auto time{0.0};
+		while (time < 20.0) {
+			unit.step(0.095);
+			time += 0.1;
+			position += unit.cab().V() * 0.1;
+			back = std::min(back, position);
+		}
+	}
+	bool held{false};
+	double position{0.0}; // at the end, up the grade [m]
+	double back{0.0}; // the furthest it rolled back [m]
+};
+
+} // namespace
+
+TEST_CASE("consist braking: the holding brake waits for the motors to hold the consist on the grade") {
+	// motors too weak for the grade: let go of, the unit rolls back
+	hill_start const rolling{0.0, 8.0};
+	CHECK(rolling.held);
+	CHECK(rolling.back < -1.0);
+	hill_start const waiting{1.1, 8.0};
+	CHECK(waiting.held);
+	CHECK(waiting.back > -0.02);
+	CHECK(waiting.position < 0.02);
+	// strong enough, it starts
+	hill_start const starting{1.1, 75.0};
+	CHECK(starting.back > -0.02);
+	CHECK(starting.position > 20.0);
+}
+
+TEST_CASE("consist braking: the holding brake comes in under its speed and is off over twice of it") {
+	auto const shunting = [](double const HoldingSpeed, double const Speed, bool const Before) {
+		elf unit;
+		REQUIRE(unit.ready);
+		unit.cab().brakes.holding.speed = HoldingSpeed;
+		unit.cab().ShuntMode = Before;
+		unit.cab().eimic = -1.0;
+		unit.cab().SetMainCtrlPos(0);
+		unit.cab().SetSpeedForTest(Speed);
+		unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+		return unit.cab().ShuntMode;
+	};
+	// as before without the key
+	CHECK(physics::HoldingBrake{}.speed == 0.5);
+	CHECK(shunting(0.5, 0.4, false));
+	CHECK_FALSE(shunting(0.5, 0.9, false));
+	CHECK(shunting(0.5, 0.9, true));
+	CHECK_FALSE(shunting(0.5, 1.1, true));
+	// the unit's own
+	CHECK(shunting(1.0, 0.9, false));
+	CHECK(shunting(1.0, 1.9, true));
+	CHECK_FALSE(shunting(1.0, 2.1, true));
+}

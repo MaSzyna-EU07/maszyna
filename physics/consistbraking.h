@@ -56,6 +56,8 @@ class ConsistBrakeBlending
 	static void ComputeDeceleration(Step &State, Vehicle const &Lead);
 	static void UpdateShuntMode(Step &State, Vehicle &Lead);
 	static void ComputeDemand(Step &State, Vehicle &Lead, double dt);
+	// whether the motors give enough for the holding brake to let go without the consist rolling back (HoldingRelease)
+	static bool HoldsGrade(Step const &State, Vehicle const &Lead);
 	void OpenLog(Step const &State, Vehicle const &Lead);
 	void ComputeElectrodynamicDemand(Step &State, Vehicle &Lead, double dt) const;
 	// the ED brake handed over to the EP one before a stop, by time (EdFadeRate): the demand of the ED brake lowered, and what

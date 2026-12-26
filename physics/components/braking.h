@@ -66,6 +66,11 @@ struct HoldingBrake
 	// SBDReleaseDelay: it lets go only once power has been demanded for this long [s]; 0 lets it go at the first demand
 	double releaseDelay = 0.0;
 	double releaseTimer = 0.0; // how long power has been demanded without a break [s]
+	// HoldingSpeed: it comes in below this speed and is off again above twice of it [km/h]
+	double speed = 0.5;
+	// HoldingRelease: it lets go only once the motors of the unit give this many times the force the grade pulls the unit
+	// back with; 0 lets it go whatever they give
+	double releaseForce = 0.0;
 };
 
 // the spring brake: the spring of its cylinder brakes when the air leaves it (the SpringBrake section of the .fiz)

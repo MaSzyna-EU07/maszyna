@@ -39,6 +39,8 @@ struct physics::ConsistBrakeBlending::Step {
     double FzadED { 0.0 };
     double FzadPN { 0.0 };
     float nPrzekrF { 0.f };
+    double tractive { 0.0 }; // the force of the motors on the wheels, the way the vehicles are set to go [N]
+    double rollback { 0.0 }; // the force the grade pulls the consist back with, against that way [N]; negative, on
     double fadeSpeed { 0.0 }; // the most of the speeds the ED brakes of the consist give their full force above [km/h]
     double wantedED { 0.0 }; // what the demand leaves to the ED brakes, before their delays and the handing over [N]
     bool fading { false }; // the ED brake is handed over by time
@@ -131,6 +133,8 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
                 1000; // chwilowo realizowane ED -> do pneumatyki
         Frj += std::max(vehicle->inductionMotor.state.maxForce, 0.0) *
             1000;// chwilowo realizowany napęd -> do utrzymującego
+        state.tractive += vehicle->Ft() * vehicle->DirAbsolute;
+        state.rollback -= vehicle->TotalMass() * g * vehicle->RunningShape.dHtrack * vehicle->DirAbsolute;
         state.masa += vehicle->TotalMass();
         state.osie += vehicle->NAxles();
     }
@@ -159,7 +163,8 @@ void physics::ConsistBrakeBlending::UpdateShuntMode(Step &state, Vehicle &Lead)
          || Lead.Doors.instances[ VehicleSide::right ].open_permit ) );
     state.doorisopen &= !(Lead.brakes.spring.releasesParkingWithDoorOpen && Lead.brakes.spring.isActive);
 
-    if (Lead.Vel < 0.5 && (state.eimic < 0 || state.doorisopen || static_cast<bool>(Lead.brakes.distributor->GetEDBCP())))
+    auto const holdingspeed { Lead.brakes.holding.speed };
+    if (Lead.Vel < holdingspeed && (state.eimic < 0 || state.doorisopen || static_cast<bool>(Lead.brakes.distributor->GetEDBCP())))
     {
         Lead.ShuntMode = true;
     }
@@ -168,7 +173,7 @@ void physics::ConsistBrakeBlending::UpdateShuntMode(Step &state, Vehicle &Lead)
         Lead.ShuntModeAllow = false == state.doorisopen &&
                                           state.LBR < 0.01;
     }
-    if( Lead.Vel > 1 && false == state.doorisopen )
+    if( Lead.Vel > 2 * holdingspeed && false == state.doorisopen )
     {
         Lead.ShuntMode = false;
         Lead.ShuntModeAllow = Lead.brakes.cylinderPressure > 0.2 &&
@@ -189,12 +194,20 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         state.Fzad = std::min(state.LBR * state.FmaxED, state.FfulED);
     }
     // the holding brake lets go once power has been demanded for its delay (SBDReleaseDelay, none by default)
-    auto const holdingbrakereleased { Lead.UpdateStopBrakeRelease( state.eimic, dt1 ) };
+    // and the motors hold the consist on the grade, where it has to wait for that (HoldingRelease)
+    auto const demanded { Lead.UpdateStopBrakeRelease( state.eimic, dt1 ) };
+    auto const holdingbrakereleased { demanded && HoldsGrade( state, Lead ) };
     if (Lead.ShuntMode && false == holdingbrakereleased || state.doorisopen)
     {
         auto const sbd { ( Lead.brakes.spring.isActive && Lead.brakes.spring.releasesParking ? 0.0 : Lead.brakes.holding.deceleration ) };
         state.Fzad = std::max( state.Fzad, sbd * state.masa );
     }
+}
+
+bool physics::ConsistBrakeBlending::HoldsGrade(Step const &state, Vehicle const &Lead)
+{
+    auto const release { Lead.brakes.holding.releaseForce };
+    return release <= 0.0 || state.tractive >= release * state.rollback;
 }
 
 // the log of the braking of the consist opened, once it brakes while moving

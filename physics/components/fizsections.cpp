@@ -936,6 +936,8 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 
 	extract_value(brakes.holding.deceleration, "SBD", line, "");
 	extract_value(brakes.holding.releaseDelay, "SBDReleaseDelay", line, ""); // the holding brake waits for the power demand this long, s
+	physics::fiz::ReadPositive(brakes.holding.speed, "HoldingSpeed", line);
+	physics::fiz::ReadNotNegative(brakes.holding.releaseForce, "HoldingRelease", line);
 	extract_value(brakes.spring.releasesParking, "ReleaseParkingBySpringBrake", line, "");
 	extract_value(brakes.spring.releasesParkingWithDoorOpen, "ReleaseParkingBySpringBrakeWhenDoorIsOpen", line, "");
 	extract_value(brakes.spring.cutsOffDrive, "SpringBrakeCutsOffDrive", line, "");
