@@ -776,7 +776,7 @@ void capture_buffer_stops(document &Document)
 			if (auto const &stop{track->bufferstop(end)}; stop != nullptr)
 				set_buffer_stop(entry, end, stop->now);
 		}
-		if (entry.fields.empty())
+		if (entry.empty())
 			continue;
 		// asked for only now: the place of each track with a reference is kept, and looked for as the snapshot is loaded
 		entry.name = track_reference(track);
@@ -1140,7 +1140,7 @@ void capture_lights(document &Document)
 			if (auto const state{model->LightGet(light)}; state.has_value())
 				entry.set(std::format("light{}", light), std::get<0>(*state));
 		}
-		if (false == entry.fields.empty())
+		if (false == entry.empty())
 			Document.records.emplace_back(std::move(entry));
 	}
 }
