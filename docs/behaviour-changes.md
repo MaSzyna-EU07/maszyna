@@ -96,6 +96,10 @@ existing data.
   `config` block of a scenery no longer changes `fmradio.stations`, `sceneryfile` and `multiplelogs`, which only eu07.ini
   sets. Notices: authors of private sceneries which name files elsewhere on the disk. Needs: such files copied into the
   folder of the game.
+- **A link of a scenario opens a document or a web page.** The buttons of the built-in launcher made of the lines `//$f` open
+  a document from the folder of the simulator (pdf, html, txt, a picture, a text or a spreadsheet of an office), found in any
+  case of its name, or an address with `http://` or `https://`. Anything else isn't opened, with a line in the log
+  (`Bad link: "..."`). Notices: authors of scenarios whose link names a file of another kind. Needs: nothing.
 - **A scenery load in play keeps what it reads until it ends, `file.loadcache`** (#1183; on by default). Before, only
   test runs did. The files the parser reads of up to 1 MiB (templates, the `.fiz` and `.mmd` of the vehicles) are read
   once for all their uses, and whether a file of `dynamic/`, `sounds/`, `models/` or `textures/` exists is answered by

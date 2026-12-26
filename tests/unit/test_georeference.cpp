@@ -2,6 +2,54 @@
 #include "doctest.h"
 #include "editor/editorGeoreference.hpp"
 #include "environment/georeference.h"
+#include "scratch.h"
+#include "utilities/Globals.h"
+
+#include <iterator>
+#include <string>
+
+namespace
+{
+
+// the folder of the scenery for one test
+struct scenery_folder
+{
+	std::string before{Global.asCurrentSceneryPath};
+	explicit scenery_folder(std::string const &Path) { Global.asCurrentSceneryPath = Path; }
+	~scenery_folder() { Global.asCurrentSceneryPath = before; }
+	scenery_folder(scenery_folder const &) = delete;
+	scenery_folder &operator=(scenery_folder const &) = delete;
+};
+
+std::string text_of(std::string const &Name)
+{
+	auto const stream{georeference::SceneryStream(Name)};
+	return {std::istreambuf_iterator<char>(*stream), std::istreambuf_iterator<char>()};
+}
+
+} // namespace
+
+TEST_CASE("georeference: a file of the scenery is read from the folder of the scenery only, whatever the case of its name")
+{
+	test::scratch_folder const folder{"georeference_files"};
+	auto const outside{folder.write("outside.inc", "outside")};
+	folder.write("scenery/Main.scn", "main");
+	folder.write("scenery/irt/part.inc", "part");
+	scenery_folder const scenery{folder.path() + "scenery/"};
+	CHECK(text_of("Main.scn") == "main");
+	CHECK(text_of("main.scn") == "main");
+	CHECK(text_of("irt/part.inc") == "part");
+	CHECK(text_of("missing.inc").empty());
+	// a leading separator is of a name in the folder, as the parser of the scenery has it
+	CHECK(text_of("/irt/part.inc") == "part");
+	CHECK(text_of(outside).empty());
+	CHECK(text_of("//eu07-unit-test.invalid/share/part.inc").empty());
+	CHECK(text_of("").empty());
+	std::string up;
+	for (int step{0}; step < 40; ++step)
+		up += "../";
+	CHECK(text_of(up + "part.inc").empty());
+}
 
 TEST_CASE("georeference: a plain include is looked into, in any case and after any whitespace")
 {
