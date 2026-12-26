@@ -957,7 +957,8 @@ existing data.
   converter (`DU`) takes its part too. Notices: every vehicle
   with `EngineType=ElectricInductionMotor`, some 8 to 10% less energy returned (an Impuls 31WE, an Elf, an EN57AKL, a
   Traxx, a Dragon), on the energy meter and in the voltage of the line; the fans of the braking resistor of a Vectron
-  (`Imaxrpc`) start at a braking power higher by as much. The braking and the distances are as before.
+  (`Imaxrpc`) start at a braking power higher by as much. The `eta:` of the
+  diagnostics is the power returned out of the braking one while the motors give it back. The braking and the distances are as before.
   Needs: nothing.
 - **The gear's losses help the electrodynamic brake of an induction motor drive** (feat/36wea-physics). With `TransEff`
   under 1 the losses were taken off the braking force, as they are off the driving one, so the wheels braked under the

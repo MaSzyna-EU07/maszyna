@@ -1337,7 +1337,8 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	inductionMotor.state.lineCurrent = activeCurrent + inductionMotor.converter.noLoadCurrent;
 	inductionMotor.state.mechanicalPower = DirActive * inductionMotor.state.torque * nPoweredAxles * inductionMotor.inverterRatio * enrot * Pirazy2 / 1000;
 	inductionMotor.state.electricalPower = inductionMotor.state.lineCurrent * EngineVoltage / 1000;
-	inductionMotor.state.efficiency = inductionMotor.state.mechanicalPower / inductionMotor.state.electricalPower;
+	// what comes out of what goes in, so the other way round while the motors give power back
+	inductionMotor.state.efficiency = inductionMotor.state.electricalPower < 0.0 ? inductionMotor.state.electricalPower / inductionMotor.state.mechanicalPower : inductionMotor.state.mechanicalPower / inductionMotor.state.electricalPower;
 
 	Im = inductionMotor.state.fieldCurrent;
 	if (inductionMotor.state.lineCurrent >= 0)

@@ -60,6 +60,8 @@ TEST_CASE("induction brake: less energy goes back to the line than the wheels gi
 			auto const returned{braked.returned_power() / braked.wheel_power()};
 			CHECK(returned < 0.97);
 			CHECK(returned > 0.9);
+			CHECK(braked.state().efficiency < 1.0); // eta: of the diagnostics
+			CHECK(braked.state().efficiency > 0.5);
 		}
 	}
 }
