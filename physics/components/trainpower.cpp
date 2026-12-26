@@ -27,27 +27,28 @@ struct TrainPower
 	double available{0.0}; // the traction power of their working inverters [kW]
 	double noLoad{0.0}; // what they take from the line without driving, their motors cut out or not [kW]
 
-	void Add(physics::Vehicle const &Vehicle)
+	void Add(physics::Vehicle const &vehicle)
 	{
-		if (Vehicle.inductionMotor.traction.trainMaxPower <= 0.0)
+		// one running on its genset takes nothing from the line
+		if (vehicle.inductionMotor.traction.trainMaxPower <= 0.0 || vehicle.GensetSelected())
 		{
 			return;
 		}
-		limit = std::min(limit, Vehicle.inductionMotor.traction.trainMaxPower);
-		available += Vehicle.WorkingTractionPower();
-		if (Vehicle.MainCircuitPowered())
+		limit = std::min(limit, vehicle.inductionMotor.traction.trainMaxPower);
+		available += vehicle.WorkingTractionPower();
+		if (vehicle.MainCircuitPowered())
 		{
-			noLoad += 0.001 * Vehicle.EngineVoltage * Vehicle.inductionMotor.converter.noLoadCurrent;
+			noLoad += 0.001 * vehicle.EngineVoltage * vehicle.inductionMotor.converter.noLoadCurrent;
 		}
 	}
 	// the vehicles coupled by control beyond the given end of the vehicle; false when they come round to it again
-	bool AddBeyond(physics::Vehicle const &Vehicle, VehicleEnd const End)
+	bool AddBeyond(physics::Vehicle const &vehicle, VehicleEnd const end)
 	{
-		auto const *coupler{&Vehicle.Couplers[End]};
+		auto const *coupler{&vehicle.Couplers[end]};
 		while (coupler->Connected != nullptr && coupler->CouplingFlag.HasAll(Coupling::control))
 		{
 			auto const &next{*coupler->Connected};
-			if (&next == &Vehicle)
+			if (&next == &vehicle)
 			{
 				return false;
 			}
@@ -67,17 +68,17 @@ double physics::Vehicle::WorkingTractionPower() const
 	{
 		return 0.0;
 	}
-	auto const working{std::ranges::count_if(inductionMotor.inverters, [](Inverter const &Unit) { return Unit.IsActive; })};
+	auto const working{std::ranges::count_if(inductionMotor.inverters, [](Inverter const &unit) { return unit.IsActive; })};
 	return inductionMotor.traction.maxPower * static_cast<double>(working) / inductionMotor.inverterCount;
 }
 
 // the power the traction may take [kW, at the wheels of the whole vehicle, all inverters working]: this vehicle's part of
 // what the train may take from the line (TrainPmax) over what its vehicles take with no load, through the losses of the drive.
-// no limit without the key
+// no limit without the key, or running on the genset
 double physics::Vehicle::TrainTractionPowerLimit() const
 {
 	auto const own{WorkingTractionPower()};
-	if (inductionMotor.traction.trainMaxPower <= 0.0 || own <= 0.0)
+	if (inductionMotor.traction.trainMaxPower <= 0.0 || own <= 0.0 || GensetSelected())
 	{
 		return std::numeric_limits<double>::max();
 	}

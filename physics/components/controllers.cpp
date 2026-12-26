@@ -341,12 +341,30 @@ int physics::Vehicle::MainCtrlPosForCoupled() const
 {
 	// the emergency brake itself reaches the train from the vehicle driven from: through the brake pipe it vents, or through the
 	// blending of the brakes of the consist (EIMCtrlEmergencyVent=No)
-	return std::max(0, mainCtrlPos - EIMCtrlEmergencyPositions());
+	return std::max(0, mainCtrlPos - MainCtrlCoupledShift());
 }
 
 int physics::Vehicle::MainCtrlPosFromCoupled(int const Position) const
 {
-	return Position + EIMCtrlEmergencyPositions();
+	return Position + MainCtrlCoupledShift();
+}
+
+int physics::Vehicle::MainCtrlCoupledShift() const
+{
+	return EIMCtrlType == 2 ? EIMCtrlEmergencyPositions() : 0;
+}
+
+int physics::Vehicle::UniCtrlPowerDownPos() const
+{
+	auto const lowest{EIMCtrlEmergencyPositions()};
+	for (auto position{MainCtrlPosNo}; position >= lowest; --position)
+	{
+		if (UniCtrlList[position].SetCtrlVal <= 0 && UniCtrlList[position].SpeedDown > 0.01)
+		{
+			return position;
+		}
+	}
+	return lowest;
 }
 
 // *************************************************************************************************

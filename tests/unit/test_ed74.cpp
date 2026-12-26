@@ -7,6 +7,7 @@
 #include "physics/consistbraking.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -144,6 +145,43 @@ TEST_CASE("ed74: a universal controller has an emergency brake position only wit
 	CHECK_FALSE(fitted->IsMainCtrlEmergencyPos());
 }
 
+TEST_CASE("ed74: a universal controller goes to the coupled vehicles row by row, with the emergency brake position or without") {
+	for (auto const *key : {"No", "Yes"}) {
+		CAPTURE(key);
+		test::vehicle railcar{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "EIMCtrlMainEmergency", key), 0.0, "railcar", 1};
+		for (auto position{0}; position <= railcar->MainCtrlPosNo; ++position) {
+			railcar->SetMainCtrlPos(position);
+			CHECK(railcar->MainCtrlPosForCoupled() == position);
+			CHECK(railcar->MainCtrlPosFromCoupled(position) == position);
+		}
+	}
+}
+
+TEST_CASE("ed74: taking the power off by the UCList never reaches the emergency brake position") {
+	ed74_train unit{1};
+	CHECK(unit.cab().UniCtrlPowerDownPos() == brakeMore); // V keeps what is set
+	for (auto &row : unit.cab().UniCtrlList) {
+		row.SpeedDown = 0.0; // no row takes it down
+	}
+	CHECK(unit.cab().UniCtrlPowerDownPos() == brakeMore);
+	// the row 0 alone does: an emergency brake with the key, a position like the others without it
+	unit.cab().UniCtrlList[0].SpeedDown = 1.0;
+	CHECK(unit.cab().UniCtrlPowerDownPos() == brakeMore);
+	test::vehicle plain{definition::fiz("sa134_v1/218mc_a"), 0.0, "plain", 1};
+	for (auto &row : plain->UniCtrlList) {
+		row.SpeedDown = 0.0;
+	}
+	plain->UniCtrlList[0].SpeedDown = 1.0;
+	CHECK(plain->UniCtrlPowerDownPos() == 0);
+}
+
+TEST_CASE("ed74: EIMCtrlMainEmergency is ignored where the UCList has no position without power above it") {
+	// every row but the first gives power
+	test::vehicle railcar{definition::fiz("sa134_v1/218mc_a").set("Cntrl", "EIMCtrlMainEmergency", "Yes").set("Cntrl", "MCPN", 0), 0.0, "railcar", 1};
+	CHECK(railcar->EIMCtrlEmergencyPositions() == 0);
+	CHECK_FALSE(railcar->IsMainCtrlEmergencyPos());
+}
+
 TEST_CASE("ed74: a diesel with an emergency brake position vents the brake pipe, EIMCtrlEmergencyVent=No or not") {
 	// its brakes aren't blended: with the pipe charged nothing would brake
 	for (auto const *vent : {"Yes", "No"}) {
@@ -175,7 +213,7 @@ TEST_CASE("ed74: with EIMCtrlEmergencyVent=No the emergency brake position of th
 	test::release_brakes(cab);
 	std::vector<physics::Vehicle *> const cars{&unit[0].physics(), &unit[1].physics(), &unit[2].physics()};
 	physics::ConsistBrakeBlending blending;
-	auto const run_at_100 = [&](double const Seconds) {
+	auto const run_at_100 = [&cars, &unit, &line, &blending, &cab](double const Seconds) {
 		for (auto left{std::lround(Seconds * 100.0)}; left > 0; --left) {
 			for (auto *car : cars) {
 				car->SetV(100.0 / 3.6);
@@ -265,7 +303,7 @@ TEST_CASE("ed74: the tractive force of one unit follows the characteristic of th
 TEST_CASE("ed74: the train takes no more than TrainPmax from the line, whatever its length") {
 	// the force of each unit [kN] at 60 km/h in a train of one, two and three of them limited to 4 MW: a single one is under the
 	// limit, the others share it out
-	double const expected[]{153.4, 96.6, 59.8};
+	std::array const expected{153.4, 96.6, 59.8};
 	for (auto units = 1; units <= 3; ++units) {
 		CAPTURE(units);
 		ed74_train train{units};
@@ -330,6 +368,34 @@ TEST_CASE("ed74: a unit with its line breaker open takes nothing of the power of
 	REQUIRE_FALSE(train.cars[8]->lineBreaker.IsClosed());
 	CHECK(train.cars[0]->Ft() * 0.001 == doctest::Approx(48.3).epsilon(0.03)); // as in a train of two
 	CHECK(train.line_power() == doctest::Approx(4000.0).epsilon(0.02));
+}
+
+TEST_CASE("ed74: the lowest TrainPmax of the train counts, and a vehicle without the key is outside it") {
+	ed74_train train{3};
+	REQUIRE(train.ready);
+	train.cab().SetMainCtrlPos(driveMore);
+	SUBCASE("the lowest") {
+		train.cars[4]->inductionMotor.traction.trainMaxPower = 3000.0;
+		train.run_at(60.0, 15.0);
+		CHECK(train.line_power() == doctest::Approx(3000.0).epsilon(0.02));
+	}
+	SUBCASE("one without the key in the middle") {
+		train.cars[4]->inductionMotor.traction.trainMaxPower = 0.0;
+		train.run_at(60.0, 15.0);
+		CHECK(train.cars[4]->Ft() * 0.001 == doctest::Approx(76.7).epsilon(0.03)); // as in a train of one
+		auto const &outside{*train.cars[4]};
+		CHECK(train.line_power() - outside.Itot * outside.EngineVoltage * 0.001 == doctest::Approx(4000.0).epsilon(0.02));
+	}
+}
+
+TEST_CASE("ed74: a vehicle running on its genset is outside TrainPmax") {
+	test::vehicle dual{definition::fiz("e6act_v2/e6acta").set("Power", "GensetPower", 520).set("Engine", "TrainPmax", 100), 0.0, "dual", 1};
+	for (auto &inverter : dual->inductionMotor.inverters) {
+		inverter.IsActive = true;
+	}
+	CHECK(dual->TrainTractionPowerLimit() < 100.0);
+	REQUIRE(dual->TractionModeSwitch(physics::Vehicle::traction_mode::genset));
+	CHECK(dual->TrainTractionPowerLimit() == std::numeric_limits<double>::max());
 }
 
 TEST_CASE("ed74: a train coupled into a ring is counted once") {

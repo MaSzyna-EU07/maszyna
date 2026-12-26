@@ -243,6 +243,12 @@ void physics::Vehicle::FindUniversalNoPowerPosition()
 				break;
 			}
 		}
+		if (eimCtrlMainEmergency && UniCtrlNoPowerPos < EIMCtrlEmergencyPositions())
+		{
+			// the vehicle would be left in the emergency brake whenever its driver takes the power off
+			ErrorLog(std::format("Bad fiz: EIMCtrlMainEmergency ignored in {}, its UCList has no position without power above the row 0", TypeName));
+			eimCtrlMainEmergency = false;
+		}
 	}
 }
 

@@ -1222,18 +1222,11 @@ void TController::SetTimeControllers()
         auto const DizelActualPercentage { int(100.4 * mvControlling->EimicReal()) };
 
         auto const PosInc { mvControlling->MainCtrlPosNo };
-        auto PosDec { 0 };
-        for( int i = PosInc; i >= 0; --i ) {
-            if( mvControlling->UniCtrlList[i].SetCtrlVal <= 0
-             && mvControlling->UniCtrlList[i].SpeedDown > 0.01 ) {
-                PosDec = i;
-                break;
-            }
-        }
+        auto PosDec { mvControlling->UniCtrlPowerDownPos() };
 
         if( std::abs( DizelPercentage_Speed - DizelActualPercentage ) > 0 ) {
 
-            if( PosDec > 0
+            if( PosDec > mvControlling->EIMCtrlEmergencyPositions()
              && ( DizelActualPercentage - DizelPercentage_Speed > 50
                || ( DizelPercentage_Speed == 0
                  && DizelActualPercentage > 10 ) ) ) {
@@ -1276,21 +1269,13 @@ void TController::SetTimeControllers()
         // NOTE: partial implementation for speedinc/dec
         // TBD, TODO: implement fully?
 		auto const PosInc{mvControlling->MainCtrlPosNo};
-		auto PosKeep{0};
-		auto PosDec{0};
-		for (int i = PosInc; i >= 0; --i)
+		auto const PosDec{mvControlling->UniCtrlPowerDownPos()};
+		auto PosKeep{mvControlling->EIMCtrlEmergencyPositions()};
+		for (int i = PosInc; i > PosDec; --i)
 		{
-			if (mvControlling->UniCtrlList[i].SetCtrlVal <= 0)
+			if (mvControlling->UniCtrlList[i].SetCtrlVal <= 0 && mvControlling->UniCtrlList[i].SpeedDown == 0.0)
 			{
-				if (mvControlling->UniCtrlList[i].SpeedDown == 0.0)
-				{
-					PosKeep = i;
-				}
-				if (mvControlling->UniCtrlList[i].SpeedDown > 0.01)
-				{
-					PosDec = i;
-					break;
-				}
+				PosKeep = i;
 			}
 		}
 

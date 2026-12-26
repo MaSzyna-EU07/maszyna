@@ -1546,10 +1546,15 @@ class Vehicle
 	// applies the friction brake in full
 	bool IsMainCtrlEmergencyLoop() const;
 	// the master controller position sent to the coupled vehicles ("MainCtrl"), the same with and without
-	// EIMCtrlMainEmergency: the positions without the emergency brake one, which goes as the full braking
+	// EIMCtrlMainEmergency. the Elf's (EIMCtrlType 2) goes without the emergency brake one the key adds below the others, as the
+	// full braking; the rows of a UCList (EIMCtrlType 3) are the same with the key and go as they are
 	int MainCtrlPosForCoupled() const;
 	// the master controller position of this vehicle for one received from a coupled vehicle ("MainCtrl")
 	int MainCtrlPosFromCoupled(int Position) const;
+	// how many positions the key puts below those which go to the coupled vehicles (0 or 1)
+	int MainCtrlCoupledShift() const;
+	// the highest row of the UCList which takes the power down, never the emergency brake one
+	int UniCtrlPowerDownPos() const;
 	/*! pomocniczy nastawnik:*/
 	bool IncScndCtrl(int CtrlSpeed);
 	bool DecScndCtrl(int CtrlSpeed);

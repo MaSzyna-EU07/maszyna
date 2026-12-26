@@ -8,7 +8,7 @@ SpringBrake: Volume=10 MBF=3.66 MaxSP=5.5 ResetP=4 MinFP=3.5 PressOff=4.5 PressO
 Doors: OpenCtrl=Mixed CloseCtrl=DriverCtrl DoorOpenMethod=Plug OpenSpeed=0.3 CloseSpeed=0.3 DoorMaxShiftL=0.65 DoorMaxShiftR=0.65 DoorMaxShiftPlug=0.05 DoorBlocked=Yes DoorNeedPermit=Yes
 BuffCoupl1. CType=Articulated kB=20000 DmaxB=0.05 FmaxB=1500 kC=20000 DmaxC=0.05 FmaxC=1000 beta=0.5 AllowedFlag=-255
 BuffCoupl2. CType=Articulated kB=20000 DmaxB=0.05 FmaxB=1500 kC=20000 DmaxC=0.05 FmaxC=1000 beta=0.5 AllowedFlag=-255
-Cntrl. BrakeSystem=ElectroPneumatic BCPN=3 BDelay1=4 BDelay2=15 BDelay3=4 BDelay4=15 BrakeDelays=R BrakeOpModes=PN BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake MaxBPMass=35.3 ASB=Yes MCPN=4 SCPN=0 EIMCtrlType=3 EIMCtrlMainEmergency=Yes EIMCtrlEmergencyVent=No DirChangeMaxPos=3 IniCDelay=0 SCDelay=0 CoupledCtrl=No SBD=0.6 SBDReleaseDelay=1 SpringBrakeCutsOffDrive=Yes
+Cntrl. BrakeSystem=ElectroPneumatic BCPN=3 BDelay1=4 BDelay2=15 BDelay3=4 BDelay4=15 BrakeDelays=R BrakeOpModes=PN BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake MaxBPMass=35.3 ASB=Yes MCPN=4 SCPN=0 EIMCtrlType=3 EIMCtrlMainEmergency=Yes DirChangeMaxPos=3 IniCDelay=0 SCDelay=0 CoupledCtrl=No SBD=0.6 SBDReleaseDelay=1 SpringBrakeCutsOffDrive=Yes
 -1 5.0 0.0 12 ElectroPneumatic
 0 5.0 0.0 4 ElectroPneumatic
 1 -1 -1 0 ElectroPneumatic

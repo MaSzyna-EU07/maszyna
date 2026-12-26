@@ -19,9 +19,11 @@ test `tests/unit/test_ed74.cpp` reads those very files through the parser of the
   limit of 4 MW (formula 1), measured and simulated runs of trains of two and three units.
 - **S1**: *Podręcznik dla maszynisty elektrycznego zespołu trakcyjnego 16WEk*, 4th edition: the controllers (p. 23-25), the brakes
   (p. 66-85).
+- **L2**: S. Judek, K. Karwowski, L. Lipiński, M. Miszewski, Pojazdy Szynowe 3/2011, p. 25-29 (doi 10.53502/RAIL-139544): the mass
+  of 156 t.
 - **L3**: TSA, the data of the traction motor TMF 59-39-4.
-
-- **B**: other published data of the ED74: the mass of 156 t, the wheels of 840 mm, the length of 80.33 m.
+- **L5**: pl.wikipedia.org, *ED74*: the wheels of 840 mm, the wheelbase of the bogies, the length of 80.33 m, 160 km/h, 310 seats. It gives
+  158.9 t for the mass, where the files keep to L2.
 
 ## Where the figures of the files come from
 
@@ -30,16 +32,17 @@ simulator give a measured or published run; *assumed* is one with no source, *ty
 
 | Section, keys | Figures | Where from |
 |---|---|---|
-| `Param` `M`, `Mred` | 46.8 / 31.2 t, 6.8 / 1.0 t | The unit, 156 t and 10 % of rotating masses: B, L1. The split between the cars: **assumed**, the same load of every axle |
-| `Param` `Vmax`, `PWR` | 160 km/h, 1000 kW | B, L3 (two motors of 500 kW) |
-| `Dimensions` | L 20.08, `Cx` 0.385 | A quarter of the unit, B. `Cx` fitted to the resistance of L1 |
-| `Wheels` `D`; `Axle`, `Ad`, `Bd`, `Rmin` | 0.84; Bo'1', 1'1' | B. The rest **assumed**; the bogies shared by two cars are cut in two |
+| `Param` `M`, `Mred` | 46.8 / 31.2 t, 6.8 / 1.0 t | The unit, 156 t and 10 % of rotating masses: L2, L1. The split between the cars: **assumed**, the same load of every axle |
+| `Param` `Vmax`, `PWR` | 160 km/h, 1000 kW | L5, L3 (two motors of 500 kW) |
+| `Dimensions` | L 20.08, `Cx` 0.385 | A quarter of the unit, L5. `Cx` fitted to the resistance of L1 |
+| `Wheels` `D`; `Axle`, `Ad`, `Bd`, `Rmin` | 0.84; Bo'1', 1'1'; `Ad` 2.5 | L5. The rest **assumed**; the bogies shared by two cars are cut in two |
+| `Brake` `BrakeValve` | `EStED` | **Assumed**: S1 (p. 67, 70) has a KE0dvK valve in its EP version; this is the valve of the game whose cylinders the blending with the motors works through |
 | `Brake` `NBpA`, `BCN` | 2, 6 / 4 | S1 p. 70 |
-| `Brake` `MaxBP`, `BCR`, `BCM`, `BRE`, `TareMaxBP`; `MaxBPMass` | 3.8, 4.106, 3.43 | **Assumed**: chosen for 1.2 m/s² at every load. The real distance of an emergency braking may be up to half longer |
+| `Brake` `MaxBP`, `BCR`, `BCM`, `BRE`, `TareMaxBP`; `MaxBPMass` | 3.8, 4.106, 3.43 bar; 52.9 / 35.3 t | **Assumed**: chosen for 1.2 m/s² at every load. The real distance of an emergency braking may be up to half longer |
 | `Brake` `MinCP`, `MaxCP`, `HiPP` | 7.7, 9, 5 bar | S1 p. 22, 66 |
 | `Brake` `BVV`, `Vv`, `CompressorSpeed`; the rows of the brake positions | | **Assumed**, typical |
 | `SpringBrake` | `MBF` 3.66 | **Assumed**: holds on 40 ‰ loaded; the rest typical |
-| `Load`, `Doors`, `BuffCoupl`, `Security`, `Light` | | 310 seats: B. The rest typical |
+| `Load`, `Doors`, `BuffCoupl`, `Security`, `Light` | | 310 seats: L5. The rest typical |
 | `Cntrl` `EIMCtrlType`, `UCList` positions | R, BP, V, J, S | S1 p. 23-24. The rates of S and BP (0.15 and 0.25 a second): **assumed** |
 | `Cntrl` `EIMCtrlEmergencyVent` | `No` | **Assumed**, see below |
 | `Cntrl` `SBD`, `SBDReleaseDelay` | 0.6 m/s², 1 s | **Assumed** |
@@ -47,7 +50,7 @@ simulator give a measured or published run; *assumed* is one with no source, *ty
 | `Cntrl` `MainInitTime`, `ConverterStartDelay` | 5, 10 s | S1 p. 17, 21 |
 | `Power` `MaxVoltage`, `MinV` | 4000, 2000 V | L1 fig. 2. The rest typical |
 | `Engine` `Trans` | 71:343 | **Assumed**: 4.831, published for the Elf and not for the ED74; it agrees with the force and the torque of L1 to 0.3 %. The two numbers aren't those of the teeth |
-| `Engine` `cfu`, `p`, `cim`, `dfic`, `icif` | | Worked out from the rating of the motor (L3) and the efficiency of 0.92 (L1) |
+| `Engine` `cfu`, `fcfu`, `p`, `cim`, `dfic`, `icif`, `Uzmax` | `Uzmax` 2340 V | Worked out from the rating of the motor (L3) and the efficiency of 0.92 (L1) |
 | `Engine` `F0`, `Pmax`, `I0`, `dfmax` | 101.55 kN, 1278 kW, 42.5 A | L1 fig. 3, half of the unit; `dfmax` fitted to it |
 | `Engine` `Imax`, `TrainPmax` | 552 A, 4000 kW | L1 fig. 2 (all the power from 2700 V), formula 1 |
 | `Engine` `Fh`, `Ph`, `Uzh`; `MED_amax` | 93.2 kN, 1442 kW, 2855 V, 1.086 | Fitted to the measured runs of L1 fig. 9 and 11 |
@@ -65,7 +68,7 @@ controller is a position of the train brake. The ED74 can't be written so, as it
 
 | Key (`.fiz` Cntrl) | Default | Meaning |
 |---|---|---|
-| `EIMCtrlMainEmergency` | `No` | The lowest position of the controller is an emergency brake. With `EIMCtrlType=3` it is the row 0 of the `UCList`, which `MCPN` counts already. It asks for all of the braking at once, whatever the steps of its row. |
+| `EIMCtrlMainEmergency` | `No` | The lowest position of the controller is an emergency brake. With `EIMCtrlType=3` it is the row 0 of the `UCList`, which `MCPN` counts already. It asks for all of the braking at once, whatever the steps of its row. The controller needs a position without power above it: without one the key is ignored, with a line in the log. The other vehicles of the train get the row as it is; with the Elf's controller they get the full braking. |
 | `EIMCtrlEmergencyVent` | `Yes` | `Yes`: the position vents the brake pipe, as the Elf's does. `No`: the brake pipe stays charged and the blending of the brakes of the consist asks for the most the friction brakes give at the load, without the limit of the service braking (`MED_amax`); that of each car (`edep`) stays. The motors don't brake then unless `abed` is set, as with the emergency position of the driver's valve. Only with `EngineType=ElectricInductionMotor`: elsewhere no brakes are blended, and the key is ignored with a line in the log. |
 
 `EIMCtrlEmergencyVent=No` is for controllers apart from the train brake: with `IntegratedBrakePN=Yes` the row 0 sets the train brake
@@ -84,8 +87,9 @@ efficiency of 0.92. One unit never gets there; the units of a longer train share
 |---|---|---|
 | `TrainPmax` [kW] | 0: no limit | The most power all the vehicles coupled in multiple take from the line together, their auxiliaries among it. |
 
-The limit covers the vehicles joined by the control coupling which have the key, the lowest of their values. What they use with no
-load (`I0`), their motors cut out or not, comes off it first; a unit with its line breaker open takes nothing. Each takes a part of the rest in proportion to the traction power
+The limit covers the vehicles joined by the control coupling which have the key, the lowest of their values. Of the auxiliaries it counts
+what is in the current with no load (`I0`), their motors cut out or not, which comes off it first: the heating, where the vehicle has it
+apart, isn't counted. A unit with its line breaker open takes nothing, and one running on its genset is outside the limit. Each takes a part of the rest in proportion to the traction power
 (`Pmax`) of its working inverters, so what a unit with its motors cut out leaves goes to the others (**assumed:** L1 gives the
 shares for equal units only). It reaches the wheels through the losses of the drive (`cim`, `cfu`, `p`), as with the limit of the
 current (`Imax`). It limits the traction only, not the braking.
