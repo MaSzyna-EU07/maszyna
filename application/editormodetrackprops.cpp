@@ -564,7 +564,7 @@ void add_trackbed(std::vector<track_property> &list)
 		auto const material{editor_track::fetch_material(Text)};
 		auto const kept{keptName(Text)};
 		std::size_t const index{Track.eType == tt_Switch ? 2u : 1u};
-		if (holdsMaterial(Track, index, material, kept))
+		if ((index == 2 && Track.SwitchExtension == nullptr) || holdsMaterial(Track, index, material, kept))
 			return false;
 		(index == 2 ? Track.SwitchExtension->m_material3 : Track.m_material2) = material;
 		Track.materialNames[index] = kept;
