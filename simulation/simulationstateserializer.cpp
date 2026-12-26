@@ -5083,6 +5083,10 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 			}
 			include_binary_terrain(file, Scratchpad, Input.replaying());
 		}
+		else if (false == file.ends_with(".sbt"))
+		{
+			ErrorLog("Bad scenario: the terrain file \"" + file + "\" named in file \"" + Input.Name() + "\" isn't a .txtf, .btf or .sbt one, it's left out");
+		}
 	}
 	if (false == includes.empty())
 	{
