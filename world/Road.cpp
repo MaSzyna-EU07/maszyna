@@ -3229,6 +3229,10 @@ bool readJunctionLooks(JunctionReading &reading, std::string_view const token)
 	{
 		auto const colour{input.getToken<std::string>()};
 		state.markings = marking_of(colour);
+		if (colour != "white" && colour != "orange" && colour != "none")
+		{
+			ErrorLog("Bad junction: unknown colour of markings \"" + colour + "\" defined for " + reading.label);
+		}
 		return true;
 	}
 	if (token == "median")
@@ -3236,6 +3240,10 @@ bool readJunctionLooks(JunctionReading &reading, std::string_view const token)
 		// median <gap|painted|island> <material>
 		auto const type{input.getToken<std::string>()};
 		state.median = median_of(type);
+		if (type != "gap" && type != "island" && type != "painted")
+		{
+			ErrorLog("Bad junction: unknown kind of median \"" + type + "\" defined for " + reading.label);
+		}
 		state.medianmaterial = input.getToken<std::string>();
 		replace_slashes(state.medianmaterial);
 		return true;
