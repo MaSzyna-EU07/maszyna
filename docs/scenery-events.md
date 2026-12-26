@@ -29,11 +29,25 @@ one exception are the tracks of `isolated ... endisolated`, see "Tracks" below.
 
 ### Two events of one name
 
-`world/eventnames.h`, `event_manager::insert()`
+`world/eventnames.h`; `world/Event.cpp`: `event_manager::insert()`, `AddToQuery()`, `CheckQuery()`, `InitEvents()`
 
-By default the second event of a name is reported as `Bad scenario: duplicate event name "..."`. The first of them then doesn't run
-itself: the others run in its place, in the order of the files, all at the time of the first one, whatever their own delays say. With
-`joinduplicatedevents yes` in `eu07.ini` nothing is reported and the first one runs too.
+By default the second event of a name is reported as `Bad scenario: duplicate event name "..."`, and **as a rule none of the events of
+the name runs then.** The first one is turned off and the others are chained behind it. A launch by the name always goes to the
+first, the queue doesn't take an event which is turned off, and those behind it would start only as it leaves the queue. The log
+says nothing more about it. The exceptions:
+
+| Case | What runs |
+| --- | --- |
+| The first is a `multiple` | All of them. The first runs without its comparison of the memory cells, the others follow at the same time |
+| The first is an `addvalues` with the delay 0 | All but the first. The second counts its own delay, those after it run at the time of the second |
+| The name contains `onstart` | All but the first, once, at the start of the scenery, after the delay of the first |
+| A later one has a delay below zero | It and those after it, once, at the start of the scenery, after its delay |
+
+With `joinduplicatedevents yes` nothing is reported and all of them run, in the order of the files. The key works in `eu07.ini` and in
+`config ... endconfig` of a scenery, there for the events read after it.
+
+The others run at the time of the first one: their own delay, `randomdelay` and `departuredelay` don't count, with
+`joinduplicatedevents yes` too. Only the second one behind an `addvalues` with the delay 0 keeps its own.
 
 Names starting with `#`, and names ending with `lineinfo:`, `_warning` or `_shp`, are taken for repeated on purpose: the first event
 stays and the others are dropped without a message.
