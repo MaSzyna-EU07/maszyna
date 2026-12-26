@@ -342,6 +342,10 @@ bool loadTimetableJson(TTrainParameters &train, std::string const &scnpath)
 // of the timetable gives. returns the conversion error, 0 when there is none
 int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vmax)
 {
+    // the name comes from the data: one leading out of the folder of the simulator isn't looked for
+    if (false == DataPathAllowed(scnpath, train.TrainName))
+        return -8;
+
     if (loadTimetableJson(train, scnpath))
         return 0;
 
