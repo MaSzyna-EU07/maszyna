@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
+#include "scene/scenemodelentries.h"
 #include "scene/prefabcensus.h"
 
 #include <chrono>
@@ -202,6 +203,9 @@ private:
     static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks, bool const Classicterrain, bool const Worldsource );
     // the statement the keyword begins
     void deserialize_statement( deserializer_state &State, std::string const &Token );
+    // reads the statements of the scenery one by one, noting them while the tape is recorded. returns: whether the time of the call ran out
+    // before the last of them
+    bool deserialize_statements( deserializer_state &Loading, std::chrono::steady_clock::time_point const Started );
     // replays the statements of the tape in the order of the state
     bool deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
     // replays the statement of the table of the state, of the given index
@@ -251,6 +255,36 @@ private:
     void deserialize_endgroup( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_light( cParser &Input, scene::scratch_data &Scratchpad );
 	void deserialize_node( cParser &Input, scene::scratch_data &Scratchpad );
+    // a node statement whose header is read: what it's read from and into, the common data, the line it begins at, for the errors, its
+    // place in the file, for scenery opened for editing, and the text of its header as written
+    struct node_statement {
+        cParser &input;
+        scene::scratch_data &scratchpad;
+        scene::node_data const &data;
+        std::size_t line { 0 };
+        std::streamoff begin { 0 };
+        std::string_view header;
+    };
+    // the nodes by their types, for deserialize_node(). returns: false for a node which couldn't be loaded
+    bool read_vehicle( node_statement const &Node );
+    bool read_track( node_statement const &Node );
+    bool read_road( node_statement const &Node );
+    bool read_catenary_node( node_statement const &Node );
+    bool read_sweep( node_statement const &Node );
+    bool read_junction( node_statement const &Node );
+    bool read_roadpoint( node_statement const &Node );
+    bool read_trackpoint( node_statement const &Node );
+    bool read_powerline( node_statement const &Node );
+    bool read_powerpole( node_statement const &Node );
+    bool read_traction( node_statement const &Node );
+    bool read_tractionpowersource( node_statement const &Node );
+    bool read_model( node_statement const &Node );
+    bool read_triangles( node_statement const &Node );
+    bool read_lines( node_statement const &Node );
+    bool read_memcell( node_statement const &Node );
+    bool read_signal( node_statement const &Node );
+    bool read_eventlauncher( node_statement const &Node );
+    bool read_sound( node_statement const &Node );
     void deserialize_origin( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_endorigin( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_scale( cParser &Input, scene::scratch_data &Scratchpad );
@@ -284,12 +318,27 @@ private:
 	bool importTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
+	// the first instances of the models of a run, by their appearances, which the next ones are set up after; those of the classic trees
+	// drawn as TreeGenX by the variant
+	struct model_twins {
+		std::vector<TAnimModel const *> plain;
+		std::map<std::string, TAnimModel const *, std::less<>> trees;
+	};
+	struct model_place {
+		std::size_t line{0};
+		scene::source_span span;
+	};
+	// makes the instance of an entry of such a run
+	void place_model_entry( cParser const &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata, scene::model_entry_block const &Block, scene::model_entry const &Entry, model_twins &Twins, model_place const &Place );
 	// makes model instance defined by a scenery file a part of the simulation; Local: where it is in the axes of the scenery
 	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, cParser const &Input, std::size_t Line, scene::source_span const &Span );
 	// what the statement just read made of the surroundings, while the tape is recorded
 	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     sound_source * deserialize_sound( cParser &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata );
+    // shows the model of a node statement of an included template, whose keyword was read (preview_include()), and passes over any other
+    // node. returns: number of created models and of skipped statements
+    std::pair<int, int> preview_node( cParser &Input, scene::scratch_data &Scratchpad, scene::layer_handle Layer, scene::instance_handle Instance );
     void init_time();
     // skips content of stream until specified token
     void skip_until( cParser &Input, std::string_view Token );
