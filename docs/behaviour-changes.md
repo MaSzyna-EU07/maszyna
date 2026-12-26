@@ -139,7 +139,7 @@ existing data.
   get another speed/power curve, so running times in timetables can change. The same PR makes the first move of the
   SM42/SP42 switch set the shunt mode at once. Needs: nothing.
 - **A Connect first order releases the hand brake** (#339).
-- **The W4 of a stop doesn't hold an engine told to shunt there** (#TBD). A driver told `Shunt` by a command while standing at the
+- **The W4 of a stop doesn't hold an engine told to shunt there** (#1337). A driver told `Shunt` by a command while standing at the
   W4 of the next stop of their timetable was made one of a train again at once, and waited for the departure; so was an engine
   which had left its coaches elsewhere at the station and came by the W4 on its way round them. Now that W4 doesn't count for a
   driver told to shunt at it or to leave vehicles (`Shunt x 0`) until they drive a train again, by `Shunt -3 ...` or a main
