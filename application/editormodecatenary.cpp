@@ -7001,7 +7001,7 @@ int catenary_editor::catenary_connect_join(connect_ends const &Ends)
 	return result;
 }
 
-void catenary_editor::catenary_disconnectors_repoint(std::string const &File, std::string const &Old, std::string const &New, catenary::chain const *const OnNew)
+void catenary_editor::catenary_disconnectors_repoint(std::string_view const File, std::string_view const Old, std::string_view const New, catenary::chain const *const OnNew)
 {
 	auto &tool{m_catenary};
 	auto const moved = [OnNew](std::string const &Point) { return OnNew == nullptr || catenary::chain_position(*OnNew, Point) < OnNew->suspensions.size(); };
@@ -7027,7 +7027,7 @@ void catenary_editor::catenary_disconnectors_repoint(std::string const &File, st
 	}
 }
 
-void catenary_editor::catenary_connections_repoint(std::string const &File, std::string const &Old, std::string const &New, catenary::chain const *const OnNew)
+void catenary_editor::catenary_connections_repoint(std::string_view const File, std::string_view const Old, std::string_view const New, catenary::chain const *const OnNew)
 {
 	auto &tool{m_catenary};
 	auto const newplan{OnNew != nullptr ? chain_plan(File, *OnNew) : std::vector<glm::dvec2>{}};

@@ -13811,7 +13811,7 @@ move_disconnector( scene_disconnector &Item, linked_renames const &Renames, std:
 
 // the outlets of the substations left in the file: the disconnectors which went from it under their new names
 void
-repoint_outlets( std::string const &Source, linked_renames const &Renames ) {
+repoint_outlets( std::string_view const Source, linked_renames const &Renames ) {
     for( auto &station : Substations ) {
         if( station.removed || station.file != Source ) { continue; }
         for( auto &outlet : station.data.outlets ) { apply_rename( outlet.disconnector, Renames.disconnectors ); }
