@@ -1253,6 +1253,13 @@ existing data.
 
 ## Editor
 
+- **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
+  buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
+  lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two
+  commands stay in the menus. At the right end of the menu bar are the buttons of a window: minimise, the whole screen
+  of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
+  closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
+  everyone who uses the editor (the keys moved). Needs: nothing.
 - **The export of the scene and the saves of the editor write what was lost or changed in them** (#1366). In the
   `_export` files `departuredelay` came out as `nan`, so the event waited for the departure of the train, the rate and
   the extra move of a `switch` event and the question of a `whois` event were left out, and the places of memory cells,
@@ -1298,13 +1305,6 @@ existing data.
   found, and an error of the minimap goes away with the next tile (both #1358). Notices: editor users. Needs: nothing.
 - **A part of a model renamed keeps the parts under it** (#1358) whatever the case their parent is written in, and a
   narrow cone of a light is saved as it is. Notices: authors of models. Needs: nothing.
-- **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
-  buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
-  lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two
-  commands stay in the menus. At the right end of the menu bar are the buttons of a window: minimise, the whole screen
-  of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
-  closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
-  everyone who uses the editor (the keys moved). Needs: nothing.
 - **The keys which fly the camera of the editor can be changed in `eu07_input-editor.ini`** (eu07/maszyna#622). The file goes in
   the folder of the player's settings, or in that of the game, and has the form of `eu07_input-keyboard.ini`: a command and
   its key in each line, for `moveforward`, `moveback`, `moveleft`, `moveright`, `moveup` and `movedown`. What it leaves out
