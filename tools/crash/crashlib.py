@@ -13,6 +13,7 @@ crash happened in isn't taken for its cause.
 from __future__ import annotations
 
 import json
+import lzma
 import os
 import re
 import shutil
@@ -23,6 +24,13 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+try:
+    from compression.zstd import ZstdError
+except ImportError:
+    # before Python 3.14 zipfile doesn't read zstd at all, and says so with a RuntimeError
+    class ZstdError(Exception):
+        pass
 
 # the frames of our modules the signature is made of
 SIGNATURE_FRAMES = 3
@@ -195,8 +203,9 @@ def _unpacked(archive_path: Path) -> Path:
                 if folder.resolve() not in target.parents and target != folder.resolve():
                     raise ValueError(f"{archive_path}: {member} points out of the report")
             archive.extractall(folder)
-    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as error:
-        # cut short, damaged, or packed in a way (a password, a compression) this doesn't read
+    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, ZstdError, OSError, EOFError, RuntimeError) as error:
+        # cut short, damaged (each compression has an error of its own, that of bzip2 is an OSError), or packed in a way
+        # (a password, a compression) this doesn't read
         raise ValueError(f"{archive_path}: can't be unpacked: {error}") from error
     candidates = list(folder.rglob("crash.json")) or list(folder.rglob("report.json"))
     if not candidates:
