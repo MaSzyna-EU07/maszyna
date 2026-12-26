@@ -7,7 +7,11 @@
 
 namespace ui {
 
-TTranscripts Transcripts;
+TTranscripts &Transcripts() {
+
+    static TTranscripts transcripts;
+    return transcripts;
+}
 
 // dodanie linii do tabeli, (show) i (hide) w [s] od aktualnego czasu
 void

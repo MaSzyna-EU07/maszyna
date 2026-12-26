@@ -359,7 +359,7 @@ TDynamicObject::show_parts( double const ObjSqrDist ) {
 void
 TDynamicObject::show_headlights() {
 
-    auto const setlamp { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight, bool const Off ) {
+    auto const setlamp { [this]( AirCoupler &Lamp, VehicleEnd const End, int const Headlight, bool const Off ) {
         if( TestFlag( physics->LitLights()[ End ], Headlight ) && !Off ) {
             turn_lamp( Lamp, DimHeadlights );
             btnOn = true;
@@ -378,7 +378,7 @@ TDynamicObject::show_headlights() {
     setlamp( m_headsignal22, VehicleEnd::rear, light::auxiliary_right, HeadlightsBoff );
 
     // logika dlugich: a high beam takes the place of the headlamp of its side, lit by the same light
-    auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight ) {
+    auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, int const Headlight ) {
         auto const isoff { End == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff };
         if( HighBeamLights && !isoff && TestFlag( physics->LitLights()[ End ], Headlight ) ) {
             Lamp.TurnOnDimmed( DimHeadlights );

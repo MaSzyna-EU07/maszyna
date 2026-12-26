@@ -1776,7 +1776,7 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
                 gather_flank_pairs( vehicle, pairs );
             }
         } } );
-    auto &contacts { m_flankzones->contacts };
+    auto &contacts { m_flankzones->contacts() };
     if( m_flankpairs.empty() && contacts.empty() ) {
         return;
     }
@@ -1867,7 +1867,7 @@ vehicle_table::flank_contact( TDynamicObject &First, TDynamicObject &Second, dou
     auto const firstbody { flank_body( First, print ) };
     auto const secondbody { flank_body( Second, otherprint ) };
     auto const response { flank::Respond( *hit, firstbody, secondbody, Deltatime ) };
-    auto &contacts { m_flankzones->contacts };
+    auto &contacts { m_flankzones->contacts() };
     auto const key { std::pair<TDynamicObject const *, TDynamicObject const *> { &First, &Second } };
     auto found { contacts.find( key ) };
     if( found == contacts.end() ) {

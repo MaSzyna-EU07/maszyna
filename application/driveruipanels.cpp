@@ -779,13 +779,13 @@ debug_panel::render() {
         if(true == render_section( "UART", m_uartlines)) {
             // the names of the ports for the list, kept by the vector for the call only (they were leaked every frame)
             std::vector<char const *> avlports;
-            avlports.reserve(UartStatus.available_ports.size());
-            for (auto const &port : UartStatus.available_ports) {
+            avlports.reserve(UartStatus().available_ports.size());
+            for (auto const &port : UartStatus().available_ports) {
                 avlports.push_back(port.c_str());
             }
-            ImGui::Combo("Port", &UartStatus.selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
-            ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list.data(), static_cast<int>(uart_baudrates_list_num));
-            ImGui::Checkbox("Enabled", &UartStatus.enabled);
+            ImGui::Combo("Port", &UartStatus().selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
+            ImGui::Combo("Baud", &UartStatus().selected_baud_index, uart_baudrates_list.data(), static_cast<int>(uart_baudrates_list_num));
+            ImGui::Checkbox("Enabled", &UartStatus().enabled);
         }
 #endif
         // toggles
@@ -1550,7 +1550,7 @@ debug_panel::update_section_scantable( std::vector<text_line> &Output ) const {
 #ifdef WITH_UART
 void
 debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
-    uart_status const *status = &UartStatus;
+    uart_status const *status = &UartStatus();
 
     Output.emplace_back(
         ("Port: " + status->port_name).c_str(),
@@ -2137,7 +2137,7 @@ transcripts_panel::update() {
 
 	text_lines.clear();
 
-	for( auto const &transcript : ui::Transcripts.aLines ) {
+	for( auto const &transcript : ui::Transcripts().Lines() ) {
 		if( Timer::GetTime() < transcript.fShow ) { continue; }
 		std::string text = transcript.asText;
 		std::ranges::replace(text, '|', ' ');
