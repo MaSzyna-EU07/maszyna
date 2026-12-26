@@ -47,6 +47,7 @@ struct catalog_family {
     std::string text;
     std::string image;                  // picture (path of the texture relative to the folder of the simulator); empty = none
     std::vector<int> cards;             // cards in the order of the choice
+    std::vector<int> executions;        // only these versions of the cards ("executions <from>-<to>"); empty - those no other family has
     int curve { -1 };                   // 1 curve, 0 straight, -1 doesn't matter
     int toward { -1 };                  // 1 stagger towards the mast, 0 away from the mast, -1 doesn't matter, 2 by the number of the card (odd = towards the mast)
     double stagger { -1.0 };            // stagger of the wires of new masts of this family (m, "stagger <m>"; Jan, 2026-10-30: 0120, 0160, 070x, 079x - 0); negative - of the group
@@ -79,6 +80,10 @@ public:
     catalog_family const *family( std::string_view Id ) const;
     // the family the card belongs to; nullptr when there is none
     catalog_family const *family_of( int Card ) const;
+    // the same for a version of the card: a card may have a family for each set of arms (0167); without such a family - the family of the card
+    catalog_family const *family_of( int Card, int Execution ) const;
+    // whether the family has this version of the card
+    bool FamilyTakes( catalog_family const &Family, int Card, int Execution ) const;
     // the group of masts the mast belongs to; nullptr when there is none
     catalog_polegroup const *polegroup_of( std::string const &Pole ) const;
     // how many contact wires a set of arms holds (entry "arms <n> <parts>"); 0 - not described
@@ -110,5 +115,10 @@ struct catalog_pick {
 // Contacts > 0: number of the contact wires of the catenary - versions with arms for another number are left out (Jan, 2026-11-07)
 catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, std::string const &Group, std::string const &Family,
     int Card, bool Curve, bool Toward, int Execution, double Reach, int Contacts = 0 );
+
+// card chosen by hand, also when none of its ranges A holds Reach: the version as in pick_card, and when it comes from A - the one with the
+// nearest range. scheme == nullptr: the card isn't in the group or its arms are for another number of wires
+catalog_pick CardByHand( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, std::string const &Group, int Card, int Execution,
+    double Reach, int Contacts = 0 );
 
 } // namespace catenary

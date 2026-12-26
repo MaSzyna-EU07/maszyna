@@ -1979,6 +1979,8 @@ private:
         if( w[ 1 ] != "-" && false == has_role( w[ 1 ] ) ) { return; }
         auto *target { placed( w[ 0 ] ) };
         if( target == nullptr ) { fail( R"("roll" of ")" + w[ 0 ] + "\", which isn't placed yet" ); }
+        // the rope stretched along its own Z axis (armropes): a turn around Y put it across, along the track (1250, Jan, 2026-12-26)
+        if( target->scale[ 2 ] != target->scale[ 0 ] && target->scale[ 1 ] == target->scale[ 0 ] ) { return; }
         roll_quarter( *target );
     }
 

@@ -83,6 +83,14 @@ struct span_result {
 // The Y rope at each suspension is computed here as if the neighbouring span was a mirror image
 span_result solve_span( network_type const &Type, span_input const &Input, double Samplestep = 1.0 );
 
+// the shortest dropper with a low system height (Jan, 2026-12-26, from the field: with 0.6 m about a half of it is left in the middle):
+// a half of the lower system height of the span, no more than kShortestHanger
+constexpr double kShortestHanger = 0.3;
+
+// like solve_span, but a messenger wire which would sag lower than the shortest dropper is pulled stronger: the same curve, shallower
+// (ASSUMPTION - the contact wire stays straight; in reality its own pull carries a part of its weight)
+span_result SolveSpanAbove( network_type const &Type, span_input const &Input, double Samplestep = 1.0 );
+
 // span without droppers (section to an anchoring or a tensioning device): the wires hang only under their own weight.
 // Heightstart, Heightend: height of the messenger over the contact wire at the ends
 span_result solve_free_span( network_type const &Type, double Length, double Heightstart, double Heightend, double Samplestep = 2.0 );

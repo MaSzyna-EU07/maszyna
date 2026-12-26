@@ -354,7 +354,7 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
                     input.y_at_end = false;
                     input.y_at_start = false;
                 }
-                result = solve_span( type, input, 4.0 );
+                result = SolveSpanAbove( type, input, 4.0 );
             }
             solved = true;
         }
@@ -364,8 +364,8 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
         ++attempt;
     }
     if( false == solved ) { return false; }
-    // messenger wire below the contact wire (a span too long or a system height too low for this type of the catenary): pulled up
-    // above the contact wire, the droppers shortened - the span looks strange, but it is drawn
+    // messenger wire below the contact wire in spite of a stronger pull (SolveSpanAbove) or without droppers: pulled up above the
+    // contact wire, the droppers shortened - the span looks strange, but it is drawn
     // (the ends stay at the points of the span: at the lowest on the line between them)
     auto const lowest { ( type.messenger_count > 1 ? type.messenger_stack : 0.0 ) + 0.02 };
     for( auto *line : { &result.messenger, &result.y_start, &result.y_end } ) {
@@ -520,7 +520,7 @@ private:
         }
         return line;
     }
-    // punkty linki Y między From a To
+    // the points of the Y rope between From and To
     void add_pieces( point2 const &from, point2 const &to, y_plan const &Plan, bool const Atend, std::vector<vec3> &Line ) const {
         auto const pieces { static_cast<int>( std::ceil( ( to.x - from.x ) / 1.0 - 1e-9 ) ) };
         for( int piece = 1; piece < pieces; ++piece ) {

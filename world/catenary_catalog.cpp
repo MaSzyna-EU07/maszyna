@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <fstream>
 #include <format>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -97,7 +98,7 @@ public:
         line = trimmed( line );
         if( line.empty() ) { return; }
         split();
-        if( words.empty() ) { return; } // same \v, \f, \r to też pusta linia
+        if( words.empty() ) { return; } // only \v, \f, \r are an empty line as well
         auto const &keyword { words.front() };
         if( keyword == "text" ) { read_text(); return; }
         if( keyword == "exec" ) { read_execution(); return; }
@@ -189,7 +190,8 @@ private:
     // entry of a family from the word K and its values; false when it is wrong
     bool read_family_option( std::size_t &k, catalog_family &family ) {
         auto const &key { words[ k++ ] };
-        if( key == "cards" ) { return read_cards( k, family ); }
+        if( key == "cards" ) { return read_cards( k, family, family.cards ); }
+        if( key == "executions" ) { return read_cards( k, family, family.executions ); }
         if( key == "curve" && k < words.size() ) { family.curve = ( words[ k++ ] == "yes" ? 1 : 0 ); return true; }
         if( key == "toward" && k < words.size() ) { family.toward = toward_of( words[ k++ ] ); return true; }
         if( key == "image" && k < words.size() ) { family.image = words[ k++ ]; return true; }
@@ -202,10 +204,10 @@ private:
         report( "family \"" + family.id + "\": unknown keyword \"" + key + "\"" );
         return false;
     }
-    // cards of a family: the consecutive words which begin with a digit
-    bool read_cards( std::size_t &k, catalog_family &family ) {
+    // cards (or executions) of a family: the consecutive words which begin with a digit
+    bool read_cards( std::size_t &k, catalog_family const &family, std::vector<int> &numbers ) {
         while( k < words.size() && false == words[ k ].empty() && std::isdigit( static_cast<unsigned char>( words[ k ][ 0 ] ) ) ) {
-            if( false == cards_of( words[ k++ ], family.cards ) ) { report( "family \"" + family.id + "\": bad card \"" + words[ k - 1 ] + "\"" ); return false; }
+            if( false == cards_of( words[ k++ ], numbers ) ) { report( "family \"" + family.id + "\": bad card \"" + words[ k - 1 ] + "\"" ); return false; }
         }
         return true;
     }
@@ -267,6 +269,19 @@ catalog_family const *structure_catalog::family_of( int const Card ) const {
     return nullptr;
 }
 
+catalog_family const *structure_catalog::family_of( int const Card, int const Execution ) const {
+    auto const found { std::ranges::find_if( m_families, [ this, Card, Execution ]( catalog_family const &Family ) { return FamilyTakes( Family, Card, Execution ); } ) };
+    return found != m_families.end() ? &*found : family_of( Card );
+}
+
+bool structure_catalog::FamilyTakes( catalog_family const &Family, int const Card, int const Execution ) const {
+    if( std::ranges::find( Family.cards, Card ) == Family.cards.end() ) { return false; }
+    if( false == Family.executions.empty() ) { return std::ranges::find( Family.executions, Execution ) != Family.executions.end(); }
+    return std::ranges::none_of( m_families, [ Card, Execution ]( catalog_family const &Other ) {
+        return std::ranges::find( Other.executions, Execution ) != Other.executions.end() && std::ranges::find( Other.cards, Card ) != Other.cards.end();
+    } );
+}
+
 catalog_polegroup const *structure_catalog::polegroup_of( std::string const &Pole ) const {
     for( auto const &polegroup : m_polegroups ) {
         if( std::ranges::find( polegroup.poles, Pole ) != polegroup.poles.end() ) { return &polegroup; }
@@ -308,7 +323,7 @@ public:
         for( auto const card : Candidate.cards ) {
             if( want.card > 0 && card != want.card ) { continue; }
             if( want.anyfamily && want.card <= 0 && false == Candidate.fits( want.curve, want.toward, card ) ) { continue; }
-            if( false == execution_of( card, Pick ) ) { continue; }
+            if( false == execution_of( Candidate, card, Pick ) ) { continue; }
             Pick.family = &Candidate;
             return true;
         }
@@ -317,10 +332,10 @@ public:
 
 private:
     // version of the card: the chosen one, and when there is none, the first other one with this range A
-    bool execution_of( int const Card, catalog_pick &Pick ) const {
+    bool execution_of( catalog_family const &Candidate, int const Card, catalog_pick &Pick ) const {
         cantilever_scheme const *other { nullptr };
         for( auto const &[ id, scheme ] : cantilevers.schemes() ) {
-            if( id.first != Card || false == in_band( scheme ) || false == holds_wires( scheme ) ) { continue; }
+            if( id.first != Card || false == in_band( scheme ) || false == holds_wires( scheme ) || false == catalog.FamilyTakes( Candidate, Card, id.second ) ) { continue; }
             if( false == group.execution_user || scheme.execution == want.execution ) {
                 Pick.scheme = &scheme;
                 return true;
@@ -382,6 +397,29 @@ catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog con
     // without the filter of the number of wires there would be a card: only a version with arms for as many wires as the catenary has is missing
     if( Contacts > 0 && pick_card( Catalog, Cantilevers, Group, Family, Card, Curve, Toward, Execution, Reach, 0 ).scheme != nullptr ) {
         result.problem = std::string( "no execution of the card holds " ) + ( Contacts == 1 ? "one contact wire" : "two contact wires" ) + " (the network of the chain has that many)";
+    }
+    return result;
+}
+
+catalog_pick CardByHand( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, std::string const &Group, int const Card, int const Execution,
+    double const Reach, int const Contacts ) {
+
+    catalog_pick result;
+    auto const *group { Catalog.group( Group ) };
+    auto const *family { Catalog.family_of( Card, Execution ) };
+    if( group == nullptr || family == nullptr || family->group != Group ) { return result; }
+    auto best { std::numeric_limits<double>::max() };
+    for( auto const &[ id, scheme ] : Cantilevers.schemes() ) {
+        if( id.first != Card || false == Catalog.FamilyTakes( *family, Card, id.second ) ) { continue; }
+        if( auto const holds { Catalog.contacts_of( scheme ) }; Contacts > 0 && holds > 0 && holds != Contacts ) { continue; }
+        auto const changed { group->execution_user && scheme.execution != Execution };
+        auto const off { std::max( { 0.0, scheme.reach_min - Reach, Reach - scheme.reach_max } ) };
+        // the chosen version before the others, then the nearest range
+        if( result.scheme != nullptr && ( changed != result.execution_changed ? changed : off >= best ) ) { continue; }
+        best = off;
+        result.scheme = &scheme;
+        result.family = family;
+        result.execution_changed = changed;
     }
     return result;
 }

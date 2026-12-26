@@ -10,8 +10,9 @@ class TAnimModel;
 namespace test::catenary_world {
 
 // how the fitting models answer when asked for their points (CatenaryFittings.point): as with no renderer, or with points made up
-// from the names of the model and of the point, the same ones every time
-enum class fittings { none, made };
+// from the names of the model and of the point, the same ones every time; registered - made up as well, but only once the scene asks for
+// them (catenary_fittings_register), as in the game
+enum class fittings { none, made, registered };
 
 // from now on (until the object goes) the spans keep their network type and the models are kept; starts and ends with an empty scene
 class session {
