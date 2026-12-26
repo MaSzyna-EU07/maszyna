@@ -147,6 +147,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// command can't be run now (run_command), or no command has the key (command_key)
 	std::uint8_t command_scopes() const;
 	bool run_command(editor_commands::command const Id);
+	void undo_command();
+	void redo_command();
+	void delete_command();
 	bool command_enabled(editor_commands::command const Id) const;
 	bool command_on(editor_commands::command const Id) const;
 	bool command_key(int const Key, int const Mods);

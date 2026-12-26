@@ -112,28 +112,36 @@ material_handle bed_of(TTrack const &Track)
 	return Track.m_material2;
 }
 
-// what a track keeps of a texture typed into a field, as TTrack::Load() keeps it: the name of one which loads as null, else nothing
-std::string keptName(material_handle const Material, std::string_view const Text)
+// what a track keeps of a texture typed into a field, as TTrack::Load() keeps it: the name, nothing for none
+std::string keptName(std::string_view const Text)
 {
 	std::string name{Text};
-	if (Material != null_handle || name.empty() || name == "none")
+	if (name == "none")
 		return {};
 	replace_slashes(name);
 	return name;
 }
 
-// texture 1 or 2 of the track is already the one typed, its kept name included
-bool holdsMaterial(TTrack const &Track, std::size_t const Index, material_handle const Material, std::string_view const Kept)
+// texture 1 or 2 of the track, or the trackbed of a switch, by the place of its name in TTrack::materialNames
+material_handle heldMaterial(TTrack const &Track, std::size_t const Index)
 {
-	return (Index == 0 ? Track.m_material1 : Track.m_material2) == Material && Track.unloadedMaterials[Index] == Kept;
+	if (Index == 2)
+		return Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
+	return Index == 0 ? Track.m_material1 : Track.m_material2;
 }
 
-// the name a field shows for texture 1 or 2 of the track: the name it keeps of one which didn't load, so a copied style carries it too
+// the texture of the track is already the one typed; of the ones which don't load the names tell
+bool holdsMaterial(TTrack const &Track, std::size_t const Index, material_handle const Material, std::string_view const Kept)
+{
+	return heldMaterial(Track, Index) == Material && (Material != null_handle || Track.materialNames[Index] == Kept);
+}
+
+// the name a field shows for the texture of the track: the name it keeps of one which didn't load, so a copied style carries it too
 std::string shownMaterial(TTrack const &Track, std::size_t const Index)
 {
-	auto const material{Index == 0 ? Track.m_material1 : Track.m_material2};
-	if (material == null_handle && false == Track.unloadedMaterials[Index].empty())
-		return Track.unloadedMaterials[Index];
+	auto const material{heldMaterial(Track, Index)};
+	if (material == null_handle && false == Track.materialNames[Index].empty())
+		return Track.materialNames[Index];
 	return editor_track::material_name(material);
 }
 
@@ -483,15 +491,15 @@ void add_rails(std::vector<track_property> &list)
 		property.get = [](TTrack const &Track) { return shownMaterial(Track, 0); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			auto const kept{keptName(material, Text)};
+			auto const kept{keptName(Text)};
 			if (holdsMaterial(Track, 0, material, kept) && (Track.eType != tt_Switch || holdsMaterial(Track, 1, material, kept)))
 				return false;
 			Track.m_material1 = material;
-			Track.unloadedMaterials[0] = kept;
+			Track.materialNames[0] = kept;
 			if (Track.eType == tt_Switch)
 			{
 				Track.m_material2 = material;
-				Track.unloadedMaterials[1] = kept;
+				Track.materialNames[1] = kept;
 			}
 			return true;
 		};
@@ -508,11 +516,11 @@ void add_rails(std::vector<track_property> &list)
 		property.get = [](TTrack const &Track) { return shownMaterial(Track, 1); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			auto const kept{keptName(material, Text)};
+			auto const kept{keptName(Text)};
 			if (Track.eType != tt_Switch || holdsMaterial(Track, 1, material, kept))
 				return false;
 			Track.m_material2 = material;
-			Track.unloadedMaterials[1] = kept;
+			Track.materialNames[1] = kept;
 			return true;
 		};
 	}
@@ -551,21 +559,15 @@ void add_trackbed(std::vector<track_property> &list)
 	property.texture = 1;
 	property.empty = "No texture";
 	property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.eType != tt_Switch || Track.SwitchExtension != nullptr); };
-	property.get = [](TTrack const &Track) { return Track.eType == tt_Switch ? editor_track::material_name(bed_of(Track)) : shownMaterial(Track, 1); };
+	property.get = [](TTrack const &Track) { return shownMaterial(Track, Track.eType == tt_Switch ? 2 : 1); };
 	property.set = [](TTrack &Track, std::string const &Text) {
 		auto const material{editor_track::fetch_material(Text)};
-		if (Track.eType == tt_Switch)
-		{
-			if (material == bed_of(Track))
-				return false;
-			Track.SwitchExtension->m_material3 = material;
-			return true;
-		}
-		auto const kept{keptName(material, Text)};
-		if (holdsMaterial(Track, 1, material, kept))
+		auto const kept{keptName(Text)};
+		std::size_t const index{Track.eType == tt_Switch ? 2u : 1u};
+		if ((index == 2 && Track.SwitchExtension == nullptr) || holdsMaterial(Track, index, material, kept))
 			return false;
-		Track.m_material2 = material;
-		Track.unloadedMaterials[1] = kept;
+		(index == 2 ? Track.SwitchExtension->m_material3 : Track.m_material2) = material;
+		Track.materialNames[index] = kept;
 		return true;
 	};
 }
