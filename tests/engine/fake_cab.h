@@ -1,5 +1,6 @@
 #pragma once
 
+#include "input/command.h"
 #include "physics/vehicle.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
@@ -49,6 +50,8 @@ class Cab
 	void slip(bool State);
 	// the driver of the train, which is so long
 	void drivenTrain(double Length);
+	// the command given to the cab as the game gives it; only those of vehicle/cab/ listed in TTrain::Update() of fake_cab.cpp are done
+	void command(user_command Command, int Action);
 	// the sounds of the cab brought up to date (TTrain::update_sounds())
 	void updateSounds(double Deltatime);
 
