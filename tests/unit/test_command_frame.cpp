@@ -176,7 +176,7 @@ TEST_CASE("command frame: what a short message doesn't have is zero, what a long
 	CHECK(frame->iPar[0] == 3);
 	CHECK(std::ranges::all_of(std::span{frame->iPar}.subspan(1), [](int const Value) { return Value == 0; }));
 
-	exact_block const longOne{header(5) + std::string(2 * sizeof(multiplayer::DaneRozkaz), '\x01')};
+	exact_block const longOne{header(5) + std::string(2 * sizeof(multiplayer::MessageFrame), '\x01')};
 	auto const cut{multiplayer::ReadCommandFrame(longOne.all())};
 	REQUIRE(cut.has_value());
 	CHECK(std::ranges::all_of(cut->cString, [](char const Value) { return Value == '\x01'; }));
