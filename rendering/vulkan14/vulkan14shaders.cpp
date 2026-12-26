@@ -118,19 +118,20 @@ std::vector<std::uint32_t> read_spirv(std::string const &Path)
 }
 
 // written beside and moved into place, so a program reading the cache at the same time doesn't get half of the file
-void write_file(std::string const &Path, std::span<std::byte const> const Data)
+void write_file(std::filesystem::path const &Path, std::span<std::byte const> const Data)
 {
 	std::error_code error;
-	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), error);
+	std::filesystem::create_directories(Path.parent_path(), error);
 	// a temporary file of each thread: two of them may write the same file of the cache at once
-	std::filesystem::path const temporary{std::format("{}.tmp{}", Path, std::hash<std::thread::id>{}(std::this_thread::get_id()))};
+	auto temporary{Path};
+	temporary += std::format(".tmp{}", std::hash<std::thread::id>{}(std::this_thread::get_id()));
 	{
 		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
 		if (false == file.is_open())
 		{
 			return;
 		}
-		file.write(reinterpret_cast<char const *>(Data.data()), static_cast<std::streamsize>(Data.size()));
+		file.write(static_cast<char const *>(static_cast<void const *>(Data.data())), static_cast<std::streamsize>(Data.size()));
 		// closed before it's looked at: what's still in the buffer of the stream is written then, and may not fit on the disk
 		file.close();
 		if (file.fail())
