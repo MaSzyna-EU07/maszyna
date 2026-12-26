@@ -695,6 +695,13 @@ std::string put_in_place(std::string const &File, std::ofstream &Output)
 	return {};
 }
 
+void drop_temporary(std::string const &File, std::ofstream &Output)
+{
+	Output.close();
+	std::error_code error;
+	std::filesystem::remove(temporary_file(File), error);
+}
+
 std::string write_file(std::string const &File, document const &Document)
 {
 	return write_file(File, [&Document](std::ostream &Output) { write(Output, Document); });
