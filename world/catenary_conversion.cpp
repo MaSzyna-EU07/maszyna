@@ -575,7 +575,8 @@ void Scenery::span(Walk const &State, std::size_t const Index, std::size_t const
 	item.file = State.file;
 	item.begin = tokens[Index].begin;
 	item.end = tokens[std::min(Last, tokens.size() - 1)].end;
-	item.power = values[0];
+	// the simulator reads the names in lower case, so a span and its power source may write theirs differently
+	item.power = lower(values[0]);
 	item.voltage = values[1];
 	item.current = values[2];
 	item.resistivity = values[3];
@@ -608,7 +609,7 @@ void Scenery::powerSource(Walk const &State, std::size_t const Index, std::size_
 		source.section = source.section || word == "section";
 		source.recuperation = source.recuperation || word == "recuperation";
 	}
-	powerSources.insert_or_assign(std::string{State.tokens[Index + 3].text}, source);
+	powerSources.insert_or_assign(lower(State.tokens[Index + 3].text), source);
 }
 
 // the point of the curve of a path at U: a straight one when its control vectors are zero

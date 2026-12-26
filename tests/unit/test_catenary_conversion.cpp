@@ -433,6 +433,18 @@ TEST_CASE("catenary conversion: a section cabin with no rectifier gets a substat
 	CHECK(readErrors(result).empty());
 }
 
+TEST_CASE("catenary conversion: the case of the letters of a power source doesn't matter")
+{
+	auto const result{convert(straight() + "node -1 0 PWR tractionpowersource 0 0 0 3400 0 0.01 2000 1.0 3 60.0 section end\r\n")};
+	REQUIRE(result.lines.size() == 6);
+	CHECK(result.lines[5].starts_with("node -1 0 line_c1 chain power line_pt1 voltage 3000"));
+	// spans of one source written in two ways are of one source
+	auto const mixed{convert(span(1, 0, 60, "Section_A") + span(2, 60, 120, "section_a") + pole(0) + pole(60) + pole(120))};
+	REQUIRE_FALSE(mixed.lines.empty());
+	CHECK(mixed.lines.back().starts_with("node -1 0 line_c1 chain power section_a "));
+	CHECK(problem(mixed, "chain over spans of different power sources (the first one taken)") == 0);
+}
+
 TEST_CASE("catenary conversion: a power source with a rectifier stays as it is")
 {
 	auto const result{convert(straight() + "node -1 0 pwr tractionpowersource 0 0 0 3400 0 0.2 2000 1.0 3 60.0 end\r\n")};
