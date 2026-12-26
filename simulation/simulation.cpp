@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "vehicle/Train.h"
+#include "widgets/map_objects.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
@@ -849,6 +850,7 @@ void state_manager::delete_model(TAnimModel *model) const {
 	if (model == nullptr) {
 		return;
 	}
+	map::Objects.forget(model);
 	if (GfxRenderer) {
 		GfxRenderer->Forget_Node(model);
 	}
