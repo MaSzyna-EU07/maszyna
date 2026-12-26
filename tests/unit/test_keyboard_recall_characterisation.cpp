@@ -55,6 +55,18 @@ class RecallKeyboard : public driverkeyboard_input
 	}
 };
 
+// the keyboard with its bindings in use, as the driver mode has it
+class BoundKeyboard : public driverkeyboard_input
+{
+  public:
+	explicit BoundKeyboard(std::string const &path)
+	{
+		default_bindings();
+		recall_bindings(path);
+		bind();
+	}
+};
+
 struct ScratchFile
 {
 	explicit ScratchFile(std::string_view const name) : path(test::scratch_path(name))
@@ -194,4 +206,20 @@ TEST_CASE("keyboard bindings: files drawn from the words of an entry are read as
 	}
 	CHECK(refused == 0);
 	CHECK(hash == 17235684289747150433ULL);
+}
+
+// the movement keys work by the state of the bare keys: one bound with Shift or Ctrl moves the camera with them held or not
+TEST_CASE("keyboard: a movement bound with a modifier works by its bare key")
+{
+	ScratchFile const file{"keyboard_movement_modifier.ini"};
+	file.write("moveforward shift w\nmoveback ctrl s\n");
+	BoundKeyboard keyboard{file.path.string()};
+	for (int const key : {GLFW_KEY_W, GLFW_KEY_S})
+	{
+		CAPTURE(key);
+		// a movement key is taken without a command of its own
+		CHECK(keyboard.key(key, GLFW_PRESS));
+		CHECK(keyboard.command() == user_command::none);
+		CHECK(keyboard.key(key, GLFW_RELEASE));
+	}
 }

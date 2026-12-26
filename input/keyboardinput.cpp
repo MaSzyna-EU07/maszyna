@@ -393,13 +393,17 @@ keyboard_input::bind() {
         m_bindings[ std::get<int>(setupbinding) ] = setupcommand;
     }
 
-    // cache movement key bindings
-    m_bindingscache.forward = binding( moveforward );
-    m_bindingscache.back = binding( moveback );
-    m_bindingscache.left = binding( moveleft );
-    m_bindingscache.right = binding( moveright );
-    m_bindingscache.up = binding( moveup );
-    m_bindingscache.down = binding( movedown );
+    // cache movement key bindings. the camera is moved by the state of the bare keys (poll()), Shift and Ctrl change its speed: the
+    // modifiers a movement was bound with aren't part of its key
+    auto const movementkey { [ this ]( user_command const Command ) {
+        auto const key { binding( Command ) };
+        return key == -1 ? -1 : key & ~( keymodifier::shift | keymodifier::control ); } };
+    m_bindingscache.forward = movementkey( moveforward );
+    m_bindingscache.back = movementkey( moveback );
+    m_bindingscache.left = movementkey( moveleft );
+    m_bindingscache.right = movementkey( moveright );
+    m_bindingscache.up = movementkey( moveup );
+    m_bindingscache.down = movementkey( movedown );
 }
 
 int
