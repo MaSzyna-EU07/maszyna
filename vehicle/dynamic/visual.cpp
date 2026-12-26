@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/glmHelpers.h"
 #include "Console/Console.h"
 #include "world/Traction.h"
+#include "world/RailJoints.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
 #include "model/Model3d.h"
@@ -615,7 +616,15 @@ TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int con
     auto const &follower { Axle.offset >= 0.0 ? Axle0 : Axle1 };
     if( auto const railphase { follower.RailPhase( Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) ) }; railphase >= 0.0 ) {
         // the rails under the axle, which aren't always those under the track the vehicle is on
-        auto const passed { Axle.atjoints && std::abs( railphase - Axle.distance ) > 0.5 * follower.GetTrack()->fSoundDistance };
+        auto const *rails { follower.GetTrack() };
+        auto const inswitch { rails->eType == tt_Switch };
+        // the joints of a switch go by its blades, so there's nothing to compare from it to the track beside it. by the ones always there no other
+        // is drawn
+        auto const samejoints { rails == Axle.rails || ( false == inswitch && false == Axle.inswitch ) };
+        auto const byend { Axle.switchjoint.track != nullptr && std::abs( Axle.switchjoint.at ) < 2.0 * rail_joints::half_plate };
+        auto const passed { Axle.atjoints && samejoints && false == byend && std::abs( railphase - Axle.distance ) > 0.5 * rails->fSoundDistance };
+        Axle.rails = rails;
+        Axle.inswitch = inswitch;
         Axle.distance = railphase;
         Axle.atjoints = true;
         return passed;
@@ -627,6 +636,21 @@ TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int con
     }
     Axle.distance = clamp_circular( Axle.distance, dRailLength );
     return true;
+}
+
+bool
+TDynamicObject::axle_passed_switch_end( axle_sounds &Axle ) const {
+
+    auto const &follower { Axle.offset >= 0.0 ? Axle0 : Axle1 };
+    auto const *rails { follower.GetTrack() };
+    if( rails == nullptr ) {
+        return false;
+    }
+    auto const ahead { Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) };
+    auto const joint { rails->joint_of_switch( follower.GetTranslation() + follower.GetDirection() * ahead, follower.GetPath() ) };
+    auto const passed { joint.PassedSince( Axle.switchjoint ) };
+    Axle.switchjoint = joint;
+    return passed;
 }
 
 std::pair<double, double>
