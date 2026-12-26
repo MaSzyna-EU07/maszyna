@@ -126,7 +126,7 @@ void TController::begin_physicslog()
 }
 
 void TController::PhysicsLog() const
-{ // zapis logu - na razie tylko wypisanie parametrów
+{ // writes the log - for now only the parameters
 #if LOGPRESS == 0
     PhysicsLogs.append( VehicleName, physicslog_line() );
 #endif
