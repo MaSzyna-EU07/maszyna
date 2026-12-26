@@ -1126,6 +1126,39 @@ double physics::Vehicle::TractionSupplyMinVoltage() const
 	return GensetSelected() ? 0.5 * Genset.voltage_nominal : EnginePowerSource.CollectorParameters.MinV;
 }
 
+// over it the overvoltage trip of an induction motor drive opens the line breaker
+double physics::Vehicle::TractionSupplyTripVoltage() const
+{
+	return EnginePowerSource.TripVoltage > 0.0 ? EnginePowerSource.TripVoltage : EnginePowerSource.CollectorParameters.MaxV + 200;
+}
+
+// a multi-system vehicle set to the system of the voltage it gets, while its line breaker is open
+void physics::Vehicle::selectSupplySystem()
+{
+	if (false == supplySystems.Fitted() || lineBreaker.IsClosed() || GensetSelected())
+	{
+		return;
+	}
+	if (auto const picked{supplySystems.Pick(TractionSupplyVoltage())}; picked != physics::SupplySystems::none && picked != supplySystems.Active())
+	{
+		setSupplySystem(picked);
+	}
+}
+
+void physics::Vehicle::setSupplySystem(int const system)
+{
+	auto &collector{EnginePowerSource.CollectorParameters};
+	auto const values{supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking})};
+	collector.MinV = values.minVoltage;
+	collector.MaxV = values.maxVoltage;
+	EnginePowerSource.MaxVoltage = values.maxVoltage;
+	EnginePowerSource.TripVoltage = values.tripVoltage;
+	inductionMotor.motor = values.motor;
+	inductionMotor.converter = values.converter;
+	inductionMotor.traction = values.traction;
+	inductionMotor.braking = values.braking;
+}
+
 // the power the traction may take [kW, at the wheels]: the genset's share at its present revolutions on the genset,
 // no limit otherwise
 double physics::Vehicle::GensetTractionPowerLimit() const

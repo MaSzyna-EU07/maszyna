@@ -974,6 +974,13 @@ existing data.
   under a wire that doesn't take the energy they start at `Imaxrpc`, at a lower power than before. Notices: the sound of
   the fans in vehicles with `Imaxrpc`. Without the key they run through the electrodynamic braking, as before. Needs:
   nothing.
+- **Vehicles for more than one supply system** (feat/br189-physics). The sections `SupplySystem1:` .. `SupplySystem4:` of
+  a vehicle with induction motors give the voltages of a system and what is different on it: the power, the current, the
+  voltages of the motors, the electrodynamic brake and the winding in delta (`Delta=Yes`). The vehicle picks the system by
+  the voltage of the wire while its line breaker is open; where two take the voltage, the one whose nominal voltage is
+  nearer. A closed breaker keeps the system, and opens at a voltage out of its range. `TripVoltage` in `Power:` sets the
+  overvoltage trip of an induction motor drive (`MaxVoltage` + 200 V before). The screens get `supply_voltage_nominal` [V],
+  0 without the sections. Notices: nobody without the keys. Needs: the sections.
 
 ## Sound
 
@@ -1287,3 +1294,4 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Engine `PhRes` (kW), `RecupOff=Yes`, `RecupVMax` (V) | The power of the braking resistors of induction motors apart from `Ph`, no recuperation, and the voltage up to which the line takes the energy, see Physics and scenery. | BR 189, and other vehicles whose resistors are weaker than their recuperation. | feat/br189-physics |
 | `.fiz` `EimEDLevel:` `GFull`, `GEmerg`, `PFull`, `PEmerg`, `RFull`, `REmerg` (kN) | The most force of the electrodynamic brake of induction motors with the train brake by the setting of the delays; without an `Emerg` key as at `Full`, without a `Full` key `Fh`. | BR 189 (125/90, 125/90, 150/130). | feat/br189-physics |
 | `.fiz` Engine `LineCurrentLimit`, `LineCurrentLimitMin`, `LineCurrentReserve` (A) | The highest and the lowest setting of the limit of the line current, and what of it the auxiliaries take over `I0`. | BR 189, E6ACT. | feat/br189-physics |
+| `.fiz` `SupplySystem1:` .. `SupplySystem4:` `Volt`, `MinV`, `MaxVoltage` (needed), `TripVoltage`, `Pmax`, `Imax`, `I0`, `Uzmax`, `Uzh`, `Ph`, `PhRes`, `RecupOff`, `RecupVMax`, `Delta=Yes`; Power `TripVoltage` (V) | The supply systems of a vehicle with induction motors, each with what differs from `Power:` and `Engine:`; a key left out keeps their value, except `TripVoltage` and `RecupVMax`, which follow the `MaxVoltage` of the system. | BR 189, E6MST and other multi-system vehicles. | feat/br189-physics |

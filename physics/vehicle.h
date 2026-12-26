@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/dieselelectricmaincircuit.h"
 #include "physics/components/shuntresistancerelay.h"
 #include "physics/components/dieselcooling.h"
+#include "physics/components/supplysystem.h"
 #include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
@@ -278,6 +279,8 @@ struct TPowerParameters
 	double MaxVoltage{0.0};
 	/// <summary>Maximum source current [A].</summary>
 	double MaxCurrent{0.0};
+	/// <summary>Voltage over which the overvoltage trip of an induction motor drive opens the line breaker [V]; 0: 200 V over the most of the collector.</summary>
+	double TripVoltage{0.0};
 	/// <summary>Internal resistance [Ω].</summary>
 	double IntR{0.001};
 	/// <summary>Type of source (selects which union member is meaningful).</summary>
@@ -1865,6 +1868,9 @@ class Vehicle
 	double TractionSourceVoltage() const; // of the vehicle's own source the traction selector picks: the pantographs' or the genset's
 	double TractionSupplyVoltage() const; // what the traction circuit gets: the own source's, or the train's high voltage line's
 	double TractionSupplyMinVoltage() const; // below it the line breaker opens (undervoltage)
+	double TractionSupplyTripVoltage() const; // over it the line breaker opens (overvoltage), with an induction motor drive
+	// the supply systems of a multi-system vehicle, and the one it's set to
+	physics::SupplySystems const &SupplySystemsFitted() const { return supplySystems; }
 	bool SetLineCurrentLimit(double Current, range_t Notify = range_t::consist); // [A], 0 for no limit
 	double GensetTractionPowerLimit() const; // [kW] at the wheels, the largest double unless running on the genset
 	double CatenaryCurrent() const; // [A] what the vehicle draws through its pantographs, if they touch the wire
@@ -2273,6 +2279,7 @@ class Vehicle
 	bool departureSignalOn = false;
 	double emptyMass = 0.0;
 	traction_mode tractionModeSetting{traction_mode::catenary};
+	physics::SupplySystems supplySystems;
 	double motorMoment = 0.0;
 	// the switches and the controllers the cab, the AI and the scenery change only through the operations above
 	double travelSpeed = 0.0;
@@ -2365,6 +2372,9 @@ class Vehicle
 	void LoadFIZ_Genset(std::string const &Line);
 	void LoadFIZ_LineCurrentLimit(std::string const &Input);
 	void LoadFIZ_EimEDLevel(std::string const &line);
+	void LoadFIZ_SupplySystem(std::string const &line);
+	void selectSupplySystem();
+	void setSupplySystem(int system);
 	void LoadFIZ_SpeedControl(std::string const &Line);
 	void LoadFIZ_Engine(std::string const &Input);
 	void LoadFIZ_EngineDiesel(std::string const &Input);

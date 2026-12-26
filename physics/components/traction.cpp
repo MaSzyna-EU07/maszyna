@@ -654,6 +654,7 @@ double physics::Vehicle::UpdateEnginePower()
 // the line breaker opened by a voltage out of the motors' range, and the line contactors of a diesel-electric
 void physics::Vehicle::VoltageRelaysCheck()
 {
+	selectSupplySystem();
 	Drive().CheckVoltageRelays(*this);
 }
 
@@ -1052,7 +1053,7 @@ void physics::Vehicle::InductionMotorTractionForce(double dt)
 		inductionMotor.inverterRatio = (inductionMotor.inverterCount > 0 ? ActiveInverters / (double)inductionMotor.inverterCount : 0.0);
 		if (inductionMotor.maxPowerTable.size() > 1)
 		{
-			inductionMotor.traction.maxPower = TableInterpolation(inductionMotor.maxPowerTable, Vel);
+			inductionMotor.traction.maxPower = std::min(TableInterpolation(inductionMotor.maxPowerTable, Vel), inductionMotor.traction.systemMaxPower);
 		}
 		InductionMotorSpeedControl(dt);
 		InductionMotorBrakeBlending(ActiveInverters, PosRatio, tmp);

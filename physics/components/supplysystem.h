@@ -1,0 +1,152 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the supply systems of a multi-system vehicle with induction motors, the sections SupplySystem1: .. SupplySystem4: of the
+// .fiz. each says at what voltage it's picked and what of the drive is different on it; the rest stays as Power: and Engine:
+// give it. the vehicle picks the system by the voltage of the wire while its line breaker is open, and keeps it as long as
+// the breaker is closed
+
+#pragma once
+
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <vector>
+
+#include "physics/components/inductionmotor.h"
+
+namespace physics
+{
+
+// what a supply system sets in the vehicle
+struct SupplyValues
+{
+	double minVoltage = 0.0; // [V]
+	double maxVoltage = 0.0; // [V]
+	double tripVoltage = 0.0; // [V], 0: from the most voltage
+	InductionMotorWinding motor;
+	InductionMotorConverter converter;
+	InductionMotorTraction traction;
+	InductionMotorBraking braking;
+};
+
+// a section SupplySystem<n>:, with the keys it gives
+struct SupplySystem
+{
+	double nominalVoltage = 0.0; // Volt [V]
+	double minVoltage = 0.0; // MinV [V]
+	double maxVoltage = 0.0; // MaxVoltage [V]
+	double tripVoltage = 0.0; // TripVoltage [V]
+	std::optional<double> maxPower; // Pmax [kW]
+	std::optional<double> maxCurrent; // Imax [A]
+	std::optional<double> noLoadCurrent; // I0 [A]
+	std::optional<double> maxLinkVoltage; // Uzmax [V]
+	std::optional<double> brakingLinkVoltage; // Uzh [V]
+	std::optional<double> brakingPower; // Ph [kW]
+	std::optional<double> resistorPower; // PhRes [kW]
+	std::optional<bool> recuperationOff; // RecupOff
+	double recuperationMaxVoltage = 0.0; // RecupVMax [V], 0: MaxVoltage of the system
+	bool delta = false; // Delta: the motors switched from star to delta
+
+	bool Valid() const { return minVoltage > 0.0 && nominalVoltage >= minVoltage && maxVoltage >= nominalVoltage; }
+	bool Takes(double const voltage) const { return voltage >= minVoltage && voltage <= maxVoltage; }
+
+	// what the vehicle has on this system, with what it has by Power: and Engine:
+	SupplyValues Apply(SupplyValues values) const
+	{
+		values.minVoltage = minVoltage;
+		values.maxVoltage = maxVoltage;
+		values.tripVoltage = tripVoltage;
+		if (maxPower)
+		{
+			values.traction.maxPower = *maxPower;
+			values.traction.systemMaxPower = *maxPower;
+		}
+		values.traction.maxCurrent = maxCurrent.value_or(values.traction.maxCurrent);
+		values.converter.noLoadCurrent = noLoadCurrent.value_or(values.converter.noLoadCurrent);
+		values.converter.maxLinkVoltage = maxLinkVoltage.value_or(values.converter.maxLinkVoltage);
+		values.converter.brakingLinkVoltage = brakingLinkVoltage.value_or(values.converter.brakingLinkVoltage);
+		values.braking.maxPower = brakingPower.value_or(values.braking.maxPower);
+		values.braking.resistorMaxPower = resistorPower.value_or(values.braking.resistorMaxPower);
+		values.braking.recuperationOff = recuperationOff.value_or(values.braking.recuperationOff);
+		values.braking.recuperationMaxVoltage = recuperationMaxVoltage;
+		if (delta)
+		{
+			SwitchToDelta(values);
+		}
+		return values;
+	}
+
+  private:
+	// a winding of the star has 1/sqrt(3) of the voltage between the phases, one of the delta all of it: the same flux takes
+	// sqrt(3) times less voltage per hertz, and the same torque sqrt(3) times more current of the inverter
+	static void SwitchToDelta(SupplyValues &values)
+	{
+		auto const ratio{std::sqrt(3.0)};
+		values.motor.voltsPerHertz /= ratio;
+		values.motor.torquePerCurrent /= ratio;
+		values.motor.currentPerSlip *= ratio;
+		values.converter.voltsPerHertz /= ratio;
+		values.converter.brakingVoltsPerHertz /= ratio;
+	}
+};
+
+class SupplySystems
+{
+  public:
+	static constexpr int none{-1};
+
+	bool Fitted() const { return false == systems.empty(); }
+	int Count() const { return static_cast<int>(systems.size()); }
+	// the system the vehicle is set to, none before it first had voltage
+	int Active() const { return active; }
+	// its nominal voltage [V], 0 with none
+	double NominalVoltage() const { return active == none ? 0.0 : systems[active].nominalVoltage; }
+
+	void Add(SupplySystem const &system) { systems.push_back(system); }
+
+	// the system for the voltage: where two of them take it, the one whose nominal voltage it's nearer to, by their ratio
+	int Pick(double const voltage) const
+	{
+		auto picked{none};
+		auto nearest{std::numeric_limits<double>::max()};
+		for (auto index = 0; index < Count(); ++index)
+		{
+			auto const &system{systems[index]};
+			if (false == system.Takes(voltage))
+			{
+				continue;
+			}
+			if (auto const distance{std::abs(std::log(voltage / system.nominalVoltage))}; distance < nearest)
+			{
+				nearest = distance;
+				picked = index;
+			}
+		}
+		return picked;
+	}
+
+	// sets the vehicle to the system; present: what it has now, kept the first time as what Power: and Engine: give
+	SupplyValues Select(int const system, SupplyValues const &present)
+	{
+		if (false == base.has_value())
+		{
+			base = present;
+		}
+		active = system;
+		return systems[system].Apply(*base);
+	}
+
+  private:
+	std::vector<SupplySystem> systems;
+	std::optional<SupplyValues> base;
+	int active{none};
+};
+
+} // namespace physics

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include <string_view>
 #include <utility>
@@ -59,6 +60,7 @@ struct InductionMotorTraction
 	double forceDropPerSpeed = 0.0; // a1: how much of the starting force each km/h takes away [kN/(km/h)]
 	double maxPower = 0.0; // Pmax: the most power [kW]; follows the table of the most power by the speed, where there is one
 	double maxCurrent = 0.0; // Imax: the most current of the motors [A]
+	double systemMaxPower = std::numeric_limits<double>::max(); // the most power on the supply system, which the table of the most power doesn't go over [kW]
 };
 
 // the limit of the current from the line the driver sets, LineCurrentLimit of the .fiz; the setting is the state

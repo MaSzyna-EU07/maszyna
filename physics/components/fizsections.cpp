@@ -1147,6 +1147,7 @@ void physics::Vehicle::LoadFIZ_Power(std::string const &Line)
 
 	EnginePowerSource.SourceType = LoadFIZ_SourceDecode(extract_value("EnginePower", Line));
 	LoadFIZ_PowerParamsDecode(EnginePowerSource, "", Line);
+	ReadPositive(EnginePowerSource.TripVoltage, "TripVoltage", Line);
 	if (Power == 0.0)
 	{
 		// jeśli nie ma mocy, np. rozrządcze EZT
@@ -1668,6 +1669,40 @@ void physics::Vehicle::LoadFIZ_EimEDLevel(std::string const &line)
 	ReadPositive(levels.goods.emergency, "GEmerg", line);
 	ReadPositive(levels.passenger.emergency, "PEmerg", line);
 	ReadPositive(levels.rapid.emergency, "REmerg", line);
+}
+
+// SupplySystem1: .. SupplySystem4: a supply system of a multi-system vehicle (physics/components/supplysystem.h)
+void physics::Vehicle::LoadFIZ_SupplySystem(std::string const &line)
+{
+	auto const read{[&line](std::string const &key) {
+		auto value{-1.0};
+		ReadNotNegative(value, key, line);
+		return value >= 0.0 ? std::optional{value} : std::nullopt;
+	}};
+	SupplySystem system;
+	ReadPositive(system.nominalVoltage, "Volt", line);
+	ReadPositive(system.minVoltage, "MinV", line);
+	ReadPositive(system.maxVoltage, "MaxVoltage", line);
+	ReadPositive(system.tripVoltage, "TripVoltage", line);
+	system.maxPower = read("Pmax");
+	system.maxCurrent = read("Imax");
+	system.noLoadCurrent = read("I0");
+	system.maxLinkVoltage = read("Uzmax");
+	system.brakingLinkVoltage = read("Uzh");
+	system.brakingPower = read("Ph");
+	system.resistorPower = read("PhRes");
+	if (auto recuperationOff{false}; extract_value(recuperationOff, "RecupOff", line, ""))
+	{
+		system.recuperationOff = recuperationOff;
+	}
+	ReadPositive(system.recuperationMaxVoltage, "RecupVMax", line);
+	extract_value(system.delta, "Delta", line, "");
+	if (false == system.Valid())
+	{
+		WriteLog(std::format("SupplySystem ignored: it needs MinV, Volt and MaxVoltage, in this order from the lowest ({}, {}, {})", system.minVoltage, system.nominalVoltage, system.maxVoltage));
+		return;
+	}
+	supplySystems.Add(system);
 }
 
 // Engine: what both kinds of diesels have, their heat among it
