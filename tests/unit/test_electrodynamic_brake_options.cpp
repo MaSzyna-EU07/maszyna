@@ -114,3 +114,41 @@ TEST_CASE("electrodynamic brake: the force and the power of the drive still limi
 	CHECK(braking(rig, 30.0) == doctest::Approx(200.0).epsilon(0.001));
 	CHECK(braking(rig, 90.0) == doctest::Approx(120.0).epsilon(0.001));
 }
+
+TEST_CASE("electrodynamic brake: the limit switched by the driver") {
+	auto limited{locomotive().set("Engine", "EDLimitPN", 102).set("Engine", "EDInverterLoss", "Proportional").set("Brake", "UBB3", 64)};
+	held_locomotive rig{limited};
+	auto &cab{rig.cab()};
+	CHECK(braking(rig, 40.0) == doctest::Approx(200.0).epsilon(0.001));
+	rig.press(2);
+	CHECK(braking(rig, 40.0) == doctest::Approx(102.0).epsilon(0.001));
+	// the limit is of the whole vehicle: half of the inverters give their 100 kN, five of them 102
+	rig.keep_inverters(3);
+	CHECK(braking(rig, 40.0) == doctest::Approx(100.0).epsilon(0.001));
+	rig.keep_inverters(5);
+	CHECK(braking(rig, 40.0) == doctest::Approx(102.0).epsilon(0.001));
+	rig.keep_inverters(6);
+	// it comes back from a snapshot
+	auto const entry{test::SnapshotOf(cab)};
+	test::vehicle restored{limited, 0.0, "test", 1};
+	CHECK_FALSE(restored->inductionMotor.brakingLimited);
+	simulation::snapshot::apply_mover(restored.physics(), entry);
+	CHECK(restored->inductionMotor.brakingLimited);
+	// held, the button switches once; the other buttons don't switch it
+	cab.UniversalBrakeButton(2, 1);
+	cab.UniversalBrakeButton(2, 1);
+	cab.UniversalBrakeButton(0, 1);
+	cab.UniversalBrakeButton(0, 0);
+	CHECK_FALSE(cab.inductionMotor.brakingLimited);
+	cab.UniversalBrakeButton(2, 0);
+	CHECK_FALSE(cab.inductionMotor.brakingLimited);
+	CHECK(braking(rig, 40.0) == doctest::Approx(200.0).epsilon(0.001));
+}
+
+TEST_CASE("electrodynamic brake: a button of the limit does nothing on a vehicle without one") {
+	held_locomotive rig{locomotive().set("Brake", "UBB3", 64)};
+	rig.press(2);
+	CHECK_FALSE(rig.cab().inductionMotor.brakingLimited);
+	CHECK(braking(rig, 40.0) == doctest::Approx(200.0).epsilon(0.001));
+	CHECK_FALSE(test::SnapshotOf(rig.cab()).has("edlimit"));
+}

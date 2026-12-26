@@ -1637,7 +1637,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	inductionMotor.inverters.resize(inductionMotor.inverterCount);
 }
 
-// Engine: how the electrodynamic brake of an induction motor drive gives way: with inverters out
+// Engine: how the electrodynamic brake of an induction motor drive gives way: with inverters out, to the driver's limit
 void physics::Vehicle::LoadFIZ_EngineInductionBraking(std::string const &Input)
 {
 	auto &braking{inductionMotor.braking};
@@ -1649,6 +1649,7 @@ void physics::Vehicle::LoadFIZ_EngineInductionBraking(std::string const &Input)
 	{
 		WriteLog(std::format("EDInverterLoss={} ignored: it has to be Off or Proportional, Off kept", loss));
 	}
+	physics::fiz::ReadNotNegative(braking.driverLimit, "EDLimitPN", Input);
 }
 
 // Engine: what both kinds of diesels have, their heat among it

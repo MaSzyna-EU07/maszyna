@@ -113,6 +113,7 @@ struct InductionMotorBraking
 	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
 	InverterLossBraking inverterLoss = InverterLossBraking::cutOff; // EDInverterLoss
 	DriveCurve forceBySpeed; // EDFList: the most braking force [kN] by the speed [km/h], within maxForce and maxPower; none, just the two
+	double driverLimit = 0.0; // EDLimitPN: the most braking force of the vehicle with the limit the driver switches on [kN]; 0: no such switch
 };
 
 // the values of the model of the drive in the step (eimv before)
@@ -162,6 +163,7 @@ struct InductionMotor
 
 	// the state
 	InductionMotorState state;
+	bool brakingLimited{false}; // the driver has switched the limit of the electrodynamic brake on (EDLimitPN)
 	double forceShare = 0; /*realizowany procent dostepnej sily rozruchu/hamowania*/
 	double inverterFrequency{0.0}; // current frequency of power inverters
 	std::vector<Inverter> inverters; // all inverters
@@ -174,11 +176,15 @@ struct InductionMotor
 	}
 
 	// the most the electrodynamic brake gives at the speed [km/h] besides its force and its power [kN], with every inverter
-	// working: the curve of the vehicle; no limit without it
+	// working: the curve of the vehicle and the limit switched on by the driver; no limit without them. the driver's one is of
+	// the whole vehicle, so fewer inverters may give more each
 	double BrakingForceCap(double const Speed) const
 	{
-		return braking.forceBySpeed.IsDefined() ? braking.forceBySpeed.At(Speed) : std::numeric_limits<double>::infinity();
+		auto const curve{braking.forceBySpeed.IsDefined() ? braking.forceBySpeed.At(Speed) : std::numeric_limits<double>::infinity()};
+		return brakingLimited && braking.driverLimit > 0.0 && inverterRatio > 0.0 ? std::min(curve, braking.driverLimit / inverterRatio) : curve;
 	}
+	// the driver switches the limit over, on a vehicle which has it
+	void ToggleBrakingLimit() { brakingLimited = braking.driverLimit > 0.0 && false == brakingLimited; }
 
 	// the definition and the state with their labels, for the debug panel
 	Listing ConfigListing() const

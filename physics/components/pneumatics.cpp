@@ -458,6 +458,7 @@ bool physics::Vehicle::BrakeReleaser(int state)
 bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 {
 	bool OK = true; // false tylko jeśli nie uda się wysłać, GF 20161124
+	auto const pressedNow{state > 0 && false == brakes.universalButtonPressed[button]};
 	brakes.universalButtonPressed[button] = state > 0;
 	int flag = 0;
 	if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
@@ -472,6 +473,11 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	brakes.driverValve->SetUniversalFlag(flag);
 	brakes.independentValve->SetUniversalFlag(flag);
 	brakes.pipeLock.unlockPressed = (flag & TUniversalBrake::ub_UnlockPipe) > 0;
+	// each press switches the limit over, holding the button doesn't
+	if (pressedNow && (flag & brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDLimit) > 0)
+	{
+		inductionMotor.ToggleBrakingLimit();
+	}
 
 	// if the releaser can be activated by switch
 	if (TestFlag(brakes.config.universalButtonActions[0] & brakes.config.universalButtonActions[1] & brakes.config.universalButtonActions[2], TUniversalBrake::ub_Release))
