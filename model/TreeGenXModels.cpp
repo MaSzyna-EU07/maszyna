@@ -156,6 +156,19 @@ std::vector<trees::variant> classicModelVariants(std::string const &Model, cPars
 	return variants;
 }
 
+// Variant noted in Missing, once (Seen), unless its model is in Folder
+void noteMissing(trees::variant const &Variant, std::string const &Folder, std::set<std::string, std::less<>> &Seen, std::vector<Growth> &Missing)
+{
+	if (false == Seen.insert(Variant.name()).second)
+		return;
+	if (auto const path{Folder + Variant.name()}; FileCased(path + ".e3d").empty() && FileCased(path + ".t3d").empty())
+	{
+		auto &growth{Missing.emplace_back()};
+		growth.variant = Variant;
+		growth.path = path;
+	}
+}
+
 // the variants the scenery names whose models aren't in Folder yet: its text read through once, the classic trees as
 // treegenx.classic and treegenx.classicmodels turn them, with no node made of it
 std::vector<Growth> missingVariants(std::string const &Scenery, std::string const &Folder)
@@ -165,23 +178,16 @@ std::vector<Growth> missingVariants(std::string const &Scenery, std::string cons
 		parser.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) { return trees::classic_tree_text(File, Parameters, trees::pool_settings{}); });
 	std::set<std::string, std::less<>> seen;
 	std::vector<Growth> missing;
-	auto const add{[&seen, &missing, &Folder](trees::variant const &Variant) {
-		if (false == seen.insert(Variant.name()).second)
-			return;
-		if (auto const path{Folder + Variant.name()}; FileCased(path + ".e3d").empty() && FileCased(path + ".t3d").empty())
-		{
-			auto &growth{missing.emplace_back()};
-			growth.variant = Variant;
-			growth.path = path;
-		}
-	}};
 	// to the first empty token, as the load reads it: a file which can't be read gives none
 	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>())
 	{
 		if (Global.treegenxClassicModels && (token == "tree.t3d" || token == "tree_small.t3d"))
-			std::ranges::for_each(classicModelVariants(token, parser), add);
+		{
+			for (auto const &variant : classicModelVariants(token, parser))
+				noteMissing(variant, Folder, seen, missing);
+		}
 		else if (auto const variant{trees::is_tree(token) ? trees::parse_variant(token) : std::nullopt}; variant.has_value())
-			add(*variant);
+			noteMissing(*variant, Folder, seen, missing);
 	}
 	return missing;
 }
