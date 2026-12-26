@@ -1099,6 +1099,14 @@ first touch, with the whole slide.
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
 cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
 
+`snapshot_td_timetable_given` (fragment `td_timetable_given.scn`) has a train which an event gave the timetable
+`td/rozklad`, moved by two minutes. The snapshot is taken before the departure; loaded, the driver has to read the
+same file again, by its folder and not by the name of the train in it, and to leave at the same time.
+
+`ini` and `load_ini` in the section are settings of the first run and of the one from the snapshot only, over the `ini` of
+the case. `snapshot_td_time_offset` saves a game moved two hours ahead, on a day in January, and loads it with neither in the
+settings: the clock, the timetable and a launcher which hasn't fired yet have to stay those of the saved game.
+
 With `changes` in the section, a list of `{ "replace": ..., "with": ... }`, the scenery is changed between the two runs, as
 its author could change it after a game was saved. Each text has to be in the scenery once. Instead of `snapshot_round_trip`,
 as the things named by their places have other places by then, `snapshot_places` checks that the snapshot saved right after
