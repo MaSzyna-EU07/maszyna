@@ -2489,8 +2489,12 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_summary summary;
 	// the things found for this snapshot are of no use to anything after it
 	struct forget_changes {
+		forget_changes() = default;
 		~forget_changes() { changed().reset(); }
-	} const forgetting;
+		forget_changes(forget_changes const &) = delete;
+		forget_changes &operator=(forget_changes const &) = delete;
+	};
+	forget_changes const forgetting;
 	auto const *header{Document.header()};
 	if (header == nullptr)
 	{

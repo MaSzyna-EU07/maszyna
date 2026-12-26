@@ -451,7 +451,7 @@ std::vector<vehicle_table::CrossingFinding> vehicle_table::CrossingFindings() co
 	{
 		if (auto const closed{crossing.look.Recent(now, CrossingLook::recheck)}; closed.has_value())
 		{
-			findings.emplace_back(CrossingFinding{crossing.point, crossing.look.CheckedAt(), *closed});
+			findings.push_back({crossing.point, crossing.look.CheckedAt(), *closed});
 		}
 	}
 	return findings;
