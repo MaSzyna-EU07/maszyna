@@ -52,9 +52,9 @@ namespace {
 // closes the doors the passengers operate by hand, in the vehicles from the given one to the end of the consist
 void
 closeManualDoors( TDynamicObject const *front ) {
-    const auto *vehicle = front; // pojazd na czole składu
+    const auto *vehicle = front; // vehicle at the head of the consist
     while( vehicle != nullptr ) {
-        // zamykanie drzwi w pojazdach - flaga zezwolenia była by lepsza
+        // close the doors of the vehicles - a permission flag would be better
         if( auto const ismanualdoor {
             vehicle->physics->Doors.auto_velocity == -1.f
          && ( vehicle->physics->Doors.close_control == control_t::passenger
@@ -64,7 +64,7 @@ closeManualDoors( TDynamicObject const *front ) {
             vehicle->physics->OperateDoors( VehicleSide::right, false, range_t::local );
             vehicle->physics->OperateDoors( VehicleSide::left, false, range_t::local );
         }
-        vehicle = vehicle->Next(); // pojazd podłączony z tyłu (patrząc od czoła)
+        vehicle = vehicle->Next(); // vehicle coupled behind (looking from the head)
     }
 }
 
@@ -124,7 +124,7 @@ void TController::closeDoors() {
         if (!occupied->DepartureSignal())
         {
             // Not warned yet, not warning yet - start the warning signal.
-            cue_action( driver_hint::departuresignalon ); // załącenie bzyczka
+            cue_action( driver_hint::departuresignalon ); // turn on the buzzer
             fActionTime = Random( -0.8, -0.3 ); // 0.3-0.8 second buzzer
             return;
         }
@@ -148,17 +148,17 @@ void TController::closeDoors() {
     // if applicable close manually-operated doors in vehicles which may ignore remote signals
     closeManualDoors( pVehicles[ VehicleEnd::front ] );
     fActionTime = Random(-3.5, -1.0); // 1.0-3.5 sec wait
-    drivingFlags.doorOpened = false; // zostały zamknięte - nie wykonywać drugi raz
+    drivingFlags.doorOpened = false; // they have been closed - don't do it again
     drivingFlags.departureWarned = false;
 }
 
-// otwieranie/zamykanie drzwi w składzie albo (tylko AI) EZT
+// opens or closes the doors of the consist or (AI only) of the EMU
 void TController::Doors( bool const Open, int const Side ) {
-    // otwieranie drzwi
+    // opening
     if( true == Open ) {
         openDoors( Side );
     }
-    // zamykanie drzwi
+    // closing
     else {
         closeDoors();
     }
@@ -198,8 +198,8 @@ void
 TController::control_doors() {
 
     if( false == doors_open() ) { return; }
-    // jeżeli jedzie
-    // nie zamykać drzwi przy drganiach, bo zatrzymanie na W4 akceptuje niewielkie prędkości
+    // if it is moving
+    // don't close the doors because of vibrations, as low speeds are accepted for a stop at W4
     if( occupied->Vel > EU07_AI_MOVEMENT ) {
         Doors( false );
         return;
@@ -220,34 +220,34 @@ TController::check_departure() {
     using enum DriverOrder;
 
     if(false == OrderCurrentGet().HasAny( shunt | looseShunt | obeyTrain | bank | connect ) ) { return; }
-    // odjechać sam może tylko jeśli jest w trybie jazdy
-    // automatyczne ruszanie po odstaniu albo spod SBL
+    // may depart by itself only in one of the driving modes
+    // automatic start after a wait or from an automatic block signal
     if( VelSignal == 0.0
      && WaitingTime > 0.0
      && occupied->RunningTrack.Velmax != 0.0 ) {
-        // jeśli stoi, a upłynął czas oczekiwania i tor ma niezerową prędkość
+        // if it stands, the waiting time is over and the track has a speed other than zero
         if( OrderCurrentGet() & (shunt | looseShunt | obeyTrain | bank)
          && drivingFlags.stopHere ) {
-            // zakaz ruszania z miejsca bez otrzymania wolnej drogi
+            // may not start without a clear signal
             WaitingTime = -WaitingExpireTime;
         }
-        else if( occupied->CategoryFlag & 1 ) { // jeśli pociąg
-            PrepareDirection(); // zmieni ustawiony kierunek
-            SetVelocity( 20, 20 ); // jak się nastał, to niech jedzie 20km/h
+        else if( occupied->CategoryFlag & 1 ) { // if it is a train
+            PrepareDirection(); // will change the set direction
+            SetVelocity( 20, 20 ); // it has waited long enough, let it go at 20km/h
             WaitingTime = 0.0;
-            fWarningDuration = 1.5; // a zatrąbić trochę
+            fWarningDuration = 1.5; // and blow the horn a little
         }
-        // samochód ma stać, aż dostanie odjazd, chyba że stoi przez kolizję
+        // a car has to stand until it gets a permission, unless a collision holds it
         else if( eStopReason == TStopReason::stopBlock
               && Obstacle.distance > fDriverDist ) {
-            PrepareDirection(); // zmieni ustawiony kierunek
-            SetVelocity( -1, -1 ); // jak się nastał, to niech jedzie
+            PrepareDirection(); // will change the set direction
+            SetVelocity( -1, -1 ); // it has waited long enough, let it go
             WaitingTime = 0.0;
         }
     }
     else if( VelSignal == 0.0 && VelNext > 0.0 && occupied->Vel < 1.0 && (false == iCoupler.Empty() || ( false == drivingFlags.stopHere )) ) {
-		// Ra: tu jest coś nie tak, bo bez tego warunku ruszało w manewrowym !!!!
-		SetVelocity(VelNext, VelNext, TStopReason::stopSem); // omijanie SBL
+		// something is wrong here, as without this condition it started in the shunting mode !!!!
+		SetVelocity(VelNext, VelNext, TStopReason::stopSem); // passing of an automatic block signal
 	}
 }
 
@@ -260,7 +260,7 @@ TController::check_load_exchange() {
 
     if( fStopTime > 0 ) { return; }
 
-    // czas postoju przed dalszą jazdą (np. na przystanku)
+    // waiting time before going on (e.g. at a passenger stop)
     auto const *vehicle { pVehicles[ VehicleEnd::front ] };
     while( vehicle != nullptr ) {
         auto const vehicleexchangetime { vehicle->LoadExchangeTime() };
@@ -282,7 +282,7 @@ TController::check_load_exchange() {
     if( false == TrainParams.IsMaintenance()
      && ( false == drivingFlags.doorOpened
        || true == DoesAnyDoorNeedOpening ) ) {
-        drivingFlags.doorOpened = true; // nie wykonywać drugi raz
+        drivingFlags.doorOpened = true; // don't do it again
         remove_hint( driver_hint::doorleftopen );
         remove_hint( driver_hint::doorrightopen );
         Doors( true, m_lastexchangeplatforms );
