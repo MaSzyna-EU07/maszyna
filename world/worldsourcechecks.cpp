@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "model/modelwords.h"
 #include "scene/nodewords.h"
@@ -25,9 +26,15 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/Event.h"
 #include "world/RailProfileFile.h"
+#include "world/NodeEntries.h"
+#include "world/RoadPointReading.h"
+#include "world/SweepReading.h"
 #include "world/TrackReading.h"
 #include "world/TractionReading.h"
+#include "world/TrackPointDefinition.h"
 #include "world/launcherwords.h"
+#include "world/powerline_line.h"
+#include "world/powerline_poleentry.h"
 #include "world/MemCellReading.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcetracks.h"
@@ -295,6 +302,82 @@ bool readPowerSource(cParser &parser) {
 	return traction_reading::ReadPowerSource(parser, source) && parser.getToken<std::string>().empty();
 }
 
+// a sweep as sweep_node::import_from() reads it, up to its endsweep
+bool readSweep(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "sweep"))
+		return false;
+	sweep_reading::Statement statement;
+	return sweep_reading::Read(parser, statement) && parser.getToken<std::string>().empty();
+}
+
+// a point of the train protection as TrackPoint::ImportFrom() reads it (ReadTrackPoint()), up to its endtrackpoint: false where the
+// reading says the entry isn't closed, or its model
+bool readTrackPoint(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "trackpoint"))
+		return false;
+	std::vector<std::string> problems;
+	static_cast<void>(ReadTrackPoint(parser, problems));
+	auto const unclosed{[](std::string const &problem) { return problem.find("isn't closed") != std::string::npos; }};
+	return std::ranges::none_of(problems, unclosed) && parser.getToken<std::string>().empty();
+}
+
+// a road as the serializer reads it: its axis, then its entries up to its end word; false where the parser doesn't end there
+bool readRoad(cParser &parser) {
+	if (false == readNodeHeader(parser, "road"))
+		return false;
+	track_reading::Path axis;
+	track_reading::ReadPath(parser, axis);
+	static_cast<void>(node_entries::Read(parser, node_entries::RoadProperties, "endroad"));
+	return parser.getToken<std::string>().empty();
+}
+
+// a junction as node_entries::Read() reads it after its centre, up to its end word: false where the parser doesn't end there
+bool readJunction(cParser &parser) {
+	if (false == readNodeHeader(parser, "junction"))
+		return false;
+	glm::dvec3 centre{0.0};
+	parser.getTokens(3);
+	parser >> centre.x >> centre.y >> centre.z;
+	static_cast<void>(node_entries::Read(parser, node_entries::JunctionProperties, "endjunction"));
+	return parser.getToken<std::string>().empty();
+}
+
+// a point of the roads as roadpoint_reading::Read() reads it, up to its end word: false where the parser doesn't end there
+bool readRoadPoint(cParser &parser) {
+	readKeyword(parser);
+	static_cast<void>(parser.headerText(4));
+	scene::node_data nodedata;
+	parser.getTokens(4);
+	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	if (nodedata.type != "crossing" && nodedata.type != "spawn" && nodedata.type != "despawn" && nodedata.type != "crosswalk")
+		return false;
+	roadpoint_reading::Statement statement;
+	roadpoint_reading::Read(parser, nodedata.type, nodedata.name, statement);
+	return parser.getToken<std::string>().empty();
+}
+
+// a power line and a pole as powerline::ReadLine() and powerline::ReadPole() read them, up to their end word, a broken one too (the
+// reader skips the rest of it): false where the parser doesn't end there
+bool readPowerLine(cParser &parser) {
+	if (false == readNodeHeader(parser, "powerline"))
+		return false;
+	powerline::LineDefinition line;
+	std::string error;
+	static_cast<void>(powerline::ReadLine(parser, glm::dvec3{0.0}, line, error));
+	return parser.getToken<std::string>().empty();
+}
+
+bool readPowerPole(cParser &parser) {
+	if (false == readNodeHeader(parser, "powerpole"))
+		return false;
+	powerline::PoleEntry pole;
+	std::string error;
+	static_cast<void>(powerline::ReadPole(parser, glm::dvec3{0.0}, pole, error));
+	return parser.getToken<std::string>().empty();
+}
+
 // a profile of the rails as TTrack::deserialize_profile() reads its text, to its end
 bool readRailProfile(cParser &parser) {
 	static_cast<void>(rail_profile::ReadText(parser));
@@ -523,6 +606,13 @@ void Register() {
 	world_source_record::SetChecker(world_source_tracks::track_tag, &readTrack);
 	world_source_record::SetChecker(world_source_tracks::traction_tag, &readTraction);
 	world_source_record::SetChecker(world_source_tracks::power_source_tag, &readPowerSource);
+	world_source_record::SetChecker(world_source_tracks::sweep_tag, &readSweep);
+	world_source_record::SetChecker(world_source_tracks::track_point_tag, &readTrackPoint);
+	world_source_record::SetChecker(world_source_tracks::road_tag, &readRoad);
+	world_source_record::SetChecker(world_source_tracks::junction_tag, &readJunction);
+	world_source_record::SetChecker(world_source_tracks::road_point_tag, &readRoadPoint);
+	world_source_record::SetChecker(world_source_tracks::power_line_tag, &readPowerLine);
+	world_source_record::SetChecker(world_source_tracks::power_pole_tag, &readPowerPole);
 	world_source_record::SetChecker(world_source_tracks::rail_profile_tag, &readRailProfile);
 	using namespace world_source_scenario;
 	world_source_record::SetChecker(config_tag, &readSection<config_end>);

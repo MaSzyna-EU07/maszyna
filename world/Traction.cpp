@@ -114,6 +114,12 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     traction_reading::Statement statement;
     statement.tail.parallel = asParallel;
     static_cast<void>( traction_reading::Read( *parser, pOrigin, statement ) );
+    Load( statement, pOrigin );
+}
+
+void
+TTraction::Load( traction_reading::Statement const &statement, glm::dvec3 const &pOrigin ) {
+
     asPowerSupplyName = statement.powerSupply;
     NominalVoltage = statement.voltage;
     MaxCurrent = statement.current;
