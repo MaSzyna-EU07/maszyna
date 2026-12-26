@@ -533,7 +533,7 @@ bool TTrackFollower::Place( TTrack *Track, int const Path, double const Distance
 
 double TTrackFollower::RailPhase( double const Offset ) const {
 
-    return pCurrentTrack != nullptr ? pCurrentTrack->rail_phase( fCurrentDistance + fDirection * Offset ) : -1.0;
+    return pCurrentTrack != nullptr ? pCurrentTrack->joint_phase( fCurrentDistance + fDirection * Offset ) : -1.0;
 }
 
 double TTrackFollower::BuckleCurvature( double const Base ) const {
