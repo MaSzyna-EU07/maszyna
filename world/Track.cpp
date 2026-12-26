@@ -841,7 +841,11 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     // track made of them
     track_reading::Statement statement;
     static_cast<void>( track_reading::Read( *parser, statement ) );
+    Load( statement, pOrigin );
+}
 
+void TTrack::Load(track_reading::Statement const &statement, glm::dvec3 const &pOrigin)
+{
     loadKind( statement );
     if (Global.iWriteLogEnabled & 4)
         WriteLog(statement.kind);

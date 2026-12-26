@@ -33857,4 +33857,826 @@ msgctxt "eu07-package"
 msgid "the condition, which the old builds read; this one passes over it"
 msgstr "warunek, który czytały stare wersje; ta go pomija"
 
+# eu07-package: the records of the tracks, the roads and the power lines (world/worldsourcetracks.cpp)
+
+msgctxt "eu07-package"
+msgid "Axis"
+msgstr "Oś"
+
+msgctxt "eu07-package"
+msgid "Entries"
+msgstr "Wpisy"
+
+msgctxt "eu07-package"
+msgid "a number the game reads as a double"
+msgstr "liczba, którą gra czyta jako double"
+
+msgctxt "eu07-package"
+msgid "a number the game reads as a float"
+msgstr "liczba, którą gra czyta jako float"
+
+msgctxt "eu07-package"
+msgid "a property of the point, or node: a vehicle of a spawn point, given the way vehicles are put in a scenery"
+msgstr "właściwość punktu albo node: pojazd punktu pojawiania się, zapisany tak, jak pojazdy wstawia się do scenerii"
+
+msgctxt "eu07-package"
+msgid "a whole number"
+msgstr "liczba całkowita"
+
+msgctxt "eu07-package"
+msgid "a word"
+msgstr "słowo"
+
+msgctxt "eu07-package"
+msgid "against"
+msgstr "pod prąd osi"
+
+msgctxt "eu07-package"
+msgid "armmedian"
+msgstr "armmedian"
+
+msgctxt "eu07-package"
+msgid "axis"
+msgstr "oś"
+
+msgctxt "eu07-package"
+msgid "bankmaterial"
+msgstr "bankmaterial"
+
+msgctxt "eu07-package"
+msgid "barrier"
+msgstr "barrier"
+
+msgctxt "eu07-package"
+msgid "bend"
+msgstr "wygięcie"
+
+msgctxt "eu07-package"
+msgid "bottom"
+msgstr "spód"
+
+msgctxt "eu07-package"
+msgid "change"
+msgstr "change"
+
+msgctxt "eu07-package"
+msgid "clamp"
+msgstr "uchwyt"
+
+msgctxt "eu07-package"
+msgid "clearance"
+msgstr "clearance"
+
+msgctxt "eu07-package"
+msgid "code"
+msgstr "kod"
+
+msgctxt "eu07-package"
+msgid "conductor"
+msgstr "przewód"
+
+msgctxt "eu07-package"
+msgid "copies"
+msgstr "copies"
+
+msgctxt "eu07-package"
+msgid "cores"
+msgstr "żyły"
+
+msgctxt "eu07-package"
+msgid "cornerbank"
+msgstr "cornerbank"
+
+msgctxt "eu07-package"
+msgid "count"
+msgstr "count"
+
+msgctxt "eu07-package"
+msgid "crossarm"
+msgstr "poprzecznik"
+
+msgctxt "eu07-package"
+msgid "crosswalk"
+msgstr "crosswalk"
+
+msgctxt "eu07-package"
+msgid "data"
+msgstr "dane"
+
+msgctxt "eu07-package"
+msgid "depth"
+msgstr "głębokość"
+
+msgctxt "eu07-package"
+msgid "diameter"
+msgstr "średnica"
+
+msgctxt "eu07-package"
+msgid "diameter (mm), mass (kg/km), cores, section (mm2, of a core), modulus (MPa), expansion (1/K), stress (MPa, the reference one), temperature (C, of the reference stress), load (the weight of the reference state over that of the bare conductor)"
+msgstr "średnica (mm), masa (kg/km), żyły, przekrój (mm2, jednej żyły), moduł (MPa), rozszerzalność (1/K), naprężenie (MPa, odniesienia), temperatura (C, naprężenia odniesienia), obciążenie (ciężar w stanie odniesienia do ciężaru gołego przewodu)"
+
+msgctxt "eu07-package"
+msgid "edge"
+msgstr "krawędź"
+
+msgctxt "eu07-package"
+msgid "eventagainst"
+msgstr "eventagainst"
+
+msgctxt "eu07-package"
+msgid "eventalong"
+msgstr "eventalong"
+
+msgctxt "eu07-package"
+msgid "eventif"
+msgstr "eventif"
+
+msgctxt "eu07-package"
+msgid "events if"
+msgstr "eventy, gdy"
+
+msgctxt "eu07-package"
+msgid "expansion"
+msgstr "rozszerzalność"
+
+msgctxt "eu07-package"
+msgid "facing"
+msgstr "facing"
+
+msgctxt "eu07-package"
+msgid "family"
+msgstr "rodzaj"
+
+msgctxt "eu07-package"
+msgid "fitting"
+msgstr "osprzęt"
+
+msgctxt "eu07-package"
+msgid "fitting code"
+msgstr "kod osprzętu"
+
+msgctxt "eu07-package"
+msgid "flip"
+msgstr "flip"
+
+msgctxt "eu07-package"
+msgid "height anchor"
+msgstr "zaczep wysokości"
+
+msgctxt "eu07-package"
+msgid "how the luminaire sits on its arm: tilted up, rolled about the arm, turned aside round the upright"
+msgstr "jak oprawa siedzi na wysięgniku: pochylona w górę, obrócona wokół wysięgnika, odwrócona w bok wokół pionu"
+
+msgctxt "eu07-package"
+msgid "interval"
+msgstr "interval"
+
+msgctxt "eu07-package"
+msgid "its arms and its properties, in their order"
+msgstr "ramiona i właściwości, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "its properties and its vehicles, in their order"
+msgstr "właściwości i pojazdy, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "its properties, in their order"
+msgstr "właściwości, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "junction"
+msgstr "skrzyżowanie"
+
+msgctxt "eu07-package"
+msgid "junction junction"
+msgstr "skrzyżowanie"
+
+msgctxt "eu07-package"
+msgid "kerb"
+msgstr "kerb"
+
+msgctxt "eu07-package"
+msgid "kerbs"
+msgstr "kerbs"
+
+msgctxt "eu07-package"
+msgid "lamp"
+msgstr "lampa"
+
+msgctxt "eu07-package"
+msgid "lane"
+msgstr "lane"
+
+msgctxt "eu07-package"
+msgid "lanes"
+msgstr "lanes"
+
+msgctxt "eu07-package"
+msgid "lanesto"
+msgstr "lanesto"
+
+msgctxt "eu07-package"
+msgid "lighting"
+msgstr "oświetleniowy"
+
+msgctxt "eu07-package"
+msgid "luminaire"
+msgstr "oprawa"
+
+msgctxt "eu07-package"
+msgid "markings"
+msgstr "markings"
+
+msgctxt "eu07-package"
+msgid "mass"
+msgstr "masa"
+
+msgctxt "eu07-package"
+msgid "median"
+msgstr "median"
+
+msgctxt "eu07-package"
+msgid "medianround"
+msgstr "medianround"
+
+msgctxt "eu07-package"
+msgid "memcell"
+msgstr "memcell"
+
+msgctxt "eu07-package"
+msgid "mirror"
+msgstr "mirror"
+
+msgctxt "eu07-package"
+msgid "model file"
+msgstr "plik modelu"
+
+msgctxt "eu07-package"
+msgid "model properties"
+msgstr "właściwości modelu"
+
+msgctxt "eu07-package"
+msgid "model skin"
+msgstr "tekstura modelu"
+
+msgctxt "eu07-package"
+msgid "modulus"
+msgstr "moduł"
+
+msgctxt "eu07-package"
+msgid "noface"
+msgstr "noface"
+
+msgctxt "eu07-package"
+msgid "of anchor: what of the model the offset puts at its height: its origin, its bottom, its top, the top of the side facing the curve, the point"
+msgstr "dla anchor: co z modelu przesunięcie stawia na wysokości: jego początek układu, spód, wierzch, wierzch boku od strony krzywej, punkt"
+
+msgctxt "eu07-package"
+msgid "of anchor: what of the model the offset puts by the curve: its origin, its side facing the curve, the far side, its middle, the point"
+msgstr "dla anchor: co z modelu przesunięcie stawia przy krzywej: jego początek układu, bok od strony krzywej, bok dalszy, środek, punkt"
+
+msgctxt "eu07-package"
+msgid "of axis: the axis of the model laid along the curve"
+msgstr "dla axis: oś modelu ułożona wzdłuż krzywej"
+
+msgctxt "eu07-package"
+msgid "of clearance: m along the road to the stops; warning: m along the rails a train closes the crossing from; interval: s from a vehicle to the next; variation: the part of it drawn at random; velocity: km/h; length: m of the stripes; radius: m"
+msgstr "dla clearance: m wzdłuż drogi do miejsc zatrzymania; warning: m wzdłuż torów, z których pociąg zamyka przejazd; interval: s od pojazdu do następnego; variation: losowana część tego czasu; velocity: km/h; length: m pasów; radius: m"
+
+msgctxt "eu07-package"
+msgid "of code: the pole of the catalogue; material: the texture of the concrete; model: the file passed over"
+msgstr "dla code: słup z katalogu; material: tekstura betonu; model: plik pomijany"
+
+msgctxt "eu07-package"
+msgid "of conductor: its values, given in full as the editor took them from the catalogue"
+msgstr "dla conductor: jego wartości, podane w całości tak, jak edytor wziął je z katalogu"
+
+msgctxt "eu07-package"
+msgid "of conductor: the conductor of the catalogue"
+msgstr "dla conductor: przewód z katalogu"
+
+msgctxt "eu07-package"
+msgid "of count: the vehicles of the point on the roads at a time; copies: of each vehicle, as the first sceneries gave the count"
+msgstr "dla count: pojazdy punktu jednocześnie na drogach; copies: kopii każdego pojazdu, jak pierwsze scenerie podawały liczbę"
+
+msgctxt "eu07-package"
+msgid "of data: its value"
+msgstr "dla data: wartość"
+
+msgctxt "eu07-package"
+msgid "of data: the key of the data the point tells the trains"
+msgstr "dla data: klucz danych, które punkt przekazuje pociągom"
+
+msgctxt "eu07-package"
+msgid "of depth: m in the ground; lights: the state of the lights of the model, as a lights event sets it; lean: degrees round the x axis of the pole"
+msgstr "dla depth: m w ziemi; lights: stan świateł modelu, jak ustawia go event lights; lean: stopnie wokół osi x słupa"
+
+msgctxt "eu07-package"
+msgid "of event, eventalong, eventagainst: run as a train runs over the point either way, towards the end of the path, towards its start"
+msgstr "dla event, eventalong, eventagainst: wywoływane, gdy pociąg przejeżdża przez punkt w dowolną stronę, w stronę końca toru, w stronę jego początku"
+
+msgctxt "eu07-package"
+msgid "of eventif: the events run for the driven train whatever its train protection (any), or where it read the point (read)"
+msgstr "dla eventif: eventy wywoływane dla prowadzonego pociągu bez względu na jego system ochrony (any) albo gdy odczytał punkt (read)"
+
+msgctxt "eu07-package"
+msgid "of facing: the trains which read it: those running towards the end of the path of the track (along), towards its start (against), or both"
+msgstr "dla facing: pociągi, które go odczytują: jadące w stronę końca toru (along), w stronę jego początku (against) albo oba"
+
+msgctxt "eu07-package"
+msgid "of family: what the pole is made of: spun concrete, ZN concrete, a lighting column, steel"
+msgstr "dla family: z czego jest słup: beton wirowany, beton ŻN, słup oświetleniowy, stal"
+
+msgctxt "eu07-package"
+msgid "of fitting: a bracket with the clamp of a bundle, or a crossarm with pin insulators"
+msgstr "dla fitting: wspornik z uchwytem wiązki albo poprzecznik z izolatorami stojącymi"
+
+msgctxt "eu07-package"
+msgid "of fitting: the fitting of the catalogue"
+msgstr "dla fitting: osprzęt z katalogu"
+
+msgctxt "eu07-package"
+msgid "of kind: what the point is within its system"
+msgstr "dla kind: czym punkt jest w swoim systemie"
+
+msgctxt "eu07-package"
+msgid "of lamp: round the pole the arm reaches out to, from +z towards +x"
+msgstr "dla lamp: kierunek wokół słupa, w który sięga wysięgnik, od +z w stronę +x"
+
+msgctxt "eu07-package"
+msgid "of lamp: the arm of the catalogue"
+msgstr "dla lamp: wysięgnik z katalogu"
+
+msgctxt "eu07-package"
+msgid "of lamp: the luminaire of the catalogue"
+msgstr "dla lamp: oprawa z katalogu"
+
+msgctxt "eu07-package"
+msgid "of lamp: where the luminaire doesn't sit as its sheet and its arm have it, in their order"
+msgstr "dla lamp: gdzie oprawa nie siedzi tak, jak mają to jej karta i wysięgnik, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "of lean: round the z axis of the pole"
+msgstr "dla lean: wokół osi z słupa"
+
+msgctxt "eu07-package"
+msgid "of memcell: the cell the scenery switches the point by (off, hide); none for none"
+msgstr "dla memcell: komórka, którą sceneria przełącza punkt (off, hide); none oznacza brak"
+
+msgctxt "eu07-package"
+msgid "of mode: the copies bent to follow the curve end to end (bend), or set along it at even steps (repeat)"
+msgstr "dla mode: kopie wygięte wzdłuż krzywej od końca do końca (bend) albo ustawione wzdłuż niej w równych odstępach (repeat)"
+
+msgctxt "eu07-package"
+msgid "of model: its offset, rotation and scale, in their order"
+msgstr "dla model: przesunięcie, obrót i skala, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "of model: its skin; none for its own textures"
+msgstr "dla model: tekstura; none oznacza własne tekstury modelu"
+
+msgctxt "eu07-package"
+msgid "of model: the model put at the point, turned as a signal facing the trains"
+msgstr "dla model: model wstawiony w punkcie, obrócony jak semafor przodem do pociągów"
+
+msgctxt "eu07-package"
+msgid "of node: as written, which the point passes over"
+msgstr "dla node: jak zapisano, punkt to pomija"
+
+msgctxt "eu07-package"
+msgid "of node: the name of its definition files"
+msgstr "dla node: nazwa plików definicji"
+
+msgctxt "eu07-package"
+msgid "of node: the skin of the vehicle"
+msgstr "dla node: tekstura pojazdu"
+
+msgctxt "eu07-package"
+msgid "of node: the words after the type up to enddynamic: the path, the offset, the driver and the velocity, which the point passes over, then the load and its type"
+msgstr "dla node: słowa po typie aż do enddynamic: tor, przesunięcie, obsada i prędkość, które punkt pomija, potem ładunek i jego rodzaj"
+
+msgctxt "eu07-package"
+msgid "of node: where the vehicle is defined, in the folder of the vehicles"
+msgstr "dla node: gdzie pojazd jest zdefiniowany, w folderze pojazdów"
+
+msgctxt "eu07-package"
+msgid "of parameters: the parameters of the template (*.inc) laid along the curve"
+msgstr "dla parameters: parametry szablonu (*.inc) układanego wzdłuż krzywej"
+
+msgctxt "eu07-package"
+msgid "of piece: a piece of the curve, laid out as a path of a track"
+msgstr "dla piece: odcinek krzywej, zapisany jak przebieg toru"
+
+msgctxt "eu07-package"
+msgid "of point: (m); of colour: blue"
+msgstr "dla point: (m); dla colour: niebieski"
+
+msgctxt "eu07-package"
+msgid "of point: its height (m); of colour: green"
+msgstr "dla point: wysokość (m); dla colour: zielony"
+
+msgctxt "eu07-package"
+msgid "of point: the conductor is tied off here, a tension section ends"
+msgstr "dla point: przewód jest tu zakotwiony, kończy się odcinek naprężenia"
+
+msgctxt "eu07-package"
+msgid "of point: the point of the model taken by the anchor, in its own space; of scale: along its x axis"
+msgstr "dla point: punkt modelu brany przez zaczep, we własnym układzie modelu; dla scale: wzdłuż osi x"
+
+msgctxt "eu07-package"
+msgid "of point: the point of the model taken by the anchor, in its own space; of scale: along its y axis"
+msgstr "dla point: punkt modelu brany przez zaczep, we własnym układzie modelu; dla scale: wzdłuż osi y"
+
+msgctxt "eu07-package"
+msgid "of point: the point of the model taken by the anchor, in its own space; of scale: along its z axis"
+msgstr "dla point: punkt modelu brany przez zaczep, we własnym układzie modelu; dla scale: wzdłuż osi z"
+
+msgctxt "eu07-package"
+msgid "of point: the pole of the scenery it is fixed to"
+msgstr "dla point: słup scenerii, do którego jest przymocowany"
+
+msgctxt "eu07-package"
+msgid "of point: where the conductor is fixed (m); of colour: red, 0 to 255"
+msgstr "dla point: gdzie przewód jest zamocowany (m); dla colour: czerwony, 0 do 255"
+
+msgctxt "eu07-package"
+msgid "of range: to, below 0 up to the end of the curve; offset: up"
+msgstr "dla range: do, poniżej 0 aż do końca krzywej; offset: w górę"
+
+msgctxt "eu07-package"
+msgid "of signal: the signal the point stands before, which the editor moves it with; none for none"
+msgstr "dla signal: semafor, przed którym stoi punkt i z którym edytor go przesuwa; none oznacza brak"
+
+msgctxt "eu07-package"
+msgid "of step: the length of a copy along the curve, 0 for that of the model; range: from; offset: sideways, + to the right"
+msgstr "dla step: długość kopii wzdłuż krzywej, 0 oznacza długość modelu; range: od; offset: w bok, + w prawo"
+
+msgctxt "eu07-package"
+msgid "of stoplines: no for none painted; memcell: the cell the scenery tells the crossing by, none for the one named after it"
+msgstr "dla stoplines: no oznacza brak namalowanych; memcell: komórka, przez którą sceneria steruje przejazdem, none oznacza komórkę nazwaną od niego"
+
+msgctxt "eu07-package"
+msgid "of system: the system of the train protection the point belongs to, as shp or etcs"
+msgstr "dla system: system ochrony pociągu, do którego należy punkt, np. shp albo etcs"
+
+msgctxt "eu07-package"
+msgid "of the key"
+msgstr "klucza"
+
+msgctxt "eu07-package"
+msgid "of the setting"
+msgstr "ustawienia"
+
+msgctxt "eu07-package"
+msgid "of track: the track the point lies on; none for the nearest one passing within 1 m"
+msgstr "dla track: tor, na którym leży punkt; none oznacza najbliższy przechodzący w promieniu 1 m"
+
+msgctxt "eu07-package"
+msgid "origin"
+msgstr "początek układu"
+
+msgctxt "eu07-package"
+msgid "piece"
+msgstr "odcinek"
+
+msgctxt "eu07-package"
+msgid "platform"
+msgstr "platform"
+
+msgctxt "eu07-package"
+msgid "power line"
+msgstr "linia napowietrzna"
+
+msgctxt "eu07-package"
+msgid "power line powerline"
+msgstr "linia napowietrzna"
+
+msgctxt "eu07-package"
+msgid "power pole"
+msgstr "słup linii"
+
+msgctxt "eu07-package"
+msgid "power pole powerpole"
+msgstr "słup linii"
+
+msgctxt "eu07-package"
+msgid "priority"
+msgstr "priority"
+
+msgctxt "eu07-package"
+msgid "properties"
+msgstr "właściwości"
+
+msgctxt "eu07-package"
+msgid "property"
+msgstr "właściwość"
+
+msgctxt "eu07-package"
+msgid "range"
+msgstr "zakres"
+
+msgctxt "eu07-package"
+msgid "read"
+msgstr "odczytany"
+
+msgctxt "eu07-package"
+msgid "real"
+msgstr "liczba rzeczywista"
+
+msgctxt "eu07-package"
+msgid "rest"
+msgstr "reszta"
+
+msgctxt "eu07-package"
+msgid "road point"
+msgstr "punkt drogi"
+
+msgctxt "eu07-package"
+msgid "road point crossing"
+msgstr "przejazd"
+
+msgctxt "eu07-package"
+msgid "road point crosswalk"
+msgstr "przejście dla pieszych"
+
+msgctxt "eu07-package"
+msgid "road point despawn"
+msgstr "punkt znikania pojazdów"
+
+msgctxt "eu07-package"
+msgid "road point spawn"
+msgstr "punkt pojawiania się pojazdów"
+
+msgctxt "eu07-package"
+msgid "road road"
+msgstr "droga"
+
+msgctxt "eu07-package"
+msgid "rotation"
+msgstr "obrót"
+
+msgctxt "eu07-package"
+msgid "rough"
+msgstr "rough"
+
+msgctxt "eu07-package"
+msgid "roundabout"
+msgstr "roundabout"
+
+msgctxt "eu07-package"
+msgid "setting"
+msgstr "ustawienie"
+
+msgctxt "eu07-package"
+msgid "side anchor"
+msgstr "zaczep boczny"
+
+msgctxt "eu07-package"
+msgid "slope"
+msgstr "slope"
+
+msgctxt "eu07-package"
+msgid "spun"
+msgstr "wirowany"
+
+msgctxt "eu07-package"
+msgid "steel"
+msgstr "stalowy"
+
+msgctxt "eu07-package"
+msgid "step"
+msgstr "krok"
+
+msgctxt "eu07-package"
+msgid "stopline"
+msgstr "stopline"
+
+msgctxt "eu07-package"
+msgid "stoplines"
+msgstr "stoplines"
+
+msgctxt "eu07-package"
+msgid "stress"
+msgstr "naprężenie"
+
+msgctxt "eu07-package"
+msgid "surface"
+msgstr "surface"
+
+msgctxt "eu07-package"
+msgid "surfacetype"
+msgstr "surfacetype"
+
+msgctxt "eu07-package"
+msgid "sweep"
+msgstr "wyciągnięcie wzdłuż krzywej"
+
+msgctxt "eu07-package"
+msgid "sweep sweep"
+msgstr "wyciągnięcie wzdłuż krzywej"
+
+msgctxt "eu07-package"
+msgid "taper"
+msgstr "taper"
+
+msgctxt "eu07-package"
+msgid "temperature"
+msgstr "temperatura"
+
+msgctxt "eu07-package"
+msgid "texangle"
+msgstr "texangle"
+
+msgctxt "eu07-package"
+msgid "texlength"
+msgstr "texlength"
+
+msgctxt "eu07-package"
+msgid "the axis of the road, laid out as a path of a track"
+msgstr "oś drogi, zapisana jak przebieg toru"
+
+msgctxt "eu07-package"
+msgid "the centre of the junction"
+msgstr "środek skrzyżowania"
+
+msgctxt "eu07-package"
+msgid "the centre of the junction, its height"
+msgstr "środek skrzyżowania, wysokość"
+
+msgctxt "eu07-package"
+msgid "the conductor, the colour and the points, in the order written"
+msgstr "przewód, kolor i punkty, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "the foot of the pole"
+msgstr "podstawa słupa"
+
+msgctxt "eu07-package"
+msgid "the foot of the pole, its height"
+msgstr "podstawa słupa, wysokość"
+
+msgctxt "eu07-package"
+msgid "the foot of the pole, on the ground"
+msgstr "podstawa słupa, na ziemi"
+
+msgctxt "eu07-package"
+msgid "the model laid along the curve, or a template (*.inc)"
+msgstr "model układany wzdłuż krzywej albo szablon (*.inc)"
+
+msgctxt "eu07-package"
+msgid "the name of the junction"
+msgstr "nazwa skrzyżowania"
+
+msgctxt "eu07-package"
+msgid "the name of the line"
+msgstr "nazwa linii"
+
+msgctxt "eu07-package"
+msgid "the name of the point"
+msgstr "nazwa punktu"
+
+msgctxt "eu07-package"
+msgid "the name of the point; none for none"
+msgstr "nazwa punktu; none oznacza brak"
+
+msgctxt "eu07-package"
+msgid "the name of the pole; a lights event naming it switches its lamps"
+msgstr "nazwa słupa; event lights z tą nazwą przełącza jego lampy"
+
+msgctxt "eu07-package"
+msgid "the name of the road"
+msgstr "nazwa drogi"
+
+msgctxt "eu07-package"
+msgid "the name of the sweep; none for none"
+msgstr "nazwa wyciągnięcia; none oznacza brak"
+
+msgctxt "eu07-package"
+msgid "the offset (m), the rotation (degrees) or the scale of the model, in the frame of the trains the point faces"
+msgstr "przesunięcie (m), obrót (stopnie) albo skala modelu, w układzie pociągów, do których punkt jest zwrócony"
+
+msgctxt "eu07-package"
+msgid "the properties and the pieces of the curve, in their order"
+msgstr "właściwości i odcinki krzywej, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "the properties of the point, in their order"
+msgstr "właściwości punktu, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "the skin of the model; none for its own textures"
+msgstr "tekstura modelu; none oznacza własne tekstury"
+
+msgctxt "eu07-package"
+msgid "the turn of the pole, as the model entries turn their models"
+msgstr "obrót słupa, tak jak wpisy model obracają swoje modele"
+
+msgctxt "eu07-package"
+msgid "tilt"
+msgstr "tilt"
+
+msgctxt "eu07-package"
+msgid "to the right of the trains"
+msgstr "w prawo od pociągów"
+
+msgctxt "eu07-package"
+msgid "top"
+msgstr "wierzch"
+
+msgctxt "eu07-package"
+msgid "towards the trains"
+msgstr "w stronę pociągów"
+
+msgctxt "eu07-package"
+msgid "track point"
+msgstr "punkt ochrony pociągu"
+
+msgctxt "eu07-package"
+msgid "track point trackpoint"
+msgstr "punkt ochrony pociągu"
+
+msgctxt "eu07-package"
+msgid "turns"
+msgstr "turns"
+
+msgctxt "eu07-package"
+msgid "variation"
+msgstr "variation"
+
+msgctxt "eu07-package"
+msgid "vehicle name"
+msgstr "nazwa pojazdu"
+
+msgctxt "eu07-package"
+msgid "vehicle range max"
+msgstr "zasięg pojazdu, maks."
+
+msgctxt "eu07-package"
+msgid "vehicle range min"
+msgstr "zasięg pojazdu, min."
+
+msgctxt "eu07-package"
+msgid "warning"
+msgstr "warning"
+
+msgctxt "eu07-package"
+msgid "weight"
+msgstr "weight"
+
+msgctxt "eu07-package"
+msgid "what the part of the entry is"
+msgstr "czym jest ta część wpisu"
+
+msgctxt "eu07-package"
+msgid "what the part of the entry is; model is the file an earlier build of the editor named, which the game passes over"
+msgstr "czym jest ta część wpisu; model to plik, który podawała wcześniejsza wersja edytora, a gra go pomija"
+
+msgctxt "eu07-package"
+msgid "what the pole is made of, in the order written"
+msgstr "z czego jest słup, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "what the property is"
+msgstr "czym jest właściwość"
+
+msgctxt "eu07-package"
+msgid "what the property is: arm <x> <y> <z> <direction x> <direction z> <lanes in> <lanes out> <lane width>, and the others as the text has them; its values in the members of their kinds in their order"
+msgstr "czym jest właściwość: arm <x> <y> <z> <kierunek x> <kierunek z> <pasy wjazdowe> <pasy wyjazdowe> <szerokość pasa>, a pozostałe jak w tekście; wartości w polach ich rodzajów, w kolejności"
+
+msgctxt "eu07-package"
+msgid "what the property is; flip, mirror, tilt, noface, widen and platform are given by their names alone"
+msgstr "czym jest właściwość; flip, mirror, tilt, noface, widen i platform podaje się samą nazwą"
+
+msgctxt "eu07-package"
+msgid "what the property is; its values in the members of their kinds in their order, as the text has them"
+msgstr "czym jest właściwość; wartości w polach ich rodzajów, w kolejności, jak w tekście"
+
+msgctxt "eu07-package"
+msgid "where the point is, its height"
+msgstr "gdzie jest punkt, wysokość"
+
+msgctxt "eu07-package"
+msgid "where the point is; it lies on the axis of the track there"
+msgstr "gdzie jest punkt; leży tam na osi toru"
+
+msgctxt "eu07-package"
+msgid "where the pole stands"
+msgstr "gdzie stoi słup"
+
+msgctxt "eu07-package"
+msgid "whole"
+msgstr "liczba całkowita"
+
+msgctxt "eu07-package"
+msgid "widen"
+msgstr "widen"
+
+msgctxt "eu07-package"
+msgid "yaw"
+msgstr "odchylenie"
+
+msgctxt "eu07-package"
+msgid "zn"
+msgstr "ŻN"
+
 # eu07-package: end

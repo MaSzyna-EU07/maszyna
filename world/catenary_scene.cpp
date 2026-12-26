@@ -12194,12 +12194,18 @@ catenary_scene_node( cParser &Input, std::string const &Type, double const Range
         tokens.emplace_back( token );
         if( lower == closing ) { tokens.back() = closing; break; }
     }
+    catenary_scene_entry( tokens, File, Offset );
+}
+
+void
+catenary_scene_entry( std::vector<std::string> const &Tokens, std::string const &File, double const *Offset ) {
+
     if( false == Global.bLoadTraction ) { return; }
     keepPlacement();
     catenary::suspension_file file;
     std::vector<std::string> errors;
     // wpis po wpisie: łańcuch nie widzi tu swoich podwieszeń (są w osobnych wpisach), sprawdzany dla całego pliku przy dodaniu
-    catenary::parse_suspensions( tokens, File, file, errors, false );
+    catenary::parse_suspensions( Tokens, File, file, errors, false );
     for( auto const &error : errors ) {
         ErrorLog( error );
     }
@@ -12242,6 +12248,12 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
         ErrorLog( std::format( R"(Bad scenario: "skin" without a texture name in {})", Input.Place(Input.Line())) );
         return;
     }
+    catenary_scene_skin( skin, File );
+}
+
+void
+catenary_scene_skin( std::string const &Skin, std::string const &File ) {
+
     if( false == Global.bLoadTraction ) { return; }
     keepPlacement();
     known_files().inline_entries.emplace( File );
@@ -12250,14 +12262,14 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
         known.name = File;
         known_files().list.emplace_back( known );
     }
-    file_named( File )->skin = skin;
+    file_named( File )->skin = Skin;
     if( loading().initialized ) { return; }
     auto pending { std::ranges::find_if( loading().pending, [ & ]( auto const &Entry ) { return Entry.first == File; } ) };
     if( pending == loading().pending.end() ) {
         loading().pending.emplace_back( File, catenary::suspension_file() );
         pending = std::prev( loading().pending.end() );
     }
-    pending->second.skin = skin;
+    pending->second.skin = Skin;
 }
 
 namespace {
@@ -12454,6 +12466,12 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
             token = Input.getToken<std::string>();
         } while( false == token.empty() && token != "endcatenary" );
     }
+    catenary_scene_load( filename, Offset );
+}
+
+void
+catenary_scene_load( std::string const &filename, double const *Offset ) {
+
     if( false == Global.bLoadTraction ) { return; }
     keepPlacement();
 

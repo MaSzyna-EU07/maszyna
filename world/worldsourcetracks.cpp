@@ -21,6 +21,10 @@ http://mozilla.org/MPL/2.0/.
 #include <variant>
 #include <vector>
 
+#include "world/NodeEntries.h"
+#include "world/SweepReading.h"
+#include "world/powerline_line.h"
+
 namespace world_source_tracks {
 
 namespace {
@@ -631,6 +635,847 @@ std::string powerCanonical(Record const &record, std::size_t const place, std::s
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------
+// the entries of a list read by their word (a property of a sweep, of a track point): the members each takes, as hexadecimal digits
+
+// the values of the members the entry takes: a word each, a group its fields, a list of words their count and the words
+std::string readEntry(Words &words, std::string_view const takes, std::span<Field const> const members, Group &group) {
+	std::string word;
+	for (auto const digit : takes) {
+		auto const member{static_cast<std::size_t>(hexDigit(digit))};
+		auto const &field{members[member]};
+		if (field.kind == FieldKind::group) {
+			Group fields;
+			if (false == readGroup(words, field.Group(), fields))
+				return missing;
+			group[member] = groupOf(std::move(fields));
+			continue;
+		}
+		if (false == words.Take(word))
+			return missing;
+		if (field.kind == FieldKind::choice) {
+			auto const choice{choiceOf(field.choices, word)};
+			if (false == choice.has_value())
+				return std::format("a word of the {} which the game reads as another", field.name);
+			group[member] = WholeValue(*choice);
+		}
+		else if (field.list) {
+			auto const count{world_source_record::ReadInteger(word)};
+			if (count < 0 || world_source_record::Word(count) != word)
+				return std::format("a count of the {} which isn't a plain whole number", field.name);
+			Value list{true, {}, {}, {}};
+			for (std::int64_t item = 0; item < count; ++item) {
+				if (false == words.Take(word))
+					return missing;
+				list.items.emplace_back(word);
+			}
+			group[member] = std::move(list);
+		}
+		else
+			group[member] = valueOf(field, word);
+	}
+	return {};
+}
+
+// the words of the members of a group, a choice as its word
+void memberWords(Group const &group, std::span<Field const> const fields, std::vector<std::string> &words) {
+	for (std::size_t member = 0; member < group.size(); ++member) {
+		auto const &field{fields[member]};
+		words.push_back(field.kind == FieldKind::choice ? std::string{choiceWord(field.choices, group[member])} : wordOf(group[member]));
+	}
+}
+
+// the words of the members the entry takes, as readEntry() reads them
+void entryWords(Group const &group, std::string_view const takes, std::span<Field const> const members, std::vector<std::string> &words) {
+	for (auto const digit : takes) {
+		auto const member{static_cast<std::size_t>(hexDigit(digit))};
+		auto const &field{members[member]};
+		auto const &value{group[member]};
+		if (field.kind == FieldKind::group) {
+			for (auto const &fields : value.groups)
+				memberWords(fields, field.Group(), words);
+		}
+		else if (field.kind == FieldKind::choice)
+			words.emplace_back(choiceWord(field.choices, value));
+		else if (field.list) {
+			words.push_back(world_source_record::Word(static_cast<std::int64_t>(value.items.size())));
+			for (auto const &item : value.items)
+				words.push_back(world_source_record::Word(item));
+		}
+		else
+			words.push_back(wordOf(value));
+	}
+}
+
+// the index of the entry of a list
+std::size_t entryOf(Group const &group) {
+	return static_cast<std::size_t>(std::get<std::int64_t>(group[0].items.front()));
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// the sweeps
+
+constexpr std::array<std::string_view, 16> sweep_property_words{"mode",  "axis", "parameters", "anchor", "point", "scale", "step",  "range",
+                                                                 "offset", "piece", "flip",     "mirror", "tilt",  "noface", "widen", "platform"};
+constexpr std::array<std::string_view, 16> sweep_property_takes{"1", "2", "3", "45", "678", "678", "9", "9a", "9a", "b", "", "", "", "", "", ""};
+constexpr std::array<std::string_view, 2> sweep_mode_words{"bend", "repeat"};
+constexpr std::array<std::string_view, 2> sweep_axis_words{"z", "x"};
+constexpr std::array sweep_property_members{
+    Choosing("property", sweep_property_words, "what the property is; flip, mirror, tilt, noface, widen and platform are given by their names alone"),
+    Optional(Choosing("mode", sweep_mode_words, "of mode: the copies bent to follow the curve end to end (bend), or set along it at even steps (repeat)")),
+    Optional(Choosing("axis", sweep_axis_words, "of axis: the axis of the model laid along the curve")),
+    Optional(Listed(MakeField("parameters", FieldKind::text, "of parameters: the parameters of the template (*.inc) laid along the curve"))),
+    Optional(Choosing("side anchor", sweep_reading::SideAnchors,
+                      "of anchor: what of the model the offset puts by the curve: its origin, its side facing the curve, the far side, its middle, the point")),
+    Optional(Choosing("height anchor", sweep_reading::HeightAnchors,
+                      "of anchor: what of the model the offset puts at its height: its origin, its bottom, its top, the top of the side facing the curve, the point")),
+    Optional(MakeField("x", FieldKind::real, "of point: the point of the model taken by the anchor, in its own space; of scale: along its x axis")),
+    Optional(MakeField("y", FieldKind::real, "of point: the point of the model taken by the anchor, in its own space; of scale: along its y axis")),
+    Optional(MakeField("z", FieldKind::real, "of point: the point of the model taken by the anchor, in its own space; of scale: along its z axis")),
+    Optional(Measured(MakeField("value 1", FieldKind::real, "of step: the length of a copy along the curve, 0 for that of the model; range: from; offset: sideways, + to the right"), "m")),
+    Optional(Measured(MakeField("value 2", FieldKind::real, "of range: to, below 0 up to the end of the curve; offset: up"), "m")),
+    Optional(Grouping("piece", path_members, "of piece: a piece of the curve, laid out as a path of a track"))};
+
+constexpr std::array sweep_fields{range_max,
+                                  range_min,
+                                  MakeField("name", FieldKind::text, "the name of the sweep; none for none"),
+                                  MakeField("model", FieldKind::text, "the model laid along the curve, or a template (*.inc)"),
+                                  MakeField("skin", FieldKind::text, "the skin of the model; none for its own textures"),
+                                  Listed(Grouping("properties", sweep_property_members, "the properties and the pieces of the curve, in their order"))};
+constexpr std::array sweep_forms{Form{"sweep", sweep_fields}};
+
+std::string readSweep(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (words.size() < 8 || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != "sweep"
+	    || world_source_record::Lowered(words.back()) != "endsweep")
+		return "not a sweep";
+	record.form = 0;
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3]), TextValue(words[5]), TextValue(words[6])};
+	Words reader{words, 7, dropped};
+	Value properties{true, {}, {}, {}};
+	std::string word;
+	while (reader.More()) {
+		auto const property{choiceOf(sweep_property_words, reader.Peek())};
+		if (false == property.has_value()) {
+			// the game passes over it with an error in the log
+			reader.Drop();
+			continue;
+		}
+		reader.Take(word);
+		Group group(sweep_property_members.size(), AbsentValue());
+		group[0] = WholeValue(*property);
+		if (auto failure{readEntry(reader, sweep_property_takes[static_cast<std::size_t>(*property)], sweep_property_members, group)}; false == failure.empty())
+			return failure;
+		properties.groups.push_back(std::move(group));
+	}
+	record.values.push_back(std::move(properties));
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> sweepWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "sweep", wordOf(values[3]), wordOf(values[4])};
+	for (auto const &group : values.back().groups) {
+		auto const property{entryOf(group)};
+		words.emplace_back(sweep_property_words[property]);
+		entryWords(group, sweep_property_takes[property], sweep_property_members, words);
+	}
+	words.emplace_back("endsweep");
+	return words;
+}
+
+std::string sweepConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), sweep_property_takes, sweep_property_words, std::nullopt);
+}
+
+std::string sweepCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&sweepWords, record, place, word);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// the points of the train protection on the tracks
+
+constexpr std::array<std::string_view, 12> point_property_words{"track", "facing", "system",       "kind",    "memcell", "signal",
+                                                                "event", "eventalong", "eventagainst", "eventif", "data",    "model"};
+constexpr std::array<std::string_view, 12> point_property_takes{"1", "2", "3", "4", "5", "6", "7", "7", "7", "8", "9a", "bcd"};
+constexpr std::size_t point_model{11};
+constexpr std::array<std::string_view, 3> facing_words{"both", "along", "against"};
+constexpr std::array<std::string_view, 2> events_if_words{"any", "read"};
+constexpr std::array<std::string_view, 3> point_model_words{"offset", "rotation", "scale"};
+constexpr std::array point_model_members{
+    Choosing("property", point_model_words, "the offset (m), the rotation (degrees) or the scale of the model, in the frame of the trains the point faces"),
+    MakeField("x", FieldKind::real, "to the right of the trains"), MakeField("y", FieldKind::real, "up"),
+    MakeField("z", FieldKind::real, "towards the trains")};
+constexpr std::array point_property_members{
+    Choosing("property", point_property_words, "what the property is"),
+    Optional(Naming("track", "track", "of track: the track the point lies on; none for the nearest one passing within 1 m")),
+    Optional(Choosing("facing", facing_words, "of facing: the trains which read it: those running towards the end of the path of the track (along), towards its start (against), or both")),
+    Optional(MakeField("system", FieldKind::text, "of system: the system of the train protection the point belongs to, as shp or etcs")),
+    Optional(MakeField("kind", FieldKind::text, "of kind: what the point is within its system")),
+    Optional(Naming("memory cell", "memory cell", "of memcell: the cell the scenery switches the point by (off, hide); none for none")),
+    Optional(MakeField("signal", FieldKind::text, "of signal: the signal the point stands before, which the editor moves it with; none for none")),
+    Optional(Naming("event", "event", "of event, eventalong, eventagainst: run as a train runs over the point either way, towards the end of the path, towards its start")),
+    Optional(Choosing("events if", events_if_words, "of eventif: the events run for the driven train whatever its train protection (any), or where it read the point (read)")),
+    Optional(MakeField("key", FieldKind::text, "of data: the key of the data the point tells the trains")),
+    Optional(MakeField("value", FieldKind::text, "of data: its value")),
+    Optional(MakeField("model file", FieldKind::text, "of model: the model put at the point, turned as a signal facing the trains")),
+    Optional(MakeField("model skin", FieldKind::text, "of model: its skin; none for its own textures")),
+    Optional(Listed(Grouping("model properties", point_model_members, "of model: its offset, rotation and scale, in their order")))};
+constexpr std::array point_position_members{Measured(MakeField("x", FieldKind::real, "where the point is; it lies on the axis of the track there"), "m"),
+                                            Measured(MakeField("y", FieldKind::real, "where the point is, its height"), "m"),
+                                            Measured(MakeField("z", FieldKind::real, "where the point is"), "m")};
+
+constexpr std::array point_fields{range_max,
+                                  range_min,
+                                  MakeField("name", FieldKind::text, "the name of the point; none for none"),
+                                  Grouping("position", point_position_members, "where the point is"),
+                                  Listed(Grouping("properties", point_property_members, "the properties of the point, in their order"))};
+constexpr std::array point_forms{Form{"trackpoint", point_fields}};
+
+// the model of a point after its word: the file, the skin, then the offset, the rotation and the scale up to endmodel, the words the
+// game passes over left out. a model without its endmodel, which the game reads to the end of the point, stays text
+std::string readPointModel(Words &words, Group &group) {
+	std::string word;
+	for (auto const member : {11, 12}) {
+		if (false == words.Take(word))
+			return missing;
+		group[static_cast<std::size_t>(member)] = TextValue(word);
+	}
+	Value properties{true, {}, {}, {}};
+	while (words.More() && words.Lower() != "endmodel") {
+		auto const property{choiceOf(point_model_words, words.Peek())};
+		if (false == property.has_value()) {
+			words.Drop();
+			continue;
+		}
+		words.Take(word);
+		Group value{WholeValue(*property)};
+		if (false == readGroup(words, std::span<Field const>{point_model_members}.subspan(1), value))
+			return missing;
+		properties.groups.push_back(std::move(value));
+	}
+	if (false == words.Take(word))
+		return "a model without its endmodel";
+	group[13] = std::move(properties);
+	return {};
+}
+
+std::string readPoint(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (words.size() < 9 || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != "trackpoint"
+	    || world_source_record::Lowered(words.back()) != "endtrackpoint")
+		return "not a track point";
+	record.form = 0;
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	Words reader{words, 5, dropped};
+	Group position;
+	if (false == readGroup(reader, point_position_members, position))
+		return missing;
+	record.values.push_back(groupOf(std::move(position)));
+	Value properties{true, {}, {}, {}};
+	std::string word;
+	while (reader.More()) {
+		auto const property{choiceOf(point_property_words, reader.Peek())};
+		if (false == property.has_value()) {
+			// the game passes over it with an error in the log
+			reader.Drop();
+			continue;
+		}
+		reader.Take(word);
+		auto const entry{static_cast<std::size_t>(*property)};
+		Group group(point_property_members.size(), AbsentValue());
+		group[0] = WholeValue(*property);
+		auto failure{entry == point_model ? readPointModel(reader, group) : readEntry(reader, point_property_takes[entry], point_property_members, group)};
+		if (false == failure.empty())
+			return failure;
+		properties.groups.push_back(std::move(group));
+	}
+	record.values.push_back(std::move(properties));
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> pointWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "trackpoint"};
+	groupWords(values[3].groups.front(), words);
+	for (auto const &group : values.back().groups) {
+		auto const property{entryOf(group)};
+		words.emplace_back(point_property_words[property]);
+		entryWords(group, point_property_takes[property], point_property_members, words);
+		if (property == point_model)
+			words.emplace_back("endmodel");
+	}
+	words.emplace_back("endtrackpoint");
+	return words;
+}
+
+std::string pointConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), point_property_takes, point_property_words, std::nullopt);
+}
+
+std::string pointCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&pointWords, record, place, word);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// the power lines and their poles (world/powerline_line.h, world/powerline_poleentry.h): their entries read a word at a time, a number as
+// strtod() takes it whole, the end word never taken for a value (powerline::EntryReader)
+
+// the members of an entry the part takes, in the order of takes: a word, a choice of its words, a number the reader of the power lines
+// takes (a word it reads as no number fails the entry, where the game's parser would read it as 0, so it stays text)
+std::string readPowerPart(Words &words, std::string_view const takes, std::span<Field const> const members, Group &group) {
+	std::string word;
+	for (auto const digit : takes) {
+		auto const member{static_cast<std::size_t>(hexDigit(digit))};
+		auto const &field{members[member]};
+		if (false == words.Take(word))
+			return missing;
+		if (field.kind == FieldKind::choice) {
+			auto const choice{choiceOf(field.choices, word)};
+			if (false == choice.has_value())
+				return std::format("a word of the {} which the game doesn't read", field.name);
+			group[member] = WholeValue(*choice);
+			continue;
+		}
+		if (double number{0.}; field.kind == FieldKind::real && false == holdsParameter(word) && false == world_source_record::PlainNumber(word, number))
+			return std::format("a {} which the game reads as no number", field.name);
+		group[member] = valueOf(field, word);
+	}
+	return {};
+}
+
+// the values after a part given by their keys (the settings of a lamp, the values of a conductor), up to the first word which is no key
+std::string readKeyed(Words &words, std::span<std::string_view const> const keys, std::span<Field const> const members, Value &list) {
+	list = Value{true, {}, {}, {}};
+	std::string word;
+	while (words.More()) {
+		auto const key{choiceOf(keys, words.Peek())};
+		if (false == key.has_value())
+			break;
+		words.Take(word);
+		Group value(members.size(), AbsentValue());
+		value[0] = WholeValue(*key);
+		if (auto failure{readPowerPart(words, "1", members, value)}; false == failure.empty())
+			return failure;
+		list.groups.push_back(std::move(value));
+	}
+	return {};
+}
+
+// the entries of a list of a part each, as their words and the members they take say; Optional: the members of a part read by its own
+// reader in place of readPowerPart() (the settings of a lamp, the pole and the anchor of a point), which gives its failure
+using PowerOptional = std::string (*)(Words &words, std::size_t part, Group &group);
+std::string readPowerParts(Words &words, std::span<std::string_view const> const parts, std::span<std::string_view const> const takes,
+                           std::span<Field const> const members, PowerOptional const optional, Value &list) {
+	std::string word;
+	while (words.More()) {
+		// a word the game doesn't know fails the entry
+		auto const part{choiceOf(parts, words.Peek())};
+		if (false == part.has_value())
+			return "a part of the entry the game doesn't know";
+		words.Take(word);
+		auto const index{static_cast<std::size_t>(*part)};
+		Group group(members.size(), AbsentValue());
+		group[0] = WholeValue(*part);
+		if (auto failure{readPowerPart(words, takes[index], members, group)}; false == failure.empty())
+			return failure;
+		if (auto failure{optional(words, index, group)}; false == failure.empty())
+			return failure;
+		list.groups.push_back(std::move(group));
+	}
+	return {};
+}
+
+constexpr std::array<std::string_view, 9> pole_part_words{"family", "code", "depth", "fitting", "lamp", "material", "lights", "lean", "model"};
+constexpr std::array<std::string_view, 9> pole_part_takes{"1", "2", "3", "56", "789a", "2", "3", "34", "2"};
+// as read by readPowerPart(): the settings of a lamp (a) after its heading by readLampSettings(), as many as there are
+constexpr std::array<std::string_view, 9> pole_part_reads{"1", "2", "3", "56", "789", "2", "3", "34", "2"};
+constexpr std::size_t pole_lamp{4};
+constexpr std::size_t lamp_settings{10};
+constexpr std::array<std::string_view, 4> pole_family_words{"spun", "zn", "lighting", "steel"};
+constexpr std::array<std::string_view, 2> pole_fitting_words{"clamp", "crossarm"};
+constexpr std::array<std::string_view, 3> lamp_setting_words{"tilt", "roll", "turn"};
+constexpr std::array lamp_setting_members{
+    Choosing("setting", lamp_setting_words, "how the luminaire sits on its arm: tilted up, rolled about the arm, turned aside round the upright"),
+    Measured(MakeField("angle", FieldKind::real, "of the setting"), "deg")};
+constexpr std::array pole_part_members{
+    Choosing("part", pole_part_words, "what the part of the entry is; model is the file an earlier build of the editor named, which the game passes over"),
+    Optional(Choosing("family", pole_family_words, "of family: what the pole is made of: spun concrete, ZN concrete, a lighting column, steel")),
+    Optional(MakeField("word", FieldKind::text, "of code: the pole of the catalogue; material: the texture of the concrete; model: the file passed over")),
+    Optional(MakeField("value 1", FieldKind::real, "of depth: m in the ground; lights: the state of the lights of the model, as a lights event sets it; lean: degrees round the x axis of the pole")),
+    Optional(Measured(MakeField("value 2", FieldKind::real, "of lean: round the z axis of the pole"), "deg")),
+    Optional(Choosing("fitting", pole_fitting_words, "of fitting: a bracket with the clamp of a bundle, or a crossarm with pin insulators")),
+    Optional(MakeField("fitting code", FieldKind::text, "of fitting: the fitting of the catalogue")),
+    Optional(MakeField("arm", FieldKind::text, "of lamp: the arm of the catalogue")),
+    Optional(MakeField("luminaire", FieldKind::text, "of lamp: the luminaire of the catalogue")),
+    Optional(Measured(MakeField("heading", FieldKind::real, "of lamp: round the pole the arm reaches out to, from +z towards +x"), "deg")),
+    Optional(Listed(Grouping("settings", lamp_setting_members, "of lamp: where the luminaire doesn't sit as its sheet and its arm have it, in their order")))};
+constexpr std::array pole_position_members{Measured(MakeField("x", FieldKind::real, "the foot of the pole, on the ground"), "m"),
+                                           Measured(MakeField("y", FieldKind::real, "the foot of the pole, its height"), "m"),
+                                           Measured(MakeField("z", FieldKind::real, "the foot of the pole"), "m")};
+constexpr auto pole_yaw{Measured(MakeField("yaw", FieldKind::real, "the turn of the pole, as the model entries turn their models"), "deg")};
+// the numbers after the keyword, as read
+constexpr std::array pole_head_members{pole_position_members[0], pole_position_members[1], pole_position_members[2], pole_yaw};
+constexpr std::array pole_fields{range_max,
+                                 range_min,
+                                 MakeField("name", FieldKind::text, "the name of the pole; a lights event naming it switches its lamps"),
+                                 Grouping("position", pole_position_members, "where the pole stands"),
+                                 pole_yaw,
+                                 Listed(Grouping("parts", pole_part_members, "what the pole is made of, in the order written"))};
+constexpr std::array pole_forms{Form{"powerpole", pole_fields}};
+
+// the settings of a lamp after its heading: tilt, roll and turn, each with its angle, up to the first other word
+std::string readLampSettings(Words &words, std::size_t const part, Group &group) {
+	if (part != pole_lamp)
+		return {};
+	return readKeyed(words, lamp_setting_words, lamp_setting_members, group[lamp_settings]);
+}
+
+std::string readPole(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (words.size() < 10 || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != "powerpole"
+	    || world_source_record::Lowered(words.back()) != "endpowerpole")
+		return "not a power pole";
+	record.form = 0;
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	Words reader{words, 5, dropped};
+	Group head(pole_head_members.size(), AbsentValue());
+	if (auto failure{readPowerPart(reader, "0123", pole_head_members, head)}; false == failure.empty())
+		return failure;
+	record.values.push_back(groupOf(Group{head[0], head[1], head[2]}));
+	record.values.push_back(head[3]);
+	Value parts{true, {}, {}, {}};
+	if (auto failure{readPowerParts(reader, pole_part_words, pole_part_reads, pole_part_members, &readLampSettings, parts)}; false == failure.empty())
+		return failure;
+	record.values.push_back(std::move(parts));
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> poleWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "powerpole"};
+	groupWords(values[3].groups.front(), words);
+	words.push_back(wordOf(values[4]));
+	for (auto const &group : values.back().groups) {
+		auto const part{entryOf(group)};
+		words.emplace_back(pole_part_words[part]);
+		entryWords(group, pole_part_takes[part], pole_part_members, words);
+	}
+	words.emplace_back("endpowerpole");
+	return words;
+}
+
+std::string poleConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), pole_part_takes, pole_part_words, std::nullopt);
+}
+
+std::string poleCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&poleWords, record, place, word);
+}
+
+constexpr std::array<std::string_view, 3> line_part_words{"conductor", "point", "colour"};
+constexpr std::array<std::string_view, 3> line_part_takes{"12", "345", "345"};
+// as read by readPowerPart(): the values of a conductor (2) after its code, the pole (6) and the anchor (7) of a point after its place by
+// readLineOptional()
+constexpr std::array<std::string_view, 3> line_part_reads{"1", "345", "345"};
+constexpr std::size_t line_conductor{0};
+constexpr std::size_t line_point{1};
+constexpr std::size_t line_values{2};
+constexpr std::size_t line_pole{6};
+constexpr std::size_t line_anchor{7};
+constexpr std::array<std::string_view, 1> anchor_words{"anchor"};
+constexpr std::array conductor_value_members{
+    Choosing("key", powerline::ConductorKeys,
+             "diameter (mm), mass (kg/km), cores, section (mm2, of a core), modulus (MPa), expansion (1/K), stress (MPa, the reference one), temperature "
+             "(C, of the reference stress), load (the weight of the reference state over that of the bare conductor)"),
+    MakeField("value", FieldKind::real, "of the key")};
+constexpr std::array line_part_members{
+    Choosing("part", line_part_words, "what the part of the entry is"),
+    Optional(MakeField("code", FieldKind::text, "of conductor: the conductor of the catalogue")),
+    Optional(Listed(Grouping("values", conductor_value_members, "of conductor: its values, given in full as the editor took them from the catalogue"))),
+    Optional(MakeField("x", FieldKind::real, "of point: where the conductor is fixed (m); of colour: red, 0 to 255")),
+    Optional(MakeField("y", FieldKind::real, "of point: its height (m); of colour: green")),
+    Optional(MakeField("z", FieldKind::real, "of point: (m); of colour: blue")),
+    Optional(MakeField("pole", FieldKind::text, "of point: the pole of the scenery it is fixed to")),
+    Optional(Choosing("anchor", anchor_words, "of point: the conductor is tied off here, a tension section ends"))};
+constexpr std::array line_fields{range_max, range_min, MakeField("name", FieldKind::text, "the name of the line"),
+                                 Listed(Grouping("parts", line_part_members, "the conductor, the colour and the points, in the order written"))};
+constexpr std::array line_forms{Form{"powerline", line_fields}};
+
+// the values of a conductor after its code, the pole and the anchor of a point after its place
+std::string readLineOptional(Words &words, std::size_t const part, Group &group) {
+	if (part == line_conductor)
+		return readKeyed(words, powerline::ConductorKeys, conductor_value_members, group[line_values]);
+	if (part != line_point)
+		return {};
+	std::string word;
+	if (words.More() && words.Lower() == "pole") {
+		words.Take(word);
+		if (false == words.Take(word))
+			return missing;
+		group[line_pole] = TextValue(word);
+	}
+	if (words.More() && words.Lower() == "anchor") {
+		words.Take(word);
+		group[line_anchor] = WholeValue(0);
+	}
+	return {};
+}
+
+std::string readLine(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (words.size() < 6 || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != "powerline"
+	    || world_source_record::Lowered(words.back()) != "endpowerline")
+		return "not a power line";
+	record.form = 0;
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	Words reader{words, 5, dropped};
+	Value parts{true, {}, {}, {}};
+	if (auto failure{readPowerParts(reader, line_part_words, line_part_reads, line_part_members, &readLineOptional, parts)}; false == failure.empty())
+		return failure;
+	record.values.push_back(std::move(parts));
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> lineWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "powerline"};
+	for (auto const &group : values.back().groups) {
+		auto const part{entryOf(group)};
+		words.emplace_back(line_part_words[part]);
+		entryWords(group, line_part_takes[part], line_part_members, words);
+		if (group[line_pole].present) {
+			words.emplace_back("pole");
+			words.push_back(wordOf(group[line_pole]));
+		}
+		if (group[line_anchor].present)
+			words.emplace_back("anchor");
+	}
+	words.emplace_back("endpowerline");
+	return words;
+}
+
+std::string lineConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), line_part_takes, line_part_words, std::nullopt);
+}
+
+std::string lineCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&lineWords, record, place, word);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// the points of the roads (world/RoadPoint.h, world/RoadPointReading.h): a crossing, a spawn point, a despawn point, a crosswalk
+
+constexpr std::array<std::string_view, 4> road_point_kinds{"crossing", "spawn", "despawn", "crosswalk"};
+constexpr std::array<std::string_view, 12> road_point_entry_words{"clearance", "warning", "stoplines", "memcell", "interval", "variation",
+                                                                  "velocity",  "count",   "copies",    "length",  "radius",   "node"};
+constexpr std::array<std::string_view, 12> road_point_entry_takes{"1", "1", "3", "3", "1", "1", "1", "2", "2", "1", "1", "456789a"};
+constexpr std::size_t road_point_vehicle{11};
+constexpr std::size_t vehicle_rest{10};
+constexpr std::array road_point_entry_members{
+    Choosing("entry", road_point_entry_words, "a property of the point, or node: a vehicle of a spawn point, given the way vehicles are put in a scenery"),
+    Optional(MakeField("number", FieldKind::real,
+                       "of clearance: m along the road to the stops; warning: m along the rails a train closes the crossing from; interval: s from a "
+                       "vehicle to the next; variation: the part of it drawn at random; velocity: km/h; length: m of the stripes; radius: m")),
+    Optional(MakeField("whole", FieldKind::integer, "of count: the vehicles of the point on the roads at a time; copies: of each vehicle, as the first sceneries gave the count")),
+    Optional(MakeField("word", FieldKind::text, "of stoplines: no for none painted; memcell: the cell the scenery tells the crossing by, none for the one named after it")),
+    Optional(MakeField("vehicle range max", FieldKind::text, "of node: as written, which the point passes over")),
+    Optional(MakeField("vehicle range min", FieldKind::text, "of node: as written, which the point passes over")),
+    Optional(MakeField("vehicle name", FieldKind::text, "of node: as written, which the point passes over")),
+    Optional(MakeField("folder", FieldKind::text, "of node: where the vehicle is defined, in the folder of the vehicles")),
+    Optional(MakeField("skin", FieldKind::text, "of node: the skin of the vehicle")),
+    Optional(MakeField("type", FieldKind::text, "of node: the name of its definition files")),
+    Optional(Listed(MakeField("rest", FieldKind::text, "of node: the words after the type up to enddynamic: the path, the offset, the driver and the velocity, "
+                                                       "which the point passes over, then the load and its type")))};
+constexpr std::array road_point_position_members{Measured(MakeField("x", FieldKind::real, "where the point is"), "m"),
+                                                 Measured(MakeField("y", FieldKind::real, "where the point is, its height"), "m"),
+                                                 Measured(MakeField("z", FieldKind::real, "where the point is"), "m")};
+constexpr std::array road_point_fields{range_max,
+                                       range_min,
+                                       MakeField("name", FieldKind::text, "the name of the point"),
+                                       Grouping("position", road_point_position_members, "where the point is"),
+                                       Listed(Grouping("entries", road_point_entry_members, "its properties and its vehicles, in their order"))};
+constexpr std::array road_point_forms{Form{"crossing", road_point_fields}, Form{"spawn", road_point_fields}, Form{"despawn", road_point_fields},
+                                      Form{"crosswalk", road_point_fields}};
+
+// a vehicle after its node: its head as written, dynamic, its folder, skin and type, and the words up to its enddynamic
+std::string readRoadVehicle(Words &words, Group &group) {
+	std::string word;
+	for (std::size_t member = 4; member <= 6; ++member) {
+		if (false == words.Take(word))
+			return missing;
+		group[member] = TextValue(word);
+	}
+	if (false == words.Take(word))
+		return missing;
+	if (world_source_record::Lowered(word) != "dynamic")
+		return "a node of a spawn point which isn't a vehicle";
+	for (std::size_t member = 7; member <= 9; ++member) {
+		if (false == words.Take(word))
+			return missing;
+		group[member] = TextValue(word);
+	}
+	Value rest{true, {}, {}, {}};
+	while (words.More() && words.Lower() != "enddynamic") {
+		words.Take(word);
+		rest.items.emplace_back(word);
+	}
+	if (false == words.Take(word))
+		return "a vehicle without its enddynamic";
+	group[vehicle_rest] = std::move(rest);
+	return {};
+}
+
+std::string readRoadPoint(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (words.size() < 9 || world_source_record::Lowered(words[0]) != "node")
+		return "not a point of the roads";
+	auto const kind{choiceOf(road_point_kinds, words[4])};
+	if (false == kind.has_value() || world_source_record::Lowered(words.back()) != std::format("end{}", road_point_kinds[static_cast<std::size_t>(*kind)]))
+		return "not a point of the roads";
+	record.form = static_cast<std::uint32_t>(*kind);
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	Words reader{words, 5, dropped};
+	Group position;
+	if (false == readGroup(reader, road_point_position_members, position))
+		return missing;
+	record.values.push_back(groupOf(std::move(position)));
+	Value entries{true, {}, {}, {}};
+	std::string word;
+	while (reader.More()) {
+		auto const entry{choiceOf(road_point_entry_words, reader.Peek())};
+		if (false == entry.has_value()) {
+			// the game passes over it with an error in the log
+			reader.Drop();
+			continue;
+		}
+		reader.Take(word);
+		auto const index{static_cast<std::size_t>(*entry)};
+		Group group(road_point_entry_members.size(), AbsentValue());
+		group[0] = WholeValue(*entry);
+		auto failure{index == road_point_vehicle ? readRoadVehicle(reader, group) : readEntry(reader, road_point_entry_takes[index], road_point_entry_members, group)};
+		if (false == failure.empty())
+			return failure;
+		entries.groups.push_back(std::move(group));
+	}
+	record.values.push_back(std::move(entries));
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> roadPointWords(Record const &record) {
+	auto const &values{record.values};
+	auto const kind{road_point_kinds[record.form]};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), std::string{kind}};
+	groupWords(values[3].groups.front(), words);
+	for (auto const &group : values.back().groups) {
+		auto const entry{entryOf(group)};
+		words.emplace_back(road_point_entry_words[entry]);
+		if (entry != road_point_vehicle) {
+			entryWords(group, road_point_entry_takes[entry], road_point_entry_members, words);
+			continue;
+		}
+		for (std::size_t member = 4; member <= 6; ++member)
+			words.push_back(wordOf(group[member]));
+		words.emplace_back("dynamic");
+		for (std::size_t member = 7; member <= 9; ++member)
+			words.push_back(wordOf(group[member]));
+		for (auto const &item : group[vehicle_rest].items)
+			words.push_back(world_source_record::Word(item));
+		words.emplace_back("enddynamic");
+	}
+	words.push_back(std::format("end{}", kind));
+	return words;
+}
+
+std::string roadPointConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), road_point_entry_takes, road_point_entry_words, std::nullopt);
+}
+
+std::string roadPointCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&roadPointWords, record, place, word);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// the roads and their junctions (world/Road.h): their entries a property at a time, the values of each in the members of their kinds
+// (node_entries::Pools), as node_entries::Read() reads them
+
+template <std::size_t Count> constexpr std::array<std::string_view, Count> propertyWords(std::array<node_entries::Property, Count> const &properties) {
+	std::array<std::string_view, Count> words{};
+	for (std::size_t property = 0; property < Count; ++property)
+		words[property] = properties[property].word;
+	return words;
+}
+
+// the members the values of each property take (node_entries::Takes()); kept where it's made, as the views point into it
+template <std::size_t Count> class entry_takes {
+public:
+	entry_takes(std::array<node_entries::Property, Count> const &properties, node_entries::Pools const &pools) {
+		for (std::size_t property = 0; property < Count; ++property) {
+			made[property] = node_entries::Takes(pools, properties[property].kinds);
+			views[property] = made[property];
+		}
+	}
+	entry_takes(entry_takes const &) = delete;
+	entry_takes &operator=(entry_takes const &) = delete;
+	std::span<std::string_view const> Views() const {
+		return views;
+	}
+
+private:
+	std::array<std::string, Count> made;
+	std::array<std::string_view, Count> views;
+};
+
+// a node of entries: the words of its properties, the members they take and the members of an entry
+struct entries_node {
+	std::span<std::string_view const> words;
+	std::span<std::string_view const> takes;
+	std::span<Field const> members;
+};
+
+// the entries up to the end word, into a list; a word which is no property the game passes over with an error in the log
+std::string readEntries(Words &reader, entries_node const &node, Value &entries) {
+	entries = Value{true, {}, {}, {}};
+	std::string word;
+	while (reader.More()) {
+		auto const property{choiceOf(node.words, reader.Peek())};
+		if (false == property.has_value()) {
+			reader.Drop();
+			continue;
+		}
+		reader.Take(word);
+		Group group(node.members.size(), AbsentValue());
+		group[0] = WholeValue(*property);
+		if (auto failure{readEntry(reader, node.takes[static_cast<std::size_t>(*property)], node.members, group)}; false == failure.empty())
+			return failure;
+		entries.groups.push_back(std::move(group));
+	}
+	return {};
+}
+
+void entriesWords(Value const &entries, entries_node const &node, std::vector<std::string> &words) {
+	for (auto const &group : entries.groups) {
+		auto const property{entryOf(group)};
+		words.emplace_back(node.words[property]);
+		entryWords(group, node.takes[property], node.members, words);
+	}
+}
+
+// the members of an entry: the property, then the values of the kinds of the pools, each optional
+constexpr auto entry_real{Optional(MakeField("real", FieldKind::real, "a number the game reads as a double"))};
+constexpr auto entry_single{Optional(MakeField("number", FieldKind::real, "a number the game reads as a float"))};
+constexpr auto entry_whole{Optional(MakeField("whole", FieldKind::integer, "a whole number"))};
+constexpr auto entry_word{Optional(MakeField("word", FieldKind::text, "a word"))};
+
+// the junctions
+
+constexpr auto junction_words{propertyWords(node_entries::JunctionProperties)};
+constexpr std::array junction_members{
+    Choosing("property", junction_words,
+             "what the property is: arm <x> <y> <z> <direction x> <direction z> <lanes in> <lanes out> <lane width>, and the others as the "
+             "text has them; its values in the members of their kinds in their order"),
+    entry_real, entry_real, entry_real, entry_real, entry_real, entry_single, entry_single, entry_single, entry_single, entry_whole, entry_whole,
+    entry_word, entry_word};
+static_assert(junction_members.size() == 1 + node_entries::JunctionPools.reals + node_entries::JunctionPools.singles + node_entries::JunctionPools.wholes
+                                             + node_entries::JunctionPools.words);
+constexpr std::array junction_centre_members{Measured(MakeField("x", FieldKind::real, "the centre of the junction"), "m"),
+                                             Measured(MakeField("y", FieldKind::real, "the centre of the junction, its height"), "m"),
+                                             Measured(MakeField("z", FieldKind::real, "the centre of the junction"), "m")};
+constexpr std::array junction_fields{range_max,
+                                     range_min,
+                                     MakeField("name", FieldKind::text, "the name of the junction"),
+                                     Grouping("centre", junction_centre_members, "the centre of the junction"),
+                                     Listed(Grouping("entries", junction_members, "its arms and its properties, in their order"))};
+constexpr std::array junction_forms{Form{"junction", junction_fields}};
+
+entries_node junctionNode() {
+	return {junction_words, JunctionTakes(), junction_members};
+}
+
+// the head of a node of entries (node <range max> <range min> <name> <Kind> ...), up to its end word; the reader past the head
+std::string readEntriesHead(std::vector<std::string> const &words, std::string_view const kind, std::size_t const least, Record &record) {
+	if (words.size() < least || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != kind
+	    || world_source_record::Lowered(words.back()) != std::format("end{}", kind))
+		return std::format("not a {}", kind);
+	record.form = 0;
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	return {};
+}
+
+std::string readJunction(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (auto failure{readEntriesHead(words, "junction", 9, record)}; false == failure.empty())
+		return failure;
+	Words reader{words, 5, dropped};
+	Group centre;
+	if (false == readGroup(reader, junction_centre_members, centre))
+		return missing;
+	record.values.push_back(groupOf(std::move(centre)));
+	if (auto failure{readEntries(reader, junctionNode(), record.values.emplace_back())}; false == failure.empty())
+		return failure;
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> junctionWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "junction"};
+	groupWords(values[3].groups.front(), words);
+	entriesWords(values.back(), junctionNode(), words);
+	words.emplace_back("endjunction");
+	return words;
+}
+
+std::string junctionConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), JunctionTakes(), junction_words, std::nullopt);
+}
+
+std::string junctionCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&junctionWords, record, place, word);
+}
+
+// the roads
+
+constexpr auto road_words{propertyWords(node_entries::RoadProperties)};
+constexpr std::array road_members{
+    Choosing("property", road_words, "what the property is; its values in the members of their kinds in their order, as the text has them"),
+    entry_single, entry_single, entry_single, entry_single, entry_whole, entry_whole, entry_word, entry_word, entry_word};
+static_assert(road_members.size() == 1 + node_entries::RoadPools.reals + node_entries::RoadPools.singles + node_entries::RoadPools.wholes
+                                         + node_entries::RoadPools.words);
+constexpr std::array road_fields{range_max,
+                                 range_min,
+                                 MakeField("name", FieldKind::text, "the name of the road"),
+                                 Grouping("axis", path_members, "the axis of the road, laid out as a path of a track"),
+                                 Listed(Grouping("entries", road_members, "its properties, in their order"))};
+constexpr std::array road_forms{Form{"road", road_fields}};
+
+entries_node roadNode() {
+	return {road_words, RoadTakes(), road_members};
+}
+
+std::string readRoad(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (auto failure{readEntriesHead(words, "road", 21, record)}; false == failure.empty())
+		return failure;
+	Words reader{words, 5, dropped};
+	Group axis;
+	if (false == readGroup(reader, path_members, axis))
+		return missing;
+	record.values.push_back(groupOf(std::move(axis)));
+	if (auto failure{readEntries(reader, roadNode(), record.values.emplace_back())}; false == failure.empty())
+		return failure;
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> roadWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "road"};
+	groupWords(values[3].groups.front(), words);
+	entriesWords(values.back(), roadNode(), words);
+	words.emplace_back("endroad");
+	return words;
+}
+
+std::string roadConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), RoadTakes(), road_words, std::nullopt);
+}
+
+std::string roadCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&roadWords, record, place, word);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
 // the profiles of the rails
 
 constexpr std::array profile_point{Measured(MakeField("x", FieldKind::real, "across the rail, from its inner edge outwards"), "m"),
@@ -695,6 +1540,66 @@ world_source_record::Type const &PowerSourceType() {
 
 world_source_record::Type const &RailProfileType() {
 	static world_source_record::Type const type{rail_profile_tag, 1, "rail profile", {}, {}, profile_forms, &readProfile, &profileWords, nullptr};
+	return type;
+}
+
+world_source_record::Type const &SweepType() {
+	static world_source_record::Type const type{sweep_tag, 1, "sweep", "node", "sweep", sweep_forms, &readSweep, &sweepWords, &sweepCanonical, &sweepConsistent};
+	return type;
+}
+
+world_source_record::Type const &TrackPointType() {
+	// its property event is a word which elsewhere begins a statement: Make() takes it inside the point, and any other such word (the
+	// node of the next statement, where the point lacks its endtrackpoint) still keeps the statement text
+	static constexpr std::array<std::string_view, 1> inner{"event"};
+	static auto const type{[] {
+		world_source_record::Type made{track_point_tag, 1, "track point", "node", "trackpoint", point_forms, &readPoint, &pointWords, &pointCanonical, &pointConsistent};
+		made.innerWords = inner;
+		return made;
+	}()};
+	return type;
+}
+
+std::span<std::string_view const> JunctionTakes() {
+	static entry_takes const takes{node_entries::JunctionProperties, node_entries::JunctionPools};
+	return takes.Views();
+}
+
+std::span<std::string_view const> RoadTakes() {
+	static entry_takes const takes{node_entries::RoadProperties, node_entries::RoadPools};
+	return takes.Views();
+}
+
+world_source_record::Type const &JunctionType() {
+	static world_source_record::Type const type{junction_tag, 1, "junction", "node", "junction", junction_forms, &readJunction, &junctionWords, &junctionCanonical, &junctionConsistent};
+	return type;
+}
+
+world_source_record::Type const &RoadType() {
+	static world_source_record::Type const type{road_tag, 1, "road", "node", "road", road_forms, &readRoad, &roadWords, &roadCanonical, &roadConsistent};
+	return type;
+}
+
+world_source_record::Type const &RoadPointType() {
+	// the vehicles of a spawn point are nodes inside it; any other word which begins a statement (an event, a trainset, where the point
+	// lacks its end word) keeps the statement text
+	static constexpr std::array<std::string_view, 1> inner{"node"};
+	static auto const type{[] {
+		world_source_record::Type made{road_point_tag, 1, "road point", "node", "crossing spawn despawn crosswalk", road_point_forms, &readRoadPoint, &roadPointWords,
+		                               &roadPointCanonical, &roadPointConsistent};
+		made.innerWords = inner;
+		return made;
+	}()};
+	return type;
+}
+
+world_source_record::Type const &PowerLineType() {
+	static world_source_record::Type const type{power_line_tag, 1, "power line", "node", "powerline", line_forms, &readLine, &lineWords, &lineCanonical, &lineConsistent};
+	return type;
+}
+
+world_source_record::Type const &PowerPoleType() {
+	static world_source_record::Type const type{power_pole_tag, 1, "power pole", "node", "powerpole", pole_forms, &readPole, &poleWords, &poleCanonical, &poleConsistent};
 	return type;
 }
 

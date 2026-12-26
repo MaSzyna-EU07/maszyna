@@ -34,6 +34,35 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <vector>
 
+namespace track_reading {
+struct Statement;
+struct Path;
+}
+namespace traction_reading {
+struct Statement;
+struct PowerSource;
+}
+namespace sweep_reading {
+struct Statement;
+}
+class sweep_node;
+class TrackPoint;
+struct TrackPointDefinition;
+class powerline_node;
+class powerpole_node;
+class roadpoint_node;
+class road_node;
+namespace roadpoint_reading {
+struct Statement;
+}
+namespace node_entries {
+struct Entry;
+}
+namespace powerline {
+struct LineDefinition;
+struct PoleEntry;
+}
+
 namespace simulation {
 
 struct deserializer_state {
@@ -170,6 +199,31 @@ public:
 	void LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	void LoadEndScale( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	void LoadRotate( glm::vec3 const &Rotation, scene::scratch_data &Scratchpad );
+	// the objects of the statements read, made and put into the scene as the text way makes them of its words (deserialize_node(),
+	// deserialize_isolated()), with the placement of the scratchpad. Place: where the statement is, for the log. returns: the object made,
+	// null where it is left out (a track of an unknown type, the catenary not loaded)
+	TTrack *LoadTrack( track_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	TTraction *LoadTraction( traction_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	TTractionPowerSource *LoadPowerSource( traction_reading::PowerSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	sweep_node *LoadSweep( sweep_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	TrackPoint *LoadTrackPoint( TrackPointDefinition Definition, std::vector<std::string> const &Problems, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	// a road of its axis and its entries as they are read (track_reading::ReadPath(), node_entries::Read())
+	road_node *LoadRoad( track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
+	// a junction of its centre and its entries as they are read (node_entries::Read()); a junction of two roads is made the road it is.
+	// returns the node made
+	scene::basic_node *LoadJunction( glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, scene::node_data Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
+	// a point of the roads (a crossing, a spawn point, a despawn point, a crosswalk) as it is read (roadpoint_reading::Read())
+	roadpoint_node *LoadRoadPoint( roadpoint_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
+	// a power line or a pole as it is read, moved by the offset of the scratchpad (powerline::ReadLine(), powerline::ReadPole()), or the
+	// error of its reading, told as of End (where the reading stopped)
+	powerline_node *LoadPowerLine( powerline::LineDefinition Definition, std::string_view Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view End );
+	powerpole_node *LoadPowerPole( powerline::PoleEntry const &Definition, std::string_view Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view End );
+	// an entry of the catenary of its words (catenary_scene_entry()), of the file (the layer) it belongs to
+	void LoadCatenary( std::vector<std::string> const &Tokens, std::string const &File, scene::scratch_data &Scratchpad );
+	// the directive catenary of the name of its file
+	void LoadCatenaryFile( std::string const &Filename, scene::scratch_data &Scratchpad );
+	// an isolated circuit of its name and the names of its tracks, in lower case as the parser gives them
+	void LoadIsolated( std::string const &Name, std::vector<std::string> const &Tracks );
 	// the statements of the text, read by the parser as a scenery file holds them, with the placement and the group of the scratchpad:
 	// the text way of a load from records (world/worldload.h), for a record no reader takes, a text of a run, an include
 	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())
@@ -339,9 +393,6 @@ private:
     void deserialize_editorterrain( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_reversed( cParser &Input, scene::scratch_data &Scratchpad );
-    TTrack * deserialize_path( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
-    TTraction * deserialize_traction( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
-    TTractionPowerSource * deserialize_tractionpowersource( cParser &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata );
     TMemCell * deserialize_memorycell( cParser &Input, scene::scratch_data const &Scratchpad, scene::node_data const &Nodedata );
     void deserialize_signal( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::size_t Line );
     static void insert_signal_event( basic_event *Event );

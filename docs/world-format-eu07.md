@@ -2199,6 +2199,46 @@ of files of their own:
   `vis` of a track, visible of a span, the end of `rope2`, the mode of a power source), or among the words the game passes over, the
   statement stays text with the reason. Of the templates of pctga with parameters, 10 tracks (none holding a parameter itself)
   and 5 power sources become records, and no span is in them.
+- **A sweep** (`SWEP`, `node ... sweep ... endsweep`, `world/Sweep.h`): the head of the node, the model and its skin, and its
+  properties in their order as a list of groups, each a choice of the 16 words `sweep_node::import_from()` reads (`mode`, `axis`,
+  `parameters`, `anchor`, `point`, `scale`, `step`, `range`, `offset`, `piece` and the flags `flip`, `mirror`, `tilt`, `noface`,
+  `widen`, `platform`) with the values that word takes: a mode, an axis and the anchors as choices, the parameters of a template as a
+  list, a piece of the curve as the 15 numbers of a path of a track. A word of a choice the game reads as another (a mode other than
+  `repeat`, which it reads as `bend`; an anchor it doesn't know, as the origin) keeps the statement text. The loader and the check read
+  it through `sweep_reading::Read()` (`world/SweepReading.h`).
+- **A point of the train protection** (`TPNT`, `node ... trackpoint ... endtrackpoint`, `world/TrackPointDefinition.h`): the head,
+  the place, and its properties in their order (`track`, `facing`, `system`, `kind`, `memcell`, `signal`, `event`, `eventalong`,
+  `eventagainst`, `eventif`, `data`, `model`), the model its file, skin and its offset, rotation and scale in their order up to
+  `endmodel`; a name refers to a track, a memory cell or an event. A model without its `endmodel` (the point ended in it), and a
+  facing or a condition of the events the game doesn't know, keep the statement text. The loader and the check read it through
+  `ReadTrackPoint()`.
+- **A point of the roads** (`RPNT`, `node ... crossing ... endcrossing` and the same of `spawn`, `despawn`, `crosswalk`, a form each,
+  `world/RoadPointReading.h`): the head, the place and its entries in their order, each a property (`clearance`, `warning`,
+  `stoplines`, `memcell`, `interval`, `variation`, `velocity`, `count`, `copies`, `length`, `radius`) with its value, or a vehicle of a
+  spawn point (`node ... dynamic <folder> <skin> <type> ... enddynamic`: its head as written, which the point passes over, its folder,
+  skin and type and the words up to `enddynamic`). The type takes `node` inside it, the vehicles being nodes; any other word which begins a statement keeps the statement text. A word the point doesn't know
+  is left out, as the game reads past it; a node which isn't a vehicle and a vehicle without its `enddynamic`, which the game tells in
+  the log, keep the statement text. The loader, the text way and the check read it through `roadpoint_reading::Read()`.
+- **A power line** (`PLIN`, `node ... powerline ... endpowerline`, `world/powerline_line.h`) and **a power pole** (`PPOL`,
+  `node ... powerpole ... endpowerpole`, `world/powerline_poleentry.h`): the head, the place and the yaw of a pole, and their parts in
+  their order as a list of groups: of a line the conductor (its code and its values by their keys), the colour and the points (the
+  place, the pole, the anchor); of a pole the family, the code, the depth, the fitting, the lamps (the arm, the luminaire, the heading
+  and the settings `tilt`, `roll`, `turn`), the material, the lights, the lean and the file `model` an earlier editor named. Their
+  reader (`powerline::EntryReader`) gives an entry up at a part it doesn't know, a word of a choice it doesn't take and a number
+  `strtod()` doesn't take whole, where the parser would read 0: such a statement keeps its text. One the game reads to its end but
+  doesn't make (a conductor incomplete, a pole without its code) is a record, and the loader tells it as the text way does.
+- **A road** (`ROAD`, `node ... road <path> ... endroad`) and **a junction** (`JNCT`, `node ... junction <x> <y> <z> ...
+  endjunction`, `world/Road.h`): the head, the axis of the road (as the path of a track) or the centre of the junction, and their
+  entries in their order, each a property with its values (`node_entries::RoadProperties`, `JunctionProperties` in
+  `world/NodeEntries.h`). The values of an entry go into the members of their kinds, in their order: of a road four floats, two whole
+  numbers and three words, of a junction five doubles (the place and the direction of an arm), four floats, two whole numbers and two
+  words. A word which is no property is left out, as the game reads past it with an error in the log. The loader, the text way and the
+  check read the entries through `node_entries::Read()`, and the node makes itself of them in `import_from()`, with the errors of the
+  values in the log as before.
+- The scan knows `endsweep` and `endtrackpoint` (`world_source_prefab::NodeEnd()`), so the statements after a sweep or a point are
+  records too. A stored file of version 7 or 8 written by a build without these types holds them as text, which reads as it did; one
+  written with them is refused by such a build, as a record of a type it doesn't know. Every kind of a node the loader reads has a type
+  of records; a unit test fails for a kind without one.
 - **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
   `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
   `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain
@@ -2325,7 +2365,8 @@ word between two vertices of triangles but `endtri` is read as `end`, and named 
 vertices out of step, and the shape stays text (`pole2.inc`). A statement holding a word which begins a statement or ends one of another kind (`node`, `event`, `trainset`, `endtrainset`,
 `origin`, `endorigin`, `endscale`, `group`, `endgroup`, `firstinit`), past its head, misses its own end word: the game
 reads on through what follows (a sound to the next `endsound`, triangles and lines taking the words for numbers, a launcher to an
-`endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A sound
+`endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A type takes
+only the words of these which are its own properties (`event` of a point of the train protection, `Type::innerWords`). A sound
 keeps a word between its file and `endsound` which may stand for a parameter (a number, `(pN)`) as text too. Triangles or lines without a vertex aren't a record: their statement
 would end with no `endtri`, or `endline` would be read for a number, and the game would read on into what follows. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
 wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 as records, as the

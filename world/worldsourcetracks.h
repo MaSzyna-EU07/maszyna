@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
 #include <optional>
 
 #include "world/worldcache.h"
@@ -26,6 +28,23 @@ namespace world_source_tracks {
 inline constexpr std::uint32_t track_tag{world_cache::four_cc('T', 'R', 'C', 'K')};
 inline constexpr std::uint32_t traction_tag{world_cache::four_cc('T', 'R', 'A', 'C')};
 inline constexpr std::uint32_t power_source_tag{world_cache::four_cc('T', 'P', 'W', 'R')};
+// the sweeps along a curve (node ... sweep ... endsweep, world/Sweep.h) and the points of the train protection on the tracks (node ...
+// trackpoint ... endtrackpoint, world/TrackPoint.h), their fields as the game's readers take them (world/SweepReading.h,
+// world/TrackPointDefinition.h)
+inline constexpr std::uint32_t sweep_tag{world_cache::four_cc('S', 'W', 'E', 'P')};
+inline constexpr std::uint32_t track_point_tag{world_cache::four_cc('T', 'P', 'N', 'T')};
+// the roads (node ... road <path> ... endroad, world/Road.h), their entries as node_entries::Read() takes them (world/NodeEntries.h)
+inline constexpr std::uint32_t road_tag{world_cache::four_cc('R', 'O', 'A', 'D')};
+// the junctions of the roads (node ... junction ... endjunction, world/Road.h), their entries as node_entries::Read() takes them
+// (world/NodeEntries.h)
+inline constexpr std::uint32_t junction_tag{world_cache::four_cc('J', 'N', 'C', 'T')};
+// the points of the roads (node ... crossing ... endcrossing, spawn, despawn, crosswalk; world/RoadPoint.h), a form each, their
+// entries as roadpoint_reading::Read() takes them (world/RoadPointReading.h)
+inline constexpr std::uint32_t road_point_tag{world_cache::four_cc('R', 'P', 'N', 'T')};
+// the power lines (node ... powerline ... endpowerline, world/powerline_line.h) and their poles (node ... powerpole ... endpowerpole,
+// world/powerline_poleentry.h), their parts as powerline::ReadLine() and powerline::ReadPole() take them
+inline constexpr std::uint32_t power_line_tag{world_cache::four_cc('P', 'L', 'I', 'N')};
+inline constexpr std::uint32_t power_pole_tag{world_cache::four_cc('P', 'P', 'O', 'L')};
 // a profile of the rails, the record of its file of the binary form (world/RailProfileFile.h); no statement of a run
 inline constexpr std::uint32_t rail_profile_tag{world_cache::four_cc('R', 'P', 'R', 'F')};
 
@@ -38,6 +57,17 @@ std::optional<world_source_record::MemberUse> MemberUse(world_source_record::Fie
 world_source_record::Type const &TrackType();
 world_source_record::Type const &TractionType();
 world_source_record::Type const &PowerSourceType();
+world_source_record::Type const &SweepType();
+world_source_record::Type const &TrackPointType();
+world_source_record::Type const &RoadType();
+// the members the values of each property of a road take, in the order of node_entries::RoadProperties
+std::span<std::string_view const> RoadTakes();
+world_source_record::Type const &JunctionType();
+// the members the values of each property of a junction take (node_entries::Takes()), in the order of node_entries::JunctionProperties
+std::span<std::string_view const> JunctionTakes();
+world_source_record::Type const &RoadPointType();
+world_source_record::Type const &PowerLineType();
+world_source_record::Type const &PowerPoleType();
 world_source_record::Type const &RailProfileType();
 
 } // namespace world_source_tracks

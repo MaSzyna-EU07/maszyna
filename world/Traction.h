@@ -21,6 +21,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "world/TractionTail.h"
 
+namespace traction_reading {
+struct Statement;
+}
+
 class TTractionPowerSource;
 namespace gfx
 {
@@ -72,6 +76,8 @@ class TTraction : public scene::basic_node
     explicit TTraction( scene::node_data const &Nodedata );
 
     void Load( cParser *parser, glm::dvec3 const &pOrigin );
+    // the span made of the words of its statement as read (traction_reading::Read()), from the text or from its record alike
+    void Load( traction_reading::Statement const &statement, glm::dvec3 const &pOrigin );
     // the points of the scenery the span was read from, pPoint1 to pPoint4 (Index 0 to 3) before world.planet put them onto the body:
     // the catenary works out its spans in the axes of the scenery, as on the plane. the points of the span themselves when it wasn't
     // put onto a body

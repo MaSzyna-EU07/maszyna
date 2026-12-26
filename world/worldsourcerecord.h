@@ -174,6 +174,9 @@ struct Type {
 	bool wholeWords{false};
 	// the oldest layout this build reads: the values of an older one don't mean the same any more
 	std::uint32_t oldest{1};
+	// the words which begin a statement elsewhere and are a property of this type's statements (event of a point of the train
+	// protection): Make() takes them inside it; any other such word still means its end word is missing
+	std::span<std::string_view const> innerWords{};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab

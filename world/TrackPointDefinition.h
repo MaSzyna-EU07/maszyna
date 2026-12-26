@@ -106,6 +106,11 @@ TrackPointModel EtcsBaliseModel();
 // reads a point from its scenery entry, which the input is at the place of, after the keyword of the node, up to and including
 // the closing "endtrackpoint". what can't be read is told in Problems, a line each; the rest is read anyway
 TrackPointDefinition ReadTrackPoint(cParser &Input, std::vector<std::string> &Problems);
+// sets a property of a word (track, facing, system, kind, memcell, signal, event, eventalong, eventagainst, eventif) to the word read
+// for it, in lower case as the parser gives it, as ReadTrackPoint() does; what it can't take is told in Problems
+void SetTrackPointProperty(TrackPointDefinition &Definition, std::string_view const Property, std::string Word, std::vector<std::string> &Problems);
+// sets a property of the model of a point (offset, rotation, scale) to the vector read for it
+void SetTrackPointModelProperty(TrackPointModel &Model, std::string_view const Property, glm::dvec3 const &Value);
 // the scenery entry of the point, from the keyword of the node up to the closing "endtrackpoint", the place given less Offset
 std::string TrackPointText(TrackPointDefinition const &Definition, glm::dvec3 const &Offset = glm::dvec3{0.0});
 

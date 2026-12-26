@@ -36,6 +36,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/switchfork.h"
 #include "world/switchspeed.h"
 
+namespace track_reading {
+struct Statement;
+}
+
 namespace scene {
 class basic_cell;
 }
@@ -384,6 +388,8 @@ public:
     // picks one of the routes through a crossroads for a driver heading for it. the routes are numbered from 1
     int RouteDraw() const;
     void Load(cParser *parser, glm::dvec3 const &pOrigin);
+    // the track made of the words of its statement as read (track_reading::Read()), from the text or from its record alike
+    void Load(track_reading::Statement const &statement, glm::dvec3 const &pOrigin);
     void init_segments( bool const Initial );
     // whether a path is drawn as a straight, told by its first control vector alone
     static bool straightened( glm::dvec3 const &P1, glm::dvec3 const &Cp1, glm::dvec3 const &P2 );

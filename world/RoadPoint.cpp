@@ -26,7 +26,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
-#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
@@ -522,162 +521,23 @@ std::vector<roadpoint_node::vehicle_data> roadpoint_node::parse_vehicles(std::st
 	return parseVehicleLines(Text);
 }
 
-// restores content of the node from provided input stream; reads up to and including the closing statement
-void roadpoint_node::import_from(cParser &Input, glm::dvec3 const &Offset)
+void roadpoint_node::import_from(roadpoint_reading::Statement const &Statement, glm::dvec3 const &Offset)
 {
-	auto const type{keyword(m_state.kind)};
-	auto const label{type + " \"" + m_name + "\""};
+	for (auto const &problem : Statement.problems)
+	{
+		ErrorLog(problem);
+	}
 	auto const kind{m_state.kind};
 	m_state = state{};
+	static_cast<roadpoint_reading::Values &>(m_state) = Statement.values;
 	m_state.kind = kind;
-	Input.getTokens(3);
-	Input >> m_state.position.x >> m_state.position.y >> m_state.position.z;
-	m_state.position = world_geometry::scenery_point( m_state.position + Offset );
-	int copies{0}; // of each vehicle, the way the first sceneries with spawn points gave the size of the set
-	auto counted{false};
-
-	auto token{Input.getToken<std::string>()};
-	while (false == token.empty() && token != "end" + type)
+	m_state.position = world_geometry::scenery_point(m_state.position + Offset);
+	if (false == Statement.counted && Statement.copies > 0)
 	{
-		if (token == "node")
-		{
-			if (importVehicle(Input, type, label))
-			{
-				break;
-			}
-		}
-		else if (false == importProperty(token, Input, copies, counted))
-		{
-			ErrorLog("Bad road point: unknown property: \"" + token + "\" defined for " + label);
-		}
-		token = Input.getToken<std::string>();
-	}
-	if (false == counted && copies > 0)
-	{
-		m_state.count = copies * static_cast<int>(std::max<std::size_t>(1, m_state.vehicles.size()));
+		m_state.count = Statement.copies * static_cast<int>(std::max<std::size_t>(1, m_state.vehicles.size()));
 	}
 	m_state.normalize();
 	location(m_state.position);
-}
-
-bool roadpoint_node::importProperty(std::string_view const Token, cParser &Input, int &Copies, bool &Counted)
-{
-	if (Token == "clearance")
-	{
-		Input.getTokens();
-		Input >> m_state.clearance;
-	}
-	else if (Token == "warning")
-	{
-		Input.getTokens();
-		Input >> m_state.warning;
-	}
-	else if (Token == "stoplines")
-	{
-		m_state.stoplines = (Input.getToken<std::string>() != "no");
-	}
-	else if (Token == "memcell")
-	{
-		m_state.memcell = Input.getToken<std::string>();
-		if (m_state.memcell == "none")
-		{
-			m_state.memcell.clear();
-		}
-	}
-	else if (Token == "interval")
-	{
-		Input.getTokens();
-		Input >> m_state.interval;
-	}
-	else if (Token == "variation")
-	{
-		Input.getTokens();
-		Input >> m_state.variation;
-	}
-	else if (Token == "velocity")
-	{
-		Input.getTokens();
-		Input >> m_state.velocity;
-	}
-	else if (Token == "count")
-	{
-		Input.getTokens();
-		Input >> m_state.count;
-		Counted = true;
-	}
-	else if (Token == "copies")
-	{
-		Input.getTokens();
-		Input >> Copies;
-	}
-	else if (Token == "length")
-	{
-		Input.getTokens();
-		Input >> m_state.length;
-	}
-	else if (Token == "radius")
-	{
-		Input.getTokens();
-		Input >> m_state.radius;
-	}
-	else
-	{
-		return false;
-	}
-	return true;
-}
-
-bool roadpoint_node::importVehicle(cParser &Input, std::string const &Type, std::string const &Label)
-{
-	// a vehicle, given the way vehicles are put in a scenery:
-	// node <max> <min> <name> dynamic <folder> <skin> <type> <path> <offset> <driver> <velocity> <load> [<load type>] enddynamic
-	std::string discard;
-	std::string nodetype;
-	Input.getTokens(4);
-	Input >> discard >> discard >> discard >> nodetype;
-	vehicle_data vehicle;
-	if (nodetype == "dynamic")
-	{
-		vehicle.folder = Input.getToken<std::string>();
-		vehicle.skin = Input.getToken<std::string>();
-		vehicle.type = Input.getToken<std::string>();
-		replace_slashes(vehicle.folder);
-		replace_slashes(vehicle.skin);
-		replace_slashes(vehicle.type);
-	}
-	else
-	{
-		ErrorLog("Bad road point: " + Label + " lists a \"" + nodetype + "\" where it takes vehicles only");
-	}
-	// where the vehicle is put and how it's driven is up to the point, what's left to take is its load
-	std::vector<std::string> rest;
-	auto part{Input.getToken<std::string>()};
-	while (false == part.empty() && part != "enddynamic" && part != "end" + Type)
-	{
-		rest.emplace_back(part);
-		part = Input.getToken<std::string>();
-	}
-	if (rest.size() > 4)
-	{
-		vehicle.load = std::atoi(rest[4].c_str());
-	}
-	if (rest.size() > 5 && vehicle.load > 0)
-	{
-		vehicle.loadtype = rest[5];
-	}
-	if (false == vehicle.type.empty())
-	{
-		m_state.vehicles.emplace_back(vehicle);
-	}
-	if (part != "enddynamic")
-	{
-		ErrorLog("Bad road point: a vehicle of " + Label + " isn't closed with \"enddynamic\"");
-		if (part == "end" + Type)
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 // replaces what the node knows about itself

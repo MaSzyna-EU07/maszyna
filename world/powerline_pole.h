@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
-class cParser;
 class TAnimModel;
 
 // the catalogue of the game data (data/powerline_catalog.txt), read once, the first time it's asked for: the poles of the
@@ -57,9 +56,9 @@ class powerpole_node : public powerline_entry
   public:
 	explicit powerpole_node(scene::node_data const &Nodedata);
 
-	// restores content of the node from provided input stream; reads up to and including the closing statement.
+	// the pole as it is read (powerline::ReadPole(), the loader of the records), or the error of its reading, told as of Place:
 	// false when the entry is broken, its reason in the log
-	bool ImportFrom(cParser &Input, glm::dvec3 const &Offset);
+	bool ImportFrom(powerline::PoleEntry const &Pole, std::string_view Error, std::string_view Place);
 	powerline::PoleEntry const &Definition() const
 	{
 		return entry;

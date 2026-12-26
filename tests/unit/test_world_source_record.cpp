@@ -22,6 +22,7 @@
 #include <regex>
 #include <set>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -684,5 +685,49 @@ TEST_CASE("the fields of every type came in with a layout no later than its own,
 		INFO(type->name);
 		for (auto const &form : type->forms)
 			CHECK(layoutsHold(form.fields, type->version));
+	}
+}
+
+TEST_CASE("every kind of a node the loader reads has its end word known to the scan, and a type of records") {
+	// the kinds state_serializer::deserialize_node() reads, from the table of its readers in the source, and the kinds
+	// of the points of the roads (roadpoint_node::is_keyword())
+	auto const root{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".."};
+	auto const read{[](std::filesystem::path const &file) {
+		std::ifstream stream{file, std::ios::binary};
+		REQUIRE(stream.good());
+		return std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	}};
+	auto const text{read(root / "simulation" / "simulationstateserializer.cpp")};
+	auto const begin{text.find("state_serializer::deserialize_node( cParser")};
+	REQUIRE(begin != std::string::npos);
+	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
+	std::set<std::string, std::less<>> kinds;
+	std::regex const kind{R"re(\{ "([a-z_]+)", &state_serializer::read_)re"};
+	for (std::sregex_iterator found{body.begin(), body.end(), kind}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	auto const points{read(root / "world" / "RoadPoint.cpp")};
+	auto const keyword{points.find("roadpoint_node::is_keyword(")};
+	REQUIRE(keyword != std::string::npos);
+	auto const test{points.substr(keyword, points.find('}', keyword) - keyword)};
+	std::regex const point{R"re(Type == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{test.begin(), test.end(), point}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	REQUIRE(kinds.size() > 25);
+	CHECK(kinds.contains("sweep"));
+	CHECK(kinds.contains("crosswalk"));
+	auto const typed{[](std::string_view const node) {
+		return std::ranges::any_of(world_source_record::Types(), [node](world_source_record::Type const *type) {
+			std::istringstream words{std::string{type->node}};
+			for (std::string word; words >> word;) {
+				if (word == node)
+					return true;
+			}
+			return false;
+		});
+	}};
+	for (auto const &node : kinds) {
+		INFO(node);
+		CHECK_FALSE(world_source_prefab::NodeEnd(node).empty());
+		CHECK(typed(node));
 	}
 }
