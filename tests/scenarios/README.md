@@ -1068,6 +1068,11 @@ snapshot: an SM42 starts on the track of an isolated section added beside td.scn
 to it about 30 s in. The snapshot of 90 s has it as removed; loaded, the section has to count no axles, as in
 the run which went on (the log of the loaded run mustn't say a section "counted other axles").
 
+`sm42_coaches_td_portal_isolated` (fragment `td_portal_consist.scn`) is the same with a consist and no snapshot: an
+SM42 with two coaches leaves through a portal in an isolated section. The portal takes the whole consist away as the
+locomotive gets there, the coaches still on the track before it: the section has to count out all its axles and its
+event `:free` has to run.
+
 `snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 92.5 s, while the second
 coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
 derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
