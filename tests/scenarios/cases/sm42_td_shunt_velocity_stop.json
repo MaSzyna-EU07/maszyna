@@ -1,0 +1,26 @@
+{
+  "description": "An SM42 shunting on a line of its own beside td.scn gets ShuntVelocity 0 0 on the way at 40 km/h, from a script: it has to stop where it is, with no signal ahead, stand until it gets ShuntVelocity 20 0 80 s later, and go on.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_shunt_velocity_stop.scn",
+  "script": "td_shunt_velocity_stop.lua",
+  "duration": 200,
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 55,
+      "min_distance": 400,
+      "max_distance": 600
+    },
+    {
+      "type": "ends_moving",
+      "min_speed": 15
+    }
+  ]
+}
