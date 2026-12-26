@@ -79,20 +79,15 @@ struct LineCurrentLimiter
 	double DriveCurrent(double const most) const { return setting > 0.0 ? std::clamp(setting - reserve, 0.0, most) : most; }
 };
 
-// the most force of the electrodynamic brake with the train brake, by the setting of its delays and the kind of the
-// application, the section EimEDLevel: [kN]; 0: the most the brake has (Fh)
+// the most force of the electrodynamic brake by the setting of the brake delays, the section EimEDLevel: [kN]; 0: the most
+// the brake has (Fh)
 struct ElectrodynamicBrakeLevels
 {
-	struct Level
-	{
-		double full = 0.0; // a full service application
-		double emergency = 0.0; // an emergency one, as at the full one without the key
-	};
-	Level goods; // GFull, GEmerg
-	Level passenger; // PFull, PEmerg
-	Level rapid; // RFull, REmerg
+	double goods = 0.0; // G
+	double passenger = 0.0; // P
+	double rapid = 0.0; // R
 
-	bool Defined() const { return goods.full > 0.0 || passenger.full > 0.0 || rapid.full > 0.0; }
+	bool Defined() const { return goods > 0.0 || passenger > 0.0 || rapid > 0.0; }
 };
 
 // the electrodynamic brake of the drive (the p_ entries of eimc before)

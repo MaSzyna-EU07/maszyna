@@ -43,8 +43,8 @@ Power: EnginePower=CurrentCollector CollectorsNo=2 MaxVoltage=3900 TripVoltage=4
 // abed: pelne hamowanie zespolone daje caly poziom z EimEDLevel (W); InvNo 4 (A: regulacja pojedynczej osi); TransEff nie podano celowo
 // LineCurrentLimit: nastawa maszynisty (A, S2 s.239-240), zakres (Z); LineCurrentReserve z I0 = 120 A, pobor pomocniczych z rys. 16-11 S1 s.281 (Z-02)
 Engine: EngineType=ElectricInductionMotor Volt=3000 Trans=17:107 dfic=1069 dfmax=1.62 p=2 cfu=29 cim=8.327 icif=0.656 Uzmax=2216 Uzh=2216 DU=0 I0=60 fcfu=29 F0=300 a1=0.35 Pmax=6000 Fh=150 Ph=6400 PhRes=2600 Vh0=0 Vh1=5.6 Imax=2400 InvNo=4 Flat=Yes abed=1.2222 LineCurrentLimit=2400 LineCurrentLimitMin=200 LineCurrentReserve=60
-// poziomy ED [kN] przy hamowaniu pelnym i naglym (A, S2 s.95; S1 s.73 ma w naglym 100/100/150, R-04)
-EimEDLevel: GFull=125 GEmerg=90 PFull=125 PEmerg=90 RFull=150 REmerg=130
+// poziomy ED [kN] (A, S2 s.95 i 99, ustawienie zasadnicze: hamowanie pelne, nagle i samym ED); sieci DB, OBB i RFI maja inne (B-14); S1 s.73 ma w naglym G/P 100
+EimEDLevel: G=125 P=125 R=150
 // systemy zasilania (A, S1 s.26-30, 37-39): napiecia, moc, opornik; na 1,5 kV uzwojenia w trojkat (A, S1 s.103)
 // Imax w AC: pelna moc od 0,9 napiecia znamionowego (Z); I0: 180 kW (Z-04); Uzmax na 1,5 kV = sqrt(6)/pi*1500 (W), Uzh = 2216/sqrt(3) (W)
 SupplySystem1: Volt=15000 MinV=10500 MaxVoltage=18500 Pmax=6400 Imax=538 I0=12 PhRes=0

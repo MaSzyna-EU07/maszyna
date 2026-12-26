@@ -1220,28 +1220,21 @@ void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 		brakes.electrodynamic.on = true;
 }
 
-// the share of the most force of the electrodynamic brake the train brake may ask for (EimEDLevel), by the setting of the
-// brake delays and the kind of the application; all of it without the section. an emergency application is told by the
-// pressure of the brake pipe, 0.5 bar under that of a full service one: a locomotive hauled in multiple has only that to go by
+// the share of the most force of the electrodynamic brake (Fh) the vehicle brakes with at the setting of its brake delays
+// (EimEDLevel); all of it without the section
 double physics::Vehicle::electrodynamicLevelShare() const
 {
 	auto const &braking{inductionMotor.braking};
-	if (false == braking.levels.Defined())
-	{
-		return 1.0;
-	}
-	auto const *level{&braking.levels.passenger};
+	auto level{braking.levels.passenger};
 	if (TestFlag(brakes.delaySetting, bdelay_R))
 	{
-		level = &braking.levels.rapid;
+		level = braking.levels.rapid;
 	}
 	else if (TestFlag(brakes.delaySetting, bdelay_G))
 	{
-		level = &braking.levels.goods;
+		level = braking.levels.goods;
 	}
-	auto const emergency{brakePipe.Pressure() < brakes.config.pipeLowPressure - 0.5};
-	auto const force{emergency ? level->emergency : level->full};
-	return force > 0.0 ? std::min(force / braking.maxForce, 1.0) : 1.0;
+	return level > 0.0 ? std::min(level / braking.maxForce, 1.0) : 1.0;
 }
 
 // the force the train brake asks of the electrodynamic brake [kN]: as much as it gives, the air brake lets go
@@ -1291,13 +1284,13 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 			// w trybie split LocalBrake nie zaleca ED; uzywany jest DynamicBrakeCtrl
 			// oraz zwykle zapotrzebowanie z hamulca zespolonego (edBCP)
 			double const edLeverDemand = DynamicBrakeRatio();
-			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / brakes.config.maxCylinderPressure[0], 1.0) * level), anPos) * vhRamp;
-			inductionMotor.state.forceDemand = -std::min(1.0, std::max(edLeverDemand, edBCP / brakes.config.maxCylinderPressure[0] * level));
+			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / brakes.config.maxCylinderPressure[0], 1.0)) * level, anPos) * vhRamp;
+			inductionMotor.state.forceDemand = -std::min(1.0, std::max(edLeverDemand, edBCP / brakes.config.maxCylinderPressure[0])) * level;
 		}
 		else
 		{
 			PosRatio = -std::max(std::min(edBCP * 1.0 / brakes.config.maxCylinderPressure[0], 1.0) * level, anPos) * vhRamp;
-			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / brakes.config.maxCylinderPressure[0] * level));
+			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / brakes.config.maxCylinderPressure[0])) * level;
 		}
 	}
 	return PosRatio;

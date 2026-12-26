@@ -20,10 +20,13 @@ A BR 189 brakes with 150 kN up to 140 km/h into a line that takes the energy, an
 
 ## The electrodynamic brake by the setting of the delays (`EimEDLevel:`)
 
-`GFull`, `GEmerg`, `PFull`, `PEmerg`, `RFull`, `REmerg` [kN]: the most force the train brake asks of the electrodynamic
-brake, by the setting G, P or R, in a full service and in an emergency application. An emergency application is a brake
-pipe 0.5 bar under `LoPP`. A level left out is the one of the full application, or `Fh`. The own lever of the
-electrodynamic brake has the whole of `Fh`.
+`G`, `P`, `R` [kN]: the most force of the electrodynamic brake at each setting, whether the train brake or its own lever asks
+for it. A setting left out has `Fh`.
+
+These are the levels of the basic setting of a BR 189, the same in a full service and in an emergency application (S2 p. 95,
+99). The networks of DB (90, 90 and 130 kN), OBB (100 kN up to 40 km/h) and RFI (none in an emergency application, S1
+p. 73) have their own, picked by the country and not by the voltage, and the file doesn't have them. The older S1 (p. 73)
+gives 100 kN in an emergency application at G and P.
 
 ## The driver's limit of the line current (`Engine:`)
 
@@ -56,7 +59,7 @@ time-time Sifa does (S1 p. 191-193). The button works the other way round: press
 | traction with 600 A set at 3 kV (S1 p. 281) | 20-40 km/h | under 0.1 % |
 | braking into the line (S1 p. 38) | 10-139 km/h | under 0.5 % |
 | braking on the resistors (S1 p. 39) | 10-139 km/h | under 0.6 % |
-| levels G, P, R, full and emergency (S2 p. 95) | 60 km/h | none |
+| levels G, P, R of the basic setting, full and emergency (S2 p. 95, 99) | 60 km/h | under 0.5 % |
 
 ## What the file assumes
 

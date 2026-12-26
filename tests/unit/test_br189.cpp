@@ -113,13 +113,13 @@ TEST_CASE("br189: the electrodynamic brake back to the line and on the resistors
 	check_braking(1500.0, 1995.0, dc15, 0.03);
 }
 
-TEST_CASE("br189: the electrodynamic brake by the setting of the delays (S2 p. 95)") {
+TEST_CASE("br189: the electrodynamic brake by the setting of the delays (S2 p. 95 and 99)") {
 	struct level {
 		int delays;
 		int handle;
 		double force;
 	};
-	for (auto const &[delays, handle, force] : {level{bdelay_G, bh_FB, 125.0}, level{bdelay_P, bh_FB, 125.0}, level{bdelay_R, bh_FB, 150.0}, level{bdelay_G, bh_EB, 90.0}, level{bdelay_P, bh_EB, 90.0}, level{bdelay_R, bh_EB, 130.0}}) {
+	for (auto const &[delays, handle, force] : {level{bdelay_G, bh_FB, 125.0}, level{bdelay_P, bh_FB, 125.0}, level{bdelay_R, bh_FB, 150.0}, level{bdelay_G, bh_EB, 125.0}, level{bdelay_P, bh_EB, 125.0}, level{bdelay_R, bh_EB, 150.0}}) {
 		CAPTURE(delays);
 		CAPTURE(handle);
 		vehicle locomotive{br189(), 0.0, "test", 1};

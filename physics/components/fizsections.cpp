@@ -1655,20 +1655,13 @@ void physics::Vehicle::LoadFIZ_LineCurrentLimit(std::string const &Input)
 	ReadNotNegative(limiter.reserve, "LineCurrentReserve", Input);
 }
 
-// EimEDLevel: the most force of the electrodynamic brake of induction motors with the train brake (ElectrodynamicBrakeLevels)
+// EimEDLevel: the most force of the electrodynamic brake of induction motors (ElectrodynamicBrakeLevels)
 void physics::Vehicle::LoadFIZ_EimEDLevel(std::string const &line)
 {
 	auto &levels{inductionMotor.braking.levels};
-	ReadPositive(levels.goods.full, "GFull", line);
-	ReadPositive(levels.passenger.full, "PFull", line);
-	ReadPositive(levels.rapid.full, "RFull", line);
-	// without its own figure an emergency application has the one of the full
-	levels.goods.emergency = levels.goods.full;
-	levels.passenger.emergency = levels.passenger.full;
-	levels.rapid.emergency = levels.rapid.full;
-	ReadPositive(levels.goods.emergency, "GEmerg", line);
-	ReadPositive(levels.passenger.emergency, "PEmerg", line);
-	ReadPositive(levels.rapid.emergency, "REmerg", line);
+	ReadPositive(levels.goods, "G", line);
+	ReadPositive(levels.passenger, "P", line);
+	ReadPositive(levels.rapid, "R", line);
 }
 
 // SupplySystem1: .. SupplySystem4: a supply system of a multi-system vehicle (physics/components/supplysystem.h)
