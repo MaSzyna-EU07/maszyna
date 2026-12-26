@@ -1099,6 +1099,9 @@ first touch, with the whole slide.
 on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
 cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track; a track hidden in the scenery is shown.
 
+`snapshot_td_switch_dead_end` (fragment `td_off_track.scn`) takes its snapshot after a locomotive ran off the end of a switch thrown
+to a way nothing is joined to, while the way the switch is loaded at goes on: the end is the one of the way it was thrown to.
+
 With `changes` in the section, a list of `{ "replace": ..., "with": ... }`, the scenery is changed between the two runs, as
 its author could change it after a game was saved. Each text has to be in the scenery once. Instead of `snapshot_round_trip`,
 as the things named by their places have other places by then, `snapshot_places` checks that the snapshot saved right after
@@ -1107,7 +1110,8 @@ for the reason it matches in the log, and nothing else is checked. Seven cases o
 a line of tracks without names with a train on it: `snapshot_td_track_added` and `snapshot_td_event_added` load,
 `snapshot_td_track_moved`, `snapshot_td_track_doubled` and `snapshot_td_vehicle_removed` are refused. So is
 `snapshot_td_vehicle_retyped`, another locomotive under the name of the one there was, while `snapshot_td_stub_moved` loads:
-the track moved is one with a buffer stop which no vehicle met. `snapshot_linia61_track_added` adds a track before
+the track moved is one with a buffer stop which no vehicle met. New events which run by themselves at the start (`onstart`, a
+negative delay) don't run in a game loaded so: the queue is the one of the snapshot. `snapshot_linia61_track_added` adds a track before
 the first file of a mission of the game.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
