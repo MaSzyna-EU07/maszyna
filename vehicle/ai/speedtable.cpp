@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
+#include "vehicle/cellcommand.h"
 
 bool WriteTrainLogFlag = false;
 namespace
@@ -1434,8 +1435,12 @@ void TController::tableUpdateCellCommand( TCommandType &command, TSpeedPos const
     // jeśli prędkość jest zerowa, a komórka zawiera komendę
     eSignNext = point.evEvent; // dla informacji
     // make sure the command isn't for someone else
-    // TBD, TODO: revise this check for bank/loose_shunt; we might want to ignore obstacles with no owner in these modes
-    if (point.fDist < Obstacle.distance)
+    auto const *vehicleahead { Obstacle.vehicle };
+    cell_command::obstacle const ahead {
+        Obstacle.distance,
+        vehicleahead != nullptr && ( vehicleahead->ctOwner != nullptr || vehicleahead->Mechanik != nullptr ) };
+    auto const ispushing { OrderCurrentGet().HasAny( DriverOrder::looseShunt | DriverOrder::bank ) };
+    if (cell_command::is_for_driver( point.fDist, ahead, ispushing ))
     {
         if (true == drivingFlags.stopHere)
         {
