@@ -373,16 +373,20 @@ existing data.
 ## Cab controls
 
 - **The lights `i-instrumentlight_a:` are lit only in the cab the train is driven from** (#1368, eu07/maszyna#583). They
-  were lit wherever there was low voltage, in the other cab and in the other units too. The screens of the Koliber
-  speedometers get the same state. Notices: players in the EN57AL and the Impuls family, by dark instruments before the
-  cab is activated. Needs: nothing.
+  were lit wherever there was low voltage, in the other cab and in the other units too. Notices: players in the
+  EN57AL and the Impuls family, by dark instruments before the cab is activated. Needs: nothing.
 - **Fixed: switches of the cab which did nothing or showed another state** (#1343). The switch of the rear coupler
   (`couplingdisconnectback_sw:`, the el16_v2) uncouples. The switch of the selected pantographs no longer lowers both of
   them in a cab without a selector (e186_v2, 102e of ep08_v1, et41_v2). The heating switch shows how it was switched,
   also with no voltage in the line, after a change of cabs. At the last place of a selector that switch no longer moves
   the selector one step back. The off button of the compartment lights works after the AI has driven: the lights went
-  out only while it was held (EN57, EN57AKL, EN57AL, EN71AKS, the 21xm family, SA134). The switches of the brake
-  operation mode and of the door control mode have their tooltips. Notices: players in these vehicles. Needs: nothing.
+  out only while it was held (EN57, EN57AKL, EN57AL, EN57KM, EN71AKS, ED72, the 21xm family, SA134). The
+  switches of the brake operation mode and of the door control mode have their tooltips. Notices: players in these
+  vehicles. Needs: nothing.
+- **The view angle and the places of the driver in the `.mmd` are read in any order** (#1363). `driverNangle:`,
+  `driverNpos:` and `driverNsitpos:` had to come in this order, and one out of it was left out without a word. Notices:
+  players in the corridor of a 27WE-a whose `.mmd` still has the place before the angle: the view there turns by 180
+  degrees, as the file asks. Needs: nothing.
 - **A diesel engine stopped while it is being started stays stopped** (#1343), and the stop button turns the ignition
   key back. The engine started all the same, that of the SN61 again a moment after it was stopped. An engine which stops
   in a multiple unit also cancels the start of the coupled ones. Notices: players in diesel vehicles, who start such an
@@ -1062,8 +1066,8 @@ existing data.
 ## Sound
 
 - **The sounds of the ETCS come from the cab** (#1344), not from the middle of the vehicle. Notices: players in the cab
-  of the Impuls family and of one EP09. Needs: nothing.
-- **The closing sound of the blowers and the motors plays from its beginning** (#1370). It could start at a random
+  of the Impuls family, of the Vectrons and of one EP09. Needs: nothing.
+- **The closing sound of the motor blowers plays from its beginning** (#1370). It could start at a random
   place. Notices: players in the cab. Needs: nothing.
 - **The output device can be chosen in a run** (#73). The menu at the top of the window has a new entry, Windows > Sound, with the devices of
   the system and "System default", which follows the default output of the system. The sound moves at once, and the choice
