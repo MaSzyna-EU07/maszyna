@@ -171,6 +171,7 @@ class TTrain {
     struct script_screen_entry {
         script_screens::screen_config config;
         dictionary_source parameters; // the config's parameters, pre-processed
+        std::shared_ptr<void> kept_texture; // keeps the surface made as long as the cab is loaded (ITexture::keep())
         std::shared_ptr<script_screen> screen;
         std::shared_ptr<std::vector<glm::vec2>> touch_list;
     };
