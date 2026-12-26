@@ -349,7 +349,7 @@ void blackbox_recorder::open() {
 std::vector<std::pair<glm::dvec3, float>> blackbox_recorder::stop_point_headings() {
 	std::vector<std::pair<glm::dvec3, float>> headings;
 	for (auto const *track : simulation::Paths.sequence()) {
-		if (track->Segment == nullptr || track->m_editorremoved)
+		if (track == nullptr || track->Segment == nullptr || track->m_editorremoved)
 			continue;
 		for (auto const forward : {true, false})
 			add_stop_points(*track->Segment, forward ? track->m_events2 : track->m_events1, forward, headings);
@@ -366,7 +366,7 @@ void blackbox_recorder::write_map() {
 void blackbox_recorder::write_tracks() {
 	std::uint32_t index{0};
 	for (auto *track : simulation::Paths.sequence()) {
-		if ((track->iCategoryFlag & 1) == 0 || track->m_editorremoved)
+		if (track == nullptr || (track->iCategoryFlag & 1) == 0 || track->m_editorremoved)
 			continue;
 		blackbox::track_data data;
 		data.index = index;
