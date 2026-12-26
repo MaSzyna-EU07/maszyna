@@ -1,9 +1,12 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotcab.h"
+#include "simulation/simulationsnapshotlist.h"
 #include "simulation/simulationsnapshotmodel.h"
+#include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationsnapshotweather.h"
 
 #include <format>
@@ -29,6 +32,10 @@ constexpr std::string_view changed_models{"modelstate autotest_gate parts 1 part
                                           "modelstate autotest_gate2 parts 1 part0 ramie01 part0motion 2,0,0,0,0,0,0,0,0,1,0,0,1,0,0 skin1 textures/tabl/a-12 endmodelstate\n"
                                           "visibility autotest_gate2 kind model visible 0 endvisibility\n"};
 
+constexpr std::string_view cab_and_weather{"weatherstate rails state 0.05993137136101723,0.6294076442718506,0,0 endweatherstate\n"
+                                           "player ep07-424 light0 0 light0dimmed 0 light1 1 light1dimmed 0 light2 0 light2dimmed 0 instrumentlight 1\n"
+                                           "    desklight 0 timetablelight 0 radiovolume 0.725 fmpower 0 fmvolume 0.5 endplayer\n"};
+
 std::string header(int const Version)
 {
 	return std::format("snapshot {} scenery td.scn seed 2301474613 timer 63.52 tracks 99 switches 2 memcells 23 events 414 launchers 0 vehicles 4 names e079359431659af8 endsnapshot\n", Version);
@@ -39,9 +46,11 @@ std::vector<std::string> old_files()
 {
 	std::string const start{time_and_cells};
 	std::string const models{changed_models};
+	std::string const cab{cab_and_weather};
 	return {
 	    header(1) + start + "player ep07-424 cab 1 endplayer\n",
 	    header(2) + start + models + "player ep07-424 endplayer\n",
+	    header(3) + start + models + cab,
 	};
 }
 
@@ -86,6 +95,26 @@ TEST_CASE("snapshot: a file of each older version of the format is used, with wh
 		auto const *player{read.find("player", "ep07-424")};
 		REQUIRE(player != nullptr);
 		CHECK((snapshot::read_cab(*player, cab_just_made()) == cab_just_made()) == (version < 3));
+		// 4: the scenario. without it the one of the name in the header loads, as its file is now
+		CHECK(snapshot::read_scenario(read).has_value() == (version >= 4));
 		CHECK(snapshot::take_refusals().empty());
+	}
+}
+
+TEST_CASE("saved games: a file of each older version of the format is on the list")
+{
+	test::scratch_folder const folder{"snapshot_versions"};
+	auto version{0};
+	for (auto const &text : old_files())
+	{
+		++version;
+		CAPTURE(version);
+		auto const game{snapshot::read_saved_game(folder.write("old.snapshot", text))};
+		REQUIRE(game.has_value());
+		CHECK(game->scenario == "td.scn");
+		CHECK(game->vehicle == "ep07-424");
+		CHECK(game->hour == 10);
+		CHECK(game->minute == 35);
+		CHECK(game->driven == doctest::Approx(63.52));
 	}
 }

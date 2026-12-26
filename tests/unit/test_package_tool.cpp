@@ -334,6 +334,51 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::NewestVersion(world_source_binary::region_type)));
 	CHECK(document.Count().instances == 1);
 	CHECK(world_source_prefab::Maker() == nullptr);
+	// the edits and the saves of the open package name its own definitions, whatever was read since: a stored file which can't be
+	// read, and one naming another definition of the same template
+	auto const definitionNamed{[&regionFile]() -> std::optional<std::uint64_t> {
+		world_source::StoredRegion region;
+		if (false == world_source::ReadStoredRegion(bytesOf(regionFile), region).empty())
+			return std::nullopt;
+		for (auto const &stored : region.runs) {
+			for (auto const &piece : stored.pieces) {
+				if (piece.piece.instance.has_value())
+					return piece.piece.instance->definition;
+			}
+		}
+		return std::nullopt;
+	}};
+	auto const editAndSave{[&document, &directive](std::string const &comment) {
+		auto const edited{std::ranges::find_if(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
+			return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
+		})};
+		REQUIRE(edited != document.Nodes().end());
+		REQUIRE(document.Edit(*edited, comment + document.NodeText(*edited)) == "");
+		REQUIRE(document.Save() == "");
+	}};
+	REQUIRE(definitionNamed() == maker("tpl/pole.inc"));
+	auto const broken{scratch.path / "broken.scm.eu07"};
+	std::ofstream{broken, std::ios_base::binary} << world_source_binary::Pack(world_source_binary::file_type, {"not a stored file"});
+	package_tool::Document failed;
+	REQUIRE(failed.Open(broken) == "");
+	REQUIRE(failed.Problem().find("the stored file can't be read") != std::string::npos);
+	editAndSave("// after a file which can't be read\n");
+	CHECK(definitionNamed() == maker("tpl/pole.inc"));
+	CHECK(document.Count().instances == 1);
+	auto const otherMaker{[](std::string const &) -> std::optional<std::uint64_t> { return 0x1234; }};
+	auto const foreign{scratch.path / "foreign.scm.eu07"};
+	world_source::write_counts counts;
+	world_source_prefab::Forget();
+	world_source_prefab::MakeDefinitions(otherMaker);
+	auto const foreignWritten{world_source::StoreFile(foreign.string(), "foreign.scm", "include tpl/pole.inc P1 5 7 end\n", counts, world_source::StoredRecords::made)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	REQUIRE(foreignWritten.empty());
+	package_tool::Document read;
+	REQUIRE(read.Open(foreign) == "");
+	REQUIRE(world_source_prefab::Noted("tpl/pole.inc") == 0x1234);
+	editAndSave("// after a file naming another definition\n");
+	CHECK(definitionNamed() == maker("tpl/pole.inc"));
+	CHECK(document.Count().instances == 1);
 	package_tool::Document alone;
 	REQUIRE(alone.Open(regionFile) == "");
 	CHECK(alone.Cat().find(directive) != std::string::npos);
@@ -701,7 +746,9 @@ TEST_CASE("a stored file of version 8 is edited and saved with its instance reco
 	// a directive which stayed text, its template having no definition then, doesn't take the one a package read before had
 	auto const plain{scratch.path / "files" / "b.scm.eu07"};
 	REQUIRE(world_source::StoreFile(plain.string(), "b.scm", text, counts, world_source::StoredRecords::newest).empty());
-	world_source_prefab::Note("tpl/pole.inc", *makeTemplate("tpl/pole.inc"));
+	auto const pole{makeTemplate("tpl/pole.inc")};
+	REQUIRE(pole.has_value());
+	world_source_prefab::Note("tpl/pole.inc", pole.value_or(0));
 	package_tool::Document unnoted;
 	REQUIRE(unnoted.Open(plain) == "");
 	CHECK(unnoted.ReadOnly().empty());

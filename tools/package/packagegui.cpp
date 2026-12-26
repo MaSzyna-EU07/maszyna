@@ -691,8 +691,7 @@ std::optional<std::filesystem::path> Window::Rescue(std::filesystem::path const 
 		if (text.empty())
 			return std::nullopt;
 		// beside the file, or beside the folder of a package, which holds nothing but its own files
-		auto const beside{FreePath(m_document.Kind() == FileKind::package ? m_document.Folder() : m_document.Path(), ".unsaved.txt")};
-		if (WriteFileWhole(beside, text))
+		if (auto const beside{FreePath(m_document.Kind() == FileKind::package ? m_document.Folder() : m_document.Path(), ".unsaved.txt")}; WriteFileWhole(beside, text))
 			return beside;
 		if (otherFolder.empty())
 			return std::nullopt;

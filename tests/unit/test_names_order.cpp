@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,7 +26,7 @@ named *made(std::string_view const Label) {
 }
 
 // takes over the items taken out of a table, which are the caller's to delete
-std::vector<std::unique_ptr<named>> taken_over(std::vector<named *> const &Items) {
+std::vector<std::unique_ptr<named>> taken_over(std::span<named *const> const Items) {
 	return std::vector<std::unique_ptr<named>>(Items.begin(), Items.end());
 }
 

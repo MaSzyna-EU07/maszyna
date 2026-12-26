@@ -304,7 +304,7 @@ void editor_mode::render_switch_ui()
 		ImGui::SameLine();
 		ImGui::TextDisabled(STR_C("rail of the track %s"), rail.c_str());
 	}
-	else if (auto *track{selected_track()}; track != nullptr && (track->iCategoryFlag & 15) == 1 && track->m_profile1.first.empty())
+	else if (auto const *track{selected_track()}; track != nullptr && (track->iCategoryFlag & 15) == 1 && track->m_profile1.first.empty())
 		render_rail_profile_hint(*track);
 	if (auto const picked{render_template_picker("##place", [kind](editor_track::switch_template const &Template) { return of_kind(Template, static_cast<int>(kind)); }, rail, tool.armed, false)}; picked >= 0)
 	{

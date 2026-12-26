@@ -183,6 +183,7 @@ void Document::setPieces(std::size_t const run, std::vector<world_source_record:
 }
 
 std::string Document::replaceInPieces(std::size_t const run, std::vector<RunChange> const &changes) {
+	noteOwn();
 	std::vector<world_source_record::Piece> result;
 	std::size_t offset{0};
 	auto next{changes.begin()};
@@ -575,6 +576,9 @@ std::filesystem::path Document::SceneryFolder() const {
 PrefabIndex const &Document::Prefabs() const {
 	if (m_prefabs.has_value())
 		return *m_prefabs;
+	// the templates of the instances are found by the definitions noted (FindTemplate())
+	if (HoldsRecords())
+		noteOwn();
 	return m_prefabs.emplace(runSources(), SceneryFolder());
 }
 

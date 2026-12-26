@@ -1855,8 +1855,7 @@ void srk_tool::render_switches()
 		}
 		item_tooltip("Selects the switch and shows it in the view");
 		ImGui::TableNextColumn();
-		auto const record{switch_store::named(*track)};
-		if (record)
+		if (auto const record{switch_store::named(*track)}; record)
 			ImGui::TextUnformatted(switch_store::label(*record).c_str());
 		else if (track->eType == tt_Switch)
 			ImGui::TextUnformatted(STR_C("switch"));
@@ -3158,8 +3157,8 @@ void srk_tool::number_switches()
 void srk_tool::apply_hand_joints(std::vector<station::joint> &planned) const
 {
 	auto const &hand{m_records[m_record]};
-	std::erase_if(planned, [&](station::joint const &Joint) {
-		return std::ranges::any_of(hand.joints_removed, [&](glm::dvec3 const &Point) { return glm::distance(Point, Joint.point) < kJointSnap; });
+	std::erase_if(planned, [&hand](station::joint const &Joint) {
+		return std::ranges::any_of(hand.joints_removed, [&Joint](glm::dvec3 const &Point) { return glm::distance(Point, Joint.point) < kJointSnap; });
 	});
 	for (auto const &point : hand.joints_added)
 	{
@@ -3817,7 +3816,7 @@ bool srk_tool::lines_of_open(std::vector<standing_signal> const &Standing, std::
 		Problem = STR_C("Set the track circuits first: the signals stand at their joints");
 		return false;
 	}
-	auto const plan{station::signals(*m_layout, tracks, [&](TTrack const &Track) { return inside.contains(&Track); })};
+	auto const plan{station::signals(*m_layout, tracks, [&inside](TTrack const &Track) { return inside.contains(&Track); })};
 	// the lines begin at the entry signals standing
 	for (auto const &planned : plan)
 	{
