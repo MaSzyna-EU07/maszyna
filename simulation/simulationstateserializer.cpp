@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/simulationstateserializer.h"
+#include "simulation/scenariovalues.h"
 
 #include "utilities/Globals.h"
 #include "utilities/datanumber.h"
@@ -3603,13 +3604,15 @@ state_serializer::deserialize_area( cParser &Input, scene::scratch_data & /*Scra
 void
 state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    std::string token { Input.getToken<std::string>() };
-    while( false == token.empty()
-        && token != "endassignment" ) {
-        // assignment is expected to come as string pairs: language id and the actual assignment enclosed in quotes to form a single token
+    LoadAssignment( scenario_values::ReadAssignment( Input ), Scratchpad );
+}
+
+void
+state_serializer::LoadAssignment( scenario_values::Assignment const &Values, scene::scratch_data &Scratchpad ) const {
+
+    for( auto const &[ language, text ] : Values.texts ) {
         // the assignment is only shown to the player, so it's kept with its letters, in utf-8 as the user interface takes it
-        Scratchpad.trainset.assignment.try_emplace( token, data_text_to_utf8( Input.getToken<std::string>() ) );
-        token = Input.getToken<std::string>();
+        Scratchpad.trainset.assignment.try_emplace( language, data_text_to_utf8( text ) );
     }
 }
 
@@ -3617,86 +3620,16 @@ state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &S
 void
 state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
-    // NOTE: parameter system needs some decent replacement, but not worth the effort if we're moving to built-in editor
-    // atmosphere color; legacy parameter, no longer used
-    Input.getTokens( 3 );
-    // fog range
-    {
-        double fograngestart;
-        double fograngeend;
-        Input.getTokens( 2 );
-        Input
-            >> fograngestart
-            >> fograngeend;
-
-        if( Global.fFogEnd != 0.0 ) {
-            // fog colour; optional legacy parameter, no longer used
-            Input.getTokens( 3 );
-        }
-
-        Global.fFogEnd =
-            static_cast<float>( std::clamp(
-                Random( std::min( fograngestart, fograngeend ), std::max( fograngestart, fograngeend ) ),
-                10.0, 25000.0 ) );
-    }
-
-    std::string token { Input.getToken<std::string>() };
-    if( token != "endatmo" ) {
-        // optional overcast parameter
-        Global.Overcast = data_number::read_from<float>( token, Global.Overcast, "the overcast of atmo", Input, logtype::file );
-        if( Global.Overcast < 0.f ) {
-            // negative overcast means random value in range 0-abs(specified range)
-            Global.Overcast =
-                static_cast<float>( Random(
-                    std::clamp(
-                        std::abs( Global.Overcast ),
-                        0.f, 2.f ) ) );
-        }
-        // overcast drives weather so do a calculation here
-        // NOTE: ugly, clean it up when we're done with world refactoring
-        simulation::Environment.compute_weather();
-    }
-    while( false == token.empty()
-        && token != "endatmo" ) {
-        // anything else left in the section has no defined meaning
-        token = Input.getToken<std::string>();
-    }
+    std::string where;
+    auto const values { scenario_values::ReadAtmo( Input, where ) };
+    scenario_values::ApplyAtmo( values, [ &where ]() { return where; } );
 }
 
 // the checker of the records of its statement reads the same tokens: readCamera() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
-    glm::dvec3 xyz;
-    glm::dvec3 abc;
-    int i = -1;
-    int into = -1; // do której definicji kamery wstawić
-    std::string token;
-    do { // opcjonalna siódma liczba określa numer kamery, a kiedyś były tylko 3
-        Input.getTokens();
-        Input >> token;
-        switch( ++i ) { // kiedyś camera miało tylko 3 współrzędne
-            case 0: { xyz.x = atof( token.c_str() ); break; }
-            case 1: { xyz.y = atof( token.c_str() ); break; }
-            case 2: { xyz.z = atof( token.c_str() ); break; }
-            case 3: { abc.x = atof( token.c_str() ); break; }
-            case 4: { abc.y = atof( token.c_str() ); break; }
-            case 5: { abc.z = atof( token.c_str() ); break; }
-            case 6: { into = atoi( token.c_str() ); break; } // takie sobie, bo można wpisać -1
-            default: { break; }
-        }
-    } while( token.compare( "endcamera" ) != 0 );
-    if( into < 0 )
-        into = ++Global.iCameraLast;
-    if( into < 10 ) { // przepisanie do odpowiedniego miejsca w tabelce
-        Global.FreeCameraInit[ into ] = world_geometry::scenery_point( xyz );
-        Global.FreeCameraInitAngle[ into ] =
-            glm::dvec3(
-                glm::radians( abc.x ),
-                glm::radians( abc.y ),
-                glm::radians( abc.z ) );
-        Global.iCameraLast = into; // numer ostatniej
-    }
+    scenario_values::ApplyCamera( scenario_values::ReadCamera( Input ) );
 }
 
 // the checker of the records of its statement reads the same tokens: readSection<config_end>() in world/worldsourcechecks.cpp
@@ -3755,14 +3688,16 @@ state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratc
 // the checker of the records of its statement reads the same tokens: readLua() in world/worldsourcechecks.cpp
 void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scratchpad )
 {
-       Input.getTokens(1, false);
-       std::string file;
-       Input >> file;
+       LoadLua( scenario_values::ReadLua( Input ) );
+}
+
+void state_serializer::LoadLua( scenario_values::Lua const &Values ) const
+{
 #ifdef WITH_LUA
        // the file is relative to the scenery folder, and stays inside it
-       simulation::Lua.interpret(Global.asCurrentSceneryPath, file);
+       simulation::Lua.interpret(Global.asCurrentSceneryPath, Values.file);
 #else
-       ErrorLog(file + ": lua scripts not supported in this build.");
+       ErrorLog(Values.file + ": lua scripts not supported in this build.");
 #endif
 }
 
@@ -3774,6 +3709,14 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
 
     // scenery opened for editing: what the editor adds to the scenery files is kept ahead of the initialization
     scene::Layers.initialization( { Input.TokenBegin(), Input.TokenEnd() }, Input.InLayerFile() );
+    LoadFirstInit( Scratchpad );
+}
+
+// the scene made of what the scenario defined so far, at FirstInit: the terrain, the tracks, the roads, the catenary, the events
+void
+state_serializer::LoadFirstInit( scene::scratch_data &Scratchpad ) {
+
+    if( true == Scratchpad.initialized ) { return; }
 
     if( true == Scratchpad.binary.terrain ) {
         // at this stage it should be safe to import terrain from the binary scene file
@@ -4105,32 +4048,10 @@ state_serializer::read_vehicle( node_statement const &Node ) {
         // the statement being read is the next one of the table
         m_recording->trainsets.AddVehicle( m_recording->statements.statements.size() );
     }
-    auto *vehicle { [ this, &Node ]() {
-        own_load_draws const draws { Node.data.name, 5 };
-        return deserialize_dynamic( Node.input, Node.scratchpad, Node.data ); }() };
+    auto *vehicle { deserialize_dynamic( Node.input, Node.scratchpad, Node.data ) };
     // vehicle import can potentially fail
     if( vehicle == nullptr ) { return false; }
-
-    //
-    if( vehicle->mdModel != nullptr ) {
-        for( auto const &[ sourcename, offset ] : vehicle->mdModel->smoke_sources() ) {
-            Particles.insert(
-                sourcename,
-                vehicle,
-                offset );
-        }
-    }
-
-    if( false == simulation::Vehicles.insert( vehicle ) ) {
-
-        ErrorLog(std::format(R"(Bad scenario: duplicate vehicle name "{}" defined in {})", vehicle->name(), Node.input.Place(Node.line)));
-    }
-
-    if( vehicle->physics->CategoryFlag == 1 // trains only
-     && ( (vehicle->LightList(VehicleEnd::front) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0
-       || (vehicle->LightList(VehicleEnd::rear) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0 ) ) {
-        simulation::Lights.insert( vehicle );
-    }
+    AddVehicle( *vehicle, [ &Node ]() { return Node.input.Place( Node.line ); } );
     return true;
 }
 
@@ -4588,7 +4509,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // shapes and lines, for the source of the world format, see made_surroundings()
         m_statementmade.geometry = ( nodedata.type.starts_with( "triangle" ) || nodedata.type.starts_with( "line" ) );
     }
-    if( nodedata.name == "none" ) { nodedata.name.clear(); }
+    nodedata.name = NodeName( std::move( nodedata.name ) );
     // type-based deserialization. not elegant but it'll do
     node_statement const node { Input, Scratchpad, nodedata, inputline, sourcebegin, header };
     if( roadpoint_node::is_keyword( nodedata.type ) ) {
@@ -4940,11 +4861,10 @@ void
 state_serializer::deserialize_sky( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // sky model
-    Input.getTokens( 1 );
-    Input
-        >> Global.asSky;
+    auto const values { scenario_values::ReadSky( Input ) };
     // anything else left in the section has no defined meaning
     skip_until( Input, "endsky" );
+    scenario_values::ApplySky( values );
 }
 
 void
@@ -4967,21 +4887,19 @@ void
 state_serializer::deserialize_time( cParser &Input, scene::scratch_data &Scratchpad ) {
 
     // current scenario time
-    cParser timeparser( Input.getToken<std::string>() );
-    timeparser.getTokens( 2, false, ":" );
-    auto &time = simulation::Time.data();
-    timeparser
-        >> time.wHour
-        >> time.wMinute;
-
+    auto const values { scenario_values::ReadTime( Input ) };
     // remaining sunrise and sunset parameters are no longer used, as they're now calculated dynamically
     // anything else left in the section has no defined meaning
     skip_until( Input, "endtime" );
+    LoadTime( values, Scratchpad );
+}
 
-	if (!Scratchpad.time_initialized)
-		Scratchpad.time_initialized = true;
+void
+state_serializer::LoadTime( scenario_values::Time const &Values, scene::scratch_data &Scratchpad ) {
 
-	init_time();
+    scenario_values::ApplyTime( Values );
+    Scratchpad.time_initialized = true;
+    init_time();
 }
 
 // the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp
@@ -5008,21 +4926,29 @@ state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scr
 void
 state_serializer::open_trainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    // the place ahead of the header, where the trainset still open is closed
+    auto const line { Input.Line() };
+    LoadTrainset(
+        scenario_values::ReadTrainset( Input ), Scratchpad,
+        [ &Input, line ]() { return Input.Place( line ); },
+        [ &Input, line ]() { return Input.Place( line - 1 ); } );
+}
+
+void
+state_serializer::LoadTrainset( scenario_values::Trainset const &Values, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place, std::function<std::string()> const &Before ) {
+
     if( true == Scratchpad.trainset.is_open ) {
         // shouldn't happen but if it does wrap up currently open trainset and report an error
-        deserialize_endtrainset( Input, Scratchpad );
-        ErrorLog(std::format("Bad scenario: encountered nested trainset definitions in {}", Input.Place(Input.Line())));
+        LoadEndTrainset( Scratchpad, Before );
+        ErrorLog(std::format("Bad scenario: encountered nested trainset definitions in {}", Place()));
     }
 
 	Scratchpad.trainset = scene::scratch_data::trainset_data();
 	Scratchpad.trainset.is_open = true;
-
-    Input.getTokens( 4 );
-    Input
-        >> Scratchpad.trainset.name
-        >> Scratchpad.trainset.track
-        >> Scratchpad.trainset.offset
-        >> Scratchpad.trainset.velocity;
+    Scratchpad.trainset.name = Values.name;
+    Scratchpad.trainset.track = Values.track;
+    Scratchpad.trainset.offset = Values.offset;
+    Scratchpad.trainset.velocity = Values.velocity;
 }
 
 namespace {
@@ -5265,9 +5191,15 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
 void
 state_serializer::deserialize_reversed( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    LoadReversed( Scratchpad, [ &Input ]() { return Input.Place( Input.Line() - 1 ); } );
+}
+
+void
+state_serializer::LoadReversed( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) const {
+
     if( false == Scratchpad.trainset.is_open
      || false == Scratchpad.trainset.vehicles.empty() ) {
-        ErrorLog(std::format(R"(Bad trainset: "reversed" has to follow the trainset header, ahead of its vehicles, in {})", Input.Place(Input.Line() - 1)));
+        ErrorLog(std::format(R"(Bad trainset: "reversed" has to follow the trainset header, ahead of its vehicles, in {})", Place()));
         return;
     }
     Scratchpad.trainset.reversed = true;
@@ -5435,6 +5367,12 @@ stand_down_others( std::span<TDynamicObject *const> const Coupled, TDynamicObjec
 void
 state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    LoadEndTrainset( Scratchpad, [ &Input ]() { return Input.Place( Input.Line() - 1 ); } );
+}
+
+void
+state_serializer::LoadEndTrainset( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+
     if( true == Scratchpad.trainset.is_open
      && true == Scratchpad.trainset.vehicles.empty()
      && Scratchpad.trainset.skipped > 0 ) {
@@ -5445,7 +5383,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     if( false == Scratchpad.trainset.is_open
      || true == Scratchpad.trainset.vehicles.empty() ) {
         // not bloody likely but we better check for it just the same
-        ErrorLog(std::format("Bad trainset: empty trainset defined in {}", Input.Place(Input.Line() - 1)));
+        ErrorLog(std::format("Bad trainset: empty trainset defined in {}", Place()));
         Scratchpad.trainset.is_open = false;
         return;
     }
@@ -5738,25 +5676,6 @@ state_serializer::importTerrainModel( cParser &Input, scene::scratch_data &Scrat
 
 namespace {
 
-// the type of the coupling the data of a vehicle gives, the optional parameters after its dot left out. Offset: the distance of the vehicle
-// from the previous one, -1 for the vehicle turned round
-int
-coupling_type( std::string const &Data, double const Offset ) {
-
-    auto const parameters { Data.find( '.' ) };
-    auto coupling = parameters != std::string::npos ? std::atoi( Data.substr( 0, parameters ).c_str() ) : std::atoi( Data.c_str() );
-    if( coupling < 0 ) {
-        // sprzęg zablokowany (pojazdy nierozłączalne przy manewrach)
-        coupling = ( CouplingSet::FromBits( -coupling ) | Coupling::permanent ).Bits();
-    }
-    if( Offset != -1.0
-     && std::abs( Offset ) > 0.5 ) { // maksymalna odległość między sprzęgami - do przemyślenia
-        // likwidacja sprzęgu, jeśli odległość zbyt duża - to powinno być uwzględniane w fizyce sprzęgów...
-        coupling = 0; // no coupling
-    }
-    return coupling;
-}
-
 // whether the vehicle is one of the road traffic a test run without the assets leaves out (test.roadtraffic)
 bool
 left_out_road_vehicle( TTrack const &Path, std::string const &Name ) {
@@ -5794,42 +5713,39 @@ struct vehicle_words {
     std::string params; // of the coupling
     int loadcount { 0 };
     std::string loadtype;
-    bool ended { false }; // the end of the entry, read already in place of the type of the load: the input isn't skipped to the next one
 };
 
-// reads the entry of a vehicle, what the trainset gives for all of its vehicles taken from it
+// the entry of a vehicle as its values give it, what the trainset gives for all of its vehicles taken from it
 vehicle_words
-vehicle_words_of( cParser &Input, scene::scratch_data::trainset_data const &Trainset ) {
+vehicle_words_of( scenario_values::Vehicle const &Values, scene::scratch_data::trainset_data const &Trainset ) {
 
     vehicle_words words;
     // basic attributes
-    words.datafolder = Input.getToken<std::string>();
-    words.skinfile = Input.getToken<std::string>();
-    words.mmdfile = Input.getToken<std::string>();
+    words.datafolder = Values.folder;
+    words.skinfile = Values.skin;
+    words.mmdfile = Values.mmd;
     replace_slashes( words.datafolder );
     replace_slashes( words.skinfile );
     replace_slashes( words.mmdfile );
-    words.pathname = Trainset.is_open ? Trainset.track : Input.getToken<std::string>();
-    words.offset = Input.getToken<double>( false );
-    words.drivertype = Input.getToken<std::string>();
-    auto const couplingdata { Trainset.is_open ? Input.getToken<std::string>() : std::string { "3" } };
-    words.velocity = Trainset.is_open ? Trainset.velocity : Input.getToken<float>( false );
-    // extract coupling type and optional parameters
-    words.coupling = coupling_type( couplingdata, words.offset );
-    if( auto const parameters { couplingdata.find( '.' ) }; parameters != std::string::npos ) {
-        words.params = couplingdata.substr( parameters + 1 );
+    words.pathname = Trainset.is_open ? Trainset.track : Values.track;
+    words.offset = Values.offset;
+    words.drivertype = Values.driver;
+    words.velocity = Trainset.is_open ? Trainset.velocity : Values.velocity;
+    // coupling type and optional parameters
+    words.coupling = Values.coupling;
+    if( words.coupling < 0 ) {
+        // sprzęg zablokowany (pojazdy nierozłączalne przy manewrach)
+        words.coupling = ( CouplingSet::FromBits( -words.coupling ) | Coupling::permanent ).Bits();
     }
+    if( words.offset != -1.0
+     && std::abs( words.offset ) > 0.5 ) { // maksymalna odległość między sprzęgami - do przemyślenia
+        // likwidacja sprzęgu, jeśli odległość zbyt duża - to powinno być uwzględniane w fizyce sprzęgów...
+        words.coupling = 0; // no coupling
+    }
+    words.params = Values.parameters;
     // load amount and type
-    words.loadcount = Input.getToken<int>( false );
-    if( words.loadcount != 0 ) {
-        words.loadtype = Input.getToken<std::string>();
-    }
-    if( words.loadtype == "enddynamic" ) {
-        // idiotoodporność: ładunek bez podanego typu nie liczy się jako ładunek
-        words.loadcount = 0;
-        words.loadtype.clear();
-        words.ended = true;
-    }
+    words.loadcount = Values.loadCount;
+    words.loadtype = Values.loadType;
     return words;
 }
 
@@ -5850,25 +5766,76 @@ permanent_coupling( vehicle_words const &Words, TDynamicObject const &Vehicle ) 
 TDynamicObject *
 state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
 
+    // cache in case of errors
+    auto const inputline { Input.Line() };
+    auto ended { false };
+    auto const values { scenario_values::ReadVehicle( Input, Scratchpad.trainset.is_open, ended ) };
+    auto *vehicle { MakeVehicle( values, Scratchpad, Nodedata, [ &Input, inputline ]() { return Input.Place( inputline ); } ) };
+    if( vehicle == nullptr ) {
+        // the end of the entry, read already in place of the type of the load: the input isn't skipped to the next one
+        if( false == ended ) {
+            skip_until( Input, "enddynamic" );
+        }
+        return nullptr;
+    }
+    auto const destination { ended ? std::string { "enddynamic" } : Input.getToken<std::string>() };
+    if( destination != "enddynamic" ) {
+        // optional vehicle destination parameter
+        vehicle->asDestination = Input.getToken<std::string>();
+        skip_until( Input, "enddynamic" );
+    }
+    return vehicle;
+}
+
+std::string
+state_serializer::NodeName( std::string Name ) {
+
+    if( Name == "none" ) { Name.clear(); }
+    return Name;
+}
+
+// a vehicle made goes into the scene: its smoke, the vehicles of the simulation, and the lights where it has headlights
+void
+state_serializer::AddVehicle( TDynamicObject &Vehicle, std::function<std::string()> const &Place ) const {
+
+    auto *vehicle { &Vehicle };
+    if( vehicle->mdModel != nullptr ) {
+        for( auto const &smokesource : vehicle->mdModel->smoke_sources() ) {
+            Particles.insert(
+                smokesource.first,
+                vehicle,
+                smokesource.second );
+        }
+    }
+
+    if( false == simulation::Vehicles.insert( vehicle ) ) {
+
+        ErrorLog(std::format(R"(Bad scenario: duplicate vehicle name "{}" defined in {})", vehicle->name(), Place()));
+    }
+
+    if( vehicle->physics->CategoryFlag == 1 // trains only
+     && ( (vehicle->LightList(VehicleEnd::front) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0
+       || (vehicle->LightList(VehicleEnd::rear) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0 ) ) {
+        simulation::Lights.insert( vehicle );
+    }
+}
+
+TDynamicObject *
+state_serializer::MakeVehicle( scenario_values::Vehicle const &Values, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::function<std::string()> const &Place ) {
+
+    own_load_draws const draws { Nodedata.name, 5 };
+
     if( false == Scratchpad.trainset.is_open ) {
         // part of trainset data is used when loading standalone vehicles, so clear it just in case
         Scratchpad.trainset = scene::scratch_data::trainset_data();
     }
-    auto const inputline { Input.Line() }; // cache in case of errors
-    auto const words { vehicle_words_of( Input, Scratchpad.trainset ) };
-    // no vehicle comes of the entry: what is left of it is skipped
-    auto const left_out = [this, &Input, &words]() -> TDynamicObject * {
-        if( false == words.ended ) {
-            skip_until( Input, "enddynamic" );
-        }
-        return nullptr;
-    };
+    auto const words { vehicle_words_of( Values, Scratchpad.trainset ) };
 
     auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( words.pathname );
     if( path == nullptr ) {
 
-        ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in {})", Nodedata.name, words.pathname, Input.Place(inputline)));
-        return left_out();
+        ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in {})", Nodedata.name, words.pathname, Place()));
+        return nullptr;
     }
     if( true == left_out_road_vehicle( *path, Nodedata.name ) ) {
         // a road vehicle of a test run without the assets, left out (test.roadtraffic): a road doesn't join the rails, so the
@@ -5877,7 +5844,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         if( true == Scratchpad.trainset.is_open ) {
             ++Scratchpad.trainset.skipped;
         }
-        return left_out();
+        return nullptr;
     }
 
     auto const reversedset { Scratchpad.trainset.is_open && Scratchpad.trainset.reversed };
@@ -5910,7 +5877,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
             vehicle->MyTrack->RemoveDynamicObject( vehicle );
         }
         delete vehicle;
-        return left_out();
+        return nullptr;
     }
     if( reversedset ) {
         if( std::abs( length - expected ) > 0.01 ) {
@@ -5926,13 +5893,9 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         Scratchpad.trainset.vehicles.emplace_back( vehicle );
         Scratchpad.trainset.couplings.emplace_back( permanent_coupling( words, *vehicle ) );
     }
-
-    if( auto const destination { words.ended ? std::string { "enddynamic" } : Input.getToken<std::string>() }; destination != "enddynamic" ) {
-        // optional vehicle destination parameter
-        vehicle->asDestination = Input.getToken<std::string>();
-        skip_until( Input, "enddynamic" );
+    if( Values.destination.has_value() ) {
+        vehicle->asDestination = *Values.destination;
     }
-
     return vehicle;
 }
 

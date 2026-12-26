@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldload.h"
 #include "model/modelwords.h"
 #include "simulation/regionrelease.h"
+#include "simulation/scenariovalues.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "scene/scenemodelentries.h"
@@ -170,6 +171,21 @@ public:
 	void LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	void LoadEndScale( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	void LoadRotate( glm::vec3 const &Rotation, scene::scratch_data &Scratchpad );
+	// the statements of a scenario, of the values the text way reads (simulation/scenariovalues.h) or the reader of their records: a
+	// trainset opened (Before: the place for the message of a trainset still open, which it closes), the word reversed, the assignment,
+	// its end; the time; FirstInit, which makes the scene of what came before it; a vehicle, nullptr where it can't be made (logged),
+	// and one made put into the scene. Place: where the statement is, for the log
+	void LoadTrainset( scenario_values::Trainset const &Values, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place, std::function<std::string()> const &Before );
+	void LoadReversed( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) const;
+	void LoadAssignment( scenario_values::Assignment const &Values, scene::scratch_data &Scratchpad ) const;
+	void LoadEndTrainset( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadTime( scenario_values::Time const &Values, scene::scratch_data &Scratchpad );
+	void LoadFirstInit( scene::scratch_data &Scratchpad );
+	void LoadLua( scenario_values::Lua const &Values ) const;
+	TDynamicObject * MakeVehicle( scenario_values::Vehicle const &Values, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::function<std::string()> const &Place );
+	void AddVehicle( TDynamicObject &Vehicle, std::function<std::string()> const &Place ) const;
+	// the name of a node as the loader keeps it: none is no name
+	static std::string NodeName( std::string Name );
 	// the statements of the text, read by the parser as a scenery file holds them, with the placement and the group of the scratchpad:
 	// the text way of a load from records (world/worldload.h), for a record no reader takes, a text of a run, an include
 	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())

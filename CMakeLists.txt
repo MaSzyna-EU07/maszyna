@@ -567,6 +567,7 @@ set(SOURCES
 "simulation/simulationenvironment.cpp"
 "simulation/simulationstateserializer.cpp"
 "world/worldloadreaders.cpp"
+"world/worldloadscenario.cpp"
 "rendering/precipitation.cpp"
 "scripting/pythonscreenviewer.cpp"
 "utilities/dictionary.cpp"
@@ -1256,6 +1257,7 @@ set(CORE_SOURCES
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
+"simulation/scenariovalues.cpp"
 # and its cache files: the header, the name table, the directory of tiles and the tile blocks
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
