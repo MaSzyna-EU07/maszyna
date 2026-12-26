@@ -494,6 +494,23 @@ void AtpTool::checkAll()
 	checkedAll = true;
 }
 
+void AtpTool::checkChanged(TrackPoint &Point)
+{
+	if (false == checkedAll)
+		return;
+	auto problems{problemsOf(Point, Point.Definition())};
+	auto const found{std::ranges::find(checked, &Point, [](auto const &Entry) { return Entry.first; })};
+	if (found == checked.end())
+	{
+		if (false == problems.empty())
+			checked.emplace_back(&Point, std::move(problems));
+	}
+	else if (problems.empty())
+		checked.erase(found);
+	else
+		found->second = std::move(problems);
+}
+
 void AtpTool::selftestCheck()
 {
 	checkAll();

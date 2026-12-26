@@ -258,6 +258,8 @@ class AtpTool final : public editor_tool
 	void renderPreview();
 	// all the points checked at once, those with problems listed
 	void checkAll();
+	// the point changed checked anew, in the list of the last check
+	void checkChanged(TrackPoint &Point);
 	void renderCheckAll();
 	// the stretches of the content of the selected balise group drawn along the route ahead of it
 	void drawSpans(ImDrawList *Drawlist) const;

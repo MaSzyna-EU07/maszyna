@@ -1026,6 +1026,7 @@ void AtpTool::commit()
 	apply(*selected, draft);
 	history.push_trackpoint_snapshot(std::move(changes));
 	select(selected);
+	checkChanged(*selected);
 	refused = false;
 	status.clear();
 }
