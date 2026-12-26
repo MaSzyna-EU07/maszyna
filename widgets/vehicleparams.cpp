@@ -207,7 +207,7 @@ void drawScreens(TTrain &Train)
 
 				ImVec2 innerSize = ImGui::GetContentRegionAvail();
 
-				ImGui::Image((ImTextureID)(intptr_t)(entry.rt->shared_tex), innerSize, ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y));
+				ImGui::Image((ImTextureID)(intptr_t)(entry.rt->shared_tex->get_id()), innerSize, ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y));
 			}
 			ImGui::End();
 		}
@@ -235,7 +235,7 @@ void drawDevices(TDynamicObject const &Vehicle, physics::Vehicle const &Physics)
 	              (Physics.air.compressor.IsGovernorLocked() ? '!' : '.'), "", std::string(dieselPowered(Physics) ? STR(" oil pressure: ") + to_string(Physics.OilPump.pressure, 2) : "").c_str(),
 	              // power transfers
 	              Physics.Couplers[VehicleEnd::front].power_high.voltage, Physics.Couplers[VehicleEnd::front].power_high.current, std::string(Physics.Couplers[VehicleEnd::front].power_high.is_local ? "" : "-").c_str(),
-	              std::string(Vehicle.DirectionGet() ? ":<<:" : ":>>:").c_str(), std::string(Physics.Couplers[VehicleEnd::rear].power_high.is_local ? "" : "-").c_str(),
+	              std::string(Vehicle.DirectionGet() > 0 ? ":<<:" : ":>>:").c_str(), std::string(Physics.Couplers[VehicleEnd::rear].power_high.is_local ? "" : "-").c_str(),
 	              Physics.Couplers[VehicleEnd::rear].power_high.voltage, Physics.Couplers[VehicleEnd::rear].power_high.current);
 
 	ImGui::TextUnformatted(buffer.data());
