@@ -324,7 +324,12 @@ int physics::Vehicle::MainCtrlPowerPos() const
 
 int physics::Vehicle::EIMCtrlEmergencyPositions() const
 {
-	return (EIMCtrlType == 2 && eimCtrlMainEmergency) ? 1 : 0;
+	return (EIMCtrlType >= 2 && eimCtrlMainEmergency) ? 1 : 0;
+}
+
+bool physics::Vehicle::IsMainCtrlEmergencyLoop() const
+{
+	return IsMainCtrlEmergencyPos() && false == eimCtrlEmergencyVent;
 }
 
 bool physics::Vehicle::IsMainCtrlEmergencyPos() const
@@ -1152,6 +1157,15 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 	if (UniCtrlIntegratedBrakePNCtrl)
 	{
 		UniversalControllerTrainBrake();
+	}
+
+	if (IsMainCtrlEmergencyPos())
+	{
+		// the emergency brake position (EIMCtrlMainEmergency) brakes in full at once, whatever the steps of its row
+		eimic = -1.0;
+		MainCtrlActualPos = mainCtrlPos;
+		lineContactors.RestartSwitchTimer();
+		return;
 	}
 
 	if (MainCtrlActualPos != mainCtrlPos || lineContactors.TimeSinceSwitch() > initialCtrlDelay)

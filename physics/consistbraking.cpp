@@ -177,6 +177,10 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) ||
         Lead.brakes.emergencyValve.flow > 0)
         state.Fzad = state.amax * state.masa; //pętla bezpieczeństwa - pełne służbowe
+    // the emergency brake position of a controller which leaves the brake pipe charged: all the friction brakes give, without the
+    // limit of the service braking (MED_amax)
+    if (Lead.IsMainCtrlEmergencyLoop())
+        state.Fzad = std::max(state.Fzad, state.FmaxPN / state.masamax * state.masa);
     if (Lead.ScndS &&
         Lead.Vel > Lead.inductionMotor.braking.fullSpeed && state.FmaxED > 0)
     {
@@ -242,7 +246,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
             Lead.brakes.blending.edDelayTimer = state.FrED > 0 ? -Lead.brakes.blending.edNextDelay : -Lead.brakes.blending.edFirstDelay;
         }
     }
-    if (Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB)
+    if ((Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB) || Lead.IsMainCtrlEmergencyLoop())
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001)
         state.FzadED = 0; //pętla bezpieczeństwa - bez ED
     state.FzadPN = state.Fzad - state.FrED * Lead.brakes.blending.edForceFactor;

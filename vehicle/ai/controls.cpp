@@ -348,9 +348,11 @@ bool TController::IncBrakeEIM()
         }
         case 3: {
             if( occupied->UniCtrlIntegratedLocalBrakeCtrl() ) {
-                OK = occupied->MainCtrlPos() > 0;
+                // the first service braking position, above the emergency brake one where the controller has it
+                auto const brakepos{occupied->EIMCtrlEmergencyPositions()};
+                OK = occupied->MainCtrlPos() > brakepos;
                 if( OK )
-                    occupied->SetMainCtrlPos(0);
+                    occupied->SetMainCtrlPos(brakepos);
             }
             else {
                 OK = occupied->IncLocalBrakeLevel( 1 );

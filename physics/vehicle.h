@@ -1164,7 +1164,7 @@ class Vehicle
 	bool const &SpeedCtrlTypeTime() const { return speedCtrlTypeTime; } /*czy tempomat sterowany czasowo*/
 	int SpeedCtrlAutoTurnOffFlag = 0; /*czy tempomat sam się wyłącza*/
 	bool const &EIMCtrlEmergency() const { return eimCtrlEmergency; } /*czy ma dodatkowe zero jazdy i zero hamowania */
-	bool const &EIMCtrlMainEmergency() const { return eimCtrlMainEmergency; } /*czy zadajnik typu 2 (Elf) ma pozycje hamowania naglego ponizej swojej pozycji 0*/
+	bool const &EIMCtrlMainEmergency() const { return eimCtrlMainEmergency; } /*czy najnizsza pozycja zadajnika typu 2 (Elf) albo 3 (UCList) to hamowanie nagle*/
 	double const &eimicSpeedCtrl() const { return eimicSpeedCtrlValue; } /*pozycja sugerowana przez tempomat*/
 	double const &NewSpeed() const { return newSpeed; } /*nowa predkosc do zadania*/
 
@@ -1537,12 +1537,16 @@ class Vehicle
 	bool IsMainCtrlMaxPowerPos() const;
 	int MainCtrlNoPowerPos() const; // highest setting of master controller which won't cause engine to generate extra power
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
-	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
+	// positions the master controller has below its service ones, the emergency brake (0 or 1): EIMCtrlMainEmergency of the
+	// EIMCtrlType 2 (Elf) and 3 (UCList)
 	int EIMCtrlEmergencyPositions() const;
-	// whether the master controller is in its emergency brake position (EIMCtrlType 2 with EIMCtrlMainEmergency)
+	// whether the master controller is in its emergency brake position
 	bool IsMainCtrlEmergencyPos() const;
+	// whether it is in one which leaves the brake pipe charged (EIMCtrlEmergencyVent=No): the blending of the brakes of the consist
+	// applies the friction brake in full
+	bool IsMainCtrlEmergencyLoop() const;
 	// the master controller position sent to the coupled vehicles ("MainCtrl"), the same with and without
-	// EIMCtrlMainEmergency: the Elf's positions without the emergency brake one, which goes as the full braking
+	// EIMCtrlMainEmergency: the positions without the emergency brake one, which goes as the full braking
 	int MainCtrlPosForCoupled() const;
 	// the master controller position of this vehicle for one received from a coupled vehicle ("MainCtrl")
 	int MainCtrlPosFromCoupled(int Position) const;
@@ -2250,6 +2254,7 @@ class Vehicle
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
+	bool eimCtrlEmergencyVent = true;
 	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
 	double aiHintLocalBrakeAccFactor{1.05};
