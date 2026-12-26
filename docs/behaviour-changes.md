@@ -968,6 +968,12 @@ existing data.
   it off, and all the locomotives in multiple share it; the screens get it as `line_current_limit`, 0 for none. There's
   no command of the cab for it yet, and the AI doesn't set it. Notices: nobody without the key. Needs: the key, and a
   scenery which gives the command.
+- **The fans of the braking resistors run by the current of the resistors** (feat/br189-physics). Their condition took a
+  current [A] from a power [kW] and set the difference against `Imaxrpc`; now it's the current of the drive that doesn't
+  go back to the line. In recuperation, where the resistors take nothing, a vehicle with `Imaxrpc` doesn't start the fans;
+  under a wire that doesn't take the energy they start at `Imaxrpc`, at a lower power than before. Notices: the sound of
+  the fans in vehicles with `Imaxrpc`. Without the key they run through the electrodynamic braking, as before. Needs:
+  nothing.
 
 ## Sound
 
