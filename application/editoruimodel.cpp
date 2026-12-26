@@ -503,7 +503,7 @@ bool edit_glow(t3d_edit::Look &Look)
 	}
 	if (changes)
 	{
-		Look.selfIllum = t3d_edit::Number(std::round(level * 100.f) / 100.0);
+		Look.selfIllum = t3d_edit::Number(std::round(level * 10000.f) / 10000.0);
 	}
 	return changes;
 }
@@ -722,6 +722,15 @@ bool vehicle_exists(TDynamicObject const *Vehicle)
 bool instance_exists(TAnimModel const *Instance)
 {
 	return std::ranges::find(simulation::Instances.sequence(), Instance) != simulation::Instances.sequence().end();
+}
+
+// the scenery model the node is, null when it's something else or is no longer in the scenery. the node isn't looked into: it may
+// have been deleted
+TAnimModel const *instance_of(scene::basic_node const *Node)
+{
+	auto const &instances{simulation::Instances.sequence()};
+	auto const found{std::ranges::find_if(instances, [Node](TAnimModel const *Instance) { return static_cast<scene::basic_node const *>(Instance) == Node; })};
+	return found != instances.end() ? *found : nullptr;
 }
 
 // the light sources of the lamps of the scenery model shining however close the camera is, or only as far off as the game has them
@@ -1372,6 +1381,7 @@ void eu07m_model_panel::open(target const &Target)
 	m_kept.reset();
 	m_undo.clear();
 	m_redo.clear();
+	savedStep = 0;
 	m_placing.reset();
 	m_source = nullptr;
 	m_path.clear();
@@ -1586,10 +1596,7 @@ void eu07m_model_panel::render_unsaved_popup()
 	if (ImGui::Button(STR_C("Discard")))
 	{
 		// the model the game has is taken back to the file too
-		while (undo())
-		{
-			// down to the model as the file has it
-		}
+		backToSaved();
 		if (m_pending)
 		{
 			open(*m_pending);
@@ -1609,7 +1616,8 @@ void eu07m_model_panel::render_unsaved_popup()
 void eu07m_model_panel::render_bank()
 {
 	render_insert();
-	if (auto const *instance{dynamic_cast<TAnimModel *>(m_lastselected)}; (instance != nullptr) && (m_pickedvehicle != nullptr))
+	// drawn ahead of update(): the model may have been deleted since the last frame (Ctrl+Z of putting it in)
+	if (auto const *instance{m_pickedvehicle != nullptr ? instance_of(m_lastselected) : nullptr}; instance != nullptr)
 	{
 		auto const &name{instance->name()};
 		auto const label{std::vformat(STR("Back to {}"), std::make_format_args(name))};
@@ -1829,6 +1837,11 @@ void eu07m_model_panel::render_insert()
 
 void eu07m_model_panel::render_header()
 {
+	// drawn ahead of update(): the model may have been deleted since the last frame (Ctrl+Z of putting it in)
+	if ((m_target.instance != nullptr) && (false == instance_exists(m_target.instance)))
+	{
+		open(target{});
+	}
 	if (m_source == nullptr)
 	{
 		ImGui::TextWrapped("%s", STR_C("No model to edit. Click a model in the scenery, or pick a vehicle in the list below."));
@@ -3345,13 +3358,36 @@ void eu07m_model_panel::apply_tree(tree_change const &Change, bool const Forward
 
 void eu07m_model_panel::push_change(snapshot Snapshot)
 {
+	// changed anew after taking back steps the file has: there is no way to them any more
+	if (savedStep && (*savedStep > m_undo.size()))
+	{
+		savedStep.reset();
+	}
 	m_undo.push_back(std::move(Snapshot));
 	if (m_undo.size() > undo_depth)
 	{
 		m_undo.erase(m_undo.begin());
+		if (savedStep)
+		{
+			savedStep = (*savedStep > 0) ? std::optional{*savedStep - 1} : std::nullopt;
+		}
 	}
 	m_redo.clear();
 	m_dirty = true;
+}
+
+void eu07m_model_panel::backToSaved()
+{
+	// as far back as there is, when the steps kept don't lead to the model as the file has it
+	auto const step{savedStep.value_or(0)};
+	while ((m_undo.size() > step) && undo())
+	{
+		// down to the model as it was saved
+	}
+	while ((m_undo.size() < step) && redo())
+	{
+		// up to it, when changes the file has were taken back
+	}
 }
 
 bool eu07m_model_panel::undo()
@@ -4040,6 +4076,7 @@ void eu07m_model_panel::save()
 	}
 	linkText(true);
 	m_dirty = false;
+	savedStep = m_undo.size();
 	auto const aside{setBinaryAside()};
 	m_message = savedMessage(written);
 	if (false == aside.empty())
@@ -5363,7 +5400,7 @@ bool eu07m_model_panel::renameNode(std::uint32_t const Node, std::string const &
 	{
 		return false;
 	}
-	if (auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (nameOf(Other) == Name); })}; taken || (false == t3d_edit::Writable(Name)))
+	if (auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (ToLower(nameOf(Other)) == ToLower(Name)); })}; taken || (false == t3d_edit::Writable(Name)))
 	{
 		m_message = STR("A name is one word with no spaces, and no other part of the model has it");
 		return false;

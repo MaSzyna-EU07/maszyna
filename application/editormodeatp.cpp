@@ -460,10 +460,14 @@ bool olderResonator(TTrack &Track)
 	return false;
 }
 
-bool shpPointOn(TTrack const &Track)
+// a point of the SHP on the track, which the trains running to the signal read within the reach before it
+bool shpPointBefore(TTrack &Track, standing_signal const &Signal, double const Reach)
 {
 	auto const *points{simulation::TrackPoints.On(&Track)};
-	return points != nullptr && std::ranges::any_of(*points, [](TrackPoint const *Point) { return Point->Definition().system == physics::AtpSystem::shp; });
+	return points != nullptr && std::ranges::any_of(*points, [&Track, &Signal, Reach](TrackPoint const *Point) {
+		       return Point->Definition().system == physics::AtpSystem::shp &&
+		              std::ranges::any_of(waysOf(Point->Definition().facing), [&](int const Way) { return distanceTo({&Track, -1, Point->Offset(), Way}, Signal, Reach).has_value(); });
+	       });
 }
 
 char const *facingLabel(TrackPointFacing const Facing)
@@ -732,6 +736,7 @@ void AtpTool::update()
 
 void AtpTool::forget(scene::basic_node const *Node)
 {
+	std::erase_if(checked, [Node](auto const &Entry) { return Entry.first == Node; });
 	if (Node != nullptr && Node == selected)
 		select(nullptr);
 }
@@ -743,7 +748,6 @@ void AtpTool::select(TrackPoint *Point)
 	{
 		etcsVariant.clear();
 		pick.reset();
-		checkedAll = false;
 	}
 	selected = Point;
 	if (Point == nullptr)
@@ -769,6 +773,9 @@ void AtpTool::AfterHistory()
 	if (selected != nullptr && selected->m_editorremoved)
 		selected = nullptr;
 	select(selected);
+	// the points came back, went or changed: the problems listed are those of now
+	if (checkedAll)
+		checkAll();
 }
 
 void AtpTool::refuse(std::string Text)
@@ -928,6 +935,29 @@ void AtpTool::Release()
 	moveSelected(*dropped.track, dropped.offset);
 }
 
+void AtpTool::bindMoved(TTrack const &Track, double const Offset)
+{
+	if (false == bindNew && draft.signal.empty())
+		return;
+	std::string_view kind;
+	if (draft.system == physics::AtpSystem::etcs)
+	{
+		// a group which gives no authority isn't given one by a signal it comes to stand before
+		auto const content{ReadEtcsBalise(draft)};
+		if (draft.kind == kEtcsMarkerKind || (draft.signal.empty() && false == content.authority && false == content.crossingDisc))
+			return;
+		// the group of a crossing warning disc belongs to the disc ahead, whatever kinds of the signals are chosen
+		if (content.crossingDisc)
+			kind = "crossing";
+	}
+	auto bound{draft};
+	bind(bound, Track, Offset, kind);
+	// a signal the editor doesn't know was given by its name: it stays, unless there's one ahead to take its place
+	if (bound.signal.empty() && false == draft.signal.empty() && signalNamed(draft.signal) == nullptr)
+		return;
+	setSignal(bound.signal);
+}
+
 void AtpTool::moveSelected(TTrack const &Track, double const Offset)
 {
 	if (selected == nullptr)
@@ -939,8 +969,7 @@ void AtpTool::moveSelected(TTrack const &Track, double const Offset)
 	draft.position = pointAt(Track, Offset);
 	draft.track = Track.name() != "none" ? Track.name() : std::string{};
 	draft.facing = facingKept(draft.facing, before, wayAt(Track, Offset));
-	if (bindNew || false == draft.signal.empty())
-		bind(draft, Track, Offset);
+	bindMoved(Track, Offset);
 	fitToCant(draft, Track, Offset);
 	commit();
 	if (refused)
@@ -1000,6 +1029,7 @@ void AtpTool::commit()
 	apply(*selected, draft);
 	history.push_trackpoint_snapshot(std::move(changes));
 	select(selected);
+	checkChanged(*selected);
 	refused = false;
 	status.clear();
 }
@@ -1243,7 +1273,7 @@ AtpTool::Placing AtpTool::placeAtSignal(standing_signal const &signal, TrackPoin
 	{
 		return Placing::blocked;
 	}
-	if (shp && std::ranges::any_of(passed, [](TTrack *Track) { return olderResonator(*Track) || shpPointOn(*Track); }))
+	if (shp && std::ranges::any_of(passed, [this, &signal](TTrack *Track) { return olderResonator(*Track) || shpPointBefore(*Track, signal, approach + kShiftReach); }))
 	{
 		return Placing::older;
 	}
@@ -1601,8 +1631,9 @@ void AtpTool::renderBinding()
 	}
 	if (ImGui::Button(STR_C("Bind to the signal ahead")))
 	{
+		auto const disc{draft.system == physics::AtpSystem::etcs && ReadEtcsBalise(draft).crossingDisc};
 		auto bound{draft};
-		bind(bound, *selected->Track(), selected->Offset());
+		bind(bound, *selected->Track(), selected->Offset(), disc ? std::string_view{"crossing"} : std::string_view{});
 		setSignal(bound.signal);
 		// with no signal templates described the editor knows no signals, though the trains still read them by the events
 		if (draft.signal.empty())

@@ -496,6 +496,8 @@ class eu07m_model_panel
 	void restore(snapshot const &Snapshot);
 	void apply_tree(tree_change const &Change, bool Forward);
 	void push_change(snapshot Snapshot);
+	// takes back or does again the changes till the model is as it was saved last, or as it was opened
+	void backToSaved();
 	// after a change taken back or made again: the lights shown as they are, the next change kept from here
 	void settled();
 	void add_light(std::uint32_t Parent, glm::vec3 const &Position, glm::quat const &Rotation, bool Spot);
@@ -572,6 +574,7 @@ class eu07m_model_panel
 	std::optional<bool> m_placing; // a light to be put where the model is clicked: a spot or a point light
 	std::vector<snapshot> m_undo;
 	std::vector<snapshot> m_redo;
+	std::optional<std::size_t> savedStep{0}; // how many changes there were to take back when the files were read or saved; none when the changes kept don't lead there
 	snapshot m_before; // the model when no press or drag was going on
 	bool m_changing{false}; // the press or the drag going on has changed the model, its change is kept
 	std::optional<std::uint32_t> m_pick_after; // the part put back by the change taken back or made again, to be picked

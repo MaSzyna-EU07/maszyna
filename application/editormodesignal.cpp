@@ -1339,7 +1339,8 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	auto const read{next != nullptr && false == next->read.empty() ? editor_includes::substitute(next->read, values) : Standing.read};
 	auto directive{scene::Layers.directive(instance)};
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
-	if (false == Standing.read.empty() && Spot.reader->Dynamics.empty())
+	// a track of a template or of a locked layer can't take the event, as one with vehicles on it: the change wouldn't be saved
+	if (false == Standing.read.empty() && Spot.reader->Dynamics.empty() && scene::Layers.editable(Spot.reader))
 		signal_move_reads(Standing, Spot, stood ? &before : nullptr, read, states);
 	auto const name{Standing.name};
 	auto const node{Standing.include.file};
@@ -2730,7 +2731,7 @@ std::size_t editor_mode::signal_reattach(std::vector<scene::instance_handle> con
 		if (standing == nullptr || standing->read.empty() || standing->track != nullptr || simulation::Events.FindEvent(ToLower(standing->read)) == nullptr)
 			continue;
 		signal_spot spot;
-		if (false == signal_standing_spot(*standing, spot) || spot.reader == nullptr || false == spot.reader->Dynamics.empty())
+		if (false == signal_standing_spot(*standing, spot) || spot.reader == nullptr || false == spot.reader->Dynamics.empty() || false == scene::Layers.editable(spot.reader))
 			continue;
 		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == spot.reader; }))
 			states.emplace_back(spot.reader, editor_track::capture(*spot.reader));
@@ -3600,7 +3601,11 @@ bool editor_mode::render_signal_height(signal_standing const &Found, signal_metr
 	auto height{static_cast<float>(Found.include.location.y - (Shape != nullptr ? signal_default_height(*Shape, Metre.spot.axis, Found.include.location) : Metre.spot.axis.y + kRailTop) + lift)};
 	auto const before{height};
 	ImGui::SetNextItemWidth(-1.0f);
+	// an id of its own for each signal: a field left by a click on another signal hands its text over in the frame the other one is
+	// selected already, and it is not meant for that one
+	ImGui::PushID(static_cast<int>(Found.include.instance));
 	ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
+	ImGui::PopID();
 	if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
 	{
 		ImGui::EndTable();
@@ -3622,7 +3627,9 @@ bool editor_mode::render_signal_metre(signal_standing const &Found, signal_metre
 		auto offset{static_cast<float>(Metre.spot.offset)};
 		auto const before{offset};
 		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::PushID(static_cast<int>(Found.include.instance)); // see render_signal_height()
 		ImGui::InputFloat("##signalacross", &offset, 0.05f, 0.25f, "%.2f m");
+		ImGui::PopID();
 		if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(offset - before) > 0.005f)
 		{
 			ImGui::EndTable();

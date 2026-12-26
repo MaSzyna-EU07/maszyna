@@ -320,6 +320,28 @@ TEST_CASE("t3d edit: a part renamed renames the parent of those under it") {
 	CHECK(t3d_edit::RenameEdits(document.submodels, 0, "two words").empty());
 }
 
+TEST_CASE("t3d edit: a part renamed renames the parent written in letters of another case") {
+	auto written{std::string{lamp}};
+	auto const at{written.find("Parent: slup")};
+	REQUIRE(at != std::string::npos);
+	written.replace(at, 12, "Parent: SLUP");
+	auto const document{parsed(written)};
+	auto const again{parsed(applied(written, t3d_edit::RenameEdits(document.submodels, 0, "maszt")))};
+	CHECK(again.submodels[1].parent == "maszt");
+}
+
+TEST_CASE("t3d edit: a cone too narrow to be told in degrees is written as its cosine") {
+	auto const document{parsed(lamp)};
+	auto const &record{document.submodels[1]};
+	auto settings{record.settings};
+	for (auto const half : {0.f, 0.25f, 0.5f, 0.6f, 5.f})
+	{
+		settings.cosHotspot = std::cos(glm::radians(half));
+		auto const again{parsed(applied(lamp, t3d_edit::LightEdits(record, settings, document.newline)))};
+		CHECK(again.submodels[1].settings.cosHotspot == doctest::Approx(settings.cosHotspot).epsilon(1e-4));
+	}
+}
+
 TEST_CASE("t3d edit: the light level of selfillum as the game takes it") {
 	CHECK(t3d_edit::LightLevel("true") == doctest::Approx(2.f));
 	CHECK(t3d_edit::LightLevel("false") == doctest::Approx(-1.f));
