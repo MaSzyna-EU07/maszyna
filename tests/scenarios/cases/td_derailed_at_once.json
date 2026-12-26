@@ -1,0 +1,42 @@
+{
+  "description": "A vehicle put on the scenery during the game derails before the black box looks at it for the first time: an SM42 put on a road by a point of road traffic, twice. The black box has to have the vehicle by its name and its derailment where it was put. It used to have neither the vehicle nor its number, and gave the derailment to vehicle 0.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_derailed_at_once.scn",
+  "ini": [
+    "test.roadtraffic yes"
+  ],
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "duration": 14,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_spawn_1:1 derailed \\(track_type\\)"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_spawn_2:1 derailed \\(track_type\\)"
+    },
+    {
+      "type": "derails_at",
+      "vehicle": "{{vehicle}}_spawn_1:1",
+      "point": [
+        -2900,
+        0
+      ],
+      "max_distance": 5
+    },
+    {
+      "type": "derails_at",
+      "vehicle": "{{vehicle}}_spawn_2:1",
+      "point": [
+        -2900,
+        50
+      ],
+      "max_distance": 5
+    }
+  ]
+}
