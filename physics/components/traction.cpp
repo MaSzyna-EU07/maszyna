@@ -1219,6 +1219,14 @@ void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 		brakes.electrodynamic.on = true;
 }
 
+// the share of the electrodynamic brake, of what its controls ask for (Demand) and what the blending of the unit does (anPos),
+// with the part the speed leaves of it (SpeedRamp). the blending which hands the brake over by time (EdFadeRate) has the
+// fading in what it asks for
+double physics::Vehicle::EDShare(double const Demand, double const SpeedRamp) const
+{
+	return brakes.blending.edFading ? std::max(Demand * SpeedRamp, anPos) : std::max(Demand, anPos) * SpeedRamp;
+}
+
 // the share of the electrodynamic brake (negative), and the distributor told how much of the air to let out; none
 // when the air brake cuts the electrodynamic one off, or an inverter is out
 double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, double const edBCP)
@@ -1253,12 +1261,12 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 			// w trybie split LocalBrake nie zaleca ED; uzywany jest DynamicBrakeCtrl
 			// oraz zwykle zapotrzebowanie z hamulca zespolonego (edBCP)
 			double const edLeverDemand = DynamicBrakeRatio();
-			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / brakes.config.maxCylinderPressure[0], 1.0)), anPos) * vhRamp;
+			PosRatio = -EDShare(std::max(edLeverDemand, std::min(edBCP / brakes.config.maxCylinderPressure[0], 1.0)), vhRamp);
 			inductionMotor.state.forceDemand = -std::min(1.0, std::max(edLeverDemand, edBCP / brakes.config.maxCylinderPressure[0]));
 		}
 		else
 		{
-			PosRatio = -std::max(std::min(edBCP * 1.0 / brakes.config.maxCylinderPressure[0], 1.0), anPos) * vhRamp;
+			PosRatio = -EDShare(std::min(edBCP * 1.0 / brakes.config.maxCylinderPressure[0], 1.0), vhRamp);
 			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / brakes.config.maxCylinderPressure[0]));
 		}
 	}

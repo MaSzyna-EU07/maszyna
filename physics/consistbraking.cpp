@@ -39,6 +39,9 @@ struct physics::ConsistBrakeBlending::Step {
     double FzadED { 0.0 };
     double FzadPN { 0.0 };
     float nPrzekrF { 0.f };
+    double fadeSpeed { 0.0 }; // the most of the speeds the ED brakes of the consist give their full force above [km/h]
+    double wantedED { 0.0 }; // what the demand leaves to the ED brakes, before their delays and the handing over [N]
+    bool fading { false }; // the ED brake is handed over by time
 };
 
 // the consist with induction motors driven and braked as a whole, its braking split between the ED and the EP brakes
@@ -117,6 +120,9 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
                           vehicle->inductionMotor.braking.maxForce * vehicle->NPoweredAxles() > 0 ?
                       vehicle->inductionMotor.braking.maxForce * 1000 :
                       0; // chwilowy max ED -> do rozdzialu sil
+        if( vehicle->inductionMotor.braking.maxForce * vehicle->NPoweredAxles() > 0 ) {
+            state.fadeSpeed = std::max( state.fadeSpeed, vehicle->inductionMotor.braking.fullSpeed );
+        }
         FED -= std::min(vehicle->inductionMotor.state.maxForce, 0.0) *
                1000; // chwilowy max ED -> do rozdzialu sil
         state.FfulED = std::min(vehicle->inductionMotor.state.fullForce, 0.0) *
@@ -227,6 +233,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
             Lead.EpFuse() ) ) {
         state.FzadED = std::min( state.Fzad, state.FmaxED );
     }
+    state.wantedED = state.FzadED;
     //opoznienie wdrazania ED
     if (state.FzadED > lastEdDemand)
     {
@@ -243,9 +250,37 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
         }
     }
     if (Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB)
-        && Lead.inductionMotor.braking.cylinderPressureGain < 0.001)
+        && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) {
         state.FzadED = 0; //pętla bezpieczeństwa - bez ED
-    state.FzadPN = state.Fzad - state.FrED * Lead.brakes.blending.edForceFactor;
+        state.wantedED = 0;
+    }
+    state.FzadPN = state.Fzad - FadeElectrodynamic( state, Lead, dt1 ) * Lead.brakes.blending.edForceFactor;
+}
+
+double physics::ConsistBrakeBlending::FadeElectrodynamic(Step &state, Vehicle &Lead, double const dt1)
+{
+    auto &blending { Lead.brakes.blending };
+    if( blending.edFadeRate <= 0.0
+     || state.wantedED <= 0.0
+     || Lead.Vel > state.fadeSpeed ) {
+        // not before a stop, or not braking with the ED brake
+        blending.edFadeTime = -1.0;
+        return state.FrED;
+    }
+    if( blending.edFadeTime < 0.0 ) {
+        blending.edFadeTime = 0.0;
+        blending.edFadeForce = state.FrED;
+    }
+    state.fading = true;
+    auto const rate { blending.edFadeRate * state.masa };
+    auto const left = [ &blending, rate ]( double const Time ) {
+        return std::max( 0.0, blending.edFadeForce - rate * std::max( 0.0, Time ) );
+    };
+    state.FzadED = std::min( state.FzadED, left( blending.edFadeTime - blending.edFadeDelay ) );
+    // the EP brake is ahead of the ED one by the delay, so that its cylinders fill in the meantime
+    auto const counted { std::min( state.FrED, left( blending.edFadeTime ) ) };
+    blending.edFadeTime += dt1;
+    return counted;
 }
 // steps 3-6 of the blending: the ED and the pneumatic braking forces set to the vehicles of the consist
 void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double const dt1)
@@ -287,7 +322,8 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
 
         PrzekrF[i] = false;
         FzED[i] = static_cast<float>(state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0);
-        vehicle->SetAnPos(Lead.ScndS ? state.LBR : FzED[i]);
+        vehicle->SetAnPos(Lead.ScndS && false == state.fading ? state.LBR : FzED[i]);
+        vehicle->brakes.blending.edFading = state.fading;
         FzEP[ i ] = static_cast<float>( state.FzadPN * vehicle->NAxles() ) / static_cast<float>( state.osie );
         ++i;
         vehicle->ShuntMode = Lead.ShuntMode;

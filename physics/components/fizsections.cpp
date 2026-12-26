@@ -1083,6 +1083,8 @@ void physics::Vehicle::LoadFIZ_Blending(std::string const &line)
 	extract_value(brakes.blending.edForceFactor, "MED_FrEDFactor", line, "");
 	extract_value(brakes.blending.edFirstDelay, "MED_FirstDelayED", line, "");
 	extract_value(brakes.blending.edNextDelay, "MED_ScndDelayED", line, "");
+	physics::fiz::ReadNotNegative(brakes.blending.edFadeRate, "EdFadeRate", line);
+	physics::fiz::ReadNotNegative(brakes.blending.edFadeDelay, "EdFadeDelay", line);
 }
 
 void physics::Vehicle::LoadFIZ_DCEMUED(std::string const &line)

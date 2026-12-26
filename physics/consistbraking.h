@@ -58,6 +58,9 @@ class ConsistBrakeBlending
 	static void ComputeDemand(Step &State, Vehicle &Lead, double dt);
 	void OpenLog(Step const &State, Vehicle const &Lead);
 	void ComputeElectrodynamicDemand(Step &State, Vehicle &Lead, double dt) const;
+	// the ED brake handed over to the EP one before a stop, by time (EdFadeRate): the demand of the ED brake lowered, and what
+	// the EP brake counts on it for returned [N]
+	static double FadeElectrodynamic(Step &State, Vehicle &Lead, double dt);
 	void DistributeForces(Step &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
 	// the EP force over what a vehicle takes moved on to the vehicles still under it, until none is over
 	void SpreadOverLimits(Step &State, std::span<Vehicle *const> Consist);

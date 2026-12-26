@@ -5,7 +5,9 @@
 
 #include "physics/consistbraking.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 // the blending of the brakes of a consist driven by induction motors (physics::ConsistBrakeBlending, the MED of the
@@ -159,4 +161,96 @@ TEST_CASE("consist braking: the cars taking the force of another one go no furth
 	CHECK(low.positions[0] == doctest::Approx(0.184425));
 	CHECK(low.positions[1] == doctest::Approx(0.166916));
 	CHECK(low.positions[2] == doctest::Approx(0.184425));
+}
+
+namespace {
+
+// what the cases below run on: the Elf with rails which hold it, and air in the brake pipe, which nobody minding the
+// vigilance device would lose (the ED brake of the Elf goes out with it)
+void put_on_rails(elf &Unit) {
+	Unit.line.friction = 1.0;
+	for (std::size_t index = 0; index < Unit.unit.size(); ++index) {
+		Unit.unit[index].hold_brake_pipe(5.0);
+	}
+}
+
+// the Elf at full service braking from 50 km/h to a stop, its ED brake giving its whole force down to 8 km/h: the
+// decelerations of the tenths of a second from there to 1.5 km/h
+struct stop_run {
+	stop_run(double const FadeRate, double const FadeDelay) {
+		elf unit;
+		REQUIRE(unit.ready);
+		put_on_rails(unit);
+		unit.cab().brakes.blending.edFadeRate = FadeRate;
+		unit.cab().brakes.blending.edFadeDelay = FadeDelay;
+		unit.cab().SetMainCtrlPos(0);
+		for (auto *car : unit.cars) {
+			car->inductionMotor.braking.fullSpeed = 8.0;
+			car->SetSpeedForTest(50.0);
+		}
+		while (time < 60.0 && unit.cab().Vel > 1.5) {
+			auto const before{unit.cab().V()};
+			unit.step(0.095);
+			time += 0.1;
+			if (unit.cab().Vel > 8.0) {
+				continue;
+			}
+			auto const deceleration{(before - unit.cab().V()) / 0.1};
+			least = std::min(least, deceleration);
+			most = std::max(most, deceleration);
+			handedOver = unit.cab().brakes.blending.edFadeTime >= 0.0;
+		}
+		edLeft = -std::min(unit.cab().inductionMotor.state.maxForce, 0.0);
+	}
+	double time{0.0};
+	double least{100.0};
+	double most{0.0};
+	double edLeft{0.0}; // of the head car at the end [kN]
+	bool handedOver{false};
+};
+
+} // namespace
+
+TEST_CASE("consist braking: the ED brake is handed over to the EP one by time, the EP one ahead for its cylinders to fill") {
+	// by the speed, from Vh1 to Vh0: some of the ED brake is left down to 2 km/h
+	stop_run const byspeed{0.0, 0.0};
+	CHECK_FALSE(byspeed.handedOver);
+	stop_run const together{0.7, 0.0};
+	stop_run const ahead{0.7, 0.2};
+	CHECK(together.handedOver);
+	CHECK(ahead.handedOver);
+	CHECK(ahead.edLeft < 0.001);
+	// started together the EP brake is late, and the unit brakes weaker in the middle of it
+	CAPTURE(together.least);
+	CAPTURE(ahead.least);
+	CHECK(ahead.least > together.least + 0.08);
+	CHECK(ahead.least > byspeed.least);
+	CHECK(ahead.most < 1.2);
+}
+
+TEST_CASE("consist braking: the ED brake stays handed over until the braking ends or the unit is faster again") {
+	elf unit;
+	REQUIRE(unit.ready);
+	put_on_rails(unit);
+	unit.cab().brakes.blending.edFadeRate = 5.0;
+	unit.cab().SetMainCtrlPos(0);
+	auto const run_at = [&unit](double const Speed, double const Seconds) {
+		auto time{0.0};
+		while (time < Seconds) {
+			for (auto *car : unit.cars) {
+				car->SetSpeedForTest(Speed);
+			}
+			unit.step(0.005);
+			time += 0.01;
+		}
+		return unit.cab().AnPos();
+	};
+	CHECK(run_at(30.0, 5.0) == doctest::Approx(1.0));
+	CHECK(run_at(4.0, 2.0) == 0.0);
+	CHECK(run_at(4.0, 5.0) == 0.0);
+	for (auto const *car : unit.cars) {
+		CHECK(car->brakes.blending.edFading);
+	}
+	CHECK(run_at(30.0, 5.0) == doctest::Approx(1.0));
+	CHECK_FALSE(unit.cab().brakes.blending.edFading);
 }
