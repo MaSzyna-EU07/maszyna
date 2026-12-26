@@ -38,11 +38,13 @@ struct apply_summary {
 	std::vector<std::string> notes; // what went other than the snapshot has it, for the user to know of
 	std::vector<std::string> remarks; // what was done on the way, for the log
 	bool refused{false}; // the snapshot wasn't used at all
+	bool changed{false}; // it was put over a scenery which has changed, but has everything the snapshot needs
 };
 
 // puts the state of the document over the scenery, which is expected to be loaded and initialized, with the simulation
-// not yet running. what the snapshot doesn't hold stays as the scenery made it. a snapshot taken in a scenery which
-// isn't the same as this one (its fingerprint differs) is refused, unless Force says to put it over it all the same
+// not yet running. what the snapshot doesn't hold stays as the scenery made it. where the scenery isn't what it was when the
+// snapshot was taken, it's refused unless each track, vehicle and event it names is there, told by where it stands; Force has it put
+// over the scenery all the same
 apply_summary apply(document const &Document, bool Force = false);
 
 // writes a snapshot of the simulation to the file. returns: true on success
@@ -62,9 +64,11 @@ bool request_saved_game(std::string const &File);
 // called when the launcher is back, as the scenario of the saved game couldn't be loaded: another one doesn't get its state nor its trainsets
 void forget_saved_game();
 // whether the saved game asked for with request_saved_game() wasn't put over its scenery, which isn't what it was: the simulation
-// stands at the start of the scenario, paused until the player says what to do (refusal_answered())
+// stands at the start of the scenario, paused until the player says what to do (saved_game_answered())
 bool saved_game_refused();
-void refusal_answered();
+// whether it was put over its scenery although that has changed: paused too, until the player has read so
+bool saved_game_scenery_changed();
+void saved_game_answered();
 // has the scenario of the snapshot to be loaded, if there's one and it keeps it, load with the trainsets it was taken with. Named: the
 // file given on the command line stays, and the trainsets are put back only if it's the same scenario, not changed since; otherwise the
 // scenario is the one of the snapshot, whatever became of its file (put_back_scenario())
