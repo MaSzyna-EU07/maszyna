@@ -258,6 +258,33 @@ TEST_CASE("consist braking: the ED brake stays handed over until the braking end
 	CHECK(run_at(6.0, 2.0) == doctest::Approx(1.0)); // and back, not under it yet
 }
 
+TEST_CASE("consist braking: the ED brake handed over stays so with the ED brake alone (ScndS) too, and the EP one brakes") {
+	elf unit;
+	REQUIRE(unit.ready);
+	put_on_rails(unit);
+	unit.cab().brakes.blending.edFadeRate = 5.0;
+	unit.cab().ScndS = true;
+	unit.cab().SetMainCtrlPos(0);
+	auto const run_at = [&unit](double const Speed, double const Seconds) {
+		for (auto time{0.0}; time < Seconds; time += 0.01) {
+			for (auto *car : unit.cars) {
+				car->SetSpeedForTest(Speed);
+			}
+			unit.step(0.005);
+		}
+	};
+	run_at(30.0, 5.0);
+	CHECK_FALSE(unit.cab().brakes.blending.edFading);
+	run_at(4.0, 5.0);
+	CHECK(unit.cab().brakes.blending.edFading);
+	run_at(6.0, 5.0); // over the 5 km/h it was handed over at
+	CHECK(unit.cab().brakes.blending.edFading);
+	CHECK(unit.cab().AnPos() == 0.0);
+	CHECK(unit.cab().brakes.cylinderPressure > 0.5);
+	run_at(7.5, 5.0);
+	CHECK_FALSE(unit.cab().brakes.blending.edFading);
+}
+
 namespace {
 
 // the Elf held by its holding brake on a grade of 20 per mille against it, then power demanded for 20 s, each motor car

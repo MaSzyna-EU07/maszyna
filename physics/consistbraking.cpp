@@ -134,7 +134,7 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
         Frj += std::max(vehicle->inductionMotor.state.maxForce, 0.0) *
             1000;// chwilowo realizowany napęd -> do utrzymującego
         state.tractive += vehicle->Ft() * vehicle->DirAbsolute;
-        state.rollback -= vehicle->TotalMass() * g * vehicle->RunningShape.dHtrack * vehicle->DirAbsolute;
+        state.rollback -= vehicle->TotalMassxg * vehicle->RunningShape.dHtrack * vehicle->DirAbsolute;
         state.masa += vehicle->TotalMass();
         state.osie += vehicle->NAxles();
     }
@@ -188,7 +188,8 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) ||
         Lead.brakes.emergencyValve.flow > 0)
         state.Fzad = state.amax * state.masa; //pętla bezpieczeństwa - pełne służbowe
-    if (Lead.ScndS &&
+    // not while the ED brake is handed over: the EP one has to give the whole demand until it comes back
+    if (Lead.ScndS && Lead.brakes.blending.edFadeTime < 0.0 &&
         Lead.Vel > Lead.inductionMotor.braking.fullSpeed && state.FmaxED > 0)
     {
         state.Fzad = std::min(state.LBR * state.FmaxED, state.FfulED);
