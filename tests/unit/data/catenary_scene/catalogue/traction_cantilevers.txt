@@ -467,7 +467,32 @@ scheme 156 1 reach 1.3000 1.7500 height 1.3000 registration 112x-3 mount stay 1.
 part 9811-03 kind cord length 1.0000 model 4490-00 girth 1.9000 solid 0.00375 endpart
 part 4270-01 kind clamp endpart
 part 4270-02 kind clamp endpart
+scheme 1293 1 reach 2.3500 2.6500 height 1.7000 registration 129x mount stay 1.9000 mount strut 0.9000 assembly messenger_only role stay_insulator 7100-01 role stay 6002-04 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-04 role head_clamp 4050-01 role messenger_clamp 4140-01 endscheme
 scheme 313 1 reach 1.0000 55.0000 height 0.3100 registration ropex pulloff mount steady 0.0000 assembly pulloff role rope 9811-03 role rope_end 9811-03 role arms 6205-02 role rope_holder 4270-02 endscheme
 scheme 325 2 reach 1.0000 55.0000 height 0.9000 registration ropex pulloff mount steady 0.0000 mount upper 0.9000 assembly pulloff_double role rope 9811-03 role rope_end 9811-03 role arms 6202-01 role rope_holder 4270-01 role rope_upper 9811-03 role rope_tie 9811-03 endscheme
 scheme 161 1 reach 1.3000 1.7500 height 1.3000 registration 111x-3 mount stay 1.2449 mount strut 0.5486 mount steady 0.2200 assembly tee_bar_steady role strut_insulator 7110-01 role strut 6102-01 role stay_insulator 7110-01 role stay 4330-01 role steady_insulator 7110-01 role messenger_clamp 4160-01 role steady 6111-01 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
 scheme 162 5 reach 3.7000 4.5000 height 1.3000 registration 112x-3 mount stay 1.2449 mount strut -0.9186 assembly tee_bar_node_out role strut_insulator 7110-01 role strut 6103-01 role stay_insulator 7110-01 role stay 4330-05 role steady_clamp 4360-01 role messenger_clamp 4160-01 role steady 6111-07 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
+assembly aux_steady
+  line steady_insulator steady_mount toward registration
+  point steady_start steady_insulator@steady_insulator.length
+  line steady steady_start along steady_insulator
+  across steady cord_clamp messenger 0
+  limit steady cord_clamp steady.length rules.cord_clamp_inset
+  point cord_clamp_at steady@steady.cord_clamp
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  shift cord_top cord_anchor 0 messenger.z-cord_anchor.z
+  place steady_insulator steady_mount steady_insulator -y
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  stretch ?cord cord_anchor cord_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  roll steady_insulator -
+  roll steady -
+  roll steady_insulator -
+  roll steady -
+endassembly
+registration 113x-3 tube 0.2284 clamp 0.1689
+endregistration
+registration 129x tube 0.0000 clamp 0.0000 endregistration
+part 6111-05 kind steady length 2.4750 endpart
+scheme 167 3 reach 2.2000 2.6500 height 1.3000 registration 113x-3 mount steady 0.2200 assembly aux_steady role steady_insulator 7110-01 role steady 6111-05 role cord 4490-00 role cord_clamp 4210-02 role arms 6203-01 role arms_bracket 4260-01 endscheme
