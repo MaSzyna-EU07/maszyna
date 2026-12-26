@@ -48,6 +48,22 @@ motors, their blowers and `outernoise:` get one place, the middle of the vehicle
 Where the tables say "random set", the value may be one name or a list in square brackets, with spaces around the brackets: `[
 first second third ]`. One of them is drawn. A set may contain another set. A backslash in the name is turned into a slash.
 
+### Mistakes which leave no trace
+
+All of them were found in the vehicles of the package in December 2026. The game says nothing about any of them: something is silent
+or doesn't move.
+
+| Mistake | What happens |
+| --- | --- |
+| A misspelled key: `gengwaydetach:` for `gangwaydetach:` | The key is unknown, so it is skipped with its values. The gangway is uncoupled without a sound |
+| A misspelled key inside a block: `unbrake: { soudmain: … }` for `soundmain:` | The block is read, without its sample. The brake is released without a sound |
+| Something glued to the closing bracket: `curve: { … }.wav 100` | `}.wav` is not `}`, so the block goes on. It takes all that follows as its own keys, up to the next `}` standing alone: the end of the section, the coupling and the hose sounds |
+| No space behind the opening bracket or the colon: `{soundmain:`, `radiostop_sw:radiostop` | Both words become one, which is unknown |
+| A key without its colon: `radiocall3_sw {` | The key is unknown |
+| A number missing at the end of a control | The next word is taken for the number, so the next control is lost as well |
+
+A bracket needs a space on each side. When all the sounds from some place on are silent, look for a wrong bracket above that place.
+
 ## models:
 
 `vehicle/dynamic/mmd.cpp`: `loadModelsSection()`
