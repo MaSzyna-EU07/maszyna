@@ -116,6 +116,9 @@ TEST_CASE("36WEa: from a standstill to 50 km/h") {
 			time += 0.05;
 		}
 		CHECK(time == doctest::Approx(expected).epsilon(0.05));
+		if (false == people) {
+			CHECK(50.0 / 3.6 / time >= 1.0); // [m/s2], as the DTR has it on average, without the load it's for
+		}
 	}
 }
 
@@ -167,7 +170,7 @@ TEST_CASE("36WEa: the emergency braking from 160 km/h") {
 			distance += unit.cab().V() * 0.1;
 		}
 		REQUIRE(unit.cab().Vel <= 0.1);
-		// the DTR allows 1.2 m/s2 at most, on average, whatever the load
+		// the DTR allows 1.2 m/s2 at most, taken here as the average of the braking
 		auto const average{160.0 / 3.6 * 160.0 / 3.6 / 2.0 / distance};
 		CHECK(average < 1.2);
 		CHECK(average > 1.12);
@@ -197,4 +200,56 @@ TEST_CASE("36WEa: starts on 40 per mille with 345 people without rolling back") 
 	run(15.0);
 	CHECK(position > 20.0);
 	CHECK(back > -0.01);
+}
+
+TEST_CASE("36WEa: the spring brakes alone hold 345 people on 40 per mille") {
+	unit_36wea unit{true};
+	REQUIRE(unit.ready);
+	// without the blending, whose holding brake would help them with the air
+	for (auto *car : unit.cars) {
+		car->brakes.spring.activate = true;
+		car->brakes.SetIndependentPositionEim(0.0);
+	}
+	auto position{0.0};
+	auto const run = [&](double const Seconds) {
+		for (auto time{0.0}; time < Seconds; time += 0.01) {
+			unit.unit.step(unit.line, 0.01);
+			position += unit.cab().V() * 0.01;
+		}
+	};
+	run(30.0);
+	REQUIRE(unit.cab().brakes.cylinderPressure < 0.1);
+	position = 0.0;
+	unit.line.gradient = -0.04; // uphill
+	run(20.0);
+	REQUIRE(unit.cab().brakes.cylinderPressure < 0.1);
+	CHECK(std::abs(position) < 0.05);
+}
+
+TEST_CASE("36WEa: hauled dead and empty of air by a locomotive, the brake pipe charges and the brakes let go") {
+	test::consist train;
+	train.add(definition::fiz("4e_v1/4e"), 1);
+	train[0].hold_main_reservoir(8.0);
+	train.add(definition::source("docs/36wea/36wea-a.fiz"), 0, Coupling::coupler | Coupling::brakeHose);
+	train.add(definition::source("docs/36wea/36wea-b.fiz"));
+	train.add(definition::source("docs/36wea/36wea-c.fiz"));
+	for (std::size_t index = 1; index < train.size(); ++index) {
+		train[index]->mainPipe.reservoir->CreatePress(0.0);
+		train[index]->mainPipe.SetPressure(0.0);
+		train[index]->air.Fill(0.0);
+		REQUIRE(train[index]->PulleeModeSwitch(true));
+	}
+	test::track const line{0.3, 0.0, test::catenary_3kv};
+	auto &cab{train[0].physics()};
+	cab.BatterySwitch(true);
+	cab.CabActivisation();
+	test::release_brakes(cab);
+	test::drive(test::driving(train), line, 180.0);
+	CHECK(cab.brakePipe.Pressure() > 4.7);
+	for (std::size_t index = 1; index < train.size(); ++index) {
+		CAPTURE(index);
+		CHECK(train[index]->brakePipe.Pressure() > 4.7);
+		CHECK(train[index]->brakes.cylinderPressure < 0.2);
+		CHECK(train[index]->mainPipe.Pressure() > 4.0); // the air for the next braking
+	}
 }
