@@ -121,6 +121,12 @@ private:
     double shake_fraction() const;
     // handles vehicle change flag
     void OnKeyDown( int cKey );
+    void use_free_camera( int const i );
+    void enter_nearest_vehicle();
+    void change_vehicle();
+    void note_camera() const;
+    void update_tooltip();
+    void show_control_tooltip( TTrain const &Train );
     void InOutKey();
     void CabView();
     void ExternalView();

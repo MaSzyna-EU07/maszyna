@@ -52,6 +52,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/renderposes.h"
 
 #include <algorithm>
+#include <array>
+#include <utility>
 
 void driver_mode::drivermode_input::poll()
 {
@@ -237,7 +239,84 @@ blackbox::camera_state blackbox_camera(TCamera const &Camera, std::uint8_t const
 	return state;
 }
 
+// the camera going on by itself loses speed, stopped once it hardly moves
+void slowDown(glm::dvec3 &velocity)
+{
+	velocity *= 0.65;
+	if (std::abs(velocity.x) < 0.01)
+	{
+		velocity.x = 0.0;
+	}
+	if (std::abs(velocity.y) < 0.01)
+	{
+		velocity.y = 0.0;
+	}
+	if (std::abs(velocity.z) < 0.01)
+	{
+		velocity.z = 0.0;
+	}
+}
+
 } // namespace
+
+// what the control of the cab under the cursor does, with the keys of its commands
+void driver_mode::show_control_tooltip(TTrain const &Train)
+{
+	auto const controlname{Train.GetLabel(GfxRenderer->Pick_Control())};
+	if (controlname.empty())
+		return;
+	auto const mousecommands{m_input.mouse.bindings(controlname)};
+	auto inputhints{m_input.binding_hints(mousecommands)};
+	// if the commands bound with the control don't have any assigned keys try potential fallbacks
+	if (inputhints.empty())
+	{
+		inputhints = m_input.binding_hints(m_input.command_fallback(mousecommands.first));
+	}
+	if (inputhints.empty())
+	{
+		inputhints = m_input.binding_hints(m_input.command_fallback(mousecommands.second));
+	}
+	// ready or not, here we go
+	if (inputhints.empty())
+	{
+		set_tooltip(Translations.label_cab_control(controlname));
+	}
+	else
+	{
+		set_tooltip(Translations.label_cab_control(controlname) + " [" + inputhints + "]");
+	}
+}
+
+// what the cursor points at: a control of the cab, or something of the scenery
+void driver_mode::update_tooltip()
+{
+	set_tooltip("");
+	if (auto const *train{simulation::Train}; train != nullptr && false == FreeFlyModeFlag)
+	{
+		if (false == DebugModeFlag)
+		{
+			// in regular mode show control functions, for defined controls
+			show_control_tooltip(*train);
+		}
+		else
+		{
+			// in debug mode show names of submodels, to help with cab setup and/or debugging
+			auto const cabcontrol = GfxRenderer->Pick_Control();
+			set_tooltip(cabcontrol ? cabcontrol->pName : "");
+		}
+	}
+	if (Global.ControlPicking && FreeFlyModeFlag)
+	{
+		// a disconnector of the catenary under the cursor (the user 2026-11-29): its state and what a click does, also outside the debug
+		// mode; otherwise, in the debug mode, the name of the node
+		const auto sceneryNode = GfxRenderer->Pick_Node();
+		const auto tip{disconnector_tooltip(sceneryNode)};
+		if (false == tip.empty())
+			set_tooltip(tip);
+		else if (DebugModeFlag)
+			set_tooltip(sceneryNode ? sceneryNode->tooltip() : "");
+	}
+}
 
 bool driver_mode::update()
 {
@@ -298,88 +377,13 @@ bool driver_mode::update()
 		ui::Transcripts().Update(); // obiekt obsługujący stenogramy dźwięków na ekranie
 		m_userinterface->update();
 		// decelerate camera
-		Camera.Velocity *= 0.65;
-		if (std::abs(Camera.Velocity.x) < 0.01)
-		{
-			Camera.Velocity.x = 0.0;
-		}
-		if (std::abs(Camera.Velocity.y) < 0.01)
-		{
-			Camera.Velocity.y = 0.0;
-		}
-		if (std::abs(Camera.Velocity.z) < 0.01)
-		{
-			Camera.Velocity.z = 0.0;
-		}
+		slowDown(Camera.Velocity);
 		// decelerate debug camera too
-		DebugCamera.Velocity *= 0.65;
-		if (std::abs(DebugCamera.Velocity.x) < 0.01)
-		{
-			DebugCamera.Velocity.x = 0.0;
-		}
-		if (std::abs(DebugCamera.Velocity.y) < 0.01)
-		{
-			DebugCamera.Velocity.y = 0.0;
-		}
-		if (std::abs(DebugCamera.Velocity.z) < 0.01)
-		{
-			DebugCamera.Velocity.z = 0.0;
-		}
+		slowDown(DebugCamera.Velocity);
 
 		if (false == runonce)
 		{
-			// tooltip update
-			set_tooltip("");
-			auto const *train{simulation::Train};
-			if (train != nullptr && false == FreeFlyModeFlag)
-			{
-				if (false == DebugModeFlag)
-				{
-					// in regular mode show control functions, for defined controls
-					auto const controlname{train->GetLabel(GfxRenderer->Pick_Control())};
-					if (false == controlname.empty())
-					{
-						auto const mousecommands{m_input.mouse.bindings(controlname)};
-						auto inputhints{m_input.binding_hints(mousecommands)};
-						// if the commands bound with the control don't have any assigned keys try potential fallbacks
-						if (inputhints.empty())
-						{
-							inputhints = m_input.binding_hints(m_input.command_fallback(mousecommands.first));
-						}
-						if (inputhints.empty())
-						{
-							inputhints = m_input.binding_hints(m_input.command_fallback(mousecommands.second));
-						}
-						// ready or not, here we go
-						if (inputhints.empty())
-						{
-							set_tooltip(Translations.label_cab_control(controlname));
-						}
-						else
-						{
-							set_tooltip(Translations.label_cab_control(controlname) + " [" + inputhints + "]");
-						}
-					}
-				}
-				else
-				{
-					// in debug mode show names of submodels, to help with cab setup and/or debugging
-					auto const cabcontrol = GfxRenderer->Pick_Control();
-					set_tooltip(cabcontrol ? cabcontrol->pName : "");
-				}
-			}
-			if (Global.ControlPicking && FreeFlyModeFlag)
-			{
-				// a disconnector of the catenary under the cursor (the user 2026-11-29): its state and what a click does, also outside the debug
-				// mode; otherwise, in the debug mode, the name of the node
-				const auto sceneryNode = GfxRenderer->Pick_Node();
-				const auto tip{disconnector_tooltip(sceneryNode)};
-				if (false == tip.empty())
-					set_tooltip(tip);
-				else if (DebugModeFlag)
-					set_tooltip(sceneryNode ? sceneryNode->tooltip() : "");
-			}
-
+			update_tooltip();
 			runonce = true;
 		}
 
@@ -614,6 +618,51 @@ bool driver_mode::is_command_processor() const
 	return true;
 }
 
+// the player put in the vehicle asked for: by the editor left, or by a key
+void driver_mode::change_vehicle()
+{
+	if (false == Global.editor_enter_vehicle.empty())
+	{
+		auto const name{std::move(Global.editor_enter_vehicle)};
+		Global.editor_enter_vehicle.clear();
+		if (auto const *dynamic{simulation::Vehicles.find(name)})
+		{
+			if (false == FreeFlyModeFlag)
+				InOutKey();
+			m_relay.post(user_command::entervehicle, 0.0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(), &dynamic->name());
+			change_train = dynamic->name();
+		}
+	}
+
+	if (!change_train.empty())
+	{
+		TTrain *train = simulation::Trains.find(change_train);
+		if (train)
+		{
+			Global.local_start_vehicle = change_train;
+			simulation::Train = train;
+			InOutKey();
+			m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
+			change_train.clear();
+		}
+	}
+}
+
+// where the user looks from, for the black box
+void driver_mode::note_camera() const
+{
+	auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
+	auto mode{blackbox::camera_modes::free};
+	if (DebugCameraFlag)
+		mode = blackbox::camera_modes::debug;
+	else if (false == FreeFlyModeFlag)
+		mode = blackbox::camera_modes::cab;
+	else if (m_externalview)
+		mode = blackbox::camera_modes::external;
+	simulation::Blackbox.camera(blackbox_camera(camera, mode, mode == blackbox::camera_modes::external ? m_externalviewmode : 0),
+	    DebugCameraFlag ? nullptr : camera.m_owner);
+}
+
 // the simulation of a frame of Deltatime seconds: the physics in steps of 10 ms, the cabs, the events, the lights and the rest of
 // what runs in simulation time
 void driver_mode::update_simulation(double const deltatime)
@@ -680,31 +729,7 @@ void driver_mode::update_simulation(double const deltatime)
 
 	// variable step simulation time routines
 
-	if (false == Global.editor_enter_vehicle.empty())
-	{
-		auto const name{std::move(Global.editor_enter_vehicle)};
-		Global.editor_enter_vehicle.clear();
-		if (auto const *dynamic{simulation::Vehicles.find(name)})
-		{
-			if (false == FreeFlyModeFlag)
-				InOutKey();
-			m_relay.post(user_command::entervehicle, 0.0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(), &dynamic->name());
-			change_train = dynamic->name();
-		}
-	}
-
-	if (!change_train.empty())
-	{
-		TTrain *train = simulation::Trains.find(change_train);
-		if (train)
-		{
-			Global.local_start_vehicle = change_train;
-			simulation::Train = train;
-			InOutKey();
-			m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
-			change_train.clear();
-		}
-	}
+	change_vehicle();
 
 	if (simulation::Train == nullptr && false == FreeFlyModeFlag)
 	{
@@ -741,19 +766,7 @@ void driver_mode::update_simulation(double const deltatime)
 	simulation::Deer.update(deltatime);
 	simulation::Sparrows.Update(deltatime);
 	simulation::Ravens.Update(deltatime);
-	{
-		// where the user looks from, for the black box
-		auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
-		auto mode{blackbox::camera_modes::free};
-		if (DebugCameraFlag)
-			mode = blackbox::camera_modes::debug;
-		else if (false == FreeFlyModeFlag)
-			mode = blackbox::camera_modes::cab;
-		else if (m_externalview)
-			mode = blackbox::camera_modes::external;
-		simulation::Blackbox.camera(blackbox_camera(camera, mode, mode == blackbox::camera_modes::external ? m_externalviewmode : 0),
-		    DebugCameraFlag ? nullptr : camera.m_owner);
-	}
+	note_camera();
 	simulation::Blackbox.update(deltatime);
 
 	if (Global.test.enabled && simulation::is_ready)
@@ -1060,139 +1073,150 @@ void driver_mode::placeOwnerView()
 	Camera.vUp = simulation::Train->GetUp();
 }
 
-void driver_mode::OnKeyDown(int cKey)
+namespace
 {
-	// dump keypress info in the log
-	// podczas pauzy klawisze nie działają
-	std::string keyinfo;
-	if (auto const *keyname = glfwGetKeyName(cKey, 0); keyname != nullptr)
+
+// the names of the keys glfw has none for, those which give no character
+constexpr std::array<std::pair<int, char const *>, 21> key_names{{
+	{GLFW_KEY_SPACE, "Space"},
+	{GLFW_KEY_ENTER, "Enter"},
+	{GLFW_KEY_ESCAPE, "Esc"},
+	{GLFW_KEY_TAB, "Tab"},
+	{GLFW_KEY_INSERT, "Insert"},
+	{GLFW_KEY_DELETE, "Delete"},
+	{GLFW_KEY_HOME, "Home"},
+	{GLFW_KEY_END, "End"},
+	{GLFW_KEY_F1, "F1"},
+	{GLFW_KEY_F2, "F2"},
+	{GLFW_KEY_F3, "F3"},
+	{GLFW_KEY_F4, "F4"},
+	{GLFW_KEY_F5, "F5"},
+	{GLFW_KEY_F6, "F6"},
+	{GLFW_KEY_F7, "F7"},
+	{GLFW_KEY_F8, "F8"},
+	{GLFW_KEY_F9, "F9"},
+	{GLFW_KEY_F10, "F10"},
+	{GLFW_KEY_F11, "F11"},
+	{GLFW_KEY_F12, "F12"},
+	{GLFW_KEY_PAUSE, "Pause"},
+}};
+
+// the name of the key for the log, empty for one without
+std::string key_name(int const key)
+{
+	if (auto const *keyname = glfwGetKeyName(key, 0); keyname != nullptr)
+		return keyname;
+	auto const known{std::ranges::find(key_names, key, &std::pair<int, char const *>::first)};
+	return known != key_names.end() ? known->second : "";
+}
+
+// dump keypress info in the log
+void log_key(int const key)
+{
+	auto const keyinfo{key_name(key)};
+	if (keyinfo.empty())
+		return;
+
+	std::string keymodifiers;
+	if (Global.shiftState)
+		keymodifiers += "[Shift]+";
+	if (Global.ctrlState)
+		keymodifiers += "[Ctrl]+";
+
+	WriteLog("Key pressed: " + keymodifiers + "[" + keyinfo + "]");
+}
+
+// the key of the speed of the time
+void change_time_speed()
+{
+	// przyspieszenie symulacji do testowania scenerii... uwaga na FPS!
+	if (DebugModeFlag && Global.ClockLocked)
 	{
-		keyinfo += std::string(keyname);
+		// the live weather keeps the clock of the system (weather.live.locktime)
+		ui::Transcripts().AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
+	}
+	else if (DebugModeFlag)
+	{
+
+		if (Global.ctrlState)
+		{
+			Global.fTimeSpeed = Global.shiftState ? 60.0 : 20.0;
+		}
+		else
+		{
+			Global.fTimeSpeed = Global.shiftState ? 5.0 : Global.default_timespeed;
+		}
+	}
+}
+
+// the key of the debug mode
+void use_debug_key()
+{
+	// debug mode functions
+	if (false == DebugModeFlag)
+		return;
+
+	if (Global.ctrlState && Global.shiftState)
+	{
+		// shift + ctrl + f7 toggles between debug and regular camera
+		DebugCameraFlag = !DebugCameraFlag;
+	}
+	else if (Global.ctrlState)
+	{
+		// ctrl + f7 toggles static daylight
+		Global.FakeLight = !Global.FakeLight;
+		simulation::Environment.on_daylight_change();
+	}
+	else if (Global.shiftState)
+	{
+		// shift + f7 is currently unused
 	}
 	else
 	{
-		switch (cKey)
-		{
-
-		case GLFW_KEY_SPACE:
-		{
-			keyinfo += "Space";
-			break;
-		}
-		case GLFW_KEY_ENTER:
-		{
-			keyinfo += "Enter";
-			break;
-		}
-		case GLFW_KEY_ESCAPE:
-		{
-			keyinfo += "Esc";
-			break;
-		}
-		case GLFW_KEY_TAB:
-		{
-			keyinfo += "Tab";
-			break;
-		}
-		case GLFW_KEY_INSERT:
-		{
-			keyinfo += "Insert";
-			break;
-		}
-		case GLFW_KEY_DELETE:
-		{
-			keyinfo += "Delete";
-			break;
-		}
-		case GLFW_KEY_HOME:
-		{
-			keyinfo += "Home";
-			break;
-		}
-		case GLFW_KEY_END:
-		{
-			keyinfo += "End";
-			break;
-		}
-		case GLFW_KEY_F1:
-		{
-			keyinfo += "F1";
-			break;
-		}
-		case GLFW_KEY_F2:
-		{
-			keyinfo += "F2";
-			break;
-		}
-		case GLFW_KEY_F3:
-		{
-			keyinfo += "F3";
-			break;
-		}
-		case GLFW_KEY_F4:
-		{
-			keyinfo += "F4";
-			break;
-		}
-		case GLFW_KEY_F5:
-		{
-			keyinfo += "F5";
-			break;
-		}
-		case GLFW_KEY_F6:
-		{
-			keyinfo += "F6";
-			break;
-		}
-		case GLFW_KEY_F7:
-		{
-			keyinfo += "F7";
-			break;
-		}
-		case GLFW_KEY_F8:
-		{
-			keyinfo += "F8";
-			break;
-		}
-		case GLFW_KEY_F9:
-		{
-			keyinfo += "F9";
-			break;
-		}
-		case GLFW_KEY_F10:
-		{
-			keyinfo += "F10";
-			break;
-		}
-		case GLFW_KEY_F11:
-		{
-			keyinfo += "F11";
-			break;
-		}
-		case GLFW_KEY_F12:
-		{
-			keyinfo += "F12";
-			break;
-		}
-		case GLFW_KEY_PAUSE:
-		{
-			keyinfo += "Pause";
-			break;
-		}
-		default: break;
-		}
+		// f7: wireframe toggle
+		Global.bWireFrame = !Global.bWireFrame;
 	}
-	if (keyinfo.empty() == false)
+}
+
+} // namespace
+
+// the camera of the number of the key: kept as it is now, or gone to
+void driver_mode::use_free_camera(int const i)
+{
+	// zapamiętywanie kamery może działać podczas pauzy
+	// w trybie latania można przeskakiwać do ustawionych kamer
+	if (Global.FreeCameraInit[i].x == 0.0 && Global.FreeCameraInit[i].y == 0.0 && Global.FreeCameraInit[i].z == 0.0)
 	{
-
-		std::string keymodifiers;
-		if (Global.shiftState)
-			keymodifiers += "[Shift]+";
-		if (Global.ctrlState)
-			keymodifiers += "[Ctrl]+";
-
-		WriteLog("Key pressed: " + keymodifiers + "[" + keyinfo + "]");
+		// jeśli kamera jest w punkcie zerowym, zapamiętanie współrzędnych i kątów
+		Global.FreeCameraInit[i] = Camera.Pos;
+		Global.FreeCameraInitAngle[i] = Camera.Angle;
+		// logowanie, żeby można było do scenerii przepisać
+		WriteLog(std::format("camera {:f} {:f} {:f} {:f} {:f} {:f} {} endcamera", Global.FreeCameraInit[i].x, Global.FreeCameraInit[i].y, Global.FreeCameraInit[i].z,
+		                     glm::degrees(Global.FreeCameraInitAngle[i].x), glm::degrees(Global.FreeCameraInitAngle[i].y), glm::degrees(Global.FreeCameraInitAngle[i].z), i));
 	}
+	else // również przeskakiwanie
+	{ // Ra: to z tą kamerą (Camera.Pos i Global.pCameraPosition) jest trochę bez sensu
+		Global.pCamera.Pos = Global.FreeCameraInit[i]; // nowa pozycja dla generowania obiektów
+		Camera.Init(Global.FreeCameraInit[i], Global.FreeCameraInitAngle[i], nullptr); // przestawienie
+	}
+}
+
+// przesiadka do innego pojazdu
+void driver_mode::enter_nearest_vehicle()
+{
+	if (TDynamicObject const *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false)); dynamic != nullptr)
+	{
+		m_relay.post(user_command::entervehicle, 0.0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(),
+		             &dynamic->name());
+
+		change_train = dynamic->name();
+	}
+}
+
+void driver_mode::OnKeyDown(int cKey)
+{
+	// podczas pauzy klawisze nie działają
+	log_key(cKey);
 
 	// actual key processing
 	// TODO: redo the input system
@@ -1203,22 +1227,7 @@ void driver_mode::OnKeyDown(int cKey)
 		// with [Shift] they run the events of the scenery, by default: the commands eventkey0..eventkey9 (input/eventkeys.h)
 		if (Global.ctrlState && false == Global.shiftState && FreeFlyModeFlag)
 		{
-			// zapamiętywanie kamery może działać podczas pauzy
-			// w trybie latania można przeskakiwać do ustawionych kamer
-			if (Global.FreeCameraInit[i].x == 0.0 && Global.FreeCameraInit[i].y == 0.0 && Global.FreeCameraInit[i].z == 0.0)
-			{
-				// jeśli kamera jest w punkcie zerowym, zapamiętanie współrzędnych i kątów
-				Global.FreeCameraInit[i] = Camera.Pos;
-				Global.FreeCameraInitAngle[i] = Camera.Angle;
-				// logowanie, żeby można było do scenerii przepisać
-				WriteLog(std::format("camera {:f} {:f} {:f} {:f} {:f} {:f} {} endcamera", Global.FreeCameraInit[i].x, Global.FreeCameraInit[i].y, Global.FreeCameraInit[i].z,
-				                     glm::degrees(Global.FreeCameraInitAngle[i].x), glm::degrees(Global.FreeCameraInitAngle[i].y), glm::degrees(Global.FreeCameraInitAngle[i].z), i));
-			}
-			else // również przeskakiwanie
-			{ // Ra: to z tą kamerą (Camera.Pos i Global.pCameraPosition) jest trochę bez sensu
-				Global.pCamera.Pos = Global.FreeCameraInit[i]; // nowa pozycja dla generowania obiektów
-				Camera.Init(Global.FreeCameraInit[i], Global.FreeCameraInitAngle[i], nullptr); // przestawienie
-			}
+			use_free_camera(i);
 		}
 		return;
 	}
@@ -1240,71 +1249,19 @@ void driver_mode::OnKeyDown(int cKey)
 	}
 	case GLFW_KEY_F5:
 	{
-		// przesiadka do innego pojazdu
-		if (!FreeFlyModeFlag)
-			// only available in free fly mode
-			break;
-
-		if (TDynamicObject const *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false)); dynamic != nullptr)
-		{
-			m_relay.post(user_command::entervehicle, 0.0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(),
-			             &dynamic->name());
-
-			change_train = dynamic->name();
-		}
-
+		// only available in free fly mode
+		if (FreeFlyModeFlag)
+			enter_nearest_vehicle();
 		break;
 	}
 	case GLFW_KEY_F6:
 	{
-		// przyspieszenie symulacji do testowania scenerii... uwaga na FPS!
-		if (DebugModeFlag && Global.ClockLocked)
-		{
-			// the live weather keeps the clock of the system (weather.live.locktime)
-			ui::Transcripts().AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
-		}
-		else if (DebugModeFlag)
-		{
-
-			if (Global.ctrlState)
-			{
-				Global.fTimeSpeed = Global.shiftState ? 60.0 : 20.0;
-			}
-			else
-			{
-				Global.fTimeSpeed = Global.shiftState ? 5.0 : Global.default_timespeed;
-			}
-		}
+		change_time_speed();
 		break;
 	}
 	case GLFW_KEY_F7:
 	{
-		// debug mode functions
-		if (DebugModeFlag)
-		{
-
-			if (Global.ctrlState && Global.shiftState)
-			{
-				// shift + ctrl + f7 toggles between debug and regular camera
-				DebugCameraFlag = !DebugCameraFlag;
-			}
-			else if (Global.ctrlState)
-			{
-				// ctrl + f7 toggles static daylight
-				Global.FakeLight = !Global.FakeLight;
-				simulation::Environment.on_daylight_change();
-				break;
-			}
-			else if (Global.shiftState)
-			{
-				// shift + f7 is currently unused
-			}
-			else
-			{
-				// f7: wireframe toggle
-				Global.bWireFrame = !Global.bWireFrame;
-			}
-		}
+		use_debug_key();
 		break;
 	}
 	case GLFW_KEY_F11:

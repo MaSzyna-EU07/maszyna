@@ -527,6 +527,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	static void startThreads(context &ctx);
 	// what the renderer prepares for the frames once it's there: the viewport of the main window, the common textures and geometry
 	void init_frame_data();
+	// the swapchain of the main window. returns: whether it is there, with the reason if it isn't
+	bool startMainWindow(GLFWwindow *Window, std::uint32_t const Framesinflight, std::string &Reason);
 	// the vr headset (vulkan14vr.cpp): the backend with what the renderer gives up for it (startVr()), the eyes as the viewports,
 	// the area of an eye the headset doesn't show drawn over first, and the images of the eyes copied to those of the headset at the
 	// end of the frame

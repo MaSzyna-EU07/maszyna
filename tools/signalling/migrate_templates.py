@@ -125,6 +125,10 @@ class Template:
                 raise Refused('%s has a condition' % short)
             elif words is not None:
                 self.read_leaf(short, words)
+        self.announce(short, told)
+
+    def announce(self, short, told):
+        """The parameters of the signals told of the aspect (told: each with its number)"""
         for parameter, number in told:
             expected = int(short[2]) if self.head[0] in ('distant', 'repeater') and short[2:3].isdigit() else ANNOUNCED.get(short, 1)
             if number != expected:
@@ -281,14 +285,20 @@ def under(folder, name):
     return path
 
 
-def used_parts(root, files, placed_by):
-    """Of each template: the parts of names after that of the signal which anything outside of the signal templates uses"""
-    used, wanted = collections.defaultdict(set), collections.defaultdict(set)
+def wanted_events(files, placed_by):
+    """The templates and the parts of names each name of an event of a signal placed is made of"""
+    wanted = collections.defaultdict(set)
     for _, signals in files.values():
         for template, words in signals:
             if words and template in placed_by:
                 for event in placed_by[template]:
                     wanted[words[0] + event].add((template, event))
+    return wanted
+
+
+def used_parts(root, files, placed_by):
+    """Of each template: the parts of names after that of the signal which anything outside of the signal templates uses"""
+    used, wanted = collections.defaultdict(set), wanted_events(files, placed_by)
     for name in files:
         if templates.family(name):
             continue
