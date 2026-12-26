@@ -73,7 +73,8 @@ void readTrainset(cParser &parser, std::string_view const file, Trainset &trains
 	trainset.lastLine = static_cast<int>(parser.Line());
 }
 
-// the lines of the bytes, split at "\n" as std::getline() splits them, each with its number from 1
+// the lines of the bytes, each with its number from 1, without their line ends of either kind: a text kept with the "\r" isn't the same
+// as that of a file with the other line ends, and the launcher showed one group of scenarios as two
 std::vector<std::pair<int, std::string_view>> lines(std::string_view const bytes) {
 	std::vector<std::pair<int, std::string_view>> result;
 	std::size_t start{0};
@@ -81,7 +82,10 @@ std::vector<std::pair<int, std::string_view>> lines(std::string_view const bytes
 		auto end{bytes.find('\n', start)};
 		if (end == std::string_view::npos)
 			end = bytes.size();
-		result.emplace_back(static_cast<int>(result.size()) + 1, bytes.substr(start, end - start));
+		auto line{bytes.substr(start, end - start)};
+		if (line.ends_with('\r'))
+			line.remove_suffix(1);
+		result.emplace_back(static_cast<int>(result.size()) + 1, line);
 		start = end + 1;
 	}
 	return result;
