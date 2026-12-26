@@ -153,3 +153,29 @@ TEST_CASE("loads: an exchange which ends on the move is told to the vehicle also
 	REQUIRE(wagon->Vel > 0.1);
 	CHECK(wagon->LoadStatus() == status);
 }
+
+TEST_CASE("loads: another command taking the place of the loading ends it") {
+	vehicle wagon{definition::fiz("3wl_v2/3wl")};
+	REQUIRE(wagon->AssignLoad("coal", 10.f));
+	wagon->PutCommand("Load=coal", 1000.0, 0, wagon->Loc());
+	wagon.run(1.0);
+	REQUIRE((wagon->LoadStatus() & (1 | 2)) != 0);
+
+	SUBCASE("a command of the scenery") {
+		wagon->PutCommand("SpringBrakeActivate", 0.0, 0.0, wagon->Loc());
+		CHECK(wagon->LoadStatus() == 0);
+	}
+	SUBCASE("a command sent along the train") {
+		wagon->SetInternalCommand(VehicleCommand::direction, 1.0, 0.0);
+		CHECK(wagon->LoadStatus() == 0);
+	}
+	SUBCASE("the loading ordered again goes on") {
+		wagon->PutCommand("Load=coal", 1000.0, 0, wagon->Loc());
+		CHECK((wagon->LoadStatus() & (1 | 2)) != 0);
+	}
+	SUBCASE("one which has just ended is still told to the vehicle") {
+		wagon->FinishLoadExchange();
+		wagon->PutCommand("SpringBrakeActivate", 0.0, 0.0, wagon->Loc());
+		CHECK(wagon->LoadStatus() == 4);
+	}
+}
