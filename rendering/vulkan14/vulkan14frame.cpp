@@ -2585,7 +2585,7 @@ void vulkan14_renderer::build_weather_pyramid(std::size_t const Index)
 		}
 	}
 	auto const &extent{targets.scene_depth->desc().extent};
-	if (hiz.build(m_commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), targets.scene_depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(extent.width), static_cast<int>(extent.height)))
+	if (hiz.build(m_commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), {targets.scene_depth->view(), ctx.sampling.clamp_nearest, glm::ivec2{extent.width, extent.height}}))
 	{
 		hiz.made_in(ctx.framecount, OpenGLMatrices.data(GL_PROJECTION) * glm::mat4{glm::mat3{OpenGLMatrices.data(GL_MODELVIEW)}});
 	}

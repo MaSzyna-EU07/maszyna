@@ -450,20 +450,20 @@ void hiz_pyramid::destroy(VkDevice Device, deletion_queue *Deletions, std::uint6
 	m_size = glm::ivec2{0};
 }
 
-bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t const Value, VkImageView const Depth, VkSampler const Sampler, int const Width, int const Height)
+bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t const Value, depth_source const &Depth)
 {
-	if ((Width <= 0) || (Height <= 0) || (false == bool(m_kernel)))
+	if ((Depth.size.x <= 0) || (Depth.size.y <= 0) || (false == bool(m_kernel)))
 	{
 		return false;
 	}
-	if ((m_sourcesize != glm::ivec2{Width, Height}) || (false == bool(m_pyramid)))
+	if ((m_sourcesize != Depth.size) || (false == bool(m_pyramid)))
 	{
 		if (m_pyramid)
 		{
 			destroy(Device, &Deletions, Value);
 		}
-		m_sourcesize = glm::ivec2{Width, Height};
-		m_size = glm::ivec2{(Width + 1) / 2, (Height + 1) / 2};
+		m_sourcesize = Depth.size;
+		m_size = (Depth.size + 1) / 2;
 		std::uint32_t levels{1};
 		while ((std::max(m_size.x, m_size.y) >> levels) > 0)
 		{
@@ -506,14 +506,14 @@ bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator con
 		// the culling done with the pyramid made before
 		memory_barrier(Commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 	}
-	auto source{Depth};
+	auto source{Depth.view};
 	auto sourcelayout{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	auto sourcesize{m_sourcesize};
 	for (std::size_t level = 0; level < m_levels.size(); ++level)
 	{
 		auto const targetsize{glm::max(m_size >> static_cast<int>(level), glm::ivec2{1})};
 		hiz_constants constants{glm::ivec4{sourcesize, targetsize}, glm::ivec4{0}};
-		m_kernel.dispatch(Commands, {image_descriptor(Sampler, source, sourcelayout), storage_image(m_levels[level])}, constants, (targetsize.x + gl::HIZ_GROUP_SIZE - 1) / gl::HIZ_GROUP_SIZE,
+		m_kernel.dispatch(Commands, {image_descriptor(Depth.sampler, source, sourcelayout), storage_image(m_levels[level])}, constants, (targetsize.x + gl::HIZ_GROUP_SIZE - 1) / gl::HIZ_GROUP_SIZE,
 		                  (targetsize.y + gl::HIZ_GROUP_SIZE - 1) / gl::HIZ_GROUP_SIZE);
 		memory_barrier(Commands, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 		source = m_levels[level];
@@ -586,10 +586,9 @@ void shadow_fitter::destroy(VkDevice Device)
 	m_readback.destroy();
 }
 
-void shadow_fitter::measure(command_stream *Commands, VkImageView const Depth, VkSampler const Sampler, int const Width, int const Height, view const &View, unsigned int const Frame, std::uint32_t const Slot,
-                            std::uint64_t const Value)
+void shadow_fitter::measure(command_stream *Commands, depth_source const &Depth, view const &View, unsigned int const Frame, std::uint32_t const Slot, std::uint64_t const Value)
 {
-	if ((Width <= 0) || (Height <= 0) || (View.range <= 0.f) || (false == bool(*this)))
+	if ((Depth.size.x <= 0) || (Depth.size.y <= 0) || (View.range <= 0.f) || (false == bool(*this)))
 	{
 		return;
 	}
@@ -597,9 +596,9 @@ void shadow_fitter::measure(command_stream *Commands, VkImageView const Depth, V
 	update_buffer(Commands, m_buffer, &data, sizeof(data), 0);
 	auto const inverseprojection{glm::inverse(View.projection)};
 	auto const viewtolight{glm::mat4{View.light * glm::inverse(View.rotation)}};
-	auto const groupsx{(static_cast<std::uint32_t>(Width) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
-	auto const groupsy{(static_cast<std::uint32_t>(Height) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
-	std::vector const descriptors{image_descriptor(Sampler, Depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), buffer_descriptor(m_buffer.handle(), 0, VK_WHOLE_SIZE)};
+	auto const groupsx{(static_cast<std::uint32_t>(Depth.size.x) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
+	auto const groupsy{(static_cast<std::uint32_t>(Depth.size.y) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
+	std::vector const descriptors{image_descriptor(Depth.sampler, Depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), buffer_descriptor(m_buffer.handle(), 0, VK_WHOLE_SIZE)};
 	m_depthkernel.dispatch(Commands, descriptors, fit_depth_constants{inverseprojection}, groupsx, groupsy);
 	compute_barrier(Commands);
 	m_boundskernel.dispatch(Commands, descriptors, fit_bounds_constants{inverseprojection, viewtolight, bounds_params(View), margin_params()}, groupsx, groupsy);

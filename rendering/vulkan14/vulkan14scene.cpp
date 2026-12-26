@@ -993,8 +993,7 @@ void vulkan14_renderer::initParticles()
 	host.slot = [this]() { return m_context->slot; };
 	host.value = [this]() { return m_context->timelinevalue + 1; };
 	host.completed = [this]() { return m_context->completed(); };
-	scene.particles.init(device, ctx.pipelines, ctx.shaders, scene.pass_layout, ctx.memory, ctx.uploads, ctx.deletions, ctx.ring, ctx.device.caps().limits.minUniformBufferOffsetAlignment, frames,
-	                     std::move(host));
+	scene.particles.init({device, ctx.pipelines, ctx.shaders, scene.pass_layout, ctx.memory, ctx.uploads, ctx.deletions, ctx.ring, ctx.device.caps().limits.minUniformBufferOffsetAlignment}, frames, std::move(host));
 }
 
 bool vulkan14_renderer::scene_callbacks::waterTexture(context &ctx, texture_handle const Texture, VkImageView &View, VkSampler &Sampler)
@@ -1031,8 +1030,7 @@ bool vulkan14_renderer::initWindscreenWater(std::string &Reason)
 	host.texture = [this](texture_handle const Texture, VkImageView &View, VkSampler &Sampler) {
 		return scene_callbacks::waterTexture(*m_context, Texture, View, Sampler);
 	};
-	if (false == scene.water.init(device, ctx.pipelines, ctx.shaders, scene.pass_layout, ctx.memory, ctx.uploads, ctx.deletions, ctx.ring, ctx.device.caps().limits.minUniformBufferOffsetAlignment,
-	                              std::move(host)))
+	if (false == scene.water.init({device, ctx.pipelines, ctx.shaders, scene.pass_layout, ctx.memory, ctx.uploads, ctx.deletions, ctx.ring, ctx.device.caps().limits.minUniformBufferOffsetAlignment}, std::move(host)))
 	{
 		Reason = "no storage of the water on the windscreens";
 		return false;
