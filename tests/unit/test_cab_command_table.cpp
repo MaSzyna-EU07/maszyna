@@ -26,11 +26,11 @@ std::string textOf(std::string const &File)
 }
 
 // the first group of the expression, of each place of the text it matches
-std::set<std::string, std::less<>> namesIn(std::string const &Text, std::string_view const Expression)
+std::set<std::string, std::less<>> namesIn(std::string_view const Text, std::string_view const Expression)
 {
 	std::regex const expression{Expression.begin(), Expression.end()};
 	std::set<std::string, std::less<>> names;
-	for (std::sregex_iterator match{Text.begin(), Text.end(), expression}, end; match != end; ++match)
+	for (std::cregex_iterator match{Text.data(), Text.data() + Text.size(), expression}, end; match != end; ++match)
 		names.insert((*match)[1].str());
 	return names;
 }
