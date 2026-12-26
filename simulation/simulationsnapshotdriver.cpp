@@ -164,13 +164,14 @@ struct TController::snapshot_members {
 		bool uphillStart{false}; // starting uphill: the train brake holds the train until the power does, or is being released
 	};
 
-	// the driving flags in the order of their bits in iDrivigFlags (moveStopCloser 0x1 .. moveDepartureWarned 0x400000)
+	// the driving flags in the order of their bits in iDrivigFlags (moveStopCloser 0x1 .. moveDepartureWarned 0x400000), then the newer ones
 	template <typename Flags_> static auto driving_flags(Flags_ &Flags)
 	{
 		return std::array{&Flags.stopCloser, &Flags.stopPoint, &Flags.active, &Flags.press, &Flags.connect, &Flags.primary,
 		                  &Flags.late, &Flags.stopHere, &Flags.startHorn, &Flags.startHornNow, &Flags.startHornDone, &Flags.oerlikons,
 		                  &Flags.incSpeed, &Flags.trackEnd, &Flags.switchFound, &Flags.guardSignal, &Flags.visibility, &Flags.doorOpened,
-		                  &Flags.pushPull, &Flags.signalFound, &Flags.stopPointFound, &Flags.guardOpenDoor, &Flags.departureWarned};
+		                  &Flags.pushPull, &Flags.signalFound, &Flags.stopPointFound, &Flags.guardOpenDoor, &Flags.departureWarned,
+		                  &Flags.shuntHold};
 	}
 
 	static converted take(TController const &Driver)

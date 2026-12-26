@@ -122,6 +122,7 @@ bool TTrackFollower::Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir)
 void TTrackFollower::Detach()
 {
     pCurrentTrack = nullptr;
+    m_countedin = false;
     pCurrentSegment = nullptr;
     iSegment = 0;
     iPath = -1;
@@ -133,6 +134,14 @@ void TTrackFollower::Reset()
 {
 	fCurrentDistance = 0.0;
 	fDirection = 1.0;
+}
+
+void TTrackFollower::CountOut()
+{
+    if( pCurrentTrack != nullptr && m_countedin ) {
+        pCurrentTrack->AxleCounter( -1, Owner );
+    }
+    m_countedin = false;
 }
 
 TTrack *TTrackFollower::TakeFacingEntry()
@@ -243,8 +252,8 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
     else if( false == probe )
     { // najpierw +1, później -1, aby odcinek izolowany wspólny dla tych torów nie wykrył zera
         pTrack->AxleCounter(+1, Owner); // zajęcie nowego toru
-        if (pCurrentTrack)
-            pCurrentTrack->AxleCounter(-1, Owner); // opuszczenie tamtego toru
+        CountOut(); // opuszczenie tamtego toru
+        m_countedin = true;
     }
     pCurrentTrack = pTrack;
     pCurrentSegment = pCurrentTrack != nullptr ? pCurrentTrack->CurrentSegment() : nullptr;
@@ -499,12 +508,11 @@ bool TTrackFollower::Place( TTrack *Track, int const Path, double const Distance
     }
     if( segment == nullptr ) { return false; }
 
-    if( Track != pCurrentTrack && false == probe ) {
+    if( false == probe && ( Track != pCurrentTrack || false == m_countedin ) ) {
         // najpierw +1, później -1, as in SetCurrentTrack()
         Track->AxleCounter( +1, Owner );
-        if( pCurrentTrack != nullptr ) {
-            pCurrentTrack->AxleCounter( -1, Owner );
-        }
+        CountOut();
+        m_countedin = true;
     }
     pCurrentTrack = Track;
     pCurrentSegment = segment;

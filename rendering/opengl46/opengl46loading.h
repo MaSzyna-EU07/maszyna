@@ -28,5 +28,7 @@ std::unique_ptr<gfx::loading_canvas> LendWindow(GLFWwindow *Window);
 bool IsLent(GLFWwindow const *Window);
 // glfwMakeContextCurrent() for the renderer: the context of a window lent draws to the hidden window; main thread
 void MakeContextCurrent(GLFWwindow *Window);
+// whether MakeContextCurrent() of the window would change nothing; glfw doesn't know of the context of a window lent; main thread
+bool IsCurrent(GLFWwindow const *Window);
 
 } // namespace gl46
