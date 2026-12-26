@@ -143,6 +143,14 @@ existing data.
   stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
   at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,
   or a signal ahead lets it go. Notices: scripts; an event of a scenery never sends `ShuntVelocity`. Needs: nothing.
+- **The W4 of a stop doesn't hold an engine told to shunt there** (#1337). A driver told `Shunt` by a command while
+  standing at the W4 of the next stop of their timetable was made one of a train again at once, and waited for the
+  departure; so was an engine which had left its coaches elsewhere at the station and came by the W4 on its way round
+  them. Now that W4 doesn't count for a driver told to shunt at it or to leave vehicles (`Shunt x 0`) until they drive a
+  train again, by `Shunt -3 ...` or a main signal; at the W4 they then wait for the departure as before, and so they do at
+  the W4 of the next stations, also one they come to by a shunting signal. A whole train on its way to its first station
+  by shunting still becomes a train at the W4 there, and the last station of a timetable is as before. Notices: sceneries
+  and scripts which give `Shunt` to a train with a timetable at its stop, without `@` there. Needs: nothing.
 - **The AI's wagon inspector sets G/P/R by Cw-1 par. 18-19 and cuts out the brake of wagons without G in a G train**
   (#282 and its review commits). A cut-out skipped on the run is done once the train stands. `ai.brakesetting.cw1 no`
   in eu07.ini restores the earlier behaviour (default yes). Notices: another brake setting of formed freight and
