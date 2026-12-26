@@ -260,6 +260,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	model_ubo = std::make_unique<gl::stream_ubo>(sizeof(gl::model_ubs), gl::MODEL_UBO_BINDING, Global.gfx_bufferstreaming);
 	light_ssbo = std::make_unique<gl::ssbo>(sizeof(gl::light_data), gl::LIGHT_SSBO_BINDING);
 	light_ssbo->bind_base();
+	light_header_ubo = std::make_unique<gl::stream_ubo>(static_cast<GLsizeiptr>(gl::LIGHT_HEADER_SIZE), gl::LIGHT_HEADER_UBO_BINDING, Global.gfx_bufferstreaming);
 	{
 		// element 0 of the instance buffers is identity. This is the matrix sampled by
 		// non-instanced draws, so existing rendering paths
@@ -334,6 +335,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	memset(&scene_ubs, 0, sizeof(scene_ubs));
 
 	light_ssbo->update(light_data);
+	light_header_ubo->update( &light_data, static_cast<GLsizeiptr>( gl::LIGHT_HEADER_SIZE ) );
 	model_ubo->update(model_ubs);
 	scene_ubo->update(scene_ubs);
 
@@ -615,6 +617,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp) const
 	model_ubo->bind_uniform();
 	scene_ubo->bind_uniform();
 	light_ssbo->bind_base();
+	light_header_ubo->bind_uniform();
 	m_sky.bind();
 	m_weather.bind();
 	m_exposure.bind();
@@ -861,6 +864,7 @@ bool opengl46_renderer::Render()
 	Bind_Instance_Stream();
 	m_timbers.next_frame();
 	model_ubo->next_frame();
+	light_header_ubo->next_frame();
 	if (m_drawblockstream)
 		m_drawblockstream->next_frame();
 	if (m_scenecommandstream)
@@ -3093,7 +3097,7 @@ void opengl46_renderer::setup_sunlight_intensity( float const Factor ) {
 }
 
 // the lighting values which change from object to object within a pass (the sun in tunnels, the ambient light in a cab):
-// the header of the light buffer and the sun in its first slot. the headlights are written once per pass by Update_Lights()
+// the header of light_data and the sun in its first slot, in light_header_ubo. the headlights are written once per pass by Update_Lights()
 void opengl46_renderer::upload_light_header()
 {
     if( m_scenerecording ) {
@@ -3103,7 +3107,7 @@ void opengl46_renderer::upload_light_header()
         std::memcpy( header.data(), &light_data, header.size() );
         return;
     }
-    light_ssbo->update( &light_data, 0, offsetof( gl::light_data, lights ) + sizeof( gl::light_element ) );
+    light_header_ubo->update( &light_data, static_cast<GLsizeiptr>( gl::LIGHT_HEADER_SIZE ) );
 }
 
 bool opengl46_renderer::Render(world_environment const *Environment)
@@ -4851,7 +4855,7 @@ void opengl46_renderer::Render_Scene_Prepass()
 void opengl46_renderer::useSceneHeader( std::uint32_t const Header, std::uint32_t &Current )
 {
 	if( Header != Current ) {
-		light_ssbo->update( m_sceneheaders[ Header ].data(), 0, std::tuple_size_v<light_header> );
+		light_header_ubo->update( m_sceneheaders[ Header ] );
 		Current = Header;
 	}
 }
@@ -4929,7 +4933,7 @@ void opengl46_renderer::Render_Scene_Colour()
 	}
 	if( header + 1 != m_sceneheaders.size() ) {
 		// the header the walk ended with
-		light_ssbo->update( m_sceneheaders.back().data(), 0, std::tuple_size_v<light_header> );
+		light_header_ubo->update( m_sceneheaders.back() );
 	}
 	if( boundinstances != m_instancestream->buffer() ) {
 		Bind_Instance_Stream();
@@ -7327,6 +7331,7 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
 	model_ubo->update(model_ubs);
 	// the header and the lights in use, the rest of the buffer is not read
 	light_ssbo->update(&light_data, 0, offsetof(gl::light_data, lights) + sizeof(gl::light_element) * light_i);
+	light_header_ubo->update( &light_data, static_cast<GLsizeiptr>( gl::LIGHT_HEADER_SIZE ) );
 }
 
 void opengl46_renderer::Write_Local_Light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const

@@ -944,7 +944,7 @@ void main()
         vec3 glint = vec3(0.0);
         if (lights_count > 0U)
         {
-            float cosS = max(dot(Rd, normalize(-lights[0].dir)), 0.0);
+            float cosS = max(dot(Rd, normalize(-sun_light.dir)), 0.0);
             float lobe = pow(cosS, drop_glint_sharpness) * drop_glint_strength
                        + pow(cosS, 0.2 * drop_glint_sharpness) * drop_sheen;
             // the shadow (shadow map + GL 4.6 contact shadow ray) only where the sun shows in the drop at all
@@ -955,7 +955,7 @@ void main()
                     shadowSun = (1.0 - shadow_tone) * clamp(calc_shadow(), 0.0, 1.0);
                 // GL 4.6: the clouds hold the sun back where their shadow falls (as in apply_lights)
                 float cloudSun = cloud_shadow(mat3(world_frame) * (mat3(inv_view) * f_pos.xyz));
-                glint += lights[0].color * lights[0].intensity * lobe * (1.0 - shadowSun) * cloudSun * wsNight;
+                glint += sun_light.color * sun_light.intensity * lobe * (1.0 - shadowSun) * cloudSun * wsNight;
             }
         }
         // GL 4.6: headlights and lamps come from the light cluster of the fragment (lights_clustered), or are the
