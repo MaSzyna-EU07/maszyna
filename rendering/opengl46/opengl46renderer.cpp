@@ -5881,7 +5881,7 @@ void opengl46_renderer::modelviewOfDraws(glm::mat4 const &modelview)
 // the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the moths of the atlas fx/butterflies
 void opengl46_renderer::renderMoths(glm::mat4 const &future)
 {
-	auto const &swarms{gfx::Moths.Swarms()};
+	auto const &swarms{gfx::Moths().Swarms()};
 	if (swarms.empty())
 	{
 		return;

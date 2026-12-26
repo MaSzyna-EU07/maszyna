@@ -754,9 +754,9 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_lights.start();
 	simulation::Lights.update();
 	Timer::subsystem.sim_lights.stop();
-	simulation::Deer.update(deltatime);
-	simulation::Sparrows.Update(deltatime);
-	simulation::Ravens.Update(deltatime);
+	simulation::Deer().update(deltatime);
+	simulation::Sparrows().Update(deltatime);
+	simulation::Ravens().Update(deltatime);
 	{
 		// where the user looks from, for the black box
 		auto const &camera{DebugCameraFlag ? DebugCamera : Camera};

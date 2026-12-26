@@ -187,6 +187,6 @@ class deer_herd
 	scene::basic_region const *m_region{nullptr}; // of the scenery the deer were put in
 };
 
-extern deer_herd Deer;
+deer_herd &Deer();
 
 } // namespace simulation

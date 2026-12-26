@@ -4170,7 +4170,7 @@ void vulkan14_renderer::renderMoths(glm::mat4 const &future)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &draw{*m_draw};
-	auto const &swarms{gfx::Moths.Swarms()};
+	auto const &swarms{gfx::Moths().Swarms()};
 	if (swarms.empty() || (false == bool(ctx.textures)))
 	{
 		return;
