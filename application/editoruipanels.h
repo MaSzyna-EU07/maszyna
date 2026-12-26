@@ -222,7 +222,7 @@ class nodebank_panel : public ui_panel
 	std::vector<bank_group> listed_groups(std::string const &Ungrouped, std::string const &Filter) const;
 	// the two panes: the groups, and the templates of the chosen one or those found, under the names of their groups
 	void render_panes(bool const Previews);
-	void render_groups(std::vector<bank_group> const &Groups, std::string const &Filter);
+	void render_groups(std::vector<bank_group> const &Groups, std::string_view const Filter);
 	void render_entries(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews);
 	void render_found(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews);
 	void render_group_entries(std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> const &Entries, bool const Previews);

@@ -775,8 +775,8 @@ void editor_mode::CurvedCrossover::keepRaisedLine(editor_track::route const &Rou
 bool editor_mode::CurvedCrossover::followOuter()
 {
 	auto const probe{m_mapping.point({-m_offset, 0.0, 0.5 * (m_low + m_high)})};
-	auto *closest{closestPath(probe, 1.0)};
-	if (closest == nullptr || false == curve_of(*closest, m_editor.m_straights.tolerance, m_editor.m_route.design.norms.gauge, m_outer.frame, m_outer.tracks, kStraightReach))
+	if (auto *closest{closestPath(probe, 1.0)};
+	    closest == nullptr || false == curve_of(*closest, m_editor.m_straights.tolerance, m_editor.m_route.design.norms.gauge, m_outer.frame, m_outer.tracks, kStraightReach))
 	{
 		undoAll();
 		return fail(STR("The outer track can't be followed after it went up"));
@@ -806,7 +806,7 @@ bool editor_mode::CurvedCrossover::laySwitch(connection::placed const &Entry)
 	for (auto const &local : Entry.paths)
 		paths.push_back(m_mapping.path(local));
 	auto const onouter{Entry.line == outerline()};
-	auto &frame{onouter ? m_outer.frame : m_inner.frame};
+	auto const &frame{onouter ? m_outer.frame : m_inner.frame};
 	auto &candidates{onouter ? m_outer.tracks : m_inner.tracks};
 	// the other track runs along at the distance the crossover was planned for, else its switch would miss it
 	if (false == liesAlong(paths.front(), frame, onouter))
@@ -873,7 +873,7 @@ void editor_mode::CurvedCrossover::finish()
 	m_editor.m_node = m_switches.front();
 	m_editor.ui()->set_node(m_editor.m_node);
 	std::string names;
-	for (auto *track : m_switches)
+	for (auto const *track : m_switches)
 	{
 		if (m_editor.place_switch_drive(*track))
 			m_editor.join_last_steps();

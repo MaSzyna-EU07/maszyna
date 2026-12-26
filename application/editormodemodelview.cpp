@@ -52,7 +52,8 @@ void applySkin(TAnimModel &Model, std::string const &Skin)
 	{
 		std::string kept{Global.asCurrentTexturePath};
 		~texture_path() { Global.asCurrentTexturePath = kept; }
-	} const restored;
+	};
+	texture_path const restored;
 	Global.asCurrentTexturePath = model_view::TextureFolder(std::filesystem::path{Global.model_view});
 	auto const present = [](std::string const &Material) {
 		std::error_code error;
@@ -204,8 +205,8 @@ void editor_mode::update_model_view(double const Delta)
 	{
 		// the mouse used in the window stops it; what comes in before the window has settled (where the cursor was) doesn't
 		view.shown += Delta;
-		auto const &io{ImGui::GetIO()};
-		if (view.shown > settle_time && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f || io.MouseWheel != 0.f || ImGui::IsAnyMouseDown()))
+		if (auto const &io{ImGui::GetIO()};
+		    view.shown > settle_time && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f || io.MouseWheel != 0.f || ImGui::IsAnyMouseDown()))
 		{
 			view.orbit = false;
 			WriteLog("Editor: the camera stops going round the model");
@@ -253,8 +254,8 @@ bool editor_mode::render_model_view()
 		auto const size{facts->high - facts->low};
 		ImGui::TextDisabled("%s", format(STR_C("%.2f x %.2f x %.2f m, %zu triangles close up"), size.x, size.z, size.y, facts->triangles).c_str());
 	}
-	auto const current{view.skin < view.skins.size() ? std::filesystem::path{view.skins[view.skin]}.filename().string() : std::string{STR("none found")}};
-	if (ImGui::BeginCombo(STR_C("Texture"), current.c_str()))
+	if (auto const current{view.skin < view.skins.size() ? std::filesystem::path{view.skins[view.skin]}.filename().string() : std::string{STR("none found")}};
+	    ImGui::BeginCombo(STR_C("Texture"), current.c_str()))
 	{
 		for (std::size_t index = 0; index < view.skins.size(); ++index)
 		{
