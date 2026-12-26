@@ -36,7 +36,7 @@ event_to_queue( Event_ *Event, Run_ const &Run ) {
             Run( *Event );
         }
         // NOTE: a called event may have queued the next ones already, so the bad events are discarded
-        // TODO: refactor this arrangement, it's hardly optimal
+        // GE#674: refactor this arrangement, it's hardly optimal
         do {
             Event = Event->m_sibling;
         } while( Event != nullptr

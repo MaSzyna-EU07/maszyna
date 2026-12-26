@@ -4,6 +4,7 @@
 #include "world/eventnames.h"
 
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -72,7 +73,7 @@ public:
 	}
 
 private:
-	void ran(event const &Event, double const Time) { runs.push_back(Event.kind + " " + std::to_string(static_cast<int>(Time))); }
+	void ran(event const &Event, double const Time) { runs.push_back(std::format("{} {}", Event.kind, static_cast<int>(Time))); }
 
 	bool joined;
 	repeated_names<event> names;
