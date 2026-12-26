@@ -1049,6 +1049,7 @@ class Vehicle
 	bool const &SandDose() const { return sandDose; } /*! poslizg kol, sypanie piasku*/
 	bool SandDoseManual = false; /*piaskowanie reczne*/
 	bool SandDoseAuto = false; /*piaskowanie automatyczne*/
+	bool sandsBySlip{true}; // AutoSand: slipping wheels get sand by themselves; a vehicle without it sands by the driver's button only
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/

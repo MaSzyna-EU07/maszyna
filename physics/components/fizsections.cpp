@@ -79,6 +79,7 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 	extract_value(vmax, "Vmax", line, "0");
 	extract_value(Power, "PWR", line, "0");
 	extract_value(SandCapacity, "SandCap", line, "0");
+	extract_value(sandsBySlip, "AutoSand", line, "");
 	extract_value(trainHeating.config.power, "HeatingP", line, "0");
 	extract_value(LightPower, "LightP", line, "0");
 

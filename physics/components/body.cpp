@@ -754,7 +754,7 @@ bool physics::Vehicle::SandboxManual(bool const State, range_t const Notify)
 bool physics::Vehicle::SandboxAuto(bool const State, range_t const Notify)
 {
 	bool result{false};
-	if (bool NewState = State && SandDoseAutoAllow; SandDoseAuto != NewState)
+	if (bool NewState = State && SandDoseAutoAllow && sandsBySlip; SandDoseAuto != NewState)
 	{
 		if (SandDoseAuto == false)
 		{
