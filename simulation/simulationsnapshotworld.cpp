@@ -2531,8 +2531,6 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
-	// after the last track made: the crossings are looked for anew when there are more tracks
-	apply_each(Document, "crossinglook", summary, apply_crossing_look);
 	apply_each(Document, "powersource", summary, [&Document](record const &Entry) { return apply_power(Document, Entry); });
 	auto const left{apply_vehicles(Document, summary)};
 	apply_flank_contacts(Document, left, summary);
@@ -2564,6 +2562,8 @@ apply_summary apply(document const &Document, bool const Force)
 	// with world.regions, a snapshot of a session loaded by regions: the regions it had let go of go again
 	if (header->has("regions") && State.late_regions().has_value())
 		apply_regions(Document, summary);
+	// after the last track made or let go of with its region: either has the crossings looked for anew, with nothing found at them yet
+	apply_each(Document, "crossinglook", summary, apply_crossing_look);
 	awaited_player().reset();
 	if (auto const players{Document.of("player")}; false == players.empty())
 		awaited_player() = *players.front();
