@@ -139,6 +139,10 @@ existing data.
   get another speed/power curve, so running times in timetables can change. The same PR makes the first move of the
   SM42/SP42 switch set the shunt mode at once. Needs: nothing.
 - **A Connect first order releases the hand brake** (#339).
+- **`ShuntVelocity 0 0` stops a shunting train on the move** (#1335). A script (`dynobj_putvalues`) can tell a driver who shunts to
+  stand. Before, that kept a standing one from setting off, but one on the move drove on, as the speed of shunting was taken anew
+  at every update. Now it stops where it is and stands until `ShuntVelocity` with a speed, `Shunt` or `Change_direction` comes,
+  or a signal ahead lets it go. Notices: scripts; an event of a scenery never sends `ShuntVelocity`. Needs: nothing.
 - **The W4 of a stop doesn't hold an engine told to shunt there** (#1337). A driver told `Shunt` by a command while
   standing at the W4 of the next stop of their timetable was made one of a train again at once, and waited for the
   departure; so was an engine which had left its coaches elsewhere at the station and came by the W4 on its way round

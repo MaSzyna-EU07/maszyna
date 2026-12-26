@@ -328,6 +328,7 @@ void TController::putCommandShuntVelocity( double const newValue1, double const 
         drivingFlags.stopHere = false; // podjeżanie do semaforów zezwolone
     else
         drivingFlags.stopHere = true; // ma stać w miejscu
+    drivingFlags.shuntHold = ( newValue1 == 0.0 ); // a moving one is to stop, too
     if (fabs(newValue1) > 2.0) // o ile wartość jest sensowna (-1 nie jest konkretną wartością)
         fShuntVelocity = fabs(newValue1); // zapamiętanie obowiązującej prędkości dla manewrów
 }
@@ -343,6 +344,7 @@ void TController::putCommandWaitForOrders( double const newValue1 ) {
 // command Change_direction
 void TController::putCommandChangeDirection( double const newValue1, glm::dvec3 const *newLocation ) {
     DriverOrders o = OrderCurrentGet(); // co robił przed zmianą kierunku
+    drivingFlags.shuntHold = false; // it stops to turn round anyway, and goes on as it did before
     if (false == iEngineActive)
         OrderNext(DriverOrder::prepareEngine); // trzeba odpalić silnik najpierw
     if (newValue1 == 0.0)
@@ -432,6 +434,7 @@ void TController::putCommandShunt( std::string_view const newCommand, double con
         ( isatstop || leavesvehicles ) && TrainParams.StationIndex < TrainParams.StationCount ) {
         drivingFlags.shuntPastStop = true;
     }
+    drivingFlags.shuntHold = false;
     drivingFlags.stopHere = false; // podjeżanie do semaforów zezwolone
     if( false == iEngineActive ) {
         OrderNext( prepareEngine ); // trzeba odpalić silnik najpierw

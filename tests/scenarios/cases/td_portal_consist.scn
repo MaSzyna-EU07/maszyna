@@ -1,0 +1,53 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed. a traffic train, a locomotive with two
+// coaches, leaves the scenery through a portal whose track is in the isolated section of the track before it. the
+// portal takes the whole consist off the tracks as its first vehicle gets there, with the axles of the coaches still in
+// the section: it has to count them out, or it stays occupied for good and its event autotest_iso:free never runs.
+// the tracks are made here, at x 1300.4 beside the line, see td_portal_isolated.scn on what makes a portal.
+event autotest_portal_signal putvalues 0 none 1300.4 0.2 836.111 SetVelocity 20 20 endevent
+
+// how many times the section has got occupied and free, and how many axles it has counted in and out: added up in
+// value 1 and value 2 of the cells, logged once at 10:32, long after the train is gone
+node -1 0 autotest_iso_state memcell 0 0 0 none 0 0 none endmemcell
+node -1 0 autotest_iso_axles memcell 0 0 0 none 0 0 none endmemcell
+event autotest_iso:busy addvalues 0 autotest_iso_state * 1 0 endevent
+event autotest_iso:free addvalues 0 autotest_iso_state * 0 1 endevent
+event autotest_iso:inc addvalues 0 autotest_iso_axles * 1 0 endevent
+event autotest_iso:dec addvalues 0 autotest_iso_axles * 0 1 endevent
+event autotest_iso_log multiple 0 none autotest_iso_state_log autotest_iso_axles_log endevent
+event autotest_iso_state_log logvalues 0 autotest_iso_state endevent
+event autotest_iso_axles_log logvalues 0 autotest_iso_axles endevent
+node -1 0 autotest_iso_log_launcher eventlauncher 0 0 0 -1 none 1032 autotest_iso_log end
+
+node -1 0 autotest_iso_start track normal 200.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+1300.4 0.2 636.111  0.0  //point 1
+0.0 0.0 0.0  //control vector 1
+0.0 0.0 0.0  //control vector 2
+1300.4 0.2 836.111  0.0  //point 2
+0
+isolated autotest_iso
+endtrack
+
+node -1 0 *autotest_portal track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+1300.4 0.2 936.111  0.0  //point 1
+0.0 0.0 0.0  //control vector 1
+0.0 0.0 0.0  //control vector 2
+1300.4 0.2 836.111  0.0  //point 2
+0
+isolated autotest_iso
+event1 autotest_portal_signal
+event2 autotest_portal_signal
+endtrack
+
+// the train under test stands on track 2 of Stacja1, its driver has nothing to do
+trainset none tor2k 30.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset
+// the traffic: an SM42 with an AI driver on the td.scn timetable and two coaches, facing the portal. a trainset at
+// 0 km/h has its driver asleep, hence the 0.1
+trainset td/rozklad autotest_iso_start 120.0 0.1
+node -1 0 traffic_{{vehicle}} dynamic pkp\sm42_v1 6D-468 6D 0 headdriver 3 0 enddynamic
+node -1 0 traffic_{{vehicle}}_c1 dynamic pkp\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic
+node -1 0 traffic_{{vehicle}}_c2 dynamic pkp\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic
+endtrainset

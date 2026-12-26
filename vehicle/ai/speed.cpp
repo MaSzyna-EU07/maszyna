@@ -204,13 +204,16 @@ TController::pick_optimal_speed( double const Range ) {
     // basic velocity and acceleration adjustments
     // jeśli manewry, to ograniczamy prędkość
     if( false == OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) ) { // spokojne manewry
-        SetVelocity( fShuntVelocity, fShuntVelocity );
+        // told to stand, it stops wherever it is; the speed ahead stays that of shunting, as what lies ahead isn't what stops it
+        auto const isheld { drivingFlags.shuntHold && OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt ) };
+        SetVelocity( isheld ? 0.0 : fShuntVelocity, fShuntVelocity );
         VelDesired =
             min_speed(
                 VelDesired,
                 fShuntVelocity );
     }
     else {
+        drivingFlags.shuntHold = false; // a train again
         // a train again, by an order or a signal: it stops at the W4 of its stops as any train, also one it comes to by shunting later
         drivingFlags.shuntPastStop = false;
     }

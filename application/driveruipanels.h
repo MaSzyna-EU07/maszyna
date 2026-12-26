@@ -31,6 +31,9 @@ public:
 
 private:
 // methods
+    // what the expanded panel adds to the line of the throttle, and to that of the alerter
+    std::string speed_details( TDynamicObject const &Vehicle, TController const &Owner );
+    std::string stop_details( TController const &Owner );
     ImVec2 repair_size() const;
 // members
     std::array<char, 256> m_buffer;
@@ -53,6 +56,8 @@ private:
     // the color the table shows the station the train makes for, or stands at, with
     glm::vec4 stationColor( TController const &Owner, TDynamicObject const &Vehicle ) const;
     void renderCard();
+    void add_consist_lines( TController const &Owner );
+    void add_station_lines( TController const &Owner, TDynamicObject const &Vehicle, int Station );
     // members
     std::array<char, 256> m_buffer;
     std::vector<text_line> m_tablelines;
@@ -102,7 +107,16 @@ private:
 // methods
     // generate and send section data to provided output
     void update_section_vehicle( std::vector<text_line> &Output );
+    void add_vehicle_state( std::vector<text_line> &Output );
+    void add_vehicle_devices( std::vector<text_line> &Output );
+    void add_vehicle_controllers( std::vector<text_line> &Output );
+    void add_vehicle_brakes( std::vector<text_line> &Output );
+    void add_vehicle_motion( std::vector<text_line> &Output );
+    void add_vehicle_power( std::vector<text_line> &Output );
     void update_section_engine( std::vector<text_line> &Output ) const;
+    void add_inverter_lines( std::vector<text_line> &Output ) const;
+    void add_genset_lines( std::vector<text_line> &Output ) const;
+    void add_diesel_lines( std::vector<text_line> &Output ) const;
     void update_section_ai( std::vector<text_line> &Output ) const;
     void update_section_scantable( std::vector<text_line> &Output ) const;
     void update_section_scenario( std::vector<text_line> &Output ) const;
