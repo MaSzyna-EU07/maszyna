@@ -4510,18 +4510,18 @@ void vulkan14_renderer::render_precipitation()
 // the lines the editor draws over the scene (opengl46_renderer::Render_editor_overlay())
 void vulkan14_renderer::render_editor_overlay()
 {
-	if (false == EditorModeFlag || EditorOverlay.batches.empty())
+	if (false == EditorModeFlag || EditorOverlay().batches.empty())
 	{
 		return;
 	}
-	if (m_editor_overlay_revision != EditorOverlay.revision)
+	if (m_editor_overlay_revision != EditorOverlay().revision)
 	{
-		m_editor_overlay_revision = EditorOverlay.revision;
+		m_editor_overlay_revision = EditorOverlay().revision;
 		if (m_editor_overlay_bank == null_handle)
 		{
 			m_editor_overlay_bank = Create_Bank();
 		}
-		auto const &batches{EditorOverlay.batches};
+		auto const &batches{EditorOverlay().batches};
 		for (std::size_t i = 0; i < batches.size(); ++i)
 		{
 			gfx::vertex_array vertices;
@@ -4548,7 +4548,7 @@ void vulkan14_renderer::render_editor_overlay()
 	}
 	auto &draw{*m_draw};
 	::glPushMatrix();
-	auto const origin{EditorOverlay.origin - m_renderpass.pass_camera.position()};
+	auto const origin{EditorOverlay().origin - m_renderpass.pass_camera.position()};
 	::glTranslated(origin.x, origin.y, origin.z);
 	draw.cullface = false;
 	draw.depthmask_off = true;
@@ -4556,7 +4556,7 @@ void vulkan14_renderer::render_editor_overlay()
 	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
 	model_ubs.param[1] = glm::vec4(0.f);
 	model_ubs.param[2] = glm::vec4(0.f);
-	auto const &batches{EditorOverlay.batches};
+	auto const &batches{EditorOverlay().batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{
 		if (batches[i].points.empty() || m_editor_overlay_geometry[i] == null_handle)
