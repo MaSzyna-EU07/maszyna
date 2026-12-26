@@ -720,6 +720,10 @@ TEST_CASE("snapshot: a value out of the range of what it's read into is refused 
 		CHECK(end == 0);
 		auto measure{0.5};
 		CHECK_FALSE(entry.get("nan", measure, 0.0, 1.0));
+		// an infinity is taken where the range ends with it: some measures of a driver without a train are infinite
+		auto endless{0.5};
+		CHECK(entry.get("inf", endless, -HUGE_VAL, HUGE_VAL));
+		CHECK(std::isinf(endless));
 		CHECK(measure == 0.5);
 		CHECK(entry.value("three", -1, 0, 1) == -1);
 		CHECK(entry.value("three", -1, 0, 5) == 3);

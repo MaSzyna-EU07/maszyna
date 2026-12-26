@@ -386,7 +386,8 @@ template <typename Integer_> bool fits_integer(double const Number)
 	return std::isfinite(Number) && std::trunc(Number) == Number && Number >= lowest && Number < past;
 }
 
-template <typename Type_> bool text_value(std::string const &Text, Type_ &Target)
+// Unbounded: whether a measure may be infinite or not a number, for a reader which looks at its range next
+template <typename Type_> bool text_value(std::string const &Text, Type_ &Target, bool const Unbounded = false)
 {
 	using type = std::remove_cvref_t<Type_>;
 	if constexpr (std::is_same_v<type, std::string>)
@@ -419,7 +420,7 @@ template <typename Type_> bool text_value(std::string const &Text, Type_ &Target
 			// nor a number too big for the type, one which rounds past its largest value
 			auto const top{static_cast<double>(std::numeric_limits<type>::max())};
 			if (auto const step{top - static_cast<double>(std::nextafter(std::numeric_limits<type>::max(), type{0}))};
-			    false == std::isfinite(*number) || std::abs(*number) >= top + step / 2)
+			    (false == Unbounded && false == std::isfinite(*number)) || (std::isfinite(*number) && std::abs(*number) >= top + step / 2))
 				return false;
 			Target = static_cast<type>(*number);
 		}
@@ -457,10 +458,16 @@ template <typename Type_> bool record::get(std::string_view const Key, Type_ &Ta
 
 template <typename Type_> bool record::get(std::string_view const Key, Type_ &Target, Type_ const Min, Type_ const Max) const
 {
-	auto value{Target};
-	if (false == get(Key, value))
+	auto const *text{find(Key)};
+	if (text == nullptr)
 		return false;
-	// written so that not a number fails too
+	auto value{Target};
+	if (false == detail::text_value(*text, value, true))
+	{
+		refuse(Key, "it can't be read as a value of its kind");
+		return false;
+	}
+	// written so that not a number fails too; an infinity is taken only where the range ends with it
 	if (false == (value >= Min && value <= Max))
 	{
 		refuse(Key, std::format("it's out of the range {} .. {}", detail::bound_text(Min), detail::bound_text(Max)));
