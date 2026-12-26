@@ -1,0 +1,26 @@
+{
+  "description": "As sm42_td_couple_past_shunt_signal, but the SM42 is told to shunt, and the coaches stand just past the shunting signal: it has to stop short of them, before the signal, so there is no way ahead though the signal lets it go. It has to turn round and go the way the signal behind it lets it, and not to stand there for good.",
+  "base_scenery": "td.scn",
+  "time": "10:30",
+  "fragment": "td_couple_past_shunt_signal.scn",
+  "vars": {
+    "order": "Shunt -1 0",
+    "coaches": "56.0"
+  },
+  "duration": 190,
+  "test_config": [
+    "test.standstill 0"
+  ],
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "distance",
+      "min": 600,
+      "max": 1060
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailed"
+    }
+  ]
+}

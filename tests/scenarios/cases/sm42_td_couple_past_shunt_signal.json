@@ -3,6 +3,10 @@
   "base_scenery": "td.scn",
   "time": "10:30",
   "fragment": "td_couple_past_shunt_signal.scn",
+  "vars": {
+    "order": "Shunt -1 3",
+    "coaches": "480.0"
+  },
   "duration": 190,
   "test_config": [
     "test.standstill 0"
