@@ -340,7 +340,7 @@ double leverPosition(int const Raw, float const Min, float const Max)
 	return (raw - Min) / range;
 }
 
-// the reading of a meter which shows Units at the Max: from none to all of them, and no more than the 16 bits sent
+// the reading from none to the end of its scale, and no more than the 16 bits sent
 std::uint16_t withinScale(float const Reading, float const End)
 {
 	if (false == (Reading > 0.f))
@@ -351,6 +351,7 @@ std::uint16_t withinScale(float const Reading, float const End)
 	return static_cast<std::uint16_t>(std::clamp(Reading, 0.f, std::clamp(End, 0.f, 65535.f)));
 }
 
+// the reading of a meter which shows Units at the Max
 std::uint16_t meterReading(float const Value, float const Max, float const Units)
 {
 	return withinScale(Value / Max * Units, Units);

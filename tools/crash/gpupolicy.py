@@ -235,10 +235,11 @@ def verify_command(args: argparse.Namespace) -> None:
     path = inside(args.policy)
     load(path)
     signature = base64.b64decode(path.with_name(path.name + ".sig").read_text(encoding="ascii"))
-    with tempfile.NamedTemporaryFile(suffix=".sig") as file:
-        file.write(signature)
-        file.flush()
-        print(openssl("dgst", "-sha256", "-verify", str(inside(args.public)), "-signature", file.name, data=path.read_bytes()).decode().strip())
+    # written and closed before openssl reads it: Windows doesn't let another program open a file still open here
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "policy.sig"
+        file.write_bytes(signature)
+        print(openssl("dgst", "-sha256", "-verify", str(inside(args.public)), "-signature", str(file), data=path.read_bytes()).decode().strip())
 
 
 def parse_arguments(argv: list[str]) -> argparse.Namespace:

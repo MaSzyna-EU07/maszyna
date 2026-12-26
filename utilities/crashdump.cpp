@@ -1300,17 +1300,9 @@ void crashdump_install()
 	read_launcher();
 	read_build_ids();
 
+	crashdump::UseCurrentFolder();
 	wchar_t path[MAX_PATH * 2];
-	auto length{::GetCurrentDirectoryW(MAX_PATH, path)};
-	if ((length > 0) && (length < MAX_PATH))
-	{
-		std::swprintf(report_directory, std::size(report_directory), L"%ls\\crashdumps", path);
-	}
-	else
-	{
-		std::swprintf(report_directory, std::size(report_directory), L"crashdumps");
-	}
-	length = ::GetModuleFileNameW(nullptr, path, MAX_PATH * 2);
+	auto const length{::GetModuleFileNameW(nullptr, path, MAX_PATH * 2)};
 	path[std::min<DWORD>(length, MAX_PATH * 2 - 1)] = L'\0';
 	::WideCharToMultiByte(CP_UTF8, 0, path, -1, executable_path, sizeof(executable_path), nullptr, nullptr);
 	auto const *filename{std::wcsrchr(path, L'\\')};
@@ -1442,6 +1434,20 @@ void SetVehicle(std::string_view const Name)
 	crashdump_set_info("vehicle", std::string{Name});
 }
 
+void UseCurrentFolder()
+{
+	std::array<wchar_t, MAX_PATH> path{};
+	auto const length{::GetCurrentDirectoryW(static_cast<DWORD>(path.size()), path.data())};
+	if ((length > 0) && (length < path.size()))
+	{
+		std::swprintf(report_directory, std::size(report_directory), L"%ls\\crashdumps", path.data());
+	}
+	else
+	{
+		std::swprintf(report_directory, std::size(report_directory), L"crashdumps");
+	}
+}
+
 void ReportFatal(std::string_view const Kind, std::string_view const Message)
 {
 	// before the installation, or once the run crashed, there is no report to write; and one error is reported per run
@@ -1548,6 +1554,11 @@ void AddAdapter(AdapterSeen const &)
 void SetVehicle(std::string_view) 
 {
 	// the crash report is written on Windows only: elsewhere there is nothing to keep it for
+}
+
+void UseCurrentFolder()
+{
+	// the crash report is written on Windows only
 }
 
 void ReportFatal(std::string_view, std::string_view) 

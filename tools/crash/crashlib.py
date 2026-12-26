@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 import urllib.parse
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -106,8 +107,8 @@ def inside(path: str | os.PathLike, root: str | os.PathLike | None = None) -> Pa
 SERVER_VARIABLE = "EU07_CRASH_SERVER"
 TOKEN_VARIABLE = "EU07_CRASH_TOKEN"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
-SHORT_ID = re.compile(r"^MSZ-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
+SHORT_ID = re.compile(r"^MSZ-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\Z")
 # where the CI and `cargo install --root ~/crash-tools` put the tools, beside the PATH
 TOOL_FOLDERS = (Path.home() / "crash-tools" / "bin", Path.home() / ".cargo" / "bin")
 
@@ -164,7 +165,8 @@ DUMP_NAMES = {"full": "crash.dmp", "upload": "crash.upload.dmp"}
 
 def open_report(source: Path, dump: str | None = None) -> Report:
     """The report of a folder, a crash.json, or a .zip of a report (unpacked into a temporary folder). dump picks the
-    dump to walk ("full" crash.dmp, "upload" crash.upload.dmp, the one people send); by default the first there is."""
+    dump to walk ("full" crash.dmp, "upload" crash.upload.dmp, the one people send); by default the first there is.
+    ValueError when it can't be read as a report."""
     source = inside(source)
     if source.is_file() and source.suffix.lower() == ".zip":
         source = _unpacked(source)
@@ -174,6 +176,8 @@ def open_report(source: Path, dump: str | None = None) -> Report:
     if not json_path.is_file():
         json_path = source / "report.json"
     data = json.loads(json_path.read_text(encoding="utf-8")) if json_path.is_file() else {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{json_path}: not a report")
     if dump is not None:
         chosen = source / DUMP_NAMES[dump]
         return Report(source, data, chosen if chosen.is_file() else None)
@@ -182,14 +186,18 @@ def open_report(source: Path, dump: str | None = None) -> Report:
 
 
 def _unpacked(archive_path: Path) -> Path:
-    """The folder of the report a .zip holds, unpacked into a temporary folder."""
+    """The folder of the report a .zip holds, unpacked into a temporary folder. ValueError when the .zip can't be read."""
     folder = scratch_folder()
-    with zipfile.ZipFile(archive_path) as archive:
-        for member in archive.namelist():
-            target = (folder / member).resolve()
-            if folder.resolve() not in target.parents and target != folder.resolve():
-                raise ValueError(f"{archive_path}: {member} points out of the report")
-        archive.extractall(folder)
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            for member in archive.namelist():
+                target = (folder / member).resolve()
+                if folder.resolve() not in target.parents and target != folder.resolve():
+                    raise ValueError(f"{archive_path}: {member} points out of the report")
+            archive.extractall(folder)
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as error:
+        # cut short, damaged, or packed in a way (a password, a compression) this doesn't read
+        raise ValueError(f"{archive_path}: can't be unpacked: {error}") from error
     candidates = list(folder.rglob("crash.json")) or list(folder.rglob("report.json"))
     if not candidates:
         raise FileNotFoundError(f"{archive_path}: no crash.json in it")

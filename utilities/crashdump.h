@@ -59,6 +59,9 @@ struct AdapterSeen
 void AddAdapter(AdapterSeen const &Adapter);
 // the vehicle the player drives
 void SetVehicle(std::string_view Name);
+// the folder of the game is the current one from now on: the reports go to its crashdumps. for a start which moves there from the folder
+// it was started in (a model opened from Explorer)
+void UseCurrentFolder();
 // writes a report of an error the simulator ends with, or can't go on from, without having crashed: the dump of the
 // process as it is, with the stack of the calling thread. once per run; the next ones only go to the log
 void ReportFatal(std::string_view Kind, std::string_view Message);

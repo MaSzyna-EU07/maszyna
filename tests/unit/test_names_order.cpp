@@ -58,6 +58,36 @@ TEST_CASE("with the statements loading out of order, a repeated name goes to the
 	CHECK(table.find("tor1") == added);
 }
 
+TEST_CASE("an item detached leaves its place empty, so the items after it keep theirs") {
+	basic_table<named> table;
+	auto *a{made("a")};
+	auto *b{made("b")};
+	auto *c{made("c")};
+	table.insert(a);
+	table.insert(b);
+	table.insert(c);
+	auto const place{table.find_id("c")};
+	table.detach("b");
+	// the caller's now, not deleted by the table
+	std::unique_ptr<named> const detached{b};
+	CHECK(detached->label == "b");
+	CHECK(table.find("b") == nullptr);
+	REQUIRE(table.sequence().size() == 3);
+	CHECK(table.sequence()[1] == nullptr);
+	CHECK(table.find("a") == a);
+	CHECK(table.find("c") == c);
+	CHECK(table.find_id("c") == place);
+	// a name which isn't in the table changes nothing
+	table.detach("b");
+	CHECK(table.sequence().size() == 3);
+	// the name is free for another item, which goes to the end
+	auto *again{made("b")};
+	CHECK(table.insert(again));
+	CHECK(table.find("b") == again);
+	CHECK(table.find_id("b") == 3);
+	CHECK(table.find_id("c") == place);
+}
+
 TEST_CASE("items taken out of the table leave the rest in their order, found by their names as before") {
 	basic_table<named> table;
 	for (auto const *label : {"a", "b", "c", "d"})
