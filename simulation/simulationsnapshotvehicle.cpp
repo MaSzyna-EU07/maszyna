@@ -259,7 +259,7 @@ void TDynamicObject::snapshot_save_machinery(simulation::snapshot::record &Entry
 			joints.emplace_back(axle.distance);
 			joints.emplace_back(axle.atjoints ? 1.0 : 0.0);
 		}
-		Entry.set("railjoints", snapshot::numbers_text(joints));
+		Entry.set_numbers("railjoints", joints);
 	}
 	// the lighting of the compartments: which of them are lit is drawn at random when it comes on
 	Entry.set("sectionlights", SectionLightsActive);
@@ -268,7 +268,7 @@ void TDynamicObject::snapshot_save_machinery(simulation::snapshot::record &Entry
 		std::vector<double> levels;
 		for (auto const &section : Sections)
 			levels.emplace_back(section.light_level);
-		Entry.set("sectionlightlevels", snapshot::numbers_text(levels));
+		Entry.set_numbers("sectionlightlevels", levels);
 	}
 	Entry.set("dimheadlights", DimHeadlights).set("highbeamlights", HighBeamLights);
 	Entry.set("headlightsaoff", HeadlightsAoff).set("headlightsboff", HeadlightsBoff);
@@ -286,7 +286,7 @@ void TDynamicObject::snapshot_save_machinery(simulation::snapshot::record &Entry
 	if (physics->OffTrack.active())
 	{
 		Entry.set("offtracktime", m_offtracktotal).set("offtracklog", m_offtracklogdue).set("offtrackaxles", m_offtrackaxles);
-		Entry.set("offtrackfrom", snapshot::numbers_text(std::array{m_offtrackfrom.x, m_offtrackfrom.y, m_offtrackfrom.z}));
+		Entry.set_numbers("offtrackfrom", std::array{m_offtrackfrom.x, m_offtrackfrom.y, m_offtrackfrom.z});
 	}
 	// a switch thrown under the train (world/switchfork.h): the switch the bogies of the vehicle, or an end of it and
 	// the vehicle coupled there, run forked on, and whether that came past what the vehicle takes and was told of
@@ -419,7 +419,7 @@ void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
 	Entry.set("x", vPosition.x).set("y", vPosition.y).set("z", vPosition.z);
 	// physics.derailment new, off the track: its body on the ground, which the place above is the place of
 	if (physics->OffTrack.active())
-		Entry.set("offtrack", snapshot::numbers_text(physics->OffTrack.state()));
+		Entry.set_numbers("offtrack", physics->OffTrack.state());
 	// consist
 	for (auto const side : VehicleEnds)
 		save_coupler(Entry, NumberOf(side), physics->Couplers[side], physics->Neighbours[side].vehicle);

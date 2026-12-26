@@ -106,7 +106,7 @@ void save_point(snapshot::record &Entry, std::string const &Key, TSpeedPos const
 {
 	std::array const numbers{Point.fDist,  Point.fVelNext, Point.fSectionVelocityDist, Point.fPointDist, static_cast<double>(Point.LegacyFlagsValue()),
 	                         Point.bMoved ? 1.0 : 0.0, Point.fMoved,   Point.vPos.x,               Point.vPos.y,     Point.vPos.z};
-	Entry.set(Key, snapshot::numbers_text(numbers));
+	Entry.set_numbers(Key, numbers);
 	if (Point.trTrack != nullptr)
 		Entry.set(Key + "track", snapshot::track_reference(Point.trTrack));
 	save_event(Entry, Key + "event", Point.evEvent);
@@ -443,8 +443,8 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	members::levels(*this, converted, save);
 	Entry.set("exchangetime", ExchangeTime);
 	// what the brake of the consist gives at each speed, as worked out when the consist was last looked over
-	Entry.set("brakea0", snapshot::numbers_text(fBrake_a0));
-	Entry.set("brakea1", snapshot::numbers_text(fBrake_a1));
+	Entry.set_numbers("brakea0", fBrake_a0);
+	Entry.set_numbers("brakea1", fBrake_a1);
 	Entry.set("brakesystem", BrakeSystem);
 	Entry.set("doorclosure", DoorClosure);
 	Entry.set("lastannouncement", m_lastannouncement);
@@ -480,13 +480,13 @@ void TController::snapshot_save_table(simulation::snapshot::record &Entry) const
 		auto const &limit{m_pointlimits[index]};
 		auto const key{std::format("l{}", index)};
 		std::array const numbers{limit.velocity, limit.distance, limit.celldistance, limit.heading.x, limit.heading.y, limit.heading.z, limit.end, limit.endknown ? 1.0 : 0.0};
-		Entry.set(key, snapshot::numbers_text(numbers));
+		Entry.set_numbers(key, numbers);
 		save_event(Entry, key + "event", limit.source);
 	}
 	if (m_pointlimitsvehicle != nullptr)
 	{
 		std::array const position{m_pointlimitsposition.x, m_pointlimitsposition.y, m_pointlimitsposition.z, m_pointlimitslength};
-		Entry.set("limitsvehicle", snapshot::vehicle_reference(m_pointlimitsvehicle)).set("limitsposition", snapshot::numbers_text(position));
+		Entry.set("limitsvehicle", snapshot::vehicle_reference(m_pointlimitsvehicle)).set_numbers("limitsposition", position);
 		Entry.set("limitsend0", snapshot::vehicle_reference(m_pointlimitsends[0])).set("limitsend1", snapshot::vehicle_reference(m_pointlimitsends[1]));
 	}
 }

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <system_error>
+#include <utility>
 
 namespace simulation::snapshot {
 
@@ -120,6 +122,7 @@ std::string_view heading(std::string_view const Type)
 
 void write_record(std::ostream &Output, record const &Record)
 {
+	Record.settle();
 	auto const terminator{"end" + Record.type};
 	std::string line{Record.type + ' ' + encode(Record.name, terminator)};
 	for (auto const &[key, value] : Record.fields)
@@ -355,6 +358,7 @@ std::vector<double> text_numbers(std::string_view Text)
 
 std::string const *record::find(std::string_view const Key) const
 {
+	settle();
 	auto const lookup{std::ranges::find(fields, Key, &std::pair<std::string, std::string>::first)};
 	return lookup != fields.end() ? &lookup->second : nullptr;
 }
@@ -379,6 +383,88 @@ std::vector<double> record::numbers(std::string_view const Key) const
 void record::refuse(std::string_view const Key, std::string_view const Why) const
 {
 	snapshot::refuse(std::format("{} {}: {} \"{}\" refused, {}", type, shortened(name), Key, shortened(text(Key)), Why));
+}
+
+bool record::operator==(record const &Other) const
+{
+	settle();
+	Other.settle();
+	return type == Other.type && name == Other.name && fields == Other.fields;
+}
+
+record &record::set_numbers(std::string_view const Key, std::span<double const> const Numbers)
+{
+	if (m_gathering)
+		put_away(Key, kind::numbers, Numbers.data(), Numbers.size_bytes());
+	else
+		set_text(Key, numbers_text(Numbers));
+	return *this;
+}
+
+void record::put_away(std::string_view const Key, kind const Kind, void const *const Data, std::size_t const Size)
+{
+	std::array<std::size_t, 2> const sizes{Key.size(), Size};
+	std::array<char, sizeof(sizes) + 1> head{};
+	std::memcpy(head.data(), sizes.data(), sizeof(sizes));
+	head.back() = static_cast<char>(Kind);
+	m_gathered.append(head.data(), head.size()).append(Key);
+	if (Size != 0)
+		m_gathered.append(static_cast<char const *>(Data), Size);
+}
+
+void record::settle() const
+{
+	if (m_gathered.empty())
+		return;
+	auto const gathered{std::exchange(m_gathered, {})};
+	std::string_view rest{gathered};
+	auto const take = [&rest](std::size_t const Size) {
+		auto const taken{rest.substr(0, Size)};
+		rest.remove_prefix(Size);
+		return taken;
+	};
+	auto const number = []<typename Number_>(std::string_view const Bytes, Number_ Number) {
+		std::memcpy(&Number, Bytes.data(), sizeof(Number));
+		return Number;
+	};
+	auto const text_of = [&number](kind const Kind, std::string_view const Value) {
+		switch (Kind)
+		{
+		case kind::whole:
+			return std::to_string(number(Value, 0LL));
+		case kind::natural:
+			return std::to_string(number(Value, 0ULL));
+		case kind::real:
+			return number_text(number(Value, 0.0));
+		case kind::single:
+			return number_text(number(Value, 0.f));
+		case kind::numbers:
+		{
+			std::vector<double> numbers(Value.size() / sizeof(double));
+			if (false == numbers.empty())
+				std::memcpy(numbers.data(), Value.data(), Value.size());
+			return numbers_text(numbers);
+		}
+		default:
+			return std::string(Value);
+		}
+	};
+	// where each key is, for one given again takes the place of the first as with set_text()
+	std::map<std::string, std::size_t, std::less<>> places;
+	for (std::size_t index{0}; index < fields.size(); ++index)
+		places.try_emplace(fields[index].first, index);
+	while (false == rest.empty())
+	{
+		auto const keysize{number(take(sizeof(std::size_t)), std::size_t{0})};
+		auto const size{number(take(sizeof(std::size_t)), std::size_t{0})};
+		auto const what{static_cast<kind>(take(1).front())};
+		std::string key{take(keysize)};
+		auto value{text_of(what, take(size))};
+		if (auto const [place, added]{places.try_emplace(key, fields.size())}; added)
+			fields.emplace_back(std::move(key), std::move(value));
+		else
+			fields[place->second].second = std::move(value);
+	}
 }
 
 void record::set_text(std::string_view const Key, std::string Value)
@@ -413,7 +499,10 @@ std::optional<std::size_t> read_index(record const &Entry, std::string_view cons
 
 record &document::add(std::string_view const Type, std::string_view const Name)
 {
-	return records.emplace_back(Type, Name);
+	auto &entry{records.emplace_back(Type, Name)};
+	if (gathering)
+		entry.gather();
+	return entry;
 }
 
 std::vector<record const *> document::of(std::string_view const Type) const
@@ -921,7 +1010,7 @@ void write_model(record &Entry, std::size_t const Index, region_release::region_
 		lights.push_back(light.has_value() ? static_cast<double>(*light) : 0.0);
 	}
 	Entry.set(std::format("model{}", Index), Model.visible ? 1 : 0);
-	Entry.set(std::format("model{}lights", Index), numbers_text(lights));
+	Entry.set_numbers(std::format("model{}lights", Index), lights);
 	Entry.set(std::format("model{}lit", Index), flags_text(lit));
 	Entry.set(std::format("model{}poses", Index), Model.poses.size());
 	for (std::size_t pose = 0; pose < Model.poses.size(); ++pose)
@@ -930,7 +1019,7 @@ void write_model(record &Entry, std::size_t const Index, region_release::region_
 		std::array const numbers{static_cast<double>(kept.kinds), static_cast<double>(kept.angles.x), static_cast<double>(kept.angles.y),
 		                         static_cast<double>(kept.angles.z), kept.shift.x, kept.shift.y, kept.shift.z};
 		Entry.set(std::format("model{}pose{}part", Index, pose), kept.part);
-		Entry.set(std::format("model{}pose{}", Index, pose), numbers_text(numbers));
+		Entry.set_numbers(std::format("model{}pose{}", Index, pose), numbers);
 	}
 	for (std::size_t skin = 0; skin < Model.skins.size(); ++skin)
 	{
@@ -994,7 +1083,7 @@ void write_region_state(record &Entry, region_release::region_state const &State
 		                         track.refusaltold ? 1.0 : 0.0,
 		                         track.splittold ? 1.0 : 0.0,
 		                         track.visible ? 1.0 : 0.0};
-		Entry.set(std::format("track{}", index), numbers_text(numbers));
+		Entry.set_numbers(std::format("track{}", index), numbers);
 	}
 	Entry.set("traction", flags_text(State.traction));
 	Entry.set("cells", State.cells.size());
@@ -1003,12 +1092,12 @@ void write_region_state(record &Entry, region_release::region_state const &State
 		auto const &cell{State.cells[index]};
 		std::array const numbers{cell.value1, cell.value2, cell.sent ? 1.0 : 0.0, cell.visible ? 1.0 : 0.0};
 		Entry.set(std::format("cell{}text", index), cell.text);
-		Entry.set(std::format("cell{}", index), numbers_text(numbers));
+		Entry.set_numbers(std::format("cell{}", index), numbers);
 	}
 	Entry.set("models", State.models.size());
 	for (std::size_t index = 0; index < State.models.size(); ++index)
 		write_model(Entry, index, State.models[index], Skinname);
-	Entry.set("launchers", numbers_text(State.launchers));
+	Entry.set_numbers("launchers", State.launchers);
 }
 
 std::optional<region_release::region_state> read_region_state(record const &Entry, std::function<int(std::string const &)> const &Skinhandle)
@@ -1109,8 +1198,8 @@ void set_buffer_stop(record &Entry, int const End, bufferstop::state const &Stat
 {
 	if (false == State.touched())
 		return;
-	Entry.set(std::format("end{}", End + 1), numbers_text(std::array{State.absorber, State.slid, State.crush, flag(State.demolished), flag(State.overrun), flag(State.climbed), State.peak_force,
-	                                                                  State.absorbed, State.elastic.force, State.elastic.deflection, flag(State.sliding)}));
+	Entry.set_numbers(std::format("end{}", End + 1), std::array{State.absorber, State.slid, State.crush, flag(State.demolished), flag(State.overrun), flag(State.climbed), State.peak_force,
+	                                                                  State.absorbed, State.elastic.force, State.elastic.deflection, flag(State.sliding)});
 }
 
 bool read_buffer_stop(record const &Entry, int const End, bufferstop::state &State)
@@ -1148,7 +1237,7 @@ void set_buffer_stop_hit(record &Entry, int const Side, buffer_stop_hit const &H
 {
 	auto const key{std::format("bufferstop{}", Side)};
 	Entry.set(key, Hit.track);
-	Entry.set(key + "hit", numbers_text(std::array{static_cast<double>(Hit.end), Hit.speed, static_cast<double>(Hit.worst), Hit.crush, flag(Hit.reported), flag(Hit.pending)}));
+	Entry.set_numbers(key + "hit", std::array{static_cast<double>(Hit.end), Hit.speed, static_cast<double>(Hit.worst), Hit.crush, flag(Hit.reported), flag(Hit.pending)});
 }
 
 std::optional<buffer_stop_hit> read_buffer_stop_hit(record const &Entry, int const Side)

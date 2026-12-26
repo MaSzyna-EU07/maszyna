@@ -40,9 +40,9 @@ std::optional<std::vector<double>> finite_numbers(record const &Entry, std::stri
 
 void set_place(record &Entry, thing_place const &Place)
 {
-	Entry.set("kind", Place.kind).set("points", numbers_text(Place.points));
+	Entry.set("kind", Place.kind).set_numbers("points", Place.points);
 	if (false == Place.sizes.empty())
-		Entry.set("sizes", numbers_text(Place.sizes));
+		Entry.set_numbers("sizes", Place.sizes);
 }
 
 std::optional<thing_place> read_place(record const &Entry)

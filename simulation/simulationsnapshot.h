@@ -82,6 +82,14 @@ public:
 
 	// adds the value, or replaces the one the key has
 	template <typename Type_> record &set(std::string_view Key, Type_ const &Value);
+	// the same for a few numbers as one value (numbers_text())
+	record &set_numbers(std::string_view Key, std::span<double const> Numbers);
+	// from now on set() only puts the key and the value away as they are, which takes a fraction of the time: the values are made into
+	// text, and one replaces another of the same key, once the entry is written or something is looked for in it (settle()). until then
+	// fields doesn't have them. for the state of the simulation, which the game waits for while the file is written on another thread
+	void gather() { m_gathering = true; }
+	// puts what was gathered into fields. an entry is used by one thread at a time, so it's done for one which is only read too
+	void settle() const;
 	// the value of the key, or nullptr
 	std::string const *find(std::string_view Key) const;
 	bool has(std::string_view Key) const { return find(Key) != nullptr; }
@@ -103,14 +111,28 @@ public:
 	// tells of a value of the entry the reader didn't take, and why (refuse())
 	void refuse(std::string_view Key, std::string_view Why) const;
 
-	bool operator==(record const &) const = default;
+	bool operator==(record const &Other) const;
 
 	std::string type;
 	std::string name;
-	std::vector<std::pair<std::string, std::string>> fields;
+	mutable std::vector<std::pair<std::string, std::string>> fields;
 
 private:
+	// what a gathered value is, for the text it's made into
+	enum class kind : char {
+		whole, // long long
+		natural, // unsigned long long
+		real, // double
+		single, // float
+		text,
+		numbers // any number of doubles
+	};
 	void set_text(std::string_view Key, std::string Value);
+	void put_away(std::string_view Key, kind Kind, void const *Data, std::size_t Size);
+	template <typename Type_> void put_away_value(std::string_view Key, Type_ const &Value);
+
+	bool m_gathering{false};
+	mutable std::string m_gathered; // one after another: the length of the key, that of the value, the kind of it, the key, the value
 };
 
 // a count the entry gives of things it lists, each under a key of its own (the points of a table of a driver: "table"
@@ -129,6 +151,8 @@ struct document {
 	std::vector<std::string> problems;
 	// what a reader should know, but which doesn't keep the document from being used: a file of an older version
 	std::vector<std::string> warnings;
+	// whether the entries added gather their values (record::gather())
+	bool gathering{false};
 
 	record &add(std::string_view Type, std::string_view Name);
 	// the entries of the type, in the order of the file
@@ -439,9 +463,32 @@ template <typename Type_> std::string bound_text(Type_ const Value)
 
 } // namespace detail
 
+// the kinds as detail::value_text() tells them apart
+template <typename Type_> void record::put_away_value(std::string_view const Key, Type_ const &Value)
+{
+	using type = std::remove_cvref_t<Type_>;
+	auto const put = [&](kind const Kind, auto const &Number) { put_away(Key, Kind, &Number, sizeof(Number)); };
+	if constexpr (std::is_enum_v<type> || (std::is_integral_v<type> && std::is_signed_v<type>))
+		put(kind::whole, static_cast<long long>(Value));
+	else if constexpr (std::is_integral_v<type>)
+		put(kind::natural, static_cast<unsigned long long>(Value));
+	else if constexpr (std::is_same_v<type, float>)
+		put(kind::single, Value);
+	else if constexpr (std::is_floating_point_v<type>)
+		put(kind::real, static_cast<double>(Value));
+	else
+	{
+		std::string_view const text{Value};
+		put_away(Key, kind::text, text.data(), text.size());
+	}
+}
+
 template <typename Type_> record &record::set(std::string_view const Key, Type_ const &Value)
 {
-	set_text(Key, detail::value_text(Value));
+	if (m_gathering)
+		put_away_value(Key, Value);
+	else
+		set_text(Key, detail::value_text(Value));
 	return *this;
 }
 

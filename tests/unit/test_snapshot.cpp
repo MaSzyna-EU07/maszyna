@@ -52,6 +52,60 @@ TEST_CASE("snapshot: a document written and read back is the same, and so is its
 	CHECK(read.header()->value("seed", 0U) == 1234567890U);
 }
 
+TEST_CASE("snapshot: the values put away while the state is gathered give the same text, byte for byte")
+{
+	enum class few : unsigned char { none, some = 200 };
+	auto const fill = [](snapshot::document &Document) {
+		auto &numbers{Document.add("vehicle", "a name")};
+		numbers.set("yes", true).set("no", false).set("enum", few::some).set("letter", 'a').set("small", static_cast<signed char>(-3));
+		numbers.set("least", std::numeric_limits<long long>::min()).set("most", std::numeric_limits<unsigned long long>::max()).set("short", static_cast<unsigned short>(65535));
+		for (auto const value : {0.0, -0.0, 0.1, 1.0 / 3.0, -1e-300, 5e-324, 1e300, 1e16, 123456789.125, std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), std::nan("")})
+		{
+			auto const index{numbers.name.size()};
+			numbers.set(std::format("double{}", index), value).set(std::format("float{}", index), static_cast<float>(value));
+			numbers.name += 'x';
+		}
+		numbers.set_numbers("list", std::array{1.0, 0.1, -2.5e-9}).set_numbers("one", std::array{7.0}).set_numbers("nothing", {});
+		auto &texts{Document.add("driver", "")};
+		std::string const zero{"a\0b", 3};
+		texts.set("empty", "").set("spaces", "two words").set("word", std::string{"enddriver"}).set("view", std::string_view{"quote\"inside"}).set("zero", zero).set("", "no key");
+		// a key given again keeps its place, whatever its values are, and one which only starts alike is another
+		texts.set("again", 1).set("agai", 2).set("again", "text").set_numbers("again", std::array{0.5, 2.0}).set("last", 1.5f);
+		Document.add("memcell", "nothing in it");
+		// what's looked for ends the gathering of what there is so far, and more can come after it
+		auto &asked{Document.add("event", "e")};
+		asked.set("at", 12.5).set("left", 3);
+		CHECK(asked.value("at", 0.0) == 12.5);
+		CHECK_FALSE(asked.has("sibling"));
+		asked.set("sibling", 4).set("at", 13.5);
+	};
+	snapshot::document plain;
+	fill(plain);
+	snapshot::document gathered;
+	gathered.gathering = true;
+	fill(gathered);
+	// nothing is made into text yet
+	CHECK(gathered.records.front().fields.empty());
+	auto const text{snapshot::to_text(plain)};
+	CHECK(snapshot::to_text(gathered) == text);
+	CHECK(snapshot::to_text(gathered) == text);
+	CHECK(gathered.records == plain.records);
+
+	snapshot::document again;
+	again.gathering = true;
+	fill(again);
+	CHECK(again.records == plain.records);
+	auto const moved{std::move(again)};
+	CHECK(snapshot::to_text(moved) == text);
+	// a copy taken before the text is made has all of it
+	snapshot::document copied;
+	copied.gathering = true;
+	fill(copied);
+	auto const copy{copied};
+	CHECK(snapshot::to_text(copied) == text);
+	CHECK(snapshot::to_text(copy) == text);
+}
+
 TEST_CASE("snapshot: the values keep their case, their spaces and whatever else they hold")
 {
 	std::vector<std::string> const values{
