@@ -706,6 +706,13 @@ void driver_mode::update_simulation(double const deltatime)
 		}
 	}
 
+	// here and in the cabs next door (TTrain::MoveToVehicle()) the player takes another vehicle
+	if (auto const *driven{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr}; driven != nullptr && driven != m_reportedvehicle)
+	{
+		m_reportedvehicle = driven;
+		crashdump::SetVehicle(driven->name());
+	}
+
 	if (simulation::Train == nullptr && false == FreeFlyModeFlag)
 	{
 		// intercept cases when the driven train got removed after entering portal
