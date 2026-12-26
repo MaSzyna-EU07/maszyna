@@ -1698,6 +1698,11 @@ class Vehicle
 	double InductionMotorBrakeRatio(double ActiveInverters, double edBCP);
 	void InductionMotorDrive(double dt);
 	void InductionMotorForceLimits();
+	// the braking energy of the induction motors, shared between the line and the braking resistors
+	double brakingResistorShare() const;
+	double electrodynamicPowerLimit() const;
+	void updateBrakingResistorShare(double dt);
+	double lineCurrentReturned() const;
 	void UpdateInverterFrequency();
 	void InductionMotorOff();
 	// the dynamic brake of a diesel-electric vehicle: the effort following the demand, the force it gives at the speed

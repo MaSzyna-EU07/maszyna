@@ -1280,7 +1280,7 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	inductionMotor.state.criticalFrequency = inductionMotor.state.linkVoltage / f_cfu;
 	if (inductionMotor.forceShare < 0)
 	{
-		inductionMotor.state.powerLimit = inductionMotor.braking.maxPower;
+		inductionMotor.state.powerLimit = electrodynamicPowerLimit();
 	}
 	else
 	{
@@ -1318,15 +1318,8 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	inductionMotor.state.efficiency = inductionMotor.state.mechanicalPower / inductionMotor.state.electricalPower;
 
 	Im = inductionMotor.state.fieldCurrent;
-	if (inductionMotor.state.lineCurrent >= 0)
-		Vadd *= 1.0 - 2.0 * dt;
-	else if (GensetSelected())
-		Vadd = 1.0; // the genset of a dual-mode vehicle takes nothing back: all the braking energy to the resistors
-	else if (std::abs(EngineVoltage) < EnginePowerSource.CollectorParameters.MaxV)
-		Vadd *= 1.0 - dt;
-	else
-		Vadd = std::max(Vadd * (1.0 - 0.2 * dt), 0.007 * (std::abs(EngineVoltage) - (EnginePowerSource.CollectorParameters.MaxV - 100)));
-	Itot = inductionMotor.state.lineCurrent * (0.01 + std::min(0.99, 0.99 - Vadd));
+	updateBrakingResistorShare(dt);
+	Itot = lineCurrentReturned();
 
 	EnginePower = abs(inductionMotor.state.torqueCurrent * inductionMotor.state.voltage * nPoweredAxles) / 1000;
 	// power inverters
@@ -1339,18 +1332,74 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	inductionMotor.state.force = DirAbsolute * ft / 1000;
 }
 
+// the share of the braking energy that goes to the resistors, 0..1, the rest going back to the line
+double physics::Vehicle::brakingResistorShare() const
+{
+	if (GensetSelected() || inductionMotor.braking.recuperationOff)
+	{
+		return 1.0; // known ahead of the first step of the braking
+	}
+	return std::clamp(Vadd, 0.0, 1.0);
+}
+
+// the most power of the electrodynamic brake at the wheels now [kW]: what the resistors (PhRes) can't take of their
+// share isn't braked with
+double physics::Vehicle::electrodynamicPowerLimit() const
+{
+	auto const &braking{inductionMotor.braking};
+	if (braking.resistorMaxPower < 0.0)
+	{
+		return braking.maxPower;
+	}
+	auto const share{brakingResistorShare()};
+	if (braking.resistorMaxPower == 0.0)
+	{
+		// no resistors: the brake gives way as the line stops taking the energy
+		return braking.maxPower * (1.0 - share);
+	}
+	return share > 0.0 ? std::min(braking.maxPower, braking.resistorMaxPower / share) : braking.maxPower;
+}
+
+// follows how much of the braking energy the line doesn't take, by its voltage (Vadd)
+void physics::Vehicle::updateBrakingResistorShare(double const dt)
+{
+	auto const &braking{inductionMotor.braking};
+	auto const maxVoltage{braking.recuperationMaxVoltage > 0.0 ? braking.recuperationMaxVoltage : EnginePowerSource.CollectorParameters.MaxV};
+	if (inductionMotor.state.lineCurrent >= 0)
+		Vadd *= 1.0 - 2.0 * dt;
+	else if (GensetSelected() || braking.recuperationOff)
+		Vadd = 1.0; // the genset of a dual-mode vehicle takes nothing back: all the braking energy to the resistors
+	else if (std::abs(EngineVoltage) < maxVoltage)
+		Vadd *= 1.0 - dt;
+	else
+		Vadd = std::max(Vadd * (1.0 - 0.2 * dt), 0.007 * (std::abs(EngineVoltage) - (maxVoltage - 100)));
+}
+
+// the current of the drive from the line, negative back to it [A], without what the braking resistors take
+double physics::Vehicle::lineCurrentReturned() const
+{
+	auto const current{inductionMotor.state.lineCurrent};
+	auto const &braking{inductionMotor.braking};
+	if (false == braking.DefinesEnergyShare())
+	{
+		return current * (0.01 + std::min(0.99, 0.99 - Vadd));
+	}
+	// without resistors what the line doesn't take isn't braked with (electrodynamicPowerLimit())
+	return current < 0.0 && braking.resistorMaxPower != 0.0 ? current * (1.0 - brakingResistorShare()) : current;
+}
+
 // the force the motors give at full and at the setting (inductionMotor.forceShare), braking within the power and the force of the
 // electrodynamic brake, driving within the power and the starting force
 void physics::Vehicle::InductionMotorForceLimits()
 {
 	if (inductionMotor.forceShare < 0)
 	{
-		inductionMotor.state.fullForce = std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(inductionMotor.braking.maxForce, inductionMotor.state.absoluteMaxForce));
-		inductionMotor.state.maxForce = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * inductionMotor.forceShare, inductionMotor.state.absoluteMaxForce));
+		inductionMotor.state.fullForce = std::min(inductionMotor.state.powerLimit * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(inductionMotor.braking.maxForce, inductionMotor.state.absoluteMaxForce));
+		inductionMotor.state.maxForce = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.state.powerLimit * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * inductionMotor.forceShare, inductionMotor.state.absoluteMaxForce));
 		double pr = inductionMotor.forceShare;
 		if (inductionMotor.logForce)
 			pr = -log(1 - 4 * pr) / log(5);
-		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
+		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.state.powerLimit * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
 		if (inductionMotor.inverterRatio < 1.0)
 			inductionMotor.state.fullForce = 0;
 		//*std::min(1,(Vel-inductionMotor.braking.offSpeed)/(inductionMotor.braking.fullSpeed-inductionMotor.braking.offSpeed))

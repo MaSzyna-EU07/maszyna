@@ -68,7 +68,12 @@ struct InductionMotorBraking
 	double offSpeed = 0.0; // Vh0: below this speed the electrodynamic brake gives nothing [km/h]
 	double fullSpeed = 0.0; // Vh1: above this speed the electrodynamic brake gives all it can; between the two it fades [km/h]
 	double cylinderPressureGain = 0.0; // abed: the share of the brake cylinder pressure the electrodynamic brake takes; 0: the air brake cuts it off
+	double resistorMaxPower = -1.0; // PhRes: the most braking power at the wheels with all of it going to the braking resistors [kW]; 0: there are none; negative (without the key): not limited apart from Ph
+	bool recuperationOff = false; // RecupOff: nothing goes back to the line
+	double recuperationMaxVoltage = 0.0; // RecupVMax: from this voltage up the line takes no more energy back [V]; 0 (without the key): from MaxVoltage of the pantographs
 	double maxEpDeceleration = 1.5; // edep: the most the electro-pneumatic brake of a vehicle decelerates its mass before the force goes elsewhere [m/s2]
+	// whether the definition says where the braking energy goes
+	bool DefinesEnergyShare() const { return resistorMaxPower >= 0.0 || recuperationOff || recuperationMaxVoltage > 0.0; }
 };
 
 // the values of the model of the drive in the step (eimv before)

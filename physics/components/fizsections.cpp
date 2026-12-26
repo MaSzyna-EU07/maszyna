@@ -1617,6 +1617,9 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(inductionMotor.traction.maxPower, "Pmax", Input, "");
 	extract_value(inductionMotor.braking.maxForce, "Fh", Input, "");
 	extract_value(inductionMotor.braking.maxPower, "Ph", Input, "");
+	ReadNotNegative(inductionMotor.braking.resistorMaxPower, "PhRes", Input);
+	extract_value(inductionMotor.braking.recuperationOff, "RecupOff", Input, "");
+	ReadNotNegative(inductionMotor.braking.recuperationMaxVoltage, "RecupVMax", Input);
 	extract_value(inductionMotor.braking.offSpeed, "Vh0", Input, "");
 	extract_value(inductionMotor.braking.fullSpeed, "Vh1", Input, "");
 	extract_value(inductionMotor.traction.maxCurrent, "Imax", Input, "");
