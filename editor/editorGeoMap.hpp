@@ -1,0 +1,130 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <future>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "editor/editorHttp.hpp"
+
+struct ImDrawList;
+struct ImVec2;
+
+// the place of a scenery in Poland: PUWG 1992 (EPSG:2180), the metres of the Polish maps, as (east, north)
+namespace editor_geo
+{
+
+glm::dvec2 to_puwg(double const Latitude, double const Longitude);
+// latitude, longitude
+glm::dvec2 to_degrees(glm::dvec2 const &Point);
+// two numbers as a map gives them: degrees (latitude, longitude, as the online maps copy them) or the X and Y of PUWG 1992
+// (north, then east, as geoportal.gov.pl shows them); false when they're neither, or the place isn't in Poland
+bool parse_place(std::string const &Text, glm::dvec2 &Point);
+bool in_poland(glm::dvec2 const &Point);
+
+} // namespace editor_geo
+
+// the map of Poland to pick a place on: the base map of OpenStreetMap from geoportal.gov.pl, the wheel zooms it, a drag moves
+// it, a click picks the place
+class editor_map
+{
+  public:
+	editor_map() = default;
+	~editor_map();
+	editor_map(editor_map const &) = delete;
+	editor_map &operator=(editor_map const &) = delete;
+
+	// at the cursor, Size big; true when a place was clicked
+	bool render(glm::vec2 const &Size);
+	// the credit of the map drawn: of the foreign layer (editor/foreign_sources.txt), empty for the map of geoportal.gov.pl
+	static std::string credit();
+	void pick(glm::dvec2 const &Point);
+	// the map goes there, at most Scale m a pixel
+	void show(glm::dvec2 const &Point, double const Scale = 4.0);
+	// the map moves and zooms in or out to show the rectangle whole, with a margin around it
+	void fit(glm::dvec2 const &Low, glm::dvec2 const &High);
+	bool picked() const { return m_picked; }
+	glm::dvec2 const &point() const { return m_point; }
+	// where the last click was; with picking off a click leaves the place picked as it is, the caller takes the point
+	glm::dvec2 const &clicked() const { return m_clicked; }
+	void picking(bool const Picking) { m_picking = Picking; }
+	// m a pixel, the zoom of the map
+	double scale() const { return m_scale; }
+	// an area drawn over the map, of PUWG points: closed, it's filled; open, its points are shown, being drawn
+	void outline(std::vector<glm::dvec2> Points, bool const Closed)
+	{
+		m_outline = std::move(Points);
+		m_outline_closed = Closed;
+	}
+	// a line written at the bottom of the map, a word of what a click does there; empty: none
+	void hint(std::string Text) { m_hint = std::move(Text); }
+
+  private:
+	struct image
+	{
+		glm::dvec2 low{0.0};
+		glm::dvec2 high{0.0};
+		int width{0};
+		int height{0};
+		std::vector<std::uint8_t> pixels;
+		std::string error;
+	};
+
+	// the map as it lies on the screen in the frame drawn
+	struct MapView
+	{
+		glm::vec2 mouse{0.f};
+		glm::vec2 middle{0.f};
+		bool hovered{false};
+	};
+	glm::dvec2 worldAt(glm::vec2 const &Screen, glm::vec2 const &Middle) const;
+	ImVec2 screenAt(glm::dvec2 const &World, glm::vec2 const &Middle) const;
+	void navigate(MapView const &View, bool const Active);
+	void drawOutline(ImDrawList &Drawlist, MapView const &View) const;
+	std::string statusLine(MapView const &View) const;
+
+	void request(glm::vec2 const &Size);
+	// the request in a thread of its own; only when none is running
+	void start(std::packaged_task<image()> Task);
+	void upload();
+	void release();
+
+	glm::dvec2 m_centre{515000.0, 460000.0};
+	double m_scale{1000.0}; // m a pixel
+	bool m_fitted{false};
+	double m_changed{0.0};
+	bool m_dirty{true};
+	glm::vec2 m_pressed{0.f};
+	bool m_dragging{false};
+	std::future<image> m_request;
+	std::atomic<bool> m_closing{false}; // the download of the map is given up: the map goes
+	// of the worker, one after another: made by the first one, its connection kept for the next
+	std::unique_ptr<editor_http::client> m_client;
+	std::jthread m_worker; // runs the request; declared after what the request uses, so it is joined first
+	std::uint64_t m_texture{0};
+	glm::dvec2 m_image_low{0.0};
+	glm::dvec2 m_image_high{0.0};
+	std::string m_error;
+	bool m_picked{false};
+	glm::dvec2 m_point{0.0};
+	bool m_picking{true};
+	glm::dvec2 m_clicked{0.0};
+	glm::vec2 m_size{0.f}; // of the last render
+	std::vector<glm::dvec2> m_outline;
+	bool m_outline_closed{false};
+	std::string m_hint;
+};

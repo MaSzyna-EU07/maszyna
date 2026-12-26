@@ -8,7 +8,13 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #include "input/keyboardinput.h"
+#include "input/movementaxis.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
@@ -120,23 +126,49 @@ std::unordered_map<int, std::string> keyboard_input::keytonamemap =
 };
 namespace fs = std::filesystem;
 
+namespace {
+
+// the file of the user's profile, or the one of the game folder when the profile has none
+std::string bindingsPath() {
+
+    if( auto const iniPath { user_config_path( "eu07_input-keyboard.ini" ) }; !iniPath.empty() && fs::exists( iniPath ) ) {
+        return iniPath.string();
+    }
+    return "eu07_input-keyboard.ini";
+}
+
+} // namespace
+
+// the key code after one word of an entry: a modifier is added, "none" clears it all, a key replaces the one before it and keeps
+// the modifiers, one the game doesn't know is logged
+int keyboard_input::key_word( std::string const &Word, int Keycode, key_names const &Keys ) {
+
+    if( Word == "shift" ) { return Keycode | keymodifier::shift; }
+    if( Word == "ctrl" )  { return Keycode | keymodifier::control; }
+    if( Word == "none" )  { return 0; }
+    // regular key, convert it to glfw key code
+    auto const keylookup = Keys.find( Word );
+    if( keylookup == Keys.end() ) {
+
+        WriteLog( "Keyboard binding included unrecognized key, \"" + Word + "\"" );
+        return Keycode;
+    }
+    // replace any existing binding, preserve modifiers
+    // (protection from cases where there's more than one key listed in the entry)
+    return keylookup->second | Keycode & 0xffff0000;
+}
+
 bool
 keyboard_input::recall_bindings() {
 
-    fs::path iniPath = user_config_path("eu07_input-keyboard.ini");
-	std::string path = "";
+    return recall_bindings( bindingsPath() );
+}
 
-	if (!iniPath.empty() && fs::exists(iniPath))
-	{
-		// Plik istnieje w AppData / ~/.config
-		path = iniPath.string().c_str();
-	}
-	else
-	{
-		// Fallback � plik w folderze symulatora
-		path = "eu07_input-keyboard.ini";
-	}
-	cParser bindingparser(path.c_str(), cParser::buffer_FILE);
+bool
+keyboard_input::recall_bindings( std::string_view const path ) {
+
+	bindingsFile = path; // the bindings are saved where they were read from, so that the changes are read back
+	cParser bindingparser(bindingsFile, cParser::buffer_FILE);
 
 	bindingparser.skipComments = false;
     if( false == bindingparser.ok() ) {
@@ -144,18 +176,18 @@ keyboard_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
-        nametocommandmap.emplace(
+        nametocommandmap.try_emplace(
             description.name,
             static_cast<user_command>( commandid ) );
         ++commandid;
     }
-	std::unordered_map<std::string, int> nametokeymap;
+	key_names nametokeymap;
 
-	for (const std::pair<int, std::string> &key : keytonamemap) {
-		nametokeymap.emplace(key.second, key.first);
+	for (auto const &[keycode, keyname] : keytonamemap) {
+		nametokeymap.try_emplace(keyname, keycode);
 	}
 
     // NOTE: to simplify things we expect one entry per line, and whole entry in one line
@@ -176,48 +208,7 @@ keyboard_input::recall_bindings() {
                 WriteLog( "Keyboard binding defined for unknown command, \"" + commandname + "\"" );
             }
             else {
-                int keycode = 0;
-                std::string description = "";
-                bool descriptionStarted = false;
-                while( entryparser.getTokens( 1, true, "\n\r\t " ) ) {
-
-                    std::string bindingkeyname;
-                    entryparser >> bindingkeyname;
-
-                    // Parse command description, starting with "//".
-                    // TODO: At some point, rewind this and add translation keys instead for multilingual support.
-                    // This can't be done now as by default this would destroy all command descriptions,
-                    // which are used by Starter.
-                    // Do this when szczawik's Starter becomes deprecated or implements command descriptions in some other way.
-                    if (descriptionStarted) {
-                        if (description.size() > 0) {
-                            description += " ";
-                        }
-                        description += bindingkeyname;
-                    } else if (bindingkeyname == "//") {
-                        descriptionStarted = true;
-                    } else {
-                            if( bindingkeyname == "shift" ) { keycode |= keymodifier::shift; }
-                        else if( bindingkeyname == "ctrl" )  { keycode |= keymodifier::control; }
-                        else if( bindingkeyname == "none" )  { keycode = 0; }
-                        else {
-                            // regular key, convert it to glfw key code
-                            auto const keylookup = nametokeymap.find( bindingkeyname );
-                            if( keylookup == nametokeymap.end() ) {
-
-                                WriteLog( "Keyboard binding included unrecognized key, \"" + bindingkeyname + "\"" );
-                            }
-                            else {
-                                // replace any existing binding, preserve modifiers
-                                // (protection from cases where there's more than one key listed in the entry)
-                                keycode = keylookup->second | keycode & 0xffff0000;
-                            }
-                        }
-                    }
-
-                    std::tuple<int, std::string> binding{keycode, description};
-                    m_bindingsetups.insert_or_assign(lookup->second, binding);
-                }
+                recall_entry( entryparser, lookup->second, nametokeymap );
             }
         }
     }
@@ -225,22 +216,78 @@ keyboard_input::recall_bindings() {
     return true;
 }
 
-void keyboard_input::dump_bindings()
+// the words of one entry after the name of its command: the modifiers and the key, then the description after "//"; the binding
+// is set after each word, with what the entry had until then
+void keyboard_input::recall_entry( cParser &Entry, user_command const Command, key_names const &Keys ) {
+
+    int keycode = 0;
+    std::string description = "";
+    bool descriptionStarted = false;
+    while( Entry.getTokens( 1, true, "\n\r\t " ) ) {
+
+        std::string bindingkeyname;
+        Entry >> bindingkeyname;
+
+        // Parse command description, starting with "//".
+        // TODO: At some point, rewind this and add translation keys instead for multilingual support.
+        // This can't be done now as by default this would destroy all command descriptions,
+        // which are used by Starter.
+        // Do this when szczawik's Starter becomes deprecated or implements command descriptions in some other way.
+        if (descriptionStarted) {
+            if (description.size() > 0) {
+                description += " ";
+            }
+            description += bindingkeyname;
+        } else if (bindingkeyname == "//") {
+            descriptionStarted = true;
+        } else {
+            keycode = key_word( bindingkeyname, keycode, Keys );
+        }
+
+        std::tuple<int, std::string> binding{keycode, description};
+        m_bindingsetups.insert_or_assign(Command, binding);
+        m_recalled.insert( Command );
+    }
+}
+
+void keyboard_input::yield_default( user_command const Command ) {
+
+    auto const own { m_bindingsetups.find( Command ) };
+    if( own == m_bindingsetups.end() || m_recalled.contains( Command ) ) {
+        // no default to yield, or the file binds the command itself: the choice of the player
+        return;
+    }
+    auto const key { std::get<int>( own->second ) };
+    if( key == 0 ) {
+        return;
+    }
+    auto const taken { std::ranges::find_if( m_bindingsetups, [this, Command, key]( auto const &Setup ) {
+        return Setup.first != Command && std::get<int>( Setup.second ) == key && m_recalled.contains( Setup.first ); } ) };
+    if( taken == m_bindingsetups.end() ) {
+        return;
+    }
+    WriteLog(
+        "Keyboard binding: \"" + simulation::Commands_descriptions[ static_cast<std::size_t>( Command ) ].name + "\" is left without a key, its default one is bound to \""
+        + simulation::Commands_descriptions[ static_cast<std::size_t>( taken->first ) ].name + "\" in " + fs::path( bindingsFile ).filename().string() );
+    std::get<int>( own->second ) = 0;
+}
+
+void keyboard_input::dump_bindings() const
 {
-	std::fstream stream("eu07_input-keyboard.ini",
-	             std::ios_base::binary | std::ios_base::trunc | std::ios_base::out);
+	// written beside the file and moved over it, so that a failed write leaves the old bindings in place
+	std::filesystem::path const temporaryFile { bindingsFile + ".tmp" };
+	std::ofstream stream(temporaryFile, std::ios_base::binary | std::ios_base::trunc);
 
 	if (!stream.is_open()) {
 		ErrorLog("failed to save keyboard config");
 		return;
 	}
 
-	for (const std::pair<user_command, std::tuple<int, std::string>> &binding : m_bindingsetups) {
-		stream << simulation::Commands_descriptions[static_cast<std::size_t>(binding.first)].name << ' ';
+	for (auto const &[boundcommand, setup] : m_bindingsetups) {
+		stream << simulation::Commands_descriptions[static_cast<std::size_t>(boundcommand)].name << ' ';
 
-		int keycode = std::get<int>(binding.second);
-		auto it = keytonamemap.find(keycode & 0xFFFF);
-		if (it != keytonamemap.end()) {
+		int keycode = std::get<int>(setup);
+		if (auto it = keytonamemap.find(keycode & 0xFFFF); it != keytonamemap.end()) {
 			if (keycode & keymodifier::control)
 				stream << "ctrl ";
 			if (keycode & keymodifier::shift)
@@ -251,9 +298,19 @@ void keyboard_input::dump_bindings()
 			stream << "none";
 		}
 
-        std::string description = std::get<std::string>(binding.second);
-        if (description.size() > 0)
-            stream << " // " << description << "\r\n";
+        if (std::string description = std::get<std::string>(setup); description.size() > 0)
+            stream << " // " << description;
+        stream << "\r\n";
+	}
+
+	stream.close();
+	std::error_code error;
+	if (!stream.fail()) {
+		fs::rename(temporaryFile, bindingsFile, error);
+	}
+	if (stream.fail() || error) {
+		ErrorLog("failed to save keyboard config");
+		fs::remove(temporaryFile, error);
 	}
 }
 
@@ -284,7 +341,7 @@ keyboard_input::key( int const Key, int const Action ) {
     if( Key == -1 ) { return false; }
 
     // store key state
-    input::keys[ Key ] = Action;
+    input::keys[ Key ] = static_cast<char>( Action );
 
     if( true == is_movement_key( Key ) ) {
         // if the received key was one of movement keys, it's been handled and we don't need to bother further
@@ -294,12 +351,11 @@ keyboard_input::key( int const Key, int const Action ) {
     // include active modifiers for currently pressed key, except if the key is a modifier itself
     auto key =
         Key
-        | ( modifier ? 0 : input::key_shift ? keymodifier::shift : 0 )
-        | ( modifier ? 0 : input::key_ctrl ? keymodifier::control : 0 );
+        | ( ( false == modifier && input::key_shift ) ? keymodifier::shift : 0 )
+        | ( ( false == modifier && input::key_ctrl ) ? keymodifier::control : 0 );
 
     if( Action == GLFW_RELEASE ) {
-        auto const stored = m_modsforkeys.find( Key );
-        if( stored != m_modsforkeys.end() ) {
+        if( auto const stored = m_modsforkeys.find( Key ); stored != m_modsforkeys.end() ) {
             key = stored->second;
         }
         m_modsforkeys.erase( Key );
@@ -315,7 +371,6 @@ keyboard_input::key( int const Key, int const Action ) {
 
     // NOTE: basic keyboard controls don't have any parameters
     // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-    // TODO: pass correct entity id once the missing systems are in place
 	m_relay.post( lookup->second, 0, 0, Action, 0 );
     m_command = Action == GLFW_RELEASE ? user_command::none : lookup->second;
 
@@ -330,28 +385,29 @@ keyboard_input::key( int const Key ) const {
 
 void
 keyboard_input::bind() {
+	using enum user_command;
 	m_bindings.clear();
 
-    for( auto const &bindingsetup : m_bindingsetups ) {
+    for( auto const &[setupcommand, setupbinding] : m_bindingsetups ) {
 
-        m_bindings[ std::get<int>(bindingsetup.second) ] = bindingsetup.first;
+        m_bindings[ std::get<int>(setupbinding) ] = setupcommand;
     }
 
     // cache movement key bindings
-    m_bindingscache.forward = binding( user_command::moveforward );
-    m_bindingscache.back = binding( user_command::moveback );
-    m_bindingscache.left = binding( user_command::moveleft );
-    m_bindingscache.right = binding( user_command::moveright );
-    m_bindingscache.up = binding( user_command::moveup );
-    m_bindingscache.down = binding( user_command::movedown );
+    m_bindingscache.forward = binding( moveforward );
+    m_bindingscache.back = binding( moveback );
+    m_bindingscache.left = binding( moveleft );
+    m_bindingscache.right = binding( moveright );
+    m_bindingscache.up = binding( moveup );
+    m_bindingscache.down = binding( movedown );
 }
 
 int
 keyboard_input::binding( user_command const Command ) const {
 
-    for( auto const &binding : m_bindings ) {
-        if( binding.second == Command ) {
-            return binding.first;
+    for( auto const &[bindingkey, bindingcommand] : m_bindings ) {
+        if( bindingcommand == Command ) {
+            return bindingkey;
         }
     }
     return -1;
@@ -369,17 +425,16 @@ keyboard_input::is_movement_key( int const Key ) const {
 void
 keyboard_input::poll() {
 
+    // a movement left without a key has -1 here
+    auto const isheld { []( int const Key ) { return Key > 0 && input::keys[ Key ] != GLFW_RELEASE; } };
+
     glm::vec2 const movementhorizontal {
         // x-axis
         ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
-        ( input::keys[ m_bindingscache.left ] != GLFW_RELEASE ? -1.f :
-          input::keys[ m_bindingscache.right ] != GLFW_RELEASE ? 1.f :
-          0.f ),
+        input::movement_axis( isheld, m_bindingscache.left, -1.f, m_bindingscache.right, 1.f ),
         // z-axis
         ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
-        ( input::keys[ m_bindingscache.forward ] != GLFW_RELEASE ? 1.f :
-          input::keys[ m_bindingscache.back ] != GLFW_RELEASE ?   -1.f :
-          0.f ) };
+        input::movement_axis( isheld, m_bindingscache.forward, 1.f, m_bindingscache.back, -1.f ) };
 
     if( movementhorizontal.x != 0.f || movementhorizontal.y != 0.f
      || m_movementhorizontal.x != 0.f || m_movementhorizontal.y != 0.f ) {
@@ -396,9 +451,7 @@ keyboard_input::poll() {
     float const movementvertical {
         // y-axis
         ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
-        ( input::keys[ m_bindingscache.up ] != GLFW_RELEASE ?    1.f :
-          input::keys[ m_bindingscache.down ] != GLFW_RELEASE ? -1.f :
-          0.f ) };
+        input::movement_axis( isheld, m_bindingscache.up, 1.f, m_bindingscache.down, -1.f ) };
 
     if( movementvertical != 0.f
      || m_movementvertical != 0.f ) {
@@ -413,7 +466,7 @@ keyboard_input::poll() {
     m_movementvertical = movementvertical;
 }
 
-std::unordered_map<int, std::string> keytonamemap = {
+std::unordered_map<int, std::string> const keytonamemap = {
     { GLFW_KEY_0, "0" }, { GLFW_KEY_1, "1" }, { GLFW_KEY_2, "2" }, { GLFW_KEY_3, "3" }, { GLFW_KEY_4, "4" },
     { GLFW_KEY_5, "5" }, { GLFW_KEY_6, "6" }, { GLFW_KEY_7, "7" }, { GLFW_KEY_8, "8" }, { GLFW_KEY_9, "9" },
     { GLFW_KEY_MINUS, "-" }, { GLFW_KEY_EQUAL, "=" },

@@ -15,9 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
 
-basic_precipitation::~basic_precipitation() {
-    // TODO: release allocated resources
-}
+basic_precipitation::~basic_precipitation() = default;
 
 bool
 basic_precipitation::init() {
@@ -31,7 +29,7 @@ basic_precipitation::init() {
 void 
 basic_precipitation::update() {
 
-    auto const timedelta { static_cast<float>( ( DebugModeFlag ? Timer::GetDeltaTime() : Timer::GetDeltaTime() ) ) };
+    auto const timedelta { static_cast<float>( Timer::GetDeltaTime() ) };
 
     if( timedelta == 0.0 ) { return; }
 

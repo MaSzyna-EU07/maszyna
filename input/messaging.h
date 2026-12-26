@@ -9,8 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
+#include <span>
 #include <string>
-#include "winheaders.h"
+#include <string_view>
+#include "utilities/winheaders.h"
 
 class TDynamicObject;
 
@@ -20,9 +23,9 @@ struct DaneRozkaz { // struktura komunikacji z EU07.EXE
     int iSygn; // sygnatura 'EU07'
     int iComm; // rozkaz/status (kod ramki)
     union {
-        float fPar[ 62 ];
-        int iPar[ 62 ];
-        char cString[ 248 ]; // upakowane stringi
+        std::array<float, 62> fPar;
+        std::array<int, 62> iPar;
+        std::array<char, 248> cString; // upakowane stringi
     };
 };
 
@@ -30,22 +33,23 @@ struct DaneRozkaz2 {              // struktura komunikacji z EU07.EXE
     int iSygn; // sygnatura 'EU07'
     int iComm; // rozkaz/status (kod ramki)
     union {
-        float fPar[ 496 ];
-        int iPar[ 496 ];
-        char cString[ 1984 ]; // upakowane stringi
+        std::array<float, 496> fPar;
+        std::array<int, 496> iPar;
+        std::array<char, 1984> cString; // upakowane stringi
     };
 };
 
 void Navigate( std::string const &ClassName, UINT Msg, WPARAM wParam, LPARAM lParam );
 
-void OnCommandGet( multiplayer::DaneRozkaz *pRozkaz );
+// Message: the bytes of a DaneRozkaz as they came, possibly fewer than the whole of it
+void OnCommandGet( std::span<char const> Message );
 
-void WyslijEvent( const std::string &e, const std::string &d );
-void WyslijString( const std::string &t, int n );
-void WyslijWolny( const std::string &t );
+void WyslijEvent( std::string_view e, std::string_view d );
+void WyslijString( std::string_view t, int n );
+void WyslijWolny( std::string_view t );
 void WyslijNamiary( TDynamicObject const *Vehicle );
 void WyslijParam( int nr, int fl );
-void WyslijUszkodzenia( const std::string &t, char fl );
+void WyslijUszkodzenia( std::string_view t, char fl );
 void WyslijObsadzone(); // -> skladanie wielu pojazdow    
 
 } // multiplayer

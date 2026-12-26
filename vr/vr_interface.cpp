@@ -2,18 +2,17 @@
 #include "vr_interface.h"
 #include "utilities/Logs.h"
 
-vr_interface::~vr_interface() {}
+vr_interface::~vr_interface() = default;
 
 bool vr_interface_factory::register_backend(const std::string &backend, vr_interface_factory::create_method func)
 {
-    backends[backend] = func;
+    backends[backend] = std::move(func);
     return true;
 }
 
 std::unique_ptr<vr_interface> vr_interface_factory::create(const std::string &backend)
 {
-    auto it = backends.find(backend);
-    if (it != backends.end())
+    if (auto it = backends.find(backend); it != backends.end())
         return it->second();
 
     ErrorLog("vr backend \"" + backend + "\" not found!");
@@ -22,10 +21,6 @@ std::unique_ptr<vr_interface> vr_interface_factory::create(const std::string &ba
 
 vr_interface_factory *vr_interface_factory::get_instance()
 {
-    if (!instance)
-        instance = new vr_interface_factory();
-
-    return instance;
+    static vr_interface_factory factory;
+    return &factory;
 }
-
-vr_interface_factory *vr_interface_factory::instance;

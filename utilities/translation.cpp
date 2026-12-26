@@ -15,7 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/Globals.h"
-#include "MOVER.h"
+#include "physics/vehicle.h"
+#include <format>
 
 void locale::init()
 {
@@ -30,148 +31,27 @@ void locale::init()
 
 	while (parse_translation(stream));
 
-	WriteLog("translation: " + std::to_string(lang_mapping.size()) + " strings loaded");
+	// texts of the scenery editor, kept apart from the translation of the simulator
+	if (std::fstream editor("lang/editor_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); editor.is_open())
+		while (parse_translation(editor));
+
+	// and those of the window and the page of the timetable on a phone
+	if (std::fstream phone("lang/phone_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); phone.is_open())
+		while (parse_translation(phone));
+
+	WriteLog(std::format("translation: {} strings and {} plural strings loaded", strings(), plural_strings()));
 }
 
-const std::string& locale::lookup_s(const std::string &msg, bool constant)
+const char* locale::lookup_n(const char *singular, const char *plural, long long n)
 {
-	if (constant) {
-		auto it = pointer_cache.find(&msg);
-		if (it != pointer_cache.end())
-			return *(const std::string *)it->second;
-	}
-
-	auto it = lang_mapping.find(msg);
-	if (it != lang_mapping.end()) {
-		if (constant)
-			pointer_cache.emplace(&msg, &it->second);
-		return it->second;
-	}
-
-	if (constant)
-		pointer_cache.emplace(&msg, &msg);
-	return msg;
-}
-
-const char* locale::lookup_c(const char *msg, bool constant)
-{
-	if (constant) {
-		auto it = pointer_cache.find(msg);
-		if (it != pointer_cache.end())
-			return (const char*)it->second;
-	}
-
-	auto it = lang_mapping.find(std::string(msg));
-	if (it != lang_mapping.end()) {
-		if (constant)
-			pointer_cache.emplace(msg, it->second.c_str());
-		return it->second.c_str();
-	}
-
-	if (constant)
-		pointer_cache.emplace(msg, msg);
-	return msg;
-}
-
-bool locale::parse_translation(std::istream &stream)
-{
-	std::string line;
-
-	std::string msgid;
-	std::string msgstr;
-	std::string msgctxt;
-	char last = 'x';
-
-	while (std::getline(stream, line)) {
-		if (line.size() > 0 && line[0] == '#')
-			continue;
-
-		if (line.starts_with("msgid"))
-			last = 'i';
-		else if (line.starts_with("msgstr"))
-			last = 's';
-		else if (line.starts_with("msgctxt"))
-			last = 'c';
-
-		if (line.size() > 1 && last != 'x') {
-			if (last == 'i')
-				msgid += parse_c_literal(line);
-			else if (last == 's')
-				msgstr += parse_c_literal(line);
-			else if (last == 'c')
-				msgctxt += parse_c_literal(line);
-		}
-		else {
-			if (!msgid.empty() && !msgstr.empty()) {
-				// TODO: context support is incomplete
-				if (!msgctxt.empty())
-					lang_mapping.emplace(msgctxt + "\x1d" + msgid, msgstr);
-				else
-					lang_mapping.emplace(msgid, msgstr);
-			}
-			return true;
-		}
-	}
-
-	return false;
-}
-
-std::string locale::parse_c_literal(const std::string &str)
-{
-	std::istringstream stream(str);
-	std::string out;
-
-	bool active = false;
-	bool escape = false;
-
-	char c;
-	while ((c = stream.get()) != std::char_traits<char>::eof()) {
-		if (!escape && c == '"')
-			active = !active;
-		else if (active && !escape && c == '\\')
-			escape = true;
-		else if (active && escape) {
-			if (c == 'r')
-				out += '\r';
-			else if (c == 'n')
-				out += '\n';
-			else if (c == 't')
-				out += '\t';
-			else if (c == '\\')
-				out += '\\';
-			else if (c == '?')
-				out += '?';
-			else if (c == '\'')
-				out += '\'';
-			else if (c == '"')
-				out += '"';
-			else if (c == 'x') {
-				char n1 = stream.get() - 48;
-				char n2 = stream.get() - 48;
-				if (n1 > 9)
-					n1 -= 7;
-				if (n1 > 16)
-					n1 -= 32;
-				if (n2 > 9)
-					n2 -= 7;
-				if (n2 > 16)
-					n2 -= 32;
-				out += n1 << 4 | n2;
-			}
-			escape = false;
-		}
-		else if (active)
-			out += c;
-	}
-
-	return out;
+	return translation_catalogue::lookup_n(singular, plural, n, Global.asLang);
 }
 
 std::string locale::label_cab_control(std::string const &Label)
 {
     if( Label.empty() ) { return ""; }
 
-	static std::unordered_map<std::string, std::string> cabcontrols_labels = {
+	static std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> cabcontrols_labels = {
 	    { "mainctrl:", STRN("master controller") },
 	    { "jointctrl:", STRN("master controller") },
 	    { "scndctrl:", STRN("second controller") },
@@ -206,6 +86,12 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "brakeprofiler_sw:", STRN("brake acting speed: rapid") },
 	    { "brakeopmode_sw", STRN("brake operation mode") },
 	    { "maxcurrent_sw:", STRN("motor overload relay threshold") },
+	    { "emergencymotors_sw:", STRN("running on part of the motors") },
+	    { "emergencyexcitation_sw:", STRN("emergency excitation") },
+	    { "coolingauto_sw:", STRN("automatic control of the radiators") },
+	    { "watershutters_sw:", STRN("water radiator shutters") },
+	    { "oilshutters_sw:", STRN("oil radiator shutters") },
+	    { "radiatorfan_sw:", STRN("radiator fan") },
 	    { "waterpump_sw:", STRN("water pump") },
 	    { "waterpumpbreaker_sw:", STRN("water pump breaker") },
 	    { "waterheater_sw:", STRN("water heater") },
@@ -213,12 +99,21 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "watercircuitslink_sw:", STRN("water circuits link") },
 	    { "fuelpump_sw:", STRN("fuel pump") },
 	    { "oilpump_sw:", STRN("oil pump") },
+	    { "oilfuelpump_sw:", STRN("oil and fuel pumps") },
+	    { "tractionmode_sw:", STRN("traction mode selector") },
+	    { "genset_sw:", STRN("diesel generator") },
+	    { "genset_on_bt:", STRN("diesel generator start") },
+	    { "genset_off_bt:", STRN("diesel generator stop") },
 	    { "motorblowersfront_sw:", STRN("motor blowers A") },
 	    { "motorblowersrear_sw:", STRN("motor blowers B") },
 	    { "motorblowersalloff_sw:", STRN("all motor blowers") },
 	    { "coolingfans_sw:", STRN("cooling fans") },
 	    { "main_off_bt:", STRN("line breaker") },
 	    { "main_on_bt:", STRN("line breaker") },
+	    { "mainb_off_bt:", STRN("line breaker B") },
+	    { "mainb_on_bt:", STRN("line breaker B") },
+	    { "mainc_off_bt:", STRN("line breaker C") },
+	    { "mainc_on_bt:", STRN("line breaker C") },
 	    { "security_reset_bt:", STRN("alerter") },
 	    { "shp_reset_bt:", STRN("shp") },
 	    { "releaser_bt:", STRN("independent brake releaser") },
@@ -264,7 +159,14 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "converterlocal_sw:", STRN("local converter") },
 	    { "converteroff_sw:", STRN("converter") },
 	    { "main_sw:", STRN("line breaker") },
+	    { "mainb_sw:", STRN("line breaker B") },
+	    { "mainc_sw:", STRN("line breaker C") },
 	    { "radio_sw:", STRN("radio") },
+	    { "radioon_sw:", STRN("radio") },
+	    { "radiooff_sw:", STRN("radio") },
+	    { "radiofuse_sw:", STRN("radio fuse") },
+	    { "radiofuseon_sw:", STRN("radio fuse") },
+	    { "radiofuseoff_sw:", STRN("radio fuse") },
 	    { "radiochannel_sw:", STRN("radio channel") },
 	    { "radiochannelprev_sw:", STRN("radio channel") },
 	    { "radiochannelnext_sw:", STRN("radio channel") },
@@ -344,6 +246,22 @@ std::string locale::label_cab_control(std::string const &Label)
 	    {"universal28:", STRN("interactive part")},
 	    {"universal29:", STRN("interactive part")},
 	    { "wipers_sw:", STRN("wipers mode selector") },
+	    { "wiper1_sw:", STRN("wiper switch") },
+	    { "wiper1cutoff_sw:", STRN("wiper cut-off valve") },
+	    { "wiper1drive:", STRN("wiper drive handle") },
+	    { "wiper2_sw:", STRN("wiper switch") },
+	    { "wiper2cutoff_sw:", STRN("wiper cut-off valve") },
+	    { "wiper2drive:", STRN("wiper drive handle") },
+	    { "wiper3_sw:", STRN("wiper switch") },
+	    { "wiper3cutoff_sw:", STRN("wiper cut-off valve") },
+	    { "wiper3drive:", STRN("wiper drive handle") },
+	    { "wiper4_sw:", STRN("wiper switch") },
+	    { "wiper4cutoff_sw:", STRN("wiper cut-off valve") },
+	    { "wiper4drive:", STRN("wiper drive handle") },
+	    { "wiper1reducer:", STRN("wiper air reducer") },
+	    { "wiper2reducer:", STRN("wiper air reducer") },
+	    { "wiper3reducer:", STRN("wiper air reducer") },
+	    { "wiper4reducer:", STRN("wiper air reducer") },
 	};
 
 	auto const it = cabcontrols_labels.find( Label );
@@ -352,25 +270,26 @@ std::string locale::label_cab_control(std::string const &Label)
 
 const std::string& locale::coupling_name(int c)
 {
-	static std::unordered_map<coupling, std::string> coupling_names =
+	using enum Coupling;
+	static std::unordered_map<Coupling, std::string> coupling_names =
 	{
-	    { coupling::faux, STRN("faux") },
-	    { coupling::coupler, STRN("coupler") },
-	    { coupling::brakehose, STRN("brake hose") },
-	    { coupling::control, STRN("control") },
-	    { coupling::highvoltage, STRN("high voltage") },
-	    { coupling::gangway, STRN("gangway") },
-	    { coupling::mainhose, STRN("main hose") },
-	    { coupling::heating, STRN("heating") },
-	    { coupling::permanent, STRN("permanent") },
-        { coupling::power24v, STRN("power 24V") },
-        { coupling::power110v, STRN("power 110V") },
-        { coupling::power3x400v, STRN("power 3x400V") },
+	    { none, STRN("faux") },
+	    { coupler, STRN("coupler") },
+	    { brakeHose, STRN("brake hose") },
+	    { control, STRN("control") },
+	    { highVoltage, STRN("high voltage") },
+	    { gangway, STRN("gangway") },
+	    { mainHose, STRN("main hose") },
+	    { heating, STRN("heating") },
+	    { permanent, STRN("permanent") },
+        { power24v, STRN("power 24V") },
+        { power110v, STRN("power 110V") },
+        { power3x400v, STRN("power 3x400V") },
 	};
 
 	static std::string unknown(STRN("unknown"));
 
-	auto it = coupling_names.find(static_cast<coupling>(c));
+	auto it = coupling_names.find(static_cast<Coupling>(c));
 	if (it != coupling_names.end())
 		return lookup_s(it->second);
 	else

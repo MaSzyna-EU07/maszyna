@@ -1,0 +1,10 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed (physics.collisions.road, the road
+// collisions at the level crossings and the junctions, vehicle/roadcontact.h):
+// an EU07 with an AI driver and no timetable stands on track 1 of Stacja1, where td.scn keeps its timetable train,
+// so it stays put and logs its physics; the trainsets of the case are on the line and on the roads of td/drogi.scm,
+// whose level crossing przej1 (x 1198.9 to 1201.9, z 943.1) the line crosses at x 1200.4 on track t1
+trainset none tdo_n1734 0.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset
+
+{{trainsets}}

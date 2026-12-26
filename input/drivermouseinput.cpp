@@ -9,18 +9,24 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "input/drivermouseinput.h"
+#ifdef __APPLE__
+#include "input/scrollstep.h"
+#endif
 
 #include "utilities/Globals.h"
 #include "application/application.h"
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
 #include "model/AnimModel.h"
+#include "world/catenary_scene.h"
 #include "rendering/renderer.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
+#include "utilities/transparenthash.h"
 
 auto const EU07_CONTROLLER_MOUSESLIDERSIZE{ 0.6 };
 
@@ -28,18 +34,22 @@ void
 mouse_slider::bind( user_command const &Command ) {
 
     m_command = Command;
+    m_universal.reset();
+    m_universaldrag.reset();
+    knorrBrakeDetent.reset();
 
     auto const *train { simulation::Train };
-    TMoverParameters const *vehicle { nullptr };
+    physics::Vehicle const *vehicle { nullptr };
     switch( m_command ) {
-        case user_command::jointcontrollerset:
-        case user_command::mastercontrollerset:
-        case user_command::secondcontrollerset: {
+        using enum user_command;
+        case jointcontrollerset:
+        case mastercontrollerset:
+        case secondcontrollerset: {
             vehicle = train ? train->Controlled() : nullptr;
             break;
         }
-        case user_command::trainbrakeset:
-        case user_command::independentbrakeset: {
+        case trainbrakeset:
+        case independentbrakeset: {
             vehicle = train ? train->Occupied() : nullptr;
             break;
         }
@@ -58,46 +68,48 @@ mouse_slider::bind( user_command const &Command ) {
 
             auto const powerrange { static_cast<double>(
                 vehicle->CoupledCtrl ?
-                    vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo :
+                    vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo() :
                     vehicle->MainCtrlPosNo ) };
             // for simplicity upper half of the range controls power, lower controls brakes
-            auto const brakerangemultiplier { powerrange / LocalBrakePosNo };
 
             m_valuerange = 1.0;
             m_value =
                 0.5
                 + 0.5 * ( vehicle->CoupledCtrl ?
-                        vehicle->MainCtrlPos + vehicle->ScndCtrlPos :
-                        vehicle->MainCtrlPos ) / powerrange
-                - 0.5 * occupied->LocalBrakePosA;
+                        vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() :
+                        vehicle->MainCtrlPos() ) / powerrange
+                - 0.5 * occupied->brakes.IndependentPosition();
             m_analogue = true;
             m_invertrange = false;
             break;
         }
         case user_command::mastercontrollerset: {
-            m_valuerange = vehicle->CoupledCtrl ? vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo : vehicle->MainCtrlPosNo;
-            m_value = vehicle->CoupledCtrl ? vehicle->MainCtrlPos + vehicle->ScndCtrlPos : vehicle->MainCtrlPos;
+            m_valuerange = vehicle->CoupledCtrl ? vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo() : vehicle->MainCtrlPosNo;
+            m_value = vehicle->CoupledCtrl ? vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() : vehicle->MainCtrlPos();
             m_analogue = false;
             m_invertrange = false;
             break;
         }
         case user_command::secondcontrollerset: {
-            m_valuerange = vehicle->ScndCtrlPosNo;
-            m_value = vehicle->ScndCtrlPos;
+            m_valuerange = vehicle->ScndCtrlPosNo();
+            m_value = vehicle->ScndCtrlPos();
             m_analogue = false;
             m_invertrange = true;
             break;
         }
         case user_command::trainbrakeset: {
             m_valuerange = 1.0;
-            m_value = ( vehicle->fBrakeCtrlPos - vehicle->Handle->GetPos( bh_MIN ) ) / ( vehicle->Handle->GetPos( bh_MAX ) - vehicle->Handle->GetPos( bh_MIN ) );
+            m_value = ( vehicle->brakes.HandlePositionSmooth() - vehicle->brakes.driverValve->GetPos( bh_MIN ) ) / ( vehicle->brakes.driverValve->GetPos( bh_MAX ) - vehicle->brakes.driverValve->GetPos( bh_MIN ) );
             m_analogue = true;
             m_invertrange = true;
             break;
         }
         case user_command::independentbrakeset: {
             m_valuerange = 1.0;
-            m_value = vehicle->LocalBrakePosA;
+            m_value = vehicle->brakes.IndependentPosition();
+            if (vehicle->brakes.config.independentValveType == TBrakeHandle::Knorr) {
+                knorrBrakeDetent.emplace(m_value);
+            }
             m_analogue = true;
             m_invertrange = true;
             break;
@@ -125,17 +137,62 @@ mouse_slider::bind( user_command const &Command ) {
 }
 
 void
+mouse_slider::bind_universal( int const Index, universal_drag::direction const Drag, float const Position ) {
+
+    m_command = static_cast<user_command>( static_cast<int>( user_command::genericset0 ) + Index );
+    m_universal = Index;
+    m_universaldrag.emplace( Drag, Position );
+    m_value = m_universaldrag->position();
+    m_valuerange = 1.0;
+    m_analogue = true;
+    m_invertrange = false;
+    // the cursor is hidden for the drag and put back where it was when the drag ends; the drag follows its moves
+    // from wherever it is, so it isn't placed anywhere
+    m_cursorposition = glm::dvec2( Global.cursor_pos );
+    Application.set_cursor( GLFW_CURSOR_DISABLED );
+}
+
+void
+mouse_slider::BindDrag( user_command const Command, universal_drag::direction const Drag, float const Position ) {
+
+    m_command = Command;
+    m_universal.reset();
+    m_universaldrag.emplace( Drag, Position );
+    m_value = m_universaldrag->position();
+    m_valuerange = 1.0;
+    m_analogue = true;
+    m_invertrange = false;
+    // as for a universal: the cursor is hidden for the drag and put back where it was when the drag ends
+    m_cursorposition = glm::dvec2( Global.cursor_pos );
+    Application.set_cursor( GLFW_CURSOR_DISABLED );
+}
+
+void
 mouse_slider::release() {
 
     m_command = user_command::none;
+    m_universal.reset();
+    m_universaldrag.reset();
+    knorrBrakeDetent.reset();
     Application.set_cursor_pos( m_cursorposition.x, m_cursorposition.y );
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 }
 
-void
+bool
 mouse_slider::on_move( double const Mousex, double const Mousey ) {
 
     auto const controlsize { Global.window_size.y * EU07_CONTROLLER_MOUSESLIDERSIZE };
+
+    if( m_universaldrag ) {
+        // a universal control, dragged the same way as the controllers: the move of the cursor over the size of the
+        // slider takes it from one end to the other
+        if( false == m_universaldrag->move( Mousex, Mousey, controlsize ) ) {
+            return false;
+        }
+        m_value = m_universaldrag->position();
+        return true;
+    }
+
     auto const controledge { Global.window_size.y * 0.5 + controlsize * 0.5 };
     auto const stepsize { controlsize / m_valuerange };
 
@@ -143,6 +200,10 @@ mouse_slider::on_move( double const Mousex, double const Mousey ) {
     m_value = m_analogue ? (controledge - mousey) / controlsize : std::floor((controledge - mousey) / stepsize);
     if( m_invertrange ) {
         m_value = ( m_analogue ? 1.0 : m_valuerange ) - m_value; }
+    if (knorrBrakeDetent) {
+        m_value = knorrBrakeDetent->Move(m_value);
+    }
+    return true;
 }
 
 
@@ -154,12 +215,8 @@ drivermouse_input::init() {
     DWORD systemkeyboardspeed;
     ::SystemParametersInfo( SPI_GETKEYBOARDSPEED, 0, &systemkeyboardspeed, 0 );
     m_updaterate = std::lerp( 0.5, 0.04, systemkeyboardspeed / 31.0 );
-    DWORD systemkeyboarddelay;
-    ::SystemParametersInfo( SPI_GETKEYBOARDDELAY, 0, &systemkeyboarddelay, 0 );
-    m_updatedelay = std::lerp( 0.25, 1.0, systemkeyboarddelay / 3.0 );
 #endif
 
-    default_bindings();
     recall_bindings();
 
     return true;
@@ -171,21 +228,20 @@ drivermouse_input::recall_bindings() {
 
     std::string filePath = "eu07_input-mouse.ini";
 
-	fs::path appPath = user_config_path("eu07_input-mouse.ini");
-	if (!appPath.empty() && fs::exists(appPath))
+	if (fs::path appPath = user_config_path("eu07_input-mouse.ini"); !appPath.empty() && fs::exists(appPath))
 		filePath = appPath.string();
 
-    cParser bindingparser(filePath.c_str(), cParser::buffer_FILE);
+    cParser bindingparser(filePath, cParser::buffer_FILE);
 
     if (false == bindingparser.ok()) {
         return false;
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
-        nametocommandmap.emplace(
+        nametocommandmap.try_emplace(
             description.name,
             static_cast<user_command>( commandid ) );
         ++commandid;
@@ -198,34 +254,33 @@ drivermouse_input::recall_bindings() {
         bindingparser >> bindingentry;
         cParser entryparser( bindingentry );
 
-        if( true == entryparser.getTokens( 1, true, "\n\r\t " ) ) {
+        if( false == entryparser.getTokens( 1, true, "\n\r\t " ) ) { continue; }
 
-            std::string bindingpoint {};
-            entryparser >> bindingpoint;
+        std::string bindingpoint {};
+        entryparser >> bindingpoint;
 
-            std::vector< std::reference_wrapper<user_command> > bindingtargets;
+        std::vector< std::reference_wrapper<user_command> > bindingtargets;
 
-            if( bindingpoint == "wheel" ) {
-                bindingtargets.emplace_back( std::ref( m_wheelbindings.up ) );
-                bindingtargets.emplace_back( std::ref( m_wheelbindings.down ) );
+        if( bindingpoint == "wheel" ) {
+            bindingtargets.emplace_back( std::ref( m_wheelbindings.up ) );
+            bindingtargets.emplace_back( std::ref( m_wheelbindings.down ) );
+        }
+        // TODO: binding targets for mouse buttons
+
+        for( auto const &bindingtarget : bindingtargets ) {
+            // grab command(s) associated with the input pin
+            auto const bindingcommandname{ entryparser.getToken<std::string>() };
+            if( true == bindingcommandname.empty() ) {
+                // no tokens left, may as well complain then call it a day
+                WriteLog( "Mouse binding for " + bindingpoint + " didn't specify associated command(s)" );
+                break;
             }
-            // TODO: binding targets for mouse buttons
-
-            for( auto &bindingtarget : bindingtargets ) {
-                // grab command(s) associated with the input pin
-                auto const bindingcommandname{ entryparser.getToken<std::string>() };
-                if( true == bindingcommandname.empty() ) {
-                    // no tokens left, may as well complain then call it a day
-                    WriteLog( "Mouse binding for " + bindingpoint + " didn't specify associated command(s)" );
-                    break;
-                }
-                auto const commandlookup = nametocommandmap.find( bindingcommandname );
-                if( commandlookup == nametocommandmap.end() ) {
-                    WriteLog( "Mouse binding for " + bindingpoint + " specified unknown command, \"" + bindingcommandname + "\"" );
-                }
-                else {
-                    bindingtarget.get() = commandlookup->second;
-                }
+            auto const commandlookup = nametocommandmap.find( bindingcommandname );
+            if( commandlookup == nametocommandmap.end() ) {
+                WriteLog( "Mouse binding for " + bindingpoint + " specified unknown command, \"" + bindingcommandname + "\"" );
+            }
+            else {
+                bindingtarget.get() = commandlookup->second;
             }
         }
     }
@@ -247,8 +302,8 @@ drivermouse_input::move( double Mousex, double Mousey ) {
     }
     else {
         // control picking mode
-        if( m_slider.command() != user_command::none ) {
-            m_slider.on_move( Mousex, Mousey );
+        if( m_slider.command() != user_command::none
+         && true == m_slider.on_move( Mousex, Mousey ) ) {
             m_relay.post(
                 m_slider.command(),
                 m_slider.value(),
@@ -276,18 +331,28 @@ drivermouse_input::move( double Mousex, double Mousey ) {
 }
 
 void
-drivermouse_input::scroll( double const Xoffset, double const Yoffset ) {
+drivermouse_input::scroll( double const /*Xoffset*/, double const Yoffset ) {
 
+#ifdef __APPLE__
+    // a trackpad scrolls by many small steps (GLFW gives a tenth of its precise deltas, ref/glfw/src/cocoa_window.m): one
+    // command per whole notch of them, 0 until then
+    auto const step { input::ScrollStep( scrollGathered, Yoffset, Global.ctrlState ) };
+#else
+    auto const step { Yoffset > 0.0 ? 1 : -1 };
+#endif
     if( Global.ctrlState ) {
         // ctrl + scroll wheel adjusts fov
 		Global.FieldOfView = std::clamp( static_cast<float>( Global.FieldOfView - Yoffset * 20.0 / Timer::subsystem.mainloop_total.average() ), 15.0f, 75.0f );
     }
     else {
+        if( step == 0 ) {
+            return;
+        }
         // scroll adjusts master controller
         // TODO: allow configurable scroll commands
         auto command {
             adjust_command(
-                Yoffset > 0.0 ?
+                step > 0 ?
                     m_wheelbindings.up :
                     m_wheelbindings.down ) };
 
@@ -301,6 +366,27 @@ drivermouse_input::scroll( double const Xoffset, double const Yoffset ) {
     }
 }
 
+namespace {
+
+// the variant of a command launched with the shift modifier, for those which have a 'fast' one
+user_command
+fastVariant( user_command const Command ) {
+
+    using enum user_command;
+
+    switch( Command ) {
+        case mastercontrollerincrease: return mastercontrollerincreasefast;
+        case mastercontrollerdecrease: return mastercontrollerdecreasefast;
+        case secondcontrollerincrease: return secondcontrollerincreasefast;
+        case secondcontrollerdecrease: return secondcontrollerdecreasefast;
+        case independentbrakeincrease: return independentbrakeincreasefast;
+        case independentbrakedecrease: return independentbrakedecreasefast;
+        default: return Command;
+    }
+}
+
+} // namespace
+
 void
 drivermouse_input::button( int const Button, int const Action ) {
 
@@ -312,129 +398,227 @@ drivermouse_input::button( int const Button, int const Action ) {
     if( false == Global.ControlPicking ) { return; }
 
     if( true == FreeFlyModeFlag ) {
-        // freefly mode
-        // left mouse button launches on_click event associated with to the node
-        if( Button == GLFW_MOUSE_BUTTON_LEFT ) {
-            if( Action == GLFW_PRESS ) {
-                GfxRenderer->Pick_Node_Callback(
-                    [this](scene::basic_node *node) {
-                        if( node == nullptr
-                         || typeid(*node) != typeid(TAnimModel) )
-                            return;
-                        simulation::Region->on_click( static_cast<TAnimModel const *>( node ) ); } );
-            }
-        }
-        // right button controls panning
-        if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
-            m_pickmodepanning = Action == GLFW_PRESS;
-        }
+        pressFreeFly( Button, Action );
     }
     else {
         // cab controls mode
         user_command &mousecommand = Button == GLFW_MOUSE_BUTTON_LEFT ? m_mousecommandleft : m_mousecommandright;
 
         if( Action == GLFW_RELEASE ) {
-            if( mousecommand != user_command::none ) {
-                // NOTE: basic keyboard controls don't have any parameters
-                // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-                // TODO: pass correct entity id once the missing systems are in place
-				m_relay.post( mousecommand, 0, 0, Action, 0 );
-                mousecommand = user_command::none;
-            }
-            else {
-                m_pickwaiting = false;
-                if( Button == GLFW_MOUSE_BUTTON_LEFT ) {
-                    if( m_slider.command() != user_command::none ) {
-                        m_relay.post( m_slider.command(), 0, 0, Action, 0 );
-                        m_slider.release();
-                    }
-                }
-                // if it's the right mouse button that got released and we had no command active, we were potentially in view panning mode; stop it
-                if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
-                    m_pickmodepanning = false;
-                }
-            }
-            // if we were in varying command repeat rate, we can stop that now. done without any conditions, to catch some unforeseen edge cases
-            m_varyingpollrate = false;
+            releaseControl( Button, Action, mousecommand );
         }
         else {
             // if not release then it's press
             m_pickwaiting = true;
             GfxRenderer->Pick_Control_Callback(
-                [this, Button, Action, &mousecommand](TSubModel const *control, const glm::vec2 pos) {
-
-                    bool pickwaiting = m_pickwaiting;
-                    m_pickwaiting = false;
-
-                    // click on python screen
-                    if (Button == GLFW_MOUSE_BUTTON_LEFT
-                            && control && control->screen_touch_list) {
-
-                        control->screen_touch_list->emplace_back(pos);
-                    }
-
-                    auto const controlbindings { bindings( simulation::Train->GetLabel( control ) ) };
-                    // if the recognized element under the cursor has a command associated with the pressed button, notify the recipient
-                    mousecommand = Button == GLFW_MOUSE_BUTTON_LEFT ? controlbindings.first : controlbindings.second;
-
-                    if( mousecommand == user_command::none ) {
-                        // if we don't have any recognized element under the cursor and the right button was pressed, enter view panning mode
-                        if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
-                            m_pickmodepanning = true;
-                        }
-                        return;
-                    }
-                    // check manually for commands which have 'fast' variants launched with shift modifier
-                    if( Global.shiftState ) {
-                        switch( mousecommand ) {
-                            case user_command::mastercontrollerincrease: { mousecommand = user_command::mastercontrollerincreasefast; break; }
-                            case user_command::mastercontrollerdecrease: { mousecommand = user_command::mastercontrollerdecreasefast; break; }
-                            case user_command::secondcontrollerincrease: { mousecommand = user_command::secondcontrollerincreasefast; break; }
-                            case user_command::secondcontrollerdecrease: { mousecommand = user_command::secondcontrollerdecreasefast; break; }
-                            case user_command::independentbrakeincrease: { mousecommand = user_command::independentbrakeincreasefast; break; }
-                            case user_command::independentbrakedecrease: { mousecommand = user_command::independentbrakedecreasefast; break; }
-                            default: { break; }
-                        }
-                    }
-
-					switch( mousecommand ) {
-					    case user_command::mastercontrollerincrease:
-					    case user_command::mastercontrollerdecrease:
-					    case user_command::secondcontrollerincrease:
-					    case user_command::secondcontrollerdecrease:
-					    case user_command::trainbrakeincrease:
-					    case user_command::trainbrakedecrease:
-					    case user_command::independentbrakeincrease:
-					    case user_command::independentbrakedecrease: {
-						    // these commands trigger varying repeat rate mode,
-						    // which scales the rate based on the distance of the cursor from its point when the command was first issued
-						    m_varyingpollrateorigin = m_cursorposition;
-							m_varyingpollrate = true;
-							break;
-					    }
-					    case user_command::jointcontrollerset:
-					    case user_command::mastercontrollerset:
-					    case user_command::secondcontrollerset:
-					    case user_command::trainbrakeset:
-					    case user_command::independentbrakeset: {
-						    m_slider.bind( mousecommand );
-							mousecommand = user_command::none;
-							return;
-					    }
-					    default: {
-						    break;
-					    }
-					}
-					// NOTE: basic keyboard controls don't have any parameters
-					// NOTE: as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-					// TODO: pass correct entity id once the missing systems are in place
-					m_relay.post( mousecommand, 0, 0, Action, 0 );
-					if (!pickwaiting) // already depressed
-						m_relay.post( mousecommand, 0, 0, GLFW_RELEASE, 0 );
-					m_updateaccumulator = -0.25; // prevent potential command repeat right after issuing one
-				} );
+                [this, Button, Action, &mousecommand](TSubModel const *controlsubmodel, const glm::vec2 pos) {
+                    pickControl( Button, Action, mousecommand, controlsubmodel, pos ); } );
         }
     }
+}
+
+// freefly mode
+void
+drivermouse_input::pressFreeFly( int const Button, int const Action ) {
+
+    // left mouse button launches on_click event associated with to the node
+    if (Button == GLFW_MOUSE_BUTTON_LEFT && Action == GLFW_PRESS) {
+        GfxRenderer->Pick_Node_Callback(
+            [](scene::basic_node const *node) {
+                if( node == nullptr
+                 || typeid(*node) != typeid(TAnimModel) )
+                    return;
+                // odłącznik sieci trakcyjnej (części z danych sieci): przełączenie do następnego stanu, inaczej event modelu
+                if( catenary_disconnector_click( static_cast<TAnimModel const *>( node ) ) ) { return; }
+                simulation::Region->on_click( static_cast<TAnimModel const *>( node ) ); } );
+    }
+    // right button controls panning
+    if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
+        m_pickmodepanning = Action == GLFW_PRESS;
+    }
+}
+
+void
+drivermouse_input::releaseControl( int const Button, int const Action, user_command &Mousecommand ) {
+
+    if( Mousecommand != user_command::none ) {
+        // NOTE: basic keyboard controls don't have any parameters
+        // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
+        // TODO: pass correct entity id once the missing systems are in place
+		m_relay.post( Mousecommand, 0, 0, Action, 0 );
+        Mousecommand = user_command::none;
+    }
+    else {
+        m_pickwaiting = false;
+        if (Button == GLFW_MOUSE_BUTTON_LEFT && m_slider.command() != user_command::none) {
+            if( auto const universal { m_slider.universal() };
+                universal.has_value() && m_slider.is_click() ) {
+                // a universal control clicked rather than dragged goes to its end, as a click on any universal does
+                toggle_universal( *universal );
+            }
+            else {
+                m_relay.post( m_slider.command(), 0, 0, Action, 0 );
+            }
+            m_slider.release();
+        }
+        // if it's the right mouse button that got released and we had no command active, we were potentially in view panning mode; stop it
+        if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
+            m_pickmodepanning = false;
+        }
+    }
+    // if we were in varying command repeat rate, we can stop that now. done without any conditions, to catch some unforeseen edge cases
+    m_varyingpollrate = false;
+}
+
+void
+drivermouse_input::pickControl( int const Button, int const Action, user_command &Mousecommand, TSubModel const *Control, glm::vec2 const Position ) {
+
+    using enum user_command;
+
+    bool pickwaiting = m_pickwaiting;
+    m_pickwaiting = false;
+
+    // click on python screen
+    if (Button == GLFW_MOUSE_BUTTON_LEFT
+            && Control && Control->screen_touch_list) {
+
+        Control->screen_touch_list->emplace_back(Position);
+    }
+
+    auto const [leftbinding, rightbinding]{ bindings( simulation::Train->GetLabel( Control ) ) };
+    // if the recognized element under the cursor has a command associated with the pressed button, notify the recipient
+    Mousecommand = Button == GLFW_MOUSE_BUTTON_LEFT ? leftbinding : rightbinding;
+
+    if( Mousecommand == none ) {
+        // if we don't have any recognized element under the cursor and the right button was pressed, enter view panning mode
+        if( Button == GLFW_MOUSE_BUTTON_RIGHT ) {
+            m_pickmodepanning = true;
+        }
+        return;
+    }
+    // check manually for commands which have 'fast' variants launched with shift modifier
+    if( Global.shiftState ) {
+        Mousecommand = fastVariant( Mousecommand );
+    }
+    if( Button == GLFW_MOUSE_BUTTON_LEFT
+     && ( dragUniversal( Mousecommand, pickwaiting )
+       || dragWiperHandle( Mousecommand, pickwaiting )
+       || dragWiperReducer( Mousecommand, pickwaiting ) ) ) {
+        return;
+    }
+
+	switch( Mousecommand ) {
+	    case mastercontrollerincrease:
+	    case mastercontrollerdecrease:
+	    case secondcontrollerincrease:
+	    case secondcontrollerdecrease:
+	    case trainbrakeincrease:
+	    case trainbrakedecrease:
+	    case independentbrakeincrease:
+	    case independentbrakedecrease: {
+		    // these commands trigger varying repeat rate mode,
+		    // which scales the rate based on the distance of the cursor from its point when the command was first issued
+		    m_varyingpollrateorigin = m_cursorposition;
+			m_varyingpollrate = true;
+			break;
+	    }
+	    case jointcontrollerset:
+	    case mastercontrollerset:
+	    case secondcontrollerset:
+	    case trainbrakeset:
+	    case independentbrakeset: {
+		    // the button let go before the control was found under the cursor: nothing to drag, else the control would follow
+		    // the mouse with no button held until the next click
+		    if( pickwaiting ) {
+			    m_slider.bind( Mousecommand );
+		    }
+			Mousecommand = none;
+			return;
+	    }
+	    default: {
+		    break;
+	    }
+	}
+	// NOTE: basic keyboard controls don't have any parameters
+	// NOTE: as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
+	// TODO: pass correct entity id once the missing systems are in place
+	m_relay.post( Mousecommand, 0, 0, Action, 0 );
+	if (!pickwaiting) // already depressed
+		m_relay.post( Mousecommand, 0, 0, GLFW_RELEASE, 0 );
+	m_updateaccumulator = -0.25; // prevent potential command repeat right after issuing one
+}
+
+// a universal control with drag: in its definition is dragged to any position between its ends,
+// and a click without dragging toggles it as before (MaSzyna-EU07/maszyna#62)
+bool
+drivermouse_input::dragUniversal( user_command &Mousecommand, bool const Pickwaiting ) {
+
+    auto const universal { universal_index( Mousecommand ) };
+    if( auto const drag {
+            universal ?
+                simulation::Train->universal_drag_direction( *universal ) :
+                universal_drag::direction::none };
+        drag != universal_drag::direction::none ) {
+        Mousecommand = user_command::none;
+        if( false == Pickwaiting ) {
+            // the button was let go before the control was found under the cursor: a click
+            toggle_universal( *universal );
+            return true;
+        }
+        m_slider.bind_universal( *universal, drag, simulation::Train->universal_position( *universal ) );
+        return true;
+    }
+    return false;
+}
+
+// the handle on the drive of a wiper with drag: in its definition is dragged to any position of the
+// wiper, and stays there; without it, it is held as before
+bool
+drivermouse_input::dragWiperHandle( user_command &Mousecommand, bool const Pickwaiting ) {
+
+    using enum user_command;
+
+    if( Mousecommand < wiper1handle || Mousecommand > wiper4handle ) { return false; }
+
+    auto const wiper { static_cast<int>( Mousecommand ) - static_cast<int>( wiper1handle ) };
+    if( auto const handledrag { simulation::Train->WiperHandleDragDirection( wiper ) };
+        handledrag != universal_drag::direction::none ) {
+        Mousecommand = none;
+        if( false == Pickwaiting ) {
+            // the button was let go before the handle was found under the cursor: nothing to drag
+            return true;
+        }
+        m_slider.BindDrag(
+            static_cast<user_command>( static_cast<int>( wiper1handleset ) + wiper ),
+            handledrag,
+            simulation::Train->WiperHandlePosition( wiper ) );
+        return true;
+    }
+    return false;
+}
+
+// the knob of the reducer of a wiper with drag: is dragged to any setting, else turned while held
+bool
+drivermouse_input::dragWiperReducer( user_command &Mousecommand, bool const Pickwaiting ) {
+
+    using enum user_command;
+
+    if( Mousecommand < wiper1reducerincrease || Mousecommand > wiper4reducerincrease ) { return false; }
+
+    auto const wiper { static_cast<int>( Mousecommand ) - static_cast<int>( wiper1reducerincrease ) };
+    if( auto const knobdrag { simulation::Train->WiperReducerDragDirection( wiper ) };
+        knobdrag != universal_drag::direction::none ) {
+        Mousecommand = none;
+        if( false == Pickwaiting ) {
+            return true;
+        }
+        m_slider.BindDrag(
+            static_cast<user_command>( static_cast<int>( wiper1reducerset ) + wiper ),
+            knobdrag,
+            simulation::Train->WiperReducerSetting( wiper ) );
+        return true;
+    }
+    return false;
 }
 
 int
@@ -474,664 +658,811 @@ drivermouse_input::poll() {
 user_command
 drivermouse_input::command() const {
 
-    return m_slider.command() != user_command::none ? m_slider.command() : m_mousecommandleft != user_command::none ? m_mousecommandleft : m_mousecommandright;
+    if( m_slider.command() != user_command::none ) {
+        return m_slider.command();
+    }
+    return m_mousecommandleft != user_command::none ? m_mousecommandleft : m_mousecommandright;
 }
 
 // returns pair of bindings associated with specified cab control
 std::pair<user_command, user_command>
-drivermouse_input::bindings( std::string const &Control ) const {
+drivermouse_input::bindings( std::string const &Control ) {
 
-    auto const lookup{ m_buttonbindings.find( Control ) };
+    auto const &table{ default_bindings() };
+    auto const lookup{ table.find( Control ) };
 
-    if( lookup != m_buttonbindings.end() )
+    if( lookup != table.end() )
         return { lookup->second.left, lookup->second.right };
     else {
         return { user_command::none, user_command::none };
     }
 }
 
-void
+drivermouse_input::buttonbindings_map const &
 drivermouse_input::default_bindings() {
+    using enum user_command;
     // pierwsza komenda jest od zwiekszania a druga od zmniejszania - ewentualnie kolejno lewy i prawy przycisk
-    m_buttonbindings = {
+    static buttonbindings_map const table {
         { "jointctrl:", {
-            user_command::jointcontrollerset,
-            user_command::none } },
+            jointcontrollerset,
+            none } },
         { "mainctrl:", {
-            user_command::mastercontrollerset,
-            user_command::none } },
+            mastercontrollerset,
+            none } },
     	{ "dynamicbrakectrl:", {
-    		user_command::dynamicbrakecontrollerset,
-			user_command::none } },
+    		dynamicbrakecontrollerset,
+			none } },
         { "scndctrl:", {
-            user_command::secondcontrollerset,
-            user_command::none } },
+            secondcontrollerset,
+            none } },
         { "shuntmodepower:", {
-            user_command::secondcontrollerincrease,
-            user_command::secondcontrollerdecrease } },
+            secondcontrollerincrease,
+            secondcontrollerdecrease } },
         { "tempomat_sw:", {
-            user_command::tempomattoggle,
-            user_command::none } },
+            tempomattoggle,
+            none } },
         { "tempomatoff_sw:", {
-            user_command::tempomattoggle,
-            user_command::none } },
+            tempomatdisable,
+            none } },
         { "dirkey:", {
-            user_command::reverserincrease,
-            user_command::reverserdecrease } },
+            reverserincrease,
+            reverserdecrease } },
         { "dirforward_bt:", {
-            user_command::reverserforward,
-            user_command::none } },
+            reverserforward,
+            none } },
         { "dirneutral_bt:", {
-            user_command::reverserneutral,
-            user_command::none } },
+            reverserneutral,
+            none } },
         { "dirbackward_bt:", {
-            user_command::reverserbackward,
-            user_command::none } },
+            reverserbackward,
+            none } },
         { "brakectrl:", {
-            user_command::trainbrakeset,
-            user_command::none } },
+            trainbrakeset,
+            none } },
         { "localbrake:", {
-            user_command::independentbrakeset,
-            user_command::none } },
+            independentbrakeset,
+            none } },
         { "manualbrake:", {
-            user_command::manualbrakeincrease,
-            user_command::manualbrakedecrease } },
+            manualbrakeincrease,
+            manualbrakedecrease } },
         { "alarmchain:", {
-            user_command::alarmchaintoggle,
-            user_command::none } },
+            alarmchaintoggle,
+            none } },
         { "alarmchainon:", {
-            user_command::alarmchainenable,
-            user_command::none} },
+            alarmchainenable,
+            none} },
         { "alarmchainoff:", {
-            user_command::alarmchainenable,
-            user_command::none} },
+            alarmchainenable,
+            none} },
         { "brakeprofile_sw:", {
-            user_command::brakeactingspeedincrease,
-            user_command::brakeactingspeeddecrease } },
+            brakeactingspeedincrease,
+            brakeactingspeeddecrease } },
         // TODO: dedicated methods for braking speed switches
         { "brakeprofileg_sw:", {
-            user_command::brakeactingspeedsetcargo,
-            user_command::brakeactingspeedsetpassenger } },
+            brakeactingspeedsetcargo,
+            brakeactingspeedsetpassenger } },
         { "brakeprofiler_sw:", {
-            user_command::brakeactingspeedsetrapid,
-            user_command::brakeactingspeedsetpassenger } },
+            brakeactingspeedsetrapid,
+            brakeactingspeedsetpassenger } },
         { "brakeopmode_sw:", {
-            user_command::trainbrakeoperationmodeincrease,
-            user_command::trainbrakeoperationmodedecrease } },
+            trainbrakeoperationmodeincrease,
+            trainbrakeoperationmodedecrease } },
         { "maxcurrent_sw:", {
-            user_command::motoroverloadrelaythresholdtoggle,
-            user_command::none } },
+            motoroverloadrelaythresholdtoggle,
+            none } },
+        { "emergencymotors_sw:", {
+            emergencymotorstoggle,
+            none } },
+        { "emergencyexcitation_sw:", {
+            emergencyexcitationtoggle,
+            none } },
+        { "coolingauto_sw:", {
+            coolingautomatictoggle,
+            none } },
+        { "watershutters_sw:", {
+            watershutterstoggle,
+            none } },
+        { "oilshutters_sw:", {
+            oilshutterstoggle,
+            none } },
+        { "radiatorfan_sw:", {
+            radiatorfantoggle,
+            none } },
+        { "autorelay_sw:", {
+            notchingrelaytoggle,
+            none } },
         { "waterpumpbreaker_sw:", {
-            user_command::waterpumpbreakertoggle,
-            user_command::none } },
+            waterpumpbreakertoggle,
+            none } },
         { "waterpump_sw:", {
-            user_command::waterpumptoggle,
-            user_command::none } },
+            waterpumptoggle,
+            none } },
         { "waterheaterbreaker_sw:", {
-            user_command::waterheaterbreakertoggle,
-            user_command::none } },
+            waterheaterbreakertoggle,
+            none } },
         { "waterheater_sw:", {
-            user_command::waterheatertoggle,
-            user_command::none } },
+            waterheatertoggle,
+            none } },
         { "fuelpump_sw:", {
-            user_command::fuelpumptoggle,
-            user_command::none } },
+            fuelpumptoggle,
+            none } },
         { "oilpump_sw:", {
-            user_command::oilpumptoggle,
-            user_command::none } },
+            oilpumptoggle,
+            none } },
+        { "oilfuelpump_sw:", {
+            oilfuelpumptoggle,
+            none } },
+        { "tractionmode_sw:", {
+            tractionmodetoggle,
+            none } },
+        { "genset_sw:", {
+            gensettoggle,
+            none } },
+        { "genset_on_bt:", {
+            gensetenable,
+            none } },
+        { "genset_off_bt:", {
+            gensetdisable,
+            none } },
         { "motorblowersfront_sw:", {
-            user_command::motorblowerstogglefront,
-            user_command::none } },
+            motorblowerstogglefront,
+            none } },
         { "motorblowersrear_sw:", {
-            user_command::motorblowerstogglerear,
-            user_command::none } },
+            motorblowerstogglerear,
+            none } },
         { "motorblowersalloff_sw:", {
-            user_command::motorblowersdisableall,
-            user_command::none } },
+            motorblowersdisableall,
+            none } },
         { "coolingfans_sw:", {
-            user_command::coolingfanstoggle,
-            user_command::none } },
+            coolingfanstoggle,
+            none } },
         { "main_off_bt:", {
-            user_command::linebreakeropen,
-            user_command::none } },
+            linebreakeropen,
+            none } },
         { "main_on_bt:",{
-            user_command::linebreakerclose,
-            user_command::none } },
+            linebreakerclose,
+            none } },
+        { "mainb_off_bt:", {
+            linebreakeropenb,
+            none } },
+        { "mainb_on_bt:", {
+            linebreakercloseb,
+            none } },
+        { "mainc_off_bt:", {
+            linebreakeropenc,
+            none } },
+        { "mainc_on_bt:", {
+            linebreakerclosec,
+            none } },
         { "security_reset_bt:", {
-            user_command::alerteracknowledge,
-            user_command::none } },
+            alerteracknowledge,
+            none } },
         { "shp_reset_bt:", {
-            user_command::cabsignalacknowledge,
-            user_command::none } },
+            cabsignalacknowledge,
+            none } },
         { "releaser_bt:", {
-            user_command::independentbrakebailoff,
-            user_command::none } },
+            independentbrakebailoff,
+            none } },
 		{ "springbraketoggle_bt:",{
-			user_command::springbraketoggle,
-			user_command::none } },
+			springbraketoggle,
+			none } },
 		{ "springbrakeon_bt:",{
-			user_command::springbrakeenable,
-			user_command::none } },
+			springbrakeenable,
+			none } },
 		{ "springbrakeoff_bt:",{
-			user_command::springbrakedisable,
-			user_command::none } },
+			springbrakedisable,
+			none } },
 		{ "universalbrake1_bt:",{
-			user_command::universalbrakebutton1,
-			user_command::none } },
+			universalbrakebutton1,
+			none } },
 		{ "universalbrake2_bt:",{
-			user_command::universalbrakebutton2,
-			user_command::none } },
+			universalbrakebutton2,
+			none } },
 		{ "universalbrake3_bt:",{
-			user_command::universalbrakebutton3,
-			user_command::none } },
+			universalbrakebutton3,
+			none } },
 		{ "epbrake_bt:",{
-			user_command::epbrakecontroltoggle,
-			user_command::none } },
+			epbrakecontroltoggle,
+			none } },
 		{ "epbrakeon_bt:",{
-			user_command::epbrakecontrolenable,
-			user_command::none } },
+			epbrakecontrolenable,
+			none } },
 		{ "epbrakeoff_bt:",{
-			user_command::epbrakecontroldisable,
-			user_command::none } },
+			epbrakecontroldisable,
+			none } },
         { "sand_bt:", {
-            user_command::sandboxactivate,
-            user_command::none } },
+            sandboxactivate,
+            none } },
         { "antislip_bt:", {
-            user_command::wheelspinbrakeactivate,
-            user_command::none } },
+            wheelspinbrakeactivate,
+            none } },
         { "horn_bt:", {
-            user_command::hornhighactivate,
-            user_command::hornlowactivate } },
+            hornhighactivate,
+            hornlowactivate } },
         { "hornlow_bt:", {
-            user_command::hornlowactivate,
-            user_command::none } },
+            hornlowactivate,
+            none } },
         { "hornhigh_bt:", {
-            user_command::hornhighactivate,
-            user_command::none } },
+            hornhighactivate,
+            none } },
         { "whistle_bt:", {
-            user_command::whistleactivate,
-            user_command::none } },
+            whistleactivate,
+            none } },
         { "fuse_bt:", {
-            user_command::motoroverloadrelayreset,
-            user_command::none } },
+            motoroverloadrelayreset,
+            none } },
         { "converterfuse_bt:", {
-            user_command::converteroverloadrelayreset,
-            user_command::none } },
+            converteroverloadrelayreset,
+            none } },
         { "relayreset1_bt:", {
-            user_command::universalrelayreset1,
-            user_command::none } },
+            universalrelayreset1,
+            none } },
         { "relayreset2_bt:", {
-            user_command::universalrelayreset2,
-            user_command::none } },
+            universalrelayreset2,
+            none } },
         { "relayreset3_bt:", {
-            user_command::universalrelayreset3,
-            user_command::none } },
+            universalrelayreset3,
+            none } },
         { "stlinoff_bt:", {
-            user_command::motorconnectorsopen,
-            user_command::none } },
+            motorconnectorsopen,
+            none } },
         { "doorleftpermit_sw:", {
-            user_command::doorpermitleft,
-            user_command::none } },
+            doorpermitleft,
+            none } },
         { "doorrightpermit_sw:", {
-            user_command::doorpermitright,
-            user_command::none } },
+            doorpermitright,
+            none } },
         { "doorpermitpreset_sw:", {
-            user_command::doorpermitpresetactivatenext,
-            user_command::doorpermitpresetactivateprevious } },
+            doorpermitpresetactivatenext,
+            doorpermitpresetactivateprevious } },
         { "door_left_sw:", {
-            user_command::doortoggleleft,
-            user_command::none } },
+            doortoggleleft,
+            none } },
         { "door_right_sw:", {
-            user_command::doortoggleright,
-            user_command::none } },
+            doortoggleright,
+            none } },
         { "doorlefton_sw:", {
-            user_command::dooropenleft,
-            user_command::none } },
+            dooropenleft,
+            none } },
         { "doorrighton_sw:", {
-            user_command::dooropenright,
-            user_command::none } },
+            dooropenright,
+            none } },
         { "doorleftoff_sw:", {
-            user_command::doorcloseleft,
-            user_command::none } },
+            doorcloseleft,
+            none } },
         { "doorrightoff_sw:", {
-            user_command::doorcloseright,
-            user_command::none } },
+            doorcloseright,
+            none } },
         { "doorallon_sw:", {
-            user_command::dooropenall,
-            user_command::none } },
+            dooropenall,
+            none } },
         { "dooralloff_sw:", {
-            user_command::doorcloseall,
-            user_command::none } },
+            doorcloseall,
+            none } },
         { "doorstep_sw:", {
-            user_command::doorsteptoggle,
-            user_command::none } },
+            doorsteptoggle,
+            none } },
         { "doormode_sw:", {
-            user_command::doormodetoggle,
-            user_command::none } },
+            doormodetoggle,
+            none } },
 		{ "mirrors_sw:", {
-			user_command::mirrorstoggle,
-			user_command::none } },
+			mirrorstoggle,
+			none } },
         { "departure_signal_bt:", {
-            user_command::departureannounce,
-            user_command::none } },
+            departureannounce,
+            none } },
         { "upperlight_sw:", {
-            user_command::headlighttoggleupper,
-            user_command::none } },
+            headlighttoggleupper,
+            none } },
         { "leftlight_sw:", {
-            user_command::headlighttoggleleft,
-            user_command::none } },
+            headlighttoggleleft,
+            none } },
         { "rightlight_sw:", {
-            user_command::headlighttoggleright,
-            user_command::none } },
+            headlighttoggleright,
+            none } },
         { "dimheadlights_sw:", {
-            user_command::headlightsdimtoggle,
-            user_command::none } },
+            headlightsdimtoggle,
+            none } },
 	    {"moderndimmer_sw:", {
-            user_command::modernlightdimmerincrease, 
-            user_command::modernlightdimmerdecrease } },
+            modernlightdimmerincrease, 
+            modernlightdimmerdecrease } },
         { "leftend_sw:", {
-            user_command::redmarkertoggleleft,
-            user_command::none } },
+            redmarkertoggleleft,
+            none } },
         { "rightend_sw:", {
-            user_command::redmarkertoggleright,
-            user_command::none } },
+            redmarkertoggleright,
+            none } },
         { "lights_sw:", {
-            user_command::lightspresetactivatenext,
-            user_command::lightspresetactivateprevious } },
+            lightspresetactivatenext,
+            lightspresetactivateprevious } },
         { "rearupperlight_sw:", {
-            user_command::headlighttogglerearupper,
-            user_command::none } },
+            headlighttogglerearupper,
+            none } },
         { "rearleftlight_sw:", {
-            user_command::headlighttogglerearleft,
-            user_command::none } },
+            headlighttogglerearleft,
+            none } },
         { "rearrightlight_sw:", {
-            user_command::headlighttogglerearright,
-            user_command::none } },
+            headlighttogglerearright,
+            none } },
         { "rearleftend_sw:", {
-            user_command::redmarkertogglerearleft,
-            user_command::none } },
+            redmarkertogglerearleft,
+            none } },
         { "rearrightend_sw:", {
-            user_command::redmarkertogglerearright,
-            user_command::none } },
+            redmarkertogglerearright,
+            none } },
         { "compressor_sw:", {
-            user_command::compressortoggle,
-            user_command::none } },
+            compressortoggle,
+            none } },
         { "compressorlocal_sw:", {
-            user_command::compressortogglelocal,
-            user_command::none } },
+            compressortogglelocal,
+            none } },
 		{ "compressorlist_sw:", {
-			user_command::compressorpresetactivatenext,
-			user_command::compressorpresetactivateprevious } },
+			compressorpresetactivatenext,
+			compressorpresetactivateprevious } },
         { "converter_sw:", {
-            user_command::convertertoggle,
-            user_command::none } },
+            convertertoggle,
+            none } },
         { "converterlocal_sw:", {
-            user_command::convertertogglelocal,
-            user_command::none } },
+            convertertogglelocal,
+            none } },
         { "converteroff_sw:", {
-            user_command::convertertoggle,
-            user_command::none } }, // TODO: dedicated converter shutdown command
+            converterdisable,
+            none } },
         { "main_sw:", {
-            user_command::linebreakertoggle,
-            user_command::none } },
+            linebreakertoggle,
+            none } },
+        { "mainb_sw:", {
+            linebreakertoggleb,
+            none } },
+        { "mainc_sw:", {
+            linebreakertogglec,
+            none } },
         { "radio_sw:", {
-            user_command::radiotoggle,
-            user_command::none } },
+            radiotoggle,
+            none } },
         { "radioon_sw:", {
-            user_command::radioenable,
-            user_command::none } },
+            radioenable,
+            none } },
         { "radiooff_sw:", {
-            user_command::radiodisable,
-            user_command::none } },
+            radiodisable,
+            none } },
+        { "radiofuse_sw:", {
+            radiofusetoggle,
+            none } },
+        { "radiofuseon_sw:", {
+            radiofuseenable,
+            none } },
+        { "radiofuseoff_sw:", {
+            radiofusedisable,
+            none } },
         { "radiochannel_sw:", {
-            user_command::radiochannelincrease,
-            user_command::radiochanneldecrease } },
+            radiochannelincrease,
+            radiochanneldecrease } },
         { "radiochannelprev_sw:", {
-            user_command::radiochanneldecrease,
-            user_command::none } },
+            radiochanneldecrease,
+            none } },
         { "radiochannelnext_sw:", {
-            user_command::radiochannelincrease,
-            user_command::none } },
+            radiochannelincrease,
+            none } },
         { "radiostop_sw:", {
-            user_command::radiostopsend,
-            user_command::none } },
+            radiostopsend,
+            none } },
         { "radiostopon_sw:", {
-            user_command::radiostopenable,
-            user_command::none } },
+            radiostopenable,
+            none } },
         { "radiostopoff_sw:", {
-            user_command::radiostopdisable,
-            user_command::none } },
+            radiostopdisable,
+            none } },
         { "radiotest_sw:", {
-            user_command::radiostoptest,
-            user_command::none } },
+            radiostoptest,
+            none } },
 		{ "radiocall1_sw:", {
-			user_command::radiocall1send,
-			user_command::none } },
+			radiocall1send,
+			none } },
         { "radiocall3_sw:", {
-            user_command::radiocall3send,
-            user_command::none } },
+            radiocall3send,
+            none } },
 		{ "radiovolume_sw:",{
-			user_command::radiovolumeincrease,
-			user_command::radiovolumedecrease } },
+			radiovolumeincrease,
+			radiovolumedecrease } },
 		{ "radiovolumeprev_sw:",{
-			user_command::radiovolumedecrease,
-			user_command::none } },
+			radiovolumedecrease,
+			none } },
 		{ "radiovolumenext_sw:",{
-			user_command::radiovolumeincrease,
-			user_command::none } },
+			radiovolumeincrease,
+			none } },
+		{ "fmradio_sw:",{
+			fmradiotoggle,
+			none } },
+		{ "fmradiovolume_sw:",{
+			fmradiovolumeincrease,
+			fmradiovolumedecrease } },
+		{ "fmradiotune_sw:",{
+			fmradiotuneincrease,
+			fmradiotunedecrease } },
         { "pantfront_sw:", {
-            user_command::pantographtogglefront,
-            user_command::none } },
+            pantographtogglefront,
+            none } },
         { "pantrear_sw:", {
-            user_command::pantographtogglerear,
-            user_command::none } },
+            pantographtogglerear,
+            none } },
         { "pantfrontoff_sw:", {
-            user_command::pantographlowerfront,
-            user_command::none } },
+            pantographlowerfront,
+            none } },
         { "pantrearoff_sw:", {
-            user_command::pantographlowerrear,
-            user_command::none } },
+            pantographlowerrear,
+            none } },
         { "pantalloff_sw:", {
-            user_command::pantographlowerall,
-            user_command::none } },
+            pantographlowerall,
+            none } },
         { "pantselected_sw:", {
-            user_command::pantographtoggleselected,
-            user_command::none } }, // TBD: bind lowerselected in case of toggle switch
+            pantographtoggleselected,
+            none } }, // TBD: bind lowerselected in case of toggle switch
         { "pantselectedoff_sw:", {
-            user_command::pantographlowerselected,
-            user_command::none } },
+            pantographlowerselected,
+            none } },
         { "pantselect_sw:", {
-            user_command::pantographselectnext,
-            user_command::pantographselectprevious } },
+            pantographselectnext,
+            pantographselectprevious } },
         { "pantvalves_sw:", {
-            user_command::pantographvalvesupdate,
-            user_command::pantographvalvesoff } },
+            pantographvalvesupdate,
+            pantographvalvesoff } },
         { "pantvalvesupdate_bt:", {
-	         user_command::pantographvalvesupdate, 
-             user_command::none}},
+	         pantographvalvesupdate, 
+             none}},
         { "pantvalvesoff_bt:", {
-	         user_command::pantographvalvesoff, 
-             user_command::none}},
+	         pantographvalvesoff, 
+             none}},
         { "pantcompressor_sw:", {
-            user_command::pantographcompressoractivate,
-            user_command::none } },
+            pantographcompressoractivate,
+            none } },
         { "pantcompressorvalve_sw:", {
-            user_command::pantographcompressorvalvetoggle,
-            user_command::none } },
+            pantographcompressorvalvetoggle,
+            none } },
         { "trainheating_sw:", {
-            user_command::heatingtoggle,
-            user_command::none } },
+            heatingtoggle,
+            none } },
         { "signalling_sw:", {
-            user_command::mubrakingindicatortoggle,
-            user_command::none } },
+            mubrakingindicatortoggle,
+            none } },
         { "door_signalling_sw:", {
-            user_command::doorlocktoggle,
-            user_command::none } },
+            doorlocktoggle,
+            none } },
         { "nextcurrent_sw:", {
-            user_command::mucurrentindicatorothersourceactivate,
-            user_command::none } },
+            mucurrentindicatorothersourceactivate,
+            none } },
         { "distancecounter_sw:", {
-            user_command::distancecounteractivate,
-            user_command::none } },
+            distancecounteractivate,
+            none } },
         { "instrumentlight_sw:", {
-            user_command::instrumentlighttoggle,
-            user_command::none } },
+            instrumentlighttoggle,
+            none } },
         { "dashboardlight_sw:", {
-            user_command::dashboardlighttoggle,
-            user_command::none } },
+            dashboardlighttoggle,
+            none } },
         { "dashboardlighton_sw:", {
-            user_command::dashboardlightenable,
-            user_command::none } },
+            dashboardlightenable,
+            none } },
         { "dashboardlightoff_sw:", {
-            user_command::dashboardlightdisable,
-            user_command::none } },
+            dashboardlightdisable,
+            none } },
         { "timetablelight_sw:", {
-            user_command::timetablelighttoggle,
-            user_command::none } },
+            timetablelighttoggle,
+            none } },
         { "timetablelighton_sw:", {
-            user_command::timetablelightenable,
-            user_command::none } },
+            timetablelightenable,
+            none } },
         { "timetablelightoff_sw:", {
-            user_command::timetablelightdisable,
-            user_command::none } },
+            timetablelightdisable,
+            none } },
         { "cablight_sw:", {
-            user_command::interiorlighttoggle,
-            user_command::none } },
+            interiorlighttoggle,
+            none } },
         { "cablightdim_sw:", {
-            user_command::interiorlightdimtoggle,
-            user_command::none } },
+            interiorlightdimtoggle,
+            none } },
         { "compartmentlights_sw:", {
-            user_command::compartmentlightstoggle,
-            user_command::none } },
+            compartmentlightstoggle,
+            none } },
         { "compartmentlightson_sw:", {
-            user_command::compartmentlightsenable,
-            user_command::none } },
+            compartmentlightsenable,
+            none } },
         { "compartmentlightsoff_sw:", {
-            user_command::compartmentlightsdisable,
-            user_command::none } },
+            compartmentlightsdisable,
+            none } },
         { "battery_sw:", {
-            user_command::batterytoggle,
-            user_command::none } },
+            batterytoggle,
+            none } },
         { "batteryon_sw:", {
-            user_command::batteryenable,
-            user_command::none } },
+            batteryenable,
+            none } },
         { "batteryoff_sw:", {
-            user_command::batterydisable,
-            user_command::none } },
+            batterydisable,
+            none } },
 		{ "cabactivation_sw:", {
-			user_command::cabactivationtoggle,
-			user_command::none } },
+			cabactivationtoggle,
+			none } },
         { "couplingdisconnect_sw:",{
-			user_command::occupiedcarcouplingdisconnect,
-			user_command::none } },
+			occupiedcarcouplingdisconnect,
+			none } },
 		{ "couplingdisconnectback_sw:",{
-			user_command::occupiedcarcouplingdisconnectback,
-			user_command::none } },
-	    {"universal0:", {user_command::generictoggle0, user_command::none}},
-	    {"universal1:", {user_command::generictoggle1, user_command::none}},
-	    {"universal2:", {user_command::generictoggle2, user_command::none}},
-	    {"universal3:", {user_command::generictoggle3, user_command::none}},
-	    {"universal4:", {user_command::generictoggle4, user_command::none}},
-	    {"universal5:", {user_command::generictoggle5, user_command::none}},
-	    {"universal6:", {user_command::generictoggle6, user_command::none}},
-	    {"universal7:", {user_command::generictoggle7, user_command::none}},
-	    {"universal8:", {user_command::generictoggle8, user_command::none}},
-	    {"universal9:", {user_command::generictoggle9, user_command::none}},
-	    {"universal10:", {user_command::generictoggle10, user_command::none}},
-	    {"universal11:", {user_command::generictoggle11, user_command::none}},
-	    {"universal12:", {user_command::generictoggle12, user_command::none}},
-	    {"universal13:", {user_command::generictoggle13, user_command::none}},
-	    {"universal14:", {user_command::generictoggle14, user_command::none}},
-	    {"universal15:", {user_command::generictoggle15, user_command::none}},
-	    {"universal16:", {user_command::generictoggle16, user_command::none}},
-	    {"universal17:", {user_command::generictoggle17, user_command::none}},
-	    {"universal18:", {user_command::generictoggle18, user_command::none}},
-	    {"universal19:", {user_command::generictoggle19, user_command::none}},
-	    {"universal20:", {user_command::generictoggle20, user_command::none}},
-	    {"universal21:", {user_command::generictoggle21, user_command::none}},
-	    {"universal22:", {user_command::generictoggle22, user_command::none}},
-	    {"universal23:", {user_command::generictoggle23, user_command::none}},
-	    {"universal24:", {user_command::generictoggle24, user_command::none}},
-	    {"universal25:", {user_command::generictoggle25, user_command::none}},
-	    {"universal26:", {user_command::generictoggle26, user_command::none}},
-	    {"universal27:", {user_command::generictoggle27, user_command::none}},
-	    {"universal28:", {user_command::generictoggle28, user_command::none}},
-	    {"universal29:", {user_command::generictoggle29, user_command::none}},
+			occupiedcarcouplingdisconnectback,
+			none } },
+	    {"universal0:", {generictoggle0, none}},
+	    {"universal1:", {generictoggle1, none}},
+	    {"universal2:", {generictoggle2, none}},
+	    {"universal3:", {generictoggle3, none}},
+	    {"universal4:", {generictoggle4, none}},
+	    {"universal5:", {generictoggle5, none}},
+	    {"universal6:", {generictoggle6, none}},
+	    {"universal7:", {generictoggle7, none}},
+	    {"universal8:", {generictoggle8, none}},
+	    {"universal9:", {generictoggle9, none}},
+	    {"universal10:", {generictoggle10, none}},
+	    {"universal11:", {generictoggle11, none}},
+	    {"universal12:", {generictoggle12, none}},
+	    {"universal13:", {generictoggle13, none}},
+	    {"universal14:", {generictoggle14, none}},
+	    {"universal15:", {generictoggle15, none}},
+	    {"universal16:", {generictoggle16, none}},
+	    {"universal17:", {generictoggle17, none}},
+	    {"universal18:", {generictoggle18, none}},
+	    {"universal19:", {generictoggle19, none}},
+	    {"universal20:", {generictoggle20, none}},
+	    {"universal21:", {generictoggle21, none}},
+	    {"universal22:", {generictoggle22, none}},
+	    {"universal23:", {generictoggle23, none}},
+	    {"universal24:", {generictoggle24, none}},
+	    {"universal25:", {generictoggle25, none}},
+	    {"universal26:", {generictoggle26, none}},
+	    {"universal27:", {generictoggle27, none}},
+	    {"universal28:", {generictoggle28, none}},
+	    {"universal29:", {generictoggle29, none}},
 		{ "speedinc_bt:",{
-			user_command::speedcontrolincrease,
-			user_command::none } },
+			speedcontrolincrease,
+			none } },
 		{ "speeddec_bt:",{
-			user_command::speedcontroldecrease,
-			user_command::none } },
+			speedcontroldecrease,
+			none } },
 		{ "speedctrlpowerinc_bt:",{
-			user_command::speedcontrolpowerincrease,
-			user_command::none } },
+			speedcontrolpowerincrease,
+			none } },
 		{ "speedctrlpowerdec_bt:",{
-			user_command::speedcontrolpowerdecrease,
-			user_command::none } },
+			speedcontrolpowerdecrease,
+			none } },
 		{ "speedbutton0:",{
-			user_command::speedcontrolbutton0,
-			user_command::none } },
+			speedcontrolbutton0,
+			none } },
 		{ "speedbutton1:",{
-			user_command::speedcontrolbutton1,
-			user_command::none } },
+			speedcontrolbutton1,
+			none } },
 		{ "speedbutton2:",{
-			user_command::speedcontrolbutton2,
-			user_command::none } },
+			speedcontrolbutton2,
+			none } },
 		{ "speedbutton3:",{
-			user_command::speedcontrolbutton3,
-			user_command::none } },
+			speedcontrolbutton3,
+			none } },
 		{ "speedbutton4:",{
-			user_command::speedcontrolbutton4,
-			user_command::none } },
+			speedcontrolbutton4,
+			none } },
 		{ "speedbutton5:",{
-			user_command::speedcontrolbutton5,
-			user_command::none } },
+			speedcontrolbutton5,
+			none } },
 		{ "speedbutton6:",{
-			user_command::speedcontrolbutton6,
-			user_command::none } },
+			speedcontrolbutton6,
+			none } },
 		{ "speedbutton7:",{
-			user_command::speedcontrolbutton7,
-			user_command::none } },
+			speedcontrolbutton7,
+			none } },
 		{ "speedbutton8:",{
-			user_command::speedcontrolbutton8,
-			user_command::none } },
+			speedcontrolbutton8,
+			none } },
 		{ "speedbutton9:",{
-			user_command::speedcontrolbutton9,
-			user_command::none } },
+			speedcontrolbutton9,
+			none } },
 		{ "inverterenable1_bt:",{
-			user_command::inverterenable1,
-			user_command::none } },
+			inverterenable1,
+			none } },
 		{ "inverterenable2_bt:",{
-			user_command::inverterenable2,
-			user_command::none } },
+			inverterenable2,
+			none } },
 		{ "inverterenable3_bt:",{
-			user_command::inverterenable3,
-			user_command::none } },
+			inverterenable3,
+			none } },
 		{ "inverterenable4_bt:",{
-			user_command::inverterenable4,
-			user_command::none } },
+			inverterenable4,
+			none } },
 		{ "inverterenable5_bt:",{
-			user_command::inverterenable5,
-			user_command::none } },
+			inverterenable5,
+			none } },
 		{ "inverterenable6_bt:",{
-			user_command::inverterenable6,
-			user_command::none } },
+			inverterenable6,
+			none } },
 		{ "inverterenable7_bt:",{
-			user_command::inverterenable7,
-			user_command::none } },
+			inverterenable7,
+			none } },
 		{ "inverterenable8_bt:",{
-			user_command::inverterenable8,
-			user_command::none } },
+			inverterenable8,
+			none } },
 		{ "inverterenable9_bt:",{
-			user_command::inverterenable9,
-			user_command::none } },
+			inverterenable9,
+			none } },
 		{ "inverterenable10_bt:",{
-			user_command::inverterenable10,
-			user_command::none } },
+			inverterenable10,
+			none } },
 		{ "inverterenable11_bt:",{
-			user_command::inverterenable11,
-			user_command::none } },
+			inverterenable11,
+			none } },
 		{ "inverterenable12_bt:",{
-			user_command::inverterenable12,
-			user_command::none } },
+			inverterenable12,
+			none } },
 		{ "inverterdisable1_bt:",{
-			user_command::inverterdisable1,
-			user_command::none } },
+			inverterdisable1,
+			none } },
 		{ "inverterdisable2_bt:",{
-			user_command::inverterdisable2,
-			user_command::none } },
+			inverterdisable2,
+			none } },
 		{ "inverterdisable3_bt:",{
-			user_command::inverterdisable3,
-			user_command::none } },
+			inverterdisable3,
+			none } },
 		{ "inverterdisable4_bt:",{
-			user_command::inverterdisable4,
-			user_command::none } },
+			inverterdisable4,
+			none } },
 		{ "inverterdisable5_bt:",{
-			user_command::inverterdisable5,
-			user_command::none } },
+			inverterdisable5,
+			none } },
 		{ "inverterdisable6_bt:",{
-			user_command::inverterdisable6,
-			user_command::none } },
+			inverterdisable6,
+			none } },
 		{ "inverterdisable7_bt:",{
-			user_command::inverterdisable7,
-			user_command::none } },
+			inverterdisable7,
+			none } },
 		{ "inverterdisable8_bt:",{
-			user_command::inverterdisable8,
-			user_command::none } },
+			inverterdisable8,
+			none } },
 		{ "inverterdisable9_bt:",{
-			user_command::inverterdisable9,
-			user_command::none } },
+			inverterdisable9,
+			none } },
 		{ "inverterdisable10_bt:",{
-			user_command::inverterdisable10,
-			user_command::none } },
+			inverterdisable10,
+			none } },
 		{ "inverterdisable11_bt:",{
-			user_command::inverterdisable11,
-			user_command::none } },
+			inverterdisable11,
+			none } },
 		{ "inverterdisable12_bt:",{
-			user_command::inverterdisable12,
-			user_command::none } },
+			inverterdisable12,
+			none } },
 		{ "invertertoggle1_bt:",{
-			user_command::invertertoggle1,
-			user_command::none } },
+			invertertoggle1,
+			none } },
 		{ "invertertoggle2_bt:",{
-			user_command::invertertoggle2,
-			user_command::none } },
+			invertertoggle2,
+			none } },
 		{ "invertertoggle3_bt:",{
-			user_command::invertertoggle3,
-			user_command::none } },
+			invertertoggle3,
+			none } },
 		{ "invertertoggle4_bt:",{
-			user_command::invertertoggle4,
-			user_command::none } },
+			invertertoggle4,
+			none } },
 		{ "invertertoggle5_bt:",{
-			user_command::invertertoggle5,
-			user_command::none } },
+			invertertoggle5,
+			none } },
 		{ "invertertoggle6_bt:",{
-			user_command::invertertoggle6,
-			user_command::none } },
+			invertertoggle6,
+			none } },
 		{ "invertertoggle7_bt:",{
-			user_command::invertertoggle7,
-			user_command::none } },
+			invertertoggle7,
+			none } },
 		{ "invertertoggle8_bt:",{
-			user_command::invertertoggle8,
-			user_command::none } },
+			invertertoggle8,
+			none } },
 		{ "invertertoggle9_bt:",{
-			user_command::invertertoggle9,
-			user_command::none } },
+			invertertoggle9,
+			none } },
 		{ "invertertoggle10_bt:",{
-			user_command::invertertoggle10,
-			user_command::none } },
+			invertertoggle10,
+			none } },
 		{ "invertertoggle11_bt:",{
-			user_command::invertertoggle11,
-			user_command::none } },
+			invertertoggle11,
+			none } },
 		{ "invertertoggle12_bt:",{
-			user_command::invertertoggle12,
-			user_command::none } },
+			invertertoggle12,
+			none } },
         { "wipers_sw:",{
-			user_command::wiperswitchincrease,
-			user_command::wiperswitchdecrease
+			wiperswitchincrease,
+			wiperswitchdecrease
          } },
+        { "wiper1_sw:",{
+			wiper1switchincrease,
+			wiper1switchdecrease } },
+        { "wiper1cutoff_sw:",{
+			wiper1cutofftoggle,
+			none } },
+        { "wiper1drive:",{
+			wiper1handle,
+			none } },
+        { "wiper2_sw:",{
+			wiper2switchincrease,
+			wiper2switchdecrease } },
+        { "wiper2cutoff_sw:",{
+			wiper2cutofftoggle,
+			none } },
+        { "wiper2drive:",{
+			wiper2handle,
+			none } },
+        { "wiper3_sw:",{
+			wiper3switchincrease,
+			wiper3switchdecrease } },
+        { "wiper3cutoff_sw:",{
+			wiper3cutofftoggle,
+			none } },
+        { "wiper3drive:",{
+			wiper3handle,
+			none } },
+        { "wiper4_sw:",{
+			wiper4switchincrease,
+			wiper4switchdecrease } },
+        { "wiper4cutoff_sw:",{
+			wiper4cutofftoggle,
+			none } },
+        { "wiper4drive:",{
+			wiper4handle,
+			none } },
+        { "wiper1reducer:",{
+			wiper1reducerincrease,
+			wiper1reducerdecrease } },
+        { "wiper2reducer:",{
+			wiper2reducerincrease,
+			wiper2reducerdecrease } },
+        { "wiper3reducer:",{
+			wiper3reducerincrease,
+			wiper3reducerdecrease } },
+        { "wiper4reducer:",{
+			wiper4reducerincrease,
+			wiper4reducerdecrease } },
 
     };
+    return table;
 }
 
 user_command
-drivermouse_input::adjust_command( user_command Command ) {
+drivermouse_input::adjust_command( user_command Command ) const {
+    using enum user_command;
 
     if( true == Global.shiftState
-     && Command != user_command::none ) {
+     && Command != none ) {
         switch( Command ) {
-            case user_command::mastercontrollerincrease: { Command = user_command::mastercontrollerincreasefast; break; }
-            case user_command::mastercontrollerdecrease: { Command = user_command::mastercontrollerdecreasefast; break; }
-            case user_command::secondcontrollerincrease: { Command = user_command::secondcontrollerincreasefast; break; }
-            case user_command::secondcontrollerdecrease: { Command = user_command::secondcontrollerdecreasefast; break; }
-            case user_command::independentbrakeincrease: { Command = user_command::independentbrakeincreasefast; break; }
-            case user_command::independentbrakedecrease: { Command = user_command::independentbrakedecreasefast; break; }
+            case mastercontrollerincrease: { Command = mastercontrollerincreasefast; break; }
+            case mastercontrollerdecrease: { Command = mastercontrollerdecreasefast; break; }
+            case secondcontrollerincrease: { Command = secondcontrollerincreasefast; break; }
+            case secondcontrollerdecrease: { Command = secondcontrollerdecreasefast; break; }
+            case independentbrakeincrease: { Command = independentbrakeincreasefast; break; }
+            case independentbrakedecrease: { Command = independentbrakedecreasefast; break; }
             default: { break; }
         }
     }
 
     return Command;
+}
+
+std::optional<int>
+drivermouse_input::universal_index( user_command const Command ) {
+    using enum user_command;
+
+    auto const index { static_cast<int>( Command ) - static_cast<int>( generictoggle0 ) };
+    if( index < 0
+     || index > static_cast<int>( generictoggle29 ) - static_cast<int>( generictoggle0 ) ) {
+        return std::nullopt;
+    }
+    return index;
+}
+
+void
+drivermouse_input::toggle_universal( int const Index ) const {
+
+    auto const toggle { static_cast<user_command>( static_cast<int>( user_command::generictoggle0 ) + Index ) };
+    m_relay.post( toggle, 0, 0, GLFW_PRESS, 0 );
+    m_relay.post( toggle, 0, 0, GLFW_RELEASE, 0 );
 }
 
 //---------------------------------------------------------------------------

@@ -23,10 +23,10 @@ namespace gl
         void clear(GLbitfield mask);
 
         bool is_complete();
-        void blit_to(framebuffer *other, int w, int h, GLbitfield mask, GLenum attachment);
-        void blit_from(framebuffer *other, int w, int h, GLbitfield mask, GLenum attachment);
+        void blit_to(framebuffer const *other, int w, int h, GLbitfield mask, GLenum attachment) const;
+        void blit_from(framebuffer const *other, int w, int h, GLbitfield mask, GLenum attachment) const;
 
-        static void blit(framebuffer *src, framebuffer *dst, int sx, int sy, int w, int h, GLbitfield mask, GLenum attachment);
+        static void blit(framebuffer const *src, framebuffer const *dst, int sx, int sy, int w, int h, GLbitfield mask, GLenum attachment);
 
         using bindable::bind;
         static void bind(GLuint id);

@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "model/Model3d.h"
 #include "vehicle/DynObj.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
 
@@ -48,10 +48,10 @@ void TButton::Load( cParser &Parser, TDynamicObject const *Owner ) {
     }
     else {
         // new, block type config
-        // TODO: rework the base part into yaml-compatible flow style mapping
+        // GE#687: rework the base part into yaml-compatible flow style mapping
         submodelname = Parser.getToken<std::string>( false );
         while( true == Load_mapping( Parser ) ) {
-            ; // all work done by while()
+            // all work done by while()
         }
     }
 
@@ -101,10 +101,7 @@ glm::vec3
 TButton::model_offset() const {
 
     auto const
-        submodel { (
-            pModelOn ? pModelOn :
-            pModelOff ? pModelOff :
-            nullptr ) };
+        submodel { pModelOn != nullptr ? pModelOn : pModelOff };
 
     return submodel != nullptr ? submodel->offset(std::numeric_limits<float>::max()) : glm::vec3();
 }
@@ -121,11 +118,10 @@ TButton::Turn( bool const State ) {
 }
 
 void TButton::Update( bool const Power ) {
-    // TODO: remove passing manually power state when LD is in place
+    // GE#611: remove passing manually power state when LD is in place
 
-    auto const state { Power && ( bData ? *bData : m_state ) };
 
-    if( state != m_state ) {
+    if( auto const state { Power && ( bData ? *bData : m_state ) }; state != m_state ) {
 
         m_state = state;
         play();

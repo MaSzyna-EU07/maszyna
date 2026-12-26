@@ -1,0 +1,41 @@
+name: Remove public build of a deleted branch
+
+on:
+  delete:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    # the merge queue's temporary branches have no public build
+    if: github.event.ref_type == 'branch' && !startsWith(github.event.ref, 'gh-readonly-queue/')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Delete the rolling release of the branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.ref }}
+        # the tag as the publish job of build_bin.yml chooses it; only the release of this very branch is deleted
+        # (feat/x and feat-x share a tag, and no other branch ever takes build-master or build-staging)
+        run: |
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*$'; then
+            echo "The branch name has no release tag."
+            exit 0
+          fi
+          tag="build-${BRANCH//\//-}"
+          if ! name="$(gh release view "$tag" --json name --jq .name 2>/tmp/release-error)"; then
+            if grep -qi 'release not found' /tmp/release-error; then
+              echo "No release $tag."
+              exit 0
+            fi
+            cat /tmp/release-error
+            echo "::error::The release $tag couldn't be looked up, it may be left behind."
+            exit 1
+          fi
+          if [ "$name" != "Build: $BRANCH" ]; then
+            echo "The release $tag is the build of another branch ($name), kept."
+            exit 0
+          fi
+          gh release delete "$tag" --yes --cleanup-tag

@@ -1,0 +1,91 @@
+#version 460 core
+#define STAGE_COMPUTE 1
+#define LAYOUT_COMPUTE 1
+#include "common.glsl"
+// the skinned parts of EU07M models (gfx::skin_cache, vulkan14skinning.cpp): the vertices of the bind pose moved by the joints of their
+// skin, written over the vertices of the chunk of the instance in the buffer of its bank (gfx::basic_vertex, 12 floats). the
+// positions go by the matrix blended by the weights, the normals and the tangents by its rotation, renormalised; a joint out of the
+// palette counts as the identity, as in skinning::skin_vertices()
+
+layout(local_size_x = 64) in;
+
+// the bind pose and the weights of a vertex: the uv in the w of the position and of the normal, the handedness in the w of the tangent
+struct skin_vertex
+{
+	vec4 position_u;
+	vec4 normal_v;
+	vec4 tangent;
+	uvec4 joints;
+	vec4 weights;
+};
+
+layout(std430, set = COMPUTE_SET, binding = 0) readonly buffer skin_source_ssbo
+{
+	skin_vertex skin_source[];
+};
+
+layout(std430, set = COMPUTE_SET, binding = 1) readonly buffer skin_palette_ssbo
+{
+	mat4 skin_palette[];
+};
+
+layout(std430, set = COMPUTE_SET, binding = 2) writeonly buffer skin_output_ssbo
+{
+	float skin_output[];
+};
+
+// x the vertices, y the first vertex of the chunk in the buffer of the bank, z the joints of the palette
+layout(push_constant) uniform kernel_constants
+{
+	uvec4 skin_counts;
+};
+
+vec3 skin_direction(mat3 rotation, vec3 direction)
+{
+	vec3 moved = rotation * direction;
+	float len = length(moved);
+	return len > 0.0 ? moved / len : direction;
+}
+
+void main()
+{
+	uint index = gl_GlobalInvocationID.x;
+	if (index >= skin_counts.x)
+		return;
+	skin_vertex source = skin_source[index];
+	mat4 blended = mat4(0.0);
+	for (int k = 0; k < 4; ++k)
+	{
+		float weight = source.weights[k];
+		if (weight <= 0.0)
+			continue;
+		uint joint = source.joints[k];
+		blended += weight * (joint < skin_counts.z ? skin_palette[joint] : mat4(1.0));
+	}
+	vec3 position = (blended * vec4(source.position_u.xyz, 1.0)).xyz;
+	mat3 rotation = mat3(blended);
+	// the normals by the cofactors of the rotation (the direction of its inverse transpose), with the sign of its determinant,
+	// as skinning::skin_vertices() moves them on the cpu; a mirroring rotation turns the handedness of the tangent frame as well
+	mat3 cofactors = mat3(cross(rotation[1], rotation[2]), cross(rotation[2], rotation[0]), cross(rotation[0], rotation[1]));
+	float handedness = source.tangent.w;
+	if (dot(rotation[0], cofactors[0]) < 0.0)
+	{
+		cofactors = -cofactors;
+		handedness = -handedness;
+	}
+	vec3 normal = skin_direction(cofactors, source.normal_v.xyz);
+	vec3 tangent = skin_direction(rotation, source.tangent.xyz);
+	uint target = (skin_counts.y + index) * 12u;
+	skin_output[target + 0u] = position.x;
+	skin_output[target + 1u] = position.y;
+	skin_output[target + 2u] = position.z;
+	skin_output[target + 3u] = normal.x;
+	skin_output[target + 4u] = normal.y;
+	skin_output[target + 5u] = normal.z;
+	skin_output[target + 6u] = source.position_u.w;
+	skin_output[target + 7u] = source.normal_v.w;
+	skin_output[target + 8u] = tangent.x;
+	skin_output[target + 9u] = tangent.y;
+	skin_output[target + 10u] = tangent.z;
+	skin_output[target + 11u] = handedness;
+}

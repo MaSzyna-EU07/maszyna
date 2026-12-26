@@ -11,6 +11,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Float3d.h"
 
+#include <array>
+#include <span>
+
 inline std::vector<glm::vec4> const ndcfrustumshapepoints //
     {
         {-1, -1, -1, 1}, //
@@ -23,8 +26,6 @@ inline std::vector<glm::vec4> const ndcfrustumshapepoints //
         { 1,  1, 1, 1}, //
         {-1,  1, 1, 1}, // z-far
     };
-
-inline std::vector<std::size_t> const frustumshapepoinstorder { 0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7 };
 
 // generic frustum class. used to determine if objects are inside current view area
 
@@ -39,6 +40,9 @@ public:
         calculate();
 	void
         calculate(glm::mat4 const &Projection, glm::mat4 const &Modelview);
+	// the planes in double: a modelview of the world far from its zero (world.planet, 6400 km) keeps them to the millimetre
+	void
+        calculate(glm::dmat4 const &Projection, glm::dmat4 const &Modelview);
 	// returns true if specified point is inside of the frustum
     inline
     bool
@@ -49,9 +53,8 @@ public:
     bool
         point_inside( float const X, float const Y, float const Z ) const;
 	// tests if the sphere is in frustum, returns the distance between origin and sphere centre
-    inline
     float
-        sphere_inside( glm::dvec3 const &Center, float const Radius ) const { return sphere_inside( static_cast<float>( Center.x ), static_cast<float>( Center.y ), static_cast<float>( Center.z ), Radius ); }
+        sphere_inside( glm::dvec3 const &Center, float const Radius ) const;
     inline
     float
         sphere_inside( glm::vec3 const &Center, float const Radius ) const { return sphere_inside( Center.x, Center.y, Center.z, Radius ); }
@@ -69,6 +72,18 @@ public:
         cube_inside( float3 const &Center, float const Size ) const { return cube_inside( Center.x, Center.y, Center.z, Size ); }
     bool
         cube_inside( float const X, float const Y, float const Z, float const Size ) const;
+    // A, B, C and D of the planes, in world coordinates. in double: a world position of the planet (6400 km) in float is off by
+    // half a metre, and D of the far plane, worked out from such numbers, by kilometres
+    inline
+    auto const &
+        planes() const { return m_frustum; }
+    // planes along the light of a cascade of the sun shadows, which leave out the casters whose shadows can't fall on the part of
+    // the view the cascade serves (in world coordinates, facing in). sphere_inside() tests them too; calculate() clears them
+    void
+        set_sides( std::span<glm::vec4 const> Sides );
+    std::span<glm::vec4 const>
+        sides() const { return { m_sides.data(), m_sidecount }; }
+    static constexpr std::size_t max_sides { 8 };
 
 private:
 // types:
@@ -82,5 +97,7 @@ private:
         normalize_plane( cFrustum::side const Side );	// normalizes a plane (A side) from the frustum
 
 // members:
-	float m_frustum[6][4]; // holds the A B C and D values (normal & distance) for each side of the frustum.
+	std::array<std::array<double, 4>, 6> m_frustum {}; // holds the A B C and D values (normal & distance) for each side of the frustum.
+    std::array<glm::vec4, max_sides> m_sides {};
+    std::size_t m_sidecount { 0 };
 };

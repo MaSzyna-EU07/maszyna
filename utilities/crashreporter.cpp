@@ -2,11 +2,13 @@
 #include <client/settings.h>
 #include <client/crashpad_client.h>
 #include <client/annotation.h>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <filesystem>
 #include <iostream>
 #include "version_info.h"
+#include "utilities/crashdump.h"
 
 #if defined __has_attribute
 #  if __has_attribute (init_priority)
@@ -99,7 +101,7 @@ crash_reporter::crash_reporter()
 
     database = crashpad::CrashReportDatabase::Initialize(db);
 
-	if (database == nullptr || database->GetSettings() == NULL)
+	if (database == nullptr || database->GetSettings() == nullptr)
         return;
 
     std::vector<crashpad::CrashReportDatabase::Report> reports;
@@ -166,8 +168,10 @@ const std::string& crashreport_get_provider()
 
 void crashreport_add_info(const char *name, const std::string &value)
 {
+	crashdump_set_info(name, value);
+
 	char *copy = new char[value.size() + 1];
-	strcpy(copy, value.c_str());
+	std::memcpy(copy, value.c_str(), value.size() + 1);
 
 	crashpad::Annotation *annotation = new crashpad::Annotation(crashpad::Annotation::Type::kString, name, copy);
 	annotation->SetSize(value.size() + 1);

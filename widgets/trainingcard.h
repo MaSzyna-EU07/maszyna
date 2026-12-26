@@ -1,4 +1,7 @@
+#pragma once
+
 #include "application/uilayer.h"
+#include <thread>
 
 class trainingcard_panel : public ui_panel
 {
@@ -13,16 +16,24 @@ class trainingcard_panel : public ui_panel
 	std::optional<std::time_t> start_time_wall;
 	float distance = 0.0f;
 
-	std::thread save_thread;
+	std::jthread save_thread;
 	std::atomic<int> state;
+	std::string recording_timestamp;
 
 	void save_thread_func();
 	void clear();
+	void renderSavePopup();
+	// the texts typed in: the place, the people, the section of the line, the remarks
+	void renderFields();
+	// starts the training and its recording
+	void beginTraining();
+	// ends the training, its report saved in another thread
+	void endTraining();
 
 	virtual int StartRecording( void ) {
 		return 1;
 	}
-	virtual int EndRecording( std::string training_identifier ) {
+	virtual int EndRecording( std::string const &training_identifier ) {
 		return 1;
 	}
 
@@ -31,7 +42,5 @@ class trainingcard_panel : public ui_panel
 	~trainingcard_panel();
 
 	void render_contents() override;
-	const std::string *is_recording();
-
-	std::string recording_timestamp;
+	const std::string *is_recording() const;
 };

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "hardware/registry/command_registry.h"
 #include "hardware/registry/hardware_symbol_registry.h"
+#include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -957,7 +958,7 @@ error_code protocol_session::execute_command( std::size_t const SymbolIndex, com
 		auto const percentage = std::clamp( Parameter1, 0.0, 1.0 );
 		auto const positions = train->Occupied()->MainCtrlPosNo;
 		parameter = ( percentage > 0.01 ? 1.0 + ( positions - 1 ) * percentage : 0.0 );
-		train->Occupied()->eimic_analog = percentage;
+		train->Occupied()->SetEimicAnalog( percentage );
 	}
 
 	m_relay.post( descriptor.command, parameter, Parameter2, glfw_action( Action ), Recipient );

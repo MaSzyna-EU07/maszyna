@@ -2,6 +2,8 @@
 * License, v. 2.0. If a copy of the MPL was not distributed with this
 * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+#pragma once
+
 #include <string>
 
 class sn_utils
@@ -20,6 +22,8 @@ public:
     static glm::dvec3 d_dvec3(std::istream&);
 	static glm::vec3 d_vec3(std::istream&);
     static glm::vec4 d_vec4(std::istream&);
+    // number of bytes left to read in the stream, 0 if it failed or can't tell
+    static std::uint64_t remaining(std::istream&);
 
 	static void ls_uint16(std::ostream&, uint16_t);
 	static void ls_uint32(std::ostream&, uint32_t);
@@ -29,7 +33,7 @@ public:
 	static void ls_float32(std::ostream&, float);
 	static void ls_float64(std::ostream&, double);
     static void s_uint8(std::ostream&, uint8_t);
-    static void s_str(std::ostream&, std::string);
+    static void s_str(std::ostream&, std::string const &);
     static void s_bool(std::ostream&, bool);
     static void s_dvec3(std::ostream&, glm::dvec3 const &);
 	static void s_vec3(std::ostream&, glm::vec3 const &);

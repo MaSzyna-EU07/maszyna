@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/Logs.h"
 
+#include <format>
+
 namespace plc {
 
 int basic_element::blank = -1;
@@ -67,7 +69,7 @@ basic_controller::output( element_handle const Element ) const -> int {
 }
 
 auto
-basic_controller::load( std::string const &Filename ) -> bool {
+basic_controller::load( std::string_view Filename) -> bool {
 
     m_program.clear();
     m_updateaccumulator = 0.0;
@@ -85,33 +87,32 @@ basic_controller::load( std::string const &Filename ) -> bool {
 auto
 basic_controller::update( double const Timestep ) -> int {
 
-    if( false == m_timerhandles.empty() ) {
-        // update timers
-        m_updateaccumulator += Timestep;
-        auto const updatecount = std::floor( m_updateaccumulator / m_updaterate );
-        if( updatecount > 0 ) {
-            auto const updateamount = static_cast<short>( updatecount * 1000 * m_updaterate );
-            for( auto const timerhandle : m_timerhandles ) {
-                auto &timer{ element( timerhandle ) };
-                auto &timerdata{ std::get<basic_element::timer>(timer.data) };
-                if( timer.input() > 0 ) {
-                    timerdata.time_elapsed =
-                        std::min<short>(
-                            timerdata.time_preset,
-                            timerdata.time_elapsed + updateamount );
-                }
-                else {
-                    timerdata.time_elapsed = 0;
-                }
+    if( m_timerhandles.empty() ) { return run(); }
+
+    // update timers
+    m_updateaccumulator += Timestep;
+    if( auto const updatecount = std::floor( m_updateaccumulator / m_updaterate ); updatecount > 0 ) {
+        auto const updateamount = static_cast<short>( updatecount * 1000 * m_updaterate );
+        for( auto const timerhandle : m_timerhandles ) {
+            auto &timer{ element( timerhandle ) };
+            auto &timerdata{ std::get<basic_element::timer>(timer.data) };
+            if( timer.input() > 0 ) {
+                timerdata.time_elapsed =
+                    std::min<short>(
+                        timerdata.time_preset,
+                        timerdata.time_elapsed + updateamount );
             }
-            m_updateaccumulator -= m_updaterate * updatecount;
+            else {
+                timerdata.time_elapsed = 0;
+            }
         }
+        m_updateaccumulator -= m_updaterate * updatecount;
     }
 
     return run();
 }
 
-std::map<std::string, basic_controller::opcode_e> const basic_controller::m_operationcodemap = {
+std::map<std::string, basic_controller::opcode_e, std::less<>> const basic_controller::m_operationcodemap = {
     { "ld", opcode_e::op_ld }, { "ldi", opcode_e::op_ldi },
     { "and", opcode_e::op_and }, { "ani", opcode_e::op_ani }, { "anb", opcode_e::op_anb },
     { "or", opcode_e::op_or }, { "ori", opcode_e::op_ori }, { "orb", opcode_e::op_orb },
@@ -130,10 +131,9 @@ basic_controller::deserialize_operation( cParser &Input ) -> bool {
     cParser operationparser( operationdata, cParser::buffer_TEXT );
     // HACK: operation potentially contains 1-2 parameters so we try to grab the whole set
     operationparser.getTokens( 3, "\t " );
-    std::string
-        operationname,
-        operationelement,
-        operationparameter;
+    std::string operationname;
+    std::string operationelement;
+    std::string operationparameter;
     operationparser
         >> operationname
         >> operationelement
@@ -142,7 +142,7 @@ basic_controller::deserialize_operation( cParser &Input ) -> bool {
     auto const lookup { m_operationcodemap.find( operationname ) };
     operation.code = lookup != m_operationcodemap.end() ? lookup->second : opcode_e::op_nop;
     if( lookup == m_operationcodemap.end() ) {
-        log_error( "contains unknown command \"" + operationname + "\"", Input.Line() - 1 );
+        log_error( "contains unknown command \"" + operationname + "\"", static_cast<int>(Input.Line() - 1) );
     }
 
     if( operation.code == opcode_e::op_nop ) { return true; }
@@ -155,8 +155,8 @@ basic_controller::deserialize_operation( cParser &Input ) -> bool {
     }
 
     if( false == operationparameter.empty() ) {
-        auto const parameter{ split_string_and_number( operationparameter ) };
-        operation.parameter1 = static_cast<short>( parameter.second );
+        auto const [parametertype, parameterindex]{ split_string_and_number( operationparameter ) };
+        operation.parameter1 = static_cast<short>( parameterindex );
     }
 
     m_program.emplace_back( operation );
@@ -165,7 +165,7 @@ basic_controller::deserialize_operation( cParser &Input ) -> bool {
 }
 
 auto
-basic_controller::insert( std::string const Name, basic_element Element ) -> element_handle {
+basic_controller::insert( std::string const &Name, basic_element Element ) -> element_handle {
 
     m_elements.push_back( Element );
     m_elementnames.push_back( Name );
@@ -180,185 +180,215 @@ basic_controller::insert( std::string const Name, basic_element Element ) -> ele
     return elementhandle;
 }
 
+// starts a new rung if the one before was published (ld, ldi)
+void
+basic_controller::begin_rung() {
+
+    if( false == m_popstack ) { return; }
+    if( false == m_accumulator.empty() ) {
+        m_accumulator.pop_back();
+    }
+    m_popstack = false;
+}
+
+// and, ani, anb, or, ori, orb: combines the elements of the rung
+void
+basic_controller::combine( operation const &Operation, int const Line ) {
+
+    switch( Operation.code ) {
+
+        case opcode_e::op_and: {
+            if( m_accumulator.empty() ) {
+                log_error( "attempted AND with empty accumulator", Line );
+                break;
+            }
+            m_accumulator.back() &= output( Operation.element );
+            break;
+        }
+
+        case opcode_e::op_ani: {
+            if( m_accumulator.empty() ) {
+                log_error( "attempted ANI with empty accumulator", Line );
+                break;
+            }
+            m_accumulator.back() &= inverse( output( Operation.element ) );
+            break;
+        }
+
+        case opcode_e::op_anb: {
+            if( m_accumulator.size() < 2 ) {
+                log_error( "attempted ANB with empty stack", Line );
+                break;
+            }
+            auto const operand { m_accumulator.back() };
+            m_accumulator.pop_back();
+            m_accumulator.back() &= operand;
+            break;
+        }
+
+        case opcode_e::op_or: {
+            if( m_accumulator.empty() ) {
+                log_error( "attempted OR with empty accumulator", Line );
+                break;
+            }
+            m_accumulator.back() |= output( Operation.element );
+            break;
+        }
+
+        case opcode_e::op_ori : {
+            if( m_accumulator.empty() ) {
+                log_error( "attempted ORI with empty accumulator", Line );
+                break;
+            }
+            m_accumulator.back() |= inverse( output( Operation.element ) );
+            break;
+        }
+
+        case opcode_e::op_orb: {
+            if( m_accumulator.size() < 2 ) {
+                log_error( "attempted ORB with empty stack", Line );
+                break;
+            }
+            auto const operand{ m_accumulator.back() };
+            m_accumulator.pop_back();
+            m_accumulator.back() |= operand;
+            break;
+        }
+
+        default: {
+            break;
+        }
+    }
+}
+
+void
+basic_controller::run_out( operation const &Operation, int const Line ) {
+
+    if( m_accumulator.empty() ) {
+        log_error( "attempted OUT with empty accumulator", Line );
+        return;
+    }
+    auto &target { element( Operation.element ) };
+    auto const initialstate { target.input() };
+    target.input() = m_accumulator.back();
+    // additional operations for advanced element types
+    switch( (basic_element::type_e)target.data.index() ) {
+        case basic_element::type_e::timer: {
+            std::get<basic_element::timer>(target.data).time_preset = Operation.parameter1;
+            break;
+        }
+        case basic_element::type_e::counter: {
+            std::get<basic_element::counter>(target.data).count_limit = Operation.parameter1;
+            // increase counter value on input activation
+            if( initialstate == 0 && target.input() != 0 ) {
+                // TBD: let the counter overflow instead of stopping at the limit?
+                std::get<basic_element::counter>(target.data).count_value =
+                    std::min<short>(
+                        std::get<basic_element::counter>(target.data).count_limit,
+                        std::get<basic_element::counter>(target.data).count_value + 1 );
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    // accumulator was published at least once, next ld(i) operation will start a new rung
+    m_popstack = true;
+}
+
+void
+basic_controller::run_set( operation const &Operation, int const Line ) {
+
+    if( m_accumulator.empty() ) {
+        log_error( "attempted SET with empty accumulator", Line );
+        return;
+    }
+    if( m_accumulator.back() == 0 ) {
+        return;
+    }
+    auto &target { element( Operation.element ) };
+    target.input() = m_accumulator.back();
+    // additional operations for advanced element types
+    if( static_cast<basic_element::type_e>( target.data.index() ) == basic_element::type_e::counter ) {
+        // NOTE: siemens counter behavior
+        // TODO: check whether this is true for mitsubishi
+        std::get<basic_element::counter>(target.data).count_limit = std::get<basic_element::counter>(target.data).count_value;
+    }
+    // accumulator was published at least once, next ld(i) operation will start a new rung
+    m_popstack = true;
+}
+
+void
+basic_controller::run_rst( operation const &Operation, int const Line ) {
+
+    if( m_accumulator.empty() ) {
+        log_error( "attempted RST with empty accumulator", Line );
+        return;
+    }
+    if( m_accumulator.back() == 0 ) {
+        return;
+    }
+    auto &target{ element( Operation.element ) };
+    target.input() = 0;
+    // additional operations for advanced element types
+    if( static_cast<basic_element::type_e>( target.data.index() ) == basic_element::type_e::counter ) {
+        std::get<basic_element::counter>(target.data).count_value = 0;
+    }
+    // accumulator was published at least once, next ld(i) operation will start a new rung
+    m_popstack = true;
+}
+
 // runs one cycle of current program
 auto
 basic_controller::run() -> int {
-    
+
     m_accumulator.clear();
     m_popstack = false;
     auto programline { 1 };
 
     for( auto const &operation : m_program ) {
         // TBD: replace switch with function table for better readability/maintenance?
+        using enum opcode_e;
         switch( operation.code ) {
 
-            case opcode_e::op_ld: {
-                if( m_popstack ) {
-                    if( false == m_accumulator.empty() ) {
-                        m_accumulator.pop_back();
-                    }
-                    m_popstack = false;
-                }
+            case op_ld: {
+                begin_rung();
                 m_accumulator.emplace_back( output( operation.element ) );
                 break;
             }
 
-            case opcode_e::op_ldi: {
-                if( m_popstack ) {
-                    if( false == m_accumulator.empty() ) {
-                        m_accumulator.pop_back();
-                    }
-                    m_popstack = false;
-                }
+            case op_ldi: {
+                begin_rung();
                 m_accumulator.emplace_back( inverse( output( operation.element ) ) );
                 break;
             }
 
-            case opcode_e::op_and: {
-                if( m_accumulator.empty() ) {
-                    log_error( "attempted AND with empty accumulator", programline );
-                    break;
-                }
-                m_accumulator.back() &= output( operation.element );
+            case op_and:
+            case op_ani:
+            case op_anb:
+            case op_or:
+            case op_ori:
+            case op_orb: {
+                combine( operation, programline );
                 break;
             }
 
-            case opcode_e::op_ani: {
-                if( m_accumulator.empty() ) {
-                    log_error( "attempted ANI with empty accumulator", programline );
-                    break;
-                }
-                m_accumulator.back() &= inverse( output( operation.element ) );
+            case op_out: {
+                run_out( operation, programline );
                 break;
             }
 
-            case opcode_e::op_anb: {
-                if( m_accumulator.size() < 2 ) {
-                    log_error( "attempted ANB with empty stack", programline );
-                    break;
-                }
-                auto const operand { m_accumulator.back() };
-                m_accumulator.pop_back();
-                m_accumulator.back() &= operand;
+            case op_set: {
+                run_set( operation, programline );
                 break;
             }
 
-            case opcode_e::op_or: {
-                if( m_accumulator.empty() ) {
-                    log_error( "attempted OR with empty accumulator", programline );
-                    break;
-                }
-                m_accumulator.back() |= output( operation.element );
+            case op_rst: {
+                run_rst( operation, programline );
                 break;
             }
 
-            case opcode_e::op_ori : {
-                if( m_accumulator.empty() ) {
-                    log_error( "attempted ORI with empty accumulator", programline );
-                    break;
-                }
-                m_accumulator.back() |= inverse( output( operation.element ) );
-                break;
-            }
-
-            case opcode_e::op_orb: {
-                if( m_accumulator.size() < 2 ) {
-                    log_error( "attempted ORB with empty stack", programline );
-                    break;
-                }
-                auto const operand{ m_accumulator.back() };
-                m_accumulator.pop_back();
-                m_accumulator.back() |= operand;
-                break;
-            }
-
-            case opcode_e::op_out: {
-                if( m_accumulator.empty() ) {
-                    log_error( "attempted OUT with empty accumulator", programline );
-                    break;
-                }
-                auto &target { element( operation.element ) };
-                auto const initialstate { target.input() };
-                target.input() = m_accumulator.back();
-                // additional operations for advanced element types
-                switch( (basic_element::type_e)target.data.index() ) {
-                    case basic_element::type_e::timer: {
-                        std::get<basic_element::timer>(target.data).time_preset = operation.parameter1;
-                        break;
-                    }
-                    case basic_element::type_e::counter: {
-                        std::get<basic_element::counter>(target.data).count_limit = operation.parameter1;
-                        // increase counter value on input activation
-                        if( initialstate == 0 && target.input() != 0 ) {
-/*
-                            // TBD: use overflow-prone version instead of safe one?
-                            target.data.counter.count_value += 1;
-*/
-                            std::get<basic_element::counter>(target.data).count_value =
-                                std::min<short>(
-                                    std::get<basic_element::counter>(target.data).count_limit,
-                                    std::get<basic_element::counter>(target.data).count_value + 1 );
-                        }
-                        break;
-                    }
-                }
-                // accumulator was published at least once, next ld(i) operation will start a new rung
-                m_popstack = true;
-                break;
-            }
-
-            case opcode_e::op_set: {
-                if( m_accumulator.empty() ) {
-                    log_error( "attempted SET with empty accumulator", programline );
-                    break;
-                }
-                if( m_accumulator.back() == 0 ) {
-                    break;
-                }
-                auto &target { element( operation.element ) };
-                auto const initialstate { target.input() };
-                target.input() = m_accumulator.back();
-                // additional operations for advanced element types
-                switch( (basic_element::type_e)target.data.index() ) {
-                    case basic_element::type_e::counter: {
-                        // NOTE: siemens counter behavior
-                        // TODO: check whether this is true for mitsubishi
-                        std::get<basic_element::counter>(target.data).count_limit = std::get<basic_element::counter>(target.data).count_value;
-/*
-                        if( ( initialstate == 0 ) && ( target.input() != 0 ) ) {
-                            target.data.counter.count_value =
-                                std::min<short>(
-                                    target.data.counter.count_limit,
-                                    target.data.counter.count_value + 1 );
-                        }
-*/
-                        break;
-                    }
-                }
-                // accumulator was published at least once, next ld(i) operation will start a new rung
-                m_popstack = true;
-                break;
-            }
-
-            case opcode_e::op_rst: {
-                if( m_accumulator.empty() ) {
-                    log_error( "attempted RST with empty accumulator", programline );
-                    break;
-                }
-                if( m_accumulator.back() == 0 ) {
-                    break;
-                }
-                auto &target{ element( operation.element ) };
-                target.input() = 0;
-                // additional operations for advanced element types
-                switch( (basic_element::type_e)target.data.index() ) {
-                    case basic_element::type_e::counter: {
-                        std::get<basic_element::counter>(target.data).count_value = 0;
-                        break;
-                    }
-                }
-                // accumulator was published at least once, next ld(i) operation will start a new rung
-                m_popstack = true;
+            default: {
                 break;
             }
         }
@@ -371,27 +401,28 @@ basic_controller::run() -> int {
 void
 basic_controller::log_error( std::string const &Error, int const Line ) const {
 
-    ErrorLog(
-        "Bad plc program: \"" + m_programfilename + "\" "
-        + Error
-        + ( Line > 0 ?
-            " (line " + std::to_string( Line ) + ")" :
-            "" ) );
+    if( Line > 0 ) {
+        ErrorLog( std::format( "Bad plc program: \"{}\" {} (line {})", m_programfilename, Error, Line ) );
+    }
+    else {
+        ErrorLog( std::format( "Bad plc program: \"{}\" {}", m_programfilename, Error ) );
+    }
 }
 
 auto
 basic_controller::guess_element_type_from_name( std::string const &Name ) const -> basic_element::type_e {
+    using enum plc::basic_element::type_e;
 
-    auto const name { split_string_and_number( Name ) };
+    auto const [nametype, nameindex]{ split_string_and_number( Name ) };
 
-    if( name.first == "t" || name.first == "ton" || name.first.find("timer.") == 0 ) {
-        return basic_element::type_e::timer;
+    if( nametype == "t" || nametype == "ton" || nametype.find("timer.") == 0 ) {
+        return timer;
     }
-    if( name.first == "c" || name.first.find("counter.") == 0 ) {
-        return basic_element::type_e::counter;
+    if( nametype == "c" || nametype.find("counter.") == 0 ) {
+        return counter;
     }
 
-    return basic_element::type_e::variable;
+    return variable;
 }
 
 } // plc

@@ -19,11 +19,11 @@ struct world_vertex {
 
     static world_vertex lerp(world_vertex const &a, world_vertex const &b, double factor)
 	{
-		return static_cast<world_vertex>(a * (1.0f - factor) + b * factor);
+		return a * (1.0f - factor) + b * factor;
 	}
 
 // overloads
-    // operator+
+    // adding a scalar
     template <typename Scalar_>
     world_vertex &
         operator+=( Scalar_ const &Right ) {
@@ -37,7 +37,7 @@ struct world_vertex {
         operator+( world_vertex Left, Scalar_ const &Right ) {
             Left += Right;
             return Left; }
-    // operator*
+    // multiplying by a scalar
     template <typename Scalar_>
     world_vertex &
         operator*=( Scalar_ const &Right ) {

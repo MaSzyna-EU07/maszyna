@@ -5,6 +5,8 @@
 
 #include <stdint.h>
 
+#include <array>
+
 #ifdef __cplusplus
 namespace flip_s3tc
 {
@@ -14,42 +16,50 @@ namespace flip_s3tc
 
 struct dxt1_block
 {
-	uint16_t	c0, c1;
-	uint8_t		dcba,
-				hgfe,
-				lkji,
-				ponm;
+	uint16_t	c0;
+	uint16_t	c1;
+	uint8_t		dcba;
+	uint8_t		hgfe;
+	uint8_t		lkji;
+	uint8_t		ponm;
 };
 
 struct dxt23_block
 {
-	uint16_t	adacabaa,
-				ahagafae,
-				alakajai,
-				apaoanam;
-	uint16_t	c0, c1;
-	uint8_t		dcba,
-				hgfe,
-				lkji,
-				ponm;
+	uint16_t	adacabaa;
+	uint16_t	ahagafae;
+	uint16_t	alakajai;
+	uint16_t	apaoanam;
+	uint16_t	c0;
+	uint16_t	c1;
+	uint8_t		dcba;
+	uint8_t		hgfe;
+	uint8_t		lkji;
+	uint8_t		ponm;
+};
+
+struct dxt45_alpha_row
+{
+	std::array<uint8_t, 3>	alpha;
 };
 
 struct dxt45_block
 {
-	uint8_t		a0, a1;
-	struct
-	{
-		uint8_t	alpha[3];
-	}			ahagafaeadacabaa,
-				apaoanamalakajai;
-	uint16_t	c0, c1;
-	uint8_t		dcba,
-				hgfe,
-				lkji,
-				ponm;
+	uint8_t		a0;
+	uint8_t		a1;
+	dxt45_alpha_row	ahagafaeadacabaa;
+	dxt45_alpha_row	apaoanamalakajai;
+	uint16_t	c0;
+	uint16_t	c1;
+	uint8_t		dcba;
+	uint8_t		hgfe;
+	uint8_t		lkji;
+	uint8_t		ponm;
 };
 
 #pragma pack(pop)
+
+static_assert(sizeof(dxt45_block) == 16, "the block of the file");
 
 /** Performs an Y-flip of the given DXT1 block in place. */
 void flip_dxt1_block(struct dxt1_block *block)
@@ -90,10 +100,10 @@ void flip_dxt45_block(struct dxt45_block *block)
 {
 	uint8_t 		temp8;
 	uint32_t		temp32;
-	uint32_t		*as_int[2];
+	std::array<uint32_t *, 2>	as_int;
 	
-	as_int[0]		= (uint32_t *)block->ahagafaeadacabaa.alpha;
-	as_int[1]		= (uint32_t *)block->apaoanamalakajai.alpha;
+	as_int[0]		= (uint32_t *)block->ahagafaeadacabaa.alpha.data();
+	as_int[1]		= (uint32_t *)block->apaoanamalakajai.alpha.data();
 	// swap adacabaa with apaoanam
 	temp32			= *as_int[0] & ((1 << 12) - 1);
 	*as_int[0]		&= ~((1 << 12) - 1);
@@ -121,18 +131,18 @@ void flip_dxt45_block(struct dxt45_block *block)
  * @param	width	image width in pixels
  * @param	height	image height in pixels
  */
-void flip_dxt1_image(void *data, int width, int height)
+void flip_dxt1_image(char *data, int width, int height)
 {
-	int x, y;
-	struct dxt1_block temp1, temp2;
-	struct dxt1_block *blocks = (struct dxt1_block *)data;
+	struct dxt1_block temp1;
+	struct dxt1_block temp2;
+	auto blocks = (struct dxt1_block *)data;
 	
 	width	= (width	+ 3) / 4;
 	height	= (height	+ 3) / 4;
 	
-	for (y = 0; y < height / 2; ++y)
+	for (int y = 0; y < height / 2; ++y)
 	{
-		for (x = 0; x < width; ++x)
+		for (int x = 0; x < width; ++x)
 		{
 			temp1						= blocks[y * width + x];
 			temp2						= blocks[(height - y - 1) * width + x];
@@ -150,18 +160,18 @@ void flip_dxt1_image(void *data, int width, int height)
  * @param	width	image width in pixels
  * @param	height	image height in pixels
  */
-void flip_dxt23_image(void *data, int width, int height)
+void flip_dxt23_image(char *data, int width, int height)
 {
-	int x, y;
-	struct dxt23_block temp1, temp2;
-	struct dxt23_block *blocks = (struct dxt23_block *)data;
+	struct dxt23_block temp1;
+	struct dxt23_block temp2;
+	auto blocks = (struct dxt23_block *)data;
 	
 	width	= (width	+ 3) / 4;
 	height	= (height	+ 3) / 4;
 	
-	for (y = 0; y < height / 2; ++y)
+	for (int y = 0; y < height / 2; ++y)
 	{
-		for (x = 0; x < width; ++x)
+		for (int x = 0; x < width; ++x)
 		{
 			temp1						= blocks[y * width + x];
 			temp2						= blocks[(height - y - 1) * width + x];
@@ -179,18 +189,18 @@ void flip_dxt23_image(void *data, int width, int height)
  * @param	width	image width in pixels
  * @param	height	image height in pixels
  */
-void flip_dxt45_image(void *data, int width, int height)
+void flip_dxt45_image(char *data, int width, int height)
 {
-	int x, y;
-	struct dxt45_block temp1, temp2;
-	struct dxt45_block *blocks = (struct dxt45_block *)data;
+	struct dxt45_block temp1;
+	struct dxt45_block temp2;
+	auto blocks = (struct dxt45_block *)data;
 	
 	width	= (width	+ 3) / 4;
 	height	= (height	+ 3) / 4;
 	
-	for (y = 0; y < height / 2; ++y)
+	for (int y = 0; y < height / 2; ++y)
 	{
-		for (x = 0; x < width; ++x)
+		for (int x = 0; x < width; ++x)
 		{
 			temp1						= blocks[y * width + x];
 			temp2						= blocks[(height - y - 1) * width + x];

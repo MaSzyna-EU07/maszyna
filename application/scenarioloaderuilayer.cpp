@@ -10,12 +10,69 @@ http://mozilla.org/MPL/2.0/.
 #include "application/scenarioloaderuilayer.h"
 
 #include "utilities/Globals.h"
+#include "rendering/renderer.h"
 #include "utilities/translation.h"
+#include "application/uifonts.h"
+#include <algorithm>
+#include <cmath>
+#include <format>
 #include <nlohmann/json.hpp>
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include <sstream>
 
 using json = nlohmann::json;
+
+namespace
+{
+
+// how long the loading screen takes to fade, in seconds
+constexpr float fadeTime{0.6f};
+// the first frames of the simulation take long, up to minutes together: the textures are made with them, compressed on the way where
+// they aren't in their files. the loading screen goes after so many quick ones in a row, or once it has waited long for them
+constexpr int quickFramesBeforeFade{8};
+constexpr float quickFrame{0.15f};
+constexpr int slowFramesBeforeFade{200};
+// the bit of Global.iPause for the loading
+constexpr int loadingPause{1 << 4};
+
+ImVec2 screenSize()
+{
+	return {static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y)};
+}
+
+LoadingPicture uiPicture(std::string const &name)
+{
+	for (auto const *extension : {".png", ".jpg"})
+	{
+		if (auto const file{name + extension}; FileExists(file))
+			return ReadLoadingPicture(file);
+	}
+	return {};
+}
+
+// one turn of the wheel
+std::vector<LoadingPicture> wheelPictures()
+{
+	constexpr int frames{60};
+	std::vector<LoadingPicture> result;
+	for (int frame{1}; frame <= frames; ++frame)
+	{
+		if (auto picture{uiPicture(std::format("textures/ui/loading_wheel/{}", frame))}; false == picture.rgba.empty())
+			result.push_back(std::move(picture));
+	}
+	return result;
+}
+
+} // namespace
+
+scenarioloader_ui::scenarioloader_ui()
+{
+	m_suppress_menu = true;
+	m_trivia = get_random_trivia();
+}
+
+scenarioloader_ui::~scenarioloader_ui() = default;
 
 // Helper function to count UTF-8 characters (not bytes)
 size_t utf8_char_count(const std::string& str)
@@ -23,10 +80,9 @@ size_t utf8_char_count(const std::string& str)
 	size_t count = 0;
 	for (size_t i = 0; i < str.length(); )
 	{
-		unsigned char c = static_cast<unsigned char>(str[i]);
-		if ((c & 0x80) == 0x00)
+		if (auto const c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
 		{
-			// 1-byte character (ASCII)
+			// ASCII, one byte
 			i += 1;
 		}
 		else if ((c & 0xE0) == 0xC0)
@@ -54,20 +110,94 @@ size_t utf8_char_count(const std::string& str)
 	return count;
 }
 
-scenarioloader_ui::scenarioloader_ui()
-{
-	m_suppress_menu = true;
-	generate_gradient_tex();
-	load_wheel_frames();
+namespace {
 
-	m_trivia = get_random_trivia();
+// byte position corresponding to character count
+size_t byte_pos_for_char_count(std::string const &Text, size_t const Characters)
+{
+	size_t byte_pos = 0;
+	size_t current_chars = 0;
+	for (size_t pos = 0; pos < Text.length() && current_chars < Characters; )
+	{
+		if (auto const c = static_cast<unsigned char>(Text[pos]); (c & 0x80) == 0x00)
+		{
+			pos += 1;
+		}
+		else if ((c & 0xE0) == 0xC0)
+		{
+			pos += 2;
+		}
+		else if ((c & 0xF0) == 0xE0)
+		{
+			pos += 3;
+		}
+		else if ((c & 0xF8) == 0xF0)
+		{
+			pos += 4;
+		}
+		else
+		{
+			pos += 1;
+		}
+		current_chars++;
+		byte_pos = pos;
+	}
+	return byte_pos;
 }
 
+// UTF-8 safe find space within character limit
+size_t space_before_char_count(std::string const &Text, size_t const Characters)
+{
+	size_t const byte_limit = byte_pos_for_char_count(Text, Characters);
+	size_t const search_limit = std::min(Text.length(), byte_limit);
+
+	// Search backwards for a space that's not in the middle of a UTF-8 sequence
+	for (auto idx = static_cast<int>(search_limit); idx >= 0; idx--) {
+		// Check if this position is a valid place to split (not in middle of UTF-8 char)
+		// A UTF-8 continuation byte has the form 10xxxxxx (0x80-0xBF)
+		if (idx > 0 && (static_cast<unsigned char>(Text[idx - 1]) & 0xC0) != 0x80 && Text[idx - 1] == ' ') {
+			// The character before it is a space
+			return idx - 1;  // Position of the space
+		}
+	}
+	return std::string::npos;  // No suitable space found
+}
+
+// divides the text into lines of so many characters at most, at the spaces where it can
+std::vector<std::string> wrap_text(std::string Text, size_t const Characters)
+{
+	std::vector<std::string> lines;
+	// Use character count for proper UTF-8 text wrapping
+	while (utf8_char_count(Text) > Characters)
+	{
+		size_t split_pos = space_before_char_count(Text, Characters);
+		if (split_pos == std::string::npos)
+		{
+			// No space found, split at max character count
+			split_pos = byte_pos_for_char_count(Text, Characters);
+		}
+		lines.push_back(Text.substr(0, split_pos));
+		Text = Text.substr(split_pos);
+		// Skip leading whitespace in the next line
+		while (!Text.empty() && Text[0] == ' ')
+		{
+			Text = Text.substr(1);
+		}
+	}
+
+	// if the text is not empty add this as last line
+	if (!Text.empty())
+		lines.push_back(Text);
+
+	return lines;
+}
+
+} // namespace
 
 std::vector<std::string> scenarioloader_ui::get_random_trivia()
 {
 	WriteLog("Loading random trivia...");
-	std::vector<std::string> trivia = std::vector<std::string>();
+	auto trivia = std::vector<std::string>();
 
 	if (!FileExists("lang/trivia_" + Global.asLang + ".json") 
 		&& !FileExists("lang/trivia_en.json"))
@@ -78,7 +208,6 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 	std::string triviaFile = FileExists("lang/trivia_" + Global.asLang + ".json") ? "lang/trivia_" + Global.asLang + ".json" : "lang/trivia_en.json";
 
-	//std::string lang = Global.asLang;
 	WriteLog("Selected language: " + Global.asLang);
 	// Read file in binary mode to preserve UTF-8 encoding
 	std::ifstream f(triviaFile, std::ios::binary);
@@ -88,8 +217,8 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 	json triviaData = json::parse(fileContent);
 
 	// select random
-	int i = Random(0, static_cast<int>(triviaData.size()) - 1);
-	std::string triviaStr = triviaData[i]["text"];
+	int i = RandomInt(0, static_cast<int>(triviaData.size()) - 1);
+	std::string const triviaStr = triviaData[i]["text"];
 	std::string background = triviaData[i]["background"];
 	if (triviaData[i].contains("scenery"))
 		sceneryName = triviaData[i]["scenery"];
@@ -97,89 +226,18 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 	// divide trivia into multiple lines - UTF-8 safe implementation
 	// Different languages need different character limits due to character width differences
 	int max_line_length = 100;  // Default for Latin languages
-	if (Global.asLang == "zh")
+	if (ui_fonts::language_uses_cjk(Global.asLang))
 	{
 		max_line_length = 60;  // Reduced for Chinese
 	}
 
-	// Find byte position corresponding to character count
-	auto get_byte_pos_for_char_count = [&](const std::string& str, size_t char_count) -> size_t {
-		size_t byte_pos = 0;
-		size_t current_chars = 0;
-		for (size_t i = 0; i < str.length() && current_chars < char_count; )
-		{
-			unsigned char c = static_cast<unsigned char>(str[i]);
-			if ((c & 0x80) == 0x00)
-			{
-				i += 1;
-			}
-			else if ((c & 0xE0) == 0xC0)
-			{
-				i += 2;
-			}
-			else if ((c & 0xF0) == 0xE0)
-			{
-				i += 3;
-			}
-			else if ((c & 0xF8) == 0xF0)
-			{
-				i += 4;
-			}
-			else
-			{
-				i += 1;
-			}
-			current_chars++;
-			byte_pos = i;
-		}
-		return byte_pos;
-	};
-
-	// UTF-8 safe find space within character limit
-	auto find_space_before_char_count = [&](const std::string& str, size_t max_chars) -> size_t {
-		size_t byte_limit = get_byte_pos_for_char_count(str, max_chars);
-		size_t search_limit = std::min(str.length(), byte_limit);
-
-		// Search backwards for a space that's not in the middle of a UTF-8 sequence
-		for (int idx = static_cast<int>(search_limit); idx >= 0; idx--) {
-			// Check if this position is a valid place to split (not in middle of UTF-8 char)
-			// A UTF-8 continuation byte has the form 10xxxxxx (0x80-0xBF)
-			if (idx == 0 || (static_cast<unsigned char>(str[idx - 1]) & 0xC0) != 0x80) {
-				// This is the start of a character (or beginning of string), check if it's a space
-				if (idx > 0 && str[idx - 1] == ' ') {
-					return idx - 1;  // Position of the space
-				}
-			}
-		}
-		return std::string::npos;  // No suitable space found
-	};
-
-	// Use character count for proper UTF-8 text wrapping
-	while (utf8_char_count(triviaStr) > static_cast<size_t>(max_line_length))
-	{
-		size_t split_pos = find_space_before_char_count(triviaStr, static_cast<size_t>(max_line_length));
-		if (split_pos == std::string::npos)
-		{
-			// No space found, split at max character count
-			split_pos = get_byte_pos_for_char_count(triviaStr, static_cast<size_t>(max_line_length));
-		}
-		trivia.push_back(triviaStr.substr(0, split_pos));
-		triviaStr = triviaStr.substr(split_pos);
-		// Skip leading whitespace in the next line
-		while (!triviaStr.empty() && triviaStr[0] == ' ')
-		{
-			triviaStr = triviaStr.substr(1);
-		}
-	}
-
-	// if triviaStr is not empty add this as last line
-	if (!triviaStr.empty())
-		trivia.push_back(triviaStr);
+	trivia = wrap_text(triviaStr, static_cast<size_t>(max_line_length));
 
 	// now override background if trivia is set
 	if (!trivia.empty())
 	{
-		set_background("textures/ui/backgrounds/" + background);
+		m_backgroundname = "textures/ui/backgrounds/" + background;
+		set_background(m_backgroundname);
 	}
 
 	return trivia;
@@ -187,153 +245,99 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 void scenarioloader_ui::render_()
 {
-	// For some reason, ImGui windows have some padding. Offset it.
-	// TODO: Find out a way to exactly adjust the position.
-	constexpr int padding = 12;
-	ImVec2 screen_size(Global.window_size.x, Global.window_size.y);
-	ImGui::SetNextWindowPos(ImVec2(-padding, -padding));
-	ImGui::SetNextWindowSize(ImVec2(Global.window_size.x + padding * 2, Global.window_size.y + padding * 2));
-	ImGui::Begin("Neo Loading Screen", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground);
-	ImDrawList* draw_list = ImGui::GetWindowDrawList();
-	ImGui::PushFont(font_loading);
-	ImGui::SetWindowFontScale(1);
-	const float scale = Global.window_size.x / 1920.f;
-	const float font_scale_mult = 48 / ImGui::GetFontSize() * scale;
-	
-	// Gradient at the lower half of the screen
-	if (!Global.NvRenderer)
+	// one bar for all the stages of the loading: it never goes back
+	m_status.progress = std::max(m_status.progress, std::lerp(m_stagestart, m_stageend, std::clamp(m_progress, 0.f, 1.f)));
+	m_status.text = m_progresstext;
+	if (m_thread != nullptr)
 	{
-		const ImTextureID tex = (ImTextureID)(intptr_t)m_gradient_overlay_tex; // See https://github.com/ocornut/imgui/wiki/Image-Loading-and-Displaying-Examples#example-for-opengl-users
-		draw_list->AddImage(tex, ImVec2(0, Global.window_size.y / 2), ImVec2(Global.window_size.x, Global.window_size.y), ImVec2(0, 0), ImVec2(1, 1));
+		m_thread->Show(m_status);
+		return;
 	}
-	
-	// [O] Loading...
-	const float margin_left_icon = 35.0f * scale;
-	const float margin_bottom_loading = 80.0f * scale;
-	const float spacing = 10.0f * scale; // odstęp między ikoną a tekstem
+	draw(nullptr);
+}
 
-	// Loading icon
-	const deferred_image *img = &m_loading_wheel_frames[38];
-	const auto loading_tex = img->get();
-	const auto loading_size = glm::vec2(img->size()) * glm::vec2(scale);
-
-	ImVec2 icon_pos(margin_left_icon, screen_size.y - margin_bottom_loading - loading_size.y);
-
-	// Loading text
-	ImGui::SetWindowFontScale(font_scale_mult * 0.8f);
-	ImVec2 text_size = ImGui::CalcTextSize(m_progresstext.c_str());
-
-	// Vertical centering of text relative to icon
-	float icon_center_y = icon_pos.y + loading_size.y * 0.5f;
-	ImVec2 text_pos(icon_pos.x + loading_size.x + spacing, // tuż obok ikony
-	                icon_center_y - text_size.y * 0.5f);
-
-	// Draw
-	//draw_list->AddImage(reinterpret_cast<ImTextureID>(loading_tex), icon_pos, ImVec2(icon_pos.x + loading_size.x, icon_pos.y + loading_size.y), ImVec2(0, 0), ImVec2(1, 1));
-	draw_list->AddText(text_pos, IM_COL32_WHITE, m_progresstext.c_str());
-
-	// Trivia 
-	// draw only if we have any trivia loaded
-	if (m_trivia.size() > 0)
-	{
-		const float margin_right = 80.0f * scale;
-		const float margin_bottom = 80.0f * scale;
-		const float line_spacing = 25.0f * scale;
-		const float header_gap = 10.0f * scale;
-
-		// Measure width of trivia lines
-		ImGui::SetWindowFontScale(font_scale_mult * 0.6f);
-		float max_width = 0.0f;
-		for (const std::string &line : m_trivia)
-		{
-			ImVec2 size = ImGui::CalcTextSize(line.c_str());
-			if (size.x > max_width)
-				max_width = size.x;
-		}
-
-		// Measure header width
-		ImGui::SetWindowFontScale(font_scale_mult * 1.0f);
-		ImVec2 header_size = ImGui::CalcTextSize(STR_C("Did you know?"));
-		if (header_size.x > max_width)
-			max_width = header_size.x; // blok musi też pomieścić nagłówek
-
-		// Calculate block position
-		float content_height = (float)m_trivia.size() * line_spacing;
-		float total_height = header_size.y + header_gap + content_height;
-
-		float block_left = screen_size.x - margin_right - max_width;
-		float block_top = screen_size.y - margin_bottom - total_height;
-
-		// Draw header
-		ImVec2 header_pos(block_left + (max_width - header_size.x) * 0.5f, block_top);
-		draw_list->AddText(header_pos, IM_COL32_WHITE, STR_C("Did you know?"));
-
-		// Draw trivia lines
-		ImGui::SetWindowFontScale(font_scale_mult * 0.6f);
-		for (int i = 0; i < m_trivia.size(); i++)
-		{
-			const std::string &line = m_trivia[i];
-			ImVec2 text_size = ImGui::CalcTextSize(line.c_str());
-			ImVec2 text_pos(block_left + (max_width - text_size.x) * 0.5f, block_top + header_size.y + header_gap + i * line_spacing);
-			draw_list->AddText(text_pos, IM_COL32_WHITE, line.c_str());
-		}
-	}
-
-	// Scenery name
-	// Draw only if defined
-	if (!sceneryName.empty())
-	{
-		ImVec2 text_size = ImGui::CalcTextSize(sceneryName.c_str());
-		ImVec2 text_pos = ImVec2(screen_size.x - 16 * scale - text_size.x, 16 * scale);
-		draw_list->AddText(text_pos, IM_COL32_WHITE, sceneryName.c_str());
-	}
-	
-	// Progress bar at the bottom of the screen
-	const auto p1 = ImVec2(0, Global.window_size.y - 2);
-	const auto p2 = ImVec2(Global.window_size.x * m_progress, Global.window_size.y);
-	draw_list->AddRectFilled(p1, p2, ImColor(40, 210, 60, 255));
-	ImGui::PopFont();
+void scenarioloader_ui::draw( ImDrawList *const List )
+{
+	LoadingScene::OpenWindow(screenSize());
+	m_scene.Draw(List != nullptr ? *List : *ImGui::GetWindowDrawList(), screenSize(), font_loading, m_status);
 	ImGui::End();
 }
 
-void scenarioloader_ui::generate_gradient_tex()
+void scenarioloader_ui::set_stage( float const Start, float const End )
 {
-	if (Global.NvRenderer)
-		return;
-	constexpr int image_width = 1;
-	constexpr int image_height = 1024;
-	const auto image_data = new char[image_width * image_height * 4];
-	for (int x = 0; x < image_width; x++)
-		for (int y = 0; y < image_height; y++)
-		{
-			image_data[(y * image_width + x) * 4] = 0;
-			image_data[(y * image_width + x) * 4 + 1] = 0;
-			image_data[(y * image_width + x) * 4 + 2] = 0;
-			image_data[(y * image_width + x) * 4 + 3] = std::clamp(static_cast<int>(pow(y / 1023.f, 0.7) * 255), 0, 255);
-		}
-
-	// Create a OpenGL texture identifier
-	GLuint image_texture;
-	glGenTextures(1, &image_texture);
-	glBindTexture(GL_TEXTURE_2D, image_texture);
-
-	// Setup filtering parameters for display
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-
-	// Upload pixels into texture
-	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image_width, image_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_data);
-
-	delete[] image_data;
-
-	m_gradient_overlay_width = image_width;
-	m_gradient_overlay_height = image_height;
-	m_gradient_overlay_tex = image_texture;
+	m_stagestart = Start;
+	m_stageend = End;
+	m_progress = 0.f;
 }
 
-void scenarioloader_ui::load_wheel_frames()
+void scenarioloader_ui::begin()
 {
-	for (int i = 0; i < 60; i++)
-		m_loading_wheel_frames[i] = deferred_image("ui/loading_wheel/" + std::to_string(i + 1));
+	m_status = {};
+	m_simulationframes = 0;
+	m_quickframes = 0;
+	m_fade = Global.test.enabled ? 0.f : 1.f;
+	if (Global.test.enabled)
+		return;
+	m_scene = LoadingScene{{STR("Did you know?"), m_trivia, sceneryName, wheelPictures()}};
+	m_thread = LoadingThread::Start(m_scene, uiPicture(m_backgroundname));
+	if (auto *const renderer{GfxRenderer->GetImguiRenderer()}; renderer != nullptr)
+	{
+		for (auto const image : m_images)
+			renderer->Release_Image(image);
+		m_images.clear();
+		m_scene.MakeImages([this, renderer](LoadingPicture const &picture, bool const srgb) {
+			imgui_renderer::image_options options;
+			options.srgb = srgb;
+			options.nearest = false == srgb;
+			return m_images.emplace_back(renderer->Create_Image(picture.rgba.data(), picture.width, picture.height, options));
+		});
+	}
+}
+
+void scenarioloader_ui::close()
+{
+	Global.iPause &= ~loadingPause;
+	m_thread.reset();
+}
+
+void scenarioloader_ui::keep()
+{
+	if (m_thread != nullptr)
+		m_thread->Show(m_status);
+}
+
+void scenarioloader_ui::hold_simulation() const
+{
+	if (m_fade > 0.f)
+		Global.iPause |= loadingPause;
+}
+
+void scenarioloader_ui::fade_out()
+{
+	if (m_fade <= 0.f)
+		return;
+	if (m_thread != nullptr)
+	{
+		++m_simulationframes;
+		m_quickframes = ImGui::GetIO().DeltaTime < quickFrame ? m_quickframes + 1 : 0;
+		m_status.progress = 1.f; // the editor starts before the last steps
+		m_thread->Show(m_status);
+		if (m_quickframes < quickFramesBeforeFade && m_simulationframes < slowFramesBeforeFade)
+			return;
+		// the renderer has its window back, and shows the same picture first
+		m_thread.reset();
+	}
+	auto *const list{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
+	auto const first{list->VtxBuffer.Size};
+	draw_background(*list);
+	draw(list);
+	for (int vertex{first}; vertex < list->VtxBuffer.Size; ++vertex)
+	{
+		auto &colour{list->VtxBuffer[vertex].col};
+		auto const alpha{static_cast<float>(colour >> IM_COL32_A_SHIFT) * m_fade};
+		colour = (colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT);
+	}
+	m_fade -= std::min(ImGui::GetIO().DeltaTime, 0.05f) / fadeTime;
+	if (m_fade <= 0.f)
+		Global.iPause &= ~loadingPause;
 }

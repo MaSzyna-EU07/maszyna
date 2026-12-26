@@ -5,43 +5,59 @@
 
 name: Build
 
+# A push to staging feeds the analysis of the main branch of the SonarQube Cloud project, which is
+# staging: that analysis leaves the cache the pull requests into staging start from. A push to master
+# isn't analysed (sonar.yml), so it isn't built here either.
 on:
   push:
     branches:
-      - master
+      - staging
   pull_request:
     types: [ opened, reopened, synchronize ]
 
 permissions: {}
 
+# A newer push to a pull request makes the run for its older commit pointless, so that run is
+# cancelled (sonar.yml then cancels the analysis of the older commit too, if one is going). A push to staging
+# gets a group of its own, its commit, so the runs on staging are neither cancelled nor held back
+# by one another (sonar.yml queues their analyses).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build under Build Wrapper
+    name: Compilation database for SonarQube Cloud
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     env:
       BUILD_WRAPPER_OUT_DIR: bw-output
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           submodules: recursive
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14'
 
+      # The packages are kept in the Actions cache (.github/actions/apt-install): the mirror of the
+      # runners has been too slow to download them every time. The timeout is a safety net.
+      # The X11 packages are the ones GLFW (ref/glfw, 3.4) looks for; xorg-dev brought ~45 more.
       - name: Install build dependencies
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y \
-            build-essential \
-            libgl1-mesa-dev libglew-dev libglfw3-dev \
-            libpng-dev libopenal-dev libluajit-5.1-dev \
-            libserialport-dev libsndfile1-dev \
-            xorg-dev libxkbcommon-dev libwayland-dev wayland-protocols
+        timeout-minutes: 15
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            build-essential pkg-config
+            libgl1-mesa-dev libglew-dev libglfw3-dev
+            libpng-dev libopenal-dev libluajit-5.1-dev
+            libserialport-dev libsndfile1-dev
+            libx11-dev libxcursor-dev libxext-dev libxi-dev libxinerama-dev libxrandr-dev
+            libxkbcommon-dev libwayland-dev wayland-protocols
 
       - name: Build current OpenAL Soft
         run: |
@@ -60,23 +76,26 @@ jobs:
             ref/glm/glm/gtx/string_cast.inl
           grep -n "std::string format(const char\* message" ref/glm/glm/gtx/string_cast.inl
 
-      - name: Install SonarQube Cloud Build Wrapper
-        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6.0.0
-
+      # The analyzer needs the compile command of every file and the headers they include, not the objects: the
+      # compilation database CMake writes at configure time is enough, so nothing is compiled here. The headers the
+      # project generates (version_info.h, the editor icons) are written by the configure step too.
       - name: Configure (CMake)
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
-            -DWITH_BETTER_RENDERER=OFF \
-            -DWITH_ZMQ=OFF -DWITH_OPENVR=OFF -DUSE_LTO=OFF \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DWITH_ZMQ=OFF -DUSE_LTO=OFF -DWITH_TREEGEN=ON \
             -DCMAKE_CXX_FLAGS="-Wno-attributes -fno-inline-functions-called-once" \
             -DPython3_EXECUTABLE="$(which python3)"
 
-      - name: Build under Build Wrapper
+      # glslang writes its build_info.h at build time; its sources are excluded from the analysis, but the target
+      # is cheap and makes the include available should a header of ours reach it
+      - name: Compilation database
         run: |
-          build-wrapper-linux-x86-64 \
-            --out-dir "${BUILD_WRAPPER_OUT_DIR}" \
-            cmake --build build --config Release -j"$(nproc)"
+          cmake --build build --target glslang-build-info || echo "no glslang-build-info target, nothing generated"
+          mkdir -p "${BUILD_WRAPPER_OUT_DIR}"
+          cp build/compile_commands.json "${BUILD_WRAPPER_OUT_DIR}/compile_commands.json"
+          echo "$(grep -c '"file"' "${BUILD_WRAPPER_OUT_DIR}/compile_commands.json") compile commands"
 
       # Metadata the trusted workflow needs to identify the PR.
       # Treated as UNVERIFIED input there and re-checked against the API.
@@ -93,20 +112,24 @@ jobs:
           printf '%s\n' "$PR_HEAD_SHA"  > .sonar-meta/head_sha
           printf '%s\n' "$COMMIT_SHA"   > .sonar-meta/sha
 
-      # The C/C++ analyzer needs the sources AND the build-wrapper output.
-      # compile_commands.json holds absolute paths, so the trusted workflow must
-      # unpack this at the same $GITHUB_WORKSPACE path — same repo, so it matches.
+      # The C/C++ analyzer needs the sources AND the compilation database (kept in bw-output/, where the
+      # trusted workflow reads it). compile_commands.json holds absolute paths, so the trusted workflow must
+      # unpack this at the same $GITHUB_WORKSPACE path — same repo, so it matches. build/CMakeFiles stays in:
+      # with nothing compiled it is small, and it holds cmake_pch.hxx, which every command of the targets with
+      # the precompiled header includes (-include). The trusted workflow refuses an archive with a link in it, and the
+      # language bindings of wamr, which nothing here compiles, hold one.
       - name: Pack analysis input
         run: |
           tar -czf /tmp/workspace.tar.gz \
-            --exclude='./build/CMakeFiles' \
             --exclude='*.o' \
             --exclude='*.a' \
             --exclude='*.so' \
+            --exclude='*.so.*' \
+            --exclude='./ref/wamr/language-bindings' \
             -C "$GITHUB_WORKSPACE" .
 
       - name: Upload analysis input
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sonar-input
           path: /tmp/workspace.tar.gz

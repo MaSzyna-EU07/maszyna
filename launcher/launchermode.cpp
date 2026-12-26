@@ -3,6 +3,7 @@
 #include "launcher/launcheruilayer.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "utilities/Globals.h"
 
 launcher_mode::launcher_mode()
@@ -17,6 +18,7 @@ bool launcher_mode::init()
 
 bool launcher_mode::update()
 {
+	m_script.step();
 	return true;
 }
 
@@ -24,12 +26,13 @@ void launcher_mode::enter()
 {
 	Application.set_cursor( GLFW_CURSOR_NORMAL );
 	simulation::is_ready = false;
+	simulation::snapshot::forget_saved_game();
 	Application.set_title(Global.AppName);
 }
 
 void launcher_mode::exit()
 {
-
+	// nothing to do
 }
 
 void launcher_mode::on_key(const int Key, const int Scancode, const int Action, const int Mods)

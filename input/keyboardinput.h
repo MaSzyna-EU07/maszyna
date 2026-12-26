@@ -9,9 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <map>
+#include <set>
 #include <unordered_map>
 #include <array>
+#include <string>
+#include <string_view>
 #include "input/command.h"
+#include "utilities/stringhash.h"
 
 namespace input {
 
@@ -26,6 +31,8 @@ namespace ui {
 class keymapper_panel;
 }
 
+class cParser;
+
 class keyboard_input {
     friend class ui::keymapper_panel;
 
@@ -33,10 +40,11 @@ public:
 // types
     using bindingsetup_sequence = std::map<user_command, std::tuple<int, std::string>>;
 
-	enum keymodifier : int {
+	// bits added to the code of a key
+	struct keymodifier {
 
-		shift   = 0x10000,
-		control = 0x20000
+		static constexpr int shift { 0x10000 };
+		static constexpr int control { 0x20000 };
 	};
 
 // constructors
@@ -56,7 +64,7 @@ public:
     void
         poll();
     inline
-    user_command const
+    user_command
         command() const {
             return m_command; }
     bindingsetup_sequence&
@@ -67,7 +75,7 @@ public:
     std::string
         binding_hint( user_command const Command ) const;
     void
-        dump_bindings();
+        dump_bindings() const;
 
 // members
 	static std::unordered_map<int, std::string> keytonamemap;
@@ -79,11 +87,25 @@ protected:
         default_bindings() = 0;
     bool
         recall_bindings();
+    bool
+        recall_bindings( std::string_view path );
+    using key_names = std::unordered_map<std::string, int, string_hash, std::equal_to<>>;
+    void
+        recall_entry( cParser &Entry, user_command Command, key_names const &Keys );
+    static int
+        key_word( std::string const &Word, int Keycode, key_names const &Keys );
+    // a command added after the players wrote their bindings: where their file doesn't list it and gives the key of its default
+    // to another command, the command is left without a key, so that the one of the file goes on working. bind() gives a key
+    // two commands share to the one later in user_command, which a new command always is
+    void
+        yield_default( user_command const Command );
     void
         bind();
 
 // members
 	bindingsetup_sequence m_bindingsetups;
+    std::set<user_command> m_recalled; // the commands the file of the bindings lists
+    std::string bindingsFile { "eu07_input-keyboard.ini" }; // where the bindings were read from, and are saved to
 
 private:
 // types
@@ -107,7 +129,7 @@ private:
     user_command m_command { user_command::none }; // last, if any, issued command
     usercommand_map m_bindings;
     std::unordered_map<int, int> m_modsforkeys; // modifiers that were used with the active keys
-    command_relay m_relay;
+    [[no_unique_address]] command_relay m_relay;
     bindings_cache m_bindingscache;
     glm::vec2 m_movementhorizontal { 0.f };
     float m_movementvertical { 0.f };

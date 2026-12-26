@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "hardware/registry/state_registry.h"
 
+#include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 

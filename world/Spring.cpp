@@ -13,35 +13,24 @@ http://mozilla.org/MPL/2.0/.
 void TSpring::Init(double nKs, double nKd) {
     Ks = nKs;
     Kd = nKd;
-    ks = Ks;
-    kd = Kd;
+    ks = static_cast<float>(Ks);
+    kd = static_cast<float>(Kd);
 }
 
-glm::dvec3 TSpring::ComputateForces(glm::dvec3 const &pPosition1, glm::dvec3 const &pPosition2) {
+glm::dvec3 TSpring::ComputateForces(glm::dvec3 const &pPosition1, glm::dvec3 const &pPosition2) const {
 	glm::vec3 springForce;
-    //		p1 = &system[spring->p1];
-    //		p2 = &system[spring->p2];
-    //		VectorDifference(&p1->pos,&p2->pos,&deltaP);	// Vector distance
     auto deltaP = pPosition1 - pPosition2;
-    //		dist = VectorLength(&deltaP);					// Magnitude of deltaP
-	auto dist = glm::length(deltaP);
-    if( dist > restLen ) {
+    if( auto dist = glm::length(deltaP); dist > restLen ) {
 
-        //		Hterm = (dist - spring->restLen) * spring->Ks;	// Ks * (dist - rest)
         auto Hterm = ( dist - restLen ) * Ks; // Ks * (dist - rest)
 
-        //		VectorDifference(&p1->v,&p2->v,&deltaV);		// Delta Velocity Vector
+        // the original took the velocity difference here, only the positions are passed in
         auto deltaV = pPosition1 - pPosition2;
 
-        //		Dterm = (DotProduct(&deltaV,&deltaP) * spring->Kd) / dist; // Damping Term
+        // damping term
         auto Dterm = glm::dot(deltaV, deltaP) * Kd / dist;
-        //Dterm = 0;
 
-        //		ScaleVector(&deltaP,1.0f / dist, &springForce);	// Normalize Distance Vector
-        //		ScaleVector(&springForce,-(Hterm + Dterm),&springForce);	// Calc Force
         springForce = deltaP / dist * -(Hterm + Dterm);
-        //		VectorSum(&p1->f,&springForce,&p1->f);			// Apply to Particle 1
-        //		VectorDifference(&p2->f,&springForce,&p2->f);	// - Force on Particle 2
     }
 
     return springForce;

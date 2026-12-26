@@ -1,0 +1,30 @@
+# The eu07.ingest/1 Worker. Before the first deploy (whoever holds the Cloudflare account):
+#   npx wrangler r2 bucket create eu07-crashes
+#   npx wrangler secret put MAINTAINER_TOKEN
+#   npx wrangler secret put CI_TOKEN
+#   npx wrangler deploy
+# then point the starter (crash server address) and CI (vars.EU07_SYMBOL_SERVER, secrets.EU07_SYMBOL_TOKEN) at it.
+name = "eu07-crash"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+RETENTION_DAYS = "90"
+
+[[r2_buckets]]
+binding = "CRASHES"
+bucket_name = "eu07-crashes"
+
+# 30 reports a minute per address, 20 a minute per installation: the platform's limiter counts per minute or ten seconds
+[[ratelimits]]
+name = "REPORT_LIMITER"
+namespace_id = "7001"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "INSTALL_LIMITER"
+namespace_id = "7002"
+simple = { limit = 20, period = 60 }
+
+[triggers]
+crons = ["17 3 * * *"]

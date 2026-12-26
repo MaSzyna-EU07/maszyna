@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/frustum.h"
 
+#include <algorithm>
+
 void
 cFrustum::calculate() {
 
@@ -22,30 +24,20 @@ cFrustum::calculate() {
 void
 cFrustum::calculate( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
 
-    float const *proj = glm::value_ptr( Projection );
-    float const *modl = glm::value_ptr( Modelview );
-    float clip[ 16 ];
+    calculate( glm::dmat4{ Projection }, glm::dmat4{ Modelview } );
+}
 
-    // multiply the matrices to retrieve clipping planes
-    clip[ 0 ] = modl[ 0 ] * proj[ 0 ] + modl[ 1 ] * proj[ 4 ] + modl[ 2 ] * proj[ 8 ] + modl[ 3 ] * proj[ 12 ];
-    clip[ 1 ] = modl[ 0 ] * proj[ 1 ] + modl[ 1 ] * proj[ 5 ] + modl[ 2 ] * proj[ 9 ] + modl[ 3 ] * proj[ 13 ];
-    clip[ 2 ] = modl[ 0 ] * proj[ 2 ] + modl[ 1 ] * proj[ 6 ] + modl[ 2 ] * proj[ 10 ] + modl[ 3 ] * proj[ 14 ];
-    clip[ 3 ] = modl[ 0 ] * proj[ 3 ] + modl[ 1 ] * proj[ 7 ] + modl[ 2 ] * proj[ 11 ] + modl[ 3 ] * proj[ 15 ];
+void
+cFrustum::calculate( glm::dmat4 const &Projection, glm::dmat4 const &Modelview ) {
 
-    clip[ 4 ] = modl[ 4 ] * proj[ 0 ] + modl[ 5 ] * proj[ 4 ] + modl[ 6 ] * proj[ 8 ] + modl[ 7 ] * proj[ 12 ];
-    clip[ 5 ] = modl[ 4 ] * proj[ 1 ] + modl[ 5 ] * proj[ 5 ] + modl[ 6 ] * proj[ 9 ] + modl[ 7 ] * proj[ 13 ];
-    clip[ 6 ] = modl[ 4 ] * proj[ 2 ] + modl[ 5 ] * proj[ 6 ] + modl[ 6 ] * proj[ 10 ] + modl[ 7 ] * proj[ 14 ];
-    clip[ 7 ] = modl[ 4 ] * proj[ 3 ] + modl[ 5 ] * proj[ 7 ] + modl[ 6 ] * proj[ 11 ] + modl[ 7 ] * proj[ 15 ];
-
-    clip[ 8 ] = modl[ 8 ] * proj[ 0 ] + modl[ 9 ] * proj[ 4 ] + modl[ 10 ] * proj[ 8 ] + modl[ 11 ] * proj[ 12 ];
-    clip[ 9 ] = modl[ 8 ] * proj[ 1 ] + modl[ 9 ] * proj[ 5 ] + modl[ 10 ] * proj[ 9 ] + modl[ 11 ] * proj[ 13 ];
-    clip[ 10 ] = modl[ 8 ] * proj[ 2 ] + modl[ 9 ] * proj[ 6 ] + modl[ 10 ] * proj[ 10 ] + modl[ 11 ] * proj[ 14 ];
-    clip[ 11 ] = modl[ 8 ] * proj[ 3 ] + modl[ 9 ] * proj[ 7 ] + modl[ 10 ] * proj[ 11 ] + modl[ 11 ] * proj[ 15 ];
-
-    clip[ 12 ] = modl[ 12 ] * proj[ 0 ] + modl[ 13 ] * proj[ 4 ] + modl[ 14 ] * proj[ 8 ] + modl[ 15 ] * proj[ 12 ];
-    clip[ 13 ] = modl[ 12 ] * proj[ 1 ] + modl[ 13 ] * proj[ 5 ] + modl[ 14 ] * proj[ 9 ] + modl[ 15 ] * proj[ 13 ];
-    clip[ 14 ] = modl[ 12 ] * proj[ 2 ] + modl[ 13 ] * proj[ 6 ] + modl[ 14 ] * proj[ 10 ] + modl[ 15 ] * proj[ 14 ];
-    clip[ 15 ] = modl[ 12 ] * proj[ 3 ] + modl[ 13 ] * proj[ 7 ] + modl[ 14 ] * proj[ 11 ] + modl[ 15 ] * proj[ 15 ];
+    // multiply the matrices to retrieve clipping planes (column-major, same layout as the old float[16] form)
+    auto const clipmatrix { Projection * Modelview };
+    std::array<double, 16> clip{};
+    for( int column = 0; column < 4; ++column ) {
+        for( int row = 0; row < 4; ++row ) {
+            clip[ column * 4 + row ] = clipmatrix[ column ][ row ];
+        }
+    }
 
     // get the sides of the frustum.
     m_frustum[ side_RIGHT ][ plane_A ] = clip[ 3 ] - clip[ 0 ];
@@ -83,95 +75,79 @@ cFrustum::calculate( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
     m_frustum[ side_FRONT ][ plane_C ] = clip[ 11 ] + clip[ 10 ];
     m_frustum[ side_FRONT ][ plane_D ] = clip[ 15 ] + clip[ 14 ];
     normalize_plane( side_FRONT );
+
+    m_sidecount = 0;
+}
+
+void
+cFrustum::set_sides( std::span<glm::vec4 const> const Sides ) {
+
+    m_sidecount = std::min( Sides.size(), max_sides );
+    std::ranges::copy( Sides.first( m_sidecount ), m_sides.begin() );
 }
 
 bool
 cFrustum::point_inside( float const X, float const Y, float const Z ) const {
 
     // cycle through the sides of the frustum, checking if the point is behind them
-    for( int idx = 0; idx < 6; ++idx ) {
-        if( m_frustum[ idx ][ plane_A ] * X
-            + m_frustum[ idx ][ plane_B ] * Y
-            + m_frustum[ idx ][ plane_C ] * Z
-            + m_frustum[ idx ][ plane_D ] <= 0 )
-            return false;
-    }
-
-    // the point is in front of each frustum plane, i.e. inside of the frustum
-    return true;
+    return std::ranges::all_of( m_frustum, [&]( auto const &frustumplane ) {
+        return frustumplane[ plane_A ] * X
+                + frustumplane[ plane_B ] * Y
+                + frustumplane[ plane_C ] * Z
+                + frustumplane[ plane_D ] > 0; } );
 }
 
 float
 cFrustum::sphere_inside( float const X, float const Y, float const Z, float const Radius ) const {
 
-    float distance;
+    return sphere_inside( glm::dvec3{ X, Y, Z }, Radius );
+}
+
+float
+cFrustum::sphere_inside( glm::dvec3 const &Center, float const Radius ) const {
+
+    // in double: the centre of a sphere of the planet in float is off by half a metre (world.planet)
+    auto const radius { static_cast<double>( Radius ) };
+    double distance { 0.0 };
     // go through all the sides of the frustum. bail out as soon as possible
-    for( int idx = 0; idx < 6; ++idx ) {
+    for (auto const &frustumplane : m_frustum) {
         distance =
-            m_frustum[ idx ][ plane_A ] * X
-            + m_frustum[ idx ][ plane_B ] * Y
-            + m_frustum[ idx ][ plane_C ] * Z
-            + m_frustum[ idx ][ plane_D ];
-        if( distance <= -Radius )
+            frustumplane[ plane_A ] * Center.x
+            + frustumplane[ plane_B ] * Center.y
+            + frustumplane[ plane_C ] * Center.z
+            + frustumplane[ plane_D ];
+        if( distance <= -radius )
             return 0.0f;
     }
-    return distance + Radius;
+    // the sides don't change the distance given back, the one from the front plane
+    if( std::ranges::any_of( sides(), [&]( glm::vec4 const &Side ) { return glm::dot( glm::dvec3{ Side }, Center ) + Side.w <= -radius; } ) )
+        return 0.0f;
+    return static_cast<float>( distance + radius );
 }
 
 bool
 cFrustum::cube_inside( float const X, float const Y, float const Z, float const Size ) const {
 
-    for( int idx = 0; idx < 6; ++idx ) {
-        if( m_frustum[ idx ][ plane_A ] * ( X - Size )
-            + m_frustum[ idx ][ plane_B ] * ( Y - Size )
-            + m_frustum[ idx ][ plane_C ] * ( Z - Size )
-            + m_frustum[ idx ][ plane_D ] > 0 )
-            continue;
-        if( m_frustum[ idx ][ plane_A ] * ( X + Size )
-            + m_frustum[ idx ][ plane_B ] * ( Y - Size )
-            + m_frustum[ idx ][ plane_C ] * ( Z - Size )
-            + m_frustum[ idx ][ plane_D ] > 0 )
-            continue;
-        if( m_frustum[ idx ][ plane_A ] * ( X - Size )
-            + m_frustum[ idx ][ plane_B ] * ( Y + Size )
-            + m_frustum[ idx ][ plane_C ] * ( Z - Size )
-            + m_frustum[ idx ][ plane_D ] > 0 )
-            continue;
-        if( m_frustum[ idx ][ plane_A ] * ( X + Size )
-            + m_frustum[ idx ][ plane_B ] * ( Y + Size )
-            + m_frustum[ idx ][ plane_C ] * ( Z - Size )
-            + m_frustum[ idx ][ plane_D ] > 0 )
-            continue;
-        if( m_frustum[ idx ][ plane_A ] * ( X - Size )
-            + m_frustum[ idx ][ plane_B ] * ( Y - Size )
-            + m_frustum[ idx ][ plane_C ] * ( Z + Size )
-            + m_frustum[ idx ][ plane_D ] > 0 )
-            continue;
-        if( m_frustum[ idx ][ plane_A ] * ( X + Size )
-            + m_frustum[ idx ][ plane_B ] * ( Y - Size )
-            + m_frustum[ idx ][ plane_C ] * ( Z + Size )
-            + m_frustum[ idx ][ plane_D ] > 0 )
-            continue;
-        if( m_frustum[ idx ][ plane_A ] * ( X - Size )
-            + m_frustum[ idx ][ plane_B ] * ( Y + Size )
-            + m_frustum[ idx ][ plane_C ] * ( Z + Size )
-            + m_frustum[ idx ][ plane_D ] > 0 )
-            continue;
-        if( m_frustum[ idx ][ plane_A ] * ( X + Size )
-            + m_frustum[ idx ][ plane_B ] * ( Y + Size )
-            + m_frustum[ idx ][ plane_C ] * ( Z + Size )
-            + m_frustum[ idx ][ plane_D ] > 0 )
-            continue;
-
-        return false;
-    }
-
-    return true;
+    // the cube is inside unless all of its corners lie behind one of the frustum planes
+    auto const infront = [&]( auto const &frustumplane, float const Cornerx, float const Cornery, float const Cornerz ) {
+        return frustumplane[ plane_A ] * Cornerx
+            + frustumplane[ plane_B ] * Cornery
+            + frustumplane[ plane_C ] * Cornerz
+            + frustumplane[ plane_D ] > 0; };
+    return std::ranges::all_of( m_frustum, [&]( auto const &frustumplane ) {
+        return infront( frustumplane, X - Size, Y - Size, Z - Size )
+            || infront( frustumplane, X + Size, Y - Size, Z - Size )
+            || infront( frustumplane, X - Size, Y + Size, Z - Size )
+            || infront( frustumplane, X + Size, Y + Size, Z - Size )
+            || infront( frustumplane, X - Size, Y - Size, Z + Size )
+            || infront( frustumplane, X + Size, Y - Size, Z + Size )
+            || infront( frustumplane, X - Size, Y + Size, Z + Size )
+            || infront( frustumplane, X + Size, Y + Size, Z + Size ); } );
 }
 
 void cFrustum::normalize_plane( cFrustum::side const Side ) {
 
-    float magnitude =
+    auto const magnitude =
         std::sqrt(
             m_frustum[ Side ][ plane_A ] * m_frustum[ Side ][ plane_A ]
             + m_frustum[ Side ][ plane_B ] * m_frustum[ Side ][ plane_B ]

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
-// TODO: sun and moon share code as celestial bodies, we could make a base class out of it
+// GE#712: sun and moon share code as celestial bodies, we could make a base class out of it
 
 class cMoon {
 
@@ -12,19 +12,29 @@ public:
 // methods:
     void init();
     void update( bool const Includephase = false );
-	void render();
+	void render() const;
 	// returns vector pointing at the sun
 	glm::vec3 getDirection() const;
 	// returns current elevation above horizon
 	float getAngle() const;
 	// returns current intensity of the sun
 	float getIntensity();
-    // returns current phase of the moon
+    // returns current phase of the moon: age in days from the new moon (50 on May 4th)
     float getPhase() const { return m_phase; }
+    // returns current phase angle (sun - moon - earth), degrees: 0 at the full moon, 180 at the new moon
+    float getPhaseAngle() const { return m_phaseangle; }
+    // returns lit fraction of the disc, 0...1
+    float getIllumination() const;
+    // returns brightness of the moon relative to the full moon, 0...1
+    float getBrightness() const;
+    // returns angular radius of the disc, radians
+    float getAngularRadius() const;
     // sets current time, overriding one acquired from the system clock
     void setTime( int const Hour, int const Minute, int const Second );
 	// sets current geographic location
 	void setLocation( float const Longitude, float const Latitude );
+    // the place of the observer in decimal degrees, east and north (setLocation takes degrees and minutes after the point)
+    void set_observer( double const Longitude, double const Latitude );
     // sets ambient temperature in degrees C.
     void setTemperature( float const Temperature );
     // sets surface pressure in milibars
@@ -38,7 +48,7 @@ public:
 
 // members:
 
-protected:
+private:
 // types:
 
 // methods:
@@ -62,6 +72,7 @@ protected:
 		double mnanom;		// mean anomaly, degrees
         double tranom;      // true anomaly, degrees
 		double eclong;		// ecliptic longitude, degrees.
+		double eclat{ 0.0 };	// ecliptic latitude, degrees.
 		double oblecl;		// obliquity of ecliptic.
 		double declin;		// declination--zenith angle of solar noon at equator, degrees NORTH.
 		double rascen;		// right ascension, degrees
@@ -85,7 +96,7 @@ protected:
         int    minute{ -1 };// calculation will be obtained from the local clock
         int    second{ -1 };
         double utime;		// universal (Greenwich) standard time
-		double timezone;	// time zone, east (west negative). USA:  Mountain = -7, Central = -6, etc.
+		double timeZone;	// time zone, east (west negative). USA:  Mountain = -7, Central = -6, etc.
 		double gmst;		// Greenwich mean sidereal time, hours
 		double lmst;		// local mean sidereal time, degrees
 		double temp;		// ambient dry-bulb temperature, degrees C, used for refraction correction
@@ -95,5 +106,7 @@ protected:
     celestialbody m_body;
     observer m_observer;
     glm::vec3 m_position;
-    float m_phase;
+    float m_phase{ 0.f };
+    double m_elongation{ 0.0 }; // ecliptic longitude of the moon less that of the sun, degrees 0...360
+    float m_phaseangle{ 0.f };
 };

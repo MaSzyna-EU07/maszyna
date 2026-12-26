@@ -12,18 +12,36 @@ network::tcp::connection::connection(asio::io_context &io_ctx, bool client, size
 
 network::tcp::connection::~connection()
 {
-	m_socket.shutdown(m_socket.shutdown_both);
-	m_socket.close();
+	// error_code overloads: the throwing ones would escape the destructor, e.g. when the peer is already gone
+	asio::error_code ec;
+	m_socket.shutdown(m_socket.shutdown_both, ec);
+	m_socket.close(ec);
 }
 
 void network::tcp::connection::disconnect()
 {
+	if (state == DEAD)
+		return;
 	network::connection::disconnect();
+	// closed now, rather than left open for the peer to go on sending: the reads and the writes on the way end with an error
+	asio::error_code ec;
+	m_socket.shutdown(asio::socket_base::shutdown_both, ec);
+	m_socket.close(ec);
+}
+
+void network::tcp::connection::stop_reading()
+{
+	disconnect();
+	// the handler holds the connection: let go of, the connection is freed once the last write on the way ends
+	message_handler = nullptr;
 }
 
 void network::tcp::connection::send_data(std::shared_ptr<std::string> buffer)
 {
-	asio::async_write(m_socket, asio::buffer(*buffer.get()), std::bind(&connection::send_complete, this, buffer));
+	if (state == DEAD)
+		return;
+	asio::async_write(m_socket, asio::buffer(*buffer.get()),
+	                  [self = shared_from_this(), buffer](asio::error_code const &, std::size_t) { self->send_complete(buffer); });
 }
 
 void network::tcp::connection::connected()
@@ -34,64 +52,72 @@ void network::tcp::connection::connected()
 
 void network::tcp::connection::read_header()
 {
+	if (state == DEAD) {
+		stop_reading();
+		return;
+	}
 	asio::async_read(m_socket, asio::buffer(m_header_buffer),
-	                    std::bind(&connection::handle_header, this,
-	                              std::placeholders::_1, std::placeholders::_2));
+	                    std::bind_front(&connection::handle_header, shared_from_this()));
 }
 
 void network::tcp::connection::handle_header(const asio::error_code &err, size_t bytes_transferred)
 {
 	if (err) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
 	std::istringstream header(m_header_buffer);
 	if (m_header_buffer.size() != bytes_transferred) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
-	uint32_t sig = sn_utils::ld_uint32(header);
-	if (sig != NETWORK_MAGIC) {
-		disconnect();
+	if (uint32_t sig = sn_utils::ld_uint32(header); sig != NETWORK_MAGIC) {
+		stop_reading();
 		return;
 	}
 
 	uint32_t len = sn_utils::ld_uint32(header);
-	m_body_buffer.resize(len);
+	// checked before the buffer is made: the length comes from the other machine
 	if (len > MAX_MSG_SIZE) {
-		disconnect();
+		stop_reading();
 		return;
 	}
+	m_body_buffer.resize(len);
 
 	asio::async_read(m_socket, asio::buffer(m_body_buffer),
-	                 std::bind(&connection::handle_data, this, std::placeholders::_1, std::placeholders::_2));
+	                 std::bind_front(&connection::handle_data, shared_from_this()));
 }
 
 void network::tcp::connection::handle_data(const asio::error_code &err, size_t bytes_transferred)
 {
 	if (err) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
 	if (m_body_buffer.size() != bytes_transferred) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
 	std::istringstream stream(m_body_buffer);
 	std::shared_ptr<message> msg = deserialize_message(stream);
+	if (msg == nullptr) {
+		stop_reading();
+		return;
+	}
 	if (message_handler)
 		message_handler(*msg);
 
+	// a peer the handler dropped (refused, or sending what it may not) is read no more (read_header())
 	read_header();
 }
 
-void network::tcp::connection::write_message(const message &msg, std::ostream &stream)
+void network::tcp::connection::write_message(const message &msg, std::ostream &stream) const
 {
-	size_t beg = (size_t)stream.tellp();
+	auto beg = (size_t)stream.tellp();
 
 	sn_utils::ls_uint32(stream, NETWORK_MAGIC);
 	sn_utils::ls_uint32(stream, 0);
@@ -104,14 +130,14 @@ void network::tcp::connection::write_message(const message &msg, std::ostream &s
 		return;
 	}
 	stream.seekp(beg + 4, std::ios_base::beg);
-	sn_utils::ls_uint32(stream, size);
+	sn_utils::ls_uint32(stream, static_cast<uint32_t>(size));
 
 	stream.seekp(0, std::ios_base::end);
 }
 
 void network::tcp::connection::send_messages(const std::vector<std::shared_ptr<message> > &messages)
 {
-	if (messages.size() == 0)
+	if (messages.empty())
 		return;
 
 	std::ostringstream stream;
@@ -136,7 +162,7 @@ void network::tcp::connection::send_message(const message &msg)
 network::tcp::server::server(std::shared_ptr<std::istream> buf, asio::io_context &io_ctx, const std::string &host, uint32_t port)
     : network::server(buf), m_acceptor(io_ctx), m_io_ctx(io_ctx)
 {
-	auto endpoint = asio::ip::tcp::endpoint(asio::ip::make_address(host), port);
+	auto endpoint = asio::ip::tcp::endpoint(asio::ip::make_address(host), static_cast<asio::ip::port_type>(port));
 	m_acceptor.open(endpoint.protocol());
 	m_acceptor.set_option(asio::socket_base::reuse_address(true));
 	m_acceptor.set_option(asio::ip::tcp::no_delay(true));
@@ -148,10 +174,10 @@ network::tcp::server::server(std::shared_ptr<std::istream> buf, asio::io_context
 
 void network::tcp::server::accept_conn()
 {
-    std::shared_ptr<connection> conn = std::make_shared<connection>(m_io_ctx);
-    conn->set_handler(std::bind(&server::handle_message, this, conn, std::placeholders::_1));
+    auto conn = std::make_shared<connection>(m_io_ctx);
+    conn->set_handler(std::bind_front(&server::handle_message, this, conn));
 
-    m_acceptor.async_accept(conn->m_socket, std::bind(&server::handle_accept, this, conn, std::placeholders::_1));
+    m_acceptor.async_accept(conn->m_socket, std::bind_front(&server::handle_accept, this, conn));
 }
 
 void network::tcp::server::handle_accept(std::shared_ptr<connection> conn, const asio::error_code &err)
@@ -163,8 +189,8 @@ void network::tcp::server::handle_accept(std::shared_ptr<connection> conn, const
 	}
 	else
 	{
-		conn->state = connection::DEAD;
 		WriteLog(std::string("net: failed to accept client: " + err.message()), logtype::net);
+		conn->stop_reading();
 	}
 
 	accept_conn();
@@ -173,7 +199,7 @@ void network::tcp::server::handle_accept(std::shared_ptr<connection> conn, const
 // ------------------
 
 network::tcp::client::client(asio::io_context &io_ctxx, const std::string &hostarg, uint32_t portarg)
-    : host(hostarg), port(portarg), io_ctx(io_ctxx)
+    : io_ctx(io_ctxx), host(hostarg), port(portarg)
 {
 }
 
@@ -182,21 +208,21 @@ void network::tcp::client::connect()
 	if (this->conn)
 		return;
 
-	std::shared_ptr<connection> conn = std::make_shared<connection>(io_ctx, true, resume_frame_counter);
-	conn->set_handler(std::bind(&client::handle_message, this, conn, std::placeholders::_1));
+	auto newconnection = std::make_shared<connection>(io_ctx, true, resume_frame_counter);
+	newconnection->set_handler(std::bind_front(&client::handle_message, this, newconnection));
 
 	asio::ip::tcp::endpoint endpoint(
-	            asio::ip::make_address(host), port);
-	conn->m_socket.open(endpoint.protocol());
-	conn->m_socket.set_option(asio::ip::tcp::no_delay(true));
-	conn->m_socket.async_connect(endpoint,
-	                    std::bind(&client::handle_accept, this, std::placeholders::_1));
+	            asio::ip::make_address(host), static_cast<asio::ip::port_type>(port));
+	newconnection->m_socket.open(endpoint.protocol());
+	newconnection->m_socket.set_option(asio::ip::tcp::no_delay(true));
+	newconnection->m_socket.async_connect(endpoint,
+	                    std::bind_front(&client::handle_accept, this));
 
-	this->conn = conn;
+	this->conn = newconnection;
 
 }
 
-void network::tcp::client::handle_accept(const asio::error_code &err)
+void network::tcp::client::handle_accept(const asio::error_code &err) const
 {
 	if (!err)
 	{
@@ -210,7 +236,7 @@ void network::tcp::client::handle_accept(const asio::error_code &err)
 }
 
 network::tcp::asio_manager::asio_manager() {
-	backend_list().emplace("tcp", this);
+	backend_list().try_emplace("tcp", this);
 }
 
 std::shared_ptr<network::server> network::tcp::asio_manager::create_server(std::shared_ptr<std::fstream> backbuffer, const std::string &conf) {

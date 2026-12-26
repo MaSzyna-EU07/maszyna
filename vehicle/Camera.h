@@ -9,10 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "input/command.h"
-#include "vehicle/DynObj.h"
+#include "utilities/Classes.h"
 
 //---------------------------------------------------------------------------
+
+struct command_data;
 
 class TCamera {
 
@@ -22,7 +23,7 @@ class TCamera {
     void OnCursorMove(double const x, double const y);
     bool OnCommand( command_data const &Command );
     void Update();
-    bool SetMatrix(glm::dmat4 &Matrix);
+    bool SetMatrix(glm::dmat4 &Matrix) const;
     void RaLook();
 
     glm::vec3 Angle; // pitch, yaw, roll
@@ -31,7 +32,7 @@ class TCamera {
 	glm::vec3 vUp;
 	glm::dvec3 Velocity;
 
-    TDynamicObject *m_owner { nullptr }; // TODO: change to const when shake calculations are part of vehicles update
+    TDynamicObject *m_owner { nullptr }; // GE#628: change to const when shake calculations are part of vehicles update
 	glm::vec3 m_owneroffset{};
 
 private:
