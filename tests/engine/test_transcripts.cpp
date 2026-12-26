@@ -3,6 +3,8 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "engine.h"
+
 #include "application/uitranscripts.h"
 #include "utilities/Globals.h"
 
@@ -10,22 +12,18 @@
 
 namespace {
 
-// the time of the day as the captions count it, given back at the end of the test
+// the time of the simulation, given back at the end of the test
 struct Clock
 {
-	explicit Clock(double const Angle) : start{Angle} { at(0.0); }
-	~Clock() { Global.fTimeAngleDeg = before; }
+	explicit Clock(double const Start) : start{Start} { at(0.0); }
+	~Clock() { test::clock().now = before; }
 	Clock(Clock const &) = delete;
 	Clock &operator=(Clock const &) = delete;
 
-	// so many seconds after the start, past midnight in the next day
-	void at(double const Seconds) const
-	{
-		auto const angle{start + Seconds / 240.0};
-		Global.fTimeAngleDeg = angle >= 360.0 ? angle - 360.0 : angle;
-	}
+	// so many seconds after the start
+	void at(double const Seconds) const { test::clock().now = start + Seconds; }
 
-	double before{Global.fTimeAngleDeg};
+	double before{test::clock().now};
 	double start;
 };
 
@@ -45,9 +43,8 @@ std::string shown(ui::TTranscripts &Captions)
 TEST_CASE("captions: one which ends while an earlier one lasts goes away at its own end (eu07/maszyna#606)")
 {
 	auto start{0.0};
-	SUBCASE("in the day") { start = 180.0; }
-	SUBCASE("over midnight, both end in the next day") { start = 360.0 - 1.0 / 240.0; }
-	SUBCASE("over midnight, the earlier one alone ends in the next day") { start = 360.0 - 10.0 / 240.0; }
+	SUBCASE("at the start of the simulation") { start = 0.0; }
+	SUBCASE("a week into it") { start = 7.0 * 24.0 * 3600.0; }
 	Clock const clock{start};
 	ui::TTranscripts captions;
 	captions.AddLine("long", 0.f, 20.f, false);
@@ -65,7 +62,7 @@ TEST_CASE("captions: one which ends while an earlier one lasts goes away at its 
 
 TEST_CASE("captions: they go away one by one when they end in the order they came")
 {
-	Clock const clock{90.0};
+	Clock const clock{100.0};
 	ui::TTranscripts captions;
 	captions.AddLine("first", 0.f, 5.f, false);
 	captions.AddLine("second", 0.f, 10.f, false);
@@ -78,16 +75,32 @@ TEST_CASE("captions: they go away one by one when they end in the order they cam
 	CHECK(shown(captions).empty());
 }
 
-TEST_CASE("captions: one from before midnight goes away at its own end when another comes after it, ahead of the refresh")
+TEST_CASE("captions: the clock of the scenery put to another hour or going past midnight changes nothing (eu07/maszyna#718)")
 {
-	Clock const clock{360.0 - 1.0 / 240.0};
+	auto const hour{Global.fTimeAngleDeg};
+	Clock const clock{100.0};
+	Global.fTimeAngleDeg = 359.99;
 	ui::TTranscripts captions;
 	captions.AddLine("before", 0.f, 5.f, false);
 	clock.at(2.0);
+	Global.fTimeAngleDeg = 0.01;
 	captions.AddLine("after", 0.f, 10.f, false);
+	CHECK(shown(captions) == "before;after;");
+	Global.fTimeAngleDeg = 120.0;
 	CHECK(shown(captions) == "before;after;");
 	clock.at(7.0);
 	CHECK(shown(captions) == "after;");
 	clock.at(14.0);
 	CHECK(shown(captions).empty());
+	Global.fTimeAngleDeg = hour;
+}
+
+TEST_CASE("captions: a line has the times it's shown from and until in seconds of the simulation")
+{
+	Clock const clock{100.0};
+	ui::TTranscripts captions;
+	captions.AddLine("later", 2.f, 6.f, false);
+	REQUIRE(captions.aLines.size() == 1);
+	CHECK(captions.aLines.front().fShow == doctest::Approx(102.0));
+	CHECK(captions.aLines.front().fHide == doctest::Approx(106.0));
 }

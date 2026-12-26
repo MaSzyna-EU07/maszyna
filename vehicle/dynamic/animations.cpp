@@ -168,17 +168,18 @@ int TAnim::TypeSet(int i, physics::Vehicle const &currentPhysics)
     case 5: // 5-pantograf - 5 submodeli
         iFlags = 0x055;
         fParamPants = new TAnimPant();
+        using enum TPantType;
         switch (currentPhysics.EnginePowerSource.CollectorParameters.PantographType) {
-		    case TPantType::AKP_4E:
+		    case AKP_4E:
 			    fParamPants->AKP_4E();
                 break;
-		    case TPantType::DSAx:
+		    case DSAx:
                 fParamPants->DSAx();
 			    break;
-            case TPantType::EC160_200:
+            case EC160_200:
                 fParamPants->EC160_200();
 			    break;
-            case TPantType::WBL85:
+            case WBL85:
                 fParamPants->WBL85();
 			    break;
         }

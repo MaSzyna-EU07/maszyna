@@ -1077,7 +1077,16 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// and for the statistics, the counters of the light clusters read back, and the heatmap of the clusters over the output of a
 	// viewport (opengl46_renderer::Render_cluster_heatmap())
 	void draw_debug_ui();
+	void draw_debug_headlights();
+	void draw_debug_light_clusters();
+	void draw_debug_sun_shadows();
+	void draw_debug_particles() const;
+	void draw_debug_sky();
+	void draw_debug_instance_culling();
+	void draw_debug_ao() const;
+	std::string draw_debug_raytracing();
 	std::string cull_info();
+	std::string cascades_info() const;
 	std::string scene_info();
 	void collect_cluster_stats();
 	void render_cluster_heatmap(std::size_t const Viewport);

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotscenario.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtestrules.h"
 #include "simulation/memoryreport.h"
@@ -170,6 +171,8 @@ bool scenarioloader_mode::update() {
 				return true;
 			}
 		}
+		// for the snapshots taken in this run
+		simulation::snapshot::scenario_loading();
 		timestart = std::chrono::system_clock::now();
 		try {
 			state = simulation::State.deserialize_begin(Global.SceneryFile);
@@ -245,7 +248,6 @@ bool scenarioloader_mode::update() {
 	WriteLog( std::format( "Scenario loading time: {} seconds", std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) );
 	// with debug.memorystats: where the memory of the scenery went
 	log_memory_report( "after loading the scenery" );
-	// GE#706: implement and use next mode cue
 
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).
 	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry

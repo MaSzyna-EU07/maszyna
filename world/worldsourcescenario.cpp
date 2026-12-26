@@ -591,7 +591,7 @@ std::string TrainsetReading::vehicle() {
 	}
 	std::string_view const coupling{all[at + 10]};
 	auto const dot{coupling.find('.')};
-	vehicle.push_back(integer(coupling.substr(0, dot)));
+	vehicle.push_back(integer(std::string_view{coupling}.substr(0, dot)));
 	// "3." the game reads as 3 with no parameters
 	vehicle.push_back(dot == std::string_view::npos || dot + 1 == coupling.size() ? world_source_record::AbsentValue() : text(coupling.substr(dot + 1)));
 	auto swallows{false};
