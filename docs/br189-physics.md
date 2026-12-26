@@ -32,7 +32,7 @@ gives 100 kN in an emergency application at G and P.
 
 `LineCurrentLimit` is the highest setting [A], `LineCurrentLimitMin` the lowest. `LineCurrentReserve` is the part of the
 setting that is left for the auxiliaries. The vehicle starts with no limit. The vehicle command `LineCurrentLimit`, which a
-scenery gives with its amperes (0 for none), sets it in all the locomotives in multiple; the cab has no command for it yet.
+scenery gives with its amperes (0 for none) and a second value of 0, sets it in all the locomotives in multiple; the cab has no command for it yet.
 The screens of the cab get `line_current_limit`. The setting doesn't touch the brake nor a
 genset.
 

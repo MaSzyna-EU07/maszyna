@@ -617,7 +617,16 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 	else if (Command == lineCurrentLimit)
 	{
 		SetLineCurrentLimit(CValue1, range_t::local);
-		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
+		if (CValue2 == 0.0)
+		{
+			// from a scenery, which has no direction to give: to both ends
+			SendCtrlToNext(Command, CValue1, 1.0, Couplertype);
+			OK = SendCtrlToNext(Command, CValue1, -1.0, Couplertype);
+		}
+		else
+		{
+			OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
+		}
 	}
 	else if (Command == gensetFuel)
 	{

@@ -108,6 +108,20 @@ TEST_CASE("line current limit: one setting for the locomotives in multiple") {
 	CHECK(second.inductionMotor.lineCurrentLimiter.setting == 800.0);
 }
 
+TEST_CASE("line current limit: the command of a scenery reaches the locomotives on both sides") {
+	consist train;
+	auto const definition{limited().set("BuffCoupl", "AllowedFlag", 47)};
+	auto &first{train.add(definition).physics()};
+	auto &middle{train.add(definition, 1).physics()};
+	auto &last{train.add(definition).physics()};
+	train.run(1.0, wire);
+	middle.PutCommand("LineCurrentLimit", 800.0, 0.0, middle.Loc());
+	train.run(1.0, wire);
+	CHECK(first.inductionMotor.lineCurrentLimiter.setting == 800.0);
+	CHECK(middle.inductionMotor.lineCurrentLimiter.setting == 800.0);
+	CHECK(last.inductionMotor.lineCurrentLimiter.setting == 800.0);
+}
+
 TEST_CASE("line current limit: a snapshot keeps the setting") {
 	vehicle first{limited(), 0.0, "test", 1};
 	first->SetLineCurrentLimit(700.0);
