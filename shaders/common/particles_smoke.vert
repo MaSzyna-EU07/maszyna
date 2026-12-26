@@ -5,7 +5,7 @@
 // axis of the view by the rotation of the particle (as the particles of the cpu are built)
 
 layout(location = 0) in vec4 v_place; // xyz: metres from the camera (world axes), w: size
-layout(location = 1) in vec4 v_shape; // x: rotation, radians
+layout(location = 1) in vec4 v_shape; // x: rotation, radians, yzw: velocity, m/s (world axes)
 layout(location = 2) in vec4 v_color; // rgb: lit colour, a: opacity
 
 layout(location = 3) out vec4 f_pos;
@@ -35,7 +35,10 @@ void main()
 	vec2 offset = vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y) * v_place.w;
 	f_pos = modelview * vec4(v_place.xyz, 1.0) + vec4(offset, 0.0, 0.0);
 	f_clip_pos = projection * f_pos;
-	f_clip_future_pos = (projection * future) * f_pos;
+	// where the particle was in the frame the velocities point to. a faint one keeps to the motion of the world: what shows through it
+	// takes most of the pixel, and its history is not to be looked for beside its place
+	vec3 moved = mat3(modelview) * v_shape.yzw * (velocity_step() * smoothstep(0.1, 0.5, v_color.a));
+	f_clip_future_pos = (projection * future) * (f_pos - vec4(moved, 0.0));
 
 	gl_Position = f_clip_pos;
 	f_coord = corner + 0.5;

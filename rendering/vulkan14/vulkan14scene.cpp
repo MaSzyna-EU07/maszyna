@@ -837,6 +837,11 @@ void vulkan14_renderer::makePostFragments(context &ctx, bool const Headset)
 			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
 	}
+	scene.reactiveMask = (Global.gfx_dlss() || Global.GfxFsr()) && Global.gfxUpscalerReactiveMask;
+	if (scene.reactiveMask)
+	{
+		scene.post_fragments.try_emplace("postfx_dlss_reactive.frag", ctx.shaders.get("postfx_dlss_reactive.frag"));
+	}
 }
 
 // the programs of the renderer

@@ -97,16 +97,18 @@ void collapse()
 	f_insect = vec4(2.0, 0.0, 0.0, 0.0);
 }
 
-void main()
+// a corner of the wings of a moth
+struct moth_corner_s
 {
-	UserData = vec4(0.0);
-	int moth = VERTEX_INDEX / VERTICES;
-	int local = VERTEX_INDEX % VERTICES;
-	if (moth >= MOTHS)
-	{
-		collapse();
-		return;
-	}
+	vec3 position;
+	vec3 normal;
+	int kind;
+	vec2 across; // over the picture of the kind, 0 .. 1
+};
+
+// the corner (one of the VERTICES) of the moth at the time t
+moth_corner_s moth_corner(int moth, int local, float t)
+{
 	uint state = hash(MOTH_SEED ^ hash(uint(moth) * 0x9E3779B9U + 0x632BE5ABU));
 	// the kind (the tiles of the atlas): the pale ones the commonest, as the swarm of animals/cmy had them
 	float pick = random(state);
@@ -119,7 +121,6 @@ void main()
 	float w0 = cyclic(mix(0.3, 2.5, random(state)) * ((random(state) < 0.5) ? -1.0 : 1.0));
 	float flapfrequency = mix(12.0, 16.0, random(state));
 	float flapphase = random(state) * PI2;
-	float t = MOTH_TIME;
 	float wflap = cyclic(PI2 * flapfrequency);
 	// the flight: the circling, and the wander about it, quick and jerky as the moths' at a light (as the animation of animals/cmy
 	// had it: about 1.4 m/s, a quarter of a metre about the lamp and under it)
@@ -150,19 +151,38 @@ void main()
 	vec3 out_ = right * (side * cos(angle)) + lift * sin(angle);
 	vec3 position = body + forward * ((corner.y - 0.5) * 2.0 * halfspan) + out_ * (corner.x * halfspan);
 	vec3 normal = lift * cos(angle) - right * (side * sin(angle));
+	return moth_corner_s(position, normal, kind, vec2(0.5 + side * 0.5 * corner.x, corner.y));
+}
 
-	f_pos = modelview * vec4(position, 1.0);
-	vec3 viewnormal = normalize(modelviewnormal * normal);
+void main()
+{
+	UserData = vec4(0.0);
+	int moth = VERTEX_INDEX / VERTICES;
+	int local = VERTEX_INDEX % VERTICES;
+	if (moth >= MOTHS)
+	{
+		collapse();
+		return;
+	}
+	moth_corner_s corner = moth_corner(moth, local, MOTH_TIME);
+	int kind = corner.kind;
+	f_pos = modelview * vec4(corner.position, 1.0);
+	vec3 viewnormal = normalize(modelviewnormal * corner.normal);
 	// the side of the wing seen: the upper one when the camera is above its plane
 	bool upper = dot(viewnormal, -f_pos.xyz) >= 0.0;
 	// the tile: its column the kind, its row the side (the atlas of 8 x 4 tiles, as insects.vert reads it)
 	int row = 2 * (kind / 8) + (upper ? 0 : 1);
 	vec2 tilesize = vec2(0.125, 0.25);
 	vec2 origin = vec2(float(kind % 8), float(3 - row)) * tilesize;
-	f_coord = origin + vec2(0.5 + side * 0.5 * corner.x, corner.y) * tilesize;
+	f_coord = origin + corner.across * tilesize;
 	f_normal = upper ? viewnormal : -viewnormal;
 	f_clip_pos = projection * f_pos;
-	f_clip_future_pos = (projection * future) * f_pos;
+	// where the corner was in the frame the velocities point to
+	vec4 past = f_pos;
+	float seconds = velocity_step();
+	if (seconds > 0.0)
+		past = modelview * vec4(moth_corner(moth, local, MOTH_TIME - seconds).position, 1.0);
+	f_clip_future_pos = (projection * future) * past;
 	gl_Position = f_clip_pos;
 	f_insect = vec4(2.0, float(kind + 16 * row), 0.0, 0.0);
 }

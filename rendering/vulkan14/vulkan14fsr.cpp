@@ -173,6 +173,7 @@ struct Fsr::State
 	Resource depth;
 	Resource motion;
 	Resource exposure;
+	Resource reactive;
 	Resource output;
 	glm::vec2 jitter{0.f};
 	bool reset{false};
@@ -317,6 +318,7 @@ struct Fsr::State
 		upscale.depth = wrap(self.depth, false);
 		upscale.motionVectors = wrap(self.motion, false);
 		upscale.exposure = wrap(self.exposure, false);
+		upscale.reactive = wrap(self.reactive, false);
 		upscale.output = wrap(self.output, true);
 		upscale.jitterOffset = {self.jitter.x, self.jitter.y};
 		// the velocities are parts of the image, fsr takes pixels of the colour
@@ -496,6 +498,7 @@ void Fsr::Evaluate(command_stream &Commands, FrameInputs const &Inputs, deletion
 	State::describe(Inputs.depth, s.depth);
 	State::describe(Inputs.motion, s.motion);
 	State::describe(Inputs.exposure, s.exposure);
+	State::describe(Inputs.reactive, s.reactive);
 	State::describe(Inputs.output, s.output);
 	// the context made anew for other sizes or another exposure; the old one goes once the gpu is done with it
 	State::Feature wanted;

@@ -479,6 +479,10 @@ struct global_settings {
     bool gfx_dlss_autoexposure{ false };
     // gfx.dlss.lodbias: added to the bias of the mipmaps of the textures of the scene dlss is given (log2(render / window) - 1)
     float gfx_dlss_lodbias{ 0.f };
+    // gfx.upscaler.reactivemask: dlss and fsr of the vulkan renderer (the opengl one has no upscaler, metalfx isn't given it) take less of
+    // the last frames where the smoke, the rain, the glass, the glow of the lamps and the water changed the picture, so these leave no trails;
+    // what is seen through them is a little less smooth. off by default: the picture of the two stays as it was. read at the start
+    bool gfxUpscalerReactiveMask{ false };
     // gfx.dlss.developer: the development library of dlss (ngx_dev/ next to the program) with its indicator and debug keys
     bool gfx_dlss_developer{ false };
     // gfx.framegeneration off, x2, x3, x4: the frames shown for each frame drawn (dlss frame generation of the vulkan renderer, with

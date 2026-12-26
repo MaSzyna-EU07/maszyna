@@ -20,7 +20,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "rendering/common/debugpanels.h"
 #include "rendering/common/exposure.h"
-#include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"

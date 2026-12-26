@@ -343,6 +343,7 @@ struct target_maker
 	vk14::allocator const &memory;
 	vk14::viewport_targets &targets; // with its settings
 	bool metal; // the images of scaled are made for metalfx
+	bool reactive; // the colour is copied for the reactive mask (keepReactiveColour())
 	std::array<std::shared_ptr<vk14::image> *, 6> scaled;
 
 	// all of them, in this order, up to the first one the viewport can't be drawn without which can't be made (false then)
@@ -423,7 +424,8 @@ bool target_maker::makeMultisampled() const
 bool target_maker::makeScene() const
 {
 	auto const historysource{historySource()};
-	if ((false == make(targets.colour, hdrFormat, sampledColour | historysource, VK_SAMPLE_COUNT_1_BIT, "scene colour")) ||
+	auto const masksource{(targets.dlss && reactive) ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0u};
+	if ((false == make(targets.colour, hdrFormat, sampledColour | historysource | masksource, VK_SAMPLE_COUNT_1_BIT, "scene colour")) ||
 	    (false == make(targets.depth, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_SAMPLE_COUNT_1_BIT, "scene depth")))
 	{
 		return false;
@@ -552,7 +554,7 @@ std::uint32_t formatsId(vk14::target_formats const &Old, vk14::target_formats co
 }
 
 bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::uint32_t &Formatscount, VkSampleCountFlags const Samplecounts, VkFormat const Bloomformat, VkFormat const Historyformat,
-                  vk14::viewport_targets &Targets, int const Width, int const Height, int const OutputWidth, int const OutputHeight, bool const Srgb, bool const Taa, bool const Reflections, bool const Dlss)
+                  vk14::viewport_targets &Targets, int const Width, int const Height, int const OutputWidth, int const OutputHeight, bool const Srgb, bool const Taa, bool const Reflections, bool const Dlss, bool const Reactive)
 {
 	VkExtent2D const extent{static_cast<std::uint32_t>(std::max(Width, 1)), static_cast<std::uint32_t>(std::max(Height, 1))};
 	// the images after the upscaling of dlss have the size of the window, the others that of the scene
@@ -595,6 +597,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	    .memory = Memory,
 	    .targets = Targets,
 	    .metal = metal,
+	    .reactive = Reactive,
 	    .scaled = {&Targets.colour, &Targets.depth, &Targets.dlss_motion, &Targets.dlss_exposure, &Targets.dlss_output, (Global.gfx_framegeneration > 1) ? &Targets.output : nullptr}};
 	if (false == maker.makeAll(Bloomformat, Historyformat, hadocclusion))
 	{
@@ -1409,7 +1412,7 @@ bool vulkan14_renderer::make_viewport_targets(std::size_t const Index)
 	auto const *reflections{targets.ssr_history.get()};
 	if (auto const dlss{viewport.main && upscalerActive() && (viewport.output_width > 0) && (viewport.output_height > 0)}; false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
 	                          scene.history_format, targets, viewport.width, viewport.height, viewport.output_width, viewport.output_height, srgb, viewport.main && Global.gfx_taa(),
-	                          screenEffectsView(viewport) && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss))
+	                          screenEffectsView(viewport) && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss, scene.reactiveMask))
 	{
 		return false;
 	}
@@ -2008,7 +2011,7 @@ void vulkan14_renderer::render_early_cab()
 }
 
 // the cab over the scenery and the weather
-void vulkan14_renderer::render_cab_last(bool const taa)
+void vulkan14_renderer::render_cab_last(std::size_t const Index, bool const taa)
 {
 	if (FreeFlyModeFlag || (false == Global.render_cab) || (simulation::Train == nullptr))
 	{
@@ -2023,9 +2026,11 @@ void vulkan14_renderer::render_cab_last(bool const taa)
 	if (Global.Overcast > 1.0f)
 	{
 		// with active precipitation draw the opaque cab parts here to mask rain/snow placed 'inside' the cab
+		keepReactiveColour(Index, 1);
 		walk_blending(false);
 		Render_cab(vehicle, vehicle->InteriorLightLevel, false);
 		Render_interior(false);
+		keepReactiveColour(Index, 2);
 		walk_blending(true);
 		Render_interior(true);
 	}
@@ -2147,6 +2152,9 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	auto const dlss{vp.main && targets.dlss && targets.dlss_output && upscalerActive()};
 	auto const taa{(vp.main && targets.taa && Global.gfx_taa()) || dlss};
 	m_motionhistory = taa;
+	// the mask of the upscaler of the main view, of what has no velocity of its own (metalfx isn't given one)
+	reactiveMask = dlss && scene.reactiveMask && (false == metalfxActive());
+	reactiveColours = 0;
 	m_cabfuture = glm::mat4{1.f};
 	if (taa)
 	{
@@ -2265,6 +2273,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 
 	// ...translucent parts
 	ctx.passes.begin_pass("colour, translucent and cab");
+	keepReactiveColour(Index, 0);
 	walk_blending(true);
 	walk_region(simulation::Region, true);
 	render_editor_overlay();
@@ -2273,13 +2282,15 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	                 setup_particles_depth(Index);
 	// particles
 	render_particles();
+	renderCatenaryArcing();
 	// precipitation; done at end, only before cab render
 	render_precipitation();
 	// cab render
-	render_cab_last(taa);
+	render_cab_last(Index, taa);
 	commands->end_rendering();
 	end_draws();
 	resolve_colour(Index);
+	renderReactiveMask(Index);
 	forget_view_depth();
 	// the images resolved and drawn are read by the post-processing
 	m_colorpass.draw_stats = m_renderpass.draw_stats;
@@ -4032,8 +4043,66 @@ void vulkan14_renderer::render_editor_overlay()
 	::glPopMatrix();
 }
 
-// a pass of the post-processing: the fragment shader over the whole of the target, reading the images and the exposure
-void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass, unsigned const Repeated)
+// the sparks and the arcs of the pantographs (opengl46_renderer::Render_catenary_arcing()): lines added to the picture, brighter than
+// white, which the bloom takes further
+void vulkan14_renderer::renderCatenaryArcing()
+{
+	auto const camera{m_renderpass.pass_camera.position()};
+	if (false == arcingLines.Update(camera))
+	{
+		return;
+	}
+	auto const origin{arcingLines.Origin() - camera};
+	::glPushMatrix();
+	::glTranslated(origin.x, origin.y, origin.z);
+	model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
+	::glPopMatrix();
+	// the program of the wires reads the sway and the ice from param[1] and param[2]: none here
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+	for (std::size_t group = 0; group < gfx::arcingGroups; ++group)
+	{
+		model_ubs.param[0] = gfx::ArcingLines::Colour(group);
+		drawArcingLines(arcingLines.Vertices(group));
+	}
+}
+
+void vulkan14_renderer::drawArcingLines(std::span<gfx::basic_vertex const> const vertices)
+{
+	if (vertices.empty())
+	{
+		return;
+	}
+	auto &ctx{*m_context};
+	auto &draw{*m_draw};
+	auto const slice{ctx.ring.allocate(vertices.size_bytes(), 16)};
+	if ((false == bool(slice)) || (false == bind_scene_pipeline(*ctx.scene.line, *draw.targets, vk14::blend_mode::scene_additive, VK_PRIMITIVE_TOPOLOGY_LINE_LIST)))
+	{
+		return;
+	}
+	std::memcpy(slice.data, vertices.data(), vertices.size_bytes());
+	apply_draw_state(false);
+	draw.block = push_draw_block();
+	if (draw.block == ~0u)
+	{
+		return;
+	}
+	bindDrawState();
+	vk14::draw_constants constants;
+	constants.draw = draw.block;
+	push_constants(&constants);
+	// the program doesn't read the second binding of the vertices, the user data
+	VkDeviceSize const offset{slice.offset};
+	draw.commands->bind_vertex_buffers(0, 1, &slice.buffer, &offset);
+	draw.commands->draw(static_cast<std::uint32_t>(vertices.size()), 1, 0, 0);
+	draw.vertices = VK_NULL_HANDLE;
+	draw.userdata = VK_NULL_HANDLE;
+	++m_renderpass.draw_stats.drawcalls;
+}
+
+// a pass of the post-processing: the fragment shader over the whole of the target, reading the images and the exposure. false: it has
+// no pipeline, nothing was drawn
+bool vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass, unsigned const Repeated)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -4055,7 +4124,7 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 	auto const pipeline{post_pipeline(Fragment, static_cast<int>(Target.desc().format))};
 	if (pipeline == nullptr)
 	{
-		return;
+		return false;
 	}
 	VkClearValue clear{};
 	auto attachment{attachment_info(Target.view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, clear)};
@@ -4099,6 +4168,97 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 	commands->push_constants2(&info);
 	commands->draw(4, 1, 0, 0);
 	commands->end_rendering();
+	return true;
+}
+
+// the colour of the main view drawn so far copied for the reactive mask of dlss and fsr: 0 before the translucent parts, 1 and 2 before
+// and after the opaque parts of the cab, where they are drawn over the rain. the rendering is ended for it and begun again
+void vulkan14_renderer::keepReactiveColour(std::size_t const index, std::size_t const number)
+{
+	if (false == reactiveMask)
+	{
+		return;
+	}
+	auto const &ctx{*m_context};
+	auto &targets{m_context->scene.targets[index]};
+	auto &image{targets.reactiveColours[number]};
+	if (false == bool(image))
+	{
+		vk14::image_desc desc;
+		desc.format = hdrFormat;
+		desc.extent = {targets.extent.width, targets.extent.height, 1};
+		desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		image = std::make_shared<vk14::image>();
+		if (false == image->create(ctx.memory, desc, "colour for the reactive mask"))
+		{
+			image.reset();
+		}
+	}
+	if ((false == bool(image)) || (false == m_draw->resume.valid))
+	{
+		// no mask in this frame: one made of a part of the copies would take the cab for something translucent
+		reactiveMask = false;
+		return;
+	}
+	suspend_rendering();
+	vk14::barriers(m_commands, {vk14::use_of(*targets.colour, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT),
+	                            vk14::use_of(*image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT)});
+	VkImageCopy2 region{};
+	region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
+	region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.extent = {targets.extent.width, targets.extent.height, 1};
+	VkCopyImageInfo2 copy{};
+	copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
+	copy.srcImage = targets.colour->handle();
+	copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	copy.dstImage = image->handle();
+	copy.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	copy.regionCount = 1;
+	copy.pRegions = &region;
+	m_commands->copy_image2(&copy);
+	resume_rendering();
+	reactiveColours = number + 1;
+}
+
+// the reactive mask made of the copies and the finished colour, before the ambient occlusion goes over it
+void vulkan14_renderer::renderReactiveMask(std::size_t const index)
+{
+	auto &targets{m_context->scene.targets[index]};
+	if (reactiveMask && (false == bool(targets.reactiveMask)))
+	{
+		vk14::image_desc desc;
+		desc.format = VK_FORMAT_R8_UNORM;
+		desc.extent = {targets.extent.width, targets.extent.height, 1};
+		desc.usage = sampledColour;
+		targets.reactiveMask = std::make_shared<vk14::image>();
+		if (false == targets.reactiveMask->create(m_context->memory, desc, "reactive mask"))
+		{
+			targets.reactiveMask.reset();
+			reactiveMask = false;
+		}
+	}
+	if (false == reactiveMask)
+	{
+		return;
+	}
+	auto const cab{reactiveColours > 1};
+	std::vector inputs{targets.colour.get(), targets.reactiveColours[0].get()};
+	if (cab)
+	{
+		inputs.push_back(targets.reactiveColours[1].get());
+		inputs.push_back(targets.reactiveColours[2].get());
+	}
+	vk14::draw_constants constants;
+	constants.data[0] = gfx::exposure_settings::tonemap_params(0);
+	constants.data[0].x = (cab ? 1.f : 0.f);
+	// a mask which wasn't drawn doesn't go to the upscaler
+	reactiveMask = post_pass("postfx_dlss_reactive.frag", *targets.reactiveMask, inputs, constants, "reactive mask");
+}
+
+vk14::image *vulkan14_renderer::reactiveMaskOf(std::size_t const index) const
+{
+	return reactiveMask ? m_context->scene.targets[index].reactiveMask.get() : nullptr;
 }
 
 // the inputs of dlss, metalfx or fsr of the main viewport: the velocities of the sky, which has none drawn, from the motion of the camera;
@@ -4137,6 +4297,10 @@ void vulkan14_renderer::beginUpscalerPass(char const *name, std::size_t const in
 	{
 		uses.push_back(vk14::use_of(*exposure, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT));
 	}
+	if (auto *const reactive{reactiveMaskOf(index)}; reactive != nullptr)
+	{
+		uses.push_back(vk14::use_of(*reactive, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT));
+	}
 	ctx.passes.begin_pass(name, uses);
 }
 
@@ -4152,6 +4316,7 @@ void vulkan14_renderer::render_dlss(std::size_t const Index)
 	inputs.depth = targets.depth.get();
 	inputs.motion = targets.dlss_motion.get();
 	inputs.exposure = exposure;
+	inputs.reactive = reactiveMaskOf(Index);
 	inputs.output = targets.dlss_output.get();
 	inputs.jitter = m_taa.jitter();
 	inputs.reset = m_dlssreset || (false == m_taa.history_valid());
@@ -4201,6 +4366,7 @@ void vulkan14_renderer::renderFsr(std::size_t const index)
 	inputs.depth = targets.depth.get();
 	inputs.motion = targets.dlss_motion.get();
 	inputs.exposure = exposure;
+	inputs.reactive = reactiveMaskOf(index);
 	inputs.output = targets.dlss_output.get();
 	inputs.jitter = m_taa.jitter();
 	inputs.reset = m_dlssreset || (false == m_taa.history_valid());

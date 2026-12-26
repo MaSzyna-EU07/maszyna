@@ -36,12 +36,6 @@ KERNEL_CONSTANT(2, vec4, wind)
 KERNEL_CONSTANT(3, uint, seed)
 KERNEL_CONSTANTS_END
 
-// a step in the local axes of the body at the emitter, in the world
-vec3 to_world(smoke_source_s source, vec3 along)
-{
-	return source.axis_x.xyz * along.x + source.axis_y.xyz * along.y + source.axis_z.xyz * along.z;
-}
-
 // smoke_source::update( Particle ); false when the particle is dead
 bool advance(inout smoke_particle_s particle, smoke_source_s source, float seconds)
 {

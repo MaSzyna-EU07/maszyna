@@ -3276,6 +3276,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.dlss.autoexposure" ) { readswitch( gfx_dlss_autoexposure ); }
     else if( Token == "gfx.dlss.lodbias" ) { readvalue( gfx_dlss_lodbias, -2.f, 2.f ); }
     else if( Token == "gfx.dlss.developer" ) { readswitch( gfx_dlss_developer ); }
+    else if( Token == "gfx.upscaler.reactivemask" ) { readswitch( gfxUpscalerReactiveMask ); }
     else if( Token == "gfx.framegeneration" ) {
         Parser.getTokens( 1 );
         std::string mode;
@@ -3648,6 +3649,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.dlss.autoexposure", gfx_dlss_autoexposure );
     export_as_text( Output, "gfx.dlss.lodbias", gfx_dlss_lodbias );
     export_as_text( Output, "gfx.dlss.developer", gfx_dlss_developer );
+    export_as_text( Output, "gfx.upscaler.reactivemask", gfxUpscalerReactiveMask );
     export_as_text( Output, "gfx.framegeneration", std::string{ gfx_framegeneration > 1 ? std::format( "x{}", gfx_framegeneration ) : "off" } );
     export_as_text( Output, "gfx.reflex", std::string{ reflexName( gfx_reflex ) } );
     export_as_text( Output, "latitude", fLatitudeDeg );

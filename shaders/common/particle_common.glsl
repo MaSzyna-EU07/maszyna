@@ -37,11 +37,17 @@ struct smoke_source_s
 	vec4 axis_z;
 };
 
+// a step in the local axes of the body at the emitter, in the world
+vec3 to_world(smoke_source_s source, vec3 along)
+{
+	return source.axis_x.xyz * along.x + source.axis_y.xyz * along.y + source.axis_z.xyz * along.z;
+}
+
 // what a draw of a particle reads, as attributes of an instance
 struct particle_draw_s
 {
 	vec4 place; // xyz: metres from the camera (world axes), w: size (smoke) or width (rain, snow)
-	vec4 shape; // x: rotation (smoke); xyz: from the head of the streak to its tail (rain, snow)
+	vec4 shape; // x: rotation, yzw: velocity, m/s (smoke); xyz: from the head of the streak to its tail (rain, snow)
 	vec4 color; // rgb: lit colour, a: opacity
 };
 

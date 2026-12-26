@@ -180,6 +180,10 @@ struct viewport_targets
 	std::shared_ptr<image> dlss_motion;
 	std::shared_ptr<image> dlss_exposure;
 	std::shared_ptr<image> dlss_output;
+	// the reactive mask of dlss and fsr (gfx.upscaler.reactivemask, postfx_dlss_reactive.frag), and the copies of the colour it's made of:
+	// before the translucent parts, and in the cab in the rain also before and after its opaque parts; made when they're first needed
+	std::shared_ptr<image> reactiveMask;
+	std::array<std::shared_ptr<image>, 3> reactiveColours;
 	// the colour after the motion blur (hdr)
 	std::shared_ptr<image> blurred;
 	// the temporal anti-aliasing (gfx.antialiasing taa, the main viewport): the two images of the history, written in turn (hdr, the
@@ -580,6 +584,8 @@ struct scene_state
 	std::unordered_map<gfx::shader_program const *, std::array<std::shared_ptr<scene_program>, 2>> own_shadows;
 	// the post-processing, by the fragment shader
 	gfx::string_map<std::shared_ptr<shader_code const>> post_fragments;
+	// gfx.upscaler.reactivemask as it was at the start (makePostFragments()), when its shader was loaded: a scenery can set the entry later
+	bool reactiveMask{false};
 	std::shared_ptr<shader_code const> quad;
 	VkPipeline cluster_build{VK_NULL_HANDLE};
 	VkPipeline cluster_cull{VK_NULL_HANDLE};

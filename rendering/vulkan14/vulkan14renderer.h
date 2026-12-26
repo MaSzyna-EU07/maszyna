@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/light.h"
 #include "rendering/lightarray.h"
 #include "utilities/Globals.h"
+#include "rendering/common/arcinglines.h"
 #include "rendering/common/cursorpoint.h"
 #include "rendering/common/glassweather.h"
 #include "rendering/common/lightblock.h"
@@ -58,6 +59,7 @@ http://mozilla.org/MPL/2.0/.
 #include <exception>
 #include <functional>
 #include <mutex>
+#include <span>
 #include <string_view>
 
 class world_environment;
@@ -603,6 +605,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void fetchPrecipitationTexture();
 	void drawPrecipitation();
 	void render_editor_overlay();
+	void renderCatenaryArcing();
+	// a group of its lines, in the colour of model_ubs.param[0]
+	void drawArcingLines(std::span<gfx::basic_vertex const> vertices);
 	// the post-processing of a viewport: the motion blur, the tonemapping, the chromatic aberration
 	void render_post(std::size_t const Viewport, bool const Motionblur);
 	// its passes, the first three return the image with the result: the upscaler in use (dlss, metalfx or fsr), the temporal
@@ -612,6 +617,13 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	vk14::image *blurMotion(std::size_t const Viewport, vk14::image &Source, bool const Motionblur);
 	void tonemapViewport(std::size_t const Viewport, vk14::image *Hdr, vk14::image *Bloom);
 	void render_dlss(std::size_t const Viewport);
+	// the reactive mask of dlss and fsr (gfx.upscaler.reactivemask): the copies of the colour it's made of, the mask, and its image in
+	// this frame, or null
+	void keepReactiveColour(std::size_t index, std::size_t number);
+	void renderReactiveMask(std::size_t index);
+	vk14::image *reactiveMaskOf(std::size_t index) const;
+	bool reactiveMask{false}; // the view under way has one
+	std::size_t reactiveColours{0}; // the copies made of it so far
 	// the velocities and the exposure dlss, metalfx and fsr take; the exposure image, or null where it isn't made
 	vk14::image *renderUpscalerInputs(std::size_t const index, bool const exposure);
 	// the pass of an upscaler begun: its inputs read and its output written, whichever stages the upscaler uses
@@ -851,7 +863,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool bindInsectChunk(glm::mat4 const &modelview, glm::vec4 const &camera, VkDescriptorImageInfo const *descriptors, vk14::draw_constants &constants);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
 	// its own, for the gpu times). Repeated: a bit for each input read texel by texel and repeated (the noise of the ssao)
-	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
+	bool post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
 	bool bind_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, int const Topology);
 	// the images of a viewport for its size and the settings, made anew when they changed (render_scene(), Prewarm_Shaders())
 	bool make_viewport_targets(std::size_t const Index);
@@ -1000,6 +1012,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::precipitation_texture m_precipitationchoice; // the clouds and the weather it was taken for
 	double m_precipitationrotation{0.0};
 	gfx::OverlayLines overlayLines;
+	gfx::ArcingLines arcingLines;
 	unsigned int m_nodestateversion{0};
 	// picking
 	std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_requests;
@@ -1090,7 +1103,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool prepare_scene_depth(std::size_t Index, glm::mat4 const &future, bool taa, bool raytracing);
 	void render_view_sky(viewport_config const &vp);
 	void render_early_cab();
-	void render_cab_last(bool taa);
+	void render_cab_last(std::size_t Index, bool taa);
 	void render_ground_cover(viewport_config const &vp, glm::mat4 const &future);
 	void forget_view_depth();
 	void cull_lights();

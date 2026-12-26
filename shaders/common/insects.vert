@@ -102,6 +102,15 @@ uint seed_of(uint salt)
 	return hash(uint(int(grass_part.z)) * 0x85EBCA6BU ^ hash(uint(int(grass_part.w)) + salt));
 }
 
+// a corner of an insect at a moment
+struct insect_corner_s
+{
+	vec3 position;
+	vec3 normal;
+	vec2 coord;
+	vec4 data; // f_insect
+};
+
 void collapse()
 {
 	gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -113,15 +122,16 @@ void collapse()
 	f_insect = vec4(0.0);
 }
 
-void emit(vec3 position, vec3 normal, vec2 coord, vec4 data)
+// past: where the corner was in the frame the velocities point to
+void emit(insect_corner_s corner, vec3 past)
 {
-	f_pos = modelview * vec4(position, 1.0);
-	f_normal = normalize(modelviewnormal * normal);
-	f_coord = coord;
+	f_pos = modelview * vec4(corner.position, 1.0);
+	f_normal = normalize(modelviewnormal * corner.normal);
+	f_coord = corner.coord;
 	f_clip_pos = projection * f_pos;
-	f_clip_future_pos = (projection * future) * f_pos;
+	f_clip_future_pos = (projection * future) * (modelview * vec4(past, 1.0));
 	gl_Position = f_clip_pos;
-	f_insect = data;
+	f_insect = corner.data;
 }
 
 // a corner of a quad of two triangles (6 vertices): x across 0 .. 1, y along 0 .. 1
@@ -157,8 +167,9 @@ bool home(inout uint state, float reach, out vec2 point, out float distance)
 	return random(state) < grassy(point);
 }
 
-// a butterfly of a cluster of a few of the same kind, each flying about a place of its own near the others
-void butterfly(int index, float reach)
+// a butterfly of a cluster of a few of the same kind, each flying about a place of its own near the others, at the time. false: the
+// instance has none
+bool butterfly(int index, float reach, float time, out insect_corner_s result)
 {
 	int cluster = index / BUTTERFLIES_PER_CLUSTER;
 	int member = index % BUTTERFLIES_PER_CLUSTER;
@@ -166,16 +177,10 @@ void butterfly(int index, float reach)
 	vec2 middle;
 	float distance;
 	if (false == home(state, reach, middle, distance))
-	{
-		collapse();
-		return;
-	}
+		return false;
 	int members = 3 + min(int(random(state) * 4.0), 3);
 	if (member >= members)
-	{
-		collapse();
-		return;
-	}
+		return false;
 	// the kind of the cluster, the common ones the likelier (the columns of the atlas fx/butterflies): 0 rusalka pawik,
 	// 1 / 3 latolistek cytrynek (males, lemon yellow, and females, greenish white), 2 rusalka admiral, 4 paz krolowej, 5 paz
 	// zeglarz, 6 rusalka pokrzywnik, 7 mieniak teczowiec, 8 modraszek arion, 9 rusalka zalobnik, 10 niepylak apollo, 11 rusalka
@@ -188,7 +193,6 @@ void butterfly(int index, float reach)
 	int kind = (species == 1) ? ((random(state) < 0.6) ? 1 : 3) : species;
 	float around = random(state) * PI2;
 	vec2 centre = middle + spread * sqrt(random(state)) * vec2(cos(around), sin(around));
-	float time = grass_wind.w;
 	// the swallowtails bigger, the blue and the copper smaller
 	float size = (kind == 4 || kind == 5) ? 1.2 : (kind == 7 || kind == 9 || kind == 10) ? 1.1 : (kind == 8 || kind == 12) ? 0.75 : (kind == 2) ? 1.08 : 1.0;
 	float halfspan = mix(0.06, 0.07, random(state)) * size;
@@ -245,11 +249,12 @@ void butterfly(int index, float reach)
 	// smaller near the end of the reach, then gone
 	if (distance > reach * 0.85)
 		position = mix(position, body, smoothstep(reach * 0.85, reach, distance));
-	emit(position, (upper > 0.5) ? normal : -normal, coord, vec4(0.0, float(kind + 16 * row), 0.0, 0.0));
+	result = insect_corner_s(position, (upper > 0.5) ? normal : -normal, coord, vec4(0.0, float(kind + 16 * row), 0.0, 0.0));
+	return true;
 }
 
-// a fly of a swarm dancing about a place, more of them and lower over water
-void fly(int index, float reach)
+// a fly of a swarm dancing about a place, more of them and lower over water, at the time. false: the instance has none
+bool fly(int index, float reach, float time, out insect_corner_s result)
 {
 	int swarm = index / FLIES_PER_SWARM;
 	int member = index % FLIES_PER_SWARM;
@@ -258,19 +263,12 @@ void fly(int index, float reach)
 	float distance;
 	float flyreach = min(reach, FLY_REACH);
 	if ((VERTEX_INDEX >= 6) || (false == home(state, flyreach, centre, distance)))
-	{
-		collapse();
-		return;
-	}
+		return false;
 	bool water = INSECT_PLACE && (grass_part.w > 0.5);
-	float time = grass_wind.w;
 	int fewest = 5;
 	int members = fewest + min(int(random(state) * float(FLIES_PER_SWARM - fewest + 1)), FLIES_PER_SWARM - fewest);
 	if (member >= members)
-	{
-		collapse();
-		return;
-	}
+		return false;
 	float swarmheight = water ? mix(0.4, 1.3, random(state)) : mix(1.1, 2.2, random(state));
 	float drift = random(state) * PI2;
 	uint own = hash(state ^ uint(member) * 0x27D4EB2FU);
@@ -290,7 +288,17 @@ void fly(int index, float reach)
 	vec2 corner = quad_corner(VERTEX_INDEX) * 2.0 - 1.0;
 	float size = 0.02 * (1.0 - smoothstep(flyreach * 0.8, flyreach, distance));
 	vec3 position = body + (across * corner.x + upward * corner.y) * size;
-	emit(position, tocamera, corner, vec4(1.0, 0.0, 0.0, 0.0));
+	result = insect_corner_s(position, tocamera, corner, vec4(1.0, 0.0, 0.0, 0.0));
+	return true;
+}
+
+bool insect(float time, out insect_corner_s result)
+{
+	int butterflies = int(INSECT_BUTTERFLIES);
+	int index = INSTANCE_INDEX;
+	if (index < butterflies)
+		return butterfly(index, INSECT_REACH, time, result);
+	return fly(index - butterflies, INSECT_REACH, time, result);
 }
 
 void main()
@@ -298,11 +306,16 @@ void main()
 	UserData = vec4(0.0);
 	if (false == INSECT_PLACE)
 		read_chunk();
-	float reach = INSECT_REACH;
-	int butterflies = int(INSECT_BUTTERFLIES);
-	int index = INSTANCE_INDEX;
-	if (index < butterflies)
-		butterfly(index, reach);
-	else
-		fly(index - butterflies, reach);
+	insect_corner_s now;
+	if (false == insect(grass_wind.w, now))
+	{
+		collapse();
+		return;
+	}
+	vec3 past = now.position;
+	float seconds = velocity_step();
+	insect_corner_s before;
+	if ((seconds > 0.0) && insect(grass_wind.w - seconds, before))
+		past = before.position;
+	emit(now, past);
 }

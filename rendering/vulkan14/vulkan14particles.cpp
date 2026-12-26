@@ -45,8 +45,10 @@ struct prepare_constants
 	glm::mat4 view;
 	glm::vec4 options;
 	std::array<glm::vec4, 5> planes;
+	glm::vec4 wind;
 };
-static_assert(offsetof(prepare_constants, origin) == 16 && offsetof(prepare_constants, view) == 32 && offsetof(prepare_constants, options) == 96 && offsetof(prepare_constants, planes) == 112,
+static_assert(offsetof(prepare_constants, origin) == 16 && offsetof(prepare_constants, view) == 32 && offsetof(prepare_constants, options) == 96 && offsetof(prepare_constants, planes) == 112 &&
+                  offsetof(prepare_constants, wind) == 192,
               "the layout of the constants of particles_smoke_prepare.comp");
 
 // the block of particles_precipitation.comp (std140)
@@ -248,6 +250,7 @@ void gpu_particles::gpu_simulate(smoke_simulation const &Simulation, std::vector
 	constants.places = Simulation.places;
 	constants.step = Simulation.step;
 	constants.wind = Simulation.wind;
+	smokeWind = Simulation.wind;
 	constants.seed = Simulation.seed;
 	m_host.bind(m_smokesimulate);
 	m_smokesimulate.dispatch(commands,
@@ -286,6 +289,7 @@ void gpu_particles::gpu_render_smoke(smoke_draw const &Draw, std::size_t &Drawn)
 	constants.view = Draw.view;
 	constants.options = Draw.options;
 	std::ranges::copy(Draw.planes, constants.planes.begin());
+	constants.wind = smokeWind;
 	m_host.bind(m_smokeprepare);
 	m_smokeprepare.dispatch(commands,
 	                        {buffer_descriptor(m_particles->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_sources->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_owners->handle(), 0, VK_WHOLE_SIZE),
