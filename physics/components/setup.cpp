@@ -386,6 +386,11 @@ void physics::Vehicle::CreateBrakeHandles()
 		brakes.driverValve = std::make_shared<TDriverHandle>();
 	}
 	brakes.driverValve->SetParams(brakes.config.driverValveSettings.automaticOverload, brakes.config.driverValveSettings.manualOverload, brakes.config.driverValveSettings.genericParameter1, brakes.config.driverValveSettings.genericParameter2, brakes.config.driverValveSettings.overloadMaxPressure, brakes.config.driverValveSettings.overloadPressureDecrease);
+	if (auto const &settings{brakes.config.driverValveSettings}; (settings.automaticOverloadPressure > 0.0 || settings.fillRate > 0.0) &&
+	                                                             false == brakes.driverValve->SetRelease(settings.automaticOverloadPressure, settings.fillRate))
+	{
+		WriteLog(std::format("{}: OMPAuto and BPFillRate ignored, only BrakeHandle=MHZ_K5P has them", TypeName));
+	}
 
 	switch (brakes.config.independentValveType)
 	{

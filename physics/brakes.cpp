@@ -3166,6 +3166,10 @@ std::vector<double *> TMHZ_EN57::pressures()
 
 std::vector<double *> TMHZ_K5P::pressures()
 {
+	if (ReleaseOvercharge > 0.0)
+	{
+		return {&CP, &TP, &RedAdj, &UnbrakeOverPressure, &ReleaseOverchargeDue};
+	}
 	return {&CP, &TP, &RedAdj, &UnbrakeOverPressure};
 }
 
@@ -3873,7 +3877,12 @@ double TMHZ_K5P::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 	LimCP = std::min(LimCP, HP); // pozycja + czasowy lub zasilanie
 	ActFlowSpeed = 4;
 
-	CP = CP + 9 * std::min(abs(LimCP - CP), 0.05) * PR(CP, LimCP) * dt; // zbiornik sterujacy
+	auto const releasing{i_bcp <= 0.5};
+	if (ReleaseFillRate > 0.0 && releasing && CP < LimCP)
+		CP = std::min(LimCP, CP + ReleaseFillRate * std::min(1.0, (LimCP - CP) / 0.05) * dt); // evenly, slower over the last 0.05 bar
+	else
+		CP = CP + 9 * std::min(abs(LimCP - CP), 0.05) * PR(CP, LimCP) * dt; // zbiornik sterujacy
+	ChargeAfterBraking(releasing, dt);
 
 	double uop = UnbrakeOverPressure; // unbrake over pressure in actual state
 	ManualOvrldActive = UniversalFlag & TUniversalBrake::ub_HighPressure; // button is pressed
@@ -3886,7 +3895,8 @@ double TMHZ_K5P::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 	{
 		if (Fala)
 		{
-			dpPipe = 5.0 + TP + RedAdj + uop;
+			// the overcharge of the release comes within the pressure of the wave, not over it
+			dpPipe = ReleaseOvercharge > 0.0 ? 5.0 + RedAdj + std::max(TP, uop) : 5.0 + TP + RedAdj + uop;
 			ActFlowSpeed = 12;
 		}
 		else
@@ -3990,6 +4000,37 @@ void TMHZ_K5P::SetParams(bool AO, bool MO, double OverP, double FSF, double OMP,
 	OverloadMaxPressure = OMP;
 	OverloadPressureDecrease = OPD;
 	FillingStrokeFactor = 1 + FSF;
+}
+
+/// <summary>Sets the overcharge let in after a braking and the rate of the release.</summary>
+/// <param name="Overcharge">The overcharge [bar], 0 for none.</param>
+/// <param name="FillRate">How fast the pressure set rises [bar/s], 0 for by the difference of the pressures.</param>
+/// <returns>True, this handle has them.</returns>
+bool TMHZ_K5P::SetRelease(double Overcharge, double FillRate)
+{
+	ReleaseOvercharge = Overcharge;
+	ReleaseFillRate = FillRate;
+	return true;
+}
+
+/// <summary>
+/// Lets the overcharge of a release after a braking into the time reservoir, as fast as the button does; it goes
+/// down from there as any other. A higher one, let in by the button, stays.
+/// </summary>
+/// <param name="Releasing">True in the positions of the release.</param>
+/// <param name="dt">Time step [s].</param>
+void TMHZ_K5P::ChargeAfterBraking(bool Releasing, double dt)
+{
+	if (ReleaseOvercharge <= 0.0)
+		return;
+	if (CP < 4.9)
+		ReleaseOverchargeDue = 1.0;
+	if (false == Releasing || ReleaseOverchargeDue < 0.5)
+		return;
+	TP = std::max(TP, std::min(TP + 0.03 * dt, ReleaseOvercharge));
+	// it's in; checked in the same step, for over 4.9 bar the next one takes some of it out first
+	if (TP >= ReleaseOvercharge && CP >= 4.9)
+		ReleaseOverchargeDue = 0.0;
 }
 
 /// <summary>Returns true if pos is within ±0.5 of i_pos (detent test).</summary>

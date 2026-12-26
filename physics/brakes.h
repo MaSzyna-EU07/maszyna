@@ -1225,6 +1225,12 @@ class TDriverHandle
 	/// <param name="OMP">Overload (assimilation) max pressure [bar].</param>
 	/// <param name="OPD">Overload pressure decay rate [bar/s].</param>
 	virtual void SetParams(bool AO, bool MO, double, double, double OMP, double OPD) { /* no effect for this device type */ } // ustawianie jakichs parametrow dla zaworu
+	/// <summary>
+	/// Sets how the handle releases after a braking. Returns whether the handle has it; most don't.
+	/// </summary>
+	/// <param name="Overcharge">The overcharge let in by itself after a braking [bar], 0 for none.</param>
+	/// <param name="FillRate">How fast the pressure set rises [bar/s], 0 for by the difference of the pressures.</param>
+	virtual bool SetRelease(double Overcharge, double FillRate) { return false; }
 	/// <summary>Sets the manual overcharge button state.</summary>
 	/// <param name="Active">True while the button is pressed.</param>
 	virtual void OvrldButton(bool Active); // przycisk recznego przeladowania/asymilacji
@@ -1386,6 +1392,14 @@ class TMHZ_K5P : public TDriverHandle
 {
 
   private:
+	/// <summary>Lets the overcharge of a release after a braking into the time reservoir.</summary>
+	void ChargeAfterBraking(bool Releasing, double dt);
+	/// <summary>The overcharge let in by itself after a braking [bar], 0 for none (OMPAuto).</summary>
+	double ReleaseOvercharge = 0.0;
+	/// <summary>1 from a braking until its release has let the overcharge in, else 0; a number, for the snapshot.</summary>
+	double ReleaseOverchargeDue = 0.0;
+	/// <summary>How fast the pressure set rises in a release [bar/s], 0 for by the difference of the pressures (BPFillRate).</summary>
+	double ReleaseFillRate = 0.0;
 	/// <summary>Control reservoir pressure [bar].</summary>
 	double CP = 0.0; // zbiornik sterujący
 	/// <summary>Time chamber pressure [bar].</summary>
@@ -1427,6 +1441,8 @@ class TMHZ_K5P : public TDriverHandle
 	double GetRP() override;
 	/// <summary>Configures handle parameters (auto/manual overcharge, over-pressure, filling-stroke factor, overcharge dynamics).</summary>
 	void SetParams(bool AO, bool MO, double, double, double OMP, double OPD) override;
+	/// <summary>Sets the overcharge let in after a braking and the rate of the release (OMPAuto, BPFillRate).</summary>
+	bool SetRelease(double Overcharge, double FillRate) override;
 
 	/// <summary>Default constructor.</summary>
 	using TDriverHandle::TDriverHandle;};

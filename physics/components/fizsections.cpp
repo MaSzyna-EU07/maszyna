@@ -808,6 +808,8 @@ void physics::Vehicle::LoadFIZ_CntrlTrainBrake(std::string const &line)
 	extract_value(brakes.config.driverValveSettings.genericParameter2, "HGDP2", line, "");
 	extract_value(brakes.config.driverValveSettings.overloadMaxPressure, "OMP", line, "");
 	extract_value(brakes.config.driverValveSettings.overloadPressureDecrease, "OPD", line, "");
+	physics::fiz::ReadNotNegative(brakes.config.driverValveSettings.automaticOverloadPressure, "OMPAuto", line);
+	physics::fiz::ReadNotNegative(brakes.config.driverValveSettings.fillRate, "BPFillRate", line);
 	// brakelochandle
 	{
 		std::map<std::string, TBrakeHandle, std::less<>> locbrakehandles{{"FD1", FD1}, {"Knorr", Knorr}, {"Westinghouse", West}};
