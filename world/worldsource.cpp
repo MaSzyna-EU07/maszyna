@@ -1488,12 +1488,12 @@ std::string split(std::string_view const Tape, std::vector<std::string> const &F
 	return {};
 }
 
-std::string folder_name(std::string const &Sceneryfolder, std::string const &File) {
-	if (Sceneryfolder.empty() || false == File.starts_with(Sceneryfolder) || File.find("..") != std::string::npos)
+std::string folder_name(std::string_view const Sceneryfolder, std::string_view const File) {
+	if (Sceneryfolder.empty() || false == File.starts_with(Sceneryfolder) || File.find("..") != std::string_view::npos)
 		return {};
 	auto stem{File.substr(Sceneryfolder.size())};
-	if (auto const dot{stem.find_last_of('.')}; dot != std::string::npos && stem.find_first_of("/\\", dot) == std::string::npos)
-		stem.erase(dot);
+	if (auto const dot{stem.find_last_of('.')}; dot != std::string_view::npos && stem.find_first_of("/\\", dot) == std::string_view::npos)
+		stem = stem.substr(0, dot);
 	return std::format("{}source/{}.eu07", Sceneryfolder, stem);
 }
 
@@ -1892,6 +1892,16 @@ std::optional<std::string> storedRecord(std::string_view const Fields) {
 	return world_source_record::Statement(record, lineEnds);
 }
 
+// the text a package of a stored scenario stands for, read once however many times the package is named; null where it can't be read
+std::string const *packageText(std::map<std::string, std::string, std::less<>> &Packages, std::string const &Folder, std::string_view const Name) {
+	if (auto const known{Packages.find(Name)}; known != Packages.end())
+		return &known->second;
+	package header;
+	if (false == world_source_paths::Inside(Name) || false == read_header(std::format("{}{}", Folder, Name), header))
+		return nullptr;
+	return &Packages.try_emplace(std::string{Name}, LfLineEnds(header.stands_for)).first->second;
+}
+
 // the parts of a stored scenario (Path: its stored file on the disk), a package as the text it stands for, read from the folder of the
 // sceneries the stored file is in. Part: what's done with each, its kind, the part (the text, or the folder of the package) and the text
 // the package stands for
@@ -1932,15 +1942,13 @@ std::string stored_scenario_parts(std::string const &Path, std::string_view cons
 			Part(kind, world_source_prefab::Directive(instance), {});
 			continue;
 		}
-		auto known{packages.find(value)};
-		if (package header; kind == stored_part::package && known == packages.end() && world_source_paths::Inside(value) && read_header(folder + std::string{value}, header))
-			known = packages.try_emplace(std::string{value}, LfLineEnds(header.stands_for)).first;
-		if (kind != stored_part::package || known == packages.end())
+		auto const *text{kind == stored_part::package ? packageText(packages, folder, value) : nullptr};
+		if (text == nullptr)
 			return std::format(R"(its package "{}" can't be read)", value);
-		size += known->second.size();
+		size += text->size();
 		if (size > world_source_limits::most_scenario_text)
 			return "its text is longer than the game takes of a scenario";
-		Part(kind, value, known->second);
+		Part(kind, value, *text);
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }

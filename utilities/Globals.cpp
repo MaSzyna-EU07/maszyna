@@ -81,9 +81,12 @@ std::optional<int> year_day_of(std::string_view const Date)
 		day = std::stoi(std::string{Date.substr(0, dot)});
 		month = std::stoi(std::string{Date.substr(dot + 1)});
 	}
-	catch (std::logic_error const &)
+	catch (std::invalid_argument const &)
 	{
-		// no number, or one out of the range
+		return std::nullopt; // no number
+	}
+	catch (std::out_of_range const &)
+	{
 		return std::nullopt;
 	}
 	static constexpr std::array<int, 12> lengths{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};

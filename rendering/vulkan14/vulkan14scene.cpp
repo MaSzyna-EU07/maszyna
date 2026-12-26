@@ -3010,9 +3010,12 @@ bool vk14::scene_pipeline_record::parse(std::string_view const Line)
 		vertices = static_cast<vertex_kind>(values[0]);
 		topology = static_cast<VkPrimitiveTopology>(values[1]);
 	}
-	catch (std::logic_error const &)
+	catch (std::invalid_argument const &)
 	{
-		// no number, or one out of the range
+		return false; // no number
+	}
+	catch (std::out_of_range const &)
+	{
 		return false;
 	}
 	return true;
