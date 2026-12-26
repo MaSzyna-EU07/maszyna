@@ -64,7 +64,8 @@ include lamps/lamp.inc station_l1 1250.5 0.2 -300 45 end
 
 - `(p1)` may stand inside a word and more than once in it: `(p1)_light`, `signs/(p2)(p3).t3d`.
 - **A parameter which wasn't given is `none`**, without a message. As a number it is 0.
-- **Without any parameters nothing is replaced**, and `(p1)` stays in the text as it is.
+- **A template included without any parameters** from a scenery file keeps `(p1)` in the text as it is. Included so from another
+  template, it gets the parameters of that one.
 - With parameters given, every `(p...)` is replaced, `(parking)` as well: it becomes `none`. Don't use such names.
 - Parameters go on to another template: `include lamps/bulb.inc (p1) (p5) end`.
 - A text in quotes stays one word also when it has spaces.

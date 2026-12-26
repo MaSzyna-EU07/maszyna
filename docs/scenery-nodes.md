@@ -36,7 +36,8 @@ include <file> [parameter ...] end
 - The path starts in the folder of the sceneries. A missing file: `Bad include: can't open file`. A file outside the folder of the
   simulator isn't opened.
 - In the included file `(p1)`, `(p2)` and so on stand for the parameters, also inside a word: `tr_(p1)_a`. **A parameter which wasn't
-  given is `none`, without a message.** In a file included with no parameters at all `(p1)` stays as it is.
+  given is `none`, without a message.** In a file included with no parameters at all `(p1)` is
+  that of the file which includes it, and stays as it is where there is none.
 - All words up to `end` are parameters. Without `end` the statements which follow are taken as parameters too.
 - An `.inc` file makes a group in the editor.
 - More, with templates and examples: `docs/scenery-includes.md`.
