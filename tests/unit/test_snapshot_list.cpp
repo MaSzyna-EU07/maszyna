@@ -175,6 +175,13 @@ TEST_CASE("saved games: only the file of the one chosen is deleted")
 	CHECK_FALSE(snapshot::delete_saved_game(stray).empty());
 	stray.file = now.root.write("scenery/a.snapshot", "text");
 	CHECK_FALSE(snapshot::delete_saved_game(stray).empty());
+	stray.file = now.root.path("snapshots/../scenery/a.snapshot");
+	CHECK_FALSE(snapshot::delete_saved_game(stray).empty());
+	stray.file = now.root.path("snapshots/folder.snapshot");
+	std::filesystem::create_directory(stray.file);
+	CHECK_FALSE(snapshot::delete_saved_game(stray).empty());
+	CHECK(std::filesystem::exists(stray.file));
+	stray.file = now.root.path("scenery/a.snapshot");
 	CHECK(std::filesystem::exists(stray.file));
 	CHECK(std::filesystem::exists(now.root.path("scenery/a.scn")));
 }
