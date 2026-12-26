@@ -589,17 +589,28 @@ on `tor1k`, the track in front of the signal.
 stop, starting `vars.offset` m into `tdo_n1734`: `eu07_td_shunt_red_signal` alone and
 `eu07_td_shunt_push_red_signal` pushing three coaches, both from 30 km/h, have to stop before the signal,
 151 m from the start (the shunting AI used to coast up to it and pass it at about 28 km/h, fixed
-by #409). They stop after 145 m and 141 m.
+by #409). They stop after 145 m and 141 m. `et21_td_shunt_red_signal` is the first with an ET21, whose
+independent brake valve is worked by time (`LocBrakeHandle=Knorr`, `TH1405`): the position of its handle sets how fast
+the cylinder fills, and at the middle and below it lets the cylinder down. The AI moved its handle like that of a
+valve that sets the pressure, a step at a time from release, so the brake came on 4.5-6 s after it was asked for, and
+the ET21 passed the signal by 9.6 m. Now the AI moves it to fill, to lap just above the middle at the pressure it asks
+for, and to release when it asks for none or, running alone, the cylinder has over a step too much.
 `et21_td_shunt_slow_red_signal` and `sm03_td_shunt_slow_red_signal` come up to it at 10 km/h, from 51 m and
 91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
-cylinder fills, and stops after 49 m and 90 m. `eu04_td_shunt_slow_red_signal` is the same from 91 m with an EU04, whose
+cylinder fills, and stops after 45 m and 86 m. `eu04_td_shunt_slow_red_signal` is the same from 91 m with an EU04, whose
 cylinder gets 2.8 bar at most and fills slower than the 4 s allowed for an ET21: it stood 1 m past the signal, now the
-time goes with the pressure and it stops after 87 m. From 20 km/h and more these locomotives still run past the signal
-here, as the AI takes some 10 s from the start to get ready; coming up to it over 500 m they stop before it from up to
-40 km/h.
+time goes with the pressure and it stops after 81 m. From 91 m the SM03 and the EU04 still run past the signal at
+20 km/h, the ET21 and the EP01 at 25 km/h.
 `sm03_coal_td_shunt_slow_red_signal` has five loaded coal wagons behind the SM03, a train the AI brakes with the train
 brake: it has to stop once, without the longer range, which made it stop after 72 m and creep on.
+`sm03_td_shunt_pull_up_red_signal` is the SM03 from 13 km/h and 101 m, which stops some 16 m before the signal and
+pulls up again. Below the speed at which the clutch of a diesel-mechanical locomotive engages fully, the AI never took
+the first position of the master controller off, so it passed the signal at 3 km/h against the full brake and drove on.
+`ep01_td_shunt_far_red_signal` is an EP01 from 20 km/h, 500 m before the signal. Its brake acts some 5 s after the AI
+puts it on, and until then the AI asked for more of it at every look, up to the full brake for a demand of 0.1 m/s2: it
+stood 188 m before the signal and again 81 m before it. Now the AI waits for the brake to act while it has the room to,
+and the EP01 stops first 17 m before the signal and pulls up to 11 m.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the
@@ -1083,6 +1094,12 @@ event `:free` has to run.
 coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
 derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
 which went on, without the throw under it being found again.
+
+`snapshot_td_et21_shunt_red_signal` (fragment `td_shunt_red_signal.scn`) runs the ET21 of
+`et21_td_shunt_red_signal`, whose independent brake valve is worked by time, and takes its snapshot at 8.7 s, as
+it begins to brake: the AI asks for less than the full brake while the handle is at fill. The snapshot has to keep
+the position the AI asks for apart from the handle's; without it the loaded run took the handle's fill for the ask,
+filled the cylinder 4.1 bar higher and stood 0.8 m sooner.
 
 `snapshot_td_bufferstop_friction` (fragment `td_off_track.scn`) takes its snapshot at 5 s, while the train of
 eu07_td_bufferstop_friction_held pushes the sliding stop of autotest_stub along its run-out. Loaded, the stop has to

@@ -487,6 +487,8 @@ private:
     void set_velocity_for_uncoupling();
     bool increase_train_brake();
     bool brakesAsLightEngine() const;
+    double independentBrakeFillTime() const;
+    bool waitsForIndependentBrake() const;
     // whether the driver of a train without its engine keeps the brake on rather than letting it off
     bool keepsBrake() const;
     void hold_train_coming_to_stand_uphill();
@@ -616,6 +618,14 @@ private:
     double SwitchClearDist { 0.0 }; // distance to point after farthest detected switch
     double SignalAreaEndDist { -1.0 }; // distance the train has to go to be past the nearest end of an interlocking area, -1 when none is in the scan
     int iDirectionOrder = 0; //żadany kierunek jazdy (służy do zmiany kierunku)
+    // the position of the independent brake the AI asks for, kept while SetTimeControllers() has the handle of a valve
+    // worked by time at fill, lap or release instead
+    std::optional<double> independentBrakeAsked;
+    void workIndependentValveByTime();
+    void restoreIndependentValve();
+    void handOverIndependentValve();
+    void takeOverIndependentValve();
+    void adoptIndependentValve();
     std::optional<int> iDirectionBackup; // consist direction to be restored after coupling/uncoupling and similar direction-changing operations
     std::optional<std::pair<TDynamicObject*,int>> iCouplingVehicle; // <vehicle, coupler> to be coupled with another consist in current coupling operation
     int iVehicleCount = -2; // wartość neutralna // ilość pojazdów do odłączenia albo zabrania ze składu (-1=wszystkie)

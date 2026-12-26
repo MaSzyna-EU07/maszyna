@@ -332,6 +332,8 @@ TController::Update( double const Timedelta ) {
 
     if( LastReactionTime < reactiontime ) { return; }
     LastReactionTime -= reactiontime;
+    // the independent brake the AI asked for, which the hints and the rest of the update read
+    restoreIndependentValve();
     update_hints();
     // the button of the shunting (ShuntButtonFirst): whether the current relay took back the field the AI left shunted
     if( aiControlled && mvControlling->ShuntButton().Enabled() ) {
@@ -410,6 +412,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         // the autopilot switched on or off
         simulation::Blackbox.driver_changed( pVehicle, Aidriver );
     }
+    handOverIndependentValve();
     if (Aidriver) //żeby nie wykonywać dwa razy
     { // teraz AI prowadzi
         aiControlled = AIdriver;
@@ -423,6 +426,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
 		control_lights();   // reinicjalizacja swiatel
 		occupied->CabActivisation(true);
         iDirection = 0; // kierunek jazdy trzeba dopiero zgadnąć
+        takeOverIndependentValve();
         TableClear(); // ponowne utworzenie tabelki, bo człowiek mógł pojechać niezgodnie z sygnałami
         if( action() != TAction::actSleep ) {
             // gdy zgaszone światła, flaga podjeżdżania pod semafory pozostaje bez zmiany

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
+#include "vehicle/timebrakevalve.h"
 #include "physics/vehicle.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -480,6 +481,9 @@ void TController::LapBrake() {
 
 void TController::ZeroLocalBrake() {
 
+    // an independent brake the AI still asks for of a valve worked by time goes too: zeroed from outside the update (a
+    // driver made passive), it would come back as the AI's own once the driver is active again
+    independentBrakeAsked.reset();
     if( occupied->UniCtrlIntegratedLocalBrakeCtrl() ) {
         while( DecBrakeEIM() ) {
             // all work is done in the loop condition
@@ -848,9 +852,12 @@ bool TController::DecSpeed(bool force)
                 OK = mvControlling->DecMainCtrl(1);
         }
         else {
+            // the first position keeps a loco creeping with the clutch slipping; asked to brake or for no power, that one
+            // goes too, or it drives against the brake
             while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn > 0
-                && mvControlling->MainCtrlPowerPos() > 1 ) {
-                OK = mvControlling->DecMainCtrl( 1 );
+                && ( mvControlling->MainCtrlPowerPos() > 1 || AccDesired <= EU07_AI_NOACCELERATION )
+                && mvControlling->DecMainCtrl( 1 ) ) {
+                OK = true;
             }
         }
 		if (force) { // przy aktywacji kabiny jest potrzeba natychmiastowego wyzerowania
@@ -1316,7 +1323,74 @@ void TController::SetTimeControllers()
 	for (int i = 0; i < 3; i++) {
 		occupied->UniversalBrakeButton(i, UniversalBrakeButtons & occupied->brakes.config.universalButtonActions[i]);
 	}
+	//7. the independent brake valve worked by time, last: the checks above read the position the AI asks for
+	workIndependentValveByTime();
 };
+
+// an independent brake valve worked by time (LocBrakeHandle=Knorr) sets how fast its cylinder fills, not the pressure:
+// worked like the position of a valve that sets the pressure, it released until past the middle and filled seconds
+// late. the AI moves it to fill, lap or release towards the pressure of the position it asks for, and has that
+// position back for its own decisions at the next update (restoreIndependentValve())
+void TController::workIndependentValveByTime()
+{
+    if( false == occupied->brakes.independentValve->Time ) { return; }
+    // an asked position not yet put back is the AI's own; the handle's position is not
+    if( false == independentBrakeAsked.has_value() ) {
+        independentBrakeAsked = occupied->brakes.IndependentPosition();
+    }
+    auto const maxpressure { occupied->brakes.config.maxCylinderPressure[ 0 ] };
+    occupied->brakes.SetIndependentPosition( time_brake_valve::HandlePosition(
+        *independentBrakeAsked * maxpressure,
+        occupied->brakes.independentValve->GetCP(),
+        // braked with the train brake, what the cylinder has isn't too much of this one
+        independentBrakeFillTime() > 0.0 ? occupied->brakes.cylinderPressure : 0.0,
+        maxpressure / LocalBrakePosNo ) );
+}
+
+// the position of the independent brake the AI asked for, which workIndependentValveByTime() turned into the
+// fill, lap or release of a valve worked by time
+void TController::restoreIndependentValve()
+{
+    if( false == independentBrakeAsked.has_value() ) { return; }
+    occupied->brakes.SetIndependentPosition( *independentBrakeAsked );
+    independentBrakeAsked.reset();
+}
+
+// handing over, the handle of a valve worked by time stays at lap while it holds a pressure the AI asks for, and the asked position
+// isn't put back: in the release half of the handle, it would let the cylinder down
+void TController::handOverIndependentValve()
+{
+    if( false == independentBrakeAsked.has_value() ) { return; }
+    occupied->brakes.SetIndependentPosition(
+        time_brake_valve::HandOverPosition(
+            *independentBrakeAsked * occupied->brakes.config.maxCylinderPressure[ 0 ],
+            occupied->brakes.independentValve->GetCP() ) );
+    independentBrakeAsked.reset();
+}
+
+// taking over, the handle of a valve worked by time isn't the AI's ask: anywhere up to the middle it releases, and
+// above it the cylinder holds or fills to the pressure there is now
+void TController::takeOverIndependentValve()
+{
+    if( false == occupied->brakes.independentValve->Time ) { return; }
+    independentBrakeAsked = time_brake_valve::TakeOverPosition(
+        occupied->brakes.IndependentPosition(),
+        occupied->brakes.independentValve->GetCP(),
+        occupied->brakes.config.maxCylinderPressure[ 0 ] );
+}
+
+// changing cab into another vehicle within the update, its handle of a valve worked by time isn't an ask either; set as
+// the position asked for, SetTimeControllers() at the end of this update works the valve towards it
+void TController::adoptIndependentValve()
+{
+    // an ask still held is that of the vehicle left
+    independentBrakeAsked.reset();
+    if( false == occupied->brakes.independentValve->Time ) { return; }
+    occupied->brakes.SetIndependentPosition( time_brake_valve::TakeOverPosition(
+        occupied->brakes.IndependentPosition(),
+        occupied->brakes.independentValve->GetCP(),
+        occupied->brakes.config.maxCylinderPressure[ 0 ] ) );
+}
 
 void TController::CheckTimeControllers()
 {

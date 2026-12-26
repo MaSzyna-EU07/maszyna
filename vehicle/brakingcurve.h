@@ -66,6 +66,11 @@ double fill_time(double Maxpressure);
 // brake is on already; the distance is then no shorter than at 10 km/h, or the brake would be let off as it slows the train
 double fill_run(double Velocity, bool Braking, double Filltime);
 
+// whether a train at Velocity [km/h] braking down to Target [km/h] (negative with no limit ahead) within Distance [m] has
+// the time to wait for an independent brake worked by time to act (Filltime [s]) before more of it is asked for: the
+// deceleration needed from there on is still no hard one
+bool waits_for_fill(double Velocity, double Target, double Distance, double Filltime);
+
 // whether a train in the final approach to a stop, down a gradient, stops where it is rather than creeps on to the
 // point it aims at: down to walking pace (Velocity [km/h]) within the last metres short of that point, or past it
 // (Room [m], negative past it), on a descent (Gravity [m/s2], positive downhill). there the demand of the curve is

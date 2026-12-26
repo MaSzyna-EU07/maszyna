@@ -227,6 +227,23 @@ existing data.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
+- **The AI works an independent brake valve worked by time like a driver** (#599). On a vehicle whose independent
+  brake valve sets how fast its cylinder fills rather than the pressure (`LocBrakeHandle=Knorr`: ET21, EU04, EP01,
+  SM03, SM04, 2LS150, SM40, SM41, EL204; in some data sets also the Pt31, Ty2 and Ty23, and the `sug_kielce`,
+  `suwnica1` and `zaglowka` vehicles, wherever an AI drives them), the AI moves the handle to fill, laps it just above
+  the middle at the pressure it asks for, and releases when it asks for no braking. The brake acts 4-6 s after it is put
+  on; on a vehicle running alone the AI waits for it, with room left, before it asks for more, and lets the cylinder down
+  when it has more than a tenth of its maximum too much. Before, it moved the handle a step at a time from release, so
+  the brake came on seconds late. Notices: such locomotives running alone, mostly shunting, brake sooner, stop further
+  before the signal or the point they stop at, and run past a signal at stop less often. Running up to one from 500 m they stop 10-20 m before it, and all but the ET21 pull up, some in several short
+  moves. A player who takes over from the AI finds the handle at lap while the AI asked for a pressure and the cylinder
+  holds one, so the brake stays at the pressure reached by then, which can be less than the AI asked for; otherwise the
+  handle is at release. Needs: nothing.
+- **The AI takes all the power off a diesel-mechanical vehicle when it brakes at low speed** (#599). Below
+  `minVelfullengage` of the .fiz (3.8 km/h on the SM03) it left the master controller in its first position, also when it
+  braked, and could drive on at 3 km/h against the full brake, past a signal at stop. Now the controller goes down to
+  idle when the AI brakes or asks for no power. Notices: the SM03, SM04, 2LS150, DL2 and the road vehicles driven by an
+  AI (cars, buses, lorries, tractors); pulling up to a signal they stop there. Needs: nothing.
 - **The AI throttles down when the emergency contactor of a diesel-electric's main circuit holds the engine idling**
   (#768). The latch of `EmergencyContactor:` (the water or the oil too hot, the brake pipe under `PipePressure`, the
   vigilance device braking, an overcurrent relay of a group) counts as an open motor overload relay: the AI puts the
