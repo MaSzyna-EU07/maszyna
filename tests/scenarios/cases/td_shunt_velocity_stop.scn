@@ -1,7 +1,7 @@
 // added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
 // a line of its own, away from the tracks of td.scn: 3000 m level, with no signal. a shunter stands 150 m from its start and
 // drives and stops as the script says. the script sends the orders, as a dispatcher does: ShuntVelocity in an event of a
-// scenery is only read by the drivers who come up to it, never sent
+// signal is only read by the drivers who come up to it
 lua {{script}}
 node -1 0 sv_0 track normal 300.0 1.435 0.15 25.0 20 0 flat vis
  rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
