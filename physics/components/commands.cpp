@@ -765,6 +765,12 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 		{
 			// no loading can be done if conditions aren't met
 			LastLoadChangeTime = 0.0;
+			if (Vel >= 0.1)
+			{
+				// left before the end: the exchange under way stops. a standing vehicle may be exchanging passengers
+				// (TDynamicObject::update_exchange()) with the command still waiting
+				loadStatus = 0;
+			}
 		}
 	}
 	else if (Command == VehicleCommand::unload)
@@ -781,6 +787,12 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 		{
 			// no loading can be done if conditions aren't met
 			LastLoadChangeTime = 0.0;
+			if (Vel >= 0.1)
+			{
+				// left before the end: the exchange under way stops. a standing vehicle may be exchanging passengers
+				// (TDynamicObject::update_exchange()) with the command still waiting
+				loadStatus = 0;
+			}
 		}
 	}
 	else if (Command == VehicleCommand::setDamage)
