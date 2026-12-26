@@ -77,6 +77,10 @@ public:
         deserialize( cParser &Input, sound_type const Legacytype, int const Legacyparameters = 0, int const Chunkrange = 100 );
     sound_source &
         deserialize( std::string const &Input, sound_type const Legacytype, int const Legacyparameters = 0 );
+    // a single sample of the file named, as deserialize() makes a legacy single sound of one file: for the record of a sound node of
+    // version 8 (world/worldloadlogic.cpp)
+    sound_source &
+        LoadSingle( std::string const &File );
     // sends content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
@@ -217,6 +221,9 @@ private:
         explicit_startoffset = 0x20,
     };
 
+    // the sample of the main part as the only one, where the same sample was given to the start or the end too
+    void
+        dropRepeatedParts();
     // imports member data pair from the provided data stream
     bool
         deserialize_mapping( cParser &Input, int const Chunkrange );

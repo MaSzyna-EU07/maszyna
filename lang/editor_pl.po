@@ -17955,6 +17955,9 @@ msgstr "Wychodzi z edytora prosto do kabiny pojazdu najbliższego kamerze, do 50
 msgid "No vehicle within 50 m of the camera"
 msgstr "Brak pojazdu w promieniu 50 m od kamery"
 
+msgid "The scenery isn't exported: the models of its surroundings are streamed around the camera (world.load.tiles). Load it in the editor to export it"
+msgstr "Sceneria nie została wyeksportowana: modele jej otoczenia są wczytywane wokół kamery (world.load.tiles). Aby ją wyeksportować, wczytaj ją w edytorze"
+
 msgid "Leave the editor into the cab of the nearest vehicle"
 msgstr "Wyjście z edytora do kabiny najbliższego pojazdu"
 

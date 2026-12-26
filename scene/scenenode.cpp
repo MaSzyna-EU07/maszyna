@@ -470,6 +470,10 @@ shape_node::make_terrain( material_handle const Material, std::vector<world_vert
 bool
 shape_node::merge( shape_node &Shape ) {
 
+    if( owner != Shape.owner || ( owner != 0 && m_data.geometry != null_handle ) ) {
+        // the shapes of a tile of the streaming go with it, apart from the rest, and the geometry made of one isn't made anew
+        return false;
+    }
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
      || m_data.terrainfile != Shape.m_data.terrainfile
@@ -623,6 +627,7 @@ shape_node::SplitOff( std::function<std::optional<std::int64_t>( world_vertex co
             auto &part { parts.emplace_back() };
             part.m_name = m_name;
             part.m_data = m_data;
+            part.owner = owner;
         }
         auto &target { parts[ entry->second ].m_data.vertices };
         target.insert( target.end(), begin, begin + 3 );
@@ -798,6 +803,10 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
 bool
 lines_node::merge( lines_node &Lines ) {
 
+    if( owner != Lines.owner || ( owner != 0 && m_data.geometry != null_handle ) ) {
+        // the lines of a tile of the streaming go with it, apart from the rest, and the geometry made of them isn't made anew
+        return false;
+    }
     if( m_data.line_width != Lines.m_data.line_width
      || m_data.lighting != Lines.m_data.lighting ) {
         // can't merge nodes with different appearance

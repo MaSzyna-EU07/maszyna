@@ -32,7 +32,13 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <string_view>
 #include <vector>
+
+struct MemCellWords;
+namespace launcher_words {
+struct Definition;
+}
 
 namespace simulation {
 
@@ -63,6 +69,16 @@ struct deserializer_state {
 	std::vector<binding_source> bindingsources;
 	// the pairs of regions holding nodes of the same name, bound at the write only when something refers to that name
 	std::vector<binding_source> repeatednames;
+	// the statements of one model instance which would be one of the surroundings but for its name: the statement, the name and its tile.
+	// the source of the world format puts those whose name nothing refers to into the surroundings (unreferred_models())
+	struct named_model {
+		std::size_t statement { 0 };
+		std::string name;
+		std::uint64_t tile { 0 };
+	};
+	std::vector<named_model> namedmodels;
+	// the Lua scripts the scenario runs, as its lua statements name them, which may refer to those names
+	std::vector<std::string> luafiles;
 	// the statements isolated ... endisolated recorded, with the regions of their tracks
 	std::vector<std::pair<std::size_t, std::vector<std::uint64_t>>> isolatedstatements;
 	// the statement that made each node (by the address of its scene::basic_node) and each sound recorded: what refers to it goes by
@@ -175,6 +191,24 @@ public:
 	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())
 	void
 	    deserialize_text( std::string const &Text, scene::scratch_data &Scratchpad, std::string const &Package, include_substitute::run_place const &Place );
+    // what the statements of a tile of the surroundings made while the streaming makes them (simulation/scenerychunks.h): the model
+    // instances of the surroundings, which go into the region alone and are let go of with the tile, and whether anything which stays
+    // in the scene was made (shapes, lines, 3d terrain, an instance of another kind)
+    struct tile_made {
+        std::vector<TAnimModel *> models;
+        // the named instances the streaming makes and lets go of (world_load::Streamed()): in the tables, as those of the scenery file
+        std::vector<TAnimModel *> named;
+        // the instances which stay in the scene as those of the scenery file do (a lamp, smoke, a platform), in the tables: made the first
+        // time alone, the statement made again leaves them out
+        std::size_t kept { 0 };
+        // the statement stays whole: made once (a node of the text way of another kind than a model, triangles or lines)
+        bool stays { false };
+        // the statement was made before (the tile or region is made anew): what it logs was logged then, once for its place
+        bool again { false };
+    };
+    // the statements made from now on note there what they make; nullptr: they don't any more
+    void
+        make_into( tile_made *Made ) { m_tilemade = Made; }
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
@@ -187,6 +221,16 @@ public:
 	// nothing is placed if the definition holds anything else, or names a track which doesn't exist or a vehicle name in use.
 	// returns: the vehicles made
 	std::vector<TDynamicObject *> insert_trainsets(std::string const &Definition);
+    // what the text of a statement and its record of version 8 (world/worldloadlogic.cpp) both end in: the object made of the values
+    // read, and put into the simulation. Place, where the statement is (cParser::Place(), world_load::Origin::Text()), goes to the
+    // log; Span is its text, invalid for a record
+    void add_event( basic_event *Event );
+    TMemCell * make_memorycell( scene::node_data const &Nodedata, MemCellWords const &Words, scene::scratch_data const &Scratchpad );
+    void add_memorycell( TMemCell *Cell, std::string_view Place, scene::source_span const &Span );
+    TEventLauncher * make_eventlauncher( scene::node_data const &Nodedata, glm::dvec3 const &Location, launcher_words::Definition const &Definition, scene::scratch_data const &Scratchpad );
+    void add_eventlauncher( TEventLauncher *Launcher, std::string_view Place, scene::source_span const &Span );
+    sound_source * make_sound( scene::node_data const &Nodedata, glm::dvec3 const &Location, scene::scratch_data const &Scratchpad );
+    void add_sound( sound_source *Sound, std::string_view Place );
 	// create new eventlauncher from node stirng
 	TEventLauncher * create_eventlauncher(std::string const &src, std::string_view name, const glm::dvec3 &position);
 	// creates model instances defined by an include directive placed or changed in the scenery editor, to show the outcome.
@@ -370,6 +414,9 @@ private:
 	// makes model instance defined by a scenery file a part of the simulation; Local: where it is in the axes of the scenery
 	// Place: where it is defined, for the log
 	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, std::function<std::string()> const &Place, scene::source_span const &Span );
+    // an instance of a tile the streaming makes which stays in the scene (tile_made::kept): counted the first time, deleted when the
+    // statement is made again, as the one made the first time stays. returns: whether it was deleted
+    bool keptPart( TAnimModel *Instance );
 	// what the statement just read made of the surroundings, while the tape is recorded
 	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
@@ -398,13 +445,20 @@ private:
     // the census of the prefabs of that load (deserializer_state::census), while deserialize_continue() runs; nullptr otherwise
     scene::prefab_census::Census *prefabCensus { nullptr };
     // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
-    // surroundings, whether it is a node of geometry, and whether one whose shapes went to the cache of the shapes (world.terrain)
+    // surroundings, or the tile and the name of the first if it would be one but for its name, whether it is a node of geometry, and
+    // whether one whose shapes went to the cache of the shapes (world.terrain)
     struct statement_made {
         std::size_t models { 0 };
         std::uint64_t tile { 0 };
+        std::uint64_t namedTile { 0 };
+        std::string name;
         bool geometry { false };
         bool cachedShapes { false };
     } m_statementmade;
+    // while the streaming makes a tile of the surroundings, what its statement made (make_into())
+    tile_made *m_tilemade { nullptr };
+    // whether the statement being made is made again by the streaming: a fault of the data it has is logged once
+    bool made_again() const { return m_tilemade != nullptr && m_tilemade->again; }
     // while the packages are made from their records: the instances whose model and skin the next ones take (make_packages())
     std::unordered_map<std::string, TAnimModel const *> *m_modeltwins { nullptr };
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
