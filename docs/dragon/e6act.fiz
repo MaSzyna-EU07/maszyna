@@ -1,0 +1,48 @@
+// Newag E6ACT "Dragon" (ET25), 3 kV DC: the physics file proposed for the SVN, for the keys of docs/dragon-physics.md.
+// D1: the maintenance manual of the E6ACT (DTR 015920-3, 2013); D2: the operating manual of the E6MST (NS/E6/3761/19, 2021).
+// The pages are those of the PDF. t: from the text, c: read off a curve, w: worked out from those, a: assumed.
+// Not in it: Load:, LightsList: and ffList:, which go with the model and the sounds.
+
+
+// M t D1 p. 9, PWR t D1 p. 8; Mred a; SandCap a: as the E6MST's
+Param. Category=train M=116000 Mred=10650 Vmax=120 PWR=5000 SandCap=790
+// L, W t D1 p. 9; H a: as the E6MST's; Cx w from the resistance of the locomotive, D2 p. 33
+Dimensions: L=20.33 H=4.265 W=3.050 Cx=0.525
+// D, Axle, Rmin t D1; Ad, Bd a: as the E6MST's; AIM a
+Wheels: D=1.250 AIM=4160 Tw=1.435 Axle=Co'Co' Ad=3.90 Bd=10.30 Rmin=120 BearingType=Roll AdhesionModel=Polach
+// the adhesion falls with the speed as 0.25 + 7.5/(100 + 2v), D1 p. 10
+Polach: SpeedMuA=0.25 SpeedMuB=3.75 SpeedMuC=50
+// a
+BuffCoupl. CType=Screw kB=9200 DmaxB=0.105 FmaxB=1000 kC=5300 DmaxC=0.15 FmaxC=1350 beta=0.6 AllowedFlag=39
+
+// 2.9 bar and 102 kN a: as the E6MST's, BCM to give them; Vv with BVV 1200 l, MinCP, MaxCP t D1 p. 9; CompressorSpeed w: one
+// compressor of 2000 l/min; the numbers of the buttons a
+Brake: BrakeValve=EStED NBpA=4 BM=Disk2 MaxBP=2.9 MaxLBP=2.9 BCN=12 BCR=0.100 BCD=0.03 BCS=0.942 BSA=0 BCM=4.057 BRE=0.95 HiPP=5.0 LoPP=3.5 Vv=1.000 BVV=200 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.031 CompressorPower=Converter UBB1=8 UBB2=1
+// w to hold on 45 per mille, D1 p. 47; the pressures a
+SpringBrake: Volume=10 MBF=3.91 MaxSP=5.5 ResetP=4.8 MinFP=4.5 PressOff=4.5 PressOn=4.0 ValveOnArea=0.0002 ValveOffArea=0.0005 MTC=4
+
+// the positions t D1 p. 46, HGDP1 5.2 bar, OMP 0.4 bar t p. 28; PantAutoValve as the
+// E6MST's; OPD, BDelay, the numbers of positions a
+Cntrl. BrakeSystem=Pneumatic BCPN=3 BDelay1=17 BDelay2=4 BDelay3=50 BDelay4=22 BrakeDelays=GP BrakeOpModes=PN ASB=Automatic BrakeHandle=MHZ_K5P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes SplitEDPneumaticBrake=Yes DBPN=10 HAO=No HMO=No HGDP1=0.2 OMP=0.4 OPD=0.002 MCPN=10 SCPN=24 AutoRelay=No EIMCtrlType=0 ConverterStart=Automatic PantCompressorStart=Mixed PantAutoValve=Yes MaxTachoSpeed=140
+-1 0.5 -1 12 Pneumatic
+0 0.5 -1 4 Pneumatic
+1 0.5 -1 4 Pneumatic
+2 0.35 -1 4 Pneumatic
+3 0 -1 8 Pneumatic
+
+// t D1 p. 92-94; AwareDelay a
+Security: AwareSystem=Active,CabSignal AwareDelay=60 AwareMinSpeed=10 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 CabDependent=Yes RadioStop=Yes
+
+// 110 V t D1; the current a
+Light: Light=Generator LGeneratorEngine=ElectricInductionMotor LMaxVoltage=110 LMaxCurrent=100
+
+// the voltages a: as the E6MST's; the pantograph a
+Power: EnginePower=CurrentCollector CollectorsNo=2 PhysicalLayout=3 PantType=WBL85 MinH=0.3 MaxH=2.65 CSW=1.6 MaxVoltage=4000 MaxCurrent=2200 MinV=2000 InsetV=2000 OverVoltProt=No MinPress=4.5 MaxPress=6.0
+
+// Trans t; F0, a1, Pmax c D1 p. 10; Fh, Ph t D1 p. 9, 31, at any speed (a: the curve isn't given); Vh0, Vh1 a: as the E6MST's; the
+// motor w from its rating, D2 p. 28; EDEmergencyOff: the electrodynamic brake off in an emergency braking t D1 p. 46, at 3.0 bar a;
+// EDInverterLoss a: as the E6MST's, each axle has its own inverter (t D1 p. 8)
+Engine: EngineType=ElectricInductionMotor Trans=100:481 Volt=3000 p=2 cfu=49.09 fcfu=49.09 cim=14.22 dfic=843 dfmax=1.1 icif=0.665 Uzmax=2150 Uzh=2150 DU=20 I0=20 F0=373.8 a1=1.523 Pmax=4892 Imax=1812 Fh=150 Ph=5000 Vh0=5 Vh1=7 abed=1 InvNo=6 EDInverterLoss=Proportional EDEmergencyOff=3.0
+
+// a
+SpeedControl: SpeedCtrl=Yes SpeedCtrlDelay=0.5 OverrideManual=No BrakeIntervention=No InitPwr=1.0 MaxPwrVel=-1 StartVel=-1 VelStep=5 PwrStep=0.01 MinPwr=0.0 MaxPwr=1.0 MinVel=0 MaxVel=120 Offset=0 kPpos=0.2 kPneg=0.2 kIpos=0.02 kIneg=0.02 PowerUpSpeed=0.25 PowerDownSpeed=0.5
