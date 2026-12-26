@@ -3958,7 +3958,7 @@ state_serializer::read_vehicle( node_statement const &Node ) {
     //
     if( vehicle->mdModel != nullptr ) {
         for( auto const &[ sourcename, offset ] : vehicle->mdModel->smoke_sources() ) {
-            Particles.insert(
+            particles().insert(
                 sourcename,
                 vehicle,
                 offset );
@@ -4500,7 +4500,7 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, c
 
     if( Instance->Model() != nullptr ) {
         for( auto const &[ sourcename, offset ] : Instance->Model()->smoke_sources() ) {
-            Particles.insert(
+            particles().insert(
                 sourcename,
                 Instance,
                 offset );

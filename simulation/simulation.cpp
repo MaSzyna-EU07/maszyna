@@ -83,7 +83,6 @@ instance_table Instances;
 vehicle_table Vehicles;
 train_table Trains;
 light_array Lights;
-particle_manager Particles;
 
 #ifdef WITH_LUA
 lua Lua;
@@ -92,8 +91,26 @@ lua Lua;
 scene::basic_region *Region { nullptr };
 TTrain *Train { nullptr };
 
-uint16_t prev_train_id { 0 };
 bool is_ready { false };
+
+namespace {
+
+// what the simulation keeps. made whole at the first use, in the order of the members, and gone in the reverse one: a member
+// others use while they are destroyed goes before them. the constructor of none may ask for this structure
+struct simulation_world {
+	particle_manager particles;
+};
+
+simulation_world &world() {
+	static simulation_world instance;
+	return instance;
+}
+
+} // namespace
+
+particle_manager &particles() {
+	return world().particles;
+}
 
 std::shared_ptr<deserializer_state>
 state_manager::deserialize_begin(std::string const &Scenariofile) {

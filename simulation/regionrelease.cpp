@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/regionrelease.h"
 
 #include "simulation/simulation.h"
+#include "simulation/simulationsounds.h"
 #include "simulation/logicregions.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"

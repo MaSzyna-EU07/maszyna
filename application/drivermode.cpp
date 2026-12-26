@@ -828,7 +828,7 @@ void driver_mode::update_particles()
 	// nor smoke in the test mode, which draws nothing: the particles draw from the local engine of Random() only
 	Timer::subsystem.loop_particles.start();
 	if (false == Global.test.enabled)
-		simulation::Particles.update();
+		simulation::particles().update();
 	Timer::subsystem.loop_particles.stop();
 }
 

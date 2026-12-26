@@ -830,8 +830,8 @@ bool opengl46_renderer::Render()
 			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
 			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
 			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weather.fog_range(), vr != nullptr)};
-			simulation::Particles.snow_sight(wakeview.sight.range);
-			m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			simulation::particles().snow_sight(wakeview.sight.range);
+			m_snowwake.Update(simulation::particles().snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
 			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params(), wakeview.clearBox);
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
 		}
@@ -2137,7 +2137,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// the depth drawn so far, which the particles of the gpu fade in front of
 		m_particlesoft =
 			( Global.gfx_particles_soft > 0.f )
-			&& ( ( Global.Smoke && Global.gfx_smoke_gpu && ( false == simulation::Particles.sequence().empty() ) ) || ( Global.gfx_precipitation_gpu && ( Global.Overcast > 1.f ) ) )
+			&& ( ( Global.Smoke && Global.gfx_smoke_gpu && ( false == simulation::particles().sequence().empty() ) ) || ( Global.gfx_precipitation_gpu && ( Global.Overcast > 1.f ) ) )
 			&& Setup_Particles_Depth( vp );
 
 		// particles
@@ -5975,12 +5975,12 @@ void opengl46_renderer::Render_particles()
 	// the smoke of the gpu, when its programs could be made; otherwise the particle manager simulates it on the cpu. a switch
 	// takes effect from the next update of the manager
 	auto const gpu{Global.gfx_smoke_gpu && m_gpuparticles.smoke_available()};
-	simulation::Particles.gpu(gpu);
+	simulation::particles().gpu(gpu);
 	if (gpu)
 	{
 		if (Global.Smoke)
 		{
-			m_gpuparticles.simulate_smoke(simulation::Particles, m_renderpass.pass_camera.position());
+			m_gpuparticles.simulate_smoke(simulation::particles(), m_renderpass.pass_camera.position());
 			m_renderpass.draw_stats.particles = static_cast<int>(m_gpuparticles.render_smoke(Particles_View()));
 		}
 		return;

@@ -1070,7 +1070,7 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 	{
 		for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
 		{
-			simulation::Particles.insert(sourcename, vehicle, offset);
+			simulation::particles().insert(sourcename, vehicle, offset);
 		}
 	}
 	if (false == simulation::Vehicles.insert(vehicle))
