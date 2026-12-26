@@ -165,6 +165,7 @@ enum class icon
 	map_layers,
 	map_insert,
 	field_photos,
+	green_strips,
 	count
 };
 

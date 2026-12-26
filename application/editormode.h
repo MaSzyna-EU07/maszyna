@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeatp.h"
 #include "application/editormodekm.h"
 #include "application/editormodephotos.h"
+#include "application/editormodeverge.h"
 #include "editor/editorMapCatalogue.hpp"
 #include "application/editormodefrommap.h"
 #include "editor/editorWaterPlan.hpp"
@@ -690,6 +691,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_camera_places();
 	void render_go_to_window();
 	std::vector<nmt_place> nmt_track_places(double const Step) const override;
+	// m, the shoulder the formation of the places goes on past the foot of the ballast
+	double nmt_shoulder() const;
 	void nmt_locate() override;
 	void nmt_fit();
 	void nmt_finish_fit();
@@ -1613,12 +1616,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_wms_list();
 	void render_wms_adding();
 	static void read_wms_service(wms_adding &Adding, std::string const &Url);
-	// GeoTools (application/editormodegeotools.cpp): the maps to show, picked by what they show, what's laid from their data, the photos
+	// GeoTools (application/editormodegeotools.cpp): the maps to show, picked by what they show, what's laid from their data, the photos,
+	// the green strips along the lines
 	enum class geotools_page
 	{
 		layers,
 		insert,
-		photos
+		photos,
+		verge
 	};
 	geotools_page m_geotools_page{geotools_page::layers};
 	wms_adding m_wms_service; // the service whose layers are listed on the page of the layers
@@ -5139,9 +5144,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	minimap_tool m_minimap{*this, *this, m_ride};
 	FieldPhotosTool::Host field_photos_host();
 	FieldPhotosTool m_photos{field_photos_host()};
+	// the green strips along the lines (application/editormodevergeground.cpp)
+	VergeTool::Host verge_host();
+	std::vector<track_bed::Axis> verge_beds(VergeTool::Line const &Line) const;
+	VergeTool::Taken verge_taken(VergeTool::Line const &Line) const;
+	std::string verge_lay(VergeTool::Order const &Order);
+	std::string verge_describe(glm::dvec2 const &Plan);
+	VergeTool m_verge{verge_host()};
 	MapImport::Host map_import_host();
 	MapImport m_mapimport{map_import_host()};
-	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap, &m_photos, &m_mapimport};
+	std::vector<editor_tool *> m_tools{&m_gauge, &m_speed, &m_joints, &m_vehicle, &m_hekto, &m_fouling, &m_parallel, &m_srk, &m_km, &m_atp, &m_ride, &m_minimap, &m_photos, &m_verge, &m_mapimport};
 
 	void infra_rebase();
 	void render_infra_search();

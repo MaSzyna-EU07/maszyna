@@ -189,6 +189,10 @@ class terrain_streamer
 	{
 		return paint_area(Min, Max, Layer, true, Amount);
 	}
+	// the same two for the samples of one chunk alone, with none of the chunks beside, which have the samples of the shared edge too:
+	// for what is laid chunk by chunk
+	bool PaintChunk(chunk_key const &Key, std::uint16_t Layer, function_ref<double(double X, double Z)> Amount);
+	bool GrassChunk(chunk_key const &Key, std::uint16_t Kind, bool Erase, function_ref<double(double X, double Z)> Amount);
 	// the grass palette
 	std::vector<heightmap::grass_def> const &grass_kinds() const { return m_manifest.grass; }
 	// adds a kind to the grass palette; returns: its index
@@ -410,6 +414,8 @@ class terrain_streamer
 	// grows the kind Kind of the grass palette (or takes all grass away, Erase) over the grass samples within the rectangle,
 	// Amount (0..1) of the way at each
 	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, function_ref<double(double X, double Z)> Amount);
+	// the part of it for one chunk; false when nothing changed
+	bool grassChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, function_ref<double(double X, double Z)> Amount);
 	// hands the renderer the grass of the chunks near the camera
 	void publish_grass(glm::dvec3 const &Camera) const;
 	// the grass of the chunk as the renderer takes it

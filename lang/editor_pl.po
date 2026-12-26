@@ -34419,3 +34419,134 @@ msgid "the condition, which the old builds read; this one passes over it"
 msgstr "warunek, który czytały stare wersje; ta go pomija"
 
 # eu07-package: end
+
+# the strips of grass and textures along the lines (GeoTools, Green strips)
+
+msgid "Green strips"
+msgstr "Pasy zieleni"
+
+msgid "The textures of the ground and the 3D grass along a line, in zones from the edge of the track bed"
+msgstr "Tekstury terenu i trawa 3D wzdłuż linii, w strefach od krawędzi torowiska"
+
+msgid "The textures of the ground and the 3D grass along a line, in zones side by side from the edge of the track bed. Fields, roads, water and other tracks are left as they are"
+msgstr "Tekstury terenu i trawa 3D wzdłuż linii, w strefach jedna obok drugiej od krawędzi torowiska. Pola, drogi, woda i sąsiednie tory zostają bez zmian"
+
+msgid "Take the line by the camera"
+msgstr "Weź linię przy kamerze"
+
+msgid "No track near the camera"
+msgstr "Nie ma toru w pobliżu kamery"
+
+msgid "Zones, from the track outwards"
+msgstr "Strefy, od toru na zewnątrz"
+
+msgid "Zone %d: %.1f m"
+msgstr "Strefa %d: %.1f m"
+
+msgid "Delete the zone"
+msgstr "Usuń strefę"
+
+msgid "Add a zone"
+msgstr "Dodaj strefę"
+
+msgid "Show the zones on the ground##verge"
+msgstr "Pokaż strefy na terenie##verge"
+
+msgid "Lay the strips"
+msgstr "Ułóż pasy"
+
+msgid "Ctrl+Z takes it back in one step. Laid again over the same place, the strips go over what was changed there by hand"
+msgstr "Ctrl+Z cofa całość jednym krokiem. Pasy ułożone drugi raz w tym samym miejscu zamalują to, co było tam poprawione ręcznie"
+
+msgid "From##verge"
+msgstr "Od##verge"
+
+msgid "To##verge"
+msgstr "Do##verge"
+
+msgid "Here##vergefrom"
+msgstr "Tutaj##vergefrom"
+
+msgid "Here##vergeto"
+msgstr "Tutaj##vergeto"
+
+msgid "Where the camera is"
+msgstr "Tam, gdzie jest kamera"
+
+msgid "Right side##verge"
+msgstr "Prawa strona##verge"
+
+msgid "Left side##verge"
+msgstr "Lewa strona##verge"
+
+msgid "Looking the way the metres rise"
+msgstr "Patrząc w stronę, w którą rosną metry"
+
+msgid "Farthest from the line##verge"
+msgstr "Najdalej od linii##verge"
+
+msgid "From the axis of the line, over the other tracks beside it: at a station the strips start past the outer tracks"
+msgstr "Od osi linii, ponad sąsiednimi torami: na stacji pasy zaczynają się za skrajnymi torami"
+
+msgid "Width##verge"
+msgstr "Szerokość##verge"
+
+msgid "Transition##verge"
+msgstr "Przejście##verge"
+
+msgid "How gently the outer border of the zone goes over into the next one"
+msgstr "Jak łagodnie zewnętrzna granica strefy przechodzi w następną"
+
+msgid "Uneven border##verge"
+msgstr "Nierówność granicy##verge"
+
+msgid "Waves of the border##verge"
+msgstr "Fale granicy##verge"
+
+msgid "Texture: left as it is"
+msgstr "Tekstura: bez zmian"
+
+msgid "left as it is##verge"
+msgstr "bez zmian##verge"
+
+msgid "3D grass: left as it grows"
+msgstr "Trawa 3D: bez zmian"
+
+msgid "3D grass: taken away"
+msgstr "Trawa 3D: usunięta"
+
+msgid "3D grass: %s"
+msgstr "Trawa 3D: %s"
+
+msgid "Fullness##verge"
+msgstr "Gęstość##verge"
+
+msgid "Clumps##verge"
+msgstr "Kępy##verge"
+
+msgid "0%: the grass grows evenly, 100%: down to nothing between the clumps"
+msgstr "0%: trawa rośnie równo, 100%: między kępami nie ma jej wcale"
+
+msgid "Size of the clumps##verge"
+msgstr "Wielkość kęp##verge"
+
+msgid "Line %s"
+msgstr "Linia %s"
+
+msgid "Along the track %s"
+msgstr "Wzdłuż toru %s"
+
+msgid "The scenery has no terrain to lay the strips on"
+msgstr "Sceneria nie ma terenu, na którym można ułożyć pasy"
+
+msgid "Nothing changed: no terrain along the section, or it's laid so already"
+msgstr "Nic się nie zmieniło: wzdłuż odcinka nie ma terenu albo pasy już tak leżą"
+
+msgid "Laid on %zu chunks of the terrain. Ctrl+Z takes it back"
+msgstr "Ułożone na %zu kaflach terenu. Ctrl+Z cofa"
+
+msgid "On %zu chunks there was no room for a texture: a chunk holds 8 of them"
+msgstr "Na %zu kaflach zabrakło miejsca na teksturę: kafel mieści ich 8"
+
+msgid "On %zu chunks there was no room for a kind of grass: a chunk holds 4 of them"
+msgstr "Na %zu kaflach zabrakło miejsca na rodzaj trawy: kafel mieści ich 4"

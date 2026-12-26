@@ -545,6 +545,11 @@ void editor_mode::nmt_mark_over(std::vector<nmt_place> &result) const
 			result[i].shapes = false;
 }
 
+double editor_mode::nmt_shoulder() const
+{
+	return std::max(0.5, static_cast<double>(m_terrain_spacing));
+}
+
 std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const Step) const
 {
 	std::vector<nmt_place> result;
@@ -552,7 +557,7 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 	// the others
 	auto const usual{nmt_usual_bed()};
 	auto const shallower{std::max(0.0, EditorSettings.nmt_shallower())};
-	auto const shoulder{std::max(0.5, static_cast<double>(m_terrain_spacing))};
+	auto const shoulder{nmt_shoulder()};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || false == rail(*track))

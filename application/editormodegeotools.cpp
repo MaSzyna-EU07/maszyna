@@ -9,7 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 
 // GeoTools, the field of work of the maps: the maps of the map services shown on the ground, picked by what they show; what the
-// topographic database has laid in the scenery (application/editormodefrommap.cpp); the photos taken in the field
+// topographic database has laid in the scenery (application/editormodefrommap.cpp); the photos taken in the field; the green strips
+// along the lines (application/editormodeverge.cpp)
 
 #include "stdafx.h"
 #include "application/editormode.h"
@@ -60,6 +61,9 @@ void editor_mode::render_geotools_options()
 		break;
 	case geotools_page::photos:
 		m_photos.RenderPage();
+		break;
+	case geotools_page::verge:
+		m_verge.RenderPage();
 		break;
 	}
 }

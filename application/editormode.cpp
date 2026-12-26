@@ -1996,6 +1996,8 @@ bool editor_mode::update()
     m_minimap.render_windows();
     m_photos.update();
     m_photos.render_windows();
+    m_verge.SetOpen(m_geotools_open && m_geotools_page == geotools_page::verge);
+    m_verge.render_windows();
     m_mapimport.Show(m_geotools_open && m_geotools_page == geotools_page::insert);
     m_mapimport.update();
     m_mapimport.render_windows();

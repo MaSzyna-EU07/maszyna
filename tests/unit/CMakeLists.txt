@@ -49,6 +49,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the track bed and the slopes cut out along the formation modifiers
 	"${CMAKE_SOURCE_DIR}/editor/editorTrackBed.cpp"
+	# and the zones of the verge beside it
+	"${CMAKE_SOURCE_DIR}/editor/editorVerge.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of

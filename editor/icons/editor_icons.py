@@ -1131,6 +1131,18 @@ def field_photos(d):
     poly(d, [(22, 44), (42, 44), (32, 62)])
 
 
+def green_strips(d):
+    # a track with the grass standing beside it
+    line(d, [(8, 4), (8, 60)], W - 6)
+    line(d, [(24, 4), (24, 60)], W - 6)
+    for y in (12, 26, 40, 54):
+        line(d, [(4, y), (28, y)], W - 8)
+    for y in (26, 58):
+        line(d, [(46, y), (36, y - 16)], W - 8)
+        line(d, [(48, y), (48, y - 22)], W - 8)
+        line(d, [(50, y), (60, y - 16)], W - 8)
+
+
 def power_low(d):
     # a low voltage line: a pole with the bundle hung on its bracket, sagging off to both sides
     line(d, [(32, 60), (32, 6)], W - 2)
@@ -1223,7 +1235,7 @@ COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode
                  find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
                  chain_continue, cantilever_swap, span_step, road_profile, road_split,
                  track_presets, terrain_paint, terrain_level, terrain_water, terrain_fill, terrain_fields, terrain_restore, wireframe,
-                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version, repository, context_card, work_geotools, map_layers, map_insert, field_photos]
+                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version, repository, context_card, work_geotools, map_layers, map_insert, field_photos, green_strips]
 ICONS += COMMAND_ICONS
 
 

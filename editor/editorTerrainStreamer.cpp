@@ -2194,40 +2194,58 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 		return false;
 	bool changed{false};
 	for (auto *chunk : chunks_in(Min, Max, Load))
-	{
-		auto const &current{chunk->data()};
-		if (Erase && current.grass_count() == 0)
-			continue; // nothing to take away
-		auto data{std::make_shared<heightmap::chunk_data>(current)};
-		data->ensure_grass();
-		auto const samples{data->grass};
-		auto const plane{static_cast<std::size_t>(samples + 1) * (samples + 1)};
-		grass_window window;
-		window.step = heightmap::chunk_size / samples;
-		window.low = data->corner();
-		window.samples = samples;
-		window.xs = index_range(window.low.x, window.step, samples + 1, Min.x, Max.x);
-		window.zs = index_range(window.low.y, window.step, samples + 1, Min.y, Max.y);
-		int slot{-1};
-		if (false == Erase)
-		{
-			slot = data->grass_slot_of(Kind);
-			// a chunk the grass doesn't reach, only its rectangle, takes no slot and isn't told to have no room for one
-			if (slot < 0 && false == grass_reaches(window, Amount))
-				continue;
-			if (slot < 0)
-				slot = take_grass_slot(*data, Kind, plane);
-			if (slot < 0)
-				continue;
-		}
-		if (false == paint_grass(*data, window, slot, Erase, Amount))
-			continue;
-		data->compact_grass();
-		remember(*chunk);
-		chunk->replace(std::move(data), false, false, true);
-		changed = true;
-	}
+		if (grassChunk(*chunk, Min, Max, Kind, Erase, Amount))
+			changed = true;
 	return changed;
+}
+
+bool terrain_streamer::grassChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Kind, bool const Erase, function_ref<double(double X, double Z)> const Amount)
+{
+	auto const &current{Chunk.data()};
+	if (Erase && current.grass_count() == 0)
+		return false; // nothing to take away
+	auto data{std::make_shared<heightmap::chunk_data>(current)};
+	data->ensure_grass();
+	auto const samples{data->grass};
+	auto const plane{static_cast<std::size_t>(samples + 1) * (samples + 1)};
+	grass_window window;
+	window.step = heightmap::chunk_size / samples;
+	window.low = data->corner();
+	window.samples = samples;
+	window.xs = index_range(window.low.x, window.step, samples + 1, Min.x, Max.x);
+	window.zs = index_range(window.low.y, window.step, samples + 1, Min.y, Max.y);
+	int slot{-1};
+	if (false == Erase)
+	{
+		slot = data->grass_slot_of(Kind);
+		// a chunk the grass doesn't reach, only its rectangle, takes no slot and isn't told to have no room for one
+		if (slot < 0 && false == grass_reaches(window, Amount))
+			return false;
+		if (slot < 0)
+			slot = take_grass_slot(*data, Kind, plane);
+		if (slot < 0)
+			return false;
+	}
+	if (false == paint_grass(*data, window, slot, Erase, Amount))
+		return false;
+	data->compact_grass();
+	remember(Chunk);
+	Chunk.replace(std::move(data), false, false, true);
+	return true;
+}
+
+bool terrain_streamer::PaintChunk(chunk_key const &Key, std::uint16_t const Layer, function_ref<double(double X, double Z)> const Amount)
+{
+	auto *painted{chunk(Key, true)};
+	auto const low{heightmap::chunk_corner(Key)};
+	return painted != nullptr && paint_chunk(*painted, low, low + heightmap::chunk_size, Layer, Amount);
+}
+
+bool terrain_streamer::GrassChunk(chunk_key const &Key, std::uint16_t const Kind, bool const Erase, function_ref<double(double X, double Z)> const Amount)
+{
+	auto *grown{chunk(Key, true)};
+	auto const low{heightmap::chunk_corner(Key)};
+	return grown != nullptr && (Erase || Kind < m_manifest.grass.size()) && grassChunk(*grown, low, low + heightmap::chunk_size, Kind, Erase, Amount);
 }
 
 std::uint16_t terrain_streamer::add_grass_kind(heightmap::grass_def Kind)
