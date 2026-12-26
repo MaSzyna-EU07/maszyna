@@ -101,14 +101,14 @@ struct segment_data {
 };
 
 class TSegment
-{ // aproksymacja toru (zwrotnica ma dwa takie, jeden z nich jest aktywny)
+{ // path of a track as a curve (a switch has two of them, one is active)
   private:
     glm::dvec3 Point1;
     glm::dvec3 CPointOut;
     glm::dvec3 CPointIn;
     glm::dvec3 Point2;
     float fRoll1 { 0.f };
-    float fRoll2 { 0.f }; // przechyłka na końcach
+    float fRoll2 { 0.f }; // cant at the ends
     // how the path sits among the others
     struct setting {
         std::array<float, 2> designrolls { 0.f, 0.f }; // as entered; fRoll1 and fRoll2 can differ at a joint
@@ -119,21 +119,21 @@ class TSegment
         std::array<std::optional<std::pair<glm::dvec3, glm::dvec3>>, 2> joints;
     };
     setting m_setting;
-    double fLength { -1.0 }; // długość policzona
+    double fLength { -1.0 }; // computed length
     // the curve at equal intervals of s, for FastGetTFromS(): the two it reads of a point side by side, in one cache line
     struct ts_point {
-        double t; // wartość parametru krzywej t dla równych odcinków s
-        double slope; // nachylenie dt/du (= dt/ds * fStep) w tym punkcie
+        double t; // value of the parameter t of the curve at equal intervals of s
+        double slope; // slope dt/du (= dt/ds * fStep) at this point
     };
     std::vector<ts_point> fTs;
     double fStep = 0.0;
-    int iSegCount = 0; // ilość odcinków do rysowania krzywej
-    double fDirection = 0.0; // Ra: kąt prostego w planie; dla łuku kąt od Point1
-    double fStoop = 0.0; // Ra: kąt wzniesienia; dla łuku od Point1
+    int iSegCount = 0; // number of the sections the curve is drawn with
+    double fDirection = 0.0; // Ra: angle of a straight in the plan; for a curve the angle from Point1
+    double fStoop = 0.0; // Ra: angle of the gradient; for a curve from Point1
 	glm::dvec3 vA;
 	glm::dvec3 vB;
-	glm::dvec3 vC; // współczynniki wielomianów trzeciego stopnia vD==Point1
-    TTrack *pOwner = nullptr; // wskaźnik na właściciela
+	glm::dvec3 vC; // coefficients of the third degree polynomials, vD==Point1
+    TTrack *pOwner = nullptr; // the track it belongs to
     std::vector<std::shared_ptr<TSegment>> m_pieces; // parts of a path made of several curves, parametrized by distance
     std::vector<double> m_starts; // distance from Point1 to the start of each part
     double m_dense { 0.0 };
@@ -198,7 +198,7 @@ public:
         FastGetDirection(double const fDistance, double const fOffset) const;
 
 	/// <summary>
-	/// ustalenie pozycji osi na torze, przechyłki, pochylenia i kierunku jazdy
+	/// finds the position of an axle on the track, the cant, the gradient and the direction
 	/// </summary>
 	/// <param name="fDistance">Distance from p1</param>
 	/// <param name="position">Calculated position</param>
@@ -251,7 +251,7 @@ public:
     inline
     void
         GetRolls(float &r1, float &r2) const {
-            // pobranie przechyłek (do generowania trójkątów)
+            // cants (for making the triangles)
             r1 = fRoll1;
             r2 = fRoll2; }
 

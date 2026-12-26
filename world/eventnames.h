@@ -57,8 +57,8 @@ public:
             auto const first { noteFirst( Event.m_name, Event.StatementOrder() ) };
             if( Event.StatementOrder() < Lead.StatementOrder() ) {
                 Event.m_sibling = &Lead;
-                Lead.m_passive = false; // ten doczepiony może być tylko kolejkowany
-                // dezaktywacja pierwotnego - taka proteza na wsteczną zgodność
+                Lead.m_passive = false; // the one attached can only be queued
+                // the original one is made passive - a makeshift for backward compatibility
                 Lead.LeadRepeatedName( false );
                 Event.LeadRepeatedName( false == Joined && Event.StatementOrder() == first );
                 return true;
