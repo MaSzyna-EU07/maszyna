@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -34,11 +35,13 @@ struct SupplyValues
 	InductionMotorConverter converter;
 	InductionMotorTraction traction;
 	InductionMotorBraking braking;
+	double currentReserve = 0.0; // of the limit of the line current [A]
 };
 
 // a section SupplySystem<n>:, with the keys it gives
 struct SupplySystem
 {
+	int number = 0; // of the section
 	double nominalVoltage = 0.0; // Volt [V]
 	double minVoltage = 0.0; // MinV [V]
 	double maxVoltage = 0.0; // MaxVoltage [V]
@@ -51,11 +54,13 @@ struct SupplySystem
 	std::optional<double> brakingPower; // Ph [kW]
 	std::optional<double> resistorPower; // PhRes [kW]
 	std::optional<bool> recuperationOff; // RecupOff
+	std::optional<double> currentReserve; // LineCurrentReserve [A]
 	double recuperationMaxVoltage = 0.0; // RecupVMax [V], 0: MaxVoltage of the system
 	bool delta = false; // Delta: the motors switched from star to delta
 
-	bool Valid() const { return minVoltage > 0.0 && nominalVoltage >= minVoltage && maxVoltage >= nominalVoltage; }
-	bool Takes(double const voltage) const { return voltage >= minVoltage && voltage <= maxVoltage; }
+	bool Valid() const { return minVoltage > 0.0 && nominalVoltage >= minVoltage && maxVoltage >= nominalVoltage && (tripVoltage == 0.0 || tripVoltage >= maxVoltage); }
+	// up to the overvoltage trip: between MaxVoltage and it the vehicle still runs, the braking energy going to the resistors
+	bool Takes(double const voltage) const { return voltage >= minVoltage && voltage <= std::max(maxVoltage, tripVoltage); }
 
 	// what the vehicle has on this system, with what it has by Power: and Engine:
 	SupplyValues Apply(SupplyValues values) const
@@ -76,6 +81,7 @@ struct SupplySystem
 		values.braking.resistorMaxPower = resistorPower.value_or(values.braking.resistorMaxPower);
 		values.braking.recuperationOff = recuperationOff.value_or(values.braking.recuperationOff);
 		values.braking.recuperationMaxVoltage = recuperationMaxVoltage;
+		values.currentReserve = currentReserve.value_or(values.currentReserve);
 		if (delta)
 		{
 			SwitchToDelta(values);
@@ -109,7 +115,16 @@ class SupplySystems
 	// its nominal voltage [V], 0 with none
 	double NominalVoltage() const { return active == none ? 0.0 : systems[active].nominalVoltage; }
 
-	void Add(SupplySystem const &system) { systems.push_back(system); }
+	// a section given again takes the place of the one before
+	void Set(SupplySystem const &system)
+	{
+		if (auto const same{std::ranges::find(systems, system.number, &SupplySystem::number)}; same != systems.end())
+		{
+			*same = system;
+			return;
+		}
+		systems.push_back(system);
+	}
 
 	// the system for the voltage: where two of them take it, the one whose nominal voltage it's nearer to, by their ratio
 	int Pick(double const voltage) const

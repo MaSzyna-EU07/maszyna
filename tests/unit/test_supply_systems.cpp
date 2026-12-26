@@ -64,11 +64,11 @@ double pull(vehicle &Locomotive, double const Speed, double const Voltage) {
 TEST_CASE("supply systems: picked by the voltage, by the nearer nominal one where two take it") {
 	physics::SupplySystems systems;
 	auto const add{[&systems](double const Nominal, double const Least, double const Most) {
-		physics::SupplySystem system;
+		physics::SupplySystem system{.number = systems.Count() + 1};
 		system.nominalVoltage = Nominal;
 		system.minVoltage = Least;
 		system.maxVoltage = Most;
-		systems.Add(system);
+		systems.Set(system);
 	}};
 	add(15000.0, 10500.0, 18500.0);
 	add(25000.0, 17500.0, 29500.0);
@@ -145,6 +145,37 @@ TEST_CASE("supply systems: a snapshot keeps the system") {
 	simulation::snapshot::apply_mover(second.physics(), entry);
 	CHECK(second->SupplySystemsFitted().NominalVoltage() == 25000.0);
 	CHECK(second->EnginePowerSource.CollectorParameters.MaxV == 29500.0);
+}
+
+TEST_CASE("supply systems: one takes the voltage up to its overvoltage trip") {
+	auto const definition{multisystem().set("SupplySystem4", "TripVoltage", 2000)};
+	vehicle locomotive{definition, 0.0, "test", 1};
+	REQUIRE(test::start_up(test::driving(locomotive), wire(1980.0)));
+	CHECK(locomotive->SupplySystemsFitted().NominalVoltage() == 1500.0);
+}
+
+TEST_CASE("supply systems: a section given again takes the place of the one before") {
+	physics::SupplySystems systems;
+	systems.Set({.number = 1, .nominalVoltage = 3000.0, .minVoltage = 2000.0, .maxVoltage = 3900.0});
+	systems.Set({.number = 1, .nominalVoltage = 1500.0, .minVoltage = 1000.0, .maxVoltage = 1950.0});
+	CHECK(systems.Count() == 1);
+	CHECK(systems.Pick(1500.0) == 0);
+	CHECK(systems.Pick(3000.0) == physics::SupplySystems::none);
+}
+
+TEST_CASE("supply systems: the reserve of the current limit by the system") {
+	auto const definition{multisystem().set("Engine", "LineCurrentLimit", 1500).set("Engine", "LineCurrentReserve", 60).set("SupplySystem4", "LineCurrentReserve", 120)};
+	vehicle locomotive{definition, 0.0, "test", 1};
+	REQUIRE(test::start_up(test::driving(locomotive), wire(1500.0)));
+	CHECK(locomotive->inductionMotor.lineCurrentLimiter.reserve == 120.0);
+	locomotive.run(1.0, wire(3000.0));
+	CHECK(locomotive->SupplySystemsFitted().NominalVoltage() == 3000.0);
+	CHECK(locomotive->inductionMotor.lineCurrentLimiter.reserve == 60.0);
+}
+
+TEST_CASE("supply systems: one with its trip under its most voltage is left out") {
+	vehicle locomotive{dragon().set("SupplySystem1", "Volt", 3000).set("SupplySystem1", "MinV", 2000).set("SupplySystem1", "MaxVoltage", 3900).set("SupplySystem1", "TripVoltage", 3500), 0.0, "test", 1};
+	CHECK_FALSE(locomotive->SupplySystemsFitted().Fitted());
 }
 
 TEST_CASE("supply systems: one without its voltages is left out") {

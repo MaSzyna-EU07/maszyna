@@ -1664,26 +1664,33 @@ void physics::Vehicle::LoadFIZ_EimEDLevel(std::string const &line)
 	ReadPositive(levels.rapid, "R", line);
 }
 
-// SupplySystem1: .. SupplySystem4: a supply system of a multi-system vehicle (physics/components/supplysystem.h)
-void physics::Vehicle::LoadFIZ_SupplySystem(std::string const &line)
+// the value of an optional key, at least 0; nothing without the key or with a wrong value
+static void ReadOptional(std::optional<double> &value, std::string_view const key, std::string const &line)
 {
-	auto const read{[&line](std::string const &key) {
-		auto value{-1.0};
-		ReadNotNegative(value, key, line);
-		return value >= 0.0 ? std::optional{value} : std::nullopt;
-	}};
-	SupplySystem system;
+	auto read{-1.0};
+	ReadNotNegative(read, key, line);
+	if (read >= 0.0)
+	{
+		value = read;
+	}
+}
+
+// SupplySystem1: .. SupplySystem4: a supply system of a multi-system vehicle (physics/components/supplysystem.h)
+void physics::Vehicle::LoadFIZ_SupplySystem(int const number, std::string const &line)
+{
+	SupplySystem system{.number = number};
 	ReadPositive(system.nominalVoltage, "Volt", line);
 	ReadPositive(system.minVoltage, "MinV", line);
 	ReadPositive(system.maxVoltage, "MaxVoltage", line);
 	ReadPositive(system.tripVoltage, "TripVoltage", line);
-	system.maxPower = read("Pmax");
-	system.maxCurrent = read("Imax");
-	system.noLoadCurrent = read("I0");
-	system.maxLinkVoltage = read("Uzmax");
-	system.brakingLinkVoltage = read("Uzh");
-	system.brakingPower = read("Ph");
-	system.resistorPower = read("PhRes");
+	ReadOptional(system.maxPower, "Pmax", line);
+	ReadOptional(system.maxCurrent, "Imax", line);
+	ReadOptional(system.noLoadCurrent, "I0", line);
+	ReadOptional(system.maxLinkVoltage, "Uzmax", line);
+	ReadOptional(system.brakingLinkVoltage, "Uzh", line);
+	ReadOptional(system.brakingPower, "Ph", line);
+	ReadOptional(system.resistorPower, "PhRes", line);
+	ReadOptional(system.currentReserve, "LineCurrentReserve", line);
 	if (auto recuperationOff{false}; extract_value(recuperationOff, "RecupOff", line, ""))
 	{
 		system.recuperationOff = recuperationOff;
@@ -1692,10 +1699,10 @@ void physics::Vehicle::LoadFIZ_SupplySystem(std::string const &line)
 	extract_value(system.delta, "Delta", line, "");
 	if (false == system.Valid())
 	{
-		WriteLog(std::format("SupplySystem ignored: it needs MinV, Volt and MaxVoltage, in this order from the lowest ({}, {}, {})", system.minVoltage, system.nominalVoltage, system.maxVoltage));
+		WriteLog(std::format("SupplySystem{} ignored: it needs MinV={}, Volt={} and MaxVoltage={}, in this order from the lowest, and TripVoltage={} not under MaxVoltage", number, system.minVoltage, system.nominalVoltage, system.maxVoltage, system.tripVoltage));
 		return;
 	}
-	supplySystems.Add(system);
+	supplySystems.Set(system);
 }
 
 // Engine: what both kinds of diesels have, their heat among it

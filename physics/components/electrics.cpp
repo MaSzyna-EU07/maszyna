@@ -1148,7 +1148,7 @@ void physics::Vehicle::selectSupplySystem()
 void physics::Vehicle::setSupplySystem(int const system)
 {
 	auto &collector{EnginePowerSource.CollectorParameters};
-	auto const values{supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking})};
+	auto const values{supplySystems.Select(system, {collector.MinV, collector.MaxV, EnginePowerSource.TripVoltage, inductionMotor.motor, inductionMotor.converter, inductionMotor.traction, inductionMotor.braking, inductionMotor.lineCurrentLimiter.reserve})};
 	collector.MinV = values.minVoltage;
 	collector.MaxV = values.maxVoltage;
 	EnginePowerSource.MaxVoltage = values.maxVoltage;
@@ -1157,6 +1157,7 @@ void physics::Vehicle::setSupplySystem(int const system)
 	inductionMotor.converter = values.converter;
 	inductionMotor.traction = values.traction;
 	inductionMotor.braking = values.braking;
+	inductionMotor.lineCurrentLimiter.reserve = values.currentReserve;
 }
 
 // the power the traction may take [kW, at the wheels]: the genset's share at its present revolutions on the genset,

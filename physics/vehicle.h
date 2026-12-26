@@ -2372,7 +2372,7 @@ class Vehicle
 	void LoadFIZ_Genset(std::string const &Line);
 	void LoadFIZ_LineCurrentLimit(std::string const &Input);
 	void LoadFIZ_EimEDLevel(std::string const &line);
-	void LoadFIZ_SupplySystem(std::string const &line);
+	void LoadFIZ_SupplySystem(int number, std::string const &line);
 	void selectSupplySystem();
 	void setSupplySystem(int system);
 	void LoadFIZ_SpeedControl(std::string const &Line);

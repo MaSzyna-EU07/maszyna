@@ -46,11 +46,11 @@ Engine: EngineType=ElectricInductionMotor Volt=3000 Trans=17:107 dfic=1069 dfmax
 // poziomy ED [kN] (A, S2 s.95 i 99, ustawienie zasadnicze: hamowanie pelne, nagle i samym ED); sieci DB, OBB i RFI maja inne (B-14); S1 s.73 ma w naglym G/P 100
 EimEDLevel: G=125 P=125 R=150
 // systemy zasilania (A, S1 s.26-30, 37-39): napiecia, moc, opornik; na 1,5 kV uzwojenia w trojkat (A, S1 s.103)
-// Imax w AC: pelna moc od 0,9 napiecia znamionowego (Z); I0: 180 kW (Z-04); Uzmax na 1,5 kV = sqrt(6)/pi*1500 (W), Uzh = 2216/sqrt(3) (W)
-SupplySystem1: Volt=15000 MinV=10500 MaxVoltage=18500 Pmax=6400 Imax=538 I0=12 PhRes=0
-SupplySystem2: Volt=25000 MinV=17500 MaxVoltage=29500 Pmax=6400 Imax=322 I0=7.2 PhRes=0
+// Imax w AC: pelna moc od 0,9 napiecia znamionowego (Z); I0: 180 kW (Z-04); Uzmax na 1,5 kV = sqrt(6)/pi*1500 (W), Uzh = 2216/sqrt(3) (W); LineCurrentReserve: 360 kW pomocniczych bez I0 (Z-02)
+SupplySystem1: Volt=15000 MinV=10500 MaxVoltage=18500 Pmax=6400 Imax=538 I0=12 PhRes=0 LineCurrentReserve=12
+SupplySystem2: Volt=25000 MinV=17500 MaxVoltage=29500 Pmax=6400 Imax=322 I0=7.2 PhRes=0 LineCurrentReserve=7.2
 SupplySystem3: Volt=3000 MinV=2000 MaxVoltage=3900 TripVoltage=4200
-SupplySystem4: Volt=1500 MinV=1000 MaxVoltage=1950 TripVoltage=2000 Pmax=4200 Imax=3224 I0=120 Uzmax=1170 Uzh=1279 Ph=4200 PhRes=2200 Delta=Yes
+SupplySystem4: Volt=1500 MinV=1000 MaxVoltage=1950 TripVoltage=2000 Pmax=4200 Imax=3224 I0=120 Uzmax=1170 Uzh=1279 Ph=4200 PhRes=2200 LineCurrentReserve=120 Delta=Yes
 // kabina (K); predkosc zadana 0-140 km/h (A)
 Switches: Pantograph=Impulse
 SpeedControl: SpeedCtrl=Yes OverrideManual=No InitPwr=1.0 MaxPwrVel=-1 StartVel=-1 VelStep=5 PwrStep=0.01 MinPwr=0.0 MaxPwr=1.0 MinVel=0 MaxVel=140 Offset=0 kPpos=0.1 kPneg=0.2 kIpos=0.03 kIneg=0.03 BrakeIntervention=No SpeedCtrlType=Time SpeedCtrlDelay=0.5

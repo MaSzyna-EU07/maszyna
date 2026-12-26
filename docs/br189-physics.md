@@ -39,9 +39,9 @@ genset.
 ## Supply systems (`SupplySystem1:` to `SupplySystem4:`)
 
 A line for each system: `Volt`, `MinV` and `MaxVoltage` are needed, `TripVoltage`, `Pmax`, `Imax`, `I0`, `Uzmax`, `Uzh`,
-`Ph`, `PhRes`, `RecupOff` and `RecupVMax` take the place of the keys of `Power:` and `Engine:` while the system is
-selected. `Delta=Yes` joins the motors in delta, as a BR 189 does under 1.5 kV (S1 p. 103). The system is picked by the
-voltage of the wire while the line breaker is open; a voltage out of its range opens the breaker first. The screens get
+`Ph`, `PhRes`, `RecupOff`, `RecupVMax` and `LineCurrentReserve` take the place of the keys of `Power:` and `Engine:` while the system is
+selected; a section given again replaces the one before. `Delta=Yes` joins the motors in delta, as a BR 189 does under 1.5 kV (S1 p. 103). The system is picked by the
+voltage of the wire, up to `TripVoltage`, while the line breaker is open; a voltage out of its range opens the breaker first. The screens get
 `supply_voltage_nominal`.
 
 `TripVoltage` of `Power:` is the voltage over which the line breaker opens, 200 V over `MaxVoltage` without it.

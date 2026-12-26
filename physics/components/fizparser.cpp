@@ -1357,14 +1357,17 @@ bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std:
 		return true;
 	}
 
-	if (issection("SupplySystem", inputline))
+	for (auto number = 1; number <= 4; ++number)
 	{
+		if (auto const section{std::format("SupplySystem{}", number)}; issection(section + ":", inputline))
+		{
 
-		reading.startBPT = false;
-		reading.LISTLINE = 0;
-		fizlines.try_emplace(inputline.substr(0, inputline.find(':')), inputline);
-		LoadFIZ_SupplySystem(inputline);
-		return true;
+			reading.startBPT = false;
+			reading.LISTLINE = 0;
+			fizlines.try_emplace(section, inputline);
+			LoadFIZ_SupplySystem(number, inputline);
+			return true;
+		}
 	}
 
 	if (issection("DCEMUED:", inputline))
