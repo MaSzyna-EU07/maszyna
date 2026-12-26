@@ -1146,8 +1146,7 @@ void TTrain::setDriveControls()
 	ggCompressorLocalButton.PutValue(onOffPosition(occupied->air.compressor.LocalSwitchOn()));
 	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
-	auto const maxcurrentswitched{true == controlled->ShuntModeAllow ? controlled->ShuntMode : controlled->MotorOverloadRelayHighThreshold()};
-	ggMaxCurrentCtrl.PutValue(onOffPosition(maxcurrentswitched));
+	ggMaxCurrentCtrl.PutValue(onOffPosition(controlled->CurrentSwitchOn()));
 	ggEmergencyMotorsSwitch.PutValue(onOffPosition(controlled->EmergencyMotors()));
 	ggEmergencyExcitationSwitch.PutValue(onOffPosition(controlled->EmergencyExcitation()));
 	ggCoolingAutoSwitch.PutValue(onOffPosition(controlled->CoolingControl().automatic));

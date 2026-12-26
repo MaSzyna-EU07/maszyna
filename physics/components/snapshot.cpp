@@ -539,6 +539,21 @@ struct physics::Vehicle::snapshot_members
 		if (V.IminHi > V.IminLo)
 			Entry.set("startcurrenthigh", V.imin == V.IminHi);
 	}
+	// the traction of an induction motor drive cut off over a speed, and its shunting mode: only for a vehicle which has them
+	static void capture_traction_cut(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.tractionCut.config.speed > 0.0)
+			Entry.set("tractioncut", V.tractionCut.IsTripped());
+		if (V.tractionCut.HasShuntMode())
+			Entry.set("shuntdrive", V.ShuntDriveOn());
+	}
+	static void apply_traction_cut(Vehicle &V, snap::record const &Entry)
+	{
+		if (bool tripped{false}; V.tractionCut.config.speed > 0.0 && Entry.get("tractioncut", tripped))
+			V.tractionCut.Restore(tripped);
+		if (bool shunting{false}; V.tractionCut.HasShuntMode() && Entry.get("shuntdrive", shunting))
+			V.motorOverloadRelayHighThreshold = shunting;
+	}
 	static void apply_overload_relay(Vehicle &V, snap::record const &Entry)
 	{
 		if (int relay{0}; V.imaxHi > V.imaxLo && Entry.get("overloadrelayhigh", relay))
@@ -1370,6 +1385,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::switches(*this, parts, save);
 	members::relays(*this, parts, save);
 	members::capture_overload_relay(Entry, *this);
+	members::capture_traction_cut(Entry, *this);
 	members::capture_devices(Entry, *this, parts);
 	members::capture_doors(Entry, *this);
 	members::capture_heat(Entry, *this);
@@ -1400,6 +1416,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::switches(*this, parts, load);
 	members::relays(*this, parts, load);
 	members::apply_overload_relay(*this, Entry);
+	members::apply_traction_cut(*this, Entry);
 	members::apply_devices(*this, parts, Entry);
 	members::apply_doors(*this, Entry);
 	members::apply_heat(*this, Entry);

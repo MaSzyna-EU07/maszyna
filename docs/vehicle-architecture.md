@@ -291,6 +291,7 @@ flowchart LR
 | `brakes` | `Braking` (the distributor `TBrake`, the driver's valves `TDriverHandle`) | `components/braking.h`, `brakes.h` |
 | `diesel`, `torqueConverter`, `retarder` | `DieselEngine`, `TorqueConverter`, `Retarder` | `components/dieselengine.h` |
 | `inductionMotor` | `InductionMotor` | `components/inductionmotor.h` |
+| `tractionCut` | `TractionCut` | `components/tractioncut.h` |
 | `Drive()` | `TractionDrive const &` (`DriveOf(EngineType)`) | `components/drive.h` |
 | `wipers` | `Wipers` (`WiperSupply` in, `WiperMotion` out for the sounds) | `components/wipers.h` |
 | `SecuritySystem` | `TSecuritySystem` | `vehicle.h`, `components/securitysystem.cpp` |

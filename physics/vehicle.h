@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicletypes.h"
 #include "physics/components/dieselengine.h"
 #include "physics/components/inductionmotor.h"
+#include "physics/components/tractioncut.h"
 #include "physics/components/braking.h"
 #include "physics/components/airsupply.h"
 #include "physics/components/devices.h"
@@ -942,6 +943,10 @@ class Vehicle
 	/*- dla lokomotyw z silnikami indukcyjnymi -*/
 	// the drive of induction motors (physics/components/inductionmotor.h)
 	InductionMotor inductionMotor;
+	// the speeds its traction is cut off over (physics/components/tractioncut.h)
+	physics::TractionCut tractionCut;
+	// the shunting mode of a drive with ShuntVmax, set by the switch of CurrentSwitch()
+	bool ShuntDriveOn() const { return tractionCut.HasShuntMode() && motorOverloadRelayHighThreshold; }
 
 	/*-dla wagonow*/
 	struct load_attributes
@@ -1415,6 +1420,9 @@ class Vehicle
 	bool IncBrakeLevel(); // wersja na użytek AI
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
+	// what the switch of CurrentSwitch() is set to: the shunt mode of the vehicles which have one, or the high threshold of the
+	// motor overload relay, which is the shunting mode of a drive with ShuntVmax
+	bool CurrentSwitchOn() const { return ShuntModeAllow && false == tractionCut.HasShuntMode() ? ShuntMode : motorOverloadRelayHighThreshold; }
 	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
 	bool EmergencyMotorsSwitch(bool State);
 	// running on part of the motors

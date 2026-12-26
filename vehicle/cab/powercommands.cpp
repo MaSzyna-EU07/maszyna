@@ -499,7 +499,7 @@ void TTrain::OnCommand_motoroverloadrelaythresholdtoggle(TTrain *Train, command_
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (true == Train->controlled->ShuntModeAllow ? false == Train->controlled->ShuntMode : false == Train->controlled->MotorOverloadRelayHighThreshold())
+		if (false == Train->controlled->CurrentSwitchOn())
 		{
 			// turn on
 			OnCommand_motoroverloadrelaythresholdsethigh(Train, Command);

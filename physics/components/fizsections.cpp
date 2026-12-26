@@ -1184,6 +1184,7 @@ void physics::Vehicle::LoadFIZ_Genset(std::string const &Line)
 	Genset.start_time = std::max(Genset.start_time, 0.0);
 	Genset.spinup_time = std::max(Genset.spinup_time, 0.01);
 	Genset.traction_share = std::clamp(Genset.traction_share, 0.0, 1.0);
+	extract_value(tractionCut.config.gensetSpeed, "GensetVmax", Line, "");
 	extract_value(Genset.fuel_rate, "GensetNomFuelConsRate", Line, "250");
 	extract_value(Genset.fuel_capacity, "GensetFuelCapacity", Line, "0");
 	Genset.fuel_rate = std::max(Genset.fuel_rate, 0.0);
@@ -1628,6 +1629,13 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 	extract_value(brakes.electrodynamic.resistorPassiveMaxCurrent, "Imaxrpc", Input, "");
 	extract_value(brakes.electrodynamic.resistorFansSustain, "BRVto", Input, "");
 	extract_value(Flat, "Flat", Input, "");
+	// the speeds the traction is cut off over
+	extract_value(tractionCut.config.speed, "TractionCutSpeed", Input, "");
+	extract_value(tractionCut.config.resetSpeed, "TractionCutReset", Input, "");
+	extract_value(tractionCut.config.resetAtZero, "TractionCutZero", Input, "");
+	extract_value(tractionCut.config.shuntSpeed, "ShuntVmax", Input, "");
+	extract_value(tractionCut.config.shuntForceRatio, "ShuntForceRatio", Input, "");
+	tractionCut.Limit();
 
 	if (inductionMotor.traction.maxPower > 0 && Power > 0 && inductionMotor.inverterCount == 0)
 	{

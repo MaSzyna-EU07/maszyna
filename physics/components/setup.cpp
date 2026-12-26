@@ -94,6 +94,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	{
 		WriteLog("GensetPower ignored: a genset works only with EngineType=ElectricInductionMotor and EnginePower=CurrentCollector");
 		Genset = genset_device{};
+		tractionCut.config.gensetSpeed = 0.0;
 	}
 
 	// NOTE: legacy compatibility behaviour for vehicles without defined heating power source

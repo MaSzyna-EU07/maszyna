@@ -1184,7 +1184,7 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 	}
 	else
 	{
-		PosRatio = std::max(eimicReal, 0.);
+		PosRatio = tractionCut.Allow({.speed = Vel, .demand = std::max(eimicReal, 0.0), .shunting = ShuntDriveOn(), .genset = GensetSelected()});
 		inductionMotor.state.forceDemand = PosRatio;
 		if (Flat && inductionMotor.traction.startingForce * inductionMotor.state.fullForce > 0)
 			PosRatio = std::min(PosRatio * inductionMotor.traction.startingForce / inductionMotor.state.fullForce, 1.);
