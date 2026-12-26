@@ -683,6 +683,21 @@ void swapchain::release_images()
 	m_states.clear();
 }
 
+void swapchain::renewAcquireSemaphore(std::uint32_t const Frame)
+{
+	VkSemaphoreCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+	VkSemaphore fresh{VK_NULL_HANDLE};
+	if (!VK14_VERIFY(vkCreateSemaphore(m_device->handle(), &info, nullptr, &fresh)))
+	{
+		return;
+	}
+	// the acquire may still be about to signal the old one: it goes with the present semaphores
+	auto &semaphore{m_acquiresemaphores[Frame * (1 + m_generatedcapacity)]};
+	m_retiredsemaphores.push_back(semaphore);
+	semaphore = fresh;
+}
+
 void swapchain::destroy_retired(bool const Now)
 {
 	// an image acquired more times than the swapchain has of them was acquired twice, and so came back from a present queued after

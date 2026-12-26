@@ -80,6 +80,7 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     //+0x80000000: animacja z eventem, wykonywana poza wyświetlaniem
     //+0x100: pierwszy stopień IK - obrócić w stronę pierwszego potomnego (dziecka)
     //+0x200: drugi stopień IK - dostosować do pozycji potomnego potomnego (wnuka)
+    int restKinds{0}; // the kinds (+1 the rotation, +2 the shift) back at rest since the submodel was set last (PrepareModel())
     basic_event *evDone{nullptr}; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
     // the shift and the turn of UpdateModel(), the turn by a quaternion of PrepareModel()
     void shiftStep();
@@ -87,6 +88,14 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     void quaternionStep();
     // a part with an event at the end of its animation moves on while its model isn't drawn as well: puts it on the list of those
     void moveUndrawn();
+    // the time of the simulation the part was last moved on at. one without an event moves only as its model is drawn, and catches
+    // up with the time it was out of sight: a barrier closed meanwhile is seen closed, not beginning to close
+    double lastMove{0.0};
+    double missedTime() const;
+    void catchUp();
+    void startMove();
+    // where the part is and where it goes as of the last time it was moved on
+    part_motion currentMotion() const;
   public:
     // wyświetlania
 	TAnimContainer();

@@ -18,6 +18,9 @@ double &snow_on_tracks();
 // the time of the simulation Timer::GetTime() says, s
 double &simulation_time();
 
+// the speed TDynamicObject::GetVelocity() says every vehicle has
+double &vehicle_speed();
+
 // the arcs of the catenary there are now
 std::vector<catenary_arcing::arc> &catenary_arcs();
 

@@ -131,11 +131,30 @@ vec3 vat_normal(ivec2 texel)
 	return texelFetch(vatnormal, texel, 0).rgb * 2.0 - 1.0;
 }
 
-// the place and the normal of the vertex now (the rest pose of the model where the textures don't fit it, rest_normal its normal)
-void vat_animate(mat4 mv, vec3 rest_normal, out vec3 position, out vec3 normal)
+// the frames of the animation at the time T, in frames: the texels of the vertex in the two it is between and the share of the second
+struct vat_moment
+{
+	ivec2 first;
+	ivec2 second;
+	float share;
+};
+
+vat_moment vat_moment_at(vat_header h, int vertex, int clip, float t, int width)
+{
+	int clipframes = max(h.frames / h.clips, 1);
+	float f = mod(t, float(clipframes));
+	int f0 = clip * clipframes + int(floor(f)) % clipframes;
+	int f1 = clip * clipframes + (int(floor(f)) + 1) % clipframes;
+	return vat_moment(vat_texel(h, vertex, f0, width), vat_texel(h, vertex, f1, width), fract(f));
+}
+
+// the place and the normal of the vertex now (the rest pose of the model where the textures don't fit it, rest_normal its normal),
+// and its place in the frame the velocities point to, Step seconds ago
+void vat_animate(mat4 mv, vec3 rest_normal, float step, out vec3 position, out vec3 normal, out vec3 past)
 {
 	position = v_vert;
 	normal = rest_normal;
+	past = position;
 	vat_header h = vat_read_header();
 	int vertex = int(v_userdata.x + 0.5);
 	if ((false == h.valid) || (vertex < 0) || (vertex >= h.vertices))
@@ -166,16 +185,18 @@ void vat_animate(mat4 mv, vec3 rest_normal, out vec3 position, out vec3 normal)
 	}
 	int clipframes = max(h.frames / h.clips, 1);
 	int clip = min(int(pick * float(h.clips)), h.clips - 1);
-	float t = (time * h.fps * max(param[2].x, 0.0)) + phase * float(clipframes);
-	float f = mod(t, float(clipframes));
-	int f0 = clip * clipframes + int(floor(f)) % clipframes;
-	int f1 = clip * clipframes + (int(floor(f)) + 1) % clipframes;
-	float a = fract(f);
-	ivec2 t0 = vat_texel(h, vertex, f0, width);
-	ivec2 t1 = vat_texel(h, vertex, f1, width);
-	position = mix(vat_position(h, t0), vat_position(h, t1), a);
-	vec3 n = mix(vat_normal(t0), vat_normal(t1), a);
+	float speed = h.fps * max(param[2].x, 0.0);
+	float t = (time * speed) + phase * float(clipframes);
+	vat_moment now = vat_moment_at(h, vertex, clip, t, width);
+	position = mix(vat_position(h, now.first), vat_position(h, now.second), now.share);
+	vec3 n = mix(vat_normal(now.first), vat_normal(now.second), now.share);
 	normal = (dot(n, n) > 1e-6) ? normalize(n) : rest_normal;
+	past = position;
+	if (step * speed > 0.0)
+	{
+		vat_moment then = vat_moment_at(h, vertex, clip, t - step * speed, width);
+		past = mix(vat_position(h, then.first), vat_position(h, then.second), then.share);
+	}
 }
 
 void main()
@@ -193,11 +214,13 @@ void main()
 #endif
 	vec3 position;
 	vec3 normal;
-	vat_animate(mv, vertex_normal, position, normal);
+	vec3 past;
 #ifdef MATERIAL_SHADOW
+	vat_animate(mv, vertex_normal, 0.0, position, normal, past);
 	gl_Position = (projection * mv) * vec4(position, 1.0);
 	f_coord = v_coord;
 #else
+	vat_animate(mv, vertex_normal, velocity_step(), position, normal, past);
 	mat3 mvn = effective_modelviewnormal();
 
 	f_normal = normalize(mvn * normal);
@@ -205,7 +228,8 @@ void main()
 	f_coord = v_coord;
 	f_pos = mv * vec4(position, 1.0);
 	f_clip_pos = projection * f_pos;
-	f_clip_future_pos = (projection * future) * f_pos;
+	// the velocity takes the vertex to where the animation had it in the frame the future points to
+	f_clip_future_pos = (projection * future) * (mv * vec4(past, 1.0));
 
 	gl_Position = f_clip_pos;
 	gl_PointSize = param[1].x;

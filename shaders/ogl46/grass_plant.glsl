@@ -145,6 +145,20 @@ vec2 tuft_of(vec2 point)
 	return middle - offset;
 }
 
+// how far the wind blows a plant at the time Time aside, share of its height, with the gusts carried as far as Scroll: a steady push
+// along it, with gusts running across the field, and a flutter
+vec2 wind_sway(vec3 root, float phase, float time, vec2 scroll)
+{
+	// with gfx.wind.gusts in the field of gusts the trees sway in too (wind_gust.glsl), else in waves of the chunk's own
+	float gust;
+	if (wind_gusts())
+		gust = wind_gust_at(gust_place(mat3(inv_view) * (modelview * vec4(root, 1.0)).xyz), scroll);
+	else
+		gust = 0.5 + 0.5 * sin(time * 0.9 - dot(root.xz, grass_wind.xy) * 0.12);
+	float flutter = sin(time * (2.0 + phase) + phase * 6.2831853);
+	return grass_wind.xy * grass_wind.z * (0.15 + 0.45 * gust + 0.08 * flutter);
+}
+
 void collapse()
 {
 	gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -458,25 +472,24 @@ void main()
 	facing = facing / max(length(facing), 1e-3);
 	vec2 across = vec2(-facing.y, facing.x);
 
-	// the lean of the blade and the wind: a steady push along it, with gusts running across the field, and a flutter
+	// the lean of the blade and the wind
 	vec2 lean = vec2(cos(leanrandom), sin(leanrandom)) * (shape.w * (0.4 + 0.6 * leanamount));
 	if (bladelight)
 		lean *= 1.0 + 0.8 * leanamount;
-	// with gfx.wind.gusts in the field of gusts the trees sway in too (wind_gust.glsl), else in waves of the chunk's own
-	float gust;
-	if (wind_gusts())
-		gust = wind_gust_at(gust_place(mat3(inv_view) * (modelview * vec4(root, 1.0)).xyz), wind_gust.xy);
-	else
-		gust = 0.5 + 0.5 * sin(grass_wind.w * 0.9 - dot(root.xz, grass_wind.xy) * 0.12);
-	float flutter = sin(grass_wind.w * (2.0 + phase) + phase * 6.2831853);
-	vec2 sway = grass_wind.xy * grass_wind.z * (0.15 + 0.45 * gust + 0.08 * flutter);
-	vec2 bend = lean + sway;
+	vec2 bend = lean + wind_sway(root, phase, grass_wind.w, wind_gust.xy);
 	// a long lean takes some of the height
 	float bent = min(length(bend), 0.9);
+	// the same in the frame the velocities point to
+	float step = velocity_step();
+	vec2 bendpast = bend;
+	if (step > 0.0)
+		bendpast = lean + wind_sway(root, phase, grass_wind.w - step, wind_gust.zw);
+	float bentpast = min(length(bendpast), 0.9);
 
 	int segments = int(grass_part.y);
 	// gfx.grass.light: the blades lit as blades (rounded across, the sun through them, a darker root, the colour in patches)
 	vec3 position;
+	vec3 past; // where it was in the frame the velocities point to
 	vec3 normal;
 	float t;
 	float headshare = 0.0;
@@ -490,6 +503,8 @@ void main()
 		vec2 xz = root.xz + across * (side * halfwidth) + bend * (height * t * t);
 		float y = root.y - 0.02 + height * t * (1.0 - 0.35 * bent * t);
 		position = vec3(xz.x, y, xz.y);
+		vec2 swayed = (bendpast - bend) * (height * t * t);
+		past = position + vec3(swayed.x, height * t * t * 0.35 * (bent - bentpast), swayed.y);
 		// lit mostly as the ground under it, which keeps a field of blades from shimmering
 		normal = groundnormal * 0.8 + vec3(facing.x, 0.0, facing.y) * (side == 0.0 ? 0.0 : 0.25) + vec3(0.0, 0.3, 0.0);
 		if (bladelight)
@@ -526,6 +541,13 @@ void main()
 		plant.state = state;
 		vertex_s v = plant_vertex(plant, VERTEX_ID);
 		position = v.position;
+		past = position;
+		if (step > 0.0)
+		{
+			plant.bend = bendpast * (eared ? 1.2 : 1.0);
+			plant.bent = min(length(plant.bend), 0.9);
+			past = plant_vertex(plant, VERTEX_ID).position;
+		}
 		normal = v.normal;
 		t = v.t;
 		headshare = v.head;
@@ -593,7 +615,8 @@ void main()
 	f_albedo = albedo;
 	f_blade = bladeframe;
 	f_clip_pos = projection * f_pos;
-	f_clip_future_pos = (projection * future) * f_pos;
+	// the velocity takes the vertex to where the wind had it in the frame the future points to
+	f_clip_future_pos = (projection * future) * (modelview * vec4(past, 1.0));
 	gl_Position = f_clip_pos;
 	UserData = vec4(0.0);
 }

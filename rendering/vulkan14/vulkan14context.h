@@ -825,6 +825,8 @@ struct vulkan14_renderer::context
 	bool skip_frame(render_job &Job, bool Compute, char const *What, char const *&Failure);
 	// the frames left out so far (skip_frame(), the render thread or the main thread without it)
 	std::uint64_t skipped_frames{0};
+	// a frame was left out since the main thread looked last (Render())
+	std::atomic<bool> frameSkipped{false};
 	// the windows of the frame submitted last presented, the frames generated for the main window before it (spread over the time
 	// of a frame when there's the render thread to wait); Id: the id of the present of the main window (0: none); false: the device is lost
 	// (a lost surface is made anew by its swapchain)

@@ -95,6 +95,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/utilities/childprocess.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and the compression of the tga textures into bc1 and bc3
+	"${CMAKE_SOURCE_DIR}/rendering/common/blockcompression.cpp"
 	# and the sides the casters of a cascade of the sun shadows are left out by
 	"${CMAKE_SOURCE_DIR}/rendering/common/castersides.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
@@ -176,6 +178,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
+	# and the cascades of the sun shadows, with the cameras they're drawn from (test_shadow_fit.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadowfit.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/openglcamera.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it

@@ -468,12 +468,12 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
     // the submodels set below are shared with whatever else is drawn with the same models
     for( auto *model : { mdModel, mdLoad, mdLowPolyInt, mdKabina } ) {
         if( model != nullptr ) {
-            model->state_changed();
+            model->StateSet();
         }
     }
     for( auto *model : mdAttachments ) {
         if( model != nullptr ) {
-            model->state_changed();
+            model->StateSet();
         }
     }
 

@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/precipitationtexture.h"
 #include "rendering/common/shadowfit.h"
 #include "rendering/common/gpuparticles.h"
+#include "rendering/common/settledsize.h"
 #include "rendering/common/temporalaa.h"
 #include "rendering/common/freecameramotion.h"
 #include "rendering/common/screenreflections.h"
@@ -460,6 +461,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void join_walks();
 	// the state of the frame a walker takes from the main renderer, before it walks a pass; and a helper from the walk it works for
 	void take_state(vulkan14_renderer const &Main);
+	// the records of a walker of what it didn't draw for a while let go of; the frame that was done in last
+	void expireWalkerRecords();
+	unsigned int recordsExpired{0};
 	void take_helper_state(vulkan14_renderer const &Walk);
 	// a walker of a pass or a helper of the walk of groups takes the state of the thread of the main renderer that was copied to it
 	void adopt_fork_state() const;
@@ -872,6 +876,15 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool bind_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, int const Topology);
 	// the images of a viewport for its size and the settings, made anew when they changed (render_scene(), Prewarm_Shaders())
 	bool make_viewport_targets(std::size_t const Index);
+	// the scene of the main window drawn at another size once the window has another one for good
+	void followWindowSize();
+	// the upscaler of the main window (dlss, metalfx or fsr) planned anew for a window of the size Output. false: it can't upscale to it
+	bool planUpscaler(glm::ivec2 const &Output, glm::ivec2 &Render);
+	// one of them is there and didn't fail, whether it's switched on now or not
+	bool upscalerUsable() const;
+	bool sizedByWindow{false}; // the size of the scene follows the window, it isn't one of its own
+	glm::ivec2 followedWindow{0}; // the size of the window it was last taken from
+	gfx::SettledSize windowSize;
 	// Prewarm_Shaders(): the pipelines the scene loaded will draw with, listed the first time
 	void list_prewarm_pipelines();
 	// Triangles: the draw is of triangles, which the prepass draws (keepdepth)
@@ -960,6 +973,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::temporal_aa m_taa;
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
+	glm::vec3 freeCameraMovement{0.f}; // of the frame, for both eyes of a headset
 	// dlss, metalfx or fsr of the main viewport (gfx.antialiasing dlss, metalfx or fsr): the size the scene is drawn at and the window it's
 	// upscaled to, planned at the start (0: off); the next frame starts its history anew
 	glm::ivec2 m_dlssrender{0};
@@ -1036,13 +1050,24 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_pickcontrolswanted{false};
 	bool m_picknodewanted{false};
 	glm::ivec2 m_pickposition{0};
-	glm::vec3 m_worldmousecoordinates{0.f};
+	// the point of the scene under the cursor of the editor, in world space (Update_Mouse_Position())
+	glm::dvec3 m_worldmouseposition{0.0};
+	bool m_mouseknown{false}; // whether the cursor hit anything yet
 	bool m_mousehit{false};
 	// the depths read around the cursor of the editor (walk_editor_cursor()): where they lie in the image, and whether the depth pass of
 	// the scene drew them, with its bias
 	glm::ivec2 m_cursorblockcorner{0};
 	glm::ivec2 m_cursorblocksize{1};
 	bool m_cursorbiased{false};
+	// the view they were drawn in: the camera may have moved on by the time they're read back
+	struct CursorView
+	{
+		glm::mat4 view{1.f};
+		glm::mat4 projection{1.f};
+		glm::vec4 viewport{0.f};
+		glm::dvec3 camera{0.0};
+	};
+	CursorView cursorView;
 	// the point under the cursor from the depths read back, once the gpu is done with them (Update_Mouse_Position())
 	void readCursorDepths();
 	// the state of the draws of the walk being recorded

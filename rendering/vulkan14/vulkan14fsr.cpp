@@ -427,7 +427,7 @@ bool Fsr::Available() const
 	return state->available;
 }
 
-bool Fsr::Plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render)
+bool Fsr::Plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render, deletion_queue *Deletions, std::uint64_t const Value)
 {
 	auto &s{*state};
 	if ((false == s.available) || (Output.x < 64) || (Output.y < 32))
@@ -447,7 +447,7 @@ bool Fsr::Plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render)
 	std::string reason;
 	{
 		std::scoped_lock const guard{s.lock};
-		s.release(nullptr, 0);
+		s.release(Deletions, Value);
 		if (false == s.create(wanted, reason))
 		{
 			log_warning(reason);
@@ -611,7 +611,7 @@ bool Fsr::Available() const
 	return false;
 }
 
-bool Fsr::Plan(glm::ivec2 const &, float, glm::ivec2 &) // NOSONAR
+bool Fsr::Plan(glm::ivec2 const &, float, glm::ivec2 &, deletion_queue *, std::uint64_t) // NOSONAR
 {
 	return false;
 }

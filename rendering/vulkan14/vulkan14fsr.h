@@ -70,7 +70,8 @@ class Fsr
 	bool Available() const;
 	// the size the scene is drawn at for the window of the size output and the part scale of it (1: the native anti-aliasing), kept
 	// within the ratios of the quality modes of fsr; the context of fsr is made here for them. false: it can't upscale to output
-	bool Plan(glm::ivec2 const &output, float scale, glm::ivec2 &render);
+	// with frames on the gpu the context there before goes once it's past value of the timeline (deletions)
+	bool Plan(glm::ivec2 const &output, float scale, glm::ivec2 &render, deletion_queue *deletions = nullptr, std::uint64_t value = 0);
 	// for the sizes planned: the bias of the mipmaps of the textures of the scene, the number of the offsets the jitter goes through
 	float LodBias() const;
 	std::uint32_t JitterPhases() const;

@@ -45,7 +45,10 @@ void main()
     float speed = length(velocity / texelSize);
     int nSamples = clamp(int(speed), 1, 32);
     
-    float depth_diff = 0.001 * 8.0;
+    // a sample counts when its surface is about as far away as the one of the pixel: within this share of the farther distance.
+    // the depth is the near plane over the distance (reversed), so the ratio of two depths is the one of the distances, and the sky
+    // (0) goes with the sky only
+    const float distance_share = 0.2;
     vec4 result = vec4(0.0);
 
     result += vec4(texture(color_tex, f_coords).rgb, 1.0);
@@ -61,7 +64,7 @@ void main()
             continue;
         float depth = texture(depth_tex, coord).x;
 
-        if (abs(depth - ori_depth) < depth_diff)
+        if (abs(depth - ori_depth) <= distance_share * max(depth, ori_depth))
             result += vec4(texture(color_tex, coord).rgb, 1.0);
     }
 

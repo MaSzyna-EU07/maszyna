@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/material.h"
 #include "gl/ubo.h"
 #include "rendering/common/instancecull.h"
+#include "rendering/common/walkrules.h"
 
 #include <array>
 #include <functional>
@@ -50,25 +51,6 @@ struct lighting_data;
 
 namespace gfx
 {
-
-// the crossfade of the levels of detail of a tree of TreeGenX (treegenx.lodfade, lod_fade.glsl) as a walk of its model goes
-// through it: out, the walk of a band, whose submodels ending at Bound fade out; in, the walk of the instances fading in before
-// Bound, drawn by the submodels starting there and only by them. none: the walk draws as it always did
-enum class lod_fade_side
-{
-	none,
-	out,
-	in
-};
-struct lod_fade_walk
-{
-	lod_fade_side side{lod_fade_side::none};
-	float bound{0.f}; // squared, as the levels are picked by
-};
-// the crossfade of the walk of a band of a model split by its sorted lod Bounds into Bounds.size() + 1 bands; the bands from
-// Bounds.size() + 1 on are those of the instances fading in before the bound of the band they're in (Band - Bounds.size() - 1).
-// none where the model doesn't crossfade (Fades)
-lod_fade_walk Band_Lod_Fade(std::size_t Band, std::span<float const> Bounds, bool Fades);
 
 // the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
 inline material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
@@ -191,6 +173,9 @@ class scene_walk
 	// the steps of Render(TAnimModel *): the square of the distance the instance is drawn at in the pass, scaled as the pass does it,
 	// or none past the range of the reflections; whether it's drawn at that distance, neither out of range nor too small; the draw of
 	// its model at the place, angles and scale of the instance
+	// the squared distances the levels of detail of the instances go by are divided by the distance factor, but for the reflections,
+	// while draw_range is in metres: its square times this is the limit to compare them with
+	double drawLimitScale() const;
 	std::optional<double> instanceSquareDistance(TAnimModel const &Instance) const;
 	bool instanceInRange(TAnimModel *Instance, double const distancesquared) const;
 	void drawInstanceModel(TAnimModel const *Instance, float const distancesquared);

@@ -58,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/temporalaa.h"
 #include "rendering/common/freecameramotion.h"
 #include "rendering/common/screenreflections.h"
+#include "rendering/common/settledsize.h"
 
 #include <cstdint>
 #include <functional>
@@ -277,7 +278,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	}
 	bool walkSceneView() const override
 	{
-		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && (m_current_viewport->main || m_current_viewport->eye());
+		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->sceneView();
 	}
 	bool walk_instances_begin() override;
 	void walk_instances_end() override;
@@ -307,9 +308,12 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
         vp_type proj_type;
         // of the vr headset
         bool eye() const { return (proj_type == vp_type::vr_left) || (proj_type == vp_type::vr_right); }
-        // the clouds and the fog volume of the view are worked out for it (opengl46_weather::render_view()): the main viewport, not an
-        // eye of the headset, whose other eye would be drawn without them
-        bool ownWeather() const { return main && (false == eye()); }
+        // the viewport draws the scene as the main one does, with the maps the main one makes for the frame (the environment map, the
+        // probe of the cab) and the grass: the main viewport and both eyes of the vr headset, which have to look the same
+        bool sceneView() const { return main || eye(); }
+        // the viewport has the effects worked out from its own image (the clouds and the fog volume of the view, the contact shadows,
+        // the ambient occlusion in the light): the main viewport, not an eye of the headset, whose other eye would be drawn without them
+        bool screenEffectsView() const { return main && (false == eye()); }
 		viewport_proj_config projection;
         // the size, in pixels, of what the finished view is drawn to: its window as it is now, or its own backbuffer
         glm::ivec2 targetSize() const;
@@ -606,6 +610,12 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	bool Ssr_History_Target(viewport_config &vp);
 
 	bool init_viewport(viewport_config &vp) const;
+	// makes what the viewport is drawn to, of its size, with the targets of the ambient occlusion or without them
+	bool makeViewportTargets(viewport_config &vp, bool const Occlusion) const;
+	// lets go of them, and of those made when they were first needed
+	static void releaseViewportTargets(viewport_config &vp);
+	// makes the targets of the main view anew once its window has another size. false if there's nothing left to draw to
+	bool followWindowSize();
 
     void draw(const gfx::geometry_handle &handle);
     void draw(std::vector<gfx::geometrybank_handle>::iterator begin, std::vector<gfx::geometrybank_handle>::iterator end);
@@ -651,6 +661,11 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gfx::InsectPlaces insectPlaces; // the places of the insects on the classic terrain (renderInsectPlaces())
     texture_handle m_headlightstexture{-1};
 
+	// the size of the image of the main view follows its window (followWindowSize())
+	bool sizedByWindow{false};
+	gfx::SettledSize windowSize;
+	glm::ivec2 failedSize{0}; // the last one its targets couldn't be made of
+
 	// main shadowmap resources
 	int m_shadowbuffersize{2048};
 	glm::mat4 m_shadowtexturematrix; // conversion from camera-centric world space to light-centric clip space
@@ -669,6 +684,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 
 	float m_framerate;
 	double m_updateaccumulator{0.0};
+	std::vector<GLenum> loggedGlErrors; // the kinds of opengl errors which are in the log already
 	std::string m_debugtimestext;
 	std::string m_pickdebuginfo;
 	std::string m_debugstatstext;
@@ -1074,6 +1090,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	glm::vec4 windGustLast{-1.f};
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
+	glm::vec3 freeCameraMovement{0.f}; // of the frame, for the other eye of the headset too
 	std::unique_ptr<gl::postfx> m_pfx_tonemapping;
   std::unique_ptr<gl::postfx> m_pfx_chromaticaberration;
 
@@ -1081,7 +1098,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::unique_ptr<gl::postfx>      m_pfx_ssao;
 	std::unique_ptr<gl::postfx>      m_pfx_ssao_blur;
 	std::unique_ptr<opengl_texture> m_ssao_noise_tex;
-	std::array<glm::vec3, 32>           m_ssao_kernel;
 
 	std::unique_ptr<gl::program> m_shadow_shader;
 	std::unique_ptr<gl::program> m_wire_shadow_shader; // the shadows of the wires blown aside by the wind (wireshadow.vert)

@@ -70,7 +70,11 @@ The shaders of `vk14/` are those of `ogl46/` made for the descriptor sets of the
 * The push constants (`pc`, `PUSH_CONSTANTS_SIZE` bytes) carry the draw and the parameters of the special shaders in
   `pc.data[]`; each of those says at the top what it takes from them. In the post-processing `param` stands for `pc.data`.
 * The settings are specialization constants with the ids `SPEC_*` (`vk14/settings.glsl`).
-* The features of the later stages of the renderer (the shadows of the lamps and the headlights, the contact shadows, the
-  weather and its fog, the sky ambient light, the prefiltered environment map, the automatic exposure, soft and gpu
-  particles) aren't in `vk14/` yet; the code paths are the ones `ogl46/` takes with them off, the fog is an analytic one
-  (`vk14/apply_fog.glsl`).
+* The features are those of `ogl46/`: the shadows of the lamps and the headlights, the contact shadows, the weather with its fog
+  volume, the ambient light of the sky, the prefiltered environment map, the automatic exposure, the soft and the gpu particles.
+  A change to one goes into both directories; a file which has no bindings of its own (`grass_plant.glsl`, `tree_sway.glsl`,
+  `wind_gust.glsl` and others) is the same in both.
+* Only in `vk14/`: the ray traced reflections (`rt_reflections.glsl`), the skinning on the gpu (`skin.comp`), the passes of DLSS and
+  of the frame generation (`postfx_dlss_*.frag`, `postfx_fg_flip.frag`), the user interface and the copy to the window
+  (`imgui.*`, `present.frag`). Only in `ogl46/`: the map (`map*`), the geometry shaders of the cube maps (`cabprobe.geom`,
+  `shadowcube.geom`), `texturewindow.vert` and the sleepers laid by a compute pass (`timber_instances.comp`).

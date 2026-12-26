@@ -22,6 +22,7 @@ turned from 10 5 -5 to 0 0 0 at 100
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
+  arm turned 0 0 0
 turned from 350 -350 0 to 725 -400 10 at 500
   = turned 10 -10 10 moved 0 0 0 kinds 1 going on true
   = turned 30 -30 10 moved 0 0 0 kinds 1 going on true
@@ -46,6 +47,7 @@ turned from 0 0 0 to 720 0 -720 at 1000000
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
+  arm turned 0 0 0
 turned from -350 350 350 to -725 725 400 at 500
   = turned -10 10 10 moved 0 0 0 kinds 1 going on true
   = turned -30 30 30 moved 0 0 0 kinds 1 going on true
@@ -79,6 +81,7 @@ turned from 10 5 -5 to 0 0 0 at 100
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
+  arm turned 0 0 0
 turned from 350 -350 0 to 725 -400 10 at 500
   = turned 10 -10 10 moved 0 0 0 kinds 1 going on true
   = turned 30 -30 10 moved 0 0 0 kinds 1 going on true
@@ -101,6 +104,7 @@ turned from 0 0 0 to 720 0 -720 at 1000000
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
   = turned 0 0 0 moved 0 0 0 kinds 0 going on false
+  arm turned 0 0 0
 turned from -350 350 350 to -725 725 400 at 500
   = turned -10 10 10 moved 0 0 0 kinds 1 going on true
   = turned -30 30 30 moved 0 0 0 kinds 1 going on true

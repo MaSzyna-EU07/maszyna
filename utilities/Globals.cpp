@@ -2971,6 +2971,12 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> gfx_shadow_sdsm_split;
         gfx_shadow_sdsm_split = std::clamp(gfx_shadow_sdsm_split, 0.f, 1.f);
     }
+    else if (Token == "gfx.shadow.blend")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_shadow_blend;
+        gfx_shadow_blend = std::clamp(gfx_shadow_blend, 0.f, 0.5f);
+    }
     else if (Token == "gfx.vulkan.device")
     {
         // index of the gpu in the list of the log, or a part of its name
@@ -3007,6 +3013,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_vulkan_asyncresources;
+    }
+    else if (Token == "gfx.vulkan.releasetextures")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_vulkan_releasetextures;
     }
     else if (Token == "gfx.vulkan.parallelpasses")
     {
@@ -3903,6 +3914,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.vulkan.renderthread", gfx_vulkan_renderthread );
     export_as_text( Output, "gfx.threads", gfx_threads );
     export_as_text( Output, "gfx.vulkan.asyncresources", gfx_vulkan_asyncresources );
+    export_as_text( Output, "gfx.vulkan.releasetextures", gfx_vulkan_releasetextures );
     export_as_text( Output, "gfx.vulkan.parallelpasses", gfx_vulkan_parallelpasses );
     export_as_text( Output, "gfx.vulkan.parallelmodels", gfx_vulkan_parallelmodels );
     export_as_text( Output, "gfx.vulkan.asynccompute", gfx_vulkan_asynccompute );
@@ -3911,6 +3923,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.shadow.rank.cutoff", gfx_shadow_rank_cutoff );
     export_as_text( Output, "gfx.shadow.sdsm", gfx_shadow_sdsm );
     export_as_text( Output, "gfx.shadow.sdsm.split", gfx_shadow_sdsm_split );
+    export_as_text( Output, "gfx.shadow.blend", gfx_shadow_blend );
     export_as_text( Output, "gfx.shadow.cascade.interval", gfx_shadow_cascade_interval );
     export_as_text( Output, "gfx.shadow.smallcasters", gfx_shadow_smallcasters );
     export_as_text( Output, "gfx.ambient.sh", gfx_ambient_sh );

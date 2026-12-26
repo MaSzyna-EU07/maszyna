@@ -62,43 +62,6 @@ TEnvironmentType track_environment(TTrack const *Track)
 	return (Global.gfx_tunnelflags ? Track->eEnvironment : e_flat);
 }
 
-// the name of a texture or a material the way gfx_lights_hideglow lists it: lower case, with /, without the folder of the textures
-// and without the extension
-std::string glow_name(std::string_view const Name)
-{
-	auto name{ToLower(std::string{Name})};
-	std::ranges::replace(name, '\\', '/');
-	if (name.starts_with("textures/"))
-	{
-		name.erase(0, std::string_view{"textures/"}.size());
-	}
-	if (auto const dot{name.rfind('.')}; (dot != std::string::npos) && (name.find('/', dot) == std::string::npos))
-	{
-		name.erase(dot);
-	}
-	return name;
-}
-
-// whether the material named Name is one of the textures separated with | in List: the same name, or the end of it after a /
-bool is_listed_glow(std::string_view const Name, std::string_view const List)
-{
-	std::size_t start{0};
-	while (start <= List.size())
-	{
-		auto end{List.find('|', start)};
-		if (end == std::string_view::npos)
-		{
-			end = List.size();
-		}
-		if (auto const entry{glow_name(List.substr(start, end - start))}; (false == entry.empty()) && ((Name == entry) || Name.ends_with("/" + entry)))
-		{
-			return true;
-		}
-		start = end + 1;
-	}
-	return false;
-}
-
 // adds to the queue the sections of the region on the grid of rows and columns around the camera, the ones the camera sees
 void queue_grid_sections(scene::basic_region const &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
 {
@@ -227,45 +190,6 @@ scene::basic_cell::instance_record instanceRecord(TAnimModel &Instance, glm::dve
 	return record;
 }
 
-// bounds of the visible instances, for Bucket_Culled(): the centre of the box around their locations, and the spheres
-// around it which hold the locations and the instances whole. the gpu leaves out the ones which aren't visible
-void boundRecords(scene::basic_cell::instance_bucket_cache &Cache, glm::dvec3 const &Origin)
-{
-	glm::dvec3 low { std::numeric_limits<double>::max() };
-	glm::dvec3 high { std::numeric_limits<double>::lowest() };
-	auto radiusmax { 0.f };
-	auto keepsmall { false };
-	for( auto const &record : Cache.records ) {
-		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
-		keepsmall = keepsmall || ( ( record.flags & scene::basic_cell::instance_keep_small ) != 0 );
-		glm::dvec3 const recordPlace { record.position };
-		low = glm::min( low, recordPlace );
-		high = glm::max( high, recordPlace );
-		radiusmax = std::max( radiusmax, record.radius );
-	}
-	Cache.recordlocationradius = 0.f;
-	Cache.recordradius = -1.f;
-	Cache.recordradiusmax = radiusmax;
-	Cache.recordkeepsmall = keepsmall;
-	if( low.x <= high.x ) {
-		auto const center { 0.5 * ( low + high ) };
-		auto locationradius { 0.0 };
-		auto radius { 0.0 };
-		for( auto const &record : Cache.records ) {
-			if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
-			auto const distance { glm::length( glm::dvec3{ record.position } - center ) };
-			locationradius = std::max( locationradius, distance );
-			radius = std::max( radius, distance + record.radius );
-		}
-		Cache.recordcenter = Origin + center;
-		Cache.recordlocationradius = static_cast<float>( locationradius );
-		Cache.recordradius = static_cast<float>( radius );
-	}
-	else {
-		Cache.recordcenter = Origin;
-	}
-}
-
 // the instances of a scene cell drawn each on its own, added to the list
 void gatherSingleInstances(scene::basic_cell const &Cell, std::vector<TAnimModel *> &Instances)
 {
@@ -294,7 +218,7 @@ bool scene_walk::is_fake_glow(TSubModel const *Submodel)
 	auto lookup{m_fakeglows.find(Submodel->m_material)};
 	if (lookup == m_fakeglows.end())
 	{
-		auto const fake{is_listed_glow(glow_name(walk_material_data(Submodel->m_material).GetName()), Global.gfx_lights_hideglow)};
+		auto const fake{IsListedGlow(GlowName(walk_material_data(Submodel->m_material).GetName()), Global.gfx_lights_hideglow)};
 		lookup = m_fakeglows.emplace(Submodel->m_material, fake).first;
 	}
 	return lookup->second;
@@ -512,7 +436,7 @@ void scene_walk::Render(scene::basic_region *Region)
 	walk_region_begin();
 	m_modelcpudistances.clear();
 	// build a list of region sections to render
-	float section_range = m_renderpass.draw_range * Global.fDistanceFactor;
+	float section_range = m_renderpass.draw_range;
 	section_range = editor_track_view_range(section_range, EditorModeFlag && (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::pickscenery));
 	if ((m_renderpass.draw_mode == rendermode::color) && walkMainView())
 	{
@@ -744,8 +668,8 @@ void scene_walk::renderCellModels(scene::basic_cell const &Cell)
 	auto const cellnearestdistancesquared {
 		( cellnearestdistance * cellnearestdistance )
 		/ ( static_cast<double>( Global.ZoomFactor ) * static_cast<double>( Global.ZoomFactor ) )
-		/ static_cast<double>( Global.fDistanceFactor ) };
-	auto const cellinrange { cellnearestdistancesquared <= sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) };
+		/ ( m_renderpass.draw_mode == rendermode::reflections ? 1.0 : static_cast<double>( Global.fDistanceFactor ) ) }; // as Render( TAnimModel * )
+	auto const cellinrange { cellnearestdistancesquared <= sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) * drawLimitScale() };
 	if( cellinrange ) {
 		Queue_Instances( &Cell );
 	}
@@ -1034,6 +958,11 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 	}
 }
 
+double scene_walk::drawLimitScale() const
+{
+	return m_renderpass.draw_mode == rendermode::reflections ? 1.0 : 1.0 / static_cast<double>(Global.fDistanceFactor);
+}
+
 std::optional<double> scene_walk::instanceSquareDistance(TAnimModel const &Instance) const
 {
     double distancesquared;
@@ -1075,7 +1004,7 @@ bool scene_walk::instanceInRange(TAnimModel *Instance, double const distancesqua
 		return false;
 	}
      // crude way to reject early items too far to affect the output (mostly relevant for shadow passes)
-    if( auto const drawdistancethreshold{ m_renderpass.draw_range + 250 }; distancesquared > sq(drawdistancethreshold) ) {
+    if( auto const drawdistancethreshold{ m_renderpass.draw_range + 250 }; distancesquared > sq(drawdistancethreshold) * drawLimitScale() ) {
         return false;
     }
    // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
@@ -1228,7 +1157,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 	auto const distanceoffset { reflections ? sq( static_cast<double>( EU07_REFLECTIONFIDELITYOFFSET ) ) : 0.0 };
 	queue_limits const limits {
 		cameraposition, distancescale, distanceoffset,
-		queueslack * ( reflections ? sq( static_cast<double>( Global.reflectiontune.range_instances ) ) : sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) };
+		queueslack * ( reflections ? sq( static_cast<double>( Global.reflectiontune.range_instances ) ) : sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) * drawLimitScale() ) };
 	// a bucket whose visible instances all fail the tests of the culling by the bounds of their records (Bucket_Culled()) is left
 	// out of the pass before the culling. the bounds are made with the records, which the editor doesn't let go by
 	auto const buckettests { Global.gfx_gpucull_bucketrange && userecords };
@@ -1308,7 +1237,7 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 	}
 	cache.rangesquared = std::min( rangesquared, lodrangesquared );
 
-	boundRecords( cache, Origin );
+	BoundRecords( cache, Origin );
 	cache.recordsversion = m_instancerecordsversion;
 	cache.gpustale = true;
 }
@@ -1385,7 +1314,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	if( reflections && ( scaledsquared > slack * sq( static_cast<double>( Global.reflectiontune.range_instances ) ) ) ) { return true; }
 	auto const distancesquared { scaledsquared + ( reflections ? sq( static_cast<double>( EU07_REFLECTIONFIDELITYOFFSET ) ) : 0.0 ) };
 	if( distancesquared >= slack * cache.rangesquared ) { return true; }
-	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
+	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) * drawLimitScale() ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
 	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( false == cache.recordkeepsmall ) && ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
 	// all of them too small to cast a sun shadow (Shadow_Caster_Radius())
@@ -1471,7 +1400,7 @@ std::optional<double> scene_walk::visibleInstanceDistance( scene::basic_cell::in
 	if( ( distancesquared < record.rangesquaredmin )
 	 || ( distancesquared >= record.rangesquaredmax ) ) { return std::nullopt; }
 
-	if( auto const drawdistancethreshold { m_renderpass.draw_range + 250 }; distancesquared > sq( drawdistancethreshold ) ) { return std::nullopt; }
+	if( auto const drawdistancethreshold { m_renderpass.draw_range + 250 }; distancesquared > sq( drawdistancethreshold ) * drawLimitScale() ) { return std::nullopt; }
 
 	if( auto const radiussquared { record.radius * record.radius }; ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
 	 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { return std::nullopt; }
@@ -2681,17 +2610,6 @@ bool scene_walk::Drawn_At_Distance(TSubModel const *Submodel) const
 	return (Submodel->iVisible) && (squaredistance >= Submodel->fSquareMinDist) && (squaredistance < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f);
 }
 
-lod_fade_walk Band_Lod_Fade(std::size_t const Band, std::span<float const> const Bounds, bool const Fades)
-{
-	if (false == Fades)
-		return {};
-	if (Band < Bounds.size())
-		return {lod_fade_side::out, Bounds[Band]};
-	if (auto const faded{Band - Bounds.size() - 1}; (Band > Bounds.size()) && (faded < Bounds.size()))
-		return {lod_fade_side::in, Bounds[faded]};
-	return {};
-}
-
 bool scene_walk::Lod_Fade(TSubModel const *Submodel)
 {
 	using enum lod_fade_side;
@@ -3144,7 +3062,7 @@ void scene_walk::renderPathThird( TTrack const *track, material_handle &Batchmat
 			// shadows are only calculated for high enough trackbeds
 			return;
 		}
-        if( walk_material_data( track->m_material2 ).shadow_rank > Global.gfx_shadow_rank_cutoff ) {
+        if( walk_material_data( track->SwitchExtension->m_material3 ).shadow_rank > Global.gfx_shadow_rank_cutoff ) {
             // skip if the shadow caster rank is too low for currently set threshold
             return;
         }

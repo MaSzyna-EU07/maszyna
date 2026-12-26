@@ -138,7 +138,7 @@ void scene_walk::Begin_Pass_Cull(gfx::instance_cull *Cull, bool const Mainview)
 		setup.distancescale = (reflections ? 1.f : static_cast<float>(1.0 / (static_cast<double>(Global.ZoomFactor) * static_cast<double>(Global.ZoomFactor) * static_cast<double>(Global.fDistanceFactor))));
 		setup.distanceoffset = (reflections ? static_cast<float>(sq(EU07_REFLECTIONFIDELITYOFFSET)) : 0.f);
 		setup.distancerange = (reflections ? static_cast<float>(sq(Global.reflectiontune.range_instances)) : std::numeric_limits<float>::max());
-		setup.drawrange = static_cast<float>(sq(m_renderpass.draw_range + 250));
+		setup.drawrange = static_cast<float>(sq(m_renderpass.draw_range + 250) * drawLimitScale());
 		setup.zoom = Global.ZoomFactor;
 		setup.lightpoints = Keeps_Light_Points(true);
 		setup.castersize = Shadow_Caster_Radius();

@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <tuple>
 #include <unordered_set>
 
 namespace
@@ -3052,6 +3053,52 @@ bool scene_pipeline_made(vk14::scene_program &Program, std::uint64_t const Key, 
 	return false;
 }
 
+// a pipeline of the scene for the list of the session
+vk14::scene_pipeline_record scenePipelineRecord(vk14::scene_program const &Program, vk14::shader_code const &Fragment, vk14::target_formats const &Targets, vk14::blend_mode const Blend,
+                                                VkPrimitiveTopology const Primitiveclass, std::uint32_t const Settings)
+{
+	vk14::scene_pipeline_record record;
+	record.vertex = Program.vertex->name;
+	record.vertex_defines = Program.vertex->defines;
+	record.fragment = Fragment.name;
+	record.fragment_defines = Fragment.defines;
+	record.vertices = Program.vertices;
+	record.topology = Primitiveclass;
+	record.blending = static_cast<std::uint32_t>(Blend);
+	record.colour = Targets.colour;
+	record.colours = Targets.colours;
+	record.depth = Targets.depth;
+	record.samples = static_cast<std::uint32_t>(Targets.samples);
+	record.view_mask = Targets.view_mask;
+	record.settings = Settings;
+	record.name = Program.name;
+	return record;
+}
+
+bool samePipeline(vk14::scene_pipeline_record const &Left, vk14::scene_pipeline_record const &Right)
+{
+	auto const fields = [](vk14::scene_pipeline_record const &Record) {
+		return std::tie(Record.settings, Record.blending, Record.vertices, Record.topology, Record.colour, Record.colours, Record.depth, Record.samples, Record.view_mask, Record.name, Record.vertex,
+		                Record.fragment, Record.vertex_defines, Record.fragment_defines);
+	};
+	return fields(Left) == fields(Right);
+}
+
+// a pipeline asked for in the session goes to the end of its list, also one the list of the last session brought: the limit of the
+// list (save_scene_pipelines()) then drops those nothing asked for the longest. called once for a program and its targets, blending etc
+void noteScenePipeline(std::vector<vk14::scene_pipeline_record> &Records, gfx::string_set &Lines, vk14::scene_pipeline_record &&Record)
+{
+	if (Lines.insert(Record.line()).second)
+	{
+		Records.push_back(std::move(Record));
+		return;
+	}
+	if (auto const known{std::ranges::find_if(Records, [&Record](vk14::scene_pipeline_record const &Entry) { return samePipeline(Entry, Record); })}; known != Records.end())
+	{
+		std::ranges::rotate(known, std::next(known), Records.end());
+	}
+}
+
 } // namespace
 
 // the pipeline of the program for the targets of the pass, the blending and the class of the primitive, made the first time it's
@@ -3175,28 +3222,8 @@ VkPipeline vulkan14_renderer::context::make_scene_pipeline(vk14::scene_program &
 	auto const pipeline{ctx.pipelines.get(desc)};
 	if (pipeline != VK_NULL_HANDLE)
 	{
-		// for the list of the session
-		vk14::scene_pipeline_record record;
-		record.vertex = Program.vertex->name;
-		record.vertex_defines = Program.vertex->defines;
-		record.fragment = fragment->name;
-		record.fragment_defines = fragment->defines;
-		record.vertices = Program.vertices;
-		record.topology = Primitiveclass;
-		record.blending = static_cast<std::uint32_t>(Blend);
-		record.colour = Targets.colour;
-		record.colours = Targets.colours;
-		record.depth = Targets.depth;
-		record.samples = static_cast<std::uint32_t>(Targets.samples);
-		record.view_mask = Targets.view_mask;
-		record.settings = Settings;
-		record.name = Program.name;
-		auto line{record.line()};
 		std::scoped_lock lock(ctx.warm_mutex);
-		if (ctx.warm_lines.insert(line).second)
-		{
-			ctx.warm_records.push_back(std::move(record));
-		}
+		noteScenePipeline(ctx.warm_records, ctx.warm_lines, scenePipelineRecord(Program, *fragment, Targets, Blend, Primitiveclass, Settings));
 	}
 	return pipeline;
 }
@@ -3210,9 +3237,15 @@ bool vulkan14_renderer::context::find_scene_pipeline(vk14::scene_program &Progra
 	{
 		return false;
 	}
-	return ctx.pipelines.find(scene_pipeline_desc(Program.vertex, fragment, Program.vertices, ctx.scene.scene_layout, Primitiveclass, Blend, Targets.colour, Targets.colours, Targets.depth,
-	                                              Targets.samples, Targets.view_mask, Settings, Program.name),
-	                          Pipeline);
+	auto const found{ctx.pipelines.find(scene_pipeline_desc(Program.vertex, fragment, Program.vertices, ctx.scene.scene_layout, Primitiveclass, Blend, Targets.colour, Targets.colours, Targets.depth,
+	                                                        Targets.samples, Targets.view_mask, Settings, Program.name),
+	                                    Pipeline)};
+	if (found)
+	{
+		std::scoped_lock lock(ctx.warm_mutex);
+		noteScenePipeline(ctx.warm_records, ctx.warm_lines, scenePipelineRecord(Program, *fragment, Targets, Blend, Primitiveclass, Settings));
+	}
+	return found;
 }
 
 void vulkan14_renderer::context::queue_scene_pipeline(vk14::scene_program &Program, vk14::target_formats const &Targets, vk14::blend_mode const Blend, VkPrimitiveTopology const Primitiveclass,

@@ -362,6 +362,7 @@ void vulkan14_renderer::init_frame_data()
 	}
 	// the image of the main window: a part of the window (gfx.buffer.percent) stretched to it, or with dlss the size it planned,
 	// upscaled to the window
+	sizedByWindow = true;
 	if (m_dlssrender.x > 0)
 	{
 		Global.gfx_framebuffer_width = m_dlssrender.x;
@@ -373,6 +374,11 @@ void vulkan14_renderer::init_frame_data()
 		Global.gfx_framebuffer_width = size.x;
 		Global.gfx_framebuffer_height = size.y;
 	}
+	else
+	{
+		sizedByWindow = false;
+	}
+	followedWindow = Global.fb_size;
 	// the upscaler the size was planned for, if any
 	char const *upscaler{""};
 	if ((m_dlssrender.x > 0) && Global.GfxMetalfx())
@@ -1115,6 +1121,7 @@ void vulkan14_renderer::forget_scenery()
 	scene.lamps.reset_headlights();
 	// and so may the tracks the sleeper records were made for, and the models drawn on their own
 	Clear_Indirect_Records();
+	std::ranges::for_each(m_walkers, [](auto const &Walker) { Walker->Clear_Indirect_Records(); });
 	scene.glare_visible.clear();
 	scene.glare_unasked.clear();
 	// and the geometry the structures of the ray tracing were built from
@@ -1401,12 +1408,21 @@ bool vulkan14_renderer::Render()
 		ctx.windows.front()->latency_marker(ctx.framecount + 1, VK_LATENCY_MARKER_SIMULATION_END_NV);
 	}
 	sync_upscalers();
+	if (ctx.frameSkipped.exchange(false) && scene.raytracing)
+	{
+		// the structures of a frame left out were never built, and mustn't be taken for built ones (or updated)
+		scene.raytracing->clear(ctx.timelinevalue);
+	}
 
 	if (false == reuse_frame(slot))
 	{
 		return false;
 	}
 	ctx.ring.begin_frame(slot);
+	// a ring a frame before had no room in is larger from now on; its descriptors are written again
+	auto const drawsGrown{scene.draws.ring.Grow(ctx.memory, ctx.deletions, ctx.timelinevalue)};
+	auto const instancesGrown{scene.instances.ring.Grow(ctx.memory, ctx.deletions, ctx.timelinevalue)};
+	scene.pass_sets_stale = scene.pass_sets_stale || drawsGrown || instancesGrown;
 	scene.draws.ring.begin_frame(slot);
 	scene.instances.ring.begin_frame(slot);
 	// the parts of the rings the main renderer places its draws in, and their windows, anew
@@ -1495,6 +1511,7 @@ bool vulkan14_renderer::Render()
 	auto const drawscene{simulation::is_ready && (false == Global.gfx_skiprendering)};
 	if (drawscene)
 	{
+		followWindowSize();
 		render_scene();
 		pick_scene();
 	}
@@ -1579,6 +1596,87 @@ bool vulkan14_renderer::make_viewport_targets(std::size_t const Index)
 		m_ssr.reset();
 	}
 	return true;
+}
+
+bool vulkan14_renderer::planUpscaler(glm::ivec2 const &Output, glm::ivec2 &Render)
+{
+	auto &ctx{*m_context};
+	if (ctx.fsr.Available())
+	{
+		return ctx.fsr.Plan(Output, Global.gfxFsrNative ? 1.f : Global.gfx_buffer_scale, Render, &ctx.deletions, ctx.uploads.current_value());
+	}
+#ifdef __APPLE__
+	if (ctx.metalfx.Available())
+	{
+		return ctx.metalfx.Plan(Output, Global.gfx_buffer_scale, Render);
+	}
+#endif
+	return ctx.dlss.plan(Output, Global.gfx_dlss_native ? 1.f : Global.gfx_buffer_scale, Render);
+}
+
+bool vulkan14_renderer::upscalerUsable() const
+{
+	auto const &ctx{*m_context};
+#ifdef __APPLE__
+	if (ctx.metalfx.Available())
+	{
+		return false == ctx.metalfx.Failed();
+	}
+#endif
+	if (ctx.fsr.Available())
+	{
+		return false == ctx.fsr.Failed();
+	}
+	return ctx.dlss.available() && (false == ctx.dlss.failed());
+}
+
+void vulkan14_renderer::followWindowSize()
+{
+	// the eyes of the headset have the size it asks for, a main window with a projection of its own the one of its settings
+	if ((false == sizedByWindow) || m_viewports.empty() || (m_viewports.front().proj_type != viewport_config::vp_type::normal))
+	{
+		return;
+	}
+	// a minimized window has no size
+	auto const window{((Global.fb_size.x > 0) && (Global.fb_size.y > 0)) ? Global.fb_size : glm::ivec2{0}};
+	if (false == windowSize.Settled(window, followedWindow, std::chrono::steady_clock::now()))
+	{
+		return;
+	}
+	followedWindow = window;
+	auto &main{m_viewports.front()};
+	auto const before{main};
+	auto const upscaled{main.output_width > 0};
+	auto render{Global.gfx_buffer_size()};
+	// an upscaler which failed stays off, the scene is stretched to the window
+	auto const planned{upscaled && upscalerUsable()};
+	if (planned && (false == planUpscaler(window, render)))
+	{
+		vk14::log_info(std::format("the upscaler can't take the window of {}x{}, the scene stays at {}x{}", window.x, window.y, main.width, main.height));
+		return;
+	}
+	main.width = render.x;
+	main.height = render.y;
+	main.output_width = (upscaled ? window.x : 0);
+	main.output_height = (upscaled ? window.y : 0);
+	if (false == make_viewport_targets(0))
+	{
+		// no memory for them: as it was, until the window has another size
+		main = before;
+		if (planned)
+		{
+			planUpscaler({before.output_width, before.output_height}, render);
+		}
+		return;
+	}
+	if (upscaled)
+	{
+		m_dlssrender = render;
+		m_dlssoutput = window;
+	}
+	Global.gfx_framebuffer_width = main.width;
+	Global.gfx_framebuffer_height = main.height;
+	WriteLog(std::format("main window size: {}x{}, drawn at {}x{}", window.x, window.y, main.width, main.height));
 }
 
 void vulkan14_renderer::render_scene()
@@ -1752,7 +1850,8 @@ void vulkan14_renderer::setup_shadow_matrices()
 	}
 }
 
-// how far a pass draws the scene, for the share of the range of its viewport
+// how far a pass draws the scene, for the share of the range of its viewport. it's in metres with the distance factor in it, not to be
+// multiplied by it again
 float vulkan14_renderer::passRange(rendermode const Mode, float const Viewrange)
 {
 	using enum rendermode;
@@ -1763,11 +1862,11 @@ float vulkan14_renderer::passRange(rendermode const Mode, float const Viewrange)
 	case shadows:
 		return Global.shadowtune.range;
 	case reflections:
-		return Global.BaseDrawRange * Viewrange;
+		return Global.BaseDrawRange * Global.fDistanceFactor * Viewrange;
 	case pickcontrols:
 		return 50.f;
 	case pickscenery:
-		return Global.BaseDrawRange * Viewrange * 0.5f;
+		return Global.BaseDrawRange * Global.fDistanceFactor * Viewrange * 0.5f;
 	default:
 		return 0.f;
 	}
@@ -1925,7 +2024,7 @@ void vulkan14_renderer::setupPickView(viewport_config const &Viewport, renderpas
 	Global.pCamera.SetMatrix(View.matrix);
 	viewport_proj_config proj = Viewport.projection;
 	float znear = 0.1f * Global.ZoomFactor;
-	float zfar = Config.draw_range * Global.fDistanceFactor;
+	float zfar = Config.draw_range;
 	if (EditorModeFlag && Viewport.main && Mode == rendermode::pickscenery)
 	{
 		zfar = editor_track_view_range(zfar, true);
@@ -1967,7 +2066,7 @@ void vulkan14_renderer::setupReflectionView(renderpass_config &Config, pass_view
 	auto const cubefaceindex = static_cast<std::size_t>(m_environmentcubetextureface);
 	View.matrix *= glm::lookAt(camera.position(), camera.position() + cubefacetargetvectors[cubefaceindex], cubefaceupvectors[cubefaceindex]);
 	float znear = 0.1f * Global.ZoomFactor;
-	float zfar = Config.draw_range * Global.fDistanceFactor;
+	float zfar = Config.draw_range;
 	viewport_proj_config proj({{-0.5f, -0.5f, -0.5f}, {0.5f, -0.5f, -0.5f}, {-0.5f, 0.5f, -0.5f}, {0.0f, 0.0f, 0.0f}});
 	camera.projection() = perspective_projection(proj, znear, zfar, View.frustumtest);
 }
@@ -2457,7 +2556,10 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// (rendering/common/freecameramotion.h)
 	if (vp.main && (Global.pCamera.m_owner != nullptr))
 		m_freecamera.reset();
-	auto const freecameramovement{(vp.main && (Global.pCamera.m_owner == nullptr)) ? m_freecamera.next_frame(Global.pCamera.Pos) : glm::vec3{0.f}};
+	if (vp.main)
+		freeCameraMovement = (Global.pCamera.m_owner == nullptr) ? m_freecamera.next_frame(Global.pCamera.Pos) : glm::vec3{0.f};
+	// the right eye of a headset, drawn after the main viewport, takes the movement worked out for the left one
+	auto const freecameramovement{sceneView(vp) ? freeCameraMovement : glm::vec3{0.f}};
 	// the motion blurred only when something in the view moves (see opengl46_renderer::Render_pass()); the pass runs also for the
 	// glasses which ask it (render_post())
 	auto const motionblur{Global.gfx_postfx_motionblur_enabled && targets.motion &&
@@ -3238,6 +3340,8 @@ void vulkan14_renderer::walk_editor_cursor()
 	m_cursorblockcorner = blockcorner;
 	m_cursorblocksize = blocksize;
 	m_cursorbiased = draw.depthpass;
+	auto const &camera{m_colorpass.pass_camera};
+	cursorView = {.view = glm::mat4(glm::mat3(camera.modelview())), .projection = camera.projection(), .viewport = glm::vec4(0, 0, extent.x, extent.y), .camera = camera.position()};
 	// the rendering the walk was in (the colour or the depth of the scene) goes on, its images brought back from the copy
 	resume_rendering();
 }
@@ -3254,7 +3358,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	// area of the pixels its cascade takes
 	gfx::shadow_fit::areas fitareas;
 	auto const fitted{shadow_fit(Viewport, csmstageboundaries, fitareas)};
-	scene_ubs.shadow_fit = glm::vec4{fitted ? 1.f : 0.f, 0.f, 0.f, 0.f};
+	scene_ubs.shadow_fit = glm::vec4{fitted ? 1.f : 0.f, 0.f, Global.gfx_shadow_blend, 0.f};
 	m_shadowfitstate.splits = csmstageboundaries;
 	m_shadowfitstate.kept.fill(false);
 	// the cascades walked by the walkers (gfx.vulkan.parallelpasses), each with a culling of its own made beforehand
@@ -3272,7 +3376,9 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	for (std::size_t idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
 		m_shadowfitarea = (fitareas[idx] ? &(*fitareas[idx]) : nullptr);
-		setup_pass(Viewport, m_renderpass, rendermode::shadows, csmstageboundaries[idx], csmstageboundaries[idx + 1]);
+		// the map holds the end of the cascade before it too, which goes over into this one (gfx.shadow.blend)
+		auto const blended{idx > 0 ? Global.gfx_shadow_blend : 0.f};
+		setup_pass(Viewport, m_renderpass, rendermode::shadows, csmstageboundaries[idx] * (1.f - blended), csmstageboundaries[idx + 1]);
 		m_shadowfitarea = nullptr;
 		auto const csmstagezfar{(csmstageboundaries[idx + 1]) + (m_shadowpass.size() - idx)};
 		scene_ubs.cascade_end[static_cast<glm::vec3::length_type>(idx)] = csmstagezfar * csmstagezfar;
@@ -6049,6 +6155,8 @@ void vulkan14_renderer::Forget_Node(scene::basic_node const *Node)
 {
 	m_locallights.forget(Node);
 	Forget_Indirect_Records(Node);
+	// the walkers keep records of their own
+	std::ranges::for_each(m_walkers, [Node](auto const &Walker) { Walker->Forget_Indirect_Records(Node); });
 	if (m_picksceneryitem == Node)
 	{
 		m_picksceneryitem = nullptr;
@@ -6058,7 +6166,7 @@ void vulkan14_renderer::Forget_Node(scene::basic_node const *Node)
 
 glm::dvec3 vulkan14_renderer::Mouse_Position() const
 {
-	return m_worldmousecoordinates;
+	return m_mouseknown ? m_worldmouseposition - m_colorpass.pass_camera.position() : glm::dvec3{0.0};
 }
 
 bool vulkan14_renderer::Mouse_Hit() const
@@ -6085,7 +6193,7 @@ void vulkan14_renderer::readCursorDepths()
 {
 	auto &ctx{*m_context};
 	auto &cursor{ctx.scene.cursor};
-	if ((false == cursor.pending) || (ctx.completed() < cursor.value) || ctx.scene.targets.empty())
+	if ((false == cursor.pending) || (ctx.completed() < cursor.value))
 	{
 		return;
 	}
@@ -6106,23 +6214,24 @@ void vulkan14_renderer::readCursorDepths()
 		// likely to lie on another surface. the larger slope of the two axes, the one implementations use for m
 		pointdepth += std::max(block.slope(centre, pointdepth, {1, 0}), block.slope(centre, pointdepth, {0, 1})) + std::ldexp(1.f, std::ilogb(pointdepth) - 23);
 	}
-	auto const extent{ctx.scene.targets.front().extent};
 	m_mousehit = pointdepth > 0.0f;
-	if (pointdepth > 0.0f)
+	if (m_mousehit)
 	{
-		m_worldmousecoordinates = glm::unProjectZO(glm::vec3(cursor.position, pointdepth), glm::mat4(glm::mat3(m_colorpass.pass_camera.modelview())), m_colorpass.pass_camera.projection(),
-		                                           glm::vec4(0, 0, extent.width, extent.height));
+		auto const offset{glm::unProjectZO(glm::vec3(cursor.position, pointdepth), cursorView.view, cursorView.projection, cursorView.viewport)};
+		m_worldmouseposition = cursorView.camera + glm::dvec3{offset};
+		m_mouseknown = true;
 	}
 }
 
-// the position of the cursor of the editor in the scene: the depth under it read back from an earlier frame
+// the position of the cursor of the editor in the scene: the depth under it read back from an earlier frame, worked out in the view
+// that frame was drawn in, and kept in world space
 glm::dvec3 vulkan14_renderer::Update_Mouse_Position()
 {
 	if (m_context)
 	{
 		readCursorDepths();
 	}
-	return m_colorpass.pass_camera.position() + glm::dvec3{m_worldmousecoordinates};
+	return m_colorpass.pass_camera.position() + Mouse_Position();
 }
 
 // screenshots: the output of the main viewport copied with the frame, saved once the gpu is done with it

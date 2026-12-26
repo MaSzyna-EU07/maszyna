@@ -119,6 +119,8 @@ class swapchain
 	{
 		m_rebuild = true;
 	}
+	// nothing could be made to wait for the semaphore of the image acquired for the frame Frame: a new one in its place
+	void renewAcquireSemaphore(std::uint32_t Frame);
 	// the most images of the generated frames it can acquire with an image (as made, within what the program may hold at once)
 	std::uint32_t generated_room() const
 	{
