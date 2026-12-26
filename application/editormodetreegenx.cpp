@@ -1192,6 +1192,11 @@ void editor_mode::treegenx_survey_finish()
 		if (false == m_treegenx_open)
 			ui()->set_status("TreeGenX: " + m_treegenx_status);
 	}
+	else if (false == m_treegenx_open)
+	{
+		// nothing planted: why is told in the window, or here with it closed
+		ui()->set_status("TreeGenX: " + m_treegenx_survey.status());
+	}
 	m_treegenx_kept.reset();
 	m_treegenx_centre.reset();
 }
