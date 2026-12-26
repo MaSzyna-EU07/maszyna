@@ -128,7 +128,7 @@ The colour of the fog is left out of the reading when the end of the fog set bef
 ### Terrain
 
 - `terrain` takes files `.txtf` (text) and `.btf` (made of the text, read in its place), and `.sbt` with `file.binary.terrain` in
-  `eu07.ini`. **Files with another extension are left out without a message.** A missing file: `terrain file ... not found`. A file
+  `eu07.ini` (without it they are left out). A file with another extension is left out with an entry in the log. A missing file: `terrain file ... not found`. A file
   given again is ignored, with an entry in the log.
 - `heightmap_terrain` takes the folder `terrain/<name>/`, by default of the name of the scenery file.
 
@@ -327,7 +327,7 @@ A junction takes 2 to 4 arms, numbered from 1 in their order. Two arms make a pi
 | `median <type> <texture>` | `painted` | For two arms |
 | `surface`, `texlength`, `texangle`, `markings`, `kerb`, `slope`, `bankmaterial`, `friction`, `environment` | as for a road | As for a road |
 
-Unlike in a road, an unknown colour of `markings` and an unknown type of `median` give no message.
+As in a road, an unknown colour of `markings` and an unknown type of `median` are logged.
 
 ### Points on roads
 
@@ -624,8 +624,8 @@ node <max> <min> <name> sweep <model|template.inc> <skin> [properties] piece <pa
 | `flip`, `mirror`, `tilt`, `noface` | | Turned round; mirrored; leaning with the cant; not turned to the curve |
 | `widen`, `platform` | | Moved away by the widening of the gauge in curves; the same for the edge of a platform |
 
-An unknown property is logged, an unknown word of `anchor` is taken as `origin` without a message, and any word of `mode` other than
-`repeat` as `bend`.
+An unknown property is logged, and so is an unknown word of `anchor`, taken as `origin`. Any word of `mode` other than `repeat` is taken
+as `bend` without a message.
 
 ## Triangles and lines
 
@@ -681,15 +681,13 @@ The sound is heard up to `max` metres. The keys of the block are those of the so
 | `rotate` with an x or z angle around models | The models lean, but their places move by the y angle alone |
 | `camera` with six numbers and no number of its own | Camera 0 is overwritten |
 | `camera` with a number of 10 or more | No camera |
-| `terrain` with a file of another extension | The file is left out |
 | `node` of an unknown kind | Only `unexpected token` for each of its words |
 | `track` with a word other than `vis` | An invisible track. With the words of the look left in, they are read as the path |
 | `frogs`, `movablenose`, `blades`, `trackbed`, `railprofile`, `uneven`, `buckle`, `cwr` on the wrong kind of track | Nothing |
 | A path with control points in place of vectors | A curve which runs far away |
 | `velocity 1` on a road as a sign of its width | The cars go at 1 km/h |
-| `junction` with an unknown colour of `markings` or type of `median` | The default |
 | `crossing` and its kin with a property of another kind | Nothing |
-| `sweep` with an unknown `anchor` or `mode` | `origin`, `bend` |
+| `sweep` with an unknown `mode` | `bend` |
 | `traction` with an unknown word after `vis` | The word is skipped, the next ones may be taken for others |
 | `dynamic` with a gap of more than 0.5 | The vehicle isn't coupled |
 | `dynamic` of a trainset with a track, or on its own with a coupling | The words shift by one |
