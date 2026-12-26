@@ -820,7 +820,7 @@ struct physics::Vehicle::snapshot_members
 		// the figures of an induction motor drive, which each step goes on from
 		std::vector<double> drive;
 		for (auto const *figure : induction_motor_figures(V.inductionMotor.state))
-			drive.emplace_back(*figure);
+			drive.emplace_back(std::isfinite(*figure) ? *figure : 0.0); // the efficiency isn't, with no electrical power; one such would lose the others
 		Entry.set("eimv", snap::numbers_text(drive));
 		// the speed control: 1 active, 2 starting, 4 set by hand, 8 braking in, 16 braking, 32 releasing, 64 standby, 128 parking
 		auto const &speedctrl{V.SpeedCtrlUnit};

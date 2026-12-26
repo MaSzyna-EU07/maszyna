@@ -557,6 +557,24 @@ TEST_CASE("snapshot: the friction which holds a vehicle derailed the legacy way 
 	CHECK_MESSAGE(again == saved, differences(saved, again));
 }
 
+TEST_CASE("snapshot: a figure of the drive which isn't finite doesn't take the others with it")
+{
+	snapshot::take_refusals();
+	vehicle first{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+	first->inductionMotor.state.force = 12.5;
+	first->inductionMotor.state.linkVoltage = 3000.0;
+	for (auto const efficiency : {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+	{
+		first->inductionMotor.state.efficiency = efficiency;
+		vehicle second{definition::fiz("4e_v1/4e"), 0.0, "test", 1};
+		snapshot::apply_mover(second.physics(), through_text(state_of(first.physics())));
+		CHECK(snapshot::take_refusals().empty());
+		CHECK(second->inductionMotor.state.force == 12.5);
+		CHECK(second->inductionMotor.state.linkVoltage == 3000.0);
+		CHECK(second->inductionMotor.state.efficiency == 0.0);
+	}
+}
+
 TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding brake come back")
 {
 	// nobody in it: a vehicle with a cab taken isn't prepared for being hauled
