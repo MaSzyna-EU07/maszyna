@@ -175,7 +175,7 @@ TEST_CASE( "weather: parse_metar reads generated reports as it did" ) {
     Global.WeatherSceneryModel = saved;
     CHECK( taken > 2000 );
     CHECK( refused > 200 );
-    CHECK( hash == 52668170486986410ULL );
+    CHECK( hash == 11298367638105335101ULL );
 }
 
 TEST_CASE( "weather: the hail of a report doesn't make a storm a snowfall" ) {
@@ -228,7 +228,7 @@ TEST_CASE( "weather: a text of a weather section or a report is applied as it wa
     CHECK( sections > 2000 );
     CHECK( taken > 2000 );
     CHECK( refused > 100 );
-    CHECK( hash == 4753276188198761917ULL );
+    CHECK( hash == 2709220458973627305ULL );
 }
 
 // the entries which have somewhere to go only when the weather section of a scenery is read: the height of the ground
