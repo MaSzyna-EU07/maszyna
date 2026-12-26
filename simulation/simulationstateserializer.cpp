@@ -3536,7 +3536,7 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Sc
         }
     } while( true );
     if( token.empty() ) {
-        ErrorLog( "Bad scenario: the definition of a camera isn't closed with \"endcamera\", in file \"" + Input.Name() + "\"" );
+        ErrorLog( R"(Bad scenario: the definition of a camera isn't closed with "endcamera", in file ")" + Input.Name() + "\"" );
     }
     if( into < 0 )
         into = ++Global.iCameraLast;
