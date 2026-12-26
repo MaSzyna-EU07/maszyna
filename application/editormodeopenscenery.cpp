@@ -708,7 +708,17 @@ void editor_mode::render_open_scenery_popup()
 	ImGui::SetNextItemWidth(300.0f);
 	if (ImGui::IsWindowAppearing())
 		ImGui::SetKeyboardFocusHere();
-	ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search.data(), m_openscenery_search.size());
+	// the scenery chosen is one of those shown: with the one chosen left out, the first found takes its place, and Enter opens it
+	if (ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search.data(), m_openscenery_search.size()))
+	{
+		auto const found = [search = lower(m_openscenery_search.data())](std::string const &Name) { return lower(Name).find(search) != std::string::npos; };
+		if (false == found(m_openscenery_choice))
+		{
+			auto const first{std::ranges::find_if(m_openscenery_list, found)};
+			m_openscenery_choice = first != m_openscenery_list.end() ? *first : std::string{};
+			m_openscenery.error.clear();
+		}
+	}
 	auto const footer{ImGui::GetFrameHeightWithSpacing() + (m_openscenery.error.empty() ? 0.0f : ImGui::GetTextLineHeightWithSpacing()) + ImGui::GetStyle().ItemSpacing.y};
 	auto const height{std::max(ImGui::GetTextLineHeightWithSpacing() * 6.0f, ImGui::GetContentRegionAvail().y - footer)};
 	render_open_scenery_list(lower(m_openscenery_search.data()), height);
