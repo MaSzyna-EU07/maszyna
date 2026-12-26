@@ -397,11 +397,15 @@ bool terrain_streamer::open(std::string const &Name)
 	m_directory = FileOnDiskToWrite("terrain/" + Name) + "/";
 	m_manifest = heightmap::manifest();
 	m_manifestchanged = false;
+	m_manifesterror.clear();
 	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
 	if (std::error_code ec; std::filesystem::exists(manifestpath, ec))
 	{
 		if (std::string error; false == heightmap::load_manifest(manifestpath, m_manifest, &error))
+		{
+			m_manifesterror = error.empty() ? "unknown error" : error;
 			ErrorLog("Bad file: heightmap terrain description \"" + manifestpath + "\": " + error, logtype::file);
+		}
 	}
 	else if (false == std::filesystem::exists(m_directory, ec))
 		WriteLog("Heightmap terrain \"" + m_directory + "\" has no files yet", logtype::generic);
@@ -2777,6 +2781,8 @@ bool terrain_streamer::save(std::string *Error)
 	// written over as it's named on the disk, not joined by a second one next to it
 	if (auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")}; m_manifestchanged || modified() || false == std::filesystem::exists(manifestpath, ec))
 	{
+		if (false == m_manifesterror.empty())
+			return fail("the description \"" + manifestpath + "\" couldn't be read when the scenery was loaded (" + m_manifesterror + "), so it isn't written over; repair it and load the scenery again");
 		if (std::string error; false == heightmap::save_manifest(manifestpath, m_manifest, &error))
 			return fail(error);
 		m_manifestchanged = false;

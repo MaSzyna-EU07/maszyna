@@ -1213,16 +1213,20 @@ bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::s
 			result.layers.emplace_back("grass", 0.f);
 		readEntries(document["water"], result.water, readWater);
 		readEntries(document["patches"], result.patches, readPatch);
+		auto patchesread{true};
 		if (auto const node{document["patches_file"]})
 		{
 			result.patches_file = patches_file_name(node.as<std::string>());
 			auto const folder{Path.parent_path()};
-			load_patches((folder / result.patches_file).string(), result.patches);
+			patchesread = load_patches((folder / result.patches_file).string(), result.patches);
 		}
 		readEntries(document["modifiers"], result.modifiers, readModifier);
 		readEntries(document["grass"], result.grass, readGrass);
+		// the rest of the terrain is there to be drawn, without the patches of the file
 		Manifest = std::move(result);
-		return true;
+		if (false == patchesread && Error != nullptr)
+			*Error = "can't read " + Manifest.patches_file;
+		return patchesread;
 	}
 	catch (YAML::Exception const &exception)
 	{
