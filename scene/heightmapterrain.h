@@ -370,6 +370,9 @@ double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, dou
                       std::function<std::optional<SlopeProbe>(double)> const &Probe);
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);
+// the name for a file of the patches no file in the folder has: patches.txt, or patches_2.txt and so on
+std::string UnusedPatchesFile(std::filesystem::path const &Folder);
+// false also when only the file of the patches can't be read: Manifest has all the rest then, but mustn't be written over the file
 bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::string *Error = nullptr);
 bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, std::string *Error = nullptr);
 

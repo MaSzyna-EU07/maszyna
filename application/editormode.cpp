@@ -2726,6 +2726,8 @@ void editor_mode::render_terrain_modifiers_panel()
 
 void editor_mode::render_terrain_files_panel()
 {
+    if (false == m_streamer.description_error().empty())
+        ImGui::TextWrapped(STR_C("The description of the terrain couldn't be read: %s. Changes of the terrain won't be saved: repair the file and load the scenery again"), m_streamer.description_error().c_str());
     auto const files{format(STR_C("Folder: %s"), m_streamer.directory().c_str()) + "\n" + format(STR_C("Chunks in memory: %zu%s"), m_streamer.resident(), m_streamer.modified() ? STR_C(", changes not saved yet") : "")};
     auto const drawing{ImGui::CollapsingHeader(STR_C("Drawing and files"))};
     if (ImGui::IsItemHovered())
@@ -4054,6 +4056,7 @@ struct editor_mode::save_pass
     std::map<scene::layer_handle, std::vector<std::string>> statements;
     std::vector<std::string> trailing;
     bool terrainadded{false};
+    std::string terrainrefused; // why the terrain is left out of the save
     bool controls{false};
     bool noses{false};
     std::size_t placed{0};
@@ -4160,7 +4163,12 @@ bool editor_mode::save_heightmap(save_pass &Pass, std::string &Error)
     if (false == m_streamer.active())
         return true;
     if (false == m_streamer.save(&Error))
-        return false;
+    {
+        if (false == m_streamer.save_refused())
+            return false;
+        Pass.terrainrefused = std::move(Error);
+        return true;
+    }
     if (false == scene::Layers.terrain_directive())
     {
         auto const directive{"heightmap_terrain " + m_streamer.name() + " endheightmap_terrain"};
@@ -4223,7 +4231,9 @@ void editor_mode::settle_saved(save_pass const &Pass, scene::save_result const &
         catenary_scene_file_saved(file);
     catenary_saved();
     journal_saved(result.files, result.previous);
-    mark_saved();
+    // with the terrain left out there's still something to save, the editor asks before it's closed
+    if (Pass.terrainrefused.empty())
+        mark_saved();
     if (Pass.controls)
         m_turntable_included = true;
     if (Pass.noses)
@@ -4236,6 +4246,15 @@ void editor_mode::settle_saved(save_pass const &Pass, scene::save_result const &
         scene::Layers.terrain_directive(true);
     for (auto const &file : Pass.catenarynew)
         catenary_scene_file_included(file);
+}
+
+void editor_mode::tell_saved(save_pass const &Pass, scene::save_result const &result)
+{
+    WriteLog("Editor: " + result.message, logtype::generic);
+    if (result.success && false == Pass.terrainrefused.empty())
+        ui()->set_status(format(STR_C("The scenery is saved, the changes of its terrain aren't: %s. Repair the file and load the scenery again. With the file moved away the terrain is saved anew, without the layers, waters, embankments and grass described in it"), Pass.terrainrefused.c_str()), true);
+    else
+        ui()->set_status(result.message, false == result.success);
 }
 
 bool editor_mode::save()
@@ -4303,14 +4322,15 @@ bool editor_mode::save()
         WriteLog("Editor: " + result.message, logtype::generic);
         return false;
     }
-    ui()->set_status(result.message, false == result.success);
-    WriteLog("Editor: " + result.message, logtype::generic);
+    tell_saved(pass, result);
+    // what closes the editor or takes the scenery as saved after this one doesn't, with the terrain left out
+    auto const saved{result.success && pass.terrainrefused.empty()};
     WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
     // a scenario stored only loads from its packages and its stored scenario as saved, with no caches: nothing to compile
     if (false == result.success || Global.SceneryFile.empty()
         || world_source::StoredOnly(Global.asCurrentSceneryPath, Global.SceneryFile, [](std::string const &path) { return FileOnDisk(path); }))
     {
-        return result.success;
+        return saved;
     }
     if (false == result.packages.empty())
     {
@@ -4325,7 +4345,7 @@ bool editor_mode::save()
         if (false == direct.complete)
             sourceCompile.Start(Global.SceneryFile);
     }
-    return result.success;
+    return saved;
 }
 
 void editor_mode::toggle_include(scene::instance_handle const Instance)
@@ -9130,6 +9150,10 @@ void editor_mode::enter()
     load_orthophoto_settings();
     m_orthophoto.area_paused(m_area_paused);
     m_nmt.prefetch_paused(m_area_paused);
+
+    // before anything is changed: the save won't write over such a terrain
+    if (m_streamer.active() && m_streamer.save_refused())
+        ui()->set_status(format(STR_C("The description of the terrain couldn't be read: %s. Changes of the terrain won't be saved: repair the file and load the scenery again"), m_streamer.description_error().c_str()), true);
 
     Application.set_cursor(GLFW_CURSOR_NORMAL);
 }

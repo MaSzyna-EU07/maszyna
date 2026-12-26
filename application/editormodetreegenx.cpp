@@ -248,11 +248,16 @@ void editor_mode::treegenx_save_mixes()
 	m_treegenx_status = file.good() ? std::string{STR_C("The mixes are kept beside the terrain")} : std::string{STR_C("The mixes can't be written")};
 }
 
+glm::dvec2 editor_mode::treegenx_centre() const
+{
+	return m_treegenx_centre.value_or(glm::dvec2{Camera.Pos.x, Camera.Pos.z});
+}
+
 bool editor_mode::treegenx_in_scope(glm::dvec2 const &At) const
 {
 	auto const &settings{m_treegenx};
 	if (settings.scope == 0)
-		return glm::distance(At, glm::dvec2{Camera.Pos.x, Camera.Pos.z}) <= settings.radius;
+		return glm::distance(At, treegenx_centre()) <= settings.radius;
 	if (settings.scope == 2)
 		return m_treegenx_outline.size() >= 3 && geometry::point_in_polygon(m_treegenx_outline, At);
 	return true;
@@ -270,8 +275,29 @@ std::vector<glm::dvec2> editor_mode::treegenx_survey_points() const
 	return points;
 }
 
+void editor_mode::treegenx_survey_take()
+{
+	if (false == m_treegenx_asked || m_treegenx_survey.running())
+		return;
+	m_treegenx_asked = false;
+	m_treegenx_forest = m_treegenx_survey.result();
+}
+
+void editor_mode::treegenx_plant_area()
+{
+	if (m_treegenx.forest_data)
+		treegenx_survey_start(true);
+	else
+		treegenx_plant();
+}
+
 void editor_mode::treegenx_survey_start(bool const PlantAfter)
 {
+	treegenx_survey_take();
+	// the services take minutes, the camera may be elsewhere once they've answered
+	m_treegenx_centre.reset();
+	if (PlantAfter)
+		m_treegenx_centre = treegenx_centre();
 	// the trees of the area first: only their cells are asked. For Plant they're kept for the planting, which then needn't read the
 	// files again
 	m_treegenx_kept.reset();
@@ -280,10 +306,12 @@ void editor_mode::treegenx_survey_start(bool const PlantAfter)
 	if (points.empty())
 	{
 		m_treegenx_kept.reset();
+		m_treegenx_centre.reset();
 		m_treegenx_status = STR_C("No tree of the data in the area: read the trees of the area first");
 		return;
 	}
 	m_treegenx_plant_after = PlantAfter;
+	m_treegenx_asked = true;
 	treegenx_data::forest_map known{m_treegenx_forest.size() > 0 ? m_treegenx_forest : treegenx_data::forest_map{std::max(25.0, static_cast<double>(m_treegenx.survey_step))}};
 	m_treegenx_survey.start(treegenx_folder() + "forest.txt", std::move(points), std::move(known));
 	m_treegenx_status.clear();
@@ -433,7 +461,7 @@ editor_mode::treegenx_sieve_key editor_mode::treegenx_key(double const East0, do
 	treegenx_sieve_key key{.scope = settings.scope, .radius = settings.radius, .lowest = settings.lowest, .farthest = settings.farthest, .east0 = East0, .north0 = North0};
 	key.tracks = Tracks;
 	if (settings.scope == 0)
-		key.centre = {Camera.Pos.x, Camera.Pos.z};
+		key.centre = treegenx_centre();
 	if (settings.scope == 2)
 		key.outline = m_treegenx_outline;
 	return key;
@@ -903,7 +931,7 @@ void editor_mode::render_treegenx_menu()
 	if (ImGui::MenuItem(STR_C("Plant in the area"), nullptr, false, ready))
 	{
 		m_treegenx_open = true;
-		treegenx_plant();
+		treegenx_plant_area();
 	}
 	if (ImGui::MenuItem(STR_C("Remove the trees of TreeGenX in the area"), nullptr, false, ready))
 	{
@@ -1050,8 +1078,9 @@ void editor_mode::render_treegenx_forest()
 		{
 			m_treegenx_plant_after = false;
 			m_treegenx_kept.reset();
+			m_treegenx_centre.reset();
 			m_treegenx_survey.stop();
-			m_treegenx_forest = m_treegenx_survey.result();
+			treegenx_survey_take();
 		}
 	}
 	if (auto const status{m_treegenx_survey.status()}; false == status.empty())
@@ -1129,10 +1158,7 @@ void editor_mode::render_treegenx_actions()
 	ImGui::BeginDisabled(busy);
 	if (main_button(STR_C("Plant##treegenx"), ImVec2(-FLT_MIN, tall_button_height())))
 	{
-		if (m_treegenx.forest_data)
-			treegenx_survey_start(true);
-		else
-			treegenx_plant();
+		treegenx_plant_area();
 	}
 	item_tooltip(STR_C("The forest data of the cells not asked yet are asked first, in the background; then the trees of TreeGenX planted before within "
 	                   "the area go and the trees through the sieve are planted, one step of the history"));
@@ -1152,8 +1178,32 @@ void editor_mode::render_treegenx_actions()
 		ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.24f, 1.0f), "%s", m_treegenx_status.c_str());
 }
 
+void editor_mode::treegenx_survey_finish()
+{
+	treegenx_survey_take();
+	if (false == m_treegenx_plant_after || m_treegenx_survey.running())
+		return;
+	m_treegenx_plant_after = false;
+	if (m_treegenx_survey.finished())
+	{
+		treegenx_load();
+		treegenx_plant(&m_treegenx_kept);
+		// with the window closed it's told of in the status line
+		if (false == m_treegenx_open)
+			ui()->set_status("TreeGenX: " + m_treegenx_status);
+	}
+	else if (false == m_treegenx_open)
+	{
+		// nothing planted: why is told in the window, or here with it closed
+		ui()->set_status("TreeGenX: " + m_treegenx_survey.status());
+	}
+	m_treegenx_kept.reset();
+	m_treegenx_centre.reset();
+}
+
 void editor_mode::render_treegenx_window()
 {
+	treegenx_survey_finish();
 	if (false == m_treegenx_open)
 	{
 		m_treegenx_outlining = false;
@@ -1161,15 +1211,6 @@ void editor_mode::render_treegenx_window()
 		return;
 	}
 	treegenx_load();
-	// Plant waiting for the forest data of the area: planted once they've come
-	if (m_treegenx_plant_after && false == m_treegenx_survey.running())
-	{
-		m_treegenx_plant_after = false;
-		m_treegenx_forest = m_treegenx_survey.result();
-		if (m_treegenx_survey.finished())
-			treegenx_plant(&m_treegenx_kept);
-		m_treegenx_kept.reset();
-	}
 	ImGui::SetNextWindowSize(ImVec2(460.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
 	if (false == ImGui::Begin("TreeGenX###treegenx", &m_treegenx_open, ImGuiWindowFlags_NoCollapse))
 	{

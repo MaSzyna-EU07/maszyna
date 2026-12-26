@@ -252,8 +252,13 @@ class terrain_streamer
 	// puts the terrain back in the state recorded. returns: the state it replaced, to go forward again
 	change restore(change const &Change);
 
-	// writes the description and the changed pack files. returns: true on success, Error describing the failure
+	// writes the description and the changed pack files. returns: true on success, Error describing the failure. A description which
+	// couldn't be read whole is left as it is, with the packs: what's known of it here would take the place of all of it
 	bool save(std::string *Error = nullptr);
+	// why the description in the file couldn't be read whole as the terrain was opened, empty if it was
+	std::string const &description_error() const { return m_manifesterror; }
+	// the save leaves the terrain alone: such a description is still there
+	bool save_refused() const;
 
   private:
 	// where a piece of the terrain made in the axes of the scenery goes into the world: as it is on the plane; on a scenery put onto a
@@ -455,6 +460,7 @@ class terrain_streamer
 	std::string m_directory;
 	heightmap::manifest m_manifest;
 	bool m_manifestchanged{false};
+	std::string m_manifesterror; // why the description in the file couldn't be read whole: it isn't written over then
 	float m_detail{120.f};
 	bool m_touchup{true};
 	int m_radius{2};
