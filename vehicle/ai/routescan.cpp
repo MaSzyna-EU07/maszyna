@@ -679,7 +679,8 @@ void TController::tableCheckPassedPoint( int const index ) {
         { // degradacja pozycji
             sSpeedTable[index].flags = sSpeedTable[index].flags.Without(enabled); // nie liczy się
         }
-        else if( sSpeedTable[index].crossRoute == 0 && ( sSpeedTable[index].flags & ( elapsed | switchTrack ) ) == elapsed && sSpeedTable[index].fVelNext < 0 ) {
+        else if( sSpeedTable[index].crossRoute == 0 && ( sSpeedTable[index].flags & ( elapsed | switchTrack ) ) == elapsed && sSpeedTable[index].fVelNext < 0
+              && powerlessAt( point ) == powerless_section::Running::usual ) {
             // jest z tyłu (najechany) i nie jest zwrotnicą ani skrzyżowaniem
             // a nie ma ograniczenia prędkości
             sSpeedTable[index].ResetFlags(); // to nie ma go po co trzymać (odtykacz usunie ze środka)

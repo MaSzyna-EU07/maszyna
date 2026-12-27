@@ -437,6 +437,8 @@ private:
     void scanPowerlessSection();
     // what the tracks under the train ask for, from its head to the last vehicle with pantographs driven from here
     powerless_section::Running powerlessUnderTrain() const;
+    // what a track of the speed table asks for: one ahead, or one the head of the train has got to and its first axle not yet
+    powerless_section::Running powerlessAt( TSpeedPos const &Point ) const;
     // the train is to take no current, or to run with the pantographs down: told by an event, by the track under a vehicle with
     // pantographs, or by the section ahead
     bool runsWithoutCurrent() const {

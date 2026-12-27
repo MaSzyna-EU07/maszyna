@@ -695,6 +695,18 @@ TController::powerlessUnderTrain() const {
     return asked;
 }
 
+powerless_section::Running
+TController::powerlessAt( TSpeedPos const &Point ) const {
+
+    if( false == Global.AIPowerlessAhead
+     || false == Point.flags.HasAll( SpeedPointFlag::track )
+     || Point.trTrack == nullptr
+     || Point.fDist <= -pVehicles[ VehicleEnd::front ]->physics->Dim.L ) {
+        return powerless_section::Running::usual;
+    }
+    return powerless_section::AskedBy( Point.trTrack->fOverhead );
+}
+
 void
 TController::scanPowerlessSection() {
 
@@ -706,8 +718,7 @@ TController::scanPowerlessSection() {
     powerlessAhead = powerless_section::Before( powerlessUnderTrain(), 0.0, occupied->Vel );
     // a stretch with the pantographs down can follow one without current only, and they need more time to come down
     for( auto const &point : sSpeedTable ) {
-        if( false == point.flags.HasAll( SpeedPointFlag::track ) || point.trTrack == nullptr || point.fDist <= 0.0 ) { continue; }
-        powerlessAhead = std::max( powerlessAhead, powerless_section::Before( powerless_section::AskedBy( point.trTrack->fOverhead ), point.fDist, occupied->Vel ) );
+        powerlessAhead = std::max( powerlessAhead, powerless_section::Before( powerlessAt( point ), point.fDist, occupied->Vel ) );
     }
 }
 
