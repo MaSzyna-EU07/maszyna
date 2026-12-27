@@ -18,7 +18,7 @@ namespace simulation::snapshot {
 class record;
 }
 
-// the AI driver of a dual-mode vehicle (GensetPower, eu07/maszyna#536) changing between the overhead wire and the genset by
+// the AI driver of a dual-mode vehicle (GensetPower, eu07/maszyna#536) with GensetTakeover in its .fiz changing between the overhead wire and the genset by
 // itself. standing with the pantographs up and no voltage, where the driver of another electric vehicle can only wait
 // (vehicle/aipower.h), it turns the traction selector to the genset and starts it; standing under a live wire again, it goes
 // back. it goes back only from a genset it has taken itself: one selected by the scenery or a player stays selected
@@ -26,7 +26,7 @@ namespace genset_takeover {
 
 // what the driver knows when it looks
 struct State {
-	bool fitted{false}; // the vehicle has a genset
+	bool fitted{false}; // the vehicle has a genset, and the AI may take it (AI: GensetTakeover)
 	bool selected{false}; // its traction selector is on the genset
 	bool standing{false}; // the vehicle stands
 	bool stalled{false}; // it waits for the voltage with its pantographs up, or they have to stay down here
@@ -47,6 +47,9 @@ inline constexpr double takeDelay{10.0};
 // how long [s] the raised pantographs are given to find the voltage of a wire over the standing vehicle. past it they go down
 // again until the next stop. an assumption too
 inline constexpr double probeTime{20.0};
+// the most of the power of the genset the heating may take. over it the driver switches the heating off, as what is left
+// hardly moves a train. an assumption too
+inline constexpr double heatingShare{0.5};
 
 class Driver {
 public:
@@ -60,9 +63,12 @@ public:
 	// the vehicle did what Look() asked for
 	void Took();
 	void GaveBack();
+	// a player has the controls: the waiting starts anew after them, and the genset the driver has taken stays its own as long
+	// as the selector stays on it
+	void Leave(bool Selected);
 	// starts anew, with the genset on by the driver's own doing or not
 	void Restore(bool Taken);
-	// the driver has switched the heating off, as it left the traction no power of the genset
+	// the driver has switched the heating off, as it left the traction too little of the genset
 	bool HeatingOff() const { return heatingOff; }
 	void SetHeatingOff(bool const Off) { heatingOff = Off; }
 
@@ -80,8 +86,8 @@ private:
 // what the vehicles say of the state: the one which has the genset and the traction, and the one which has the pantographs,
 // another car in some multiple units. the rest depends on the place and the waiting
 State vehicle_state(physics::Vehicle const &Controlled, physics::Vehicle const &Pantographs);
-// whether what the train takes of the genset beside the traction leaves the traction nothing
-bool heating_leaves_nothing(physics::Vehicle const &Controlled);
+// whether the train takes more than heatingShare of the genset beside the traction
+bool heating_takes_too_much(physics::Vehicle const &Controlled);
 
 // the driver in a snapshot of the simulation; one which has done nothing of its own leaves no trace there
 void save(simulation::snapshot::record &Entry, Driver const &Driver);

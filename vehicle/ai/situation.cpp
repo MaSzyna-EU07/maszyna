@@ -269,7 +269,7 @@ TController::control_pantographs() {
 
     if( pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) { return; }
 
-    if( m_gensettakeover.HasTaken() || m_gensettakeover.HeatingOff() || mvControlling->GensetSelected() ) {
+    if( m_gensettakeover.HasTaken() || m_gensettakeover.HeatingOff() || ( mvControlling->AIHintGensetTakeover() && mvControlling->GensetSelected() ) ) {
         // looks for the wire to go back to, and to the heating
         control_genset( ai_power::stall::not_stalled );
     }
@@ -281,9 +281,8 @@ TController::control_pantographs() {
     }
 
     // uśrednione napięcie sieci: przy spadku poniżej wartości minimalnej opóźnić rozruch o losowy czas
-    // (of the genset, with the traction selector of a dual-mode vehicle there)
-    fVoltage = 0.5 * (fVoltage + mvControlling->TractionSupplyVoltage() );
-    if( fVoltage < mvControlling->TractionSupplyMinVoltage() && fActionTime >= PrepareTime ) {
+    fVoltage = 0.5 * (fVoltage + traction_voltage() );
+    if( fVoltage < traction_min_voltage() && fActionTime >= PrepareTime ) {
         // gdy rozłączenie WS z powodu niskiego napięcia
 		// jeśli czas oczekiwania nie został ustawiony, losowy czas oczekiwania przed ponownym załączeniem jazdy
 		fActionTime = -2.0 - Random(10);

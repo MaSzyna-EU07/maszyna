@@ -1,12 +1,12 @@
 {
-  "description": "GE#536 stage 3: the E6ACTad of e6actad_genset_td_timetable with three coaches stands past the end of the overhead wire. Its AI driver raises the pantographs, finds no voltage, turns the traction selector to the genset and starts it, drives on at no more than 520 kW x 0.85 = 442 kW at the wheels, with the pantographs down, and stops at a signal at stop under a wire 1600 m on. There it raises the pantographs and goes back to the catenary. The check of the power counts the electrodynamic brake too, about 500 kW on the resistors, so its limit is above that; from the catenary the train takes several times as much. Makes its own E6ACTad for the run (vehicle_variants g6).",
+  "description": "GE#536 stage 3: the E6ACTad of e6actad_genset_td_timetable with three coaches stands past the end of the overhead wire. Its AI driver raises the pantographs, finds no voltage, turns the traction selector to the genset and starts it, drives on at no more than 520 kW x 0.85 = 442 kW at the wheels, with the pantographs down, and stops at a signal at stop under a wire 1600 m on. There it raises the pantographs and goes back to the catenary. The check of the power counts the electrodynamic brake too, about 500 kW on the resistors, so its limit is above that; from the catenary the train takes several times as much. Makes its own E6ACTad for the run (vehicle_variants g8).",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_genset_takeover.scn",
   "timetable": "td_freight_downgrade.txt",
   "vehicle_variants": [
     {
-      "name": "g6",
+      "name": "g8",
       "from": "pkp/e6act_v2/e6actad",
       "fiz_from": "pkp/e6act_v2/e6acta.fiz.inc",
       "replace": [
@@ -16,14 +16,14 @@
         ],
         [
           "PhysicalLayout=3",
-          "PhysicalLayout=3 GensetPower=520 GensetVoltage=3000 GensetIdleRPM=700 GensetMaxRPM=1800 GensetStartTime=8 GensetSpinUpTime=3 GensetPmaxRatio=0.85"
+          "PhysicalLayout=3 GensetPower=520 GensetVoltage=3000 GensetIdleRPM=700 GensetMaxRPM=1800 GensetStartTime=8 GensetSpinUpTime=3 GensetPmaxRatio=0.85 GensetHeating=Yes\nAI: GensetTakeover=Yes"
         ]
       ]
     }
   ],
   "vars": {
     "consist": [
-      "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_g6}} 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_g8}} 0 headdriver 3 0 enddynamic",
       "node -1 0 {{vehicle}}_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
       "node -1 0 {{vehicle}}_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
       "node -1 0 {{vehicle}}_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
@@ -63,7 +63,7 @@
     },
     {
       "type": "log_contains",
-      "pattern": "AI \\[autotest_e6actad_genset_takeover\\]: it goes back from the genset to the catenary"
+      "pattern": "AI \\[autotest_e6actad_genset_takeover\\]: the wire has voltage, it goes back from the genset to the catenary"
     }
   ]
 }

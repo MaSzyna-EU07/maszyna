@@ -331,20 +331,20 @@ existing data.
   position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
   Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
   without the key are driven as before. Needs: nothing.
-- **The AI goes on with the genset of a dual-mode vehicle where the wire gives no voltage** (feat/gama-physics). Standing
-  for 10 s with the pantographs up and no voltage, or where they have to stay down, the AI driving a vehicle with
-  `GensetPower`, fuel in it and no fault opens the line breaker, turns the traction selector to the genset, starts it,
+- **The AI goes on with the genset of a dual-mode vehicle where the wire gives no voltage** (feat/gama-physics), but only
+  one with `GensetTakeover=Yes` (`AI:`) beside its `GensetPower`. Standing for 10 s with the pantographs up and no voltage,
+  or where they have to stay down, with fuel in the genset and no fault, it opens the line breaker, turns the traction selector to the genset, starts it,
   lowers the pantographs and drives on with the power it gives. At a stop under a wire it raises them, and with voltage
   there goes back to the catenary and stops the genset; a wire without voltage is tried for 20 s, once at each stop. Both
   times are assumptions. It takes the genset only standing: a train losing the wire on the move coasts to a stop first. A
   genset selected by the scenery or a player stays selected, but the AI counts it as power now: it prepares and starts such
   a vehicle away from the wire, takes half of `GensetVoltage` for the least voltage in place of `MinV`, and doesn't report
-  that it waits for the wire. Where the heating takes all the genset gives (ten coaches of 40 kW on one of 370 kW), the
-  traction gets nothing, so the AI switches the heating off, says so in the log, and switches it on again back on the
-  catenary. The AI doesn't lower its speed to `GensetVmax`, the train just gets no traction over it. The log says of each
-  change. Before, such a train stood until the voltage was back. Notices: trains of vehicles with `GensetPower` past the end
-  of the wire. The others are driven as before. There's no switch for it in `eu07.ini`: no vehicle of the game had
-  `GensetPower` on 26.12.2026, so nothing in the game changes by it. Needs: nothing.
+  that it waits for the wire. With `GensetHeating=Yes`, where the heating takes more than half of the power of the genset
+  (six coaches of 40 kW on one of 370 kW, the last one not counted), what is left hardly moves the train, so the AI switches
+  the heating off, the coaches' too, says so in the log, and switches it on again back on the catenary. The half is an
+  assumption too. The AI doesn't lower its speed to `GensetVmax`, the train just gets no traction over it. The log says of
+  each change. Notices: trains of vehicles with the key, none in the game yet. All the others, those with `GensetPower` alone
+  too, are driven as before. Needs: the key.
 - **The AI switches the shunting mode of an induction motor drive off** (feat/gama-physics). Left on by a player
   (`ShuntVmax`, the switch `maxcurrent_sw:`), it would hold a train of the AI at the speed of shunting. Notices: vehicles
   with `ShuntVmax`, none in the game yet. Needs: nothing.
@@ -963,16 +963,16 @@ existing data.
   place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
   `world.planet.ecef` places the scenery as it did.
   Needs: nothing.
-- **The heating loads the genset of a dual-mode vehicle** (feat/gama-physics). With the traction selector on the genset
-  (`GensetPower`) the power of the heating, its own and that of the coaches on the high voltage line, and what a powered
+- **The heating loads the genset of a dual-mode vehicle with `GensetHeating=Yes`** (`Power:`, feat/gama-physics). With the
+  traction selector on the genset the power of the heating, its own and that of the coaches on the high voltage line, and what a powered
   car fed through that line takes, is given first: the traction has `GensetPmaxRatio` of what is left. The genset burns
-  fuel for it, sounds and smokes by it, and speeds up from idle when it doesn't give enough there. Before, it was counted
-  nowhere, so a train was heated for free. The compressor, the fans and the converter load it no more than before (through
+  fuel for it, sounds and smokes by it, and speeds up from idle when it doesn't give enough there. Without the key it is
+  counted nowhere, as before, so a train is heated for free. The compressor, the fans and the converter load it no more than before (through
   `GensetPmaxRatio`), as the simulator knows no power of theirs, nor does a heating with a generator of its own or a line
   fed by another vehicle at a higher voltage; the last car of the high voltage line isn't counted, as
   it isn't on the catenary; more taken than the genset gives is cut in its output, not
-  shown as a falling voltage. Notices: vehicles with `GensetPower` running on the genset with the heating on; the others, and
-  these on the catenary or with the heating off, run as before. Needs: nothing.
+  shown as a falling voltage. Notices: vehicles with the key, none in the game yet; all the others, those
+  with `GensetPower` alone too, run as before. Needs: the key.
 - **A lines node without `endline`, or a material of a triangles node without `endmaterial`, ends where the text
   ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
@@ -1277,6 +1277,7 @@ All optional; without the key everything is as before. The data files are in the
 | load model: submodels `ciagly_00`, `ciagly_01`, ... and `ciagly_00_daleko`, ..., load name ending in `_<metres>` | A load longer than one wagon (long welded rails), laid along the coupled wagons carrying the same load and bending with the track; each wagon draws the pieces lying over it. The number at the end of the load name is the length of a bundle, without it one bundle covers the row. How the pieces are to be modelled is in `vehicle/continuousload.h`. | A rail model and the wagons carrying it (Rs). | #1034 |
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
+| `.fiz` Power `GensetHeating=Yes`, AI `GensetTakeover=Yes` | Vehicles with `GensetPower` only, each key for itself: the heating and the high voltage line load the genset (see Physics and scenery); the AI takes the genset by itself where the wire gives no voltage, and goes back (see AI). | Gama 111Ed (`docs/gama111ed_v1/gama111ed.fiz`). | feat/gama-physics |
 | `.fiz` Engine `TractionCutSpeed`, `TractionCutReset` (km/h), `TractionCutZero=Yes`; `ShuntVmax` (km/h), `ShuntForceRatio` (0..1, default 1); Power `GensetVmax` (km/h) | Induction motor drives (`EngineType=ElectricInductionMotor`) only: over these speeds there is no traction, while the electrodynamic brake works as before. The three thresholds don't depend on each other. `TractionCutSpeed` always holds; the traction comes back under `TractionCutReset` (without it, under `TractionCutSpeed`), with `TractionCutZero=Yes` only once no power was asked for under that speed with the line breaker closed, braking or not. `ShuntVmax` gives the drive a shunting mode, set by the switch of the motor overload relay threshold (`maxcurrent_sw:`) along the train, with the share `ShuntForceRatio` of the force. `GensetVmax` holds with the traction selector on the genset (`GensetPower`). The force falls and comes back at the rate of the drive. | Gama 111Ed (`GensetVmax=40`, `docs/gama111ed-physics.md`). Meant for the BR 189 and the Dragon too, whose numbers come with their own files. | feat/gama-physics |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |

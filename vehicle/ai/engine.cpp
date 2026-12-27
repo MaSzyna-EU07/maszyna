@@ -263,7 +263,7 @@ bool TController::PrepareEngine()
     // from the wire, or from the genset of a dual-mode vehicle with its traction selector there
     auto const ispoweravailable =
         mvControlling->EnginePowerSource.SourceType != TPowerSource::CurrentCollector
-     || mvControlling->TractionSupplyVoltage() > mvControlling->TractionSupplyMinVoltage();
+     || traction_voltage() > traction_min_voltage();
     // standing with the pantographs up and no voltage, nothing the driver does starts the vehicle, unless it has a genset.
     // it says so, and keeps trying: towed back under the wire, or with the power switched on, the vehicle gets prepared
     // after all
@@ -299,10 +299,10 @@ ai_power::stall
 TController::power_stall( bool const Poweravailable, double const Pantographpressure ) const {
 
     ai_power::state state;
-    // on its genset the vehicle doesn't wait for the wire
+    // on a genset the AI may take the vehicle doesn't wait for the wire
     state.collector =
         mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
-     && false == mvControlling->GensetSelected();
+     && false == ( mvControlling->AIHintGensetTakeover() && mvControlling->GensetSelected() );
     state.power = Poweravailable;
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
     if( pantographUnit->pantographAir.Pressure() >= Pantographpressure ) {
@@ -368,7 +368,7 @@ bool TController::ReleaseEngine() {
     cue_action( linebreakeropen );
     // the genset it runs on by its own choice; the selector moves once the line breaker is open
     if( aiControlled && m_gensettakeover.HasTaken() ) {
-        switch_traction_source( false );
+        switch_traction_source( false, "the vehicle is shut down" );
     }
     // pantographs
     cue_action( frontpantographvalveoff );

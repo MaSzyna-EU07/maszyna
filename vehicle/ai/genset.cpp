@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/ai/internal.h"
 
 #include <algorithm>
+#include <format>
 
 namespace {
 
@@ -47,13 +48,29 @@ bool TController::is_wire_overhead() const {
     return false;
 }
 
+// the voltage the traction has [V], as the AI sees it: of the wire, and where it may take the genset, of the genset with the
+// traction selector there
+double TController::traction_voltage() const {
+
+    return mvControlling->AIHintGensetTakeover() ?
+        mvControlling->TractionSupplyVoltage() :
+        std::max( mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.SupplyVoltage() );
+}
+
+// and the least it needs [V]
+double TController::traction_min_voltage() const {
+
+    return mvControlling->AIHintGensetTakeover() ?
+        mvControlling->TractionSupplyMinVoltage() :
+        mvControlling->EnginePowerSource.CollectorParameters.MinV;
+}
+
 // looks whether to change the source of the traction, and does it
 void TController::control_genset( ai_power::stall const Stall ) {
 
-    if( false == aiControlled || false == mvControlling->Genset.fitted() ) {
-        // a player at the controls, whose genset it is from here on, or the driver went over to a vehicle without one
-        m_gensettakeover.Restore( false );
-        m_gensettakeover.SetHeatingOff( false );
+    if( false == aiControlled || false == mvControlling->AIHintGensetTakeover() ) {
+        // a player at the controls, or a vehicle whose genset isn't for the AI to take
+        m_gensettakeover.Leave( mvControlling->GensetSelected() );
         return;
     }
 
@@ -66,31 +83,48 @@ void TController::control_genset( ai_power::stall const Stall ) {
 
     switch( m_gensettakeover.Look( state, ElapsedTime ) ) {
         using enum genset_takeover::Step;
-        case to_genset: { switch_traction_source( true ); break; }
-        case to_catenary: { switch_traction_source( false ); break; }
+        case to_genset: { switch_traction_source( true, "no voltage from the wire" ); break; }
+        case to_catenary: { switch_traction_source( false, state.voltage ? "the wire has voltage" : "the genset can't run" ); break; }
         case none: { break; }
     }
     control_heating_on_genset();
 }
 
-// the heating of a long train may take all the genset gives: the driver switches it off to go on, and on again once the
-// vehicle is back on the catenary
+// the heating of a long train may take most of what the genset gives: the driver switches it off to go on, and on again once
+// the vehicle is back on the catenary
 void TController::control_heating_on_genset() {
 
-    if( mvControlling->trainHeating.IsAllowed() && genset_takeover::heating_leaves_nothing( *mvControlling ) ) {
-        cue_action( driver_hint::consistheatingoff );
+    if( false == m_gensettakeover.HeatingOff() && genset_takeover::heating_takes_too_much( *mvControlling ) ) {
+        WriteLog( std::format( "AI [{}]: the heating takes {:.0f} kW of the {:.0f} kW of the genset, it's switched off", pVehicle->asName, mvControlling->Genset.auxiliary_load, mvControlling->Genset.power ) );
         m_gensettakeover.SetHeatingOff( true );
-        WriteLog( "AI [" + pVehicle->asName + "]: the heating takes all the power of the genset, it's switched off" );
+        switch_train_heating( false );
     }
     else if( m_gensettakeover.HeatingOff() && false == mvControlling->GensetSelected() ) {
-        cue_action( driver_hint::consistheatingon );
         m_gensettakeover.SetHeatingOff( false );
+        switch_train_heating( true );
+    }
+}
+
+// the heating of the coaches, and of the engine where it feeds them or is heated itself, as CheckVehicles() switches it on
+void TController::switch_train_heating( bool const State ) {
+
+    auto isengineheating { is_emu() || is_dmu() };
+    for( auto *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+        if( vehicle == pVehicle || vehicle->is_connected( pVehicle, Coupling::control ) || vehicle->physics->trainHeating.config.power <= 0 ) { continue; }
+        vehicle->physics->trainHeating.Allow( State );
+        isengineheating = isengineheating || vehicle->is_connected( pVehicle, Coupling::heating );
+    }
+    if( false == State ) {
+        cue_action( driver_hint::consistheatingoff );
+    }
+    else if( isengineheating ) {
+        cue_action( driver_hint::consistheatingon );
     }
 }
 
 // opens the line breaker, moves the traction selector, and starts or stops the genset. a selector which doesn't move, as the
 // line breaker of the vehicle is still closed, is tried again at the next look
-void TController::switch_traction_source( bool const Genset ) {
+void TController::switch_traction_source( bool const Genset, std::string_view const Reason ) {
 
     using enum physics::Vehicle::traction_mode;
     cue_action( driver_hint::mastercontrollersetzerospeed );
@@ -105,7 +139,7 @@ void TController::switch_traction_source( bool const Genset ) {
     else {
         m_gensettakeover.GaveBack();
     }
-    WriteLog( "AI [" + pVehicle->asName + "]: " + ( Genset ? "no voltage from the wire, it goes on with the genset" : "it goes back from the genset to the catenary" ) );
+    WriteLog( std::format( "AI [{}]: {}, it goes {}", pVehicle->asName, Reason, Genset ? "on with the genset" : "back from the genset to the catenary" ) );
 }
 
 // running on the genset the driver has taken: the pantographs down, or up to try the wire over the standing vehicle

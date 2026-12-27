@@ -399,7 +399,8 @@ bool TController::CheckVehicles(DriverOrders user)
                     p->physics->BatterySwitch( true );
                     // enable heating and converter in carriages with can be heated
                     if( p->physics->trainHeating.config.power > 0 ) {
-                        p->physics->trainHeating.Allow(true);
+                        // unless the genset can't feed it
+                        p->physics->trainHeating.Allow(false == m_gensettakeover.HeatingOff());
                         p->physics->ConverterSwitch( true, range_t::local );
                         hasheaters = true;
                         isheatingcoupled |= p->is_connected( pVehicle, Coupling::heating );

@@ -22,6 +22,11 @@ void Driver::GaveBack() {
 	Restore(false);
 }
 
+void Driver::Leave(bool const Selected) {
+	Restore(taken && Selected);
+	heatingOff = heatingOff && Selected;
+}
+
 void Driver::Restore(bool const Taken) {
 	taken = Taken;
 	stallStart.reset();
@@ -74,15 +79,15 @@ Step Driver::lookOnGenset(State const &State, double const Now) {
 
 State vehicle_state(physics::Vehicle const &Controlled, physics::Vehicle const &Pantographs) {
 	State state;
-	state.fitted = Controlled.Genset.fitted();
+	state.fitted = Controlled.AIHintGensetTakeover();
 	state.selected = Controlled.GensetSelected();
 	state.runnable = Controlled.Genset.has_fuel() && Controlled.Genset.fault == physics::genset_device::fault_t::none;
 	state.voltage = Pantographs.pantographCircuit.SupplyVoltage() > Pantographs.EnginePowerSource.CollectorParameters.MinV;
 	return state;
 }
 
-bool heating_leaves_nothing(physics::Vehicle const &Controlled) {
-	return Controlled.GensetSelected() && Controlled.Genset.auxiliary_load >= Controlled.Genset.power;
+bool heating_takes_too_much(physics::Vehicle const &Controlled) {
+	return Controlled.GensetSelected() && Controlled.Genset.auxiliary_load > heatingShare * Controlled.Genset.power;
 }
 
 void save(simulation::snapshot::record &Entry, Driver const &Driver) {

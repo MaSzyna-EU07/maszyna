@@ -941,10 +941,13 @@ private:
     // the driver of a dual-mode vehicle changing between the wire and the genset by itself (vehicle/ai/genset.cpp). Stall is
     // what power_stall() found
     void control_genset( ai_power::stall const Stall );
-    void switch_traction_source( bool const Genset );
+    void switch_traction_source( bool const Genset, std::string_view const Reason );
     void control_heating_on_genset();
+    void switch_train_heating( bool const State );
     void control_pantographs_on_genset();
     bool is_wire_overhead() const;
+    double traction_voltage() const;
+    double traction_min_voltage() const;
     genset_takeover::Driver m_gensettakeover;
     void close_line_breaker();
     bool ReleaseEngine();

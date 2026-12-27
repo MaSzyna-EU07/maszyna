@@ -677,7 +677,9 @@ sounds of a genset (`genset:`, `gensetinc:`, `gensetignition:`, `gensetshutdown:
 put before `endsounds` (`mmd_replace`). The test mode plays no sound, so the case checks only that they load.
 `e6actad_genset_takeover` (fragment `td_genset_takeover.scn`) is the AI taking the genset by itself: the same E6ACTad, with
 three coaches, stands past the end of the overhead wire with nobody switching it. It waits for the voltage, goes over to
-the genset, drives 1600 m to a signal at stop under a wire and goes back to the catenary there.
+the genset, drives 1600 m to a signal at stop under a wire and goes back to the catenary there. Its vehicle has the keys of it,
+`GensetHeating=Yes` (`Power:`) and `GensetTakeover=Yes` (`AI:`). `e6actad_genset_takeover_heating` is the same with a genset
+of 100 kW, of which the heating of the coaches takes 80: the AI switches the heating off to get the train away.
 
 ### Heavy trains
 

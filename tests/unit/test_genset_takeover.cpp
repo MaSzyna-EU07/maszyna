@@ -129,14 +129,35 @@ TEST_CASE("genset takeover: after a player had the controls it waits from the st
 	Driver driver;
 	CHECK(driver.Look(stalled, 0.0) == Step::none);
 	// the player takes over, and gives the train back ten minutes later
-	driver.Restore(false);
+	driver.Leave(false);
 	CHECK(driver.Look(stalled, 600.0) == Step::none);
 	CHECK(driver.Look(stalled, 600.0 + takeDelay) == Step::to_genset);
 }
 
+TEST_CASE("genset takeover: the genset it has taken is its own after a player too, unless they moved the selector") {
+	auto driver{taken()};
+	driver.SetHeatingOff(true);
+	SUBCASE("left on the genset") {
+		driver.Leave(true);
+		CHECK(driver.HasTaken());
+		CHECK(driver.HeatingOff());
+		CHECK(driver.KeepsPantographsDown());
+		auto live{on_genset};
+		live.wire = true;
+		live.voltage = true;
+		CHECK(driver.Look(live, 0.0) == Step::to_catenary);
+	}
+	SUBCASE("moved to the catenary, and to the genset again") {
+		driver.Leave(false);
+		driver.Leave(true);
+		CHECK_FALSE(driver.HasTaken());
+		CHECK_FALSE(driver.HeatingOff());
+	}
+}
+
 TEST_CASE("genset takeover: the voltage is looked for at the pantographs of the car which has them") {
 	auto const locomotive{test::definition::fiz("e6act_v2/e6acta")};
-	test::vehicle motorcar{test::definition{locomotive}.set("Power", "GensetPower", 370).set("Power", "CollectorsNo", 0), 0.0, "motor", 1};
+	test::vehicle motorcar{test::definition{locomotive}.set("Power", "GensetPower", 370).set("Power", "CollectorsNo", 0).set("AI", "GensetTakeover", "Yes"), 0.0, "motor", 1};
 	test::vehicle carrier{locomotive};
 	auto &pantographs{carrier.physics()};
 	CHECK_FALSE(genset_takeover::vehicle_state(motorcar.physics(), pantographs).voltage);
@@ -150,15 +171,53 @@ TEST_CASE("genset takeover: the voltage is looked for at the pantographs of the 
 	CHECK_FALSE(genset_takeover::vehicle_state(pantographs, motorcar.physics()).fitted);
 }
 
-TEST_CASE("genset takeover: the heating leaves nothing once it takes what the genset gives at the most") {
+TEST_CASE("genset takeover: the AI takes only the genset of a vehicle which says so") {
+	auto const locomotive{test::definition::fiz("e6act_v2/e6acta")};
+	test::vehicle genset_alone{test::definition{locomotive}.set("Power", "GensetPower", 370), 0.0, "alone", 1};
+	REQUIRE(genset_alone->Genset.fitted());
+	CHECK_FALSE(genset_alone->AIHintGensetTakeover());
+	CHECK_FALSE(genset_takeover::vehicle_state(genset_alone.physics(), genset_alone.physics()).fitted);
+	// nor is there one to take without GensetPower
+	test::vehicle key_alone{test::definition{locomotive}.set("AI", "GensetTakeover", "Yes"), 0.0, "key", 1};
+	CHECK_FALSE(key_alone->AIHintGensetTakeover());
+	test::vehicle both{test::definition{locomotive}.set("Power", "GensetPower", 370).set("AI", "GensetTakeover", "Yes"), 0.0, "both", 1};
+	CHECK(both->AIHintGensetTakeover());
+}
+
+TEST_CASE("genset takeover: the heating takes too much over half of the genset") {
 	test::vehicle locomotive{test::definition::fiz("e6act_v2/e6acta").set("Power", "GensetPower", 370), 0.0, "test", 1};
 	auto &cab{locomotive.physics()};
-	cab.Genset.auxiliary_load = 400.0;
-	CHECK_FALSE(genset_takeover::heating_leaves_nothing(cab));
+	cab.Genset.auxiliary_load = 190.0;
+	CHECK_FALSE(genset_takeover::heating_takes_too_much(cab));
 	REQUIRE(cab.TractionModeSwitch(physics::Vehicle::traction_mode::genset));
-	CHECK(genset_takeover::heating_leaves_nothing(cab));
-	cab.Genset.auxiliary_load = 360.0;
-	CHECK_FALSE(genset_takeover::heating_leaves_nothing(cab));
+	CHECK(genset_takeover::heating_takes_too_much(cab));
+	cab.Genset.auxiliary_load = 180.0;
+	CHECK_FALSE(genset_takeover::heating_takes_too_much(cab));
+}
+
+TEST_CASE("genset takeover: a train of heated coaches takes too much of the genset") {
+	using enum Coupling;
+	test::track const no_wire{0.15, 0.0, 0.0};
+	auto const takes_too_much = [&no_wire](int const Coaches) {
+		test::consist train;
+		auto &cab{train.add(test::definition::fiz("e6act_v2/e6acta").set("Power", "GensetPower", 370).set("Power", "GensetHeating", "Yes").set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
+		for (int index = 0; index < Coaches; ++index) {
+			auto &coach{train.add(test::definition::fiz("bdhpumn_v3/bdhpumn").set("Param", "HeatingP", 40), 0, coupler | brakeHose | highVoltage).physics()};
+			coach.HeatingSwitch(true);
+		}
+		cab.BatterySwitch(true);
+		REQUIRE(cab.TractionModeSwitch(physics::Vehicle::traction_mode::genset));
+		cab.GensetSwitch(true);
+		train.run(20.0, no_wire);
+		REQUIRE(cab.Genset.is_active);
+		CAPTURE(cab.Genset.auxiliary_load);
+		// the line leaves its last car out
+		CHECK(cab.Genset.auxiliary_load == doctest::Approx(40.0 * (Coaches - 1)).epsilon(0.02));
+		return genset_takeover::heating_takes_too_much(cab);
+	};
+	CHECK_FALSE(takes_too_much(5));
+	CHECK(takes_too_much(6));
+	CHECK(takes_too_much(10));
 }
 
 TEST_CASE("genset takeover: a snapshot keeps what the driver did by itself") {
