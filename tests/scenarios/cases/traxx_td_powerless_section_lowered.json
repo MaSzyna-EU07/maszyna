@@ -7,8 +7,8 @@
     "consist": "node -1 0 {{vehicle}} dynamic pkp/e186_v2 146_226-6 p160dc 0 headdriver 0 0 enddynamic"
   },
   "track_events": {
-    "tdo_n315": "overhead 0",
-    "tdo_n324": "overhead 60"
+    "tdo_n306": "overhead 0",
+    "tdo_n315": "overhead 60"
   },
   "duration": 300,
   "timeout": 600,
@@ -20,14 +20,14 @@
     },
     {
       "type": "traction",
-      "from_distance": 1600,
-      "to_distance": 1680,
+      "from_distance": 1560,
+      "to_distance": 1610,
       "reaches": 1
     },
     {
       "type": "traction",
-      "from_distance": 1725,
-      "to_distance": 1990,
+      "from_distance": 1655,
+      "to_distance": 1880,
       "at_most": 0.1
     }
   ]
