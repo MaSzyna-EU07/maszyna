@@ -204,7 +204,7 @@ TEST_CASE("event launcher: the condition of a definition") {
 
 TEST_CASE("event launcher: the interval and the hour of a definition") {
 	std::string text;
-	for (float const offset : {0.f, 1.5f, -13.25f, 0.01f}) {
+	for (float const offset : {0.f, 1.5f, -13.25f, 0.005f}) { // the last one less than half a minute, which is no shift
 		offset_guard const guard{offset};
 		text += "offset " + test::number(offset) + "\n";
 		for (std::string const time : {"-5", "-0.5", "0", "5", "0.5", "905", "1230", "2359", "2400", "10000"}) {

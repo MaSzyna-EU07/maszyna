@@ -1,0 +1,22 @@
+{
+  "description": "Simulation snapshot on td.scn: an EU07 on the td/rozklad timetable in a game moved two hours ahead and to a day in January. The snapshot is taken at 30 s, before the launcher of 10:34 (12:34 now) sets the route; it is loaded with neither the offset nor the date in the settings, and the clock, the timetable and the launcher have to be those of the saved game. Compared at 270 s, on the run after the departure, with the run that went on.",
+  "base_scenery": "td.scn",
+  "time": "10:33",
+  "fragment": "td_timetable.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic"
+  },
+  "snapshot": {
+    "at": 30,
+    "until": 270,
+    "ini": [
+      "scenario.date 15.01",
+      "scenario.time.offset 2"
+    ],
+    "load_ini": [
+      "scenario.date 15.07",
+      "scenario.time.offset 0"
+    ]
+  },
+  "timeout": 900
+}

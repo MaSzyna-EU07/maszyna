@@ -73,6 +73,13 @@ void driver_mode::drivermode_input::poll()
 		uart->poll();
 	}
 #endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	if (hardware != nullptr)
+	{
+		// exchanges frames already gathered by the hardware worker thread, never touches the port itself
+		hardware->update();
+	}
+#endif
 #ifdef WITH_ZMQ
 	if (zmq != nullptr)
 	{
@@ -96,6 +103,10 @@ bool driver_mode::drivermode_input::init()
 		uart = std::make_unique<uart_input>();
 		uart->init();
 	}
+#endif
+#ifdef WITH_HARDWARE_PROTOCOL_V2
+	// started even with no links configured, so that a controller can be added from the debug panel
+	hardware = std::make_unique<hardware::hardware_manager>(Global.hardware_conf);
 #endif
 #ifdef WITH_ZMQ
 	if (!Global.zmq_address.empty())
@@ -296,7 +307,7 @@ bool driver_mode::update()
 #ifdef _WIN32
 		Console::Update(); // to i tak trzeba wywoływać
 #endif
-		ui::Transcripts.Update(); // obiekt obsługujący stenogramy dźwięków na ekranie
+		ui::Transcripts().Update(); // obiekt obsługujący stenogramy dźwięków na ekranie
 		m_userinterface->update();
 		// decelerate camera
 		Camera.Velocity *= 0.65;
@@ -706,9 +717,18 @@ void driver_mode::update_simulation(double const deltatime)
 			Global.local_start_vehicle = change_train;
 			simulation::Train = train;
 			InOutKey();
-			m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
+			// the player takes the train over, unless the AI drove it in the saved game just loaded
+			if (false == simulation::snapshot::take_ai_driver(train->name()))
+				m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
 			change_train.clear();
 		}
+	}
+
+	// here and in the cabs next door (TTrain::MoveToVehicle()) the player takes another vehicle
+	if (auto const *driven{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr}; driven != nullptr && driven != m_reportedvehicle)
+	{
+		m_reportedvehicle = driven;
+		crashdump::SetVehicle(driven->name());
 	}
 
 	if (simulation::Train == nullptr && false == FreeFlyModeFlag)
@@ -1266,7 +1286,7 @@ void driver_mode::OnKeyDown(int cKey)
 		if (DebugModeFlag && Global.ClockLocked)
 		{
 			// the live weather keeps the clock of the system (weather.live.locktime)
-			ui::Transcripts.AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
+			ui::Transcripts().AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
 		}
 		else if (DebugModeFlag)
 		{

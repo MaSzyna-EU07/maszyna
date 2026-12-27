@@ -354,7 +354,7 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
                     input.y_at_end = false;
                     input.y_at_start = false;
                 }
-                result = solve_span( type, input, 4.0 );
+                result = SolveSpanAbove( type, input, 4.0 );
             }
             solved = true;
         }
@@ -364,8 +364,8 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
         ++attempt;
     }
     if( false == solved ) { return false; }
-    // lina poniżej przewodu jezdnego (przęsło za długie albo za mała wysokość konstrukcyjna dla tego typu sieci): podciągnięta
-    // nad przewód, wieszaki skrócone - przęsło wygląda dziwnie, ale się rysuje
+    // lina poniżej przewodu jezdnego mimo mocniejszego napięcia (SolveSpanAbove) albo bez wieszaków: podciągnięta nad przewód,
+    // wieszaki skrócone - przęsło wygląda dziwnie, ale się rysuje
     // (końce zostają tam, gdzie są punkty przęsła: najniżej na prostej między nimi)
     auto const lowest { ( type.messenger_count > 1 ? type.messenger_stack : 0.0 ) + 0.02 };
     for( auto *line : { &result.messenger, &result.y_start, &result.y_end } ) {

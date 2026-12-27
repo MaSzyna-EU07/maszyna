@@ -4,7 +4,8 @@
   "time": "10:34",
   "fragment": "td_road_turn_signal.scn",
   "vars": {
-    "car": "road\\golf none golf"
+    "car": "road\\golf none golf",
+    "start": "autotest_road_a 20.0 40.0"
   },
   "test_config": [
     "test.fail_if_stop_overran no"
