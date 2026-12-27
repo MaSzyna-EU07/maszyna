@@ -19,7 +19,8 @@ log Catenary: cantilever 1133-4 on pole "ESN-544-1": strut mount 0.935 m below t
 log Catenary: 10 of 10 suspension(s) linked to supports and traction pieces
 log Catenary: 8 cantilever(s) assembled from 146 part(s)
 # # # :: 36 -100641.784 5789.554 -9693.152
-# # # # vis type SKB70-C endtraction :: 4 1.6 12 12 0.16
+# # # # vis type SKB70-C anchored start endtraction :: 1 0.4 0 3 0.04
+# # # # vis type SKB70-C endtraction :: 3 1.2 12 9 0.12
 # # # # vis type SKB70-C gap contact # # gap messenger # # :: 5 2 0 15 0.2 -5 195.005 -5 195.005
 alu0 # at # # # :: 2 1332 -5405.64 337.488 -482.286
 alu4 # at # # # :: 3 1872 -8604.178 501.855 -852.18
@@ -372,7 +373,7 @@ span l2_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
 steel # at # # # :: 5 8268 -13898.86 827.747 -1311.475
 suspension # a2 parts # swing # owner # dismantled # second true # # # net chain # earthings # guys # # # # # # :: 1 2 9 0 2 2 -2854.979 165.954 -284.302 1 0 -2855.521 168.138 -282.571 -2862.62 161.038 -281.858
 suspension # a3 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 3 0 0 3 2 1 0
-kinds of lines gone 22
+kinds of lines gone 23
 ==== some removed
 # # # :: 24 -66514.424 3831.191 -6313.592
 # # # # vis type SKB70-C gap contact # # gap messenger # # :: 4 1.6 0 12 0.16 -4 193.011 -4 193.011

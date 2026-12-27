@@ -174,7 +174,7 @@ TTraction::Load( traction_reading::Statement const &statement, glm::dvec3 const 
 
     Init(); // przeliczenie parametrów
     catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ],
-        { .rope2 = tail.rope2.data(), .rope2set = tail.rope2set.data(), .spread = tail.spread.data(), .pull = tail.pulled ? tail.pull.data() : nullptr } );
+        { .rope2 = tail.rope2.data(), .rope2set = tail.rope2set.data(), .spread = tail.spread.data(), .pull = tail.pulled ? tail.pull.data() : nullptr, .anchored = tail.anchored.data() } );
     catenary_span_gaps( *this, tail.gapped[ 0 ] ? tail.gap[ 0 ].data() : nullptr, tail.gapped[ 1 ] ? tail.gap[ 1 ].data() : nullptr );
     catenary_span_no_y( *this, tail.no_y[ 0 ], tail.no_y[ 1 ] );
 

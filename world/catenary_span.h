@@ -31,6 +31,9 @@ struct catenary_settings {
     float profile_range { 30.f };
     // number plates of the supports of the entries "number" (user 2026-12-17, "gfx.catenary.pole_numbers no" in eu07.ini turns them off)
     bool pole_numbers { true };
+    // droppers by the last suspension in a long span to an anchoring, as on the cards 13-0078 and 13-0060 ("gfx.catenary.anchor_droppers no" in
+    // eu07.ini: none, as before)
+    bool anchor_droppers { true };
 };
 extern catenary_settings CatenarySettings;
 
@@ -40,6 +43,7 @@ struct catenary_span_extras {
     bool const *rope2set { nullptr };
     double const *spread { nullptr };
     double const *pull { nullptr };
+    bool const *anchored { nullptr };
 };
 
 // gives a span the type of the catenary of the word "type" and chooses the spacing of the droppers; called after the points of the span are loaded.
@@ -52,6 +56,7 @@ void catenary_span_assign( TTraction &Traction, std::string const &Symbol, doubl
     catenary_span_extras const &Extra = {} );
 // Extra.pull (the words "pull <from> <whole>"): the span is a part of a distance between suspensions which is divided by pull-offs - it begins
 // <from> m from the first suspension of a distance of the length <whole>. The droppers of the table for the whole distance, no Y rope at the pull-off
+// Extra.anchored (the word "anchored start|end"): which end of the span is at an anchoring - a long one has a few droppers by the other end
 // section insulator in a span (the words "gap contact <from> <to>" / "gap messenger <from> <to>"): the sections of the contact wires and of the messenger wire
 // in whose place the insulator stands - not drawn, nor the droppers in them. Distances in the plan from the first end of the span (pPoint1),
 // along the direction of the span; Contact / Messenger nullptr = without a gap

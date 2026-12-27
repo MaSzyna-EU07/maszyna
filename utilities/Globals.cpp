@@ -2906,6 +2906,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> CatenarySettings.profiled_wire;
     }
+    else if (Token == "gfx.catenary.anchor_droppers")
+    {
+        Parser.getTokens(1);
+        Parser >> CatenarySettings.anchor_droppers;
+    }
     else if (Token == "gfx.catenary.pole_numbers")
     {
         // tablice numerowe słupów sieci z wpisów "number" plików sieci; domyślnie włączone
@@ -4007,6 +4012,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.catenary.far_supports", gfx_catenary_far_supports );
     export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
     export_as_text( Output, "gfx.catenary.pole_numbers", CatenarySettings.pole_numbers );
+    export_as_text( Output, "gfx.catenary.anchor_droppers", CatenarySettings.anchor_droppers );
     export_as_text( Output, "gfx.precipitation.particles", gfx_precipitation_particles );
     export_as_text( Output, "gfx.precipitation.flakes", gfx_precipitation_flakes );
     export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );

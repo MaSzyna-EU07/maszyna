@@ -22,7 +22,7 @@ log Catenary: 11 cantilever(s) assembled from 236 part(s)
 # # # # vis type 2C120-2C noy start noy end endtraction :: 1 0.4 4 3 0.04
 # # # # vis type 2C120-2C parallel l1_3 gap contact # # gap messenger # # endtraction with l1_3 :: 1 0.4 4 3 0.04 7.947 10.853 8.926 9.874
 # # # # vis type 2C120-2C rope2 end # # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -31.722 84.746 -1525.03 1.523 2.47 1.523 2.47
-# # # # vis type 2C120-2C rope2 start # # # endtraction :: 1 0.4 0 3 0.04 -10.967 83.81 -1688.837
+# # # # vis type 2C120-2C rope2 start # # # anchored start endtraction :: 1 0.4 0 3 0.04 -10.967 83.81 -1688.837
 # # # # vis type 2C120-2C-3 gap contact # # gap messenger # # :: 3 1.2 0 9 0.12 -3 115.523 -3 115.523
 alu1 # at # # # :: 4 7020 -110.185 344.13 -6446.701
 alu2 # at # # # :: 6 3672 -136.899 504.072 -9909.524
@@ -381,7 +381,7 @@ log Bad scenario: suspension "a3" can't be assembled: cantilever 1253-4 on pole 
 # # # # vis type 2C120-2C gap contact # # gap messenger # # endtraction :: 1 0.4 4 3 0.04 15.677 18.583 16.655 17.604
 # # # # vis type 2C120-2C parallel l1_3 endtraction with l1_3 :: 1 0.4 4 3 0.04
 # # # # vis type 2C120-2C rope2 end # # # endtraction :: 1 0.4 0 3 0.04 -31.722 84.75 -1525.031
-# # # # vis type 2C120-2C rope2 start # # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -10.967 83.81 -1688.837 36.004 36.952 36.004 36.952
+# # # # vis type 2C120-2C rope2 start # # # anchored start gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -10.967 83.81 -1688.837 36.004 36.952 36.004 36.952
 alu2 # at # # # :: 6 3708 -137.976 504.018 -9908.738
 alu4 # at # # # :: 3 2880 -80.908 254.2 -4880.474
 chain # l1 members # # # # middle true # # connectors # connections # solids # :: 1 0 0 1 2 3 24 1680 0 696 7416
@@ -489,7 +489,7 @@ log Catenary: earthing "e2" goes over "a3": pole 1701-02 takes no earthing arm (
 log Catenary: feeder "feed" ends at "a3" without an anchoring (23-0419) - a feeder can't end on an insulator 0301
 # # # :: 52 -1354.95 4166.081 -84829.275
 # # # # vis type 2C120-2C gap contact # # gap messenger # # endtraction :: 1 0.4 4 3 0.04 16.932 19.838 17.911 18.859
-# # # # vis type 2C120-2C rope2 start # # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -10.967 83.81 -1688.837 33.56 34.508 33.56 34.508
+# # # # vis type 2C120-2C rope2 start # # # anchored start gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 -10.967 83.81 -1688.837 33.56 34.508 33.56 34.508
 chain # l1 members # # # # middle true # # connectors # connections # solids # :: 1 0 0 1 2 3 24 1680 0 0 5856
 copper # at # # # :: 4 3456 -91.368 331.858 -6622.799
 disconnector # sw0 solid # ends false - # - # point false # # # range # # # # :: 1 0 0 0 0 0 0 0 0 0 0 39.88
