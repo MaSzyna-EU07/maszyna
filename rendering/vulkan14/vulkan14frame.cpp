@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/castersides.h"
 #include "rendering/common/cursordepths.h"
+#include "rendering/common/depthbias.h"
 #include "rendering/common/exposure.h"
 #include "rendering/common/particlecap.h"
 #include "rendering/common/vrview.h"
@@ -2670,7 +2671,7 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 	m_prepassincomplete = false;
 	m_prepassunready.clear();
 	commands->set_depth_bias_enable(VK_TRUE);
-	commands->set_depth_bias(-1.f, 0.f, -1.f);
+	commands->set_depth_bias(gfx::prepassBias.constant, 0.f, gfx::prepassBias.slope);
 	auto const colourstats{m_renderpass.draw_stats};
 	m_renderpass.draw_stats = {};
 	walk_blending(false);
@@ -6100,12 +6101,13 @@ void vulkan14_renderer::readCursorDepths()
 	float pointdepth{block.at(centre)};
 	if (m_cursorbiased && (pointdepth > 0.f))
 	{
-		// the depth pass of the scene draws everything a little farther than it lies (depth bias -1, slope -1), so the colour
+		// the depth pass of the scene draws everything a little farther than it lies (gfx::prepassBias), so the colour
 		// pass passes on the same surface. the slope of the depth grows towards the horizon, and the ground seen at a grazing
 		// angle came out much farther than it lies, or not at all. the slope is taken back: the pixels next to it on the same
 		// triangle are moved by the same bias, so their difference is the slope; of the two sides the smaller, which is less
 		// likely to lie on another surface. the larger slope of the two axes, the one implementations use for m
-		pointdepth += std::max(block.slope(centre, pointdepth, {1, 0}), block.slope(centre, pointdepth, {0, 1})) + std::ldexp(1.f, std::ilogb(pointdepth) - 23);
+		auto const slope{std::max(block.slope(centre, pointdepth, {1, 0}), block.slope(centre, pointdepth, {0, 1}))};
+		pointdepth -= gfx::prepassBias.slope * slope + gfx::prepassBias.constant * std::ldexp(1.f, std::ilogb(pointdepth) - 23);
 	}
 	auto const extent{ctx.scene.targets.front().extent};
 	m_mousehit = pointdepth > 0.0f;

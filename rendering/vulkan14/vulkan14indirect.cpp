@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14drawhelpers.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/shadersource.h"
+#include "rendering/common/depthbias.h"
 #include "rendering/common/texturealpha.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -189,7 +190,7 @@ template <class Counts, class Callables> void drawPrepassClass(Counts &Total, pr
 template <class Commands, class State> void holdDepthBias(Commands &commands, State &Draw)
 {
 	commands->set_depth_bias_enable(VK_TRUE);
-	commands->set_depth_bias(-1.f, 0.f, -1.f);
+	commands->set_depth_bias(gfx::prepassBias.constant, 0.f, gfx::prepassBias.slope);
 	Draw.biasHeld = true;
 }
 
@@ -521,7 +522,7 @@ void vulkan14_renderer::resume_rendering()
 		// the bias of the depth pass of the scene (render_scene_depth()) and of the depth drawn inside the colour pass
 		// (draw_indirect_depth())
 		commands->set_depth_bias_enable(VK_TRUE);
-		commands->set_depth_bias(-1.f, 0.f, -1.f);
+		commands->set_depth_bias(gfx::prepassBias.constant, 0.f, gfx::prepassBias.slope);
 	}
 }
 

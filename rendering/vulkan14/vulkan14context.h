@@ -913,7 +913,7 @@ struct vulkan14_renderer::draw_state
 	VkCullModeFlags cull{VK_CULL_MODE_FLAG_BITS_MAX_ENUM};
 	int depthtest{-1};
 	int depthwrite{-1};
-	int depthBias{-1}; // the bias of the colour pass apply_draw_state() set (colourDepthBias()), -1 not known
+	int depthBias{-1}; // the bias of the colour pass apply_draw_state() set: 0 none, 1 the one of the decals, -1 not known
 	std::uint32_t pushed_draw{~0u};
 	// the state of the walk (setup_drawing() and the glare of the opengl renderer)
 	bool blending{false};
@@ -925,8 +925,8 @@ struct vulkan14_renderer::draw_state
 	// the colour pass of the opaque scene after its depth (render_scene_depth()), keepdepth: the draws whose depth the prepass drew with
 	// the alpha test (prepassed, set by walk_material()) find it in the depth buffer and don't write it again. without the write the
 	// depth is tested before their fragment shaders, which discard, and the hidden leaves aren't lit. the solid surfaces write theirs
-	// as they did. what's in front of what among the draws which don't write it is kept by the bias they test it with
-	// (colourDepthBias())
+	// as they did. what's in front of what among the draws which don't write it is kept by how little farther the prepass draws it
+	// (gfx::prepassBias)
 	bool keepdepth{false};
 	bool prepassed{false};
 	// a decal drawn pulled towards the camera, over the surface it lies on (walk_decal())
