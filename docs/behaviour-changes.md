@@ -648,7 +648,7 @@ existing data.
   the trains. One too near to stop (it would need more than 6 m/s²) goes on over it. Before, the traffic drove on under
   the trains, which the road collisions make wrecks of. Notices: cars queue at the crossings before the trains; with
   `monitor` they drive on as before. Needs: nothing; `physics.collisions.road.yield no` brings back the earlier behaviour.
-- **Cars of the AI see the road they turn into at a crossroads** (`fix/ai-look-along-the-turn`). They looked for the
+- **Cars of the AI see the road they turn into at a crossroads** (#1458). They looked for the
   vehicles ahead and for a closed level crossing along the first path of the crossroads, whichever way they went: a car
   which turned off drove into the side of a train at a level crossing just behind the turn, or into the vehicles standing
   there, and one which went straight on slowed down for those it was never to meet. On the crossroads itself a vehicle on
