@@ -133,9 +133,16 @@ trial comes first: the same commit in two worktrees, and the hit rate in the sec
 
 ### Step 5: the wide headers (gradually)
 
-- **`simulation.h` without the serializer:** it includes `simulationstateserializer.h`, as it holds `m_serializer` by value. With
-  that member behind a pointer, and the four short functions which use it moved to the `.cpp`, a change of the serializer no longer
-  reaches everything that includes `simulation.h`.
+- **`simulation.h` without the serializer (done):** it included `simulationstateserializer.h`, as it held `m_serializer` by value.
+  The member is behind a pointer now. A change of the serializer's header reaches 5 files of the game rather than 243, and one of
+  `world/worldsource.h`, which came along with it, 19 rather than 255.
+- **`editormode.h` (begun):** the class of the editor has over 5000 lines in one header, and each new function of it compiles all of
+  its files again. Its tools become classes of their own, which reach the editor through the services in `application/editortool.h`,
+  not through `editormode.h`. So far a change of the header reaches 59 files rather than 71; among the ones left out are the
+  catenary, SRK and the node bank, some of the largest.
+- **Looked at and left:** `scene.h` without `Track.h`, `Traction.h` and `sound.h` would save under 1 % of the files compiled again
+  since 10 December, as they come in by other ways too. `simulation.h` without `Event.h` and `scene.h` would save some 6 %, but over
+  a hundred files would need includes of their own, and so would the open pull requests.
 - **`Globals.h` by subject:** 374 files include it directly, so forward declarations don't help. New settings go into a header of
   their area, and the existing ones move there when their part is being worked on. This has the largest gain in the long run, and it
   is the largest piece of work, so there is no single PR for it.
