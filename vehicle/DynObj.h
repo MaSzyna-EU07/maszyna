@@ -724,7 +724,8 @@ private:
 
   private:
     // Path: on a switch, the way of it the search goes over (-1 not known, or not a switch): physics.collisions new, a vehicle
-    // on the other way beside this one isn't ahead of it (vehicle/flankcontact.h)
+    // on the other way beside this one isn't ahead of it (vehicle/flankcontact.h). on a crossroads, the code of the way the
+    // search goes by (world/crossways.h)
     TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine = false, int const Path = -1 ) const;
     // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
     int path_on( TTrack const *Switch ) const;
