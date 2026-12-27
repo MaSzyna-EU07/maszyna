@@ -7,6 +7,7 @@
 #include "physics/consistbraking.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -18,11 +19,19 @@ using test::definition;
 
 namespace {
 
-// the three cars ready to run, driven from the front cab. people: 345 aboard (135 t with them), or none (107 t)
+enum class driven_from { front, rear };
+
+// the three cars ready to run, driven from the front cab, or from the rear one with everything the other way: the speeds and
+// the grades are those along the cars then. people: 345 aboard (135 t with them), or none (107 t). hauled: another unit with
+// as many behind it, prepared for hauling and coupled by its automatic coupler, the control among the rest
 struct unit_36wea {
-	explicit unit_36wea(bool const People) {
-		for (auto const *car : {"docs/36wea/36wea-a.fiz", "docs/36wea/36wea-b.fiz", "docs/36wea/36wea-c.fiz"}) {
-			unit.add(definition::source(car), unit.size() == 0 ? 1 : 0);
+	explicit unit_36wea(bool const People, driven_from const Cab = driven_from::front, bool const Hauled = false) : lead{Cab == driven_from::front ? 0u : 2u}, way{Cab == driven_from::front ? 1.0 : -1.0} {
+		for (std::size_t index = 0; index < (Hauled ? 6u : 3u); ++index) {
+			std::array<char const *, 3> const files{"docs/36wea/36wea-a.fiz", "docs/36wea/36wea-b.fiz", "docs/36wea/36wea-c.fiz"};
+			unit.add(definition::source(files[index % 3]), index == lead ? static_cast<int>(way) : 0);
+			if (index >= 3) {
+				REQUIRE(unit[index]->PulleeModeSwitch(true));
+			}
 		}
 		if (People) {
 			simulation::Weights.insert_or_assign("passengers", 80.f); // [kg]
@@ -30,19 +39,21 @@ struct unit_36wea {
 				unit[index]->AssignLoad("passengers", unit[index]->MaxLoad());
 			}
 		}
-		ready = test::start_up(test::driving(unit), line);
+		ready = test::start_up({cab(), cab(), unit[0].physics(), [this](double const Seconds, test::track const &Track) { unit.run(Seconds, Track); }}, line);
 		while (cab().DirActive <= 0 && cab().DirectionForward()) {
 			// up to forward
 		}
 		test::release_brakes(cab());
 		for (std::size_t index = 0; index < unit.size(); ++index) {
-			cars.emplace_back(&unit[index].physics());
+			cars.emplace_back(&unit[way > 0.0 ? index : unit.size() - 1 - index].physics());
 			unit[index].hold_brake_pipe(5.0); // nobody minds the vigilance device
 			unit[index].hold_main_reservoir(9.0); // the compressor has run for long
 		}
 		step(20.0);
 	}
-	physics::Vehicle &cab() { return unit[0].physics(); }
+	physics::Vehicle &cab() { return unit[lead].physics(); }
+	double speed() { return cab().V() * way; } // the way it's driven [m/s]
+	void set_uphill(double const Gradient) { line.gradient = -Gradient * way; }
 	void step(double const Seconds) {
 		auto const steps{std::lround(Seconds / 0.01)};
 		for (long count = 0; count < steps; ++count) {
@@ -66,7 +77,7 @@ struct unit_36wea {
 	}
 	void set_speed(double const Velocity) {
 		for (auto *car : cars) {
-			car->SetSpeedForTest(Velocity);
+			car->SetSpeedForTest(Velocity * way);
 		}
 	}
 	// the force of the motors on the wheels at the speed held for three seconds [kN]
@@ -81,11 +92,42 @@ struct unit_36wea {
 		}
 		return force;
 	}
+	std::size_t lead; // the car with the driver
+	double way; // 1 front first, -1 rear first
 	test::consist unit;
 	test::track line{0.3, 0.0, test::catenary_3kv};
 	std::vector<physics::Vehicle *> cars;
 	physics::ConsistBrakeBlending blending;
 	bool ready{false};
+};
+
+// the unit held on 40 per mille uphill, then all the power asked for 15 s
+struct hill_start {
+	explicit hill_start(unit_36wea &Unit) {
+		REQUIRE(Unit.ready);
+		Unit.brake();
+		Unit.step(5.0);
+		Unit.set_uphill(0.04);
+		auto const run = [&](double const Seconds) {
+			for (auto time{0.0}; time < Seconds; time += 0.1) {
+				Unit.step(0.1);
+				position += Unit.speed() * 0.1;
+				back = std::min(back, position);
+			}
+		};
+		run(8.0);
+		CHECK(Unit.cab().ShuntMode);
+		CHECK(std::abs(position) < 0.01);
+		Unit.cab().brakes.SetIndependentPosition(0.0);
+		Unit.drive();
+		run(15.0);
+		for (auto const *car : Unit.cars) {
+			force += std::abs(car->Ft()) * 0.001;
+		}
+	}
+	double position{0.0}; // at the end, up the grade [m]
+	double back{0.0}; // the furthest it rolled back [m]
+	double force{0.0}; // of all the motors at the end [kN]
 };
 
 } // namespace
@@ -123,9 +165,10 @@ TEST_CASE("36WEa: from a standstill to 50 km/h") {
 }
 
 TEST_CASE("36WEa: the service braking even down to the stop as the ED brake is handed over") {
-	for (auto const people : {false, true}) {
+	for (auto const &[people, from] : {std::pair{false, driven_from::front}, std::pair{true, driven_from::front}, std::pair{true, driven_from::rear}}) {
 		CAPTURE(people);
-		unit_36wea unit{people};
+		CAPTURE(static_cast<int>(from));
+		unit_36wea unit{people, from};
 		REQUIRE(unit.ready);
 		unit.brake();
 		unit.set_speed(60.0);
@@ -134,10 +177,10 @@ TEST_CASE("36WEa: the service braking even down to the stop as the ED brake is h
 		auto least{10.0};
 		auto most{0.0};
 		while (time < 60.0 && unit.cab().Vel > 1.5) {
-			auto const before{unit.cab().V()};
+			auto const before{unit.speed()};
 			unit.step(0.2);
 			time += 0.2;
-			auto const deceleration{(before - unit.cab().V()) / 0.2};
+			auto const deceleration{(before - unit.speed()) / 0.2};
 			if (unit.cab().Vel > 9.0) {
 				steady = deceleration;
 			}
@@ -164,8 +207,11 @@ TEST_CASE("36WEa: the emergency braking from 160 km/h") {
 		unit.emergency();
 		auto time{0.0};
 		auto distance{0.0};
+		auto most{0.0}; // the deceleration for a moment
 		while (time < 120.0 && unit.cab().Vel > 0.1) {
+			auto const before{unit.speed()};
 			unit.step(0.1);
+			most = std::max(most, (before - unit.speed()) / 0.1);
 			time += 0.1;
 			distance += unit.cab().V() * 0.1;
 		}
@@ -174,32 +220,36 @@ TEST_CASE("36WEa: the emergency braking from 160 km/h") {
 		auto const average{160.0 / 3.6 * 160.0 / 3.6 / 2.0 / distance};
 		CHECK(average < 1.2);
 		CHECK(average > 1.12);
+		CHECK(most == doctest::Approx(1.27).epsilon(0.01));
 	}
 }
 
 TEST_CASE("36WEa: starts on 40 per mille with 345 people without rolling back") {
-	unit_36wea unit{true};
-	REQUIRE(unit.ready);
-	unit.brake();
-	unit.step(5.0);
-	unit.line.gradient = -0.04; // uphill
-	auto position{0.0};
-	auto back{0.0};
-	auto const run = [&](double const Seconds) {
-		for (auto time{0.0}; time < Seconds; time += 0.1) {
-			unit.step(0.1);
-			position += unit.cab().V() * 0.1;
-			back = std::min(back, position);
-		}
-	};
-	run(8.0);
-	CHECK(unit.cab().ShuntMode);
-	CHECK(std::abs(position) < 0.01);
-	unit.cab().brakes.SetIndependentPosition(0.0);
-	unit.drive();
-	run(15.0);
-	CHECK(position > 20.0);
-	CHECK(back > -0.01);
+	for (auto const from : {driven_from::front, driven_from::rear}) {
+		CAPTURE(static_cast<int>(from));
+		unit_36wea unit{true, from};
+		hill_start const start{unit};
+		CHECK(start.position > 20.0);
+		CHECK(start.back > -0.01);
+	}
+}
+
+TEST_CASE("36WEa: hauling another unit up 40 per mille the holding brake waits for the force both need") {
+	// 2 x 135 t pull back with 106 kN. the motors give 81 kN: enough for one of the units, not for both
+	unit_36wea weak{true, driven_from::front, true};
+	REQUIRE(weak.cars.size() == 6);
+	REQUIRE(weak.cars.back()->DirAbsolute == 0);
+	for (auto *car : weak.cars) {
+		car->inductionMotor.traction.startingForce = std::min(car->inductionMotor.traction.startingForce, 42.0);
+	}
+	hill_start const waiting{weak};
+	CHECK(waiting.force > 60.0);
+	CHECK(waiting.force < 100.0);
+	CHECK(std::abs(waiting.position) < 0.02);
+	unit_36wea strong{true, driven_from::front, true};
+	hill_start const starting{strong};
+	CHECK(starting.position > 5.0);
+	CHECK(starting.back > -0.02);
 }
 
 TEST_CASE("36WEa: the spring brakes alone hold 345 people on 40 per mille") {

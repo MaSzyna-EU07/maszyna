@@ -950,33 +950,22 @@ existing data.
   ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
   game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
   goes on (the node takes what was read). Valid files load as before. Needs: nothing.
-- **Braking, an induction motor drive gives back less than the wheels lose, not more** (feat/36wea-physics). The
-  current of its electrodynamic brake was worked out as if driving, with the motors' losses added to the power of the
-  shaft, so the line got some 4% more than the brake took off the wheels. It gets less by the same share now: the
-  efficiency of the motor is the one its constants (`cim`, `cfu`, `p`) already give for driving, and the drop of the
-  converter (`DU`) takes its part too. Notices: every vehicle
-  with `EngineType=ElectricInductionMotor`, some 8 to 10% less energy returned (an Impuls 31WE, an Elf, an EN57AKL, a
-  Traxx, a Dragon), on the energy meter and in the voltage of the line; the fans of the braking resistor of a Vectron
-  (`Imaxrpc`) start at a braking power higher by as much. The `eta:` of the
-  diagnostics is the power returned out of the braking one while the motors give it back. The braking and the distances are as before.
-  Needs: nothing.
-- **The gear's losses help the electrodynamic brake of an induction motor drive** (feat/36wea-physics). With `TransEff`
-  under 1 the losses were taken off the braking force, as they are off the driving one, so the wheels braked under the
-  `Fh` and `Ph` of the definition and the pneumatic brake stayed on for the missing part. `Fh` and `Ph` are the force
-  and the power on the wheels now, and the motors get what the gear leaves. Driving is as before. Notices: vehicles
-  with `EngineType=ElectricInductionMotor` and `TransEff` under 1; none in the game's data has both. Needs: nothing.
+- **An induction motor drive can have the losses of its electrodynamic brake counted** (feat/36wea-physics). With
+  `EDLosses=Yes` in `Engine:` `Fh` and `Ph` are the force and the power on the wheels, whatever `TransEff` is, and the
+  losses of the gear, of the motors (as `cim`, `cfu` and `p` have them for driving) and of the converter (`DU`) come off
+  the energy given back, so the line gets less than the wheels lose. Without the key the braking has the formulas of the
+  driving, as before, to the last bit. Notices: nobody without the key. Needs: the key in the .fiz of the vehicles.
 - **The electrodynamic brake can hand over to the electropneumatic one by time before a stop** (feat/36wea-physics).
   With `EdFadeRate` in `Blending:` the ED brake of a unit with induction motors goes out at that rate once under the
   speed of its full force (`Vh1`), instead of with the speed (`Vh0` to `Vh1`), and the EP brake comes in at the same
   rate, ahead of it by `EdFadeDelay`, the time its cylinders take to fill. The ED brake comes back once the unit is
-  2 km/h over that speed. Notices: nobody without the key.
+  2 km/h over that speed, and nothing is asked of it under `Vh0`. Notices: nobody without the key.
   Needs: the keys in the .fiz of the vehicles.
 - **The holding brake of a unit can come in at a speed of its own, and wait for the motors to hold the grade**
   (feat/36wea-physics). `HoldingSpeed` in `Cntrl.` is the speed it comes in under, 0.5 km/h without it; it's off over
   twice of that. With `HoldingRelease` it lets go only once the motors give that many times the force the grade pulls
-  the unit back with, besides `SBDReleaseDelay`; the unit is the vehicles joined by the control coupling, one hauled
-  behind it isn't counted. Notices: nobody without the keys. Needs: the keys in the .fiz of the
-  vehicles.
+  the whole train back with, a vehicle hauled dead among it too, besides `SBDReleaseDelay`. Notices: nobody without the
+  keys. Needs: the keys in the .fiz of the vehicles.
 - **A vehicle hauled dead can take its air from the brake pipe, and one with air springs fills them**
   (feat/36wea-physics). With `HaulSupply` in `Brake:` the brake pipe feeds the main pipe of a vehicle prepared for
   hauling (the parameter `H`) through a check valve. With `SuspVolume` the main pipe fills the reservoir of the air
@@ -1297,5 +1286,6 @@ All optional; without the key everything is as before. The data files are in the
 | model submodels `highbeam11_*`, `highbeam21_*` (`_on`, `_off`, `_xon`) | The upper high beam, front and rear. With a high beam position of the `DimmerList` it is lit when the upper headlamp is switched on, and `headlamp11` / `headlamp21` goes dark then, as the lower headlamps do; a vehicle without it keeps the upper headlamp lit. The model needs the upper headlamp too. | EMUs with an upper high beam (Impuls). | #1099 |
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |
 | `.fiz` Blending `EdFadeRate` (m/s3), `EdFadeDelay` (s) | The deceleration the ED brake hands over to the EP one in a second, under the `Vh1` of the unit, and how long before it the EP brake starts. Read from the vehicle driven from. Without `EdFadeRate` (0) the ED brake fades with the speed as before. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
-| `.fiz` Cntrl `HoldingSpeed` (km/h), `HoldingRelease` | The speed the holding brake of a unit with induction motors comes in under (0.5; it's off over twice of it), and how many times the pull of the grade its motors have to give before it lets go (0: it doesn't wait for them); a vehicle hauled without the control coupling isn't counted. Read from the vehicle driven from. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
+| `.fiz` Engine `EDLosses=Yes` (default `No`) | The losses of the gear, the motors and the converter taken off the energy the ED brake of induction motors gives back, `Fh` and `Ph` on the wheels. | 36WEa. | feat/36wea-physics |
+| `.fiz` Cntrl `HoldingSpeed` (km/h), `HoldingRelease` | The speed the holding brake of a unit with induction motors comes in under (0.5; it's off over twice of it), and how many times the pull of the grade its motors have to give before it lets go (0: it doesn't wait for them); the train is all the vehicles coupled, the hauled ones too. Read from the vehicle driven from. | Each EMU by its own documentation: 36WEa, ED74. | feat/36wea-physics |
 | `.fiz` Brake `HaulSupply`; `SuspVolume` (l), `SuspMinPress` (bar), `SuspArea` | The opening the brake pipe feeds the main pipe through while the vehicle is hauled dead, in the unit of the flows of the brake valves (the main reservoir's is 0.5067; some 0.01, at 0.1 a locomotive can't charge the brake pipe of an EMU empty of air); the reservoir of the air springs, the pressure of the main pipe it fills over and the opening of its valve (0.1). Without them neither is there. | Vehicles with air springs, or hauled with the brake pipe alone: 36WEa. | feat/36wea-physics |

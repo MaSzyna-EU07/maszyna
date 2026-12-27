@@ -13,33 +13,39 @@ motor by TSA), Z assumed. The assumed ones, by their numbers there:
 | Z-01, Z-02 | The masses of the cars (28.8/49.4/28.8 t of the 107 t), the people by car (61/223/61), the inertia of the wheelsets | Equal loads of the axles at 135 t; the usual figures for 840 mm wheels |
 | Z-03 to Z-07 | The efficiencies of the gear (0.97) and the motor (0.94), the slip, the voltage drop, the full power from 2700 V up (`Imax`). The losses of the inverter aren't there | Typical; 400 kW has to be there at 160 km/h |
 | Z-08 | The ED brake: 100 kN and 1600 kW on the wheels of the unit | The power of the drive and an adhesion of 0.15 of the loaded driving cars (0.18 of the empty ones); the DTR has no figure |
-| Z-09 to Z-15 | The pressures and the forces of the friction, parking and holding brakes; the 10 inch cylinders of the driving bogies, as the DTR gives them for the trailing ones only (p. 32) | The limits of the DTR: at most 1.2 m/s2 in an emergency (p. 9), taken as the average of the braking (1.18 from 160 km/h; up to 1.26 for a moment, with the resistance of the air), and 40 per mille at 135 t (p. 40) |
-| Z-16, Z-17, Z-22 | The compressor (600 l/min), the main reservoir (250 l), the reservoirs of the brakes | Its annexes aren't at hand |
+| Z-09 to Z-15 | The pressures and the forces of the friction, parking and holding brakes; the 10 inch cylinders of the driving bogies, as the DTR gives them for the trailing ones only (p. 32) | The limits of the DTR: at most 1.2 m/s2 in an emergency (p. 9), taken as the average of the braking (1.18 from 160 km/h; up to 1.27 for a moment, with the resistance of the air), and 40 per mille at 135 t (p. 40) |
+| Z-16, Z-17, Z-22 | The compressor (600 l/min) and its place in car a (the DTR has one behind the cab, not which), the main reservoir (250 l), the reservoirs of the brakes | Its annexes aren't at hand |
 | Z-18 to Z-21, Z-23 to Z-26 | The fan, the pantographs, the vigilance device, the resistance, the couplers, the sand, the spring brake | Typical |
 | Z-27 | The opening the main pipe is fed through while hauled | The DTR has the cock D13 and the check valve D14 (p. 36-37), not their size. At ten times of it a locomotive can't charge the brake pipe of the unit empty of air |
 | Z-28 | The ED brake handed over at 0.7 m/s3, the EP one 0.2 s ahead | The DTR has one gradient for both, a limited jerk and the dead time of the friction brake (p. 39), not their figures. The time is what the cylinders of this simulator take, for the deceleration to stay even |
 | Z-29 | The holding brake lets go at 1.1 times the pull of the grade | The DTR has it wait for a torque enough not to roll back (p. 39) |
+| Z-30 | The ED brake gives nothing under 2 km/h (`Vh0`) | The DTR has the 5 to 8 km/h the handing over starts at (p. 39), not where the ED brake ends; it's handed over by then |
+| Z-31 | The opening of the valve of the air springs, 0.1 (`SuspArea`) | The DTR has the pressure it opens over (p. 45), not its size |
 
 ## The keys which came with these files
 
+- `Engine:` `EDLosses=Yes`: braking, `Fh` and `Ph` are the force and the power on the wheels, and the losses of the gear, the
+  motors and the converter come off the energy given back. Without it the braking has the formulas of the driving.
 - `Blending:` `EdFadeRate`, `EdFadeDelay`: the ED brake handed over to the EP one by time. It starts under `Vh1`
   (8 km/h; the DTR has some 5 to 8 km/h). The demand of the EP brake grows from the first moment, that of the ED brake
   falls after the delay, both by the rate times the mass of the unit. The ED brake then stays out until the braking ends
-  or the unit is 2 km/h over `Vh1` again. The rate can't be faster than the drive takes its own force off, 1.2 of its most a second.
-- `Cntrl.` `HoldingSpeed`, `HoldingRelease`: the holding brake from 1 km/h, let go of once the motors hold the grade.
+  or the unit is 2 km/h over `Vh1` again. Under `Vh0` nothing is asked of it, handed over or not. The
+  rate can't be faster than the drive takes its own force off, 1.2 of its most a second.
+- `Cntrl.` `HoldingSpeed`, `HoldingRelease`: the holding brake from 1 km/h, let go of once the motors hold the grade,
+  with the weight of the whole train: a unit hauled dead behind it too.
 - `Brake:` `HaulSupply`, `SuspVolume`, `SuspMinPress`: hauled with the brake pipe alone (car a); the reservoir of the air
-  springs of each car, 75 l, filled over 6.2 bar (p. 45). `SuspArea`, the opening of its valve, is left at its default.
-  The springs only take air; what they use on the way isn't there.
+  springs of each car, 75 l, filled over 6.2 bar (p. 45).
+  `SuspArea` is the opening of its valve. The springs only take air; what they use on the way isn't there.
 
-All of them are read by any vehicle; `docs/behaviour-changes.md` has their defaults. `Fh` and `Ph` are the force and the
-power on the wheels.
+Each is off without its key, and a vehicle with none of them runs as before to the last bit; `docs/behaviour-changes.md`
+has their defaults.
 
 ## What the tests hold
 
 `tests/unit/test_36wea.cpp` runs the unit with these files: the tractive force on the wheels (155.7 kN from 3073 Nm of
 the gear and its ratio, then 1600 kW less the gear), the ED brake, the time to 50 km/h, the service braking to the stop,
-a start with 345 people on 40 per mille and the emergency braking from 160 km/h, the spring brakes alone on that grade,
-and the unit empty of air hauled by a locomotive.
+a start with 345 people on 40 per mille from both cabs and with another unit hauled, the emergency braking from 160 km/h,
+the spring brakes alone on that grade, and the unit empty of air hauled by a locomotive.
 
 The DTR has at least 1.0 m/s2 on average from 0 to 50 km/h (p. 9), without the load. The unit gives 1.20 empty (107 t,
 11.6 s) and 0.97 with 345 people (135 t, 14.35 s): with all the seats and the standing places taken it's 3% short.
